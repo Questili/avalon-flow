@@ -58,11 +58,7 @@ function KinPhoneTabs(target: KinWorkTarget) {
     seesClients,
   });
   const pathname = useLocation({ select: (location) => location.pathname });
-  if (
-    !places.answered ||
-    (places.destinations.includes("tasks") && (!answered || layout.listsState === "loading"))
-  )
-    return null;
+  if (!places.answered || (places.destinations.includes("tasks") && !answered)) return null;
 
   const labels: Record<string, string> = {
     ...Object.fromEntries(Object.entries(KIN_DOCK_PLACES).map(([id, label]) => [id, m(label)])),

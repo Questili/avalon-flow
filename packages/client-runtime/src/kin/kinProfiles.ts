@@ -63,7 +63,6 @@ export const KIN_PROFILE_COPY = {
   pictureSaved: "Picture saved.",
   pictureRemoved: "Picture removed.",
   aboutYou: "About you",
-  yourTasks: "Your tasks",
   moreAboutYou: "More about you",
   moreAboutThem: "More about them",
 } as const;

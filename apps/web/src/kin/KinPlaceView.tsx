@@ -852,14 +852,16 @@ export function KinPlaceView({
       )}
       {!ready || importing ? null : (
         <div className="ms-auto flex items-center gap-1">
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={KIN_WORK_HOME.search}
-            onClick={() => onDialog("search")}
-          >
-            <SearchIcon />
-          </Button>
+          {place === "tasks" && (!opening || listBeside) ? null : (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={KIN_WORK_HOME.search}
+              onClick={() => onDialog("search")}
+            >
+              <SearchIcon />
+            </Button>
+          )}
           {place === "money" && !opening && state._tag === "ready" ? (
             <KinLazy compact fallback={null}>
               <KinMoneyActions
@@ -1268,7 +1270,7 @@ export function KinPlaceView({
       )}
       {/* The places drawn in the space kit's look sit on its canvas, every state alike. */}
       <div
-        className={cn("flex min-h-0 flex-1 flex-col", spaced && SPACE_CANVAS)}
+        className={cn("flex min-h-0 flex-1 flex-col", SPACE_CANVAS)}
         style={spaced ? SPACE_VARS : undefined}
       >
         {state._tag === "refused" ? (

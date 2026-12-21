@@ -20,6 +20,7 @@ import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { useKinListPull } from "./components/useKinListPull";
 import {
   KIN_BAR_COPY,
+  kinBarMutationCurrent,
   kinBarPersonalMutation,
   type KinBarPersonalAction,
   type KinBarTab,
@@ -33,8 +34,12 @@ import {
 } from "./kinBar";
 import { kinHomeTabBody } from "./kinHomeTabs";
 import { NO_LINK, targetOf } from "./KinWorkFormScreens";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { readKinIsHome } from "./state/kinHome";
+import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { useKinTasksNeedsYou } from "./state/useKinAttention";
 import { useKinBar } from "./state/useKinBar";
+import { useKinSectionCanSet } from "./state/useKinShell";
 import type { KinWorkTarget } from "./state/useKinWork";
 
 type Params = { environmentId: string; orgId: string };
@@ -110,6 +115,7 @@ function PlacesContent({
 
   const { bar, save, choices, spaces } = barState;
   const canPin = barState.canEditBar && bar !== null;
+  const canSetSections = useKinSectionCanSet(target.environmentId);
   const personalCustomized = bar !== null && bar.personal.tabs !== null;
   const activeReplace = kinActiveReplaceTarget({
     target: replaceFor,
@@ -123,7 +129,11 @@ function PlacesContent({
 
   const applyPersonal = async (key: string, action: KinBarPersonalAction, onFull?: () => void) => {
     if (busy.current) return;
-    const mutation = kinBarPersonalMutation({ bar, current: model.pinned, action });
+    const mutation = kinBarPersonalMutation({
+      bar,
+      current: kinBarMutationCurrent(bar, barState.tabs),
+      action,
+    });
     if (mutation.kind === "noop") return;
     if (mutation.kind === "full") {
       onFull?.();
@@ -154,15 +164,19 @@ function PlacesContent({
   };
 
   const openChoice = (id: KinBarTab, layout?: "starter" | "customized") => {
+    // Switch directly to a pinned bottom-bar tab instead of pushing a duplicate stack screen.
+    if (readKinIsHome() && barState.tabs.includes(id)) {
+      appAtomRegistry.set(kinHomeTabAtom, { tab: id });
+      if ((navigation.getState()?.index ?? 0) > 0) navigation.dispatch(StackActions.popToTop());
+      return;
+    }
     const body = kinHomeTabBody({
       tab: id,
       space: layout !== undefined,
       accessEnded: false,
       work: true,
     });
-    if (body._tag === "list") {
-      navigation.dispatch(StackActions.push("KinList", { ...target, list: body.list }));
-    } else if (body._tag === "space") {
+    if (body._tag === "space") {
       navigation.dispatch(StackActions.push("KinSpace", { ...target, space: body.space }));
     } else if (body._tag === "place") {
       navigation.dispatch(
@@ -235,19 +249,21 @@ function PlacesContent({
             ))}
           </ListSection>
         ) : null}
-        {canPin ? (
-          <ListSection>
-            <SettingsRow
-              label={gt`Bottom bar`}
-              icon="slider.horizontal.3"
-              value={
-                personalCustomized
-                  ? gt`Custom · ${{ count: model.pinned.length }} of 3`
-                  : gt`Team default`
-              }
-              onPress={() => navigation.navigate("KinBar", target)}
-            />
-            {personalCustomized ? (
+        {canPin || canSetSections ? (
+          <ListSection title={gt`Customize`}>
+            {canPin ? (
+              <SettingsRow
+                label={gt`Bottom bar`}
+                icon="slider.horizontal.3"
+                value={
+                  personalCustomized
+                    ? gt`Custom · ${{ count: model.pinned.length }} of 3`
+                    : gt`Team default`
+                }
+                onPress={() => navigation.navigate("KinBar", target)}
+              />
+            ) : null}
+            {canPin && personalCustomized ? (
               <>
                 <View className="ml-13 h-px bg-border-subtle" />
                 <ListActionRow
@@ -256,6 +272,17 @@ function PlacesContent({
                   disabled={saving !== null}
                   loading={saving === "reset"}
                   onPress={() => void applyPersonal("reset", { kind: "reset" })}
+                />
+              </>
+            ) : null}
+            {canSetSections ? (
+              <>
+                {canPin ? <View className="ml-13 h-px bg-border-subtle" /> : null}
+                <SettingsRow
+                  labelWholeWords
+                  icon="square.grid.2x2"
+                  label={gt`Spaces`}
+                  onPress={() => navigation.navigate("KinSections", target)}
                 />
               </>
             ) : null}

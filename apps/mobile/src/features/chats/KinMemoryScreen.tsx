@@ -4,7 +4,7 @@ import { LegendList } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import {
   KIN_MEMORY_EMPTY,
   KIN_MEMORY_FORGOTTEN,
@@ -13,11 +13,13 @@ import {
   KIN_MEMORY_SEARCH_PLACEHOLDER,
   KIN_MEMORY_TITLE,
   createKinMemoryActions,
+  kinMemoryCompactRows,
   kinMemoryEntrySummary,
   kinMemoryWaitingCount,
   kinMemoryView,
   kinTeamMemoryView,
   type KinMemoryActions,
+  type KinMemoryCompactRow,
   type KinMemoryConfirmAll,
   type KinMemoryOriginView,
   type KinMemoryRow,
@@ -27,6 +29,7 @@ import {
   EnvironmentId,
   KinOrgId,
   type KinMemoryItemId,
+  type KinMemoryVisibility,
   type KinLeadsListResult,
   type KinMemoryListResult,
   type KinPeopleListResult,
@@ -171,6 +174,7 @@ function KinMemoryBody({
   orgId,
   find,
 }: KinMemoryTarget & { readonly find?: string }) {
+  const gt = useGT();
   const bottomInset = useKinBottomInset();
   const navigation = useNavigation();
   const gate = useKinGate(
@@ -201,8 +205,15 @@ function KinMemoryBody({
       ? kinClient.leads({ environmentId, input: { orgId, includeRetired: true } })
       : noAgentsAtom,
   );
-  // Quotes read in full, kept here because the list recycles its rows.
+  // Quotes and compact items/sections expanded by the owner, kept here because the list recycles rows.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<KinMemoryVisibility>>(
+    new Set(),
+  );
+  const [expandedSections, setExpandedSections] = useState<ReadonlySet<KinMemoryVisibility>>(
+    new Set(),
+  );
+  const [expandedItems, setExpandedItems] = useState<ReadonlySet<string>>(new Set());
   const [actions] = useState(() =>
     createKinMemoryActions({
       orgId,
@@ -261,6 +272,23 @@ function KinMemoryBody({
     ) : view.noMatch !== null ? (
       <EmptyState variant="plain" title={view.noMatch} detail="Try another word." />
     ) : null;
+  const compactRows: ReadonlyArray<KinMemoryCompactRow> =
+    view === null
+      ? []
+      : kinMemoryCompactRows(view.rows, {
+          collapsed: collapsedSections,
+          expandedAll: expandedSections,
+          searching: search.trim() !== "",
+        });
+  const toggleSet = <T extends string>(
+    setter: (update: (current: ReadonlySet<T>) => ReadonlySet<T>) => void,
+    id: T,
+  ) =>
+    setter((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
@@ -320,11 +348,17 @@ function KinMemoryBody({
             keyboardShouldPersistTaps="handled"
             refreshControl={refreshControl}
             contentContainerStyle={{ paddingBottom: 32 + bottomInset }}
-            data={view.rows}
+            data={compactRows}
             keyExtractor={(row) => row.key}
             getItemType={(row) => row.type}
-            extraData={[view.confirmAll, opened]}
-            estimatedItemSize={96}
+            extraData={[
+              view.confirmAll,
+              opened,
+              collapsedSections,
+              expandedSections,
+              expandedItems,
+            ]}
+            estimatedItemSize={72}
             recycleItems
             ListHeaderComponent={
               edits.problem === null && teamSwitch === null ? null : (
@@ -349,12 +383,27 @@ function KinMemoryBody({
                   row={row}
                   confirmAll={row.state === "suggested" ? view.confirmAll : null}
                   onConfirmAll={(all) => void actions.confirmAll(list, all)}
+                  collapsible={row.state !== "suggested"}
+                  collapsed={collapsedSections.has(row.state)}
+                  onToggleCollapse={() => toggleSet(setCollapsedSections, row.state)}
                 />
+              ) : row.type === "more" ? (
+                <View className="ml-5 border-t border-border-subtle py-2 pr-5">
+                  <Button
+                    tone="text"
+                    size="compact"
+                    label={gt`Show ${row.remaining} more`}
+                    onPress={() => toggleSet(setExpandedSections, row.state)}
+                  />
+                </View>
               ) : (
                 <KinMemoryItem
                   row={row}
                   list={list}
                   actions={actions}
+                  compact={row.item.state !== "suggested" && view.total > 1}
+                  expanded={expandedItems.has(row.item.itemId)}
+                  onToggleExpand={() => toggleSet(setExpandedItems, row.item.itemId)}
                   quoteOpen={opened.has(row.item.itemId)}
                   onOpenMessage={(opens) =>
                     navigation.navigate("KinChat", {
@@ -364,13 +413,7 @@ function KinMemoryBody({
                       message: opens.messageId,
                     })
                   }
-                  onToggleQuote={() =>
-                    setOpened((current) => {
-                      const next = new Set(current);
-                      if (!next.delete(row.item.itemId)) next.add(row.item.itemId);
-                      return next;
-                    })
-                  }
+                  onToggleQuote={() => toggleSet(setOpened, row.item.itemId)}
                 />
               )
             }
@@ -437,21 +480,50 @@ function KinMemorySection(props: {
   readonly row: Extract<KinMemoryRow, { readonly type: "section" }>;
   readonly confirmAll: KinMemoryConfirmAll | null;
   readonly onConfirmAll: (all: KinMemoryConfirmAll) => void;
+  readonly collapsible: boolean;
+  readonly collapsed: boolean;
+  readonly onToggleCollapse: () => void;
 }) {
-  const { row, confirmAll } = props;
+  const { row, confirmAll, collapsible, collapsed } = props;
+  const heading = (
+    <View className="flex-row items-center justify-between gap-2">
+      <Text
+        textRole="headline"
+        accessibilityRole="header"
+        className="flex-1 font-t3-bold text-foreground"
+      >
+        {row.title}
+        <Text textRole="headline" className="font-sans text-foreground-muted">
+          {`  ${row.count}`}
+        </Text>
+      </Text>
+      {collapsible ? (
+        <SymbolView
+          name={collapsed ? "chevron.right" : "chevron.down"}
+          size={14}
+          tintColorClassName="accent-icon-muted"
+          type="monochrome"
+          weight="semibold"
+        />
+      ) : null}
+    </View>
+  );
   return (
     <View className="gap-3 px-5 pb-2 pt-6">
       <View className="gap-1">
-        <Text
-          textRole="headline"
-          accessibilityRole="header"
-          className="font-t3-bold text-foreground"
-        >
-          {row.title}
-          <Text textRole="headline" className="font-sans text-foreground-muted">
-            {`  ${row.count}`}
-          </Text>
-        </Text>
+        {collapsible ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${row.title}, ${row.count}`}
+            accessibilityState={{ expanded: !collapsed }}
+            onPress={props.onToggleCollapse}
+            className="active:opacity-60"
+          >
+            {heading}
+          </Pressable>
+        ) : (
+          heading
+        )}
         {/* What a section is for only matters while there is something to decide in it. */}
         {row.state !== "suggested" ? null : (
           <Text textRole="footnote" className="text-foreground-muted">
@@ -475,25 +547,81 @@ function KinMemoryItem(props: {
   readonly row: Extract<KinMemoryRow, { readonly type: "item" }>;
   readonly list: KinMemoryListResult;
   readonly actions: KinMemoryActions;
+  readonly compact: boolean;
+  readonly expanded: boolean;
+  readonly onToggleExpand: () => void;
   readonly quoteOpen: boolean;
   readonly onToggleQuote: () => void;
   readonly onOpenMessage: (opens: NonNullable<KinMemoryOriginView["opens"]>) => void;
 }) {
   const m = useMessages();
   const { item } = props.row;
-  return (
-    <View className="ml-5 gap-2 border-t border-border-subtle py-3 pr-5">
-      <View className="gap-1">
-        <View className="flex-row flex-wrap items-center gap-2">
-          <Text textRole="body" className="text-foreground">
+  if (props.compact && !props.expanded) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={item.preview === null ? item.title : `${item.title}. ${item.preview}`}
+        accessibilityState={{ expanded: false }}
+        onPress={props.onToggleExpand}
+        className="ml-5 flex-row items-center gap-2 border-t border-border-subtle py-2.5 pr-5 active:opacity-60"
+      >
+        <View className="min-w-0 flex-1 gap-0.5">
+          <Text textRole="body" numberOfLines={1} className="text-foreground">
             {item.title}
           </Text>
-          {item.afterReading === null ? null : (
-            <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
-              {m(KIN_FILES.fromOutside)}
+          {item.preview === null ? null : (
+            <Text textRole="footnote" numberOfLines={1} className="text-foreground-muted">
+              {item.preview}
             </Text>
           )}
         </View>
+        <SymbolView
+          name="chevron.right"
+          size={14}
+          tintColorClassName="accent-chevron"
+          type="monochrome"
+          weight="semibold"
+        />
+      </Pressable>
+    );
+  }
+  const titleHeader = (
+    <View className="flex-row flex-wrap items-center gap-2">
+      <Text textRole="body" className="min-w-0 flex-1 text-foreground">
+        {item.title}
+      </Text>
+      {item.afterReading === null ? null : (
+        <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
+          {m(KIN_FILES.fromOutside)}
+        </Text>
+      )}
+      {props.compact ? (
+        <SymbolView
+          name="chevron.down"
+          size={14}
+          tintColorClassName="accent-chevron"
+          type="monochrome"
+          weight="semibold"
+        />
+      ) : null}
+    </View>
+  );
+  return (
+    <View className="ml-5 gap-2 border-t border-border-subtle py-3 pr-5">
+      <View className="gap-1">
+        {props.compact ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={item.title}
+            accessibilityState={{ expanded: true }}
+            onPress={props.onToggleExpand}
+            className="active:opacity-60"
+          >
+            {titleHeader}
+          </Pressable>
+        ) : (
+          titleHeader
+        )}
         {item.preview === null ? null : (
           <Text textRole="footnote" numberOfLines={2} className="text-foreground-muted">
             {item.preview}

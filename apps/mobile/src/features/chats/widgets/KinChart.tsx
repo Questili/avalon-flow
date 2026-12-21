@@ -11,12 +11,12 @@ import {
   type KinChartText,
 } from "@t3tools/client-runtime/kin/kinChartLayout";
 import { memo, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { Platform, Pressable, ScrollView, View } from "react-native";
 import { Circle, G, Path, Rect, Svg, Text as SvgText } from "react-native-svg";
 import { withUniwind } from "uniwind";
 
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
-import { Chip } from "../../../components/ui/Chip";
 import { cn } from "../../../lib/cn";
 
 const AXIS_FONT_SIZE = 11;
@@ -175,6 +175,7 @@ function KinChartPlot(props: { readonly view: KinChartView; readonly width: numb
         // A chart wider than its card scrolls sideways; dates open on the latest.
         <ScrollView
           horizontal
+          nestedScrollEnabled
           showsHorizontalScrollIndicator
           style={{ width: room }}
           contentOffset={{ x: layout.startAtEnd ? layout.width - room : 0, y: 0 }}
@@ -366,24 +367,46 @@ export const KinChart = memo(function KinChart(props: { readonly view: KinChartV
   const { view } = props;
   const [asTable, setAsTable] = useState(false);
   const [width, setWidth] = useState(0);
+  const toggleLabel = asTable ? KIN_CHART_COPY.showChart : KIN_CHART_COPY.showTable;
+  const toggleIcon =
+    Platform.OS === "ios"
+      ? ({ ios: asTable ? "chart.bar" : "tablecells", android: "visibility" } as const)
+      : asTable
+        ? ("chart.bar.xaxis" as const)
+        : ("square.split.2x1" as const);
   return (
     <View
-      className="gap-2.5"
+      className="w-full gap-2.5"
       onLayout={(event) => setWidth(Math.floor(event.nativeEvent.layout.width))}
     >
-      <View className="gap-0.5">
-        <Text
-          textRole="headline"
-          accessibilityRole="header"
-          className="font-t3-bold text-foreground"
-        >
-          {view.title}
-        </Text>
-        {view.caption === null ? null : (
-          <Text textRole="footnote" className="text-foreground-secondary">
-            {view.caption}
+      <View className="flex-row items-start gap-2">
+        <View className="min-w-0 flex-1 gap-0.5 pt-1">
+          <Text
+            textRole="headline"
+            accessibilityRole="header"
+            className="font-t3-bold text-foreground"
+          >
+            {view.title}
           </Text>
-        )}
+          {view.caption === null ? null : (
+            <Text textRole="footnote" className="text-foreground-secondary">
+              {view.caption}
+            </Text>
+          )}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={toggleLabel}
+          accessibilityState={{ selected: asTable }}
+          className="size-11 shrink-0 items-center justify-center rounded-full active:opacity-60"
+          onPress={() => setAsTable(!asTable)}
+        >
+          <SymbolView
+            name={toggleIcon}
+            size={18}
+            tintColorClassName="accent-foreground-secondary"
+          />
+        </Pressable>
       </View>
       {width === 0 ? (
         <View style={{ height: kinChartHeight(0) }} />
@@ -392,13 +415,6 @@ export const KinChart = memo(function KinChart(props: { readonly view: KinChartV
       ) : (
         <KinChartFigure view={view} width={width} />
       )}
-      <View className="flex-row">
-        <Chip
-          size="small"
-          label={asTable ? KIN_CHART_COPY.showChart : KIN_CHART_COPY.showTable}
-          onPress={() => setAsTable(!asTable)}
-        />
-      </View>
     </View>
   );
 });

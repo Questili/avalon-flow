@@ -41,8 +41,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useState } from "react";
-import { View, useWindowDimensions } from "react-native";
-import { HEADER_BUTTON, headerTitleRoom } from "../../components/ui/headerFit";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Chip } from "../../components/ui/Chip";
@@ -238,7 +237,6 @@ function KinClientBody(
   },
 ) {
   const headingInBar = useKinSpaceHeading(props.page.party.key);
-  const { width, fontScale } = useWindowDimensions();
   const m = useMessages();
   const navigation = useNavigation();
   const openRecord = useKinWorkLink();
@@ -638,14 +636,7 @@ function KinClientBody(
       ...(props.tools?.adds ?? []),
     ],
   });
-  const kind = view.vendor
-    ? KIN_CLIENTS.kindVendor
-    : view.prospect
-      ? KIN_CLIENTS.kindProspect
-      : KIN_CLIENTS.kindClient;
-  const nameInBar = props.inline
-    ? headingInBar === view.name
-    : headerTitleRoom(fontScale, view.name) <= width - 32 - HEADER_BUTTON * (2 + menus.length);
+  const nameInBar = props.inline ? headingInBar === view.name : true;
   const content = (
     <>
       {props.inline ? toast : null}
@@ -668,16 +659,12 @@ function KinClientBody(
               {view.name}
             </Text>
           ) : null}
-          {props.inline || nameInBar || view.line !== kind ? (
-            <Text
-              textRole="footnote"
-              className={
-                view.prospect ? "font-t3-medium text-primary-text" : "text-foreground-muted"
-              }
-            >
-              {view.line}
-            </Text>
-          ) : null}
+          <Text
+            textRole="footnote"
+            className={view.prospect ? "font-t3-medium text-primary-text" : "text-foreground-muted"}
+          >
+            {view.line}
+          </Text>
           {props.tools?.showsOwner ? null : (
             <View className={cn("flex-row items-center gap-1.5", grows && "flex-wrap")}>
               <Text textRole="footnote" className="text-foreground-muted">
@@ -1136,7 +1123,7 @@ function KinClientBody(
   if (props.inline) return <View className="gap-4">{content}</View>;
   return (
     <KinWorkFrame
-      title={nameInBar ? view.name : kind}
+      title={view.name}
       onBack={() => navigation.goBack()}
       refresh={{ accessibilityLabel: "Refresh", onPress: props.onRefresh }}
       footer={closeFooter}

@@ -157,14 +157,14 @@ function KinAskFacts(props: {
   }>;
 }) {
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-md border border-border px-3 py-2 text-xs">
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border border-border px-3.5 py-3 text-xs">
       {props.rows.map((row) => (
         <Fragment key={row.label}>
           <dt className="text-muted-foreground">{row.label}</dt>
-          <dd className="text-end text-foreground tabular-nums">
+          <dd className="text-end font-medium text-foreground tabular-nums">
             {row.was === null ? null : (
               <>
-                <del className="text-muted-foreground">{row.was}</del>{" "}
+                <del className="font-normal text-muted-foreground">{row.was}</del>{" "}
               </>
             )}
             <span>{row.value}</span>

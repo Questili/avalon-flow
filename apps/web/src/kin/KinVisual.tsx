@@ -30,7 +30,7 @@ import { kinVisualSaveBytes } from "@t3tools/shared/kinVisualSvg";
 import * as Option from "effect/Option";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
-import { DownloadIcon, Maximize2Icon, XIcon } from "lucide-react";
+import { DownloadIcon, Maximize2Icon, ShareIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useAssetUrlRefresh } from "../assets/assetUrls";
@@ -481,7 +481,22 @@ export function KinVisual(props: {
   // Served waiting for a tap: local content is already shown under hosts=[] CSP; this footer
   // appears only if the page actually attempted a blocked external load.
   const [waits, setWaits] = useState(false);
+  const [openAttempt, setOpenAttempt] = useState<number>();
+  const canShare = openAttempt === attempt && !waits;
+  const [sharing, setSharing] = useState(false);
   const [opening, setOpening] = useState(false);
+  const shareHtml = async () => {
+    if (loaded === null || sharing) return;
+    setSharing(true);
+    const ok = await downloadVisualHtml(loaded, title);
+    if (!ok) {
+      toastManager.add({
+        type: "error",
+        title: KIN_CARD_COPY.saveFileFailed,
+      });
+    }
+    setSharing(false);
+  };
   const notice = (
     <KinVisualOutsideWaits
       environmentId={props.environmentId}
@@ -554,10 +569,28 @@ export function KinVisual(props: {
     else setLoaded(url);
   };
   return (
-    <>
-      <div className="flex items-center gap-2">
+    <div className="flex w-full flex-col gap-2 py-1">
+      <div className="flex items-center gap-1">
         <h3 className="min-w-0 flex-1 truncate font-medium">{title}</h3>
         {props.visual.sensitive === true ? <KinWorkPrivateMark /> : null}
+        {loaded !== null && canShare ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  aria-label={gt`Share`}
+                  size="icon-xs"
+                  variant="ghost"
+                  disabled={sharing}
+                  onClick={() => void shareHtml()}
+                />
+              }
+            >
+              <ShareIcon />
+            </TooltipTrigger>
+            <TooltipPopup side="left">{gt`Share`}</TooltipPopup>
+          </Tooltip>
+        ) : null}
         {loaded === null ? null : (
           <Tooltip>
             <TooltipTrigger
@@ -572,7 +605,7 @@ export function KinVisual(props: {
             >
               <Maximize2Icon />
             </TooltipTrigger>
-            <TooltipPopup side="left">{gt`Open full screen`}</TooltipPopup>
+            <TooltipPopup side="left">{gt`Full screen`}</TooltipPopup>
           </Tooltip>
         )}
       </div>
@@ -588,6 +621,7 @@ export function KinVisual(props: {
               if (!frozen) setContentHeight(next);
               setOpening(false);
             }}
+            onShareable={() => setOpenAttempt(attempt)}
             onWaits={() => {
               // Served waiting (an external load was blocked under hosts=[] CSP): offer the tap.
               setWaits(true);
@@ -646,6 +680,6 @@ export function KinVisual(props: {
           {...(waits ? { waiting: notice } : {})}
         />
       ) : null}
-    </>
+    </div>
   );
 }

@@ -36,9 +36,9 @@ import {
   type KinConnectionsTarget,
 } from "./kinConnectionTarget";
 import { KinVisualHosts } from "../KinVisualHosts";
+import { KinConnectionIcon, kinConnectionBrandKind } from "./KinConnectionIcon";
 import { KinOtherConnections } from "./KinConnectionServiceScreen";
 import { KinTeammatesConnectionsSection } from "./KinOwnConnections";
-import { KIN_OWN_CONNECTIONS_COPY } from "@t3tools/client-runtime/kin/kinOwnConnections";
 import { useMessages } from "gt-react-native";
 
 /** Settings → Connections: the owner's connections; one opens as its record. */
@@ -59,17 +59,23 @@ function ConnectionRow(props: {
   const m = useMessages();
   const { connection } = props;
   const status = kinConnectionStatus(connection, m);
+  const brand = kinConnectionBrandKind(connection.preset);
+  const useBrandIcon =
+    brand !== null && status.tone !== "error" && status.tone !== "attention" && !connection.paused;
   return (
     <ListRow
-      icon={
-        status.tone === "error"
-          ? "exclamationmark.triangle"
-          : status.tone === "attention"
-            ? "exclamationmark.circle"
-            : connection.paused
-              ? "pause"
-              : "link"
-      }
+      {...(useBrandIcon
+        ? { leading: <KinConnectionIcon service={brand} /> }
+        : {
+            icon:
+              status.tone === "error"
+                ? "exclamationmark.triangle"
+                : status.tone === "attention"
+                  ? "exclamationmark.circle"
+                  : connection.paused
+                    ? "pause"
+                    : "link",
+          })}
       label={connection.accountLabel ?? connection.label}
       description={
         kinIsMailConnection(connection)
@@ -145,7 +151,6 @@ function ConnectionsList(props: {
             <ListRow
               icon="envelope"
               label={m(KIN_MY_MAILBOX_COPY.title)}
-              description={m(KIN_OWN_CONNECTIONS_COPY.title)}
               onPress={() => navigation.navigate("KinMyMailbox", route.params)}
             />
           </ListSection>

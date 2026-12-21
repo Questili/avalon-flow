@@ -231,7 +231,11 @@ export const kinDocPieceKey = (piece: KinMessagePiece, index: number) =>
 
 export const KIN_SEARCH = {
   title: "Search",
-  placeholder: "Search tasks, clients, docs and money",
+  placeholder: "Search chats, tasks, people, or files",
+  mobilePlaceholder: msg("Search chats, tasks, people, or files"),
+  moneyPlaceholder: msg("Search money, invoices, or expenses"),
+  emptyHint: msg("Try a name, topic, or words from a chat."),
+  allCategory: msg("All"),
   hint: {
     title: "Search your work",
     detail: "Tasks, clients, contacts, projects, docs and money, by any words in them.",
@@ -285,8 +289,7 @@ export const kinSearchHint = (scope: KinViewerScope, shell?: KinShell | null, se
       };
 };
 
-// A task's prefix, so a teammate without Money is not shown one that finds nothing.
-const SEARCH_BY = "by any words in them or an identifier like W-12. Messages in your chats too.";
+const SEARCH_BY = "by any words in them. Messages in your chats too.";
 
 const upperFirst = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
@@ -567,28 +570,6 @@ export interface KinDocOutlineRow {
   /** 0 for the shallowest heading in the doc, 1 for the next level down, and so on. */
   readonly depth: number;
 }
-
-/** The contents sheet: every section, indented from the doc's own shallowest heading. */
-export function kinDocOutline(
-  outline: ReadonlyArray<KinDocSection>,
-): ReadonlyArray<KinDocOutlineRow> {
-  const levels = outline.filter((section) => section.level > 0).map((section) => section.level);
-  const base = levels.length === 0 ? 1 : Math.min(...levels);
-  return outline.map((section) => ({
-    id: section.id,
-    title:
-      section.id === "top"
-        ? KIN_DOCS.top
-        : section.title === ""
-          ? "Untitled section"
-          : section.title,
-    depth: section.level === 0 ? 0 : Math.min(section.level - base, 3),
-  }));
-}
-
-/** A long doc earns a contents button; a note with one heading doesn't. */
-export const kinDocHasContents = (outline: ReadonlyArray<KinDocSection>) =>
-  outline.filter((section) => section.id !== "top").length > 1;
 
 export type KinDocReaders = NonNullable<KinDocDetail["readers"]>;
 
@@ -1293,7 +1274,75 @@ export const KIN_SEARCH_INITIAL: KinSearchState = {
   failed: null,
 };
 
-export const KIN_SEARCH_MESSAGES = msg("Messages");
+const KIN_SEARCH_MESSAGES = msg("Messages");
+
+export type KinSearchCategoryId = "tasks" | "people" | "files" | "money" | "memory" | "messages";
+
+export interface KinSearchCategoryGroup {
+  readonly id: KinSearchCategoryId;
+  readonly label: string;
+  readonly hits: ReadonlyArray<KinSearchHitView>;
+  readonly messages: ReadonlyArray<KinSearchMessageRow>;
+  readonly count: number;
+}
+
+const SEARCH_CATEGORY_OF_KIND: Record<KinSearchKind, Exclude<KinSearchCategoryId, "messages">> = {
+  work: "tasks",
+  clients: "people",
+  contacts: "people",
+  projects: "people",
+  docs: "files",
+  invoices: "money",
+  quotes: "money",
+  expenses: "money",
+  receipts: "money",
+  memory: "memory",
+};
+
+const SEARCH_CATEGORY_ORDER: ReadonlyArray<KinSearchCategoryId> = [
+  "tasks",
+  "people",
+  "files",
+  "money",
+  "memory",
+  "messages",
+];
+
+/** Groups search hits and messages into scannable categories, omitting empty ones. */
+export function kinSearchCategoryGroups(
+  hits: ReadonlyArray<KinSearchHitView>,
+  messages: ReadonlyArray<KinSearchMessageRow>,
+  shell?: KinShell | null,
+  resolve: M = mSource,
+): ReadonlyArray<KinSearchCategoryGroup> {
+  const buckets = new Map<Exclude<KinSearchCategoryId, "messages">, Array<KinSearchHitView>>();
+  for (const hit of hits) {
+    const id = SEARCH_CATEGORY_OF_KIND[hit.kind];
+    const list = buckets.get(id);
+    if (list === undefined) buckets.set(id, [hit]);
+    else list.push(hit);
+  }
+  const labels: Record<KinSearchCategoryId, string> = {
+    tasks: resolve(msg("Tasks")),
+    people: kinSectionNamed(shell, resolve(msg("People & Clients"))),
+    files: resolve(msg("Files & Docs")),
+    money: resolve(msg("Money")),
+    memory: resolve(msg("Memory")),
+    messages: resolve(KIN_SEARCH_MESSAGES),
+  };
+  const groups: Array<KinSearchCategoryGroup> = [];
+  for (const id of SEARCH_CATEGORY_ORDER) {
+    if (id === "messages") {
+      if (messages.length > 0)
+        groups.push({ id, label: labels[id], hits: [], messages, count: messages.length });
+      continue;
+    }
+    const items = buckets.get(id);
+    if (items !== undefined && items.length > 0)
+      groups.push({ id, label: labels[id], hits: items, messages: [], count: items.length });
+  }
+  return groups;
+}
 
 export interface KinSearchMessageRow {
   readonly id: string;

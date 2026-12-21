@@ -1,18 +1,123 @@
 import type { KinReadState } from "@t3tools/client-runtime/kin/kinAnswers";
+import { kinWorkRow, type KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { kinWorkListsMark } from "@t3tools/client-runtime/kin/kinWorkStream";
+import type { KinRecord } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
+import { useGT } from "gt-react";
+import { CircleCheckIcon } from "lucide-react";
 
 import { cn } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { retryKinAccess } from "./kinClient";
 import { KinNeedsYou } from "./KinNeedsYou";
-import { useKinNextTaskCode } from "./kinNextCode";
+import { pressKinTask, useKinNextTaskCode, useKinOpenTaskRow } from "./kinNextCode";
 import { kinPlaceOfRecord } from "./kinPlaces";
-import { SPACE_CANVAS, SPACE_VARS } from "./space/surfaces";
+import {
+  SPACE_CANVAS,
+  SPACE_RAISED,
+  SPACE_ROW_STATES,
+  SPACE_VARS,
+  SpaceHeading,
+} from "./space/surfaces";
+import { useNowMinuteMs } from "./useKinClock";
 import { useKinMyDueTasks } from "./useKinPlaces";
 import { kinWorkLiveAtom, useKinWork, useKinWorkDirectory, type KinWorkTarget } from "./useKinWork";
 
 const WAITING_FOR_WORK = { records: null, state: { _tag: "loading" }, retry: () => {} } as const;
+
+/** The viewer's own open tasks due by the end of today (late first), for `/kin`'s landing view. */
+export function useKinTodayDue(props: KinWorkTarget): {
+  readonly tasks: ReadonlyArray<KinRecord>;
+  readonly names: KinWorkNames;
+} {
+  const state = useKinWork(props);
+  const ready = state._tag === "ready";
+  const directory = useKinWorkDirectory(props, ready);
+  const mine = useKinMyDueTasks(
+    props,
+    ready ? directory.names.me : null,
+    ready && !state.stale ? kinWorkListsMark(state.live, ["work"]) : null,
+  );
+  useKinNextTaskCode(ready && !state.stale);
+  const records = ready && mine.records !== null ? mine.records : [];
+  const tasks =
+    records.length <= 1
+      ? records
+      : [...records.filter((record) => record.late), ...records.filter((record) => !record.late)];
+  return { tasks, names: directory.names };
+}
+
+/** Due today tasks rendered below Waiting on you on `/kin` when the viewer has tasks due. */
+export function KinTodayDueSection(
+  props: KinWorkTarget & {
+    readonly tasks: ReadonlyArray<KinRecord>;
+    readonly names: KinWorkNames;
+  },
+) {
+  const { environmentId, orgId, tasks, names } = props;
+  const gt = useGT();
+  const navigate = useNavigate();
+  const openRow = useKinOpenTaskRow();
+  const now = new Date(useNowMinuteMs());
+  if (tasks.length === 0) return null;
+  const params = { environmentId, orgId };
+  return (
+    <section className="flex flex-col gap-2">
+      <SpaceHeading className="px-1" title={gt`Due today`} count={tasks.length} />
+      <ul className={cn("flex flex-col gap-0.5 rounded-xl p-1", SPACE_RAISED)}>
+        {tasks.map((record) => {
+          const row = kinWorkRow(record, names, now);
+          const detail = [record.key, row.about, row.late ? gt`Late` : null, row.due]
+            .filter((part) => part !== null)
+            .join(" · ");
+          return (
+            <li key={record.key}>
+              <button
+                type="button"
+                onPointerDown={pressKinTask}
+                onClick={() =>
+                  openRow(
+                    record.key,
+                    record.title,
+                    () =>
+                      void navigate({
+                        to: "/kin/$environmentId/$orgId/tasks",
+                        params,
+                        search: { task: record.key },
+                      }),
+                  )
+                }
+                className={cn(
+                  "flex w-full items-start gap-3 rounded-md px-2 py-1.5 text-start",
+                  SPACE_ROW_STATES,
+                )}
+              >
+                <CircleCheckIcon
+                  aria-hidden
+                  className={cn(
+                    "mt-0.5 size-4 shrink-0",
+                    row.late ? "text-destructive-foreground" : "text-muted-foreground",
+                  )}
+                />
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="truncate text-sm text-foreground">{record.title}</span>
+                  <span
+                    className={cn(
+                      "truncate text-xs",
+                      row.late ? "text-destructive-foreground" : "text-muted-foreground",
+                    )}
+                  >
+                    {detail}
+                  </span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
 
 /**
  * Kin with no chat open: what needs you today, above the chat list on a phone. For a teammate

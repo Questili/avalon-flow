@@ -16,7 +16,6 @@ import {
   kinWorkAssignees,
   kinWorkDraftCheck,
   kinWorkDraftFor,
-  kinWorkDraftHolder,
   kinWorkDraftHint,
   kinWorkDraftWords,
   kinWorkTitleCount,
@@ -31,12 +30,7 @@ import {
   kinPeoplePicker,
   kinPeoplePickerLikely,
 } from "@t3tools/client-runtime/kin/kinWorkList";
-import {
-  KIN_TASK_WITH,
-  kinTaskWith,
-  kinTaskWithChoices,
-  kinTaskWithout,
-} from "@t3tools/client-runtime/kin/kinTaskRecord";
+import { KIN_TASK_WITH, kinTaskWithout } from "@t3tools/client-runtime/kin/kinTaskRecord";
 import {
   KIN_CLIENTS,
   KIN_SHORT_FORMS,
@@ -199,28 +193,65 @@ function KinWorkNewForm(props: KinWorkTarget & { readonly start: KinWorkDraft })
   const everyone = [...assignees.people, ...assignees.leads];
   const ownerKey =
     draft.owner === null ? (assignees.people[0]?.key ?? null) : kinWorkPrincipalKey(draft.owner);
+  const alsoOn = draft.alsoOn ?? [];
+  const selectedKeys = [
+    ...(ownerKey === null ? [] : [ownerKey]),
+    ...alsoOn.map(kinWorkPrincipalKey).filter((key) => key !== ownerKey),
+  ];
+  const selectedSet = new Set(selectedKeys);
+  const assigneesFull = alsoOn.length >= KIN_WORK_ALSO_ON_MAX;
   const checked = kinWorkDraftCheck(draft);
   const hint = kinWorkDraftHint(draft, names);
-  // Five likely people, and whoever is picked if they aren't one; the rest behind "Someone else…".
+  // Five likely people, plus anyone picked outside them; the rest behind "Someone else…".
   const [someoneElse, setSomeoneElse] = useState(false);
   const likely = kinPeoplePickerLikely(
     kinPeoplePicker({ choices: assignees, me: names.me, agentLine: null, query: "" }),
     5,
   );
-  const pickedRow = everyone.find((to) => to.key === ownerKey);
-  const chips =
-    pickedRow === undefined || likely.some((to) => to.key === pickedRow.key)
-      ? likely
-      : [...likely, pickedRow];
+  const extraPicked = selectedKeys
+    .filter((key) => !likely.some((to) => to.key === key))
+    .map((key) => everyone.find((to) => to.key === key))
+    .filter((to): to is KinWorkAssignee => to !== undefined);
+  const chips = [...likely, ...extraPicked];
+  const toggleAssignee = (to: KinWorkAssignee) => {
+    setDraft((held) => {
+      const heldOwnerKey =
+        held.owner === null ? (assignees.people[0]?.key ?? null) : kinWorkPrincipalKey(held.owner);
+      const heldAlsoOn = held.alsoOn ?? [];
+      if (to.key === heldOwnerKey) {
+        if (heldAlsoOn.length === 0) return held;
+        const [nextOwner, ...rest] = heldAlsoOn;
+        if (nextOwner === undefined) return held;
+        const nextIsMe =
+          names.me !== null && nextOwner._tag === "person" && nextOwner.personId === names.me;
+        return {
+          ...held,
+          owner: nextIsMe ? null : nextOwner,
+          alsoOn: rest,
+        };
+      }
+      if (heldAlsoOn.some((who) => kinWorkPrincipalKey(who) === to.key)) {
+        return {
+          ...held,
+          alsoOn: kinTaskWithout({ alsoOn: heldAlsoOn }, to.principal),
+        };
+      }
+      if (heldAlsoOn.length >= KIN_WORK_ALSO_ON_MAX) return held;
+      return {
+        ...held,
+        alsoOn: [...heldAlsoOn, to.principal],
+      };
+    });
+  };
 
   const fold = kinShortFormFold("task", {
     absent: [
+      "with",
       ...when(draft.due === null, "repeat" as const),
       ...when(!hostClients || !offersClient, "client" as const),
       ...when(!hostClients || !offersProject, "project" as const),
     ],
     held: [
-      ...when((props.start.alsoOn ?? []).length > 0, "with" as const),
       ...when(props.start.party !== null, "client" as const),
       ...when(props.start.project !== null, "project" as const),
     ],
@@ -309,19 +340,21 @@ function KinWorkNewForm(props: KinWorkTarget & { readonly start: KinWorkDraft })
               {KIN_WORK_NEW_COPY.ownerLabel}
             </Text>
             <View className="flex-row flex-wrap gap-2">
-              {chips.map((to) => (
-                <Chip
-                  wrap={grows}
-                  key={to.key}
-                  leading={<KinAvatar avatar={to.avatar} size="mini" />}
-                  label={to.name}
-                  selected={to.key === ownerKey}
-                  disabled={saving}
-                  onPress={() =>
-                    setDraft((held) => kinWorkDraftHolder(held, to.principal, names.me))
-                  }
-                />
-              ))}
+              {chips.map((to) => {
+                const picked = selectedSet.has(to.key);
+                return (
+                  <Chip
+                    wrap={grows}
+                    key={to.key}
+                    leading={<KinAvatar avatar={to.avatar} size="mini" />}
+                    label={to.invited ? `${to.name}, invited` : to.name}
+                    selected={picked}
+                    {...(picked ? { trailingIcon: "checkmark" as const } : {})}
+                    disabled={saving || to.invited === true || (assigneesFull && !picked)}
+                    onPress={() => toggleAssignee(to)}
+                  />
+                );
+              })}
               <Chip
                 wrap={grows}
                 icon={someoneElse ? "chevron.up" : "magnifyingglass"}
@@ -332,17 +365,21 @@ function KinWorkNewForm(props: KinWorkTarget & { readonly start: KinWorkDraft })
             </View>
             {!someoneElse ? null : (
               <KinPeoplePicker
+                several
                 choices={assignees}
                 me={names.me}
                 agentLine={KIN_PEOPLE_PICKER.agentStarts}
-                picked={ownerKey === null ? [] : [ownerKey]}
+                picked={selectedKeys}
+                full={assigneesFull}
                 disabled={saving}
-                onPress={(to) => {
-                  setDraft((held) => kinWorkDraftHolder(held, to.principal, names.me));
-                  setSomeoneElse(false);
-                }}
+                onPress={toggleAssignee}
               />
             )}
+            {assigneesFull ? (
+              <Text textRole="footnote" className="px-2 text-foreground-muted">
+                {KIN_TASK_WITH.full}
+              </Text>
+            ) : null}
             {hint === null ? null : (
               <Text textRole="footnote" className="px-2 text-foreground-muted">
                 {hint}
@@ -351,18 +388,7 @@ function KinWorkNewForm(props: KinWorkTarget & { readonly start: KinWorkDraft })
           </View>
         );
       case "with":
-        return (
-          <KinWorkNewWith
-            key={name}
-            draft={draft}
-            choices={kinTaskWithChoices(assignees, {
-              owner: everyone.find((to) => to.key === ownerKey)?.principal ?? draft.owner,
-            })}
-            names={names}
-            disabled={saving}
-            onChange={setDraft}
-          />
-        );
+        return null;
       case "due":
         return (
           <ListSection key={name}>
@@ -549,79 +575,6 @@ function KinWorkNewForm(props: KinWorkTarget & { readonly start: KinWorkDraft })
           )}
         </KinScrollView>
       </ScreenContent>
-    </View>
-  );
-}
-
-/** "+ With" under who has it: who else is on the new task, picked from the holder's own list. */
-function KinWorkNewWith(props: {
-  readonly draft: KinWorkDraft;
-  readonly choices: ReturnType<typeof kinTaskWithChoices>;
-  readonly names: Parameters<typeof kinTaskWith>[0]["names"];
-  readonly disabled: boolean;
-  readonly onChange: (draft: KinWorkDraft) => void;
-}) {
-  const { draft, choices } = props;
-  const grows = useKinTextGrows();
-  const [open, setOpen] = useState(false);
-  const alsoOn = draft.alsoOn ?? [];
-  const shown = kinTaskWith({ item: { alsoOn }, names: props.names, edit: true, change: true });
-  const full = alsoOn.length >= KIN_WORK_ALSO_ON_MAX;
-  const take = (row: KinWorkAssignee, on: boolean) =>
-    props.onChange({
-      ...draft,
-      alsoOn: on ? kinTaskWithout({ alsoOn }, row.principal) : [...alsoOn, row.principal],
-    });
-  return (
-    <View className="gap-2">
-      <View className="flex-row flex-wrap gap-2">
-        {open
-          ? null
-          : shown.people.map((who) => (
-              <Chip
-                wrap={grows}
-                key={who.key}
-                leading={<KinAvatar avatar={who.avatar} size="mini" />}
-                label={who.name}
-                selected
-                trailingIcon="xmark"
-                accessibilityLabel={KIN_TASK_WITH.remove(who.name)}
-                disabled={props.disabled}
-                onPress={() =>
-                  props.onChange({ ...draft, alsoOn: kinTaskWithout({ alsoOn }, who.principal) })
-                }
-              />
-            ))}
-        <Chip
-          icon={open ? "chevron.up" : "plus"}
-          label={KIN_TASK_WITH.label}
-          disabled={props.disabled}
-          onPress={() => setOpen(!open)}
-        />
-      </View>
-      {open ? (
-        <View className="flex-row flex-wrap gap-2">
-          {[...choices.people, ...choices.leads].map((row) => {
-            const on = alsoOn.some((who) => kinWorkPrincipalKey(who) === row.key);
-            return (
-              <Chip
-                wrap={grows}
-                key={row.key}
-                leading={<KinAvatar avatar={row.avatar} size="mini" />}
-                label={row.invited ? `${row.name}, invited` : row.name}
-                selected={on}
-                disabled={props.disabled || row.invited === true || (full && !on)}
-                onPress={() => take(row, on)}
-              />
-            );
-          })}
-        </View>
-      ) : null}
-      {open && full ? (
-        <Text textRole="footnote" className="px-2 text-foreground-muted">
-          {KIN_TASK_WITH.full}
-        </Text>
-      ) : null}
     </View>
   );
 }

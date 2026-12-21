@@ -25,7 +25,9 @@ import {
   KIN_SEARCH,
   KIN_SEARCH_INITIAL,
   KIN_SEARCH_LIMIT,
+  kinSearchCategoryGroups,
   kinSearchFull,
+  kinSearchHint,
   kinSearchMessageRow,
   KIN_DOCS,
   kinDocChangeItem,
@@ -934,5 +936,41 @@ describe("createKinSearch", () => {
     expect(versionView.afterReading).toBe(source);
     expect(versionView.accessibilityLabel).toContain(`Saved after reading: ${source}`);
     expect(kinDocVersionView(version(), 1, names, now).afterReading).toBeNull();
+  });
+
+  it("groups search hits by category and drops technical ID examples from the empty hint", () => {
+    const hint = kinSearchHint({ all: true, money: true }, null, true);
+    expect(hint.detail).not.toContain("W-12");
+    const hit = (key: string, kind: "work" | "clients" | "docs" | "invoices") =>
+      kinSearchHit({
+        recordId: KinRecordId.make(key),
+        key,
+        kind,
+        title: key,
+        snippet: "",
+        sensitive: false,
+        closed: false,
+        updatedAt: version().at,
+      });
+    const groups = kinSearchCategoryGroups(
+      [hit("W-1", "work"), hit("D-1", "docs"), hit("C-1", "clients"), hit("I-1", "invoices")],
+      [
+        kinSearchMessageRow({
+          chatId: KinChatId.make("c1"),
+          messageId: KinMessageId.make("m1"),
+          chat: "Ops",
+          author: "Zoya",
+          at: version().at,
+          excerpt: "hello",
+        }),
+      ],
+    );
+    expect(groups.map((group) => [group.id, group.label, group.count])).toEqual([
+      ["tasks", "Tasks", 1],
+      ["people", "People & Clients", 1],
+      ["files", "Files & Docs", 1],
+      ["money", "Money", 1],
+      ["messages", "Messages", 1],
+    ]);
   });
 });

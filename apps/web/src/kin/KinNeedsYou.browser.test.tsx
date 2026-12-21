@@ -286,7 +286,8 @@ import "~/index.css";
 import { act, render } from "../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { KinNeedsYou } from "./KinNeedsYou";
-import { KinToday } from "./KinToday";
+import { KinToday, KinTodayDueSection, useKinTodayDue } from "./KinToday";
+import { KinWaitingBody } from "./KinWaitingPage";
 import { useKinMyDueTasks } from "./useKinPlaces";
 
 const env = EnvironmentId.make("env-ambermill");
@@ -785,5 +786,88 @@ describe("The opening screen when Work can't be read", () => {
     await expect.element(page.getByText(/^Couldn't load what needs attention\./)).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
     expect(fixture.accessRetries).toBe(1);
+  });
+});
+
+function Landing() {
+  const due = useKinTodayDue({ environmentId: env, orgId: org });
+  const hasDue = due.tasks.length > 0;
+  return (
+    <div className="flex h-[800px] flex-col overflow-y-auto">
+      <KinWaitingBody
+        environmentId={env}
+        orgId={org}
+        showHeading
+        hideEmptyOnNarrow
+        emptyDescription="Nothing waiting on you right now. Pick a chat or Space from the sidebar."
+        hasBelowItems={hasDue}
+        below={
+          hasDue ? (
+            <KinTodayDueSection
+              environmentId={env}
+              orgId={org}
+              tasks={due.tasks}
+              names={due.names}
+            />
+          ) : null
+        }
+      />
+    </div>
+  );
+}
+
+describe("The /kin landing view", () => {
+  it("shows Waiting on you directly and Due today tasks below when present", async () => {
+    setup();
+    fixture.dueAnswers = [AsyncResult.success({ records: [dueToday], total: 1 })];
+    work.set({ _tag: "ready", stale: false, live: { seq: 1, lists: {}, unlisted: 0, unnamed: 0 } });
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <Landing />
+      </AppAtomRegistryProvider>,
+      { router: "/kin" },
+    );
+    await expect.element(page.getByRole("heading", { name: /Waiting on you/ })).toBeVisible();
+    await expect.element(page.getByText(/Approve this post\?/)).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: /Due today/ })).toBeVisible();
+    await expect.element(page.getByText("Send the Ambermill brief")).toBeVisible();
+    await expect.element(page.getByText("All caught up")).not.toBeInTheDocument();
+  });
+
+  it("shows Due today instead of All caught up when only tasks are due", async () => {
+    setup({ waiting: [] });
+    fixture.dueAnswers = [AsyncResult.success({ records: [dueToday], total: 1 })];
+    work.set({ _tag: "ready", stale: false, live: { seq: 1, lists: {}, unlisted: 0, unnamed: 0 } });
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <Landing />
+      </AppAtomRegistryProvider>,
+      { router: "/kin" },
+    );
+    await expect.element(page.getByText("Send the Ambermill brief")).toBeVisible();
+    await expect.element(page.getByText("All caught up")).not.toBeInTheDocument();
+  });
+
+  it("shows a calm centered empty state on desktop when caught up, hidden on narrow screens", async () => {
+    setup({ waiting: [] });
+    fixture.dueAnswers = [AsyncResult.success({ records: [], total: 0 })];
+    work.set({ _tag: "ready", stale: false, live: { seq: 1, lists: {}, unlisted: 0, unnamed: 0 } });
+    const { innerWidth, innerHeight } = window;
+    await using _viewport = { [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight) };
+    await page.viewport(1280, 800);
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <Landing />
+      </AppAtomRegistryProvider>,
+      { router: "/kin" },
+    );
+    await expect.element(page.getByText("All caught up")).toBeVisible();
+    await expect
+      .element(
+        page.getByText("Nothing waiting on you right now. Pick a chat or Space from the sidebar."),
+      )
+      .toBeVisible();
+    await page.viewport(390, 844);
+    await expect.element(page.getByText("All caught up")).not.toBeVisible();
   });
 });

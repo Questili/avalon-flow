@@ -39,16 +39,15 @@ import { kinClient, refreshKinAgents } from "./state/kinClient";
 const ROW = "border-t border-border-subtle";
 
 /**
- * One agent as owner-level people see it, in three tiers: Pause and the viewer's mute on top, what
- * it is for and their instructions in the middle, and everything rarer under one Advanced fold
- * (check-ins, what it reaches, playbooks, last changes, plus what the screen adds). Character,
- * model and effort are changed on the computer.
+ * One agent as owner-level people see it: notifications/pin on top, what it is for, instructions,
+ * check-ins, what it reaches and playbooks in the main view, and Pause plus rarer controls under
+ * Advanced. Character, model and effort are changed on the computer.
  */
 export function KinAgentSections(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly lead: KinLeadProfile;
-  /** The viewer's mute and pin for its chat, beside Pause. */
+  /** The viewer's mute and pin for its chat. */
   readonly top?: ReactNode;
   /** What it is for and the viewer's instructions. */
   readonly middle?: ReactNode;
@@ -73,11 +72,9 @@ export function KinAgentSections(props: {
   const checkIns =
     heldCheckIns?.checkIns.filter((checkIn) => checkIn.agentId === lead.agentId) ?? null;
   const folds = page === null ? [] : kinAgentPageFolds(page, checkIns?.length ?? null);
+  const advancedSummary = [KIN_AGENT_PAGE.pause, ...folds.map((fold) => fold.title)].join(", ");
   return (
     <>
-      {page === null ? null : (
-        <Pause environmentId={environmentId} orgId={orgId} page={page} onChanged={changed} />
-      )}
       {props.top}
       {page === null && AsyncResult.isFailure(result) ? (
         <KinLoadFailed
@@ -88,46 +85,47 @@ export function KinAgentSections(props: {
         />
       ) : null}
       {props.middle}
-      <KinPageFold
-        title={gt`Advanced`}
-        summary={folds.map((fold) => fold.title).join(", ") || null}
-      >
-        {page === null ? (
-          AsyncResult.isFailure(result) ? null : (
-            <View
-              className="items-center py-8"
-              accessible
-              accessibilityRole="progressbar"
-              accessibilityLabel="Loading this agent"
-            >
-              <AppActivityIndicator />
-            </View>
-          )
-        ) : (
-          folds.map((fold) => (
-            <KinFoldSection key={fold.id} title={fold.title} summary={fold.summary}>
-              {fold.id === "checkIns" ? (
-                <CheckIns
-                  environmentId={environmentId}
-                  orgId={orgId}
-                  page={page}
-                  checkIns={checkIns ?? []}
-                />
-              ) : fold.id === "reach" ? (
-                <Reach page={page} />
-              ) : fold.id === "playbooks" ? (
-                <Playbooks environmentId={environmentId} orgId={orgId} page={page} />
-              ) : page.changed === undefined ? null : (
-                <KinAgentChanged
-                  environmentId={environmentId}
-                  orgId={orgId}
-                  agentId={lead.agentId}
-                  changed={page.changed}
-                  onChanged={changed}
-                />
-              )}
-            </KinFoldSection>
-          ))
+      {page === null ? (
+        AsyncResult.isFailure(result) ? null : (
+          <View
+            className="items-center py-8"
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel="Loading this agent"
+          >
+            <AppActivityIndicator />
+          </View>
+        )
+      ) : (
+        <>
+          <CheckIns
+            environmentId={environmentId}
+            orgId={orgId}
+            page={page}
+            checkIns={checkIns ?? []}
+          />
+          <Reach page={page} />
+          <Playbooks environmentId={environmentId} orgId={orgId} page={page} />
+        </>
+      )}
+      <KinPageFold title={gt`Advanced`} summary={advancedSummary}>
+        {page === null ? null : (
+          <>
+            <Pause environmentId={environmentId} orgId={orgId} page={page} onChanged={changed} />
+            {folds.map((fold) =>
+              fold.id === "changed" && page.changed !== undefined ? (
+                <KinFoldSection key={fold.id} title={fold.title} summary={fold.summary}>
+                  <KinAgentChanged
+                    environmentId={environmentId}
+                    orgId={orgId}
+                    agentId={lead.agentId}
+                    changed={page.changed}
+                    onChanged={changed}
+                  />
+                </KinFoldSection>
+              ) : null,
+            )}
+          </>
         )}
         {props.advanced}
         <Text textRole="footnote" className="px-4 text-foreground-muted">
@@ -143,19 +141,9 @@ export function KinAgentSections(props: {
   );
 }
 
-function Note(props: { readonly text: string }) {
-  return (
-    <View className={`${ROW} px-4 py-3`}>
-      <Text textRole="footnote" className="text-foreground-muted">
-        {props.text}
-      </Text>
-    </View>
-  );
-}
-
 function Empty(props: { readonly text: string }) {
   return (
-    <View className={`${ROW} px-4 py-3`}>
+    <View className="px-4 py-3">
       <Text textRole="body" className="text-foreground-muted">
         {props.text}
       </Text>
@@ -172,12 +160,12 @@ function CheckIns(props: {
   const { environmentId, orgId, page } = props;
   const navigation = useNavigation();
   return (
-    <>
+    <ListSection title={KIN_AGENT_PAGE.checkIns} footer={kinAgentQuietLine(page.quietHours)}>
       {props.checkIns.length === 0 ? (
         <Empty text={KIN_AGENT_PAGE.checkInsNone} />
       ) : (
-        props.checkIns.map((checkIn) => (
-          <View key={checkIn.scheduleId} className={ROW}>
+        props.checkIns.map((checkIn, index) => (
+          <View key={checkIn.scheduleId} className={index > 0 ? ROW : undefined}>
             <ListRow
               label={`${checkIn.title}${checkIn.on ? "" : " (off)"}`}
               description={kinCheckInLine(checkIn).replace(` · ${checkIn.agentName}`, "")}
@@ -192,22 +180,21 @@ function CheckIns(props: {
           </View>
         ))
       )}
-      <Note text={kinAgentQuietLine(page.quietHours)} />
-    </>
+    </ListSection>
   );
 }
 
 function Reach(props: { readonly page: KinAgentPage }) {
   const { page } = props;
   return (
-    <>
+    <ListSection title={KIN_AGENT_PAGE.reach} footer={KIN_AGENT_PAGE.reachDetail}>
       {page.connections.length === 0 ? (
         <Empty text={KIN_AGENT_PAGE.reachNone} />
       ) : (
         page.connections.map((connection, index) => (
           // Labels can repeat and carry no id here; the host's order is stable.
           // oxlint-disable-next-line react/no-array-index-key
-          <View key={index} className={ROW}>
+          <View key={index} className={index > 0 ? ROW : undefined}>
             <ListRowLayout
               label={connection.label}
               description={
@@ -220,8 +207,7 @@ function Reach(props: { readonly page: KinAgentPage }) {
           </View>
         ))
       )}
-      <Note text={KIN_AGENT_PAGE.reachDetail} />
-    </>
+    </ListSection>
   );
 }
 
@@ -233,12 +219,12 @@ function Playbooks(props: {
   const { environmentId, orgId, page } = props;
   const navigation = useNavigation();
   return (
-    <>
+    <ListSection title={KIN_AGENT_PAGE.playbooks} footer={KIN_AGENT_PAGE.playbooksDetail}>
       {page.playbooks.length === 0 ? (
         <Empty text={KIN_AGENT_PAGE.playbooksNone} />
       ) : (
-        page.playbooks.map((playbook) => (
-          <View key={playbook.key} className={ROW}>
+        page.playbooks.map((playbook, index) => (
+          <View key={playbook.key} className={index > 0 ? ROW : undefined}>
             <ListRow
               label={playbook.title}
               onPress={() =>
@@ -248,8 +234,7 @@ function Playbooks(props: {
           </View>
         ))
       )}
-      <Note text={KIN_AGENT_PAGE.playbooksDetail} />
-    </>
+    </ListSection>
   );
 }
 

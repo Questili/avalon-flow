@@ -5,6 +5,7 @@ import {
   type KinLeadsListResult,
   type KinPersonId,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 
 import { KIN_CHECK_CONNECTION, kinFailureText } from "./kinAnswers.ts";
 import { KIN_PERSON_GONE_LINE, kinLeadOwnerSeesLine } from "./kinLeadPresentation.ts";
@@ -22,10 +23,56 @@ export const KIN_PEOPLE_CHAT = {
   agents: "Agents",
   noOne: "Nobody else is on the team yet.",
   noOneDetail: "An owner adds teammates from Settings.",
+  noAgents: msg("No agents to message yet."),
+  noAgentsDetail: msg("An owner adds agents from Settings."),
+  searchPeople: msg("Search people"),
+  searchAgents: msg("Search agents"),
+  noMatch: msg("No matches found"),
+  tryDifferentName: msg("Try a different name."),
+  showMore: (remaining: number) => msg`Show more (${{ remaining }})`,
   loadFailed: KIN_CHECK_CONNECTION,
   /** At the chat's top, beside the other person's name: the host's rule, not a promise of ours. */
   privacy: "Only you two can read this.",
 };
+
+export const KIN_PEOPLE_PICKER_PAGE_SIZE = 25;
+
+export type KinPeoplePickerTab = "people" | "agents";
+
+/** Picks People when teammates exist, else Agents when only agents exist. */
+export function kinDefaultPeoplePickerTab(
+  peopleCount: number,
+  agentsCount: number,
+): KinPeoplePickerTab {
+  return peopleCount === 0 && agentsCount > 0 ? "agents" : "people";
+}
+
+/** Filters teammates by display name or optional handle. */
+export function kinFilterPeople<
+  P extends { readonly displayName: string; readonly handle?: string | null | undefined },
+>(people: ReadonlyArray<P>, query: string): ReadonlyArray<P> {
+  const words = query.trim().toLocaleLowerCase();
+  if (words === "") return people;
+  return people.filter(
+    (person) =>
+      person.displayName.toLocaleLowerCase().includes(words) ||
+      (person.handle != null && person.handle.toLocaleLowerCase().includes(words)),
+  );
+}
+
+/** Filters agents by name or intro text. */
+export function kinFilterAgents<A extends Pick<KinNewChatAgent, "name" | "intro">>(
+  agents: ReadonlyArray<A>,
+  query: string,
+): ReadonlyArray<A> {
+  const words = query.trim().toLocaleLowerCase();
+  if (words === "") return agents;
+  return agents.filter(
+    (agent) =>
+      agent.name.toLocaleLowerCase().includes(words) ||
+      (agent.intro !== null && agent.intro.toLocaleLowerCase().includes(words)),
+  );
+}
 
 /** Why a teammate's chat didn't open, in Kin's words for each kind of failure. */
 export const kinPeopleChatProblem = (error: unknown) =>

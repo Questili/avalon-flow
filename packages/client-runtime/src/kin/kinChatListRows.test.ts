@@ -12,6 +12,7 @@ import {
   kinChatListRowMarksUnread,
   kinChatListRowPinnable,
   kinChatListRows,
+  kinChatListRowsByRecency,
   kinChatsKeptUp,
   kinChatsSettleAfterHours,
   kinRoomLine,
@@ -779,5 +780,32 @@ describe("kinChatDraftLine", () => {
     { name: "nothing after a send or deletion", text: " \n ", files: [], line: null },
   ])("shows $name", ({ text, files, line }) => {
     expect(kinChatDraftLine({ text, attachments: files.map((type) => ({ type })) })).toBe(line);
+  });
+});
+
+describe("kinChatListRowsByRecency", () => {
+  it("keeps fixed and pinned chats first, then orders the rest strictly by latest activity", () => {
+    const makeRow = (id: string, at: string, pinnedAt: string | null = null, needsYou = false) =>
+      ({
+        chat: { chatId: KinChatId.make(id), createdAt: at, lastMessageAt: at },
+        pinnedAt,
+        retired: false,
+        needsYou,
+      }) as unknown as Parameters<typeof kinChatListRowsByRecency>[0][number];
+    const fixed = new Set([KinChatId.make("chief")]);
+    const rows = [
+      makeRow("chief", "2026-11-20T08:00:00.000Z"),
+      makeRow("pinned", "2026-11-20T07:00:00.000Z", "2026-11-20T07:05:00.000Z"),
+      makeRow("older-waiting", "2026-11-20T09:00:00.000Z", null, true),
+      makeRow("newest-plain", "2026-11-20T11:00:00.000Z", null, false),
+      makeRow("middle-plain", "2026-11-20T10:00:00.000Z", null, false),
+    ];
+    expect(kinChatListRowsByRecency(rows, fixed).map((one) => one.chat.chatId)).toEqual([
+      "chief",
+      "pinned",
+      "newest-plain",
+      "middle-plain",
+      "older-waiting",
+    ]);
   });
 });

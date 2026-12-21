@@ -440,17 +440,15 @@ describe("Money's home", () => {
     expect(page.getByText("Estimate").elements()).toHaveLength(0);
     for (const gone of [KIN_BANK.upload, "Why?", "Exchange rates", "Owed to us", "Overdue"])
       expect(page.getByRole("button", { name: gone, exact: true }).elements()).toHaveLength(0);
-    // Overdue sits inside what clients owe, ahead of the bank in reading and keyboard order.
+    // In the bank sits ahead of what clients owe in reading and keyboard order.
     expect(
-      page
-        .getByRole("button", { name: /^Clients owe you/ })
+      bank()
         .element()
-        .compareDocumentPosition(bank().element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+        .compareDocumentPosition(page.getByRole("button", { name: /^Clients owe you/ }).element()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     await expect
-      .element(
-        page.getByRole("button", { name: /^Clients owe you 6 invoices\s·\s₹60,000\soverdue/ }),
-      )
+      .element(page.getByRole("button", { name: /^Clients owe you 6 invoices\s+₹60,000\soverdue/ }))
       .toBeVisible();
     await userEvent.click(page.getByRole("button", { name: /^In the bank\. ₹4,82,310\.50/ }));
     expect(host.opened.at(-1)).toEqual({ place: "money", next: { money: "bank" } });

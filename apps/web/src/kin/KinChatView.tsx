@@ -176,7 +176,6 @@ import {
   type KinQuoted,
 } from "./KinMessageRows";
 import { KinComposerContextStrip } from "./KinComposerContextStrip";
-import { KinApprovalDock } from "./KinApprovalDock";
 import { KinWorkTrail } from "./KinWorkTrail";
 import { useKinPresenceNow, useNowMinuteMs } from "./useKinClock";
 import { KinStandInLine } from "./KinStandInLine";
@@ -205,7 +204,6 @@ import {
 } from "@t3tools/client-runtime/kin/react/useKinChatSession";
 import { makeKinChatFeedStateHooks } from "@t3tools/client-runtime/kin/react/useKinChatFeedState";
 import { useKinChatStops } from "@t3tools/client-runtime/kin/react/useKinChatStops";
-import { useKinChatDocks } from "@t3tools/client-runtime/kin/react/useKinChatDocks";
 import { makeKinChatReactionHooks } from "@t3tools/client-runtime/kin/react/useKinChatReactions";
 import {
   useKinChatWorkTrail,
@@ -703,7 +701,7 @@ function KinChatFeed(props: {
     connected,
     viewer: props.viewer,
     members,
-    direct: session.direct,
+    direct: session.direct !== false,
     landOn: props.landOn,
     ownsLead: screen.ownedAgentId !== null,
     agentName: screen.agentName,
@@ -767,7 +765,7 @@ function KinChatFeed(props: {
   const stops = useKinChatStops({
     stopLead: session.stopLead,
     stopAll: session.stopAll,
-    direct: session.direct,
+    direct: session.direct !== false,
     holdWaiting: waiting.stopped,
   });
   const seenMembers = kinSeenByMembers(groupMembers, session.handles);
@@ -795,13 +793,6 @@ function KinChatFeed(props: {
     now: trailNow,
   };
   const trail = useKinChatWorkTrail({ ...working, mayStop: session.mayStop, stops: stops.stops });
-  const docks = useKinChatDocks({
-    widgets: live.widgets,
-    messages: live.messages,
-    viewerPersonId: props.viewer.personId,
-    nowMs,
-    resolve: lineWords,
-  });
   const opens = new Map(kinChatWorkingItems(working).map((item) => [item.key, item.open]));
 
   const rail = useKinChatRail(rows, listRef, () =>
@@ -1074,7 +1065,7 @@ function KinChatFeed(props: {
             />
             {inPlace.kind === "card" ? (
               <div className="mx-auto w-full max-w-4xl px-4 pb-1">
-                <div className="min-w-0 w-full max-w-[85%]">
+                <div className="min-w-0 w-full">
                   <KinAskInPlaceCard
                     askId={inPlace.askId}
                     ended={item.message.askRef?.ended?.ending ?? null}
@@ -1097,6 +1088,7 @@ function KinChatFeed(props: {
             environmentId={environmentId}
             orgId={props.orgId}
             previewKey={previewKey}
+            direct={session.direct}
           />
         );
       case "pending":
@@ -1132,7 +1124,7 @@ function KinChatFeed(props: {
             row={item}
             environmentId={environmentId}
             orgId={props.orgId}
-            direct={session.direct === true}
+            direct={session.direct}
             draftTextAtom={session.quiet.draftText(item.draft.draftId)}
           />
         );
@@ -1303,9 +1295,9 @@ function KinChatFeed(props: {
                   paused === null ? presence : presence.filter((line) => line.state !== "paused")
                 }
                 held={session.held}
-                direct={session.direct === true}
+                direct={session.direct !== false}
                 messages={live.messages}
-                showName={session.direct !== true}
+                showName={session.direct === false}
                 stops={stops.stops}
                 agentNames={props.viewer.agentNames}
               />
@@ -1383,16 +1375,6 @@ function KinChatFeed(props: {
                 />
               </ComposerSurface.Shell>
             ) : null}
-            {docks.item === null ? null : (
-              <ComposerSurface.Shell className="pb-2">
-                <KinApprovalDock
-                  docks={docks}
-                  environmentId={environmentId}
-                  viewerPersonId={props.viewer.personId}
-                  direct={session.direct}
-                />
-              </ComposerSurface.Shell>
-            )}
             <KinComposer
               handle={composerHandle}
               waiting={waiting}

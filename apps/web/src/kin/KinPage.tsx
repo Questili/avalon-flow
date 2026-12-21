@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Outlet, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { KIN_HOST_STATUS_COPY } from "@t3tools/client-runtime/kin/kinHostStatus";
 import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
 import { KinComputerAttention, KinSettingsIcon } from "./KinSettingsIcon";
@@ -26,13 +26,15 @@ import { KinFilePreviewHost } from "./KinFilePreview";
 import { kinPeoplePickAtom } from "./kinPeoplePickerState";
 import { KinProfileSheetGate } from "./KinProfileSheetGate";
 import { KinAlertNotice, KinMessageAlerts } from "./KinNotifications";
-import { KinToday } from "./KinToday";
+import { KinTodayDueSection, useKinTodayDue } from "./KinToday";
 import { KinUpdatedLine } from "./KinUpdatedLine";
+import { KinWaitingBody } from "./KinWaitingPage";
 import { kinGroupFormAtom } from "./kinGroupForm";
 import { kinLeadFormAtom } from "./kinLeadForm";
 import { openKinSettings } from "./kinSettingsAddress";
 import { KIN_SETTINGS_TITLE, KinSettingsModalHost } from "./settings/KinSettingsModalFrame";
 import { useKinHost } from "./useKinHost";
+import type { KinWorkTarget } from "./useKinWork";
 import { kinWaitingWatcher } from "./kinWaitingWatcher";
 
 const KinAgentPageHost = kinLazy(() =>
@@ -157,9 +159,35 @@ const noChat = (
 
 const wideOnlyNoChat = <div className="contents max-md:hidden">{noChat}</div>;
 
+function KinHomeLanding(props: KinWorkTarget) {
+  const gt = useGT();
+  const due = useKinTodayDue(props);
+  const hasDue = due.tasks.length > 0;
+  return (
+    <KinWaitingBody
+      {...props}
+      showHeading
+      hideEmptyOnNarrow
+      emptyDescription={gt`Nothing waiting on you right now. Pick a chat or Space from the sidebar.`}
+      hasBelowItems={hasDue}
+      below={
+        hasDue ? (
+          <KinTodayDueSection
+            environmentId={props.environmentId}
+            orgId={props.orgId}
+            tasks={due.tasks}
+            names={due.names}
+          />
+        ) : null
+      }
+    />
+  );
+}
+
 /**
- * Kin with no chat open: what needs you. A narrow window has no sidebar beside the page, so the
- * chat list follows it here; a wide one already shows the list in the sidebar.
+ * Kin with no chat open: Waiting on you directly, followed by Today's due tasks when present, or
+ * a calm centered empty state when caught up. A narrow window has no sidebar beside the page, so
+ * the chat list follows here; a wide one already shows the list in the sidebar.
  */
 export function KinNoChat() {
   const host = useKinHost();
@@ -169,7 +197,7 @@ export function KinNoChat() {
     <>
       <WorkspacePageHeader
         electron={hasDesktopWindowChrome}
-        // A wide window's Today sits on the space canvas under this bar.
+        // A wide window's landing sits on the space canvas under this bar.
         className="md:border-b md:border-border/70"
       >
         <WorkspaceBreadcrumb ariaLabel="Avalon Flow" className="md:hidden">
@@ -182,7 +210,7 @@ export function KinNoChat() {
           <KinNewLeadButton />
         </div>
       </WorkspacePageHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto md:flex">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {signedOut !== null ? (
           <div className="contents max-md:hidden">
             <KinLazy fallback={<KinLoadingLine />}>
@@ -198,11 +226,7 @@ export function KinNoChat() {
         ) : target === null ? (
           wideOnlyNoChat
         ) : (
-          <KinToday
-            environmentId={target.environmentId}
-            orgId={target.orgId}
-            fallback={wideOnlyNoChat}
-          />
+          <KinHomeLanding environmentId={target.environmentId} orgId={target.orgId} />
         )}
         <nav aria-label="Avalon Flow chats" className="px-2 pb-2 md:hidden">
           <KinChatList />

@@ -41,10 +41,10 @@ function RegisterActions({ kit, commands }: { kit: Kit; commands: KinRegisterCom
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex flex-wrap gap-2">
-        {commands.actions.map((action) => (
+        {commands.actions.map((action, index) => (
           <Button
             size="multiline"
-            variant="outline"
+            variant={index === 0 ? "default" : "secondary"}
             key={action.id}
             disabled={state.busy || state.saved}
             onClick={() =>

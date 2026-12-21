@@ -365,7 +365,12 @@ export function KinNeedsYou(
   // One frame from failure to rows, so focus Try again leaves there lands on the rows.
   return (
     <section className="flex flex-col gap-2">
-      <SpaceHeading className="flex-wrap px-1" title={pane.title} aside={action} />
+      <SpaceHeading
+        className="flex-wrap px-1"
+        title={pane.title}
+        {...(cut !== null && cut.total > 0 ? { count: cut.total } : {})}
+        aside={action}
+      />
       <KinReadProblem
         environmentId={props.environmentId}
         state={read === null ? problem.state : { _tag: "ready" }}

@@ -7,20 +7,36 @@ import type {
 
 /** How many entries the line names before "and N more". */
 const NAMED = 2;
+const TITLE_MAX = 40;
+
+const receiptLabel = (item: Pick<KinTurnChange, "key" | "title">) => {
+  const title = item.title.trim();
+  if (title === "") return item.key;
+  return title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1).trimEnd()}…` : title;
+};
 
 /**
- * The quiet line under an agent's reply: "Changed W-25, W-26 and 1 more", naming entries and
- * counting the changes about any other. Null when the turn changed nothing, or for a reply from an
- * older host, which has no receipt.
+ * The quiet line under an agent's reply: "Changed Draft the brochure and 1 more", naming entries by
+ * their human titles instead of raw internal keys. Null when the turn changed nothing, or for a
+ * reply from an older host, which has no receipt.
  */
 export const KIN_TURN_RECEIPT_LABEL = "What this reply changed";
 export const kinTurnReceiptOpen = (line: string) => `${line}. Show the changes`;
 
 export function kinTurnReceiptLine(turn: KinTurnChanges | undefined): string | null {
   if (turn === undefined || turn.count === 0) return null;
-  const named = [...new Set(turn.items.map((item) => item.key))].slice(0, NAMED);
-  const rest = turn.count - turn.items.filter((item) => named.includes(item.key)).length;
-  const list = named.join(rest === 0 ? " and " : ", ");
+  const seen = new Set<string>();
+  const namedKeys: Array<string> = [];
+  const namedLabels: Array<string> = [];
+  for (const item of turn.items) {
+    if (seen.has(item.key)) continue;
+    seen.add(item.key);
+    namedKeys.push(item.key);
+    namedLabels.push(receiptLabel(item));
+    if (namedKeys.length >= NAMED) break;
+  }
+  const rest = turn.count - turn.items.filter((item) => namedKeys.includes(item.key)).length;
+  const list = namedLabels.join(rest === 0 ? " and " : ", ");
   return rest === 0 ? `Changed ${list}` : `Changed ${list} and ${rest} more`;
 }
 

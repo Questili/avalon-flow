@@ -420,11 +420,16 @@ const RETRY_HINT = /\s*Send your message again[^.]*\.\s*$/;
 // The host's reason for a reply it withheld unexpectedly says nothing the owner can act on but Retry.
 const WITHHELD_UNEXPECTED =
   /'s reply couldn't be posted: (?:Kin|Avalon Flow) couldn't post it for a reason it didn't expect[\s\S]*$/;
+const UNRECOGNISED_FAILURE =
+  /(couldn't (?:start|reply)): something went wrong that (?:Kin|Avalon Flow) doesn't recognise\.?(?:\s*It won't try again on its own\.)?/i;
+
+/** Whether a persisted system notice is raw unrecognized diagnostic spam rather than an actionable message. */
+export const kinIsRawDiagnosticNoise = (body: string): boolean => UNRECOGNISED_FAILURE.test(body);
+
 const noticeText = (body: string, hasRetry: boolean) =>
-  (hasRetry ? body.replace(RETRY_HINT, "") : body).replace(
-    WITHHELD_UNEXPECTED,
-    "'s reply didn't arrive.",
-  );
+  (hasRetry ? body.replace(RETRY_HINT, "") : body)
+    .replace(WITHHELD_UNEXPECTED, "'s reply didn't arrive.")
+    .replace(UNRECOGNISED_FAILURE, "$1.");
 
 type MessageRow = Extract<KinFeedRow, { readonly type: "message" }>;
 

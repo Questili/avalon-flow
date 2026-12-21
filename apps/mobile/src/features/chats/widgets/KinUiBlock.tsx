@@ -14,9 +14,12 @@ import type {
   KinUiSubscribeInput,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import { use, useRef, useState, type ComponentRef } from "react";
+import { use, useId, useRef, useState, type ComponentRef } from "react";
 import { Pressable, ScrollView, View } from "react-native";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import { useResolveClassNames } from "uniwind";
 
+import { cn } from "../../../lib/cn";
 import { AppText as Text, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { Chip } from "../../../components/ui/Chip";
@@ -31,6 +34,8 @@ import { KinChart } from "./KinChart";
 type Figure = NonNullable<ReturnType<typeof useKinUiBlock>>;
 type Reply = ((text: string) => void) | undefined;
 const cell = (value: KinUiCell | undefined) => String(value ?? "–");
+export const kinUiTableColumnClass = (colIndex: number, columnCount: number) =>
+  colIndex === 0 && columnCount > 1 ? "min-w-0 flex-[2]" : "min-w-0 flex-1";
 
 export function KinUiBlock(props: {
   readonly environmentId: EnvironmentId;
@@ -41,7 +46,7 @@ export function KinUiBlock(props: {
   const m = useMessages();
   const view = useKinUiBlock(kinHookApp, props.environmentId, props.input);
   return (
-    <View className="w-full gap-3 rounded-[20px] border border-border bg-card-alt p-4">
+    <View className="w-full gap-3 rounded-[20px] bg-card-alt p-4">
       <Text accessibilityRole="header" textRole="headline" className="font-t3-bold">
         {props.figure.title}
       </Text>
@@ -192,6 +197,11 @@ function Rows({
   readonly node: Extract<KinUiNode, { kind: "table" | "spaceView" }>;
 }) {
   const m = useMessages();
+  const fadeId = useId();
+  const cardSurface = useResolveClassNames("bg-card-alt");
+  const fadeColor =
+    typeof cardSurface.backgroundColor === "string" ? cardSurface.backgroundColor : null;
+  const [scrollBox, setScrollBox] = useState({ shown: 0, content: 0, at: 0 });
   const data = view.projection.data.get(node.data);
   const columns = !data
     ? []
@@ -230,6 +240,73 @@ function Rows({
   };
   const sort = view.local.sorts[node.id];
   const layout = node.kind === "spaceView" ? node.layout : "table";
+  const scrolls = columns.length >= 3;
+  const canScrollRight =
+    scrolls &&
+    scrollBox.content > scrollBox.shown + 2 &&
+    scrollBox.at + scrollBox.shown < scrollBox.content - 2;
+  const tableContent = (
+    <View
+      className={scrolls ? "grow" : "w-full"}
+      style={scrolls ? { minWidth: columns.length * 124 - 12 + (selectable ? 120 : 0) } : undefined}
+    >
+      <View className="flex-row items-center gap-3">
+        {columns.map(({ field, label }, colIndex) => {
+          const active = sort?.field === field;
+          const colClass = kinUiTableColumnClass(colIndex, columns.length);
+          return node.kind === "table" && node.sortable ? (
+            <Pressable
+              key={field}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              className={cn("min-h-11 justify-center active:opacity-60", colClass)}
+              onPress={() => view.change({ kind: "sort", id: node.id, field })}
+            >
+              <Text textRole="footnote" className="font-t3-medium text-primary-text">
+                {label} {!active ? "↕" : sort.descending ? "↓" : "↑"}
+              </Text>
+            </Pressable>
+          ) : (
+            <Text
+              key={field}
+              textRole="footnote"
+              className={cn(colClass, "font-t3-medium text-foreground-muted")}
+            >
+              {label}
+            </Text>
+          );
+        })}
+        {selectable ? (
+          <View className={scrolls ? "min-w-24 shrink-0" : "min-w-20 shrink-0"} />
+        ) : null}
+      </View>
+      {rows.map((row, index) => (
+        <View
+          key={row.key ?? index}
+          className="min-h-11 flex-row items-center gap-3 border-t border-border-subtle py-2.5"
+        >
+          {columns.map(({ field }, colIndex) => (
+            <Text
+              key={field}
+              textRole="footnote"
+              className={cn(kinUiTableColumnClass(colIndex, columns.length), "tabular-nums")}
+            >
+              {cell(row.cells[data.columns.indexOf(field)])}
+            </Text>
+          ))}
+          {selectable ? (
+            <View
+              className={
+                scrolls ? "min-w-24 shrink-0 items-end pr-1" : "min-w-20 shrink-0 items-end"
+              }
+            >
+              {pick(row)}
+            </View>
+          ) : null}
+        </View>
+      ))}
+    </View>
+  );
   return (
     <View className="gap-2">
       {layout === "summary" ? (
@@ -254,54 +331,43 @@ function Rows({
             {pick(row)}
           </View>
         ))
-      ) : (
-        <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerClassName="grow">
-          <View
-            className="grow"
-            style={{ minWidth: columns.length * 124 - 12 + (selectable ? 108 : 0) }}
+      ) : scrolls ? (
+        <View className="relative">
+          <ScrollView
+            horizontal
+            nestedScrollEnabled
+            showsHorizontalScrollIndicator
+            keyboardShouldPersistTaps="handled"
+            contentContainerClassName="grow"
+            scrollEventThrottle={100}
+            onLayout={(event) => {
+              const shown = event.nativeEvent.layout.width;
+              setScrollBox((current) => ({ ...current, shown }));
+            }}
+            onContentSizeChange={(content) => setScrollBox((current) => ({ ...current, content }))}
+            onScroll={(event) => {
+              const at = event.nativeEvent.contentOffset.x;
+              setScrollBox((current) => ({ ...current, at }));
+            }}
           >
-            <View className="flex-row items-center gap-3">
-              {columns.map(({ field, label }) => {
-                const active = sort?.field === field;
-                return node.kind === "table" && node.sortable ? (
-                  <Pressable
-                    key={field}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    className="min-h-11 flex-1 justify-center active:opacity-60"
-                    onPress={() => view.change({ kind: "sort", id: node.id, field })}
-                  >
-                    <Text textRole="footnote" className="font-t3-medium text-primary-text">
-                      {label} {!active ? "↕" : sort.descending ? "↓" : "↑"}
-                    </Text>
-                  </Pressable>
-                ) : (
-                  <Text
-                    key={field}
-                    textRole="footnote"
-                    className="flex-1 font-t3-medium text-foreground-muted"
-                  >
-                    {label}
-                  </Text>
-                );
-              })}
-              {selectable ? <View className="w-24" /> : null}
+            {tableContent}
+          </ScrollView>
+          {canScrollRight && fadeColor !== null ? (
+            <View pointerEvents="none" className="absolute inset-y-0 right-0 w-6">
+              <Svg width="100%" height="100%">
+                <Defs>
+                  <LinearGradient id={fadeId} x1="0%" y1="0%" x2="100%" y2="0%">
+                    <Stop offset="0" stopColor={fadeColor} stopOpacity={0} />
+                    <Stop offset="1" stopColor={fadeColor} stopOpacity={1} />
+                  </LinearGradient>
+                </Defs>
+                <Rect width="100%" height="100%" fill={`url(#${fadeId})`} />
+              </Svg>
             </View>
-            {rows.map((row, index) => (
-              <View
-                key={row.key ?? index}
-                className="flex-row items-center gap-3 border-t border-border-subtle py-2"
-              >
-                {columns.map(({ field }) => (
-                  <Text key={field} textRole="footnote" className="flex-1 tabular-nums">
-                    {cell(row.cells[data.columns.indexOf(field)])}
-                  </Text>
-                ))}
-                {selectable ? <View className="w-24 items-end">{pick(row)}</View> : null}
-              </View>
-            ))}
-          </View>
-        </ScrollView>
+          ) : null}
+        </View>
+      ) : (
+        tableContent
       )}
       {rows.some((row) => row.key !== undefined) ? (
         <Text textRole="caption" className="text-foreground-muted">

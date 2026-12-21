@@ -230,7 +230,10 @@ export function KinTaskDiscussCard(
           <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         </span>
         {card.chatId === null ? (
-          <span className="text-sm text-muted-foreground">{startLine(card.others)}</span>
+          <span className="flex items-center gap-2 text-sm text-muted-foreground">
+            <MessageSquareIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            <span>{startLine(card.others)}</span>
+          </span>
         ) : last === null ? (
           <span className="text-sm text-muted-foreground">
             {messages(KIN_TASK_DISCUSS_COPY.noMessages)}

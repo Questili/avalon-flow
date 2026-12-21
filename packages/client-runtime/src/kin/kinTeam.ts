@@ -43,10 +43,6 @@ const kinTeamPrivacy = (kinOnly: boolean) =>
     ? "They see only what you let them, and none of your settings."
     : "They can't see your code or settings.";
 
-/** Under the list of teammates. */
-export const kinTeamFooter = (kinOnly: boolean) =>
-  `Teammates chat with you, your agents and the groups you add them to. ${kinTeamPrivacy(kinOnly)}`;
-
 export const KIN_TEAM_ADD_COPY = {
   linkDropped: (name: string) =>
     `The connection dropped before the link could be shown. Make a new link for ${name} from Team once you're back online.`,

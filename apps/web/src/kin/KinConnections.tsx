@@ -70,7 +70,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select";
+import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useAtomCommand } from "../state/use-atom-command";
+import { KinConnectionIcon, kinConnectionBrandKind } from "./KinConnectionIcon";
 import { KinConnectionPage } from "./KinConnectionPage";
 import { OwnerClientSetup, openSignInWindow, SignInWaiting } from "./KinConnectionSignIn";
 import { KinGitHubConnect, KinGitHubPage } from "./KinGitHubConnect";
@@ -129,6 +131,7 @@ type Open =
   /** Back on the list, so a search that landed on one mailbox's rules doesn't open it again. */
   | { readonly kind: "list" };
 type Adding = { readonly title: string; readonly offered: ReadonlyArray<KinConnectionService> };
+type ConnectionsTab = "company" | "personal";
 
 const isMailService = (service: KinConnectionService) =>
   service.service === "google" || service.service === "microsoft";
@@ -206,6 +209,13 @@ function ConnectionsBody(
             ? { kind: "bills" }
             : null,
   );
+  const isCompanySearch =
+    searched === "kin-mail-rules" ||
+    searched === "kin-bank-senders" ||
+    searched === "kin-bill-senders" ||
+    searched === "kin-connections";
+  const [tab, setTab] = useState<ConnectionsTab>("company");
+  const activeTab: ConnectionsTab = isCompanySearch ? "company" : tab;
   const [adding, setAdding] = useState<Adding | null>(null);
   const [allMail, setAllMail] = useState(false);
   const add = useAtomCommand(kinClient.connectionAdd, { reportFailure: false });
@@ -351,193 +361,238 @@ function ConnectionsBody(
       </KinSettingsSubpage>
     );
 
-  const openRow = (connection: KinConnection, title: string, detail: string | undefined) => (
-    <KinSettingsRow
-      key={connection.connectionId}
-      title={title}
-      detail={detail}
-      status={rowStatus(kinConnectionStatus(connection, m))}
-      openLabel={`${m(MAIL.open)}: ${title}`}
-      onOpen={() => setOpen({ kind: "connection", id: connection.connectionId })}
-    />
-  );
+  const openRow = (connection: KinConnection, title: string, detail: string | undefined) => {
+    const brand = kinConnectionBrandKind(connection.preset);
+    return (
+      <KinSettingsRow
+        key={connection.connectionId}
+        leading={brand === null ? undefined : <KinConnectionIcon service={brand} />}
+        title={title}
+        detail={detail}
+        status={rowStatus(kinConnectionStatus(connection, m))}
+        openLabel={`${m(MAIL.open)}: ${title}`}
+        onOpen={() => setOpen({ kind: "connection", id: connection.connectionId })}
+      />
+    );
+  };
   const firstStopped = stopped[0];
 
   return (
-    <KinSettingsPage purpose={m(COPY.purpose)}>
-      {props.staleSince === null ? null : (
-        <Alert>
-          <AlertTitle>{LIST.stale(formatKinTime(new Date(props.staleSince)), m)}</AlertTitle>
-          <AlertDescription>{m(LIST.staleDetail)}</AlertDescription>
-          <AlertAction>
-            <Button size="sm" variant="outline" onClick={reload}>
-              {m(KIN_RETRY)}
-            </Button>
-          </AlertAction>
-        </Alert>
-      )}
-      {firstStopped === undefined ? null : (
-        <section aria-label={m(LIST.attention)}>
-          <Alert variant="error">
-            <AlertTitle>
-              {stopped.length === 1
-                ? LIST.stopped(firstStopped.accountLabel ?? firstStopped.label, m)
-                : LIST.stoppedSeveral(stopped.length, m)}
-            </AlertTitle>
-            <AlertDescription>
-              {stopped.length === 1 ? m(LIST.stoppedDetail) : m(LIST.stoppedSeveralDetail)}
-            </AlertDescription>
-            {stopped.length === 1 ? (
-              <AlertAction>
-                <Button
-                  size="sm"
-                  disabled={stale}
-                  onClick={() =>
-                    setOpen({ kind: "connection", id: firstStopped.connectionId, signIn: true })
-                  }
-                >
-                  {m(COPY.signInAgain)}
-                </Button>
-              </AlertAction>
-            ) : null}
-          </Alert>
-        </section>
-      )}
-      <div className="flex flex-col gap-5">
-        <KinMyMailbox environmentId={environmentId} orgId={orgId} title={m(LIST.ownMail)} />
-        <KinPeopleMailboxes
-          environmentId={environmentId}
-          orgId={orgId}
-          mailboxes={view?.mailboxes ?? []}
-        />
-        <KinOwnConnections environmentId={environmentId} orgId={orgId} />
-        <KinTeammatesConnections
-          environmentId={environmentId}
-          orgId={orgId}
-          connections={view?.theirs ?? []}
-        />
-        <KinSettingsSection
-          title={m(LIST.companyMail)}
-          description={accounts.length === 0 ? undefined : m(LIST.companyMailDetail)}
-          searchId={searchableSetting("kin-connections").id}
-          action={
-            mailServices.length === 0 ? undefined : (
-              <Menu>
-                <MenuTrigger render={<Button size="xs" variant="outline" disabled={stale} />}>
-                  <PlusIcon />
-                  {m(LIST.addCompanyMail)}
-                </MenuTrigger>
-                <MenuPopup align="end">
-                  {mailServices.map((service) => (
-                    <MenuItem
-                      key={service.service}
-                      disabled={!service.available}
+    <>
+      <div className="sticky top-0 z-10 shrink-0 bg-background">
+        <div className="mx-auto w-full max-w-3xl overflow-x-auto px-4 pt-4 pb-2 sm:px-6">
+          <ToggleGroup
+            aria-label={m(COPY.title)}
+            value={[activeTab]}
+            onValueChange={(value) => {
+              const next = value[0];
+              if (next === "company" || next === "personal") setTab(next);
+            }}
+          >
+            <Toggle value="company">{gt`Company`}</Toggle>
+            <Toggle value="personal">{gt`Personal`}</Toggle>
+          </ToggleGroup>
+        </div>
+      </div>
+      <KinSettingsPage purpose={m(COPY.purpose)}>
+        {activeTab === "company" ? (
+          <>
+            {props.staleSince === null ? null : (
+              <Alert>
+                <AlertTitle>{LIST.stale(formatKinTime(new Date(props.staleSince)), m)}</AlertTitle>
+                <AlertDescription>{m(LIST.staleDetail)}</AlertDescription>
+                <AlertAction>
+                  <Button size="sm" variant="outline" onClick={reload}>
+                    {m(KIN_RETRY)}
+                  </Button>
+                </AlertAction>
+              </Alert>
+            )}
+            {firstStopped === undefined ? null : (
+              <section aria-label={m(LIST.attention)}>
+                <Alert variant="error">
+                  <AlertTitle>
+                    {stopped.length === 1
+                      ? LIST.stopped(firstStopped.accountLabel ?? firstStopped.label, m)
+                      : LIST.stoppedSeveral(stopped.length, m)}
+                  </AlertTitle>
+                  <AlertDescription>
+                    {stopped.length === 1 ? m(LIST.stoppedDetail) : m(LIST.stoppedSeveralDetail)}
+                  </AlertDescription>
+                  {stopped.length === 1 ? (
+                    <AlertAction>
+                      <Button
+                        size="sm"
+                        disabled={stale}
+                        onClick={() =>
+                          setOpen({
+                            kind: "connection",
+                            id: firstStopped.connectionId,
+                            signIn: true,
+                          })
+                        }
+                      >
+                        {m(COPY.signInAgain)}
+                      </Button>
+                    </AlertAction>
+                  ) : null}
+                </Alert>
+              </section>
+            )}
+            <KinSettingsSection
+              title={m(LIST.companyMail)}
+              description={accounts.length === 0 ? undefined : m(LIST.companyMailDetail)}
+              searchId={searchableSetting("kin-connections").id}
+              action={
+                mailServices.length === 0 ? undefined : (
+                  <Menu>
+                    <MenuTrigger render={<Button size="xs" variant="outline" disabled={stale} />}>
+                      <PlusIcon />
+                      {m(LIST.addCompanyMail)}
+                    </MenuTrigger>
+                    <MenuPopup align="end">
+                      {mailServices.map((service) => {
+                        const brand = kinConnectionBrandKind(service.service);
+                        return (
+                          <MenuItem
+                            key={service.service}
+                            disabled={!service.available}
+                            onClick={() =>
+                              setAdding({
+                                title: MAIL.addTitle(service.label, m),
+                                offered: [service],
+                              })
+                            }
+                          >
+                            {brand === null ? null : <KinConnectionIcon service={brand} />}
+                            <span>
+                              {service.available
+                                ? service.label
+                                : `${service.label} · ${m(COPY.soon)}`}
+                            </span>
+                          </MenuItem>
+                        );
+                      })}
+                    </MenuPopup>
+                  </Menu>
+                )
+              }
+            >
+              {view === null ? (
+                props.failed ? (
+                  <KinSettingsLoadFailed onRetry={reload}>
+                    {m(MAIL.loadFailed)}
+                  </KinSettingsLoadFailed>
+                ) : (
+                  <KinSettingsLoading rows={3} />
+                )
+              ) : accounts.length === 0 ? (
+                <KinSettingsEmpty>{m(MAIL.empty)}</KinSettingsEmpty>
+              ) : (
+                mailFold.rows.map((account) => {
+                  const address = account.accountLabel ?? account.label;
+                  const label =
+                    account.label === address || account.label === kinConnectionProvider(account)
+                      ? null
+                      : account.label;
+                  const brand = kinConnectionBrandKind(account.preset);
+                  return (
+                    <KinSettingsRow
+                      key={account.connectionId}
+                      leading={brand === null ? undefined : <KinConnectionIcon service={brand} />}
+                      title={address}
+                      detail={[label, kinConnectionProvider(account)]
+                        .filter((part) => part !== null)
+                        .join(" · ")}
+                      status={rowStatus(kinConnectionStatus(account, m))}
+                      openLabel={`${m(MAIL.open)}: ${address}`}
+                      onOpen={() => setOpen({ kind: "connection", id: account.connectionId })}
+                    />
+                  );
+                })
+              )}
+              {view === null || mailFold.toggle === null ? null : (
+                <KinSettingsShowAll label={mailFold.toggle} onShow={() => setAllMail(!allMail)} />
+              )}
+            </KinSettingsSection>
+            <MailWorkSection
+              environmentId={environmentId}
+              orgId={orgId}
+              onOpen={(kind) => setOpen({ kind })}
+            />
+            <KinGitHubConnect
+              environmentId={environmentId}
+              orgId={orgId}
+              onOpen={() => setOpen({ kind: "github" })}
+            />
+            {view === null ? null : (
+              <KinSettingsSection
+                title={m(MAIL.otherServices)}
+                action={
+                  servicesToAdd.length === 0 ? undefined : (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={stale}
                       onClick={() =>
-                        setAdding({ title: MAIL.addTitle(service.label, m), offered: [service] })
+                        setAdding({ title: m(MAIL.addServiceTitle), offered: servicesToAdd })
                       }
                     >
-                      {service.available ? service.label : `${service.label} · ${m(COPY.soon)}`}
-                    </MenuItem>
-                  ))}
-                </MenuPopup>
-              </Menu>
-            )
-          }
-        >
-          {view === null ? (
-            props.failed ? (
-              <KinSettingsLoadFailed onRetry={reload}>{m(MAIL.loadFailed)}</KinSettingsLoadFailed>
-            ) : (
-              <KinSettingsLoading rows={3} />
-            )
-          ) : accounts.length === 0 ? (
-            <KinSettingsEmpty>{m(MAIL.empty)}</KinSettingsEmpty>
-          ) : (
-            mailFold.rows.map((account) => {
-              const address = account.accountLabel ?? account.label;
-              const label =
-                account.label === address || account.label === kinConnectionProvider(account)
-                  ? null
-                  : account.label;
-              return (
-                <KinSettingsRow
-                  key={account.connectionId}
-                  title={address}
-                  detail={[label, kinConnectionProvider(account)]
-                    .filter((part) => part !== null)
-                    .join(" · ")}
-                  status={rowStatus(kinConnectionStatus(account, m))}
-                  openLabel={`${m(MAIL.open)}: ${address}`}
-                  onOpen={() => setOpen({ kind: "connection", id: account.connectionId })}
-                />
-              );
-            })
-          )}
-          {view === null || mailFold.toggle === null ? null : (
-            <KinSettingsShowAll label={mailFold.toggle} onShow={() => setAllMail(!allMail)} />
-          )}
-        </KinSettingsSection>
-        <MailWorkSection
-          environmentId={environmentId}
-          orgId={orgId}
-          onOpen={(kind) => setOpen({ kind })}
-        />
-      </div>
-      <KinGitHubConnect
-        environmentId={environmentId}
-        orgId={orgId}
-        onOpen={() => setOpen({ kind: "github" })}
-      />
-      {view === null ? null : (
-        <KinSettingsSection
-          title={m(MAIL.otherServices)}
-          action={
-            servicesToAdd.length === 0 ? undefined : (
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={stale}
-                onClick={() =>
-                  setAdding({ title: m(MAIL.addServiceTitle), offered: servicesToAdd })
+                      <PlusIcon />
+                      {m(MAIL.addService)}
+                    </Button>
+                  )
                 }
               >
-                <PlusIcon />
-                {m(MAIL.addService)}
-              </Button>
-            )
-          }
-        >
-          {others.length === 0 ? (
-            <KinSettingsEmpty>{m(MAIL.otherServicesEmpty)}</KinSettingsEmpty>
-          ) : (
-            others
-              .toSorted(
-                (a, b) =>
-                  kinConnectionAttentionRank(a) - kinConnectionAttentionRank(b) ||
-                  a.label.localeCompare(b.label),
-              )
-              .map((connection) =>
-                openRow(connection, connection.label, kinConnectionProvider(connection)),
-              )
-          )}
-        </KinSettingsSection>
-      )}
-      <KinVisualHosts environmentId={environmentId} orgId={orgId} />
-      {adding !== null && view !== null ? (
-        <AddDialog
-          title={adding.title}
-          offered={adding.offered}
-          services={view.services}
-          signInAddress={view.signInAddress}
-          actions={actions}
-          onClose={() => setAdding(null)}
-          onAdded={(id) => {
-            setAdding(null);
-            setOpen({ kind: "connection", id });
-          }}
-        />
-      ) : null}
-    </KinSettingsPage>
+                {others.length === 0 ? (
+                  <KinSettingsEmpty>{m(MAIL.otherServicesEmpty)}</KinSettingsEmpty>
+                ) : (
+                  others
+                    .toSorted(
+                      (a, b) =>
+                        kinConnectionAttentionRank(a) - kinConnectionAttentionRank(b) ||
+                        a.label.localeCompare(b.label),
+                    )
+                    .map((connection) =>
+                      openRow(connection, connection.label, kinConnectionProvider(connection)),
+                    )
+                )}
+              </KinSettingsSection>
+            )}
+            <KinVisualHosts environmentId={environmentId} orgId={orgId} />
+            <KinPeopleMailboxes
+              environmentId={environmentId}
+              orgId={orgId}
+              mailboxes={view?.mailboxes ?? []}
+            />
+            <KinTeammatesConnections
+              environmentId={environmentId}
+              orgId={orgId}
+              connections={view?.theirs ?? []}
+            />
+          </>
+        ) : (
+          <>
+            <KinMyMailbox environmentId={environmentId} orgId={orgId} title={m(LIST.ownMail)} />
+            <KinOwnConnections environmentId={environmentId} orgId={orgId} />
+          </>
+        )}
+        {adding !== null && view !== null ? (
+          <AddDialog
+            title={adding.title}
+            offered={adding.offered}
+            services={view.services}
+            signInAddress={view.signInAddress}
+            actions={actions}
+            onClose={() => setAdding(null)}
+            onAdded={(id) => {
+              setAdding(null);
+              setOpen({ kind: "connection", id });
+            }}
+          />
+        ) : null}
+      </KinSettingsPage>
+    </>
   );
 }
 
@@ -769,13 +824,19 @@ export function AddDialog(props: {
                       <SelectPopup>
                         {services.map((entry) => {
                           const note = kinServiceNote(entry);
+                          const brand = kinConnectionBrandKind(entry.service);
                           return (
                             <SelectItem
                               key={entry.service}
                               value={entry.service}
                               disabled={!entry.available}
                             >
-                              {note === undefined ? entry.label : `${entry.label} · ${m(note)}`}
+                              <span className="flex items-center gap-2">
+                                {brand === null ? null : <KinConnectionIcon service={brand} />}
+                                <span>
+                                  {note === undefined ? entry.label : `${entry.label} · ${m(note)}`}
+                                </span>
+                              </span>
                             </SelectItem>
                           );
                         })}

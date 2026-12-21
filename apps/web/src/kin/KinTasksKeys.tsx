@@ -63,7 +63,7 @@ interface KinTasksKeysTarget {
 }
 
 /**
- * A person's coding agent keys on their profile. Their own: list, make one, remove. The owner
+ * A person's MCP keys on their profile. Their own: list, make one, remove. The owner
  * level on someone else's: list and remove only. The host decides both.
  */
 export function KinTasksKeysSection(

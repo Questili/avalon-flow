@@ -104,7 +104,7 @@ export function KinTeammateScreen({ route }: StaticScreenProps<KinTeammateParams
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
   if (environmentId === null || orgId === null) {
     return (
-      <Frame title="Teammate" onClose={() => navigation.goBack()}>
+      <Frame title="Teammate" onBack={() => navigation.goBack()}>
         <EmptyState
           variant="plain"
           title="This link doesn't name a teammate"
@@ -120,12 +120,17 @@ export function KinTeammateScreen({ route }: StaticScreenProps<KinTeammateParams
 
 function Frame(props: {
   readonly title: string;
-  readonly onClose: () => void;
+  readonly onBack?: () => void;
+  readonly onClose?: () => void;
   readonly children: React.ReactNode;
 }) {
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar title={props.title} onClose={props.onClose} />
+      <AppBar
+        title={props.title}
+        {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
+        {...(props.onClose === undefined ? {} : { onClose: props.onClose })}
+      />
       <ScreenContent surface="screen">
         <KinScrollView
           className="flex-1"
@@ -145,10 +150,10 @@ function KinTeammateBody(props: KinTeamTarget & { readonly rowKey: string }) {
   const m = useMessages();
   // Held here and nowhere else; closing the sheet drops it.
   const [made, setMade] = useState<KinMadeInvite | null>(null);
-  const close = () => navigation.goBack();
+  const back = () => navigation.goBack();
   if (made !== null) {
     return (
-      <Frame title="Invite link" onClose={close}>
+      <Frame title="Invite link" onBack={back}>
         <KinInviteLink
           key={made.inviteId}
           invite={made}
@@ -169,7 +174,7 @@ function KinTeammateBody(props: KinTeamTarget & { readonly rowKey: string }) {
         ) ?? null);
   if (team.list === null || teammate === null) {
     return (
-      <Frame title="Teammate" onClose={close}>
+      <Frame title="Teammate" onBack={back}>
         {team.list === null && team.allowed && !team.failed ? (
           <View className="items-center py-12">
             <AppActivityIndicator />
@@ -185,7 +190,7 @@ function KinTeammateBody(props: KinTeamTarget & { readonly rowKey: string }) {
     );
   }
   return (
-    <Frame title="Teammate" onClose={close}>
+    <Frame title="Teammate" onBack={back}>
       <KinTeammateDetails
         target={props}
         teammate={teammate}
@@ -193,7 +198,7 @@ function KinTeammateBody(props: KinTeamTarget & { readonly rowKey: string }) {
         viewer={team.viewer}
         problem={team.edits.problem}
         onMade={setMade}
-        onClose={close}
+        onClose={back}
       />
     </Frame>
   );

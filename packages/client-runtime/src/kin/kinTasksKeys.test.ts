@@ -81,10 +81,10 @@ describe("kinTasksKeyLabelCheck", () => {
 describe("kinTasksKeyRemoveCopy", () => {
   it("says what stops working, for your key and a teammate's", () => {
     expect(kinTasksKeyRemoveCopy("Work laptop", null).detail).toBe(
-      "The coding agent using this key stops reaching your tasks on its next call. A removed key can't be brought back; make a new one to connect again.",
+      "The connected AI app using this MCP key stops reaching your tasks on its next call. A removed key can't be brought back; make a new one to connect again.",
     );
     expect(kinTasksKeyRemoveCopy("Work laptop", "Dev").detail).toBe(
-      "The coding agent using this key stops reaching Dev's tasks on its next call. A removed key can't be brought back; Dev can make a new one to connect again.",
+      "The connected AI app using this MCP key stops reaching Dev's tasks on its next call. A removed key can't be brought back; Dev can make a new one to connect again.",
     );
   });
 });
@@ -96,7 +96,7 @@ describe("kinTasksKeyMade", () => {
     expect(panel.addressNote).toBeNull();
     expect(panel.lines).toEqual([
       "Copy it now. Avalon Flow won't show this key again. If you lose it, remove it and make another.",
-      "Your coding agent can work on tasks as you do in Work, including your tasks on private projects. It can also read the projects, clients and docs you can see in Avalon Flow, money if you have Money, and, for owners, team memory.",
+      "Your connected AI app can work on tasks as you do in Work, including your tasks on private projects. It can also read the projects, clients and docs you can see in Avalon Flow, money if you have Money, and, for owners, team memory.",
       "A task shows its project's key even if you can't open that project. Other entries marked private, or under a private client or project, stay out of every key.",
       `Expires ${formatKinTime(new Date(key().expiresAt), new Date(key().createdAt))}, in 30 days. Make a new key then to keep going.`,
     ]);
@@ -162,10 +162,10 @@ http_headers = { "Authorization" = "Bearer sekret-123" }`,
 
   it("says when the address works only here, or is the phone's own", () => {
     expect(made("http://127.0.0.1:3773").addressNote).toBe(
-      "This address only works on this computer. A coding agent anywhere else needs the address your team reaches Avalon Flow by.",
+      "This address only works on this computer. An AI app anywhere else needs the address your team reaches Avalon Flow by.",
     );
     expect(made("https://kin.ambermill.example", "phone").addressNote).toBe(
-      "This is the address this phone reaches Avalon Flow by. If your coding agent's computer reaches Avalon Flow another way, use that address with the same ending.",
+      "This is the address this phone reaches Avalon Flow by. If the computer running your AI app reaches Avalon Flow another way, use that address with the same ending.",
     );
   });
 

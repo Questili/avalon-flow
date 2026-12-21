@@ -375,3 +375,35 @@ it.effect("links for each reader only what they may open; a hidden client leaves
     );
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect("links recently completed tasks, docs, and custom space records case-insensitively", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const now = Date.parse(at);
+    yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Co', ${at})`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES (${ownerId}, ${orgId}, 'rhea', 'Rhea Kapoor', ${at}, 'owner')`;
+    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+      VALUES (${orgId}, 'work', 'Work', 'W', 1, 0),
+        (${orgId}, 'docs', 'Docs', 'D', 1, 0),
+        (${orgId}, 'vendors', 'Vendors', 'V', 0, 0)`;
+    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
+        owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+      VALUES (${orgId}, 'w-done', 'work', 'W-9', 'Ship onboarding guide', 'done', 'person', ${ownerId}, 0, 'person', 'w-done', ${now}, ${now}),
+        (${orgId}, 'd-1', 'docs', 'D-4', 'Q3 Launch Playbook', 'open', 'person', ${ownerId}, 0, 'person', 'd-1', ${now}, ${now}),
+        (${orgId}, 'v-1', 'vendors', 'V-2', 'Northwind Paper Co', 'open', 'person', ${ownerId}, 0, 'person', 'v-1', ${now}, ${now})`;
+    const [linked] = yield* withLinks(orgId, { _tag: "person", personId: ownerId }, [
+      message(
+        "We finished ship onboarding guide, updated q3 launch playbook, and paid northwind paper co.",
+      ),
+    ]);
+    assert.deepStrictEqual(
+      linked!.links?.map((one) => [one.text, one.to]),
+      [
+        ["ship onboarding guide", { _tag: "record", key: "W-9", kind: "task" }],
+        ["q3 launch playbook", { _tag: "record", key: "D-4", kind: "doc" }],
+        ["northwind paper co", { _tag: "record", key: "V-2", kind: "entry" }],
+      ],
+    );
+  }).pipe(Effect.provide(layer)),
+);

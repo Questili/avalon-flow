@@ -123,6 +123,93 @@ export function KinAwaySection(props: {
   );
 }
 
+/** Compact inline Away row for grouping inside a shared card alongside Working hours. */
+export function KinAwayCompactRow(props: {
+  readonly environmentId: EnvironmentId;
+  readonly orgId: KinOrgId;
+  readonly profile: KinPersonProfile;
+  readonly mine: boolean;
+  readonly mayEdit: boolean;
+}) {
+  const m = useMessages();
+  const gt = useGT();
+  const { profile } = props;
+  const update = useAtomCommand(kinClient.profileUpdate, { reportFailure: false });
+  const [picking, setPicking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const line = kinAwayLine(profile, { mine: props.mine });
+  if (line === null && !props.mayEdit) return null;
+  const save = async (awayUntil: string | null) => {
+    setBusy(true);
+    setProblem(null);
+    const outcome = await update({
+      environmentId: props.environmentId,
+      input: { orgId: props.orgId, personId: profile.personId, awayUntil },
+    });
+    setBusy(false);
+    if (AsyncResult.isSuccess(outcome)) return true;
+    setProblem(kinFailureText(squashAtomCommandFailure(outcome), KIN_AWAY.failed, undefined, m));
+    return false;
+  };
+  const detail = line ?? gt`Available`;
+  return (
+    <>
+      {props.mayEdit ? (
+        <ListActionRow
+          icon="calendar.badge.clock"
+          label={KIN_AWAY.label}
+          detail={detail}
+          loading={busy}
+          disabled={busy}
+          accessibilityLabel={`${KIN_AWAY.label}: ${detail}`}
+          onPress={() => setPicking(true)}
+        />
+      ) : (
+        <View className="flex-row items-center justify-between bg-grouped-card px-4 py-3">
+          <Text textRole="body" className="text-foreground">
+            {KIN_AWAY.label}
+          </Text>
+          <Text textRole="body" className="text-foreground-muted">
+            {detail}
+          </Text>
+        </View>
+      )}
+      {props.mayEdit && line !== null ? (
+        <View className="border-t border-border-subtle">
+          <ListActionRow
+            icon="arrow.uturn.backward"
+            label={KIN_AWAY.back}
+            loading={busy}
+            disabled={busy}
+            onPress={() => void save(null)}
+          />
+        </View>
+      ) : null}
+      {problem === null ? null : (
+        <Text textRole="footnote" className="px-4 pb-2 text-danger-foreground">
+          {problem}
+        </Text>
+      )}
+      {picking ? (
+        <KinAwaySheet
+          profile={profile}
+          mine={props.mine}
+          busy={busy}
+          problem={problem}
+          onSave={async (day) => {
+            if (await save(day)) setPicking(false);
+          }}
+          onClose={() => {
+            setProblem(null);
+            setPicking(false);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
 function KinAwaySheet(props: {
   readonly profile: KinPersonProfile;
   readonly mine: boolean;

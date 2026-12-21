@@ -235,7 +235,7 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-3">
               {waiting ? (
                 <Spinner size="md" />
               ) : lead === null && model === null ? (
@@ -266,7 +266,7 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
                 </Alert>
               ) : null}
               {firstAgent ? (
-                <div className="flex flex-col gap-1.5">
+                <div className="flex flex-col gap-1">
                   <Label htmlFor={sellsId}>{KIN_SET_UP.question}</Label>
                   <Textarea
                     id={sellsId}
@@ -276,70 +276,60 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
                     placeholder={KIN_SET_UP.example}
                     onChange={(event) => setSells(event.target.value)}
                   />
-                  <p className="text-xs text-muted-foreground">{KIN_SET_UP.hint}</p>
                 </div>
               ) : null}
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <Label htmlFor={nameId}>Name</Label>
-                  <span className="text-xs text-muted-foreground">
-                    {m(KIN_AGENTS_COPY.required)}
-                  </span>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <Label htmlFor={nameId}>Name</Label>
+                    <span className="text-xs text-muted-foreground">
+                      {m(KIN_AGENTS_COPY.required)}
+                    </span>
+                  </div>
+                  <Input
+                    id={nameId}
+                    value={name}
+                    required
+                    aria-required
+                    maxLength={KIN_LEAD_NAME_MAX}
+                    autoFocus
+                    onChange={(event) => setName(event.target.value)}
+                  />
                 </div>
-                <Input
-                  id={nameId}
-                  value={name}
-                  required
-                  aria-required
-                  maxLength={KIN_LEAD_NAME_MAX}
-                  autoFocus
-                  onChange={(event) => setName(event.target.value)}
-                />
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor={areaId}>Area</Label>
+                  <Input
+                    id={areaId}
+                    value={area}
+                    placeholder="Finance, Support…"
+                    aria-invalid={areaInvalid}
+                    onChange={(event) => setArea(event.target.value)}
+                  />
+                  {areaInvalid ? (
+                    <p className="text-xs text-destructive-foreground">
+                      Use a word or two in plain letters, such as Finance.
+                    </p>
+                  ) : null}
+                </div>
               </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor={areaId}>Area</Label>
-                <Input
-                  id={areaId}
-                  value={area}
-                  aria-invalid={areaInvalid}
-                  onChange={(event) => setArea(event.target.value)}
-                />
-                <p
-                  className={
-                    areaInvalid
-                      ? "text-xs text-destructive-foreground"
-                      : "text-xs text-muted-foreground"
-                  }
-                >
-                  {areaInvalid
-                    ? "Use a word or two in plain letters, such as Finance."
-                    : "A word or two, such as Finance or Customer support."}
-                </p>
-              </div>
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-1">
                 <Label htmlFor={charterId}>{KIN_AGENTS_COPY.charterLabel}</Label>
                 <Textarea
                   id={charterId}
-                  rows={5}
+                  rows={3}
                   value={charter}
                   aria-invalid={charter.length > KIN_LEAD_CHARTER_MAX}
                   onChange={(event) => setCharter(event.target.value)}
                 />
-                <p
-                  className={
-                    charter.length > KIN_LEAD_CHARTER_MAX
-                      ? "text-xs text-destructive-foreground"
-                      : "text-xs text-muted-foreground"
-                  }
-                >
-                  {charter.length > KIN_LEAD_CHARTER_MAX
-                    ? `${charter.length - KIN_LEAD_CHARTER_MAX} characters too long.`
-                    : m(KIN_AGENTS_COPY.charterHint)}
-                </p>
+                {charter.length > KIN_LEAD_CHARTER_MAX ? (
+                  <p className="text-xs text-destructive-foreground">
+                    {`${charter.length - KIN_LEAD_CHARTER_MAX} characters too long.`}
+                  </p>
+                ) : null}
               </div>
               {lead === null && !loadingLeads && model !== null ? (
-                <fieldset className="flex flex-col gap-2">
-                  <legend className="mb-1.5 text-sm font-medium">{KIN_LEAD_MODELS.title}</legend>
+                <fieldset className="flex flex-col gap-1.5">
+                  <legend className="mb-1 text-sm font-medium">{KIN_LEAD_MODELS.title}</legend>
                   <KinAgentModelPicker
                     environmentId={environmentId}
                     disabled={busy}
@@ -347,12 +337,9 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
                     selection={model}
                     onChange={setPickedModel}
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {firstAgent ? KIN_LEAD_MODELS.hint : KIN_AGENT_PAGE.modelDetail}
-                  </p>
                 </fieldset>
               ) : null}
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-1">
                 <Label htmlFor={introId}>{KIN_AGENTS_COPY.introLabel}</Label>
                 <Textarea
                   id={introId}
@@ -362,20 +349,14 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
                   placeholder={KIN_AGENTS_COPY.charterExample}
                   onChange={(event) => setIntro(event.target.value)}
                 />
-                <p
-                  className={
-                    intro.length > KIN_LEAD_INTRO_MAX
-                      ? "text-xs text-destructive-foreground"
-                      : "text-xs text-muted-foreground"
-                  }
-                >
-                  {intro.length > KIN_LEAD_INTRO_MAX
-                    ? `${intro.length - KIN_LEAD_INTRO_MAX} characters too long.`
-                    : KIN_AGENTS_COPY.teammateViewHint}
-                </p>
+                {intro.length > KIN_LEAD_INTRO_MAX ? (
+                  <p className="text-xs text-destructive-foreground">
+                    {`${intro.length - KIN_LEAD_INTRO_MAX} characters too long.`}
+                  </p>
+                ) : null}
               </div>
               {lead === null ? (
-                <div className="flex flex-col gap-1.5">
+                <div className="flex flex-col gap-1">
                   <div className="flex items-center justify-between gap-2">
                     <Label htmlFor={characterId}>{KIN_AGENT_PAGE.characterField}</Label>
                     <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -389,15 +370,17 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
                   </div>
                   <Textarea
                     id={characterId}
-                    rows={4}
+                    rows={2}
                     value={character}
                     disabled={writeForMe}
                     placeholder={KIN_AGENT_PAGE.characterPlaceholder}
                     onChange={(event) => setCharacter(event.target.value)}
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {writeForMe ? KIN_AGENT_PAGE.writeForMeDetail : KIN_AGENT_PAGE.characterRule}
-                  </p>
+                  {writeForMe ? (
+                    <p className="text-xs text-muted-foreground">
+                      {KIN_AGENT_PAGE.writeForMeDetail}
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
               {error === null ? null : (

@@ -3,6 +3,15 @@ import { Toolbar } from "./Toolbar";
 
 import type { AppBarMenu, AppBarMenuItem } from "./AppBar.types";
 
+const ROBOT_ICON = require("../../features/chats/assets/robot.png");
+
+function resolveMenuActionIcon(icon: string | undefined) {
+  if (icon === "robot") {
+    return { type: "image" as const, source: ROBOT_ICON, tinted: true };
+  }
+  return icon;
+}
+
 function renderMenuItems(items: ReadonlyArray<AppBarMenuItem>) {
   const probe = perfProbe;
   return items.map((item) =>
@@ -13,7 +22,7 @@ function renderMenuItems(items: ReadonlyArray<AppBarMenuItem>) {
     ) : (
       <Toolbar.MenuAction
         key={item.id}
-        icon={item.icon}
+        icon={resolveMenuActionIcon(item.icon)}
         subtitle={item.subtitle}
         disabled={item.disabled}
         destructive={item.destructive}

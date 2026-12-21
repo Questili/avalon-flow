@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
+import { KIN_WAITING_TITLE } from "@t3tools/client-runtime/kin/kinInboxModel";
 import {
   kinPlaceSpace,
   kinSpaceDestinations,
@@ -7,23 +8,19 @@ import {
   kinSpaceName,
   kinDestinationName,
   kinPrimarySpace,
-  type KinDestination,
 } from "@t3tools/client-runtime/kin/kinNavigation";
 import { KIN_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/kin/kinNavCopy";
-import { KIN_LISTS_PLACE_NAME } from "@t3tools/client-runtime/kin/kinWork";
 import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
-import { kinListSections } from "@t3tools/client-runtime/kin/kinShell";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { type ReactElement, useId, useState } from "react";
 import {
+  BellIcon,
   CalendarClockIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   FolderIcon,
-  ListIcon,
   type LucideIcon,
-  MessagesSquareIcon,
   PlusIcon,
   UsersIcon,
 } from "lucide-react";
@@ -44,7 +41,7 @@ import {
 import {
   kinDestinationAt,
   kinDestinationLink,
-  kinInboxUnreadAtom,
+  kinInboxWaitingCountAtom,
   kinListShownAt,
 } from "./kinListSwitch";
 import {
@@ -60,17 +57,15 @@ import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinSeesClients } from "./useKinOwnerLevel";
 import { useKinDestinations } from "./useKinDestinations";
-import { useKinListsReach, useKinNavLists } from "./useKinNavLists";
 import { useKinShell } from "./useKinShell";
 import type { KinScreenTarget as KinWorkTarget } from "@t3tools/client-runtime/kin/kinScreenReads";
 
-const PLACE_ICON = { chats: MessagesSquareIcon, files: FolderIcon } as const;
 // The row says which one is current; the router's own match would also mark `/kin` (Chats) on
 // every page under it.
 const ONLY_HERE = { exact: true, includeSearch: false } as const;
+const DIRECT_SPACES_LIMIT = 5;
 
-const badgeLabel = (destination: KinDestination, badge: string) =>
-  destination === "chats" ? `${badge} unread` : `${badge} need you`;
+const needsBadgeLabel = (badge: string) => `${badge} need you`;
 
 interface KinNavRow {
   readonly id: string;
@@ -86,9 +81,9 @@ interface KinNavRow {
 }
 
 /**
- * Avalon Flow's sidebar: Chats and Files, then the Spaces the person pinned (their phone's bar),
- * every other Space they may open one click away, then the utilities. T3's coding threads are not
- * offered in Avalon Flow.
+ * Avalon Flow's sidebar: Waiting on you and Files, then the Spaces in one flat list (pinned first,
+ * first five shown directly and any remainder under More spaces), then the utilities. T3's coding
+ * threads are not offered in Avalon Flow.
  */
 export function KinNav() {
   const target = kinHostKeptTarget(useKinHost());
@@ -101,46 +96,56 @@ function KinNavList(props: KinWorkTarget) {
   const gt = useGT();
   const m = useMessages();
   const places = useKinDestinations(props);
-  const unread = useAtomValue(kinInboxUnreadAtom(environmentId));
+  const waitingCount = useAtomValue(kinInboxWaitingCountAtom(environmentId));
   // The same number as Tasks' Needs you heading, as the phone's dock badge reads it.
   const tasksNeedYou = useKinTasksNeedsYou(props);
   const shell = useKinShell(environmentId);
   const pathname = useLocation({ select: (location) => location.pathname });
   const { isMobile, setOpenMobile } = useSidebar();
-  const { spaces, bar, answered } = useKinNavDirectory(props);
+  const { spaces, bar } = useKinNavDirectory(props);
   const seesClients = useKinSeesClients(environmentId);
   const destinations = kinSpaceDestinations(places.destinations, { spaces, bar }, seesClients);
-  const utilities = useKinNavUtilities(props, {
-    money: destinations.includes("money"),
-    pathname,
-  });
+  const utilities = useKinNavUtilities(props, { pathname });
   const current = kinListShownAt(pathname) === "kin" ? kinDestinationAt(pathname) : null;
   const openSpace = /^\/kin\/[^/]+\/[^/]+\/space\/([^/?#]+)/.exec(pathname)?.[1] ?? null;
 
-  const place = (destination: "chats" | "files"): KinNavRow => {
-    const badge = destination === "chats" ? kinAttentionBadge(unread) : null;
-    return {
-      id: destination,
-      icon: PLACE_ICON[destination],
-      name: kinDestinationName(destination, shell),
-      active: current === destination,
-      link: (
-        <Link
-          activeOptions={ONLY_HERE}
-          {...kinDestinationLink(destination, props, isMobile, pathname)}
-        />
-      ),
-      data: { "data-kin-destination": destination },
-      ...(badge === null
-        ? {}
-        : { badge: { text: badge, label: badgeLabel(destination, badge), urgent: false } }),
-    };
-  };
-  const needs = (count: number | undefined, destination: KinDestination = "tasks") => {
-    const text = kinAttentionBadge(count ?? 0);
-    return text === null
+  const waitingBadge = kinAttentionBadge(waitingCount);
+  const waitingRow: KinNavRow = {
+    id: "waiting",
+    icon: BellIcon,
+    name: KIN_WAITING_TITLE,
+    active: /^\/kin\/[^/]+\/[^/]+\/waiting(?:$|[/?#])/.test(pathname),
+    link: (
+      <Link
+        activeOptions={ONLY_HERE}
+        to="/kin/$environmentId/$orgId/waiting"
+        params={{ environmentId, orgId: props.orgId }}
+      />
+    ),
+    data: { "data-kin-page": "waiting" },
+    ...(waitingBadge === null
       ? {}
-      : { badge: { text, label: badgeLabel(destination, text), urgent: true } };
+      : {
+          badge: {
+            text: waitingBadge,
+            label: gt`${{ count: waitingBadge }} waiting on you`,
+            urgent: true,
+          },
+        }),
+  };
+  const filesRow: KinNavRow = {
+    id: "files",
+    icon: FolderIcon,
+    name: kinDestinationName("files", shell),
+    active: current === "files",
+    link: (
+      <Link activeOptions={ONLY_HERE} {...kinDestinationLink("files", props, isMobile, pathname)} />
+    ),
+    data: { "data-kin-destination": "files" },
+  };
+  const needs = (count: number | undefined) => {
+    const text = kinAttentionBadge(count ?? 0);
+    return text === null ? {} : { badge: { text, label: needsBadgeLabel(text), urgent: true } };
   };
   const listed = (space: KinNavSpace): KinNavRow => ({
     id: space.id,
@@ -198,7 +203,7 @@ function KinNavList(props: KinWorkTarget) {
           "data-kin-destination": destination,
           "data-kin-space": opens?.space,
         },
-        ...needs(destination === "tasks" ? (tasksNeedYou ?? 0) : 0, destination),
+        ...needs(destination === "tasks" ? (tasksNeedYou ?? 0) : 0),
       },
     ];
   });
@@ -241,9 +246,14 @@ function KinNavList(props: KinWorkTarget) {
     .filter((row) => pinnedIds.includes(row.id))
     .toSorted((a, b) => pinnedIds.indexOf(a.id) - pinnedIds.indexOf(b.id))
     .map((row, at, all) => withMenu(row, all[at - 1], all[at + 1]));
-  const moreRows = rows.filter((row) => !pinnedIds.includes(row.id)).map((row) => withMenu(row));
+  const unpinnedRows = rows
+    .filter((row) => !pinnedIds.includes(row.id))
+    .map((row) => withMenu(row));
+  const orderedSpaces = [...pinnedRows, ...unpinnedRows];
+  const directSpaces = orderedSpaces.slice(0, DIRECT_SPACES_LIMIT);
+  const overflowSpaces = orderedSpaces.slice(DIRECT_SPACES_LIMIT);
   const archived = spaces.filter((space) => space.archived && ownRow(space)).map(listed);
-  const top = (["chats", "files"] as const).filter((one) => destinations.includes(one)).map(place);
+  const top = [waitingRow, ...(destinations.includes("files") ? [filesRow] : [])];
 
   const close = () => {
     if (isMobile) setOpenMobile(false);
@@ -270,16 +280,20 @@ function KinNavList(props: KinWorkTarget) {
               <KinNewSpaceButton {...props} onOpen={close} />
             </div>
             <SidebarMenu>
-              {pinnedRows.map((row) => (
+              {directSpaces.map((row) => (
                 <KinNavLink key={row.id} row={row} onClick={close} />
               ))}
-              <KinNavFold
-                name={gt({ context: "sidebar, the Spaces the person hasn't pinned" })`More spaces`}
-                kind="more"
-                rows={moreRows}
-                start={answered ? !pins.customized : null}
-                onClick={close}
-              />
+              {overflowSpaces.length === 0 ? null : (
+                <KinNavFold
+                  name={gt({
+                    context: "sidebar, additional Spaces beyond the first five",
+                  })`More spaces`}
+                  kind="more"
+                  rows={overflowSpaces}
+                  start={false}
+                  onClick={close}
+                />
+              )}
               <KinNavFold
                 name={m(KIN_NAV_ARCHIVED_LABEL)}
                 kind="archived"
@@ -428,85 +442,32 @@ function KinNewSpaceButton(props: KinWorkTarget & { readonly onOpen: () => void 
   );
 }
 
-/**
- * The utilities under the Spaces: Scheduled for whoever may read it, Lists for whoever reaches
- * them, and the company's own lists shown as sections, in the shell's order, each under the list's
- * own name once it is read.
- */
+/** The utilities under the Spaces: Scheduled for whoever may read it. */
 function useKinNavUtilities(
   target: KinWorkTarget,
-  input: { readonly money: boolean; readonly pathname: string },
+  input: { readonly pathname: string },
 ): ReadonlyArray<KinNavRow> {
   const { environmentId, orgId } = target;
   const { pathname } = input;
   const scheduled = useAtomValue(kinScheduled.listRead.permissionAtom(environmentId));
-  const lists = useKinListsReach(target, input.money);
-  const shell = useKinShell(environmentId);
-  const sections = kinListSections(shell).filter((section) => section.on);
-  const { lists: navLists } = useKinNavLists(target, sections.length > 0);
-  const names = new Map(navLists.map((def) => [def.list, def.name]));
-  const openList = /^\/kin\/[^/]+\/[^/]+\/list\/([^/?#]+)/.exec(pathname)?.[1] ?? null;
   const m = useMessages();
-  return [
-    ...(scheduled
-      ? [
-          {
-            id: "scheduled",
-            icon: CalendarClockIcon,
-            name: m(KIN_SCHEDULED.title),
-            active: /^\/kin\/[^/]+\/[^/]+\/scheduled(?:$|[/?#])/.test(pathname),
-            data: { "data-kin-page": "scheduled" },
-            link: (
-              <Link
-                activeOptions={ONLY_HERE}
-                to="/kin/$environmentId/$orgId/scheduled"
-                params={{ environmentId, orgId }}
-              />
-            ),
-            quiet: true,
-          } satisfies KinNavRow,
-        ]
-      : []),
-    ...(lists
-      ? [
-          {
-            id: "lists",
-            icon: ListIcon,
-            name: KIN_LISTS_PLACE_NAME,
-            active: /^\/kin\/[^/]+\/[^/]+\/lists(?:$|[/?#])/.test(pathname),
-            data: { "data-kin-page": "lists" },
-            link: (
-              <Link
-                activeOptions={ONLY_HERE}
-                to="/kin/$environmentId/$orgId/lists"
-                params={{ environmentId, orgId }}
-              />
-            ),
-            quiet: true,
-          } satisfies KinNavRow,
-        ]
-      : []),
-    ...sections.flatMap((section): KinNavRow[] => {
-      const name = names.get(section.list);
-      return name === undefined
-        ? []
-        : [
-            {
-              id: `list:${section.id}`,
-              icon: ListIcon,
-              name,
-              active: openList === section.list,
-              data: { "data-kin-list-section": section.list },
-              link: (
-                <Link
-                  activeOptions={ONLY_HERE}
-                  to="/kin/$environmentId/$orgId/list/$list"
-                  params={{ environmentId, orgId, list: section.list }}
-                />
-              ),
-              quiet: true,
-            },
-          ];
-    }),
-  ];
+  return scheduled
+    ? [
+        {
+          id: "scheduled",
+          icon: CalendarClockIcon,
+          name: m(KIN_SCHEDULED.title),
+          active: /^\/kin\/[^/]+\/[^/]+\/scheduled(?:$|[/?#])/.test(pathname),
+          data: { "data-kin-page": "scheduled" },
+          link: (
+            <Link
+              activeOptions={ONLY_HERE}
+              to="/kin/$environmentId/$orgId/scheduled"
+              params={{ environmentId, orgId }}
+            />
+          ),
+          quiet: true,
+        },
+      ]
+    : [];
 }

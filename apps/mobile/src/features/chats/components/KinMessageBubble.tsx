@@ -46,6 +46,7 @@ import {
   kinChangedMark,
   kinImageSource,
   kinImageText,
+  kinIsRawDiagnosticNoise,
   kinFoldedWords,
   kinMessageLabel,
   kinMessageLinks,
@@ -139,6 +140,7 @@ const OWN_WIDTH_CLASS_NAME = "max-w-[85%]";
 const OTHER_WIDTH_CLASS_NAME = "max-w-[88%]";
 const OWN_BUBBLE_CLASS_NAME = "rounded-[20px] bg-user-bubble px-4 py-2.5";
 const OTHER_BUBBLE_CLASS_NAME = "rounded-[20px] bg-grouped-card px-4 py-2.5";
+const AGENT_TEXT_CLASS_NAME = "w-full py-1";
 // An agent's progress update: in the column its next bubble's words take, with no fill.
 const UPDATE_CLASS_NAME = "px-4 py-1";
 // Words passed between chats: always on the left, on a neutral bordered surface, never a bubble's fill.
@@ -633,6 +635,7 @@ function KinMessageBubbleRow(props: {
         )}
       </View>
     ) : null;
+  const agentText = message.author._tag === "agent" && !deleted;
   const bubble =
     hasBubble && page === null ? (
       <View
@@ -681,7 +684,13 @@ function KinMessageBubbleRow(props: {
         }}
         className={cn(
           "gap-1",
-          update ? UPDATE_CLASS_NAME : row.own ? OWN_BUBBLE_CLASS_NAME : OTHER_BUBBLE_CLASS_NAME,
+          update
+            ? UPDATE_CLASS_NAME
+            : row.own
+              ? OWN_BUBBLE_CLASS_NAME
+              : agentText
+                ? AGENT_TEXT_CLASS_NAME
+                : OTHER_BUBBLE_CLASS_NAME,
         )}
       >
         {hasBody ? (
@@ -769,8 +778,13 @@ function KinMessageBubbleRow(props: {
       </Pressable>
     );
   const framed = message.embeds?.some((embed) => embed._tag === "visual") === true;
+  const interactiveRow =
+    wideTable ||
+    kinFigureCard(props.widget) ||
+    (message.ui?.length ?? 0) > 0 ||
+    (message.embeds?.some((embed) => embed._tag === "chart" || embed._tag === "visual") ?? false);
   const time = props.time ?? null;
-  const authorLine = row.showAuthor && !props.direct && message.author._tag !== "system";
+  const authorLine = row.showAuthor && props.direct === false && message.author._tag !== "system";
   const content = (
     <View
       className={cn(
@@ -837,7 +851,11 @@ function KinMessageBubbleRow(props: {
         pressablePage
       )}
       {bubble === null ? null : onOpenActions === null && openAsk === undefined ? (
-        <View className={row.own ? OWN_WIDTH_CLASS_NAME : OTHER_WIDTH_CLASS_NAME}>{bubble}</View>
+        <View
+          className={row.own ? OWN_WIDTH_CLASS_NAME : agentText ? "w-full" : OTHER_WIDTH_CLASS_NAME}
+        >
+          {bubble}
+        </View>
       ) : (
         // The bubble inside stays the VoiceOver element; this takes the press and long press.
         <Pressable
@@ -853,15 +871,13 @@ function KinMessageBubbleRow(props: {
           }
           className={cn(
             "active:opacity-60",
-            row.own ? OWN_WIDTH_CLASS_NAME : OTHER_WIDTH_CLASS_NAME,
+            row.own ? OWN_WIDTH_CLASS_NAME : agentText ? "w-full" : OTHER_WIDTH_CLASS_NAME,
           )}
         >
           {bubble}
         </Pressable>
       )}
-      {hasCard && page === null ? (
-        <View className={kinFigureCard(props.widget) ? "w-full" : "w-[85%]"}>{card}</View>
-      ) : null}
+      {hasCard && page === null ? <View className="w-full">{card}</View> : null}
       {asking && askId !== undefined ? (
         <KinAskSheet
           askId={askId}
@@ -907,7 +923,7 @@ function KinMessageBubbleRow(props: {
       ) : null}
     </View>
   );
-  return props.onReply == null ? (
+  return props.onReply == null || interactiveRow ? (
     content
   ) : (
     <KinReplySwipe onReply={props.onReply}>{content}</KinReplySwipe>
@@ -973,7 +989,7 @@ function KinDraftBubbleBody(props: {
   readonly row: DraftRow;
   readonly markdownStyle: NativeMarkdownTextStyle;
   readonly onLinkPress: (href: string) => void;
-  readonly direct: boolean;
+  readonly direct: boolean | undefined;
   /** The draft's live text, so each token draws this row alone; the row's own text without it. */
   readonly draftTextAtom?: Atom.Atom<string | null>;
 }) {
@@ -1006,7 +1022,7 @@ function KinDraftBubbleBody(props: {
   const page = layout === "page";
   return (
     <View className={cn("items-start gap-1 px-4", rowSpacing(row.continues))}>
-      {row.showAuthor && !props.direct ? (
+      {row.showAuthor && props.direct === false ? (
         <KinAuthorLine label={row.authorLabel} avatar={kinAgentAvatar(row.draft.agentId)} />
       ) : null}
       <View
@@ -1016,7 +1032,7 @@ function KinDraftBubbleBody(props: {
           kinPlainText(text),
           "Still writing",
         ])}
-        className={page ? "w-full" : cn("gap-1", OTHER_WIDTH_CLASS_NAME, OTHER_BUBBLE_CLASS_NAME)}
+        className={page ? "w-full" : "w-full gap-1 py-1"}
       >
         {page ? (
           <KinMessagePage
@@ -1065,6 +1081,7 @@ export function KinSystemLine(props: {
   const { open, title } = props.row;
   const resolve = useMessages();
   const [asking, setAsking] = useState(false);
+  if (props.onRetry === null && kinIsRawDiagnosticNoise(props.row.message.body)) return null;
   const inPlace =
     props.askContext === undefined
       ? { kind: "line" as const }
@@ -1188,6 +1205,8 @@ function KinRelayBubbleBody(props: {
   readonly markdownStyle: NativeMarkdownTextStyle;
   readonly onLinkPress: (href: string) => void;
   readonly onPressPreview: (source: FilePreviewSource) => void;
+  readonly direct?: boolean | undefined;
+  readonly onOpenPerson?: ((personId: KinPersonId) => void) | undefined;
 }) {
   const { row } = props;
   const [expanded, setExpanded] = useState(false);
@@ -1209,12 +1228,20 @@ function KinRelayBubbleBody(props: {
   // A person's words an agent passed on: whose they are and who brought them, the words open.
   if (row.personLabel !== undefined) {
     const words = kinPlainText(row.text ?? row.message.body);
+    const showVia = props.direct !== true;
+    const personId = row.message.relay?.personId;
+    const canOpenPerson = personId !== undefined && props.onOpenPerson !== undefined;
+    const meta = showVia ? `via ${row.agentLabel} · ${time}` : time;
     return (
       <View className="items-start gap-1 px-4 pt-3">
         <View
-          accessible
-          accessibilityLabel={`Sent by ${row.personLabel}, via ${row.agentLabel}, ${time}: ${words}${row.afterReading === undefined ? "" : `. ${row.afterReading}`}`}
-          className={cn(OTHER_WIDTH_CLASS_NAME, RELAY_CLASS_NAME, "gap-1 px-4 py-2.5")}
+          accessible={!canOpenPerson}
+          accessibilityLabel={
+            canOpenPerson
+              ? undefined
+              : `Sent by ${row.personLabel}${showVia ? `, via ${row.agentLabel}` : ""}, ${time}: ${words}${row.afterReading === undefined ? "" : `. ${row.afterReading}`}`
+          }
+          className={cn("w-full", RELAY_CLASS_NAME, "gap-1 px-4 py-2.5")}
         >
           <View className="flex-row flex-wrap items-center gap-1.5">
             <SymbolView
@@ -1223,11 +1250,26 @@ function KinRelayBubbleBody(props: {
               tintColorClassName="accent-icon-muted"
               type="monochrome"
             />
-            <Text textRole="caption" className="text-foreground">
-              Sent by {row.personLabel}
-            </Text>
+            <View className="flex-row flex-wrap items-center">
+              <Text textRole="caption" className="text-foreground">
+                Sent by {canOpenPerson ? "" : row.personLabel}
+              </Text>
+              {canOpenPerson ? (
+                <Pressable
+                  accessibilityRole="link"
+                  accessibilityLabel={row.personLabel}
+                  hitSlop={8}
+                  className="active:opacity-60"
+                  onPress={() => props.onOpenPerson?.(personId)}
+                >
+                  <Text textRole="caption" className="font-t3-medium text-primary-text">
+                    {row.personLabel}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
             <Text textRole="caption" className="text-foreground-muted">
-              via {row.agentLabel} · {time}
+              {meta}
             </Text>
           </View>
           <Text textRole="body" selectable className="text-foreground">

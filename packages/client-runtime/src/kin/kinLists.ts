@@ -42,7 +42,7 @@ import {
   kinListTitleColumnText,
 } from "./kinListColumnCopy.ts";
 import { kinRecordOwes } from "./kinOwes.ts";
-import { kinIsBankRegister, kinListSections, kinSectionSwitchOn } from "./kinShell.ts";
+import { kinIsBankRegister, kinSectionSwitchOn } from "./kinShell.ts";
 import {
   formatKinMoney,
   KIN_DEFAULT_HOME_CURRENCY,
@@ -715,7 +715,10 @@ export const kinListWatchesEditable = (
   def: Pick<KinListDefinition, "list" | "builtIn">,
   shell: KinShell | null | undefined,
   canEdit: boolean,
-) => canEdit && !def.builtIn && kinListSections(shell).some((one) => one.list === def.list);
+) =>
+  canEdit &&
+  !def.builtIn &&
+  (shell?.sections.some((one) => one.id === `list:${def.list}`) ?? false);
 
 export interface KinListIndexRow {
   readonly list: KinListId;

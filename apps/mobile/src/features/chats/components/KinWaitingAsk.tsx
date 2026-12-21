@@ -2,10 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_CARD_REREAD_COPY,
   KIN_CHOICE_DISMISS_COPY,
-  KIN_CHOICE_OPEN_LABEL,
   kinChoiceFailureNotice,
 } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 import { createKinCardActions } from "@t3tools/client-runtime/kin/kinDeferralPresentation";
+import { formatKinTime, type KinWaitingRowView } from "@t3tools/client-runtime/kin/kinScreenState";
 import {
   kinWaitingAskInput,
   type KinWaitingAskView,
@@ -22,8 +22,10 @@ import { AsyncResult } from "effect/reactivity";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { RowPressable } from "../../../components/ui/RowPressable";
 import { uuidv4 } from "../../../lib/uuid";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinHaptics } from "../kinHaptics";
@@ -36,6 +38,7 @@ const NO_LINK = () => undefined;
 
 interface KinWaitingAskProps {
   readonly ask: KinWaitingAskView;
+  readonly row: KinWaitingRowView;
   /** The row as the host last sent it; a new one is a fresh read. */
   readonly item: KinWaitingItem;
   /** Who answers: the viewer, not always the row's person (a co-owner's owner-level ask). */
@@ -43,11 +46,16 @@ interface KinWaitingAskProps {
   readonly environmentId: EnvironmentId;
   /** Whether the ask's chat is someone's own with the agent; undefined until the inbox is read. */
   readonly direct: boolean | undefined;
+  /** Jumps straight to the ask's message in its chat when the viewer can open it. */
+  readonly onOpenChat?: () => void;
   /** Reads Waiting on you again from the host. */
   readonly onReread: () => void;
 }
 
-/** An open question in Waiting on you: an ask by its id, else the question as before. */
+/**
+ * One cohesive waiting card for an ask: tapping an ask-by-id card opens its sheet directly with a
+ * single affordance; a legacy inline question renders its answer buttons without a duplicate chevron.
+ */
 export function KinWaitingAsk(props: KinWaitingAskProps) {
   const askId = props.item.askId;
   return askId === undefined ? (
@@ -60,33 +68,70 @@ export function KinWaitingAsk(props: KinWaitingAskProps) {
 /** The host's status for the ask, as one line. */
 function KinWaitingAskFacts(props: { readonly ask: KinWaitingAskView }) {
   return props.ask.status === null ? null : (
-    <Text textRole="footnote" className="text-foreground-muted">
+    <Text textRole="caption" className="text-foreground-muted">
       {props.ask.status}
     </Text>
   );
 }
 
 /**
- * An ask in Waiting on you: its status, and Open. Open reads the card
- * by id and shows all of it in a sheet, so a protected button is tapped only beside its facts.
- * Nothing is read while the list scrolls.
+ * An ask in Waiting on you: one cohesive card whose tap reads the card by id and opens it in a
+ * sheet, so a protected button is tapped only beside its facts without duplicate open controls.
  */
 function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId }) {
-  const { environmentId } = props;
+  const { environmentId, row } = props;
   const [open, setOpen] = useState(false);
+  const when = formatKinTime(new Date(row.createdAt));
   return (
-    <View className="gap-2 px-4 pb-3">
-      <KinWaitingAskFacts ask={props.ask} />
-      <Button
-        label={KIN_CHOICE_OPEN_LABEL}
+    <>
+      <RowPressable
+        accessibilityRole="button"
+        accessibilityLabel={`${row.label}, ${row.chatTitle}. ${row.text ?? ""}`}
         accessibilityHint={KIN_ASK_PHONE_COPY.openHint}
-        tone="primary"
-        size="compact"
         onPress={() => {
           kinHaptics.selection();
           setOpen(true);
         }}
-      />
+        className="flex-row items-center gap-3 bg-grouped-card px-4 py-3"
+      >
+        <SymbolView
+          name="questionmark.bubble"
+          size={20}
+          tintColorClassName="accent-primary"
+          type="monochrome"
+        />
+        <View className="min-w-0 flex-1 gap-1">
+          <View className="flex-row items-baseline gap-2">
+            <Text
+              textRole="caption"
+              numberOfLines={1}
+              className="min-w-0 flex-1 font-t3-medium text-foreground-muted"
+            >
+              {row.label} · {row.chatTitle}
+            </Text>
+            <Text textRole="caption" className="shrink-0 text-foreground-muted tabular-nums">
+              {when}
+            </Text>
+          </View>
+          {row.text === null ? null : (
+            <Text textRole="body" numberOfLines={3} className="font-t3-medium text-foreground">
+              {row.text}
+            </Text>
+          )}
+          {row.excerpt === null ? null : (
+            <Text textRole="footnote" numberOfLines={3} className="text-foreground-secondary">
+              {row.excerpt}
+            </Text>
+          )}
+          <KinWaitingAskFacts ask={props.ask} />
+        </View>
+        <SymbolView
+          name="chevron.right"
+          size={13}
+          tintColorClassName="accent-icon-muted"
+          type="monochrome"
+        />
+      </RowPressable>
       {open ? (
         <KinAskSheet
           askId={props.askId}
@@ -95,11 +140,19 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
           chatId={props.item.chatId}
           direct={props.direct}
           onOpenLink={NO_LINK}
+          {...(props.onOpenChat === undefined
+            ? {}
+            : {
+                onOpenChat: () => {
+                  setOpen(false);
+                  props.onOpenChat?.();
+                },
+              })}
           onClose={() => setOpen(false)}
           onTapped={props.onReread}
         />
       ) : null}
-    </View>
+    </>
   );
 }
 
@@ -109,7 +162,8 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
  * A tap the host refuses as settled or changed hides the answers and reads the list again.
  */
 function KinWaitingQuestion(props: KinWaitingAskProps) {
-  const { ask, environmentId } = props;
+  const { ask, environmentId, row } = props;
+  const when = formatKinTime(new Date(row.createdAt));
   const canAct = useAtomValue(kinClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(kinClient.widgetAction, { reportFailure: false });
   const actions = useRef<ReturnType<
@@ -147,11 +201,43 @@ function KinWaitingQuestion(props: KinWaitingAskProps) {
     }
   };
   return (
-    <View className="gap-2 px-4 pb-3">
-      <Text textRole="footnote" className="text-foreground-muted">
-        {ask.line}
-      </Text>
-      <KinWaitingAskFacts ask={ask} />
+    <View className="gap-2.5 bg-grouped-card px-4 py-3">
+      <View className="flex-row items-center gap-3">
+        <SymbolView
+          name="questionmark.bubble"
+          size={20}
+          tintColorClassName="accent-primary"
+          type="monochrome"
+        />
+        <View className="min-w-0 flex-1 gap-1">
+          <View className="flex-row items-baseline gap-2">
+            <Text
+              textRole="caption"
+              numberOfLines={1}
+              className="min-w-0 flex-1 font-t3-medium text-foreground-muted"
+            >
+              {row.label} · {row.chatTitle}
+            </Text>
+            <Text textRole="caption" className="shrink-0 text-foreground-muted tabular-nums">
+              {when}
+            </Text>
+          </View>
+          {row.text === null ? null : (
+            <Text textRole="body" numberOfLines={3} className="font-t3-medium text-foreground">
+              {row.text}
+            </Text>
+          )}
+          {row.excerpt === null ? null : (
+            <Text textRole="footnote" numberOfLines={3} className="text-foreground-secondary">
+              {row.excerpt}
+            </Text>
+          )}
+          <Text textRole="footnote" className="text-foreground-muted">
+            {ask.line}
+          </Text>
+          <KinWaitingAskFacts ask={ask} />
+        </View>
+      </View>
       {rereading ? (
         <Text
           accessibilityRole="alert"
@@ -161,7 +247,7 @@ function KinWaitingQuestion(props: KinWaitingAskProps) {
           {KIN_CARD_REREAD_COPY.checking}
         </Text>
       ) : canAct ? (
-        <View className="flex-row flex-wrap gap-2" accessibilityLabel="Answer">
+        <View className="flex-row flex-wrap gap-2 pl-8" accessibilityLabel="Answer">
           {ask.options.map((option) => (
             <Button
               key={option.optionId}
@@ -193,7 +279,7 @@ function KinWaitingQuestion(props: KinWaitingAskProps) {
         </View>
       ) : null}
       {problem === null || rereading ? null : (
-        <Text accessibilityRole="alert" textRole="footnote" className="text-danger-foreground">
+        <Text accessibilityRole="alert" textRole="footnote" className="pl-8 text-danger-foreground">
           {problem}
         </Text>
       )}

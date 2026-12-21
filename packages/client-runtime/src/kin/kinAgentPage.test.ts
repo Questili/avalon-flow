@@ -38,25 +38,16 @@ describe("kinAgentPageCan", () => {
 describe("kinAgentPageFolds", () => {
   const playbook = { key: KinRecordKey.make("D-1"), title: "Winning customers" };
   const account = { label: "Mail", account: "rhea@ambermill.test", paused: false };
-  it("folds check-ins, reach, playbooks and changes in that order, each with its count", () => {
+  it("folds recent changes under Advanced, leaving check-ins, reach and playbooks in the main view", () => {
     const folds = kinAgentPageFolds(
       { connections: [account, account], playbooks: [playbook], changed: [] },
       1,
     );
-    expect(folds.map((fold) => [fold.id, fold.summary])).toEqual([
-      ["checkIns", "1 check-in"],
-      ["reach", "2 accounts"],
-      ["playbooks", "1 playbook"],
-      ["changed", "None"],
-    ]);
+    expect(folds.map((fold) => [fold.id, fold.summary])).toEqual([["changed", "None"]]);
   });
-  it("leaves the check-in count unsaid until read, and drops changes an older host doesn't send", () => {
+  it("drops changes an older host doesn't send", () => {
     const folds = kinAgentPageFolds({ connections: [], playbooks: [] }, null);
-    expect(folds.map((fold) => [fold.id, fold.summary])).toEqual([
-      ["checkIns", null],
-      ["reach", "None"],
-      ["playbooks", "None"],
-    ]);
+    expect(folds).toEqual([]);
   });
 });
 
@@ -162,67 +153,67 @@ describe("kinAgentChangeLine and kinAgentChangeOffer", () => {
     [
       "a live link names its other end",
       { linkedTo: end, undo: true },
-      "Linked D-3 Invented chase notes to W-8 Invented harbour invoice",
+      "Linked Invented chase notes to Invented harbour invoice",
       { kind: "undo", done: C.linkUndone },
     ],
     [
       "a removed link says so",
       { linkedTo: end, undone: true },
-      "Linked D-3 Invented chase notes to W-8 Invented harbour invoice",
+      "Linked Invented chase notes to Invented harbour invoice",
       { kind: "undone", text: C.linkGone },
     ],
     [
       "an end the viewer can't see is not named",
       { linkedTo: null, undo: true },
-      `Linked D-3 Invented chase notes to ${C.unseenEnd}`,
+      `Linked Invented chase notes to ${C.unseenEnd}`,
       { kind: "undo", done: C.linkUndone },
     ],
     [
       "a long other end is shortened",
       { linkedTo: { ...end, title: "Invented harbour invoice for the long autumn season" } },
-      "Linked D-3 Invented chase notes to W-8 Invented harbour invoice for the lo…",
+      "Linked Invented chase notes to Invented harbour invoice for the long a…",
       { kind: "none" },
     ],
     [
       "a pull request names its label",
       { fields: [{ field: "pull_request", from: null, to: "PR #12" }], undo: true },
-      "Linked D-3 Invented chase notes to PR #12",
+      "Linked Invented chase notes to PR #12",
       { kind: "undo", done: C.linkUndone },
     ],
     [
       "an older host's link, said as before and never 'changed since'",
       { since: true },
-      "Linked D-3 Invented chase notes",
+      "Linked Invented chase notes",
       { kind: "none" },
     ],
     [
       "an add with only links after it",
       { kind: "created", fields: [], since: true, linkedSince: true },
-      "Added D-3 Invented chase notes",
+      "Added Invented chase notes",
       { kind: "since", text: C.linkedSinceDetail },
     ],
     [
       "an add changed after",
       { kind: "created", fields: [], since: true },
-      "Added D-3 Invented chase notes",
+      "Added Invented chase notes",
       { kind: "since", text: C.sinceDetail },
     ],
     [
       "an add Kin never takes back",
       { kind: "created", fields: [] },
-      "Added D-3 Invented chase notes",
+      "Added Invented chase notes",
       { kind: "manual", text: C.manualAddDetail },
     ],
     [
       "a field put back",
       { kind: "updated", fields: [{ field: "title", from: "Old", to: "New" }], undone: true },
-      "D-3 Invented chase notes: title Old → New",
+      "Invented chase notes: title Old → New",
       { kind: "undone", text: C.undone },
     ],
     [
       "a field changed again after",
       { kind: "updated", fields: [{ field: "state", from: "open", to: "doing" }], since: true },
-      "D-3 Invented chase notes: status open → doing",
+      "Invented chase notes: status open → doing",
       { kind: "since", text: C.sinceDetail },
     ],
     [
@@ -236,7 +227,7 @@ describe("kinAgentChangeLine and kinAgentChangeOffer", () => {
         ],
         undo: false,
       },
-      "D-3 Invented chase notes: project P-1 Invented portal → P-2 Invented rebrand",
+      "Invented chase notes: project Invented portal → Invented rebrand",
       { kind: "manual", text: C.manualDetail },
     ],
     [
@@ -246,13 +237,13 @@ describe("kinAgentChangeLine and kinAgentChangeOffer", () => {
         fields: [{ field: "party", from: "C-1", to: "C-2" }],
         named: [{ key: KinRecordKey.make("C-2"), title: "Invented Harbour Co" }],
       },
-      "D-3 Invented chase notes: client C-1 → C-2 Invented Harbour Co",
+      "Invented chase notes: client C-1 → Invented Harbour Co",
       { kind: "manual", text: C.manualDetail },
     ],
     [
       "an amount Kin can't put back",
       { kind: "updated", fields: [{ field: "amount", from: "10", to: "12" }] },
-      "D-3 Invented chase notes: amount 10 → 12",
+      "Invented chase notes: amount 10 → 12",
       { kind: "manual", text: C.manualDetail },
     ],
   ] as const)("%s", (_case, over, line, offer) => {
@@ -267,7 +258,7 @@ describe("kinAgentChangeLine and kinAgentChangeOffer", () => {
       fields: [{ field: "owner", from: "person:p-gone", to: "agent:a-fin" }],
     });
     expect(kinAgentChangeLine(moved, new Map([["a-fin", "Finance"]]))).toBe(
-      "D-3 Invented chase notes: holder a teammate → Finance",
+      "Invented chase notes: holder a teammate → Finance",
     );
   });
 
@@ -277,7 +268,7 @@ describe("kinAgentChangeLine and kinAgentChangeOffer", () => {
   ])("a due moved reads the company's days in %s, whatever this device's", (zone, from, to) => {
     const moved = change({ kind: "updated", fields: [{ field: "due", from, to }] });
     expect(kinAgentChangeLine(moved, new Map(), new Date("2026-11-18T09:00:00.000Z"), zone)).toBe(
-      "D-3 Invented chase notes: due Nov 27 → Nov 22",
+      "Invented chase notes: due Nov 27 → Nov 22",
     );
   });
 

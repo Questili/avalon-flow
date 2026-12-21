@@ -78,6 +78,7 @@ import {
 import {
   AppState,
   Platform,
+  Pressable,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -96,8 +97,9 @@ import Animated, { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { Button } from "../../components/ui/Button";
-import { ControlPill } from "../../components/ui/ControlPill";
+import { KinScrollToEndButton } from "./components/KinScrollToEndButton";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
@@ -242,13 +244,11 @@ import {
   kinChatWorkingItems,
   kinWorkingRereadKey,
 } from "@t3tools/client-runtime/kin/kinChatWorking";
-import { FloatingWorkingControl } from "../threads/floating-working-control";
 import {
   makeKinChatSessionHooks,
   type KinChatFeedRead,
 } from "@t3tools/client-runtime/kin/react/useKinChatSession";
 import { useKinChatStops } from "@t3tools/client-runtime/kin/react/useKinChatStops";
-import { useKinChatDocks } from "@t3tools/client-runtime/kin/react/useKinChatDocks";
 import { makeKinChatReactionHooks } from "@t3tools/client-runtime/kin/react/useKinChatReactions";
 import {
   useKinChatWorkTrail,
@@ -258,7 +258,6 @@ import { kinReplyTarget } from "@t3tools/client-runtime/kin/react/useKinComposer
 import { kinTaskChatReadOnly } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import type { KinReactionChip } from "@t3tools/client-runtime/kin/kinReactions";
 import { kinHookApp } from "./state/kinHookApp";
-import { KinApprovalDock } from "./components/KinApprovalDock";
 import { KinWorkTrail } from "./components/KinWorkTrail";
 import { kinWaiting } from "./state/kinWaiting";
 import { kinWaitingWatcher } from "./state/kinWaitingWatcher";
@@ -1341,7 +1340,7 @@ function KinChatFeed(props: {
     outbox,
     viewer: props.viewer,
     dayStart: new Date(dayStartMs),
-    direct: props.direct === true,
+    direct: props.direct !== false,
     formatTime: formatHeadTime,
     landOn,
     caughtUp: props.chat.live,
@@ -1407,6 +1406,8 @@ function KinChatFeed(props: {
   const openingLine = useRef(false);
   // The message a row opened, tinted a moment once it has loaded so the eye lands on it.
   const [markDone, setMarkDone] = useState<string | null>(null);
+  const [jumpedMessageId, setJumpedMessageId] = useState<string | null>(null);
+  const [jumpBannerDismissed, setJumpBannerDismissed] = useState<string | null>(null);
   // LegendList grows an empty list to its frame, under both insets, which hid the intro under the
   // composer; the visible height ends it above the composer instead.
   const emptyMinHeight =
@@ -1512,7 +1513,7 @@ function KinChatFeed(props: {
   const openKind = openRow?.kind ?? null;
   const openKey = openRow?.key ?? null;
   const openIndex = openRow?.index ?? -1;
-  const openViewPosition = openRow?.viewPosition ?? 0;
+  const openViewPosition = openKind === "land" ? 0.45 : (openRow?.viewPosition ?? 0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list, outside React, to the requested message or the "New" line on open
   useEffect(() => {
     if (openKind === null || openKey === null || openIndex < 0) return;
@@ -1625,7 +1626,10 @@ function KinChatFeed(props: {
     (viewabilityConfig) => ({ viewabilityConfig, onViewableItemsChanged: markSeen }),
   );
 
+  const activeJump = jumpedMessageId ?? (landOn !== null && landIndex >= 0 ? landOn : null);
   const jumpToEnd = () => {
+    setJumpedMessageId(null);
+    if (activeJump !== null) setJumpBannerDismissed(activeJump);
     transition({ type: "jump-to-end" });
     pinToEnd(!reduceMotion);
   };
@@ -1644,6 +1648,8 @@ function KinChatFeed(props: {
           [row.first, ...row.tasks].some((one) => one.message.messageId === messageId)),
     );
     if (index < 0) return navigation.setParams({ message: messageId });
+    setJumpedMessageId(messageId);
+    setJumpBannerDismissed(null);
     leftEndByHand();
     void listRef.current?.scrollToIndex({ index, animated: !reduceMotion, viewPosition });
   };
@@ -1694,13 +1700,6 @@ function KinChatFeed(props: {
     mayStop: props.mayStop,
     stops: composerStops,
   });
-  const docks = useKinChatDocks({
-    widgets: live.widgets,
-    messages,
-    viewerPersonId: props.viewer.personId,
-    nowMs: presenceNow,
-    resolve: reactorWords,
-  });
   const opens = new Map(
     kinChatWorkingItems(workingInput).map((item) => [item.key, item.open] as const),
   );
@@ -1717,8 +1716,9 @@ function KinChatFeed(props: {
     return () => jumpToMessage(open.messageId, 0.3);
   };
   const { themeAppearance } = useAppearancePreferences();
-  // One way down at a time: the "New messages" pill does what the round button does, and says why.
-  const showScrollToEnd = !followsEnd && rows.length > 0 && unseen === 0;
+  const showScrollToEnd = !followsEnd && rows.length > 0;
+  const showJumpBanner =
+    activeJump !== null && !followsEnd && rows.length > 0 && jumpBannerDismissed !== activeJump;
   // What floats over the feed's end, so its last lines can still scroll clear of it. The work
   // trail and the queue sit in the composer's own measured space, so only the pill floats.
   const endCoverage = unseen > 0 ? NEW_MESSAGES_PILL_COVERAGE : 0;
@@ -1891,6 +1891,14 @@ function KinChatFeed(props: {
             markdownStyle={markdownStyle}
             onLinkPress={onLinkPress}
             onPressPreview={setPreviewFile}
+            direct={props.direct}
+            onOpenPerson={(personId) =>
+              navigation.navigate("KinProfile", {
+                environmentId: props.environmentId,
+                orgId: props.orgId,
+                personId,
+              })
+            }
           />
         );
       case "pending":
@@ -1937,7 +1945,7 @@ function KinChatFeed(props: {
             row={item}
             markdownStyle={markdownStyle}
             onLinkPress={onLinkPress}
-            direct={props.direct === true}
+            direct={props.direct}
             draftTextAtom={props.draftText?.(item.draft.draftId)}
           />
         );
@@ -2159,7 +2167,11 @@ function KinChatFeed(props: {
         contentContainerStyle={{
           paddingTop: 8,
           paddingBottom: 4,
-          ...(emptyMinHeight === null ? {} : { minHeight: emptyMinHeight }),
+          ...(emptyMinHeight === null
+            ? feed.empty
+              ? { flexGrow: 1, justifyContent: "center" }
+              : {}
+            : { minHeight: emptyMinHeight, ...(feed.empty ? { justifyContent: "center" } : {}) }),
         }}
         onLayout={(event) => setListHeight(event.nativeEvent.layout.height)}
         data={rows}
@@ -2178,7 +2190,7 @@ function KinChatFeed(props: {
         renderItem={({ item, index }: { readonly item: KinChatRow; readonly index: number }) => (
           <KinFeedReveal value={reveal}>
             {marked && index === landIndex ? (
-              <View className="bg-primary/10">{renderItem({ item })}</View>
+              <View className="rounded-2xl bg-primary/12">{renderItem({ item })}</View>
             ) : (
               renderItem({ item })
             )}
@@ -2206,7 +2218,7 @@ function KinChatFeed(props: {
         keyboardOffset={keyboardOffset}
         keyboardLiftBehavior="whenAtEnd"
         scrollToOverflowEnabled
-        alignItemsAtEnd
+        alignItemsAtEnd={!feed.empty}
         initialScrollAtEnd
         maintainScrollAtEnd={
           followsEnd
@@ -2255,10 +2267,10 @@ function KinChatFeed(props: {
               environmentId={props.environmentId}
               presence={props.presence}
               held={props.held}
-              direct={props.direct === true}
+              direct={props.direct !== false}
               messages={props.chat.value.messages}
               visible={visibleEnd}
-              showName={!props.direct}
+              showName={props.direct === false}
               agentNames={props.viewer.agentNames}
               stops={stops}
             />
@@ -2271,35 +2283,54 @@ function KinChatFeed(props: {
         style={{ position: "absolute", bottom: 0, left: 0, right: 0 }}
         offset={{ closed: 0, opened: keyboardOffset }}
       >
-        {unseen > 0 ? (
-          // Above the measured overlay, so the pill never moves the feed; in the flow, not drawn
-          // outside its parent, so Android's accessibility bounds and taps match where it is.
-          <View pointerEvents="box-none" className="items-center pb-4">
-            <ControlPill
-              variant="pill"
-              icon="chevron.down"
-              label="New messages"
-              accessibilityLabel={KIN_CHAT_COPY.unseen(unseen)}
-              onPress={jumpToEnd}
-            />
-          </View>
-        ) : null}
         <View ref={overlayRef} onLayout={onComposerLayout} pointerEvents="box-none">
           {/* As under the thread composer: the feed fades out behind the foot; Android's is opaque. */}
           <View pointerEvents="none" className={KIN_FOOT_BACKDROP} />
-          <FloatingWorkingControl
+          <KinScrollToEndButton
             colorScheme={themeAppearance}
-            status={null}
-            devicePreview={null}
-            browserPreview={null}
-            showScrollToEnd={showScrollToEnd}
+            showScrollToEnd={showScrollToEnd && !showJumpBanner}
+            unseen={showJumpBanner ? 0 : unseen}
             onScrollToEnd={jumpToEnd}
-            agents={null}
-            onOpenAgents={() => undefined}
-            queuedCount={0}
-            queueLabel={null}
-            onOpenQueue={() => undefined}
           />
+          {showJumpBanner ? (
+            <View className="items-center px-4 pb-2">
+              <View className="flex-row items-center rounded-full border border-border bg-glass-fallback pl-3.5 pr-1 shadow-sm">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={reactorWords(msg("Viewing earlier message · Back to latest"))}
+                  onPress={jumpToEnd}
+                  className="min-h-10 flex-row items-center gap-1.5 py-1.5 pr-2 active:opacity-70"
+                >
+                  <AppText textRole="caption" className="font-t3-medium text-foreground-muted">
+                    {reactorWords(msg("Viewing earlier message"))}
+                  </AppText>
+                  <AppText textRole="caption" className="text-foreground-muted">
+                    ·
+                  </AppText>
+                  <AppText textRole="caption" className="font-t3-semibold text-primary-text">
+                    {reactorWords(msg("Back to latest"))}
+                  </AppText>
+                  <SymbolView
+                    name={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
+                    size={12}
+                    tintColorClassName="accent-primary"
+                  />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={reactorWords(msg("Dismiss"))}
+                  hitSlop={8}
+                  onPress={() => {
+                    setJumpBannerDismissed(activeJump);
+                    setJumpedMessageId(null);
+                  }}
+                  className="h-9 w-9 items-center justify-center rounded-full active:opacity-70"
+                >
+                  <SymbolView name="xmark" size={12} tintColorClassName="accent-icon-muted" />
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
           {noticeBar}
           {props.groupNotice === null ? null : (
             <View className="px-6 pb-2">
@@ -2320,16 +2351,6 @@ function KinChatFeed(props: {
               />
             </View>
           ) : null}
-          {docks.item === null ? null : (
-            <View className="px-3 pb-2">
-              <KinApprovalDock
-                docks={docks}
-                environmentId={props.environmentId}
-                viewerPersonId={props.viewer.personId}
-                direct={props.direct}
-              />
-            </View>
-          )}
           {deletedText !== null &&
           deletedText.personId === props.viewer.personId &&
           feed.composer === "open" ? (

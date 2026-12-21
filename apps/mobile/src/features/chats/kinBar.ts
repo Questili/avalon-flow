@@ -68,13 +68,18 @@ export function kinBarChoiceSymbol(tab: string, icon?: KinSpaceIcon): AppSymbolN
   return "list.bullet";
 }
 
+/** Insert a Space into a full bar order: before trailing Files when present, else at the end. */
+export function kinBarInsertTab(tabs: readonly string[], id: string): readonly string[] {
+  return tabs.at(-1) === "files" ? [...tabs.slice(0, -1), id, "files"] : [...tabs, id];
+}
+
 /** A dock tab's symbol: Chats and Files keep theirs, every other place shows its Space's icon. */
 export function kinDockSymbol(
   tab: string,
   icons?: Readonly<Record<string, KinSpaceIcon>>,
 ): AppSymbolName {
   if (tab === "chats") return "text.bubble";
-  if (tab === "files") return "doc.text";
+  if (tab === "files") return "folder";
   return kinBarChoiceSymbol(tab, icons?.[tab]);
 }
 

@@ -66,6 +66,6 @@ it("names an SF Symbol for every pinned place, so iOS's native bar draws a Space
     "list:space:plain-desk": "square.grid.2x2",
     "list:builtin:deals": "target",
     "list:L-1": "list.bullet",
-    docs: "doc.text",
+    docs: "folder",
   });
 });

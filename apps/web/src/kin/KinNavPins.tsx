@@ -1,13 +1,15 @@
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_BAR_COPY,
+  kinBarIsFixedTab,
   kinBarLayout,
   kinBarMiddleTabs,
+  kinBarMutationCurrent,
   kinBarPersonalMutation,
   type KinBarPersonalAction,
   type KinBarTab,
 } from "@t3tools/client-runtime/kin/kinBar";
-import { kinListSections } from "@t3tools/client-runtime/kin/kinShell";
+import type { KinDockTab } from "@t3tools/client-runtime/kin/kinJoin";
 import type { KinSpaceSetBarInput } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -43,11 +45,10 @@ import type { KinScreenTarget as KinWorkTarget } from "@t3tools/client-runtime/k
 type BarInput = Omit<Parameters<typeof kinBarLayout>[0], "lists">;
 
 export function useKinNavLayout(target: KinWorkTarget, input: BarInput) {
-  const sections = kinListSections(input.shell).some((section) => section.on);
-  const { lists, stateTag } = useKinNavLists(target, sections);
+  useKinNavLists(target, false);
   return {
-    ...kinBarLayout({ ...input, lists }),
-    listsState: sections ? stateTag : "ready",
+    ...kinBarLayout(input),
+    listsState: "ready" as const,
   };
 }
 
@@ -76,16 +77,23 @@ export function useKinNavPins(target: KinWorkTarget, input: BarInput) {
     toastManager.add({ type: "error", title: kinFailureText(refused.cause, what, {}, m) });
     return false;
   };
+  const currentForMutation = kinBarMutationCurrent(bar, layout.tabs);
   const apply = (action: KinBarPersonalAction) => {
-    const change = kinBarPersonalMutation({ bar: bar ?? null, current: pinned, action });
+    const change = kinBarPersonalMutation({
+      bar: bar ?? null,
+      current: currentForMutation,
+      action,
+    });
     if (change.kind === "save") void send(change);
   };
   // The team's order holds only what everyone may be shown; a Space only this owner sees stays theirs.
-  const shared = pinned.filter((tab) => layout.choices.some((one) => one.id === tab && one.team));
-  const team = async (tabs: ReadonlyArray<KinBarTab> | null) => {
+  const shared = currentForMutation.filter(
+    (tab) => kinBarIsFixedTab(tab) || layout.choices.some((one) => one.id === tab && one.team),
+  );
+  const team = async (tabs: ReadonlyArray<KinDockTab> | null) => {
     if (bar === undefined || !(await send({ scope: "team", rev: bar.team.rev, tabs }))) return;
     const title =
-      tabs !== null && tabs.length < pinned.length
+      tabs !== null && kinBarMiddleTabs(tabs).length < pinned.length
         ? gt`Team default saved without the Spaces only you can see.`
         : gt`Team default saved.`;
     toastManager.add({ type: "success", title });

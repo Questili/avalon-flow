@@ -30,6 +30,11 @@ import {
   kinDocRestoreOutcome,
   kinDocVersionView,
 } from "@t3tools/client-runtime/kin/kinDocs";
+import {
+  KIN_LINKED,
+  kinLinked,
+  type KinLinkedGroupName,
+} from "@t3tools/client-runtime/kin/kinLinked";
 import type { KinNotificationDestination } from "@t3tools/client-runtime/kin/kinNotificationDestination";
 import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { KIN_TASK_RECORD } from "@t3tools/client-runtime/kin/kinTaskRecord";
@@ -38,7 +43,7 @@ import { kinDocLookedUpTo, kinDocSinceLooked } from "@t3tools/client-runtime/kin
 import { kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { KinDocDetail, KinRecordKey, KinWidgetId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { ArrowLeftIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -87,7 +92,6 @@ import { KinDocChangesView } from "./KinDocChangesView";
 import { KinDocReader } from "./KinDocReader";
 import { KinDocReadersRow } from "./KinDocReadersRow";
 import { openDestination } from "./KinNotifications";
-import { KinLinkedGroups } from "./KinWorkItemSheet";
 import { useKinPageVisible } from "./KinSinceLookedLine";
 import { KinWorkNotice, KinLoadFailed } from "./KinWorkParts";
 import { kinClient } from "./kinClient";
@@ -264,22 +268,35 @@ export function KinDocPage(
           </Button>
         )}
         <WorkspaceBreadcrumb ariaLabel={m(KIN_DOCS.title)}>
-          {inPane ? null : (
-            <>
-              <WorkspaceBreadcrumbItem className="max-md:hidden">
-                <Button size="xs" variant="ghost" onClick={() => onGo(null)}>
-                  {placeTitle}
-                </Button>
-              </WorkspaceBreadcrumbItem>
-              <WorkspaceBreadcrumbSeparator className="max-md:hidden" />
-            </>
-          )}
           {comparing === undefined ? (
-            <WorkspaceBreadcrumbItem current>
-              <span className="truncate">{doc?.title ?? key}</span>
-            </WorkspaceBreadcrumbItem>
+            <>
+              {inPane ? null : (
+                <WorkspaceBreadcrumbItem className="max-md:hidden">
+                  <Button size="xs" variant="ghost" onClick={() => onGo(null)}>
+                    {placeTitle}
+                  </Button>
+                </WorkspaceBreadcrumbItem>
+              )}
+              {doc === null ? null : (
+                <WorkspaceBreadcrumbItem current>
+                  <Badge size="sm" variant="outline">
+                    {KIN_DOC_KIND_LABELS[kinDocKindOf(doc)].one}
+                  </Badge>
+                </WorkspaceBreadcrumbItem>
+              )}
+            </>
           ) : (
             <>
+              {inPane ? null : (
+                <>
+                  <WorkspaceBreadcrumbItem className="max-md:hidden">
+                    <Button size="xs" variant="ghost" onClick={() => onGo(null)}>
+                      {placeTitle}
+                    </Button>
+                  </WorkspaceBreadcrumbItem>
+                  <WorkspaceBreadcrumbSeparator className="max-md:hidden" />
+                </>
+              )}
               <WorkspaceBreadcrumbItem className="max-md:hidden">
                 <Button size="xs" variant="ghost" onClick={() => onGo({ doc: key })}>
                   <span className="max-w-48 truncate">{doc?.title ?? key}</span>
@@ -454,15 +471,7 @@ export function KinDocPage(
               : null
           }
           onDelete={null}
-          linked={
-            <KinLinkedGroups
-              item={doc}
-              title={KIN_TASK_RECORD.linked}
-              // The filing row above the doc names its client and project already.
-              parentsShown
-              onOpen={openLinked}
-            />
-          }
+          linked={<KinDocLinkedFooter doc={doc} onOpen={openLinked} />}
         />
       )}
       {where.history === true && doc !== null ? (
@@ -485,21 +494,105 @@ export function KinDocPage(
   );
 }
 
-/** What differs between two versions, in the app's own diff view, and the way back. */
-/** What kind of doc this is and where it is filed; it moves in Files like any file. */
+const ALL_DOC_LINKED_GROUPS: ReadonlySet<KinLinkedGroupName> = new Set([
+  "client",
+  "people",
+  "projects",
+  "tasks",
+  "docs",
+  "money",
+  "chats",
+]);
+
+/** Quiet, collapsed-by-default disclosure row for links at the bottom of a document. */
+function KinDocLinkedFooter(props: {
+  readonly doc: KinDocDetail;
+  readonly onOpen: (to: KinNotificationDestination) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const linked = kinLinked(props.doc, undefined, {
+    expanded: ALL_DOC_LINKED_GROUPS,
+    parentsShown: true,
+  });
+  const items = linked.groups.flatMap((group) => group.items);
+  const total = items.length + linked.unlisted;
+  if (total === 0) return null;
+  return (
+    <div className="mt-6 flex flex-col gap-2 border-t border-border/60 pt-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+        className="flex w-fit items-center gap-1 rounded-md px-1 py-0.5 text-xs font-medium text-muted-foreground outline-none ring-ring hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset"
+      >
+        {open ? (
+          <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />
+        ) : (
+          <ChevronRightIcon aria-hidden className="size-3.5 shrink-0" />
+        )}
+        <span>
+          {KIN_TASK_RECORD.linked} · {total}
+        </span>
+      </button>
+      {open ? (
+        <div className="flex flex-col gap-2">
+          {items.length === 0 ? null : (
+            <ul className="flex flex-wrap items-center gap-1.5">
+              {items.map((item) => {
+                const label = item.title ?? KIN_LINKED.message;
+                const pill = (
+                  <>
+                    {item.kind === "message" ? null : (
+                      <span className="shrink-0 text-muted-foreground">{item.name}</span>
+                    )}
+                    <span className="max-w-64 truncate text-foreground">{label}</span>
+                    {item.deleted === true ? (
+                      <span className="shrink-0 text-muted-foreground">{KIN_DOCS.archived}</span>
+                    ) : null}
+                  </>
+                );
+                return (
+                  <li key={item.key}>
+                    {item.open === null ? (
+                      <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/70 px-2.5 py-1 text-xs text-muted-foreground">
+                        {pill}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => props.onOpen(item.open!)}
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/70 px-2.5 py-1 text-xs outline-none ring-ring transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+                      >
+                        {pill}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {linked.unlisted === 0 ? null : (
+            <p className="px-1 text-xs text-muted-foreground">
+              {KIN_LINKED.unlisted(linked.unlisted)}
+            </p>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Where this doc is filed; it moves in Files like any file. */
 function KinDocFiling(props: { readonly doc: KinDocDetail }) {
   const { doc } = props;
-  const kind = kinDocKindOf(doc);
   const unfiled = kinDocUnfiled(doc);
   const home =
     doc.company === true
       ? KIN_DOC_HOMES.company
       : [doc.party?.title, doc.project?.title].filter(Boolean).join(" · ");
+  if (!unfiled && home === "") return null;
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-1.5 px-6 pt-3">
-      <Badge size="sm" variant="outline">
-        {KIN_DOC_KIND_LABELS[kind].one}
-      </Badge>
       {unfiled ? (
         <Badge size="sm" variant="warning">
           {KIN_DOC_HOMES.unfiled}

@@ -1,7 +1,9 @@
 import { useState, type RefObject } from "react";
 import { Pressable, TextInput, type TextInputInstance, View } from "react-native";
 
+import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { SymbolView } from "./AppSymbol";
+import { GlassSurface } from "./GlassSurface";
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
 
 export interface SearchFieldProps {
@@ -43,15 +45,14 @@ export function SearchField({
     setField((current) => ({ ...current, text, sent: [...current.sent, text] }));
     onChangeText(text);
   };
-  return (
-    <View
-      className="min-w-0 flex-1 flex-row items-center rounded-full border border-input-border bg-input"
-      style={{
-        minHeight: Math.max(48, 42 * scale),
-        gap: 7 * scale,
-        paddingHorizontal: 10.5 * scale,
-      }}
-    >
+  const minHeight = Math.max(44, 42 * scale);
+  const pillStyle = {
+    minHeight,
+    gap: 8 * scale,
+    paddingHorizontal: 12 * scale,
+  };
+  const content = (
+    <>
       <SymbolView
         name="magnifyingglass"
         size={mediumIconSize}
@@ -64,13 +65,14 @@ export function SearchField({
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="search"
+        textAlignVertical="center"
         placeholder={placeholder}
         placeholderTextColorClassName="accent-placeholder"
         selectionColorClassName="accent-focus/32"
         cursorColorClassName="accent-focus"
         selectionHandleColorClassName="accent-focus"
-        className="min-w-0 flex-1 font-sans text-base text-foreground"
-        style={{ minHeight: Math.max(48, 42 * scale), paddingVertical: 7 * scale }}
+        className="min-w-0 flex-1 font-sans text-foreground"
+        style={{ fontSize: 16 * scale, paddingVertical: 0, marginVertical: 0 }}
         value={field.text}
         onChangeText={changeText}
         onSubmitEditing={onSubmit}
@@ -93,6 +95,24 @@ export function SearchField({
           />
         </Pressable>
       ) : null}
+    </>
+  );
+
+  if (NATIVE_LIQUID_GLASS_SUPPORTED) {
+    return (
+      <GlassSurface
+        glassEffectStyle="regular"
+        className="min-w-0 flex-1 flex-row items-center rounded-full"
+        style={{ ...pillStyle, borderRadius: 9999 }}
+      >
+        {content}
+      </GlassSurface>
+    );
+  }
+
+  return (
+    <View className="min-w-0 flex-1 flex-row items-center rounded-full bg-subtle" style={pillStyle}>
+      {content}
     </View>
   );
 }

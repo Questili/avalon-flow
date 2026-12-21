@@ -13,6 +13,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   classifyKinProbe,
+  KIN_USE_THIS_HOST,
   kinHostCandidate,
   kinHostLink,
   kinHostIdToSave,
@@ -20,6 +21,7 @@ import {
   makeKinHostAtoms,
   resolveKinHost,
   resolveKinHostAt,
+  splitKinStandInMessage,
   type KinHost,
   type KinProbe,
 } from "./kinHost.ts";
@@ -188,24 +190,39 @@ describe("resolveKinHost", () => {
     expect(kinHostIdToSave(host)).toBeNull();
     const names = new Map([[b, "Studio Mac"]]);
     expect(kinStandInLine(host, (id) => names.get(id) ?? null, true, withIdentity)).toEqual({
-      message: "Showing Studio Mac. Your usual computer can't be reached.",
+      message: "Connected to Studio Mac. Your usual computer is offline.",
       usual: c,
       shown: b,
     });
+    expect(KIN_USE_THIS_HOST).toBe("Make default");
     // A usual computer that never named this person held none of their Kin: nothing to warn of.
     expect(kinStandInLine(host, () => "Studio Mac", true, null)).toBeNull();
     expect(kinStandInLine(host, () => "Studio Mac", true, orgs([]))).toBeNull();
     expect(kinStandInLine(host, () => "Studio Mac", true, withIdentity)?.message).toBe(
-      "Showing Studio Mac. Your usual computer can't be reached.",
+      "Connected to Studio Mac. Your usual computer is offline.",
     );
     names.set(c, "Office Mac");
     expect(kinStandInLine(host, (id) => names.get(id) ?? null, true, withIdentity)?.message).toBe(
-      "Showing Studio Mac. Office Mac can't be reached.",
+      "Connected to Studio Mac. Office Mac is offline.",
     );
     // A teammate never reads a computer's name.
     expect(kinStandInLine(host, (id) => names.get(id) ?? null, false, withIdentity)?.message).toBe(
-      "Showing another computer. Your usual computer can't be reached.",
+      "Connected to another computer. Your usual computer is offline.",
     );
+    expect(splitKinStandInMessage("Connected to Studio Mac. Office Mac is offline.")).toEqual({
+      primary: "Connected to Studio Mac.",
+      secondary: "Office Mac is offline.",
+    });
+    expect(
+      splitKinStandInMessage("Connected to mac.local. Office Mac is offline. Still no answer."),
+    ).toEqual({
+      primary: "Connected to mac.local.",
+      secondary: "Office Mac is offline. Still no answer.",
+    });
+    expect(splitKinStandInMessage("Custom notice")).toEqual({
+      primary: "Custom notice",
+      secondary: null,
+    });
   });
 
   it("stands in quietly for a saved host switched off on this device", () => {

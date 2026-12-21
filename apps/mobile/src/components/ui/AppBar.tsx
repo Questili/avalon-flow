@@ -26,7 +26,8 @@ import {
 } from "../../features/layout/native-mail-search-toolbar";
 import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
 import type { AppBarMenu, AppBarMenuItem, AppBarProps } from "./AppBar.types";
-import { iosHeaderRoom, kinHeaderOptions, iosHeaderEntries } from "./headerFit";
+import { iosHeaderRoom, iosHeaderEntries } from "./headerFit";
+import { kinAutoFitHeader } from "../../features/chats/components/KinAutoFitTitle";
 import type { AppSymbolName } from "./AppSymbol";
 import { useNativeMailSearchToolbar } from "../../native/use-native-mail-search-toolbar";
 import { useKinHeaderSearch } from "../../features/chats/components/useKinHeaderSearch";
@@ -196,6 +197,19 @@ export function AppBar(props: AppBarProps) {
           entries.length,
         )
       : props;
+  const kinHeader = kinAutoFitHeader({
+    route: route?.name,
+    fontScale: screen.fontScale,
+    title,
+    subtitle,
+    props,
+    entriesCount: entries.length,
+    closeInspector: Boolean(closeInspector),
+    topSearch: Boolean(search && search.placement === "top"),
+    leadingCount:
+      (props.onClose || rootBack || splitBack || sidebarToggle || !listBeside ? 1 : 0) +
+      (splitBack && sidebarToggle ? 1 : 0),
+  });
   return (
     <>
       {headerSearch.observer}
@@ -205,6 +219,7 @@ export function AppBar(props: AppBarProps) {
           compactSearch ? menu : undefined,
           locale,
           screen.fontScale,
+          kinHeader.key,
         ]}
         options={{
           // The Duo needs its bar to dismiss the keyboard, and iPad may place search there.
@@ -217,7 +232,7 @@ export function AppBar(props: AppBarProps) {
           // Header options merge, so a guard that ends must turn swipe-back on again.
           ...(props.guardBack !== undefined ? { gestureEnabled: !props.guardBack } : undefined),
           title,
-          ...kinHeaderOptions(screen.fontScale, route?.name),
+          ...kinHeader.options,
           headerTitleMenu: props.titleMenu?.items.length
             ? titleMenu(props.titleMenu.items, headerId)
             : undefined,

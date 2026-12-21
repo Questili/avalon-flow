@@ -336,24 +336,6 @@ function AgentPageBody(props: {
         </Alert>
       )}
       <div className="flex flex-col gap-3">
-        {canPause ? (
-          <div className="flex items-center justify-between gap-3">
-            <Label htmlFor={pauseId}>
-              {KIN_AGENT_PAGE.pause} {lead.name}
-            </Label>
-            <Switch
-              id={pauseId}
-              checked={lead.paused !== undefined}
-              disabled={busy}
-              onCheckedChange={(checked) => void setPaused(checked)}
-            />
-          </div>
-        ) : null}
-        {problem === null ? null : (
-          <p role="alert" className="text-xs text-destructive-foreground">
-            {problem}
-          </p>
-        )}
         {props.top}
         {canEdit || canOpenMemory ? (
           <div className="flex flex-wrap gap-1">
@@ -406,6 +388,61 @@ function AgentPageBody(props: {
         orgId={orgId}
         onClose={props.onClose}
       />
+      <AgentCheckIns
+        environmentId={environmentId}
+        orgId={orgId}
+        page={page}
+        onOpenSettings={props.onOpenSettings}
+      />
+      <KinAgentSection
+        title={KIN_AGENT_PAGE.reach}
+        action={
+          isChatOnlySession() ? null : (
+            <Button size="xs" variant="ghost" onClick={() => props.onOpenSettings("connections")}>
+              Connections
+            </Button>
+          )
+        }
+      >
+        {page.connections.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{KIN_AGENT_PAGE.reachNone}</p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {page.connections.map((connection, index) => (
+              // Labels can repeat and carry no id here; the host's order is stable.
+              // oxlint-disable-next-line react/no-array-index-key
+              <li key={index} className="text-sm text-foreground">
+                {connection.label}
+                {connection.account === null || connection.account === connection.label
+                  ? ""
+                  : ` · ${connection.account}`}
+                {connection.paused ? " · paused" : ""}
+              </li>
+            ))}
+          </ul>
+        )}
+      </KinAgentSection>
+      <KinAgentSection title={KIN_AGENT_PAGE.playbooks}>
+        {page.playbooks.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{KIN_AGENT_PAGE.playbooksNone}</p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {page.playbooks.map((playbook) => (
+              <li key={playbook.key}>
+                <Link
+                  to={KIN_PLACE_PATH.files}
+                  params={{ environmentId, orgId }}
+                  search={{ doc: playbook.key }}
+                  onClick={props.onClose}
+                  className="text-sm text-foreground underline-offset-4 hover:underline"
+                >
+                  {playbook.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </KinAgentSection>
       <Collapsible>
         <CollapsibleTrigger className="group flex w-full items-center gap-2 rounded-md py-1 text-start text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
           <ChevronRightIcon
@@ -416,70 +453,31 @@ function AgentPageBody(props: {
         </CollapsibleTrigger>
         <CollapsiblePanel>
           <div className="flex flex-col gap-4 pt-3">
+            {canPause ? (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-3">
+                  <Label htmlFor={pauseId}>
+                    {KIN_AGENT_PAGE.pause} {lead.name}
+                  </Label>
+                  <Switch
+                    id={pauseId}
+                    checked={lead.paused !== undefined}
+                    disabled={busy}
+                    onCheckedChange={(checked) => void setPaused(checked)}
+                  />
+                </div>
+                {problem === null ? null : (
+                  <p role="alert" className="text-xs text-destructive-foreground">
+                    {problem}
+                  </p>
+                )}
+              </div>
+            ) : null}
             <AgentModels {...props} retired={retired} />
             <AgentCharacter {...props} retired={retired} onRewrite={openChatWith} />
-            <AgentCheckIns
-              environmentId={environmentId}
-              orgId={orgId}
-              page={page}
-              onOpenSettings={props.onOpenSettings}
-            />
             {canShare ? (
               <KinAgentReach lead={lead} environmentId={environmentId} section={KinAgentSection} />
             ) : null}
-            <KinAgentSection
-              title={KIN_AGENT_PAGE.reach}
-              action={
-                isChatOnlySession() ? null : (
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => props.onOpenSettings("connections")}
-                  >
-                    Connections
-                  </Button>
-                )
-              }
-            >
-              {page.connections.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{KIN_AGENT_PAGE.reachNone}</p>
-              ) : (
-                <ul className="flex flex-col gap-1">
-                  {page.connections.map((connection, index) => (
-                    // Labels can repeat and carry no id here; the host's order is stable.
-                    // oxlint-disable-next-line react/no-array-index-key
-                    <li key={index} className="text-sm text-foreground">
-                      {connection.label}
-                      {connection.account === null || connection.account === connection.label
-                        ? ""
-                        : ` · ${connection.account}`}
-                      {connection.paused ? " · paused" : ""}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </KinAgentSection>
-            <KinAgentSection title={KIN_AGENT_PAGE.playbooks}>
-              {page.playbooks.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{KIN_AGENT_PAGE.playbooksNone}</p>
-              ) : (
-                <ul className="flex flex-col gap-1">
-                  {page.playbooks.map((playbook) => (
-                    <li key={playbook.key}>
-                      <Link
-                        to={KIN_PLACE_PATH.files}
-                        params={{ environmentId, orgId }}
-                        search={{ doc: playbook.key }}
-                        onClick={props.onClose}
-                        className="text-sm text-foreground underline-offset-4 hover:underline"
-                      >
-                        {playbook.title}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </KinAgentSection>
             {page.changed === undefined ? null : (
               <AgentChanged
                 environmentId={environmentId}

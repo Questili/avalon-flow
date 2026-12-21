@@ -83,18 +83,17 @@ describe("Message someone", () => {
 
     const dialog = page.getByRole("dialog", { name: "Message someone" });
     await expect.element(dialog).toBeVisible();
-    const people = dialog.getByRole("region", { name: "People" });
-    const agents = dialog.getByRole("region", { name: "Agents" });
-    await expect.element(people.getByRole("button", { name: "Message Zoya Sheikh" })).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: "Message Zoya Sheikh" })).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Agents", exact: true }));
     await expect
-      .element(agents.getByRole("button", { name: "Message Chief of staff" }))
+      .element(dialog.getByRole("button", { name: "Message Chief of staff" }))
       .toHaveTextContent("Chief of staffKeeps track of who has what.");
-    await expect.element(agents.getByRole("button", { name: "Message Finance" })).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: "Message Finance" })).toBeVisible();
     await expect
       .element(dialog.getByText("Rhea Kapoor runs this workspace and can see chats with agents."))
       .toBeVisible();
 
-    await userEvent.click(agents.getByRole("button", { name: "Message Finance" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Message Finance" }));
     await expect.element(dialog).not.toBeInTheDocument();
     expect(host.opened).toEqual(["finance"]);
     expect(screen.router?.state.location.pathname).toBe("/kin/env-1/ambermill/arjun-finance");

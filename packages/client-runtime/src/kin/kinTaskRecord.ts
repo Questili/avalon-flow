@@ -41,7 +41,10 @@ import {
 import { KIN_WORK_COPY, kinWorkStatusOffer } from "./kinWorkChanges.ts";
 
 export const KIN_TASK_RECORD = {
+  addBrief: "Add brief",
   editBrief: "Edit the brief",
+  moreDetails: "More details",
+  hideDetails: "Hide details",
   rename: "Rename",
   renameTask: "Rename the task",
   details: "Details",
@@ -551,7 +554,8 @@ export function kinTaskBrief(input: {
   /** How many earlier versions of the brief there are. */
   readonly versions: number;
 }): { readonly words: boolean } | null {
-  const quoted = input.view.notes !== null && input.step.words === input.view.notes;
+  if (input.view.notes === null) return input.versions > 0 ? { words: false } : null;
+  const quoted = input.step.words === input.view.notes;
   if (!quoted) return { words: true };
   return input.edit || input.versions > 0 ? { words: false } : null;
 }

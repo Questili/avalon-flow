@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
@@ -82,7 +82,6 @@ import { KIN_PERSON_TASKS, kinTaskLine } from "@t3tools/client-runtime/kin/kinTa
 import { kinClient } from "./kinClient";
 import { kinTeamAddRequestAtom } from "./kinTeamForm";
 import { openKinProfile } from "./kinProfileState";
-import { KinTalkToSection } from "./KinTeamAgent";
 import { KinPersonReach, KinReachList } from "./KinReach";
 import { KIN_REACH_COPY } from "@t3tools/client-runtime/kin/kinReach";
 import { useKinHostAt } from "./useKinHost";
@@ -211,6 +210,7 @@ function KinTeamBody(props: KinTeamTarget) {
   const [adding, setAdding] = useState(false);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [invitesOpen, setInvitesOpen] = useState(false);
+  const [reachOpen, setReachOpen] = useState(false);
   const [query, setQuery] = useState("");
   const addRequested = useAtomValue(kinTeamAddRequestAtom);
   const mayRestrict = useAtomValue(kinClient.reachSet.permissionAtom(environmentId));
@@ -224,6 +224,7 @@ function KinTeamBody(props: KinTeamTarget) {
   };
 
   const { list } = team;
+  const gt = useGT();
   const m = useMessages();
   const rows = list === null ? null : kinTeamView(list, edits, team.ownerPersonId, m);
   const open = rows?.find((row) => row.key === openKey) ?? null;
@@ -265,9 +266,8 @@ function KinTeamBody(props: KinTeamTarget) {
   const searchable = grouped.people.length > KIN_TEAM_SEARCH_FROM;
   const shown = searchable ? kinTeamSearch(grouped.people, query) : grouped.people;
   const limits = Option.getOrNull(AsyncResult.value(reach))?.limits ?? null;
-  // Nobody restricted: said once on People. Restrictions, or a failed read, get their own list.
-  const reachNone = mayRestrict && limits !== null && limits.length === 0;
-  const reachList = mayRestrict && (limits === null ? AsyncResult.isFailure(reach) : !reachNone);
+  const reachFailed = mayRestrict && limits === null && AsyncResult.isFailure(reach);
+  const reachLimits = mayRestrict && limits !== null && limits.length > 0 ? limits : null;
   const inviteDialog =
     dialog === null || list === null ? null : (
       <KinInviteDialog
@@ -329,9 +329,6 @@ function KinTeamBody(props: KinTeamTarget) {
                 </div>
               ),
             })}
-        {...(reachNone && !alone
-          ? { description: KIN_TEAM_PAGE.reachNone, searchId: "kin-who-can-message" }
-          : {})}
         problem={edits.problem}
       >
         {rows === null ? (
@@ -383,9 +380,21 @@ function KinTeamBody(props: KinTeamTarget) {
           {grouped.invited.map(teammateRow)}
         </KinSettingsFold>
       )}
-      {reachList ? <KinReachList environmentId={environmentId} orgId={orgId} /> : null}
-      {/* Agents everyone can use mean nothing until there is someone besides you. */}
-      {alone ? null : <KinTalkToSection environmentId={environmentId} orgId={orgId} />}
+      {reachLimits !== null ? (
+        <KinSettingsFold
+          title={gt`Messaging permissions`}
+          count={reachLimits.length}
+          open={reachOpen}
+          onOpenChange={setReachOpen}
+          hideLabel={gt`Hide`}
+        >
+          <div className="p-2">
+            <KinReachList environmentId={environmentId} orgId={orgId} />
+          </div>
+        </KinSettingsFold>
+      ) : reachFailed ? (
+        <KinReachList environmentId={environmentId} orgId={orgId} />
+      ) : null}
       {inviteDialog}
     </KinSettingsPage>
   );

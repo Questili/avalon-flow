@@ -31,8 +31,6 @@ import {
   kinDocEditOutcome,
   kinDocExport,
   kinDocSuggestStarter,
-  kinDocHasContents,
-  kinDocOutline,
   kinDocPdfInput,
   kinDocPieceKey,
   kinDocPieces,
@@ -438,7 +436,6 @@ function KinDocBody(
   const sections = kinDocSections(doc.body, doc.outline);
   // By hand only where the sections are cut as the host cuts them.
   const byHand = kinDocCanEdit(doc) && sections !== null;
-  const outline = kinDocOutline(doc.outline);
   const line = kinDocChangeLine(
     {
       at: doc.version.at,
@@ -556,19 +553,6 @@ function KinDocBody(
         ]
       : [];
   const menus: ReadonlyArray<AppBarMenu> = [
-    ...(kinDocHasContents(doc.outline) && sections !== null
-      ? [
-          {
-            title: KIN_DOCS.contents,
-            icon: "text.alignleft" as const,
-            items: outline.map((row) => ({
-              id: row.id,
-              title: `${"    ".repeat(row.depth)}${row.title}`,
-              onPress: () => jump(row.id),
-            })),
-          },
-        ]
-      : []),
     ...(byHand && sections.length > 1
       ? [
           {
@@ -712,7 +696,7 @@ function KinDocBody(
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title="Doc"
+        title={doc.title}
         onBack={() => navigation.goBack()}
         refresh={{ accessibilityLabel: "Refresh", onPress: props.onRefresh }}
         {...(actions.length === 0 ? {} : { actions })}

@@ -23,11 +23,11 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { Menu } from "../../components/ui/Menu";
 import { Notice } from "../../components/ui/Notice";
 import { KinLoadFailed } from "./components/KinLoadFailed";
+import { KIN_SETTINGS_PAGE_TITLES } from "@t3tools/client-runtime/kin/kinNavigation";
 import { KIN_SECTION_SWITCHES, KIN_SECTIONS_PAGE } from "@t3tools/client-runtime/kin/kinShell";
 import { KinPageFold } from "./components/KinPageFold";
 import { KinWorkFrame, KinWorkLoading, useKinAskBeforeDiscard } from "./components/KinWorkPieces";
 import { NO_LINK, targetOf } from "./KinWorkFormScreens";
-import { SettingsRow } from "../settings/components/SettingsRow";
 import { useKinDealsTitle } from "./state/useKinBar";
 import { useKinDealQuietDaysSet, useKinDealStages, useKinDealStagesSet } from "./state/useKinDeals";
 import { useKinSectionNamed, useKinSectionOn, useKinSectionCanSet } from "./state/useKinShell";
@@ -38,26 +38,13 @@ export type KinDealStagesParams = {
   readonly orgId: string;
 };
 
-/** Settings' row for the stages, named as the bar names Prospects. */
-export function KinDealsSettingsRow(props: KinWorkTarget) {
-  const navigation = useNavigation();
-  return (
-    <SettingsRow
-      labelWholeWords
-      icon="chart.bar.xaxis"
-      label={useKinDealsTitle(props)}
-      onPress={() => navigation.navigate("KinDealStages", props)}
-    />
-  );
-}
-
-/** Settings → Deals: the company's stages, with Won and Lost as fixed ends. */
+/** Settings › Spaces › Pipeline stages: the company's stages, with Won and Lost as fixed ends. */
 export function KinDealStagesScreen({ route }: StaticScreenProps<KinDealStagesParams>) {
   const navigation = useNavigation();
   const target = targetOf(route.params);
   if (target === null)
     return (
-      <KinWorkFrame title={KIN_DEAL_STAGES.title} onBack={() => navigation.goBack()}>
+      <KinWorkFrame title={KIN_SETTINGS_PAGE_TITLES.deals} onBack={() => navigation.goBack()}>
         {NO_LINK}
       </KinWorkFrame>
     );
@@ -254,7 +241,7 @@ function StagesEditor(
         </Text>
       ) : null}
       <KinPageFold
-        title={`${KIN_DEAL_STAGES.stages} · ${rows.length}`}
+        title={`${gt`Pipeline stages`} · ${rows.length}`}
         summary={
           rows.length > 3
             ? `${rows[0]?.name} → … → ${rows.at(-1)?.name}`

@@ -179,16 +179,34 @@ export const kinTasksNarrowedTo = (
   groupBy: "person",
 });
 
+/** True when Team is unnarrowed and should exclude the current user's own tasks. */
+export const kinTasksExcludeMine = (filter: KinWorkFilter): boolean =>
+  kinTasksScope(filter) === "team" &&
+  filter.owner === null &&
+  filter.party === null &&
+  filter.project === null;
+
 /**
  * The totals beside Mine and Team: Mine is every task in its groups, from the by-move read's
  * `counts`, so it has no number while Team shows or an older host answers; Team is every open task
- * the reader can see. `overview` is read unnarrowed.
+ * the reader can see (excluding the reader's own tasks when `me` is provided). `overview` is read unnarrowed.
  */
 export function kinTasksScopeTotals(
   overview: KinWorkOverview,
   counts: KinWorkMoveCounts | null,
+  me?: KinWorkNames["me"],
+  summary?: KinWorkSummary | null,
 ): Record<KinTasksScope, number | null> {
-  const team = overview.chips.find((one) => one.id === "open")?.count ?? null;
+  const open = overview.chips.find((one) => one.id === "open")?.count ?? null;
+  const myOpen =
+    me == null
+      ? 0
+      : summary != null
+        ? (summary.owners.find((one) => one.owner._tag === "person" && one.owner.personId === me)
+            ?.open ?? 0)
+        : (overview.owners.find((one) => one.owner._tag === "person" && one.owner.personId === me)
+            ?.open ?? 0);
+  const team = open === null ? null : Math.max(0, open - myOpen);
   const mine =
     counts === null
       ? null
@@ -912,8 +930,10 @@ export function kinTasksGroupedBy<R extends KinRecord>(input: {
   readonly summary: KinWorkSummary | null;
   readonly names: KinWorkNames;
   readonly now: Date;
+  /** Exclude tasks owned by the current reader (used on unnarrowed Team view). */
+  readonly excludeMine?: boolean;
 }): ReadonlyArray<KinTasksItem<R>> {
-  const { groupBy, summary, names, now } = input;
+  const { groupBy, summary, names, now, excludeMine } = input;
   const bucketOf = (record: R): Bucket => {
     switch (groupBy) {
       case "project": {
@@ -931,7 +951,10 @@ export function kinTasksGroupedBy<R extends KinRecord>(input: {
           key: project.key,
           title: project.title,
           rank: 0,
-          count: summary?.projects?.find((one) => one.project.key === project.key)?.open ?? null,
+          count:
+            excludeMine === true
+              ? null
+              : (summary?.projects?.find((one) => one.project.key === project.key)?.open ?? null),
           aside: record.party?.title ?? KIN_TASKS.notForClient,
           project: { key: project.key, title: project.title },
         };
@@ -956,7 +979,7 @@ export function kinTasksGroupedBy<R extends KinRecord>(input: {
           key: DUE_BUCKETS[index]!,
           title: DUE_BUCKETS[index]!,
           rank: index,
-          count: index === 0 ? (summary?.late ?? null) : null,
+          count: excludeMine === true ? null : index === 0 ? (summary?.late ?? null) : null,
           aside: null,
           project: null,
         };
@@ -964,7 +987,7 @@ export function kinTasksGroupedBy<R extends KinRecord>(input: {
       case "status": {
         const index = record.state === "doing" ? 0 : record.state === "waiting" ? 1 : 2;
         const counted =
-          summary === null
+          excludeMine === true || summary === null
             ? null
             : index === 0
               ? summary.doing
@@ -985,6 +1008,13 @@ export function kinTasksGroupedBy<R extends KinRecord>(input: {
   const buckets = new Map<string, { bucket: Bucket; rows: Array<R> }>();
   for (const record of input.records) {
     if (kinWorkClosed(record.state)) continue;
+    if (
+      excludeMine === true &&
+      names.me !== null &&
+      record.owner._tag === "person" &&
+      record.owner.personId === names.me
+    )
+      continue;
     const bucket = bucketOf(record);
     const held = buckets.get(bucket.key);
     if (held === undefined) buckets.set(bucket.key, { bucket, rows: [record] });

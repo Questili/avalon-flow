@@ -6,12 +6,10 @@ import {
   KIN_AGENTS_COPY,
   KIN_AGENTS_PAGE,
   KIN_BACKGROUND_MODEL,
-  KIN_CLEAR_UPDATES,
   KIN_OTHER_PROVIDER_AGENTS,
   kinBackgroundModel,
   kinLeadModelName,
 } from "@t3tools/client-runtime/kin/kinLeadPresentation";
-import { applyKinClearUpdatesSave } from "@t3tools/client-runtime/kin/kinStreams";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { DEFAULT_KIN_BACKGROUND_MODEL_SELECTION, type ModelSelection } from "@t3tools/contracts";
@@ -42,8 +40,8 @@ import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import type { KinWorkTarget } from "./useKinWork";
 
 /**
- * Settings → Agents, below the list: what new agents start on, how their chats read, then the
- * experiment that lets agents run on other providers. Host switches stay with owners.
+ * Settings → Agents, below the list: what new agents start on, then the experiment that lets
+ * agents run on other providers. Host switches stay with owners.
  */
 export function KinAgentDefaultsSections(props: KinWorkTarget) {
   const owner = useKinOwnerLevel(props.environmentId);
@@ -51,57 +49,8 @@ export function KinAgentDefaultsSections(props: KinWorkTarget) {
   return (
     <>
       {canSet ? <CompanyDefault {...props} /> : null}
-      {owner ? <ClearUpdates {...props} /> : null}
       {owner && KIN_OTHER_PROVIDER_AGENTS.available ? <OtherProviderAgents {...props} /> : null}
     </>
-  );
-}
-
-/** The host's switch that clears a turn's progress updates once its reply is posted; it saves on flip. */
-function ClearUpdates(props: KinWorkTarget) {
-  const settings = useEnvironmentSettings(props.environmentId);
-  const updateSettings = useUpdateEnvironmentSettings(props.environmentId);
-  const searchableSetting = useSearchableSetting();
-  const managedBy = useKinManagedBy(props.environmentId, "kinClearUpdatesAfterReply");
-  return (
-    <KinSettingsSection
-      title={KIN_CLEAR_UPDATES.section}
-      searchId={searchableSetting("kin-clear-updates").id}
-    >
-      <KinSettingsRow
-        title={KIN_CLEAR_UPDATES.row}
-        wrap
-        detail={
-          <KinManagedDetail managedBy={managedBy} id="kin-clear-updates-lock">
-            {KIN_CLEAR_UPDATES.rowDetail}
-          </KinManagedDetail>
-        }
-        control={
-          <Switch
-            checked={settings.kinClearUpdatesAfterReply}
-            onCheckedChange={(checked) => {
-              const next = Boolean(checked);
-              void applyKinClearUpdatesSave(
-                props.environmentId,
-                next,
-                () =>
-                  new Promise<boolean>((resolve) => {
-                    updateSettings(
-                      { kinClearUpdatesAfterReply: next },
-                      {
-                        onSaved: () => resolve(true),
-                        onFailed: () => resolve(false),
-                      },
-                    );
-                  }),
-              );
-            }}
-            aria-label={KIN_CLEAR_UPDATES.row}
-            {...kinManagedControlProps(managedBy, "kin-clear-updates-lock")}
-          />
-        }
-      />
-    </KinSettingsSection>
   );
 }
 

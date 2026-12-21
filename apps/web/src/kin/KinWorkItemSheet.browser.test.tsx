@@ -343,7 +343,8 @@ describe("changing a task from its sheet", () => {
       .element(page.getByText("Every step is ticked. Mark the task done when it's finished."))
       .toBeVisible();
 
-    await userEvent.click(page.getByRole("button", { name: /^More With/ }));
+    await userEvent.click(page.getByRole("button", { name: "More", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "More details" }));
     await userEvent.click(page.getByRole("switch", { name: "Urgent" }));
     await expect.element(page.getByRole("switch", { name: "Urgent" })).toBeChecked();
     expect(host.updates).toEqual([{ orgId, key: "T-43", rev: 5, urgent: true }]);
@@ -379,7 +380,8 @@ describe("changing a task from its sheet", () => {
 
     // The holder isn't offered, nor whoever is already on it. From the keyboard it is a
     // searchable list, not a menu: Escape gives focus back, typing narrows, Enter picks.
-    await userEvent.click(page.getByRole("button", { name: /^More With/ }));
+    await userEvent.click(page.getByRole("button", { name: "More", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "More details" }));
     const add = page.getByRole("combobox", { name: "Put someone on it" });
     await expect.element(add).toBeVisible();
     add.element().focus();

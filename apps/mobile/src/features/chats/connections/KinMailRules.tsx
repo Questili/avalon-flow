@@ -269,6 +269,7 @@ export function KinMailRulesScreen({ route }: StaticScreenProps<KinConnectionsPa
 }
 
 function AllRules(props: { readonly target: Target }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const { target } = props;
   const { block, can, reload, leads, waiting } = useMailRules(target, undefined);
@@ -292,12 +293,17 @@ function AllRules(props: { readonly target: Target }) {
     );
   const [query, setQuery] = useState("");
   const [pausedOpen, setPausedOpen] = useState(false);
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [draftSent, setDraftSent] = useState<string | null>(null);
   const total = block._tag === "ready" ? block.rules.length : 0;
   const limitsOn = block._tag !== "ready" || block.limitsOn;
   const list =
     block._tag === "ready" ? kinMailRuleList(block.rules, { query, leads, mailboxName }) : null;
   const searching = query.trim() !== "";
   const searchable = block._tag === "ready" && (total >= LIST.searchFrom || searching);
+  const ruleMailboxes = connections === null ? [] : kinRuleMailboxes(connections.connections);
+  const canDraft =
+    can.create && connections !== null && (block._tag === "empty" || block._tag === "ready");
   const group = (title: string, rules: ReadonlyArray<KinMailRule>) =>
     rules.length === 0 ? null : (
       <ListSection title={`${title} · ${rules.length}`}>
@@ -315,6 +321,21 @@ function AllRules(props: { readonly target: Target }) {
       <AppBar
         title={COPY.allTitle}
         onBack={() => navigation.goBack()}
+        {...(canDraft && ruleMailboxes.length > 0 && !draftOpen
+          ? {
+              actions: [
+                {
+                  accessibilityLabel: m(DRAFT.request),
+                  icon: "plus",
+                  primary: true,
+                  onPress: () => {
+                    setDraftSent(null);
+                    setDraftOpen(true);
+                  },
+                },
+              ],
+            }
+          : {})}
         {...(searchable
           ? {
               search: {
@@ -339,14 +360,24 @@ function AllRules(props: { readonly target: Target }) {
           }
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
-          {can.create &&
-          connections !== null &&
-          (block._tag === "empty" || block._tag === "ready") ? (
-            <MailRuleRequest
+          {canDraft && draftOpen ? (
+            <MailRuleRequestEditor
               target={target}
-              mailboxes={kinRuleMailboxes(connections.connections)}
+              mailboxes={ruleMailboxes}
               leads={leads}
+              onClose={(message) => {
+                setDraftOpen(false);
+                setDraftSent(message);
+              }}
             />
+          ) : canDraft && ruleMailboxes.length === 0 ? (
+            <Text textRole="footnote" className="px-2 text-foreground-muted">
+              {m(DRAFT.connect)}
+            </Text>
+          ) : draftSent !== null ? (
+            <Text textRole="footnote" className="px-2 text-foreground-muted">
+              {draftSent}
+            </Text>
           ) : null}
           {block._tag === "absent" ? (
             <ListSection>

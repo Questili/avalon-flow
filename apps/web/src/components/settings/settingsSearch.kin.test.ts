@@ -39,8 +39,6 @@ it("finds Kin's own Profile settings only where a host runs Kin", () => {
   });
   expect(first("working hours", true)?.id).toBe("kin-working-hours");
   expect(first("away", true)?.id).toBe("kin-away");
-  expect(first("progress updates", true)?.id).toBe("kin-clear-updates");
-  expect(kinSettingsPageHolding("company", "kin-clear-updates")).toBe("agents");
   expect(first("quiet", false)?.id).not.toBe("kin-quiet-hours");
   expect(first("legal name", true)?.id).toBe("company-details");
   expect(first("legal name", false)?.id).not.toBe("company-details");
@@ -60,8 +58,12 @@ it("finds Kin's own Profile settings only where a host runs Kin", () => {
     to: "/settings/kin-connections",
   });
   expect(first("billing sender", false)?.id).not.toBe("kin-bill-senders");
-  // Deal stages go with Deals.
+  // Pipeline stages go with Prospects, and remain searchable by prospects, deals, or pipeline stages.
+  expect(first("pipeline stages", true)?.id).toBe("kin-deals");
+  expect(first("prospects", true)?.id).toBe("kin-deals");
+  expect(first("deals", true)?.id).toBe("kin-deals");
   expect(first("deal stages", true)?.id).toBe("kin-deals");
+  expect(first("pipeline stages", true, ["deals"])?.id).not.toBe("kin-deals");
   expect(first("deal stages", true, ["deals"])?.id).not.toBe("kin-deals");
   // The Kin web app hides General's thread notifications; the search finds Kin's own instead.
   const kinWeb = kinSettingsShown(

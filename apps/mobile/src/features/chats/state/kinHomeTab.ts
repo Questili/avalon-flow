@@ -23,6 +23,30 @@ export const kinHomeTabAtom = Atom.make<{ readonly tab: KinDockTab }>({ tab: "ch
   Atom.keepAlive,
 );
 
+/** Match a place or Space id to an already-pinned bottom-bar tab, including `space:*` and collapsed tabs. */
+function pinnedTabFor(
+  bar: {
+    readonly tabs: ReadonlyArray<KinDockTab>;
+    readonly collapse: { readonly clients: boolean; readonly deals: boolean };
+  },
+  place: KinWorkPlace | KinDockTab,
+): KinDockTab | null {
+  if (bar.tabs.includes(place as KinDockTab)) return place as KinDockTab;
+  const spaced = `space:${place}` as KinDockTab;
+  if (bar.tabs.includes(spaced)) return spaced;
+  if (place.startsWith("space:")) {
+    const bare = place.slice("space:".length) as KinDockTab;
+    if (bar.tabs.includes(bare)) return bare;
+  }
+  if (place === "clients" && bar.collapse.clients && bar.tabs.includes("space:projects")) {
+    return "space:projects";
+  }
+  if (place === "deals" && bar.collapse.deals && bar.tabs.includes("space:prospects")) {
+    return "space:prospects";
+  }
+  return null;
+}
+
 /**
  * A place from a way in: where the places are tabs, the place's tab, with every page above it
  * closed; over coding threads, where there is no dock, the place as a page. Narrowed to a client
@@ -30,19 +54,26 @@ export const kinHomeTabAtom = Atom.make<{ readonly tab: KinDockTab }>({ tab: "ch
  */
 export function useKinOpenPlace(target: KinWorkTarget) {
   const navigation = useNavigation();
-  return (place: KinWorkPlace, narrow?: KinTasksNarrow) => {
-    if (
-      narrow === undefined &&
-      readKinIsHome() &&
-      appAtomRegistry.get(kinBarAtom(target)).tabs.includes(place)
-    ) {
-      appAtomRegistry.set(kinHomeTabAtom, { tab: place });
+  return (place: KinWorkPlace | KinDockTab, narrow?: KinTasksNarrow) => {
+    const bar = appAtomRegistry.get(kinBarAtom(target));
+    const pinned = narrow === undefined && readKinIsHome() ? pinnedTabFor(bar, place) : null;
+    if (pinned !== null) {
+      appAtomRegistry.set(kinHomeTabAtom, { tab: pinned });
       if ((navigation.getState()?.index ?? 0) > 0) navigation.dispatch(StackActions.popToTop());
       return;
     }
+    if (!narrow && place.startsWith("space:")) {
+      navigation.dispatch(
+        StackActions.push("KinSpace", {
+          environmentId: String(target.environmentId),
+          orgId: String(target.orgId),
+          space: place.slice("space:".length),
+        }),
+      );
+      return;
+    }
     if (!narrow && place !== "files") {
-      const { choices } = appAtomRegistry.get(kinBarAtom(target));
-      if (choices.some((choice) => choice.id === place && choice.layout)) {
+      if (bar.choices.some((choice) => choice.id === place && choice.layout)) {
         navigation.dispatch(
           StackActions.push("KinSpace", {
             environmentId: String(target.environmentId),

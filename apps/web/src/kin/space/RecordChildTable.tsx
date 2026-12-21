@@ -97,12 +97,12 @@ export function RecordChildTable({ kit, table }: { kit: Kit; table: KinSpaceChil
             {child.can.remove ? (
               <Button
                 size="icon-xs"
-                variant="ghost"
+                variant="ghost-destructive"
                 aria-label={kit.m(KIN_SPACE_COPY.removeRow) + ": " + rowName(row)}
                 disabled={child.busy !== null}
                 onClick={() => setRemoving(row)}
               >
-                <Trash2Icon />
+                <Trash2Icon className="text-destructive-foreground" />
               </Button>
             ) : null}
           </span>
@@ -116,8 +116,9 @@ export function RecordChildTable({ kit, table }: { kit: Kit; table: KinSpaceChil
         aside={
           child.can.add && writable.length > 0 && !adding ? (
             <Button
-              size="xs"
+              size="icon-xs"
               variant="outline"
+              aria-label={kit.m(KIN_SPACE_COPY.addRow)}
               disabled={child.busy !== null}
               onClick={() => {
                 setEditing(null);
@@ -125,7 +126,6 @@ export function RecordChildTable({ kit, table }: { kit: Kit; table: KinSpaceChil
               }}
             >
               <PlusIcon />
-              {kit.m(KIN_SPACE_COPY.addRow)}
             </Button>
           ) : total > rows.length ? (
             rows.length + " / " + total

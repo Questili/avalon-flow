@@ -27,6 +27,7 @@ import { KinScrollView } from "../components/KinScrollView";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
+import { KinConnectionIcon, kinConnectionBrandKind } from "./KinConnectionIcon";
 import { kinSignInInApp, kinSignInReturn } from "./kinConnectionSignIn";
 import { KinOwnConnectionsSection } from "./KinOwnConnections";
 import {
@@ -139,25 +140,29 @@ function MyMailbox(props: {
       ],
     );
   };
-  const providers = view?.services.map((service, index) => (
-    <View
-      key={service.service}
-      className={index === 0 ? undefined : "border-t border-border-subtle"}
-    >
-      <ListActionRow
-        tone="accent"
-        label={COPY.connect(service.label, m)}
-        {...(service.ready
-          ? {}
-          : {
-              description: COPY.notReady(service.label, { connectionsInSettings: false }, m),
-            })}
-        disabled={!service.ready}
-        loading={busy}
-        onPress={() => void signIn(service.service)}
-      />
-    </View>
-  ));
+  const providers = view?.services.map((service, index) => {
+    const brand = kinConnectionBrandKind(service.service);
+    return (
+      <View
+        key={service.service}
+        className={index === 0 ? undefined : "border-t border-border-subtle"}
+      >
+        <ListActionRow
+          tone="accent"
+          {...(brand === null ? {} : { leading: <KinConnectionIcon service={brand} /> })}
+          label={COPY.connect(service.label, m)}
+          {...(service.ready
+            ? {}
+            : {
+                description: COPY.notReady(service.label, { connectionsInSettings: false }, m),
+              })}
+          disabled={!service.ready}
+          loading={busy}
+          onPress={() => void signIn(service.service)}
+        />
+      </View>
+    );
+  });
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={m(COPY.title)} onBack={() => navigation.goBack()} />

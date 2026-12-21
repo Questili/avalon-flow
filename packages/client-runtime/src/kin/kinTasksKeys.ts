@@ -49,18 +49,18 @@ function kinTasksKeyReachOf(key: Pick<KinTasksKey, "reach">): KinTasksKeyReach {
 
 const ADDRESS_UNKNOWN = "The connection dropped before the address could be shown.";
 
-/** Every sentence both clients say about a person's coding agent keys. */
+/** Every sentence both clients say about a person's MCP keys. */
 export const KIN_TASKS_KEYS_COPY = {
-  title: "Coding agent keys",
+  title: "MCP keys",
   intro:
-    "Let your own coding agent, such as Claude Code, Antigravity, Codex, OpenCode or Cursor, read and update the tasks you hold.",
+    "Connect Avalon Flow to any AI chat app or tool that supports MCP, like Claude, ChatGPT, Cursor, Codex, or Antigravity.",
   theirsIntro: (name: string) =>
-    `Keys ${name} made for their coding agent. Only ${name} can make one; you can remove them.`,
+    `MCP keys ${name} made for connected AI apps. Only ${name} can make one; you can remove them.`,
   none: "No keys yet.",
-  noneTheirs: (name: string) => `${name} has no coding agent keys.`,
-  loadFailed: "Couldn't load coding agent keys.",
+  noneTheirs: (name: string) => `${name} has no MCP keys.`,
+  loadFailed: "Couldn't load MCP keys.",
   make: "Make a key",
-  makeTitle: "Make a coding agent key",
+  makeTitle: "Make an MCP key",
   labelLabel: "What is it for?",
   labelHint: "A short name, such as the computer or tool, so you know which key is which.",
   labelMissing: "Give the key a short name.",
@@ -77,31 +77,30 @@ export const KIN_TASKS_KEYS_COPY = {
   done: "Done",
   madeTitle: (label: string) => `Key made: ${label}`,
   once: "Copy it now. Avalon Flow won't show this key again. If you lose it, remove it and make another.",
-  can: "Your coding agent can work on tasks as you do in Work, including your tasks on private projects. It can also read the projects, clients and docs you can see in Avalon Flow, money if you have Money, and, for owners, team memory.",
+  can: "Your connected AI app can work on tasks as you do in Work, including your tasks on private projects. It can also read the projects, clients and docs you can see in Avalon Flow, money if you have Money, and, for owners, team memory.",
   tasksCan:
-    "Your coding agent can work on tasks as you do in Work, including your tasks on private projects. A task shows its project's key even if you can't open that project. This key can't open projects or reach your clients, money, docs, memory, people's details or agents.",
+    "Your connected AI app can work on tasks as you do in Work, including your tasks on private projects. A task shows its project's key even if you can't open that project. This key can't open projects or reach your clients, money, docs, memory, people's details or agents.",
   cannot:
     "A task shows its project's key even if you can't open that project. Other entries marked private, or under a private client or project, stay out of every key.",
   keyLabel: "Key",
   addressLabel: "Address",
-  setupTitle: "Set up your coding agent",
+  setupTitle: "Connect your MCP server",
   /** The phone knows only the address it reaches Kin by, which a computer may not share. */
   phoneAddress:
-    "This is the address this phone reaches Avalon Flow by. If your coding agent's computer reaches Avalon Flow another way, use that address with the same ending.",
+    "This is the address this phone reaches Avalon Flow by. If the computer running your AI app reaches Avalon Flow another way, use that address with the same ending.",
   localOnly:
-    "This address only works on this computer. A coding agent anywhere else needs the address your team reaches Avalon Flow by.",
+    "This address only works on this computer. An AI app anywhere else needs the address your team reaches Avalon Flow by.",
   dropped: `${ADDRESS_UNKNOWN} Remove this key and make another.`,
   addressUnknown: ADDRESS_UNKNOWN,
   setupHow: "How to set it up",
-  setupDetail: "The address and the lines to paste into your coding agent",
+  setupDetail: "The MCP server address and setup steps for your AI app",
   addressMissing: "Address unknown",
-  foldedTitle: "Use Avalon Flow from your coding agent",
-  foldedDetail:
-    "Only for people who write code with Claude Code, Antigravity, Codex, OpenCode or Cursor. Everyone else can skip this.",
+  foldedTitle: "Connect an AI app (MCP)",
+  foldedDetail: "Use Avalon Flow from Claude, ChatGPT, Cursor, or any AI app that supports MCP.",
   show: "Show",
   standIn: `Each line has ${KIN_TASKS_KEY_STAND_IN} where your key goes. Avalon Flow shows a key only once, when it is made.`,
   check:
-    "To check it worked, ask your coding agent to list your Avalon Flow tasks. This key's row then says when it was last used.",
+    "To check it worked, ask your connected AI app to list your Avalon Flow tasks. This key's row then says when it was last used.",
 } as const;
 
 /** One key as a row: its label and one line of when it was made, when it ends and when last used. */
@@ -161,7 +160,7 @@ export function kinTasksKeyRemoveCopy(label: string, holder: string | null) {
   const whose = holder === null ? "your" : `${holder}'s`;
   return {
     title: `Remove "${label}"?`,
-    detail: `The coding agent using this key stops reaching ${whose} tasks on its next call. A removed key can't be brought back; ${holder === null ? "make a new one" : `${holder} can make a new one`} to connect again.`,
+    detail: `The connected AI app using this MCP key stops reaching ${whose} tasks on its next call. A removed key can't be brought back; ${holder === null ? "make a new one" : `${holder} can make a new one`} to connect again.`,
     confirm: "Remove key",
   };
 }

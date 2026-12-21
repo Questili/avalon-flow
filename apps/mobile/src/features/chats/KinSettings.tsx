@@ -2,10 +2,10 @@ import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKi
 import { KIN_HOST_STATUS_COPY } from "@t3tools/client-runtime/kin/kinHostStatus";
 import { KIN_THIS_PHONE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigation, useRoute } from "@react-navigation/native";
+import { CommonActions, useNavigation, useRoute } from "@react-navigation/native";
 import { kinHomeTabs } from "@t3tools/client-runtime/kin/kinJoin";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
-import { KIN_PROFILE_COPY } from "@t3tools/client-runtime/kin/kinProfiles";
+import { kinPersonSeed } from "@t3tools/client-runtime/kin/kinProfiles";
 import { KIN_MY_MAILBOX_COPY } from "@t3tools/client-runtime/kin/kinConnections";
 import { kinLeadAccounts } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import {
@@ -16,7 +16,6 @@ import {
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import {
-  KIN_NOTIFICATIONS_OPENS,
   KIN_SETTINGS_PAGE_TITLES,
   kinPhoneSettingsRows,
   kinPhoneSettingsSections,
@@ -29,8 +28,11 @@ import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
+import { ListRow } from "../../components/ui/ListRow";
 import { kinScheduled } from "./state/kinScheduled";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { KinAvatar } from "./components/KinAvatar";
+import { KinPageFold } from "./components/KinPageFold";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinLanguageRow } from "./components/KinLanguageRow";
 import { useEnvironments } from "../../state/environments";
@@ -43,13 +45,11 @@ import { useKinTab, kinTabFoot } from "./components/KinTab";
 import { KinBriefsSection } from "./KinBriefs";
 import { KinMailRulesSettingsRow } from "./connections/KinMailRules";
 import { KinRulesSettingsRow } from "./KinRulesScreen";
-import { KinDealsSettingsRow } from "./KinDealsSettings";
 import { KinGetHelp } from "./KinGetHelp";
 import { KinChatsSettleRows } from "./KinChatsSettleRows";
 import { kinClient } from "./state/kinClient";
 import { KinQuietHoursRows } from "./KinQuietHoursRows";
 import { useKinIsHome } from "./state/kinHome";
-import { openKinNotificationSettings } from "./notifications/installKinNotifications";
 import { KinStopRows } from "./KinStopRows";
 import { useKinConnectionLabel } from "./KinThisPhoneScreen";
 import { useKinOwnerLevel } from "./state/kinChatOnly";
@@ -70,21 +70,8 @@ const COMPANY_ROWS: Partial<
   Record<
     KinPhoneSettingsRow,
     {
-      readonly icon:
-        | "person.2"
-        | "robot"
-        | "brain"
-        | "doc.text"
-        | "square.grid.2x2"
-        | "eye"
-        | "server.rack";
-      readonly route:
-        | "KinTeam"
-        | "KinAgents"
-        | "KinMemory"
-        | "KinCompany"
-        | "KinSections"
-        | "KinHost";
+      readonly icon: "person.2" | "robot" | "brain" | "doc.text" | "server.rack";
+      readonly route: "KinTeam" | "KinAgents" | "KinMemory" | "KinCompany" | "KinHost";
       readonly title: string;
     }
   >
@@ -93,11 +80,6 @@ const COMPANY_ROWS: Partial<
   agents: { icon: "robot", route: "KinAgents", title: KIN_SETTINGS_PAGE_TITLES.agents },
   memory: { icon: "brain", route: "KinMemory", title: KIN_SETTINGS_PAGE_TITLES.memory },
   company: { icon: "doc.text", route: "KinCompany", title: KIN_SETTINGS_PAGE_TITLES.company },
-  sections: {
-    icon: "square.grid.2x2",
-    route: "KinSections",
-    title: KIN_SETTINGS_PAGE_TITLES.sections,
-  },
   host: { icon: "server.rack", route: "KinHost", title: KIN_SETTINGS_PAGE_TITLES.host },
 };
 
@@ -193,16 +175,29 @@ export function KinSettings(props: {
   // Off the host, how this phone connects is the first thing to see.
   const phone = <SettingsSection>{phoneRow}</SettingsSection>;
   const disconnected = hostComputer?.connection.phase !== "connected";
+  const showSpaces = here !== null && kinHomeTabs(session, ownerLevel).includes("work");
+  const spacesRow = showSpaces ? (
+    <SettingsRow
+      labelWholeWords
+      icon="square.grid.2x2"
+      label={gt`Spaces`}
+      onPress={() => navigation.navigate("KinBarPlaces", here)}
+    />
+  ) : null;
   const row = (page: KinPhoneSettingsRow) => {
     switch (page) {
       case "profile":
         return host._tag !== "host" || orgId === null || mine === null ? null : (
-          <SettingsRow
+          <ListRow
             key={page}
             labelWholeWords
-            icon="person.crop.circle"
+            leading={
+              <KinAvatar
+                avatar={{ kind: "person", seed: kinPersonSeed(mine.personId) }}
+                size="small"
+              />
+            }
             label={mine.displayName}
-            value={KIN_PROFILE_COPY.mine}
             onPress={() =>
               navigation.navigate("KinProfile", {
                 environmentId: host.environmentId,
@@ -219,9 +214,9 @@ export function KinSettings(props: {
             key={page}
             icon="bell.badge"
             label={KIN_SETTINGS_PAGE_TITLES.notifications}
-            value={KIN_NOTIFICATIONS_OPENS}
-            valuePosition="below"
-            onPress={() => void openKinNotificationSettings()}
+            onPress={() =>
+              navigation.dispatch(CommonActions.navigate({ name: "KinNotifications" }))
+            }
           />
         );
       case "mailbox":
@@ -250,25 +245,16 @@ export function KinSettings(props: {
                 onPress={() => navigation.navigate("KinAppearance")}
               />
             )}
-            {here !== null && kinHomeTabs(session, ownerLevel).includes("work") ? (
-              <SettingsRow
-                labelWholeWords
-                icon="square.grid.2x2"
-                label={gt`Spaces`}
-                onPress={() => navigation.navigate("KinBarPlaces", here)}
-              />
-            ) : null}
             {inCodingApp ? null : <KinLanguageRow />}
           </Fragment>
         );
-      // Stop is its own card under System, with its confirm.
+      // Stop is folded under Advanced with its confirm.
       case "stop":
         return null;
       default: {
         if (here === null) return null;
         if (page === "mailRules") return <KinMailRulesSettingsRow key={page} {...here} />;
         if (page === "rules") return <KinRulesSettingsRow key={page} {...here} />;
-        if (page === "deals") return <KinDealsSettingsRow key={page} {...here} />;
         if (page === "aiAccounts")
           return <KinAiAccountsRow key={page} environmentId={here.environmentId} />;
         const shown = COMPANY_ROWS[page];
@@ -288,35 +274,22 @@ export function KinSettings(props: {
       }
     }
   };
-  // The phone's rows, the same four groups as web's Settings: Account, Team & Agents, Workspace and
-  // System. A group's rarer cards (quiet hours, briefs, stop, help) sit under its rows.
+  // The phone's rows in three groups (Account, Team & Agents, Workspace) with rarer controls
+  // tucked under one collapsible Advanced section at the bottom.
   const sections = kinPhoneSettingsSections(rows);
   const extras = (section: KinSettingsSection) => {
-    switch (section) {
-      case "account":
-        return here === null || profiles === null || myPersonId === null ? null : (
-          <>
-            <KinQuietHoursRows {...here} profiles={profiles} personId={myPersonId} />
-            <KinChatsSettleRows {...here} profiles={profiles} personId={myPersonId} />
-          </>
-        );
-      case "workspace":
-        return here === null ? null : (
-          <KinBriefsSection {...here} checkIns={!scheduled && checkIns} personalOnly={scheduled} />
-        );
-      case "system":
-        return (
-          <>
-            {here !== null && rows.company.includes("stop") ? <KinStopRows {...here} /> : null}
-            {host._tag === "host" ? (
-              <KinGetHelp environmentId={host.environmentId} orgId={orgId} />
-            ) : null}
-          </>
-        );
-      default:
-        return null;
+    if (section === "workspace" && here !== null) {
+      return (
+        <KinBriefsSection {...here} checkIns={!scheduled && checkIns} personalOnly={scheduled} />
+      );
     }
+    return null;
   };
+  const hasAdvanced =
+    (here !== null && profiles !== null && myPersonId !== null) ||
+    (here !== null && rows.company.includes("stop")) ||
+    host._tag === "host" ||
+    !disconnected;
 
   const bar = {
     title: inCodingApp ? "Avalon Flow" : gt({ context: "page title, app settings" })`Settings`,
@@ -345,23 +318,41 @@ export function KinSettings(props: {
           {sections.map((section) => {
             const items = section.items.filter((page) => page !== "stop");
             const onlyMailRules =
-              section.id === "workspace" && items.length === 1 && items[0] === "mailRules";
+              section.id === "workspace" &&
+              !showSpaces &&
+              items.length === 1 &&
+              items[0] === "mailRules";
             return (
               <Fragment key={section.id}>
                 {onlyMailRules ? (
                   here === null ? null : (
                     <KinMailRulesSettingsRow {...here} sectionTitle={m(section.title)} />
                   )
-                ) : items.length === 0 && section.id !== "system" ? null : (
+                ) : items.length === 0 && !(section.id === "workspace" && showSpaces) ? null : (
                   <SettingsSection title={m(section.title)}>
+                    {section.id === "workspace" ? spacesRow : null}
                     {items.map(row)}
-                    {section.id === "system" && !disconnected ? phoneRow : null}
                   </SettingsSection>
                 )}
                 {extras(section.id)}
               </Fragment>
             );
           })}
+          {hasAdvanced ? (
+            <KinPageFold title={gt`Advanced`} summary={null}>
+              {here !== null && profiles !== null && myPersonId !== null ? (
+                <>
+                  <KinQuietHoursRows {...here} profiles={profiles} personId={myPersonId} />
+                  <KinChatsSettleRows {...here} profiles={profiles} personId={myPersonId} />
+                </>
+              ) : null}
+              {here !== null && rows.company.includes("stop") ? <KinStopRows {...here} /> : null}
+              {host._tag === "host" ? (
+                <KinGetHelp environmentId={host.environmentId} orgId={orgId} />
+              ) : null}
+              {disconnected ? null : phone}
+            </KinPageFold>
+          ) : null}
         </KinScrollView>
       </ScreenContent>
     </View>

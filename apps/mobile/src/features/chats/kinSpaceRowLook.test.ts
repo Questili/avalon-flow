@@ -115,6 +115,34 @@ describe("kinSpaceRowLook", () => {
     ).toBeNull();
     const deal = look(row("A deal", { owner: "person:me", state: "won" }), "deals");
     expect([deal.stated, deal.row.tick]).toEqual([false, null]);
+    const poFields: ReadonlyArray<KinSpaceField> = [
+      { name: "title", label: "Order", kind: "text", writes: true },
+      {
+        name: "state",
+        label: "Status",
+        kind: "choice",
+        writes: false,
+        options: [
+          { id: "draft", name: "Draft" },
+          { id: "issued", name: "Issued" },
+        ],
+      },
+    ];
+    const po = look(row("PO-1", { title: "Lighting Rig", state: "draft" }), "list:po", poFields);
+    expect([po.stated, po.row.tick, po.aside]).toEqual([false, null, ["Draft"]]);
+    const governed = kinSpaceRowLook(row("PO-2", { owner: "person:me", state: "open" }), {
+      list: "list:po",
+      block: { columns: ["title", "owner"] },
+      fields: new Map(fields.map((field) => [field.name, field])),
+      text: (field, value) =>
+        kinSpaceValueText({ people }, field, value, { day: (iso) => iso, locale: "en" }),
+      me: "person:me",
+      now: NOW,
+      zone: undefined,
+      groupedBy: undefined,
+      governed: true,
+    });
+    expect([governed.stated, governed.row.tick]).toEqual([false, null]);
   });
 
   it("groups by whose move: yours due soon, others' in motion, the rest coming up, late first", () => {

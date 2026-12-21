@@ -10,9 +10,11 @@ import {
   type KinChartLayout,
   type KinChartText,
 } from "@t3tools/client-runtime/kin/kinChartLayout";
+import { BarChart3Icon, TableIcon } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 
 import { Button } from "../components/ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
 import { observeResize } from "../lib/observeResize";
 import { cn } from "../lib/utils";
 
@@ -296,20 +298,34 @@ function KinChartTable(props: { readonly view: KinChartView }) {
 export function KinChart(props: { readonly view: KinChartView }) {
   const { view } = props;
   const [asTable, setAsTable] = useState(false);
+  const toggleLabel = asTable ? KIN_CHART_COPY.showChart : KIN_CHART_COPY.showTable;
   return (
-    <figure className="flex min-w-0 flex-col gap-2">
-      <figcaption className="flex flex-col gap-0.5">
-        <p className="font-medium text-foreground">{view.title}</p>
-        {view.caption === null ? null : (
-          <p className="text-xs text-muted-foreground">{view.caption}</p>
-        )}
+    <figure className="flex w-full min-w-0 flex-col gap-2">
+      <figcaption className="flex items-start gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <p className="font-medium text-foreground">{view.title}</p>
+          {view.caption === null ? null : (
+            <p className="text-xs text-muted-foreground">{view.caption}</p>
+          )}
+        </div>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                aria-label={toggleLabel}
+                aria-pressed={asTable}
+                size="icon-xs"
+                variant="ghost"
+                onClick={() => setAsTable(!asTable)}
+              />
+            }
+          >
+            {asTable ? <BarChart3Icon /> : <TableIcon />}
+          </TooltipTrigger>
+          <TooltipPopup side="left">{toggleLabel}</TooltipPopup>
+        </Tooltip>
       </figcaption>
       {asTable ? <KinChartTable view={view} /> : <KinChartFigure view={view} />}
-      <div className="flex">
-        <Button size="xs" variant="outline" onClick={() => setAsTable(!asTable)}>
-          {asTable ? KIN_CHART_COPY.showChart : KIN_CHART_COPY.showTable}
-        </Button>
-      </div>
     </figure>
   );
 }

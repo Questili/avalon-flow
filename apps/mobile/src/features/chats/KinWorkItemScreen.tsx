@@ -140,7 +140,6 @@ import {
 } from "./components/KinTaskDiscuss";
 import { KinNextStep } from "./components/KinNextStep";
 import { useKinTaskChatsLive } from "./state/kinTaskChatLive";
-import { KinPageFold } from "./components/KinPageFold";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { KinDayField } from "./components/KinDayField";
 import { KinWorkStatusRow } from "./components/KinWorkTaskMenus";
@@ -397,6 +396,9 @@ function KinWorkItemBody(props: ItemTarget) {
   // Pages of changes older than the sheet's, read on asking; a newer sheet keeps them.
   const [older, setOlder] = useState<KinTaskEarlier | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [showSteps, setShowSteps] = useState(false);
+  const [showMilestone, setShowMilestone] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   const readOlder = useAtomCommand(kinClient.workGet, { reportFailure: false });
   const addLink = useAtomCommand(kinClient.workLinkAdd, { reportFailure: false });
   const removeLink = useAtomCommand(kinClient.workLinkRemove, { reportFailure: false });
@@ -821,18 +823,18 @@ function KinWorkItemBody(props: ItemTarget) {
   const dated = view.due !== null;
   const repeats = act !== null && view.can.repeat === true && !view.closed;
   const milestoneChoices = item.milestoneChoices ?? [];
-  // A bare "Link milestone" is setup, not the task: it waits in More until a link or a suggestion
-  // gives it something to say. A milestone's own Link task stays under its tasks.
+  const hasSteps = view.steps !== null && (view.steps.items.length > 0 || stepDraft.trim() !== "");
+  const stepsVisible = view.steps !== null && (hasSteps || showSteps);
+  const canAddStep = view.steps !== null && !stepsVisible && act !== null && view.steps.editable;
+  // Unlinked milestones stay in the overflow menu until linked or explicitly revealed.
   const milestonePlace =
     item.milestone === undefined && !(canChange && milestoneChoices.length > 0)
       ? null
       : item.tasks !== undefined
         ? "work"
-        : item.milestone !== undefined ||
-            item.automaticMilestone === true ||
-            milestoneChoices.some((choice) => choice.suggested)
+        : item.milestone !== undefined || item.automaticMilestone === true || showMilestone
           ? "page"
-          : "more";
+          : "menu";
   const milestoneLinks = (
     <MilestoneLinks
       key={item.key}
@@ -866,7 +868,44 @@ function KinWorkItemBody(props: ItemTarget) {
             title: KIN_TASK_RECORD.rename,
             onPress: () => changes.startEdit(item, "title"),
           },
+          {
+            id: "brief",
+            title: view.notes === null ? KIN_TASK_RECORD.addBrief : KIN_TASK_RECORD.editBrief,
+            onPress: () => changes.startEdit(item, "brief"),
+          },
         ]),
+    ...(canAddStep
+      ? [
+          {
+            id: "add-step",
+            title: KIN_WORK_STEPS.add,
+            onPress: () => setShowSteps(true),
+          },
+        ]
+      : []),
+    ...(milestonePlace === "menu"
+      ? [
+          {
+            id: "milestone",
+            title: m(KIN_WORK_MILESTONE.label),
+            onPress: () => setShowMilestone(true),
+          },
+        ]
+      : []),
+    ...(canLink && view.can.links === true
+      ? [
+          {
+            id: "add-link",
+            title: KIN_TASK_LINK.add,
+            onPress: askLink,
+          },
+        ]
+      : []),
+    {
+      id: "details",
+      title: showMore ? KIN_TASK_RECORD.hideDetails : KIN_TASK_RECORD.moreDetails,
+      onPress: () => setShowMore((open) => !open),
+    },
     ...(discussCard?.kind === "solo" ? [] : asker.menu),
     ...(pinActions.canPin
       ? [{ id: "pin-to-chat", title: KIN_PINS_COPY.pinToChat, onPress: () => setPinning(true) }]
@@ -1146,6 +1185,63 @@ function KinWorkItemBody(props: ItemTarget) {
           onDismiss={changes.dismiss}
         />
       )}
+      {edit !== null && edit.part === "brief" ? (
+        <View className="gap-3">
+          <ListSection title={KIN_TASK_RECORD.brief}>{briefBox(edit)}</ListSection>
+          {editFoot(edit)}
+        </View>
+      ) : edit !== null || brief === null ? null : (
+        <View className="gap-2">
+          <ListSection
+            title={KIN_TASK_RECORD.brief}
+            {...(reword === null
+              ? {}
+              : {
+                  trailing: (
+                    <Button
+                      tone="text"
+                      size="compact"
+                      label={KIN_TASK_RECORD.edit}
+                      accessibilityLabel={KIN_TASK_RECORD.editBrief}
+                      onPress={() => changes.startEdit(item, "brief")}
+                    />
+                  ),
+                })}
+          >
+            <View className="gap-2.5 px-4 py-3.5">
+              {brief.words && view.notes !== null ? (
+                <Text textRole="body" selectable className="text-foreground">
+                  {view.notes}
+                </Text>
+              ) : null}
+              {briefBy === null ? null : (
+                <View className="flex-row items-center gap-1.5">
+                  {briefBy.avatar === null ? null : (
+                    <KinAvatar avatar={briefBy.avatar} size="mini" />
+                  )}
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {briefBy.name}, {briefBy.when}
+                  </Text>
+                </View>
+              )}
+            </View>
+          </ListSection>
+          <KinNotesVersions
+            item={item}
+            names={names}
+            now={now}
+            busy={saving}
+            onRestore={act === null ? null : (notes) => act({ type: "edit", notes })}
+          />
+        </View>
+      )}
+      {discussCard === null || edit !== null ? null : (
+        <KinTaskDiscussRow
+          card={discussCard}
+          busy={discuss.busy}
+          onOpen={() => discuss.open(discussCard)}
+        />
+      )}
       {props.inline ? null : <KinRecordFields target={props} record={itemKey} list="work" />}
       {view.tasks === null ? null : (
         <ListSection title={m(KIN_WORK_MILESTONE.tasks)}>
@@ -1167,12 +1263,13 @@ function KinWorkItemBody(props: ItemTarget) {
         </ListSection>
       )}
       {milestonePlace === "work" ? milestoneLinks : null}
-      {view.steps === null ? null : (
+      {stepsVisible && view.steps !== null ? (
         <KinTaskSteps
           steps={view.steps}
           draft={stepDraft}
           onDraft={setStepDraft}
           disabled={saving}
+          autoFocus={showSteps && view.steps.items.length === 0}
           onTick={
             act === null || !view.steps.editable
               ? null
@@ -1184,17 +1281,21 @@ function KinWorkItemBody(props: ItemTarget) {
               : (steps, said) => act({ type: "steps", steps, said })
           }
         />
-      )}
+      ) : null}
       {milestonePlace === "page" ? milestoneLinks : null}
-      {discussCard === null || edit !== null ? null : (
-        <KinTaskDiscussRow
-          card={discussCard}
-          busy={discuss.busy}
-          onOpen={() => discuss.open(discussCard)}
-        />
-      )}
-      <KinPageFold title={KIN_TASK_RECORD.more} summary={KIN_TASK_RECORD.moreHint}>
-        <ListSection {...(origin === null ? {} : { footer: origin })}>
+      {!showMore ? null : (
+        <ListSection
+          title={KIN_TASK_RECORD.details}
+          trailing={
+            <Button
+              tone="text"
+              size="compact"
+              label={KIN_TASK_RECORD.hideDetails}
+              onPress={() => setShowMore(false)}
+            />
+          }
+          {...(origin === null ? {} : { footer: origin })}
+        >
           {peopleRows.with === null ? null : (
             <KinTaskWithRow
               value={peopleRows.with.value}
@@ -1378,61 +1479,6 @@ function KinWorkItemBody(props: ItemTarget) {
             />
           )}
         </ListSection>
-        {milestonePlace === "more" ? milestoneLinks : null}
-      </KinPageFold>
-      {(edit !== null && edit.part !== "brief") || brief === null ? null : edit !== null ? (
-        <View className="gap-3">
-          <ListSection title={KIN_TASK_RECORD.brief}>{briefBox(edit)}</ListSection>
-          {editFoot(edit)}
-        </View>
-      ) : (
-        <View className="gap-2">
-          <ListSection
-            title={KIN_TASK_RECORD.brief}
-            {...(reword === null
-              ? {}
-              : {
-                  trailing: (
-                    <Button
-                      tone="text"
-                      size="compact"
-                      label={KIN_TASK_RECORD.edit}
-                      accessibilityLabel={KIN_TASK_RECORD.editBrief}
-                      onPress={() => changes.startEdit(item, "brief")}
-                    />
-                  ),
-                })}
-          >
-            <View className="gap-2.5 px-4 py-3.5">
-              {brief.words ? (
-                <Text
-                  textRole="body"
-                  selectable
-                  className={view.notes === null ? "text-foreground-muted" : "text-foreground"}
-                >
-                  {view.notes ?? KIN_TASK_RECORD.noBrief}
-                </Text>
-              ) : null}
-              {briefBy === null ? null : (
-                <View className="flex-row items-center gap-1.5">
-                  {briefBy.avatar === null ? null : (
-                    <KinAvatar avatar={briefBy.avatar} size="mini" />
-                  )}
-                  <Text textRole="footnote" className="text-foreground-muted">
-                    {briefBy.name}, {briefBy.when}
-                  </Text>
-                </View>
-              )}
-            </View>
-          </ListSection>
-          <KinNotesVersions
-            item={item}
-            names={names}
-            now={now}
-            busy={saving}
-            onRestore={act === null ? null : (notes) => act({ type: "edit", notes })}
-          />
-        </View>
       )}
       <View
         onLayout={(event) => {
@@ -1460,7 +1506,11 @@ function KinWorkItemBody(props: ItemTarget) {
           onOpenProject={(project) => openRecord("KinProject", { environmentId, orgId, project })}
         />
       </View>
-      {linkedSection(shown, view.links, canLink && view.can.links === true)}
+      {linkedSection(
+        shown,
+        view.links,
+        canLink && view.can.links === true && view.links.length > 0,
+      )}
       {discuss.solo === null ? null : (
         <KinTaskDiscussPicker
           solo={discuss.solo}
@@ -1531,6 +1581,7 @@ function KinTaskSteps(props: {
   readonly draft: string;
   readonly onDraft: (draft: string) => void;
   readonly disabled: boolean;
+  readonly autoFocus?: boolean;
   readonly onTick: ((index: number, title: string, done: boolean) => void) | null;
   readonly onChange:
     | ((
@@ -1628,6 +1679,7 @@ function KinTaskSteps(props: {
               accessibilityLabel={KIN_WORK_STEPS.add}
               value={draft}
               editable={!props.disabled}
+              autoFocus={props.autoFocus === true}
               autoCapitalize="sentences"
               returnKeyType="done"
               submitBehavior="submit"

@@ -233,4 +233,72 @@ describe("New task on the web", () => {
     await vi.waitFor(() => expect(added).toHaveBeenCalledTimes(1));
     await expect.element(page.getByText(KIN_FORM_DISCARD.title)).not.toBeInTheDocument();
   });
+
+  it("assigns multiple people directly from Give it to without opening More, and promotes the next person when removing the first", async () => {
+    setup();
+    const asha = KinPersonId.make("ambermill-asha");
+    const dev = KinPersonId.make("ambermill-dev");
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <KinWorkNewDialog
+          environmentId={EnvironmentId.make("env-1")}
+          orgId={KinOrgId.make("ambermill")}
+          directory={
+            {
+              orgs: {
+                orgs: [{ orgId: KinOrgId.make("ambermill"), agents: [] }],
+                me: [{ orgId: KinOrgId.make("ambermill"), personId: rhea }],
+              },
+              people: [
+                { personId: rhea, displayName: "Rhea" },
+                { personId: asha, displayName: "Asha" },
+                { personId: dev, displayName: "Dev" },
+              ],
+              joined: [rhea, asha, dev],
+              invited: [],
+              names: {
+                people: new Map([
+                  [rhea, "Rhea"],
+                  [asha, "Asha"],
+                  [dev, "Dev"],
+                ]),
+                agents: new Map(),
+                me: rhea,
+                zone: "UTC",
+              },
+            } as never
+          }
+          choices={{ clients, projects: [], doneProjects: [], projectClients: new Map() }}
+          start={KIN_WORK_NO_DRAFT}
+          onAdded={() => {}}
+          onClose={() => {}}
+        />
+      </AppAtomRegistryProvider>,
+    );
+
+    // More summary no longer lists "with" since multi-person assignment is top-level.
+    await expect
+      .element(page.getByRole("button", { name: /^More/ }))
+      .not.toHaveAccessibleName(/with/i);
+
+    await userEvent.fill(page.getByLabelText("What needs doing"), "Launch review");
+    await userEvent.click(page.getByRole("combobox", { name: "Add person" }));
+    await userEvent.click(page.getByRole("option", { name: "Asha" }));
+    await userEvent.click(page.getByRole("combobox", { name: "Add person" }));
+    await userEvent.click(page.getByRole("option", { name: "Dev" }));
+
+    // Removing the primary holder ("You") promotes Asha to owner while keeping Dev in alsoOn.
+    await userEvent.click(page.getByRole("button", { name: "Take You off it" }));
+    await userEvent.click(page.getByRole("button", { name: "Add task" }));
+
+    await vi.waitFor(() =>
+      expect(host.created).toEqual([
+        expect.objectContaining({
+          title: "Launch review",
+          owner: { _tag: "person", personId: asha },
+          alsoOn: [{ _tag: "person", personId: dev }],
+        }),
+      ]),
+    );
+  });
 });

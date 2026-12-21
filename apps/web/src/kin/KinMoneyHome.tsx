@@ -3,19 +3,20 @@ import { useAtomValue } from "@effect/atom-react";
 import { kinAttention, type KinAttentionRow } from "@t3tools/client-runtime/kin/kinAttention";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import { KIN_BANK } from "@t3tools/client-runtime/kin/kinLists";
 import {
   KIN_MONEY,
   type KinListOpen,
   type KinMoneyView,
 } from "@t3tools/client-runtime/kin/kinMoney";
+import { KIN_SUBSCRIPTIONS } from "@t3tools/client-runtime/kin/kinSubscriptions";
 import { kinOutlookView } from "@t3tools/client-runtime/kin/kinMoneyAnswers";
 import {
   KIN_MONEY_HOME,
   KIN_MONEY_HOME_COPY,
   KIN_MONEY_TAB_LABELS,
   kinLookItems,
-  kinMoneyLatePart,
   kinMoneyTabs,
   kinBankHero,
   kinMonthFold,
@@ -27,7 +28,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinMoneyHome";
 import { kinWorkReadUnreachable } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { KinListDefinition, KinMoneySummary, KinRecordKey } from "@t3tools/contracts";
-import { useRouter } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -39,7 +40,7 @@ import { cn } from "../lib/utils";
 import { kinAttentionNames } from "./KinAttention";
 import { kinClient } from "./kinClient";
 import { KinPartnersToName } from "./KinMoneyAnswers";
-import type { KinMoneyPageName } from "./kinPlaces";
+import { KIN_PLACE_PATH, type KinMoneyPageName } from "./kinPlaces";
 import { openKinSettings } from "./kinSettingsAddress";
 import { useKinAttention } from "./useKinAttention";
 import { useNowMinuteMs } from "./useKinClock";
@@ -104,21 +105,25 @@ export function KinMoneyRow(props: {
   const late = props.late ?? null;
   const body = (
     <>
-      <span className="flex min-w-[min(100%,--spacing(24))] flex-1 flex-col gap-0.5">
+      <span className="flex min-w-[min(100%,--spacing(24))] flex-1 flex-col gap-1">
         <span className="text-sm break-words text-foreground">{props.label}</span>
-        {line === null && late === null ? null : (
-          <span
-            className={cn(
-              "text-xs text-pretty",
-              props.look ? "font-medium text-warning-foreground" : "text-muted-foreground",
-            )}
-          >
-            {line}
-            {late === null ? null : (
-              <span className="text-destructive-foreground">{kinMoneyLatePart(line, late)}</span>
-            )}
-          </span>
+        {line === null ? null : (
+          <span className="text-xs text-pretty text-muted-foreground">{line}</span>
         )}
+        {late !== null || props.look ? (
+          <span className="flex flex-wrap items-center gap-1.5">
+            {late === null ? null : (
+              <Badge size="sm" variant="error">
+                {late}
+              </Badge>
+            )}
+            {props.look ? (
+              <Badge size="sm" variant="warning">
+                {KIN_MONEY_HOME.needsReview}
+              </Badge>
+            ) : null}
+          </span>
+        ) : null}
       </span>
       {amounts.length === 0 && props.about == null ? null : (
         <span className="ms-auto flex shrink-0 flex-col items-end text-sm text-foreground tabular-nums">
@@ -612,7 +617,53 @@ export function KinMoneyLedgerTabs(props: {
   );
 }
 
-/** This month and the next 30 days. Reports opens from the ledger tabs. */
+/** Discoverable shortcuts on Money Overview: Scanned bills, All dates, and Subscriptions. */
+function KinMoneyShortcuts(
+  props: KinWorkTarget & {
+    readonly ownerLevel: boolean;
+    readonly upcomingTotal?: number;
+    readonly onDates?: () => void;
+  },
+) {
+  const navigate = useNavigate();
+  const canReadBills =
+    useAtomValue(kinClient.billsRead.permissionAtom(props.environmentId)) && props.ownerLevel;
+  const datesAllowed = useAtomValue(kinClient.workDates.permissionAtom(props.environmentId));
+  const params = { environmentId: props.environmentId, orgId: props.orgId };
+  return (
+    <KinMoneyGroup title={KIN_MONEY_HOME.moreInMoney}>
+      {canReadBills ? (
+        <KinMoneyRow
+          label={KIN_BILLS.title}
+          onOpen={() =>
+            void navigate({ to: KIN_PLACE_PATH.money, params, search: { bills: true } })
+          }
+        />
+      ) : null}
+      {datesAllowed ? (
+        <KinMoneyRow
+          label={KIN_MONEY.allDates}
+          line={
+            props.upcomingTotal === undefined ? null : KIN_MONEY.upcomingCount(props.upcomingTotal)
+          }
+          onOpen={() =>
+            props.onDates
+              ? props.onDates()
+              : void navigate({ to: KIN_PLACE_PATH.money, params, search: { dates: true } })
+          }
+        />
+      ) : null}
+      <KinMoneyRow
+        label={KIN_SUBSCRIPTIONS.title}
+        onOpen={() =>
+          void navigate({ to: KIN_PLACE_PATH.money, params, search: { subscriptions: true } })
+        }
+      />
+    </KinMoneyGroup>
+  );
+}
+
+/** This month and the next 30 days, plus shortcuts to Scanned bills, All dates, and Subscriptions. */
 export function KinMoneyMonthAndNext(
   props: KinWorkTarget & {
     readonly title?: string | undefined;
@@ -620,42 +671,68 @@ export function KinMoneyMonthAndNext(
     /** Whether the viewer may read the next 30 days (owner level); otherwise it is never asked. */
     readonly outlook: boolean;
     readonly onOpenPage: KinOpenMoneyPage;
+    readonly onDates?: () => void;
   },
 ) {
   const outlook = useKinOutlook(props, props.outlook).state;
   const month = kinMonthFold(props.summary);
   return (
-    <KinMoneyGroup title={props.title ?? KIN_MONEY_HOME.monthAndNext}>
-      <KinMoneyRow label={month.title} line={month.line} onOpen={() => props.onOpenPage("month")} />
-      {!props.outlook || outlook._tag === "refused" || outlook._tag === "gone" ? null : (
+    <div className="flex flex-col gap-4">
+      <KinMoneyGroup title={props.title ?? KIN_MONEY_HOME.monthAndNext}>
         <KinMoneyRow
-          label={KIN_MONEY_HOME.nextDays}
-          line={
-            outlook._tag === "ready"
-              ? kinNextDaysLine(outlook.value)
-              : outlook._tag === "loading"
-                ? KIN_MONEY_HOME.loading
-                : null
-          }
-          onOpen={() => props.onOpenPage("outlook")}
+          label={month.title}
+          line={month.line}
+          onOpen={() => props.onOpenPage("month")}
         />
-      )}
-    </KinMoneyGroup>
+        {!props.outlook || outlook._tag === "refused" || outlook._tag === "gone" ? null : (
+          <KinMoneyRow
+            label={KIN_MONEY_HOME.nextDays}
+            line={
+              outlook._tag === "ready"
+                ? kinNextDaysLine(outlook.value)
+                : outlook._tag === "loading"
+                  ? KIN_MONEY_HOME.loading
+                  : null
+            }
+            onOpen={() => props.onOpenPage("outlook")}
+          />
+        )}
+      </KinMoneyGroup>
+      <KinMoneyShortcuts
+        environmentId={props.environmentId}
+        orgId={props.orgId}
+        ownerLevel={props.outlook}
+        upcomingTotal={props.summary.upcomingTotal}
+        {...(props.onDates === undefined ? {} : { onDates: props.onDates })}
+      />
+    </div>
   );
 }
 
-/** Reports alone, while the month has nothing to show. */
-export function KinMoneyMoreRow(props: {
-  readonly title?: string | undefined;
-  readonly onOpenPage: KinOpenMoneyPage;
-}) {
+/** Reports and shortcuts while the month has nothing to show. */
+export function KinMoneyMoreRow(
+  props: KinWorkTarget & {
+    readonly title?: string | undefined;
+    readonly ownerLevel?: boolean;
+    readonly onOpenPage: KinOpenMoneyPage;
+    readonly onDates?: () => void;
+  },
+) {
   return (
-    <KinMoneyGroup {...(props.title === undefined ? {} : { title: props.title })}>
-      <KinMoneyRow
-        label={KIN_MONEY_HOME.moreTitle}
-        line={KIN_MONEY_HOME.setup}
-        onOpen={() => props.onOpenPage("more")}
+    <div className="flex flex-col gap-4">
+      <KinMoneyGroup {...(props.title === undefined ? {} : { title: props.title })}>
+        <KinMoneyRow
+          label={KIN_MONEY_HOME.moreTitle}
+          line={KIN_MONEY_HOME.setup}
+          onOpen={() => props.onOpenPage("more")}
+        />
+      </KinMoneyGroup>
+      <KinMoneyShortcuts
+        environmentId={props.environmentId}
+        orgId={props.orgId}
+        ownerLevel={props.ownerLevel ?? true}
+        {...(props.onDates === undefined ? {} : { onDates: props.onDates })}
       />
-    </KinMoneyGroup>
+    </div>
   );
 }

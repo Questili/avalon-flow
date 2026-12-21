@@ -6,7 +6,6 @@ import {
 import { KIN_BANK_SENDERS } from "@t3tools/client-runtime/kin/kinBankSenders";
 import { KIN_BILL_SENDERS } from "@t3tools/client-runtime/kin/kinBillSenders";
 import { KIN_CHATS_SETTLE } from "@t3tools/client-runtime/kin/kinChatListRows";
-import { KIN_CLEAR_UPDATES } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import { KIN_MAIL_RULES } from "@t3tools/client-runtime/kin/kinMailRules";
 import { KIN_MESSAGE_ALERTS } from "@t3tools/client-runtime/kin/kinMessageAlerts";
 import { KIN_CHAT_OPENS_IN } from "./kinChatOpensInCopy";
@@ -38,8 +37,8 @@ export type KinSettingsPath =
 export const KIN_SETTINGS_SECTION_LABELS: Readonly<Record<KinSettingsPath, string>> = {
   "/settings/company": msg("Company details"),
   "/settings/check-ins": msg("Check-ins"),
-  "/settings/deals": msg("Deals"),
-  "/settings/sections": msg("Sections"),
+  "/settings/deals": msg("Prospects"),
+  "/settings/sections": msg("Spaces"),
   "/settings/kin-connections": msg("Connections"),
   "/settings/kin-profile": msg("Profile"),
 };
@@ -98,9 +97,11 @@ export const KIN_PROFILE_SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "kin-coding-agent-keys",
-    title: msg("Coding agent keys"),
+    title: msg("MCP keys"),
     to: "/settings/kin-profile",
-    searchTerms: ["kin coding agent keys mcp token key cli terminal harness external"],
+    searchTerms: [
+      "kin mcp keys server coding agent token key ai app claude chatgpt cursor cli terminal harness external",
+    ],
   },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
@@ -147,12 +148,6 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     title: "Agents",
     to: "/settings/company",
     searchTerms: ["kin agents model character personality pause retire new agents default"],
-  },
-  {
-    id: "kin-clear-updates",
-    title: KIN_CLEAR_UPDATES.row,
-    to: "/settings/company",
-    searchTerms: ["kin chats progress updates clear hide reply arrives agent working"],
   },
   {
     id: "kin-who-can-message",
@@ -212,18 +207,18 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
-    id: "kin-sections",
-    title: "Sections",
-    to: "/settings/sections",
-    searchTerms: [
-      "kin sections turn off on clients projects money invoices quotes deals rename call patients donors",
-    ],
+    id: "kin-deals",
+    title: "Pipeline stages",
+    to: "/settings/deals",
+    searchTerms: ["kin prospects deals stages pipeline stages won lost sales quiet prospect"],
   },
   {
-    id: "kin-deals",
-    title: "Deal stages",
-    to: "/settings/deals",
-    searchTerms: ["kin deals stages pipeline won lost sales prospect"],
+    id: "kin-sections",
+    title: "Spaces",
+    to: "/settings/sections",
+    searchTerms: [
+      "kin sections spaces turn off on clients projects money invoices quotes prospects deals rename call patients donors",
+    ],
   },
   // Pages the app's Settings never had: each is found by name and opens in Kin's Settings.
   {

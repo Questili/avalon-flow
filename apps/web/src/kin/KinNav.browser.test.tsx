@@ -69,7 +69,35 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
   });
   const inbox = Atom.make(
     AsyncResult.success({
-      value: { chats: [{ chatId: "studio", archivedAt: null, unread: 2 }], waiting: [] },
+      value: {
+        chats: [{ chatId: "studio", archivedAt: null, unread: 2 }],
+        waiting: [
+          {
+            waitingId: "w-1",
+            orgId: "org-1",
+            personId: "person-rhea",
+            chatId: "studio",
+            messageId: "m-1",
+            widgetId: null,
+            reason: "question",
+            createdAt: "2026-11-19T02:30:00.000Z",
+            resolvedAt: null,
+            resolution: null,
+          },
+          {
+            waitingId: "w-2",
+            orgId: "org-1",
+            personId: "person-rhea",
+            chatId: "studio",
+            messageId: "m-2",
+            widgetId: null,
+            reason: "question",
+            createdAt: "2026-11-19T02:31:00.000Z",
+            resolvedAt: null,
+            resolution: null,
+          },
+        ],
+      },
     }),
   );
   return {
@@ -284,10 +312,22 @@ describe("KinNav in a narrow window", () => {
       [...nav.element().querySelectorAll("[data-kin-destination]")].map((link) =>
         link.getAttribute("data-kin-destination"),
       ),
-    ).toEqual(["chats", "files", "tasks", "money", "clients"]);
-    await expect.element(nav.getByLabelText("2 unread")).toBeVisible();
+    ).toEqual(["files", "tasks", "money", "clients"]);
+    const topLinks = [...nav.element().querySelectorAll("ul:first-child a")];
+    expect(
+      topLinks.map(
+        (link) => link.getAttribute("data-kin-page") ?? link.getAttribute("data-kin-destination"),
+      ),
+    ).toEqual(["waiting", "files"]);
+    await expect.element(nav.getByLabelText("2 waiting on you")).toBeVisible();
     await expect.element(nav.getByLabelText("3 need you")).toBeVisible();
 
+    await userEvent.click(nav.getByRole("link", { name: /Waiting on you/ }));
+    await vi.waitFor(() => expect(pathname()).toBe(placesPath("waiting")));
+    await vi.waitFor(() => expect(sheetShown()).toBe(false));
+
+    await userEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
+    await expect.element(nav).toBeVisible();
     await userEvent.click(nav.getByRole("link", { name: /Tasks/ }));
     await vi.waitFor(() => expect(pathname()).toBe(placesPath("space/tasks")));
     await vi.waitFor(() => expect(sheetShown()).toBe(false));
@@ -401,8 +441,8 @@ describe("KinNav's Spaces", () => {
     { id: "old-desk", name: "Old desk", dock: false, rev: 4, mine: false, archived: true },
   ];
   const spaces = () => page.getByRole("group", { name: "Spaces" });
-  /** The rows above More spaces: the person's bar, in its order. */
-  const pinnedNames = () => {
+  /** The rows shown directly above More spaces (pinned first, up to 5). */
+  const directNames = () => {
     const names: Array<string | null | undefined> = [];
     for (const item of spaces().element().querySelectorAll("li")) {
       if (item.querySelector("[data-kin-nav-fold]")) break;
@@ -429,7 +469,7 @@ describe("KinNav's Spaces", () => {
     await page.viewport(1280, 800);
     await using screen = await draw("space/tasks");
     await expect.element(spaces()).toBeVisible();
-    expect(pinnedNames()).toEqual(["Tasks"]);
+    expect(directNames()).toEqual(["Tasks"]);
     expect(spaces().element().textContent).not.toMatch(/Money|Clients/);
     const directory = fixture.directory as Atom.Writable<{
       spaces: readonly Listed[];
@@ -437,7 +477,7 @@ describe("KinNav's Spaces", () => {
     }>;
     appAtomRegistry.set(directory, { ...appAtomRegistry.get(directory), spaces: DEFAULT_SPACES });
     await expect.element(screen.getByRole("link", { name: "Money" })).toBeVisible();
-    expect(pinnedNames()).toEqual(["Money", "Tasks", "Clients"]);
+    expect(directNames()).toEqual(["Money", "Tasks", "Clients"]);
   });
 
   it("keeps ⌘2 on Tasks when More spaces hides it but Money is pinned", async () => {
@@ -464,7 +504,7 @@ describe("KinNav's Spaces", () => {
     );
   });
 
-  it("lists the pinned Spaces, every other one under More spaces, then the utilities", async () => {
+  it("lists pinned Spaces first, shows the first 5 directly, puts overflow under More spaces, then utilities", async () => {
     setup(true, {
       spaces: SPACES,
       bar: {
@@ -479,8 +519,8 @@ describe("KinNav's Spaces", () => {
     await expect.element(spaces()).toBeVisible();
     const links = () => [...spaces().element().querySelectorAll("a")];
     const names = () => links().map((link) => link.querySelector("span")?.textContent);
-    // The person's own bar wins over the team's; having arranged it, the rest wait behind the fold.
-    expect(names()).toEqual(["Proof studio", "Money"]);
+    // Pinned spaces lead the flat list, followed by unpinned spaces up to 5 directly visible.
+    expect(names()).toEqual(["Proof studio", "Money", "Tasks", "Clients", "Projects"]);
     const more = nav.getByRole("button", { name: "More spaces" });
     await expect.element(more).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(more);
@@ -497,7 +537,8 @@ describe("KinNav's Spaces", () => {
       [...nav.element().querySelectorAll("[data-kin-destination]")]
         .filter((link) => !spaces().element().contains(link))
         .map((link) => link.getAttribute("data-kin-destination")),
-    ).toEqual(["chats", "files"]);
+    ).toEqual(["files"]);
+    expect(nav.element().querySelector('[data-kin-page="waiting"]')).not.toBeNull();
     const studio = nav.getByRole("link", { name: /Proof studio/ });
     await expect.element(studio).toHaveAttribute("aria-current", "page");
     await expect.element(studio).toHaveAttribute("href", placesPath("space/proof-studio"));
@@ -581,13 +622,11 @@ describe("KinNav's Spaces", () => {
       [...spaces().element().querySelectorAll("a")].map(
         (link) => link.querySelector("span")?.textContent,
       );
-    // Clients' pin is the Projects Space that stands for it; Prospects is never theirs. On the
-    // team's bar, with none of their own, every Space shows without a click.
-    expect(pinnedNames()).toEqual(["Projects"]);
+    // Clients' pin is the Projects Space that stands for it; Prospects is never theirs. With 3
+    // visible spaces (<= 5), all show directly with no More spaces fold.
+    expect(directNames()).toEqual(["Projects", "Tasks", "Money"]);
     expect(names()).toEqual(["Projects", "Tasks", "Money"]);
-    await expect
-      .element(nav.getByRole("button", { name: "More spaces" }))
-      .toHaveAttribute("aria-expanded", "true");
+    await expect.element(nav.getByRole("button", { name: "More spaces" })).not.toBeInTheDocument();
     const projects = nav.getByRole("link", { name: /Projects/ });
     await expect.element(projects).toHaveAttribute("data-kin-destination", "clients");
     await expect.element(projects).toHaveAttribute("href", placesPath("space/projects"));
@@ -655,25 +694,29 @@ describe("KinNav's Spaces", () => {
     await page.viewport(1280, 800);
     await using screen = await draw("tasks");
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
-    expect(pinnedNames()).toEqual(["Tasks", "Money"]);
+    expect(directNames()).toEqual(["Tasks", "Money", "Clients", "Projects", "Prospects"]);
 
     await userEvent.click(nav.getByRole("button", { name: "More spaces" }));
     await userEvent.click(nav.getByRole("button", { name: "Actions for Studio desk" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Pin" }));
-    await vi.waitFor(() => expect(pinnedNames()).toEqual(["Tasks", "Money", "Studio desk"]));
+    await vi.waitFor(() =>
+      expect(directNames()).toEqual(["Tasks", "Money", "Studio desk", "Clients", "Projects"]),
+    );
     expect(fixture.saved).toEqual([
       { scope: "personal", rev: 2, tabs: ["tasks", "money", "space:studio-desk"] },
     ]);
 
     await userEvent.click(nav.getByRole("button", { name: "Actions for Money" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Unpin" }));
-    await vi.waitFor(() => expect(pinnedNames()).toEqual(["Tasks", "Studio desk"]));
+    await vi.waitFor(() =>
+      expect(directNames()).toEqual(["Tasks", "Studio desk", "Money", "Clients", "Projects"]),
+    );
     expect(fixture.saved.at(-1)).toEqual({
       scope: "personal",
       rev: 3,
       tabs: ["tasks", "space:studio-desk"],
     });
-    // Unpinned is never gone: Money waits under More spaces, and opens from there.
+    // Unpinned stays accessible in the list and opens from there.
     await userEvent.click(nav.getByRole("link", { name: "Money" }));
     await expect
       .element(nav.getByRole("link", { name: "Money" }))
@@ -689,20 +732,22 @@ describe("KinNav's Spaces", () => {
     await page.viewport(1280, 800);
     await using screen = await draw("tasks");
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
-    // Nothing chosen: the phone's own default bar, and every other Space shown at rest.
-    expect(pinnedNames()).toEqual(["Tasks", "Money", "Clients"]);
+    // First 5 show directly; the rest start folded under More spaces at the bottom.
+    expect(directNames()).toEqual(["Tasks", "Money", "Clients", "Projects", "Prospects"]);
     const more = nav.getByRole("button", { name: "More spaces" });
-    await expect.element(more).toHaveAttribute("aria-expanded", "true");
+    await expect.element(more).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(more);
     await expect.element(nav.getByRole("link", { name: "Studio desk" })).toBeVisible();
 
     await userEvent.click(nav.getByRole("button", { name: "Actions for Proof studio" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Pin in place of" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Money" }));
-    await vi.waitFor(() => expect(pinnedNames()).toEqual(["Tasks", "Proof studio", "Clients"]));
+    await vi.waitFor(() =>
+      expect(directNames()).toEqual(["Tasks", "Proof studio", "Clients", "Money", "Projects"]),
+    );
     expect(fixture.saved).toEqual([
       { scope: "personal", rev: 0, tabs: ["tasks", "space:proof-studio", "clients"] },
     ]);
-    // Now a bar of their own, yet the fold they were using doesn't snap shut under them.
     await expect.element(more).toHaveAttribute("aria-expanded", "true");
 
     fixture.refuse = "Choose up to three different places you can open.";
@@ -711,16 +756,16 @@ describe("KinNav's Spaces", () => {
     await expect
       .element(page.getByText("Choose up to three different places you can open."))
       .toBeVisible();
-    expect(pinnedNames()).toEqual(["Tasks", "Proof studio", "Clients"]);
+    expect(directNames()).toEqual(["Tasks", "Proof studio", "Clients", "Money", "Projects"]);
   });
 
-  it("shows a pin made on another device, and opens More spaces on an unpinned Space", async () => {
+  it("shows a pin made on another device, and opens More spaces on an overflow Space", async () => {
     setup(true, { spaces: SPACES, bar: ROOMY });
     await using _viewport = keepViewport();
     await page.viewport(1280, 800);
     await using screen = await draw("space/studio-desk");
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
-    expect(pinnedNames()).toEqual(["Tasks", "Money"]);
+    expect(directNames()).toEqual(["Tasks", "Money", "Clients", "Projects", "Prospects"]);
     await expect
       .element(nav.getByRole("button", { name: "More spaces" }))
       .toHaveAttribute("aria-expanded", "true");
@@ -733,7 +778,9 @@ describe("KinNav's Spaces", () => {
       bar: { ...ROOMY, personal: { rev: 3, tabs: ["space:studio-desk", "tasks"] } },
       answered: true,
     });
-    await vi.waitFor(() => expect(pinnedNames()).toEqual(["Studio desk", "Tasks"]));
+    await vi.waitFor(() =>
+      expect(directNames()).toEqual(["Studio desk", "Tasks", "Money", "Clients", "Projects"]),
+    );
     await expect
       .element(nav.getByRole("link", { name: "Studio desk" }))
       .toHaveAttribute("aria-current", "page");
@@ -752,14 +799,16 @@ describe("KinNav's Spaces", () => {
     await page.viewport(1280, 800);
     await using screen = await draw("tasks");
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
-    expect(pinnedNames()).toEqual(["Tasks", "Money", "Studio desk"]);
+    expect(directNames()).toEqual(["Tasks", "Money", "Studio desk", "Clients"]);
 
     await userEvent.click(nav.getByRole("button", { name: "Actions for Studio desk" }));
     await expect
       .element(page.getByRole("menuitem", { name: "Move down" }))
       .toHaveAttribute("aria-disabled", "true");
     await userEvent.click(page.getByRole("menuitem", { name: "Move up" }));
-    await vi.waitFor(() => expect(pinnedNames()).toEqual(["Tasks", "Studio desk", "Money"]));
+    await vi.waitFor(() =>
+      expect(directNames()).toEqual(["Tasks", "Studio desk", "Money", "Clients"]),
+    );
     expect(fixture.saved).toEqual([
       { scope: "personal", rev: 2, tabs: ["tasks", "space:studio-desk", "money"] },
     ]);
@@ -769,13 +818,17 @@ describe("KinNav's Spaces", () => {
     await userEvent.keyboard("{Enter}");
     await expect.element(page.getByRole("menuitem", { name: "Move down" })).toBeVisible();
     await userEvent.click(page.getByRole("menuitem", { name: "Move down" }));
-    await vi.waitFor(() => expect(pinnedNames()).toEqual(["Studio desk", "Tasks", "Money"]));
+    await vi.waitFor(() =>
+      expect(directNames()).toEqual(["Studio desk", "Tasks", "Money", "Clients"]),
+    );
 
     // A member has no say in the team's order, only a way back to it.
     await userEvent.click(nav.getByRole("button", { name: "Arrange your Spaces" }));
     await expect.element(page.getByText("Set to my order")).not.toBeInTheDocument();
     await userEvent.click(page.getByRole("menuitem", { name: "Use team default" }));
-    await vi.waitFor(() => expect(pinnedNames()).toEqual(["Clients", "Tasks"]));
+    await vi.waitFor(() =>
+      expect(directNames()).toEqual(["Clients", "Tasks", "Money", "Studio desk"]),
+    );
     expect(fixture.saved.at(-1)).toEqual({ scope: "personal", rev: 4, tabs: null });
     await expect
       .element(nav.getByRole("button", { name: "Arrange your Spaces" }))
@@ -803,8 +856,8 @@ describe("KinNav's Spaces", () => {
     expect(fixture.saved).toEqual([
       { scope: "team", rev: 1, tabs: ["space:proof-studio", "money"] },
     ]);
-    // Their own bar stays as they arranged it.
-    expect(pinnedNames()).toEqual(["Studio desk", "Proof studio", "Money"]);
+    // Their own bar stays as they arranged it, followed by unpinned spaces up to 5.
+    expect(directNames()).toEqual(["Studio desk", "Proof studio", "Money", "Tasks", "Clients"]);
 
     await userEvent.click(nav.getByRole("button", { name: "Arrange your Spaces" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Restore original order" }));

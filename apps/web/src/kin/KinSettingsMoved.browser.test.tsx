@@ -46,7 +46,6 @@ const HOLDS: Readonly<Record<string, KinSettingsPage>> = {
   "kin-daily-limit": "company",
   "kin-stop": "agents",
   "kin-agents": "agents",
-  "kin-clear-updates": "agents",
   "kin-who-can-message": "team",
   "kin-connections": "connections",
   "kin-mail-rules": "connections",

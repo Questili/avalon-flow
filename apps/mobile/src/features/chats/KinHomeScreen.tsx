@@ -56,6 +56,7 @@ import { getMobileUniwindThemeName } from "../../lib/mobileThemeRuntime";
 import { KinListTab } from "./KinListScreen";
 import { KinSpaceTab } from "./KinSpacesScreen";
 import { KinDock, kinDockClearance, type KinDockProps } from "./components/KinDock";
+import { KinBrandMark } from "./components/KinBrandMark";
 import { useKinTasksNeedsYou } from "./state/useKinAttention";
 import { KinPlace } from "./KinWorkScreen";
 import { KinTabContext, kinTabFoot } from "./components/KinTab";
@@ -441,50 +442,68 @@ function KinHomeMessage(props: {
 /** First run of a Kin-only app: the two ways in, and nothing about coding. */
 function KinWelcome() {
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const m = useMessages();
   const gt = useGT();
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <NativeStackScreenOptions options={{ headerTitle: undefined }} />
-      <AppBar title="Avalon Flow" />
+      <NativeStackScreenOptions options={{ headerShown: false }} />
       <ScreenContent surface="screen">
         <KinScrollView
           className="flex-1"
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 16 }}
+          contentInsetAdjustmentBehavior="never"
+          contentContainerStyle={{
+            flexGrow: 1,
+            justifyContent: "center",
+            paddingHorizontal: 24,
+            paddingTop: Math.max(insets.top + 24, 48),
+            paddingBottom: Math.max(insets.bottom + 24, 40),
+          }}
         >
-          <View className="w-full max-w-sm gap-6 self-center">
-            <Text textRole="title" className="text-center font-t3-bold text-foreground">
-              {gt`Welcome to Avalon Flow`}
-            </Text>
-            <View className="gap-2">
-              <Button
-                tone="primary"
-                fullWidth
-                label={m(KIN_JOIN_TEAM)}
-                onPress={() => navigation.navigate("KinJoin")}
-              />
-              <Text textRole="footnote" className="text-center text-foreground-muted">
-                {gt`Use the link or QR code your team sent you.`}
-              </Text>
+          <View className="w-full max-w-sm gap-8 self-center">
+            <View className="items-center gap-4">
+              <KinBrandMark size={60} />
+              <View className="items-center gap-1.5">
+                <Text textRole="title" className="text-center font-t3-bold text-foreground">
+                  {gt`Welcome to Avalon Flow`}
+                </Text>
+                <Text textRole="body" className="text-center text-foreground-muted">
+                  {gt`Your team and AI agents, working together.`}
+                </Text>
+              </View>
             </View>
-            <View className="gap-2">
-              <Button
-                tone="secondary"
-                fullWidth
-                label={m(CONNECT_TO_TEAM)}
-                onPress={() => navigation.navigate("ConnectionsNew")}
-              />
-              <Text textRole="footnote" className="text-center text-foreground-muted">
-                {gt`Get a pairing code from Sharing & access on your computer.`}
-              </Text>
+            <View className="gap-4">
+              <View className="gap-1.5">
+                <Button
+                  tone="primary"
+                  fullWidth
+                  label={m(KIN_JOIN_TEAM)}
+                  onPress={() => navigation.navigate("KinJoin")}
+                />
+                <Text textRole="footnote" className="text-center text-foreground-muted">
+                  {gt`Use the link or QR code your team sent you.`}
+                </Text>
+              </View>
+              <View className="gap-1.5">
+                <Button
+                  tone="secondary"
+                  fullWidth
+                  label={m(CONNECT_TO_TEAM)}
+                  onPress={() => navigation.navigate("ConnectionsNew")}
+                />
+                <Text textRole="footnote" className="text-center text-foreground-muted">
+                  {gt`Get a pairing code from Sharing & access on your computer.`}
+                </Text>
+              </View>
             </View>
-            <Button
-              tone="text"
-              fullWidth
-              label={m(KIN_RECOVERY_COPY.entry)}
-              onPress={() => navigation.navigate("KinRecover")}
-            />
+            <View className="pt-1">
+              <Button
+                tone="text"
+                fullWidth
+                label={m(KIN_RECOVERY_COPY.entry)}
+                onPress={() => navigation.navigate("KinRecover")}
+              />
+            </View>
           </View>
         </KinScrollView>
       </ScreenContent>

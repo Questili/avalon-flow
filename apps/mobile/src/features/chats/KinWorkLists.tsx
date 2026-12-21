@@ -39,6 +39,11 @@ import {
   type KinProjectsFilter,
   type KinProjectRowView,
 } from "@t3tools/client-runtime/kin/kinWorkClients";
+import {
+  kinInitials,
+  kinInitialsFontSize,
+  kinInitialsTone,
+} from "@t3tools/client-runtime/kin/kinFaces";
 import { KIN_WORK_FORM_COPY } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
@@ -141,23 +146,45 @@ export function KinWorkNamedRow(props: {
   const grows = useKinTextGrows();
   const { row } = props;
   const { risk } = row;
-  return (
+  const letters = kinInitials(row.name);
+  const body = (
     <>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={row.accessibilityLabel}
         onPress={props.onPress}
         className={cn(
-          "min-h-16 flex-row items-start gap-3 py-3 active:opacity-60",
-          props.inset ? "px-4" : "px-5",
+          "min-h-16 flex-row items-center gap-3 py-3 active:opacity-60",
+          props.inset ? "px-4" : "px-4",
         )}
       >
+        {props.inset ? null : (
+          <View
+            accessible={false}
+            importantForAccessibility="no-hide-descendants"
+            className="items-center justify-center rounded-full"
+            style={{
+              width: 36,
+              height: 36,
+              backgroundColor: kinInitialsTone(row.key),
+            }}
+          >
+            <Text
+              allowFontScaling={false}
+              numberOfLines={1}
+              className="font-t3-bold text-white"
+              style={{ fontSize: kinInitialsFontSize(letters, 36), lineHeight: 36 }}
+            >
+              {letters}
+            </Text>
+          </View>
+        )}
         <View className="min-w-0 flex-1 gap-0.5">
           <View className="flex-row items-center gap-2">
             <Text
               textRole="body"
               numberOfLines={kinLines(2, grows)}
-              className="min-w-0 shrink text-foreground"
+              className="min-w-0 shrink font-t3-medium text-foreground"
             >
               {row.name}
             </Text>
@@ -212,15 +239,27 @@ export function KinWorkNamedRow(props: {
         <Pressable
           accessibilityRole="button"
           onPress={() => props.onOpenRisk?.(risk)}
-          className={cn("min-h-11 justify-center active:opacity-60", props.inset ? "px-4" : "px-5")}
+          className="min-h-11 justify-center px-4 active:opacity-60"
         >
           <Text textRole="footnote" className="text-primary-text">
             {risk.label}
           </Text>
         </Pressable>
       )}
-      <View className={cn("h-px bg-border-subtle", props.inset ? "ml-4" : "ml-5")} />
     </>
+  );
+  if (props.inset) {
+    return (
+      <>
+        {body}
+        <View className="ml-4 h-px bg-border-subtle" />
+      </>
+    );
+  }
+  return (
+    <View className="mx-4 mb-2 overflow-hidden rounded-2xl border-continuous bg-grouped-card">
+      {body}
+    </View>
   );
 }
 

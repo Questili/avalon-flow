@@ -48,7 +48,7 @@ export function KinUiBlock(props: {
     <section
       data-kin-ui={props.figure.figureId}
       aria-label={props.figure.title}
-      className="@container flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm wrap-anywhere"
+      className="@container flex w-full min-w-0 flex-col gap-3 rounded-xl bg-card px-4 py-3 text-sm wrap-anywhere"
     >
       <h3 className="font-medium">{props.figure.title}</h3>
       {view === undefined ? (

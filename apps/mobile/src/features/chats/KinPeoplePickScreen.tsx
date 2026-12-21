@@ -3,9 +3,14 @@ import { KIN_AGENTS_COPY } from "@t3tools/client-runtime/kin/kinLeadPresentation
 import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
   KIN_PEOPLE_CHAT,
+  KIN_PEOPLE_PICKER_PAGE_SIZE,
   kinAgentChatProblem,
+  kinDefaultPeoplePickerTab,
+  kinFilterAgents,
+  kinFilterPeople,
   kinNewChatList,
   kinPeopleChatProblem,
+  type KinPeoplePickerTab,
 } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { kinPersonSeed } from "@t3tools/client-runtime/kin/kinProfiles";
 import { kinAgentAvatar } from "@t3tools/client-runtime/kin/kinScreenState";
@@ -21,21 +26,25 @@ import {
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { useState, type ReactNode } from "react";
-import { View } from "react-native";
+import { useGT, useMessages } from "gt-react-native";
+import { useRef, useState } from "react";
+import { Keyboard, type TextInputInstance, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { SearchField } from "../../components/ui/SearchField";
 import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinAvatar } from "./components/KinAvatar";
+import { KinSegmentedControl } from "./components/KinSegmentedControl";
 import { kinClient } from "./state/kinClient";
 import { useKinHostAt } from "./state/useKinHost";
 import { useKinProfiles } from "./state/useKinProfiles";
@@ -98,9 +107,12 @@ function useOpenKinAgentChat() {
 type LeadsResult = AsyncResult.AsyncResult<KinLeadsListResult, unknown> | null;
 const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(null);
 
-/** New → Message someone: everyone else on the team, then the agents the viewer may message. */
+/** New → Message someone: segmented People / Agents tabs with search and paged rendering. */
 export function KinPeoplePickScreen({ route }: StaticScreenProps<KinPeoplePickParams>) {
   const navigation = useNavigation();
+  const gt = useGT();
+  const m = useMessages();
+  const searchRef = useRef<TextInputInstance>(null);
   const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
   const { held, failed } = useKinProfiles(environmentId, orgId);
@@ -125,7 +137,23 @@ export function KinPeoplePickScreen({ route }: StaticScreenProps<KinPeoplePickPa
   const openAgent = useOpenKinAgentChat();
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [chosenTab, setChosenTab] = useState<KinPeoplePickerTab | null>(null);
+  const [query, setQuery] = useState("");
+  const [visibleCount, setVisibleCount] = useState(KIN_PEOPLE_PICKER_PAGE_SIZE);
   const list = held === null ? null : kinNewChatList(held.profiles, me, leads);
+  const defaultTab =
+    list === null
+      ? "people"
+      : kinDefaultPeoplePickerTab(
+          list.people.length,
+          leadsFailure !== null ? 1 : list.agents.length,
+        );
+  const activeTab = chosenTab ?? defaultTab;
+  const selectTab = (next: KinPeoplePickerTab) => {
+    setChosenTab(next);
+    setQuery("");
+    setVisibleCount(KIN_PEOPLE_PICKER_PAGE_SIZE);
+  };
   const pick = async (key: string, open: () => Promise<string | null>) => {
     setBusy(key);
     setProblem(null);
@@ -138,14 +166,23 @@ export function KinPeoplePickScreen({ route }: StaticScreenProps<KinPeoplePickPa
       <AppActivityIndicator />
     </View>
   );
+  const filteredPeople = list === null ? [] : kinFilterPeople(list.people, query);
+  const filteredAgents = list === null ? [] : kinFilterAgents(list.agents, query);
+  const shownPeople = filteredPeople.slice(0, visibleCount);
+  const shownAgents = filteredAgents.slice(0, visibleCount);
+  const searchPlaceholder =
+    activeTab === "people" ? m(KIN_PEOPLE_CHAT.searchPeople) : m(KIN_PEOPLE_CHAT.searchAgents);
+
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={KIN_PEOPLE_CHAT.pickTitle} onClose={() => navigation.goBack()} />
       <ScreenContent surface="screen">
         <KinScrollView
           className="flex-1"
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 16 }}
+          contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 14 }}
         >
           {problem === null ? null : <ErrorBanner message={problem} />}
           {list === null || environmentId === null || orgId === null ? (
@@ -166,30 +203,84 @@ export function KinPeoplePickScreen({ route }: StaticScreenProps<KinPeoplePickPa
             />
           ) : (
             <>
-              {list.people.length === 0 ? null : (
-                <RecipientSection title={KIN_PEOPLE_CHAT.people} note={KIN_PEOPLE_CHAT.pickDetail}>
-                  {list.people.map((person) => (
-                    <ListActionRow
-                      key={person.personId}
-                      label={person.displayName}
-                      leading={
-                        <KinAvatar
-                          avatar={{ kind: "person", seed: kinPersonSeed(person.personId) }}
-                          size="small"
+              <KinSegmentedControl
+                role="tab"
+                selected={activeTab}
+                onSelect={selectTab}
+                options={[
+                  { value: "people", label: KIN_PEOPLE_CHAT.people },
+                  { value: "agents", label: KIN_PEOPLE_CHAT.agents },
+                ]}
+              />
+              <View className="flex-row">
+                <SearchField
+                  autoFocus={false}
+                  inputRef={searchRef}
+                  accessibilityLabel={searchPlaceholder}
+                  clearAccessibilityLabel={gt`Clear search`}
+                  placeholder={searchPlaceholder}
+                  value={query}
+                  onSubmit={Keyboard.dismiss}
+                  onChangeText={(value) => {
+                    setQuery(value);
+                    setVisibleCount(KIN_PEOPLE_PICKER_PAGE_SIZE);
+                  }}
+                />
+              </View>
+              {activeTab === "people" ? (
+                list.people.length === 0 ? (
+                  <EmptyState
+                    variant="plain"
+                    title={KIN_PEOPLE_CHAT.noOne}
+                    detail={KIN_PEOPLE_CHAT.noOneDetail}
+                  />
+                ) : shownPeople.length === 0 ? (
+                  <EmptyState
+                    variant="plain"
+                    title={m(KIN_PEOPLE_CHAT.noMatch)}
+                    detail={m(KIN_PEOPLE_CHAT.tryDifferentName)}
+                  />
+                ) : (
+                  <View className="gap-3">
+                    <Text textRole="footnote" className="px-2 text-foreground-muted">
+                      {KIN_PEOPLE_CHAT.pickDetail}
+                    </Text>
+                    <ListSection>
+                      {shownPeople.map((person) => (
+                        <ListActionRow
+                          key={person.personId}
+                          label={person.displayName}
+                          leading={
+                            <KinAvatar
+                              avatar={{ kind: "person", seed: kinPersonSeed(person.personId) }}
+                              size="small"
+                            />
+                          }
+                          loading={busy === `person:${person.personId}`}
+                          disabled={busy !== null}
+                          onPress={() =>
+                            void pick(`person:${person.personId}`, () =>
+                              openPerson({ environmentId, orgId, personId: person.personId }),
+                            )
+                          }
                         />
-                      }
-                      loading={busy === `person:${person.personId}`}
-                      disabled={busy !== null}
-                      onPress={() =>
-                        void pick(`person:${person.personId}`, () =>
-                          openPerson({ environmentId, orgId, personId: person.personId }),
-                        )
-                      }
-                    />
-                  ))}
-                </RecipientSection>
-              )}
-              {leadsFailure !== null ? (
+                      ))}
+                    </ListSection>
+                    {filteredPeople.length > shownPeople.length ? (
+                      <Button
+                        tone="secondary"
+                        fullWidth
+                        label={m(
+                          KIN_PEOPLE_CHAT.showMore(filteredPeople.length - shownPeople.length),
+                        )}
+                        onPress={() =>
+                          setVisibleCount((held) => held + KIN_PEOPLE_PICKER_PAGE_SIZE)
+                        }
+                      />
+                    ) : null}
+                  </View>
+                )
+              ) : leadsFailure !== null ? (
                 <KinLoadFailed
                   title={KIN_AGENTS_COPY.loadFailedTitle}
                   cause={leadsFailure.cause}
@@ -199,50 +290,59 @@ export function KinPeoplePickScreen({ route }: StaticScreenProps<KinPeoplePickPa
                 />
               ) : leads === null ? (
                 loading
-              ) : list.agents.length === 0 ? null : (
-                <RecipientSection title={KIN_PEOPLE_CHAT.agents} note={list.agentsNote}>
-                  {list.agents.map((agent) => (
-                    <ListActionRow
-                      key={agent.agentId}
-                      label={agent.name}
-                      {...(agent.intro === null ? {} : { description: agent.intro })}
-                      accessibilityLabel={`${KIN_PEOPLE_CHAT.message} ${agent.name}`}
-                      leading={<KinAvatar avatar={kinAgentAvatar(agent.agentId)} size="small" />}
-                      loading={busy === `agent:${agent.agentId}`}
-                      disabled={busy !== null}
-                      onPress={() =>
-                        void pick(`agent:${agent.agentId}`, () =>
-                          openAgent({ environmentId, orgId, agentId: agent.agentId }),
-                        )
-                      }
+              ) : list.agents.length === 0 ? (
+                <EmptyState
+                  variant="plain"
+                  title={m(KIN_PEOPLE_CHAT.noAgents)}
+                  detail={m(KIN_PEOPLE_CHAT.noAgentsDetail)}
+                />
+              ) : shownAgents.length === 0 ? (
+                <EmptyState
+                  variant="plain"
+                  title={m(KIN_PEOPLE_CHAT.noMatch)}
+                  detail={m(KIN_PEOPLE_CHAT.tryDifferentName)}
+                />
+              ) : (
+                <View className="gap-3">
+                  {list.agentsNote === null ? null : (
+                    <Text textRole="footnote" className="px-2 text-foreground-muted">
+                      {list.agentsNote}
+                    </Text>
+                  )}
+                  <ListSection>
+                    {shownAgents.map((agent) => (
+                      <ListActionRow
+                        key={agent.agentId}
+                        label={agent.name}
+                        {...(agent.intro === null ? {} : { description: agent.intro })}
+                        accessibilityLabel={`${KIN_PEOPLE_CHAT.message} ${agent.name}`}
+                        leading={<KinAvatar avatar={kinAgentAvatar(agent.agentId)} size="small" />}
+                        loading={busy === `agent:${agent.agentId}`}
+                        disabled={busy !== null}
+                        onPress={() =>
+                          void pick(`agent:${agent.agentId}`, () =>
+                            openAgent({ environmentId, orgId, agentId: agent.agentId }),
+                          )
+                        }
+                      />
+                    ))}
+                  </ListSection>
+                  {filteredAgents.length > shownAgents.length ? (
+                    <Button
+                      tone="secondary"
+                      fullWidth
+                      label={m(
+                        KIN_PEOPLE_CHAT.showMore(filteredAgents.length - shownAgents.length),
+                      )}
+                      onPress={() => setVisibleCount((held) => held + KIN_PEOPLE_PICKER_PAGE_SIZE)}
                     />
-                  ))}
-                </RecipientSection>
+                  ) : null}
+                </View>
               )}
             </>
           )}
         </KinScrollView>
       </ScreenContent>
-    </View>
-  );
-}
-
-function RecipientSection(props: {
-  readonly title: string;
-  readonly note: string | null;
-  readonly children: ReactNode;
-}) {
-  return (
-    <View className="gap-2">
-      <Text accessibilityRole="header" textRole="footnote" className="px-2 font-t3-medium">
-        {props.title}
-      </Text>
-      {props.note === null ? null : (
-        <Text textRole="footnote" className="px-2 text-foreground-muted">
-          {props.note}
-        </Text>
-      )}
-      <ListSection>{props.children}</ListSection>
     </View>
   );
 }

@@ -1,16 +1,21 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
+import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_BANK } from "@t3tools/client-runtime/kin/kinLists";
 import type { KinAttentionRow } from "@t3tools/client-runtime/kin/kinAttention";
-import type { KinListOpen, KinMoneyView } from "@t3tools/client-runtime/kin/kinMoney";
+import {
+  KIN_MONEY,
+  type KinListOpen,
+  type KinMoneyView,
+} from "@t3tools/client-runtime/kin/kinMoney";
+import { KIN_SUBSCRIPTIONS } from "@t3tools/client-runtime/kin/kinSubscriptions";
 import { kinOutlookView } from "@t3tools/client-runtime/kin/kinMoneyAnswers";
 import { kinNow } from "@t3tools/client-runtime/kin/kinNow";
 import {
   KIN_MONEY_HOME,
   KIN_MONEY_HOME_COPY,
   kinLookItems,
-  kinMoneyLatePart,
   kinBankHero,
   kinMonthFold,
   kinNextDaysLine,
@@ -111,25 +116,29 @@ export function KinMoneyRow(props: {
         grows ? "gap-1" : "flex-row items-center gap-3",
       )}
     >
-      <View className={cn("gap-0.5", !grows && "min-w-0 flex-1")}>
+      <View className={cn("gap-1", !grows && "min-w-0 flex-1")}>
         <Text textRole="body" numberOfLines={kinLines(1, grows)} className="text-foreground">
           {props.label}
         </Text>
-        {line === null && (props.late ?? null) === null ? null : (
-          <Text
-            textRole="footnote"
-            className={
-              props.look ? "font-t3-medium text-warning-foreground" : "text-foreground-muted"
-            }
-          >
+        {line === null ? null : (
+          <Text textRole="footnote" className="text-foreground-muted">
             {line}
-            {props.late == null ? null : (
-              <Text textRole="footnote" className="text-danger-foreground">
-                {kinMoneyLatePart(line, props.late)}
-              </Text>
-            )}
           </Text>
         )}
+        {props.late != null || props.look ? (
+          <View className="flex-row flex-wrap items-center gap-1.5 pt-0.5">
+            {props.late == null ? null : (
+              <View className="rounded-full bg-danger/15 px-2 py-0.5">
+                <Text textRole="caption" className="font-t3-medium text-danger-foreground">
+                  {props.late}
+                </Text>
+              </View>
+            )}
+            {props.look ? (
+              <KinStatusChip tone="warning" label={KIN_MONEY_HOME.needsReview} />
+            ) : null}
+          </View>
+        ) : null}
       </View>
       {amounts.length === 0 && onPress === null ? null : (
         <View className={cn("flex-row items-center gap-2", !grows && "shrink-0")}>
@@ -523,7 +532,46 @@ function OpenRow(props: {
   );
 }
 
-/** This month and the next 30 days. Reports opens from the ledger tabs. */
+/** Discoverable shortcuts on Money Overview: Scanned bills, All dates, and Subscriptions. */
+function KinMoneyShortcuts(
+  props: KinWorkTarget & { readonly ownerLevel: boolean; readonly upcomingTotal?: number },
+) {
+  const navigation = useNavigation();
+  const canReadBills =
+    useAtomValue(kinClient.billsRead.permissionAtom(props.environmentId)) && props.ownerLevel;
+  const datesAllowed = useAtomValue(kinClient.workDates.permissionAtom(props.environmentId));
+  const base = {
+    environmentId: String(props.environmentId),
+    orgId: String(props.orgId),
+  };
+  return (
+    <ListSection title={KIN_MONEY_HOME.moreInMoney}>
+      {canReadBills ? (
+        <OpenRow
+          title={KIN_BILLS.title}
+          line={null}
+          onPress={() => navigation.navigate("KinBills", base)}
+        />
+      ) : null}
+      {datesAllowed ? (
+        <OpenRow
+          title={KIN_MONEY.allDates}
+          line={
+            props.upcomingTotal === undefined ? null : KIN_MONEY.upcomingCount(props.upcomingTotal)
+          }
+          onPress={() => navigation.navigate("KinDates", props)}
+        />
+      ) : null}
+      <OpenRow
+        title={KIN_SUBSCRIPTIONS.title}
+        line={null}
+        onPress={() => navigation.navigate("KinSubscriptions", base)}
+      />
+    </ListSection>
+  );
+}
+
+/** This month and the next 30 days, plus shortcuts to Scanned bills, All dates, and Subscriptions. */
 export function KinMoneyFolds(
   props: KinWorkTarget & {
     readonly title?: string | undefined;
@@ -537,36 +585,53 @@ export function KinMoneyFolds(
   const outlook = useKinOutlook(props, ownerLevel).state;
   const month = kinMonthFold(props.summary);
   return (
-    <ListSection title={props.title}>
-      <OpenRow title={month.title} line={month.line} onPress={() => openPage("month")} />
-      {!ownerLevel || outlook._tag === "refused" || outlook._tag === "gone" ? null : (
-        <OpenRow
-          title={KIN_MONEY_HOME.nextDays}
-          line={
-            outlook._tag === "ready"
-              ? kinNextDaysLine(outlook.value)
-              : outlook._tag === "loading"
-                ? KIN_MONEY_HOME.loading
-                : null
-          }
-          onPress={() => openPage("outlook")}
-        />
-      )}
-    </ListSection>
+    <View className="gap-4">
+      <ListSection title={props.title}>
+        <OpenRow title={month.title} line={month.line} onPress={() => openPage("month")} />
+        {!ownerLevel || outlook._tag === "refused" || outlook._tag === "gone" ? null : (
+          <OpenRow
+            title={KIN_MONEY_HOME.nextDays}
+            line={
+              outlook._tag === "ready"
+                ? kinNextDaysLine(outlook.value)
+                : outlook._tag === "loading"
+                  ? KIN_MONEY_HOME.loading
+                  : null
+            }
+            onPress={() => openPage("outlook")}
+          />
+        )}
+      </ListSection>
+      <KinMoneyShortcuts
+        environmentId={props.environmentId}
+        orgId={props.orgId}
+        ownerLevel={ownerLevel}
+        upcomingTotal={props.summary.upcomingTotal}
+      />
+    </View>
   );
 }
 
-/** Reports alone, while the month has nothing to show. */
-export function KinMoneySetupRow(props: KinWorkTarget & { readonly title?: string | undefined }) {
+/** Reports and shortcuts while the month has nothing to show. */
+export function KinMoneySetupRow(
+  props: KinWorkTarget & { readonly title?: string | undefined; readonly ownerLevel?: boolean },
+) {
   const openPage = useKinOpenMoneyPage(props);
   return (
-    <ListSection title={props.title}>
-      <OpenRow
-        title={KIN_MONEY_HOME.moreTitle}
-        line={KIN_MONEY_HOME.setup}
-        onPress={() => openPage("setup")}
+    <View className="gap-4">
+      <ListSection title={props.title}>
+        <OpenRow
+          title={KIN_MONEY_HOME.moreTitle}
+          line={KIN_MONEY_HOME.setup}
+          onPress={() => openPage("setup")}
+        />
+      </ListSection>
+      <KinMoneyShortcuts
+        environmentId={props.environmentId}
+        orgId={props.orgId}
+        ownerLevel={props.ownerLevel ?? true}
       />
-    </ListSection>
+    </View>
   );
 }
 

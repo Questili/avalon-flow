@@ -3,8 +3,6 @@ import {
   kinDocChangeItem,
   kinDocChangeLine,
   kinDocExport,
-  kinDocHasContents,
-  kinDocOutline,
   kinDocPieceKey,
   kinDocPieces,
   kinDocPrevious,
@@ -20,7 +18,6 @@ import {
   FileDownIcon,
   HistoryIcon,
   LinkIcon,
-  ListIcon,
   LockIcon,
   LockOpenIcon,
   MessageCircleQuestionIcon,
@@ -70,6 +67,39 @@ const plain = (text: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+const normalizeTitle = (text: string) =>
+  plain(text)
+    .toLowerCase()
+    .replace(/[\p{P}\p{S}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Strips a leading markdown H1 when it duplicates `doc.title`, even with whitespace/punctuation or preamble. */
+function stripDuplicateLeadingH1(body: string, title: string): string {
+  const wanted = normalizeTitle(title);
+  if (wanted === "") return body;
+  const lines = body.split("\n");
+  for (let index = 0; index < lines.length && index < 6; index += 1) {
+    const line = lines[index]!;
+    const atx = /^\s*#\s+(.+?)\s*#*\s*$/.exec(line);
+    if (atx !== null) {
+      if (normalizeTitle(atx[1]!) !== wanted) return body;
+      let after = index + 1;
+      while (after < lines.length && lines[after]!.trim() === "") after += 1;
+      return [...lines.slice(0, index), ...lines.slice(after)].join("\n");
+    }
+    const next = lines[index + 1];
+    if (line.trim() !== "" && next !== undefined && /^\s*=+\s*$/.test(next)) {
+      if (normalizeTitle(line) !== wanted) return body;
+      let after = index + 2;
+      while (after < lines.length && lines[after]!.trim() === "") after += 1;
+      return [...lines.slice(0, index), ...lines.slice(after)].join("\n");
+    }
+    if (/^\s*#{2,6}\s+/.test(line)) return body;
+  }
+  return body;
+}
+
 /**
  * The heading element of each section the host names, in order. A heading the host doesn't count
  * (inside a quote, or underlined instead of hashed) is passed over, so a section is never
@@ -95,20 +125,11 @@ function findHeadings(
     );
     if (index === -1) continue;
     const heading = drawn[index]!;
-    // Kept apart from the menu's own words, which later land inside the heading.
-    heading.dataset.kinDocTitle ??= heading.textContent ?? "";
     found.set(section.id, heading);
     at = index + 1;
   }
   return found;
 }
-
-/**
- * Where a heading's menu is drawn: a node of our own inside it. The renderer owns the heading's
- * text, so React refuses the heading itself as a portal's container.
- */
-const menuSlot = (heading: HTMLElement) =>
-  heading.querySelector<HTMLElement>(":scope > [data-kin-doc-section-menu]");
 
 /** The section a node sits in: the one whose heading is the last at or before it. */
 function sectionAt(
@@ -140,58 +161,6 @@ const FILE_IMAGE = "#kin-file:";
 const fileImageSource = (id: string) => `${FILE_IMAGE}${id}`;
 const fileImageAttachment = (src: string) =>
   src.startsWith(FILE_IMAGE) ? kinDocFileId(src.slice(1)) : null;
-
-/**
- * One Change item (`kinDocChangeItem`): by hand where the host lets this reader (`byHand`, with
- * `onEdit` for one section, else the caller's own list of them); else through an agent where
- * there is one to ask, which a teammate's is a suggestion.
- */
-function AskItems(props: {
-  readonly onAsk: ((intent: KinDocAsk) => void) | null;
-  readonly byHand: boolean;
-  readonly onEdit: (() => void) | null;
-  readonly suggests: boolean;
-  readonly onCopyLink: () => void;
-  /** Null where the section's text can't be told apart from the rest. */
-  readonly onCopyText: (() => void) | null;
-}) {
-  const { onAsk } = props;
-  const change = kinDocChangeItem({ byHand: props.byHand, ownerLevel: !props.suggests });
-  return (
-    <>
-      {onAsk === null ? null : (
-        <>
-          <MenuItem onClick={() => onAsk("ask")}>
-            <MessageCircleQuestionIcon />
-            {KIN_DOCS.ask}
-          </MenuItem>
-          {change.by === "agent" ? (
-            <MenuItem onClick={() => onAsk("change")}>
-              <PencilLineIcon />
-              {change.label}
-            </MenuItem>
-          ) : null}
-        </>
-      )}
-      {change.by === "hand" && props.onEdit !== null ? (
-        <MenuItem onClick={props.onEdit}>
-          <PencilLineIcon />
-          {change.label}
-        </MenuItem>
-      ) : null}
-      <MenuItem onClick={props.onCopyLink}>
-        <LinkIcon />
-        {KIN_DOCS.copyLink}
-      </MenuItem>
-      {props.onCopyText === null ? null : (
-        <MenuItem onClick={props.onCopyText}>
-          <CopyIcon />
-          {KIN_DOCS.copyText}
-        </MenuItem>
-      )}
-    </>
-  );
-}
 
 /**
  * The doc's one Change button in the page header (`kinDocChangeItem`): by hand straight to the
@@ -281,12 +250,7 @@ export function KinDocReader(
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const [article, setArticle] = useState<HTMLDivElement | null>(null);
   const [headings, setHeadings] = useState<ReadonlyMap<string, HTMLElement>>(new Map());
-  const outline = kinDocOutline(doc.outline);
   const sections = kinDocSections(doc.body, doc.outline);
-  const copySection = (id: string) => {
-    const text = sections?.find((section) => section.id === id)?.text;
-    return text === undefined ? null : () => props.onCopyText(text);
-  };
   const { onEdit } = props;
   const editSection = (id: string | null) => {
     const found = id === null ? undefined : sections?.find((section) => section.id === id);
@@ -310,24 +274,14 @@ export function KinDocReader(
   const shell = useKinShell(props.environmentId);
   const privacy = doc.readers === undefined ? kinDocPrivacy(doc, shell) : null;
   const label = useKinDocLabel(props, doc);
-  // The body opens with the doc's own name as its heading: say it once.
-  const first = doc.outline.find((section) => section.id !== "top");
-  const titled =
-    !hasTop && first?.level === 1 && plain(first.title).toLowerCase() === doc.title.toLowerCase();
+  const displayBody = stripDuplicateLeadingH1(doc.body, doc.title);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- finds the heading elements the markdown renderer drew, to jump to them and to hang each section's menu on, again whenever it redraws
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- finds the heading elements the markdown renderer drew, to jump to them and resolve text selections, again whenever it redraws
   useLayoutEffect(() => {
     const root = article;
     if (root === null) return;
     const scan = () => {
       const next = findHeadings(root, doc.outline);
-      for (const heading of next.values()) {
-        if (menuSlot(heading) !== null) continue;
-        const slot = document.createElement("span");
-        slot.dataset.kinDocSectionMenu = "";
-        slot.className = "ms-1.5 inline-flex align-middle";
-        heading.append(slot);
-      }
       setHeadings((held) => {
         const same = next.size === held.size && [...next].every(([id, el]) => held.get(id) === el);
         return same ? held : next;
@@ -338,7 +292,6 @@ export function KinDocReader(
     observer.observe(root, { childList: true, subtree: true });
     return () => {
       observer.disconnect();
-      for (const slot of root.querySelectorAll("[data-kin-doc-section-menu]")) slot.remove();
     };
   }, [article, doc.outline]);
 
@@ -347,10 +300,6 @@ export function KinDocReader(
     if (scroller === null || element === undefined) return;
     const top = element.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
     scroller.scrollTo({ top: scroller.scrollTop + top - 12 });
-  };
-  const jump = (id: string) => {
-    if (id === "top") scroller?.scrollTo({ top: 0 });
-    else reveal(headings.get(id));
   };
   /** A link to another part of the doc, such as a footnote, goes there in this scroller. */
   const followFragment = (event: MouseEvent<HTMLElement>) => {
@@ -397,29 +346,6 @@ export function KinDocReader(
         ? null
         : createPortal(
             <>
-              {kinDocHasContents(doc.outline) ? (
-                <Menu>
-                  <MenuTrigger
-                    render={
-                      <Button size="icon-sm" variant="ghost" aria-label={KIN_DOCS.contents} />
-                    }
-                  >
-                    <ListIcon />
-                  </MenuTrigger>
-                  <MenuPopup align="end">
-                    {outline.map((row) => (
-                      <MenuItem key={row.id} onClick={() => jump(row.id)}>
-                        <span
-                          className={row.depth === 0 ? "font-medium" : "text-muted-foreground"}
-                          style={{ paddingInlineStart: `${row.depth * 0.75}rem` }}
-                        >
-                          {row.title}
-                        </span>
-                      </MenuItem>
-                    ))}
-                  </MenuPopup>
-                </Menu>
-              ) : null}
               <DocChangeButton
                 onAsk={point(null)}
                 sections={onEdit === null ? null : sections}
@@ -443,10 +369,22 @@ export function KinDocReader(
                     <LinkIcon />
                     {KIN_DOCS.copyLink}
                   </MenuItem>
+                  {doc.body.trim() === "" ? null : (
+                    <MenuItem onClick={() => props.onCopyText(doc.body)}>
+                      <CopyIcon />
+                      {KIN_DOCS.copyText}
+                    </MenuItem>
+                  )}
                   <MenuItem onClick={props.onHistory}>
                     <HistoryIcon />
                     {KIN_DOCS.history}
                   </MenuItem>
+                  {label.action === null ? null : (
+                    <MenuItem onClick={label.ask}>
+                      {label.action.sensitive ? <LockIcon /> : <LockOpenIcon />}
+                      {label.action.label}
+                    </MenuItem>
+                  )}
                   {props.onExportPdf === null ? (
                     <MenuItem onClick={exportMarkdown}>
                       <ShareIcon />
@@ -487,9 +425,7 @@ export function KinDocReader(
       >
         <article className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-6 pt-6 pb-24">
           <header className="flex flex-col gap-2">
-            {titled ? null : (
-              <h1 className="text-2xl font-semibold tracking-tight text-foreground">{doc.title}</h1>
-            )}
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">{doc.title}</h1>
             <p className="text-sm text-muted-foreground">
               {line.lead}
               {line.summary === null ? null : ` · ${line.summary}`}
@@ -528,21 +464,11 @@ export function KinDocReader(
                 </AlertAction>
               </Alert>
             )}
-            {privacy === null && label.action === null ? null : (
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-                {privacy === null ? null : (
-                  <p className="flex items-center gap-1.5">
-                    <LockIcon aria-hidden className="size-3.5 shrink-0" />
-                    {privacy}
-                  </p>
-                )}
-                {label.action === null ? null : (
-                  <Button size="xs" variant="ghost" onClick={label.ask}>
-                    {label.action.sensitive ? <LockIcon /> : <LockOpenIcon />}
-                    {label.action.label}
-                  </Button>
-                )}
-              </div>
+            {privacy === null ? null : (
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <LockIcon aria-hidden className="size-3 shrink-0" />
+                {privacy}
+              </p>
             )}
             {old ? (
               <Alert variant="warning">
@@ -569,7 +495,7 @@ export function KinDocReader(
           {doc.version.file === undefined ? null : (
             <KinDocFileCard environmentId={props.environmentId} file={doc.version.file} />
           )}
-          {doc.body.trim() === "" ? (
+          {displayBody.trim() === "" ? (
             doc.version.file === undefined ? (
               <p className="text-sm text-muted-foreground">{KIN_DOCS.noText}</p>
             ) : null
@@ -579,7 +505,7 @@ export function KinDocReader(
               onClickCapture={followFragment}
               className="flex flex-col gap-3 leading-relaxed text-foreground"
             >
-              {kinDocPieces(doc.body, doc).map((piece, index) =>
+              {kinDocPieces(displayBody, doc).map((piece, index) =>
                 piece.type === "text" ? (
                   <KinMarkdown
                     key={kinDocPieceKey(piece, index)}
@@ -603,34 +529,6 @@ export function KinDocReader(
           {props.linked}
         </article>
       </div>
-      {[...headings].map(([id, heading]) => {
-        const slot = menuSlot(heading);
-        return slot === null
-          ? null
-          : createPortal(
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <Button size="icon-xs" variant="ghost-muted" aria-label="Section actions" />
-                  }
-                >
-                  <EllipsisIcon />
-                </MenuTrigger>
-                <MenuPopup align="start">
-                  <AskItems
-                    onAsk={point(id)}
-                    byHand={editSection(id) !== null}
-                    onEdit={editSection(id)}
-                    suggests={props.suggests === true}
-                    onCopyLink={() => props.onCopyLink(id)}
-                    onCopyText={copySection(id)}
-                  />
-                </MenuPopup>
-              </Menu>,
-              slot,
-              id,
-            );
-      })}
       <KinDocSelectionMenu
         root={article}
         scroller={scroller}
@@ -682,9 +580,7 @@ function KinDocSelectionMenu(props: {
         if (
           range === null ||
           !root.contains(range.commonAncestorContainer) ||
-          range.toString().trim() === "" ||
-          (range.startContainer.parentElement?.closest("[data-kin-doc-section-menu]") ?? null) !==
-            null
+          range.toString().trim() === ""
         )
           return clear();
         const bounds = scroller.getBoundingClientRect();

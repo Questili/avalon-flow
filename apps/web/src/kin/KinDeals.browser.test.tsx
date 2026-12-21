@@ -646,7 +646,7 @@ describe("The Deals switch", () => {
     />
   );
 
-  it("leaves deals out of Clients' tabs, on or off, and the switch still turns them off and on", async () => {
+  it("leaves deals out of Clients' tabs, on or off, and Spaces' switch turns them off and on", async () => {
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     await using _restore = {
       [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
@@ -655,6 +655,7 @@ describe("The Deals switch", () => {
     await page.viewport(1440, 900);
     await using _screen = await render(
       <AppAtomRegistryProvider>
+        <KinSectionsSettings {...target} />
         <KinDealStagesSettings {...target} />
         {place()}
       </AppAtomRegistryProvider>,
@@ -664,14 +665,16 @@ describe("The Deals switch", () => {
     await expect.element(page.getByRole("button", { name: "Projects", exact: true })).toBeVisible();
     expect(page.getByRole("button", { name: "Deals", exact: true }).elements()).toHaveLength(0);
     await expect.element(page.getByText("Every client")).toBeVisible();
-    const toggle = page.getByRole("switch", { name: "Deals", exact: true });
+    const toggle = page.getByRole("switch", { name: "Prospects", exact: true });
     await expect.element(toggle).toBeChecked();
 
     await userEvent.click(toggle);
     await expect.element(toggle).not.toBeChecked();
     await expect
       .element(
-        page.getByText("Deals is off, so these settings aren't used until you turn it back on."),
+        page.getByText(
+          "Prospects is off, so these settings aren't used until you turn it back on.",
+        ),
       )
       .toBeVisible();
     // The stages stay there to change while off.
@@ -682,8 +685,8 @@ describe("The Deals switch", () => {
     expect(page.getByRole("button", { name: "Deals", exact: true }).elements()).toHaveLength(0);
   });
 
-  it("shows a teammate no switch, and an older host none either", async () => {
-    setup({ stages: { ...held, can: false }, canSet: false });
+  it("does not duplicate the Deals switch on the deal stages page", async () => {
+    setup({ stages: held, canSet: true });
     await using _screen = await render(
       <AppAtomRegistryProvider>
         <KinDealStagesSettings {...target} />
@@ -691,12 +694,9 @@ describe("The Deals switch", () => {
     );
     await expect.element(page.getByText("Deciding").or(page.getByText("Proposal"))).toBeVisible();
     expect(page.getByRole("switch").elements()).toHaveLength(0);
-    shell.canSet = true;
-    shell.put(undefined);
-    expect(page.getByRole("switch").elements()).toHaveLength(0);
   });
 
-  it("keeps the switch where it was when someone changed it since, and says so", async () => {
+  it("keeps the switch in Spaces where it was when someone changed it since, and says so", async () => {
     setup({ stages: held, shell: dealsOn });
     shell.answer = () => {
       shell.put(off);
@@ -709,10 +709,10 @@ describe("The Deals switch", () => {
     };
     await using _screen = await render(
       <AppAtomRegistryProvider>
-        <KinDealStagesSettings {...target} />
+        <KinSectionsSettings {...target} />
       </AppAtomRegistryProvider>,
     );
-    const toggle = page.getByRole("switch", { name: "Deals", exact: true });
+    const toggle = page.getByRole("switch", { name: "Prospects", exact: true });
     await userEvent.click(toggle);
     await expect
       .element(page.getByText("This changed while you were looking at it.", { exact: false }))
@@ -721,7 +721,7 @@ describe("The Deals switch", () => {
   });
 });
 
-describe("Settings › Sections", () => {
+describe("Settings › Spaces", () => {
   const sections = () => (
     <AppAtomRegistryProvider>
       <KinSectionsSettings {...target} />
@@ -778,7 +778,7 @@ describe("Settings › Sections", () => {
       };
     };
     await using _screen = await render(sections());
-    await userEvent.click(page.getByRole("switch", { name: "Deals", exact: true }));
+    await userEvent.click(page.getByRole("switch", { name: "Prospects", exact: true }));
     await expect
       .element(
         page.getByText(
@@ -787,7 +787,9 @@ describe("Settings › Sections", () => {
         ),
       )
       .toBeVisible();
-    await expect.element(page.getByRole("switch", { name: "Deals", exact: true })).toBeChecked();
+    await expect
+      .element(page.getByRole("switch", { name: "Prospects", exact: true }))
+      .toBeChecked();
     await expect
       .element(page.getByRole("switch", { name: "Money", exact: true }))
       .not.toBeChecked();
@@ -804,6 +806,14 @@ describe("Settings › Sections", () => {
     await expect.element(page.getByText("Patients, one patient")).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Use Avalon Flow's name" }));
     await expect.element(page.getByRole("switch", { name: "Clients", exact: true })).toBeVisible();
+  });
+
+  it("opens Pipeline stages from Spaces and omits the legacy list-section control", async () => {
+    setup({});
+    await using screen = await render(sections(), { router: "/kin?settings=sections" });
+    expect(page.getByText("Show a list as a section").query()).toBeNull();
+    await userEvent.click(page.getByRole("button", { name: "Open pipeline stages" }));
+    await vi.waitFor(() => expect(screen.router!.state.location.searchStr).toBe("?settings=deals"));
   });
 
   it("offers a teammate nothing to switch", async () => {

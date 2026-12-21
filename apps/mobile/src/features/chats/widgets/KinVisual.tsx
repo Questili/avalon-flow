@@ -34,6 +34,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import * as Dialog from "../../../components/ui/Dialog";
 import {
@@ -61,6 +62,29 @@ let mountedFrames = 0;
 export const KinVisualInView = createContext(true);
 
 const location = (url: string) => url.split(/[?#]/, 1)[0];
+
+function isAllowedVisualRequest(
+  request: { readonly url: string; readonly isTopFrame?: boolean },
+  expectedUri: string,
+): boolean {
+  if (request.isTopFrame === false && request.url.startsWith("about:")) return true;
+  if (location(request.url) === location(expectedUri)) return true;
+  try {
+    const actual = new URL(request.url);
+    const expected = new URL(expectedUri);
+    if (actual.origin !== expected.origin) return false;
+    const decode = (path: string) => {
+      try {
+        return decodeURIComponent(path);
+      } catch {
+        return path;
+      }
+    };
+    return decode(actual.pathname) === decode(expected.pathname);
+  } catch {
+    return false;
+  }
+}
 // What a teammate's visual reads for the seal: never asked, since only the owner level can allow.
 const NOT_ASKED = Atom.make(AsyncResult.initial<KinVisualHosts>());
 
@@ -196,11 +220,8 @@ function KinVisualWebView(props: {
         style={{ flex: 1, backgroundColor: "transparent" }}
         // Every address reaches the check below; the default list hands other schemes to the OS.
         originWhitelist={["*"]}
-        // The view and the frame inside it load this visual's own address and nothing else.
-        onShouldStartLoadWithRequest={(request) =>
-          location(request.url) === location(props.uri) ||
-          (request.isTopFrame === false && request.url.startsWith("about:"))
-        }
+        // The view and the frame inside it load this visual's own address (including `?frame=1`) and nothing else.
+        onShouldStartLoadWithRequest={(request) => isAllowedVisualRequest(request, props.uri)}
         // The server puts the same prelude first in the page; this runs it in every frame below
         // ours too (iOS only). Not in the top frame: the prelude removes frames, ours included.
         injectedJavaScriptBeforeContentLoaded={`if(window.top!==window){${KIN_VISUAL_PRELUDE}}true;`}
@@ -277,14 +298,17 @@ function KinVisualShare(props: { readonly uri: string; readonly title: string })
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={sharing ? "Opening…" : "Save or share"}
       accessibilityState={{ disabled: sharing }}
       disabled={sharing}
-      hitSlop={12}
+      className="size-11 items-center justify-center rounded-full active:opacity-60 disabled:opacity-40"
       onPress={share}
     >
-      <Text textRole="footnote" className="font-t3-medium text-primary">
-        {sharing ? "Opening…" : "Save or share"}
-      </Text>
+      <SymbolView
+        name="square.and.arrow.up"
+        size={17}
+        tintColorClassName="accent-foreground-secondary"
+      />
     </Pressable>
   );
 }
@@ -452,6 +476,7 @@ export const KinVisual = memo(function KinVisual(props: {
   // comes back on the address minted since, as the one it first loaded may have expired.
   const inView = use(KinVisualInView);
   if (!inView && asset._tag === "Success" && uri !== null && uri !== asset.url) setUri(asset.url);
+  const autoRetried = useRef(false);
   const retry = async () => {
     const next = await refresh().catch(() => null);
     if (next === null) {
@@ -462,19 +487,34 @@ export const KinVisual = memo(function KinVisual(props: {
     setUri(next);
     setAttempt((value) => value + 1);
   };
+  const handleLoadError = () => {
+    if (!autoRetried.current) {
+      autoRetried.current = true;
+      void retry();
+      return;
+    }
+    setFailed("once");
+  };
   return (
-    <View className="gap-2 rounded-[20px] border border-border bg-card-alt p-4">
-      <View className="flex-row items-center gap-3">
+    <View className="w-full gap-2 py-1">
+      <View className="flex-row items-center gap-1">
         <Text textRole="headline" numberOfLines={2} className="min-w-0 flex-1 text-foreground">
           {title}
         </Text>
         {props.visual.sensitive === true ? <KinWorkPrivateMark label="" /> : null}
         {showing && canShare ? <KinVisualShare uri={uri} title={title} /> : null}
         {showing ? (
-          <Pressable accessibilityRole="button" hitSlop={12} onPress={() => setExpanded(true)}>
-            <Text textRole="footnote" className="font-t3-medium text-primary">
-              Full screen
-            </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Full screen"
+            className="size-11 items-center justify-center rounded-full active:opacity-60"
+            onPress={() => setExpanded(true)}
+          >
+            <SymbolView
+              name="arrow.up.left.and.arrow.down.right"
+              size={16}
+              tintColorClassName="accent-foreground-secondary"
+            />
           </Pressable>
         ) : null}
       </View>
@@ -486,6 +526,7 @@ export const KinVisual = memo(function KinVisual(props: {
               uri={shown!}
               title={title}
               onHeight={(next) => {
+                autoRetried.current = false;
                 measuredHeights.set(attachmentId, next);
                 if (!frozen) setContentHeight(next);
                 setOpening(false);
@@ -500,7 +541,7 @@ export const KinVisual = memo(function KinVisual(props: {
                 // A waiting page asks for nothing: the tap below is what lets it load.
                 if (!declined && !waits) setBlocked((held) => held ?? host);
               }}
-              onLoadError={() => setFailed("once")}
+              onLoadError={handleLoadError}
             />
           </View>
         ) : failed === "gone" ? (

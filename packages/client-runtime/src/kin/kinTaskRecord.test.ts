@@ -374,7 +374,10 @@ describe("kinNextStep", () => {
     expect(brief(briefed, false)).toBeNull();
     // Anyone the card doesn't quote it to reads it in the Brief section, as before.
     expect(brief({ ...briefed, owner: meera }, false)).toEqual({ words: true });
-    expect(brief(why, false)).toEqual({ words: true });
+    // No brief yet: suppress the empty card unless earlier versions exist.
+    expect(brief(why, false)).toBeNull();
+    expect(brief(why, true)).toBeNull();
+    expect(brief(why, false, 1)).toEqual({ words: false });
   });
 
   it("quotes the words a task came back with", () => {

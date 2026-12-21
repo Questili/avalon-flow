@@ -16,7 +16,7 @@ const HIDDEN: KinRowDisplay = { hidden: true, head: null };
  */
 export function kinFeedDisplay(input: {
   readonly rows: ReadonlyArray<KinFeedRow>;
-  readonly direct: boolean;
+  readonly direct: boolean | undefined;
   readonly formatTime: (iso: string) => string;
 }): ReadonlyMap<string, KinRowDisplay> {
   const display = new Map<string, KinRowDisplay>();
@@ -60,7 +60,7 @@ export function kinFeedDisplay(input: {
       continue;
     }
     const time = input.formatTime(row.message.createdAt);
-    const name = row.own || input.direct ? null : row.authorLabel;
+    const name = row.own || input.direct !== false ? null : row.authorLabel;
     const parts = [name, shownTime === null || shownTime === time ? null : time].filter(
       (part) => part !== null,
     );

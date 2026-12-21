@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { KIN_WORK_STEPS } from "@t3tools/client-runtime/kin/kinWork";
 import { useKinSpaceRecordCollab } from "@t3tools/client-runtime/kin/react/kinSpaceRecordCollab";
-import { MessagesSquareIcon, XIcon } from "lucide-react";
+import { MessagesSquareIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -81,7 +81,7 @@ export function RecordCollab({ kit, record }: { kit: Kit; record: KinSpaceRecord
                       aria-label={KIN_WORK_STEPS.remove + ": " + item.title}
                       onClick={() => void collab.removeStep(item.index)}
                     >
-                      <XIcon />
+                      <XIcon className="text-destructive-foreground" />
                     </Button>
                   ) : null}
                 </li>
@@ -109,8 +109,14 @@ export function RecordCollab({ kit, record }: { kit: Kit; record: KinSpaceRecord
                   }}
                 />
               </div>
-              <Button size="sm" variant="outline" disabled={busy || !draft.trim()} onClick={add}>
-                {KIN_WORK_STEPS.add}
+              <Button
+                size="icon-sm"
+                variant="outline"
+                aria-label={KIN_WORK_STEPS.add}
+                disabled={busy || !draft.trim()}
+                onClick={add}
+              >
+                <PlusIcon />
               </Button>
             </div>
           ) : null}

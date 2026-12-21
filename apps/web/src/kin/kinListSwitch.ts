@@ -79,6 +79,7 @@ const KIN_NOT_CHAT = new Set([
   "files",
   "lists",
   "scheduled",
+  "waiting",
 ]);
 
 /** The chat open at `pathname`, or null on any other page. */
@@ -98,7 +99,8 @@ export function kinDestinationAt(pathname: string): KinDestination | null {
   if (kinListAt(pathname) !== "kin") return null;
   const [, , , , page, space] = pathname.split("/");
   if (page === "space") return kinPrimarySpace(space);
-  if (page === "list" || page === "lists" || page === "scheduled") return null;
+  if (page === "list" || page === "lists" || page === "scheduled" || page === "waiting")
+    return null;
   if (page === "tasks" || page === "money" || page === "clients" || page === "files") return page;
   // An old Docs address is on its way to Files.
   if (page === "docs") return "files";
@@ -402,6 +404,14 @@ export const kinInboxUnreadAtom = Atom.family((environmentId: EnvironmentId) =>
     const result = get(kinClient.inbox({ environmentId, input: {} }));
     return result._tag === "Success" ? selectKinInboxView(result.value.value).unreadCount : 0;
   }).pipe(Atom.withLabel(`kin:inbox-unread:${environmentId}`)),
+);
+
+/** How many items are waiting on the viewer in the Kin inbox, for the Waiting on you badge. */
+export const kinInboxWaitingCountAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): number => {
+    const result = get(kinClient.inbox({ environmentId, input: {} }));
+    return result._tag === "Success" ? selectKinInboxView(result.value.value).waiting.length : 0;
+  }).pipe(Atom.withLabel(`kin:inbox-waiting-count:${environmentId}`)),
 );
 
 export const noAttentionAtom = Atom.make(NO_KIN_LIST_ATTENTION).pipe(

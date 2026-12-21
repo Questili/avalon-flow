@@ -254,6 +254,9 @@ export function SpaceWorkSearch(props: {
         )
       : null;
   }
+  // On desktop, Tasks renders its own inline Search tasks box (with Search all Spaces), so omit
+  // a second magnifying-glass button in the top-right header.
+  if (props.list === "work") return null;
   const button = (
     <Button
       size="icon-sm"

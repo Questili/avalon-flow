@@ -230,7 +230,8 @@ export const KIN_PLACES = [
     "id": "waiting-on-you",
     "name": "Waiting on you",
     "web": [
-      "home",
+      "index",
+      "waiting",
       "section:Waiting on you",
       "chat"
     ],
@@ -734,7 +735,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "It asks what, who and when; repeats, with, client, project and notes wait under More. Give it to is the people picker on the web, and five likely people plus Someone else… on the phone. The web Due is a date button with a calendar. Teammates can add a task in any project they are on.",
+    "note": "It asks what, who (supporting multiple assignees directly) and when; repeats, client, project and notes wait under More. Give it to lets you pick one or more people right at the top on both web and phone. The web Due is a date button with a calendar. Teammates can add a task in any project they are on.",
     "form": true
   },
   {
@@ -1629,7 +1630,7 @@ export const KIN_PLACES = [
     "name": "The company's deal stages",
     "web": [
       "settings",
-      "section:Deals"
+      "section:Prospects"
     ],
     "phone": [
       "KinDealStages"
@@ -1640,19 +1641,19 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Owners and Prospects editors can add, rename and reorder stages. On a phone, editors open Prospects, Team layout, then Stages. Only owners remove stages, reassign open deals or set reminder timing.",
+    "note": "Owners and Prospects editors can add, rename and reorder pipeline stages under Settings › Spaces › Prospects. On a phone, editors also open Prospects, Team layout, then Stages. Only owners remove stages, reassign open deals or set reminder timing.",
     "form": false
   },
   {
     "id": "deals-switch",
-    "name": "We run deals, the switch that hides Deals everywhere",
+    "name": "Prospects switch, the switch that hides Prospects and deals everywhere",
     "web": [
       "settings",
-      "section:Deals"
+      "section:Spaces"
     ],
     "phone": [
       "SettingsKin",
-      "KinDealStages"
+      "KinSections"
     ],
     "roles": {
       "owner": "both",
@@ -1660,12 +1661,12 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Off hides the Deals tab, deals on client and project pages, New deal, deal search hits, nudges, the Monday pipeline and deal tools for everyone; nothing is deleted, and on restores it. A deal still opens by its link, saying Deals is turned off. The server also honours Clients (including Projects), Money, and Invoices and quotes. Clients can have a company name; Invoices and quotes requires Clients and behaves as off with Money off. Bank-alert intake keeps running with Money off, without telling anyone.",
+    "note": "Off hides Prospects, the sales pipeline, deal stages on client and project pages, New deal, deal search hits, nudges, the Monday pipeline and deal tools for everyone; nothing is deleted, and on restores it. A deal still opens by its link, saying Prospects is turned off. The server also honours Clients (including Projects), Money, and Invoices and quotes. Clients can have a company name; Invoices and quotes requires Clients and behaves as off with Money off. Bank-alert intake keeps running with Money off, without telling anyone.",
     "form": false
   },
   {
     "id": "sections-settings",
-    "name": "Switch off or remove sections such as Clients, Deals, Money, and Invoices and quotes; rename Clients",
+    "name": "Switch off or remove sections such as Clients, Prospects, Money, and Invoices and quotes; rename Clients",
     "synonyms": [
       "Remove a section",
       "Remove the Sales section",
@@ -2973,6 +2974,23 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "phone-notifications",
+    "name": "Manage phone notifications and quiet hours",
+    "web": [],
+    "phone": [
+      "SettingsKin",
+      "KinNotifications"
+    ],
+    "roles": {
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
+    },
+    "note": "In-app notifications screen on phone combining notification status, OS settings shortcut, and quiet hours.",
+    "form": false
+  },
+  {
     "id": "teammate-profile",
     "name": "Change a teammate's profile",
     "web": [
@@ -3068,15 +3086,17 @@ export const KIN_PLACES = [
   },
   {
     "id": "coding-agent-keys",
-    "name": "Coding agent keys that act as you",
+    "name": "MCP keys that act as you",
     "synonyms": [
+      "Remove an MCP key",
+      "Revoke an MCP key",
       "Remove a coding agent key",
       "Revoke a coding agent key"
     ],
     "web": [
       "home",
       "sheet:Profile",
-      "section:Coding agent keys"
+      "section:MCP keys"
     ],
     "phone": [],
     "roles": {
@@ -3090,15 +3110,17 @@ export const KIN_PLACES = [
   },
   {
     "id": "teammate-coding-agent-keys",
-    "name": "See and remove a teammate's coding agent keys",
+    "name": "See and remove a teammate's MCP keys",
     "synonyms": [
+      "Remove a teammate's MCP key",
+      "Revoke a teammate's MCP key",
       "Remove a teammate's coding agent key",
       "Revoke a teammate's coding agent key"
     ],
     "web": [
       "home",
       "sheet:Profile",
-      "section:Coding agent keys"
+      "section:MCP keys"
     ],
     "phone": [],
     "roles": {

@@ -53,14 +53,14 @@ import {
 import * as Schema from "effect/Schema";
 import { msg, useGT, useMessages, useLocale } from "gt-react-native";
 import { Activity, useState } from "react";
-import { HEADER_BUTTON, headerTitleRoom } from "../../components/ui/headerFit";
 import { KinSpaceHeading } from "./state/kinSpaceKit";
-import { Platform, View, useWindowDimensions } from "react-native";
+import { Platform, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { IconButton } from "../../components/ui/IconButton";
-import type { AppBarMenuItem, AppBarSearch } from "../../components/ui/AppBar.types";
+import type { AppBarMenu, AppBarMenuItem, AppBarSearch } from "../../components/ui/AppBar.types";
 import { useNowMinuteMs } from "../../lib/clock";
 import { useDebouncedValue } from "../../state/queries";
 import { useKinListPull } from "./components/useKinListPull";
@@ -424,7 +424,6 @@ function ReadySpace({
   const paired = identity?.panel ? identity : null;
   const removal = useKinSpaceRemoval(kit, identity?.list, identity?.row);
   const clientRecord = paired?.list === "clients" ? paired.declarations[0] : undefined;
-  const { width, fontScale } = useWindowDimensions();
   const deals = useProspectSearch(activeKit, parts, prospects && seesClients === true && dealsOn);
   const addEntry = m(msg("Add entry"));
   const drafting = useKinSpaceDrafting();
@@ -455,7 +454,41 @@ function ReadySpace({
         }),
       ),
   });
-  const barActions = searchAll ? [searchAll, ...addBar.actions] : addBar.actions;
+  const renameField =
+    openKey && identity && !removal.undo && kit.mayChange && identity.row.can.edit
+      ? fieldsOf(kit, identity.list).find(
+          (field) => (field.name === "title" || field.name === "name") && field.writes,
+        )
+      : undefined;
+  const renameAction = renameField
+    ? {
+        accessibilityLabel: m(msg("Rename")),
+        icon: "pencil" as const,
+        onPress: () =>
+          void Dialog.prompt({
+            title: m(msg("Rename")),
+            initialValue: identity?.title ?? "",
+            confirmText: m(msg("Save")),
+            cancelText: m(copy.cancel),
+            onConfirm: (next) => {
+              const trimmed = next.trim();
+              if (!trimmed || !identity || trimmed === identity.title) return;
+              void kit.send.change({
+                _tag: "edit",
+                list: identity.list,
+                key: identity.row.key,
+                rev: identity.row.rev,
+                values: { [renameField.name]: trimmed },
+              });
+            },
+          }),
+      }
+    : null;
+  const barActions = [
+    ...(searchAll ? [searchAll] : []),
+    ...(renameAction ? [renameAction] : []),
+    ...addBar.actions,
+  ];
   const [refreshId, setRefreshId] = useState(0);
   const pull = useKinListPull(deals.waiting, () => {
     setRefreshId((id) => id + 1);
@@ -614,14 +647,8 @@ function ReadySpace({
       icon: "ellipsis",
       items: choices,
     });
-  // Keep a long name in the wrapping body instead of cutting it off in a single-line bar.
-  const buttons = 1 + menus.length + barActions.length;
   const heading =
-    identity?.title &&
-    !removal.undo &&
-    headerTitleRoom(fontScale, identity.title) <= width - 32 - buttons * HEADER_BUTTON
-      ? { key: identity.row.key, title: identity.title }
-      : null;
+    identity?.title && !removal.undo ? { key: identity.row.key, title: identity.title } : null;
   const title =
     heading?.title ?? (openKey && !identity?.title ? page?.title : homeTitle) ?? view.body.name;
   // One field narrows every list on the page; Prospects keeps its own, and record pages have none.
@@ -690,6 +717,23 @@ function ReadySpace({
     ...(dock ? {} : { onBack: () => navigation.goBack() }),
   };
   const narrowed = filter && (filter.party || filter.project || filter.person || filter.view);
+  const listParts = content.filter((part) => part.type === "list");
+  const allListsEmpty =
+    !openKey &&
+    !narrowed &&
+    !focus.focus &&
+    !layout.kind &&
+    listParts.length > 0 &&
+    !content.some((part) => part.type === "record" || part.type === "chart") &&
+    listParts.every((part) => {
+      const summary = view.summaries?.find((s) => s.id === part.id);
+      if (summary !== undefined) return summary.count === 0;
+      const list = view.lists.find((one) => one.list === part.source.list);
+      return list !== undefined && list.rows.length === 0 && list.more === 0;
+    });
+  const primaryAdd = [...actionAdds, ...entryAdds, ...commandAdds].find(
+    (add) => !add.disabled && add.why === undefined,
+  );
   const empty =
     content.length === 0 ? (
       <EmptyState
@@ -703,6 +747,22 @@ function ReadySpace({
               : view.from === "mine"
                 ? m(copy.askAgent)
                 : gt`Go back to Chats to open another space.`
+        }
+      />
+    ) : allListsEmpty ? (
+      <EmptyState
+        variant="plain"
+        title={prospects ? gt`No prospects yet` : m(copy.nothing)}
+        detail={primaryAdd ? "" : m(copy.askAgent)}
+        action={
+          primaryAdd ? (
+            <Button
+              tone="primary"
+              icon="plus"
+              label={primaryAdd.title}
+              onPress={primaryAdd.onPress}
+            />
+          ) : undefined
         }
       />
     ) : null;
@@ -765,14 +825,18 @@ function ReadySpace({
       {deals.results}
       <Activity mode={deals.results ? "hidden" : "visible"}>
         {top}
-        {owner && !parts.some((b) => b.type === "slot" && b.slot === "dealFilters") ? (
+        {!allListsEmpty &&
+        owner &&
+        !parts.some((b) => b.type === "slot" && b.slot === "dealFilters") ? (
           <DealFilters kit={kit} />
         ) : null}
         {removal.error}
         {empty}
-        {removal.undo ?? (
-          <KinSpaceHeading.Provider value={heading}>{blocks}</KinSpaceHeading.Provider>
-        )}
+        {allListsEmpty
+          ? null
+          : (removal.undo ?? (
+              <KinSpaceHeading.Provider value={heading}>{blocks}</KinSpaceHeading.Provider>
+            ))}
       </Activity>
     </KinSpaceFrame>
   );
@@ -798,11 +862,25 @@ function MoneyFrame({
   children: React.ReactNode;
 }) {
   const money = useKinSpaceMoneyHome({ kit, parts });
-  const { menus } = kinBarOneAdd({
+  const combined = kinBarOneAdd({
     actions: [],
     menus: [...money.menus, ...(bar.menus ?? [])],
     same: MONEY_ADD_SAME,
-  });
+  }).menus;
+  const addMenus = combined.filter((menu) => menu.icon === "plus");
+  const overflowMenus = combined.filter((menu) => menu.icon !== "plus");
+  const menus: AppBarMenu[] = [
+    ...addMenus,
+    ...(overflowMenus.length > 0
+      ? [
+          {
+            title: overflowMenus[0]?.title ?? kit.m(copy.yours),
+            icon: "ellipsis" as const,
+            items: overflowMenus.flatMap((menu) => menu.items),
+          },
+        ]
+      : []),
+  ];
   const onRefresh = () => {
     refresh();
     money.pull.onRefresh();

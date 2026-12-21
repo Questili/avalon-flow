@@ -1,4 +1,11 @@
-import { EnvironmentId, KinChatError, KinOrgId, type KinHostStatusRow } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  KinChatError,
+  KinMessageId,
+  KinOrgId,
+  type KinComputerNotice,
+  type KinHostStatusRow,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import type { ReactNode } from "react";
@@ -66,7 +73,13 @@ const fine = (area: KinHostStatusRow["area"]): KinHostStatusRow => ({
 });
 const AREAS = ["memory_online", "backup", "disk_space", "last_restart", "agents"] as const;
 
-const draw = (result: unknown, connected = true, can = true, owner = true) => {
+const draw = (
+  result: unknown,
+  connected = true,
+  can = true,
+  owner = true,
+  notices?: ReadonlyArray<KinComputerNotice>,
+) => {
   state.result = result;
   state.connected = connected;
   state.owner = owner;
@@ -74,6 +87,7 @@ const draw = (result: unknown, connected = true, can = true, owner = true) => {
   return renderToStaticMarkup(
     <KinHostStatus
       target={{ environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") }}
+      {...(notices === undefined ? {} : { notices })}
       can={can ? { canFreeSpace: true, canBackUp: true, canRetry: true } : null}
       taps={can ? { free_space: tap, back_up: tap, retry: tap } : null}
     />,
@@ -157,5 +171,18 @@ describe("the phone's host Status", () => {
     );
     expect(stale).toContain("Reconnecting. These are from before the connection dropped.");
     expect(labels(stale)).toEqual(["Backups"]);
+  });
+
+  it("renders Recent notices once without repeating the section heading above the collapsible row", () => {
+    const html = draw(AsyncResult.success(AREAS.map(fine)), true, true, true, [
+      {
+        messageId: KinMessageId.make("m-1"),
+        createdAt: "2026-12-06T09:00:00.000Z",
+        body: "Backup failed because disk was full.",
+        waiting: false,
+      },
+    ]);
+    expect(html.match(/Recent notices/g)).toHaveLength(1);
+    expect(buttons(html)).toEqual(["Recent notices"]);
   });
 });

@@ -6,6 +6,7 @@ import {
   KIN_MEMORY_LOAD_FAILED,
   KIN_MEMORY_NO_EDITS,
   KIN_MEMORY_SEARCH_PLACEHOLDER,
+  KIN_MEMORY_SECTION_PREVIEW_COUNT,
   KIN_MEMORY_SETTINGS,
   createKinMemoryActions,
   kinMemoryView,
@@ -20,9 +21,15 @@ import { KIN_SETTINGS_COPY } from "@t3tools/client-runtime/kin/kinSettingsSpread
 import type { EnvironmentId, KinMemoryItemId, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { GlobeIcon, MessageSquareIcon, BrainIcon } from "lucide-react";
+import {
+  BrainIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  GlobeIcon,
+  MessageSquareIcon,
+} from "lucide-react";
 import { Link } from "@tanstack/react-router";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Badge } from "../components/ui/badge";
@@ -50,8 +57,8 @@ interface KinMemoryTarget {
   readonly orgId: KinOrgId;
 }
 
-/** A section shows this many before "Show all": a busy company's agents remember hundreds. */
-const SHOWN = 40;
+/** Compact cap per non-suggested section before "Show all". */
+const SHOWN = KIN_MEMORY_SECTION_PREVIEW_COUNT;
 
 /** What the owner's leads remember, and who may know each thing. */
 export function KinMemoryView(props: KinMemoryTarget & { readonly find?: string }) {
@@ -80,6 +87,7 @@ function KinMemoryBody({
   orgId,
   find,
 }: KinMemoryTarget & { readonly find?: string }) {
+  const gt = useGT();
   const m = useMessages();
   const listAtom = kinClient.memory({ environmentId, input: { orgId } });
   const result = useAtomValue(listAtom);
@@ -93,8 +101,9 @@ function KinMemoryBody({
   const [opened, setOpened] = useState<KinMemoryItemId | null>(null);
   const [edits, setEdits] = useState(KIN_MEMORY_NO_EDITS);
   const [search, setSearch] = useState(find ?? "");
-  // The sections whose every memory is shown, by key.
+  // The sections whose every memory is shown, or collapsed, by key.
   const [showAll, setShowAll] = useState<ReadonlySet<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   // Which change the shared problem line belongs under.
   const [changed, setChanged] = useState<"team" | "items">("items");
   // Whose words and which agent an item names; until these arrive a row says "a teammate" or "an agent".
@@ -177,55 +186,89 @@ function KinMemoryBody({
           <KinSettingsEmpty>{view.noMatch ?? KIN_MEMORY_SETTINGS.empty}</KinSettingsEmpty>
         </KinSettingsSection>
       ) : (
-        groups.map((group, index) => (
-          <KinSettingsSection
-            key={group.row.key}
-            title={group.row.title}
-            // What a group is for only matters while there is something in it to decide.
-            {...(group.row.state === "suggested" ? { description: group.row.hint } : {})}
-            problem={index === 0 ? itemsProblem : null}
-            action={
-              group.row.state === "suggested" && view.confirmAll !== null ? (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => {
-                    if (view.confirmAll === null) return;
-                    setChanged("items");
-                    void actions.confirmAll(list, view.confirmAll);
-                  }}
-                >
-                  {view.confirmAll.label}
-                </Button>
-              ) : undefined
-            }
-          >
-            {(showAll.has(group.row.key) ? group.items : group.items.slice(0, SHOWN)).map(
-              (item) => (
-                <KinSettingsRow
-                  key={item.itemId}
-                  title={item.title}
-                  detail={item.preview ?? item.from ?? item.origin?.line}
-                  status={
-                    item.afterReading === null ? undefined : (
-                      <Badge size="sm" variant="warning">
-                        {m(KIN_FILES.fromOutside)}
-                      </Badge>
-                    )
-                  }
-                  openLabel={`${KIN_MEMORY_SETTINGS.open}: ${item.title}`}
-                  onOpen={() => setOpened(item.itemId)}
-                />
-              ),
-            )}
-            {showAll.has(group.row.key) || group.items.length <= SHOWN ? null : (
-              <KinSettingsShowAll
-                label={KIN_SETTINGS_COPY.showAll(group.items.length)}
-                onShow={() => setShowAll(new Set(showAll).add(group.row.key))}
-              />
-            )}
-          </KinSettingsSection>
-        ))
+        groups.map((group, index) => {
+          const isSuggested = group.row.state === "suggested";
+          const searching = search.trim() !== "";
+          const isCollapsed = !isSuggested && !searching && collapsed.has(group.row.key);
+          const visible =
+            isSuggested || searching || showAll.has(group.row.key)
+              ? group.items
+              : group.items.slice(0, SHOWN);
+          return (
+            <KinSettingsSection
+              key={group.row.key}
+              title={`${group.row.title} · ${group.items.length}`}
+              // What a group is for only matters while there is something in it to decide.
+              {...(isSuggested ? { description: group.row.hint } : {})}
+              problem={index === 0 ? itemsProblem : null}
+              action={
+                isSuggested && view.confirmAll !== null ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      if (view.confirmAll === null) return;
+                      setChanged("items");
+                      void actions.confirmAll(list, view.confirmAll);
+                    }}
+                  >
+                    {view.confirmAll.label}
+                  </Button>
+                ) : !isSuggested && !searching ? (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    aria-expanded={!isCollapsed}
+                    onClick={() =>
+                      setCollapsed((current) => {
+                        const next = new Set(current);
+                        if (!next.delete(group.row.key)) next.add(group.row.key);
+                        return next;
+                      })
+                    }
+                  >
+                    {isCollapsed ? (
+                      <ChevronRightIcon className="size-3.5" />
+                    ) : (
+                      <ChevronDownIcon className="size-3.5" />
+                    )}
+                    {isCollapsed ? gt`Show` : gt`Hide`}
+                  </Button>
+                ) : undefined
+              }
+            >
+              {isCollapsed ? null : (
+                <>
+                  {visible.map((item) => (
+                    <KinSettingsRow
+                      key={item.itemId}
+                      title={item.title}
+                      detail={item.preview ?? item.from ?? item.origin?.line}
+                      status={
+                        item.afterReading === null ? undefined : (
+                          <Badge size="sm" variant="warning">
+                            {m(KIN_FILES.fromOutside)}
+                          </Badge>
+                        )
+                      }
+                      openLabel={`${KIN_MEMORY_SETTINGS.open}: ${item.title}`}
+                      onOpen={() => setOpened(item.itemId)}
+                    />
+                  ))}
+                  {isSuggested ||
+                  searching ||
+                  showAll.has(group.row.key) ||
+                  group.items.length <= SHOWN ? null : (
+                    <KinSettingsShowAll
+                      label={KIN_SETTINGS_COPY.showAll(group.items.length)}
+                      onShow={() => setShowAll(new Set(showAll).add(group.row.key))}
+                    />
+                  )}
+                </>
+              )}
+            </KinSettingsSection>
+          );
+        })
       )}
       <KinMemoryForgotten
         environmentId={environmentId}

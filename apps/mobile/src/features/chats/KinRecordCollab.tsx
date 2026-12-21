@@ -6,11 +6,12 @@ import {
 import { KIN_WORK_STEPS } from "@t3tools/client-runtime/kin/kinWork";
 import { useKinSpaceRecordCollab } from "@t3tools/client-runtime/kin/react/kinSpaceRecordCollab";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, TextInput, View } from "react-native";
 
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { KinWorkTextField } from "./components/KinWorkPieces";
+import { IconButton } from "../../components/ui/IconButton";
 import { kinHookApp } from "./state/kinHookApp";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
 import { kinListsOf, useKinLists } from "./state/useKinMoney";
@@ -78,38 +79,61 @@ export default function KinRecordCollab({
                 onPress={() => void collab.tick(item.index)}
                 className="min-h-12 min-w-0 flex-1 flex-row items-center gap-3 active:opacity-60"
               >
-                <Text className={item.done ? "text-foreground-muted line-through" : undefined}>
-                  {(item.done ? "✓ " : "○ ") + item.title}
+                <SymbolView
+                  name={item.done ? "checkmark.circle.fill" : "circle"}
+                  size={20}
+                  tintColorClassName={item.done ? "accent-primary" : "accent-icon"}
+                />
+                <Text
+                  className={
+                    item.done
+                      ? "min-w-0 flex-1 text-foreground-muted line-through"
+                      : "min-w-0 flex-1 text-foreground"
+                  }
+                >
+                  {item.title}
                 </Text>
               </Pressable>
               {editable ? (
-                <Button
-                  tone="text"
-                  size="compact"
-                  icon="xmark"
-                  label={KIN_WORK_STEPS.remove}
+                <Pressable
+                  accessibilityRole="button"
                   accessibilityLabel={KIN_WORK_STEPS.remove + ": " + item.title}
                   disabled={busy}
                   onPress={() => void collab.removeStep(item.index)}
-                />
+                  className="min-h-11 min-w-11 items-center justify-center active:opacity-60"
+                >
+                  <SymbolView
+                    name="xmark"
+                    size={14}
+                    tintColorClassName="accent-danger-foreground"
+                  />
+                </Pressable>
               ) : null}
             </View>
           ))}
           {editable ? (
-            <View className="gap-2">
-              <KinWorkTextField
-                label={KIN_WORK_STEPS.add}
-                placeholder={KIN_WORK_STEPS.placeholder}
-                value={draft}
-                disabled={busy}
-                onChangeText={(text) => {
-                  setDraft(text);
-                  setRefused(null);
-                }}
-              />
-              <Button
-                tone="outline"
-                label={KIN_WORK_STEPS.add}
+            <View className="flex-row items-center gap-2 pt-1">
+              <View className="min-h-11 min-w-0 flex-1 justify-center rounded-xl border border-border bg-input px-3">
+                <TextInput
+                  placeholder={KIN_WORK_STEPS.placeholder}
+                  placeholderTextColorClassName="accent-placeholder"
+                  accessibilityLabel={KIN_WORK_STEPS.add}
+                  value={draft}
+                  editable={!busy}
+                  returnKeyType="done"
+                  textAlignVertical="center"
+                  onSubmitEditing={add}
+                  onChangeText={(text) => {
+                    setDraft(text);
+                    setRefused(null);
+                  }}
+                  className="min-h-11 py-0 font-sans text-foreground"
+                  style={{ fontSize: 16 }}
+                />
+              </View>
+              <IconButton
+                icon="plus"
+                accessibilityLabel={KIN_WORK_STEPS.add}
                 disabled={busy || !draft.trim()}
                 onPress={add}
               />

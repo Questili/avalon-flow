@@ -279,23 +279,22 @@ function KinScheduledRowView(props: {
   const { row } = props;
   const status = kinScheduledStatus(row);
   const when = kinScheduledWhen(row, props.now, m);
+  const paused = status?.tone === "paused";
+  const meta = paused ? (
+    <Text textRole="footnote" className="text-foreground-muted">
+      {kinScheduledRepeat(row, props.listZone, m)}
+    </Text>
+  ) : status !== null ? (
+    <Text textRole="footnote" className={`font-t3-medium ${STATUS_CLASS[status.tone]}`}>
+      {status.text}
+    </Text>
+  ) : undefined;
   return (
     <ListRow
       label={row.title}
       description={kinScheduledLine(row, props.withOwner)}
-      detail={status?.tone === "paused" ? status.text : when.text}
-      meta={
-        <View className="flex-row flex-wrap gap-x-2">
-          {status === null || status.tone === "paused" ? null : (
-            <Text textRole="footnote" className={`font-t3-medium ${STATUS_CLASS[status.tone]}`}>
-              {status.text}
-            </Text>
-          )}
-          <Text textRole="footnote" className="text-foreground-muted">
-            {kinScheduledRepeat(row, props.listZone, m)}
-          </Text>
-        </View>
-      }
+      detail={paused ? status.text : when.text}
+      meta={meta}
       onPress={props.onOpen}
     />
   );

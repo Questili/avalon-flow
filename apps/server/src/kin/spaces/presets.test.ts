@@ -132,10 +132,10 @@ describe("built-in homes", () => {
     const moneyHome = money.pages[0]!.blocks;
     expect(moneyHome.filter((block) => block.hidden).map((block) => block.id)).toEqual([
       "entries",
-      "money-owed",
       "money-bank",
       "bank-alerts",
       "bank-statement",
+      "money-owed",
     ]);
     expect(
       moneyHome.flatMap((block) => (block.type === "slot" && block.when ? [block.id] : [])),

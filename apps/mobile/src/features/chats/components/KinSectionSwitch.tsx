@@ -1,6 +1,6 @@
+import { useNavigation } from "@react-navigation/native";
 import { useMessages } from "gt-react-native";
 import {
-  KIN_LIST_SECTIONS,
   KIN_SECTION_SWITCHES,
   KIN_SECTIONS_PAGE,
   KIN_SWITCHABLE_SECTIONS,
@@ -12,22 +12,19 @@ import {
   kinSectionNoun,
   kinSectionOn,
   kinSectionRenamed,
-  kinListCanBeSection,
-  kinListSectionId,
-  kinListSections,
   type KinSectionChange,
   type KinSwitchableSection,
 } from "@t3tools/client-runtime/kin/kinShell";
 import { kinFailureText, kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
-import { kinListName } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_SET_UP, kinSetUpChief } from "@t3tools/client-runtime/kin/kinSetUp";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { KIN_SET_UP_MESSAGE_PREFIX, type KinShell } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { View } from "react-native";
 
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { ListSection } from "../../../components/ui/ListSection";
@@ -40,10 +37,9 @@ import { appAtomRegistry } from "../../../state/atom-registry";
 import { kinClient } from "../state/kinClient";
 import { deliverKinOutbox, kinOutbox } from "../state/kinOutboxDelivery";
 import { useKinOpenChat } from "../state/useKinOpenChat";
-import { kinListsOf, useKinLists } from "../state/useKinMoney";
 import { useKinSectionCanSet, useKinSectionSet, useKinShell } from "../state/useKinShell";
 import type { KinWorkTarget } from "../state/useKinWork";
-import { KinFoldSection, KinWorkLoading, KinWorkTextField } from "./KinWorkPieces";
+import { KinWorkLoading, KinWorkTextField } from "./KinWorkPieces";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 import {
   useKinHeldShell,
@@ -126,9 +122,12 @@ function KinSectionRename(props: { readonly held: KinHeldShell; readonly shell: 
             label={words.title}
             description={kinSectionName(props.shell, "clients")}
             accessory={
-              <Text textRole="body" className="text-primary-text">
-                {words.rename}
-              </Text>
+              <SymbolView
+                name="pencil"
+                size={16}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
             }
           />
         </RowPressable>
@@ -199,8 +198,9 @@ function KinSectionRename(props: { readonly held: KinHeldShell; readonly shell: 
   );
 }
 
-/** Settings › Sections on the phone: each section the company can switch, and Clients' name. */
+/** Settings › Spaces on the phone: each space the company can switch, pipeline stages, and Clients' name. */
 export function KinSectionsSettings(props: KinWorkTarget) {
+  const navigation = useNavigation();
   const m = useMessages();
   const may = useKinSectionCanSet(props.environmentId);
   const held = useHeldShell(props);
@@ -221,7 +221,31 @@ export function KinSectionsSettings(props: KinWorkTarget) {
       </Text>
       <ListSection>
         {KIN_SWITCHABLE_SECTIONS.map((id) => (
-          <KinSectionRow key={id} id={id} held={held} shell={shell} />
+          <Fragment key={id}>
+            <KinSectionRow id={id} held={held} shell={shell} />
+            {id === "deals" ? (
+              <RowPressable
+                accessibilityRole="button"
+                accessibilityLabel={m(KIN_SECTIONS_PAGE.pipelineStages.openLabel)}
+                onPress={() => navigation.navigate("KinDealStages", props)}
+                className="bg-grouped-card"
+              >
+                <ListRowLayout
+                  label={m(KIN_SECTIONS_PAGE.pipelineStages.title)}
+                  description={m(KIN_SECTIONS_PAGE.pipelineStages.detail)}
+                  accessory={
+                    <SymbolView
+                      name="chevron.right"
+                      size={16}
+                      tintColorClassName="accent-chevron"
+                      type="monochrome"
+                      weight="semibold"
+                    />
+                  }
+                />
+              </RowPressable>
+            ) : null}
+          </Fragment>
         ))}
       </ListSection>
       <KinSectionRename
@@ -229,8 +253,6 @@ export function KinSectionsSettings(props: KinWorkTarget) {
         held={held}
         shell={shell}
       />
-      <KinListSectionsSettings {...props} held={held} shell={shell} />
-      <KinSetUpRow {...props} />
     </>
   );
 }
@@ -239,7 +261,7 @@ export function KinSectionsSettings(props: KinWorkTarget) {
  * "Set up for my kind of company…": sends the owner's own ask to their Chief of staff and opens
  * that chat. Nothing changes here; the Chief of staff proposes each change on its own card.
  */
-function KinSetUpRow(props: KinWorkTarget) {
+export function KinSetUpRow(props: KinWorkTarget) {
   const m = useMessages();
   const { environmentId, orgId } = props;
   const leads = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));
@@ -292,75 +314,6 @@ function KinSetUpRow(props: KinWorkTarget) {
           onPress={() => void ask()}
         />
       </ListSection>
-    </>
-  );
-}
-
-function KinListSectionsSettings(
-  props: KinWorkTarget & { readonly held: KinHeldShell; readonly shell: KinShell },
-) {
-  const lists = useKinLists(props, { enabled: true });
-  const defs = kinListsOf(lists);
-  const sections = kinListSections(props.shell);
-  const shown = new Set(sections.map((section) => section.list));
-  const offered = defs.filter((def) => kinListCanBeSection(def) && !shown.has(def.list));
-  const name = (list: string) => kinListName(list, defs);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const send = async (change: KinSectionChange) => {
-    setBusy(true);
-    setProblem(null);
-    setProblem(await props.held.change(props.shell, change));
-    setBusy(false);
-  };
-  return (
-    <>
-      {problem === null ? null : (
-        <Notice message={problem} tone="danger" onDismiss={() => setProblem(null)} />
-      )}
-      {sections.length === 0 ? null : (
-        <>
-          <ListSection title={KIN_LIST_SECTIONS.title}>
-            {sections.map((section) => (
-              <ListToggleRow
-                key={section.id}
-                label={name(section.list)}
-                disabled={busy}
-                value={section.on}
-                onValueChange={(on) => void send({ id: section.id, on })}
-              />
-            ))}
-          </ListSection>
-          <KinFoldSection
-            title={KIN_LIST_SECTIONS.removeOnPhone}
-            summary={KIN_LIST_SECTIONS.removeDetail}
-          >
-            {sections.map((section) => (
-              <ListActionRow
-                key={section.id}
-                label={name(section.list)}
-                accessibilityLabel={`${KIN_LIST_SECTIONS.removeOnPhone}: ${name(section.list)}`}
-                tone="danger"
-                disabled={busy}
-                onPress={() => void send({ id: section.id, remove: true })}
-              />
-            ))}
-          </KinFoldSection>
-        </>
-      )}
-      {offered.length === 0 ? null : (
-        <KinFoldSection title={KIN_LIST_SECTIONS.add} summary={null}>
-          {offered.map((def) => (
-            <ListActionRow
-              key={def.list}
-              label={def.name}
-              accessibilityLabel={`${KIN_LIST_SECTIONS.add}: ${def.name}`}
-              disabled={busy}
-              onPress={() => void send({ id: kinListSectionId(def.list), on: true })}
-            />
-          ))}
-        </KinFoldSection>
-      )}
     </>
   );
 }

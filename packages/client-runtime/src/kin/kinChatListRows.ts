@@ -303,6 +303,30 @@ export function kinChatListFold(
     : { up, settled, fixed: fixedIds };
 }
 
+const rowActivityAt = (row: KinChatListRow) => row.chat.lastMessageAt ?? row.chat.createdAt;
+
+/**
+ * One unified list sorted by recency: fixed chats (company, main agent) and pinned chats stay
+ * first in their order, and the rest follow newest activity first without "Needs you" sub-groups.
+ */
+export function kinChatListRowsByRecency(
+  rows: ReadonlyArray<KinChatListRow>,
+  fixed: ReadonlySet<KinChatId>,
+): ReadonlyArray<KinChatListRow> {
+  const top: Array<KinChatListRow> = [];
+  const rest: Array<KinChatListRow> = [];
+  for (const row of rows) {
+    if (fixed.has(row.chat.chatId) || row.pinnedAt !== null) top.push(row);
+    else rest.push(row);
+  }
+  rest.sort((a, b) => {
+    if (a.retired !== b.retired) return Number(a.retired) - Number(b.retired);
+    const activity = rowActivityAt(b).localeCompare(rowActivityAt(a));
+    return activity !== 0 ? activity : a.chat.chatId.localeCompare(b.chat.chatId);
+  });
+  return [...top, ...rest];
+}
+
 /** Match conversation names in this company's inbox, including chats behind the Settled fold. */
 export function kinChatListMatches(fold: KinChatListFold, orgId: KinOrgId, query: string) {
   const words = query.trim().toLocaleLowerCase();

@@ -320,7 +320,7 @@ export function useKinMoneyMenus(
       : [
           {
             title: m(KIN_MONEY_HOME_COPY.setup),
-            icon: "slider.horizontal.3" as const,
+            icon: "ellipsis" as const,
             items: setupItems,
           },
         ]),
@@ -570,7 +570,7 @@ function MoneyPendingBody(props: {
       <KinMoneyRecent {...target} ownerLevel={ownerLevel} onOpenList={openList} />
     ) : null,
     partners: ownerLevel ? <KinMoneyPartners {...target} ownerLevel={ownerLevel} /> : null,
-    folds: <KinMoneySetupRow {...target} />,
+    folds: <KinMoneySetupRow {...target} ownerLevel={ownerLevel} />,
     ledgers: null,
     look: null,
   };
@@ -664,7 +664,7 @@ export function KinMoneyReadyPart(
       ) : null;
     case "folds":
       return view.empty ? (
-        <KinMoneySetupRow title={title} {...target} />
+        <KinMoneySetupRow title={title} {...target} ownerLevel={ownerLevel} />
       ) : (
         <KinMoneyFolds title={title} {...target} ownerLevel={ownerLevel} summary={summary} />
       );

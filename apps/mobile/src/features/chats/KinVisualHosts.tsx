@@ -18,6 +18,7 @@ import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { KinFoldSection } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
 
 /**
@@ -81,7 +82,10 @@ export function KinVisualHosts(props: {
     return (
       <View className="gap-2">
         {problem === null ? null : <ErrorBanner message={problem} />}
-        <ListSection title={m(COPY.advanced)}>
+        <KinFoldSection
+          title={m(COPY.advanced)}
+          summary={read?.sealed === true ? COPY.count(read.hosts.length, m) : null}
+        >
           <ListToggleRow
             label={m(SEAL.title)}
             labelWholeWords
@@ -97,7 +101,7 @@ export function KinVisualHosts(props: {
               onPress={() => setOpen(true)}
             />
           ) : null}
-        </ListSection>
+        </KinFoldSection>
       </View>
     );
   return (

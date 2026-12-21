@@ -1,6 +1,5 @@
 import { useMessages } from "gt-react";
 import {
-  KIN_LIST_SECTIONS,
   KIN_SECTION_SWITCHES,
   KIN_SECTIONS_PAGE,
   KIN_SWITCHABLE_SECTIONS,
@@ -13,36 +12,26 @@ import {
   kinSectionOn,
   kinSectionRenamed,
   kinSectionSwitchOn,
-  kinListCanBeSection,
-  kinListSectionId,
-  kinListSections,
-  type KinListSection,
   type KinSectionChange,
   type KinSwitchableSection,
 } from "@t3tools/client-runtime/kin/kinShell";
 import { kinFailureText, kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
-import { kinListName } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_SET_UP, kinSetUpChief } from "@t3tools/client-runtime/kin/kinSetUp";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { KIN_SET_UP_MESSAGE_PREFIX, type EnvironmentId, type KinShell } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { useRouter } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
+import { PencilIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "../../components/ui/select";
 import { Switch } from "../../components/ui/switch";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { kinClient } from "../kinClient";
 import { deliverKinOutbox, kinOutbox } from "../kinOutbox";
-import { kinListsOf, useKinLists } from "../useKinMoney";
+import { openKinSettings } from "../kinSettingsAddress";
 import { useKinOpenChat } from "../useKinOpenChat";
 import { useKinSectionCanSet, useKinSectionSet, useKinShell } from "../useKinShell";
 import type { KinWorkTarget } from "../useKinWork";
@@ -58,28 +47,21 @@ function useHeldShell(target: KinWorkTarget) {
   return useKinHeldShell(useKinShell(target.environmentId), useKinSectionSet(target));
 }
 
-/** One section's switch row in its own card, with its failure said under it, in place. */
+/** One space's switch row in its own card, with its failure said under it, in place. */
 function KinSectionRow(props: {
   readonly id: KinSwitchableSection;
   readonly held: KinHeldShell;
   readonly shell: KinShell;
-  /** The section's own name as the title (Sections), or its switch's sentence (its own page). */
-  readonly titled: "name" | "sentence";
   readonly children?: ReactNode;
 }) {
   const m = useMessages();
   const words = KIN_SECTION_SWITCHES[props.id];
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const title = props.titled === "name" ? kinSectionName(props.shell, props.id) : words.title;
+  const title = kinSectionName(props.shell, props.id);
   const heldOff = kinSectionHeldOffLine(props.shell, props.id);
   const on = kinSectionOn(props.shell, props.id);
-  const detail = kinSectionNamed(
-    props.shell,
-    heldOff ??
-      // Its own page says nothing is deleted; Sections says it once, above every row.
-      (props.titled === "sentence" ? `${m(words.detail)} ${words.kept}` : m(words.detail)),
-  );
+  const detail = kinSectionNamed(props.shell, heldOff ?? m(words.detail));
   const send = async (change: KinSectionChange) => {
     setBusy(true);
     setProblem(null);
@@ -106,28 +88,6 @@ function KinSectionRow(props: {
       />
       {props.children}
     </KinSettingsSection>
-  );
-}
-
-/**
- * A section's switch alone, for the owner level only, on that section's own page (Settings ›
- * Deals): what turning it off does, and that nothing is deleted. Nothing shows to anyone else,
- * or on an older host.
- */
-export function KinSectionSwitch(props: KinWorkTarget & { readonly id: KinSwitchableSection }) {
-  const may = useKinSectionCanSet(props.environmentId);
-  const held = useHeldShell(props);
-  if (!may || held.held === undefined) return null;
-  return (
-    <div className="flex flex-col gap-2">
-      {held.held === null ? (
-        <KinSettingsSection>
-          <KinSettingsLoading rows={1} />
-        </KinSettingsSection>
-      ) : (
-        <KinSectionRow id={props.id} held={held} shell={held.held} titled="sentence" />
-      )}
-    </div>
   );
 }
 
@@ -160,15 +120,17 @@ function KinSectionRenameRow(props: { readonly held: KinHeldShell; readonly shel
               </Button>
             ) : null}
             <Button
-              size="xs"
-              variant="outline"
+              size="icon-xs"
+              variant="ghost"
               disabled={busy}
+              aria-label={words.rename}
+              title={words.rename}
               onClick={() => {
                 setProblem(null);
                 setEditing(true);
               }}
             >
-              {words.rename}
+              <PencilIcon />
             </Button>
           </>
         }
@@ -255,10 +217,13 @@ function KinSectionRenameDialog(props: {
 }
 
 /**
- * Settings › Sections: each section the company can switch, with Clients' own name. The owner
- * level only. The phone’s bottom bar is configured separately from section access.
+ * Settings › Spaces: each space the company can switch, with Clients' own name and Prospects'
+ * pipeline stages. The owner level only. The phone’s bottom bar is configured separately from
+ * space access.
  */
 export function KinSectionsSettings(props: KinWorkTarget) {
+  const m = useMessages();
+  const router = useRouter();
   const may = useKinSectionCanSet(props.environmentId);
   const held = useHeldShell(props);
   // The host sets sections for the owner level only; anyone else reaching the address sees none.
@@ -270,23 +235,25 @@ export function KinSectionsSettings(props: KinWorkTarget) {
       </p>
     );
   const shell = held.held;
-  return (
+  return shell === null ? (
+    <KinSettingsSection>
+      <KinSettingsLoading rows={4} />
+    </KinSettingsSection>
+  ) : (
     <>
-      <KinSetUpRow {...props} />
-      {shell === null ? (
-        <KinSettingsSection>
-          <KinSettingsLoading rows={4} />
-        </KinSettingsSection>
-      ) : (
-        <>
-          {KIN_SWITCHABLE_SECTIONS.map((id) => (
-            <KinSectionRow key={id} id={id} held={held} shell={shell} titled="name">
-              {id === "clients" ? <KinSectionRenameRow held={held} shell={shell} /> : null}
-            </KinSectionRow>
-          ))}
-          <KinListSectionsSettings {...props} held={held} shell={shell} />
-        </>
-      )}
+      {KIN_SWITCHABLE_SECTIONS.map((id) => (
+        <KinSectionRow key={id} id={id} held={held} shell={shell}>
+          {id === "clients" ? <KinSectionRenameRow held={held} shell={shell} /> : null}
+          {id === "deals" ? (
+            <KinSettingsRow
+              title={m(KIN_SECTIONS_PAGE.pipelineStages.title)}
+              detail={m(KIN_SECTIONS_PAGE.pipelineStages.detail)}
+              openLabel={m(KIN_SECTIONS_PAGE.pipelineStages.openLabel)}
+              onOpen={() => openKinSettings(router.history, "deals")}
+            />
+          ) : null}
+        </KinSectionRow>
+      ))}
     </>
   );
 }
@@ -295,7 +262,7 @@ export function KinSectionsSettings(props: KinWorkTarget) {
  * "Set up for my kind of company…": sends the owner's own ask to their Chief of staff and opens
  * that chat. Nothing changes here; the Chief of staff proposes each change on its own card.
  */
-function KinSetUpRow(props: KinWorkTarget) {
+export function KinSetUpRow(props: KinWorkTarget) {
   const m = useMessages();
   const { environmentId, orgId } = props;
   const leads = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));
@@ -363,150 +330,5 @@ export function KinSectionInactive(props: {
         {props.children}
       </div>
     </>
-  );
-}
-
-function KinListSectionsSettings(
-  props: KinWorkTarget & { readonly held: KinHeldShell; readonly shell: KinShell },
-) {
-  const lists = useKinLists(props, { enabled: true });
-  const defs = kinListsOf(lists);
-  const sections = kinListSections(props.shell);
-  const shown = new Set(sections.map((section) => section.list));
-  const offered = defs.filter((def) => kinListCanBeSection(def) && !shown.has(def.list));
-  const name = (list: string) => kinListName(list, defs);
-  return (
-    <>
-      {sections.length === 0 ? null : (
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-col gap-0.5 px-1">
-            <h3 className="text-sm font-semibold text-foreground">{KIN_LIST_SECTIONS.title}</h3>
-            <p className="text-pretty text-xs text-muted-foreground">{KIN_LIST_SECTIONS.detail}</p>
-          </div>
-          {sections.map((section) => (
-            <KinListSectionRows
-              key={section.id}
-              section={section}
-              name={name(section.list)}
-              held={props.held}
-              shell={props.shell}
-            />
-          ))}
-        </div>
-      )}
-      {/* Nothing to choose from: the row stays away, as before lists could be sections. */}
-      {offered.length === 0 ? null : (
-        <KinListSectionAdd
-          offered={offered.map((def) => ({ list: def.list, name: def.name }))}
-          held={props.held}
-          shell={props.shell}
-        />
-      )}
-    </>
-  );
-}
-
-function KinListSectionRows(props: {
-  readonly section: KinListSection;
-  readonly name: string;
-  readonly held: KinHeldShell;
-  readonly shell: KinShell;
-}) {
-  const { section } = props;
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const send = async (change: KinSectionChange) => {
-    setBusy(true);
-    setProblem(null);
-    setProblem(await props.held.change(props.shell, change));
-    setBusy(false);
-  };
-  return (
-    <KinSettingsSection problem={problem}>
-      <KinSettingsRow
-        title={props.name}
-        control={
-          <Switch
-            aria-label={props.name}
-            aria-busy={busy}
-            checked={section.on}
-            disabled={busy}
-            onCheckedChange={(on) => void send({ id: section.id, on })}
-          />
-        }
-      />
-      <KinSettingsRow
-        title={KIN_LIST_SECTIONS.removeDetail}
-        wrap
-        control={
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={busy}
-            onClick={() => void send({ id: section.id, remove: true })}
-          >
-            {KIN_LIST_SECTIONS.remove}
-          </Button>
-        }
-      />
-    </KinSettingsSection>
-  );
-}
-
-function KinListSectionAdd(props: {
-  readonly offered: ReadonlyArray<{ readonly list: string; readonly name: string }>;
-  readonly held: KinHeldShell;
-  readonly shell: KinShell;
-}) {
-  const [picked, setPicked] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const choice = props.offered.find((one) => one.list === picked) ?? null;
-  return (
-    <KinSettingsSection problem={problem}>
-      <KinSettingsRow
-        title={KIN_LIST_SECTIONS.add}
-        wrap
-        control={
-          <>
-            <Select value={picked} onValueChange={(value) => setPicked(value)}>
-              <SelectTrigger
-                size="sm"
-                className="w-40 min-w-0"
-                aria-label={KIN_LIST_SECTIONS.addPick}
-              >
-                <SelectValue>{choice?.name ?? KIN_LIST_SECTIONS.addPick}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup alignItemWithTrigger={false}>
-                {props.offered.map((one) => (
-                  <SelectItem key={one.list} value={one.list}>
-                    {one.name}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-            <Button
-              size="xs"
-              disabled={busy || choice === null}
-              aria-busy={busy}
-              onClick={async () => {
-                if (choice === null) return;
-                setBusy(true);
-                setProblem(null);
-                const failed = await props.held.change(props.shell, {
-                  id: kinListSectionId(choice.list),
-                  on: true,
-                });
-                setBusy(false);
-                setProblem(failed);
-                if (failed === null) setPicked(null);
-              }}
-            >
-              {KIN_LIST_SECTIONS.addSave}
-            </Button>
-          </>
-        }
-      />
-    </KinSettingsSection>
   );
 }

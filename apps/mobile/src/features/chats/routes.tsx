@@ -64,6 +64,7 @@ import { KinSubscriptionsScreen } from "./KinSubscriptions";
 import { KinProjectLeadScreen } from "./KinProjectLeadScreen";
 import { KinProjectPeopleScreen } from "./KinProjectPeopleScreen";
 import { KinProjectScreen } from "./KinProjectScreen";
+import { KinNotificationsScreen } from "./KinNotificationsScreen";
 import { KinSettingsScreen } from "./KinSettings";
 import { KinThisPhoneScreen } from "./KinThisPhoneScreen";
 import { KinBriefFormScreen } from "./KinBriefs";
@@ -138,6 +139,10 @@ export const KIN_SCREENS = {
   KinAppearance: createNativeStackScreen({
     screen: KinAppearanceScreen,
     options: pageRoute({ title: "Appearance" }),
+  }),
+  KinNotifications: createNativeStackScreen({
+    screen: KinNotificationsScreen,
+    options: pageRoute(),
   }),
   KinBar: createNativeStackScreen({
     screen: KinBarScreen,
@@ -486,12 +491,12 @@ export const KIN_SCREENS = {
   }),
   KinTeammate: createNativeStackScreen({
     screen: KinTeammateScreen,
-    options: sheetRoute({ detent: 0.75 }),
+    options: pageRoute(),
   }),
   KinProfile: createNativeStackScreen({
     screen: KinProfileScreen,
     linking: "kin/:environmentId/:orgId/people/:personId",
-    options: sheetRoute({ detent: 0.75 }),
+    options: pageRoute(),
   }),
   KinDevices: createNativeStackScreen({
     screen: KinDevicesScreen,
@@ -512,12 +517,12 @@ export const KIN_SCREENS = {
   KinJoin: createNativeStackScreen({
     screen: KinJoinScreen,
     linking: "kin/join",
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
+    options: pageRoute(),
   }),
   // Signing in with a recovery code; the credential it gets goes on to KinJoin or pairing.
   KinRecover: createNativeStackScreen({
     screen: KinRecoverScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
+    options: pageRoute(),
   }),
   KinChat: createNativeStackScreen({
     screen: ChatRoute,

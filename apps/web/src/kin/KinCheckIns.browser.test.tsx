@@ -148,39 +148,42 @@ describe("Settings → Check-ins, Run now", () => {
         <KinCheckInsPage environmentId={environmentId} orgId={orgId} />
       </AppAtomRegistryProvider>,
     );
-  const openMenu = () =>
-    userEvent.click(page.getByRole("button", { name: /Morning check-in/, exact: false }).last());
+  const openDialog = () =>
+    userEvent.click(page.getByRole("button", { name: "Edit check-in: Morning check-in" }));
 
-  it("says Starting from the press and sends one request for two presses", async () => {
+  it("omits the row ellipsis menu, says Starting from Run now in the dialog, and sends one request for two presses", async () => {
     setup([checkIn("morning")]);
     await using _screen = await renderPage();
-    await openMenu();
-    await userEvent.click(page.getByRole("menuitem", { name: "Run now" }));
-    await expect.element(page.getByText("Starting")).toBeVisible();
-    await openMenu();
-    const again = page.getByRole("menuitem", { name: "Starting" });
-    await expect.element(again).toHaveAttribute("aria-disabled", "true");
+    expect(page.getByRole("button", { name: /Actions for/i }).query()).toBeNull();
+    await openDialog();
+    const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByRole("button", { name: "Run now" }));
+    const again = dialog.getByRole("button", { name: "Starting" });
+    await expect.element(again).toBeDisabled();
     await userEvent.click(again, { force: true });
     expect(host.acts).toEqual(["run_now:checkin-morning"]);
     host.answer?.(null);
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("is not offered on a check-in that is off", async () => {
+  it("disables Run now in the dialog on a check-in that is off", async () => {
     setup([checkIn("morning", { on: false })]);
     await using _screen = await renderPage();
-    await openMenu();
-    await expect
-      .element(page.getByRole("menuitem", { name: "Turn it on to run it now" }))
-      .toHaveAttribute("aria-disabled", "true");
-    expect(page.getByRole("menuitem", { name: "Run now" }).query()).toBeNull();
+    await openDialog();
+    const button = page.getByRole("dialog").getByRole("button", { name: "Run now" });
+    await expect.element(button).toBeDisabled();
+    await expect.element(button).toHaveAttribute("title", "Turn it on to run it now");
   });
 
-  it("shows the host's refusal on the check-in's own row", async () => {
+  it("shows the host's refusal in the dialog and on the check-in's own row", async () => {
     setup([checkIn("morning")]);
     await using _screen = await renderPage();
-    await openMenu();
-    await userEvent.click(page.getByRole("menuitem", { name: "Run now" }));
+    await openDialog();
+    const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByRole("button", { name: "Run now" }));
     host.answer?.("Resume this item before running it now.");
+    await expect.element(dialog.getByText("Resume this item before running it now.")).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     const refusal = page.getByText("Resume this item before running it now.");
     await expect.element(refusal).toBeVisible();
     // On the row it is about, not under the list.

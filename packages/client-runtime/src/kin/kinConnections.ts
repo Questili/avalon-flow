@@ -1357,7 +1357,7 @@ export function kinUseRow(
  * mailbox is connected and which address, never what is in it.
  */
 export const KIN_MY_MAILBOX_COPY = {
-  title: msg("Your mailboxes"),
+  title: msg("Your connections"),
   none: msg(
     "Connect your personal Google or Microsoft mailbox so Avalon Flow can draft follow-ups. Only you can confirm a send. Owners can see the address and connection status, not your mail.",
   ),

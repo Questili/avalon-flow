@@ -28,11 +28,11 @@ import type { AppBarProps } from "../../components/ui/AppBar.types";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { ListActionRow } from "../../components/ui/ListActionRow";
-import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
+import { RowPressable } from "../../components/ui/RowPressable";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinJoinedBanner } from "./components/KinJoinedBanner";
+import { KinJoinSetupSheet } from "./components/KinJoinSetupSheet";
 import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
 import { useAppActive } from "../../lib/appState";
 import { KIN_ONLY } from "../../lib/kinOnly";
@@ -48,7 +48,6 @@ import { createKinChatSwipeGroup, KinChatSwipeGroupContext } from "./components/
 import { KinInboxNotice, KinScreenState } from "./components/KinScreenState";
 import { KinWaitingBanner } from "./components/KinWaitingBanner";
 import {
-  KIN_THREAD_GROUP_COPY,
   kinChatWaitingMessage,
   selectKinInboxView,
   type KinInboxView,
@@ -62,6 +61,7 @@ import {
   kinChatListMatches,
   kinChatListRowLabel,
   kinChatListRows,
+  kinChatListRowsByRecency,
   kinChatsKeptUp,
   kinChatsSettleAfterHours,
   kinRoomLine,
@@ -84,7 +84,6 @@ import {
   type KinInboxScreenState,
 } from "@t3tools/client-runtime/kin/kinScreenState";
 import { useNowMinuteMs } from "../../lib/clock";
-import { cn } from "../../lib/cn";
 import { msUntilRelativeTimeChange, relativeTime } from "../../lib/time";
 import { kinClient } from "./state/kinClient";
 import { kinWaiting } from "./state/kinWaiting";
@@ -305,7 +304,7 @@ function KinChatsForHost({
   );
 }
 
-/** Right after joining: the name the team gave this person, to keep or change. */
+/** Right after joining: offers a clean profile setup sheet, or the aligned banner when read-only. */
 function KinJoinedName(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
@@ -315,9 +314,20 @@ function KinJoinedName(props: {
   // Only on the computer just joined: elsewhere this person may go by another name.
   const joined = useAtomValue(kinJoinedNameAtom) === props.environmentId;
   const setJoined = useAtomSet(kinJoinedNameAtom);
+  const canEdit = useAtomValue(kinClient.profileUpdate.permissionAtom(props.environmentId));
   const { held } = useKinProfiles(joined ? props.environmentId : null, props.orgId);
   const mine = held?.profiles.find((profile) => profile.personId === props.personId) ?? null;
   if (!joined || mine === null) return null;
+  if (canEdit && mine.canEdit !== false) {
+    return (
+      <KinJoinSetupSheet
+        environmentId={props.environmentId}
+        orgId={props.orgId}
+        profile={mine}
+        onDone={() => setJoined(null)}
+      />
+    );
+  }
   return (
     <KinJoinedBanner
       name={mine.displayName}
@@ -391,7 +401,7 @@ function useKinChatsBar(
     items.push({
       id: "lead",
       title: gt`New agent`,
-      icon: "brain",
+      icon: "robot",
       onPress: () => navigation.navigate("KinLeadForm", target),
     });
   if (canAddTeammate)
@@ -472,13 +482,17 @@ export function KinChatsView(props: {
   const view = inbox === null ? null : selectKinInboxView(inbox);
   const banner =
     view === null ? null : kinWaitingBannerView(view.waiting, view.waitsFor, inbox?.chats);
+  const rows = view === null ? [] : kinChatListRows(view, props.directory, props.paused ?? null);
   const agents =
     props.agents === undefined ||
     props.agents.length === 0 ||
     props.onOpenAgent === undefined ? null : (
-      <KinAgentsToMessage agents={props.agents} onOpen={props.onOpenAgent} />
+      <KinAgentsToMessage
+        agents={props.agents}
+        hasChats={rows.length > 0}
+        onOpen={props.onOpenAgent}
+      />
     );
-  const rows = view === null ? [] : kinChatListRows(view, props.directory, props.paused ?? null);
   const list =
     state._tag !== "ready" || view === null || (!words && view.rows.length === 0) ? (
       <KinScrollView
@@ -572,13 +586,6 @@ export function KinChatsView(props: {
 
 type KinChatsItem =
   | {
-      readonly type: "section";
-      readonly id: string;
-      readonly title: string;
-      readonly count?: number;
-      readonly tone?: "warning" | "default";
-    }
-  | {
       readonly type: "chat";
       readonly row: KinChatListRow;
       readonly pinnable: boolean;
@@ -642,14 +649,8 @@ function KinChatsFoldedList(props: {
   )
     setKept({ inView, settleAfterHours: props.settleAfterHours, now: foldNow, ids: keptNext });
   const groups = kinChatListGroups(props.rows, props.inbox, nowMs);
-  const priorityIds = new Set([
-    ...groups.needsYou.map((row) => row.chat.chatId),
-    ...groups.waitingOnOthers.map((row) => row.chat.chatId),
-  ]);
-  const restUp = fold.up.filter((row) => !priorityIds.has(row.chat.chatId));
-  const restSettled = fold.settled.filter((row) => !priorityIds.has(row.chat.chatId));
-  const hasPriority = groups.needsYou.length > 0 || groups.waitingOnOthers.length > 0;
-  const anyStalled = groups.waitingOnOthers.some((row) => groups.statuses.get(row) === "stalled");
+  const unifiedUp = kinChatListRowsByRecency(fold.up, fold.fixed);
+  const unifiedSettled = kinChatListRowsByRecency(fold.settled, fold.fixed);
   const saved = useAtomValue(kinChatsSettledOpenAtom);
   const saveOpen = useAtomSet(setKinChatsSettledOpenAtom);
   const [openNow, setOpenNow] = useState<boolean | null>(null);
@@ -705,49 +706,12 @@ function KinChatsFoldedList(props: {
         chat(row, groups.statuses.get(row)),
       )
     : [
-        ...(groups.needsYou.length === 0
+        ...unifiedUp.map((row) => chat(row, groups.statuses.get(row))),
+        ...(unifiedSettled.length === 0
           ? []
           : [
-              {
-                type: "section" as const,
-                id: "section:needs-you",
-                title: KIN_THREAD_GROUP_COPY.needsYou,
-                count: groups.needsYou.length,
-                tone: "warning" as const,
-              },
-              ...groups.needsYou.map((row) => chat(row, "needsYou")),
-            ]),
-        ...(groups.waitingOnOthers.length === 0
-          ? []
-          : [
-              {
-                type: "section" as const,
-                id: "section:waiting-on-others",
-                title: KIN_THREAD_GROUP_COPY.waitingOnOthers,
-                count: groups.waitingOnOthers.length,
-                tone: anyStalled ? ("warning" as const) : ("default" as const),
-              },
-              ...groups.waitingOnOthers.map((row) => chat(row, groups.statuses.get(row))),
-            ]),
-        ...(restUp.length === 0
-          ? []
-          : [
-              ...(hasPriority
-                ? [
-                    {
-                      type: "section" as const,
-                      id: "section:chats",
-                      title: gt`Chats`,
-                    },
-                  ]
-                : []),
-              ...restUp.map((row) => chat(row, groups.statuses.get(row))),
-            ]),
-        ...(restSettled.length === 0
-          ? []
-          : [
-              { type: "settled" as const, count: restSettled.length },
-              ...(open ? restSettled.map((row) => chat(row, groups.statuses.get(row))) : []),
+              { type: "settled" as const, count: unifiedSettled.length },
+              ...(open ? unifiedSettled.map((row) => chat(row, groups.statuses.get(row))) : []),
             ]),
       ];
   return (
@@ -772,47 +736,11 @@ function KinChatsFoldedList(props: {
             />
           ) : null
         }
-        keyExtractor={(item) =>
-          item.type === "chat"
-            ? item.row.chat.chatId
-            : item.type === "section"
-              ? item.id
-              : "settled"
-        }
+        keyExtractor={(item) => (item.type === "chat" ? item.row.chat.chatId : "settled")}
         getItemType={(item) => item.type}
         estimatedItemSize={64}
         recycleItems
         renderItem={({ item, index }) => {
-          if (item.type === "section")
-            return (
-              <View
-                accessibilityRole="header"
-                className="flex-row items-center gap-2 px-5 pb-1 pt-3"
-              >
-                <Text
-                  textRole="caption"
-                  className={cn(
-                    "min-w-0 flex-1 font-t3-semibold",
-                    item.tone === "warning" ? "text-warning-foreground" : "text-foreground-muted",
-                  )}
-                >
-                  {item.title}
-                </Text>
-                {item.count === undefined ? null : (
-                  <Text
-                    textRole="caption"
-                    className={cn(
-                      "tabular-nums",
-                      item.tone === "warning"
-                        ? "font-t3-medium text-warning-foreground"
-                        : "text-foreground-muted",
-                    )}
-                  >
-                    {item.count}
-                  </Text>
-                )}
-              </View>
-            );
           if (item.type === "settled")
             return (
               <Pressable
@@ -887,26 +815,66 @@ function KinChatsFoldedList(props: {
   );
 }
 
-/** Agents not yet talked to, each with what it is for; a tap opens a chat with it. */
+/** Agents not yet talked to, tucked behind a quiet disclosure once chats exist. */
 function KinAgentsToMessage(props: {
   readonly agents: ReadonlyArray<KinNewChatAgent>;
+  readonly hasChats: boolean;
   readonly onOpen: (agentId: KinAgentId) => void;
 }) {
   const gt = useGT();
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  const open = toggled ?? !props.hasChats;
   return (
-    <View className="px-4 pt-4">
-      <ListSection title={KIN_CHATS_AGENTS_TITLE}>
-        {props.agents.map((agent) => (
-          <ListActionRow
-            key={agent.agentId}
-            label={agent.name}
-            {...(agent.intro === null ? {} : { description: agent.intro })}
-            accessibilityLabel={gt`Message ${{ name: agent.name }}`}
-            leading={<KinAvatar avatar={kinAgentAvatar(agent.agentId)} size="small" />}
-            onPress={() => props.onOpen(agent.agentId)}
-          />
-        ))}
-      </ListSection>
+    <View className="pt-2">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        className="min-h-[44px] flex-row items-center gap-2 px-5 py-2 active:opacity-60"
+        onPress={() => setToggled(!open)}
+      >
+        <Text className="min-w-0 flex-1 text-xs font-t3-medium text-foreground-muted">
+          {KIN_CHATS_AGENTS_TITLE}
+        </Text>
+        <Text className="text-xs tabular-nums text-foreground-muted">{props.agents.length}</Text>
+        <SymbolView
+          name={open ? "chevron.up" : "chevron.down"}
+          size={12}
+          tintColorClassName="accent-icon-muted"
+        />
+      </Pressable>
+      {open ? (
+        <View>
+          {props.agents.map((agent, index) => (
+            <View key={agent.agentId}>
+              <RowPressable
+                accessibilityRole="button"
+                accessibilityLabel={gt`Message ${{ name: agent.name }}`}
+                onPress={() => props.onOpen(agent.agentId)}
+                className="min-h-14 flex-row items-center gap-3 px-5 py-2.5"
+              >
+                <KinAvatar avatar={kinAgentAvatar(agent.agentId)} size="regular" />
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <Text
+                    textRole="body"
+                    numberOfLines={1}
+                    className="font-t3-medium text-foreground"
+                  >
+                    {agent.name}
+                  </Text>
+                  {agent.intro === null ? null : (
+                    <Text textRole="footnote" numberOfLines={1} className="text-foreground-muted">
+                      {agent.intro}
+                    </Text>
+                  )}
+                </View>
+              </RowPressable>
+              {index === props.agents.length - 1 ? null : (
+                <View className="ml-5 h-px bg-border-subtle" />
+              )}
+            </View>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }

@@ -192,8 +192,8 @@ function KinAskFacts(props: {
 }) {
   const grows = useKinTextGrows();
   return (
-    <View className="gap-1 rounded-xl border border-border px-3 py-2">
-      {props.rows.map((row) => {
+    <View className="gap-2 rounded-xl border border-border px-3.5 py-3">
+      {props.rows.map((row, index) => {
         // A change takes two values, so its label gets a line of its own rather than a sliver.
         const stacked = grows || row.was !== null;
         return (
@@ -205,7 +205,10 @@ function KinAskFacts(props: {
                 ? `${row.label}: ${row.value}`
                 : `${row.label}: ${row.value}, was ${row.was}`
             }
-            className={stacked ? "gap-0.5" : "flex-row items-baseline gap-3"}
+            className={cn(
+              stacked ? "gap-1" : "flex-row items-baseline gap-3",
+              index > 0 && "border-t border-border-subtle pt-2",
+            )}
           >
             <Text
               textRole="footnote"
@@ -215,11 +218,17 @@ function KinAskFacts(props: {
             </Text>
             <Text
               textRole="footnote"
-              className={cn("text-foreground", stacked ? "text-left" : "shrink text-right")}
+              className={cn(
+                "font-t3-medium text-foreground",
+                stacked ? "text-left" : "shrink text-right",
+              )}
               style={TABULAR}
             >
               {row.was === null ? null : (
-                <Text textRole="footnote" className="text-foreground-muted line-through">
+                <Text
+                  textRole="footnote"
+                  className="font-t3-regular text-foreground-muted line-through"
+                >
                   {row.was}{" "}
                 </Text>
               )}
@@ -542,7 +551,7 @@ export function KinAskButtons(props: {
               : opens?.buttonId === button.id
                 ? { accessibilityHint: KIN_ASK_WORDS_COPY.openHint }
                 : {})}
-            tone={button.main ? "primary" : "text"}
+            tone={button.main ? "primary" : "outline"}
             size="compact"
             fullWidth
             // Words go with the box's own Send, which shows that one write; this button only opens it.

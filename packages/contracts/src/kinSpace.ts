@@ -956,24 +956,52 @@ export function kinBarDefaults(
   return [...tabs, ...lists].slice(0, 3);
 }
 
+export const kinBarIsFixedTab = (tab: string): tab is "chats" | "files" =>
+  tab === "chats" || tab === "files";
+
+/**
+ * Normalize a saved bar order into full dock order: legacy arrays (without "chats"/"files")
+ * place Chats first and Files last, while arrays containing them preserve their exact positions.
+ */
+export function kinBarNormalizeTabs(
+  order: readonly string[],
+  options: { readonly includeFiles?: boolean } = {},
+): readonly string[] {
+  const includeFiles = options.includeFiles ?? true;
+  const out = order.filter((tab) => includeFiles || tab !== "files");
+  if (!out.includes("chats")) out.unshift("chats");
+  if (includeFiles && !out.includes("files")) out.push("files");
+  return out;
+}
+
 const isListId = Schema.is(KinListId);
 const isSpaceId = Schema.is(KinSpaceId);
 const BarTab = Schema.String.check(
   Schema.makeFilter(
     (tab) =>
+      tab === "chats" ||
+      tab === "files" ||
       tab === "tasks" ||
       tab === "money" ||
       tab === "clients" ||
       tab === "deals" ||
       (tab.startsWith("list:") && isListId(tab.slice(5))) ||
       (tab.startsWith("space:") && isSpaceId(tab.slice(6))),
-    { expected: "a place between Chats and Files" },
+    { expected: "a bottom bar tab" },
   ),
 );
 const BarChoice = Schema.Struct({
   rev: NonNegativeInt,
   /** null follows the default; an empty array leaves only Chats and Files. */
-  tabs: Schema.NullOr(Schema.Array(BarTab).check(Schema.isMaxLength(3), Schema.isUnique())),
+  tabs: Schema.NullOr(
+    Schema.Array(BarTab).check(
+      Schema.isMaxLength(5),
+      Schema.isUnique(),
+      Schema.makeFilter((tabs) => tabs.filter((tab) => !kinBarIsFixedTab(tab)).length <= 3, {
+        expected: "at most three removable spaces alongside Chats and Files",
+      }),
+    ),
+  ),
 });
 export const KinSpaceBar = Schema.Struct({ team: BarChoice, personal: BarChoice });
 export type KinSpaceBar = typeof KinSpaceBar.Type;
@@ -1523,11 +1551,11 @@ export const KIN_SPACE_HOME_SLOTS = {
   money: [
     { slot: "moneyActions", part: null },
     { slot: "moneyLedgers", part: "ledgers" },
-    { slot: "moneyOwed", part: "owed" },
-    { slot: "moneyLook", part: "look" },
     { slot: "moneyBank", part: "bank" },
     { slot: "bankAlerts", part: "bank", when: "bankUnread" },
     { slot: "bankStatement", part: "bank", when: "bankUnread" },
+    { slot: "moneyOwed", part: "owed" },
+    { slot: "moneyLook", part: "look" },
     { slot: "moneyRecent", part: "recent" },
     { slot: "moneyPartners", part: "partners" },
     { slot: "moneyFolds", part: "folds" },

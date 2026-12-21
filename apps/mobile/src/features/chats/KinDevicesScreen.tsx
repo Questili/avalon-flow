@@ -33,7 +33,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Share, View } from "react-native";
+import { Pressable, Share, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
@@ -269,26 +269,42 @@ export function KinDeviceList(props: {
           devices.map((device, index) => (
             <View
               key={device.sessionId}
-              className={index === 0 ? undefined : "border-t border-border-subtle"}
+              className={
+                index === 0
+                  ? "flex-row items-center bg-grouped-card"
+                  : "flex-row items-center border-t border-border-subtle bg-grouped-card"
+              }
             >
-              <ListActionRow
-                icon={device.deviceType === "mobile" ? "iphone" : "laptopcomputer"}
-                label={kinDeviceLabel(device)}
-                {...(kinDeviceRemovable(device)
-                  ? {
-                      accessibilityLabel: `${KIN_DEVICES_COPY.remove} ${kinDeviceLabel(device)}`,
-                      detail: KIN_DEVICES_COPY.remove,
-                    }
-                  : {})}
-                description={
-                  device.current === true
+              <View className="min-w-0 flex-1 px-4 py-3">
+                <Text textRole="body" className="font-t3-medium text-foreground">
+                  {kinDeviceLabel(device)}
+                </Text>
+                <Text textRole="caption" className="text-foreground-muted">
+                  {device.current === true
                     ? `This device · ${kinDeviceLine(device, new Date(nowMs), m)}`
-                    : kinDeviceLine(device, new Date(nowMs), m)
-                }
-                loading={removing === device.sessionId}
-                disabled={removing !== null || !kinDeviceRemovable(device)}
-                onPress={() => remove(device)}
-              />
+                    : kinDeviceLine(device, new Date(nowMs), m)}
+                </Text>
+              </View>
+              {kinDeviceRemovable(device) ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${KIN_DEVICES_COPY.remove} ${kinDeviceLabel(device)}`}
+                  disabled={removing !== null}
+                  hitSlop={10}
+                  onPress={() => remove(device)}
+                  className="min-h-[44px] min-w-[44px] items-center justify-center pr-3 active:opacity-60"
+                >
+                  {removing === device.sessionId ? (
+                    <AppActivityIndicator />
+                  ) : (
+                    <View className="size-6 items-center justify-center rounded-full bg-danger-foreground">
+                      <Text textRole="body" className="leading-none font-t3-bold text-white">
+                        −
+                      </Text>
+                    </View>
+                  )}
+                </Pressable>
+              ) : null}
             </View>
           ))
         )}

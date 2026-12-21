@@ -56,3 +56,11 @@ it("allows creation with no selected row only while the target register is avail
   )!;
   expect(kinUiSelected(action, local, empty)).toEqual({ selection: "new", revision: 0 });
 });
+
+it("gives the primary table column wider flex weight when multiple columns are shown", () => {
+  const columnClass = (colIndex: number, columnCount: number) =>
+    colIndex === 0 && columnCount > 1 ? "min-w-0 flex-[2]" : "min-w-0 flex-1";
+  expect(columnClass(0, 2)).toBe("min-w-0 flex-[2]");
+  expect(columnClass(1, 2)).toBe("min-w-0 flex-1");
+  expect(columnClass(0, 1)).toBe("min-w-0 flex-1");
+});

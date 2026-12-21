@@ -1,13 +1,14 @@
 import { KIN_JOINED } from "@t3tools/client-runtime/kin/kinJoin";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 
+import { SymbolView } from "../../../components/ui/AppSymbol";
+import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
-import { Notice } from "../../../components/ui/Notice";
 import { useKinTextGrows } from "./kinTextGrows";
 
 /**
- * "Joined as <name>", to keep or change. Set larger, Change name goes under the notice, so the
- * name keeps the notice's whole width instead of breaking mid-word beside the button.
+ * "Joined as <name>", to keep or change. Keeps icon, label, action and dismiss aligned on one axis;
+ * at larger text sizes, Change name moves cleanly underneath so the name never wraps awkwardly.
  */
 export function KinJoinedBanner(props: {
   readonly name: string;
@@ -15,21 +16,48 @@ export function KinJoinedBanner(props: {
   readonly onChange: () => void;
 }) {
   const large = useKinTextGrows();
-  const change = { label: KIN_JOINED.change, onPress: props.onChange };
+  const message = KIN_JOINED.banner(props.name);
   return (
-    <View className="gap-2 px-4 pb-2 pt-2">
-      <Notice
-        icon="person.crop.circle"
-        message={KIN_JOINED.banner(props.name)}
-        dismissLabel={KIN_JOINED.keep}
-        onDismiss={props.onKeep}
-        {...(large ? {} : { action: change })}
-      />
-      {large ? (
-        <View className="items-start">
-          <Button tone="secondary" size="compact" label={change.label} onPress={change.onPress} />
+    <View className="px-4 pb-2 pt-2">
+      <View className="gap-2.5 rounded-2xl border border-border bg-card px-3.5 py-3">
+        <View className="flex-row items-center gap-3">
+          <SymbolView name="person.crop.circle" size={18} tintColorClassName="accent-icon-muted" />
+          <Text
+            textRole="footnote"
+            accessibilityLiveRegion="polite"
+            className="min-w-0 flex-1 font-t3-medium text-foreground"
+          >
+            {message}
+          </Text>
+          {large ? null : (
+            <Button
+              tone="secondary"
+              size="compact"
+              label={KIN_JOINED.change}
+              onPress={props.onChange}
+            />
+          )}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={KIN_JOINED.keep}
+            onPress={props.onKeep}
+            hitSlop={10}
+            className="size-7 items-center justify-center rounded-full active:opacity-60"
+          >
+            <SymbolView name="xmark" size={14} tintColorClassName="accent-icon-muted" />
+          </Pressable>
         </View>
-      ) : null}
+        {large ? (
+          <View className="items-start pl-7">
+            <Button
+              tone="secondary"
+              size="compact"
+              label={KIN_JOINED.change}
+              onPress={props.onChange}
+            />
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }

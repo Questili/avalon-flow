@@ -34,8 +34,13 @@ vi.mock("react-native", async () => {
         </div>
       );
     },
-    Pressable: ({ children, onPress, disabled }: Props) => (
-      <button type="button" disabled={disabled === true} onClick={onPress as () => void}>
+    Pressable: ({ children, onPress, disabled, accessibilityLabel }: Props) => (
+      <button
+        type="button"
+        aria-label={accessibilityLabel as string | undefined}
+        disabled={disabled === true}
+        onClick={onPress as () => void}
+      >
         {children as ReactNode}
       </button>
     ),
@@ -442,7 +447,12 @@ it("offers one tap when the server says the page waits, and reloads it once the 
 });
 
 const button = (host: HTMLElement, text: string) =>
-  [...host.querySelectorAll("button")].find((each) => each.textContent?.includes(text));
+  [...host.querySelectorAll("button")].find(
+    (each) =>
+      each.textContent?.includes(text) ||
+      each.getAttribute("aria-label")?.includes(text) ||
+      each.getAttribute("title")?.includes(text),
+  );
 
 it("a waiting page keeps its local frame but hides Share inline and in full screen", async () => {
   place.sealed = false;

@@ -34,23 +34,17 @@ export function KinAvatar(props: {
   const size = SIZE[props.size ?? "regular"];
   const { avatar } = props;
   if (avatar.kind === "agent") {
-    // People and groups are circles; an agent sits in a squircle, so who is software reads at a glance.
     const inner = Math.round(size * AGENT_INSET);
     return (
       <View
         accessible={false}
         importantForAccessibility="no-hide-descendants"
-        className="items-center justify-center border border-border-subtle bg-subtle"
-        style={{
-          width: size,
-          height: size,
-          borderRadius: Math.round(size * 0.28),
-          borderCurve: "continuous",
-        }}
+        className="items-center justify-center"
+        style={{ width: size, height: size }}
       >
         {props.face !== undefined ? (
           <KinAgentFace seed={avatar.seed} size={inner} face={props.face} />
-        ) : props.size === "bar" ? (
+        ) : props.size === "bar" || props.size === "large" || props.size === "profile" ? (
           <KinFittedBlobatar seed={avatar.seed} size={inner} />
         ) : (
           <Blobatar name={avatar.seed} size={inner} />
@@ -69,8 +63,7 @@ export function KinAvatar(props: {
   );
 }
 
-// The face inside an agent's squircle, so its body never touches the frame.
-const AGENT_INSET = 0.84;
+const AGENT_INSET = 1;
 
 /**
  * A group is a muted circle holding a few of its members' own still pictures (`kinGroupCluster`),
