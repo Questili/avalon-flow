@@ -9204,6 +9204,7 @@
   "36a016262325ba57": "acima do limite",
   "be48b7ff36324c6c": "este dispositivo não tem permissão para publicar aqui",
   "23b5b376a88160d0": "um anexo não está mais disponível",
+  "bc1abf9c7084b55c": "that attached item or chat is no longer available. Remove it or edit your message.",
   "d709f5b9ca38b7d9": "Enviando…",
   "95b03400bf1e560d": "Aguardando conexão",
   "1bf895212b86c680": "Ainda não enviado",
@@ -16947,6 +16948,8 @@
   "e6fd0f9910cac98c": "Não se aplica",
   "2b7a186e49f71875": "Pesquisar nesta lista",
   "cc61c0e08d01bcfe": "Todos",
+  "029bf5e37924e3c7": "a private record",
+  "9e9bf1358f3540bb": "a private Space",
   "e82459004a28f1e9": [
     [
       "count",

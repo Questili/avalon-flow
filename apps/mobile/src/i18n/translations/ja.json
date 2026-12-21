@@ -8724,6 +8724,7 @@
   "36a016262325ba57": "上限を超えています",
   "be48b7ff36324c6c": "このデバイスはここに投稿できません",
   "23b5b376a88160d0": "添付ファイルが利用できなくなりました",
+  "bc1abf9c7084b55c": "that attached item or chat is no longer available. Remove it or edit your message.",
   "d709f5b9ca38b7d9": "送信しています…",
   "95b03400bf1e560d": "接続を待っています",
   "1bf895212b86c680": "未送信",
@@ -16176,6 +16177,8 @@
   "e6fd0f9910cac98c": "該当なし",
   "2b7a186e49f71875": "このリストを検索",
   "cc61c0e08d01bcfe": "すべて",
+  "029bf5e37924e3c7": "a private record",
+  "9e9bf1358f3540bb": "a private Space",
   "e82459004a28f1e9": [
     [
       "count",
