@@ -4,6 +4,7 @@ source "$(dirname "$0")/lib.sh"
 TITLE="Proof $RUN: check the clinic logo files"
 kv as owner web open tasks >/dev/null
 kv as owner web click --name "New task" >/dev/null
+kv as owner web wait "What needs doing" >/dev/null
 kv as owner web type --name "What needs doing" "$TITLE" >/dev/null
 kv as owner web click --name "Give it to" >/dev/null
 kv as owner web click --name "Zoya Sheikh" --role option >/dev/null
