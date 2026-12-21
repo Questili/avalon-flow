@@ -604,6 +604,7 @@ const runTlc = async (
   model: Model,
   config: string,
   dumpDot: boolean,
+  workers = 1,
 ): Promise<{ verdict: Verdict; dot: string | null; ms: number }> => {
   const jar = await tlcJar();
   const work = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), `kin-model-${model.name}-`));
@@ -627,7 +628,7 @@ const runTlc = async (
         jar,
         "tlc2.TLC",
         "-workers",
-        "1",
+        String(Math.max(1, workers)),
         "-cleanup",
         "-metadir",
         NodePath.join(work, "states"),
@@ -658,15 +659,51 @@ interface RuleResult {
 }
 
 /**
- * Each invariant in one run (TLC names the one that breaks; a broken one is dropped and the rest
- * rerun), then each property alone, since TLC does not say which property a lasso breaks.
+ * Checks all invariants and temporal properties in one state-space exploration when all pass.
+ * Only falls back to dropping broken invariants or isolating individual properties on failure,
+ * since TLC does not name which property a liveness lasso broke.
  */
-const checkRules = async (model: Model, broken: string): Promise<RuleResult[]> => {
+const checkRules = async (model: Model, broken: string, workers = 1): Promise<RuleResult[]> => {
   const { invariants, properties } = configRules(model.config);
   const results: RuleResult[] = [];
   let left = [...invariants];
+  if (broken === "none" && properties.length > 0) {
+    const { verdict, ms } = await runTlc(
+      model,
+      configWith(model.config, [...invariants, ...properties], broken),
+      false,
+      workers,
+    );
+    if (verdict._tag === "pass") {
+      return [...invariants, ...properties].map((rule) => ({ rule, verdict, ms }));
+    }
+    if (verdict._tag === "property") {
+      // TLC checks invariants across the entire reachable graph before running liveness checks.
+      const pass: Verdict = {
+        _tag: "pass",
+        distinct: verdict.distinct,
+        generated: verdict.generated,
+      };
+      for (const rule of invariants) results.push({ rule, verdict: pass, ms });
+      left = [];
+    } else if (
+      verdict._tag === "invariant" &&
+      verdict.rule !== null &&
+      left.includes(verdict.rule)
+    ) {
+      results.push({ rule: verdict.rule, verdict, ms });
+      left = left.filter((rule) => rule !== verdict.rule);
+    } else {
+      return [...invariants, ...properties].map((rule) => ({ rule, verdict, ms }));
+    }
+  }
   while (left.length > 0) {
-    const { verdict, ms } = await runTlc(model, configWith(model.config, left, broken), false);
+    const { verdict, ms } = await runTlc(
+      model,
+      configWith(model.config, left, broken),
+      false,
+      workers,
+    );
     if (verdict._tag === "invariant" && verdict.rule !== null && left.includes(verdict.rule)) {
       results.push({ rule: verdict.rule, verdict, ms });
       left = left.filter((rule) => rule !== verdict.rule);
@@ -675,9 +712,18 @@ const checkRules = async (model: Model, broken: string): Promise<RuleResult[]> =
     for (const rule of left) results.push({ rule, verdict, ms });
     break;
   }
-  for (const rule of properties) {
-    const { verdict, ms } = await runTlc(model, configWith(model.config, [rule], broken), false);
-    results.push({ rule, verdict, ms });
+  if (properties.length > 0) {
+    const perProp = new Array<RuleResult>(properties.length);
+    await runPool(properties, Math.min(workers, properties.length), async (rule, index) => {
+      const { verdict, ms } = await runTlc(
+        model,
+        configWith(model.config, [rule], broken),
+        false,
+        Math.max(1, Math.floor(workers / Math.min(workers, properties.length))),
+      );
+      perProp[index] = { rule, verdict, ms };
+    });
+    results.push(...perProp);
   }
   return results;
 };
@@ -899,7 +945,8 @@ const main = async (args: ReadonlyArray<string>) => {
   console.log(
     `${view.title}${broken === "none" ? "" : `  [broken: ${broken}]`}${bound === undefined ? "" : `  [bound: ${bound}]`}\n`,
   );
-  const results = await checkRules(model, broken);
+  const workers = Math.min(4, resolveConcurrency(args));
+  const results = await checkRules(model, broken, workers);
   for (const result of results) for (const line of say(view, result)) console.log(line);
   const failed = results.filter((one) => one.verdict._tag !== "pass");
 

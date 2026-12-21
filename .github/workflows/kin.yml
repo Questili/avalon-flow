@@ -30,7 +30,11 @@ jobs:
     name: Kin checks
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 15
+    outputs:
+      models: ${{ steps.models.outputs.models_json }}
+      tlc_version: ${{ steps.models.outputs.tlc_version }}
+      tlc_sha256: ${{ steps.models.outputs.tlc_sha256 }}
     steps:
       # Full history without historical blobs: the checks read merge bases and recent PR diffs on demand.
       - name: Checkout
@@ -79,7 +83,8 @@ jobs:
             const files = ChildProcess.execFileSync("git", ["diff", "--name-only", "--no-renames", process.env.BASE], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }).split("\n").filter(Boolean);
             for (const name of modelsToReconfirm(files))
               console.error(`::notice::kin model ${name}: covered code changed, the model did not; re-confirm it against the change (verification/kin/${name}/README.md)`);
-            console.log(`models=${modelsFor(files).join(" ")}`);
+            const selected = modelsFor(files);
+            console.log(`models_json=${JSON.stringify(selected)}`);
             console.log(`tlc_version=${TLC_VERSION}`);
             console.log(`tlc_sha256=${TLC_SHA256}`);
           JS
@@ -89,25 +94,39 @@ jobs:
           fi
           printf '%s\n' "$info" >> "$GITHUB_OUTPUT"
 
+  kin-models:
+    name: Kin model (${{ matrix.model }})
+    needs: kin
+    if: github.event_name != 'schedule' && needs.kin.outputs.models != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJson(needs.kin.outputs.models) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install: "false"
+
       - name: Setup Java
-        if: steps.models.outputs.models != ''
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: 21
 
       - name: Cache TLC
-        if: steps.models.outputs.models != ''
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/kin-model
-          key: kin-tlc-${{ steps.models.outputs.tlc_version }}-${{ steps.models.outputs.tlc_sha256 }}
+          key: kin-tlc-${{ needs.kin.outputs.tlc_version }}-${{ needs.kin.outputs.tlc_sha256 }}
 
-      - name: Kin models
-        if: steps.models.outputs.models != ''
-        env:
-          MODELS: ${{ steps.models.outputs.models }}
-        run: printf '%s\n' "$MODELS" | xargs -r -n 1 -P 2 node scripts/kin-model.ts
+      - name: Check Kin model
+        run: node scripts/kin-model.ts "${{ matrix.model }}"
 
   # Every TLA-ts model on every change: pure Node, no Java, a few minutes of CPU spread over the
   # runner's cores. A model imports pure helpers from client-runtime, so only that package installs.

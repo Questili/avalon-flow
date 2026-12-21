@@ -24,7 +24,7 @@ import {
 } from "./actionEffects.ts";
 import { actionNumberPreview } from "../gendocs/numbering.ts";
 import { byKey } from "../work/recordRows.ts";
-import { checkFields, RegisterActionKey, verifyRefs } from "../work/registers.ts";
+import { checkFields, numberingOf, RegisterActionKey, verifyRefs } from "../work/registers.ts";
 import { teamGuard, type KinViewer } from "../work/teamView.ts";
 import { resolveCustomRegister } from "./customRegisterSource.ts";
 import { entryPatch } from "./entryPatch.ts";
@@ -138,6 +138,7 @@ const prepare = Effect.fn("KinSpaces.prepareAction")(function* (
     rev,
   }).pipe(Effect.mapError(() => refused));
   if (viewer._tag === "people") {
+    if (action.issueNumber && numberingOf(def)) return yield* refused;
     const record = yield* byKey(orgId, key);
     if (!record || record.registerId !== def.id || record.rev !== rev) return yield* conflict;
     yield* teamGuard(orgId, person.personId, { row: record, changes: true, input: patch }).pipe(

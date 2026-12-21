@@ -805,34 +805,6 @@ export const kinBranchChecks = Effect.fn("kinBranchChecks")(function* (
   problems.push(...people.problems);
 
   if (changed.length > 0) {
-    const merges = yield* gitLines(root, [
-      "log",
-      "--first-parent",
-      "--merges",
-      `--since=${days}.days.ago`,
-      "--format=%H %s",
-      survivalRef,
-    ]);
-    const merged: Array<Merged> = [];
-    // Filtered here, not by a pathspec: an upstream sync changes more paths than a command line holds.
-    const changedFiles = new Set(changed);
-    for (const line of merges) {
-      const [sha, ...subject] = line.split(" ");
-      const pr = /#(\d+)/.exec(subject.join(" "))?.[1];
-      if (sha === undefined || pr === undefined) continue;
-      const diff = (yield* git(root, ["diff", "-U0", `${sha}^1`, sha])).toString();
-      merged.push({
-        pr: Number(pr),
-        files: new Map([...addedLines(diff)].filter(([file]) => changedFiles.has(file))),
-      });
-    }
-    const files = new Set(merged.flatMap((one) => [...one.files.keys()]));
-    const tipText = new Map<string, string | undefined>();
-    const headText = new Map<string, string | undefined>();
-    for (const file of files) {
-      tipText.set(file, Option.getOrUndefined(yield* show(survivalRef, file)));
-      headText.set(file, Option.getOrUndefined(yield* onDisk(file)));
-    }
     const commitBodies = (yield* git(root, [
       "log",
       "--reverse",
@@ -843,14 +815,81 @@ export const kinBranchChecks = Effect.fn("kinBranchChecks")(function* (
       .split("\0")
       .filter((body) => body.length > 0);
     const messages = commitBodies.join("\n");
+    const superseded = supersededIn(messages);
     const supersededPaths = supersededPathsIn(commitBodies);
     problems.push(...supersededPaths.problems);
+
+    // Filter to changed files not already excused by Supersedes-path, then pass them as chunked
+    // literal pathspecs so git skips unrelated merges at the tree level (avoiding promisor blob
+    // downloads for hundreds of untouched PRs on blobless CI checkouts) without hitting ARG_MAX.
+    const activeChanged = changed.filter((file) => !pathSuperseded(file, supersededPaths.paths));
+    const mergedBySha = new Map<
+      string,
+      { readonly pr: number; readonly files: Map<string, Set<string>> }
+    >();
+    const PATHSPEC_CHUNK = 200;
+    for (let i = 0; i < activeChanged.length; i += PATHSPEC_CHUNK) {
+      const chunk = activeChanged.slice(i, i + PATHSPEC_CHUNK);
+      const chunkSet = new Set(chunk);
+      const raw = (yield* git(root, [
+        "--literal-pathspecs",
+        "log",
+        "--first-parent",
+        "--merges",
+        `--since=${days}.days.ago`,
+        "-m",
+        "--first-parent",
+        "--no-renames",
+        "-p",
+        "-U0",
+        "--format=%x1e%H%x1f%s%x1f",
+        survivalRef,
+        "--",
+        ...chunk,
+      ])).toString();
+      for (const record of raw.split("\x1e").slice(1)) {
+        const firstSep = record.indexOf("\x1f");
+        const secondSep = record.indexOf("\x1f", firstSep + 1);
+        if (firstSep === -1 || secondSep === -1) continue;
+        const sha = record.slice(0, firstSep).trim();
+        const subject = record.slice(firstSep + 1, secondSep);
+        const prMatch = /#(\d+)/.exec(subject)?.[1];
+        if (!sha || prMatch === undefined) continue;
+        const pr = Number(prMatch);
+        if (superseded.has(pr)) continue;
+        const diff = record.slice(secondSep + 1);
+        const parsed = addedLines(diff);
+        if (parsed.size === 0) continue;
+        let entry = mergedBySha.get(sha);
+        for (const [file, added] of parsed) {
+          if (!chunkSet.has(file)) continue;
+          if (entry === undefined) {
+            entry = { pr, files: new Map() };
+            mergedBySha.set(sha, entry);
+          }
+          entry.files.set(file, added);
+        }
+      }
+    }
+    const merged: Array<Merged> = [...mergedBySha.values()];
+    const files = [...new Set(merged.flatMap((one) => [...one.files.keys()]))];
+    const tipText = new Map<string, string | undefined>();
+    const headText = new Map<string, string | undefined>();
+    yield* Effect.forEach(
+      files,
+      (file) =>
+        Effect.gen(function* () {
+          tipText.set(file, Option.getOrUndefined(yield* show(survivalRef, file)));
+          headText.set(file, Option.getOrUndefined(yield* onDisk(file)));
+        }),
+      { concurrency: 8 },
+    );
     problems.push(
       ...checkSurvival({
         merged,
         tip: (file) => tipText.get(file),
         head: (file) => headText.get(file),
-        superseded: supersededIn(messages),
+        superseded,
         supersededPaths: supersededPaths.paths,
       }),
     );
