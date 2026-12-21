@@ -1,0 +1,173 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Sources the real host health script in bash against a throwaway home.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { describe, expect, it } from "vite-plus/test";
+
+const HEALTH_SCRIPT = NodePath.resolve(import.meta.dirname, "health.sh");
+const SHA = "a".repeat(40);
+
+const BASE_HARNESS = String.raw`
+set -u
+mkdir -p "$HOME/.t3/userdata" "$HOME/kin-builds" "$HOME/proc/123"
+dir="$HOME/kin-builds/${SHA}"
+mkdir -p "$dir/apps/server/dist" "$dir/apps/server/src/persistence/Migrations" \
+  "$dir/apps/server/src/kin/persistence/migrations" "$dir/ops/kin/host"
+touch "$dir/apps/server/dist/bin.mjs" "$dir/apps/server/src/persistence/Migrations/080_Last.ts" \
+  "$dir/apps/server/src/kin/persistence/migrations/K148_Last.ts"
+echo FENCE_VERSION=5 >"$dir/ops/kin/host/fence-version"
+ln -s "$dir" "$HOME/kin-current"
+printf 'KIN_BUILD_COMMIT=${SHA}\0' >"$HOME/proc/123/environ"
+
+DB="$HOME/.t3/userdata/statev2.sqlite"
+sqlite3 "$DB" "
+  CREATE TABLE effect_sql_migrations (migration_id INTEGER, name TEXT);
+  CREATE TABLE kin_sql_migrations (migration_id INTEGER, name TEXT);
+  INSERT INTO effect_sql_migrations VALUES (80, 'Last');
+  INSERT INTO kin_sql_migrations VALUES (27, 'Auth'), (148, 'Last');
+  CREATE TABLE auth_sessions (session_id TEXT PRIMARY KEY, subject TEXT, scopes TEXT, revoked_at TEXT, expires_at TEXT);
+  CREATE TABLE kin_auth_paired_sessions (session_id TEXT PRIMARY KEY);
+"
+
+source "$HEALTH_SCRIPT" || exit 1
+id() { if [ "$1" = -un ]; then echo kin; else command id "$@"; fi; }
+PROC_DIR="$HOME/proc"
+FENCE_MARKER="$HOME/version"
+printf 'FENCE_VERSION=5\nFENCE_MCP_PORT=3773\n' >"$FENCE_MARKER"
+systemctl() {
+  case "$*" in
+    *"-P ActiveState kin-server"*) echo active ;;
+    *"-P MainPID kin-server"*) echo 123 ;;
+    *"-P NRestarts"*) echo 0 ;;
+    *"is-enabled --quiet kin-server"*) return 0 ;;
+    *"is-enabled --quiet kin-backup.timer"*) return 0 ;;
+  esac
+}
+curl() { return 0; }
+disk_of() { echo "/ 2147483648"; }
+date() { case "$1" in +%s%3N) echo 1800000000000 ;; +%s) echo 1800000000 ;; esac; }
+SIGNED=1
+timeout() {
+  if [ "$2" = codex ]; then return "$SIGNED"; fi
+  echo '{"loggedIn":false}'
+}
+pair_owner() {
+  sqlite3 "$DB" "
+    INSERT INTO auth_sessions VALUES (
+      'owner-1', 'owner',
+      '[\"orchestration:read\",\"orchestration:operate\",\"settings:write\",\"providers:manage\",\"environment:maintain\",\"preview:operate\",\"diagnostics:read\",\"terminal:read\",\"terminal:operate\",\"source-control:write\",\"filesystem:read\",\"filesystem:write\",\"relay:read\",\"access:read\",\"access:write\",\"relay:write\"]',
+      NULL, '2099-01-01T00:00:00Z'
+    );
+    INSERT INTO kin_auth_paired_sessions VALUES ('owner-1');
+  "
+}
+`;
+
+function runHealth(program: string) {
+  const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-health-"));
+  try {
+    const result = NodeChildProcess.spawnSync("bash", ["-c", `${BASE_HARNESS}\n${program}`], {
+      encoding: "utf8",
+      env: { ...process.env, HOME: home, HEALTH_SCRIPT, LC_ALL: "C" },
+    });
+    return {
+      out: result.stdout.trim() === "" ? [] : result.stdout.trim().split("\n"),
+      said: result.stderr,
+    };
+  } finally {
+    NodeFS.rmSync(home, { recursive: true, force: true });
+  }
+}
+
+describe("kin health.sh flags and bootstrap readiness", () => {
+  it("parses --bootstrap and --json in either order and rejects unknown flags with exit 2", () => {
+    const { out, said } = runHealth(`
+(health_main --bootstrap --json); echo "status $?"
+(health_main --json --bootstrap); echo "status $?"
+(health_main --unknown); echo "status $?"
+(health_main --json --bogus); echo "status $?"`);
+
+    expect(JSON.parse(out[0]!).readiness).toMatchObject({ ok: true, value: "ready_to_pair" });
+    expect(out[1]).toBe("status 0");
+    expect(JSON.parse(out[2]!).readiness).toMatchObject({ ok: true, value: "ready_to_pair" });
+    expect(out[3]).toBe("status 0");
+    expect(out[4]).toBe("status 2");
+    expect(out[5]).toBe("status 2");
+    expect(said).toContain("Usage: health.sh [--bootstrap] [--json]");
+  });
+
+  it("reports updated phone AI accounts path and tolerates unset backup.env only under --bootstrap", () => {
+    const { out, said } = runHealth(`
+pair_owner
+# Paired, not signed in, backups unset
+(health_main --json --bootstrap); echo "status $?"
+# Paired, signed in, backups unset (install.sh rerun case)
+SIGNED=0
+(health_main --bootstrap --json); echo "status $?"
+(health_main --json); echo "status $?"
+# Backups configured and good -> operational in both modes
+mkdir -p "$(dirname "$BACKUP_ENV")" && echo 'KIN_BACKUP_DEST=/backup' >"$BACKUP_ENV"
+echo '{"ok":true,"lastGoodAt":1799996400000}' >"$BACKUP_STATUS"
+(health_main --bootstrap --json); echo "status $?"
+(health_main --json); echo "status $?"
+# Sandbox mismatch fails in both bootstrap and normal modes
+echo FENCE_VERSION=4 >"$FENCE_MARKER"
+(health_main --bootstrap --json); echo "status $?"
+(health_main --json); echo "status $?"`);
+
+    const needsSignIn = JSON.parse(out[0]!);
+    expect(needsSignIn.account.detail, said).toContain(
+      "(phone: Settings → Team & agents → AI accounts)",
+    );
+    expect(needsSignIn.readiness, said).toMatchObject({
+      ok: true,
+      value: "owner_setup_required",
+    });
+    expect(needsSignIn.readiness.detail).toContain(
+      "(phone: Settings → Team & agents → AI accounts)",
+    );
+    expect(needsSignIn.account.detail).not.toContain("Agents & automation");
+    expect(out[1]).toBe("status 0");
+
+    const bootstrapBackupsPending = JSON.parse(out[2]!);
+    expect(bootstrapBackupsPending.backup).toMatchObject({ ok: false, value: "off" });
+    expect(bootstrapBackupsPending.readiness).toEqual({
+      ok: true,
+      detail:
+        "backups_pending: configure nightly backups in ~/.config/kin/backup.env before team use",
+      value: "backups_pending",
+    });
+    expect(out[3]).toBe("status 0");
+
+    const normalBackupsMissing = JSON.parse(out[4]!);
+    expect(normalBackupsMissing.readiness).toMatchObject({ ok: false, value: "unhealthy" });
+    expect(out[5]).toBe("status 1");
+
+    const bootstrapOperational = JSON.parse(out[6]!);
+    expect(bootstrapOperational.readiness).toEqual({
+      ok: true,
+      detail: "operational",
+      value: "operational",
+    });
+    expect(out[7]).toBe("status 0");
+
+    const normalOperational = JSON.parse(out[8]!);
+    expect(normalOperational.readiness).toEqual({
+      ok: true,
+      detail: "operational",
+      value: "operational",
+    });
+    expect(out[9]).toBe("status 0");
+
+    const bootstrapSandboxFail = JSON.parse(out[10]!);
+    expect(bootstrapSandboxFail.sandbox.ok).toBe(false);
+    expect(bootstrapSandboxFail.readiness).toMatchObject({ ok: false, value: "unhealthy" });
+    expect(out[11]).toBe("status 1");
+
+    const normalSandboxFail = JSON.parse(out[12]!);
+    expect(normalSandboxFail.sandbox.ok).toBe(false);
+    expect(normalSandboxFail.readiness).toMatchObject({ ok: false, value: "unhealthy" });
+    expect(out[13]).toBe("status 1");
+  });
+});

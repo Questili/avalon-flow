@@ -108,10 +108,7 @@ export const ownerLevelUndoAgentChange = Effect.fn("KinAgentChanges.undo")(
     const records = yield* KinRecords;
     const made = linkOf({ ...row, fields: parseChanges(row.fieldsJson) });
     if (made !== undefined) {
-      if (yield* records.unlink(input.orgId, writer, row.recordId, made)) {
-        if (row.wakeupId !== null) yield* rereadReplies(input.orgId, row.wakeupId);
-        return;
-      }
+      if (yield* records.unlink(input.orgId, writer, row.recordId, made)) return row.wakeupId;
       return yield* new KinChatError({
         reason: "invalid_state",
         message: `That link on ${row.key} is already gone.`,
@@ -125,8 +122,8 @@ export const ownerLevelUndoAgentChange = Effect.fn("KinAgentChanges.undo")(
         message: `Avalon Flow can't put this change to ${row.key} back on its own. Open it to change it yourself.`,
       });
     const questionId = takenBy(fields);
-    if (questionId !== undefined)
-      return yield* undoTaken(
+    if (questionId !== undefined) {
+      yield* undoTaken(
         {
           orgId: input.orgId,
           questionId,
@@ -142,6 +139,8 @@ export const ownerLevelUndoAgentChange = Effect.fn("KinAgentChanges.undo")(
           chat: Option.getOrUndefined(yield* Effect.serviceOption(KinChatService)),
         },
       );
+      return null;
+    }
     const before = yield* records.get(input.orgId, row.key);
     // Only this verified inverse, never an ordinary edit, may undo a one-way move.
     yield* records.update(input.orgId, { ...writer, reversal: true }, row.key, patch);
@@ -150,9 +149,13 @@ export const ownerLevelUndoAgentChange = Effect.fn("KinAgentChanges.undo")(
       before,
       yield* records.get(input.orgId, row.key),
     );
-    if (row.wakeupId !== null) yield* rereadReplies(input.orgId, row.wakeupId);
+    return row.wakeupId;
   },
-  (effect) =>
-    // No child may be filed between checking the creation and closing it.
-    Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(effect)),
+  (effect, input) =>
+    // No child may be filed between checking the creation and closing it; publish receipts after commit.
+    Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(effect)).pipe(
+      Effect.flatMap((wakeupId) =>
+        wakeupId === null ? Effect.void : rereadReplies(input.orgId, wakeupId),
+      ),
+    ),
 );

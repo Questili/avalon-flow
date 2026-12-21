@@ -1585,21 +1585,34 @@ const isOnWroteAt = (lines: ReadonlyArray<string>, start: number): boolean => {
 const PASTED_MAIL = outsideSource("pasted-mail", [{ k: "mail" }]);
 const PASTED_CHAT = outsideSource("pasted-chat", [{ k: "pasted-chat" }]);
 
-// A dated export names both the time and speaker. Time-only headers need a second
-// speaker line: a single [10:30] can just be someone's note.
+// Bracketed dated exports, Telegram/Teams headers, Slack name+time pairs and explicit dividers
+// taint immediately. Time-only and unbracketed `date time - speaker:` lines need a second speaker
+// line so a single dated reminder or note stays in typed text.
 const CHAT_DIVIDER =
   /^(?:[-–—]{2,}\s*)?(?:forwarded|copied) from [\p{L}\p{N}#@][\p{L}\p{N}._&@#-]{0,60}(?: [\p{L}\p{N}._&@#-]{1,60}){0,2}[:：]?(?:\s+[-–—]{2,})?$/iu;
-const CHAT_DATE = /\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4},?\s+/.source;
-const CHAT_TIME = /\d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]m)?/.source;
+const CHAT_FULL_DATE = /\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4}/.source;
+const CHAT_SHORT_DATE = /\d{1,2}[/.-]\d{1,2}/.source;
+const CHAT_REL_DAY = /(?:today|yesterday)/.source;
+const CHAT_DATE = String.raw`${CHAT_FULL_DATE},?\s+`;
+const TEAMS_DATE = String.raw`(?:${CHAT_FULL_DATE}|${CHAT_SHORT_DATE}|${CHAT_REL_DAY}),?\s+`;
+const CHAT_TIME = /\d{1,2}:\d{2}(?::\d{2})?(?: ?(?:[ap]m|[ap]\. ?m\.))?(?![A-Za-z0-9])/.source;
 const SPEAKER = /[^\s:[\]][^:[\]]{0,99}/.source;
+const CHAT_NAME =
+  /[\p{L}\p{N}@+][\p{L}\p{N}._'’()&+,-]{0,40}(?:[ \t]+[\p{L}\p{N}._'’()&+,-]{1,40}){0,5}/u.source;
 const DATED_CHAT = new RegExp(
-  String.raw`^(?:\[${CHAT_DATE}${CHAT_TIME}\]|${CHAT_DATE}${CHAT_TIME}\s+[-–])\s+${SPEAKER}:`,
-  "i",
+  String.raw`^(?:\[${TEAMS_DATE}${CHAT_TIME}\]\s+(?:${SPEAKER}:|${CHAT_NAME}$)|${SPEAKER},\s+\[${CHAT_DATE}${CHAT_TIME}\](?:\s*:)?$)`,
+  "iu",
 );
 const TIMED_CHAT = new RegExp(
-  String.raw`^(?:\[${CHAT_TIME}\]\s+${SPEAKER}:|${SPEAKER}\s+\[${CHAT_TIME}\](?:\s*:|$))`,
+  String.raw`^(?:${CHAT_DATE}${CHAT_TIME}\s+[-–]\s+${SPEAKER}:|\[${CHAT_TIME}\]\s+${SPEAKER}:|${SPEAKER}\s+\[${CHAT_TIME}\](?:\s*:|$))`,
   "i",
 );
+const SLACK_SPEAKER = new RegExp(String.raw`^${CHAT_NAME}$`, "u");
+const SLACK_TIME_LINE = new RegExp(String.raw`^(?:${CHAT_REL_DAY}\s+at\s+)?${CHAT_TIME}$`, "i");
+const normalizeChatLine = (line: string) =>
+  unwrapHeaderLine(line)
+    .replace(/\p{Bidi_Control}/gu, "")
+    .replace(/[\u00a0\u202f]/g, " ");
 
 const pastedPart = (lines: ReadonlyArray<string>) => {
   const startsMailHeaders = mailHeaderBlockStarts(lines);
@@ -1633,9 +1646,17 @@ const pastedPart = (lines: ReadonlyArray<string>) => {
     ) {
       return { start: i, stamp: PASTED_MAIL };
     }
-    const chat = stripped.replace(/\p{Bidi_Control}/gu, "");
+    const chat = stripped.replace(/\p{Bidi_Control}/gu, "").replace(/[\u00a0\u202f]/g, " ");
     if (CHAT_DIVIDER.test(chat) && i + 1 < lines.length) return { start: i, stamp: PASTED_CHAT };
     if (DATED_CHAT.test(chat)) return { start: timed ?? i, stamp: PASTED_CHAT };
+    if (
+      chat.length <= 64 &&
+      i + 2 < lines.length &&
+      SLACK_SPEAKER.test(chat) &&
+      SLACK_TIME_LINE.test(normalizeChatLine(lines[i + 1]!))
+    ) {
+      return { start: timed ?? i, stamp: PASTED_CHAT };
+    }
     if (TIMED_CHAT.test(chat)) {
       if (timed !== undefined) return { start: timed, stamp: PASTED_CHAT };
       timed = i;

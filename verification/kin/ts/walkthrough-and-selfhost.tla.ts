@@ -103,30 +103,66 @@ export const OfflineContextSendSafe = () =>
   (delivery !== "sent" || writes === 1) &&
   (delivery !== "recoverable" || (attached && writes === 0));
 
-// Host bootstrap persists independently of a particular viewer signing out.
-// Sandbox checks may lapse without rolling back pairing or setup.
-type Readiness = "ready_to_pair" | "owner_setup_required" | "operational";
+// Host readiness matches ops/kin/host/health.sh (both normal and --bootstrap).
+// Pairing and AI sign-in persist independently of a viewer signing out or a sandbox/backup lapse.
+type Sandbox = "absent" | "verified" | "failed";
+type Backups = "unset" | "ok" | "failed";
+type Readiness =
+  | "unhealthy"
+  | "ready_to_pair"
+  | "owner_setup_required"
+  | "backups_pending"
+  | "operational";
 let paired = false;
-let setup = false;
-let reported: Readiness = "ready_to_pair";
-let sandboxPresent = false;
-let verified = false;
+let signedIn = false;
+let sandbox: Sandbox = "absent";
+let backups: Backups = "unset";
 export function PairOwner() {
   if (paired) return;
   paired = true;
-  reported = "owner_setup_required";
 }
-export function CompleteSetup() {
-  if (!paired) return;
-  setup = true;
-  reported = "operational";
+export function CompleteSignIn() {
+  if (!paired || signedIn) return;
+  signedIn = true;
 }
-export function ProbeSandbox(present: boolean, passed: boolean) {
-  sandboxPresent = present;
-  verified = present && passed;
+export function ProbeSandbox(next: Sandbox) {
+  sandbox = next;
 }
-export const HostReadinessMonotonicAndDistinct = () =>
-  (reported === "ready_to_pair") === !paired &&
-  (reported === "owner_setup_required") === (paired && !setup) &&
-  (reported === "operational") === (paired && setup) &&
-  (!verified || sandboxPresent);
+export function ProbeBackups(next: Backups) {
+  backups = next;
+}
+const hostFailed = () => sandbox === "failed" || backups === "failed";
+const readinessFor = (bootstrap: boolean): Readiness => {
+  if (hostFailed()) return "unhealthy";
+  if (!paired) return "ready_to_pair";
+  if (!signedIn) return "owner_setup_required";
+  if (backups === "unset") return bootstrap ? "backups_pending" : "unhealthy";
+  return "operational";
+};
+const exitZeroFor = (bootstrap: boolean) =>
+  !hostFailed() && (bootstrap || (signedIn && backups === "ok"));
+export const HostReadinessMatchesHealthScript = () => {
+  const normal = readinessFor(false);
+  const bootstrap = readinessFor(true);
+  return (
+    (!hostFailed() ||
+      (normal === "unhealthy" &&
+        bootstrap === "unhealthy" &&
+        !exitZeroFor(false) &&
+        !exitZeroFor(true))) &&
+    (hostFailed() ||
+      !paired ||
+      !signedIn ||
+      backups !== "unset" ||
+      (normal === "unhealthy" &&
+        !exitZeroFor(false) &&
+        bootstrap === "backups_pending" &&
+        exitZeroFor(true))) &&
+    (normal === "operational") === (!hostFailed() && paired && signedIn && backups === "ok") &&
+    (bootstrap === "operational") === (normal === "operational") &&
+    (normal === "ready_to_pair") === (!hostFailed() && !paired) &&
+    (normal === "owner_setup_required") === (!hostFailed() && paired && !signedIn) &&
+    (!exitZeroFor(false) || (!hostFailed() && signedIn && backups === "ok")) &&
+    exitZeroFor(true) === !hostFailed()
+  );
+};

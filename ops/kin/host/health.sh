@@ -61,9 +61,14 @@ health_main() {
   set -uo pipefail
   local json=no separator='{' failed=0 url sha want got version good age newest file modified free
   local bootstrap=no pending=0 paired signed_in=no
-  if [ "${1:-}" = --bootstrap ]; then bootstrap=yes; shift; fi
-  if [ "${1:-}" = --json ]; then json=yes; shift; fi
-  [ "$#" -eq 0 ] || { echo "Usage: health.sh [--bootstrap] [--json]" >&2; return 2; }
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --bootstrap) bootstrap=yes ;;
+      --json) json=yes ;;
+      *) echo "Usage: health.sh [--bootstrap] [--json]" >&2; return 2 ;;
+    esac
+    shift
+  done
   [ "$(id -un)" = kin ] || { echo "Run health.sh as kin." >&2; return 2; }
   export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
   user_bus
@@ -155,7 +160,7 @@ health_main() {
     signed_in=yes
     report account true "signed in"
   else
-    report account false "owner: sign in under Settings → This computer → AI accounts (phone: Settings → Agents & automation → Providers)" "" setup
+    report account false "owner: sign in under Settings → This computer → AI accounts (phone: Settings → Team & agents → AI accounts)" "" setup
   fi
   if [ "$failed" = 1 ]; then
     report readiness false "unhealthy: resolve the failed host checks" unhealthy
@@ -171,9 +176,13 @@ health_main() {
   elif [ "$paired" = 0 ]; then
     report readiness true "ready_to_pair: as kin run ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs pair and give the link privately to the owner" ready_to_pair
   elif [ "$signed_in" = no ]; then
-    report readiness true "owner_setup_required: sign in under Settings → This computer → AI accounts (phone: Settings → Agents & automation → Providers)" owner_setup_required
+    report readiness true "owner_setup_required: sign in under Settings → This computer → AI accounts (phone: Settings → Team & agents → AI accounts)" owner_setup_required
   elif [ "$pending" = 1 ]; then
-    report readiness false "unhealthy: configure nightly backups before team use" unhealthy
+    if [ "$bootstrap" = yes ]; then
+      report readiness true "backups_pending: configure nightly backups in ~/.config/kin/backup.env before team use" backups_pending
+    else
+      report readiness false "unhealthy: configure nightly backups before team use" unhealthy
+    fi
   else
     report readiness true "operational" operational
   fi

@@ -30,10 +30,11 @@ export const TOO_OLD =
   "This app is too old for this company's Avalon Flow. Update this app, then open it again.";
 
 /**
- * The phone level this host needs whatever `KIN_MIN_PHONE_LEVEL` says: 3 draws a send card wider
- * than a level-2 build can read. A phone build carrying it ships before a host with it.
+ * The phone level this host needs whatever `KIN_MIN_PHONE_LEVEL` says: 4 decodes `record` and
+ * `space` refs on `KinMessage.refs` that level-3 builds fail to decode. A phone build carrying it
+ * ships before a host with it.
  */
-export const KIN_REQUIRED_PHONE_LEVEL = 3;
+export const KIN_REQUIRED_PHONE_LEVEL = 4;
 
 /** The host's release configuration, read once at start. Nothing in Kin writes it. */
 export interface KinAppRequirementSettings {
