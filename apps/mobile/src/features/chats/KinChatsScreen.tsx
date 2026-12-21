@@ -808,7 +808,7 @@ function KinChatsFoldedList(props: {
         renderItem={({ item, index }) => {
           if (item.type === "section")
             return (
-              <View className="flex-row items-center justify-between gap-2 px-5 pb-1 pt-3">
+              <View className="flex-row items-center justify-between gap-2 px-5 pb-0.5 pt-2">
                 <Text textRole="caption" className="font-t3-medium text-foreground-muted">
                   {item.title}
                 </Text>
@@ -816,19 +816,20 @@ function KinChatsFoldedList(props: {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={m(KIN_CHATS_SECTIONS.quickDropLabel)}
-                    hitSlop={8}
                     onPress={onQuickDrop}
-                    className="min-h-8 flex-row items-center gap-1 rounded-full bg-surface-subtle px-2.5 py-1 active:opacity-60"
+                    className="min-h-11 justify-center px-1 active:opacity-60"
                   >
-                    <SymbolView
-                      name="tray.and.arrow.down"
-                      size={12}
-                      tintColorClassName="accent-icon-muted"
-                      type="monochrome"
-                    />
-                    <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-                      {m(KIN_CHATS_SECTIONS.quickDrop)}
-                    </Text>
+                    <View className="flex-row items-center gap-1 rounded-full bg-surface-subtle px-2.5 py-1">
+                      <SymbolView
+                        name="tray.and.arrow.down"
+                        size={12}
+                        tintColorClassName="accent-icon-muted"
+                        type="monochrome"
+                      />
+                      <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+                        {m(KIN_CHATS_SECTIONS.quickDrop)}
+                      </Text>
+                    </View>
                   </Pressable>
                 ) : null}
               </View>
