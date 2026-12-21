@@ -4,6 +4,7 @@ import {
   KIN_DOC_CARD,
   KIN_HOST_TROUBLE_CARD,
   KIN_MAIL_RULE_CARD_TYPE,
+  KinMailRuleCardState,
   KIN_MEMORY_CHANGES_CARD,
   KIN_MONEY_IN_CHECK_CARD,
   KIN_STATEMENT_PASSWORD_CARD,
@@ -23,26 +24,39 @@ import {
   type KinOrgId,
   type KinPersonId,
   type KinRoutineSection,
+  type KinStatementReviewCard,
   type KinWidget,
   kinWhenFormat,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { mSource, msg, type M } from "gt-i18n";
+import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 import { kinHeldLine } from "./kinAgentRetire.ts";
 import { kinBillBatchCardView, type KinBillBatchCardView } from "./kinBills.ts";
 import { kinChartCardView, type KinChartView } from "./kinChart.ts";
 import { kinDocCardView, type KinDocCardView } from "./kinDocs.ts";
-import { kinHostTroubleCardView } from "./kinHostCare.ts";
+import {
+  KIN_HOST_COPY,
+  kinHostTroubleCardView,
+  type KinHostTroubleCardView,
+} from "./kinHostCare.ts";
 import { kinLinkLabel, kinSafeWebUrl } from "./kinLinks.ts";
 import { kinMailRuleCardView } from "./kinMailRules.ts";
 import { kinMoneyInCheckView, type KinMoneyInCheckView } from "./kinMoneyInCheck.ts";
 import { kinSentences } from "./kinScreenState.ts";
 import { scheduledText } from "./scheduledText.ts";
 import { kinZoneLabel } from "./kinTimeZone.ts";
-import { kinChoiceCardView, type KinChoiceCardView } from "./kinChoicePresentation.ts";
-import { kinCountryCardView, type KinCountryCardView } from "./kinCompanyProfile.ts";
+import {
+  kinChoiceCardView,
+  type KinChoiceCardView,
+  type KinReviewStatusTone,
+} from "./kinChoicePresentation.ts";
+import {
+  KIN_COUNTRY_ASK,
+  kinCountryCardView,
+  type KinCountryCardView,
+} from "./kinCompanyProfile.ts";
 import {
   formatKinDeferralTime,
   KIN_DEFERRAL_ACTIONS,
@@ -806,3 +820,235 @@ export const KIN_CARD_COPY = {
   visualAllowAll: "Allow for every visual",
   pictureFailed: "The picture couldn't load. Open the chat to see the file.",
 } as const;
+
+// Settled cards: one receipt line each, in one grammar on web and the phone.
+
+/** How a settled card reads: done, turned down, failed, or quietly gone (replaced, lapsed). */
+export type KinCardReceiptTone = "done" | "declined" | "failed" | "muted";
+
+/** A settled card folded to one line: what became of it, and what it was. */
+export interface KinCardReceipt {
+  readonly tone: KinCardReceiptTone;
+  readonly status: string;
+  readonly summary: string | null;
+}
+
+export const KIN_CARD_RECEIPT_COPY = {
+  turnedOn: msg({ context: "a mail rule a card proposed is now on" })`Turned on`,
+  removed: msg({ context: "a mail rule that was on has been removed" })`Removed`,
+  notTurnedOn: msg({ context: "a proposed mail rule someone said no to" })`Not turned on`,
+  replaced: msg({ context: "a card a newer one took the place of" })`Replaced`,
+  expired: msg({ context: "a card nobody answered in time" })`Expired`,
+  closed: msg({ context: "a card that closed without an answer" })`Closed`,
+  recorded: msg({ context: "a bank statement's rows were recorded" })`Recorded`,
+  billsDone: msg({ context: "every bill in a batch is read and kept" })`Bills done`,
+  newerCheck: msg({ context: "a money-in check a newer check replaced" })`Newer check below`,
+  countrySet: msg({ context: "the company's country was chosen" })`Country set`,
+  memoryUpdated: msg("Memory updated"),
+  memoryChanges: (count: number) =>
+    msg`${plural({ count }, { one: part`${{ count }} change`, other: part`${{ count }} changes` })}`,
+  undone: msg({ context: "a change that was taken back" })`Undone`,
+  changedSince: msg({ context: "a memory note changed again after this card" })`Changed since`,
+  undo: msg({ context: "verb, takes a change back" })`Undo`,
+  undoItem: (line: string) => msg`Undo: ${{ line }}`,
+} as const;
+
+/** A review card's settled line, as a receipt tone: a warning on its answer reads as failed. */
+export function kinReviewReceiptTone(
+  tone: KinReviewStatusTone,
+  warned: boolean,
+): KinCardReceiptTone {
+  if (warned || tone === "failed") return "failed";
+  return tone === "done" || tone === "declined" ? tone : "muted";
+}
+
+// The first word a settled deferral, reminder or schedule says (`CLOSED_WORD` and the closed lines
+// in kinDeferralPresentation): what was turned down reads declined, never as done.
+const DEFERRAL_TONES: Record<string, KinCardReceiptTone> = {
+  Done: "done",
+  Started: "done",
+  Cancelled: "declined",
+  Undone: "declined",
+  Deleted: "declined",
+  Closed: "muted",
+};
+
+/** A settled deferral, reminder or scheduled task's line; null while it still waits. */
+export function kinDeferralReceipt(deferral: KinDeferralCardView): KinCardReceipt | null {
+  if (deferral.phase !== "closed" && deferral.summary === undefined) return null;
+  if (deferral.summary !== undefined) {
+    const [status = "", ...rest] = deferral.summary.split(" · ");
+    return {
+      tone: DEFERRAL_TONES[status] ?? "muted",
+      status,
+      summary: rest.length === 0 ? null : rest.join(" · "),
+    };
+  }
+  const how = deferral.lines.join(" ").replace(/\.$/, "");
+  return {
+    tone: DEFERRAL_TONES[(deferral.lines[0] ?? "").replace(/\.$/, "")] ?? "muted",
+    status: `${deferral.eyebrow} · ${how}`,
+    summary: deferral.title,
+  };
+}
+
+/** A closed memory review: every note kept, updated or dropped. */
+export function kinOwnerCheckReceipt(
+  view: KinOwnerCheckCardView,
+  resolve: M = mSource,
+): KinCardReceipt | null {
+  return view.closed
+    ? { tone: "done", status: resolve(KIN_OWNER_CHECK_COPY.reviewed), summary: null }
+    : null;
+}
+
+const decodeMailRuleState = Schema.decodeUnknownOption(KinMailRuleCardState);
+
+/**
+ * A mail rule card once it is decided, replaced or past its time. A reader who may not answer it
+ * still sees an open card whole: not being allowed to answer doesn't settle it.
+ */
+export function kinMailRuleReceipt(
+  widget: Pick<KinWidget, "state" | "closedAt">,
+  title: string,
+  nowMs: number,
+  resolve: M = mSource,
+): KinCardReceipt | null {
+  const decoded = decodeMailRuleState(widget.state);
+  if (Option.isNone(decoded)) return null;
+  const { decision, expiresAt } = decoded.value;
+  const copy = KIN_CARD_RECEIPT_COPY;
+  const receipt = (
+    tone: KinCardReceiptTone,
+    status: typeof KIN_CARD_RECEIPT_COPY.closed,
+  ): KinCardReceipt => ({
+    tone,
+    status: resolve(status),
+    summary: title,
+  });
+  switch (decision.status) {
+    case "on":
+      return decision.removedAt === undefined
+        ? receipt("done", copy.turnedOn)
+        : receipt("muted", copy.removed);
+    case "dismissed":
+      return receipt("declined", copy.notTurnedOn);
+    case "replaced":
+      return receipt("muted", copy.replaced);
+    case "proposed":
+      if (widget.closedAt !== null) return receipt("muted", copy.closed);
+      return nowMs < expiresAt ? null : receipt("muted", copy.expired);
+  }
+}
+
+/** An applied or replaced statement; an undone one stays open to confirm again. */
+export function kinStatementReceipt(
+  card: Pick<KinStatementReviewCard, "status" | "title">,
+  resolve: M = mSource,
+): KinCardReceipt | null {
+  switch (card.status) {
+    case "applied":
+      return {
+        tone: "done",
+        status: resolve(KIN_CARD_RECEIPT_COPY.recorded),
+        summary: card.title,
+      };
+    case "replaced":
+      return {
+        tone: "muted",
+        status: resolve(KIN_CARD_RECEIPT_COPY.replaced),
+        summary: card.title,
+      };
+    case "open":
+    case "undone":
+      return null;
+  }
+}
+
+/**
+ * A bill batch with nothing left for anyone: read to the end, no bill needing a person, and no
+ * clean set left to keep. An older host that draws no clean set never folds, as it can't say.
+ */
+export function kinBillBatchReceipt(
+  bills: KinBillBatchCardView,
+  resolve: M = mSource,
+): KinCardReceipt | null {
+  const outstanding =
+    bills.reading ||
+    bills.keepable === null ||
+    bills.keepable.count > 0 ||
+    bills.needs.length > 0 ||
+    bills.needsMore !== null;
+  return outstanding
+    ? null
+    : { tone: "done", status: resolve(KIN_CARD_RECEIPT_COPY.billsDone), summary: bills.text };
+}
+
+/** A money-in check a newer one replaced; the current check stays whole, gaps and all. */
+export function kinMoneyInReceipt(
+  check: KinMoneyInCheckView,
+  resolve: M = mSource,
+): KinCardReceipt | null {
+  return check.superseded
+    ? { tone: "muted", status: resolve(KIN_CARD_RECEIPT_COPY.newerCheck), summary: check.title }
+    : null;
+}
+
+// "<who> said not now…" in either of its forms, matched on the words around the name.
+const saidNotNow = (line: string) =>
+  [KIN_COUNTRY_ASK.notNowAgain, KIN_COUNTRY_ASK.notNowDone].some((words) => {
+    const [before = "", after = ""] = words("\u0000").split("\u0000");
+    return line.startsWith(before) && line.endsWith(after);
+  });
+
+/** The country question once answered or closed. */
+export function kinCountryReceipt(
+  country: KinCountryCardView,
+  resolve: M = mSource,
+): KinCardReceipt | null {
+  if (country.open) return null;
+  if (country.closed === null)
+    return {
+      tone: "muted",
+      status: resolve(KIN_CARD_RECEIPT_COPY.closed),
+      summary: country.question,
+    };
+  return saidNotNow(country.closed)
+    ? { tone: "declined", status: KIN_COUNTRY_ASK.notNow, summary: country.closed }
+    : {
+        tone: "done",
+        status: resolve(KIN_CARD_RECEIPT_COPY.countrySet),
+        summary: country.closed,
+      };
+}
+
+/**
+ * A memory change card is a record of changes already made: it reads as one line, and each
+ * change's Undo stays one tap away. Every change undone reads declined.
+ */
+export function kinMemoryChangesReceipt(
+  changes: KinMemoryChangesCardView,
+  resolve: M = mSource,
+): KinCardReceipt {
+  const [only] = changes.items;
+  const allUndone = changes.items.every((item) => item.undo === "undone");
+  return {
+    tone: allUndone ? "declined" : "done",
+    status: resolve(allUndone ? KIN_CARD_RECEIPT_COPY.undone : KIN_CARD_RECEIPT_COPY.memoryUpdated),
+    summary:
+      changes.items.length === 1 && changes.more === null && only !== undefined
+        ? only.line
+        : resolve(KIN_CARD_RECEIPT_COPY.memoryChanges(changes.items.length)),
+  };
+}
+
+/** A trouble once fixed; while it lasts, its card stays whole with its taps. */
+export function kinHostTroubleReceipt(view: KinHostTroubleCardView): KinCardReceipt | null {
+  if (!view.closed) return null;
+  const suffix = ` · ${KIN_HOST_COPY.fixed}`;
+  return {
+    tone: "done",
+    status: KIN_HOST_COPY.fixed,
+    summary: view.title.endsWith(suffix) ? view.title.slice(0, -suffix.length) : view.title,
+  };
+}

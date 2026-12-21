@@ -49,6 +49,8 @@ import {
   kinDocVersionView,
   kinWhatWeSellAgent,
   type KinSearchState,
+  kinDocFileFacts,
+  kinDocNewerVersion,
 } from "./kinDocs.ts";
 import type { KinWorkNames } from "./kinWork.ts";
 
@@ -920,5 +922,48 @@ describe("createKinSearch", () => {
       ["money", "Money", 1],
       ["messages", "Messages", 1],
     ]);
+  });
+});
+
+describe("a made file on its chat card", () => {
+  const file = {
+    bytes: 145_408,
+    pages: 2 as number | null,
+    number: null as string | null,
+    draft: true,
+  };
+
+  it("says its pages and size, and is Issued only once it has a number and isn't a draft", () => {
+    expect(kinDocFileFacts(file, 1)).toEqual({ facts: "2 pages · 142 KB", badge: "Draft · v1" });
+    // A draft may already carry the number it will get: still a draft.
+    expect(kinDocFileFacts({ ...file, number: "QST/26-27/014" }, 1).badge).toBe("Draft · v1");
+    expect(kinDocFileFacts({ ...file, draft: false, number: "QST/26-27/014" }, 3)).toEqual({
+      facts: "2 pages · 142 KB",
+      badge: "Issued · QST/26-27/014",
+    });
+    expect(kinDocFileFacts({ ...file, draft: false, pages: 1, bytes: 1_468_006 }, 2)).toEqual({
+      facts: "1 page · 1.4 MB",
+      badge: "v2",
+    });
+    expect(kinDocFileFacts({ ...file, pages: null }, 1).facts).toBe("142 KB");
+  });
+
+  it("offers a newer version only when the reader's doc read is past the card's", () => {
+    const version = (n: number, withFile: boolean) =>
+      ({
+        version: n,
+        ...(withFile ? { file: { attachmentId: `att-${n}` } } : {}),
+      }) as unknown as KinDocVersion;
+    const read = (latest: number, withFile = true) => ({
+      latest: version(latest, withFile),
+      version: version(latest, withFile),
+    });
+    expect(kinDocNewerVersion({ version: 2 }, read(2))).toBeNull();
+    expect(kinDocNewerVersion({ version: 2 }, read(1))).toBeNull();
+    expect(kinDocNewerVersion({ version: 2 }, read(3))).toEqual({
+      version: 3,
+      file: { attachmentId: "att-3" },
+    });
+    expect(kinDocNewerVersion({ version: 2 }, read(3, false))).toEqual({ version: 3, file: null });
   });
 });

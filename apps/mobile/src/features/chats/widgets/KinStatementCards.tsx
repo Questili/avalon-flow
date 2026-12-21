@@ -32,7 +32,9 @@ import {
   type KinStatementSectionId,
   KIN_STATEMENT_COPY,
 } from "@t3tools/client-runtime/kin/kinStatementPresentation";
+import { kinStatementReceipt } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { useMessages } from "gt-react-native";
 import type { EnvironmentId, KinStatementSelectChange } from "@t3tools/contracts";
 import * as Redacted from "effect/Redacted";
 import { AsyncResult } from "effect/reactivity";
@@ -47,6 +49,7 @@ import { SecretTextInput } from "../../../components/ui/SecretTextInput";
 import { ThemedSwitch } from "../../../components/ui/ThemedSwitch";
 import { cn } from "../../../lib/cn";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { KinReceiptLine } from "../components/KinReceiptLine";
 import { kinClient } from "../state/kinClient";
 
 type Shown = ReturnType<typeof kinStatementShown>;
@@ -186,6 +189,7 @@ export const KinStatementReviewCard = memo(function KinStatementReviewCard(props
   readonly environmentId: EnvironmentId;
 }) {
   const { review, environmentId } = props;
+  const m = useMessages();
   const canApply = useAtomValue(kinClient.statementApply.permissionAtom(environmentId));
   const apply = useAtomCommand(kinClient.statementApply, { reportFailure: false });
   const undo = useAtomCommand(kinClient.statementUndo, { reportFailure: false });
@@ -234,7 +238,7 @@ export const KinStatementReviewCard = memo(function KinStatementReviewCard(props
     card.heldBack !== undefined && editable && !kinStatementAllTicked(card, selection)
       ? kinStatementTotal(card, "matched")
       : 0;
-  return (
+  const body = (
     <Frame label={`Bank statement: ${card.title}`}>
       <Text textRole="caption" className="font-t3-medium text-foreground-muted">
         Bank statement
@@ -362,6 +366,41 @@ export const KinStatementReviewCard = memo(function KinStatementReviewCard(props
         </View>
       )}
     </Frame>
+  );
+  // Applied or replaced, the statement reads as one line; Undo stays beside it.
+  const receipt = kinStatementReceipt(card, m);
+  return receipt === null ? (
+    body
+  ) : (
+    <KinReceiptLine
+      {...receipt}
+      action={
+        card.status === "applied" && canApply ? (
+          <Button
+            tone="outline"
+            size="compact"
+            label={KIN_STATEMENT_COPY.undo}
+            loading={pending === "undo"}
+            disabled={pending !== null}
+            onPress={() => void send("undo")}
+          />
+        ) : null
+      }
+      notice={
+        failure === null ? null : (
+          <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            textRole="caption"
+            className="font-t3-medium text-danger-foreground"
+          >
+            {failure}
+          </Text>
+        )
+      }
+    >
+      {body}
+    </KinReceiptLine>
   );
 });
 

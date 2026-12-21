@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_OWNER_CHECK_COPY,
+  kinOwnerCheckReceipt,
   type KinOwnerCheckCardView,
   type KinOwnerCheckItemView,
 } from "@t3tools/client-runtime/kin/kinCardPresentation";
@@ -13,14 +14,14 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { memo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
-import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
 import { uuidv4 } from "../../../lib/uuid";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { KinReceiptLine } from "../components/KinReceiptLine";
 import { kinClient } from "../state/kinClient";
 
 type OwnerCheckAction = NonNullable<KinOwnerCheckItemView["handled"]>;
@@ -49,7 +50,6 @@ export const KinOwnerCheckCard = memo(function KinOwnerCheckCard(props: {
     readonly itemId: string;
     readonly notice: KinCardNotice;
   } | null>(null);
-  const [expanded, setExpanded] = useState(false);
 
   const labels: Record<OwnerCheckAction, { readonly verb: string; readonly done: string }> = {
     keep: { verb: gt({ context: "verb, keep a memory note" })`Keep`, done: gt`Kept` },
@@ -79,53 +79,30 @@ export const KinOwnerCheckCard = memo(function KinOwnerCheckCard(props: {
       });
   };
 
-  if (ownerCheck.closed) {
-    const reviewed = m(KIN_OWNER_CHECK_COPY.reviewed);
+  const receipt = kinOwnerCheckReceipt(ownerCheck, m);
+  if (receipt !== null)
     return (
-      <View className="min-w-0 gap-1.5">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded }}
-          onPress={() => setExpanded(!expanded)}
-          className="max-w-full flex-row items-center gap-1.5 self-start rounded-full border border-border-subtle bg-card-alt/70 px-3 py-1.5 active:opacity-70"
-        >
-          <SymbolView name="checkmark.circle.fill" size={14} tintColorClassName="accent-success" />
-          <Text
-            numberOfLines={1}
-            textRole="footnote"
-            className="shrink font-t3-medium text-foreground-secondary"
-          >
-            {reviewed}
-          </Text>
-          <SymbolView
-            name={expanded ? "chevron.down" : "chevron.right"}
-            size={11}
-            tintColorClassName="accent-icon-muted"
-          />
-        </Pressable>
-        {expanded ? (
-          <View className="gap-1.5 rounded-2xl border border-border-subtle bg-card-alt/60 px-3.5 py-2.5">
-            {ownerCheck.items.map((item) => (
-              <View key={item.itemId} className="flex-row items-center justify-between gap-2">
-                <Text
-                  numberOfLines={1}
-                  textRole="caption"
-                  className="min-w-0 flex-1 text-foreground-muted"
-                >
-                  {item.title}
+      <KinReceiptLine {...receipt} accessibilityLabel={receipt.status}>
+        <View className="gap-1.5 rounded-2xl border border-border-subtle bg-card-alt/60 px-3.5 py-2.5">
+          {ownerCheck.items.map((item) => (
+            <View key={item.itemId} className="flex-row items-center justify-between gap-2">
+              <Text
+                numberOfLines={1}
+                textRole="caption"
+                className="min-w-0 flex-1 text-foreground-muted"
+              >
+                {item.title}
+              </Text>
+              {item.handled === null ? null : (
+                <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+                  {labels[item.handled].done}
                 </Text>
-                {item.handled === null ? null : (
-                  <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-                    {labels[item.handled].done}
-                  </Text>
-                )}
-              </View>
-            ))}
-          </View>
-        ) : null}
-      </View>
+              )}
+            </View>
+          ))}
+        </View>
+      </KinReceiptLine>
     );
-  }
 
   return (
     <View className="gap-2 rounded-[20px] border border-border bg-card-alt px-4 py-3">

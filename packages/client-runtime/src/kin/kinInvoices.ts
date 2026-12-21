@@ -19,6 +19,7 @@ import {
 } from "@t3tools/contracts";
 
 import { kinBilledName } from "./kinBillTo.ts";
+import { kinFileSize } from "./kinFiles.ts";
 import { kinSectionNamed } from "./kinShell.ts";
 import { kinWorkDayOfTime, kinWorkDueLabel, type KinWorkNames } from "./kinWork.ts";
 import {
@@ -1053,7 +1054,7 @@ export function kinBase64Bytes(base64: string): Uint8Array {
   return bytes;
 }
 
-/** A made file's one line: "PDF · 2 pages · QST/2026-27/008", or "Draft" before its number. */
+/** A made file's one line: "PDF · 2 pages · 142 KB · QST/2026-27/008", or "Draft" before its number. */
 export function kinDocFileLine(file: KinDocFile): string {
   const kind =
     file.mimeType === "application/pdf"
@@ -1062,6 +1063,7 @@ export function kinDocFileLine(file: KinDocFile): string {
   return [
     kind,
     file.pages === null ? null : file.pages === 1 ? "1 page" : `${file.pages} pages`,
+    kinFileSize(file.bytes),
     file.draft ? "Draft" : file.number,
   ]
     .filter((part) => part !== null)

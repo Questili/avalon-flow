@@ -1,14 +1,20 @@
 import { useNavigation } from "@react-navigation/native";
 import {
+  KIN_DOC_FILE_COPY,
   KIN_DOCS,
   kinDocCardDraft,
   kinDocCardLine,
+  kinDocFileFacts,
+  kinDocNewerVersion,
   kinDocSendUpProblem,
   kinDocWholeCopy,
   type KinDocCardDraftView,
   type KinDocCardView,
 } from "@t3tools/client-runtime/kin/kinDocs";
 import { type EnvironmentId, KinRecordKey } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import { AtomRegistry } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { memo, use, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -18,17 +24,41 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Chip } from "../../../components/ui/Chip";
 import { FilePreviewModal, type FilePreviewSource } from "../../../components/ui/FilePreviewModal";
-import { nativeViewerErrorMessage } from "../../../lib/attachmentDownload";
+import {
+  downloadAndShareAttachment,
+  nativeViewerErrorMessage,
+} from "../../../lib/attachmentDownload";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
+import { refreshAssetUrl } from "../../../state/assets";
+import { appAtomRegistry } from "../../../state/atom-registry";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { KinDocArrival } from "../components/KinDocHandoff";
-import { kinDocFilePreview } from "../kinDocFileLook";
+import { kinDocFilePreview, kinDocFileResource } from "../kinDocFileLook";
 import { kinClient } from "../state/kinClient";
 import { useKinWorkLink } from "../state/kinWorkLink";
 import { kinHostConnected } from "../state/useKinHost";
 
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
+
+/** The doc as this reader may read it, for its latest version; null when it can't be read. */
+async function readKinDocLatest(environmentId: EnvironmentId, doc: KinDocCardView) {
+  try {
+    const exit = await Effect.runPromiseExit(
+      AtomRegistry.getResult(
+        appAtomRegistry,
+        kinClient.doc({
+          environmentId,
+          input: { orgId: doc.orgId, key: KinRecordKey.make(doc.key) },
+        }),
+        { suspendOnWaiting: true },
+      ).pipe(Effect.timeout("10 seconds")),
+    );
+    return Exit.isSuccess(exit) ? exit.value : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * A doc an agent wrote or changed: what it is, what changed, and the way to read either; a tap
@@ -59,17 +89,50 @@ export const KinDocCard = memo(function KinDocCard(props: {
   const { previousVersion, file } = doc;
   const draft = kinDocCardDraft(doc, props.ownerLevel, props.readOnly);
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
+  const [newer, setNewer] = useState<ReturnType<typeof kinDocNewerVersion>>(null);
+  const [sharing, setSharing] = useState(false);
   const details = () => openRecord("KinDoc", { ...where, v: String(doc.version) });
+  const fileFacts = file === null ? null : kinDocFileFacts(file, doc.version, m);
+  // The file's bytes go to the share sheet; its link is made for the download and never shared.
+  const share = async () => {
+    if (file === null || sharing) return;
+    setSharing(true);
+    setSaid(null);
+    const shared = await refreshAssetUrl(props.environmentId, kinDocFileResource(file))
+      .then(async (url) => {
+        if (url === null) return false;
+        await downloadAndShareAttachment({
+          url,
+          attachment: { name: file.name, mimeType: file.mimeType },
+          signal: new AbortController().signal,
+        });
+        return true;
+      })
+      .catch(() => false);
+    setSharing(false);
+    if (!shared) setSaid(m(KIN_DOC_FILE_COPY.shareFailed));
+  };
+  const openLatest = () =>
+    newer?.file != null
+      ? setPreview(kinDocFilePreview(props.environmentId, newer.file))
+      : openRecord("KinDoc", where);
   // A long draft opens at the version its card holds, which the card lets its reader read.
-  const open = () =>
-    file !== null
-      ? setPreview(kinDocFilePreview(props.environmentId, file))
-      : openRecord(
-          "KinDoc",
-          draft?.long === undefined
-            ? where
-            : { ...where, v: String(draft.long.version), card: doc.widgetId },
-        );
+  const open = () => {
+    if (file !== null) {
+      setPreview(kinDocFilePreview(props.environmentId, file));
+      // The card's own version opens as it is; a newer one is only offered beside it.
+      void readKinDocLatest(props.environmentId, doc).then((read) =>
+        setNewer(read === null ? null : kinDocNewerVersion(doc, read)),
+      );
+      return;
+    }
+    openRecord(
+      "KinDoc",
+      draft?.long === undefined
+        ? where
+        : { ...where, v: String(draft.long.version), card: doc.widgetId },
+    );
+  };
   const sendUp = useAtomCommand(kinClient.docSendUp, { reportFailure: false });
   const readVersion = useAtomCommand(kinClient.docVersion, { reportFailure: false });
   const [sending, setSending] = useState(false);
@@ -140,10 +203,17 @@ export const KinDocCard = memo(function KinDocCard(props: {
           { name: "activate", label: "Open" },
           ...(changes === null ? [] : [{ name: "changes", label: KIN_DOCS.changes }]),
           ...(file === null ? [] : [{ name: "details", label: gt`Details` }]),
+          ...(file === null ? [] : [{ name: "share", label: m(KIN_DOC_FILE_COPY.share) }]),
+          ...(newer === null
+            ? []
+            : [{ name: "openLatest", label: m(KIN_DOC_FILE_COPY.openLatest) }]),
         ]}
         onAccessibilityAction={(event) => {
-          if (event.nativeEvent.actionName === "changes") changes?.();
-          else if (event.nativeEvent.actionName === "details") details();
+          const action = event.nativeEvent.actionName;
+          if (action === "changes") changes?.();
+          else if (action === "details") details();
+          else if (action === "share") void share();
+          else if (action === "openLatest") openLatest();
           else open();
         }}
         onPress={open}
@@ -166,6 +236,18 @@ export const KinDocCard = memo(function KinDocCard(props: {
             <Text textRole="footnote" className="text-foreground-muted">
               {line.text}
             </Text>
+            {fileFacts === null ? null : (
+              <View className="flex-row flex-wrap items-center gap-1.5">
+                <Text textRole="caption" className="text-foreground-muted">
+                  {fileFacts.facts}
+                </Text>
+                <View className="rounded-full border border-border-subtle bg-card px-2 py-0.5">
+                  <Text textRole="caption" className="font-t3-medium text-foreground-secondary">
+                    {fileFacts.badge}
+                  </Text>
+                </View>
+              </View>
+            )}
           </View>
           {/* The card opens the doc: the chevron says so, as on the app's other tappable cards. */}
           <SymbolView
@@ -189,6 +271,18 @@ export const KinDocCard = memo(function KinDocCard(props: {
           <Text textRole="footnote" className="text-foreground">
             {draft.sent}
           </Text>
+        )}
+        {newer === null ? null : (
+          <View className="flex-row flex-wrap items-center gap-2 rounded-xl border border-border-subtle bg-card px-3 py-2">
+            <Text
+              textRole="footnote"
+              accessibilityLiveRegion="polite"
+              className="shrink text-foreground-muted"
+            >
+              {m(KIN_DOC_FILE_COPY.newer)}
+            </Text>
+            <Chip size="small" label={m(KIN_DOC_FILE_COPY.openLatest)} onPress={openLatest} />
+          </View>
         )}
         {said === null ? null : (
           <Text
@@ -223,6 +317,15 @@ export const KinDocCard = memo(function KinDocCard(props: {
             )}
             {file === null ? null : (
               <Chip size="small" icon="info.circle" label={gt`Details`} onPress={details} />
+            )}
+            {file === null ? null : (
+              <Chip
+                size="small"
+                icon="square.and.arrow.up"
+                label={m(KIN_DOC_FILE_COPY.share)}
+                disabled={sharing}
+                onPress={() => void share()}
+              />
             )}
           </View>
         )}

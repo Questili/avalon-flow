@@ -9,6 +9,7 @@ import {
   kinRetryLine,
   type KinTroubleActionView,
 } from "@t3tools/client-runtime/kin/kinHostCare";
+import { kinHostTroubleReceipt } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   ProviderInstanceId,
@@ -26,6 +27,7 @@ import { isChatOnlySession } from "./kinChatOnlySession";
 import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useAtomCommand } from "../state/use-atom-command";
 import { CardFrame } from "./KinCards";
+import { KinReceiptLine } from "./KinReceiptLine";
 import { kinClient, refreshKinHost } from "./kinClient";
 import { withKinAgentPage } from "./kinPlaces";
 import { openKinSettings } from "./kinSettingsAddress";
@@ -131,7 +133,7 @@ export const KinHostTroubleCard = memo(function KinHostTroubleCard(props: {
     back_up: KIN_HOST_COPY.backingUp,
   };
 
-  return (
+  const body = (
     <CardFrame eyebrow={view.title} label={view.accessibilityLabel}>
       <p className={view.closed ? "text-muted-foreground" : "text-foreground"}>{view.what}</p>
       {view.line === null ? null : (
@@ -179,5 +181,14 @@ export const KinHostTroubleCard = memo(function KinHostTroubleCard(props: {
         </div>
       )}
     </CardFrame>
+  );
+  // Settings drops a trouble once fixed; in a chat it folds to its line, how it ended inside.
+  const receipt = onDone === undefined ? kinHostTroubleReceipt(view) : null;
+  return receipt === null ? (
+    body
+  ) : (
+    <KinReceiptLine {...receipt} accessibilityLabel={view.accessibilityLabel}>
+      {body}
+    </KinReceiptLine>
   );
 });

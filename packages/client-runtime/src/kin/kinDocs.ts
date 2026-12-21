@@ -1,8 +1,9 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
-import { mSource, msg, type M } from "gt-i18n";
+import { mSource, msg, part, plural, type M } from "gt-i18n";
 import { KIN_SCOPE_ALL, type KinViewerScope } from "./kinViewerScope.ts";
 import { KIN_CHECK_CONNECTION, kinFailure, kinFailureText } from "./kinAnswers.ts";
 import { kinIsDealKey } from "./kinDeals.ts";
+import { kinFileSize } from "./kinFiles.ts";
 import {
   KinDocCardState,
   type KinDocCardDraft,
@@ -1136,6 +1137,68 @@ export function kinDocSendUpProblem(result: AtomCommandResult<unknown, unknown>)
   return kinFailureText(squashAtomCommandFailure(result), KIN_DOCS.sendFailed, {
     gone: KIN_DOCS.gone.title,
   });
+}
+
+/** A made file's card: its pages and size, and the pill saying which version it is. */
+export interface KinDocFileFacts {
+  /** "2 pages · 142 KB"; the size alone when its pages weren't counted. */
+  readonly facts: string;
+  /** "Draft · v1", "Issued · QST/26-27/014", or "v2" for a file that is neither. */
+  readonly badge: string;
+}
+
+export function kinDocFileFacts(
+  file: Pick<KinDocFile, "bytes" | "pages" | "number" | "draft">,
+  version: number,
+  resolve: M = mSource,
+): KinDocFileFacts {
+  const size = kinFileSize(file.bytes, resolve);
+  const pages =
+    file.pages === null
+      ? null
+      : resolve(
+          msg`${plural(
+            { count: file.pages },
+            {
+              one: part`${{ count: file.pages }} page`,
+              other: part`${{ count: file.pages }} pages`,
+            },
+          )}`,
+        );
+  return {
+    facts: pages === null ? size : `${pages} · ${size}`,
+    // A draft can carry the number it will get: it is issued only once it stops being a draft.
+    badge: file.draft
+      ? resolve(msg`Draft · v${{ version }}`)
+      : file.number !== null
+        ? resolve(msg`Issued · ${{ number: file.number }}`)
+        : resolve(msg`v${{ version }}`),
+  };
+}
+
+export const KIN_DOC_FILE_COPY = {
+  download: msg({ context: "verb, saves a file from a chat card" })`Download`,
+  share: msg({ context: "verb, shares a file from a chat card" })`Share`,
+  downloadFailed: msg("Couldn't download this file."),
+  shareFailed: msg("Couldn't share this file."),
+  newer: msg("Newer version available"),
+  openLatest: msg({ context: "opens the newest version of a file" })`Open latest`,
+} as const;
+
+/**
+ * The newest version, when the reader's own doc read says it is past the one this card pins.
+ * The card keeps its own file: this only offers the newer one beside it.
+ */
+export function kinDocNewerVersion(
+  card: Pick<KinDocCardView, "version">,
+  read: { readonly latest: Pick<KinDocVersion, "version">; readonly version: KinDocVersion },
+): { readonly version: number; readonly file: KinDocFile | null } | null {
+  if (read.latest.version <= card.version) return null;
+  // Read without a version, the doc's `version` is its latest.
+  return {
+    version: read.latest.version,
+    file: read.version.version === read.latest.version ? (read.version.file ?? null) : null,
+  };
 }
 
 /** A card names agents only, and the chat knows those by id. */

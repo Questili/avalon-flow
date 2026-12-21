@@ -59,6 +59,8 @@ const state = vi.hoisted(() => ({
   ownerLevel: true,
   /** How the host answers a tap on a card: refused in its words, or null for done. */
   actRefusal: null as string | null,
+  /** What this reader's doc read gives, or null when the host refuses it. */
+  docRead: null as Record<string, unknown> | null,
 }));
 
 vi.mock(import("~/state/use-atom-command"), async () => {
@@ -113,6 +115,7 @@ vi.mock(import("~/state/use-atom-command"), async () => {
 });
 vi.mock(import("./kinClient"), async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
+  const { Cause } = await import("effect");
   const allowed = Atom.make(true);
   const people = Atom.make(
     AsyncResult.success({
@@ -134,6 +137,12 @@ vi.mock(import("./kinClient"), async () => {
       connectionSaveEdited: { label: "kin:connection:saveEdited", permissionAtom: () => canEdit },
       billsKeepRead: { label: "kin:bills:keepRead", permissionAtom: () => allowed },
       people: () => people,
+      doc: () =>
+        Atom.make(
+          state.docRead === null
+            ? AsyncResult.failure(Cause.fail("not_allowed"))
+            : AsyncResult.success(state.docRead),
+        ),
       // A member of "group-member" may not stop agents there; the owner of "group-owner" may.
       chatMembers: (target: { readonly input: { readonly chatId: string } }) => {
         state.membersRead.push(target.input.chatId);
@@ -198,6 +207,7 @@ function setup() {
   state.membersRead.length = 0;
   state.ownerLevel = true;
   state.actRefusal = null;
+  state.docRead = null;
   kinSendEditHold(kinSendEditHeldKey("env-1", KinPersonId.make("rhea"), "choice:m1"), null);
 }
 
@@ -1916,6 +1926,10 @@ describe("a closed follow-up card", () => {
     await using screen = await render(view(followUp([])));
     await expect.element(screen.getByText(/Cancelled/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Start this follow-up again" }).query()).toBeNull();
+    // Cancelled is turned down: its mark is a cross, never the done tick.
+    expect(screen.container.querySelector("svg[data-tone]")?.getAttribute("data-tone")).toBe(
+      "declined",
+    );
   });
 
   it("isn't offered to a teammate who didn't set it, and a refused tap shows the host's words", async () => {
@@ -2025,10 +2039,8 @@ describe("owner_check memory review card", () => {
 });
 
 describe("version-pinned PDF doc card", () => {
-  it("opens this card's pinned PDF directly, hides See changes, and links Details to its version", async () => {
-    setup();
-    const opened: Array<KinPreviewFile> = [];
-    const widget: KinWidget = {
+  const pdfCard = (): KinWidget =>
+    ({
       orgId: KinOrgId.make("org-1"),
       chatId: "cos-rhea",
       widgetId: "doc:d-14:v1",
@@ -2068,7 +2080,12 @@ describe("version-pinned PDF doc card", () => {
       pinnedAt: null,
       closedAt: null,
       updatedAt: "2026-11-19T09:00:00.000Z",
-    } as never;
+    }) as never;
+
+  it("opens this card's pinned PDF directly, hides See changes, and links Details to its version", async () => {
+    setup();
+    const opened: Array<KinPreviewFile> = [];
+    const widget = pdfCard();
 
     await using screen = await render(
       <KinOpenHereProvider value={{ file: (file) => opened.push(file), doc: null }}>
@@ -2092,5 +2109,49 @@ describe("version-pinned PDF doc card", () => {
     await expect
       .element(screen.getByRole("link", { name: "Details" }))
       .toHaveAttribute("href", expect.stringContaining("v=2"));
+  });
+
+  it("shows its pages, size and draft pill, with Download beside Details", async () => {
+    setup();
+    await using screen = await render(view(pdfCard()), { router: "/kin/env-1/org-1/cos-rhea" });
+    await expect.element(screen.getByText("1 page · 24 KB")).toBeVisible();
+    await expect.element(screen.getByText("Draft · v2")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Download" })).toBeVisible();
+  });
+
+  it("offers a newer version beside the pinned one it opened, without replacing it", async () => {
+    setup();
+    const v3 = {
+      ...((pdfCard().state as { file: object }).file as object),
+      attachmentId: "att-issued-v3",
+      name: "Invoice-AM-0014.pdf",
+      number: "AM-0014",
+      draft: false,
+    };
+    state.docRead = {
+      latest: { version: 3 },
+      version: { version: 3, file: v3 },
+    };
+    const opened: Array<KinPreviewFile> = [];
+    await using screen = await render(
+      <KinOpenHereProvider value={{ file: (file) => opened.push(file), doc: null }}>
+        {view(pdfCard())}
+      </KinOpenHereProvider>,
+      { router: "/kin/env-1/org-1/cos-rhea" },
+    );
+    expect(screen.getByText("Newer version available").query()).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Open PDF" }));
+    await expect.element(screen.getByText("Newer version available")).toBeVisible();
+    expect(opened.map((file) => file.attachmentId)).toEqual(["att-draft-v2"]);
+    await userEvent.click(screen.getByRole("button", { name: "Open latest" }));
+    expect(opened.map((file) => file.attachmentId)).toEqual(["att-draft-v2", "att-issued-v3"]);
+  });
+
+  it("offers nothing newer when this reader can't read the doc", async () => {
+    setup();
+    await using screen = await render(view(pdfCard()), { router: "/kin/env-1/org-1/cos-rhea" });
+    await userEvent.click(screen.getByRole("button", { name: "Open PDF" }));
+    await vi.waitFor(() => expect(screen.getByText("Draft · v2").query()).not.toBeNull());
+    expect(screen.getByText("Newer version available").query()).toBeNull();
   });
 });

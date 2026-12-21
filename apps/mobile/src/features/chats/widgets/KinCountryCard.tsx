@@ -10,6 +10,7 @@ import {
   kinDeviceRegion,
   type KinCountryCardView,
 } from "@t3tools/client-runtime/kin/kinCompanyProfile";
+import { kinCountryReceipt } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, KinAnswerCountryCardInput } from "@t3tools/contracts";
@@ -24,6 +25,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Sheet } from "../../../components/ui/Sheet";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { KinCountryPicker } from "../components/KinCountryPicker";
+import { KinReceiptLine } from "../components/KinReceiptLine";
 import { kinClient } from "../state/kinClient";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
@@ -58,6 +60,9 @@ export const KinCountryCard = memo(function KinCountryCard(props: {
       );
   };
 
+  const receipt = kinCountryReceipt(country, m);
+  if (receipt !== null)
+    return <KinReceiptLine {...receipt} accessibilityLabel={country.accessibilityLabel} />;
   return (
     <View className="gap-2 rounded-[20px] border border-border bg-card-alt p-4">
       <View accessible accessibilityLabel={country.accessibilityLabel} className="gap-1.5">

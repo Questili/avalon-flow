@@ -1,5 +1,6 @@
 import { useKinTaskControls } from "@t3tools/client-runtime/kin/react/kinTaskControls";
 import { KIN_PLACE_PATH } from "./kinPlacePaths";
+import { KinReceiptLine } from "./KinReceiptLine";
 import { KinReviewStatusLine } from "./KinReviewStatusLine";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -13,9 +14,16 @@ import {
   type KinBillBatchCardView,
 } from "@t3tools/client-runtime/kin/kinBills";
 import {
+  KIN_CARD_RECEIPT_COPY,
   KIN_MISSING_CARD_TEXT,
   KIN_OWNER_CHECK_COPY,
+  kinBillBatchReceipt,
   kinCardView,
+  kinDeferralReceipt,
+  kinMailRuleReceipt,
+  kinMemoryChangesReceipt,
+  kinMoneyInReceipt,
+  kinOwnerCheckReceipt,
   kinTaskCardWithoutThread,
   type KinDigestCardView,
   type KinOwnerCheckCardView,
@@ -108,8 +116,11 @@ import {
   type KinMemoryChangesCardView,
 } from "@t3tools/client-runtime/kin/kinMemoryChangesPresentation";
 import {
+  KIN_DOC_FILE_COPY,
   kinDocCardDraft,
   kinDocCardLine,
+  kinDocFileFacts,
+  kinDocNewerVersion,
   kinDocSendUpProblem,
   kinDocWholeCopy,
   KIN_DOCS,
@@ -142,10 +153,12 @@ import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
 import { SecretRequestCard } from "../components/chat/SecretRequestCard";
 import { kinDocPreviewFile, openKinDoc, useKinOpenHere } from "./KinFilePreview";
 import type { KinPlaceSearch } from "./kinPlaces";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import { kinCardStopOptions } from "@t3tools/client-runtime/kin/kinStopDialog";
-import { CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, FileTextIcon } from "lucide-react";
+import { ChevronDownIcon, DownloadIcon, FileTextIcon } from "lucide-react";
 import {
   Menu,
   MenuGroup,
@@ -166,7 +179,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { useAssetUrls } from "../assets/assetUrls";
+import { useAssetUrlRefresh, useAssetUrls } from "../assets/assetUrls";
 import { AttachmentImage } from "../components/media/AttachmentImage";
 import { environmentCatalog } from "../connection/catalog";
 import {
@@ -597,6 +610,25 @@ function KinTaskCard(props: TaskCardProps) {
   );
 }
 
+/** The doc as this reader may read it, for its latest version; null when it can't be read. */
+async function readKinDocLatest(environmentId: EnvironmentId, doc: KinDocCardView) {
+  try {
+    const exit = await Effect.runPromiseExit(
+      AtomRegistry.getResult(
+        appAtomRegistry,
+        kinClient.doc({
+          environmentId,
+          input: { orgId: doc.orgId, key: KinRecordKey.make(doc.key) },
+        }),
+        { suspendOnWaiting: true },
+      ).pipe(Effect.timeout("10 seconds")),
+    );
+    return Exit.isSuccess(exit) ? exit.value : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A doc an agent wrote or changed: what it is, what changed, and the way to read either. */
 function KinDocCard(props: {
   readonly doc: KinDocCardView;
@@ -607,6 +639,7 @@ function KinDocCard(props: {
 }) {
   const { doc } = props;
   const gt = useGT();
+  const m = useMessages();
   const here = useKinOpenHere();
   const draft = kinDocCardDraft(doc, props.ownerLevel, props.readOnly);
   const navigate = useNavigate();
@@ -694,8 +727,47 @@ function KinDocCard(props: {
       : draft === null
         ? gt({ context: "eyebrow on a document card" })`Doc`
         : KIN_DOCS.draft;
+  const fileFacts = file === null ? null : kinDocFileFacts(file, doc.version, m);
+  const mintFileUrl = useAssetUrlRefresh(
+    props.environmentId,
+    file === null
+      ? null
+      : {
+          _tag: "attachment",
+          attachmentId: file.attachmentId,
+          fileName: file.name,
+          mimeType: file.mimeType,
+        },
+  );
+  // The link is made on the tap and only handed to the browser to save; it is never shown.
+  const download = async () => {
+    if (file === null) return;
+    setProblem(null);
+    const url = await mintFileUrl().catch(() => null);
+    if (url === null) return setProblem(m(KIN_DOC_FILE_COPY.downloadFailed));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = file.name;
+    anchor.rel = "noreferrer";
+    anchor.click();
+  };
+  const [newer, setNewer] = useState<ReturnType<typeof kinDocNewerVersion>>(null);
   const openPinnedFile = () => {
-    if (file !== null) here.file(kinDocPreviewFile(props.environmentId, file));
+    if (file === null) return;
+    here.file(kinDocPreviewFile(props.environmentId, file));
+    // The card's own version opens as it is; a newer one is only offered beside it.
+    void readKinDocLatest(props.environmentId, doc).then((read) =>
+      setNewer(read === null ? null : kinDocNewerVersion(doc, read)),
+    );
+  };
+  const openLatest = () => {
+    if (newer?.file != null) here.file(kinDocPreviewFile(props.environmentId, newer.file));
+    else
+      void navigate({
+        to: "/kin/$environmentId/$orgId/files",
+        params: { environmentId: props.environmentId, orgId: props.orgId },
+        search: { doc: doc.key },
+      });
   };
   return (
     <CardFrame eyebrow={eyebrow} label={`${eyebrow}: ${doc.title}. ${line.text}`}>
@@ -707,6 +779,14 @@ function KinDocCard(props: {
         >
           <span className="font-medium text-foreground">{doc.title}</span>
           <span className="text-xs text-muted-foreground">{line.text}</span>
+          {fileFacts === null ? null : (
+            <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+              <span>{fileFacts.facts}</span>
+              <span className="rounded-full border border-border/60 bg-muted/40 px-1.5 py-px font-medium text-foreground/80">
+                {fileFacts.badge}
+              </span>
+            </span>
+          )}
         </button>
       ) : (
         <>
@@ -721,6 +801,17 @@ function KinDocCard(props: {
         <p className="text-xs text-muted-foreground">{draft.long.line}</p>
       )}
       {draft?.sent == null ? null : <p className="text-xs text-foreground">{draft.sent}</p>}
+      {newer === null ? null : (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground"
+        >
+          <span>{m(KIN_DOC_FILE_COPY.newer)}</span>
+          <Button size="xs" variant="outline" onClick={openLatest}>
+            {m(KIN_DOC_FILE_COPY.openLatest)}
+          </Button>
+        </div>
+      )}
       {problem === null ? null : (
         <p role="alert" className="text-xs text-destructive-foreground">
           {problem}
@@ -756,6 +847,10 @@ function KinDocCard(props: {
               }
             >
               {gt({ context: "opens a document's details and version history" })`Details`}
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => void download()}>
+              <DownloadIcon aria-hidden />
+              {m(KIN_DOC_FILE_COPY.download)}
             </Button>
           </>
         ) : (
@@ -822,12 +917,13 @@ function KinBillBatchCard(props: {
   readonly ownerLevel: boolean;
 }) {
   const { bills } = props;
+  const m = useMessages();
   const keep = useKinBillCardKeep(props.environmentId, bills);
   const buttons = kinBillCardButtons(bills, {
     ownerLevel: props.ownerLevel,
     canKeep: keep.allowed,
   });
-  return (
+  const body = (
     <CardFrame label={`${KIN_BILLS.added}: ${bills.text}`}>
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-xs font-medium text-muted-foreground">{KIN_BILLS.added}</p>
@@ -885,6 +981,14 @@ function KinBillBatchCard(props: {
       )}
     </CardFrame>
   );
+  const receipt = kinBillBatchReceipt(bills, m);
+  return receipt === null ? (
+    body
+  ) : (
+    <KinReceiptLine {...receipt} accessibilityLabel={`${KIN_BILLS.added}: ${bills.text}`}>
+      {body}
+    </KinReceiptLine>
+  );
 }
 
 function KinDigestCard(props: { readonly digest: KinDigestCardView }) {
@@ -923,10 +1027,11 @@ function KinDigestCard(props: { readonly digest: KinDigestCardView }) {
 /** A check of money in against the bank: read-only, so a newer check only quiets it. */
 function KinMoneyInCheckCard(props: { readonly check: KinMoneyInCheckView }) {
   const { check } = props;
+  const m = useMessages();
   const [open, setOpen] = useState(false);
   const shown = kinMoneyInShown(check, open);
   const tone = check.superseded ? "text-muted-foreground" : "text-foreground";
-  return (
+  const body = (
     <CardFrame label={check.accessibilityLabel}>
       {check.superseded ? (
         <p className="text-xs font-medium text-muted-foreground">{KIN_MONEY_IN_COPY.superseded}</p>
@@ -953,6 +1058,14 @@ function KinMoneyInCheckCard(props: { readonly check: KinMoneyInCheckView }) {
         </div>
       )}
     </CardFrame>
+  );
+  const receipt = kinMoneyInReceipt(check, m);
+  return receipt === null ? (
+    body
+  ) : (
+    <KinReceiptLine {...receipt} accessibilityLabel={check.accessibilityLabel}>
+      {body}
+    </KinReceiptLine>
   );
 }
 
@@ -2213,39 +2326,17 @@ function KinDeferralCard(props: {
     setLastStatus(kinCardStatusAfter(outcome, actionId, revision, deferral.agent));
   };
 
-  const [expanded, setExpanded] = useState(false);
-
-  // A settled card shrinks to a whisper-quiet receipt pill, keeping Start again on stopped ones.
-  if (deferral.phase === "closed" || deferral.summary !== undefined) {
-    const headline =
-      deferral.summary ??
-      `${deferral.eyebrow} · ${deferral.lines.join(" ").replace(/\.$/, "")} · ${deferral.title}`;
-    const hasDetails = deferral.lines.length > 0 && deferral.summary !== undefined;
+  // A settled card shrinks to one receipt line, keeping Start again on stopped ones.
+  const receipt = kinDeferralReceipt(deferral);
+  if (receipt !== null) {
+    const hasDetails = deferral.summary !== undefined && deferral.lines.length > 0;
     return (
-      <section aria-label={deferral.accessibilityLabel} className="min-w-0">
-        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          {hasDetails ? (
-            <button
-              type="button"
-              aria-expanded={expanded}
-              onClick={() => setExpanded(!expanded)}
-              className="inline-flex min-h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-left transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            >
-              <CheckCircle2Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 truncate">{headline}</span>
-              {expanded ? (
-                <ChevronDownIcon aria-hidden className="size-3 shrink-0 opacity-60" />
-              ) : (
-                <ChevronRightIcon aria-hidden className="size-3 shrink-0 opacity-60" />
-              )}
-            </button>
-          ) : (
-            <span className="inline-flex min-h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1">
-              <CheckCircle2Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 truncate">{headline}</span>
-            </span>
-          )}
-          {deferral.actions.length === 0 || !canAct
+      <KinReceiptLine
+        {...receipt}
+        accessibilityLabel={deferral.accessibilityLabel}
+        notice={<CardNotice notice={status?.notice} />}
+        action={
+          deferral.actions.length === 0 || !canAct
             ? null
             : deferral.actions.map((action) => (
                 <Button
@@ -2259,17 +2350,17 @@ function KinDeferralCard(props: {
                 >
                   {action.label}
                 </Button>
-              ))}
-        </div>
-        <CardNotice notice={status?.notice} />
-        {expanded && hasDetails ? (
-          <div className="mt-1.5 flex flex-col gap-0.5 pl-3 text-xs text-muted-foreground">
+              ))
+        }
+      >
+        {hasDetails ? (
+          <div className="flex flex-col gap-0.5 pl-3 text-xs text-muted-foreground">
             {deferral.lines.map((line) => (
               <p key={line}>{line}</p>
             ))}
           </div>
         ) : null}
-      </section>
+      </KinReceiptLine>
     );
   }
 
@@ -2331,6 +2422,7 @@ function KinMailRuleCard(props: {
   readonly readOnly: boolean;
 }) {
   const { environmentId } = props;
+  const m = useMessages();
   const nowMs = useNowMinuteMs();
   const canAct = useAtomValue(kinClient.widgetAction.permissionAtom(environmentId));
   const post = useWidgetPost(environmentId);
@@ -2365,7 +2457,7 @@ function KinMailRuleCard(props: {
     setLastStatus(next);
   };
 
-  return (
+  const body = (
     <CardFrame eyebrow={card.eyebrow} label={card.accessibilityLabel}>
       <p className="font-medium text-foreground">
         <Breakable text={card.title} />
@@ -2403,6 +2495,18 @@ function KinMailRuleCard(props: {
         </div>
       )}
     </CardFrame>
+  );
+  const receipt = kinMailRuleReceipt(props.widget, card.title, nowMs, m);
+  return receipt === null ? (
+    body
+  ) : (
+    <KinReceiptLine
+      {...receipt}
+      accessibilityLabel={card.accessibilityLabel}
+      notice={<CardNotice notice={status?.notice} />}
+    >
+      {body}
+    </KinReceiptLine>
   );
 }
 
@@ -2448,14 +2552,49 @@ function KinMemoryChangesCard(props: {
       });
   };
 
+  const copy = KIN_CARD_RECEIPT_COPY;
+  const undoTap = (item: KinMemoryChangeItemView) => {
+    const failure = failed?.itemId === item.itemId ? failed.text : null;
+    if (item.undo === "undone")
+      return <span className="text-xs font-medium text-muted-foreground">{m(copy.undone)}</span>;
+    if (item.undo === "stale")
+      return (
+        <span className="text-xs font-medium text-warning-foreground">{m(copy.changedSince)}</span>
+      );
+    return canUndo ? (
+      <Button
+        size="xs"
+        variant="ghost"
+        aria-label={m(copy.undoItem(item.line))}
+        aria-busy={pending === item.itemId}
+        disabled={pending !== null}
+        onClick={() => void undo(item)}
+      >
+        {failure === null ? m(copy.undo) : m(KIN_RETRY)}
+      </Button>
+    ) : null;
+  };
+  // One change keeps its Undo beside the line; several keep theirs inside, one tap away.
+  const [only] = changes.items;
+  const single = changes.items.length === 1 && changes.more === null ? only : undefined;
   return (
-    <CardFrame eyebrow="Memory" label="Memory changes">
-      <ul className="flex flex-col gap-1">
-        {changes.items.map((item) => {
-          const failure = failed?.itemId === item.itemId ? failed.text : null;
-          return (
-            <li key={item.itemId} className="flex flex-col gap-0.5">
-              <div className="flex items-center gap-2">
+    <KinReceiptLine
+      {...kinMemoryChangesReceipt(changes, m)}
+      accessibilityLabel={single?.accessibilityLabel}
+      action={single === undefined || single.undo === "undone" ? null : undoTap(single)}
+      notice={
+        failed === null ? null : (
+          <p role="alert" className="mt-1 text-xs font-medium text-destructive-foreground">
+            {failed.text}
+          </p>
+        )
+      }
+    >
+      {single === undefined ? (
+        <div className="flex flex-col gap-1 rounded-xl border border-border/60 bg-card/60 p-3 text-xs">
+          <ul className="flex flex-col gap-1">
+            {changes.items.map((item) => (
+              <li key={item.itemId} className="flex items-center gap-2">
                 <p
                   aria-label={item.accessibilityLabel}
                   className={cn(
@@ -2465,36 +2604,14 @@ function KinMemoryChangesCard(props: {
                 >
                   {item.line}
                 </p>
-                {item.undo === "undone" ? (
-                  <span className="text-xs font-medium text-muted-foreground">Undone</span>
-                ) : item.undo === "stale" ? (
-                  <span className="text-xs font-medium text-warning-foreground">Changed since</span>
-                ) : canUndo ? (
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    aria-label={`Undo: ${item.line}`}
-                    aria-busy={pending === item.itemId}
-                    disabled={pending !== null}
-                    onClick={() => void undo(item)}
-                  >
-                    {failure === null ? "Undo" : m(KIN_RETRY)}
-                  </Button>
-                ) : null}
-              </div>
-              {failure === null ? null : (
-                <p role="alert" className="text-xs font-medium text-destructive-foreground">
-                  {failure}
-                </p>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {changes.more === null ? null : (
-        <p className="text-xs text-muted-foreground">{changes.more}</p>
-      )}
-    </CardFrame>
+                {undoTap(item)}
+              </li>
+            ))}
+          </ul>
+          {changes.more === null ? null : <p className="text-muted-foreground">{changes.more}</p>}
+        </div>
+      ) : null}
+    </KinReceiptLine>
   );
 }
 
@@ -2514,7 +2631,6 @@ function KinOwnerCheckCard(props: {
     readonly actionId: OwnerCheckAction;
   } | null>(null);
   const [notice, setNotice] = useState<KinCardNotice | null>(null);
-  const [expanded, setExpanded] = useState(false);
 
   const act = async (item: KinOwnerCheckItemView, actionId: OwnerCheckAction) => {
     if (pending !== null) return;
@@ -2545,46 +2661,29 @@ function KinOwnerCheckCard(props: {
   const title = m(KIN_OWNER_CHECK_COPY.title);
   const eyebrow = gt({ context: "eyebrow on a memory review card" })`Memory`;
 
-  if (ownerCheck.closed) {
-    const reviewed = m(KIN_OWNER_CHECK_COPY.reviewed);
+  const receipt = kinOwnerCheckReceipt(ownerCheck, m);
+  if (receipt !== null)
     return (
-      <section aria-label={reviewed} className="min-w-0">
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-          className="inline-flex min-h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        >
-          <CheckCircle2Icon aria-hidden className="size-3.5 shrink-0 text-success" />
-          <span className="min-w-0 truncate font-medium text-foreground/80">{reviewed}</span>
-          {expanded ? (
-            <ChevronDownIcon aria-hidden className="size-3 shrink-0 opacity-60" />
-          ) : (
-            <ChevronRightIcon aria-hidden className="size-3 shrink-0 opacity-60" />
-          )}
-        </button>
-        {expanded ? (
-          <div className="mt-2 rounded-xl border border-border/60 bg-card/60 p-3">
-            <ul className="flex flex-col divide-y divide-border/60">
-              {ownerCheck.items.map((item) => (
-                <li
-                  key={item.itemId}
-                  className="flex items-center justify-between gap-2 py-1.5 text-xs"
-                >
-                  <span className="min-w-0 truncate text-muted-foreground">{item.title}</span>
-                  {item.handled === null ? null : (
-                    <span className="shrink-0 font-medium text-muted-foreground">
-                      {handledLabel(item.handled)}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </section>
+      <KinReceiptLine {...receipt} accessibilityLabel={receipt.status}>
+        <div className="rounded-xl border border-border/60 bg-card/60 p-3">
+          <ul className="flex flex-col divide-y divide-border/60">
+            {ownerCheck.items.map((item) => (
+              <li
+                key={item.itemId}
+                className="flex items-center justify-between gap-2 py-1.5 text-xs"
+              >
+                <span className="min-w-0 truncate text-muted-foreground">{item.title}</span>
+                {item.handled === null ? null : (
+                  <span className="shrink-0 font-medium text-muted-foreground">
+                    {handledLabel(item.handled)}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </KinReceiptLine>
     );
-  }
 
   return (
     <CardFrame eyebrow={eyebrow} label={title}>

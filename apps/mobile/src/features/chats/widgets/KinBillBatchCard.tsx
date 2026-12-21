@@ -4,12 +4,15 @@ import {
   kinBillCardButtons,
   type KinBillBatchCardView,
 } from "@t3tools/client-runtime/kin/kinBills";
+import { kinBillBatchReceipt } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { useMessages } from "gt-react-native";
 import { memo } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { KinReceiptLine } from "../components/KinReceiptLine";
 import { useKinBillCardKeep } from "../state/useKinBills";
 
 /**
@@ -23,6 +26,7 @@ export const KinBillBatchCard = memo(function KinBillBatchCard(props: {
   readonly ownerLevel: boolean;
 }) {
   const navigation = useNavigation();
+  const m = useMessages();
   const { bills } = props;
   const keep = useKinBillCardKeep(props.environmentId, bills);
   const buttons = kinBillCardButtons(bills, {
@@ -32,7 +36,7 @@ export const KinBillBatchCard = memo(function KinBillBatchCard(props: {
   const said = [bills.text, ...bills.totals, ...bills.needs, bills.needsMore].filter(
     (line) => line !== null,
   );
-  return (
+  const body = (
     <View className="gap-3 rounded-[20px] border border-border bg-card-alt p-4">
       {/* Only the words are one element: an accessible card would hide its buttons from VoiceOver. */}
       <View
@@ -111,5 +115,13 @@ export const KinBillBatchCard = memo(function KinBillBatchCard(props: {
         </View>
       )}
     </View>
+  );
+  const receipt = kinBillBatchReceipt(bills, m);
+  return receipt === null ? (
+    body
+  ) : (
+    <KinReceiptLine {...receipt} accessibilityLabel={`${KIN_BILLS.added}: ${said.join(" ")}`}>
+      {body}
+    </KinReceiptLine>
   );
 });
