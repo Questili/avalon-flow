@@ -1,6 +1,6 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
-import { assert, layer } from "@effect/vitest";
+import { assert, layer, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { KinAgentId, KinChatError, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Arbitrary from "effect/Arbitrary";
@@ -19,8 +19,14 @@ import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { dayIn, financialYearOf } from "../work/money.ts";
+import * as Vcs from "../../vcs/VcsProcess.ts";
+import * as Workspace from "./workspace.ts";
+import * as Spaces from "../spaces/KinSpaces.ts";
+import { layer as gatewayLayer } from "../ui/KinUi.testkit.ts";
+import { updateList } from "../work/ownerMoney.ts";
+import { issueEntry } from "./amounts.ts";
 import { ownerWriter } from "../work/ownerWork.ts";
-import { presetDefinition } from "../work/registers.ts";
+import { presetDefinition, defineList, proposalFor } from "../work/registers.ts";
 import { issue, numberPreview, unvoidEntry, voidEntry } from "./numbering.ts";
 
 // Invented orgs and invoices only.
@@ -220,3 +226,165 @@ layer(testLayer)("issued numbers", (it) => {
       }),
   );
 });
+
+const governedLayer = Workspace.layer.pipe(
+  Layer.provide(Vcs.layer),
+  Layer.provideMerge(gatewayLayer),
+);
+const issuance = Arbitrary.all({
+  route: Arbitrary.schema(Schema.Literals(["billing", "action", "plain"])),
+  fail: Arbitrary.schema(Schema.Boolean),
+  voided: Arbitrary.schema(Schema.Boolean),
+});
+it.effect.prop(
+  "interleaved billing and governed issues keep contiguous, visible numbers through rollback and void",
+  [Arbitrary.array(issuance, { minLength: 2, maxLength: 8 }), int(2, 5)],
+  ([generated, width]) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const sql = yield* SqlClient.SqlClient;
+      const { owner } = yield* KinIdentity;
+      const { orgId } = owner;
+      const writer = ownerWriter(owner);
+      const caller = Spaces.personCaller([owner], orgId, "kin.spaces.shape");
+      if ("_tag" in caller) return yield* caller;
+      const create = Effect.fnUntraced(function* (plain: boolean) {
+        const name = plain ? "Permits" : "Dispatches";
+        const prefix = plain ? "PT" : "DS";
+        const list = plain ? "permits" : "dispatches";
+        const rev = 1;
+        yield* defineList(
+          orgId,
+          yield* proposalFor(orgId, {
+            id: list,
+            name,
+            autoPrefix: true,
+            team: true,
+            amount: !plain,
+            sensitive: false,
+            fields: [],
+          }),
+          0,
+        );
+        yield* updateList([owner], {
+          orgId,
+          list,
+          rev,
+          ...(!plain && { numbering: { prefix, series: "running" as const, width } }),
+          actions: [
+            {
+              id: "issue",
+              label: "Issue",
+              gate: "owner_level",
+              requiresConfirm: true,
+              patch: plain ? { state: "done" } : {},
+              issueNumber: { prefix },
+            },
+          ],
+        });
+        const space = plain ? "team-permits000000001" : "team-dispatches000001";
+        const ref = `list:${list}` as const;
+        const made = yield* Spaces.shape(caller, {
+          orgId,
+          space: "tasks",
+          team: true,
+          rev: 0,
+          create: { id: space, name, list: ref },
+        });
+        assert.isTrue(made.ok);
+        return { space, list: ref, prefix };
+      });
+      const billing = yield* create(false);
+      const plain = yield* create(true);
+      const run = [
+        { route: "billing", voided: true, fail: false },
+        { route: "action", voided: false, fail: true },
+        ...generated,
+        { route: "plain", voided: false, fail: false },
+        { route: "action", voided: false, fail: false },
+      ];
+      const issued = new Map<string, string>();
+      const heads = new Map<string, number>();
+      for (const [i, { route, voided, fail }] of run.entries()) {
+        const { space, list, prefix } = route === "plain" ? plain : billing;
+        const row = yield* Spaces.change(caller, {
+          orgId,
+          space,
+          change: {
+            _tag: "add",
+            list,
+            clientRequestId: "draft-" + i,
+            values: {
+              title: "Draft " + i,
+              ...(route !== "plain" && { amount: { minor: 100, currency: "EUR" } }),
+            },
+          },
+        });
+        const seq = (heads.get(prefix) ?? 0) + 1;
+        const expected = prefix + "/" + String(seq).padStart(route === "plain" ? 3 : width, "0");
+        const input = { orgId, space, list, key: row.key, rev: row.rev, actionId: "issue" };
+        const issueNow = Effect.gen(function* () {
+          if (route === "billing") {
+            assert.strictEqual((yield* issueEntry(orgId, writer, row.key)).number, expected);
+            return;
+          }
+          const held = yield* Spaces.proposeAction([owner], input);
+          if (held._tag !== "held") return assert.fail("expected held");
+          assert.include(held.effects?.[0]?.detail ?? "", expected);
+          const result = yield* Spaces.confirmAction([owner], {
+            ...input,
+            opId: held.opId,
+            expectedPayloadHash: held.payloadHash,
+          });
+          assert.strictEqual(result._tag, "done");
+        });
+        if (fail) {
+          yield* sql`CREATE TEMP TRIGGER reject_issue AFTER INSERT ON kin_issued_numbers
+          BEGIN SELECT RAISE(ABORT,'injected issue failure'); END`;
+          yield* Effect.flip(issueNow);
+          yield* sql`DROP TRIGGER reject_issue`;
+          const draft = yield* (yield* KinRecords.KinRecords).get(orgId, row.key);
+          assert.strictEqual(draft?.rev, row.rev);
+          continue;
+        }
+        yield* issueNow;
+        heads.set(prefix, seq);
+        issued.set(row.key, expected);
+        if (voided && route !== "plain")
+          assert.strictEqual((yield* voidEntry(orgId, writer, row.key)).number, expected);
+      }
+      const ledger = yield* sql<{
+        key: string;
+        number: string;
+        series: string;
+        seq: number;
+        visible: number;
+      }>`
+      SELECT r.key,n.number,n.series,n.seq,COALESCE(json_extract(r.fields_json,'$.number')=n.number,0)
+        OR EXISTS(SELECT 1 FROM kin_record_changes c,json_each(c.fields_json) f
+          WHERE c.org_id=r.org_id AND c.record_id=r.record_id
+          AND json_extract(f.value,'$.field')='number' AND json_extract(f.value,'$.to')=n.number) AS visible
+      FROM kin_issued_numbers n JOIN kin_records r ON n.org_id=r.org_id AND n.record_id=r.record_id
+      WHERE n.org_id=${orgId} ORDER BY n.series,n.seq`;
+      assert.deepStrictEqual(new Map(ledger.map((one) => [one.key, one.number])), issued);
+      assert.strictEqual(new Set(ledger.map((one) => one.number)).size, issued.size);
+      assert.isTrue(
+        ledger.every((one) => one.visible === 1),
+        JSON.stringify(ledger),
+      );
+      const series = yield* sql<{
+        series: string;
+        last: number;
+      }>`SELECT series,last_seq AS last FROM kin_number_series WHERE org_id=${orgId}`;
+      assert.strictEqual(series.length, heads.size);
+      for (const { series: id, last } of series) {
+        const rows = ledger.filter((row) => row.series === id);
+        assert.deepStrictEqual(
+          rows.map((r) => r.seq),
+          rows.map((_, i) => i + 1),
+        );
+        assert.strictEqual(last, rows.at(-1)?.seq);
+      }
+    }).pipe(Effect.provide(governedLayer)),
+  { arbitrary: { runs: 12 } },
+);

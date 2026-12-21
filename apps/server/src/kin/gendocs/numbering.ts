@@ -240,6 +240,72 @@ const planNumber = Effect.fn("KinNumbers.plan")(function* (
   return { today, configured, chosen, warning };
 });
 
+// Both billing issues and plain register actions run this inside their write transaction.
+// An imported floor can advance the head by more than one, but a stale plan can never rewind it.
+const recordIssue = Effect.fn("KinNumbers.recordIssue")(function* (
+  orgId: KinOrgId,
+  writer: Writer,
+  row: RecordRow,
+  def: ListDef,
+  { series, seq, number }: { series: string; seq: number; number: string },
+  now: number,
+  taxByCustomer: number | null,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  if (number.length > MAX_NUMBER_LENGTH)
+    return yield* invalid(
+      `${def.name}'s next number, ${number}, is over ${MAX_NUMBER_LENGTH} characters; the owner can widen or shorten its numbering.`,
+    );
+  const [advanced] =
+    yield* sql`INSERT INTO kin_number_series (org_id, register_id, series, last_seq)
+        VALUES (${orgId}, ${def.id}, ${series}, ${seq})
+        ON CONFLICT (org_id, register_id, series) DO UPDATE SET last_seq = excluded.last_seq
+        WHERE kin_number_series.last_seq < excluded.last_seq RETURNING last_seq`;
+  if (!advanced) return yield* invalid("The next number changed. Review it again.");
+  const by =
+    writer.actor._tag === "person"
+      ? { kind: "person", id: writer.actor.personId }
+      : writer.actor._tag === "agent"
+        ? { kind: "agent", id: writer.actor.agentId }
+        : undefined;
+  if (by === undefined) return yield* invalid("Only the owner or an agent issues a number.");
+  yield* sql`INSERT INTO kin_issued_numbers (org_id, register_id, series, seq, number,
+            record_id, issued_at, issued_by_kind, issued_by_id, tax_by_customer)
+          VALUES (${orgId}, ${def.id}, ${series}, ${seq}, ${number}, ${row.recordId}, ${now},
+            ${by.kind}, ${by.id}, ${taxByCustomer})`;
+});
+
+const running = (prefix: string): KinNumberingRule => ({ prefix, series: "running", width: 3 });
+
+export const actionNumberPreview = Effect.fn("KinNumbers.actionPreview")(function* (
+  orgId: KinOrgId,
+  def: ListDef,
+  prefix: string,
+) {
+  const rule = numberingOf(def) ?? running(prefix);
+  if (rule.prefix !== prefix || ruleProblem(rule))
+    return yield* invalid("Check the numbering rule.");
+  const { chosen } = yield* planNumber(orgId, def.id, rule);
+  if (chosen.number.length > MAX_NUMBER_LENGTH)
+    return yield* invalid("The next number is too long.");
+  return chosen.number;
+});
+
+/** Plain registers without a billing rule can still issue a running number on a governed action. */
+export const issueRunning = Effect.fn("KinNumbers.issueRunning")(function* (
+  orgId: KinOrgId,
+  writer: Writer,
+  row: RecordRow,
+  def: ListDef,
+  prefix: string,
+) {
+  if (numberingOf(def) || row.registerId !== def.id || writer.actor._tag !== "person")
+    return yield* invalid("Check the numbering rule.");
+  const { chosen, today } = yield* planNumber(orgId, def.id, running(prefix));
+  yield* recordIssue(orgId, writer, row, def, chosen, today.now, null);
+  return chosen.number;
+}, workFailure);
+
 /**
  * Days an invoice issued with no due date is given to be paid: its client's terms when they
  * name days ("Net 30"), else the playbook's `payment_due_days`.
@@ -357,20 +423,6 @@ export const issue = Effect.fn("KinNumbers.issue")(function* (
           "The next number changed. Open Issue to review it again. Nothing was issued.",
         );
       const { series, seq, number } = confirmedNumber === configured.number ? configured : chosen;
-      if (number.length > MAX_NUMBER_LENGTH)
-        return yield* invalid(
-          `${def.name}'s next number, ${number}, is over ${MAX_NUMBER_LENGTH} characters; the owner can widen or shorten its numbering.`,
-        );
-      yield* sql`INSERT INTO kin_number_series (org_id, register_id, series, last_seq)
-        VALUES (${orgId}, ${def.id}, ${series}, ${seq})
-        ON CONFLICT (org_id, register_id, series) DO UPDATE SET last_seq = excluded.last_seq`;
-      const by =
-        writer.actor._tag === "person"
-          ? { kind: "person", id: writer.actor.personId }
-          : writer.actor._tag === "agent"
-            ? { kind: "agent", id: writer.actor.agentId }
-            : undefined;
-      if (by === undefined) return yield* invalid("Only the owner or an agent issues a number.");
       const clientId = billingClientId(row);
       const client =
         clientId === null || !hasBillTo(def.id)
@@ -378,10 +430,7 @@ export const issue = Effect.fn("KinNumbers.issue")(function* (
           : yield* records.getById(orgId, clientId);
       const taxByCustomer =
         client !== undefined && accountsForTax(parseFields(client.fieldsJson)) ? 1 : null;
-      yield* sql`INSERT INTO kin_issued_numbers (org_id, register_id, series, seq, number,
-            record_id, issued_at, issued_by_kind, issued_by_id, tax_by_customer)
-          VALUES (${orgId}, ${def.id}, ${series}, ${seq}, ${number}, ${row.recordId}, ${now},
-            ${by.kind}, ${by.id}, ${taxByCustomer})`;
+      yield* recordIssue(orgId, writer, row, def, { series, seq, number }, now, taxByCustomer);
       if (def.fields.some((field) => field.key === "number"))
         yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.number', ${number})
             WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;

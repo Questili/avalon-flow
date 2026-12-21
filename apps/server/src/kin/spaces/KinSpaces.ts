@@ -1,4 +1,5 @@
 import * as Actions from "./actions.ts";
+import { readOnly } from "@t3tools/shared/nodeSqliteClient";
 import { childPage, childPlan } from "./registerRelations.ts";
 import { payloadHashOf } from "../operations/ActionGateway.ts";
 import { chiefLayoutProblems } from "./layoutQuality.ts";
@@ -1094,12 +1095,13 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
       cache,
       me,
       now,
+      registerIds: ids,
       seq: Math.max(seq, ...heads.map((h) => h.seq)),
       stamp: viewHash(stamp + dependencies),
       zone,
     };
   }
-  return { lists: projected, cache, me, now, seq, stamp, zone };
+  return { lists: projected, cache, me, now, seq, stamp, zone, registerIds: new Set<string>() };
 });
 
 /** Field definitions and add rights only, with zero `kin_records` reads (for `homeOnly` views). */
@@ -2714,7 +2716,12 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
             !viewer.keyed
           ) {
             const record = yield* openWorkRecord(orgId, viewer, block.list, found, now);
-            if (record) opened.push(record);
+            if (record?.children) {
+              opened.push({
+                ...record,
+                children: record.children.map((table) => childAccess(table, walked)),
+              });
+            } else if (record) opened.push(record);
           } else opened.push({ list: block.list, row: found });
         }
       }
@@ -2740,6 +2747,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     hasSensitive = summarized.hasSensitive || listSensitive || openedSensitive;
   }
   return {
+    registerIds: loaded.mode === "full" ? loaded.registerIds : undefined,
     hasSensitive,
     archived: now$.archived,
     bodyHash: visible === body ? bodyHash : viewHash(yield* encodeBody(visible)),
@@ -3395,9 +3403,19 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinSpace
       const records = yield* KinRecords;
       const hub = yield* KinRefreshHub;
       let sent: string | null = null;
+      let dependencies: Set<string> | undefined;
       const build = Effect.gen(function* () {
         const viewer = yield* viewerFor(people, input.orgId);
         const built = yield* viewWithMeta(people, input, viewer);
+        dependencies = built.registerIds;
+        if (dependencies) {
+          for (const id of SOURCE_REGISTERS) dependencies.add(id);
+          for (const opened of built.view.opened ?? []) {
+            for (const table of opened.children ?? [])
+              for (const field of table.fields)
+                if (field.to) dependencies.add(kinSpaceRegisterId(field.to) ?? field.to);
+          }
+        }
         const hash = hashOf(built);
         if (hash === sent) return [];
         sent = hash;
@@ -3412,13 +3430,18 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinSpace
           return "day" as const;
         }),
       );
-      const moved = Stream.mergeAll(
+      type Change = "start" | "access" | "topic" | "day" | readonly string[];
+      const moved = Stream.mergeAll<Change, KinChatError, SqlClient.SqlClient>(
         [
           records.changes(input.orgId).pipe(
-            Stream.map(() => {
-              if (started) return "tick" as const;
-              started = true;
-              return "start" as const;
+            Stream.map((tick) => {
+              if (!started) {
+                started = true;
+                return "start" as const;
+              }
+              if (!tick.registerId || tick.people || tick.onlyPeople || tick.projects)
+                return "access" as const;
+              return [tick.registerId, ...(tick.dependents ?? []).map((item) => item.registerId)];
             }),
           ),
           hub.changes(input.orgId).pipe(Stream.map(() => "topic" as const)),
@@ -3428,11 +3451,35 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinSpace
       );
       return coalesced(
         moved,
-        () => build,
+        (asked) => {
+          // Check after coalescing: a definition change in the previous batch may have
+          // introduced new dependencies while that viewer's build was in flight.
+          const ids = dependencies;
+          if (
+            ids &&
+            asked.every((change) => typeof change !== "string" && !change.some((id) => ids.has(id)))
+          )
+            return Effect.succeed([]);
+          return build;
+        },
         (asked) => (asked.includes("start") ? undefined : BATCH_WINDOW),
       );
     }),
   );
+
+// A reverse relation can show rows without adding their list to this Space's write surface.
+const readOnlyChild = { editableFields: [], can: { add: false, edit: false, remove: false } };
+const childAccess = <T extends { list: KinSpaceList; fields: readonly KinSpaceField[] }>(
+  table: T,
+  lists: readonly KinSpaceList[],
+) =>
+  lists.includes(table.list)
+    ? table
+    : {
+        ...table,
+        ...readOnlyChild,
+        fields: table.fields.map((field) => ({ ...field, writes: false })),
+      };
 
 const childTarget = Effect.fn("KinSpaces.childTarget")(function* (
   people: readonly PersonIdentity[],
@@ -3454,23 +3501,41 @@ const childTarget = Effect.fn("KinSpaces.childTarget")(function* (
   }>`SELECT r.record_id AS id,r.register_id AS list
     FROM kin_records r WHERE r.org_id=${orgId} AND r.key=${parentKey}
       AND ${countedEntry(sql)} AND ${seenBy(sql, viewer)}`;
-  if (!parent || !kinSpaceListsRead(held.body).includes(`list:${parent.list}`))
-    return yield* notHere;
+  const { lists } = walkOf(held);
+  if (!parent || !lists.includes(`list:${parent.list}`)) return yield* notHere;
   const def = yield* resolveCustomRegister(orgId, viewer, `list:${parent.list}`);
   const spec = def?.children?.find((one) => kinSpaceChildId(one) === childId);
   if (!def || !spec) return yield* notHere;
   const table = yield* childPlan(orgId, viewer, def, spec);
   if (!table) return yield* notHere;
-  return { viewer, table, parent, spec };
+  return { viewer, table, parent, spec, lists };
 });
+
+// Reserve one reader across authorization, total and rows. BEGIN is deferred even on a
+// single-connection host where the default transaction takes a write lock immediately.
+const childSnapshot = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+  readOnly(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        if (Option.isSome(yield* Effect.serviceOption(sql.transactionService))) return yield* read;
+        const conn = yield* sql.reserve;
+        return yield* Effect.acquireUseRelease(
+          sql`BEGIN DEFERRED`,
+          () => read,
+          () => sql`ROLLBACK`.pipe(Effect.orDie),
+        ).pipe(Effect.provideService(sql.transactionService, [conn, 0]));
+      }),
+    ),
+  );
 
 export const childRows = Effect.fn("KinSpaces.childRows")(
   function* (people: readonly PersonIdentity[], input: KinSpaceChildRowsInput) {
     if (input.limit !== undefined && !Number.isInteger(input.limit))
       return yield* invalid("Choose a page size.");
     const offset = yield* offsetOf(input.cursor);
-    const { viewer, table } = yield* childTarget(people, input);
-    return yield* childPage(
+    const { viewer, table, lists } = yield* childTarget(people, input);
+    const page = yield* childPage(
       input.orgId,
       viewer,
       table,
@@ -3479,8 +3544,9 @@ export const childRows = Effect.fn("KinSpaces.childRows")(
       offset,
       input.limit,
     );
+    return lists.includes(table.list) ? page : { ...page, ...readOnlyChild };
   },
-  (effect) => Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(effect)),
+  childSnapshot,
   settled,
 );
 
@@ -3493,9 +3559,9 @@ export const childMutate = Effect.fn("KinSpaces.childMutate")(
     const { orgId, space, parentKey, clientRequestId, op } = input;
     const caller = personCaller(people, orgId, "kin.spaces.change");
     if (isChatError(caller)) return yield* caller;
-    const { viewer, table, parent, spec } = yield* childTarget(people, input);
+    const { viewer, table, parent, spec, lists } = yield* childTarget(people, input);
     const { list, via, editableFields } = table;
-    if (!table.can[op]) return yield* notHere;
+    if (!lists.includes(list) || !table.can[op]) return yield* notHere;
     if (
       input.op !== "remove" &&
       (Object.keys(input.fields).some((name) => name === via || !editableFields.includes(name)) ||
@@ -3547,7 +3613,7 @@ export const childMutate = Effect.fn("KinSpaces.childMutate")(
         target: parentKey,
         args,
         execute: Effect.fn("KinSpaces.executeChild")(function* () {
-          const save = yield* canonicalWrite(caller, { orgId, space, change }, viewer, []);
+          const save = yield* prepareChange(caller, { orgId, space, change });
           const { key, rev } = yield* save;
           Object.assign(args, { key, rev });
           return { key, rev };

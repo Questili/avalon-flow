@@ -22,6 +22,7 @@ import {
   renderSpawnTitle,
   spawnTarget,
 } from "./actionEffects.ts";
+import { actionNumberPreview } from "../gendocs/numbering.ts";
 import { byKey } from "../work/recordRows.ts";
 import { checkFields, RegisterActionKey, verifyRefs } from "../work/registers.ts";
 import { teamGuard, type KinViewer } from "../work/teamView.ts";
@@ -58,7 +59,7 @@ const callerOf = (person: PersonIdentity, tapped: boolean): OperationCaller => (
   ...(tapped ? { tappedBy: person.personId } : {}),
 });
 
-const prepare = Effect.fn("KinSpaces.prepareAction")(function* (
+const identify = Effect.fn("KinSpaces.identifyAction")(function* (
   read: ReadSpace,
   people: readonly PersonIdentity[],
   input: KinSpaceActionInput,
@@ -72,6 +73,32 @@ const prepare = Effect.fn("KinSpaces.prepareAction")(function* (
   if (!def || !action) return yield* refused;
   const target = action.spawn ? yield* spawnTarget(orgId, viewer, def, action.spawn) : undefined;
   if (action.spawn && !target) return yield* refused;
+  const payload: Payload = {
+    personId: person.personId,
+    input: {
+      orgId,
+      list,
+      key,
+      rev,
+      space,
+      actionId,
+      ...(input.inputs && { inputs: input.inputs }),
+    },
+    action,
+    registerRev: def.rev,
+    ...(target && { targetRev: target.rev }),
+  };
+  return { person, payload, viewer, def, target };
+});
+
+const prepare = Effect.fn("KinSpaces.prepareAction")(function* (
+  read: ReadSpace,
+  people: readonly PersonIdentity[],
+  input: KinSpaceActionInput,
+) {
+  const { orgId, key, list, rev } = input;
+  const { person, payload, viewer, def, target } = yield* identify(read, people, input);
+  const { action } = payload;
   const inputs = input.inputs ?? {};
   if (
     Object.keys(inputs).some(
@@ -117,13 +144,6 @@ const prepare = Effect.fn("KinSpaces.prepareAction")(function* (
       Effect.provideService(RegisterActionKey, key),
     );
   }
-  const payload: Payload = {
-    personId: person.personId,
-    input: { orgId, list, key, rev, space, actionId, ...(input.inputs && { inputs }) },
-    action,
-    registerRev: def.rev,
-    ...(target && { targetRev: target.rev }),
-  };
   return { person, payload, asked, viewer, def, row, target };
 });
 
@@ -154,10 +174,15 @@ const governed = (
   }),
 });
 
-const own = Effect.fn("KinSpaces.ownAction")(function* (person: PersonIdentity, opId: string) {
+const own = Effect.fn("KinSpaces.ownAction")(function* (
+  person: PersonIdentity,
+  opId: string,
+  hash?: string,
+) {
   const sql = yield* SqlClient.SqlClient;
   const [row] =
-    yield* sql`SELECT 1 FROM kin_operations WHERE org_id=${person.orgId} AND op_id=${opId} AND operation=${operation} AND actor_kind='person' AND actor_id=${person.personId}`;
+    yield* sql`SELECT 1 FROM kin_operations WHERE org_id=${person.orgId} AND op_id=${opId} AND operation=${operation} AND actor_kind='person' AND actor_id=${person.personId}
+    ${hash ? sql`AND json_extract(args_json,'$.payloadHash')=${hash}` : sql``}`;
   if (!row) return yield* refused;
 });
 
@@ -166,7 +191,10 @@ export const propose = Effect.fn("KinSpaces.proposeAction")(function* (
   people: readonly PersonIdentity[],
   input: KinSpaceActionInput,
 ) {
-  const { person, payload, row, target } = yield* prepare(read, people, input);
+  const { person, payload, row, target, def } = yield* prepare(read, people, input);
+  const preview = payload.action.issueNumber
+    ? yield* actionNumberPreview(input.orgId, def, payload.action.issueNumber.prefix)
+    : undefined;
   const result = yield* (yield* ActionGateway).propose(
     callerOf(person, false),
     governed(read, people, payload.action),
@@ -174,17 +202,13 @@ export const propose = Effect.fn("KinSpaces.proposeAction")(function* (
   );
   if (result._tag !== "held") return result;
   const effects: Array<{ readonly label: string; readonly detail: string }> = [];
-  if (payload.action.issueNumber)
+  if (preview)
     effects.push({
       label: "Number",
-      detail: `Issues the next ${payload.action.issueNumber.prefix} number`,
+      detail: `Next available: ${preview}`,
     });
   if (payload.action.spawn) {
-    const previewTitle = renderSpawnTitle(
-      row,
-      payload.action.spawn.titleTemplate,
-      payload.action.issueNumber ? `${payload.action.issueNumber.prefix}/…` : undefined,
-    );
+    const previewTitle = renderSpawnTitle(row, payload.action.spawn.titleTemplate, preview);
     effects.push({
       label: "Creates",
       detail: `${previewTitle} in ${target?.def?.name ?? "Work"}`,
@@ -202,8 +226,11 @@ export const confirm = Effect.fn("KinSpaces.confirmAction")(function* (
   people: readonly PersonIdentity[],
   input: KinSpaceActionConfirm,
 ) {
-  const { person, payload } = yield* prepare(read, people, input);
-  yield* own(person, input.opId);
+  // Success consumes the revision. Reconstruct the seal without demanding the old row;
+  // the gateway's execute still rechecks every precondition inside the claim.
+  const { person, payload } = yield* identify(read, people, input);
+  if ((yield* payloadHashOf(payload)) !== input.expectedPayloadHash) return yield* conflict;
+  yield* own(person, input.opId, input.expectedPayloadHash);
   const result = yield* (yield* ActionGateway).confirm(
     callerOf(person, true),
     governed(read, people, payload.action),
@@ -213,8 +240,7 @@ export const confirm = Effect.fn("KinSpaces.confirmAction")(function* (
       payload,
     },
   );
-  if (result._tag === "pending" || (result._tag === "settled" && result.status === "ok"))
-    return yield* conflict;
+  if (result._tag === "pending") return yield* conflict;
   return result;
 });
 export const cancel = Effect.fn("KinSpaces.cancelAction")(function* (

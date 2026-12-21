@@ -1,6 +1,7 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   kinSpaceChildFields,
+  kinSpaceChildRowCan,
   kinSpaceDraftRow,
   type KinSpaceChildTable,
 } from "@t3tools/client-runtime/kin/kinSpaceChildren";
@@ -77,36 +78,39 @@ export function RecordChildTable({ kit, table }: { kit: Kit; table: KinSpaceChil
   const rowName = (row: KinSpaceRow) => nameOf(drawn, row);
   const rowEnd =
     (child.can.edit && writable.length > 0) || child.can.remove
-      ? (row: KinSpaceRow) => (
-          <span className="inline-flex gap-0.5">
-            {child.can.edit && writable.length > 0 ? (
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={kit.m(KIN_SPACE_COPY.editRow) + ": " + rowName(row)}
-                aria-pressed={editing === row.key}
-                disabled={child.busy !== null}
-                onClick={() => {
-                  setAdding(false);
-                  setEditing(editing === row.key ? null : row.key);
-                }}
-              >
-                <PencilIcon />
-              </Button>
-            ) : null}
-            {child.can.remove ? (
-              <Button
-                size="icon-xs"
-                variant="ghost-destructive"
-                aria-label={kit.m(KIN_SPACE_COPY.removeRow) + ": " + rowName(row)}
-                disabled={child.busy !== null}
-                onClick={() => setRemoving(row)}
-              >
-                <Trash2Icon className="text-destructive-foreground" />
-              </Button>
-            ) : null}
-          </span>
-        )
+      ? (row: KinSpaceRow) => {
+          const can = kinSpaceChildRowCan(child.can, row);
+          return (
+            <span className="inline-flex gap-0.5">
+              {can.edit && writable.length > 0 ? (
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={kit.m(KIN_SPACE_COPY.editRow) + ": " + rowName(row)}
+                  aria-pressed={editing === row.key}
+                  disabled={child.busy !== null}
+                  onClick={() => {
+                    setAdding(false);
+                    setEditing(editing === row.key ? null : row.key);
+                  }}
+                >
+                  <PencilIcon />
+                </Button>
+              ) : null}
+              {can.remove ? (
+                <Button
+                  size="icon-xs"
+                  variant="ghost-destructive"
+                  aria-label={kit.m(KIN_SPACE_COPY.removeRow) + ": " + rowName(row)}
+                  disabled={child.busy !== null}
+                  onClick={() => setRemoving(row)}
+                >
+                  <Trash2Icon className="text-destructive-foreground" />
+                </Button>
+              ) : null}
+            </span>
+          );
+        }
       : undefined;
   return (
     <section aria-label={label} className="min-w-0 space-y-2">
@@ -137,7 +141,7 @@ export function RecordChildTable({ kit, table }: { kit: Kit; table: KinSpaceChil
       ) : (
         <SpaceNote>{kit.m(KIN_SPACE_COPY.nothing)}</SpaceNote>
       )}
-      {edited ? (
+      {edited && kinSpaceChildRowCan(child.can, edited).edit ? (
         <ChildRowForm
           kit={kit}
           child={child}
@@ -148,7 +152,7 @@ export function RecordChildTable({ kit, table }: { kit: Kit; table: KinSpaceChil
           onDone={() => setEditing(null)}
         />
       ) : null}
-      {adding ? (
+      {adding && child.can.add ? (
         <ChildRowForm
           kit={kit}
           child={child}
@@ -181,7 +185,7 @@ export function RecordChildTable({ kit, table }: { kit: Kit; table: KinSpaceChil
           <Button
             size="sm"
             variant="outline"
-            disabled={child.loading}
+            disabled={child.loading || child.busy !== null}
             onClick={() => void child.loadMore()}
           >
             {kit.m(child.loading ? KIN_UI_COPY.loading : KIN_SPACE_COPY.loadMore)}
@@ -191,7 +195,8 @@ export function RecordChildTable({ kit, table }: { kit: Kit; table: KinSpaceChil
           </span>
         </div>
       ) : null}
-      {removing ? (
+      {removing &&
+      rows.some((r) => r.key === removing.key && kinSpaceChildRowCan(child.can, r).remove) ? (
         <AlertDialog
           open
           onOpenChange={(open) => {

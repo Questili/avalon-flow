@@ -5,9 +5,7 @@ import {
   type KinSpaceRow,
   type KinWorkUpdateInput,
 } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { issueEntry } from "../gendocs/amounts.ts";
 import * as Numbers from "../gendocs/numbering.ts";
@@ -84,35 +82,6 @@ export const spawnTarget = Effect.fn("KinSpaces.spawnTarget")(function* (
   return { rev: def.rev, def, fields };
 });
 type Target = Effect.Success<ReturnType<typeof spawnTarget>>;
-
-// A plain register need not carry an amount or a billing rule. Use the same running
-// series and immutable issuance ledger, within the gateway's record.edit transaction.
-const issueRunning = Effect.fn("KinSpaces.issueRunning")(function* (
-  person: PersonIdentity,
-  def: ListDef,
-  recordId: string,
-  prefix: string,
-) {
-  const { orgId, personId } = person;
-  const sql = yield* SqlClient.SqlClient;
-  const series = prefix + "|running";
-  const [next] = yield* sql<{
-    seq: number;
-  }>`INSERT INTO kin_number_series (org_id,register_id,series,last_seq)
-    VALUES (${orgId},${def.id},${series},1)
-    ON CONFLICT (org_id,register_id,series) DO UPDATE SET last_seq=last_seq+1
-    RETURNING last_seq AS seq`;
-  if (!next) return yield* conflict;
-  const number = prefix + "/" + String(next.seq).padStart(3, "0");
-  if (number.length > Numbers.MAX_NUMBER_LENGTH) return yield* conflict;
-  const now = yield* Clock.currentTimeMillis;
-  const [issued] = yield* sql`INSERT INTO kin_issued_numbers
-    (org_id,register_id,series,seq,number,record_id,issued_at,issued_by_kind,issued_by_id)
-    VALUES (${orgId},${def.id},${series},${next.seq},${number},${recordId},${now},'person',${personId})
-    ON CONFLICT DO NOTHING RETURNING number`;
-  if (!issued) return yield* conflict;
-  return number;
-});
 
 const loadWork = () => Effect.promise(() => import("../work/ownerWork.ts"));
 
@@ -197,9 +166,14 @@ export const executeEffects = Effect.fn("KinSpaces.executeEffects")(function* (
   const rule = numberingOf(def);
   let number: string | undefined;
   if (action.issueNumber) {
+    const { prefix } = action.issueNumber;
+    if (
+      rule &&
+      (actor.teammate || rule.prefix !== prefix || Numbers.ruleProblem(rule) || !def.amount)
+    )
+      return yield* refused;
     if (yield* Numbers.alreadyIssued(orgId, record)) return yield* conflict;
-    if (!rule)
-      number = yield* issueRunning(actor.person, def, record.recordId, action.issueNumber.prefix);
+    if (!rule) number = yield* Numbers.issueRunning(orgId, writer, record, def, prefix);
   }
   const change =
     number && def.fields.some((field) => field.key === "number")
@@ -210,7 +184,6 @@ export const executeEffects = Effect.fn("KinSpaces.executeEffects")(function* (
     savedRev = (yield* update(change)).rev;
   }
   if (action.issueNumber && rule) {
-    if (actor.teammate || rule.prefix !== action.issueNumber.prefix) return yield* refused;
     const issued = yield* issueEntry(orgId, writer, key).pipe(
       Effect.provideService(RegisterActionKey, key),
     );
@@ -237,10 +210,12 @@ export const executeEffects = Effect.fn("KinSpaces.executeEffects")(function* (
       number,
     );
   }
-  // Effect-only actions must consume the source revision too, even with an empty patch.
-  if (savedRev === rev && (number || action.spawn)) {
+  // Billing records their number in issueEntry. A plain list with no number column
+  // needs a history entry even when another part of the action already advanced the rev.
+  const historyOnly = number && !rule && !def.fields.some((field) => field.key === "number");
+  if (historyOnly || (savedRev === rev && (number || action.spawn))) {
     const saved = yield* records
-      .update(orgId, writer, key, {}, rev, [
+      .update(orgId, writer, key, {}, savedRev, [
         { field: number ? "number" : "action", from: null, to: number ?? action.id },
       ])
       .pipe(Effect.provideService(RegisterActionKey, key));

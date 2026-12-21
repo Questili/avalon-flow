@@ -1,6 +1,7 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   kinSpaceChildFields,
+  kinSpaceChildRowCan,
   kinSpaceDraftRow,
   kinSpaceDraftValues,
   type KinSpaceChildTable,
@@ -200,7 +201,6 @@ function ChildTable({ kit, table }: { kit: RecordKit; table: KinSpaceChildTable 
           if (problem === null && editing === row.key) setEditing(null);
         }),
     });
-  const canEdit = child.can.edit && writable.length > 0;
   return (
     <View className="gap-2 px-4 py-3">
       <View className="min-h-11 flex-row flex-wrap items-center justify-between gap-2">
@@ -222,11 +222,24 @@ function ChildTable({ kit, table }: { kit: RecordKit; table: KinSpaceChildTable 
       </View>
       <KinSpaceInlineList
         data={rows}
+        ListFooterComponent={
+          child.hasMore ? (
+            <Button
+              tone="outline"
+              label={kit.m(KIN_SPACE_COPY.loadMore)}
+              loading={child.loading}
+              disabled={child.loading || child.busy !== null}
+              onPress={() => void child.loadMore()}
+            />
+          ) : null
+        }
         keyExtractor={(row) => row.key}
         ListEmptyComponent={
           <Text className="text-foreground-muted">{kit.m(KIN_SPACE_COPY.nothing)}</Text>
         }
         renderItem={({ item }) => {
+          const can = kinSpaceChildRowCan(child.can, item);
+          const canEdit = can.edit && writable.length > 0;
           const open = kit.link?.(list, item.key);
           return (
             <View className="border-t border-border">
@@ -245,7 +258,7 @@ function ChildTable({ kit, table }: { kit: RecordKit; table: KinSpaceChildTable 
                   </View>
                 ))}
               </Pressable>
-              {canEdit || child.can.remove ? (
+              {canEdit || can.remove ? (
                 <View className="flex-row items-center justify-end gap-1 pb-2">
                   {canEdit ? (
                     <IconButton
@@ -265,7 +278,7 @@ function ChildTable({ kit, table }: { kit: RecordKit; table: KinSpaceChildTable 
                       }}
                     />
                   ) : null}
-                  {child.can.remove ? (
+                  {can.remove ? (
                     child.busy === item.key ? (
                       <View className="size-12 items-center justify-center">
                         <AppActivityIndicator />
@@ -282,14 +295,14 @@ function ChildTable({ kit, table }: { kit: RecordKit; table: KinSpaceChildTable 
                   ) : null}
                 </View>
               ) : null}
-              {editing === item.key ? (
+              {canEdit && editing === item.key ? (
                 <ChildRowFields kit={kit} child={child} list={list} fields={writable} row={item} />
               ) : null}
             </View>
           );
         }}
       />
-      {adding ? (
+      {adding && child.can.add ? (
         <ChildRowAdd
           kit={kit}
           child={child}
@@ -312,15 +325,6 @@ function ChildTable({ kit, table }: { kit: RecordKit; table: KinSpaceChildTable 
             />
           ) : null}
         </View>
-      ) : null}
-      {child.hasMore ? (
-        <Button
-          tone="outline"
-          label={kit.m(KIN_SPACE_COPY.loadMore)}
-          loading={child.loading}
-          disabled={child.loading}
-          onPress={() => void child.loadMore()}
-        />
       ) : null}
     </View>
   );

@@ -21,6 +21,10 @@ import * as Schema from "effect/Schema";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Tracer from "effect/Tracer";
+import * as TestClock from "effect/testing/TestClock";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../config.ts";
@@ -38,6 +42,9 @@ import * as Money from "../work/ownerMoney.ts";
 import * as Work from "../work/ownerWork.ts";
 import { wireBytes } from "../wireBudget.testkit.ts";
 import budget from "../kinWireBudget.json" with { type: "json" };
+import { listDef } from "../work/registers.ts";
+import { baseRows } from "./workSources.ts";
+import { registerRelations } from "./registerRelations.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 
 // Invented company, people, prospects and deals only.
@@ -48,34 +55,37 @@ const who = (name: string) => [
 ];
 const owner = who("rhea")[0]!;
 
-const layer = Layer.mergeAll(
-  KinRecords.layer,
-  Layer.mock(KinIdentity)({
-    owner,
-    isAgentThread: () => true,
-    isLeadThread: () => true,
-    resolveAgent: () =>
-      Effect.succeed({
-        _tag: "agent" as const,
-        orgId,
-        agentId: KinAgentId.make("chief"),
-        ownerPersonId: KinPersonId.make("rhea"),
-        threadId: ThreadId.make("lead-thread"),
-      }),
-  }),
-  Layer.mock(KinLevelGate)({
-    ask: () => Effect.fail(new KinChatError({ reason: "unavailable", message: "No chat here." })),
-  }),
-  KinRefreshHub.layer,
-  KinShell.layer,
-).pipe(
-  Layer.provideMerge(KinEventQueue.layer),
-  Layer.provideMerge(KinPersistence.layer),
-  Layer.provideMerge(makeMigratedSqliteLayer()),
-  Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-spaces-perf-" })),
-  Layer.provideMerge(NodeServices.layer),
-);
+const database = (storage: "memory" | "file") =>
+  Layer.mergeAll(
+    KinRecords.layer,
+    Layer.mock(KinIdentity)({
+      owner,
+      isAgentThread: () => true,
+      isLeadThread: () => true,
+      resolveAgent: () =>
+        Effect.succeed({
+          _tag: "agent" as const,
+          orgId,
+          agentId: KinAgentId.make("chief"),
+          ownerPersonId: KinPersonId.make("rhea"),
+          threadId: ThreadId.make("lead-thread"),
+        }),
+    }),
+    Layer.mock(KinLevelGate)({
+      ask: () => Effect.fail(new KinChatError({ reason: "unavailable", message: "No chat here." })),
+    }),
+    KinRefreshHub.layer,
+    KinShell.layer,
+  ).pipe(
+    Layer.provideMerge(KinEventQueue.layer),
+    Layer.provideMerge(KinPersistence.layer),
+    Layer.provideMerge(makeMigratedSqliteLayer({ storage })),
+    Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-spaces-perf-" })),
+    Layer.provideMerge(NodeServices.layer),
+  );
+
+const layer = database("memory");
 
 // From the shell that runs it: how many to seed, and where to keep the numbers.
 const fromShell = <A>(config: Config.Config<A>) =>
@@ -234,10 +244,41 @@ it.effect("a Space, opened record and 100 authorized child rows fit their wire b
       title: "Invented order",
       clientRequestId: "order",
     });
+    const editing = "team-orders0000000001";
+    const made = yield* KinSpaces.shape(caller, {
+      orgId,
+      space: "tasks",
+      team: true,
+      rev: 0,
+      create: { id: editing, name: "Order entry", list: "list:orders" },
+    });
+    assert.isTrue(made.ok);
+    const added = yield* KinSpaces.shape(caller, {
+      orgId,
+      space: editing,
+      team: true,
+      rev: 1,
+      ops: [
+        {
+          op: "add",
+          into: "home",
+          part: {
+            type: "list",
+            id: "lines",
+            title: "Lines",
+            layout: "table",
+            columns: ["title"],
+            source: { list: "list:order_lines" },
+          },
+        },
+      ],
+    });
+    assert.isTrue(added.ok, JSON.stringify(added));
     const target = { orgId, space, parentKey: order.key, childId: "order_lines:order" };
     for (let i = 0; i < 101; i++)
       yield* KinSpaces.childMutate([owner], {
         ...target,
+        space: editing,
         op: "add",
         clientRequestId: "item-" + i,
         fields: {
@@ -253,7 +294,27 @@ it.effect("a Space, opened record and 100 authorized child rows fit their wire b
       openKey: order.key,
     });
     const opened = view.opened![0]!;
-    const page = yield* KinSpaces.childRows([owner], target);
+    // The writer has hidden every line but has not committed. A reader must still see the
+    // original page and total, without waiting for, or borrowing, the reserved writer.
+    const sql = yield* SqlClient.SqlClient;
+    const page = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const writer = yield* sql.reserve;
+        return yield* Effect.acquireUseRelease(
+          writer.execute("BEGIN IMMEDIATE", [], undefined),
+          () =>
+            Effect.gen(function* () {
+              yield* writer.execute(
+                "UPDATE kin_records SET state='dropped' WHERE org_id=? AND register_id='order_lines'",
+                [orgId],
+                undefined,
+              );
+              return yield* KinSpaces.childRows([owner], target);
+            }),
+          () => writer.execute("ROLLBACK", [], undefined).pipe(Effect.orDie),
+        );
+      }),
+    );
     assert.lengthOf(page.rows, 100);
     assert.strictEqual(page.total, 101);
     assert.deepStrictEqual(opened.children![0]!.rows, page.rows);
@@ -262,13 +323,14 @@ it.effect("a Space, opened record and 100 authorized child rows fit their wire b
       "spaces.opened.bytes": wireBytes(KinSpaceOpenedRecord, opened),
       "spaces.childRows.bytes": wireBytes(KinSpaceChildRowsResult, page),
     };
+    yield* keep("wire", { bytes: JSON.stringify(measured) });
     const pinned = Object.fromEntries(
       Object.entries(budget).filter(([key]) => key.startsWith("spaces.")),
     );
     assert.sameMembers(Object.keys(measured), Object.keys(pinned));
     for (const [key, bytes] of Object.entries(measured))
       assert.isAtMost(bytes, pinned[key]!, JSON.stringify(measured));
-  }).pipe(Effect.provide(layer)),
+  }).pipe(Effect.provide(database("file"))),
 );
 
 describe("Prospects with thousands of invented records (numbers kept with KIN_PERF_OUT)", () => {
@@ -527,3 +589,119 @@ describe("Prospects with thousands of invented records (numbers kept with KIN_PE
       }).pipe(Effect.provide(layer)),
   );
 });
+
+// f98cd8f4804: 1, 4 and 8 builds per unrelated write for 1, 4 and 8 readers, respectively.
+// Count work, not just stream emissions: the old hash still suppressed unchanged payloads.
+it.effect("an unrelated write rebuilds no subscribed viewer, a relevant write rebuilds each", () =>
+  Effect.gen(function* () {
+    yield* seedMany(5, "prospect");
+    const sql = yield* SqlClient.SqlClient;
+    const settle = Effect.gen(function* () {
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("1 second");
+      yield* TestClock.adjust("1 second");
+    });
+    let builds = 0;
+    const tracer = Tracer.make({
+      span(options) {
+        if (options.name === "KinSpaces.viewWithMeta") builds++;
+        return new Tracer.NativeSpan(options);
+      },
+    });
+    const report: Record<string, string> = {};
+    for (let n = 1; n <= 8; n++) {
+      const name = "reader" + n;
+      yield* sql`INSERT INTO kin_people(person_id,org_id,handle,display_name,created_at,sees_clients)
+        VALUES (${name},${orgId},${name},${name},${at},1)`;
+      yield* scopesNamed(orgId);
+      const queue = yield* KinSpaces.subscribe(who(name), { orgId, space: "prospects" }).pipe(
+        Stream.toQueue({ capacity: "unbounded" }),
+        Effect.withTracer(tracer),
+      );
+      yield* Queue.take(queue);
+      if (![1, 4, 8].includes(n)) continue;
+      yield* settle;
+      const counts = [];
+      for (let i = 0; i < 5; i++) {
+        builds = 0;
+        yield* Work.create([owner], {
+          orgId,
+          title: "Other work",
+          clientRequestId: "work-" + n + "-" + i,
+        });
+        yield* settle;
+        counts.push(builds);
+      }
+      builds = 0;
+      yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented " + n,
+        prospect: true,
+        clientRequestId: "shown-" + n,
+      });
+      yield* settle;
+      assert.deepStrictEqual(counts, [0, 0, 0, 0, 0]);
+      report[n] = JSON.stringify({ unrelated: counts, relevant: builds });
+      assert.strictEqual(builds, n);
+    }
+    yield* keep("subscribe", report);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+// f98cd8f4804 projected 999 owner rows and 998 teammate rows per count. The counts
+// stay identical, including the dropped line and the line visible only to the owner.
+it.effect("a count-only rollup avoids projecting the entire child fan-out", () =>
+  Effect.gen(function* () {
+    yield* seedMany(0, "client");
+    const sql = yield* SqlClient.SqlClient;
+    yield* Money.defineList([owner], {
+      orgId,
+      name: "Bundles",
+      team: true,
+      fields: [],
+      rollups: [{ from: "items", via: "bundle", op: "count", name: "items" }],
+    });
+    yield* Money.defineList([owner], {
+      orgId,
+      name: "Items",
+      team: true,
+      fields: [{ label: "Bundle", type: "link", link: "list", linkList: "bundles" }],
+    });
+    const bundle = yield* Work.create([owner], {
+      orgId,
+      list: "bundles",
+      title: "Box",
+      clientRequestId: "box",
+    });
+    yield* sql`WITH RECURSIVE items(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM items WHERE n<1000)
+      INSERT INTO kin_records(org_id,record_id,register_id,key,title,state,owner_kind,owner_id,created_by_kind,origin_key,created_at,updated_at,fields_json,sensitive)
+      SELECT r.org_id,'item-'||n,'items','ITEM-'||n,'Item '||n,CASE WHEN n=1 THEN 'dropped' ELSE 'open' END,
+        'person','rhea','system','item-'||n,r.created_at,r.updated_at,json_object('bundle',r.record_id),n=2
+      FROM items,kin_records r WHERE r.org_id=${orgId} AND r.key=${bundle.key}`;
+    yield* scopesNamed(orgId);
+    const def = (yield* listDef(orgId, "bundles"))!;
+    const report: Record<string, string> = {};
+    for (const name of ["rhea", "zoya"]) {
+      const viewer = yield* KinSpaces.viewerFor(who(name), orgId);
+      const parents = yield* baseRows(orgId, viewer, "list:bundles", undefined, []);
+      let projected = 0;
+      const load: typeof baseRows = (...args) =>
+        baseRows(...args).pipe(
+          Effect.tap((result) =>
+            Effect.sync(() => {
+              projected += result.rows.length;
+            }),
+          ),
+        );
+      const samples = [];
+      for (let i = 0; i < 5; i++) {
+        const read = yield* timed(registerRelations(orgId, viewer, def, parents.rows, load));
+        assert.strictEqual(read.value[0]?.rollups?.items?.count, name === "rhea" ? 999 : 998);
+        samples.push(read.ms);
+      }
+      assert.strictEqual(projected, 0);
+      report[name] = JSON.stringify({ projected: projected / 5, ms: samples });
+    }
+    yield* keep("rollup", report);
+  }).pipe(Effect.provide(layer)),
+);

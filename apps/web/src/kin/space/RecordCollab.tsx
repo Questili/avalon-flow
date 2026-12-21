@@ -35,9 +35,11 @@ export function RecordCollab({ kit, record }: { kit: Kit; record: KinSpaceRecord
   const editable = steps?.editable === true && collab.canChangeSteps;
   const busy = collab.busy !== null;
   const add = () => {
-    const problem = collab.addStep(draft);
-    setRefused(problem);
-    if (problem === null) setDraft("");
+    void collab.addStep(draft).then((problem) => {
+      if (problem === undefined) return;
+      setRefused(problem);
+      if (problem === null) setDraft((text) => (text === draft ? "" : text));
+    });
   };
   return (
     <div className="flex min-w-0 flex-col gap-4">

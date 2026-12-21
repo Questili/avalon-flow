@@ -16,7 +16,7 @@ export const KIN_SPACE_CHILD_PAGE = 50;
 /** The most rows the host sends in one page (`KinPageInputFields.limit`). */
 const PAGE_CAP = 100;
 
-/** What a child table shows now: the record's first rows until the host answers `childRows`. */
+/** One authoritative first page and any subsequent pages fetched by this reader. */
 export interface KinSpaceChildState {
   readonly rows: ReadonlyArray<KinSpaceRow>;
   readonly total: number;
@@ -57,6 +57,11 @@ export const kinSpaceChildHasMore = (state: KinSpaceChildState) =>
 /** Read again what is shown, so a change lands where the person was looking. */
 export const kinSpaceChildReloadLimit = (state: KinSpaceChildState) =>
   Math.min(PAGE_CAP, Math.max(KIN_SPACE_CHILD_PAGE, state.rows.length + 1));
+
+export const kinSpaceChildRowCan = (can: KinSpaceChildRowsResult["can"], row: KinSpaceRow) => ({
+  edit: can.edit && row.can.edit,
+  remove: can.remove && row.can.remove,
+});
 
 /** Whether the table offers any change to this reader. */
 export const kinSpaceChildWrites = (state: KinSpaceChildState) =>

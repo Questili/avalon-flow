@@ -129,11 +129,16 @@ describe("RecordExtras", () => {
             : answer(host, null),
       );
     let conflicts = 1;
+    let added: string | undefined;
     const mutate = vi
       .spyOn(kinClient.spaceChildMutate, "run")
       .mockImplementation((_r, { input }) => {
         if (input.op === "add") {
-          host = [...host, check("CK-4", String(input.fields.title), Number(input.fields.hours))];
+          if (added !== input.clientRequestId) {
+            added = input.clientRequestId;
+            host = [...host, check("CK-4", String(input.fields.title), Number(input.fields.hours))];
+            return Effect.fail(new KinChatError({ reason: "unavailable", message: "Lost reply." }));
+          }
           return Effect.succeed({ key: "CK-4", rev: 1 });
         }
         if (input.op === "edit" && conflicts-- > 0) {
@@ -188,7 +193,11 @@ describe("RecordExtras", () => {
     await userEvent.keyboard("{Enter}");
     await shoot("child-add");
     await screen.getByRole("button", { name: "Add row" }).click();
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    await screen.getByRole("button", { name: "Add row" }).click();
     await expect.element(table.getByText("Weigh pallets")).toBeVisible();
+    expect(host).toHaveLength(4);
+    expect(mutate.mock.calls[1]?.[1].input).toEqual(mutate.mock.calls[0]?.[1].input);
     expect(mutate.mock.calls[0]?.[1].input).toMatchObject({
       op: "add",
       parentKey: "R-8",
@@ -222,6 +231,58 @@ describe("RecordExtras", () => {
     await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
     await expect.element(table.getByText("Seal boxes")).not.toBeInTheDocument();
     expect(mutate.mock.lastCall?.[1].input).toMatchObject({ op: "remove", childKey: "CK-3" });
+  });
+
+  it("a streamed first page replaces pending pagination and narrows per-row controls", async () => {
+    using _mocks = connected();
+    vi.spyOn(kinClient.spaceChildRows, "permissionAtom").mockReturnValue(Atom.make(true));
+    vi.spyOn(kinClient.spaceChildMutate, "permissionAtom").mockReturnValue(Atom.make(true));
+    const pending = Promise.withResolvers<KinSpaceChildRowsResult>();
+    const rows = vi
+      .spyOn(kinClient.spaceChildRows, "run")
+      .mockReturnValue(Effect.promise(() => pending.promise));
+    const table = {
+      list: "list:checks",
+      childId: "checks:release",
+      via: "release",
+      label: "Quality checks",
+      fields: [CHECK, HOURS],
+      rows: [check("CK-1", "Print labels", 4)],
+      total: 2,
+      nextCursor: "next",
+      can,
+      editableFields: ["title"],
+    } as const;
+    await using screen = await render(<Detail opened={{ children: [table] }} />);
+    await expect
+      .element(screen.getByRole("button", { name: "Edit row: Print labels" }))
+      .toBeVisible();
+    expect(rows).not.toHaveBeenCalled();
+    await screen.getByRole("button", { name: "Load more" }).click();
+    expect(rows.mock.lastCall?.[1].input.cursor).toBe("next");
+    await screen.rerender(
+      <Detail
+        opened={{
+          children: [
+            {
+              ...table,
+              total: 1,
+              nextCursor: null,
+              rows: [
+                { ...check("CK-1", "Reprint labels", 5, 2), can: { edit: false, remove: false } },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+    pending.resolve({ ...table, rows: [check("CK-2", "Removed row", 3)], nextCursor: null });
+    await expect.element(screen.getByText("Reprint labels")).toBeVisible();
+    await screen.getByRole("button", { name: "Add a row" }).click();
+    for (const name of [/Edit row/, /Remove row/, "Load more"])
+      await expect.element(screen.getByRole("button", { name })).not.toBeInTheDocument();
+    await expect.element(screen.getByText("Removed row")).not.toBeInTheDocument();
+    expect(rows).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a read-only child table plain", async () => {
@@ -347,6 +408,9 @@ describe("RecordExtras", () => {
       .mockReturnValue(Effect.succeed({} as never));
     const update = vi
       .spyOn(kinClient.workUpdate, "run")
+      .mockReturnValueOnce(
+        Effect.fail(new KinChatError({ reason: "conflict", message: "Changed." })),
+      )
       .mockReturnValue(Effect.succeed({} as never));
     await using screen = await render(
       <Detail edit opened={{ checklist: [{ title: "Verify time", done: false }] }} />,
@@ -361,6 +425,12 @@ describe("RecordExtras", () => {
     });
     await screen.getByRole("textbox", { name: "Add a step" }).fill("Book courier");
     await userEvent.keyboard("{Enter}");
+    const step = screen.getByRole("textbox", { name: "Add a step" });
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    await expect.element(step).toHaveValue("Book courier");
+    await step.click();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(step).toHaveValue("");
     expect(update.mock.lastCall?.[1].input).toEqual({
       orgId: "org",
       key: "R-8",
