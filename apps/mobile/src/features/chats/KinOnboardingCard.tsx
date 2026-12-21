@@ -44,7 +44,10 @@ const noCompanyAtom = Atom.make(AsyncResult.initial());
 const noInvitesAtom = Atom.make(AsyncResult.initial());
 const noConnectionsAtom = Atom.make(AsyncResult.initial());
 
-/** Live Owner Setup Checklist shared between the Chats screen card and the Guides screen. */
+/**
+ * Live Owner Setup Checklist shared between the Chats screen card and the Guides screen. Chats
+ * waits for every read and leaves out a finished one, so it never flashes up; Guides always shows it.
+ */
 export function KinOwnerSetupChecklist(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
@@ -90,7 +93,7 @@ export function KinOwnerSetupChecklist(props: {
       (chat) => chat.orgId === orgId && chat.chatId === chiefChatId && chat.lastMessageAt !== null,
     );
 
-  const { held: profiles } = useKinProfiles(environmentId, orgId);
+  const { held: profiles, failed: profilesFailed } = useKinProfiles(environmentId, orgId);
   const canInvite = useAtomValue(kinClient.inviteCreate.permissionAtom(environmentId));
   const invitesResult = useAtomValue(
     canInvite ? kinClient.invites({ environmentId, input: { orgId } }) : noInvitesAtom,
@@ -109,12 +112,23 @@ export function KinOwnerSetupChecklist(props: {
   const checklist = kinOwnerSetupChecklist({
     companyReady: company !== null && companyName !== "" && company.country !== null,
     aiSignedIn: accounts.signedIn.size > 0,
+    aiChecking: accounts.checking,
     chiefChatted,
     teammateInvited: (profiles?.profiles.length ?? 0) > 1 || (invites?.invites.length ?? 0) > 0,
     connectionAdded: (connections?.connections.length ?? 0) > 0,
     hasChief: chiefAgentId !== null,
     canManageProviders,
   });
+  const loading =
+    session === null ||
+    config === null ||
+    inbox.state._tag === "loading" ||
+    AsyncResult.isInitial(leadsResult) ||
+    (profiles === null && !profilesFailed) ||
+    (canReadCompany && AsyncResult.isInitial(companyResult)) ||
+    (canInvite && AsyncResult.isInitial(invitesResult)) ||
+    (canManageConnections && AsyncResult.isInitial(connectionsResult));
+  if (!inGuides && (loading || checklist.allDone)) return null;
 
   const target = { environmentId, orgId };
 
@@ -153,7 +167,11 @@ export function KinOwnerSetupChecklist(props: {
   };
 
   return (
-    <View className="overflow-hidden rounded-2xl border border-border-subtle bg-surface">
+    <View
+      className={`overflow-hidden rounded-2xl border border-border-subtle bg-surface ${
+        inGuides ? "" : "mx-4 my-2"
+      }`}
+    >
       <View className="flex-row items-center gap-2 px-4 py-3">
         <Pressable
           accessibilityRole="button"
@@ -230,6 +248,11 @@ export function KinOwnerSetupChecklist(props: {
                 <Text textRole="caption" className="text-foreground-muted">
                   {m(step.detail)}
                 </Text>
+                {step.note === undefined ? null : (
+                  <Text textRole="caption" className="mt-0.5 text-warning-foreground">
+                    {m(step.note)}
+                  </Text>
+                )}
               </View>
               {step.done ? (
                 <Text textRole="caption" className="font-t3-medium text-foreground-muted">
@@ -397,21 +420,15 @@ export function KinOnboardingCard(props: {
     dismiss(key);
   };
 
-  return (
+  return ownerLevel ? (
+    <KinOwnerSetupChecklist environmentId={environmentId} orgId={orgId} onDismiss={handleDismiss} />
+  ) : (
     <View className="px-4 pb-2 pt-2">
-      {ownerLevel ? (
-        <KinOwnerSetupChecklist
-          environmentId={environmentId}
-          orgId={orgId}
-          onDismiss={handleDismiss}
-        />
-      ) : (
-        <KinTeammateWelcomeCard
-          environmentId={environmentId}
-          orgId={orgId}
-          onDismiss={handleDismiss}
-        />
-      )}
+      <KinTeammateWelcomeCard
+        environmentId={environmentId}
+        orgId={orgId}
+        onDismiss={handleDismiss}
+      />
     </View>
   );
 }

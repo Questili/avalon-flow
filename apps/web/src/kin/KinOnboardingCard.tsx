@@ -73,7 +73,8 @@ function useReachableChiefAgent(target: KinWorkTarget) {
 }
 
 /**
- * Live Owner Setup Checklist shared between the Home onboarding card and the Guides hub.
+ * Live Owner Setup Checklist shared between the Home onboarding card and the Guides hub. Home
+ * waits for every read and leaves out a finished one, so it never flashes up; Guides always shows it.
  */
 export function KinOwnerSetupChecklist(props: {
   readonly target: KinWorkTarget;
@@ -153,12 +154,22 @@ export function KinOwnerSetupChecklist(props: {
   const checklist = kinOwnerSetupChecklist({
     companyReady,
     aiSignedIn,
+    aiChecking: accounts.checking,
     chiefChatted,
     teammateInvited,
     connectionAdded,
     hasChief: chiefAgentId !== null,
     canManageProviders: !isChatOnlySession(),
   });
+  const loading =
+    company.state._tag === "loading" ||
+    providersSnapshot === null ||
+    inbox.state._tag === "loading" ||
+    AsyncResult.isInitial(leadsResult) ||
+    AsyncResult.isInitial(profilesResult) ||
+    (canInvite && AsyncResult.isInitial(invitesResult)) ||
+    (canManageConnections && AsyncResult.isInitial(connectionsResult));
+  if (!inGuides && (loading || checklist.allDone)) return null;
 
   const handleAction = (action: KinSetupStepAction) => {
     switch (action) {
@@ -272,6 +283,9 @@ export function KinOwnerSetupChecklist(props: {
                   {m(step.title)}
                 </p>
                 <p className="text-xs text-muted-foreground">{m(step.detail)}</p>
+                {step.note === undefined ? null : (
+                  <p className="mt-0.5 text-xs text-warning-foreground">{m(step.note)}</p>
+                )}
               </div>
               {step.done ? (
                 <div className="flex shrink-0 items-center gap-2">

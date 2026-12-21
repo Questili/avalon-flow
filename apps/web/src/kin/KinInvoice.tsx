@@ -336,9 +336,9 @@ export function KinQuoteActions(
     issue: useAtomValue(kinClient.workIssue.permissionAtom(environmentId)),
     invoice: useAtomValue(kinClient.workInvoiceFromQuote.permissionAtom(environmentId)),
   };
-  const invoicing = useKinInvoiceFromQuote(props);
-  const gt = useGT();
   const m = useMessages();
+  const invoicing = useKinInvoiceFromQuote(props, m);
+  const gt = useGT();
   const invoiced = kinQuoteInvoice(item.links, invoicing.invoice);
   const openLabel = invoiced?.number == null ? m(KIN_QUOTES.openDraft) : KIN_QUOTES.openInvoice;
   const can = kinQuoteActions(
@@ -357,7 +357,9 @@ export function KinQuoteActions(
       <div className="flex flex-wrap items-center gap-2">
         {invoiced === null || invoicing.invoice !== null ? null : (
           <>
-            <span className="text-sm text-muted-foreground">{invoiced.number ?? invoiced.key}</span>
+            {invoiced.number === null ? null : (
+              <span className="text-sm text-muted-foreground">{invoiced.number}</span>
+            )}
             <Button size="sm" variant="outline" onClick={() => props.onOpenKey(invoiced.key)}>
               <FileTextIcon />
               {openLabel}

@@ -5,6 +5,7 @@ import type {
   KinLeadsListResult,
   KinMessageRef,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 
 import { kinRecordRef, kinSpaceRef } from "./kinDocs.ts";
 import type { KinDocAsk, KinPendingRef } from "./kinPendingRef.ts";
@@ -15,6 +16,7 @@ export type KinAskRecordKind = "task" | "client" | "project" | "doc" | "entry";
 export const KIN_ASK_RECORD = {
   askWho: "Ask an agent",
   ask: (name: string) => `Ask ${name}`,
+  askSpace: msg("Ask about this Space"),
 } as const;
 
 /** An agent the viewer can message, and their chat with it when they have one already. */

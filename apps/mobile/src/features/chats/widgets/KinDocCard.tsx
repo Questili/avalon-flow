@@ -91,7 +91,8 @@ export const KinDocCard = memo(function KinDocCard(props: {
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const [newer, setNewer] = useState<ReturnType<typeof kinDocNewerVersion>>(null);
   const [sharing, setSharing] = useState(false);
-  const details = () => openRecord("KinDoc", { ...where, v: String(doc.version) });
+  const details = () =>
+    openRecord("KinDoc", { ...where, v: String(doc.version), card: doc.widgetId });
   const fileFacts = file === null ? null : kinDocFileFacts(file, doc.version, m);
   // The file's bytes go to the share sheet; its link is made for the download and never shared.
   const share = async () => {

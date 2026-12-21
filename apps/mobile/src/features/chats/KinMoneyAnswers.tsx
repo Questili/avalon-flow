@@ -770,14 +770,14 @@ export function KinQuoteActions(
 ) {
   const { environmentId, item, quote } = props;
   const actions = useKinMoneyActions(props);
-  const invoicing = useKinInvoiceFromQuote(props);
+  const m = useMessages();
+  const invoicing = useKinInvoiceFromQuote(props, m);
   const open = useOpenEntry(props);
   const allowed = {
     render: useAtomValue(kinClient.docRender.permissionAtom(environmentId)),
     issue: useAtomValue(kinClient.workIssue.permissionAtom(environmentId)),
     invoice: useAtomValue(kinClient.workInvoiceFromQuote.permissionAtom(environmentId)),
   };
-  const m = useMessages();
   const gt = useGT();
   const invoiced = kinQuoteInvoice(item.links, invoicing.invoice);
   const openLabel = invoiced?.number == null ? m(KIN_QUOTES.openDraft) : KIN_QUOTES.openInvoice;
@@ -810,7 +810,7 @@ export function KinQuoteActions(
           <ListRow
             icon="doc.text"
             label={openLabel}
-            detail={invoiced.number ?? invoiced.key}
+            detail={invoiced.number ?? undefined}
             onPress={() => open(invoiced.key)}
           />
         </ListSection>

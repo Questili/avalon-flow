@@ -205,7 +205,7 @@ export const KIN_QUOTES = {
   },
   makeInvoice: msg("Create draft invoice"),
   makingInvoice: msg("Creating draft…"),
-  invoiceMade: (key: string) => `Invoice ${key} made from this quote, with the same lines.`,
+  invoiceMade: msg("Draft invoice made from this quote, with the same lines."),
   invoiceProblems: "The draft invoice stands, but Avalon Flow couldn't make its PDF:",
   openInvoice: "Open invoice",
   openDraft: msg("Open draft"),

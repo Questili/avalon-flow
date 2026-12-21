@@ -2,9 +2,11 @@ import { describe, expect, it } from "@effect/vitest";
 import { mSource } from "gt-i18n";
 
 import {
+  KIN_ONBOARDING_COPY,
   kinOnboardingDismissKey,
   kinOwnerSetupChecklist,
   kinTeammateWelcomeActions,
+  type KinOwnerSetupSignals,
 } from "./kinOnboarding.ts";
 
 describe("kinOnboarding", () => {
@@ -75,6 +77,31 @@ describe("kinOnboarding", () => {
       "connection",
     ]);
     expect(checklist.total).toBe(4);
+  });
+
+  it("sends the walkthrough to AI sign-in only when no account is known to be signed in", () => {
+    const walkthrough = (signals: Partial<KinOwnerSetupSignals>) => {
+      const step = kinOwnerSetupChecklist({
+        companyReady: true,
+        aiSignedIn: false,
+        chiefChatted: false,
+        teammateInvited: false,
+        connectionAdded: false,
+        ...signals,
+      }).steps.find((s) => s.id === "chief-chat")!;
+      return { action: step.action, note: step.note };
+    };
+    const { connectAiFirst, connectAiOnComputer } = KIN_ONBOARDING_COPY;
+    expect(walkthrough({})).toEqual({ action: "settings:providers", note: connectAiFirst });
+    expect(walkthrough({ chiefChatted: true }).action).toBe("settings:providers");
+    expect(walkthrough({ aiSignedIn: true })).toEqual({ action: "open:chief", note: undefined });
+    expect(walkthrough({ aiChecking: true })).toEqual({ action: "open:chief", note: undefined });
+    // A chat-only session is never told of accounts, so a working chat must stay reachable.
+    expect(walkthrough({ canManageProviders: false })).toEqual({
+      action: "open:chief",
+      note: connectAiOnComputer,
+    });
+    expect(walkthrough({ canManageProviders: false, chiefChatted: true }).note).toBeUndefined();
   });
 
   it("tailors teammate welcome actions to work access and hides Chief tile when unreachable", () => {

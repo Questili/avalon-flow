@@ -101,6 +101,7 @@ import {
   kinSpaceIsCommandPart,
   type KinSpaceAdd,
 } from "./state/kinSpaceCommands";
+import { useKinAskSpace } from "./state/useKinAskRecord";
 import { useKinSeesClients } from "./state/kinChatOnly";
 import { useKinSectionOn } from "./state/useKinShell";
 import {
@@ -341,6 +342,10 @@ function ReadySpace({
   const locale = useLocale();
   const { names } = useKinWorkDirectory(target, true);
   const canShape = useAtomValue(kinClient.spaceShape.permissionAtom(target.environmentId));
+  const askSpace = useKinAskSpace(
+    target,
+    openKey === null ? { space: view.space, title: homeTitle ?? view.body.name } : null,
+  );
   const [editingTeam, setEditingTeam] = useState(false);
   const prospects = openKey === null && view.lists.some((list) => list.list === "deals");
   const seesClients = useKinSeesClients(prospects ? target.environmentId : null);
@@ -601,6 +606,7 @@ function ReadySpace({
     ...(identity && shapes.length
       ? [{ id: "space-layout", title: m(copy.yours), items: shapes }]
       : shapes),
+    ...askSpace,
     ...(removal.action ? [removal.action] : []),
   ];
   const listKit: KinSpaceKit = {

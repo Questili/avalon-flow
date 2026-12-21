@@ -176,7 +176,8 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
   const named = useKinSectionNamed(props.environmentId);
   const now = new Date(useNowMinuteMs());
   const send = useKinDealSend(props);
-  const invoice = useKinInvoiceFromQuote(props);
+  const m = useMessages();
+  const invoice = useKinInvoiceFromQuote(props, m);
   const canInvoice = useAtomValue(
     kinClient.workInvoiceFromQuote.permissionAtom(props.environmentId),
   );
@@ -189,7 +190,6 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
   const [becameClient, setBecameClient] = useState(false);
   const [requestId] = useState(randomUUID);
 
-  const m = useMessages();
   const winQuestion = kinDealWinQuestion(deal, named("client"), m);
   const move = (to: KinDealMove) => {
     if (to._tag === "won" && winQuestion !== null) return setWinning(true);

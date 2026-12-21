@@ -151,7 +151,7 @@ vi.mock("../../../lib/clock", () => ({
   useNowMinuteMs: () => Date.parse("2026-12-08T10:00:00.000Z"),
 }));
 
-import { useKinAskRecord } from "../state/useKinAskRecord";
+import { useKinAskRecord, useKinAskSpace } from "../state/useKinAskRecord";
 import { KinChatTaskPin } from "./KinChatTaskPin";
 import {
   KinTaskChatHits,
@@ -336,6 +336,19 @@ function Harness(props: {
         />
       )}
     </>
+  );
+}
+
+function AskSpace() {
+  const [item] = useKinAskSpace({ environmentId, orgId }, { space: "sales", title: "Sales" });
+  if (item === undefined) return null;
+  const choices = "items" in item ? item.items : [item];
+  return choices.map((choice) =>
+    "onPress" in choice ? (
+      <button key={choice.id} type="button" aria-label={choice.title} onClick={choice.onPress}>
+        {choice.title}
+      </button>
+    ) : null,
   );
 }
 
@@ -697,5 +710,24 @@ describe("a task row's unread pill", () => {
       },
     });
     inbox.value = null;
+  });
+});
+
+describe("asking about a Space", () => {
+  const milo = { agentId: KinAgentId.make("agent-milo"), name: "Milo", intro: "" };
+  const finance = { agentId: KinAgentId.make("agent-finance"), name: "Finance", intro: "" };
+  const space = { _tag: "space", space: "sales", title: "Sales" };
+
+  it("opens the only agent's chat, or the one picked, with the Space attached", async () => {
+    leads.value = AsyncResult.success({ leads: [], messageable: [milo] });
+    await render(<AskSpace />);
+    await press("Ask about this Space");
+    leads.value = AsyncResult.success({ leads: [], messageable: [milo, finance] });
+    await render(<AskSpace />);
+    await press("Finance");
+    expect(nav.dispatched.map((action) => (action as { params: unknown }).params)).toEqual([
+      { chatId: "made-agent-milo", draft: space },
+      { chatId: "made-agent-finance", draft: space },
+    ]);
   });
 });

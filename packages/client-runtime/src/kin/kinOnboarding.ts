@@ -19,6 +19,8 @@ export interface KinSetupStep {
   readonly id: KinSetupStepId;
   readonly title: string;
   readonly detail: string;
+  /** What the step still needs before it can work, shown under it. */
+  readonly note?: string;
   readonly done: boolean;
   readonly action: KinSetupStepAction;
   readonly actionLabel: string;
@@ -37,12 +39,17 @@ export interface KinOwnerSetupChecklist {
 export interface KinOwnerSetupSignals {
   readonly companyReady: boolean;
   readonly aiSignedIn: boolean;
+  /** The host hasn't said yet whether an account is signed in, so nothing claims none is. */
+  readonly aiChecking?: boolean;
   readonly chiefChatted: boolean;
   readonly teammateInvited: boolean;
   readonly connectionAdded: boolean;
   /** False when no Chief of staff agent exists yet; never substitute a random specialist. */
   readonly hasChief?: boolean;
-  /** False on surfaces that cannot open host provider sign-in directly. */
+  /**
+   * False on surfaces that cannot open host provider sign-in directly. The host tells a chat-only
+   * session of no accounts at all, so there `aiSignedIn: false` means unknown, not signed out.
+   */
   readonly canManageProviders?: boolean;
 }
 
@@ -68,11 +75,23 @@ export const KIN_ONBOARDING_COPY = {
   teammateDismiss: msg("Got it"),
   stepDoneLabel: msg("Done"),
   resumeLabel: msg("Resume"),
+  connectAiFirst: msg("Your Chief of staff can't reply until an AI account is connected."),
+  connectAi: msg("Connect AI account"),
+  connectAiOnComputer: msg(
+    "If your Chief of staff doesn't reply, sign in to an AI account on your computer, in Settings → AI accounts.",
+  ),
   progress: (completed: number, total: number) => `${completed} / ${total}`,
 } as const;
 
 export function kinOwnerSetupChecklist(signals: KinOwnerSetupSignals): KinOwnerSetupChecklist {
   const hasChief = signals.hasChief !== false;
+  const needsAi = !signals.aiSignedIn && signals.aiChecking !== true;
+  const connectFirst = needsAi && signals.canManageProviders !== false;
+  const chiefNote = connectFirst
+    ? KIN_ONBOARDING_COPY.connectAiFirst
+    : needsAi && !signals.chiefChatted
+      ? KIN_ONBOARDING_COPY.connectAiOnComputer
+      : null;
   const steps: KinSetupStep[] = [
     {
       id: "company",
@@ -98,10 +117,22 @@ export function kinOwnerSetupChecklist(signals: KinOwnerSetupSignals): KinOwnerS
       id: "chief-chat",
       title: msg("90-second company walkthrough"),
       detail: msg("Tell me about your company like you'd tell a new hire"),
+      ...(chiefNote === null ? {} : { note: chiefNote }),
       done: signals.chiefChatted,
-      action: "open:chief",
-      actionLabel: hasChief ? msg("Start walkthrough") : msg("Create Chief of staff"),
-      ...(hasChief ? { resumable: true, resumeLabel: KIN_ONBOARDING_COPY.resumeLabel } : {}),
+      action: connectFirst ? "settings:providers" : "open:chief",
+      actionLabel: connectFirst
+        ? KIN_ONBOARDING_COPY.connectAi
+        : hasChief
+          ? msg("Start walkthrough")
+          : msg("Create Chief of staff"),
+      ...(hasChief
+        ? {
+            resumable: true,
+            resumeLabel: connectFirst
+              ? KIN_ONBOARDING_COPY.connectAi
+              : KIN_ONBOARDING_COPY.resumeLabel,
+          }
+        : {}),
     },
     {
       id: "teammate",

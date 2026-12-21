@@ -2108,7 +2108,7 @@ describe("version-pinned PDF doc card", () => {
     ]);
     await expect
       .element(screen.getByRole("link", { name: "Details" }))
-      .toHaveAttribute("href", expect.stringContaining("v=2"));
+      .toHaveAttribute("href", expect.stringMatching(/v=2&card=doc(?::|%3A)d-14(?::|%3A)v1/));
   });
 
   it("shows its pages, size and draft pill, with Download beside Details", async () => {

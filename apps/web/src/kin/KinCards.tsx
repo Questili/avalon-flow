@@ -842,7 +842,7 @@ function KinDocCard(props: {
                 <Link
                   to="/kin/$environmentId/$orgId/files"
                   params={params}
-                  search={{ doc: doc.key, v: doc.version }}
+                  search={{ doc: doc.key, v: doc.version, card: doc.widgetId }}
                 />
               }
             >

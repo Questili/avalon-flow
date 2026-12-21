@@ -192,10 +192,10 @@ function KinDealBody(
   const offLine = kinSectionOffLine(useKinShell(environmentId), "deals", ownerLevel);
   const canProject = useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId));
   const canInvoice = useAtomValue(kinClient.workInvoiceFromQuote.permissionAtom(environmentId));
-  const invoice = useKinInvoiceFromQuote(target);
+  const m = useMessages();
+  const invoice = useKinInvoiceFromQuote(target, m);
   const canAddTask = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
   const promises = kinDealPromises(page, names, now);
-  const m = useMessages();
   const gt = useGT();
   const form = useKinAgreement(target, deal, names, now);
   const [busy, setBusy] = useState(false);
