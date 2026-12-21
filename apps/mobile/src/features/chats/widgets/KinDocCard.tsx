@@ -274,7 +274,7 @@ export const KinDocCard = memo(function KinDocCard(props: {
           </Text>
         )}
         {newer === null ? null : (
-          <View className="flex-row flex-wrap items-center gap-2 rounded-xl border border-border-subtle bg-card px-3 py-2">
+          <View className="flex-row flex-wrap items-center gap-x-2 gap-y-5.5 rounded-xl border border-border-subtle bg-card px-3 py-2">
             <Text
               textRole="footnote"
               accessibilityLiveRegion="polite"
