@@ -2457,8 +2457,8 @@ features:
     synonyms:
       [Remove an MCP key, Revoke an MCP key, Remove a coding agent key, Revoke a coding agent key]
     tab: settings
-    web: [home, sheet:Profile, section:MCP keys]
-    phone: [SettingsKin, KinProfile, section:MCP keys]
+    web: [home, sheet:Profile, section:Coding agent keys]
+    phone: [SettingsKin, KinProfile, section:Coding agent keys]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     tools:
       [
@@ -2553,8 +2553,8 @@ features:
         Revoke a teammate's coding agent key,
       ]
     tab: settings
-    web: [home, sheet:Profile, section:MCP keys]
-    phone: [SettingsKin, KinTeam, KinTeammate, KinProfile, section:MCP keys]
+    web: [home, sheet:Profile, section:Coding agent keys]
+    phone: [SettingsKin, KinTeam, KinTeammate, KinProfile, section:Coding agent keys]
     roles: { owner: both, co_owner: both, lead: none, member: none }
     note: >-
       Read and Remove only; nobody makes a key for someone else. Any owner may remove another

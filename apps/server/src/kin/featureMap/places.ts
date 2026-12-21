@@ -3109,12 +3109,12 @@ export const KIN_PLACES = [
     "web": [
       "home",
       "sheet:Profile",
-      "section:MCP keys"
+      "section:Coding agent keys"
     ],
     "phone": [
       "SettingsKin",
       "KinProfile",
-      "section:MCP keys"
+      "section:Coding agent keys"
     ],
     "roles": {
       "owner": "both",
@@ -3137,14 +3137,14 @@ export const KIN_PLACES = [
     "web": [
       "home",
       "sheet:Profile",
-      "section:MCP keys"
+      "section:Coding agent keys"
     ],
     "phone": [
       "SettingsKin",
       "KinTeam",
       "KinTeammate",
       "KinProfile",
-      "section:MCP keys"
+      "section:Coding agent keys"
     ],
     "roles": {
       "owner": "both",

@@ -34,8 +34,8 @@ export function KinRecoverScreen() {
   const [problem, setProblem] = useState<string | null>(null);
   const [link, setLink] = useState<Extract<KinRecoveryAnswer, { ok: true }> | null>(null);
   const ready = address.trim() !== "" && code.trim() !== "" && !busy;
-  // Once redeemed, the recovery code is spent on the server and its credential lives only here.
-  const leave = useKinAskBeforeDiscard(link !== null);
+  // Guard while redeeming and once redeemed: the code is spent on the server and its credential lives only here.
+  const leave = useKinAskBeforeDiscard(link !== null || busy);
 
   const submit = async () => {
     if (!ready) return;

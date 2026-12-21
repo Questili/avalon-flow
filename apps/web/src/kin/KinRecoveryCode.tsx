@@ -10,6 +10,7 @@ import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, KinOrgId, KinRecoveryCodeMade } from "@t3tools/contracts";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { msg, useMessages } from "gt-react";
 import { useState } from "react";
@@ -27,7 +28,10 @@ import {
 } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
-import { submitServerAuthCredential } from "../environments/primary";
+import {
+  PrimaryEnvironmentPairingCredentialRejectedError,
+  submitServerAuthCredential,
+} from "../environments/primary";
 import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -43,6 +47,7 @@ interface Target {
 
 const codeAtom = ({ environmentId, orgId }: Target) =>
   kinClient.recoveryCode({ environmentId, input: { orgId } });
+const isCredentialRejected = Schema.is(PrimaryEnvironmentPairingCredentialRejectedError);
 
 /** An owner-level person's own recovery code in Your devices; nothing for anyone else. */
 export function KinRecoveryCode(props: Target) {
@@ -265,8 +270,13 @@ export function KinRecoveryRedeem(props: { readonly onBack: () => void }) {
             disabled={busy}
             onClick={() => {
               setBusy(true);
-              next().catch(() => {
+              next().catch((error) => {
                 setBusy(false);
+                if (isCredentialRejected(error)) {
+                  setNext(null);
+                  setProblem(m(KIN_RECOVERY_COPY.pairExpired));
+                  return;
+                }
                 setProblem(m(KIN_RECOVERY_COPY.unreachable));
               });
             }}

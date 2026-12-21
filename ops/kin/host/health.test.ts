@@ -183,6 +183,10 @@ curl() {
   esac
 }
 openssl() { read -r cert; [ "$cert" = certificate ] && [ "$*" = 'x509 -noout -checkend 1209600' ]; }
+(health_main --bootstrap --json); echo "status $?"
+# With backups configured and healthy (AI account still unsigned)
+mkdir -p "$(dirname "$BACKUP_ENV")" && echo 'KIN_BACKUP_DEST=/backup' >"$BACKUP_ENV"
+echo '{"ok":true,"lastGoodAt":1799996400000}' >"$BACKUP_STATUS"
 (health_main --bootstrap --json); echo "status $?"`);
 
     const withoutPublic = JSON.parse(out[0]!);
@@ -214,6 +218,17 @@ openssl() { read -r cert; [ "$cert" = certificate ] && [ "$*" = 'x509 -noout -ch
     expect(setDetail).not.toContain("public-address.sh");
     expect(setDetail).not.toContain("bin.mjs pair ");
     expect(out[3]).toBe("status 0");
+
+    const withBackups = JSON.parse(out[4]!);
+    const backedUpDetail: string = withBackups.readiness.detail;
+    expect(withBackups.backup, said).toMatchObject({ ok: true });
+    expect(withBackups.readiness, said).toMatchObject({ ok: true, value: "ready_to_pair" });
+    expect(backedUpDetail).not.toContain("backup.env");
+    expect(backedUpDetail).toContain(
+      "auth pairing create --base-url https://h01.example.org --ttl 30m",
+    );
+    expect(backedUpDetail).toContain("Settings → Team & agents → AI accounts");
+    expect(out[5]).toBe("status 0");
 
     const missingServiceEnv = NodePath.join(NodeOS.tmpdir(), `kin-nonexistent-${process.pid}.env`);
     const dryUnset = NodeChildProcess.spawnSync("bash", [INSTALL_SCRIPT, "--dry-run", SHA], {

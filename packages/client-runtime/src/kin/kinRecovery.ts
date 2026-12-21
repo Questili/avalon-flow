@@ -41,6 +41,7 @@ export const KIN_RECOVERY_COPY = {
   insecure: msg("Use the https:// address of your Avalon Flow."),
   share: msg("Share"),
   pairOpen: msg("This sign-in stays open for 10 minutes. Press Continue to use it."),
+  pairExpired: msg("That sign-in ran out. Enter a new recovery code or ask your team for a link."),
   spent: msg("Code accepted. It's used up now, so make a new one in Your devices once you're in."),
   continue: msg("Continue"),
 } as const;

@@ -261,6 +261,7 @@
   "bc82a4cb6c395b4b": "試行回数が多すぎます。少し待ってからもう一度お試しください。",
   "e1b5caaaf3d1c308": "Avalon Flow の https:// アドレスを使ってください。",
   "d7a7db2f0bf9715f": "このサインインは10分間有効です。「続ける」を押して使ってください。",
+  "030138f205e09f15": "That sign-in ran out. Enter a new recovery code or ask your team for a link.",
   "7b7f23c2e2b78d65": "復旧コード",
   "8b3b1c8d5eb89070": "デバイスをなくしたときのサインイン用です。このデバイス以外の安全な場所に保管してください。",
   "3a4f834900990cbc": "復旧コードを作成",
