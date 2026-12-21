@@ -81,7 +81,7 @@ function KinAutoFitTitle(props: {
 }) {
   const { width } = useWindowDimensions();
   const itemsWidth = use(HeaderItemsWidthContext) ?? 160;
-  const maxWidth = Math.max(140, width - itemsWidth);
+  const maxWidth = Math.max(120, width - itemsWidth - 28);
   return (
     <View
       accessible
@@ -92,7 +92,7 @@ function KinAutoFitTitle(props: {
       <AppText
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.62}
+        minimumFontScale={0.58}
         ellipsizeMode="tail"
         allowFontScaling={false}
         style={props.style}

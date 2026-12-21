@@ -64,6 +64,7 @@ import { Route as ChatSettingsAccessRouteImport } from './routes/_chat.settings.
 import { Route as ChatSettingsAboutRouteImport } from './routes/_chat.settings.about'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
+import { Route as ChatKinEnvironmentIdOrgIdIndexRouteImport } from './routes/_chat.kin.$environmentId.$orgId.index'
 import { Route as ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport } from './routes/_chat.linked.$viaEnvironmentId.$linkedEnvironmentId.$linkedThreadId'
 import { Route as ChatKinEnvironmentIdOrgIdWorkRouteImport } from './routes/_chat.kin.$environmentId.$orgId.work'
 import { Route as ChatKinEnvironmentIdOrgIdWaitingRouteImport } from './routes/_chat.kin.$environmentId.$orgId.waiting'
@@ -366,6 +367,12 @@ const ChatEnvironmentIdThreadIdRoute =
     path: '/$environmentId/$threadId',
     getParentRoute: () => ChatRoute,
   } as any)
+const ChatKinEnvironmentIdOrgIdIndexRoute =
+  ChatKinEnvironmentIdOrgIdIndexRouteImport.update({
+    id: '/$environmentId/$orgId/',
+    path: '/$environmentId/$orgId/',
+    getParentRoute: () => ChatKinRoute,
+  } as any)
 const ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute =
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport.update(
     {
@@ -555,6 +562,7 @@ export interface FileRoutesByFullPath {
   '/kin/$environmentId/$orgId/waiting': typeof ChatKinEnvironmentIdOrgIdWaitingRoute
   '/kin/$environmentId/$orgId/work': typeof ChatKinEnvironmentIdOrgIdWorkRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
+  '/kin/$environmentId/$orgId/': typeof ChatKinEnvironmentIdOrgIdIndexRoute
   '/kin/$environmentId/$orgId/clients': typeof ChatKinEnvironmentIdOrgIdPlacesClientsRoute
   '/kin/$environmentId/$orgId/docs': typeof ChatKinEnvironmentIdOrgIdPlacesDocsRoute
   '/kin/$environmentId/$orgId/files': typeof ChatKinEnvironmentIdOrgIdPlacesFilesRoute
@@ -620,7 +628,7 @@ export interface FileRoutesByTo {
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/kin': typeof ChatKinIndexRoute
   '/kin/$environmentId/$orgId/$chatId': typeof ChatKinEnvironmentIdOrgIdChatIdRoute
-  '/kin/$environmentId/$orgId': typeof ChatKinEnvironmentIdOrgIdPlacesRouteWithChildren
+  '/kin/$environmentId/$orgId': typeof ChatKinEnvironmentIdOrgIdIndexRoute
   '/kin/$environmentId/$orgId/lists': typeof ChatKinEnvironmentIdOrgIdListsRoute
   '/kin/$environmentId/$orgId/memory': typeof ChatKinEnvironmentIdOrgIdMemoryRoute
   '/kin/$environmentId/$orgId/numbers': typeof ChatKinEnvironmentIdOrgIdNumbersRoute
@@ -707,6 +715,7 @@ export interface FileRoutesById {
   '/_chat/kin/$environmentId/$orgId/waiting': typeof ChatKinEnvironmentIdOrgIdWaitingRoute
   '/_chat/kin/$environmentId/$orgId/work': typeof ChatKinEnvironmentIdOrgIdWorkRoute
   '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
+  '/_chat/kin/$environmentId/$orgId/': typeof ChatKinEnvironmentIdOrgIdIndexRoute
   '/_chat/kin/$environmentId/$orgId/_places/clients': typeof ChatKinEnvironmentIdOrgIdPlacesClientsRoute
   '/_chat/kin/$environmentId/$orgId/_places/docs': typeof ChatKinEnvironmentIdOrgIdPlacesDocsRoute
   '/_chat/kin/$environmentId/$orgId/_places/files': typeof ChatKinEnvironmentIdOrgIdPlacesFilesRoute
@@ -785,6 +794,7 @@ export interface FileRouteTypes {
     | '/kin/$environmentId/$orgId/waiting'
     | '/kin/$environmentId/$orgId/work'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
+    | '/kin/$environmentId/$orgId/'
     | '/kin/$environmentId/$orgId/clients'
     | '/kin/$environmentId/$orgId/docs'
     | '/kin/$environmentId/$orgId/files'
@@ -936,6 +946,7 @@ export interface FileRouteTypes {
     | '/_chat/kin/$environmentId/$orgId/waiting'
     | '/_chat/kin/$environmentId/$orgId/work'
     | '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
+    | '/_chat/kin/$environmentId/$orgId/'
     | '/_chat/kin/$environmentId/$orgId/_places/clients'
     | '/_chat/kin/$environmentId/$orgId/_places/docs'
     | '/_chat/kin/$environmentId/$orgId/_places/files'
@@ -1347,6 +1358,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatEnvironmentIdThreadIdRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/kin/$environmentId/$orgId/': {
+      id: '/_chat/kin/$environmentId/$orgId/'
+      path: '/$environmentId/$orgId'
+      fullPath: '/kin/$environmentId/$orgId/'
+      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdIndexRouteImport
+      parentRoute: typeof ChatKinRoute
+    }
     '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': {
       id: '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
       path: '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
@@ -1547,6 +1565,7 @@ interface ChatKinRouteChildren {
   ChatKinEnvironmentIdOrgIdTeamRoute: typeof ChatKinEnvironmentIdOrgIdTeamRoute
   ChatKinEnvironmentIdOrgIdWaitingRoute: typeof ChatKinEnvironmentIdOrgIdWaitingRoute
   ChatKinEnvironmentIdOrgIdWorkRoute: typeof ChatKinEnvironmentIdOrgIdWorkRoute
+  ChatKinEnvironmentIdOrgIdIndexRoute: typeof ChatKinEnvironmentIdOrgIdIndexRoute
   ChatKinEnvironmentIdOrgIdListListRoute: typeof ChatKinEnvironmentIdOrgIdListListRoute
   ChatKinEnvironmentIdOrgIdSpaceSpaceRoute: typeof ChatKinEnvironmentIdOrgIdSpaceSpaceRoute
 }
@@ -1566,6 +1585,7 @@ const ChatKinRouteChildren: ChatKinRouteChildren = {
   ChatKinEnvironmentIdOrgIdTeamRoute: ChatKinEnvironmentIdOrgIdTeamRoute,
   ChatKinEnvironmentIdOrgIdWaitingRoute: ChatKinEnvironmentIdOrgIdWaitingRoute,
   ChatKinEnvironmentIdOrgIdWorkRoute: ChatKinEnvironmentIdOrgIdWorkRoute,
+  ChatKinEnvironmentIdOrgIdIndexRoute: ChatKinEnvironmentIdOrgIdIndexRoute,
   ChatKinEnvironmentIdOrgIdListListRoute:
     ChatKinEnvironmentIdOrgIdListListRoute,
   ChatKinEnvironmentIdOrgIdSpaceSpaceRoute:

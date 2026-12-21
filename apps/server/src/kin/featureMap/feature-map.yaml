@@ -188,7 +188,7 @@ features:
   - id: waiting-on-you
     name: Waiting on you
     tab: chats
-    web: [waiting, section:Waiting on you, chat]
+    web: [index, waiting, section:Waiting on you, chat]
     phone: [tab:chats, KinWaiting]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-

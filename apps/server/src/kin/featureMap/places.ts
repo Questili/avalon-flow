@@ -230,6 +230,7 @@ export const KIN_PLACES = [
     "id": "waiting-on-you",
     "name": "Waiting on you",
     "web": [
+      "index",
       "waiting",
       "section:Waiting on you",
       "chat"
