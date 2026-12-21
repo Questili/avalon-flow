@@ -483,13 +483,14 @@ export function KinWaitingBody(
     view.waiting.length === 0 &&
     view.orderedWaitsFor.length === 0 &&
     props.hasBelowItems !== true;
+  // Narrow, the chat list follows, so a caught-up page takes only the room `above` needs.
+  const wideOnly = caughtUp && props.hideEmptyOnNarrow === true;
   return (
     <>
       <div
         className={cn(
           "flex w-full flex-col md:min-h-full",
-          caughtUp && "flex-1",
-          caughtUp && props.hideEmptyOnNarrow === true && "max-md:hidden",
+          caughtUp && (wideOnly ? "md:flex-1" : "flex-1"),
           SPACE_CANVAS,
         )}
         style={SPACE_VARS}
@@ -500,18 +501,21 @@ export function KinWaitingBody(
           className={cn(
             "mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 outline-none sm:px-6",
             caughtUp && "flex-1",
+            wideOnly && "max-md:py-0",
           )}
         >
-          {props.above}
-          <KinWaitingContent
-            environmentId={props.environmentId}
-            view={view}
-            doneRef={doneRef}
-            {...(props.showHeading === undefined ? {} : { showHeading: props.showHeading })}
-            emptyDescription={props.emptyDescription ?? gt`Nothing is waiting on you right now.`}
-            below={props.below}
-            {...(props.hasBelowItems === undefined ? {} : { hasBelowItems: props.hasBelowItems })}
-          />
+          <div className={cn("empty:hidden", wideOnly && "max-md:py-4")}>{props.above}</div>
+          <div className={cn("contents", wideOnly && "max-md:hidden")}>
+            <KinWaitingContent
+              environmentId={props.environmentId}
+              view={view}
+              doneRef={doneRef}
+              {...(props.showHeading === undefined ? {} : { showHeading: props.showHeading })}
+              emptyDescription={props.emptyDescription ?? gt`Nothing is waiting on you right now.`}
+              below={props.below}
+              {...(props.hasBelowItems === undefined ? {} : { hasBelowItems: props.hasBelowItems })}
+            />
+          </div>
         </div>
       </div>
       <KinWaitingDialogs environmentId={props.environmentId} view={view} />

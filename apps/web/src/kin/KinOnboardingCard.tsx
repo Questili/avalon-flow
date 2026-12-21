@@ -1,9 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinReachableMainAgent } from "@t3tools/client-runtime/kin/kinAskRecord";
-import { kinLeadAccounts } from "@t3tools/client-runtime/kin/kinLeadPresentation";
+import {
+  KIN_CHIEF_OF_STAFF,
+  kinLeadAccounts,
+} from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import {
   KIN_ONBOARDING_COPY,
   kinChiefChatted,
+  kinHasActiveConnection,
   kinOnboardingDismissKey,
   kinOwnerSetupChecklist,
   kinTeammateWelcomeActions,
@@ -36,6 +40,7 @@ import { serverEnvironment } from "../state/server";
 import { isChatOnlySession } from "./kinChatOnlySession";
 import { kinClient } from "./kinClient";
 import { kinDestinationLink } from "./kinListSwitch";
+import { openKinLeadForm } from "./KinNewLeadButton";
 import { openKinSettings } from "./kinSettingsAddress";
 import { SPACE_HAIRLINE, SPACE_RAISED } from "./space/surfaces";
 import { useKinHost, useKinInbox } from "./useKinHost";
@@ -47,6 +52,7 @@ import type { KinWorkTarget } from "./useKinWork";
 const DISMISS_STORAGE_PREFIX = "kin:onboarding-dismissed:";
 const noInvitesAtom = Atom.make(AsyncResult.initial());
 const noConnectionsAtom = Atom.make(AsyncResult.initial());
+const noGithubAtom = Atom.make(AsyncResult.initial());
 
 function isDismissedLocally(key: string): boolean {
   try {
@@ -99,8 +105,9 @@ export function KinOwnerSetupChecklist(props: {
   const leadsResult = useAtomValue(
     kinClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
   );
-  const chiefAgentId =
-    kinReachableMainAgent(Option.getOrNull(AsyncResult.value(leadsResult)))?.agentId ?? null;
+  const leads = Option.getOrNull(AsyncResult.value(leadsResult));
+  const chiefAgentId = kinReachableMainAgent(leads)?.agentId ?? null;
+  const canAddLead = useAtomValue(kinClient.leadCreate.permissionAtom(target.environmentId));
 
   const profilesResult = useAtomValue(
     kinClient.profiles({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
@@ -127,6 +134,11 @@ export function KinOwnerSetupChecklist(props: {
       : noConnectionsAtom,
   );
   const connections = Option.getOrNull(AsyncResult.value(connectionsResult));
+  const githubResult = useAtomValue(
+    canManageConnections
+      ? kinClient.github({ environmentId: target.environmentId, input: { orgId: target.orgId } })
+      : noGithubAtom,
+  );
 
   const companyName =
     company.state._tag === "ready"
@@ -143,7 +155,10 @@ export function KinOwnerSetupChecklist(props: {
   });
   const teammateInvited =
     (profiles?.profiles.length ?? 0) > 1 || (invites?.invites.length ?? 0) > 0;
-  const connectionAdded = (connections?.connections.length ?? 0) > 0;
+  const connectionAdded = kinHasActiveConnection(
+    connections,
+    Option.getOrNull(AsyncResult.value(githubResult)),
+  );
 
   const checklist = kinOwnerSetupChecklist({
     companyReady,
@@ -152,7 +167,8 @@ export function KinOwnerSetupChecklist(props: {
     chiefChatted,
     teammateInvited,
     connectionAdded,
-    hasChief: chiefAgentId !== null,
+    // Until the agents are read, nothing says there is no Chief of staff to create.
+    hasChief: chiefAgentId !== null || leads === null,
     canManageProviders,
   });
   const loading =
@@ -162,7 +178,12 @@ export function KinOwnerSetupChecklist(props: {
     AsyncResult.isInitial(leadsResult) ||
     AsyncResult.isInitial(profilesResult) ||
     (canInvite && AsyncResult.isInitial(invitesResult)) ||
-    (canManageConnections && AsyncResult.isInitial(connectionsResult));
+    (canManageConnections && AsyncResult.isInitial(connectionsResult)) ||
+    // GitHub holds the card back only when its answer alone could finish the list.
+    (canManageConnections &&
+      AsyncResult.isInitial(githubResult) &&
+      !connectionAdded &&
+      checklist.completed === checklist.total - 1);
   if (!inGuides && (loading || checklist.allDone)) return null;
 
   const handleAction = (action: KinSetupStepAction) => {
@@ -181,7 +202,9 @@ export function KinOwnerSetupChecklist(props: {
         return;
       case "open:chief": {
         if (chiefAgentId === null) {
-          openKinSettings(router.history, "agents");
+          if (leads !== null && canAddLead)
+            openKinLeadForm({ ...target, lead: null, suggested: KIN_CHIEF_OF_STAFF });
+          else openKinSettings(router.history, "agents");
           return;
         }
         void openAgentChat(
@@ -241,7 +264,7 @@ export function KinOwnerSetupChecklist(props: {
               onClick={() => openKinSettings(router.history, "guides")}
             >
               <BookOpenIcon />
-              {m(KIN_ONBOARDING_COPY.openGuides)}
+              <span className="max-sm:sr-only">{m(KIN_ONBOARDING_COPY.openGuides)}</span>
             </Button>
             {props.onDismiss !== undefined ? (
               <Button
@@ -371,7 +394,7 @@ function KinTeammateWelcomeCard(props: {
             onClick={() => openKinSettings(router.history, "guides")}
           >
             <BookOpenIcon />
-            {m(KIN_ONBOARDING_COPY.openGuides)}
+            <span className="max-sm:sr-only">{m(KIN_ONBOARDING_COPY.openGuides)}</span>
           </Button>
           <Button size="xs" variant="ghost" onClick={props.onDismiss}>
             {m(KIN_ONBOARDING_COPY.teammateDismiss)}

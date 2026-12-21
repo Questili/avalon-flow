@@ -5,6 +5,7 @@ import { kinLeadAccounts } from "@t3tools/client-runtime/kin/kinLeadPresentation
 import {
   KIN_ONBOARDING_COPY,
   kinChiefChatted,
+  kinHasActiveConnection,
   kinOnboardingDismissKey,
   kinOwnerSetupChecklist,
   kinTeammateWelcomeActions,
@@ -45,6 +46,7 @@ import { useKinProfiles } from "./state/useKinProfiles";
 const noCompanyAtom = Atom.make(AsyncResult.initial());
 const noInvitesAtom = Atom.make(AsyncResult.initial());
 const noConnectionsAtom = Atom.make(AsyncResult.initial());
+const noGithubAtom = Atom.make(AsyncResult.initial());
 
 /**
  * Live Owner Setup Checklist shared between the Chats screen card and the Guides screen. Chats
@@ -78,8 +80,9 @@ export function KinOwnerSetupChecklist(props: {
   const company = Option.getOrNull(AsyncResult.value(companyResult));
 
   const leadsResult = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));
-  const chiefAgentId =
-    kinReachableMainAgent(Option.getOrNull(AsyncResult.value(leadsResult)))?.agentId ?? null;
+  const leads = Option.getOrNull(AsyncResult.value(leadsResult));
+  const chiefAgentId = kinReachableMainAgent(leads)?.agentId ?? null;
+  const canAddLead = useAtomValue(kinClient.leadCreate.permissionAtom(environmentId));
 
   const inbox = useKinInbox();
   const inboxChats = inbox.state._tag === "ready" ? inbox.state.inbox.value.chats : [];
@@ -103,6 +106,13 @@ export function KinOwnerSetupChecklist(props: {
       : noConnectionsAtom,
   );
   const connections = Option.getOrNull(AsyncResult.value(connectionsResult));
+  const githubResult = useAtomValue(
+    canManageConnections ? kinClient.github({ environmentId, input: { orgId } }) : noGithubAtom,
+  );
+  const connectionAdded = kinHasActiveConnection(
+    connections,
+    Option.getOrNull(AsyncResult.value(githubResult)),
+  );
 
   const companyName = company !== null ? (company.tradeName ?? company.legalName ?? "").trim() : "";
   const checklist = kinOwnerSetupChecklist({
@@ -111,8 +121,9 @@ export function KinOwnerSetupChecklist(props: {
     aiChecking: canManageProviders && accounts.checking,
     chiefChatted,
     teammateInvited: (profiles?.profiles.length ?? 0) > 1 || (invites?.invites.length ?? 0) > 0,
-    connectionAdded: (connections?.connections.length ?? 0) > 0,
-    hasChief: chiefAgentId !== null,
+    connectionAdded,
+    // Until the agents are read, nothing says there is no Chief of staff to create.
+    hasChief: chiefAgentId !== null || leads === null,
     canManageProviders,
   });
   const loading =
@@ -124,7 +135,12 @@ export function KinOwnerSetupChecklist(props: {
     (profiles === null && !profilesFailed) ||
     (canReadCompany && AsyncResult.isInitial(companyResult)) ||
     (canInvite && AsyncResult.isInitial(invitesResult)) ||
-    (canManageConnections && AsyncResult.isInitial(connectionsResult));
+    (canManageConnections && AsyncResult.isInitial(connectionsResult)) ||
+    // GitHub holds the card back only when its answer alone could finish the list.
+    (canManageConnections &&
+      AsyncResult.isInitial(githubResult) &&
+      !connectionAdded &&
+      checklist.completed === checklist.total - 1);
   if (!inGuides && (loading || checklist.allDone)) return null;
 
   const target = { environmentId, orgId };
@@ -140,7 +156,7 @@ export function KinOwnerSetupChecklist(props: {
       case "settings:team":
         navigation.navigate("KinTeam", target);
         return;
-      // The step counts the company's connections, so it opens the list it counts.
+      // The step counts connections, mailboxes and GitHub, so it opens the list that holds them.
       case "settings:connections": {
         const screen = kinGuideTeamRoute(action, canManageConnections);
         if (screen !== null) navigation.navigate(screen, target);
@@ -148,7 +164,9 @@ export function KinOwnerSetupChecklist(props: {
       }
       case "open:chief": {
         if (chiefAgentId === null) {
-          navigation.navigate("KinAgents", target);
+          if (leads !== null && canAddLead)
+            navigation.navigate("KinLeadForm", { ...target, suggest: "chief" });
+          else navigation.navigate("KinAgents", target);
           return;
         }
         void openAgentChat(
@@ -165,7 +183,7 @@ export function KinOwnerSetupChecklist(props: {
 
   return (
     <View
-      className={`overflow-hidden rounded-2xl border border-border-subtle bg-surface ${
+      className={`overflow-hidden rounded-2xl border border-border-subtle bg-grouped-card ${
         inGuides ? "" : "mx-4 my-2"
       }`}
     >
@@ -185,7 +203,7 @@ export function KinOwnerSetupChecklist(props: {
               <Text textRole="body" className="font-t3-semibold text-foreground">
                 {m(KIN_ONBOARDING_COPY.ownerTitle)}
               </Text>
-              <View className="rounded-full bg-surface-subtle px-2 py-0.5">
+              <View className="rounded-full bg-subtle px-2 py-0.5">
                 <Text textRole="caption" className="font-t3-medium text-foreground-muted">
                   {KIN_ONBOARDING_COPY.progress(checklist.completed, checklist.total)}
                 </Text>
@@ -220,16 +238,19 @@ export function KinOwnerSetupChecklist(props: {
           {checklist.steps.map((step, index) => (
             <Pressable
               key={step.id}
+              accessibilityRole="button"
               disabled={step.done && !step.resumable}
               onPress={() => handleAction(step.action)}
               className={`flex-row items-center gap-3 px-4 py-2.5 ${
                 index === 0 ? "" : "border-t border-border-subtle"
-              } active:bg-surface-subtle`}
+              } active:bg-subtle-strong`}
             >
               <SymbolView
                 name={step.done ? "checkmark.circle.fill" : "circle"}
                 size={18}
-                tintColorClassName={step.done ? "accent-success" : "accent-icon-muted"}
+                tintColorClassName={
+                  step.done ? "accent-adaptive-emerald-600-400" : "accent-icon-muted"
+                }
               />
               <View className="flex-1">
                 <Text
@@ -258,7 +279,7 @@ export function KinOwnerSetupChecklist(props: {
                     : m(KIN_ONBOARDING_COPY.stepDoneLabel)}
                 </Text>
               ) : (
-                <Text textRole="caption" className="font-t3-semibold text-accent">
+                <Text textRole="caption" className="font-t3-semibold text-primary-text">
                   {m(step.actionLabel)}
                 </Text>
               )}
@@ -274,9 +295,9 @@ export function KinOwnerSetupChecklist(props: {
                   topic: "getting-started",
                 })
               }
-              className="flex-row items-center justify-between border-t border-border-subtle px-4 py-2.5 active:bg-surface-subtle"
+              className="flex-row items-center justify-between border-t border-border-subtle px-4 py-2.5 active:bg-subtle-strong"
             >
-              <Text textRole="footnote" className="font-t3-medium text-accent">
+              <Text textRole="footnote" className="font-t3-medium text-primary-text">
                 {m(KIN_ONBOARDING_COPY.openGuides)}
               </Text>
               <SymbolView name="chevron.right" size={13} tintColorClassName="accent-icon-muted" />
@@ -331,7 +352,7 @@ function KinTeammateWelcomeCard(props: {
   };
 
   return (
-    <View className="overflow-hidden rounded-2xl border border-border-subtle bg-surface">
+    <View className="overflow-hidden rounded-2xl border border-border-subtle bg-grouped-card">
       <View className="flex-row items-start justify-between gap-2 px-4 py-3">
         <View className="flex-1">
           <Text textRole="body" className="font-t3-semibold text-foreground">
@@ -347,7 +368,7 @@ function KinTeammateWelcomeCard(props: {
           onPress={props.onDismiss}
           className="py-0.5 active:opacity-60"
         >
-          <Text textRole="footnote" className="font-t3-semibold text-accent">
+          <Text textRole="footnote" className="font-t3-semibold text-primary-text">
             {m(KIN_ONBOARDING_COPY.teammateDismiss)}
           </Text>
         </Pressable>
@@ -360,7 +381,7 @@ function KinTeammateWelcomeCard(props: {
             onPress={() => runAction(action.id)}
             className={`flex-row items-center gap-3 px-4 py-2.5 ${
               index === 0 ? "" : "border-t border-border-subtle"
-            } active:bg-surface-subtle`}
+            } active:bg-subtle-strong`}
           >
             <SymbolView
               name={

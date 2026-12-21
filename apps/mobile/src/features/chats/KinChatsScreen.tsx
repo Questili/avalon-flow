@@ -828,7 +828,7 @@ function KinChatsFoldedList(props: {
                     onPress={onQuickDrop}
                     className="min-h-[44px] justify-center px-1 active:opacity-60"
                   >
-                    <View className="flex-row items-center gap-1 rounded-full bg-surface-subtle px-2.5 py-1">
+                    <View className="flex-row items-center gap-1 rounded-full bg-subtle px-2.5 py-1">
                       <SymbolView
                         name="tray.and.arrow.down"
                         size={12}

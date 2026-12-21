@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { kinReachableMainAgent } from "@t3tools/client-runtime/kin/kinAskRecord";
 import {
   KIN_GUIDE_COPY,
   kinGuideTopicById,
@@ -48,8 +49,10 @@ export function KinGuidesPage(props: KinSettingsTarget) {
   const leadsResult = useAtomValue(
     kinClient.leads({ environmentId: props.environmentId, input: { orgId: props.orgId } }),
   );
-  const leads = Option.getOrNull(AsyncResult.value(leadsResult));
-  const chiefAgentId = leads?.teamAgentId ?? null;
+  const chiefAgentId =
+    kinReachableMainAgent(Option.getOrNull(AsyncResult.value(leadsResult)))?.agentId ?? null;
+  // Only an owner can add a missing Chief; anyone else sees prompts they can actually send.
+  const offersPrompts = topic.prompts.length > 0 && (ownerLevel || chiefAgentId !== null);
 
   const openAction = (target: KinGuideActionTarget) => {
     switch (target) {
@@ -157,7 +160,7 @@ export function KinGuidesPage(props: KinSettingsTarget) {
             </div>
           ) : null}
 
-          {topic.prompts.length > 0 ? (
+          {offersPrompts ? (
             <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
               <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 <MessageSquareIcon aria-hidden className="size-3.5" />

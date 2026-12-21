@@ -65,7 +65,7 @@ export function KinComposerContextStrip(props: {
             context.replyTo !== null && "border-t border-separator",
           )}
         >
-          <View className="min-w-0 flex-1 flex-row items-center gap-1.5 self-center rounded-full border border-separator bg-surface px-2.5 py-1">
+          <View className="min-w-0 flex-1 flex-row items-center gap-1.5 self-center rounded-full border border-separator bg-grouped-card px-2.5 py-1">
             <SymbolView
               name={context.pendingRef.ref._tag === "space" ? "square.grid.2x2" : "doc.text"}
               size={12}

@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { CommonActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { kinReachableMainAgent } from "@t3tools/client-runtime/kin/kinAskRecord";
 import {
   KIN_GUIDE_COPY,
   kinGuideTopicById,
@@ -81,8 +82,10 @@ export function KinGuidesScreen({ route }: StaticScreenProps<KinGuidesParams | u
       ? kinClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } })
       : noLeadsAtom,
   );
-  const leads = Option.getOrNull(AsyncResult.value(leadsResult));
-  const chiefAgentId = leads?.teamAgentId ?? null;
+  const chiefAgentId =
+    kinReachableMainAgent(Option.getOrNull(AsyncResult.value(leadsResult)))?.agentId ?? null;
+  // Only an owner can add a missing Chief; anyone else sees prompts they can actually send.
+  const offersPrompts = topic.prompts.length > 0 && (ownerLevel || chiefAgentId !== null);
 
   const openAction = (actionTarget: KinGuideActionTarget) => {
     switch (actionTarget) {
@@ -148,7 +151,9 @@ export function KinGuidesScreen({ route }: StaticScreenProps<KinGuidesParams | u
                   accessibilityState={{ selected: active }}
                   onPress={() => setSelectedId(item.id)}
                   className={`rounded-full border px-3.5 py-1.5 ${
-                    active ? "border-foreground bg-foreground" : "border-border-subtle bg-surface"
+                    active
+                      ? "border-foreground bg-foreground"
+                      : "border-border-subtle bg-grouped-card"
                   }`}
                 >
                   <Text
@@ -174,7 +179,7 @@ export function KinGuidesScreen({ route }: StaticScreenProps<KinGuidesParams | u
             />
           ) : null}
 
-          <View className="gap-3 rounded-2xl border border-border-subtle bg-surface p-4">
+          <View className="gap-3 rounded-2xl border border-border-subtle bg-grouped-card p-4">
             <View className="gap-1">
               <Text textRole="headline" className="font-t3-semibold text-foreground">
                 {m(topic.title)}
@@ -215,7 +220,7 @@ export function KinGuidesScreen({ route }: StaticScreenProps<KinGuidesParams | u
             </ListSection>
           ) : null}
 
-          {topic.prompts.length > 0 ? (
+          {offersPrompts ? (
             <ListSection title={m(KIN_GUIDE_COPY.askChiefHeading)}>
               {topic.prompts.map((item, index) => (
                 <Pressable
@@ -224,9 +229,13 @@ export function KinGuidesScreen({ route }: StaticScreenProps<KinGuidesParams | u
                   onPress={() => askChief(m(item.prompt))}
                   className={`flex-row items-center gap-3 px-4 py-3 ${
                     index === 0 ? "" : "border-t border-border-subtle"
-                  } active:bg-surface-subtle`}
+                  } active:bg-subtle-strong`}
                 >
-                  <SymbolView name="text.bubble" size={16} tintColorClassName="accent-accent" />
+                  <SymbolView
+                    name="text.bubble"
+                    size={16}
+                    tintColorClassName="accent-primary-text"
+                  />
                   <Text textRole="body" className="flex-1 font-t3-medium text-foreground">
                     {m(item.label)}
                   </Text>

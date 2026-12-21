@@ -1,6 +1,7 @@
 import { EnvironmentId, KinChatError, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { expectKinScreenAccessible } from "./kinA11y.testkit";
@@ -789,7 +790,7 @@ describe("The opening screen when Work can't be read", () => {
   });
 });
 
-function Landing() {
+function Landing(props: { readonly above?: ReactNode }) {
   const due = useKinTodayDue({ environmentId: env, orgId: org });
   const hasDue = due.tasks.length > 0;
   return (
@@ -799,6 +800,7 @@ function Landing() {
         orgId={org}
         showHeading
         hideEmptyOnNarrow
+        above={props.above}
         emptyDescription="Nothing waiting on you right now. Pick a chat or Space from the sidebar."
         hasBelowItems={hasDue}
         below={
@@ -848,19 +850,22 @@ describe("The /kin landing view", () => {
     await expect.element(page.getByText("All caught up")).not.toBeInTheDocument();
   });
 
-  it("shows a calm centered empty state on desktop when caught up, hidden on narrow screens", async () => {
+  it("keeps the first-run card on a phone when caught up, and the empty state on desktop only", async () => {
     setup({ waiting: [] });
     fixture.dueAnswers = [AsyncResult.success({ records: [], total: 0 })];
     work.set({ _tag: "ready", stale: false, live: { seq: 1, lists: {}, unlisted: 0, unnamed: 0 } });
     const { innerWidth, innerHeight } = window;
     await using _viewport = { [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight) };
     await page.viewport(1280, 800);
-    await using _screen = await render(
+    const landing = (above: ReactNode) => (
       <AppAtomRegistryProvider>
-        <Landing />
-      </AppAtomRegistryProvider>,
-      { router: "/kin" },
+        <Landing above={above} />
+      </AppAtomRegistryProvider>
     );
+    await using screen = await render(landing(<section aria-label="Set up your workspace" />), {
+      router: "/kin",
+    });
+    const card = page.getByRole("region", { name: "Set up your workspace" });
     await expect.element(page.getByText("All caught up")).toBeVisible();
     await expect
       .element(
@@ -869,5 +874,12 @@ describe("The /kin landing view", () => {
       .toBeVisible();
     await page.viewport(390, 844);
     await expect.element(page.getByText("All caught up")).not.toBeVisible();
+    await expect.element(card).toBeInTheDocument();
+    expect(card.element().checkVisibility()).toBe(true);
+    // Dismissed, it leaves no gap over the chat list.
+    await screen.rerender(landing(null));
+    expect(
+      screen.container.querySelector(".overflow-y-auto")?.firstElementChild?.clientHeight,
+    ).toBe(0);
   });
 });

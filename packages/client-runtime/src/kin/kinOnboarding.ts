@@ -4,7 +4,14 @@
  * - Teammate role-aware welcome card with three everyday starting points.
  */
 
-import type { KinAgentId, KinChatSummary, KinOrgId } from "@t3tools/contracts";
+import type {
+  KinAgentId,
+  KinChatSummary,
+  KinConnection,
+  KinGitHubStatus,
+  KinOrgId,
+  KinPersonMailbox,
+} from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 
 import { kinIsDirectChatWith } from "./kinPeopleChat.ts";
@@ -81,7 +88,7 @@ export const KIN_ONBOARDING_COPY = {
   connectAiFirst: msg("Your Chief of staff can't reply until an AI account is connected."),
   connectAi: msg("Connect AI account"),
   connectAiOnComputer: msg(
-    "If your Chief of staff doesn't reply, sign in to an AI account on your computer, in Settings → AI accounts.",
+    "If your Chief of staff doesn't reply, sign in to an AI account on your computer, in Settings → Team & agents → AI accounts.",
   ),
   progress: (completed: number, total: number) => `${completed} / ${total}`,
 } as const;
@@ -110,6 +117,25 @@ export function kinChiefChatted(
           ({ principal }) => principal._tag === "person" && me.has(principal.personId),
         ),
     )
+  );
+}
+
+/**
+ * Whether mail, GitHub or another company service works now. A connection waiting for a sign-in or
+ * failing leaves the step open; `github` is null where the host doesn't answer for it.
+ */
+export function kinHasActiveConnection(
+  connections: {
+    readonly connections: ReadonlyArray<Pick<KinConnection, "state">>;
+    readonly mailboxes?: ReadonlyArray<Pick<KinPersonMailbox, "state">> | undefined;
+  } | null,
+  github: Pick<KinGitHubStatus, "account"> | null,
+): boolean {
+  const active = (row: Pick<KinConnection, "state">) => row.state === "active";
+  return (
+    github?.account != null ||
+    connections?.connections.some(active) === true ||
+    connections?.mailboxes?.some(active) === true
   );
 }
 

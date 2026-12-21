@@ -174,7 +174,7 @@ function KinOutsideWaits(props: {
           {m(KIN_OUTSIDE_MEDIA_COPY.waits)}
         </Text>
         <KinAddressText address={kinOutsideAddress(props.address)} />
-        <Text textRole="footnote" className="font-semibold text-accent">
+        <Text textRole="footnote" className="font-semibold text-primary-text">
           {m(KIN_OUTSIDE_MEDIA_COPY.load[props.kind])}
         </Text>
       </View>
