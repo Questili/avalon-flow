@@ -26,6 +26,7 @@ import {
   KIN_COMPANY_CHAT_TEAM_ID,
   KIN_SET_UP_MESSAGE_PREFIX,
   ThreadId,
+  type KinMessageRefInput,
   type KinAuthor,
   type KinRole,
 } from "@t3tools/contracts";
@@ -38,6 +39,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
+import { docsForViewer, PRIVATE_DOC } from "../chat/privateDocs.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
 import { startWakeupRun } from "../chat/WakeupAuthority.testkit.ts";
 import * as Memory from "../memory/Memory.ts";
@@ -84,6 +86,8 @@ import * as KinShell from "../shell/KinShell.ts";
 import { CHIEF_OF_STAFF_SET_UP } from "./characterDefaults.ts";
 import { directKey } from "./LeadAccess.ts";
 import {
+  changeStampKey,
+  labelledReadByAgent,
   markOutside,
   outsideRead,
   outsideSource,
@@ -5671,6 +5675,123 @@ it.effect(
       });
       expect(steered.startsWith("The owner sent this while you were working:")).toBe(true);
       expect(steered).not.toContain("ASK-1");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "viewport subjects are resolved for every reader, rechecked at use, and carry outside titles",
+  () =>
+    Effect.gen(function* () {
+      const repo = yield* leadWithOwner;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+      VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 0, 0)`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+        owner_id, fields_json, notes, created_by_kind, origin_key, created_at, updated_at)
+      VALUES (${orgId}, 'invoice', 'invoices', 'INV-1', 'Mail title', 'agent', ${agentId},
+        '{"number":"Issued-123"}', 'Do not dump this', 'agent', 'invoice', 0, 0)`;
+      const [change] = yield* sql<{ seq: number }>`INSERT INTO kin_record_changes
+      (org_id,record_id,rev,at,actor_kind,actor_id,via,kind,fields_json)
+      VALUES (${orgId},'invoice',1,0,'agent',${agentId},'lead','updated','[{"field":"title","to":"Mail title"}]') RETURNING seq`;
+      yield* stampEvent(
+        orgId,
+        changeStampKey("invoice", change!.seq),
+        outsideSource("conn-1", [lenaMail]),
+      );
+      const send = (id: string, refs: readonly KinMessageRefInput[]) =>
+        repo.insertMessage({
+          audience: "chat",
+          orgId,
+          chatId,
+          messageId: KinMessageId.make(id),
+          author: { _tag: "human", personId, memberId },
+          kind: "text",
+          body: "What's next?",
+          refs,
+          intent: null,
+          mentions: [],
+          replyTo: null,
+          widgetId: null,
+          floorRunId: null,
+          status: "posted",
+          sentBy: null,
+          createdAt: timestamp,
+          editedAt: null,
+          clientMessageId: null,
+        });
+      const invoice = { _tag: "record", key: "INV-1", title: "Forged", number: "Forged" } as const;
+      const money = { _tag: "space", space: "money", page: "home", title: "Forged" } as const;
+      const first = yield* send("viewport", [invoice, money]);
+      expect(first.refs).toEqual([
+        { _tag: "record", key: "INV-1", kind: "entry", title: "Mail title", number: "Issued-123" },
+        { _tag: "space", space: "money", page: "home", title: "Money" },
+      ]);
+      const events = [event("viewport")];
+      yield* stored(input.wakeupId, events);
+      const prompt = yield* KinLeadPrompt;
+      const build = prompt.build({ ...input, events, lane: { chatId, mode: "reply" } });
+      const built = yield* build;
+      expect(built).toContain('"record":"INV-1"');
+      expect(built).toContain("Mail title");
+      expect(built).toContain("Issued-123");
+      expect(built).toContain("record_get");
+      expect(built).not.toContain("Do not dump this");
+      expect(built).toContain('"space":"money","page":"home","title":"Money"');
+      expect(yield* outsideRead(input)).toBe(true);
+      expect(yield* labelledReadByAgent(input, "record", "invoice")).toBe(true);
+
+      yield* repo.insertPerson({
+        orgId,
+        personId: teammateId,
+        displayName: "Teammate",
+        handle: "teammate",
+        githubLogin: null,
+        createdAt: timestamp,
+      });
+      yield* repo.addMember({
+        orgId,
+        chatId,
+        memberId: teammateMember,
+        principal: { _tag: "person", personId: teammateId },
+        role: "member",
+        joinedAt: timestamp,
+        leftAt: null,
+        mutedUntil: null,
+      });
+      yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = ${teammateId}`;
+      for (const ref of [invoice, money, { _tag: "space", space: "missing" } as const])
+        expect(yield* Effect.flip(send("denied", [ref]))).toMatchObject({ reason: "not_found" });
+      const revoked = yield* build;
+      expect(revoked).not.toContain("Mail title");
+      expect(revoked).not.toContain("Issued-123");
+      expect(revoked).not.toContain('"space":"money"');
+      const page = { messages: [first], widgets: [] };
+      const read = docsForViewer(orgId, { personId: teammateId }, page);
+      expect((yield* read).messages[0]!.refs![0]).toEqual({
+        _tag: "record",
+        key: "INV-1",
+        kind: "entry",
+        title: PRIVATE_DOC,
+      });
+      yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${teammateId}`;
+      expect((yield* send("both", [invoice, money])).refs).toEqual(first.refs);
+      yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId} AND key = 'INV-1'`;
+      expect(yield* Effect.flip(send("sensitive", [invoice]))).toMatchObject({
+        reason: "not_found",
+      });
+      expect(
+        (yield* docsForViewer(orgId, { sharedTurn: true }, page)).messages[0]!.refs![0],
+      ).toEqual({
+        _tag: "record",
+        key: "INV-1",
+        kind: "entry",
+        title: PRIVATE_DOC,
+      });
+      yield* sql`UPDATE kin_people SET access = 'member', sees_money = 1 WHERE person_id = ${teammateId}`;
+      expect(JSON.stringify(yield* read)).not.toMatch(/Mail title|Issued-123/);
+      expect((yield* docsForViewer(orgId, { personId }, page)).messages[0]!.refs).toEqual(
+        first.refs,
+      );
     }).pipe(Effect.provide(layer)),
 );
 

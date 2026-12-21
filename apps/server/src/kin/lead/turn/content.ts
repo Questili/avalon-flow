@@ -1,5 +1,6 @@
 import {
   type ChatAttachment,
+  DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
   type ChatImageAttachment,
   isProviderSendTurnSupportedImageMimeType,
   type KinEvent,
@@ -9,6 +10,8 @@ import { isPdf, mimeOf } from "../../files/declaredType.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import { SpeechService } from "../../../speech/SpeechService.ts";
 
 import {
   createDeterministicAttachmentId,
@@ -61,6 +64,32 @@ const isPlainText = (attachment: ChatAttachment) =>
   mimeOf(attachment).startsWith("text/") || PLAIN_TEXT.has(extensionOf(attachment.name));
 const isAudio = (attachment: ChatAttachment) => mimeOf(attachment).startsWith("audio/");
 
+// Both recorders use encodeSpeechWav: 16 kHz mono signed PCM16, with a fixed WAV header.
+// Compressed uploads must never reach the recognizer as raw samples.
+const VOICE_BYTES = 5 * 60 * 32_000 + 44;
+const voicePcm = (bytes: Uint8Array) => {
+  if (bytes.length <= 44 || bytes.length > VOICE_BYTES || bytes.length % 2) return;
+  const header = new DataView(bytes.buffer, bytes.byteOffset, 44);
+  const tag = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
+  if (
+    tag(0) !== "RIFF" ||
+    header.getUint32(4, true) !== bytes.length - 8 ||
+    tag(8) !== "WAVE" ||
+    tag(12) !== "fmt " ||
+    header.getUint32(16, true) !== 16 ||
+    header.getUint16(20, true) !== 1 ||
+    header.getUint16(22, true) !== 1 ||
+    header.getUint32(24, true) !== 16_000 ||
+    header.getUint32(28, true) !== 32_000 ||
+    header.getUint16(32, true) !== 2 ||
+    header.getUint16(34, true) !== 16 ||
+    tag(36) !== "data" ||
+    header.getUint32(40, true) !== bytes.length - 44
+  )
+    return;
+  return bytes.subarray(44);
+};
+
 type PdfRead = Awaited<ReturnType<typeof readPdfPages>>;
 
 const pagesNamed = (name: string, shown: number, total: number) =>
@@ -99,12 +128,37 @@ export class KinTurnContent extends Context.Service<
     }>;
   }
 >()("t3/kin/lead/turn/content/KinTurnContent") {
-  static readonly layer = Layer.effect(
-    KinTurnContent,
-    Effect.gen(function* () {
+  static readonly make = Effect.fn("KinTurnContent.make")(
+    // Keep the recognizer boundary PCM-only: chat never initiates model setup or a download.
+    function* (speech?: Pick<SpeechService["Service"], "transcribe">) {
       const { attachmentsDir } = yield* ServerConfig.ServerConfig;
       const fs = yield* FileSystem.FileSystem;
       const documents = yield* DocumentText.DocumentText;
+
+      const transcribe = Effect.fn("KinTurnContent.transcribe")(
+        function* (file: string, attachment: ChatAttachment) {
+          if (
+            speech === undefined ||
+            attachment.sizeBytes > VOICE_BYTES ||
+            !["audio/wav", "audio/x-wav", "audio/wave"].includes(mimeOf(attachment))
+          )
+            return;
+          const stat = yield* fs.stat(file);
+          if (stat.type !== "File" || stat.size !== BigInt(attachment.sizeBytes)) return;
+          const pcm = voicePcm(yield* fs.readFile(file));
+          if (!pcm) return;
+          return (yield* speech.transcribe(
+            pcm,
+            DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+            "pcm16",
+          )).trim();
+        },
+        (effect) =>
+          effect.pipe(
+            Effect.timeout("45 seconds"),
+            Effect.catchCause(() => Effect.undefined),
+          ),
+      );
 
       const keepPage = Effect.fn("KinTurnContent.keepPage")(function* (
         pdf: ChatAttachment,
@@ -148,6 +202,7 @@ export class KinTurnContent extends Context.Service<
             ),
           };
           let chars = TURN_TEXT_CHARS;
+          let voiceBytes = VOICE_BYTES;
           let fileShown = false;
           // Margins, line breaks and page marks count against the budget; the cut counts the file's own.
           // Only a PDF's text is a bill bills_add could read; a spreadsheet or note is not.
@@ -275,7 +330,16 @@ export class KinTurnContent extends Context.Service<
               continue;
             }
             if (isAudio(attachment)) {
-              lines.push(`[There is no transcript of "${name}": you can't hear it.]`);
+              const transcript =
+                attachment.sizeBytes <= voiceBytes && chars > FILE_LINE.length
+                  ? yield* transcribe(file, attachment)
+                  : undefined;
+              if (attachment.sizeBytes <= voiceBytes) voiceBytes -= attachment.sizeBytes;
+              lines.push(
+                transcript
+                  ? quoted(name, `Transcribed voice audio from "${name}"`, [{ text: transcript }])
+                  : `[There is no transcript of "${name}": you can't hear it.]`,
+              );
               continue;
             }
             // T3's own extraction, the text the owner's chat could already open, now in every chat.
@@ -372,6 +436,13 @@ export class KinTurnContent extends Context.Service<
         };
       });
       return KinTurnContent.of({ prepare });
-    }),
+    },
+  );
+
+  static readonly layer = Layer.effect(
+    KinTurnContent,
+    Effect.flatMap(Effect.serviceOption(SpeechService), (speech) =>
+      KinTurnContent.make(Option.getOrUndefined(speech)),
+    ),
   );
 }

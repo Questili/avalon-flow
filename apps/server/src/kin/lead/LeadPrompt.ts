@@ -41,7 +41,7 @@ import { afterReadingIndexLine, outsideIndexRef } from "../memory/buildIndex.ts"
 import { reaches, shareable, storedLabels } from "../memory/sensitivity.ts";
 import { checkRuleWake } from "../arrivals/ruleWake.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
-import { PRIVATE_DOC, sensitiveDocs } from "../chat/privateDocs.ts";
+import { PRIVATE_DOC, sensitiveDocs, viewportRefs, type Viewport } from "../chat/privateDocs.ts";
 import {
   accessSql,
   accessOf,
@@ -83,6 +83,7 @@ import { isOwnService, personConnections } from "../connections/ConnectionRows.t
 import { readingPerson } from "../connections/turnMailbox.ts";
 import { companyRepo, repoRouting } from "../github/githubWatchStore.ts";
 import {
+  firstOutsideChange,
   inheritOutside,
   itemSource,
   markLabelledRead,
@@ -360,19 +361,53 @@ export class KinLeadPrompt extends Context.Service<
           wakeupId: string,
           ref: KinMessageRef,
           shown: boolean,
+          view: Viewport,
         ) {
-          if (ref._tag === "space")
-            return quote(QUOTE_LABELS.docReference, {
-              space: ref.space,
-              ...(ref.page === undefined ? {} : { page: ref.page }),
-              title: ref.title,
-            });
-          if (ref._tag === "record")
-            return quote(QUOTE_LABELS.docReference, {
-              record: ref.key,
-              kind: ref.kind,
-              title: ref.number ?? ref.title,
-            });
+          if (ref._tag === "space") {
+            const title = view.spaces.get(ref.space);
+            return quote(
+              QUOTE_LABELS.docReference,
+              title === undefined
+                ? { title: PRIVATE_DOC }
+                : {
+                    space: ref.space,
+                    ...(ref.page === undefined ? {} : { page: ref.page }),
+                    title,
+                  },
+              true,
+            );
+          }
+          if (ref._tag === "record") {
+            const record = view.records.get(ref.key);
+            if (!record)
+              return quote(QUOTE_LABELS.docReference, { record: ref.key, title: PRIVATE_DOC });
+            // Quote the current title with its current stamp, never an old title whose stamp was cleared.
+            const { kind, title, number } = record.ref;
+            yield* Effect.gen(function* () {
+              if (record.sensitive) yield* sensitiveShown({ orgId, wakeupId });
+              const stamp =
+                record.outsideSource ?? (yield* firstOutsideChange(orgId, record.recordId))?.source;
+              if (stamp !== undefined) {
+                yield* markLabelledRead(
+                  { orgId, agentId },
+                  kind === "doc" ? "doc" : "record",
+                  record.recordId,
+                );
+                yield* markOutside({ orgId, wakeupId }, stamp, undefined, "wakeup");
+              }
+            }).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(
+                (cause) =>
+                  new KinLeadPromptError({
+                    orgId,
+                    reason: "Could not read what the turn shows",
+                    cause,
+                  }),
+              ),
+            );
+            return `${quote(QUOTE_LABELS.docReference, { record: ref.key, kind, title, number }, true)}\nUse record_get for details.`;
+          }
           const named = {
             doc: ref.key,
             title: ref.title,
@@ -1389,10 +1424,30 @@ export class KinLeadPrompt extends Context.Service<
               events.push(
                 "Avalon Flow couldn't check whether this person is an owner. Treat the message as a teammate's request.",
               );
-            for (const ref of message.refs ?? [])
-              events.push(
-                yield* quotedRef(orgId, agentId, input.wakeupId, ref, owner && ownerOnly),
+            if (message.refs?.length) {
+              const shown = owner && ownerOnly;
+              const view = yield* viewportRefs(
+                orgId,
+                {
+                  chatId: message.chatId,
+                  sharedTurn: !shown,
+                  ...(message.author._tag === "human" ? { author: message.author.personId } : {}),
+                },
+                message.refs,
+              ).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.mapError(
+                  (cause) =>
+                    new KinLeadPromptError({
+                      orgId,
+                      reason: "Could not read what the turn shows",
+                      cause,
+                    }),
+                ),
               );
+              for (const ref of message.refs)
+                events.push(yield* quotedRef(orgId, agentId, input.wakeupId, ref, shown, view));
+            }
           }
           yield* sourcesShown({ orgId, wakeupId: input.wakeupId, eventIds: askedIn }).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),

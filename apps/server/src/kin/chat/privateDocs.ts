@@ -1,6 +1,9 @@
 import {
   KIN_DOC_CARD,
   KinDocCardState,
+  KinSpaceBody,
+  type KinChatId,
+  type KinMessageRefInput,
   type KinMessage,
   type KinMessageRef,
   type KinOrgId,
@@ -12,9 +15,22 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { inPersonScopeSql } from "../access/scopeSight.ts";
+import { sectionOnFor } from "../shell/KinShell.ts";
 import { isOrgOwner } from "../lead/orgState.ts";
-import { sensitiveNow } from "../work/recordRows.ts";
-import { ownMoneyDraft } from "../work/teamView.ts";
+import { isOwnerLevelSql } from "../people/KinAccess.ts";
+import { KIN_SPACE_PRESETS } from "../spaces/presets.ts";
+import { spaceHomeOpenTo } from "../spaces/spaceOpen.ts";
+import { encodeIds } from "../spaces/customRegisterSource.ts";
+import { kindOf } from "./messageLinks.ts";
+import { issuedNumber, sensitiveNow } from "../work/recordRows.ts";
+import {
+  docFileGone,
+  KIN_OWNER_LEVEL,
+  ownMoneyDraft,
+  personSees,
+  viewerOfPeople,
+} from "../work/teamView.ts";
 
 /**
  * A doc pointed at or shown in a chat keeps the titles it had then. Whether it is sensitive is
@@ -23,6 +39,11 @@ import { ownMoneyDraft } from "../work/teamView.ts";
  */
 export const PRIVATE_DOC = "a private document";
 
+const decodeShape = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({ ...KinSpaceBody.fields, archived: Schema.optional(Schema.Literal(true)) }),
+  ),
+);
 const decodeCard = Schema.decodeUnknownOption(KinDocCardState);
 
 /** Which of `keys` are docs of this org that are sensitive now, but a person's own priced draft. */
@@ -39,6 +60,178 @@ export const sensitiveDocs = Effect.fn("KinPrivateDocs.sensitive")(function* (
       ${personId === undefined ? sql`` : sql`AND NOT ${ownMoneyDraft(sql, personId)}`}
     ORDER BY r.key`;
   return new Set(rows.map((row) => row.key));
+});
+
+export type Viewport = {
+  records: Map<
+    string,
+    {
+      ref: Extract<KinMessageRef, { _tag: "record" }>;
+      recordId: string;
+      outsideSource: string | null;
+      sensitive: boolean;
+    }
+  >;
+  spaces: Map<string, string>;
+};
+
+export const viewportSubject = (
+  view: Viewport,
+  ref: Exclude<KinMessageRefInput, { _tag: "doc" }>,
+) => {
+  if (ref._tag === "record") return view.records.get(ref.key)?.ref;
+  const title = view.spaces.get(ref.space);
+  if (!title) return undefined;
+  return {
+    _tag: "space" as const,
+    space: ref.space,
+    ...(ref.page === undefined ? {} : { page: ref.page }),
+    title,
+  };
+};
+
+/** Resolve at send, read and prompt time. Owner-level readers don't narrow scope, but even
+ * another owner makes this a shared chat for a sensitive entry or a personal Space. */
+export const viewportRefs = Effect.fn("KinPrivateDocs.viewportRefs")(function* (
+  orgId: KinOrgId,
+  viewer:
+    | { personId: KinPersonId }
+    | { chatId: KinChatId; sharedTurn?: boolean; author?: KinPersonId },
+  refs: ReadonlyArray<KinMessageRefInput>,
+) {
+  const result: Viewport = { records: new Map(), spaces: new Map() };
+  const keys = new Set(refs.flatMap((ref) => (ref._tag === "record" ? [ref.key] : [])));
+  const spaces = new Set(refs.flatMap((ref) => (ref._tag === "space" ? [ref.space] : [])));
+  if (!keys.size && !spaces.size) return result;
+  const sql = yield* SqlClient.SqlClient;
+  const readers = yield* sql<{
+    id: KinPersonId;
+    owner: number;
+    money: number;
+    clients: number;
+    docs: number;
+  }>`
+    SELECT p.person_id AS id, ${sql.literal(isOwnerLevelSql("p"))} AS owner,
+      p.sees_money AS money, p.sees_clients AS clients, p.sees_docs AS docs
+    FROM kin_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND
+      ${
+        "personId" in viewer
+          ? sql`p.person_id = ${viewer.personId}`
+          : sql`(p.person_id IN (
+        SELECT person_id FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${viewer.chatId}
+          AND principal_kind = 'person' AND left_at IS NULL)
+        OR (NOT ${sql.literal(isOwnerLevelSql("p"))} AND EXISTS (
+          SELECT 1 FROM kin_chats chat WHERE chat.org_id = p.org_id AND chat.chat_id = ${viewer.chatId}
+            AND ${inPersonScopeSql(sql, orgId, sql`p.person_id`, sql`chat.scope_id`)})))`
+      }
+    ORDER BY p.person_id`;
+  if (!readers.length || ("author" in viewer && !readers.some((p) => p.id === viewer.author)))
+    return result;
+  const members = readers.filter((p) => !p.owner);
+  const shared = "chatId" in viewer && (viewer.sharedTurn === true || readers.length > 1);
+  if (keys.size) {
+    const money =
+      !members.length || (members.every((p) => p.money) && (yield* sectionOnFor(orgId, "money")));
+    const clients =
+      !members.length ||
+      (members.every((p) => p.clients) && (yield* sectionOnFor(orgId, "clients")));
+    // One correlated gate, not a copy of the entire sight rule for every member of a large room.
+    const sight =
+      members.length === 0
+        ? sql`1`
+        : sql`NOT EXISTS (
+      SELECT 1 FROM json_each(${encodeIds(members.map((p) => p.id))}) reader
+      WHERE NOT ${personSees(sql, sql`reader.value`)})`;
+    const rows = yield* sql<{
+      key: string;
+      recordId: string;
+      register: string;
+      title: string;
+      number: string | null;
+      sensitive: number;
+      outsideSource: string | null;
+    }>`SELECT r.key, r.record_id AS "recordId", r.register_id AS register, r.title,
+        ${sensitiveNow(sql)} AS sensitive,
+        CASE WHEN r.register_id IN ('invoices','quotes','credit_notes') THEN
+          COALESCE(n.number, json_extract(r.fields_json, '$.number')) END AS number,
+        CASE WHEN r.register_id = 'docs' THEN (SELECT v.outside_source FROM kin_doc_versions v
+          WHERE v.org_id = r.org_id AND v.record_id = r.record_id ORDER BY v.version DESC LIMIT 1)
+        END AS "outsideSource"
+      FROM kin_records r JOIN kin_registers g ON g.org_id = r.org_id AND g.register_id = r.register_id AND g.archived_at IS NULL
+        LEFT JOIN kin_issued_numbers n ON n.org_id = r.org_id AND n.record_id = r.record_id
+      WHERE r.org_id = ${orgId} AND r.key IN ${sql.in([...keys])} AND r.state <> 'dropped'
+        AND (r.register_id <> 'docs' OR NOT ${docFileGone(sql)})
+        AND ${sight}
+        ${money ? sql`` : sql`AND r.register_id NOT IN ('invoices','quotes','credit_notes','expenses','receipts','bank_transactions')`}
+        ${clients ? sql`` : sql`AND r.register_id NOT IN ('clients','contacts','deals')`}`;
+    for (const row of rows) {
+      if (row.sensitive && (shared || members.length > 0)) continue;
+      result.records.set(row.key, {
+        recordId: row.recordId,
+        sensitive: !!row.sensitive,
+        outsideSource: row.outsideSource,
+        ref: {
+          _tag: "record",
+          key: row.key,
+          kind: kindOf(row.register),
+          title: row.title,
+          ...issuedNumber(row.number),
+        },
+      });
+    }
+  }
+  if (spaces.delete("files") && members.every((p) => p.docs)) result.spaces.set("files", "Files");
+  if (!spaces.size) return result;
+  const audience = members.length ? viewerOfPeople(members.map((p) => p.id)) : KIN_OWNER_LEVEL;
+  for (const space of spaces) {
+    const personal = space.startsWith("mine-");
+    const team = space.startsWith("team-");
+    if (!personal && !team && !Object.hasOwn(KIN_SPACE_PRESETS, space)) continue;
+    if (
+      personal &&
+      (shared ||
+        ("chatId" in viewer &&
+          !(yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${orgId} AND chat_id = ${viewer.chatId} AND kind = 'direct'`)
+            .length))
+    )
+      continue;
+    // Share only the team's name, never a reader's override of a shared home.
+    const [shape] = yield* sql<{ body: string | null; starter: string | null }>`
+      SELECT body_json AS body, (SELECT body_json FROM kin_space_shapes
+        WHERE org_id = ${orgId} AND space_id = ${space} AND person_id = '' AND rev = 1) AS starter
+      FROM kin_space_shapes WHERE org_id = ${orgId} AND space_id = ${space}
+        AND person_id = ${personal ? readers[0]!.id : ""} ORDER BY rev DESC LIMIT 1`;
+    const body =
+      shape?.body == null
+        ? KIN_SPACE_PRESETS[space]
+        : Option.getOrUndefined(decodeShape(shape.body));
+    if (!body || ("archived" in body && body.archived)) continue;
+    const starter = team ? Option.getOrUndefined(decodeShape(shape?.starter)) : undefined;
+    const home = space === "prospects" ? "clients" : space;
+    if (
+      !(yield* spaceHomeOpenTo(orgId, audience, home, starter).pipe(
+        Effect.orElseSucceed(() => false),
+      ))
+    )
+      continue;
+    if (team && members.length) {
+      // A custom home can lose its last readable block even if its starter is still open.
+      const { KinIdentity } = yield* Effect.promise(() => import("./KinIdentity.ts"));
+      const identity = yield* Effect.serviceOption(KinIdentity);
+      if (Option.isNone(identity)) continue;
+      const { openSpacesFor } = yield* Effect.promise(() => import("../spaces/KinSpaces.ts"));
+      const visible = yield* Effect.forEach(members, ({ id }) =>
+        openSpacesFor([{ _tag: "person", orgId, personId: id }], orgId, viewerOfPeople([id])).pipe(
+          Effect.provideService(KinIdentity, identity.value),
+          Effect.map((items) => items.some((item) => item.id === space)),
+          Effect.orElseSucceed(() => false),
+        ),
+      );
+      if (!visible.every(Boolean)) continue;
+    }
+    result.spaces.set(space, body.name);
+  }
+  return result;
 });
 
 /** A reference to a now-sensitive doc as others see it: no title, no section. */
@@ -59,7 +252,7 @@ const privateRef = (ref: KinMessageRef): KinMessageRef =>
           kind: ref.kind,
           title: PRIVATE_DOC,
         }
-      : ref;
+      : { ...ref, title: PRIVATE_DOC };
 
 const cardOf = (widget: KinWidget) =>
   widget.type === KIN_DOC_CARD ? Option.getOrUndefined(decodeCard(widget.state)) : undefined;
@@ -85,26 +278,49 @@ export const docsForViewer = Effect.fn("KinPrivateDocs.forViewer")(function* (
       return card === undefined ? [] : [card.key];
     }),
   ];
-  if (keys.length === 0) return page;
-  if ("personId" in viewer ? yield* isOrgOwner(orgId, viewer.personId) : !viewer.sharedTurn)
-    return page;
-  const hidden = yield* sensitiveDocs(
-    orgId,
-    keys,
-    "personId" in viewer ? viewer.personId : undefined,
-  );
-  if (hidden.size === 0) return page;
+  const hidden =
+    keys.length === 0 ||
+    ("personId" in viewer ? yield* isOrgOwner(orgId, viewer.personId) : !viewer.sharedTurn)
+      ? new Set<string>()
+      : yield* sensitiveDocs(orgId, keys, "personId" in viewer ? viewer.personId : undefined);
+  const views = new Map<KinChatId | null, Viewport>();
+  const groups = new Map<KinChatId | null, KinMessageRef[]>();
+  for (const message of page.messages) {
+    const group = "personId" in viewer ? null : message.chatId;
+    for (const ref of message.refs ?? []) {
+      if (ref._tag === "doc") continue;
+      const refs = groups.get(group) ?? [];
+      refs.push(ref);
+      groups.set(group, refs);
+    }
+  }
+  if (!hidden.size && !groups.size) return page;
+  for (const [chatId, refs] of groups) {
+    const audience =
+      "personId" in viewer ? viewer : { chatId: chatId!, sharedTurn: viewer.sharedTurn };
+    views.set(chatId, yield* viewportRefs(orgId, audience, refs));
+  }
   return {
-    messages: page.messages.map((message) =>
-      message.refs?.some((ref) => ref._tag === "doc" && hidden.has(ref.key)) === true
-        ? {
-            ...message,
-            refs: message.refs.map((ref) =>
-              ref._tag === "doc" && hidden.has(ref.key) ? privateRef(ref) : ref,
-            ),
+    messages: page.messages.map((message) => {
+      if (!message.refs) return message;
+      const view = views.get("personId" in viewer ? null : message.chatId);
+      return {
+        ...message,
+        refs: message.refs.map((ref) => {
+          if (ref._tag === "doc") return hidden.has(ref.key) ? privateRef(ref) : ref;
+          if (ref._tag === "space") {
+            if (
+              ref.space.startsWith("mine-") &&
+              "personId" in viewer &&
+              (message.author._tag !== "human" || viewer.personId !== message.author.personId)
+            )
+              return privateRef(ref);
+            return view?.spaces.has(ref.space) ? ref : privateRef(ref);
           }
-        : message,
-    ),
+          return view?.records.has(ref.key) ? ref : privateRef(ref);
+        }),
+      };
+    }),
     widgets: page.widgets.map((widget) => {
       const card = cardOf(widget);
       if (card === undefined || !hidden.has(card.key)) return widget;

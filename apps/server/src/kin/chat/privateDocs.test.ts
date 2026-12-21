@@ -18,7 +18,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
-import { docsForViewer, PRIVATE_DOC } from "./privateDocs.ts";
+import * as Team from "../questions/KinAsks.testkit.ts";
+import { KIN_SPACE_PRESETS } from "../spaces/presets.ts";
+import { docsForViewer, PRIVATE_DOC, viewportRefs } from "./privateDocs.ts";
 
 // Invented org, people and doc only.
 const orgId = KinOrgId.make("org");
@@ -186,4 +188,42 @@ it.effect("shows a doc labelled sensitive since as a private document to all but
       WHERE org_id = ${orgId} AND key = 'D-1'`;
     assert.notProperty((yield* seenBy(mateId)).widgets[0]!.state, "draft");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a shared task needs every teammate, and custom Spaces need an open home for each reader",
+  () =>
+    Effect.gen(function* () {
+      const { records, sql } = yield* Team.seed();
+      const writer = { actor: Team.rhea, via: "owner" } as const;
+      const { row } = yield* records.create(Team.orgId, writer, {
+        title: "Plan routes",
+        owner: Team.zoya,
+        originKey: "route",
+      });
+      const layout = JSON.stringify({ ...KIN_SPACE_PRESETS.tasks, name: "Dispatch" });
+      yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+      VALUES (${Team.orgId}, 'team-route', '', 1, ${layout}, ${Team.rhea.personId}, 'rpc', 0)`;
+      const view = viewportRefs(Team.orgId, { chatId: Team.groupId, author: Team.rhea.personId }, [
+        { _tag: "record", key: row.key },
+        { _tag: "space", space: "team-route" },
+      ]);
+      const initial = yield* view;
+      assert.strictEqual(initial.spaces.get("team-route"), "Dispatch");
+      assert.isFalse(initial.records.has(row.key));
+      yield* records.update(Team.orgId, writer, row.key, {
+        fields: { alsoOn: [`person:${Team.arjun.personId}`] },
+      });
+      assert.deepStrictEqual((yield* view).records.get(row.key)?.ref, {
+        _tag: "record",
+        key: row.key,
+        kind: "task",
+        title: "Plan routes",
+      });
+      yield* records.update(Team.orgId, writer, row.key, { state: "dropped" });
+      yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+      VALUES (${Team.orgId}, 'team-route', '', 2, json_set(${layout}, '$.archived', json('true')), ${Team.rhea.personId}, 'rpc', 1)`;
+      const gone = yield* view;
+      assert.strictEqual(gone.records.size + gone.spaces.size, 0);
+    }).pipe(Effect.provide(Team.layer)),
 );

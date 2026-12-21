@@ -142,12 +142,25 @@ fi
 
 echo "4. Root: rerun setup.sh at the same commit; reconcile and verify tools, build, services, backups and sandbox."
 echo "   kin: health.sh checks service, port, running commit, migrations, sandbox, backup age, disk and AI sign-in."
-result=0
-if [ "$dry" = no ]; then
-  "$host/setup.sh" || result=1
-  kin ./t3code/ops/kin/host/health.sh || result=1
-  if [ "$result" = 0 ]; then echo "Host ready."; else echo "Host checks failed; follow the steps above and rerun health.sh."; fi
+if [ "$dry" = yes ]; then
+  echo 'First pairing link (run as kin): ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs pair'
+  echo 'The owner signs in under Settings → This computer → AI accounts.'
+  exit 0
 fi
-echo 'First pairing link (run as kin): ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs pair'
-echo 'The owner signs in to AI accounts in the app under Settings → This computer → AI accounts (phone: Settings → Agents & automation → Providers).'
-exit "$result"
+
+# setup.sh treats an unset backup destination as a failed checklist item. Defer only that
+# exact item during first pairing/sign-in. The doctor still checks configured backups.
+result=0
+checklist="$("$host/setup.sh")" || result=$?
+printf '%s\n' "$checklist"
+if [ "$result" = 1 ] &&
+  [ "$(printf '%s\n' "$checklist" | grep '^  ✗ ')" = '  ✗ backup destination set (~/.config/kin/backup.env)' ] &&
+  [[ "$checklist" == *"  ✓ T3 policy installed ("* ]]; then
+  echo 'Before team use, configure nightly backups in ~/.config/kin/backup.env as kin.'
+  result=0
+fi
+kin ./t3code/ops/kin/host/health.sh --bootstrap || result=1
+if [ "$result" != 0 ]; then
+  echo "Host checks failed; follow the steps above and rerun health.sh."
+  exit 1
+fi

@@ -3,6 +3,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
+import { encodeSpeechWav } from "@t3tools/shared/speech";
+import { SpeechBusyError } from "../../../speech/SpeechService.ts";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
 import { type ChatAttachment, KinEvent } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -65,12 +67,85 @@ const documents = Layer.succeed(
       }).pipe(Effect.provide(NodeServices.layer), Effect.orDie),
   }),
 );
-const layer = (prefix: string) =>
-  Layer.mergeAll(KinTurnContent.layer, KinAttachmentStore.layer).pipe(
+const layer = (prefix: string, content = KinTurnContent.layer) =>
+  Layer.mergeAll(content, KinAttachmentStore.layer).pipe(
     Layer.provideMerge(documents),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix })),
     Layer.provideMerge(NodeServices.layer),
   );
+
+it.effect(
+  "transcribes only bounded recorder WAVs as quoted audio, leaving the original and turn intact",
+  () =>
+    Effect.gen(function* () {
+      const pcm = new Uint8Array([0, 1, 2, 3]);
+      const wav = encodeSpeechWav({ s16le: pcm });
+      const voice = file("kin-chat-voice-wav", "Voice.wav", "audio/wav", wav.length);
+      const busy = file("kin-chat-busy-wav", "Busy.wav", "audio/wav", 46);
+      const bad = file("kin-chat-bad-wav", "Bad.wav", "audio/wav", wav.length);
+      const large = file("kin-chat-large-wav", "Large.wav", "audio/wav", 20_000_000);
+      const dir = yield* stored([
+        [voice, wav],
+        [busy, encodeSpeechWav({ s16le: new Uint8Array([9, 9]) })],
+        [bad, new Uint8Array(wav.length)],
+        [large, wav],
+      ]);
+      const content = yield* KinTurnContent;
+      const prepared = yield* content.prepare({
+        text: "Listen",
+        attachments: [voice, busy, bad, large],
+      });
+      assert.include(
+        prepared.text,
+        `[Transcribed voice audio from "Voice.wav"]\n${FILE_LINE}Check the order`,
+      );
+      for (const name of ["Busy", "Bad", "Large"])
+        assert.include(prepared.text, `no transcript of "${name}.wav"`);
+      const fs = yield* FileSystem.FileSystem;
+      assert.deepStrictEqual(
+        [
+          ...(yield* fs.readFile(
+            resolveAttachmentPath({ attachmentsDir: dir, attachment: voice })!,
+          )),
+        ],
+        [...wav],
+      );
+    }).pipe(
+      Effect.provide(
+        layer(
+          "kin-voice-",
+          Layer.effect(
+            KinTurnContent,
+            KinTurnContent.make({
+              transcribe: (pcm, _options, encoding) =>
+                pcm[0] === 9
+                  ? Effect.fail(new SpeechBusyError({ operation: "transcription" }))
+                  : Effect.succeed(
+                      encoding === "pcm16" && pcm.join() === "0,1,2,3"
+                        ? "Check the order"
+                        : "wrong format",
+                    ),
+            }),
+          ),
+        ),
+      ),
+    ),
+);
+
+it.effect("keeps a voice note available when speech is not configured", () =>
+  Effect.gen(function* () {
+    const wav = encodeSpeechWav(new Float32Array([0.25]));
+    const voice = file("kin-chat-voice-wav", "Voice.wav", "audio/wav", wav.length);
+    yield* stored([[voice, wav]]);
+    const prepared = yield* (yield* KinTurnContent).prepare({
+      text: "Listen",
+      attachments: [voice],
+    });
+    assert.include(prepared.text, "Listen");
+    assert.include(prepared.text, 'file "Voice.wav" is saved at:');
+    assert.include(prepared.text, 'no transcript of "Voice.wav"');
+  }).pipe(Effect.provide(layer("kin-no-speech-"))),
+);
 
 const blueAtCentre = (jpeg: Uint8Array) =>
   Effect.gen(function* () {

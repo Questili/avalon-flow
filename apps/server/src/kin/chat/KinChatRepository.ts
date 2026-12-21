@@ -67,6 +67,8 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { isOrgOwner } from "../lead/orgState.ts";
 import { personVisibleTaskRecords, sightOf, visibleInvoiceIds } from "./memberAccess.ts";
+import { viewportRefs, viewportSubject } from "./privateDocs.ts";
+import { CodingAgentCall } from "../work/keyCall.ts";
 import { sectionsOf } from "../work/docBody.ts";
 import { sensitiveNow } from "../work/recordRows.ts";
 import { viewVersionVisible } from "../work/teamView.ts";
@@ -1161,7 +1163,7 @@ const make = Effect.gen(function* () {
       OR attachment_id IN (SELECT file_attachment_id FROM kin_doc_versions
         WHERE org_id = ${orgId} AND file_attachment_id IS NOT NULL))`;
   /**
-   * The doc sections a message points at, checked in the write's transaction: a person's own
+   * The subjects a message points at, checked in the write's transaction: a person's own
    * message, docs of this org at a version they have that everyone in the chat reads (any doc for
    * the org owner), and nothing sensitive where others read.
    */
@@ -1171,7 +1173,8 @@ const make = Effect.gen(function* () {
     refs: ReadonlyArray<KinMessageRefInput>,
   ) {
     if (refs.length === 0) return [];
-    if (author._tag !== "human") return yield* refRefused("Only a person can point at a doc.");
+    if (author._tag !== "human" || (yield* CodingAgentCall) !== undefined)
+      return yield* refRefused("Only a person can add a reference.");
     const owner = yield* isOrgOwner(input.orgId, author.personId).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
     );
@@ -1181,12 +1184,22 @@ const make = Effect.gen(function* () {
       ORDER BY person_id`;
     const others = readers.filter((reader) => reader.personId !== author.personId);
     const resolved: Array<KinMessageRef> = [];
+    const view = yield* viewportRefs(
+      input.orgId,
+      { chatId: input.chatId, author: author.personId },
+      refs,
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     for (const ref of refs) {
-      if (ref._tag !== "doc")
-        return yield* new KinChatError({
-          reason: "not_found",
-          message: "Avalon Flow record not found.",
-        });
+      if (ref._tag !== "doc") {
+        const subject = viewportSubject(view, ref);
+        if (subject === undefined)
+          return yield* new KinChatError({
+            reason: "not_found",
+            message: "Avalon Flow reference not found.",
+          });
+        resolved.push(subject);
+        continue;
+      }
       const [doc] = yield* sql<{
         recordId: string;
         title: string;
