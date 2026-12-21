@@ -30,6 +30,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentSession } from "../../state/session";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinGetHelp } from "./KinGetHelp";
+import { kinGuideTeamRoute } from "./kinGuideRoutes";
 import { KinOwnerSetupChecklist } from "./KinOnboardingCard";
 import { useKinOwnerLevel } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
@@ -104,30 +105,8 @@ export function KinGuidesScreen({ route }: StaticScreenProps<KinGuidesParams | u
         navigation.dispatch(CommonActions.navigate({ name: "Home" }));
         return;
       default: {
-        if (target === null) return;
-        switch (actionTarget) {
-          case "settings:company":
-            navigation.navigate("KinCompany", target);
-            return;
-          case "settings:agents":
-            navigation.navigate("KinAgents", target);
-            return;
-          case "settings:rules":
-            navigation.navigate("KinRules", target);
-            return;
-          case "settings:check-ins":
-            navigation.navigate("SettingsKin");
-            return;
-          case "settings:connections":
-            navigation.navigate("KinMyMailbox", target);
-            return;
-          case "settings:sections":
-            navigation.navigate("KinBarPlaces", target);
-            return;
-          case "settings:team":
-            navigation.navigate("KinTeam", target);
-            return;
-        }
+        const screen = kinGuideTeamRoute(actionTarget, ownerLevel);
+        if (target !== null && screen !== null) navigation.navigate(screen, target);
       }
     }
   };

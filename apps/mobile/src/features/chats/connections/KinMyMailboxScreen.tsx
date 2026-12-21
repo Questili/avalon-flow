@@ -12,7 +12,7 @@ import { KIN_SETTINGS_PAGE_TITLES } from "@t3tools/client-runtime/kin/kinNavigat
 import type { KinConnectionId, KinConnectionPreset, KinOwnMailbox } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -61,6 +61,7 @@ function MyMailbox(props: {
 }) {
   const navigation = useNavigation();
   const m = useMessages();
+  const gt = useGT();
   const { environmentId, orgId } = props.target;
   const atom = kinClient.myMailbox({ environmentId, input: { orgId } });
   const result = useAtomValue(atom);
@@ -117,6 +118,16 @@ function MyMailbox(props: {
       setProblem(kinFailureText(done, "disconnect your mailbox", undefined, m));
     else reload();
   };
+  const confirmDisconnect = (mailbox: KinOwnMailbox) => {
+    const address = mailbox.account ?? m(COPY.title);
+    Dialog.confirm({
+      title: gt`Disconnect ${{ address }}?`,
+      message: gt`Avalon Flow stops reading it and can't draft or send from it. You can connect it again later.`,
+      confirmText: m(COPY.disconnect),
+      destructive: true,
+      onConfirm: () => void disconnect(mailbox.connectionId),
+    });
+  };
 
   const line = view === null ? null : kinMyMailboxLine(view, m);
   const confirmGive = (connected: KinOwnMailbox) => {
@@ -138,6 +149,7 @@ function MyMailbox(props: {
               setBusy(false);
               if (!AsyncResult.isSuccess(done))
                 setProblem(kinFailureText(done, m(COPY.moving), undefined, m));
+              else reload();
             });
           },
         },
@@ -221,7 +233,7 @@ function MyMailbox(props: {
                     label={m(COPY.disconnect)}
                     tone="danger"
                     loading={busy}
-                    onPress={() => void disconnect(mailbox.connectionId)}
+                    onPress={() => confirmDisconnect(mailbox)}
                   />
                 </ListSection>
               ))}

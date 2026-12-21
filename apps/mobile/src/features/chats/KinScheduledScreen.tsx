@@ -19,7 +19,10 @@ import {
   kinScheduledStatus,
   kinScheduledWhen,
   kinScheduledCheckInId,
+  kinScheduledDraft,
+  kinScheduledEditInput,
   kinScheduledWithCheckIn,
+  type KinScheduledDraft,
   type KinScheduledSaid,
   type KinScheduledScope,
   type KinScheduledStatus,
@@ -63,6 +66,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinWorkLoading } from "./components/KinWorkPieces";
+import { KinScheduledEditView } from "./KinScheduledEdit";
 import { useKinHostAt } from "./state/useKinHost";
 import { kinScheduled } from "./state/kinScheduled";
 import { kinClient, refreshKinBriefs } from "./state/kinClient";
@@ -277,7 +281,7 @@ function KinScheduledRowView(props: {
 }) {
   const m = useMessages();
   const { row } = props;
-  const status = kinScheduledStatus(row);
+  const status = kinScheduledStatus(row, m);
   const when = kinScheduledWhen(row, props.now, m);
   const paused = status?.tone === "paused";
   const meta = paused ? (
@@ -359,9 +363,13 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
   const run = {
     pause: useAtomCommand(kinScheduled.pause, quiet),
     resume: useAtomCommand(kinScheduled.resume, quiet),
+    runNow: useAtomCommand(kinScheduled.runNow, quiet),
     delete: useAtomCommand(kinScheduled.delete, quiet),
+    edit: useAtomCommand(kinScheduled.edit, quiet),
   };
   const [busy, setBusy] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [editing, setEditing] = useState<KinScheduledDraft | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<KinScheduledSaid | null>(null);
   const refresh = () => {
@@ -386,10 +394,13 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
     const answer = await send();
     setBusy(false);
     refresh();
-    if (!AsyncResult.isSuccess(answer))
-      return setProblem(kinScheduledRefusal(squashAtomCommandFailure(answer), m));
-    if (gone) return navigation.goBack();
-    setSaid(kinScheduledSaid(done, detail?.item ?? null, paused));
+    if (!AsyncResult.isSuccess(answer)) {
+      setProblem(kinScheduledRefusal(squashAtomCommandFailure(answer), m));
+      return false;
+    }
+    if (gone) navigation.goBack();
+    else setSaid(kinScheduledSaid(done, detail?.item ?? null, paused));
+    return true;
   };
   const key = { environmentId, input: { orgId, id } };
 
@@ -408,14 +419,51 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
     );
   } else if (detail === null) {
     content = <KinWorkLoading label={m(KIN_SCHEDULED.title)} />;
+  } else if (editing !== null) {
+    content = (
+      <KinScheduledEditView
+        draft={editing}
+        zone={detail.item.timeZone}
+        around={detail.item.around === true}
+        busy={busy}
+        problem={problem}
+        onChange={setEditing}
+        onDismissProblem={() => setProblem(null)}
+        onCancel={() => {
+          setProblem(null);
+          setEditing(null);
+        }}
+        onSave={() =>
+          void act(
+            () => run.edit({ environmentId, input: kinScheduledEditInput({ orgId, id }, editing) }),
+            m(KIN_SCHEDULED.saved),
+            null,
+          ).then((saved) => {
+            if (saved) setEditing(null);
+          })
+        }
+      />
+    );
   } else {
+    // A check-in keeps its own editor and Run now; any other item uses Scheduled's, as on the web.
+    const draft = checkInId === null ? kinScheduledDraft(detail.item, detail.words) : null;
     content = (
       <KinScheduledItemView
         detail={detail}
+        starting={starting}
         now={now}
         busy={busy}
         problem={problem}
         said={kinScheduledSaidShown(said, detail.item)}
+        onEdit={
+          draft === null
+            ? null
+            : () => {
+                setProblem(null);
+                setSaid(null);
+                setEditing(draft);
+              }
+        }
         onChangeTime={
           detail.item.completed
             ? null
@@ -444,6 +492,7 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
         runNow={
           checkIn && canSwitchCheckIn && !detail.item.completed
             ? {
+                label: KIN_CHECK_INS.runNow,
                 pending: checkIn.runNowPending,
                 onPress: () =>
                   void act(
@@ -456,7 +505,18 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
                     null,
                   ),
               }
-            : null
+            : checkInId === null && detail.item.can.runNow
+              ? {
+                  label: m(KIN_SCHEDULED.runNow),
+                  pending: detail.item.runState !== undefined,
+                  onPress: () => {
+                    setStarting(true);
+                    void act(() => run.runNow(key), m(KIN_SCHEDULED.running), null).then(() =>
+                      setStarting(false),
+                    );
+                  },
+                }
+              : null
         }
         onDismissProblem={() => setProblem(null)}
         onResume={() =>
@@ -525,10 +585,17 @@ export function KinScheduledItemView(props: {
   readonly detail: KinScheduledDetail;
   readonly now: number;
   readonly busy: boolean;
+  /** Run now was just pressed and the host hasn't said it is running yet. */
+  readonly starting?: boolean;
   readonly problem: string | null;
   readonly said: string | null;
+  readonly onEdit?: (() => void) | null;
   readonly onChangeTime: (() => void) | null;
-  readonly runNow: { readonly pending: boolean; readonly onPress: () => void } | null;
+  readonly runNow: {
+    readonly label: string;
+    readonly pending: boolean;
+    readonly onPress: () => void;
+  } | null;
   readonly onDismissProblem: () => void;
   readonly onPause: () => void;
   readonly onResume: () => void;
@@ -536,8 +603,14 @@ export function KinScheduledItemView(props: {
 }) {
   const m = useMessages();
   const { item, words, runs } = props.detail;
-  const status = kinScheduledStatus(item);
+  const status = kinScheduledStatus(
+    props.starting === true && item.runState === undefined
+      ? { ...item, runState: "starting" }
+      : item,
+    m,
+  );
   const when = kinScheduledWhen(item, props.now, m);
+  const { onEdit } = props;
   const pauseNote = kinScheduledPauseNoteShown(item.pause);
   const { can } = item;
   const facts: ReadonlyArray<readonly [string, string, string | null]> = [
@@ -566,7 +639,7 @@ export function KinScheduledItemView(props: {
           </Text>
         ) : null}
       </View>
-      {can.resume || can.pause || can.delete || props.onChangeTime || props.runNow ? (
+      {can.resume || can.pause || can.delete || onEdit || props.onChangeTime || props.runNow ? (
         <View className="flex-row flex-wrap gap-2">
           {can.resume ? (
             <Button
@@ -584,6 +657,14 @@ export function KinScheduledItemView(props: {
               onPress={props.onPause}
             />
           ) : null}
+          {onEdit ? (
+            <Button
+              tone="secondary"
+              label={m(KIN_SCHEDULED.edit)}
+              disabled={props.busy}
+              onPress={onEdit}
+            />
+          ) : null}
           {props.onChangeTime ? (
             <Button
               tone="secondary"
@@ -595,7 +676,7 @@ export function KinScheduledItemView(props: {
           {props.runNow ? (
             <Button
               tone="secondary"
-              label={props.runNow.pending ? KIN_CHECK_INS.runNowPending : KIN_CHECK_INS.runNow}
+              label={props.runNow.pending ? KIN_CHECK_INS.runNowPending : props.runNow.label}
               disabled={props.busy || props.runNow.pending}
               onPress={props.runNow.onPress}
             />

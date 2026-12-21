@@ -255,8 +255,9 @@ function KinDealBody(
   const next = kinDealNext(deal, names, now);
   const steps = kinDealSteps(page);
   const lastStage = kinDealStageName(stages, deal.stage);
+  // As on web: invoicing follows the host's permission; starting a project stays owner-level.
   const offersProject = ownerLevel && canProject;
-  const offersInvoice = ownerLevel && canInvoice && deal.quote !== undefined;
+  const offersInvoice = canInvoice && deal.quote !== undefined;
   const moveMenu: AppBarMenu = {
     title: KIN_DEALS.moveTo,
     icon: "ellipsis",
@@ -284,9 +285,6 @@ function KinDealBody(
               {kinDealPill(deal, stages)}
             </Text>
           </View>
-          <Text textRole="footnote" className="text-foreground-muted">
-            {deal.key}
-          </Text>
           {deal.sensitive ? <KinWorkPrivateMark /> : null}
         </View>
         {props.inline ? (
@@ -453,8 +451,8 @@ function KinDealBody(
           </View>
           {invoice.invoice === null ? null : (
             <ListRow
-              label={invoice.notice ?? invoice.invoice}
-              detail={invoice.invoice}
+              label={gt`Open draft invoice`}
+              {...(invoice.notice === null ? {} : { description: invoice.notice })}
               onPress={() => {
                 if (invoice.invoice !== null) openTask(invoice.invoice);
               }}

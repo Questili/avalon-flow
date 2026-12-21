@@ -69,7 +69,30 @@ vi.mock("./state/kinScheduled", () => ({
     listRead: { permissionAtom: () => ({ read: "allowed" }) },
     pause: "pause",
     resume: "resume",
+    runNow: "runNow",
     delete: "delete",
+    edit: "edit",
+  },
+}));
+vi.mock("./KinScheduledEdit", () => ({
+  KinScheduledEditView: ({ draft, onChange, onSave }: Props) => {
+    const typed = draft as { readonly at: string; readonly days: ReadonlyArray<number> };
+    return (
+      <div>
+        <p data-clock="">{typed.at}</p>
+        <button
+          type="button"
+          onClick={() =>
+            (onChange as (next: unknown) => void)({ ...typed, days: [...typed.days, 0] })
+          }
+        >
+          Sun
+        </button>
+        <button type="button" onClick={onSave as () => void}>
+          Save
+        </button>
+      </div>
+    );
   },
 }));
 vi.mock("./state/kinClient", () => ({
@@ -140,9 +163,6 @@ vi.mock("../../components/ui/Notice", () => ({
 vi.mock("../../components/ui/RefreshControl", () => ({ RefreshControl: () => null }));
 vi.mock("../../components/ui/ScreenContent", () => ({
   ScreenContent: ({ children }: Props) => <div>{children}</div>,
-}));
-vi.mock("../../components/ui/ScreenScrollView", () => ({
-  ScreenScrollView: ({ children }: Props) => <div>{children}</div>,
 }));
 vi.mock("./components/KinScrollView", () => ({
   KinScrollView: ({ children }: Props) => <div>{children}</div>,
@@ -357,6 +377,45 @@ describe("Scheduled on the phone", () => {
     await act(async () => tap("Delete"));
     expect(state.asked).toEqual(["confirm"]);
     expect(state.sent).toHaveLength(1);
+  });
+
+  it("runs and edits any other item when the host allows it, as the web does", async () => {
+    state.sent = [];
+    const screen = await itemScreen(
+      row("standup", { can: { ...none, pause: true, runNow: true, edit: true } }),
+    );
+    expect(buttons(screen)).toEqual(["Pause", "Edit", "Run now"]);
+    const tap = (label: string) =>
+      [...screen.querySelectorAll("button")].find((one) => one.textContent === label)?.click();
+    await act(async () => tap("Run now"));
+    expect(state.sent).toEqual([{ command: "runNow", input: { orgId: "org-1", id: "standup" } }]);
+    expect(screen.textContent).toContain("It runs in a moment");
+    await act(async () => tap("Edit"));
+    // The form starts from the item as it is, with its time padded for the clock picker.
+    expect(screen.querySelector("[data-clock]")?.textContent).toBe("09:30");
+    await act(async () => tap("Sun"));
+    await act(async () => tap("Save"));
+    expect(state.sent.at(-1)).toEqual({
+      command: "edit",
+      input: {
+        orgId: "org-1",
+        id: "standup",
+        title: "standup",
+        words: "Read the list.",
+        every: { at: "09:30", days: [0, 1, 2, 3, 4, 5] },
+      },
+    });
+    expect(buttons(screen)).toEqual(["Pause", "Edit", "Run now"]);
+  });
+
+  it("offers no Edit for a time that isn't fixed, and no Run now the host refuses", async () => {
+    const screen = await itemScreen(
+      row("relative", {
+        schedule: { type: "interval", everyMs: 3_600_000 },
+        can: { ...none, edit: true },
+      }),
+    );
+    expect(buttons(screen)).toEqual([]);
   });
 
   it("shows the failed run's reason once, in its history", async () => {

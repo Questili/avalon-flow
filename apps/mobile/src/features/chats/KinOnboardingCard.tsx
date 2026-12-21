@@ -26,6 +26,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { environmentSession } from "../../state/session";
+import { kinGuideTeamRoute } from "./kinGuideRoutes";
 import { useKinOwnerLevel } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
@@ -123,9 +124,12 @@ export function KinOwnerSetupChecklist(props: {
       case "settings:team":
         navigation.navigate("KinTeam", target);
         return;
-      case "settings:connections":
-        navigation.navigate("KinMyMailbox", target);
+      // The step counts the company's connections, so it opens the list it counts.
+      case "settings:connections": {
+        const screen = kinGuideTeamRoute(action, canManageConnections);
+        if (screen !== null) navigation.navigate(screen, target);
         return;
+      }
       case "open:chief": {
         if (chiefAgentId === null) {
           navigation.navigate("KinAgents", target);

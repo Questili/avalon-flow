@@ -14,6 +14,7 @@ import {
   kinDocFileLine,
   kinInvoiceActions,
   kinInvoiceMissingClient,
+  kinInvoiceOffersMake,
   kinInvoicePaymentsFold,
   kinReceiptView,
   kinTemplatesFor,
@@ -49,7 +50,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { getMessages, useGT, useMessages } from "gt-react-native";
+import { getMessages, T, useGT, useMessages, Var } from "gt-react-native";
 import { type ComponentProps, useEffect, useState } from "react";
 import { View } from "react-native";
 
@@ -101,6 +102,8 @@ import {
 } from "./state/useKinWork";
 import { useKinSectionNamed } from "./state/useKinShell";
 import { useKinWorkLink } from "./state/kinWorkLink";
+import { kinDocFilePreview, kinDocFileResource } from "./kinDocFileLook";
+import { useKinDocFileOpen, useKinInvoicePdf } from "./state/useKinDocPdf";
 import { useKinGate } from "./state/useKinHost";
 import { KinGateView } from "./components/KinWorkPieces";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
@@ -114,23 +117,50 @@ export function KinMoneyActionNotice(
   props: Partial<KinWorkTarget> & { readonly actions: MoneyActions },
 ) {
   const { problem, notice, filed, dismiss } = props.actions;
-  const openRecord = useKinWorkLink();
   const { environmentId, orgId } = props;
   if (problem === null && notice === null) return null;
+  if (problem !== null || filed === null || environmentId === undefined || orgId === undefined)
+    return (
+      <Notice
+        message={problem ?? notice ?? ""}
+        tone={problem === null ? "default" : "danger"}
+        onDismiss={dismiss}
+      />
+    );
   return (
-    <Notice
-      message={problem ?? notice ?? ""}
-      tone={problem === null ? "default" : "danger"}
+    <KinFiledNotice
+      environmentId={environmentId}
+      orgId={orgId}
+      message={notice ?? ""}
+      filed={filed}
       onDismiss={dismiss}
-      {...(problem !== null || filed === null || environmentId === undefined || orgId === undefined
-        ? {}
-        : {
-            action: {
-              label: filed,
-              onPress: () => openRecord("KinDoc", { environmentId, orgId, doc: filed }),
-            },
-          })}
     />
+  );
+}
+
+/** A filed document's notice, whose action opens the PDF it made in one tap. */
+function KinFiledNotice(
+  props: KinWorkTarget & {
+    readonly message: string;
+    readonly filed: KinRecordKey;
+    readonly onDismiss: () => void;
+  },
+) {
+  const gt = useGT();
+  const docFile = useKinDocFileOpen(props);
+  return (
+    <>
+      <Notice
+        message={props.message}
+        onDismiss={props.onDismiss}
+        action={{
+          label: gt`Open PDF`,
+          pending: docFile.opening !== null,
+          onPress: () => void docFile.open(props.filed),
+        }}
+      />
+      <FilePreviewModal source={docFile.preview} onRequestClose={docFile.close} />
+    </>
   );
 }
 
@@ -162,6 +192,9 @@ export function KinInvoiceActions(
     receipt: useAtomValue(kinClient.makeReceipt.permissionAtom(environmentId)),
     creditNote: useAtomValue(kinClient.draftCreditNote.permissionAtom(environmentId)),
   });
+  const found = useKinInvoicePdf(props, invoice);
+  const pdf = found._tag === "file" ? found.file : null;
+  const offersMake = kinInvoiceOffersMake(can.make, found);
   const [reading, setReading] = useState(false);
   const busy = props.busy || actions.busy || reading;
   const askIssue = async () => {
@@ -183,7 +216,7 @@ export function KinInvoiceActions(
   const offersCreditNote = can.creditNote && props.onCreditNote !== undefined;
   // Issue is this page's one filled button on a draft; the rest wait under More, Void last.
   const more = [
-    ...(can.make ? [{ id: MORE.pdf, title: KIN_INVOICES.makePdf, image: "doc.text" }] : []),
+    ...(offersMake ? [{ id: MORE.pdf, title: KIN_INVOICES.makePdf, image: "doc.text" }] : []),
     ...(offersCreditNote ? [{ id: MORE.creditNote, title: KIN_INVOICES.creditNoteButton }] : []),
     ...(can.void
       ? [
@@ -196,7 +229,7 @@ export function KinInvoiceActions(
         ]
       : []),
   ];
-  if (!canDiscuss && !can.issue && !can.unvoid && more.length === 0) return null;
+  if (!canDiscuss && !can.issue && !can.unvoid && more.length === 0 && pdf === null) return null;
   return (
     <View className="gap-2">
       {can.issue ? (
@@ -210,6 +243,9 @@ export function KinInvoiceActions(
           onPress={() => void askIssue()}
         />
       ) : null}
+      {pdf === null ? null : (
+        <KinPdfButtons environmentId={environmentId} file={pdf} disabled={busy} />
+      )}
       {canDiscuss ? (
         <Button
           tone="secondary"
@@ -410,6 +446,7 @@ export function KinInvoicePayments(
   const openRecord = useKinWorkLink();
   const gt = useGT();
   const { environmentId, orgId, invoice, actions } = props;
+  const docFile = useKinDocFileOpen(props);
   const canReceipt = useAtomValue(kinClient.makeReceipt.permissionAtom(environmentId));
   const canUnapply = useAtomValue(kinClient.unapplyCredit.permissionAtom(environmentId));
   const canUndoSplit = useAtomValue(kinClient.undoCreditPayment.permissionAtom(environmentId));
@@ -463,9 +500,8 @@ export function KinInvoicePayments(
                           </Text>
                         ),
                       })}
-                  onPress={() =>
-                    openRecord("KinDoc", { environmentId, orgId, doc: receipt.document })
-                  }
+                  disabled={docFile.opening !== null}
+                  onPress={() => void docFile.open(receipt.document)}
                 />
               ) : (
                 <ListRowLayout
@@ -554,14 +590,16 @@ export function KinInvoicePayments(
           onPress={() => setEarlierOpen(!earlierOpen)}
         />
       )}
+      <FilePreviewModal source={docFile.preview} onRequestClose={docFile.close} />
     </ListSection>
   );
 }
 
-/** The PDFs made for it, newest first, each opened on its doc's page. */
+/** The PDFs made for it, newest first, each opened straight in the viewer. */
 export function KinInvoiceDocuments(props: KinWorkTarget & { readonly invoice: KinInvoiceView }) {
-  const openRecord = useKinWorkLink();
-  const { environmentId, orgId } = props;
+  const gt = useGT();
+  const docFile = useKinDocFileOpen(props);
+  const found = useKinInvoicePdf(props, props.invoice);
   return (
     <ListSection title={KIN_INVOICES.documents}>
       {props.invoice.documents.length === 0 ? (
@@ -574,11 +612,15 @@ export function KinInvoiceDocuments(props: KinWorkTarget & { readonly invoice: K
             key={doc.key}
             icon="doc.text"
             label={doc.title}
-            detail={doc.key}
-            onPress={() => openRecord("KinDoc", { environmentId, orgId, doc: doc.key })}
+            detail={
+              found._tag === "file" && found.key === doc.key ? gt`Open PDF` : gt`Open document`
+            }
+            disabled={docFile.opening !== null}
+            onPress={() => void docFile.open(doc.key)}
           />
         ))
       )}
+      <FilePreviewModal source={docFile.preview} onRequestClose={docFile.close} />
     </ListSection>
   );
 }
@@ -591,6 +633,17 @@ async function shareFile(
 ): Promise<string | null> {
   try {
     await downloadAndShareAttachment({ url, attachment, signal: new AbortController().signal });
+    return null;
+  } catch (cause) {
+    return nativeViewerErrorMessage(cause, await getMessages());
+  }
+}
+
+async function kinSharePreview(shown: {
+  readonly file: AttachmentPreviewFile;
+}): Promise<string | null> {
+  try {
+    await shown.file.share(new AbortController().signal);
     return null;
   } catch (cause) {
     return nativeViewerErrorMessage(cause, await getMessages());
@@ -612,22 +665,13 @@ async function kinWritePreview(file: {
   }
 }
 
-export function KinDocFileRows(props: {
-  readonly environmentId: EnvironmentId;
-  readonly file: KinDocFile;
-}) {
-  const { file } = props;
-  const resource = {
-    _tag: "attachment" as const,
-    attachmentId: file.attachmentId,
-    fileName: file.name,
-    mimeType: file.mimeType,
-  };
-  const asset = useAssetUrlState(props.environmentId, resource);
+/** Shares a doc's made file through the system sheet, once its download address is known. */
+function useKinDocFileShare(environmentId: EnvironmentId, file: KinDocFile) {
+  const preview = kinDocFilePreview(environmentId, file);
+  const asset = useAssetUrlState(environmentId, kinDocFileResource(file));
   const url = asset._tag === "Success" ? asset.url : null;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const share = async () => {
     if (url === null) return;
     setBusy(true);
@@ -635,6 +679,16 @@ export function KinDocFileRows(props: {
     setProblem(await shareFile(url, { name: file.name, mimeType: file.mimeType }));
     setBusy(false);
   };
+  return { preview, ready: url !== null, busy, problem, share };
+}
+
+export function KinDocFileRows(props: {
+  readonly environmentId: EnvironmentId;
+  readonly file: KinDocFile;
+}) {
+  const { file } = props;
+  const shared = useKinDocFileShare(props.environmentId, file);
+  const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   return (
     <View className="gap-2">
       <ListSection>
@@ -643,24 +697,57 @@ export function KinDocFileRows(props: {
           icon="doc.text"
           label={file.name}
           description={kinDocFileLine(file)}
-          onPress={() =>
-            setPreview({
-              kind: file.mimeType === "application/pdf" ? "pdf" : "document",
-              environmentId: props.environmentId,
-              resource,
-              name: file.name,
-              mimeType: file.mimeType,
-            })
-          }
+          onPress={() => setPreview(shared.preview)}
         />
         <ListActionRow
           label="Share or save"
-          loading={busy}
-          disabled={url === null || busy}
-          onPress={() => void share()}
+          loading={shared.busy}
+          disabled={!shared.ready || shared.busy}
+          onPress={() => void shared.share()}
         />
       </ListSection>
-      {problem === null ? null : <Notice message={problem} tone="danger" />}
+      {shared.problem === null ? null : <Notice message={shared.problem} tone="danger" />}
+      <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
+    </View>
+  );
+}
+
+/** An invoice's made PDF at the top of its page: open it in one tap, or share it. */
+function KinPdfButtons(props: {
+  readonly environmentId: EnvironmentId;
+  readonly file: KinDocFile;
+  readonly disabled: boolean;
+}) {
+  const gt = useGT();
+  const shared = useKinDocFileShare(props.environmentId, props.file);
+  const [preview, setPreview] = useState<FilePreviewSource | null>(null);
+  return (
+    <View className="gap-2">
+      <View className="flex-row gap-2">
+        <View className="flex-1">
+          <Button
+            tone="secondary"
+            fullWidth
+            icon="doc.text"
+            label={gt`Open PDF`}
+            accessibilityHint={props.file.name}
+            disabled={props.disabled}
+            onPress={() => setPreview(shared.preview)}
+          />
+        </View>
+        <View className="flex-1">
+          <Button
+            tone="secondary"
+            fullWidth
+            icon="square.and.arrow.up"
+            label={gt({ context: "verb, shares a file" })`Share`}
+            loading={shared.busy}
+            disabled={props.disabled || !shared.ready || shared.busy}
+            onPress={() => void shared.share()}
+          />
+        </View>
+      </View>
+      {shared.problem === null ? null : <Notice message={shared.problem} tone="danger" />}
       <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
     </View>
   );
@@ -689,6 +776,7 @@ export function KinMakeDocumentStep(
     },
 ) {
   const navigation = useNavigation();
+  const gt = useGT();
   const actions = useKinMoneyActions(props);
   const hasLines = props.list !== KIN_CREDIT_NOTES_LIST;
   const named = useKinSectionNamed(props.environmentId);
@@ -753,6 +841,10 @@ export function KinMakeDocumentStep(
     readonly name: string;
     readonly mimeType: string;
   } | null>(null);
+  const [viewing, setViewing] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- deletes the preview's cached file once a new preview replaces it or the step closes
+  useEffect(() => () => shown?.file.dispose(), [shown]);
   const [requestId] = useState(uuidv4);
   const close = props.onBack;
   const title = KIN_INVOICES.makePdf;
@@ -792,9 +884,16 @@ export function KinMakeDocumentStep(
     }
     const written = await kinWritePreview(file);
     if (typeof written === "string") return setFailed(written);
-    shown?.file.dispose();
     setShown({ file: written, name: file.name, mimeType: file.mimeType });
+    setViewing(true);
     setPreviewed(recipe.name);
+  };
+  const sharePreview = async () => {
+    if (shown === null) return;
+    setSharing(true);
+    setFailed(null);
+    setFailed(await kinSharePreview(shown));
+    setSharing(false);
   };
   const ready = recipe !== null && previewed === recipe.name;
   const confirm =
@@ -880,10 +979,37 @@ export function KinMakeDocumentStep(
             disabled={actions.busy}
             onPress={() => void preview()}
           />
-          {ready ? (
-            <Text textRole="footnote" className="px-2 text-foreground-muted">
-              Looks right? Tap {KIN_INVOICES.file} to keep it under Documents.
-            </Text>
+          {ready && shown !== null ? (
+            <>
+              <View className="flex-row gap-2">
+                <View className="flex-1">
+                  <Button
+                    tone="secondary"
+                    fullWidth
+                    icon="doc.text"
+                    label={gt`View again`}
+                    disabled={actions.busy}
+                    onPress={() => setViewing(true)}
+                  />
+                </View>
+                <View className="flex-1">
+                  <Button
+                    tone="secondary"
+                    fullWidth
+                    icon="square.and.arrow.up"
+                    label={gt`Share preview`}
+                    loading={sharing}
+                    disabled={actions.busy || sharing}
+                    onPress={() => void sharePreview()}
+                  />
+                </View>
+              </View>
+              <Text textRole="footnote" className="px-2 text-foreground-muted">
+                <T>
+                  Looks right? Tap <Var>{KIN_INVOICES.file}</Var> to keep it under Documents.
+                </T>
+              </Text>
+            </>
           ) : null}
           {failed === null ? null : <Notice message={failed} tone="danger" />}
           <KinMoneyActionNotice actions={actions} />
@@ -911,14 +1037,11 @@ export function KinMakeDocumentStep(
       )}
       <FilePreviewModal
         source={
-          shown === null
+          shown === null || !viewing
             ? null
             : { kind: "pdf", uri: shown.file.uri, name: shown.name, mimeType: shown.mimeType }
         }
-        onRequestClose={() => {
-          shown?.file.dispose();
-          setShown(null);
-        }}
+        onRequestClose={() => setViewing(false)}
       />
     </>
   );
@@ -968,7 +1091,7 @@ export function KinMakeDocumentStep(
 /** Money's receipts, inside Money. */
 export function KinReceiptsSection(props: KinWorkTarget & { readonly seq: number | null }) {
   const navigation = useNavigation();
-  const openRecord = useKinWorkLink();
+  const docFile = useKinDocFileOpen(props);
   const { environmentId, orgId } = props;
   const named = useKinSectionNamed(environmentId);
   const gt = useGT();
@@ -1026,13 +1149,11 @@ export function KinReceiptsSection(props: KinWorkTarget & { readonly seq: number
                 .filter((part) => part !== null)
                 .join(" · ")}
               detail={receipt.amount ?? undefined}
-              disabled={receipt.void}
+              disabled={receipt.void || docFile.opening !== null}
               onOpen={
                 receipt.document === null
                   ? null
-                  : () =>
-                      receipt.document !== null &&
-                      openRecord("KinDoc", { environmentId, orgId, doc: receipt.document })
+                  : () => receipt.document !== null && void docFile.open(receipt.document)
               }
             />
             {receipt.settable === null || !canMake ? null : (
@@ -1061,6 +1182,7 @@ export function KinReceiptsSection(props: KinWorkTarget & { readonly seq: number
           onPress={() => navigation.navigate("KinReceiptNew", { environmentId, orgId })}
         />
       ) : null}
+      <FilePreviewModal source={docFile.preview} onRequestClose={docFile.close} />
     </KinFoldSection>
   );
 }

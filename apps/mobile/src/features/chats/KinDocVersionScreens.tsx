@@ -8,6 +8,7 @@ import {
   KIN_DOCS,
   KIN_SEARCH,
   kinDocDiffSummary,
+  kinDocIsGeneratedFile,
   kinDocSameWords,
   kinDocVersionView,
 } from "@t3tools/client-runtime/kin/kinDocs";
@@ -31,6 +32,7 @@ import { PatchDiffView } from "../review/PatchDiffView";
 import { KinMissingLink, KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { KinWorkSearch } from "./KinWorkSearch";
 import { KinDocChangesView } from "./KinDocChangesView";
+import { kinDocVersionOffers } from "./kinDocFileLook";
 import { kinDocVersionParam, useKinDocRestore } from "./KinDocScreen";
 import { kinClient } from "./state/kinClient";
 import { useKinDoc, useKinDocHistory } from "./state/useKinDocs";
@@ -232,7 +234,10 @@ const VERSION_ACTIONS = {
   restore: { id: "restore", title: KIN_DOCS.restore, image: "arrow.uturn.backward" },
 } as const;
 
-/** Every version, newest first: tap to read it, compare beside it, restore only from More. */
+/**
+ * Every version, newest first: tap to read it, compare beside it, restore only from More. A file's
+ * versions (an invoice's PDFs) only open: their words can't be compared or restored.
+ */
 export function KinDocHistoryScreen({ route }: StaticScreenProps<DocRoute>) {
   const navigation = useNavigation();
   const { environmentId, orgId, docKey } = docParams(route.params);
@@ -263,6 +268,7 @@ function KinDocHistory(props: KinWorkTarget & { readonly docKey: KinRecordKey })
   const { state, list } = useKinDocHistory(target, key, held?.seq ?? null);
   const restore = useKinDocRestore(target, key, held);
   const latest = held?.latest.version ?? state.records[0]?.version ?? 0;
+  const generated = kinDocIsGeneratedFile(held);
   const go = (version: number, action: string) => {
     if (restore.busy) return;
     const base = { environmentId, orgId, doc: key };
@@ -314,10 +320,13 @@ function KinDocHistory(props: KinWorkTarget & { readonly docKey: KinRecordKey })
         <ListSection>
           {state.records.map((version) => {
             const view = kinDocVersionView(version, latest, names, now);
-            const actions = [
-              ...(view.current || view.previous === null ? [] : [VERSION_ACTIONS.changes]),
-              ...(view.current || !restore.allowed ? [] : [VERSION_ACTIONS.restore]),
-            ];
+            const offers = kinDocVersionOffers({
+              current: view.current,
+              previous: view.previous,
+              file: generated || version.file !== undefined,
+              restorable: restore.allowed,
+            });
+            const actions = offers.more.map((id) => VERSION_ACTIONS[id]);
             return (
               <View key={view.version}>
                 <View className="flex-row flex-wrap items-center pr-1">
@@ -354,19 +363,19 @@ function KinDocHistory(props: KinWorkTarget & { readonly docKey: KinRecordKey })
                       </Text>
                     )}
                   </Pressable>
-                  {view.current && view.previous === null ? null : (
+                  {offers.side === null ? null : (
                     <View className="ml-auto min-w-0 shrink flex-row items-center">
                       <View className="min-w-0 shrink">
                         <Button
                           tone="text"
-                          label={view.current ? KIN_DOCS.changes : gt`Compare`}
+                          label={offers.side === "changes" ? KIN_DOCS.changes : gt`Compare`}
                           accessibilityLabel={
-                            view.current
+                            offers.side === "changes"
                               ? KIN_DOCS.changes
                               : gt`Compare ${{ version: view.label }} with the latest`
                           }
                           disabled={restore.busy}
-                          onPress={() => go(view.version, view.current ? "changes" : "compare")}
+                          onPress={() => go(view.version, offers.side ?? "open")}
                         />
                       </View>
                       {actions.length === 0 ? null : (

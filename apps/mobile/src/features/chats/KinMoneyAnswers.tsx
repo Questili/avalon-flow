@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { KinRates } from "@t3tools/client-runtime/kin/kinCurrency";
@@ -778,6 +778,7 @@ export function KinQuoteActions(
     invoice: useAtomValue(kinClient.workInvoiceFromQuote.permissionAtom(environmentId)),
   };
   const m = useMessages();
+  const gt = useGT();
   const invoiced = kinQuoteInvoice(item.links, invoicing.invoice);
   const openLabel = invoiced?.number == null ? m(KIN_QUOTES.openDraft) : KIN_QUOTES.openInvoice;
   const can = kinQuoteActions(
@@ -884,7 +885,15 @@ export function KinQuoteActions(
           fullWidth
           label={KIN_QUOTES.decline}
           disabled={busy}
-          onPress={() => void actions.void(item.key)}
+          onPress={() =>
+            Dialog.confirm({
+              title: gt`Mark this quote declined?`,
+              message: gt`It stays in the list and stops counting as open. You can undo this.`,
+              confirmText: KIN_QUOTES.decline,
+              destructive: true,
+              onConfirm: () => void actions.void(item.key),
+            })
+          }
         />
       ) : null}
       {said === null ? null : (

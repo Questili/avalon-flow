@@ -9,6 +9,7 @@ import {
   type KinDocCardView,
 } from "@t3tools/client-runtime/kin/kinDocs";
 import { type EnvironmentId, KinRecordKey } from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react-native";
 import { memo, use, useState } from "react";
 import { Pressable, View } from "react-native";
 import Animated, { useAnimatedStyle, type SharedValue } from "react-native-reanimated";
@@ -16,10 +17,13 @@ import Animated, { useAnimatedStyle, type SharedValue } from "react-native-reani
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Chip } from "../../../components/ui/Chip";
+import { FilePreviewModal, type FilePreviewSource } from "../../../components/ui/FilePreviewModal";
+import { nativeViewerErrorMessage } from "../../../lib/attachmentDownload";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { KinDocArrival } from "../components/KinDocHandoff";
+import { kinDocFilePreview } from "../kinDocFileLook";
 import { kinClient } from "../state/kinClient";
 import { useKinWorkLink } from "../state/kinWorkLink";
 import { kinHostConnected } from "../state/useKinHost";
@@ -29,6 +33,8 @@ const NO_NAMES: ReadonlyMap<string, string> = new Map();
 /**
  * A doc an agent wrote or changed: what it is, what changed, and the way to read either; a tap
  * opens it. A draft also copies its text and, for the teammate it's for, goes up to the owner.
+ * A file (an invoice's PDF) opens the very file this card holds, so an older draft's card never
+ * shows the issued one; Details opens the doc at that version, with Share and its other versions.
  */
 export const KinDocCard = memo(function KinDocCard(props: {
   readonly doc: KinDocCardView;
@@ -43,21 +49,27 @@ export const KinDocCard = memo(function KinDocCard(props: {
   readonly onLongPress?: () => void;
 }) {
   const { doc } = props;
+  const gt = useGT();
+  const m = useMessages();
   const arrival = use(KinDocArrival);
   const navigation = useNavigation();
   const openRecord = useKinWorkLink();
   const line = kinDocCardLine(doc, props.agentNames ?? NO_NAMES, new Date(useNowMinuteMs()));
   const where = { environmentId: props.environmentId, orgId: props.orgId, doc: doc.key };
-  const { previousVersion } = doc;
+  const { previousVersion, file } = doc;
   const draft = kinDocCardDraft(doc, props.ownerLevel, props.readOnly);
+  const [preview, setPreview] = useState<FilePreviewSource | null>(null);
+  const details = () => openRecord("KinDoc", { ...where, v: String(doc.version) });
   // A long draft opens at the version its card holds, which the card lets its reader read.
   const open = () =>
-    openRecord(
-      "KinDoc",
-      draft?.long === undefined
-        ? where
-        : { ...where, v: String(draft.long.version), card: doc.widgetId },
-    );
+    file !== null
+      ? setPreview(kinDocFilePreview(props.environmentId, file))
+      : openRecord(
+          "KinDoc",
+          draft?.long === undefined
+            ? where
+            : { ...where, v: String(draft.long.version), card: doc.widgetId },
+        );
   const sendUp = useAtomCommand(kinClient.docSendUp, { reportFailure: false });
   const readVersion = useAtomCommand(kinClient.docVersion, { reportFailure: false });
   const [sending, setSending] = useState(false);
@@ -99,9 +111,17 @@ export const KinDocCard = memo(function KinDocCard(props: {
     setSending(false);
     setSaid(kinDocSendUpProblem(result));
   };
-  const eyebrow = draft === null ? "Doc" : KIN_DOCS.draft;
+  const eyebrow =
+    file !== null
+      ? file.mimeType === "application/pdf"
+        ? gt`PDF`
+        : gt({ context: "noun, an attached file" })`File`
+      : draft === null
+        ? "Doc"
+        : KIN_DOCS.draft;
+  // A file's versions are bytes, not words: there is nothing to show as changes.
   const changes =
-    previousVersion === null
+    previousVersion === null || file !== null
       ? null
       : () =>
           navigation.navigate("KinDocChanges", {
@@ -110,97 +130,111 @@ export const KinDocCard = memo(function KinDocCard(props: {
             from: String(previousVersion),
           });
   return (
-    <Pressable
-      accessible
-      accessibilityRole="button"
-      accessibilityLabel={`${eyebrow}: ${doc.title}. ${line.text}`}
-      accessibilityHint="Opens the doc."
-      accessibilityActions={[
-        { name: "activate", label: "Open" },
-        ...(changes === null ? [] : [{ name: "changes", label: KIN_DOCS.changes }]),
-      ]}
-      onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === "changes") changes?.();
-        else open();
-      }}
-      onPress={open}
-      {...(props.onLongPress === undefined ? {} : { onLongPress: props.onLongPress })}
-      className="gap-2 rounded-[20px] border border-border bg-card-alt p-4 active:opacity-70"
-    >
-      {arrival?.widgetId === doc.widgetId ? (
-        <UnfoldingCorner unfold={arrival.unfold} />
-      ) : (
-        <View pointerEvents="none" className={CORNER} />
-      )}
-      <View className="flex-row items-center gap-3">
-        <View className="min-w-0 flex-1 gap-2">
-          <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-            {eyebrow}
-          </Text>
-          <Text textRole="body" className="font-t3-bold text-foreground">
-            {doc.title}
-          </Text>
+    <>
+      <Pressable
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={`${eyebrow}: ${doc.title}. ${line.text}`}
+        accessibilityHint={file === null ? "Opens the doc." : gt`Opens this version of the file.`}
+        accessibilityActions={[
+          { name: "activate", label: "Open" },
+          ...(changes === null ? [] : [{ name: "changes", label: KIN_DOCS.changes }]),
+          ...(file === null ? [] : [{ name: "details", label: gt`Details` }]),
+        ]}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === "changes") changes?.();
+          else if (event.nativeEvent.actionName === "details") details();
+          else open();
+        }}
+        onPress={open}
+        {...(props.onLongPress === undefined ? {} : { onLongPress: props.onLongPress })}
+        className="gap-2 rounded-[20px] border border-border bg-card-alt p-4 active:opacity-70"
+      >
+        {arrival?.widgetId === doc.widgetId ? (
+          <UnfoldingCorner unfold={arrival.unfold} />
+        ) : (
+          <View pointerEvents="none" className={CORNER} />
+        )}
+        <View className="flex-row items-center gap-3">
+          <View className="min-w-0 flex-1 gap-2">
+            <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+              {eyebrow}
+            </Text>
+            <Text textRole="body" className="font-t3-bold text-foreground">
+              {doc.title}
+            </Text>
+            <Text textRole="footnote" className="text-foreground-muted">
+              {line.text}
+            </Text>
+          </View>
+          {/* The card opens the doc: the chevron says so, as on the app's other tappable cards. */}
+          <SymbolView
+            name="chevron.right"
+            size={13}
+            tintColorClassName="accent-icon-muted"
+            type="monochrome"
+          />
+        </View>
+        {draft?.noAccount == null ? null : (
           <Text textRole="footnote" className="text-foreground-muted">
-            {line.text}
+            {draft.noAccount}
           </Text>
-        </View>
-        {/* The card opens the doc: the chevron says so, as on the app's other tappable cards. */}
-        <SymbolView
-          name="chevron.right"
-          size={13}
-          tintColorClassName="accent-icon-muted"
-          type="monochrome"
+        )}
+        {draft?.long === undefined ? null : (
+          <Text textRole="footnote" className="text-foreground-muted">
+            {draft.long.line}
+          </Text>
+        )}
+        {draft?.sent == null ? null : (
+          <Text textRole="footnote" className="text-foreground">
+            {draft.sent}
+          </Text>
+        )}
+        {said === null ? null : (
+          <Text
+            textRole="footnote"
+            className="text-foreground-muted"
+            accessibilityLiveRegion="polite"
+          >
+            {said}
+          </Text>
+        )}
+        {/* The card itself opens the doc; its chips are the other things to do with it. */}
+        {draft === null && changes === null && file === null ? null : (
+          <View className="flex-row flex-wrap gap-x-2 gap-y-5.5 pt-1">
+            {draft === null ? null : (
+              <Chip
+                size="small"
+                label={copying ? KIN_DOCS.copying : KIN_DOCS.copyText}
+                disabled={copying}
+                onPress={() => void copyDraft(draft)}
+              />
+            )}
+            {draft?.sendTo == null ? null : (
+              <Chip
+                size="small"
+                label={sending ? KIN_DOCS.sending : draft.sendTo}
+                disabled={sending}
+                onPress={() => void send()}
+              />
+            )}
+            {changes === null ? null : (
+              <Chip size="small" label={KIN_DOCS.changes} onPress={changes} />
+            )}
+            {file === null ? null : (
+              <Chip size="small" icon="info.circle" label={gt`Details`} onPress={details} />
+            )}
+          </View>
+        )}
+      </Pressable>
+      {file === null ? null : (
+        <FilePreviewModal
+          source={preview}
+          onRequestClose={() => setPreview(null)}
+          onOpenError={(cause) => setSaid(nativeViewerErrorMessage(cause, m))}
         />
-      </View>
-      {draft?.noAccount == null ? null : (
-        <Text textRole="footnote" className="text-foreground-muted">
-          {draft.noAccount}
-        </Text>
       )}
-      {draft?.long === undefined ? null : (
-        <Text textRole="footnote" className="text-foreground-muted">
-          {draft.long.line}
-        </Text>
-      )}
-      {draft?.sent == null ? null : (
-        <Text textRole="footnote" className="text-foreground">
-          {draft.sent}
-        </Text>
-      )}
-      {said === null ? null : (
-        <Text
-          textRole="footnote"
-          className="text-foreground-muted"
-          accessibilityLiveRegion="polite"
-        >
-          {said}
-        </Text>
-      )}
-      {/* The card itself opens the doc; its chips are the other things to do with it. */}
-      {draft === null && changes === null ? null : (
-        <View className="flex-row flex-wrap gap-x-2 gap-y-5.5 pt-1">
-          {draft === null ? null : (
-            <Chip
-              size="small"
-              label={copying ? KIN_DOCS.copying : KIN_DOCS.copyText}
-              disabled={copying}
-              onPress={() => void copyDraft(draft)}
-            />
-          )}
-          {draft?.sendTo == null ? null : (
-            <Chip
-              size="small"
-              label={sending ? KIN_DOCS.sending : draft.sendTo}
-              disabled={sending}
-              onPress={() => void send()}
-            />
-          )}
-          {changes === null ? null : (
-            <Chip size="small" label={KIN_DOCS.changes} onPress={changes} />
-          )}
-        </View>
-      )}
-    </Pressable>
+    </>
   );
 });
 

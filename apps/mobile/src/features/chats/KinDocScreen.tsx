@@ -37,7 +37,8 @@ import {
   kinDocPrevious,
   kinDocPrivacy,
   kinDocRef,
-  kinDocProjectRestorable,
+  kinDocCanRestore,
+  kinDocIsGeneratedFile,
   kinDocRestoreOutcome,
   kinDocSections,
   kinPendingRefAtom,
@@ -205,7 +206,7 @@ export function KinDocScreen({ route }: StaticScreenProps<KinDocParams>) {
   return (
     <KinDocStates
       // A fresh screen per doc and version, so one's sections never serve another's.
-      key={`${key}:${route.params.v ?? ""}`}
+      key={`${key}:${route.params.v ?? ""}:${route.params.card ?? ""}`}
       environmentId={environmentId}
       orgId={orgId}
       docKey={key}
@@ -282,7 +283,7 @@ export function useKinDocRestore(
   const { environmentId, orgId } = target;
   const ownerLevel = useKinIsOwnerLevel(environmentId);
   const permitted = useAtomValue(kinClient.docRestore.permissionAtom(environmentId));
-  const allowed = permitted && (ownerLevel || kinDocProjectRestorable(doc));
+  const allowed = kinDocCanRestore(doc, ownerLevel, permitted);
   const send = useAtomCommand(kinClient.docRestore, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -447,7 +448,9 @@ function KinDocBody(
     now,
   );
   const old = doc.version.version !== doc.latest.version;
-  const previous = kinDocPrevious(doc.version);
+  // A generated file (an invoice PDF) has no words to compare or export as Markdown.
+  const generated = kinDocIsGeneratedFile(doc);
+  const previous = generated ? null : kinDocPrevious(doc.version);
   const shell = useKinShell(environmentId);
   const privacy = doc.readers === undefined ? kinDocPrivacy(doc, shell) : null;
   const label = useKinDocLabel(target, doc);
@@ -586,20 +589,24 @@ function KinDocBody(
         ...(doc.body.trim() === ""
           ? []
           : [{ id: "copy", title: KIN_DOCS.copyText, onPress: () => void copyText(doc.body) }]),
-        canExportPdf
-          ? {
-              id: "export",
-              title: making ? KIN_DOCS.exportingPdf : KIN_DOCS.exportMenu,
-              items: [
-                {
-                  id: "pdf",
-                  title: making ? KIN_DOCS.exportingPdf : KIN_DOCS.sharePdf,
-                  onPress: () => void exportPdf(),
-                },
-                { id: "export-md", title: KIN_DOCS.export, onPress: () => void share() },
-              ],
-            }
-          : { id: "export", title: KIN_DOCS.export, onPress: () => void share() },
+        ...(generated
+          ? []
+          : [
+              canExportPdf
+                ? {
+                    id: "export",
+                    title: making ? KIN_DOCS.exportingPdf : KIN_DOCS.exportMenu,
+                    items: [
+                      {
+                        id: "pdf",
+                        title: making ? KIN_DOCS.exportingPdf : KIN_DOCS.sharePdf,
+                        onPress: () => void exportPdf(),
+                      },
+                      { id: "export-md", title: KIN_DOCS.export, onPress: () => void share() },
+                    ],
+                  }
+                : { id: "export", title: KIN_DOCS.export, onPress: () => void share() },
+            ]),
         { id: "link", title: KIN_DOCS.copyLink, onPress: () => void copyLink(null) },
         {
           id: "history",

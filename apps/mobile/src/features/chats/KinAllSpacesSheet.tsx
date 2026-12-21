@@ -1,5 +1,6 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
+import { KIN_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/kin/kinNavCopy";
 import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
@@ -13,7 +14,7 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { KinGuideLink } from "./components/KinGuideLink";
 import { KinScrollView } from "./components/KinScrollView";
-import { kinBarChoiceSymbol, kinSpaceIdOfTab } from "./kinBar";
+import { kinAllSpacesModel, kinBarChoiceSymbol, kinSpaceIdOfTab } from "./kinBar";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { useKinBar } from "./state/useKinBar";
 import type { KinWorkTarget } from "./state/useKinWork";
@@ -37,6 +38,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
 
   const pinnedChoices = bar.choices.filter((choice) => pinnedSet.has(choice.id));
   const moreChoices = bar.choices.filter((choice) => !pinnedSet.has(choice.id));
+  const archived = kinAllSpacesModel(bar).archived;
 
   const openChoice = (choice: (typeof bar.choices)[number]) => {
     if (pinnedSet.has(choice.id)) {
@@ -130,6 +132,25 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
               })
             )}
           </ListSection>
+
+          {archived.length > 0 ? (
+            <ListSection
+              title={m(KIN_NAV_ARCHIVED_LABEL)}
+              footer={gt`Open an archived space to restore it.`}
+            >
+              {archived.map((space) => (
+                <ListRow
+                  key={space.id}
+                  icon={space.symbol}
+                  label={space.name}
+                  onPress={() => {
+                    navigation.goBack();
+                    navigation.navigate("KinSpace", { ...target, space: space.id });
+                  }}
+                />
+              ))}
+            </ListSection>
+          ) : null}
 
           <ListSection>
             <ListActionRow

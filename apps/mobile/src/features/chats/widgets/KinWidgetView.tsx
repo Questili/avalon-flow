@@ -33,6 +33,7 @@ import { KinHostTroubleCard } from "./KinHostTroubleCard";
 import { KinMailRuleCard } from "./KinMailRuleCard";
 import { KinMemoryChangesCard } from "./KinMemoryChangesCard";
 import { KinMoneyInCheckCard } from "./KinMoneyInCheckCard";
+import { KinOwnerCheckCard } from "./KinOwnerCheckCard";
 import { KinStatementPasswordCard, KinStatementReviewCard } from "./KinStatementCards";
 import { KinTaskCard } from "./KinTaskCard";
 import { KinUiBlock } from "./KinUiBlock";
@@ -181,6 +182,8 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
           readOnly={props.readOnly === true}
         />
       );
+    case "owner_check":
+      return <KinOwnerCheckCard ownerCheck={view.ownerCheck} environmentId={props.environmentId} />;
     case "missing":
       return (
         <View className="rounded-[20px] border border-border bg-card-alt px-4 py-3">
