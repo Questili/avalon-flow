@@ -528,7 +528,7 @@ const detailOf = (read: OutsideReadItem): string => {
         ? "text from a connected service"
         : read.tool === undefined
           ? `${read.label}'s tools`
-          : `${read.label} (${read.tool})`;
+          : read.label;
     case "web":
       return read.host === undefined ? "a web search" : `the web page ${read.host}`;
     case "social":

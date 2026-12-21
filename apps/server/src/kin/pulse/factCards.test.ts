@@ -1056,7 +1056,7 @@ it.effect("a teammate who can no longer see the task changes nothing with Done",
       assert.strictEqual((yield* ctx.records.get(ctx.orgId, "W-1"))?.state, "waiting");
       assert.deepStrictEqual(
         (yield* cards(ctx))[0]!.outcome,
-        stale("You can no longer see W-1, so nothing was done."),
+        stale("you can no longer see that item, so nothing was done."),
       );
     }),
   ),
@@ -1923,7 +1923,7 @@ it.effect("a teammate who can no longer see the project changes nothing with Let
       yield* tap(ctx, zoyaId, card!, "Let it renew");
       assert.deepStrictEqual((yield* noticeCards(ctx))[0]!.outcome, {
         title: "Nothing was done",
-        text: `You can no longer see ${project}, so nothing was done.`,
+        text: "You can no longer see that item, so nothing was done.",
       });
       const [fact] = yield* ctx.sql<{ by: string | null }>`SELECT handled_by_id AS by
         FROM kin_pulse_facts WHERE org_id = ${ctx.orgId} AND sense = 'notice_due'`;

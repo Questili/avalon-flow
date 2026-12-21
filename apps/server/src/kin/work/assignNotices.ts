@@ -349,13 +349,17 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** A sentence ends once: a note that ends in its own stop gets no second one. */
 const ended = (text: string) => (/[.!?…]["”’)]?$/.test(text) ? text : `${text}.`);
 
-const humanSource = (source: string) => {
+const humanSourcePart = (source: string) => {
   if (source === "a mail") return "an email";
   if (source.startsWith("mail ")) return `an email ${source.slice(5)}`;
   if (source === "outside text in a check-in") return "a check-in";
   if (source === "text from GitHub") return "GitHub";
   return source;
 };
+
+const sourceList = new Intl.ListFormat("en");
+const humanSource = (source: string) =>
+  sourceList.format(new Set(source.split("; ").map(humanSourcePart)));
 
 /**
  * Each task given to `personId` that its giver made or changed after an outside read says where

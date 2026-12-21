@@ -94,8 +94,8 @@ export const docsForViewer = Effect.fn("KinPrivateDocs.forViewer")(function* (
     widgets: page.widgets.map((widget) => {
       const card = cardOf(widget);
       if (card === undefined || !hidden.has(card.key)) return widget;
-      // A draft's card carries its text: none of it, and no Send to, once it is private.
-      const { draft: _draft, ...shown } = card;
+      // A private card must carry neither draft text nor a file name or attachment handle.
+      const { draft: _draft, file: _file, ...shown } = card;
       return {
         ...widget,
         state: {

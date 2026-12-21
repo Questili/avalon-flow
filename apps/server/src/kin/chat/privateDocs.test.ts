@@ -80,6 +80,19 @@ const card = {
       summary: "Priced the starter plan",
     },
     previousVersion: null,
+    file: {
+      attachmentId: "private-invoice",
+      name: "Invented plan.pdf",
+      mimeType: "application/pdf",
+      bytes: 1024,
+      sha256: "a".repeat(64),
+      pages: 1,
+      recipe: null,
+      inputsHash: "b".repeat(64),
+      workerId: "rd-1",
+      number: null,
+      draft: true,
+    },
     draft: {
       kind: "post",
       text: "Invented launch line",
@@ -137,6 +150,7 @@ it.effect("shows a doc labelled sensitive since as a private document to all but
     assert.notInclude(JSON.stringify(mate), "starter plan");
     // A draft's card carries none of the draft: no text to copy, nothing to send up.
     assert.notProperty(mate.widgets[0]!.state, "draft");
+    assert.notProperty(mate.widgets[0]!.state, "file");
     // The owner still sees it normally.
     assert.deepStrictEqual(yield* seenBy(ownerId), page);
 

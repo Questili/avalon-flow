@@ -516,6 +516,7 @@ export const shown = Effect.fn("KinDocTools.shown")(function* (
           summary: version.summary,
         },
         previousVersion: version.baseVersion,
+        ...(version.file === undefined ? {} : { file: version.file }),
         ...(draft === undefined ? {} : { draft }),
       } satisfies KinDocCardState,
     },

@@ -1799,7 +1799,7 @@ describe("KinConnections", () => {
         // What it read travels with it: the key cards name, and what a person reads.
         const handed = (yield* outsideStamp({ orgId, wakeupId: "handed" })) ?? "";
         assert.strictEqual(stampKey(handed), id);
-        assert.strictEqual(renderSource(handed, true), "PostHog (query)");
+        assert.strictEqual(renderSource(handed, true), "PostHog");
         assert.strictEqual(renderSource(handed, false), "a connected service");
         // A coding agent's words woken beside a check-in's outside text: the mark holds, and
         // travels with a hand-off made in that turn.
@@ -7178,10 +7178,7 @@ describe("KinConnections outside failures", () => {
         for (const secret of [KEY, "INVENTEDtok3nValue", "sk-INVENTEDa1B2c3D4e5F6g7H8i9J0"])
           assert.notInclude(refused.message, secret);
         assert.isTrue(yield* outsideRead(turn));
-        assert.strictEqual(
-          renderSource((yield* outsideStamp(turn)) ?? "", true),
-          "PostHog (query)",
-        );
+        assert.strictEqual(renderSource((yield* outsideStamp(turn)) ?? "", true), "PostHog");
         // A person's call log keeps Kin's own line only.
         const sql = yield* SqlClient.SqlClient;
         assert.deepStrictEqual(

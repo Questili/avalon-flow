@@ -482,7 +482,7 @@ export const updateAs = Effect.fn("KinDeals.update")(function* (
     });
     notices.push(...movedNotices(step, moved));
   }
-  return { row: after, notices };
+  return { row: after, notices, movedTaskIds: steps.map((step) => step.recordId) };
 });
 
 const keepersSteps = Effect.fn("KinDeals.keepersSteps")(function* (
@@ -1643,7 +1643,7 @@ export const promisesOf = Effect.fn("KinDeals.promises")(function* (
 const written = Effect.fn("KinDeals.written")(function* <A, E extends { readonly _tag: string }, R>(
   orgId: KinOrgId,
   write: Effect.Effect<A, E, R>,
-  moved?: (result: A) => RecordRow,
+  moved?: (result: A) => ReadonlyArray<string>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const result = yield* sql
@@ -1654,10 +1654,7 @@ const written = Effect.fn("KinDeals.written")(function* <A, E extends { readonly
       }),
     )
     .pipe(workFailure);
-  yield* (yield* KinRecords).announce(
-    orgId,
-    moved === undefined ? undefined : [moved(result).recordId],
-  );
+  yield* (yield* KinRecords).announce(orgId, moved?.(result));
   return result;
 });
 const answer = Effect.fn("KinDeals.answer")(function* (
@@ -1713,7 +1710,7 @@ export const create = Effect.fn("KinDeals.rpc.create")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinDealCreateInput,
 ) {
-  const made = yield* written(input.orgId, createIn(people, input), (done) => done.row);
+  const made = yield* written(input.orgId, createIn(people, input), (done) => [done.row.recordId]);
   return yield* createdOut(input.orgId, made);
 });
 
@@ -1750,7 +1747,7 @@ export const update = Effect.fn("KinDeals.rpc.update")(function* (
         input.rev,
       );
     }),
-    (made) => made.row,
+    ({ row, movedTaskIds }) => [row.recordId, ...movedTaskIds],
   );
   yield* tellOnScreen(person, `${row.recordId}:${row.rev}`, notices);
   return yield* answer(input.orgId, viewer, row, false);
@@ -1764,7 +1761,8 @@ export const move = Effect.fn("KinDeals.rpc.move")(function* (
   const moved = yield* written(
     input.orgId,
     moveAs(actor, input.key, input.to, input.rev),
-    (made) => made.row,
+    ({ row, becameClient }) =>
+      becameClient && row.partyId !== null ? [row.recordId, row.partyId] : [row.recordId],
   );
   return yield* answer(input.orgId, viewer, moved.row, moved.becameClient);
 });
@@ -1777,7 +1775,7 @@ export const step = Effect.fn("KinDeals.rpc.step")(function* (
   const row = yield* written(
     input.orgId,
     stepAs(actor, input.key, input.step, `${originOf(actor)}-step:${input.clientRequestId}`),
-    (row) => row,
+    (row) => [row.recordId],
   );
   return yield* answer(input.orgId, viewer, row, false);
 });

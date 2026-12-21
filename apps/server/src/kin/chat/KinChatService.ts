@@ -2215,7 +2215,7 @@ const make = Effect.gen(function* () {
       if (!undone)
         return yield* new KinChatError({
           reason: "invalid_state",
-          message: "Too late to undo: Avalon Flow already acted on this deferral.",
+          message: "Too late to undo: Avalon Flow already acted on this reminder.",
         });
       const at = yield* now;
       if (card.onDue === "remind")
@@ -2420,7 +2420,7 @@ const make = Effect.gen(function* () {
   });
   const undoChoice = Effect.fn("KinChatService.undoChoice")(function* (
     identity: PersonIdentity,
-    member: KinChatMember,
+    member: KinChatMember | undefined,
     widget: KinWidget,
     request: KinWidgetsActInput,
   ) {
@@ -2449,7 +2449,7 @@ const make = Effect.gen(function* () {
       orgId: identity.orgId,
       widget,
       personId: identity.personId,
-      memberId: member.memberId,
+      memberId: member?.memberId,
       option: card.outcome.undo,
       plan: sealed.plan,
       via: "tap",
@@ -2556,9 +2556,7 @@ const make = Effect.gen(function* () {
       !companyAsk || Option.isSome(yield* repo.activeMember({ ...widget, principal: identity }));
     const member = inHome ? (yield* tapTarget(identity, widget.widgetId)).member : undefined;
     if (request.actionId === KIN_CHOICE_UNDO_ACTION)
-      return member === undefined
-        ? yield* notAllowed
-        : yield* undoChoice(identity, member, widget, request);
+      return yield* undoChoice(identity, member, widget, request);
     const input =
       request.actionId === KIN_CHOICE_DISMISS_ACTION
         ? { button: KIN_CHOICE_DISMISS_ACTION, dismiss: true as const }
@@ -2712,7 +2710,7 @@ const make = Effect.gen(function* () {
     if (widget.type === "approval")
       return yield* new KinChatError({
         reason: "use_approvals",
-        message: "Use the signed approvals service.",
+        message: "Confirm this on the card itself.",
       });
     const owning = yield* ownerSide(identity, member);
     if (widget.type === "owner_check") {
@@ -5755,7 +5753,7 @@ const make = Effect.gen(function* () {
       if (input.type === "approval")
         return yield* new KinChatError({
           reason: "use_approvals",
-          message: "Use the signed approvals service.",
+          message: "Confirm this on the card itself.",
         });
       if (
         input.type === "owner_check" ||

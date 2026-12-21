@@ -120,6 +120,7 @@ import {
   teamCan,
   taskClients,
   teamClients,
+  teamGuard,
   teamDetail,
   teamRecord,
   teamRecordIn,
@@ -1615,9 +1616,7 @@ export const assign = Effect.fn("KinWork.assign")(function* (
   const viewer = yield* viewerOf(people, input.orgId);
   const { person } = viewer;
   const to: KinWorkPrincipal = input.to ?? { _tag: "person", personId: person.personId };
-  // A teammate's task is read only inside the write (`teamGuard`), after the agent's chat is open.
-  if (viewer.teammate) yield* teamAgent(person, to);
-  else yield* inList(input.orgId, input.key, "work");
+  if (!viewer.teammate) yield* inList(input.orgId, input.key, "work");
   const records = yield* KinRecords;
   // Read only to word the notices once the write is through; it decides nothing.
   const before = yield* records.get(input.orgId, input.key);
@@ -1720,7 +1719,6 @@ export const handOver = Effect.fn("KinWork.handOver")(function* (
       reason: "invalid_state",
       message: "Choose someone else to give them to.",
     });
-  if (viewer.teammate) yield* teamAgent(person, input.to);
   const records = yield* KinRecords;
   const moved: Array<string> = [];
   const notices: Array<AssignNotice> = [];
@@ -1886,7 +1884,6 @@ export const updateAndGive = Effect.fn("KinWork.updateAndGive")(function* (
   connection: CodingAgentConnection,
 ) {
   const viewer = yield* viewerOf(people, input.orgId);
-  if (viewer.teammate && to !== undefined) yield* teamAgent(viewer.person, to);
   const patch = yield* patchOf(viewer, input);
   const records = yield* KinRecords;
   const sql = yield* SqlClient.SqlClient;
@@ -2183,6 +2180,16 @@ const change = Effect.fn("KinWork.change")(function* (
             reason: "conflict",
             message: "This task’s milestone changed. Check it before moving the task.",
           });
+      }
+      if (viewer.teammate && patch.owner?._tag === "agent") {
+        if (before === undefined) return yield* notFound(key);
+        // Opening a chat is a write too. The repository rechecks the assignment before saving.
+        yield* teamGuard(orgId, viewer.person.personId, {
+          row: before,
+          changes: true,
+          input: patch,
+        }).pipe(workFailure);
+        yield* teamAgent(viewer.person, patch.owner);
       }
       const writer = writerOf(viewer);
       const row = yield* records.update(

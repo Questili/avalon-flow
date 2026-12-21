@@ -2537,15 +2537,22 @@ it.effect(
         yield* sql`UPDATE kin_agents SET owner_person_id = 'meera' WHERE agent_id = ${chief}`;
         yield* sql`UPDATE kin_chat_members SET role = 'member' WHERE chat_id = ${ctx.chiefChat} AND principal_kind = 'person'`;
         yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = 'meera'`;
-        yield* holdCharacterCard(
-          { ...lead, ownerPersonId: mate.meera.personId },
-          {
-            row: row!,
-            version: { version: 1, body: doc!.body },
-            held: { after: "conn-mail", body: "Keep it short." },
-          },
-        );
-        const held = (yield* ownerCard(forSam))[1]!;
+        const propose = (wakeupId: string) =>
+          holdCharacterCard(
+            { ...lead, wakeupId, ownerPersonId: mate.meera.personId },
+            {
+              row: row!,
+              version: { version: 1, body: doc!.body },
+              held: { after: "conn-mail", body: "Keep it short." },
+            },
+          );
+        yield* propose("first");
+        yield* propose("retry");
+        const pending = yield* ownerCard(forSam);
+        assert.lengthOf(pending, 2);
+        yield* tap(forSam, pending[1]!.widgetId, "option-2");
+        yield* propose("again");
+        const held = (yield* ownerCard(forSam))[2]!;
         yield* tap(forSam, held.widgetId, "option-1");
         assert.strictEqual((yield* characters(orgId, chief))[0]!.body.trim(), "Keep it short.");
       }).pipe(Effect.provide(ctx.services)),

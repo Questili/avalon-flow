@@ -1786,10 +1786,7 @@ const make = Effect.gen(function* () {
         !(yield* viewVisible(row.orgId, [input.personId], plan.recordId))
       ) {
         const text =
-          `This changed since the card was made: You can no longer see ${plan.key}, so nothing was done.`.slice(
-            0,
-            600,
-          );
+          "This changed since the card was made: you can no longer see that item, so nothing was done.";
         const error = new KinChatError({ reason: "widget_changed", message: text });
         yield* end(row, "stale", now, { title: "Nothing was done", text, refused: true });
         return error;
@@ -1983,7 +1980,7 @@ const make = Effect.gen(function* () {
           title: "No longer needed",
           text:
             reason.kind === "record"
-              ? `No longer needed: ${reason.key} is ${reason.state}.`
+              ? "No longer needed."
               : reason.kind === "person_removed"
                 ? "The person no longer has access."
                 : reason.kind === "agent_retired"

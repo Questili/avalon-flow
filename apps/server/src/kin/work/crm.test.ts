@@ -3944,6 +3944,10 @@ it.effect(
         (page.touches ?? []).filter((one) => one.logged).map((one) => one.id),
         [call.id, ownerCall.id],
       );
+      assert.isTrue(page.touches?.find((one) => one.id === call.id)?.removable);
+      assert.isFalse(page.touches?.find((one) => one.id === ownerCall.id)?.removable);
+      const ownerPage = yield* Clients.party([owner], { orgId, key: "C-1" });
+      assert.isTrue(ownerPage.touches?.find((one) => one.id === call.id)?.removable);
       const history = yield* Clients.history([mate], { orgId, key: "C-1" });
       for (const read of [page, history])
         assert.notMatch(JSON.stringify(read), /retainer|27ABCDE1234F1Z5|Invented Province/u);

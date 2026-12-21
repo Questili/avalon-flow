@@ -27,6 +27,8 @@ it("counts only the connection's own tool listing as a listing, never a result o
   // A tool's result, alone or after the listing.
   const result = { ...listing("conn_a"), tool: "list_orders" };
   assert.isFalse(isOnlyToolListingOf(outsideSource("conn_a", [result]), "conn_a"));
+  assert.strictEqual(renderSource(outsideSource("conn_a", [result]), true), "PostHog");
+  assert.strictEqual(renderSource(outsideSource("conn_a", [result]), false), "a connected service");
   assert.isFalse(
     isOnlyToolListingOf(outsideSource("conn_a", [listing("conn_a"), result]), "conn_a"),
   );

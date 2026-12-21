@@ -47,23 +47,31 @@ export const prepareInvoiceDetails = Effect.fn("KinInvoiceDetails.prepare")(func
       if (!recovering && !(addressMissing && bankMissing && footerMissing)) return;
 
       const chat = yield* turnChat(lead);
-      const clientMessageId = `kin-invoice-details:${profile.rev}`;
       const next = recovering
         ? "No draft yet. The company details from the earlier invoice are waiting for the owner's Confirm."
         : "No draft yet. The owner can add the company address, payment details and footer in Settings, Company details, or choose to draft without them.";
       if (chat === undefined) return next;
-      const [existing] = yield* sql<{ answer: string | null; closedAt: string | null }>`SELECT
-      json_extract(w.state_json, '$.answer.optionId') AS answer, w.closed_at AS "closedAt"
-      FROM kin_messages m JOIN kin_widgets w ON w.org_id = m.org_id AND w.message_id = m.message_id
-      WHERE m.org_id = ${lead.orgId} AND m.client_message_id = ${`send:${clientMessageId}`}
-        AND m.status = 'posted' LIMIT 1`;
-      if (existing !== undefined)
-        return existing.answer === "option-1" ||
-          (existing.answer === null && existing.closedAt === null)
-          ? next
-          : undefined;
+      const prefix = `kin-invoice-details:${profile.rev}`;
+      const clientMessageId = `${prefix}:${chat.chatId}:${lead.wakeupId}`;
+      const cards = sql`FROM kin_messages m
+        JOIN kin_widgets w ON w.org_id = m.org_id AND w.message_id = m.message_id
+        WHERE m.org_id = ${lead.orgId} AND m.chat_id = ${chat.chatId} AND m.status = 'posted'
+          AND (m.client_message_id = ${`send:${prefix}`} OR m.client_message_id GLOB ${`send:${prefix}:*`})`;
+      const [open] = yield* sql`SELECT 1 ${cards} AND w.closed_at IS NULL LIMIT 1`;
+      if (open !== undefined) return next;
 
-      const changeId = `pc_invoice_details_${profile.rev}`;
+      // A retry or the turn woken by “Draft without them” can proceed. An unrelated turn asks anew.
+      const [closed] = yield* sql<{ answer: string | null }>`SELECT
+        json_extract(w.state_json, '$.answer.optionId') AS answer ${cards}
+        AND (m.client_message_id = ${`send:${clientMessageId}`} OR EXISTS (
+          SELECT 1 FROM kin_events e JOIN kin_messages tap ON tap.org_id = e.org_id
+            AND tap.message_id = json_extract(e.json, '$.messageId')
+          WHERE e.org_id = m.org_id AND e.agent_id = ${lead.agentId} AND e.wakeup_id = ${lead.wakeupId}
+            AND e.tag = 'widget.action' AND tap.chat_id = m.chat_id AND tap.widget_id = w.widget_id))
+        ORDER BY m.seq DESC LIMIT 1`;
+      if (closed !== undefined) return closed.answer === "option-1" ? next : undefined;
+
+      const changeId = `pc_invoice_details_${profile.rev}:${chat.chatId}:${lead.wakeupId}`;
       if (recovering) {
         yield* proposeChange({
           orgId: lead.orgId,
