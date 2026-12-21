@@ -460,8 +460,31 @@ export const kinWhatWeSellAgent = <
 >(
   leads: ReadonlyArray<Lead>,
 ): Lead | null => kinSalesLead(leads.filter((lead) => lead.retired === undefined)) ?? null;
-export const kinDocProjectRestorable = (doc: Pick<KinDocDetail, "editable" | "kind"> | null) =>
-  doc?.editable === true && doc.kind !== "quote" && doc.kind !== "proposal";
+export const kinDocIsGeneratedFile = (
+  doc: Pick<KinDocDetail, "version" | "latest"> | null,
+): boolean => doc !== null && (doc.version.file !== undefined || doc.latest.file !== undefined);
+
+export const kinDocProjectRestorable = (
+  doc:
+    | (Pick<KinDocDetail, "editable" | "kind"> & Partial<Pick<KinDocDetail, "version" | "latest">>)
+    | null,
+) =>
+  doc?.editable === true &&
+  doc.kind !== "quote" &&
+  doc.kind !== "proposal" &&
+  doc.version?.file === undefined &&
+  doc.latest?.file === undefined;
+
+/** Whether Restore may be offered for this doc; binary/generated files are never text-restorable. */
+export const kinDocCanRestore = (
+  doc: Pick<KinDocDetail, "editable" | "kind" | "version" | "latest"> | null,
+  ownerLevel: boolean,
+  permitted: boolean,
+): boolean =>
+  permitted &&
+  doc !== null &&
+  !kinDocIsGeneratedFile(doc) &&
+  (ownerLevel || kinDocProjectRestorable(doc));
 export { kinDocCopyText };
 
 // The reader
@@ -729,6 +752,18 @@ export function kinDocSameWords(diff: {
 }
 
 export function kinDocDiffSummary(diff: KinDocDiff, sections: number): string {
+  const file = diff.to.file ?? diff.from.file;
+  if (file !== undefined) {
+    const pages = diff.to.file?.pages;
+    const size = diff.to.file?.bytes;
+    return [
+      `Version ${diff.from.version} to ${diff.to.version}`,
+      pages == null ? null : kinCount(pages, "page"),
+      size == null ? null : `${Math.max(1, Math.round(size / 1024))} KB`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
   const changed = diff.changedSections.length;
   const removed = diff.removedSections.length;
   const unchanged = Math.max(sections - changed, 0);
@@ -955,6 +990,8 @@ export interface KinDocCardView {
   readonly previousVersion: number | null;
   /** One draft an agent wrote, with its text and where it goes up; null for any other doc. */
   readonly draft: KinDocCardDraft | null;
+  /** Present when this version is a generated/attached file (e.g. an invoice PDF). */
+  readonly file: KinDocFile | null;
 }
 
 export function kinDocCardView(widget: KinWidget): KinDocCardView | null {
@@ -965,6 +1002,7 @@ export function kinDocCardView(widget: KinWidget): KinDocCardView | null {
     widgetId: widget.widgetId,
     chatId: widget.chatId,
     draft: state.draft ?? null,
+    file: state.file ?? null,
     key: state.key,
     title: state.title,
     version: state.version,

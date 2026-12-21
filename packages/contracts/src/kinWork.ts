@@ -1537,6 +1537,8 @@ export const KinClientTouch = Schema.Struct({
   /** Who on our side, by name, when known. */
   who: Schema.NullOr(KinTrimmedText),
   logged: Schema.Boolean,
+  /** Whether the current viewer may remove this logged touch; absent on older hosts. */
+  removable: Schema.optional(Schema.Boolean),
   /** The entry it comes from, for Kin's own. */
   record: Schema.NullOr(KinRecordRef),
   /** That entry's issued number (INV/26-27/004), once it has one. */

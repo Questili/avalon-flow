@@ -10,6 +10,7 @@ import {
   KIN_SECRET_REQUEST_CARD,
   KinSecretRequestCardState,
   KIN_STATEMENT_REVIEW_CARD,
+  KinOwnerCheckCard,
   KinReminderCard,
   KinRoutineCard,
   KinScheduledTaskCard,
@@ -120,6 +121,7 @@ export type KinCardView =
   | { readonly kind: "host_trouble"; readonly widget: KinWidget }
   /** Drawn with the reader's clock and level (`kinMailRuleCardView`), so it carries the widget. */
   | { readonly kind: "mail_rule"; readonly widget: KinWidget }
+  | { readonly kind: "owner_check"; readonly ownerCheck: KinOwnerCheckCardView }
   | { readonly kind: "missing" }
   /** A card this build can't draw: its own plain words, or nothing when it has none. */
   | { readonly kind: "unknown"; readonly text: string };
@@ -141,6 +143,53 @@ const decodeVisual = Schema.decodeUnknownOption(KinVisualCardState);
 const decodeSecretRequest = Schema.decodeUnknownOption(KinSecretRequestCardState);
 const decodeReminder = Schema.decodeUnknownOption(KinReminderCard);
 const decodeScheduledTask = Schema.decodeUnknownOption(KinScheduledTaskCard);
+const decodeOwnerCheck = Schema.decodeUnknownOption(KinOwnerCheckCard);
+
+export interface KinOwnerCheckItemView {
+  readonly itemId: string;
+  readonly title: string;
+  readonly reason: string;
+  readonly handled: "keep" | "update" | "drop" | null;
+}
+
+export interface KinOwnerCheckCardView {
+  readonly widgetId: KinWidget["widgetId"];
+  readonly revision: number;
+  readonly closed: boolean;
+  readonly canAct: boolean;
+  readonly items: ReadonlyArray<KinOwnerCheckItemView>;
+}
+
+const OWNER_CHECK_REASONS = {
+  past_review: msg("Past review date"),
+  misleading: msg("Needs a check"),
+  old_low_trust: msg("Older note"),
+  no_evidence: msg("No supporting link"),
+} as const;
+
+/** Memory items queued for the owner to keep, update, or drop. */
+export function kinOwnerCheckCardView(
+  widget: KinWidget,
+  ownerLevel?: boolean,
+  resolve: M = mSource,
+): KinOwnerCheckCardView | null {
+  const decoded = decodeOwnerCheck(widget.state);
+  if (Option.isNone(decoded)) return null;
+  const closed =
+    widget.closedAt !== null || decoded.value.items.every((item) => item.handled !== undefined);
+  return {
+    widgetId: widget.widgetId,
+    revision: widget.revision,
+    closed,
+    canAct: !closed && ownerLevel !== false,
+    items: decoded.value.items.map((item) => ({
+      itemId: item.itemId,
+      title: clamp(item.title, 200) || resolve(msg("Memory note")),
+      reason: resolve(OWNER_CHECK_REASONS[item.reason]),
+      handled: item.handled ?? null,
+    })),
+  };
+}
 
 // Agents write widget state, so every string is clamped and shown as plain text.
 const clamp = (text: string, max: number) => {
@@ -371,7 +420,7 @@ export function kinReminderCardView(
     agent: null,
     lines,
     countdown: null,
-    actions: open ? reminderActions(card, ownerLevel) : [],
+    actions: open ? reminderActions(card, ownerLevel, viewer) : [],
     accessibilityLabel: kinSentences([`Reminder: ${title}`, ...lines]),
   };
 }
@@ -380,10 +429,16 @@ export function kinReminderCardView(
  * A teammate taps a reminder only in their own chat with an agent (`theirs` is set there), and
  * moves it only when they set it themselves: their turn may replace nothing else.
  */
-function reminderActions(card: KinReminderCard, ownerLevel: boolean | undefined) {
+function reminderActions(
+  card: KinReminderCard,
+  ownerLevel: boolean | undefined,
+  viewer: KinPersonId | null,
+) {
   const finish = [actions.done, actions.snooze_10m, actions.snooze_1h, kinSnoozeTomorrowAction()];
-  // A shared chat's own: its asker, the owner or a co-owner finishes it; the host says who.
-  if (card.askedBy !== undefined) return finish;
+  if (card.askedBy !== undefined) {
+    const canAct = ownerLevel !== false || viewer === null || card.askedBy.personId === viewer;
+    return canAct ? finish : [];
+  }
   if (ownerLevel !== false || card.theirs === true) return [...finish, actions.change];
   return card.theirs === false ? finish : [];
 }
@@ -457,6 +512,8 @@ export function kinScheduledTaskCardView(
   widget: KinWidget,
   timeZone?: string,
   resolve: M = mSource,
+  ownerLevel?: boolean,
+  viewer: KinPersonId | null = null,
 ): KinDeferralCardView | null {
   const decoded = decodeScheduledTask(widget.state);
   if (Option.isNone(decoded)) return null;
@@ -478,9 +535,11 @@ export function kinScheduledTaskCardView(
         ...((card.overlapSkipped ?? 0) > 1
           ? [`Skipped ${card.overlapSkipped} runs in a row.`]
           : []),
-        ...[kinAskedByLine(card.askedBy)].filter((line) => line !== null),
+        ...[kinAskedByLine(card.askedBy, viewer)].filter((line) => line !== null),
       ];
   const running = card.lastRun?.status === "running";
+  const canAct =
+    open && (ownerLevel !== false || (viewer !== null && card.askedBy?.personId === viewer));
   return {
     widgetId: widget.widgetId,
     revision: widget.revision,
@@ -492,7 +551,7 @@ export function kinScheduledTaskCardView(
     lines,
     countdown:
       open && card.status === "active" && nextMs !== null ? { to: nextMs, kind: "run" } : null,
-    actions: open
+    actions: canAct
       ? [
           ...(running ? [] : [actions.run_now]),
           card.status === "paused" ? actions.resume : actions.pause,
@@ -648,7 +707,7 @@ function kinLiveCardView(
       return deferral === null ? unknown(widget, resolve) : { kind: "deferral", deferral };
     }
     case "scheduled_task": {
-      const deferral = kinScheduledTaskCardView(widget, undefined, resolve);
+      const deferral = kinScheduledTaskCardView(widget, undefined, resolve, ownerLevel, viewer);
       return deferral === null ? unknown(widget, resolve) : { kind: "deferral", deferral };
     }
     case "choice": {
@@ -719,6 +778,10 @@ function kinLiveCardView(
       return kinMailRuleCardView(widget, { nowMs: 0 }) === null
         ? unknown(widget, resolve)
         : { kind: "mail_rule", widget };
+    case "owner_check": {
+      const ownerCheck = kinOwnerCheckCardView(widget, ownerLevel, resolve);
+      return ownerCheck === null ? unknown(widget, resolve) : { kind: "owner_check", ownerCheck };
+    }
     default:
       return unknown(widget, resolve);
   }

@@ -2172,12 +2172,46 @@ describe("reminder and scheduled task cards", () => {
     expect(teammate({ theirs: false })).toContain("done");
     expect(teammate({})).toEqual([]);
     expect(kinReminderCardView(reminder({ status: "due" }), zone, true)!.actions).toHaveLength(5);
-    // A group's own says who asked, to everyone there, and offers no Change.
+    // A group's own says who asked, to everyone there, and offers no Change; non-asker teammates get no buttons.
     const asked = { askedBy: { personId: "meera", name: "Meera" } };
     const group = kinReminderCardView(reminder({ status: "due", ...asked }), zone, false)!;
     expect(group.lines).toEqual(["Due Fri, Nov 13, 9:00 AM.", "Asked by Meera."]);
     expect(group.actions.map((action) => action.id)).not.toContain("change");
     expect(group.actions).toHaveLength(4);
+    expect(
+      kinReminderCardView(
+        reminder({ status: "due", ...asked }),
+        zone,
+        false,
+        KinPersonId.make("dev"),
+      )!.actions,
+    ).toEqual([]);
+    expect(
+      kinReminderCardView(
+        reminder({ status: "due", ...asked }),
+        zone,
+        false,
+        KinPersonId.make("meera"),
+      )!.actions,
+    ).toHaveLength(4);
+    expect(
+      kinScheduledTaskCardView(
+        scheduled({ askedBy: { personId: "meera", name: "Meera" } }),
+        zone,
+        undefined,
+        false,
+        KinPersonId.make("dev"),
+      )!.actions,
+    ).toEqual([]);
+    expect(
+      kinScheduledTaskCardView(
+        scheduled({ askedBy: { personId: "meera", name: "Meera" } }),
+        zone,
+        undefined,
+        false,
+        KinPersonId.make("meera"),
+      )!.actions.length,
+    ).toBeGreaterThan(0);
     const routine = kinScheduledTaskCardView(
       scheduled({ askedBy: { personId: "meera", name: "Meera", left: true } }),
       zone,
