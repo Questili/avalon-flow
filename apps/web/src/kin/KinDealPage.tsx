@@ -188,7 +188,8 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
   const [becameClient, setBecameClient] = useState(false);
   const [requestId] = useState(randomUUID);
 
-  const winQuestion = kinDealWinQuestion(deal, named("client"), useMessages());
+  const m = useMessages();
+  const winQuestion = kinDealWinQuestion(deal, named("client"), m);
   const move = (to: KinDealMove) => {
     if (to._tag === "won" && winQuestion !== null) return setWinning(true);
     return commitMove(to);
@@ -221,7 +222,9 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
           <Badge variant={PILL[deal.state]}>{kinDealPill(deal, stages)}</Badge>
-          <span className="text-xs text-muted-foreground">{deal.key}</span>
+          {deal.title.trim() === "" ? (
+            <span className="text-xs text-muted-foreground">{deal.key}</span>
+          ) : null}
           {deal.sensitive ? <KinWorkPrivateMark /> : null}
         </div>
         <h2 className="text-lg font-medium text-foreground">{deal.title}</h2>
@@ -392,7 +395,7 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
                 variant="ghost"
                 onClick={() => invoice.invoice !== null && props.onOpenTask(invoice.invoice)}
               >
-                Open {invoice.invoice}
+                Open draft invoice
               </Button>
             </div>
           )}

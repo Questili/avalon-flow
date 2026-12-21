@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import {
   KIN_BILLS,
   kinBillBatchSentence,
@@ -333,17 +333,6 @@ const CHANGES: ReadonlySet<KinBillAction> = new Set([
   "fix",
 ]);
 
-const LABEL = (view: KinBillRowView, action: KinBillAction) => {
-  switch (action) {
-    case "openDuplicate":
-      return KIN_BILLS.open(view.duplicateOf ?? "");
-    case "openExpense":
-      return KIN_BILLS.open(view.expense?.key ?? "");
-    default:
-      return KIN_BILLS.action[action];
-  }
-};
-
 /** One bill: its file, what was read in fixed places, its state and its taps. */
 const BillRow = memo(function BillRow(props: {
   readonly view: KinBillRowView;
@@ -356,7 +345,20 @@ const BillRow = memo(function BillRow(props: {
   readonly problem: string | null;
   readonly onAction: (view: KinBillRowView, action: KinBillAction) => void;
 }) {
+  const gt = useGT();
   const { view, src } = props;
+  const labelFor = (action: KinBillAction) => {
+    switch (action) {
+      case "openDuplicate":
+        return gt({
+          context: "verb, opens the original expense for a duplicate bill",
+        })`Open original`;
+      case "openExpense":
+        return gt({ context: "verb, opens the expense for a scanned bill" })`Open expense`;
+      default:
+        return KIN_BILLS.action[action];
+    }
+  };
   const opens = props.original ?? src;
   const { file } = view;
   const name = kinBillName(view.row);
@@ -425,22 +427,25 @@ const BillRow = memo(function BillRow(props: {
           </p>
         )}
         <div className="flex min-h-7 flex-wrap items-center gap-1">
-          {actions.map((action) => (
-            <Button
-              key={action}
-              size="xs"
-              variant={
-                action === "keep" || action === "addAnyway" || action === "fix"
-                  ? "outline"
-                  : "ghost"
-              }
-              disabled={props.busy && CHANGES.has(action)}
-              aria-label={`${LABEL(view, action)}: ${view.name}`}
-              onClick={() => props.onAction(view, action)}
-            >
-              {LABEL(view, action)}
-            </Button>
-          ))}
+          {actions.map((action) => {
+            const label = labelFor(action);
+            return (
+              <Button
+                key={action}
+                size="xs"
+                variant={
+                  action === "keep" || action === "addAnyway" || action === "fix"
+                    ? "outline"
+                    : "ghost"
+                }
+                disabled={props.busy && CHANGES.has(action)}
+                aria-label={`${label}: ${view.name}`}
+                onClick={() => props.onAction(view, action)}
+              >
+                {label}
+              </Button>
+            );
+          })}
         </div>
       </div>
     </li>

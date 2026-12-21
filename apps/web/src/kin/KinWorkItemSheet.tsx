@@ -273,6 +273,7 @@ export function KinWorkItemSheet(
   const result = useAtomValue(itemAtom);
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
   const canGive = useAtomValue(kinClient.workAssign.permissionAtom(environmentId));
+  const canConfirm = useAtomValue(kinClient.workConfirm.permissionAtom(environmentId));
   const place = useKinWorkPlace(environmentId);
   const shell = useKinShell(environmentId);
   const ownerLevel = useKinOwnerLevel(environmentId);
@@ -391,6 +392,7 @@ export function KinWorkItemSheet(
         edit={changed.edit?.key === itemKey ? changed.edit : null}
         canChange={canChange}
         canGive={canGive}
+        canConfirm={canConfirm}
         onAct={(action) => void changes.run(state.item, action, names)}
         onLeave={(action) =>
           void changes.run(state.item, action, names).then((left) => {
@@ -749,6 +751,7 @@ function KinWorkItem(
     readonly edit: KinWorkEdit | null;
     readonly canChange: boolean;
     readonly canGive: boolean;
+    readonly canConfirm: boolean;
     readonly onAct: (action: KinWorkAction) => void;
     readonly onLeave: (action: KinWorkAction) => void;
     readonly onUndo: () => void;
@@ -896,10 +899,18 @@ function KinWorkItem(
     edit: reword !== null,
     versions: kinNotesVersions(props.item, names, props.now).length,
   });
+  const canKeep = shown.can?.confirm === true && props.canConfirm;
+  const baseStepActs = step.acts.filter(
+    (act) => (act.id !== "keep" && act.id !== "decline") || props.canConfirm,
+  );
+  const stepActs =
+    canKeep && !baseStepActs.some((act) => act.id === "keep")
+      ? [{ id: "keep" as const, label: KIN_WORK_COPY.keep }, ...baseStepActs]
+      : baseStepActs;
   const stepAct = (id: KinNextStepAct) => {
+    if (id === "keep") return canKeep ? props.onAct({ type: "confirm" }) : undefined;
     if (change === null) return;
-    if (id === "keep") return change({ type: "confirm" });
-    if (id === "decline") return change({ type: "decline" });
+    if (id === "decline") return props.canConfirm ? change({ type: "decline" }) : undefined;
     if (id === "done") return change({ type: "state", state: "done" });
     if (id === "reopen") return change({ type: "state", state: "open" });
   };
@@ -907,7 +918,7 @@ function KinWorkItem(
     view,
     change: change !== null,
     give: give !== null,
-    step: step.acts,
+    step: stepActs,
   });
   const status = change === null ? null : controls.page.status;
   const held = kinRecordHeld({ item: shown, view, names, give: give !== null });
@@ -1281,14 +1292,14 @@ function KinWorkItem(
               </div>
             }
             footnote={
-              step.acts.some((act) => act.id === "done" || act.id === "reopen")
+              stepActs.some((act) => act.id === "done" || act.id === "reopen")
                 ? view.leadNote
                 : null
             }
           >
-            {step.acts.length === 0 ? null : (
+            {stepActs.length === 0 ? null : (
               <div className="flex flex-wrap items-center gap-2">
-                {step.acts.map((act, index) => {
+                {stepActs.map((act, index) => {
                   const variant = index === 0 ? "default" : "outline";
                   if (act.id === "openWaiting")
                     return step.waiting === null ? null : (
@@ -1355,7 +1366,7 @@ function KinWorkItem(
                     >
                       {act.id === "keep" || act.id === "done" ? <CheckIcon /> : null}
                       {act.id === "reopen" ? <RotateCcwIcon /> : null}
-                      {act.label}
+                      {act.id === "keep" ? KIN_WORK_COPY.keep : act.label}
                     </Button>
                   );
                 })}

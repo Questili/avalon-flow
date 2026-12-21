@@ -17,6 +17,8 @@ import {
   kinCardView,
   kinTaskCardWithoutThread,
   type KinDigestCardView,
+  type KinOwnerCheckCardView,
+  type KinOwnerCheckItemView,
   type KinTaskCardView,
   type KinTaskTone,
   KIN_CARD_COPY,
@@ -137,7 +139,7 @@ import { KinMarkdown } from "./KinMarkdown";
 import { KinFoldText } from "./KinFold";
 import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
 import { SecretRequestCard } from "../components/chat/SecretRequestCard";
-import { openKinDoc } from "./KinFilePreview";
+import { kinDocPreviewFile, openKinDoc, useKinOpenHere } from "./KinFilePreview";
 import type { KinPlaceSearch } from "./kinPlaces";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
@@ -400,6 +402,8 @@ export const KinCard = memo(function KinCard(props: {
           readOnly={props.readOnly === true}
         />
       );
+    case "owner_check":
+      return <KinOwnerCheckCard ownerCheck={view.ownerCheck} environmentId={props.environmentId} />;
     case "missing":
       return (
         <CardFrame>
@@ -601,6 +605,8 @@ function KinDocCard(props: {
   readonly readOnly: boolean;
 }) {
   const { doc } = props;
+  const gt = useGT();
+  const here = useKinOpenHere();
   const draft = kinDocCardDraft(doc, props.ownerLevel, props.readOnly);
   const navigate = useNavigate();
   const sendUp = useAtomCommand(kinClient.docSendUp, { reportFailure: false });
@@ -677,11 +683,36 @@ function KinDocCard(props: {
     new Date(nowMs),
   );
   const params = { environmentId: props.environmentId, orgId: props.orgId };
-  const eyebrow = draft === null ? "Doc" : KIN_DOCS.draft;
+  const file = doc.file;
+  const isPdf = file?.mimeType === "application/pdf";
+  const eyebrow =
+    file !== null
+      ? isPdf
+        ? gt({ context: "eyebrow on a generated PDF card" })`PDF`
+        : gt({ context: "eyebrow on a generated file card" })`File`
+      : draft === null
+        ? gt({ context: "eyebrow on a document card" })`Doc`
+        : KIN_DOCS.draft;
+  const openPinnedFile = () => {
+    if (file !== null) here.file(kinDocPreviewFile(props.environmentId, file));
+  };
   return (
     <CardFrame eyebrow={eyebrow} label={`${eyebrow}: ${doc.title}. ${line.text}`}>
-      <p className="font-medium text-foreground">{doc.title}</p>
-      <p className="text-xs text-muted-foreground">{line.text}</p>
+      {file !== null ? (
+        <button
+          type="button"
+          onClick={openPinnedFile}
+          className="flex flex-col gap-1 rounded-md text-start outline-none ring-ring hover:opacity-85 focus-visible:ring-2 focus-visible:ring-inset"
+        >
+          <span className="font-medium text-foreground">{doc.title}</span>
+          <span className="text-xs text-muted-foreground">{line.text}</span>
+        </button>
+      ) : (
+        <>
+          <p className="font-medium text-foreground">{doc.title}</p>
+          <p className="text-xs text-muted-foreground">{line.text}</p>
+        </>
+      )}
       {draft?.noAccount == null ? null : (
         <p className="text-xs text-muted-foreground">{draft.noAccount}</p>
       )}
@@ -705,39 +736,62 @@ function KinDocCard(props: {
             {sending ? KIN_DOCS.sending : draft.sendTo}
           </Button>
         )}
-        <Button
-          size="xs"
-          variant="outline"
-          render={
-            <Link
-              to="/kin/$environmentId/$orgId/files"
-              params={params}
-              search={
-                draft?.long === undefined
-                  ? { doc: doc.key }
-                  : { doc: doc.key, v: draft.long.version, card: doc.widgetId }
+        {file !== null ? (
+          <>
+            <Button size="xs" variant="outline" onClick={openPinnedFile}>
+              {isPdf
+                ? gt({ context: "verb, opens a PDF file" })`Open PDF`
+                : gt({ context: "verb, opens a file" })`Open file`}
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              render={
+                <Link
+                  to="/kin/$environmentId/$orgId/files"
+                  params={params}
+                  search={{ doc: doc.key, v: doc.version }}
+                />
               }
-              onClick={(event) => {
-                // A made file (an invoice's PDF) opens over the chat; a draft's words open in Files.
-                if (draft !== null || event.metaKey || event.ctrlKey || event.shiftKey) return;
-                event.preventDefault();
-                void openKinDoc(
-                  props,
-                  KinRecordKey.make(doc.key),
-                  () =>
-                    void navigate({
-                      to: "/kin/$environmentId/$orgId/files",
-                      params,
-                      search: { doc: doc.key },
-                    }),
-                );
-              }}
-            />
-          }
-        >
-          Open
-        </Button>
-        {doc.previousVersion === null ? null : (
+            >
+              {gt({ context: "opens a document's details and version history" })`Details`}
+            </Button>
+          </>
+        ) : (
+          <Button
+            size="xs"
+            variant="outline"
+            render={
+              <Link
+                to="/kin/$environmentId/$orgId/files"
+                params={params}
+                search={
+                  draft?.long === undefined
+                    ? { doc: doc.key }
+                    : { doc: doc.key, v: draft.long.version, card: doc.widgetId }
+                }
+                onClick={(event) => {
+                  // A made file (an invoice's PDF) opens over the chat; a draft's words open in Files.
+                  if (draft !== null || event.metaKey || event.ctrlKey || event.shiftKey) return;
+                  event.preventDefault();
+                  void openKinDoc(
+                    props,
+                    KinRecordKey.make(doc.key),
+                    () =>
+                      void navigate({
+                        to: "/kin/$environmentId/$orgId/files",
+                        params,
+                        search: { doc: doc.key },
+                      }),
+                  );
+                }}
+              />
+            }
+          >
+            Open
+          </Button>
+        )}
+        {doc.previousVersion === null || file !== null ? null : (
           <Button
             size="xs"
             variant="ghost"
@@ -2409,6 +2463,117 @@ function KinMemoryChangesCard(props: {
       {changes.more === null ? null : (
         <p className="text-xs text-muted-foreground">{changes.more}</p>
       )}
+    </CardFrame>
+  );
+}
+
+type OwnerCheckAction = "keep" | "update" | "drop";
+
+function KinOwnerCheckCard(props: {
+  readonly ownerCheck: KinOwnerCheckCardView;
+  readonly environmentId: EnvironmentId;
+}) {
+  const { ownerCheck, environmentId } = props;
+  const gt = useGT();
+  const canWidgetAct = useAtomValue(kinClient.widgetAction.permissionAtom(environmentId));
+  const post = useWidgetPost(environmentId);
+  const [pending, setPending] = useState<{
+    readonly itemId: string;
+    readonly actionId: OwnerCheckAction;
+  } | null>(null);
+  const [notice, setNotice] = useState<KinCardNotice | null>(null);
+
+  const act = async (item: KinOwnerCheckItemView, actionId: OwnerCheckAction) => {
+    if (pending !== null) return;
+    setPending({ itemId: item.itemId, actionId });
+    setNotice(null);
+    const result = await post({
+      widgetId: ownerCheck.widgetId,
+      revision: ownerCheck.revision,
+      actionId,
+      value: item.itemId,
+      clientActionId: randomUUID(),
+    });
+    setPending(null);
+    if (!result.ok) setNotice(kinActionFailureNotice(result.cause));
+  };
+
+  const handledLabel = (handled: NonNullable<KinOwnerCheckItemView["handled"]>) => {
+    switch (handled) {
+      case "keep":
+        return gt({ context: "memory review status, item kept" })`Kept`;
+      case "update":
+        return gt({ context: "memory review status, item updated" })`Updated`;
+      case "drop":
+        return gt({ context: "memory review status, item dropped" })`Dropped`;
+    }
+  };
+
+  const title = gt`Memory to review`;
+  const eyebrow = gt({ context: "eyebrow on a memory review card" })`Memory`;
+
+  return (
+    <CardFrame eyebrow={eyebrow} label={title}>
+      <p className="font-medium text-foreground">{title}</p>
+      <ul className="flex flex-col divide-y divide-border/60">
+        {ownerCheck.items.map((item) => {
+          const itemPending = pending?.itemId === item.itemId ? pending.actionId : null;
+          return (
+            <li key={item.itemId} className="flex flex-col gap-1.5 py-2 first:pt-0 last:pb-0">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <p
+                    className={cn(
+                      "text-sm",
+                      item.handled !== null ? "text-muted-foreground" : "text-foreground",
+                    )}
+                  >
+                    {item.title}
+                  </p>
+                  <p className="text-xs text-muted-foreground">{item.reason}</p>
+                </div>
+                {item.handled === null ? null : (
+                  <span className="shrink-0 text-xs font-medium text-muted-foreground">
+                    {handledLabel(item.handled)}
+                  </span>
+                )}
+              </div>
+              {ownerCheck.canAct && canWidgetAct && item.handled === null ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={pending !== null}
+                    aria-busy={itemPending === "keep"}
+                    onClick={() => void act(item, "keep")}
+                  >
+                    {gt({ context: "verb, keeps a memory note" })`Keep`}
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={pending !== null}
+                    aria-busy={itemPending === "update"}
+                    onClick={() => void act(item, "update")}
+                  >
+                    {gt({ context: "verb, updates a memory note" })`Update`}
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    disabled={pending !== null}
+                    aria-busy={itemPending === "drop"}
+                    onClick={() => void act(item, "drop")}
+                  >
+                    {gt({ context: "verb, drops a memory note" })`Drop`}
+                  </Button>
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      <CardNotice notice={notice} />
     </CardFrame>
   );
 }

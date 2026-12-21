@@ -18,7 +18,7 @@ import type {
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { MailIcon, PlusIcon } from "lucide-react";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "../components/ui/button";
@@ -46,6 +46,7 @@ type Target = { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId 
  * see which address is connected, sign in again, disconnect. Nobody else's is shown here.
  */
 export function KinMyMailbox(props: Target & { readonly title?: string }) {
+  const gt = useGT();
   const m = useMessages();
   const title = props.title ?? m(COPY.title);
   const { environmentId, orgId } = props;
@@ -60,6 +61,7 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
   const canMove = useAtomValue(kinClient.mailboxMove.permissionAtom(environmentId));
   const viewer = useAtomValue(kinAccessAtom(connectionAtomRuntime, environmentId));
   const [moving, setMoving] = useState<KinOwnMailbox | null>(null);
+  const [disconnecting, setDisconnecting] = useState<KinOwnMailbox | null>(null);
   const [waiting, setWaiting] = useState<{
     host: string;
     url: string;
@@ -231,7 +233,7 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
                       size="xs"
                       variant="ghost"
                       disabled={busy}
-                      onClick={() => void disconnect(mailbox.connectionId)}
+                      onClick={() => setDisconnecting(mailbox)}
                     >
                       {m(COPY.disconnect)}
                     </Button>
@@ -254,6 +256,22 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
           if (moving !== null) void giveToCompany(moving.connectionId);
         }}
         onClose={() => setMoving(null)}
+      />
+      <KinConfirm
+        ask={
+          disconnecting === null
+            ? null
+            : {
+                title: gt`Disconnect ${{ account: disconnecting.account ?? m(COPY.title) }}?`,
+                detail: gt`Avalon Flow will stop reading and sending mail with this mailbox until you connect it again.`,
+                action: m(COPY.disconnect),
+                destructive: true,
+              }
+        }
+        onConfirm={() => {
+          if (disconnecting !== null) void disconnect(disconnecting.connectionId);
+        }}
+        onClose={() => setDisconnecting(null)}
       />
       {waiting === null ? null : (
         <div className="px-4 py-3">

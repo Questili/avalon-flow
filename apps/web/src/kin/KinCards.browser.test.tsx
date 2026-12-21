@@ -25,6 +25,7 @@ import { render } from "../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { KinAskWordsBox } from "./KinAskBlocks";
 import { KinCard } from "./KinCards";
+import { KinOpenHereProvider, type KinPreviewFile } from "./KinFilePreview";
 import { KinWaiting } from "./KinChatList";
 import { KinSystemRow } from "./KinMessageRows";
 import { KinAskDialog, KinWaitingAsk } from "./KinWaitingAsk";
@@ -1944,5 +1945,152 @@ describe("a closed follow-up card", () => {
     await expect
       .element(screen.getByText(/Only the person who set it or stopped it, or an owner/))
       .toBeVisible();
+  });
+});
+
+describe("owner_check memory review card", () => {
+  const ownerCheck = (
+    items: ReadonlyArray<{
+      readonly itemId: string;
+      readonly title: string;
+      readonly reason: "past_review" | "misleading" | "old_low_trust" | "no_evidence";
+      readonly handled?: "keep" | "update" | "drop";
+    }>,
+  ): KinWidget =>
+    ({
+      orgId: KinOrgId.make("org-1"),
+      chatId: "cos-rhea",
+      widgetId: "owner-check:1",
+      messageId: "m-oc-1",
+      widgetClass: "native",
+      type: "owner_check",
+      revision: 2,
+      state: {
+        items: items.map((item) => ({ ...item, path: `memory/${item.itemId}.md` })),
+      },
+      source: null,
+      feed: null,
+      awaiting: [],
+      pinnedAt: null,
+      closedAt: null,
+      updatedAt: "2026-11-19T10:00:00.000Z",
+    }) as never;
+
+  it("renders Memory to review items, handled statuses, and posts Keep/Update/Drop actions", async () => {
+    setup();
+    const widget = ownerCheck([
+      { itemId: "mem-1", title: "Preferred freight carrier", reason: "past_review" },
+      { itemId: "mem-3", title: "Warehouse contact", reason: "old_low_trust", handled: "keep" },
+      { itemId: "mem-4", title: "Invoice footer note", reason: "no_evidence", handled: "update" },
+      { itemId: "mem-5", title: "Retired vendor code", reason: "misleading", handled: "drop" },
+    ]);
+    await using screen = await render(view(widget));
+    await expect.element(screen.getByText("Memory to review")).toBeVisible();
+    await expect.element(screen.getByText("Preferred freight carrier")).toBeVisible();
+    await expect.element(screen.getByText("Past review date")).toBeVisible();
+    await expect.element(screen.getByText("Kept")).toBeVisible();
+    await expect.element(screen.getByText("Updated")).toBeVisible();
+    await expect.element(screen.getByText("Dropped")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Keep" }));
+    await vi.waitFor(() => expect(state.acted).toHaveLength(1));
+    expect(state.acted[0]).toMatchObject({
+      widgetId: "owner-check:1",
+      revision: 2,
+      actionId: "keep",
+      value: "mem-1",
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Update" }));
+    await vi.waitFor(() => expect(state.acted).toHaveLength(2));
+    expect(state.acted[1]).toMatchObject({ actionId: "update", value: "mem-1" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Drop" }));
+    await vi.waitFor(() => expect(state.acted).toHaveLength(3));
+    expect(state.acted[2]).toMatchObject({ actionId: "drop", value: "mem-1" });
+  });
+
+  it("hides action buttons for non-owners", async () => {
+    setup();
+    state.ownerLevel = false;
+    const widget = ownerCheck([
+      { itemId: "mem-1", title: "Preferred freight carrier", reason: "past_review" },
+    ]);
+    await using screen = await render(view(widget));
+    await expect.element(screen.getByText("Memory to review")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Keep" }).query()).toBeNull();
+    expect(screen.getByRole("button", { name: "Update" }).query()).toBeNull();
+    expect(screen.getByRole("button", { name: "Drop" }).query()).toBeNull();
+  });
+});
+
+describe("version-pinned PDF doc card", () => {
+  it("opens this card's pinned PDF directly, hides See changes, and links Details to its version", async () => {
+    setup();
+    const opened: Array<KinPreviewFile> = [];
+    const widget: KinWidget = {
+      orgId: KinOrgId.make("org-1"),
+      chatId: "cos-rhea",
+      widgetId: "doc:d-14:v1",
+      messageId: "m-doc-1",
+      widgetClass: "native",
+      type: "doc",
+      revision: 1,
+      state: {
+        recordId: "rec-d14",
+        key: "D-14",
+        title: "Invoice AM-0014",
+        version: 2,
+        change: {
+          at: "2026-11-19T09:00:00.000Z",
+          kind: "edited",
+          summary: "Draft PDF generated",
+          by: { _tag: "agent", agentId: "finance" },
+        },
+        previousVersion: 1,
+        file: {
+          attachmentId: "att-draft-v2",
+          name: "Invoice-AM-0014-v2.pdf",
+          mimeType: "application/pdf",
+          bytes: 24_576,
+          sha256: "a".repeat(64),
+          pages: 1,
+          recipe: null,
+          inputsHash: "h".repeat(64),
+          workerId: "w-1",
+          number: null,
+          draft: true,
+        },
+      },
+      source: null,
+      feed: null,
+      awaiting: [],
+      pinnedAt: null,
+      closedAt: null,
+      updatedAt: "2026-11-19T09:00:00.000Z",
+    } as never;
+
+    await using screen = await render(
+      <KinOpenHereProvider value={{ file: (file) => opened.push(file), doc: null }}>
+        {view(widget)}
+      </KinOpenHereProvider>,
+      { router: "/kin/env-1/org-1/cos-rhea" },
+    );
+
+    await expect.element(screen.getByText("PDF", { exact: true })).toBeVisible();
+    expect(screen.getByRole("link", { name: "See changes" }).query()).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Open PDF" }));
+    expect(opened).toEqual([
+      {
+        environmentId: EnvironmentId.make("env-1"),
+        attachmentId: "att-draft-v2",
+        name: "Invoice-AM-0014-v2.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 24_576,
+      },
+    ]);
+    await expect
+      .element(screen.getByRole("link", { name: "Details" }))
+      .toHaveAttribute("href", expect.stringContaining("v=2"));
   });
 });

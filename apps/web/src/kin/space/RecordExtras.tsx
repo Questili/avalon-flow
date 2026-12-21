@@ -137,7 +137,7 @@ function ActionInputs(props: {
               )}
             />
             {missing.length ? (
-              <p role="alert" className="text-sm text-destructive-foreground">
+              <p role="alert" className="text-sm text-destructive">
                 {kit.m(KIN_SPACE_COPY.fillRequired) + " " + missing.join(", ")}
               </p>
             ) : null}

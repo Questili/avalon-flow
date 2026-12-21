@@ -1,5 +1,6 @@
 import { useGT, useMessages } from "gt-react";
-import { kinDocInTrash } from "@t3tools/client-runtime/kin/kinFiles";
+import { KIN_FILES, kinDocInTrash, kinFilesOutcome } from "@t3tools/client-runtime/kin/kinFiles";
+import { KIN_UNDO_MS } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useKinFormDiscard } from "./KinFormDiscard";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -17,6 +18,7 @@ import {
   kinDocKindOf,
   kinDocUnfiled,
   kinDocCanEdit,
+  kinDocCanRestore,
   kinDocCopyText,
   kinDocDeletedLine,
   kinDocEditInput,
@@ -24,9 +26,9 @@ import {
   kinDocEditOutcome,
   type KinDocEditOpened,
   kinDocDiffSummary,
+  kinDocIsGeneratedFile,
   kinDocSameWords,
   kinDocPdfInput,
-  kinDocProjectRestorable,
   kinDocRestoreOutcome,
   kinDocVersionView,
 } from "@t3tools/client-runtime/kin/kinDocs";
@@ -36,12 +38,11 @@ import {
   type KinLinkedGroupName,
 } from "@t3tools/client-runtime/kin/kinLinked";
 import type { KinNotificationDestination } from "@t3tools/client-runtime/kin/kinNotificationDestination";
-import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { KIN_TASK_RECORD } from "@t3tools/client-runtime/kin/kinTaskRecord";
 import { KIN_DOC_CHANGES } from "@t3tools/client-runtime/kin/kinDocChanges";
 import { kinDocLookedUpTo, kinDocSinceLooked } from "@t3tools/client-runtime/kin/kinSinceLooked";
 import { kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
-import type { KinDocDetail, KinRecordKey, KinWidgetId } from "@t3tools/contracts";
+import type { KinDocDetail, KinFileId, KinRecordKey, KinWidgetId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
@@ -88,9 +89,11 @@ import { PREFERRED_HIGHLIGHTER } from "../lib/syntaxHighlighting";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
+import { KinConfirm } from "./KinConfirm";
 import { KinDocChangesView } from "./KinDocChangesView";
 import { KinDocReader } from "./KinDocReader";
 import { KinDocReadersRow } from "./KinDocReadersRow";
+import { kinDocPreviewFile, useKinOpenHere } from "./KinFilePreview";
 import { openDestination } from "./KinNotifications";
 import { useKinPageVisible } from "./KinSinceLookedLine";
 import { KinWorkNotice, KinLoadFailed } from "./KinWorkParts";
@@ -98,6 +101,7 @@ import { kinClient } from "./kinClient";
 import { kinTakeLostFocus } from "./kinFocus";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinDoc, useKinDocAsk, useKinDocHistory } from "./useKinDocs";
+import { kinFiles } from "./useKinFiles";
 import { kinHostConnected } from "./useKinHost";
 import {
   useKinPinnedDocLook,
@@ -154,9 +158,21 @@ export function KinDocPage(
     comparing === undefined ? (where.card ?? null) : null,
   );
   const doc = state._tag === "ready" ? state.value : null;
+  const isGeneratedFile = kinDocIsGeneratedFile(doc);
   const ownerLevel = useKinOwnerLevel(environmentId);
   const mayRestore = useAtomValue(kinClient.docRestore.permissionAtom(environmentId));
-  const canRestore = mayRestore && (ownerLevel || kinDocProjectRestorable(doc));
+  const canRestore = kinDocCanRestore(doc, ownerLevel, mayRestore);
+  const canTrash = useAtomValue(kinFiles.trash.permissionAtom(environmentId));
+  const searchFiles = useAtomCommand(kinFiles.search, { reportFailure: false });
+  const trashFiles = useAtomCommand(kinFiles.trash, { reportFailure: false });
+  const undoFiles = useAtomCommand(kinFiles.undo, { reportFailure: false });
+  const canDelete =
+    doc !== null &&
+    !doc.archived &&
+    doc.deletable === true &&
+    doc.character !== true &&
+    doc.whatWeSell !== true &&
+    canTrash;
   const canRender = useAtomValue(kinClient.docRender.permissionAtom(environmentId));
   const render = useAtomCommand(kinClient.docRender, { reportFailure: false });
   const canPdf = doc !== null && canRender && kinDocPdfInput(orgId, doc, "pdf") !== null;
@@ -183,6 +199,8 @@ export function KinDocPage(
   const ask = useKinDocAsk(props, doc, names.me, ownerLevel);
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   /** The version that was latest before a restore, which restoring again undoes. */
   const [undo, setUndo] = useState<number | null>(null);
@@ -229,6 +247,67 @@ export function KinDocPage(
     setUndo(undoing ? null : target.latest);
     refresh();
     onGo({ doc: key });
+  };
+
+  const runDelete = async () => {
+    if (doc === null || deleting) return;
+    if (!kinHostConnected(environmentId)) {
+      setProblem(m(KIN_FILES.changeFailed));
+      return;
+    }
+    setDeleting(true);
+    setProblem(null);
+    const queries = [
+      ...new Set(
+        [doc.latest.file?.name, doc.version.file?.name, doc.title]
+          .map((q) => q?.trim() ?? "")
+          .filter((q) => q !== ""),
+      ),
+    ];
+    let fileId: KinFileId | null = null;
+    for (const q of queries) {
+      const found = await searchFiles({
+        environmentId,
+        input: { orgId, query: q.slice(0, 200), limit: 100 },
+      });
+      if (AsyncResult.isSuccess(found)) {
+        const hit = found.value.hits.find((one) => one.item.doc?.key === doc.key);
+        if (hit !== undefined) {
+          fileId = hit.item.id;
+          break;
+        }
+      }
+    }
+    if (fileId === null) {
+      setDeleting(false);
+      setProblem(m(KIN_FILES.changeFailed));
+      return;
+    }
+    const answer = await trashFiles({ environmentId, input: { orgId, ids: [fileId] } });
+    setDeleting(false);
+    const outcome = kinFilesOutcome("trash", answer, null, m);
+    if (outcome._tag !== "done") {
+      setProblem(outcome.text);
+      return;
+    }
+    const { batchId, text } = outcome;
+    const toastId = toastManager.add({
+      type: "success",
+      title: text,
+      ...(batchId === null
+        ? {}
+        : {
+            timeout: KIN_UNDO_MS,
+            actionProps: {
+              children: m(KIN_FILES.undo),
+              onClick: () => {
+                toastManager.close(toastId);
+                void undoFiles({ environmentId, input: { orgId, batchId } });
+              },
+            },
+          }),
+    });
+    onGo(null);
   };
 
   const openLinked = (to: KinNotificationDestination) => {
@@ -299,7 +378,7 @@ export function KinDocPage(
               )}
               <WorkspaceBreadcrumbItem className="max-md:hidden">
                 <Button size="xs" variant="ghost" onClick={() => onGo({ doc: key })}>
-                  <span className="max-w-48 truncate">{doc?.title ?? key}</span>
+                  <span className="max-w-48 truncate">{doc?.title.trim() ? doc.title : key}</span>
                 </Button>
               </WorkspaceBreadcrumbItem>
               <WorkspaceBreadcrumbSeparator className="max-md:hidden" />
@@ -452,8 +531,8 @@ export function KinDocPage(
           onCopyLink={copyLink}
           onCopyText={copyText}
           onEdit={kinDocCanEdit(doc) ? (section) => setEditing(kinDocEditOpen(doc, section)) : null}
-          onSeeChanges={(to) => onGo({ doc: key, changes: { to } })}
-          sinceLooked={sinceLooked}
+          onSeeChanges={isGeneratedFile ? null : (to) => onGo({ doc: key, changes: { to } })}
+          sinceLooked={isGeneratedFile ? null : sinceLooked}
           onOpenSinceLooked={() => {
             if (sinceLooked?.opens.kind === "diff") {
               onGo({
@@ -470,10 +549,24 @@ export function KinDocPage(
               ? (version) => void run({ version, latest: doc.latest.version }, false)
               : null
           }
-          onDelete={null}
+          onDelete={canDelete && !deleting ? () => setConfirmDelete(true) : null}
           linked={<KinDocLinkedFooter doc={doc} onOpen={openLinked} />}
         />
       )}
+      <KinConfirm
+        ask={
+          confirmDelete && doc !== null
+            ? {
+                title: gt`Delete this document?`,
+                detail: gt`${{ title: doc.title }} will move to Trash. You can restore it from Files.`,
+                action: KIN_DOCS.delete,
+                destructive: true,
+              }
+            : null
+        }
+        onConfirm={() => void runDelete()}
+        onClose={() => setConfirmDelete(false)}
+      />
       {where.history === true && doc !== null ? (
         <KinDocHistory
           {...props}
@@ -741,7 +834,10 @@ function KinDocHistory(
   const { doc } = props;
   const { names } = props.directory;
   const now = new Date(useNowMinuteMs());
+  const gt = useGT();
   const m = useMessages();
+  const here = useKinOpenHere();
+  const isDocFile = kinDocIsGeneratedFile(doc);
   const latest = doc.latest.version;
   const { state, list } = useKinDocHistory(props, doc.key, doc.seq);
   return (
@@ -773,6 +869,8 @@ function KinDocHistory(
             <ol className="flex flex-col">
               {state.records.map((held) => {
                 const view = kinDocVersionView(held, latest, names, now);
+                const file = held.file;
+                const isFileVersion = file !== undefined || isDocFile;
                 return (
                   <li
                     key={view.version}
@@ -800,14 +898,35 @@ function KinDocHistory(
                       <p className="text-sm text-foreground">{view.line.summary}</p>
                     )}
                     <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={() => props.onOpen(view.version)}
-                      >
-                        Open
-                      </Button>
-                      {view.previous === null ? null : (
+                      {file !== undefined ? (
+                        <>
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() => here.file(kinDocPreviewFile(props.environmentId, file))}
+                          >
+                            {file.mimeType === "application/pdf"
+                              ? gt({ context: "verb, opens a PDF version" })`Open PDF`
+                              : gt({ context: "verb, opens a file version" })`Open file`}
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => props.onOpen(view.version)}
+                          >
+                            {gt({ context: "opens a document version's details" })`Details`}
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() => props.onOpen(view.version)}
+                        >
+                          Open
+                        </Button>
+                      )}
+                      {view.previous === null || isFileVersion ? null : (
                         <Button
                           size="xs"
                           variant="outline"
@@ -816,7 +935,7 @@ function KinDocHistory(
                           {KIN_DOCS.changes}
                         </Button>
                       )}
-                      {view.current ? null : (
+                      {view.current || isFileVersion ? null : (
                         <Button
                           size="xs"
                           variant="ghost"
@@ -825,7 +944,7 @@ function KinDocHistory(
                           {KIN_DOCS.compare}
                         </Button>
                       )}
-                      {view.current || props.onRestore === null ? null : (
+                      {view.current || isFileVersion || props.onRestore === null ? null : (
                         <Button
                           size="xs"
                           variant="ghost"

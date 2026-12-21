@@ -1210,7 +1210,12 @@ export function KinListEntry(
           {canChange && kinSuggestion(item) ? (
             <KinSuggestionKeep {...props} item={item} def={def} />
           ) : null}
-          <KinMoneyActionNotice actions={money} onOpenDoc={props.onOpenDoc} />
+          <KinMoneyActionNotice
+            actions={money}
+            environmentId={props.environmentId}
+            orgId={props.orgId}
+            onOpenDoc={props.onOpenDoc}
+          />
           {paying ? (
             <PaymentForm
               entry={entry}
@@ -1270,7 +1275,12 @@ export function KinListEntry(
               {entry.otherFiles.length === 0 ? null : (
                 <EntryFiles {...props} files={entry.otherFiles} previewKey={previewKey} />
               )}
-              <KinInvoiceDocuments invoice={invoice} onOpenDoc={props.onOpenDoc} />
+              <KinInvoiceDocuments
+                environmentId={props.environmentId}
+                orgId={props.orgId}
+                invoice={invoice}
+                onOpenDoc={props.onOpenDoc}
+              />
             </div>
           </Section>
         )}

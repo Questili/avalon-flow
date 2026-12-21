@@ -42,12 +42,33 @@ vi.mock(import("./useKinFiles"), async (importOriginal) => {
   );
   const rev = Atom.make(null);
   const none = Atom.make(() => AsyncResult.initial());
+  const allowed = Atom.make(true);
+  const { commandRun } = await import("../../test/commandRun");
   return {
     kinFiles: {
       rev: () => rev,
       list: () => listed,
       item: () => none,
       activity: () => none,
+      search: {
+        label: "test:filesSearch",
+        permissionAtom: () => allowed,
+        run: commandRun(async () => AsyncResult.success({ hits: [] })),
+      },
+      trash: {
+        label: "test:filesTrash",
+        permissionAtom: () => allowed,
+        run: commandRun(async () =>
+          AsyncResult.success({ _tag: "changed", batchId: "b-trash", items: [] }),
+        ),
+      },
+      undo: {
+        label: "test:filesUndo",
+        permissionAtom: () => allowed,
+        run: commandRun(async () =>
+          AsyncResult.success({ _tag: "changed", batchId: "b-undo", items: [] }),
+        ),
+      },
     } as never,
     useKinFilesChanges: (() => ({
       canChange: true,
