@@ -42,14 +42,24 @@ export const sensitiveDocs = Effect.fn("KinPrivateDocs.sensitive")(function* (
 });
 
 /** A reference to a now-sensitive doc as others see it: no title, no section. */
-const privateRef = (ref: KinMessageRef): KinMessageRef => ({
-  _tag: "doc",
-  key: ref.key,
-  version: ref.version,
-  section: null,
-  title: PRIVATE_DOC,
-  sectionTitle: null,
-});
+const privateRef = (ref: KinMessageRef): KinMessageRef =>
+  ref._tag === "doc"
+    ? {
+        _tag: "doc",
+        key: ref.key,
+        version: ref.version,
+        section: null,
+        title: PRIVATE_DOC,
+        sectionTitle: null,
+      }
+    : ref._tag === "record"
+      ? {
+          _tag: "record",
+          key: ref.key,
+          kind: ref.kind,
+          title: PRIVATE_DOC,
+        }
+      : ref;
 
 const cardOf = (widget: KinWidget) =>
   widget.type === KIN_DOC_CARD ? Option.getOrUndefined(decodeCard(widget.state)) : undefined;
@@ -67,7 +77,9 @@ export const docsForViewer = Effect.fn("KinPrivateDocs.forViewer")(function* (
   },
 ) {
   const keys = [
-    ...page.messages.flatMap((message) => (message.refs ?? []).map((ref) => ref.key)),
+    ...page.messages.flatMap((message) =>
+      (message.refs ?? []).flatMap((ref) => (ref._tag === "doc" ? [ref.key] : [])),
+    ),
     ...page.widgets.flatMap((widget) => {
       const card = cardOf(widget);
       return card === undefined ? [] : [card.key];
@@ -84,10 +96,12 @@ export const docsForViewer = Effect.fn("KinPrivateDocs.forViewer")(function* (
   if (hidden.size === 0) return page;
   return {
     messages: page.messages.map((message) =>
-      message.refs?.some((ref) => hidden.has(ref.key)) === true
+      message.refs?.some((ref) => ref._tag === "doc" && hidden.has(ref.key)) === true
         ? {
             ...message,
-            refs: message.refs.map((ref) => (hidden.has(ref.key) ? privateRef(ref) : ref)),
+            refs: message.refs.map((ref) =>
+              ref._tag === "doc" && hidden.has(ref.key) ? privateRef(ref) : ref,
+            ),
           }
         : message,
     ),

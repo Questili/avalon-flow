@@ -920,21 +920,70 @@ export function kinDocRef(
   };
 }
 
-/** "Launch plan › Pricing". */
-export const kinDocRefLabel = (ref: Pick<KinMessageRef, "title" | "sectionTitle">): string =>
-  ref.sectionTitle === null || ref.sectionTitle === ""
+/** A record (invoice, task, client, project, custom entry) pointed at from the composer. */
+export function kinRecordRef(record: {
+  readonly key: string;
+  readonly title: string;
+  readonly kind: "task" | "client" | "project" | "doc" | "entry";
+  readonly number?: string | null;
+}): KinMessageRef {
+  return {
+    _tag: "record",
+    key: record.key,
+    title: record.title,
+    kind: record.kind,
+    ...(record.number != null && record.number.trim() !== "" ? { number: record.number } : {}),
+  };
+}
+
+/** A Space (or one of its pages) pointed at from the composer. */
+export function kinSpaceRef(space: {
+  readonly space: string;
+  readonly page?: string | null;
+  readonly title: string;
+}): KinMessageRef {
+  return {
+    _tag: "space",
+    space: space.space,
+    ...(space.page != null && space.page.trim() !== "" ? { page: space.page } : {}),
+    title: space.title,
+  };
+}
+
+/** "Launch plan › Pricing", "QST/26-27/014", or a Space's title. */
+export const kinDocRefLabel = (
+  ref: KinMessageRef | { readonly title: string; readonly sectionTitle: string | null },
+): string => {
+  if ("_tag" in ref) {
+    if (ref._tag === "record") return ref.number ?? ref.title;
+    if (ref._tag === "space") return ref.title;
+  }
+  return ref.sectionTitle === null || ref.sectionTitle === ""
     ? ref.title
     : `${ref.title} › ${ref.sectionTitle}`;
+};
 
-export const kinDocRefInput = (ref: KinMessageRef): KinMessageRefInput => ({
-  _tag: "doc",
-  key: ref.key,
-  version: ref.version,
-  section: ref.section,
-});
+export const kinDocRefInput = (ref: KinMessageRef): KinMessageRefInput => {
+  if (ref._tag === "record") return { _tag: "record", key: ref.key };
+  if (ref._tag === "space")
+    return {
+      _tag: "space",
+      space: ref.space,
+      ...(ref.page === undefined ? {} : { page: ref.page }),
+    };
+  return {
+    _tag: "doc",
+    key: ref.key,
+    version: ref.version,
+    section: ref.section,
+  };
+};
 
 export const kinDocAskPlaceholder = (pending: KinPendingRef): string => {
-  const about = pending.ref.sectionTitle ?? pending.ref.title;
+  const about =
+    pending.ref._tag === "doc"
+      ? (pending.ref.sectionTitle ?? pending.ref.title)
+      : kinDocRefLabel(pending.ref);
   return pending.intent === "ask"
     ? `Ask about ${about}`
     : pending.intent === "suggest"
@@ -943,8 +992,9 @@ export const kinDocAskPlaceholder = (pending: KinPendingRef): string => {
 };
 
 /** The line a teammate's suggestion starts with, ready in the box for them to finish. */
-export const kinDocSuggestStarter = (ref: Pick<KinMessageRef, "title" | "sectionTitle">) =>
-  `I'd like to suggest a change to ${kinDocRefLabel(ref)}: `;
+export const kinDocSuggestStarter = (
+  ref: KinMessageRef | { readonly title: string; readonly sectionTitle: string | null },
+) => `I'd like to suggest a change to ${kinDocRefLabel(ref)}: `;
 
 /**
  * The chat to ask about a doc in: the viewer's own with the agent that keeps it, else with the

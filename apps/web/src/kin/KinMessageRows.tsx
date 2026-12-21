@@ -192,10 +192,45 @@ function KinDocRefs(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
 }) {
+  const gt = useGT();
   return (
     <div className="flex max-w-[85%] flex-wrap gap-1">
       {props.refs.map((ref) => {
         const label = kinDocRefLabel(ref);
+        const openLabel = gt`Open ${{ label }}`;
+        if (ref._tag === "space")
+          return (
+            <Link
+              key={`space:${ref.space}:${ref.page ?? ""}`}
+              to="/kin/$environmentId/$orgId/space/$space"
+              params={{ environmentId: props.environmentId, orgId: props.orgId, space: ref.space }}
+              search={ref.page === undefined ? {} : { page: ref.page }}
+              aria-label={openLabel}
+              className="min-w-0 rounded-md outline-none ring-ring hover:opacity-80 focus-visible:ring-2 focus-visible:ring-inset"
+            >
+              <KinDocRefMark label={label} />
+            </Link>
+          );
+        if (ref._tag === "record") {
+          const to =
+            ref.kind === "client"
+              ? "/kin/$environmentId/$orgId/clients"
+              : ref.kind === "doc"
+                ? "/kin/$environmentId/$orgId/files"
+                : "/kin/$environmentId/$orgId/tasks";
+          return (
+            <Link
+              key={`record:${ref.key}`}
+              to={to}
+              params={{ environmentId: props.environmentId, orgId: props.orgId }}
+              search={ref.kind === "doc" ? { doc: ref.key } : { task: ref.key }}
+              aria-label={openLabel}
+              className="min-w-0 rounded-md outline-none ring-ring hover:opacity-80 focus-visible:ring-2 focus-visible:ring-inset"
+            >
+              <KinDocRefMark label={label} />
+            </Link>
+          );
+        }
         return (
           <Link
             key={`${ref.key}:${ref.section ?? ""}`}

@@ -361,6 +361,18 @@ export class KinLeadPrompt extends Context.Service<
           ref: KinMessageRef,
           shown: boolean,
         ) {
+          if (ref._tag === "space")
+            return quote(QUOTE_LABELS.docReference, {
+              space: ref.space,
+              ...(ref.page === undefined ? {} : { page: ref.page }),
+              title: ref.title,
+            });
+          if (ref._tag === "record")
+            return quote(QUOTE_LABELS.docReference, {
+              record: ref.key,
+              kind: ref.kind,
+              title: ref.number ?? ref.title,
+            });
           const named = {
             doc: ref.key,
             title: ref.title,

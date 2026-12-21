@@ -1108,17 +1108,19 @@ const requireRecord = Effect.fnUntraced(function* <A, E, R>(
     ? record.value
     : yield* new KinChatError({ reason: "not_found", message: "Avalon Flow record not found." });
 });
+const sameRef = (a: KinMessageRefInput, b: KinMessageRefInput | undefined): boolean => {
+  if (b === undefined || a._tag !== b._tag) return false;
+  if (a._tag === "doc" && b._tag === "doc")
+    return a.key === b.key && a.version === b.version && a.section === b.section;
+  if (a._tag === "record" && b._tag === "record") return a.key === b.key;
+  if (a._tag === "space" && b._tag === "space")
+    return a.space === b.space && (a.page ?? null) === (b.page ?? null);
+  return false;
+};
 const sameRefs = (
   stored: ReadonlyArray<KinMessageRefInput>,
   asked: ReadonlyArray<KinMessageRefInput>,
-) =>
-  stored.length === asked.length &&
-  stored.every(
-    (ref, index) =>
-      ref.key === asked[index]?.key &&
-      ref.version === asked[index]?.version &&
-      ref.section === asked[index]?.section,
-  );
+) => stored.length === asked.length && stored.every((ref, index) => sameRef(ref, asked[index]));
 const refRefused = (message: string) => new KinChatError({ reason: "not_allowed", message });
 
 const make = Effect.gen(function* () {
@@ -1180,6 +1182,11 @@ const make = Effect.gen(function* () {
     const others = readers.filter((reader) => reader.personId !== author.personId);
     const resolved: Array<KinMessageRef> = [];
     for (const ref of refs) {
+      if (ref._tag !== "doc")
+        return yield* new KinChatError({
+          reason: "not_found",
+          message: "Avalon Flow record not found.",
+        });
       const [doc] = yield* sql<{
         recordId: string;
         title: string;
@@ -1220,7 +1227,7 @@ const make = Effect.gen(function* () {
         });
       resolved.push({
         ...ref,
-        title: doc.title as KinMessageRef["title"],
+        title: doc.title,
         sectionTitle: section === undefined ? null : section.title,
       });
     }
@@ -1728,7 +1735,16 @@ const make = Effect.gen(function* () {
     [
       ...existing,
       ...added.filter(
-        (ref) => !existing.some((one) => one.key === ref.key && one.version === ref.version),
+        (ref) =>
+          !existing.some((one) => {
+            if (one._tag !== ref._tag) return false;
+            if (one._tag === "doc" && ref._tag === "doc")
+              return one.key === ref.key && one.version === ref.version;
+            if (one._tag === "record" && ref._tag === "record") return one.key === ref.key;
+            if (one._tag === "space" && ref._tag === "space")
+              return one.space === ref.space && (one.page ?? null) === (ref.page ?? null);
+            return false;
+          }),
       ),
     ].slice(0, KIN_MESSAGE_REFS_CAP);
   const keepFigures = Effect.fn("KinChatRepository.keepFigures")(function* (
@@ -2946,7 +2962,7 @@ const make = Effect.gen(function* () {
                   (attachment) => !drawn.attachments.has(attachment.id),
                 );
                 const pointed = (existing.value.refs ?? []).filter(
-                  (ref) => !drawn.refs.has(`${ref.key}@${ref.version}`),
+                  (ref) => ref._tag !== "doc" || !drawn.refs.has(`${ref.key}@${ref.version}`),
                 );
                 if (
                   author._tag === "agent" &&
