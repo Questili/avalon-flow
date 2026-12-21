@@ -11,6 +11,7 @@ import type {
   KinListId,
   KinListTotals,
   KinListsResult,
+  KinMessageRef,
   KinMoney,
   KinMoneySummary,
   KinRecord,
@@ -668,7 +669,8 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     if (agent === null) return null;
     return {
       name: agent.name,
-      ask: (message: string) => openChat(environmentId, orgId, agent.ownerChatId, message),
+      ask: (message: string | KinMessageRef) =>
+        openChat(environmentId, orgId, agent.ownerChatId, message),
     };
   }
 

@@ -4,6 +4,7 @@ import {
   kinOwnerLevel,
   type EnvironmentId,
   type KinChatId,
+  type KinMessageRef,
   type KinMoneyPart,
   type KinOrgId,
 } from "@t3tools/contracts";
@@ -83,7 +84,7 @@ export type KinUseOpenChat = () => (
   environmentId: EnvironmentId,
   orgId: KinOrgId,
   chatId: KinChatId,
-  draft?: string,
+  draft?: string | KinMessageRef,
 ) => void;
 
 /** The app's `useKinMoneyLive`: `part` from Money's stream where this viewer reads it. */

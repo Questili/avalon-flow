@@ -13,7 +13,7 @@ import { useKinListViewer } from "./state/kinChatOnly";
 import { kinListEntryControls } from "@t3tools/client-runtime/kin/kinListEntryControls";
 import { kinListVoidText } from "@t3tools/client-runtime/kin/kinListColumnCopy";
 import { kinHasNotesHistory } from "@t3tools/client-runtime/kin/kinTemplates";
-import { kinAskRecordDraft } from "@t3tools/client-runtime/kin/kinAskRecord";
+import { kinAskRecordRef } from "@t3tools/client-runtime/kin/kinAskRecord";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { kinDatesMonth, kinShiftMonth } from "@t3tools/client-runtime/kin/kinDates";
 import { kinEntryFacts } from "@t3tools/client-runtime/kin/kinAttention";
@@ -1089,7 +1089,7 @@ export function KinListEntryBody(
           onPress={() => {
             navigation.goBack();
             agent.ask(
-              kinAskRecordDraft({
+              kinAskRecordRef({
                 key: item.key,
                 title: item.title,
                 number: item.fields?.number,

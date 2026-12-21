@@ -11,7 +11,7 @@ import { useKinOpensClients } from "./useKinOwnerLevel";
 import { KIN_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { kinHasNotesHistory } from "@t3tools/client-runtime/kin/kinTemplates";
-import { kinAskRecordDraft } from "@t3tools/client-runtime/kin/kinAskRecord";
+import { kinAskRecordRef } from "@t3tools/client-runtime/kin/kinAskRecord";
 import {
   KIN_FIELD_FILES_MAX,
   KIN_YES_NO,
@@ -1398,7 +1398,7 @@ export function KinListEntry(
               variant="outline"
               onClick={() =>
                 agent.ask(
-                  kinAskRecordDraft({
+                  kinAskRecordRef({
                     key: item.key,
                     title: item.title,
                     number: item.fields?.number,

@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_ASK_RECORD,
   kinAskAgents,
-  kinAskRecordDraft,
+  kinAskRecordRef,
   kinAskSpaceRef,
   type KinAskAgent,
 } from "@t3tools/client-runtime/kin/kinAskRecord";
@@ -39,7 +39,7 @@ export function useKinAskRecord(
   const gt = useGT();
   const { agents, open } = useKinAsk(
     target,
-    record === null ? null : record.task ? record : kinAskRecordDraft(record),
+    record === null ? null : record.task ? record : kinAskRecordRef(record),
   );
   const [first] = agents;
   const menu: AppBarMenuItem[] = [];
