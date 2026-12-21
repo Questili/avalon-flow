@@ -133,7 +133,7 @@ export function kinHasActiveConnection(
 ): boolean {
   const active = (row: Pick<KinConnection, "state">) => row.state === "active";
   return (
-    github?.account != null ||
+    (github?.account != null && github.account.problem === null) ||
     connections?.connections.some(active) === true ||
     connections?.mailboxes?.some(active) === true
   );

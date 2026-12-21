@@ -155,6 +155,9 @@ describe("kinOnboarding", () => {
     expect(kinHasActiveConnection(view([], ["needs_sign_in", "active"]), null)).toBe(true);
     expect(kinHasActiveConnection(null, { account })).toBe(true);
     expect(kinHasActiveConnection(view(["error"]), { account })).toBe(true);
+    expect(
+      kinHasActiveConnection(null, { account: { ...account, problem: "sign-in expired" } }),
+    ).toBe(false);
   });
 
   it("tailors teammate welcome actions to work access and hides Chief tile when unreachable", () => {
