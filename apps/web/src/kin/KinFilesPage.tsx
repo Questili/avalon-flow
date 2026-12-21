@@ -551,6 +551,10 @@ export function KinFilesPage(
             ) : null
           ) : (
             <>
+              <Button size="sm" variant="ghost" aria-label={m(KIN_FILES.trash)} onClick={openTrash}>
+                <Trash2Icon />
+                <span className="hidden @2xl:inline">{m(KIN_FILES.trash)}</span>
+              </Button>
               {canAdd ? (
                 <>
                   {emptyFolder ? null : (
@@ -846,14 +850,6 @@ export function KinFilesPage(
           </p>
         )}
         {body}
-        {trash || gone || listed === null ? null : (
-          <div className="mx-auto mt-auto flex w-full max-w-4xl px-4 pt-2 pb-3">
-            <Button size="xs" variant="ghost-muted" onClick={openTrash}>
-              <Trash2Icon />
-              {m(KIN_FILES.trash)}
-            </Button>
-          </div>
-        )}
         {over ? (
           <p className="pointer-events-none sticky bottom-4 mx-auto mt-auto rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground shadow-sm">
             {m(KIN_FILES.dropHere)}

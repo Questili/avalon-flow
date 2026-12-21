@@ -665,14 +665,16 @@ describe("The Deals switch", () => {
     await expect.element(page.getByRole("button", { name: "Projects", exact: true })).toBeVisible();
     expect(page.getByRole("button", { name: "Deals", exact: true }).elements()).toHaveLength(0);
     await expect.element(page.getByText("Every client")).toBeVisible();
-    const toggle = page.getByRole("switch", { name: "Deals", exact: true });
+    const toggle = page.getByRole("switch", { name: "Prospects", exact: true });
     await expect.element(toggle).toBeChecked();
 
     await userEvent.click(toggle);
     await expect.element(toggle).not.toBeChecked();
     await expect
       .element(
-        page.getByText("Deals is off, so these settings aren't used until you turn it back on."),
+        page.getByText(
+          "Prospects is off, so these settings aren't used until you turn it back on.",
+        ),
       )
       .toBeVisible();
     // The stages stay there to change while off.
@@ -710,7 +712,7 @@ describe("The Deals switch", () => {
         <KinSectionsSettings {...target} />
       </AppAtomRegistryProvider>,
     );
-    const toggle = page.getByRole("switch", { name: "Deals", exact: true });
+    const toggle = page.getByRole("switch", { name: "Prospects", exact: true });
     await userEvent.click(toggle);
     await expect
       .element(page.getByText("This changed while you were looking at it.", { exact: false }))
@@ -776,7 +778,7 @@ describe("Settings › Spaces", () => {
       };
     };
     await using _screen = await render(sections());
-    await userEvent.click(page.getByRole("switch", { name: "Deals", exact: true }));
+    await userEvent.click(page.getByRole("switch", { name: "Prospects", exact: true }));
     await expect
       .element(
         page.getByText(
@@ -785,7 +787,9 @@ describe("Settings › Spaces", () => {
         ),
       )
       .toBeVisible();
-    await expect.element(page.getByRole("switch", { name: "Deals", exact: true })).toBeChecked();
+    await expect
+      .element(page.getByRole("switch", { name: "Prospects", exact: true }))
+      .toBeChecked();
     await expect
       .element(page.getByRole("switch", { name: "Money", exact: true }))
       .not.toBeChecked();
@@ -804,11 +808,11 @@ describe("Settings › Spaces", () => {
     await expect.element(page.getByRole("switch", { name: "Clients", exact: true })).toBeVisible();
   });
 
-  it("opens Deals & pipeline stages from Spaces and omits the legacy list-section control", async () => {
+  it("opens Pipeline stages from Spaces and omits the legacy list-section control", async () => {
     setup({});
     await using screen = await render(sections(), { router: "/kin?settings=sections" });
     expect(page.getByText("Show a list as a section").query()).toBeNull();
-    await userEvent.click(page.getByRole("button", { name: "Open deals & pipeline stages" }));
+    await userEvent.click(page.getByRole("button", { name: "Open pipeline stages" }));
     await vi.waitFor(() => expect(screen.router!.state.location.searchStr).toBe("?settings=deals"));
   });
 

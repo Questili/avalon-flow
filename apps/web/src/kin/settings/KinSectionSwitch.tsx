@@ -1,4 +1,4 @@
-import { useGT, useMessages } from "gt-react";
+import { useMessages } from "gt-react";
 import {
   KIN_SECTION_SWITCHES,
   KIN_SECTIONS_PAGE,
@@ -217,12 +217,12 @@ function KinSectionRenameDialog(props: {
 }
 
 /**
- * Settings › Spaces: each space the company can switch, with Clients' own name and Deals'
+ * Settings › Spaces: each space the company can switch, with Clients' own name and Prospects'
  * pipeline stages. The owner level only. The phone’s bottom bar is configured separately from
  * space access.
  */
 export function KinSectionsSettings(props: KinWorkTarget) {
-  const gt = useGT();
+  const m = useMessages();
   const router = useRouter();
   const may = useKinSectionCanSet(props.environmentId);
   const held = useHeldShell(props);
@@ -246,9 +246,9 @@ export function KinSectionsSettings(props: KinWorkTarget) {
           {id === "clients" ? <KinSectionRenameRow held={held} shell={shell} /> : null}
           {id === "deals" ? (
             <KinSettingsRow
-              title={gt`Deals & pipeline stages`}
-              detail={gt`Stages and quiet-deal reminders`}
-              openLabel={gt`Open deals & pipeline stages`}
+              title={m(KIN_SECTIONS_PAGE.pipelineStages.title)}
+              detail={m(KIN_SECTIONS_PAGE.pipelineStages.detail)}
+              openLabel={m(KIN_SECTIONS_PAGE.pipelineStages.openLabel)}
               onOpen={() => openKinSettings(router.history, "deals")}
             />
           ) : null}

@@ -295,7 +295,7 @@ function KinDeviceRows(
         !props.readOnly && device.current !== true && kinDeviceRemovable(device) ? (
           <button
             type="button"
-            className="inline-flex size-6 items-center justify-center rounded-full bg-destructive text-destructive-foreground transition-colors hover:bg-destructive/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="inline-flex size-6 items-center justify-center rounded-full bg-destructive-fill text-white transition-colors hover:bg-destructive-fill/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             aria-label={`${KIN_DEVICES_COPY.remove} ${kinDeviceLabel(device)}`}
             onClick={() => removal.ask(device)}
           >

@@ -1,7 +1,6 @@
 import { kinHostSignedOut, type KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { kinPrimarySpace } from "@t3tools/client-runtime/kin/kinNavigation";
 import type { KinDockTab } from "@t3tools/client-runtime/kin/kinJoin";
-import { kinListOfSection } from "@t3tools/client-runtime/kin/kinShell";
 import { type EnvironmentId, KinSpaceId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
@@ -23,6 +22,17 @@ export function kinMountedTabs<Id extends string>(
     : next;
 }
 
+type KinHomeTabBody =
+  | { readonly _tag: "accessEnded" }
+  | { readonly _tag: "chats" }
+  | { readonly _tag: "space"; readonly space: string }
+  | {
+      readonly _tag: "place";
+      readonly place: "tasks" | "money" | "clients" | "files";
+      readonly searchDeals: boolean;
+    }
+  | { readonly _tag: "list"; readonly list: string };
+
 /**
  * What a dock tab draws. Once the host has ended this person's access, every tab says so and
  * none draws the company's tasks, money or files from what the phone held.
@@ -32,7 +42,7 @@ export function kinHomeTabBody(input: {
   readonly space?: boolean;
   readonly accessEnded: boolean;
   readonly work: boolean;
-}) {
+}): KinHomeTabBody {
   const { tab } = input;
   if (input.accessEnded) return { _tag: "accessEnded" } as const;
   if (!input.work) return { _tag: "chats" } as const;
@@ -44,8 +54,6 @@ export function kinHomeTabBody(input: {
     return input.space
       ? ({ _tag: "space", space: "prospects" } as const)
       : ({ _tag: "place", place: "clients", searchDeals: true } as const);
-  const list = kinListOfSection(tab);
-  if (list !== null) return { _tag: "list", list } as const;
   if (tab.startsWith("space:")) {
     const space = tab.slice("space:".length);
     if (isSpace(space)) return { _tag: "space", space } as const;

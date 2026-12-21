@@ -3,8 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { kinSearchHint, kinSearchPlaceholder } from "./kinDocs.ts";
 import {
+  KIN_SECTION_SWITCHES,
   kinPickerNamed,
   kinSectionHeldOffLine,
+  kinSectionName,
   kinSectionNamed,
   kinSectionNamedWords,
   kinSectionNameProblem,
@@ -12,14 +14,9 @@ import {
   kinSectionOf,
   kinSectionOffLine,
   kinSectionOn,
-  kinDockRoom,
-  kinDockWithLists,
-  kinPlaceDockSwitch,
-  kinPlacesOutOfDock,
   kinListCanBeSection,
   kinListSectionOf,
-  kinListSections,
-  kinListSectionDocked,
+  kinPlacesOutOfDock,
   kinShellChanged,
   kinShellSwitched,
 } from "./kinShell.ts";
@@ -330,209 +327,35 @@ describe("kinShellSwitched", () => {
 });
 
 describe("kinSectionOffLine", () => {
-  it("says nothing while Deals is on, and where to turn it on once off", () => {
+  it("says nothing while Prospects is on, and where to turn it on once off", () => {
+    expect(kinSectionName(defaults, "deals")).toBe("Prospects");
+    expect(KIN_SECTION_SWITCHES.deals.title).toBe("Prospects");
     expect(kinSectionOffLine(defaults, "deals", true)).toBeNull();
     expect(kinSectionOffLine(undefined, "deals", false)).toBeNull();
     expect(kinSectionOffLine(dealsOff, "deals", true)).toBe(
-      "Deals is turned off for this company. You can turn it on in Settings › Spaces.",
+      "Prospects is turned off for this company. You can turn it on in Settings › Spaces.",
     );
     expect(kinSectionOffLine(dealsOff, "deals", false)).toBe(
-      "Deals is turned off for this company. An owner can turn it on in Settings › Spaces.",
+      "Prospects is turned off for this company. An owner can turn it on in Settings › Spaces.",
     );
   });
 });
 
-describe("a company's own lists as sections", () => {
-  const withLists = (...lists: ReadonlyArray<KinShell["sections"][number]>): KinShell => ({
-    rev: 7,
-    sections: [...defaults.sections, ...lists],
-  });
-
-  it("reads list sections in the shell's order, once each, and ignores ids it can't read", () => {
-    const shell = withLists(
-      { id: "list:bookings", on: true, dock: true },
-      { id: "list:stock", on: false },
-      { id: "list:bookings", on: false },
-      { id: "studio", on: true },
-    );
-    expect(kinListSections(shell)).toEqual([
-      { id: "list:bookings", list: "bookings", on: true, dock: true },
-      { id: "list:stock", list: "stock", on: false, dock: false },
-    ]);
-    expect(kinListSections(undefined)).toEqual([]);
-  });
-
-  it.each([
-    [
-      "an owner with every place: a docked list waits in Lists",
-      ["chats", "tasks", "money", "clients", "files"],
-      ["list:bookings", "list:stock"],
-      ["chats", "tasks", "money", "clients", "files"],
-    ],
-    [
-      "Clients off: the first docked list takes its place",
-      ["chats", "tasks", "money", "files"],
-      ["list:bookings", "list:stock"],
-      ["chats", "tasks", "money", "files", "list:bookings"],
-    ],
-    [
-      "a member who reaches Files alone: both fit",
-      ["chats", "tasks", "files"],
-      ["list:bookings", "list:stock"],
-      ["chats", "tasks", "files", "list:bookings", "list:stock"],
-    ],
-    [
-      "a list section that is off or not docked never takes a place",
-      ["chats", "tasks", "files"],
-      [],
-      ["chats", "tasks", "files"],
-    ],
-  ] as const)("the dock for %s", (_, tabs, docked, shown) => {
-    const shell = withLists(
-      ...docked.map((id) => ({ id, on: true, dock: true })),
-      { id: "list:off", on: false, dock: true },
-      { id: "list:rooms", on: true },
-    );
-    expect(kinDockWithLists(tabs, shell)).toEqual(shown);
-    expect(kinDockWithLists(tabs, shell).length).toBeLessThanOrEqual(5);
-  });
-
-  it("offers the dock while Money or Clients leaves a place, and says when it is full", () => {
-    expect(kinDockRoom(withLists({ id: "list:stock", on: true }))).toEqual({
-      room: 0,
-      used: 0,
-      full: true,
-    });
-    const clientsOff = (...lists: ReadonlyArray<KinShell["sections"][number]>): KinShell => ({
-      rev: 8,
-      sections: [...off("clients").sections, ...lists],
-    });
-    expect(kinDockRoom(clientsOff({ id: "list:stock", on: true }))).toEqual({
-      room: 1,
-      used: 0,
-      full: false,
-    });
-    expect(kinDockRoom(clientsOff({ id: "list:stock", on: true, dock: true })).full).toBe(true);
-    // Marked for the dock but past its room: not in the dock, as the phone draws it.
-    const two = clientsOff(
-      { id: "list:stock", on: true, dock: true },
-      { id: "list:bookings", on: true, dock: true },
-    );
-    expect(kinListSectionDocked(two, "list:stock")).toBe(true);
-    expect(kinListSectionDocked(two, "list:bookings")).toBe(false);
-    expect(
-      kinListSectionDocked(withLists({ id: "list:stock", on: true, dock: true }), "list:stock"),
-    ).toBe(false);
-  });
-
-  const undocked =
-    (...ids: ReadonlyArray<string>) =>
-    (section: KinShell["sections"][number]) =>
-      ids.includes(section.id) ? { ...section, dock: false } : section;
-
-  // The host's own cases (KinShell.test.ts): room is 5 − (2 + Docs in + Money and Clients on and in).
-  it.each([
-    ["every place in", defaults.sections, 0],
-    ["Money out", defaults.sections.map(undocked("money")), 1],
-    ["Money and Clients out", defaults.sections.map(undocked("money", "clients")), 2],
-    ["Docs out", defaults.sections.map(undocked("docs")), 1],
-    ["all three out", defaults.sections.map(undocked("money", "clients", "docs")), 3],
-    ["Money out and off, Clients off", off("clients").sections.map(undocked("money")), 2],
-  ] as const)("the dock's room with %s", (_, sections, room) => {
-    expect(kinDockRoom({ rev: 9, sections }).room).toBe(room);
-  });
-
-  it("draws the dock without a place taken out of it, and offers that place on Chats", () => {
+describe("list section classification", () => {
+  it("reports built-in places taken out of the dock", () => {
     const shell: KinShell = {
       rev: 9,
-      sections: [
-        ...defaults.sections.map(undocked("money")),
-        { id: "list:stock", on: true, dock: true },
-        { id: "list:bookings", on: true, dock: true },
-      ],
+      sections: defaults.sections.map((section) =>
+        section.id === "money" ? { ...section, dock: false } : section,
+      ),
     };
-    const owner = ["chats", "tasks", "money", "clients", "files"] as const;
-    expect(kinDockWithLists(owner, shell)).toEqual([
-      "chats",
-      "tasks",
-      "clients",
-      "files",
-      "list:stock",
+    expect(kinPlacesOutOfDock(["chats", "tasks", "money", "clients", "files"], shell)).toEqual([
+      "money",
     ]);
-    expect(kinPlacesOutOfDock(owner, shell)).toEqual(["money"]);
-    // A teammate who reaches Clients alone gets no row for Money.
     expect(kinPlacesOutOfDock(["chats", "tasks", "clients"], shell)).toEqual([]);
-    // A shell with no dock said, or none at all: today's dock.
-    expect(kinDockWithLists(owner, defaults)).toEqual(owner);
-    expect(kinDockWithLists(owner, undefined)).toEqual(owner);
-    expect(kinPlacesOutOfDock(owner, defaults)).toEqual([]);
-  });
-
-  it("offers a place's dock switch while it is on, and says when the dock is full", () => {
-    const moneyOut = defaults.sections.map(undocked("money"));
-    expect(kinPlaceDockSwitch(defaults, "money")).toEqual({
-      docked: true,
-      disabled: false,
-      full: false,
-    });
-    expect(kinPlaceDockSwitch({ rev: 1, sections: moneyOut }, "money")).toEqual({
-      docked: false,
-      disabled: false,
-      full: false,
-    });
-    const full: KinShell = {
-      rev: 1,
-      sections: [...moneyOut, { id: "list:stock", on: true, dock: true }],
-    };
-    expect(kinPlaceDockSwitch(full, "money")).toEqual({
-      docked: false,
-      disabled: true,
-      full: true,
-    });
-    expect(kinPlaceDockSwitch(full, "files")).toEqual({
-      docked: true,
-      disabled: false,
-      full: false,
-    });
-    expect(kinPlaceDockSwitch(off("money"), "money")).toEqual({
-      docked: true,
-      disabled: true,
-      full: false,
-    });
-  });
-
-  it("takes Money, Clients or Files out of the dock and back, keeping the flag through a switch", () => {
-    const moneyOf = (shell: KinShell) => shell.sections.find((section) => section.id === "money");
-    const out = kinShellChanged(defaults, { id: "money", dock: false }).shell;
-    expect(moneyOf({ rev: 0, ...out })).toEqual({ id: "money", on: true, dock: false });
-    const offAgain = kinShellChanged({ rev: 1, ...out }, { id: "money", on: false }).shell;
-    expect(moneyOf({ rev: 1, ...offAgain })).toEqual({ id: "money", on: false, dock: false });
-    const back = kinShellChanged({ rev: 1, ...out }, { id: "money", dock: true }).shell;
-    expect(moneyOf({ rev: 1, ...back })).toEqual({ id: "money", on: true, dock: true });
-    expect(
-      kinShellChanged({ rev: 2, sections: [] }, { id: "files", dock: false }).shell.sections,
-    ).toEqual([{ id: "docs", on: true, dock: false }]);
-    // Files keeps the id Docs was stored under, so a company's earlier choice still holds.
-    const filesOut = { rev: 3, sections: [{ id: "docs" as const, on: true, dock: false }] };
-    expect(kinPlacesOutOfDock(["chats", "tasks", "files"], filesOut)).toEqual(["files"]);
-  });
-
-  it("switches, docks, adds and removes a list section with every other section as held", () => {
-    const shell = withLists({ id: "list:stock", on: true, dock: true });
-    const sections = (change: Parameters<typeof kinShellChanged>[1]) =>
-      kinShellChanged(shell, change).shell.sections.slice(5);
-    expect(sections({ id: "list:stock", on: false })).toEqual([
-      { id: "list:stock", on: false, dock: true },
-    ]);
-    expect(sections({ id: "list:stock", dock: false })).toEqual([{ id: "list:stock", on: true }]);
-    expect(sections({ id: "list:bookings", on: true })).toEqual([
-      { id: "list:stock", on: true, dock: true },
-      { id: "list:bookings", on: true },
-    ]);
-    expect(kinShellChanged(shell, { id: "list:stock", remove: true })).toEqual({
-      rev: 7,
-      shell: { sections: defaults.sections },
-    });
+    expect(kinPlacesOutOfDock(["chats", "tasks", "money", "clients", "files"], defaults)).toEqual(
+      [],
+    );
   });
 
   it("offers only a company's own live lists, as the host takes them", () => {

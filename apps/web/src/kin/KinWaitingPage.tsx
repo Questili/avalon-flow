@@ -96,19 +96,18 @@ const KinWaitingAsk = kinLazy(() =>
   }),
 );
 
-/** Dedicated full-page Waiting on you view: every item awaiting the viewer, plus Waiting on others. */
-export function KinWaitingPage(props: KinWorkTarget) {
-  const { environmentId, orgId } = props;
-  const gt = useGT();
-  const m = useMessages();
+function useKinWaitingView(
+  props: KinWorkTarget,
+  doneRef: React.RefObject<HTMLParagraphElement | null>,
+  sectionRef: React.RefObject<HTMLDivElement | null>,
+) {
+  const { orgId } = props;
   const held = useKinInbox();
   const { host, retry, reread } = held;
   const state = useKinInboxShown(held.state, props);
   const signedOut = useKinSignedOutHost(host);
   const nowMs = useNowMinuteMs();
   const [inPlace, setInPlace] = useState<KinWaitingItem | null>(null);
-  const doneRef = useRef<HTMLParagraphElement>(null);
-  const sectionRef = useRef<HTMLDivElement>(null);
   const dismissAll = useKinWaitingDismissAll(props, doneRef, sectionRef);
 
   const ready = state._tag === "ready" ? state : null;
@@ -141,229 +140,302 @@ export function KinWaitingPage(props: KinWorkTarget) {
   const anyStalled = orderedWaitsFor.some(isGroupStalled);
   const totalWaitsFor = orderedWaitsFor.reduce((sum, group) => sum + group.items.length, 0);
 
+  return {
+    state,
+    retry,
+    reread,
+    signedOut,
+    nowMs,
+    inPlace,
+    setInPlace,
+    dismissAll,
+    directory,
+    viewerPersonId,
+    waiting,
+    orderedWaitsFor,
+    chats,
+    banner,
+    questions,
+    offerDismiss,
+    heading,
+    anyStalled,
+    totalWaitsFor,
+  };
+}
+
+function KinWaitingDismissMenu(props: {
+  readonly onAsk: (event: React.MouseEvent<HTMLElement>) => void;
+}) {
+  const gt = useGT();
   return (
-    <div className={cn("flex min-h-0 flex-1 flex-col", SPACE_CANVAS)} style={SPACE_VARS}>
-      <WorkspacePageHeader electron={hasDesktopWindowChrome} className="border-b border-border/70">
-        <WorkspaceBreadcrumb ariaLabel={KIN_WAITING_TITLE}>
-          <WorkspaceBreadcrumbItem current>
-            <h1 className="truncate">{heading}</h1>
-          </WorkspaceBreadcrumbItem>
-        </WorkspaceBreadcrumb>
-        {offerDismiss ? (
-          <div className="ms-auto flex shrink-0 items-center gap-1">
-            <Menu>
-              <MenuTrigger
-                render={<Button size="icon-sm" variant="ghost" aria-label={gt`Waiting actions`} />}
-              >
-                <EllipsisIcon />
-              </MenuTrigger>
-              <MenuPopup align="end">
-                <MenuItem onClick={dismissAll.ask}>{gt`Dismiss all`}</MenuItem>
-              </MenuPopup>
-            </Menu>
-          </div>
-        ) : null}
-      </WorkspacePageHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both">
-        <div
-          ref={sectionRef}
-          tabIndex={-1}
-          className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 outline-none sm:px-6"
-        >
-          {signedOut !== null ? (
-            <KinLazy fallback={<KinLoadingLine />}>
-              <KinSignedOutHost host={signedOut} />
-            </KinLazy>
-          ) : state._tag === "loading" ? (
-            <div role="status" aria-label={gt`Loading waiting items`}>
-              <SpaceRowSkeletons rows={3} />
-            </div>
-          ) : state._tag === "error" ? (
-            <div className="flex flex-col items-start gap-3">
-              <Alert variant="error">
-                <AlertDescription>{state.message}</AlertDescription>
-              </Alert>
-              <Button size="sm" variant="outline" onClick={retry}>
-                {m(KIN_RETRY)}
-              </Button>
-            </div>
-          ) : state._tag === "noHost" ? (
-            <KinLazy fallback={<KinLoadingLine />}>
-              <KinConnectServer />
-            </KinLazy>
-          ) : state._tag !== "ready" ? (
-            (() => {
-              const copy =
-                state._tag === "offline"
-                  ? { title: m(OFFLINE_COPY.title), detail: m(OFFLINE_COPY.detail) }
-                  : kinDeadEndCopy(state._tag, m);
-              return (
-                <Empty size="compact">
-                  <EmptyHeader>
-                    <EmptyTitle>{copy.title}</EmptyTitle>
-                    <EmptyDescription>{copy.detail}</EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              );
-            })()
-          ) : (
-            <>
-              {state.offline ? (
-                <p role="status" className="text-xs text-muted-foreground">
-                  {gt`Offline. Showing the last update.`}
-                </p>
-              ) : (
-                <KinStandInLine className="text-xs text-muted-foreground" />
-              )}
-              <p
-                ref={doneRef}
-                role="status"
-                tabIndex={-1}
-                className="text-xs text-muted-foreground outline-none empty:hidden"
-              >
-                {dismissAll.done}
-              </p>
-              {waiting.length === 0 && orderedWaitsFor.length === 0 ? (
-                <Empty size="compact">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <CircleCheckIcon />
-                    </EmptyMedia>
-                    <EmptyTitle>{gt`All caught up`}</EmptyTitle>
-                    <EmptyDescription>{gt`Nothing is waiting on you right now.`}</EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              ) : (
-                <>
-                  {banner !== null && banner.summary !== "" ? (
-                    <p className="text-sm text-muted-foreground">{banner.summary}</p>
-                  ) : null}
-                  {waiting.length > 0 ? (
-                    <ul className="flex flex-col gap-3">
-                      {waiting.map((item) => {
-                        const row = kinWaitingRowView(item, chats, directory.agentNames);
-                        const hasWaitingAsk =
-                          row.asking === null && item.ask !== undefined && item.widgetId !== null;
-                        const body = (
-                          <div className="flex min-w-0 flex-1 flex-col gap-1">
-                            <span className="text-sm font-medium text-foreground">
-                              {row.label} · {row.chatTitle}
-                            </span>
-                            {row.text === null && !row.opensChat ? null : (
-                              <span className="line-clamp-3 text-sm text-muted-foreground">
-                                {row.text ?? KIN_CHAT_COPY.openChatWith(row.chatTitle)}
-                              </span>
-                            )}
-                            {row.excerpt === null ? null : (
-                              <span className="line-clamp-4 whitespace-pre-line text-sm text-foreground">
-                                {row.excerpt}
-                              </span>
-                            )}
-                            {row.asking === null ? null : (
-                              <span className="text-xs text-muted-foreground">{row.asking}</span>
-                            )}
-                          </div>
-                        );
-                        return (
-                          <li
-                            key={item.waitingId}
-                            className={cn("overflow-hidden rounded-xl", SPACE_RAISED)}
-                          >
-                            {row.opensChat ? (
-                              <Link
-                                to="/kin/$environmentId/$orgId/$chatId"
-                                params={{
-                                  environmentId,
-                                  orgId: item.orgId,
-                                  chatId: item.chatId,
-                                }}
-                                search={item.messageId === null ? {} : { message: item.messageId }}
-                                className={cn(
-                                  "flex items-start gap-3 px-4 py-3.5",
-                                  SPACE_ROW_STATES,
-                                )}
-                              >
-                                {body}
-                                <ChevronRightIcon
-                                  aria-hidden
-                                  className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                                />
-                              </Link>
-                            ) : item.askId === undefined ? (
-                              <div className="flex items-start gap-3 px-4 py-3.5">{body}</div>
-                            ) : (
-                              <button
-                                type="button"
-                                aria-haspopup="dialog"
-                                onClick={() => setInPlace(item)}
-                                className={cn(
-                                  "flex w-full items-start gap-3 px-4 py-3.5 text-start",
-                                  SPACE_ROW_STATES,
-                                )}
-                              >
-                                {body}
-                                <ChevronRightIcon
-                                  aria-hidden
-                                  className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                                />
-                              </button>
-                            )}
-                            {hasWaitingAsk ? (
-                              <div className={cn("border-t px-2 pt-2.5", SPACE_HAIRLINE)}>
-                                <KinLazy fallback={<KinLoadingLine />}>
-                                  <KinWaitingAsk
-                                    nowMs={nowMs}
-                                    item={item}
-                                    viewerPersonId={viewerPersonId}
-                                    environmentId={environmentId}
-                                    chats={chats}
-                                    onReread={reread}
-                                  />
-                                </KinLazy>
-                              </div>
-                            ) : null}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : null}
-                  {orderedWaitsFor.length > 0 ? (
-                    <section className="flex flex-col gap-2">
-                      <SpaceHeading
-                        className="px-1"
-                        title={KIN_THREAD_GROUP_COPY.waitingOnOthers}
-                        count={totalWaitsFor}
-                        aside={
-                          anyStalled ? (
-                            <Badge size="sm" variant="warning">
-                              {KIN_THREAD_GROUP_COPY.stalled}
-                            </Badge>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                              <span
-                                aria-hidden
-                                className="size-1.5 rounded-full bg-muted-foreground/60"
-                              />
-                              {KIN_THREAD_GROUP_COPY.covered}
-                            </span>
-                          )
-                        }
-                      />
-                      <div className={cn("rounded-xl p-1", SPACE_RAISED)}>
-                        <KinWaitsForFolds
-                          groups={orderedWaitsFor}
-                          chats={chats}
-                          directory={directory}
-                        />
-                      </div>
-                    </section>
-                  ) : null}
-                </>
-              )}
-            </>
-          )}
+    <Menu>
+      <MenuTrigger
+        render={<Button size="icon-sm" variant="ghost" aria-label={gt`Waiting actions`} />}
+      >
+        <EllipsisIcon />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        <MenuItem onClick={props.onAsk}>{gt`Dismiss all`}</MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function KinWaitingContent(props: {
+  readonly environmentId: KinWorkTarget["environmentId"];
+  readonly view: ReturnType<typeof useKinWaitingView>;
+  readonly doneRef: React.RefObject<HTMLParagraphElement | null>;
+  readonly showHeading?: boolean;
+  readonly emptyDescription: string;
+  readonly below?: React.ReactNode;
+  readonly hasBelowItems?: boolean;
+}) {
+  const { environmentId, view, doneRef } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const {
+    state,
+    retry,
+    reread,
+    signedOut,
+    nowMs,
+    setInPlace,
+    dismissAll,
+    directory,
+    viewerPersonId,
+    waiting,
+    orderedWaitsFor,
+    chats,
+    banner,
+    offerDismiss,
+    anyStalled,
+    totalWaitsFor,
+  } = view;
+  const hasBelow = props.hasBelowItems === true;
+  const empty = waiting.length === 0 && orderedWaitsFor.length === 0;
+
+  if (signedOut !== null) {
+    return (
+      <KinLazy fallback={<KinLoadingLine />}>
+        <KinSignedOutHost host={signedOut} />
+      </KinLazy>
+    );
+  }
+  if (state._tag === "loading") {
+    return (
+      <>
+        <div role="status" aria-label={gt`Loading waiting items`}>
+          <SpaceRowSkeletons rows={3} />
         </div>
-      </div>
+        {hasBelow ? props.below : null}
+      </>
+    );
+  }
+  if (state._tag === "error") {
+    return (
+      <>
+        <div className="flex flex-col items-start gap-3">
+          <Alert variant="error">
+            <AlertDescription>{state.message}</AlertDescription>
+          </Alert>
+          <Button size="sm" variant="outline" onClick={retry}>
+            {m(KIN_RETRY)}
+          </Button>
+        </div>
+        {hasBelow ? props.below : null}
+      </>
+    );
+  }
+  if (state._tag === "noHost") {
+    return (
+      <KinLazy fallback={<KinLoadingLine />}>
+        <KinConnectServer />
+      </KinLazy>
+    );
+  }
+  if (state._tag !== "ready") {
+    const copy =
+      state._tag === "offline"
+        ? { title: m(OFFLINE_COPY.title), detail: m(OFFLINE_COPY.detail) }
+        : kinDeadEndCopy(state._tag, m);
+    return (
+      <>
+        <Empty size="compact">
+          <EmptyHeader>
+            <EmptyTitle>{copy.title}</EmptyTitle>
+            <EmptyDescription>{copy.detail}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+        {hasBelow ? props.below : null}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {state.offline ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          {gt`Offline. Showing the last update.`}
+        </p>
+      ) : (
+        <KinStandInLine className="text-xs text-muted-foreground" />
+      )}
+      <p
+        ref={doneRef}
+        role="status"
+        tabIndex={-1}
+        className="text-xs text-muted-foreground outline-none empty:hidden"
+      >
+        {dismissAll.done}
+      </p>
+      {empty && !hasBelow ? (
+        <Empty size="compact">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <CircleCheckIcon />
+            </EmptyMedia>
+            <EmptyTitle>{gt`All caught up`}</EmptyTitle>
+            <EmptyDescription>{props.emptyDescription}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <>
+          {!empty && props.showHeading === true && waiting.length > 0 ? (
+            <SpaceHeading
+              className="px-1"
+              title={KIN_WAITING_TITLE}
+              count={waiting.length}
+              aside={offerDismiss ? <KinWaitingDismissMenu onAsk={dismissAll.ask} /> : undefined}
+            />
+          ) : null}
+          {banner !== null && banner.summary !== "" ? (
+            <p className="text-sm text-muted-foreground">{banner.summary}</p>
+          ) : null}
+          {waiting.length > 0 ? (
+            <ul className="flex flex-col gap-3">
+              {waiting.map((item) => {
+                const row = kinWaitingRowView(item, chats, directory.agentNames);
+                const hasWaitingAsk =
+                  row.asking === null && item.ask !== undefined && item.widgetId !== null;
+                const body = (
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <span className="text-sm font-medium text-foreground">
+                      {row.label} · {row.chatTitle}
+                    </span>
+                    {row.text === null && !row.opensChat ? null : (
+                      <span className="line-clamp-3 text-sm text-muted-foreground">
+                        {row.text ?? KIN_CHAT_COPY.openChatWith(row.chatTitle)}
+                      </span>
+                    )}
+                    {row.excerpt === null ? null : (
+                      <span className="line-clamp-4 whitespace-pre-line text-sm text-foreground">
+                        {row.excerpt}
+                      </span>
+                    )}
+                    {row.asking === null ? null : (
+                      <span className="text-xs text-muted-foreground">{row.asking}</span>
+                    )}
+                  </div>
+                );
+                return (
+                  <li
+                    key={item.waitingId}
+                    className={cn("overflow-hidden rounded-xl", SPACE_RAISED)}
+                  >
+                    {row.opensChat ? (
+                      <Link
+                        to="/kin/$environmentId/$orgId/$chatId"
+                        params={{
+                          environmentId,
+                          orgId: item.orgId,
+                          chatId: item.chatId,
+                        }}
+                        search={item.messageId === null ? {} : { message: item.messageId }}
+                        className={cn("flex items-start gap-3 px-4 py-3.5", SPACE_ROW_STATES)}
+                      >
+                        {body}
+                        <ChevronRightIcon
+                          aria-hidden
+                          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                        />
+                      </Link>
+                    ) : item.askId === undefined ? (
+                      <div className="flex items-start gap-3 px-4 py-3.5">{body}</div>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        onClick={() => setInPlace(item)}
+                        className={cn(
+                          "flex w-full items-start gap-3 px-4 py-3.5 text-start",
+                          SPACE_ROW_STATES,
+                        )}
+                      >
+                        {body}
+                        <ChevronRightIcon
+                          aria-hidden
+                          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                        />
+                      </button>
+                    )}
+                    {hasWaitingAsk ? (
+                      <div className={cn("border-t px-2 pt-2.5", SPACE_HAIRLINE)}>
+                        <KinLazy fallback={<KinLoadingLine />}>
+                          <KinWaitingAsk
+                            nowMs={nowMs}
+                            item={item}
+                            viewerPersonId={viewerPersonId}
+                            environmentId={environmentId}
+                            chats={chats}
+                            onReread={reread}
+                          />
+                        </KinLazy>
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          {orderedWaitsFor.length > 0 ? (
+            <section className="flex flex-col gap-2">
+              <SpaceHeading
+                className="px-1"
+                title={KIN_THREAD_GROUP_COPY.waitingOnOthers}
+                count={totalWaitsFor}
+                aside={
+                  anyStalled ? (
+                    <Badge size="sm" variant="warning">
+                      {KIN_THREAD_GROUP_COPY.stalled}
+                    </Badge>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <span aria-hidden className="size-1.5 rounded-full bg-muted-foreground/60" />
+                      {KIN_THREAD_GROUP_COPY.covered}
+                    </span>
+                  )
+                }
+              />
+              <div className={cn("rounded-xl p-1", SPACE_RAISED)}>
+                <KinWaitsForFolds groups={orderedWaitsFor} chats={chats} directory={directory} />
+              </div>
+            </section>
+          ) : null}
+          {hasBelow ? props.below : null}
+        </>
+      )}
+    </>
+  );
+}
+
+function KinWaitingDialogs(props: {
+  readonly environmentId: KinWorkTarget["environmentId"];
+  readonly view: ReturnType<typeof useKinWaitingView>;
+}) {
+  const { environmentId, view } = props;
+  const { inPlace, setInPlace, viewerPersonId, chats, directory, dismissAll, questions } = view;
+  return (
+    <>
       {inPlace?.askId === undefined ? null : (
         <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setInPlace(null)}>
           <KinAskDialog
@@ -383,6 +455,103 @@ export function KinWaitingPage(props: KinWorkTarget) {
         </KinLazy>
       )}
       <KinWaitingDismissAllDialog {...dismissAll} questions={questions} />
+    </>
+  );
+}
+
+/**
+ * Reusable Waiting on you inbox content for embedding directly inside `/kin` without a separate
+ * page header. Shows pending items first, any Today items below, or a centered caught-up state.
+ */
+export function KinWaitingBody(
+  props: KinWorkTarget & {
+    readonly showHeading?: boolean;
+    readonly hideEmptyOnNarrow?: boolean;
+    readonly emptyDescription?: string;
+    readonly below?: React.ReactNode;
+    readonly hasBelowItems?: boolean;
+  },
+) {
+  const gt = useGT();
+  const doneRef = useRef<HTMLParagraphElement>(null);
+  const sectionRef = useRef<HTMLDivElement>(null);
+  const view = useKinWaitingView(props, doneRef, sectionRef);
+  const caughtUp =
+    view.signedOut === null &&
+    view.state._tag === "ready" &&
+    view.waiting.length === 0 &&
+    view.orderedWaitsFor.length === 0 &&
+    props.hasBelowItems !== true;
+  return (
+    <>
+      <div
+        className={cn(
+          "flex w-full flex-col md:min-h-full",
+          caughtUp && "flex-1",
+          caughtUp && props.hideEmptyOnNarrow === true && "max-md:hidden",
+          SPACE_CANVAS,
+        )}
+        style={SPACE_VARS}
+      >
+        <div
+          ref={sectionRef}
+          tabIndex={-1}
+          className={cn(
+            "mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 outline-none sm:px-6",
+            caughtUp && "flex-1",
+          )}
+        >
+          <KinWaitingContent
+            environmentId={props.environmentId}
+            view={view}
+            doneRef={doneRef}
+            {...(props.showHeading === undefined ? {} : { showHeading: props.showHeading })}
+            emptyDescription={props.emptyDescription ?? gt`Nothing is waiting on you right now.`}
+            below={props.below}
+            {...(props.hasBelowItems === undefined ? {} : { hasBelowItems: props.hasBelowItems })}
+          />
+        </div>
+      </div>
+      <KinWaitingDialogs environmentId={props.environmentId} view={view} />
+    </>
+  );
+}
+
+/** Dedicated full-page Waiting on you view: every item awaiting the viewer, plus Waiting on others. */
+export function KinWaitingPage(props: KinWorkTarget) {
+  const gt = useGT();
+  const doneRef = useRef<HTMLParagraphElement>(null);
+  const sectionRef = useRef<HTMLDivElement>(null);
+  const view = useKinWaitingView(props, doneRef, sectionRef);
+  return (
+    <div className={cn("flex min-h-0 flex-1 flex-col", SPACE_CANVAS)} style={SPACE_VARS}>
+      <WorkspacePageHeader electron={hasDesktopWindowChrome} className="border-b border-border/70">
+        <WorkspaceBreadcrumb ariaLabel={KIN_WAITING_TITLE}>
+          <WorkspaceBreadcrumbItem current>
+            <h1 className="truncate">{view.heading}</h1>
+          </WorkspaceBreadcrumbItem>
+        </WorkspaceBreadcrumb>
+        {view.offerDismiss ? (
+          <div className="ms-auto flex shrink-0 items-center gap-1">
+            <KinWaitingDismissMenu onAsk={view.dismissAll.ask} />
+          </div>
+        ) : null}
+      </WorkspacePageHeader>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both">
+        <div
+          ref={sectionRef}
+          tabIndex={-1}
+          className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-5 px-4 py-5 outline-none sm:px-6"
+        >
+          <KinWaitingContent
+            environmentId={props.environmentId}
+            view={view}
+            doneRef={doneRef}
+            emptyDescription={gt`Nothing is waiting on you right now.`}
+          />
+        </div>
+      </div>
+      <KinWaitingDialogs environmentId={props.environmentId} view={view} />
     </div>
   );
 }

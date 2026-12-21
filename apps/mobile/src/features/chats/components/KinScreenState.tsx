@@ -22,7 +22,6 @@ import { AppText } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
-import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { connectionTone } from "../../connection/connectionTone";
@@ -33,6 +32,7 @@ import {
   KIN_USE_THIS_HOST,
   kinHostSignedOut,
   kinStandInLine,
+  splitKinStandInMessage,
 } from "@t3tools/client-runtime/kin/kinHost";
 import { kinAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinOwnerLevel, type KinPersonAccess } from "@t3tools/contracts";
@@ -180,9 +180,24 @@ export function KinScreenState(props: {
       );
     case "error":
       return (
-        <View className="gap-3">
-          <ErrorBanner message={state.message} />
-          <View className="self-start">
+        <View className="items-center px-2 py-8">
+          <View className="w-full max-w-[440px] items-center gap-4 rounded-2xl border border-danger-border bg-grouped-card px-5 py-6">
+            <View className="size-10 items-center justify-center rounded-full bg-danger">
+              <SymbolView
+                name="exclamationmark.triangle"
+                size={18}
+                tintColorClassName="accent-danger-foreground"
+              />
+            </View>
+            <AppText
+              selectable
+              textRole="footnote"
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+              className="text-center font-t3-medium text-foreground"
+            >
+              {state.message}
+            </AppText>
             <Button tone="secondary" size="compact" label={KIN_RETRY} onPress={props.onRetry} />
           </View>
         </View>
@@ -341,61 +356,53 @@ export function useKinStandIn(environmentId?: EnvironmentId) {
   };
 }
 
+const noop = () => {};
+
 /**
- * "Showing Studio Mac. Office Mac can't be reached." while another computer's Kin stands in: one
- * quiet line in the layout, never over content, that tries the usual one again or makes the one
- * showing the usual one.
+ * "Connected to Studio Mac. Office Mac is offline." while another computer's Kin stands in: a
+ * calm status card in the layout that retries the usual host or makes the current host default.
  */
 export function KinStandInLine(props: {
   readonly line: NonNullable<ReturnType<typeof useKinStandIn>>;
 }) {
   const { message, action, onPress, onUseHere } = props.line;
+  const { primary, secondary } = splitKinStandInMessage(message);
   return (
-    <View className="flex-row items-start gap-2 py-1">
-      <View className="pt-0.5">
-        <SymbolView name="wifi.slash" size={12} tintColorClassName="accent-icon-muted" />
-      </View>
-      {/* A status line, capped like the chat title so it never crowds out the chats. */}
-      <View className="min-w-0 flex-1 gap-1">
-        <AppText
-          textRole="caption"
-          maxFontSizeMultiplier={1.5}
-          accessibilityLiveRegion="polite"
-          className="text-foreground-muted"
-        >
-          {message}
-        </AppText>
-        <View className="flex-row flex-wrap gap-x-4">
-          {action === null ? null : (
-            <Pressable
-              accessibilityRole="button"
-              disabled={onPress === null}
-              onPress={onPress ?? undefined}
-              className="min-h-[48px] min-w-[48px] justify-center active:opacity-60"
-            >
-              <AppText
-                textRole="caption"
-                maxFontSizeMultiplier={1.5}
-                className="font-t3-medium text-primary"
-              >
-                {action}
-              </AppText>
-            </Pressable>
-          )}
-          <Pressable
-            accessibilityRole="button"
-            onPress={onUseHere}
-            className="min-h-[48px] min-w-[48px] justify-center active:opacity-60"
+    <View className="my-1.5 gap-3 rounded-2xl border border-border-subtle bg-grouped-card px-3.5 py-3">
+      <View className="flex-row items-start gap-2.5">
+        <View className="mt-0.5 size-7 shrink-0 items-center justify-center rounded-full bg-subtle">
+          <SymbolView name="wifi.slash" size={14} tintColorClassName="accent-foreground-muted" />
+        </View>
+        <View className="min-w-0 flex-1 gap-0.5" accessibilityLiveRegion="polite">
+          <AppText
+            textRole="footnote"
+            maxFontSizeMultiplier={1.5}
+            className="font-t3-semibold text-foreground"
           >
+            {primary}
+          </AppText>
+          {secondary === null ? null : (
             <AppText
               textRole="caption"
               maxFontSizeMultiplier={1.5}
-              className="font-t3-medium text-primary"
+              className="text-foreground-muted"
             >
-              {KIN_USE_THIS_HOST}
+              {secondary}
             </AppText>
-          </Pressable>
+          )}
         </View>
+      </View>
+      <View className="flex-row flex-wrap items-center gap-2">
+        {action === null ? null : (
+          <Button
+            size="compact"
+            tone="secondary"
+            label={action}
+            disabled={onPress === null}
+            onPress={onPress ?? noop}
+          />
+        )}
+        <Button size="compact" tone="outline" label={KIN_USE_THIS_HOST} onPress={onUseHere} />
       </View>
     </View>
   );
@@ -443,6 +450,7 @@ export function KinStaleNoticeView(props: {
   return (
     <Notice
       {...(notice.offline ? { icon: "wifi.slash" as const } : {})}
+      {...(props.status === "failed" ? { iconTone: "danger" as const } : {})}
       message={notice.message}
       {...(props.floating ? { floating: true } : {})}
       {...(notice.offline && reconnect !== null
@@ -473,20 +481,28 @@ function KinOfflineBar(props: {
   }, [props.message]);
 
   return (
-    <View className="flex-row flex-wrap items-center justify-between gap-x-2 rounded-2xl border border-border bg-card p-1">
+    <View className="flex-row flex-wrap items-center justify-between gap-2 rounded-2xl border border-border-subtle bg-grouped-card px-3 py-2">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={props.message}
         onPress={() => Dialog.alert(gt`Connection`, props.message)}
-        className="min-h-[48px] max-w-full flex-row items-center gap-1.5 px-2 active:opacity-70"
+        className="min-h-[44px] max-w-full flex-row items-center gap-2 px-1 active:opacity-70"
       >
-        <AppText textRole="footnote" className="shrink font-t3-medium">
+        <SymbolView
+          name="wifi.slash"
+          size={15}
+          tintColorClassName={
+            props.status === "failed" ? "accent-danger-foreground" : "accent-foreground-muted"
+          }
+        />
+        <AppText textRole="footnote" className="shrink font-t3-medium text-foreground">
           {connectionTone(props.status === "failed" ? "error" : "offline", false, resolve).label}
         </AppText>
-        <SymbolView name="info.circle" size={18} tintColorClassName="accent-primary-text" />
+        <SymbolView name="info.circle" size={16} tintColorClassName="accent-primary-text" />
       </Pressable>
       {props.reconnect === null ? null : (
         <Button
+          size="compact"
           tone="secondary"
           label={pending ? connectionTone("reconnecting", false, resolve).label : gt`Reconnect`}
           onPress={props.reconnect}

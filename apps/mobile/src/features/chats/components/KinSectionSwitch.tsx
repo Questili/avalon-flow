@@ -1,3 +1,4 @@
+import { useNavigation } from "@react-navigation/native";
 import { useMessages } from "gt-react-native";
 import {
   KIN_SECTION_SWITCHES,
@@ -20,7 +21,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { KIN_SET_UP_MESSAGE_PREFIX, type KinShell } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -197,8 +198,9 @@ function KinSectionRename(props: { readonly held: KinHeldShell; readonly shell: 
   );
 }
 
-/** Settings › Sections on the phone: each section the company can switch, and Clients' name. */
+/** Settings › Spaces on the phone: each space the company can switch, pipeline stages, and Clients' name. */
 export function KinSectionsSettings(props: KinWorkTarget) {
+  const navigation = useNavigation();
   const m = useMessages();
   const may = useKinSectionCanSet(props.environmentId);
   const held = useHeldShell(props);
@@ -219,7 +221,31 @@ export function KinSectionsSettings(props: KinWorkTarget) {
       </Text>
       <ListSection>
         {KIN_SWITCHABLE_SECTIONS.map((id) => (
-          <KinSectionRow key={id} id={id} held={held} shell={shell} />
+          <Fragment key={id}>
+            <KinSectionRow id={id} held={held} shell={shell} />
+            {id === "deals" ? (
+              <RowPressable
+                accessibilityRole="button"
+                accessibilityLabel={m(KIN_SECTIONS_PAGE.pipelineStages.openLabel)}
+                onPress={() => navigation.navigate("KinDealStages", props)}
+                className="bg-grouped-card"
+              >
+                <ListRowLayout
+                  label={m(KIN_SECTIONS_PAGE.pipelineStages.title)}
+                  description={m(KIN_SECTIONS_PAGE.pipelineStages.detail)}
+                  accessory={
+                    <SymbolView
+                      name="chevron.right"
+                      size={16}
+                      tintColorClassName="accent-chevron"
+                      type="monochrome"
+                      weight="semibold"
+                    />
+                  }
+                />
+              </RowPressable>
+            ) : null}
+          </Fragment>
         ))}
       </ListSection>
       <KinSectionRename

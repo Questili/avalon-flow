@@ -2167,7 +2167,11 @@ function KinChatFeed(props: {
         contentContainerStyle={{
           paddingTop: 8,
           paddingBottom: 4,
-          ...(emptyMinHeight === null ? {} : { minHeight: emptyMinHeight }),
+          ...(emptyMinHeight === null
+            ? feed.empty
+              ? { flexGrow: 1, justifyContent: "center" }
+              : {}
+            : { minHeight: emptyMinHeight, ...(feed.empty ? { justifyContent: "center" } : {}) }),
         }}
         onLayout={(event) => setListHeight(event.nativeEvent.layout.height)}
         data={rows}
@@ -2214,7 +2218,7 @@ function KinChatFeed(props: {
         keyboardOffset={keyboardOffset}
         keyboardLiftBehavior="whenAtEnd"
         scrollToOverflowEnabled
-        alignItemsAtEnd
+        alignItemsAtEnd={!feed.empty}
         initialScrollAtEnd
         maintainScrollAtEnd={
           followsEnd

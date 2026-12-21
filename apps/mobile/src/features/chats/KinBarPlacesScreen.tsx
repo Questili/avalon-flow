@@ -33,14 +33,13 @@ import {
   kinDockIcons,
 } from "./kinBar";
 import { kinHomeTabBody } from "./kinHomeTabs";
-import { KinDealsSettingsRow } from "./KinDealsSettings";
 import { NO_LINK, targetOf } from "./KinWorkFormScreens";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { readKinIsHome } from "./state/kinHome";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { useKinTasksNeedsYou } from "./state/useKinAttention";
 import { useKinBar } from "./state/useKinBar";
-import { useKinSectionCanSet, useKinSectionOn } from "./state/useKinShell";
+import { useKinSectionCanSet } from "./state/useKinShell";
 import type { KinWorkTarget } from "./state/useKinWork";
 
 type Params = { environmentId: string; orgId: string };
@@ -117,7 +116,6 @@ function PlacesContent({
   const { bar, save, choices, spaces } = barState;
   const canPin = barState.canEditBar && bar !== null;
   const canSetSections = useKinSectionCanSet(target.environmentId);
-  const dealsOn = useKinSectionOn(target.environmentId, "deals");
   const personalCustomized = bar !== null && bar.personal.tabs !== null;
   const activeReplace = kinActiveReplaceTarget({
     target: replaceFor,
@@ -178,9 +176,7 @@ function PlacesContent({
       accessEnded: false,
       work: true,
     });
-    if (body._tag === "list") {
-      navigation.dispatch(StackActions.push("KinList", { ...target, list: body.list }));
-    } else if (body._tag === "space") {
+    if (body._tag === "space") {
       navigation.dispatch(StackActions.push("KinSpace", { ...target, space: body.space }));
     } else if (body._tag === "place") {
       navigation.dispatch(
@@ -285,15 +281,9 @@ function PlacesContent({
                 <SettingsRow
                   labelWholeWords
                   icon="square.grid.2x2"
-                  label={gt`Sections`}
+                  label={gt`Spaces`}
                   onPress={() => navigation.navigate("KinSections", target)}
                 />
-                {dealsOn ? (
-                  <>
-                    <View className="ml-13 h-px bg-border-subtle" />
-                    <KinDealsSettingsRow {...target} />
-                  </>
-                ) : null}
               </>
             ) : null}
           </ListSection>

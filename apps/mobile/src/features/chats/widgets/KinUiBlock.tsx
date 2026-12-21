@@ -19,6 +19,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { useResolveClassNames } from "uniwind";
 
+import { cn } from "../../../lib/cn";
 import { AppText as Text, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { Chip } from "../../../components/ui/Chip";
@@ -33,6 +34,8 @@ import { KinChart } from "./KinChart";
 type Figure = NonNullable<ReturnType<typeof useKinUiBlock>>;
 type Reply = ((text: string) => void) | undefined;
 const cell = (value: KinUiCell | undefined) => String(value ?? "–");
+export const kinUiTableColumnClass = (colIndex: number, columnCount: number) =>
+  colIndex === 0 && columnCount > 1 ? "min-w-0 flex-[2]" : "min-w-0 flex-1";
 
 export function KinUiBlock(props: {
   readonly environmentId: EnvironmentId;
@@ -248,14 +251,15 @@ function Rows({
       style={scrolls ? { minWidth: columns.length * 124 - 12 + (selectable ? 120 : 0) } : undefined}
     >
       <View className="flex-row items-center gap-3">
-        {columns.map(({ field, label }) => {
+        {columns.map(({ field, label }, colIndex) => {
           const active = sort?.field === field;
+          const colClass = kinUiTableColumnClass(colIndex, columns.length);
           return node.kind === "table" && node.sortable ? (
             <Pressable
               key={field}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
-              className="min-h-11 min-w-0 flex-1 justify-center active:opacity-60"
+              className={cn("min-h-11 justify-center active:opacity-60", colClass)}
               onPress={() => view.change({ kind: "sort", id: node.id, field })}
             >
               <Text textRole="footnote" className="font-t3-medium text-primary-text">
@@ -266,7 +270,7 @@ function Rows({
             <Text
               key={field}
               textRole="footnote"
-              className="min-w-0 flex-1 font-t3-medium text-foreground-muted"
+              className={cn(colClass, "font-t3-medium text-foreground-muted")}
             >
               {label}
             </Text>
@@ -279,10 +283,14 @@ function Rows({
       {rows.map((row, index) => (
         <View
           key={row.key ?? index}
-          className="flex-row items-center gap-3 border-t border-border-subtle py-2"
+          className="min-h-11 flex-row items-center gap-3 border-t border-border-subtle py-2.5"
         >
-          {columns.map(({ field }) => (
-            <Text key={field} textRole="footnote" className="min-w-0 flex-1 tabular-nums">
+          {columns.map(({ field }, colIndex) => (
+            <Text
+              key={field}
+              textRole="footnote"
+              className={cn(kinUiTableColumnClass(colIndex, columns.length), "tabular-nums")}
+            >
               {cell(row.cells[data.columns.indexOf(field)])}
             </Text>
           ))}

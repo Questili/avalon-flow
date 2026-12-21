@@ -37,8 +37,8 @@ export type KinSettingsPath =
 export const KIN_SETTINGS_SECTION_LABELS: Readonly<Record<KinSettingsPath, string>> = {
   "/settings/company": msg("Company details"),
   "/settings/check-ins": msg("Check-ins"),
-  "/settings/deals": msg("Deals"),
-  "/settings/sections": msg("Sections"),
+  "/settings/deals": msg("Prospects"),
+  "/settings/sections": msg("Spaces"),
   "/settings/kin-connections": msg("Connections"),
   "/settings/kin-profile": msg("Profile"),
 };
@@ -207,18 +207,18 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
-    id: "kin-sections",
-    title: "Sections",
-    to: "/settings/sections",
-    searchTerms: [
-      "kin sections turn off on clients projects money invoices quotes deals rename call patients donors",
-    ],
+    id: "kin-deals",
+    title: "Pipeline stages",
+    to: "/settings/deals",
+    searchTerms: ["kin prospects deals stages pipeline stages won lost sales quiet prospect"],
   },
   {
-    id: "kin-deals",
-    title: "Deal stages",
-    to: "/settings/deals",
-    searchTerms: ["kin deals stages pipeline won lost sales prospect"],
+    id: "kin-sections",
+    title: "Spaces",
+    to: "/settings/sections",
+    searchTerms: [
+      "kin sections spaces turn off on clients projects money invoices quotes prospects deals rename call patients donors",
+    ],
   },
   // Pages the app's Settings never had: each is found by name and opens in Kin's Settings.
   {

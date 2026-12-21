@@ -72,7 +72,7 @@ export function SearchField({
         cursorColorClassName="accent-focus"
         selectionHandleColorClassName="accent-focus"
         className="min-w-0 flex-1 font-sans text-foreground"
-        style={{ fontSize: 16 * scale, minHeight, paddingVertical: 0 }}
+        style={{ fontSize: 16 * scale, paddingVertical: 0, marginVertical: 0 }}
         value={field.text}
         onChangeText={changeText}
         onSubmitEditing={onSubmit}
@@ -101,7 +101,6 @@ export function SearchField({
   if (NATIVE_LIQUID_GLASS_SUPPORTED) {
     return (
       <GlassSurface
-        chrome="none"
         glassEffectStyle="regular"
         className="min-w-0 flex-1 flex-row items-center rounded-full"
         style={{ ...pillStyle, borderRadius: 9999 }}

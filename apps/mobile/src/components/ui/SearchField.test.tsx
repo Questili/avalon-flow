@@ -5,6 +5,8 @@ import { expect, it, vi } from "vite-plus/test";
 const nativeInput = vi.hoisted(() => ({
   text: "",
   type: (_text: string) => {},
+  lastProps: null as Record<string, unknown> | null,
+  glassProps: null as Record<string, unknown> | null,
 }));
 // Mirrors React Native's TextInput: a commit whose `value` differs from the last native text
 // writes that value to the native field.
@@ -15,7 +17,10 @@ vi.mock("react-native", async () => {
     Pressable: ({ children, onPress }: { children: React.ReactNode; onPress: () => void }) => (
       <button onClick={onPress}>{children}</button>
     ),
-    TextInput: (props: { value: string; onChangeText: (text: string) => void }) => {
+    TextInput: (
+      props: { value: string; onChangeText: (text: string) => void } & Record<string, unknown>,
+    ) => {
+      nativeInput.lastProps = props;
       const [lastNativeText, setLastNativeText] = useState(props.value);
       nativeInput.type = (text) => {
         nativeInput.text = text;
@@ -32,9 +37,15 @@ vi.mock("react-native", async () => {
     },
   };
 });
-vi.mock("../../native/native-glass", () => ({ NATIVE_LIQUID_GLASS_SUPPORTED: false }));
+vi.mock("../../native/native-glass", () => ({ NATIVE_LIQUID_GLASS_SUPPORTED: true }));
 vi.mock("./GlassSurface", () => ({
-  GlassSurface: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  GlassSurface: ({
+    children,
+    ...props
+  }: { children: React.ReactNode } & Record<string, unknown>) => {
+    nativeInput.glassProps = props;
+    return <div>{children}</div>;
+  },
 }));
 vi.mock("./AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("./useAndroidControlSizing", () => ({
@@ -87,6 +98,15 @@ it("keeps typed text while late query commits catch up, and applies outside chan
     act(() => container.querySelector("button")!.click());
     expect(nativeInput.text).toBe("");
     expect(emitted.at(-1)).toBe("");
+
+    expect(nativeInput.glassProps?.chrome).toBeUndefined();
+    expect(nativeInput.glassProps?.glassEffectStyle).toBe("regular");
+    expect(nativeInput.lastProps?.textAlignVertical).toBe("center");
+    expect(nativeInput.lastProps?.style).toEqual({
+      fontSize: 16,
+      paddingVertical: 0,
+      marginVertical: 0,
+    });
   } finally {
     act(() => root.unmount());
   }

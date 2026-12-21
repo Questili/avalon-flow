@@ -328,14 +328,24 @@ export function kinStandInLine(
   // Two machines can share a name; then only "usual" tells them apart.
   const usual = named === null || named === shown ? "Your usual computer" : named;
   return {
-    message: `Showing ${shown}. ${usual} can't be reached.`,
+    message: `Connected to ${shown}. ${usual} is offline.`,
     usual: host.standInFor,
     shown: host.environmentId,
   };
 }
 
 /** The action that makes the computer standing in the usual one, so the line goes for good. */
-export const KIN_USE_THIS_HOST = "Use this one";
+export const KIN_USE_THIS_HOST = "Make default";
+
+/** Splits a stand-in status message into its primary connection headline and secondary detail. */
+export function splitKinStandInMessage(message: string): {
+  readonly primary: string;
+  readonly secondary: string | null;
+} {
+  const match = message.match(/^(Connected to .+?)\.\s+(.+)$/);
+  if (!match) return { primary: message, secondary: null };
+  return { primary: `${match[1]}.`, secondary: match[2]! };
+}
 
 /**
  * The app's Kin host and a route's host, one wiring for web and phone. Each app keeps its own

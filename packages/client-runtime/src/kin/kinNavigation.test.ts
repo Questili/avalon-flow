@@ -348,7 +348,7 @@ describe("kinSettingsGroups", () => {
       notifications: false,
       deals: true,
     });
-    expect(member[1]?.hubs.map((hub) => hub.title)).toEqual(["Deals", "Connections"]);
+    expect(member[1]?.hubs.map((hub) => hub.title)).toEqual(["Prospects", "Connections"]);
     expect(kinSettingsPageOf("workspace", member)).toBe("deals");
     expect(kinSettingsPageOf("agents", member)).toBe("profile");
     const peopleHolder = kinSettingsGroups({
@@ -504,7 +504,8 @@ describe("Settings in three groups", () => {
     expect(kinSettingsSectionOf("rules")).toBe("workspace");
     expect(kinSettingsSectionOf("host")).toBe("workspace");
     expect(KIN_SETTINGS_PAGE_TITLES.sections).toBe("Spaces");
-    // Owners see Workspace tabs as Company details, Standing rules, Spaces (Deals lives inside Spaces).
+    expect(KIN_SETTINGS_PAGE_TITLES.deals).toBe("Prospects");
+    // Owners see Workspace tabs as Company details, Standing rules, Spaces (Prospects lives inside Spaces).
     expect(
       kinSettingsMenuEntries(groups).map((entry) => [entry.section, entry.id, entry.pages]),
     ).toEqual([
@@ -515,7 +516,7 @@ describe("Settings in three groups", () => {
       ["workspace", "connections", ["connections"]],
       ["workspace", "activity", ["host"]],
     ]);
-    // A teammate with only Deals keeps Deals directly reachable as a single-page entry.
+    // A teammate with only Prospects keeps Prospects directly reachable as a single-page entry.
     const dealsOnly = kinSettingsGroups({
       ...ROLES.member,
       notifications: false,
@@ -530,7 +531,7 @@ describe("Settings in three groups", () => {
       ]),
     ).toEqual([
       ["profile", "Profile", false, ["profile", "appearance"]],
-      ["workspace", "Deals", true, ["deals"]],
+      ["workspace", "Prospects", true, ["deals"]],
       ["connections", "Connections", false, ["connections"]],
     ]);
   });

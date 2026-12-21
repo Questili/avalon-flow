@@ -561,7 +561,7 @@ describe("Kin's rows in the command palette", () => {
     setup(["chats", "tasks"]);
     appAtomRegistry.set(placesSeen.owner as Atom.Writable<boolean>, false);
     await using _screen = await renderPalette();
-    const dealStages = page.getByRole("option", { name: /^Deal stages.*Settings · Deals/ });
+    const dealStages = page.getByRole("option", { name: /^Pipeline stages.*Settings · Prospects/ });
 
     // A teammate without Clients has no Deals page in Settings; their own Profile is still found.
     await userEvent.type(page.getByRole("combobox"), "deal stages");

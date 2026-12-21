@@ -61,18 +61,14 @@ describe("kinMountedTabs", () => {
 });
 
 describe("kinHomeTabBody", () => {
-  it.each([
-    "chats",
-    "tasks",
-    "money",
-    "clients",
-    "files",
-    "list:leads",
-    "deals",
-    "space:prospects",
-  ])("%s says access ended and draws no company data once the host ends it", (tab) => {
-    expect(kinHomeTabBody({ tab, accessEnded: true, work: true })).toEqual({ _tag: "accessEnded" });
-  });
+  it.each(["chats", "tasks", "money", "clients", "files", "deals", "space:prospects"])(
+    "%s says access ended and draws no company data once the host ends it",
+    (tab) => {
+      expect(kinHomeTabBody({ tab, accessEnded: true, work: true })).toEqual({
+        _tag: "accessEnded",
+      });
+    },
+  );
 
   it("opens primary Spaces when advertised, and falls back to places otherwise", () => {
     const open = (tab: string, space = false) =>
@@ -84,13 +80,18 @@ describe("kinHomeTabBody", () => {
     expect(open("clients", false)).toEqual({ _tag: "place", place: "clients", searchDeals: false });
     expect(open("files", true)).toEqual({ _tag: "place", place: "files", searchDeals: false });
     expect(open("deals")).toEqual({ _tag: "place", place: "clients", searchDeals: true });
-    expect(open("list:leads")).toEqual({ _tag: "list", list: "leads" });
     expect(open("space:client-onboarding")).toEqual({ _tag: "space", space: "client-onboarding" });
     expect(open("chats")).toEqual({ _tag: "chats" });
   });
 
-  it("never routes malformed or native-only IDs into Work, or opens it without a target", () => {
-    for (const tab of ["space:", "space:bad_id", "list:space:deals", "list:builtin:deals"]) {
+  it("never routes malformed, legacy list:, or native-only IDs into Work, or opens it without a target", () => {
+    for (const tab of [
+      "space:",
+      "space:bad_id",
+      "list:leads",
+      "list:space:deals",
+      "list:builtin:deals",
+    ]) {
       expect(kinHomeTabBody({ tab, accessEnded: false, work: true })).toEqual({ _tag: "chats" });
     }
     for (const tab of ["deals", "space:prospects"]) {
@@ -164,17 +165,15 @@ describe("the phone's bottom bar", () => {
       sections: [
         { id: "clients", name: "Patients", on: true },
         { id: "docs", on: true, dock: false },
-        { id: "list:visits", on: true, dock: true },
       ],
     },
     spaces: [
       { id: "prospects", name: "New patients" },
       { id: "my-day", name: "Today" },
     ],
-    lists: [{ list: "visits", name: "Visits" }],
     seesClients: true,
     bar: {
-      team: { rev: 2, tabs: ["space:prospects", "list:visits", "deals"] },
+      team: { rev: 2, tabs: ["space:prospects", "deals"] },
       personal: { rev: 0, tabs: null },
     },
   } as const;
@@ -194,7 +193,7 @@ describe("the phone's bottom bar", () => {
   });
   it("keeps anchors, collapses legacy deals into Prospects when available, and distinguishes empty from reset", () => {
     const inherited = kinBarLayout(layout);
-    expect(inherited.tabs).toEqual(["chats", "space:prospects", "list:visits", "files"]);
+    expect(inherited.tabs).toEqual(["chats", "space:prospects", "files"]);
     expect(inherited.choices).toContainEqual({ id: "space:my-day", title: "Today", team: false });
     expect(inherited.choices).toContainEqual({ id: "clients", title: "Patients", team: true });
     expect(inherited.choices.some((choice) => choice.id === "deals")).toBe(false);
@@ -225,9 +224,9 @@ describe("the phone's bottom bar", () => {
     const noProspects = kinBarLayout({
       ...layout,
       spaces: [{ id: "my-day", name: "Today" }],
-      bar: { ...layout.bar, personal: { rev: 3, tabs: ["deals", "list:visits"] } },
+      bar: { ...layout.bar, personal: { rev: 3, tabs: ["deals", "space:my-day"] } },
     });
-    expect(noProspects.tabs).toEqual(["chats", "deals", "list:visits", "files"]);
+    expect(noProspects.tabs).toEqual(["chats", "deals", "space:my-day", "files"]);
     expect(noProspects.choices).toContainEqual({ id: "deals", team: true });
   });
   it("names Deals as the Prospects it opens, in All spaces, on the bar and on the pushed page", () => {
@@ -281,13 +280,7 @@ describe("the phone's bottom bar", () => {
     expect(body("money")).toEqual({ _tag: "space", space: "money" });
     expect(body("clients")).toEqual({ _tag: "space", space: "clients" });
     expect(shown.tabs).toEqual(["chats", "money", "tasks", "files"]);
-    expect(shown.choices.map((item) => item.id)).toEqual([
-      "tasks",
-      "money",
-      "clients",
-      "deals",
-      "list:visits",
-    ]);
+    expect(shown.choices.map((item) => item.id)).toEqual(["tasks", "money", "clients", "deals"]);
     expect(shown.choices.find((item) => item.id === "money")?.title).toBe("Ledger");
     expect(shown.choices.find((item) => item.id === "clients")?.title).toBe("Patients");
     expect(kinBarLayout({ ...input, destinations: ["chats", "tasks", "files"] }).tabs).toEqual([
@@ -400,22 +393,16 @@ describe("the phone's bottom bar", () => {
     expect(chat.tabs).toEqual(["chats"]);
     expect(chat.choices).toEqual([]);
   });
-  it("does not turn a disabled section or a renamed list into an extra tab", () => {
+  it("does not turn a disabled section into an extra tab", () => {
     const modified = kinBarLayout({
       ...layout,
       bar: {
-        team: { rev: 2, tabs: ["tasks", "deals", "list:visits"] },
+        team: { rev: 2, tabs: ["tasks", "deals"] },
         personal: { rev: 0, tabs: null },
       },
-      lists: [{ list: "visits", name: "Appointments" }],
       shell: { rev: 2, sections: [...layout.shell.sections, { id: "deals", on: false }] },
     });
-    expect(modified.tabs).toEqual(["chats", "tasks", "list:visits", "files"]);
-    expect(modified.choices).toContainEqual({
-      id: "list:visits",
-      title: "Appointments",
-      team: true,
-    });
+    expect(modified.tabs).toEqual(["chats", "tasks", "files"]);
   });
 });
 
@@ -447,7 +434,6 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
     expect(kinBarChoiceSymbol("space:proof-studio", "stamp")).toBe(KIN_SPACE_SYMBOL.stamp);
     expect(kinBarChoiceSymbol("space:custom-desk")).toBe(KIN_SPACE_SYMBOL.layers);
     expect(kinBarChoiceSymbol("deals")).toBe(KIN_SPACE_SYMBOL.prospects);
-    expect(kinBarChoiceSymbol("list:visits")).toBe("list.bullet");
   });
 
   it("builds one Spaces list in pin order with icons, the Tasks badge, shared markers, and archived spaces", () => {
@@ -476,14 +462,10 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
       destinations: ["chats", "tasks", "money", "clients", "files"],
       shell: {
         rev: 1,
-        sections: [
-          { id: "clients", name: "Patients", on: true },
-          { id: "list:visits", on: true, dock: false },
-        ],
+        sections: [{ id: "clients", name: "Patients", on: true }],
       },
       seesClients: true,
       spaces,
-      lists: [{ list: "visits", name: "Visits" }],
       bar: {
         team: { rev: 1, tabs: ["tasks", "space:old-launch", "space:proof-studio", "money"] },
         personal: { rev: 0, tabs: null },
@@ -547,9 +529,7 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
       pinned: false,
     });
     expect(model.full).toBe(true);
-    expect(model.other).toEqual([
-      { id: "list:visits", title: "Visits", symbol: "list.bullet", pinned: false },
-    ]);
+    expect(model.other).toEqual([]);
     expect(model.archived).toEqual([
       {
         id: "old-launch",
@@ -589,7 +569,7 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
       KIN_SPACE_SYMBOL.stamp,
       KIN_SPACE_SYMBOL.layers,
       KIN_SPACE_SYMBOL.prospects,
-      "doc.text",
+      "folder",
     ]);
   });
 

@@ -1629,7 +1629,7 @@ export const KIN_PLACES = [
     "name": "The company's deal stages",
     "web": [
       "settings",
-      "section:Deals"
+      "section:Prospects"
     ],
     "phone": [
       "KinDealStages"
@@ -1640,19 +1640,19 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Owners and Prospects editors can add, rename and reorder stages. On a phone, editors open Prospects, Team layout, then Stages. Only owners remove stages, reassign open deals or set reminder timing.",
+    "note": "Owners and Prospects editors can add, rename and reorder pipeline stages under Settings › Spaces › Prospects. On a phone, editors also open Prospects, Team layout, then Stages. Only owners remove stages, reassign open deals or set reminder timing.",
     "form": false
   },
   {
     "id": "deals-switch",
-    "name": "We run deals, the switch that hides Deals everywhere",
+    "name": "Prospects switch, the switch that hides Prospects and deals everywhere",
     "web": [
       "settings",
-      "section:Deals"
+      "section:Spaces"
     ],
     "phone": [
       "SettingsKin",
-      "KinDealStages"
+      "KinSections"
     ],
     "roles": {
       "owner": "both",
@@ -1660,12 +1660,12 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Off hides the Deals tab, deals on client and project pages, New deal, deal search hits, nudges, the Monday pipeline and deal tools for everyone; nothing is deleted, and on restores it. A deal still opens by its link, saying Deals is turned off. The server also honours Clients (including Projects), Money, and Invoices and quotes. Clients can have a company name; Invoices and quotes requires Clients and behaves as off with Money off. Bank-alert intake keeps running with Money off, without telling anyone.",
+    "note": "Off hides Prospects, the sales pipeline, deal stages on client and project pages, New deal, deal search hits, nudges, the Monday pipeline and deal tools for everyone; nothing is deleted, and on restores it. A deal still opens by its link, saying Prospects is turned off. The server also honours Clients (including Projects), Money, and Invoices and quotes. Clients can have a company name; Invoices and quotes requires Clients and behaves as off with Money off. Bank-alert intake keeps running with Money off, without telling anyone.",
     "form": false
   },
   {
     "id": "sections-settings",
-    "name": "Switch off or remove sections such as Clients, Deals, Money, and Invoices and quotes; rename Clients",
+    "name": "Switch off or remove sections such as Clients, Prospects, Money, and Invoices and quotes; rename Clients",
     "synonyms": [
       "Remove a section",
       "Remove the Sales section",

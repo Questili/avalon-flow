@@ -52,6 +52,7 @@ vi.mock("../../features/settings/appearance/AppearancePreferencesProvider", () =
   useAppearancePreferences: () => ({ themeVariables: {} }),
 }));
 
+import { NavigationRouteContext } from "@react-navigation/native";
 import { AppBar } from "./AppBar";
 
 let root: Root | null = null;
@@ -76,4 +77,25 @@ it("turns swipe-back on again when a guarded form has nothing left to lose", () 
 
   render(false);
   expect(header.options).toMatchObject({ gestureEnabled: true, headerBackVisible: true });
+});
+
+it("auto-fits long Kin header titles and restores native rendering for short titles", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const appBarRoot = createRoot(document.createElement("div"));
+  root = appBarRoot;
+  const route = { key: "KinProject-1", name: "KinProject" } as never;
+  const renderTitle = (title: string) =>
+    act(() =>
+      appBarRoot.render(
+        <NavigationRouteContext.Provider value={route}>
+          <AppBar title={title} onBack={() => {}} />
+        </NavigationRouteContext.Provider>,
+      ),
+    );
+
+  renderTitle("Studio Lighting & Audio Rig");
+  expect(typeof header.options.headerTitle).toBe("function");
+
+  renderTitle("Studio");
+  expect(header.options.headerTitle).toBeUndefined();
 });

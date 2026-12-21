@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_DEALS,
@@ -43,6 +43,7 @@ import { useKinSectionNamed } from "./useKinShell";
 import type { KinWorkTarget } from "./useKinWork";
 
 export function KinDealStagesSettings(props: KinWorkTarget) {
+  const gt = useGT();
   const m = useMessages();
   const { state, refresh } = useKinDealStages(props);
   const searchableSetting = useSearchableSetting();
@@ -51,7 +52,7 @@ export function KinDealStagesSettings(props: KinWorkTarget) {
     return (
       <KinSettingsPage>
         <KinSectionInactive environmentId={props.environmentId} id="deals">
-          <KinSettingsSection title={KIN_DEAL_STAGES.stages} searchId={searchId}>
+          <KinSettingsSection title={gt`Pipeline stages`} searchId={searchId}>
             {state._tag === "loading" ? (
               <KinSettingsLoading rows={4} />
             ) : (
@@ -78,6 +79,7 @@ type Editing = { readonly _tag: "add" } | { readonly _tag: "edit"; readonly stag
 function Stages(
   props: KinWorkTarget & { readonly held: KinDealStagesResult; readonly searchId: string },
 ) {
+  const gt = useGT();
   const { held } = props;
   const named = useKinSectionNamed(props.environmentId);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -89,7 +91,7 @@ function Stages(
     >
       <KinSectionInactive environmentId={props.environmentId} id="deals">
         <KinSettingsSection
-          title={KIN_DEAL_STAGES.stages}
+          title={gt`Pipeline stages`}
           searchId={props.searchId}
           action={
             canAdd ? (

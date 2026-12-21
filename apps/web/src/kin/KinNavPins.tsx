@@ -10,7 +10,6 @@ import {
   type KinBarTab,
 } from "@t3tools/client-runtime/kin/kinBar";
 import type { KinDockTab } from "@t3tools/client-runtime/kin/kinJoin";
-import { kinListSections } from "@t3tools/client-runtime/kin/kinShell";
 import type { KinSpaceSetBarInput } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -46,11 +45,10 @@ import type { KinScreenTarget as KinWorkTarget } from "@t3tools/client-runtime/k
 type BarInput = Omit<Parameters<typeof kinBarLayout>[0], "lists">;
 
 export function useKinNavLayout(target: KinWorkTarget, input: BarInput) {
-  const sections = kinListSections(input.shell).some((section) => section.on);
-  const { lists, stateTag } = useKinNavLists(target, sections);
+  useKinNavLists(target, false);
   return {
-    ...kinBarLayout({ ...input, lists }),
-    listsState: sections ? stateTag : "ready",
+    ...kinBarLayout(input),
+    listsState: "ready" as const,
   };
 }
 

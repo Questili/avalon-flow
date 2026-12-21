@@ -72,8 +72,10 @@ import {
   headerButtonRoom,
   iosHeaderEntries,
   iosHeaderRoom,
+  isKinHeaderRoute,
   kinHeaderOptions,
   kinHomeTitleStyle,
+  shouldAutoFitKinTitle,
 } from "./headerFit";
 
 const noop = () => {};
@@ -358,6 +360,63 @@ it("sizes Avalon titles for the same space reserved beside the toolbar buttons",
     expect(kinHomeTitleStyle(scale, "kin")).toEqual(pushed);
     expect(kinHomeTitleStyle(scale, "coding")).toBeUndefined();
   }
+  expect(isKinHeaderRoute("KinProject")).toBe(true);
+  expect(isKinHeaderRoute("SettingsKin")).toBe(true);
+  expect(isKinHeaderRoute("Thread")).toBe(false);
+  expect(
+    shouldAutoFitKinTitle({
+      route: "KinProject",
+      title: "Studio Lighting & Audio Rig",
+      subtitle: undefined,
+      hasTitleMenu: false,
+      hasTitleContent: false,
+    }),
+  ).toBe(true);
+  expect(
+    shouldAutoFitKinTitle({
+      route: "KinProject",
+      title: "Studio",
+      subtitle: undefined,
+      hasTitleMenu: false,
+      hasTitleContent: false,
+    }),
+  ).toBe(false);
+  expect(
+    shouldAutoFitKinTitle({
+      route: "KinProject",
+      title: "Studio Lighting & Audio Rig",
+      subtitle: "Active",
+      hasTitleMenu: false,
+      hasTitleContent: false,
+    }),
+  ).toBe(false);
+  expect(
+    shouldAutoFitKinTitle({
+      route: "KinProject",
+      title: "Studio Lighting & Audio Rig",
+      subtitle: undefined,
+      hasTitleMenu: true,
+      hasTitleContent: false,
+    }),
+  ).toBe(false);
+  expect(
+    shouldAutoFitKinTitle({
+      route: "KinChat",
+      title: "Studio Lighting & Audio Rig",
+      subtitle: undefined,
+      hasTitleMenu: false,
+      hasTitleContent: true,
+    }),
+  ).toBe(false);
+  expect(
+    shouldAutoFitKinTitle({
+      route: "Thread",
+      title: "Studio Lighting & Audio Rig",
+      subtitle: undefined,
+      hasTitleMenu: false,
+      hasTitleContent: false,
+    }),
+  ).toBe(false);
 });
 
 describe("badged Settings trailing and topic-named overflow menus", () => {

@@ -13,6 +13,8 @@ import { use, useId, useLayoutEffect, useRef, useSyncExternalStore } from "react
 import { useWindowDimensions, View } from "react-native";
 import { createNativeHeaderMenu } from "./nativeHeaderMenu.ios";
 import { ScreenHeaderButton } from "./ScreenHeaderButton";
+import { AppText } from "./AppText";
+import { HeaderItemsWidthContext } from "../../native/header-items-width";
 import { NativeStackScreenOptions, useScreenOptionsWriter } from "../../native/StackHeader";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { useDeviceType } from "../../native/native-layout-metrics";
@@ -26,7 +28,13 @@ import {
 } from "../../features/layout/native-mail-search-toolbar";
 import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
 import type { AppBarMenu, AppBarMenuItem, AppBarProps } from "./AppBar.types";
-import { iosHeaderRoom, kinHeaderOptions, iosHeaderEntries } from "./headerFit";
+import {
+  iosHeaderEntries,
+  iosHeaderRoom,
+  isKinHeaderRoute,
+  kinHeaderOptions,
+  shouldAutoFitKinTitle,
+} from "./headerFit";
 import type { AppSymbolName } from "./AppSymbol";
 import { useNativeMailSearchToolbar } from "../../native/use-native-mail-search-toolbar";
 import { useKinHeaderSearch } from "../../features/chats/components/useKinHeaderSearch";
@@ -65,6 +73,42 @@ function mailMenuItems(items: ReadonlyArray<AppBarMenuItem>): MailMenu["items"] 
           onPress: item.onPress,
         },
   );
+}
+
+function KinAutoFitTitle(props: {
+  readonly title: string;
+  readonly style: ReturnType<typeof kinHeaderOptions>["headerTitleStyle"];
+}) {
+  const { width } = useWindowDimensions();
+  const itemsWidth = use(HeaderItemsWidthContext) ?? 160;
+  const maxWidth = Math.max(140, width - itemsWidth);
+  return (
+    <View
+      accessible
+      accessibilityRole="header"
+      accessibilityLabel={props.title}
+      style={{ flexShrink: 1, maxWidth }}
+    >
+      <AppText
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.62}
+        ellipsizeMode="tail"
+        allowFontScaling={false}
+        style={props.style}
+        className="font-t3-bold text-foreground"
+      >
+        {props.title}
+      </AppText>
+    </View>
+  );
+}
+
+function renderKinAutoFitTitle(
+  title: string,
+  style: ReturnType<typeof kinHeaderOptions>["headerTitleStyle"],
+) {
+  return () => <KinAutoFitTitle title={title} style={style} />;
 }
 
 export function AppBar(props: AppBarProps) {
@@ -196,6 +240,14 @@ export function AppBar(props: AppBarProps) {
           entries.length,
         )
       : props;
+  const kinHeader = kinHeaderOptions(screen.fontScale, route?.name);
+  const autoFitTitle = shouldAutoFitKinTitle({
+    route: route?.name,
+    title,
+    subtitle,
+    hasTitleMenu: Boolean(props.titleMenu?.items.length),
+    hasTitleContent: props.titleContent !== undefined,
+  });
   return (
     <>
       {headerSearch.observer}
@@ -217,7 +269,14 @@ export function AppBar(props: AppBarProps) {
           // Header options merge, so a guard that ends must turn swipe-back on again.
           ...(props.guardBack !== undefined ? { gestureEnabled: !props.guardBack } : undefined),
           title,
-          ...kinHeaderOptions(screen.fontScale, route?.name),
+          ...kinHeader,
+          ...(isKinHeaderRoute(route?.name) && props.titleContent === undefined
+            ? {
+                headerTitle: autoFitTitle
+                  ? renderKinAutoFitTitle(title, kinHeader.headerTitleStyle)
+                  : undefined,
+              }
+            : undefined),
           headerTitleMenu: props.titleMenu?.items.length
             ? titleMenu(props.titleMenu.items, headerId)
             : undefined,

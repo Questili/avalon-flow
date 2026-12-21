@@ -23,10 +23,29 @@ export function kinHomeTitleStyle(fontScale: number, home: "kin" | "coding") {
     : undefined;
 }
 
+export function isKinHeaderRoute(route: string | undefined) {
+  return KIN_ONLY || route?.startsWith("Kin") || route === "SettingsKin";
+}
+
 export function kinHeaderOptions(fontScale: number, route: string | undefined) {
-  return KIN_ONLY || route?.startsWith("Kin") || route === "SettingsKin"
-    ? { headerTitleStyle: kinHomeTitleStyle(fontScale, "kin") }
-    : {};
+  return isKinHeaderRoute(route) ? { headerTitleStyle: kinHomeTitleStyle(fontScale, "kin") } : {};
+}
+
+export function shouldAutoFitKinTitle(input: {
+  readonly route: string | undefined;
+  readonly title: string | undefined;
+  readonly subtitle: string | null | undefined;
+  readonly hasTitleMenu: boolean;
+  readonly hasTitleContent: boolean;
+}) {
+  return (
+    isKinHeaderRoute(input.route) &&
+    !input.hasTitleMenu &&
+    !input.hasTitleContent &&
+    !input.subtitle &&
+    typeof input.title === "string" &&
+    input.title.length > 14
+  );
 }
 
 /**

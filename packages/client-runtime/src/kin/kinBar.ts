@@ -124,7 +124,7 @@ export function kinBarLayout(input: {
   seesClients: boolean;
   bar: KinSpaceBar | undefined;
   spaces: readonly KinNavigationSpace[];
-  lists: readonly { list: string; name: string }[];
+  lists?: readonly { list: string; name: string }[];
 }) {
   const { destinations, shell, bar, seesClients } = input;
   const choices: KinBarChoice[] = [];
