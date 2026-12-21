@@ -13,8 +13,6 @@ import { use, useId, useLayoutEffect, useRef, useSyncExternalStore } from "react
 import { useWindowDimensions, View } from "react-native";
 import { createNativeHeaderMenu } from "./nativeHeaderMenu.ios";
 import { ScreenHeaderButton } from "./ScreenHeaderButton";
-import { AppText } from "./AppText";
-import { HeaderItemsWidthContext } from "../../native/header-items-width";
 import { NativeStackScreenOptions, useScreenOptionsWriter } from "../../native/StackHeader";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { useDeviceType } from "../../native/native-layout-metrics";
@@ -28,13 +26,8 @@ import {
 } from "../../features/layout/native-mail-search-toolbar";
 import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
 import type { AppBarMenu, AppBarMenuItem, AppBarProps } from "./AppBar.types";
-import {
-  iosHeaderEntries,
-  iosHeaderRoom,
-  isKinHeaderRoute,
-  kinHeaderOptions,
-  shouldAutoFitKinTitle,
-} from "./headerFit";
+import { iosHeaderRoom, iosHeaderEntries } from "./headerFit";
+import { kinAutoFitHeader } from "../../features/chats/components/KinAutoFitTitle";
 import type { AppSymbolName } from "./AppSymbol";
 import { useNativeMailSearchToolbar } from "../../native/use-native-mail-search-toolbar";
 import { useKinHeaderSearch } from "../../features/chats/components/useKinHeaderSearch";
@@ -73,44 +66,6 @@ function mailMenuItems(items: ReadonlyArray<AppBarMenuItem>): MailMenu["items"] 
           onPress: item.onPress,
         },
   );
-}
-
-function KinAutoFitTitle(props: {
-  readonly title: string;
-  readonly style: ReturnType<typeof kinHeaderOptions>["headerTitleStyle"];
-  readonly reservedWidth: number;
-}) {
-  const { width } = useWindowDimensions();
-  const itemsWidth = use(HeaderItemsWidthContext) ?? 0;
-  const maxWidth = Math.max(112, width - Math.max(itemsWidth + 28, props.reservedWidth));
-  return (
-    <View
-      accessible
-      accessibilityRole="header"
-      accessibilityLabel={props.title}
-      style={{ width: maxWidth, overflow: "hidden" }}
-    >
-      <AppText
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.58}
-        ellipsizeMode="tail"
-        allowFontScaling={false}
-        style={[props.style, { maxWidth }]}
-        className="font-t3-bold text-foreground"
-      >
-        {props.title}
-      </AppText>
-    </View>
-  );
-}
-
-function renderKinAutoFitTitle(
-  title: string,
-  style: ReturnType<typeof kinHeaderOptions>["headerTitleStyle"],
-  reservedWidth: number,
-) {
-  return () => <KinAutoFitTitle title={title} style={style} reservedWidth={reservedWidth} />;
 }
 
 export function AppBar(props: AppBarProps) {
@@ -242,26 +197,19 @@ export function AppBar(props: AppBarProps) {
           entries.length,
         )
       : props;
-  const kinHeader = kinHeaderOptions(screen.fontScale, route?.name);
-  const autoFitTitle = shouldAutoFitKinTitle({
+  const kinHeader = kinAutoFitHeader({
     route: route?.name,
+    fontScale: screen.fontScale,
     title,
     subtitle,
-    hasTitleMenu: Boolean(props.titleMenu?.items.length),
-    hasTitleContent: props.titleContent !== undefined,
+    props,
+    entriesCount: entries.length,
+    closeInspector: Boolean(closeInspector),
+    topSearch: Boolean(search && search.placement === "top"),
+    leadingCount:
+      (props.onClose || rootBack || splitBack || sidebarToggle || !listBeside ? 1 : 0) +
+      (splitBack && sidebarToggle ? 1 : 0),
   });
-  const trailingCount =
-    entries.length +
-    (props.trailing ? 1 : 0) +
-    (props.confirm ? 1 : 0) +
-    (closeInspector ? 1 : 0) +
-    (search && search.placement === "top" ? 1 : 0);
-  const leadingCount =
-    (props.onClose || rootBack || splitBack || sidebarToggle || !listBeside ? 1 : 0) +
-    (splitBack && sidebarToggle ? 1 : 0);
-  const autoFitReservedWidth =
-    (leadingCount > 0 ? 16 + leadingCount * 48 + 8 : 16) +
-    (trailingCount > 0 ? 24 + trailingCount * 48 + 16 : 16);
   return (
     <>
       {headerSearch.observer}
@@ -271,8 +219,7 @@ export function AppBar(props: AppBarProps) {
           compactSearch ? menu : undefined,
           locale,
           screen.fontScale,
-          autoFitTitle,
-          autoFitReservedWidth,
+          kinHeader.key,
         ]}
         options={{
           // The Duo needs its bar to dismiss the keyboard, and iPad may place search there.
@@ -285,14 +232,7 @@ export function AppBar(props: AppBarProps) {
           // Header options merge, so a guard that ends must turn swipe-back on again.
           ...(props.guardBack !== undefined ? { gestureEnabled: !props.guardBack } : undefined),
           title,
-          ...kinHeader,
-          ...(isKinHeaderRoute(route?.name) && props.titleContent === undefined
-            ? {
-                headerTitle: autoFitTitle
-                  ? renderKinAutoFitTitle(title, kinHeader.headerTitleStyle, autoFitReservedWidth)
-                  : undefined,
-              }
-            : undefined),
+          ...kinHeader.options,
           headerTitleMenu: props.titleMenu?.items.length
             ? titleMenu(props.titleMenu.items, headerId)
             : undefined,

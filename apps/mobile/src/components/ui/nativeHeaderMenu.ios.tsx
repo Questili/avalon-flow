@@ -3,7 +3,7 @@ import { Toolbar } from "./Toolbar";
 
 import type { AppBarMenu, AppBarMenuItem } from "./AppBar.types";
 
-const ROBOT_ICON = require("../../../assets/icons/robot.png");
+const ROBOT_ICON = require("../../features/chats/assets/robot.png");
 
 function resolveMenuActionIcon(icon: string | undefined) {
   if (icon === "robot") {
