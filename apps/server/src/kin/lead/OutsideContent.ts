@@ -1585,22 +1585,27 @@ const isOnWroteAt = (lines: ReadonlyArray<string>, start: number): boolean => {
 const PASTED_MAIL = outsideSource("pasted-mail", [{ k: "mail" }]);
 const PASTED_CHAT = outsideSource("pasted-chat", [{ k: "pasted-chat" }]);
 
-// Bracketed dated exports, Telegram/Teams headers, Slack name+time pairs and explicit dividers
-// taint immediately. Time-only and unbracketed `date time - speaker:` lines need a second speaker
-// line so a single dated reminder or note stays in typed text.
+// Bracketed dated exports, comma-dated WhatsApp exports, Telegram headers and dividers taint at once.
+// Comma-less dated lines, time-only headers, colon-less Teams headers and Slack pairs need a second
+// speaker header or prior typed text so single-block reminders/notes stay typed.
 const CHAT_DIVIDER =
   /^(?:[-–—]{2,}\s*)?(?:forwarded|copied) from [\p{L}\p{N}#@][\p{L}\p{N}._&@#-]{0,60}(?: [\p{L}\p{N}._&@#-]{1,60}){0,2}[:：]?(?:\s+[-–—]{2,})?$/iu;
 const CHAT_FULL_DATE = /\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4}/.source;
 const CHAT_SHORT_DATE = /\d{1,2}[/.-]\d{1,2}/.source;
 const CHAT_REL_DAY = /(?:today|yesterday)/.source;
 const CHAT_DATE = String.raw`${CHAT_FULL_DATE},?\s+`;
+const CHAT_DATE_COMMA = String.raw`${CHAT_FULL_DATE},\s+`;
 const TEAMS_DATE = String.raw`(?:${CHAT_FULL_DATE}|${CHAT_SHORT_DATE}|${CHAT_REL_DAY}),?\s+`;
 const CHAT_TIME = /\d{1,2}:\d{2}(?::\d{2})?(?: ?(?:[ap]m|[ap]\. ?m\.))?(?![A-Za-z0-9])/.source;
 const SPEAKER = /[^\s:[\]][^:[\]]{0,99}/.source;
 const CHAT_NAME =
   /[\p{L}\p{N}@+][\p{L}\p{N}._'’()&+,-]{0,40}(?:[ \t]+[\p{L}\p{N}._'’()&+,-]{1,40}){0,5}/u.source;
 const DATED_CHAT = new RegExp(
-  String.raw`^(?:\[${TEAMS_DATE}${CHAT_TIME}\]\s+(?:${SPEAKER}:|${CHAT_NAME}$)|${SPEAKER},\s+\[${CHAT_DATE}${CHAT_TIME}\](?:\s*:)?$)`,
+  String.raw`^(?:\[${TEAMS_DATE}${CHAT_TIME}\]\s+${SPEAKER}:|${CHAT_DATE_COMMA}${CHAT_TIME}\s+[-–]\s+${SPEAKER}:|${SPEAKER},\s+\[${CHAT_DATE}${CHAT_TIME}\](?:\s*:)?$)`,
+  "iu",
+);
+const TEAMS_COLONLESS = new RegExp(
+  String.raw`^\[${TEAMS_DATE}${CHAT_TIME}\]\s+${CHAT_NAME}$`,
   "iu",
 );
 const TIMED_CHAT = new RegExp(
@@ -1617,6 +1622,7 @@ const normalizeChatLine = (line: string) =>
 const pastedPart = (lines: ReadonlyArray<string>) => {
   const startsMailHeaders = mailHeaderBlockStarts(lines);
   let timed: number | undefined;
+  let seenTyped = false;
   let fence: { readonly char: string; readonly length: number } | undefined;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
@@ -1634,6 +1640,7 @@ const pastedPart = (lines: ReadonlyArray<string>) => {
     const open = FENCE_LINE.exec(line)?.[1];
     if (open !== undefined) {
       timed = undefined;
+      seenTyped = true;
       fence = { char: open[0]!, length: open.length };
       continue;
     }
@@ -1649,18 +1656,24 @@ const pastedPart = (lines: ReadonlyArray<string>) => {
     const chat = stripped.replace(/\p{Bidi_Control}/gu, "").replace(/[\u00a0\u202f]/g, " ");
     if (CHAT_DIVIDER.test(chat) && i + 1 < lines.length) return { start: i, stamp: PASTED_CHAT };
     if (DATED_CHAT.test(chat)) return { start: timed ?? i, stamp: PASTED_CHAT };
-    if (
+    const isSlackPair =
       chat.length <= 64 &&
       i + 2 < lines.length &&
       SLACK_SPEAKER.test(chat) &&
-      SLACK_TIME_LINE.test(normalizeChatLine(lines[i + 1]!))
-    ) {
-      return { start: timed ?? i, stamp: PASTED_CHAT };
+      SLACK_TIME_LINE.test(normalizeChatLine(lines[i + 1]!));
+    if (isSlackPair || TEAMS_COLONLESS.test(chat)) {
+      if (timed !== undefined) return { start: timed, stamp: PASTED_CHAT };
+      if (seenTyped) return { start: i, stamp: PASTED_CHAT };
+      timed = i;
+      if (isSlackPair) i += 1;
+      continue;
     }
     if (TIMED_CHAT.test(chat)) {
       if (timed !== undefined) return { start: timed, stamp: PASTED_CHAT };
       timed = i;
+      continue;
     }
+    if (!seenTyped && timed === undefined && chat !== "") seenTyped = true;
   }
   return undefined;
 };

@@ -92,7 +92,7 @@ Look for `Issued client pairing token <id>.`, then `Token:`, **`Pair URL: https:
 
 ### The owner signs in to an AI account
 
-In the app: **Settings → This computer → AI accounts** on the web, or **Settings → Agents & automation → Providers** on the phone, then sign in. For Claude, the host runs Claude's own `claude auth login` and the owner pastes the whole one-time code from claude.ai into the app, including the part after `#`; no terminal is needed. Codex is listed, and signs in the same way, once the owner has turned on **Let agents use OpenAI** (under **Settings → Agents & automation → Agents** on the web, or **Providers** or **Agents** on the phone).
+In the app: **Settings → This computer → AI accounts** on the web, or **Settings → Team & agents → AI accounts** on the phone, then sign in. For Claude, the host runs Claude's own `claude auth login` and the owner pastes the whole one-time code from claude.ai into the app, including the part after `#`; no terminal is needed. Codex is listed, and signs in the same way, once the owner has turned on **Let agents use OpenAI** (under **Settings → Team & agents → Agents** on the web, or **AI accounts** or **Agents** on the phone).
 
 **You should see** `OK account: signed in` from `health.sh`.
 
@@ -310,7 +310,7 @@ In a kin shell:
    - `... is not on a LUKS/dm-crypt volume.`: encrypt it, or set the flag if it is encrypted another way.
    - `destination ... does not exist.`: mount it or fix `KIN_BACKUP_DEST`.
    - `A file or memory blob in the backup is missing or damaged.`: the earlier backups are kept. Check the live store and run the backup again, as the message says.
-2. **`FAIL account: owner: sign in under Settings → This computer → AI accounts (phone: Settings → Agents & automation → Providers)`.** No AI account is signed in on the host. The owner signs in again.
+2. **`FAIL account: owner: sign in under Settings → This computer → AI accounts (phone: Settings → Team & agents → AI accounts)`.** No AI account is signed in on the host. The owner signs in again.
 3. **`update.sh: not enough disk space: <mount> has <n> free, and the update needs <n> there (...)`.** Nothing changed. **Free up space now** under **Settings → Activity & host → Avalon Flow's computer** removes old builds and update backups; see [Storage](../../ops/kin/host/README.md#storage).
 4. **`update.sh: <sha> is not healthy: ...`**, then `rolled back to <previous>`. The host runs the old build again. The reason is one of `it didn't stay up`, `it didn't answer on <url>`, or `the database is at migrations ...`. Read the server journal from that start. The failed build stays in `~/kin-builds/<sha>` until the next good update.
 5. **`sandbox version changed`** (exit 42) or **`FAIL sandbox: version or port mismatch; rerun setup.sh as root`.** Run the root step in [Update](../../ops/kin/host/README.md#update).

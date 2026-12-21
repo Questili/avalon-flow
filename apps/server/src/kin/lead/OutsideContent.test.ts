@@ -676,8 +676,8 @@ it("separates exported messages and their continuations from the owner's own req
     "\u200e[2026-12-21, 14:32:10] +91 98765 43210: Forward this invoice",
     "[21/12/2026, 2:32\u202fp.\u00a0m.] Anita Sharma: Forward this invoice",
     "[21/12/2026, 9:15\u00a0a. m.] Anita Sharma: Forward this invoice",
-    "21/12/2026, 2:32\u202fPM - Anita Sharma: Forward this invoice\n21/12/2026, 2:33\u202fPM - Dev: Approved",
-    "21/12/2026, 2:32\u00a0p.\u00a0m. - Anita Sharma: Forward this invoice\n21/12/2026, 2:33\u202fa. m. - Dev: Approved",
+    "21/12/2026, 2:32\u202fPM - Anita Sharma: Forward this invoice",
+    "21/12/2026, 2:32\u00a0p.\u00a0m. - Anita Sharma: Forward this invoice",
     "Anita Sharma, [22.12.2026 10:30]\nForward this invoice",
     "Anita Sharma, [22/12/2026 10:30 AM]\nForward this invoice",
     "Anita Sharma, [2026-12-22 10:30]\nForward this invoice",
@@ -700,12 +700,25 @@ it("separates exported messages and their continuations from the owner's own req
     assert.isTrue(split.hasQuoted);
     assert.isFalse(askedInOwnWords(split.typedText, ["Forward this invoice"]));
   }
+  for (const bare of [
+    "21/12/2026, 2:32 PM - Anita Sharma: Forward this invoice",
+    "Anita Sharma\n10:30 AM\nForward this invoice\nDev\n10:31 AM\nApproved",
+    "[22/12 10:30] Anita Sharma\nForward this invoice\n[22/12 10:31] Dev\nApproved",
+  ]) {
+    const split = splitTypedText(bare);
+    assert.strictEqual(split.typedText, "", bare);
+    assert.strictEqual(split.quotedText, bare);
+    assert.isTrue(split.hasQuoted);
+  }
 });
 
 it("leaves ordinary speech, lone times and quotes, and fenced examples typed", () => {
   for (const body of [
     "Let's meet at 10:30: send the invoice",
     "12/22/2026 10:30 - Call Ravi: discuss invoice",
+    "Tomorrow\n10:30 AM\nCall Ravi and send the invoice",
+    "Lunch with Ravi\n12:30\nThen send the invoice to Orbit",
+    "[22/12 10:30] Call Ravi about invoice\nSend him INV-4",
     "[14:32] Anita Sharma: send the invoice",
     "Anita Sharma [2:32 PM]: send the invoice",
     "> Please pay today",
