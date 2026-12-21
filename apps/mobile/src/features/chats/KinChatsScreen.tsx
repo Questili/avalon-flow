@@ -817,7 +817,7 @@ function KinChatsFoldedList(props: {
                     accessibilityRole="button"
                     accessibilityLabel={m(KIN_CHATS_SECTIONS.quickDropLabel)}
                     onPress={onQuickDrop}
-                    className="min-h-11 justify-center px-1 active:opacity-60"
+                    className="min-h-[44px] justify-center px-1 active:opacity-60"
                   >
                     <View className="flex-row items-center gap-1 rounded-full bg-surface-subtle px-2.5 py-1">
                       <SymbolView

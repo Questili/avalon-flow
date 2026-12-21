@@ -1,16 +1,6 @@
-import { kinAskPendingRef } from "@t3tools/client-runtime/kin/kinAskRecord";
-import {
-  kinTaskDirectDraft,
-  type KinTaskChatContext,
-} from "@t3tools/client-runtime/kin/kinTaskDiscuss";
-import { useMessages } from "gt-react";
-import { toastManager } from "../components/ui/toast";
-import { useComposerDraftStore } from "../composerDraftStore";
-import {
-  kinAskDraft,
-  kinComposerDraftKey,
-  kinReadiedDraftAtom,
-} from "@t3tools/client-runtime/kin/kinDraft";
+import { kinAskPendingRef, kinAskRecordRef } from "@t3tools/client-runtime/kin/kinAskRecord";
+import { type KinTaskChatContext } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
+import { kinAskDraft, kinReadiedDraftAtom } from "@t3tools/client-runtime/kin/kinDraft";
 import {
   kinPendingRefAtom,
   kinPendingRefKey,
@@ -34,9 +24,8 @@ import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 
 type KinOpenChatDraft = string | KinTaskChatContext | KinPendingRef | KinMessageRef;
 
-/** Opens a Kin chat, with `draft` ready in its box when given: an Ask of its own (`kinAskDraft`). */
+/** Opens a Kin chat, attaching a structured context ref or readying a draft when given. */
 export function useKinOpenChat() {
-  const m = useMessages();
   const navigate = useNavigate();
   return (
     environmentId: EnvironmentId,
@@ -53,26 +42,12 @@ export function useKinOpenChat() {
           kinAskPendingRef(draft),
         );
       } else {
-        const key = kinDraftKey(environmentId, orgId, chatId);
-        const held = useComposerDraftStore.getState().draftsByThreadKey[kinComposerDraftKey(key)];
-        const ready = kinTaskDirectDraft(
-          draft,
-          {
-            text: held?.prompt ?? "",
-            attachments: held === undefined ? 0 : held.images.length + held.files.length,
-            hasReference:
-              appAtomRegistry.get(kinPendingRefAtom(kinPendingRefKey(environmentId, chatId))) !==
-              null,
-          },
-          m,
+        appAtomRegistry.set(
+          kinPendingRefAtom(kinPendingRefKey(environmentId, chatId)),
+          kinAskPendingRef(kinAskRecordRef({ ...draft, kind: "task" })),
         );
-        if (ready.draft === null) toastManager.add({ type: "info", title: ready.notice });
-        else {
-          appAtomRegistry.set(kinDraftAtom(key), ready.draft);
-          appAtomRegistry.set(kinReadiedDraftAtom(key), ready.draft);
-        }
       }
-    } else if (draft !== undefined) {
+    } else if (draft !== undefined && draft !== "") {
       const key = kinDraftKey(environmentId, orgId, chatId);
       const atom = kinDraftAtom(key);
       const readied = kinReadiedDraftAtom(key);

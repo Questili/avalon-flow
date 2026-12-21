@@ -20,7 +20,7 @@ export function KinSectionsPage(props: { readonly target?: KinSettingsTarget }) 
     <KinSettingsPage
       purpose={
         <>
-          {m(KIN_SECTIONS_PAGE.intro)} <KinGuideLink context="spaces" />
+          <span>{m(KIN_SECTIONS_PAGE.intro)}</span> <KinGuideLink context="spaces" />
         </>
       }
     >
