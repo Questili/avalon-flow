@@ -88,6 +88,7 @@ import {
   itemSource,
   markLabelledRead,
   markLabelledRecordsShown,
+  markChatAttachments,
   markOutside,
   rememberTextLinks,
   renderSource,
@@ -256,7 +257,7 @@ export class KinLeadPrompt extends Context.Service<
      * no files of its own, so it brings the files of the message it repeats.
      */
     readonly attachments: (
-      input: Pick<KinLeadPromptInput, "orgId" | "events">,
+      input: Pick<KinLeadPromptInput, "orgId" | "wakeupId" | "events">,
     ) => Effect.Effect<ReadonlyArray<KinAttachment>, KinLeadPromptError>;
   }
   // oxlint-disable-next-line effecttsgo/deterministic-keys -- LEAD-5 consumes this agreed service identity.
@@ -1605,7 +1606,7 @@ export class KinLeadPrompt extends Context.Service<
           return Option.isSome(original) ? (original.value.attachments ?? []) : [];
         });
         const attachments = Effect.fn("KinLeadPrompt.attachments")(function* (
-          input: Pick<KinLeadPromptInput, "orgId" | "events">,
+          input: Pick<KinLeadPromptInput, "orgId" | "wakeupId" | "events">,
         ) {
           const found: Array<KinAttachment> = [];
           for (const event of input.events.toSorted(
@@ -1649,6 +1650,18 @@ export class KinLeadPrompt extends Context.Service<
               found.push(...(own.length > 0 ? own : yield* retriedFiles(stored.value)));
             }
           }
+          if (input.events.some((event) => event._tag === "chat.message"))
+            yield* markChatAttachments(input, found).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(
+                (cause) =>
+                  new KinLeadPromptError({
+                    orgId: input.orgId,
+                    reason: "Could not record what the turn shows",
+                    cause,
+                  }),
+              ),
+            );
           return found;
         });
         const outsideGitHub = Effect.fn("KinLeadPrompt.outsideGitHub")(function* (

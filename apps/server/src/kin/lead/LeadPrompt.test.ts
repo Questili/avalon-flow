@@ -26,6 +26,7 @@ import {
   KIN_COMPANY_CHAT_TEAM_ID,
   KIN_SET_UP_MESSAGE_PREFIX,
   ThreadId,
+  type KinAttachment,
   type KinMessageRefInput,
   type KinAuthor,
   type KinRole,
@@ -3136,7 +3137,8 @@ it.effect("hands the turn the files on its messages and only names an older mess
     const prompt = yield* KinLeadPrompt;
     const events = [event("current")];
     yield* stored(input.wakeupId, events);
-    expect(yield* prompt.attachments({ orgId, events })).toEqual([current]);
+    expect(yield* prompt.attachments({ ...input, events })).toEqual([current]);
+    expect(stampReads((yield* outsideStamp(input))!)).toEqual([{ k: "attachment" }]);
     const built = yield* prompt.build({ ...input, events, lane: { chatId, mode: "reply" } });
     expect(built.split("> BEGIN QUOTE: owner message")[1]).toContain('"whiteboard.png"');
     expect(built.split("# Recent chat")[1]).toContain(
@@ -3146,7 +3148,7 @@ it.effect("hands the turn the files on its messages and only names an older mess
     // The turn failed and the owner tapped Retry, which resends the words alone: the lead still
     // gets the picture. Different words, or a reply in between, is a new message with no files.
     const board = attachment("board-photo.png");
-    const say = (id: string, body: string, files: ReadonlyArray<typeof board> = []) =>
+    const say = (id: string, body: string, files: ReadonlyArray<KinAttachment> = []) =>
       repo.insertMessage({
         audience: "chat",
         orgId,
@@ -3167,6 +3169,28 @@ it.effect("hands the turn the files on its messages and only names an older mess
         editedAt: null,
         clientMessageId: null,
       });
+    for (const [index, [name, mimeType, outside]] of (
+      [
+        ["note.wav", "audio/wav", false],
+        ["quote.pdf", "application/pdf", true],
+        ["ledger.csv", "text/csv", true],
+        ["brief.docx", "application/octet-stream", true],
+        ["scan.pdf", "audio/wav", true],
+      ] as const
+    ).entries()) {
+      const id = `file-${index}`;
+      const file = {
+        ...attachment(name),
+        type: "file" as const,
+        mimeType,
+        id: `kin-chat-00000000-0000-4000-8000-10000000000${index}`,
+      };
+      yield* say(id, "Summarise this", [file]);
+      const turn = { ...input, wakeupId: KinWakeupId.make(id), events: [event(id)] };
+      yield* stored(turn.wakeupId, turn.events);
+      expect(yield* prompt.attachments(turn)).toEqual([file]);
+      expect(yield* outsideRead(turn), name).toBe(outside);
+    }
     yield* say("asked", "What's on this board?", [board]);
     yield* repo.insertMessage({
       audience: "chat",
@@ -3189,8 +3213,11 @@ it.effect("hands the turn the files on its messages and only names an older mess
     });
     yield* say("retried", "What's on this board?");
     yield* say("moved-on", "Never mind, thanks");
-    expect(yield* prompt.attachments({ orgId, events: [event("retried")] })).toEqual([board]);
-    expect(yield* prompt.attachments({ orgId, events: [event("moved-on")] })).toEqual([]);
+    const retry = { ...input, wakeupId: KinWakeupId.make("retry"), events: [event("retried")] };
+    yield* stored(retry.wakeupId, retry.events);
+    expect(yield* prompt.attachments(retry)).toEqual([board]);
+    expect(yield* outsideRead(retry)).toBe(true);
+    expect(yield* prompt.attachments({ ...input, events: [event("moved-on")] })).toEqual([]);
     // A retry never reaches below the history floor: the file came before the teammate joined.
     const sketch = attachment("sketch-before-join.png");
     yield* say("before-join", "And this board?", [sketch]);
@@ -3213,7 +3240,7 @@ it.effect("hands the turn the files on its messages and only names an older mess
       mutedUntil: null,
     });
     yield* say("after-join", "And this board?");
-    expect(yield* prompt.attachments({ orgId, events: [event("after-join")] })).toEqual([]);
+    expect(yield* prompt.attachments({ ...input, events: [event("after-join")] })).toEqual([]);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -3265,7 +3292,7 @@ it.effect("a reader handed another lead's bills builds their turn in a chat it i
     yield* stored(input.wakeupId, [bills]);
     const prompt = yield* KinLeadPrompt;
     expect(
-      (yield* prompt.attachments({ orgId, events: [bills] })).map((file) => file.name),
+      (yield* prompt.attachments({ ...input, events: [bills] })).map((file) => file.name),
     ).toEqual(["B1.png"]);
     const built = yield* prompt.build({
       ...input,

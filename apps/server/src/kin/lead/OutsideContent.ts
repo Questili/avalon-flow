@@ -1,6 +1,7 @@
 import { KEY_MESSAGE_SOURCE_PREFIX, typedBy, typedSql } from "../chat/keySent.ts";
 import { capText } from "../text.ts";
-import type { KinAgentId, KinOrgId } from "@t3tools/contracts";
+import { isPdf, mimeOf } from "../files/declaredType.ts";
+import type { KinAgentId, KinAttachment, KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -380,6 +381,7 @@ export type OutsideReadItem = { readonly id?: string; readonly own?: string } & 
   | { readonly k: "service"; readonly label?: string; readonly tool?: string }
   | { readonly k: "web"; readonly host?: string }
   | { readonly k: "social"; readonly handle?: string }
+  | { readonly k: "pasted-chat" | "attachment" }
   | { readonly k: "github" }
   /** A repo `kin_github_read` read in a shared turn (`name`), for the person asking (`for`). */
   | { readonly k: "repo"; readonly name?: string; readonly for?: string }
@@ -406,6 +408,8 @@ const keyRead = (key: string): OutsideReadItem => {
   return { k: "service", id: key };
 };
 const KINDS = new Set([
+  "pasted-chat",
+  "attachment",
   "mail",
   "check-in",
   "calendar",
@@ -533,6 +537,10 @@ const detailOf = (read: OutsideReadItem): string => {
       return read.host === undefined ? "a web search" : `the web page ${read.host}`;
     case "social":
       return read.handle === undefined ? "social posts" : `posts by ${read.handle}`;
+    case "pasted-chat":
+      return "a pasted chat";
+    case "attachment":
+      return "an attached file";
     case "github":
       return "text from GitHub";
     case "repo":
@@ -556,6 +564,10 @@ const neutralOf = (read: OutsideReadItem): string => {
       return read.host === undefined ? "a web search" : "a web page";
     case "social":
       return "social posts";
+    case "pasted-chat":
+      return "a pasted chat";
+    case "attachment":
+      return "an attached file";
     case "github":
     case "repo":
       return "text from GitHub";
@@ -1013,7 +1025,7 @@ export const markNoticesRead = Effect.fn("KinOutsideContent.markNoticesRead")(fu
 
 /**
  * Marks the turn for chat messages it is shown out of their chats (`kin_chat_search`): one a turn
- * wrote after an outside read, a coding agent's key message, a notice, or mail pasted into it.
+ * wrote after an outside read, a coding agent's key message, a notice, or a pasted mail or chat.
  * Each such message's label by id, as `docs_search` and `memory_search` give theirs.
  */
 export const chatMessagesShown = Effect.fn("KinOutsideContent.chatMessagesShown")(function* (
@@ -1049,8 +1061,8 @@ export const chatMessagesShown = Effect.fn("KinOutsideContent.chatMessagesShown"
       yield* markOutside(turn, stamp, undefined, "wakeup");
       stamps.push(stamp);
     }
-    if (splitTypedText(row.body).hasQuoted) {
-      const stamp = outsideSource(PASTED_MAIL_SOURCE, [{ k: "mail" }]);
+    const stamp = pastedPart(row.body.split(/\r?\n/))?.stamp;
+    if (stamp !== undefined) {
       yield* markOutside(turn, stamp, undefined, "wakeup");
       stamps.push(stamp);
     }
@@ -1101,9 +1113,8 @@ export const inheritOutside = Effect.fn("KinOutsideContent.inherit")(function* (
     if (stamp !== undefined) stamps.push(stamp);
   }
   const reads = stamps.flatMap((stamp) => stampReads(stamp));
-  // Mail a person pasted into a waking message is outside text the turn shows from its start.
-  if (yield* pastedMailIn(input.orgId, input.eventIds))
-    yield* markOutside(input, PASTED_MAIL_SOURCE, [{ k: "mail" }], "wakeup");
+  for (const stamp of yield* pastedIn(input.orgId, input.eventIds))
+    yield* markOutside(input, stamp, undefined, "wakeup");
   // What a person's coding agent wrote is shown as such, whatever else came in beside it.
   const fromCodingAgent = stamps.some((stamp) => stampKey(stamp).startsWith(CODING_AGENT_SOURCE));
   if (input.shows !== undefined) {
@@ -1571,20 +1582,32 @@ const isOnWroteAt = (lines: ReadonlyArray<string>, start: number): boolean => {
   return next !== undefined && ON_START.test(line) && next.trim() !== "" && isWroteEnd(next);
 };
 
-// Only mail-shaped pastes flip the web-address rule: forwarded banners, From:/strong mail header
-// blocks (consecutive or separated by blank lines, including bold Markdown and app languages), and
-// `On ... wrote:` reply lines (with or without `>` quotes). Code fences and lone `>` quotes stay
-// in the person's own typed text.
-export const splitTypedText = (body: string) => {
-  const lines = body.split(/\r?\n/);
+const PASTED_MAIL = outsideSource("pasted-mail", [{ k: "mail" }]);
+const PASTED_CHAT = outsideSource("pasted-chat", [{ k: "pasted-chat" }]);
+
+// A dated export names both the time and speaker. Time-only headers need a second
+// speaker line: a single [10:30] can just be someone's note.
+const CHAT_DIVIDER =
+  /^(?:[-–—]{2,}\s*)?(?:forwarded|copied) from [\p{L}\p{N}#@][\p{L}\p{N}._&@#-]{0,60}(?: [\p{L}\p{N}._&@#-]{1,60}){0,2}[:：]?(?:\s+[-–—]{2,})?$/iu;
+const CHAT_DATE = /\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4},?\s+/.source;
+const CHAT_TIME = /\d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]m)?/.source;
+const SPEAKER = /[^\s:[\]][^:[\]]{0,99}/.source;
+const DATED_CHAT = new RegExp(
+  String.raw`^(?:\[${CHAT_DATE}${CHAT_TIME}\]|${CHAT_DATE}${CHAT_TIME}\s+[-–])\s+${SPEAKER}:`,
+  "i",
+);
+const TIMED_CHAT = new RegExp(
+  String.raw`^(?:\[${CHAT_TIME}\]\s+${SPEAKER}:|${SPEAKER}\s+\[${CHAT_TIME}\](?:\s*:|$))`,
+  "i",
+);
+
+const pastedPart = (lines: ReadonlyArray<string>) => {
   const startsMailHeaders = mailHeaderBlockStarts(lines);
-  const typed: Array<string> = [];
-  const quoted: Array<string> = [];
+  let timed: number | undefined;
   let fence: { readonly char: string; readonly length: number } | undefined;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
     if (fence !== undefined) {
-      typed.push(line);
       const close = FENCE_LINE.exec(line)?.[1];
       if (
         close !== undefined &&
@@ -1597,7 +1620,7 @@ export const splitTypedText = (body: string) => {
     }
     const open = FENCE_LINE.exec(line)?.[1];
     if (open !== undefined) {
-      typed.push(line);
+      timed = undefined;
       fence = { char: open[0]!, length: open.length };
       continue;
     }
@@ -1608,15 +1631,26 @@ export const splitTypedText = (body: string) => {
       startsMailHeaders(i) ||
       isOnWroteAt(lines, i)
     ) {
-      quoted.push(...lines.slice(i).map(unquote));
-      break;
+      return { start: i, stamp: PASTED_MAIL };
     }
-    typed.push(line);
+    const chat = stripped.replace(/\p{Bidi_Control}/gu, "");
+    if (CHAT_DIVIDER.test(chat) && i + 1 < lines.length) return { start: i, stamp: PASTED_CHAT };
+    if (DATED_CHAT.test(chat)) return { start: timed ?? i, stamp: PASTED_CHAT };
+    if (TIMED_CHAT.test(chat)) {
+      if (timed !== undefined) return { start: timed, stamp: PASTED_CHAT };
+      timed = i;
+    }
   }
+  return undefined;
+};
+
+export const splitTypedText = (body: string) => {
+  const lines = body.split(/\r?\n/);
+  const pasted = pastedPart(lines);
   return {
-    typedText: typed.join("\n"),
-    quotedText: quoted.join("\n"),
-    hasQuoted: quoted.length > 0,
+    typedText: lines.slice(0, pasted?.start).join("\n"),
+    quotedText: pasted ? lines.slice(pasted.start).map(unquote).join("\n") : "",
+    hasQuoted: pasted !== undefined,
   };
 };
 
@@ -1647,22 +1681,32 @@ export const askedInOwnWords = (typed: string, texts: ReadonlyArray<string>) => 
   return words.filter((word) => theirs.has(word)).length * 2 >= words.length;
 };
 
-const PASTED_MAIL_SOURCE = "pasted-mail";
-/** Whether a chat message among `eventIds` holds pasted mail (`splitTypedText`). */
-const pastedMailIn = Effect.fnUntraced(function* (
-  orgId: KinOrgId,
-  eventIds: ReadonlyArray<string>,
-) {
-  if (eventIds.length === 0) return false;
+const pastedIn = Effect.fnUntraced(function* (orgId: KinOrgId, eventIds: ReadonlyArray<string>) {
+  const stamps = new Set<string>();
+  if (eventIds.length === 0) return stamps;
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ body: string }>`SELECT m.body FROM kin_events e
     JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
       AND m.chat_id = json_extract(e.json, '$.chatId')
     WHERE e.org_id = ${orgId} AND e.event_id IN ${sql.in(eventIds)} AND e.tag = 'chat.message'`;
-  return rows.some((row) => splitTypedText(row.body).hasQuoted);
+  for (const row of rows) {
+    const pasted = pastedPart(row.body.split(/\r?\n/));
+    if (pasted) stamps.add(pasted.stamp);
+  }
+  return stamps;
 });
 
-/** Chat messages that woke this turn, split into the person's own text and any pasted mail part. */
+// Mark before handing out even a path: the provider may open it without a file tool.
+// Voice notes are the speaker's own words; PDF extraction precedes audio in KinTurnContent.
+export const markChatAttachments = (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  files: ReadonlyArray<KinAttachment>,
+) =>
+  files.some((file) => file.type === "image" || isPdf(file) || !mimeOf(file).startsWith("audio/"))
+    ? markOutside(turn, "attachment", [{ k: "attachment" }], "wakeup")
+    : Effect.void;
+
+/** Chat messages that woke this turn, split into the person's own text and any pasted mail or chat. */
 const wakingMessages = Effect.fnUntraced(function* (turn: Turn) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ messageId: string; body: string; typed: number }>`SELECT

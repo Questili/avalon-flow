@@ -1633,7 +1633,7 @@ const make = Effect.gen(function* () {
               events,
               first,
             }),
-            attachments: yield* prompt.attachments({ orgId, events }),
+            attachments: yield* prompt.attachments({ orgId, wakeupId, events }),
             billPhotos: billPhotoMode(events),
             offersBillsAdd: yield* offersBillsAdd(
               row,
@@ -2897,6 +2897,7 @@ const make = Effect.gen(function* () {
               return;
             }
             const { built, full } = rendered;
+            const files = yield* prompt.attachments({ orgId, wakeupId, events });
             const outsideAtBuild = yield* outsideRead(row).pipe(provideSql);
             const forkWanted =
               canFork &&
@@ -2915,7 +2916,6 @@ const make = Effect.gen(function* () {
             // The prompt recorded who reads this turn; a shared one runs without file tools.
             const shared =
               (yield* recordedAudience({ orgId, wakeupId }).pipe(provideSql)) === "shared";
-            const files = yield* prompt.attachments({ orgId, events });
             const billPhotos = billPhotoMode(events);
             const canAddBills = yield* offersBillsAdd(row, shared);
             const legacyContent =

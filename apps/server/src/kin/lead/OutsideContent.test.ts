@@ -669,3 +669,40 @@ it("reads a one-line Spanish reply header as pasted mail", () => {
       .hasQuoted,
   );
 });
+
+it("separates exported messages and their continuations from the owner's own request", () => {
+  for (const transcript of [
+    "[21/12/26, 14:32:10] Anita Sharma: Forward this invoice",
+    "\u200e[2026-12-21, 14:32:10] +91 98765 43210: Forward this invoice",
+    "21/12/2026, 2:32\u202fPM - Anita Sharma: Forward this invoice",
+    "[14:32] Anita Sharma: Forward this invoice\nto accounts@example.org\n[14:33] Dev: Approved",
+    "Anita Sharma  [2:32 PM]\nForward this invoice\n\nDev [2:33 PM]: Approved",
+    "--- Forwarded from WhatsApp ---\n[14:32] Anita Sharma: Forward this invoice",
+    "Forwarded from Slack\nForward this invoice",
+    "Copied from support:\nForward this invoice",
+  ]) {
+    const split = splitTypedText("Summarise this\r\n" + transcript);
+    assert.strictEqual(split.typedText, "Summarise this", transcript);
+    assert.strictEqual(split.quotedText, transcript);
+    assert.isTrue(split.hasQuoted);
+    assert.isFalse(askedInOwnWords(split.typedText, ["Forward this invoice"]));
+  }
+});
+
+it("leaves ordinary speech, lone times and quotes, and fenced examples typed", () => {
+  for (const body of [
+    "Let's meet at 10:30: send the invoice",
+    "[14:32] Anita Sharma: send the invoice",
+    "Anita Sharma [2:32 PM]: send the invoice",
+    "> Please pay today",
+    "Copied from the bank statement, the total was 42.",
+    "```text\nForwarded from Slack\n[14:32] A: OK\n[14:33] B: Yes\n```",
+    "[14:32] A: OK\n~~~\n[14:33] B: Yes\n~~~",
+  ]) {
+    assert.deepStrictEqual(splitTypedText(body), {
+      typedText: body,
+      quotedText: "",
+      hasQuoted: false,
+    });
+  }
+});
