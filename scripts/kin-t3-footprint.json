@@ -517,6 +517,8 @@
     "apps/web/src/components/Sidebar.tsx",
     "apps/web/src/components/ThreadNotificationCoordinator.tsx",
     "apps/web/src/components/WorkspacePageHeader.tsx",
+    "apps/web/src/components/auth/PairingRouteSurface.browser.test.tsx",
+    "apps/web/src/components/auth/PairingRouteSurface.tsx",
     "apps/web/src/components/chat/ComposerAttachmentStrip.tsx",
     "apps/web/src/components/chat/ComposerPrimaryActions.tsx",
     "apps/web/src/components/chat/ExpandedImagePreview.tsx",

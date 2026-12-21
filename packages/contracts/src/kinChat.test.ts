@@ -790,6 +790,47 @@ const samples = {
     },
   ],
   KinChatRecordRef: [{ registerId: "purchase_orders", key: "PO-1", title: "Spring order" }],
+  KinDocMessageRefInput: [
+    { _tag: "doc", key: "D-12", version: 1, section: null },
+    { _tag: "doc", key: "D-12", version: 2, section: "terms" },
+  ],
+  KinRecordMessageRefInput: [{ _tag: "record", key: "INV-16" }],
+  KinSpaceMessageRefInput: [
+    { _tag: "space", space: "tasks" },
+    { _tag: "space", space: "money", page: "invoices" },
+  ],
+  KinDocMessageRef: [
+    {
+      _tag: "doc",
+      key: "D-12",
+      version: 1,
+      section: null,
+      title: "Service Agreement",
+      sectionTitle: null,
+    },
+    {
+      _tag: "doc",
+      key: "D-12",
+      version: 2,
+      section: "terms",
+      title: "Service Agreement",
+      sectionTitle: "Payment terms",
+    },
+  ],
+  KinRecordMessageRef: [
+    { _tag: "record", key: "W-4", title: "Send revised brief", kind: "task" },
+    {
+      _tag: "record",
+      key: "INV-16",
+      title: "April retainer",
+      kind: "entry",
+      number: "INV/26-27/016",
+    },
+  ],
+  KinSpaceMessageRef: [
+    { _tag: "space", space: "tasks", title: "Tasks" },
+    { _tag: "space", space: "money", page: "invoices", title: "Money" },
+  ],
 } satisfies Record<SchemaName, ReadonlyArray<unknown>>;
 
 const decodeSend = Schema.decodeUnknownSync(Kin.KinMessagesSendInput);
