@@ -17,7 +17,7 @@ chat="$(owner rpc kin.groups.create "{\"title\":\"Retry room $RUN\",\"agentIds\"
 mkdir -p "$(dirname "$script")"
 printf '%s\n' '{"fail":true}' > "$script"
 words="[kv:retry-$RUN] Check the sample report"
-notice="It won't try again on its own."
+notice="Chief of staff couldn't reply."
 owner web open "$chat" >/dev/null
 member web open "$chat" >/dev/null
 owner web type "$words" --enter >/dev/null

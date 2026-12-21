@@ -21,7 +21,7 @@ BODY="Proof $RUN: a gentle reminder that INV/26-27/004 is past due."
 OUT="$(kv tool finance kin_connection_call "{\"connection\":\"hello@ambermill.example\",\"tool\":\"mail_reply\",\"arguments\":{\"threadId\":\"$thread\",\"body\":\"$BODY\"},\"reason\":\"overdue invoice reminder\"}")"
 expect_in "$OUT" "Nothing was sent" "the reminder didn't wait for the owner: $OUT"
 kv as owner web open chat:finance >/dev/null
-kv as owner web wait "Reply in this thread" >/dev/null || fail "no reply card in the owner's chat"
+kv as owner web wait "Send this reply" >/dev/null || fail "no reply card in the owner's chat"
 kv as owner web click --name Confirm --within "Send this reply" >/dev/null
 [[ "$(sent_count)" == "$((before + 1))" ]] || fail "Confirm on the reminder sent $(($(sent_count) - before)) mails"
 reply="$(kv mail sent | tail -1)"

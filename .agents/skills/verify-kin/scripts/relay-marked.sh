@@ -34,7 +34,7 @@ kv as zoya web open chat:chief >/dev/null
 seen="$(article zoya "$ASK")"
 [[ -n "$seen" ]] || fail "the relay never showed in Zoya's chat"
 expect_in "$seen" "Sent by Rhea Kapoor" "Zoya's chat doesn't say Rhea sent it"
-expect_in "$seen" "via Chief of staff" "Zoya's chat doesn't say the agent carried it"
+# In a 1:1 chat with Chief of staff the chat header already names the agent; push alerts still carry "via Chief of staff".
 for _ in $(seq 1 20); do contains "$(kv push sent)" "Rhea, via Chief of staff: Proof m$RUN" && break; sleep 1; done
 expect_in "$(kv push sent)" "Rhea, via Chief of staff: Proof m$RUN" "Zoya's push doesn't name Rhea"
 

@@ -32,7 +32,7 @@ expect_in "$found" "Chose “Bluedart” over “DTDC”" "the decision doesn't 
   fail "the card was posted more than once"
 
 # On his screen: Search finds it as remembered, and it opens in Settings → Memory.
-kv as owner web open tasks >/dev/null
+kv as owner web open files >/dev/null
 kv as owner web click --name "Search" >/dev/null
 kv as owner web type --name "Search tasks, clients, docs and money" "$WORD" >/dev/null
 kv as owner web wait "Remembered" >/dev/null || fail "the owner's search box shows no remembered hit"
@@ -43,7 +43,7 @@ expect_in "$(kv as owner web snapshot --full)" "$QUESTION" "Settings → Memory 
 # Zoya, a member, finds nothing of it: not over RPC, not in her search box.
 expect_not_in "$(search_as zoya)" '"memory"' "Zoya's search reads memory"
 expect_not_in "$(search_as zoya)" "$WORD" "Zoya's search finds the owner's decision"
-kv as zoya web open tasks >/dev/null
+kv as zoya web open files >/dev/null
 kv as zoya web click --name "Search" >/dev/null
 # Without Money her box doesn't name it.
 kv as zoya web type --name "Search tasks, clients and docs" "$WORD" >/dev/null

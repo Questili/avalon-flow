@@ -12,7 +12,7 @@ script_model() { echo "{\"instanceId\":\"kinVerifyScript\",\"model\":\"$1\"}"; }
 
 kv as owner web open "/kin?settings=agents" >/dev/null
 kv as owner web click --name "Open Finance" --role button >/dev/null || fail "Settings → Agents has no Finance to open"
-kv as owner web wait "Character" >/dev/null || fail "Finance's page didn't open from Settings → Agents"
+kv as owner web wait "Advanced" >/dev/null || fail "Finance's page didn't open from Settings → Agents"
 opened="$(kv as owner web snapshot)"
 expect_in "$opened" 'dialog "Finance"' "Settings → Agents → Finance opened something other than its page"
 expect_in "$(head -1 <<<"$opened")" "agent=$FIN" "Finance's page isn't at its own address"
@@ -24,9 +24,9 @@ expect_in "$(page)" "\"runsOn\":{\"instanceId\":\"kinVerifyScript\",\"model\":\"
 kv tool finance money_summary '{}' --say "where are we this month?" >/dev/null
 [[ "$(last_model)" == "script-b" ]] || fail "the next turn ran on $(last_model), not script-b"
 
-# A provider behind the host's switch is refused while it's off, and Finance keeps its model.
-refused="$(kv as owner rpc kin.lead.update "{\"agentId\":\"$FIN\",\"model\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"}}" 2>&1 || true)"
-expect_in "$refused" "agents can't run on codex" "a model on a switched-off provider was accepted"
+# An unsupported provider is refused, and Finance keeps its model.
+refused="$(kv as owner rpc kin.lead.update "{\"agentId\":\"$FIN\",\"model\":{\"instanceId\":\"cursor\",\"model\":\"gpt-5\"}}" 2>&1 || true)"
+expect_in "$refused" "agents can't run on cursor" "a model on an unsupported provider was accepted"
 expect_in "$(page)" "script-b" "a refused change still changed the model"
 
 # By chat: the owner asks Chief of staff; a member's turn is refused. Saved means this host has
