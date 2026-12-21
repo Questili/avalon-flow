@@ -1,10 +1,12 @@
-import {
-  kinTaskDirectDraft,
-  type KinTaskChatContext,
-} from "@t3tools/client-runtime/kin/kinTaskDiscuss";
-import { useMessages } from "gt-react-native";
-import * as Dialog from "../../../components/ui/Dialog";
-import type { EnvironmentId, KinAgentId, KinChatId, KinOrgId } from "@t3tools/contracts";
+import { type KinTaskChatContext } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
+import { kinAskPendingRef, kinAskRecordRef } from "@t3tools/client-runtime/kin/kinAskRecord";
+import type {
+  EnvironmentId,
+  KinAgentId,
+  KinChatId,
+  KinMessageRef,
+  KinOrgId,
+} from "@t3tools/contracts";
 import { StackActions, useNavigation } from "@react-navigation/native";
 
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
@@ -13,7 +15,11 @@ import {
   kinPickPhotosAtom,
   kinReadiedDraftAtom,
 } from "@t3tools/client-runtime/kin/kinDraft";
-import { kinPendingRefAtom, kinPendingRefKey } from "@t3tools/client-runtime/kin/kinDocs";
+import {
+  kinPendingRefAtom,
+  kinPendingRefKey,
+  type KinPendingRef,
+} from "@t3tools/client-runtime/kin/kinPendingRef";
 import { kinAgentChatProblem } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
@@ -27,6 +33,8 @@ import {
 import { kinDraftKey } from "./kinDraftKey";
 import { kinClient } from "./kinClient";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
+
+export type KinOpenChatDraft = string | KinTaskChatContext | KinPendingRef | KinMessageRef;
 
 /** Readies `draft` in a chat's box as an Ask of its own (`kinAskDraft`). */
 function readyDraft(
@@ -48,33 +56,34 @@ function readyDraft(
   return key;
 }
 
-/** Opens a Kin chat, with `draft` ready in its box when given: an Ask of its own (`kinAskDraft`). */
+function attachPendingRef(environmentId: EnvironmentId, chatId: KinChatId, pending: KinPendingRef) {
+  appAtomRegistry.set(kinPendingRefAtom(kinPendingRefKey(environmentId, chatId)), pending);
+}
+
+/** Opens a Kin chat, attaching a structured context ref or readying a draft when given. */
 export function useKinOpenChat() {
-  const m = useMessages();
   const navigation = useNavigation();
   return (
     environmentId: EnvironmentId,
     orgId: KinOrgId,
     chatId: KinChatId,
-    draft?: string | KinTaskChatContext,
+    draft?: KinOpenChatDraft,
   ) => {
     if (typeof draft === "object") {
-      const key = kinDraftKey(environmentId, orgId, chatId);
-      const held = getComposerDraftSnapshot(key);
-      const ready = kinTaskDirectDraft(
-        draft,
-        {
-          text: held.text,
-          attachments: held.attachments.length,
-          hasReference:
-            appAtomRegistry.get(kinPendingRefAtom(kinPendingRefKey(environmentId, chatId))) !==
-            null,
-        },
-        m,
-      );
-      if (ready.draft === null) Dialog.alert(ready.notice);
-      else readyDraft(environmentId, orgId, chatId, ready.draft);
-    } else if (draft !== undefined) readyDraft(environmentId, orgId, chatId, draft);
+      if ("ref" in draft && "intent" in draft) {
+        attachPendingRef(environmentId, chatId, draft);
+      } else if ("_tag" in draft) {
+        attachPendingRef(environmentId, chatId, kinAskPendingRef(draft));
+      } else {
+        attachPendingRef(
+          environmentId,
+          chatId,
+          kinAskPendingRef(kinAskRecordRef({ ...draft, kind: "task" })),
+        );
+      }
+    } else if (draft !== undefined && draft !== "") {
+      readyDraft(environmentId, orgId, chatId, draft);
+    }
     navigation.navigate("KinChat", { environmentId, orgId, chatId });
   };
 }
@@ -86,13 +95,16 @@ export function useKinOpenAgentChat() {
     environmentId: EnvironmentId,
     orgId: KinOrgId,
     agentId: KinAgentId,
-    draft?: string | KinTaskChatContext,
+    draft?: KinOpenChatDraft,
+    /** Readies the chat's box further before it opens. */
+    ready?: (chatId: KinChatId) => void,
   ) => {
     const result = await runKinCommand(appAtomRegistry, kinClient.chatWithAgent, {
       environmentId,
       input: { orgId, agentId },
     });
     if (result._tag !== "Success") return kinAgentChatProblem(squashAtomCommandFailure(result));
+    ready?.(result.value.chatId);
     openChat(environmentId, orgId, result.value.chatId, draft);
     return null;
   };

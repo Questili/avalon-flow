@@ -22,6 +22,9 @@ export interface KinSetupStep {
   readonly done: boolean;
   readonly action: KinSetupStepAction;
   readonly actionLabel: string;
+  /** True when the step can be reopened cleanly even after completion (e.g. walkthrough). */
+  readonly resumable?: boolean;
+  readonly resumeLabel?: string;
 }
 
 export interface KinOwnerSetupChecklist {
@@ -37,6 +40,8 @@ export interface KinOwnerSetupSignals {
   readonly chiefChatted: boolean;
   readonly teammateInvited: boolean;
   readonly connectionAdded: boolean;
+  /** False when no Chief of staff agent exists yet; never substitute a random specialist. */
+  readonly hasChief?: boolean;
   /** False on surfaces that cannot open host provider sign-in directly. */
   readonly canManageProviders?: boolean;
 }
@@ -51,18 +56,23 @@ export const KIN_ONBOARDING_COPY = {
   ownerTitle: msg("Set up your workspace"),
   ownerSubtitle: msg("Finish these steps to get your team and agents running smoothly."),
   ownerAllDone: msg("Your workspace is all set up."),
+  chiefWalkthroughPrompt: msg(
+    "Let's do the 90-second company walkthrough: ask me about our company, what we sell, our team, and our tools like you're a new hire.",
+  ),
   chiefStarterPrompt: msg("Give me a quick overview of how you can help run our company here."),
   hideFromHome: msg("Hide"),
   reopenInGuides: msg("You can reopen this anytime in Guides."),
   openGuides: msg("Open Guides"),
   teammateTitle: msg("Welcome to Avalon Flow"),
-  teammateSubtitle: msg("Here are three quick ways to get started with your team."),
+  teammateSubtitle: msg("Here are a few quick ways to get started with your team."),
   teammateDismiss: msg("Got it"),
   stepDoneLabel: msg("Done"),
+  resumeLabel: msg("Resume"),
   progress: (completed: number, total: number) => `${completed} / ${total}`,
 } as const;
 
 export function kinOwnerSetupChecklist(signals: KinOwnerSetupSignals): KinOwnerSetupChecklist {
+  const hasChief = signals.hasChief !== false;
   const steps: KinSetupStep[] = [
     {
       id: "company",
@@ -86,11 +96,12 @@ export function kinOwnerSetupChecklist(signals: KinOwnerSetupSignals): KinOwnerS
         ]),
     {
       id: "chief-chat",
-      title: msg("Say hello to your Chief of staff"),
-      detail: msg("Ask for a daily brief, a new task, or a quick draft."),
+      title: msg("90-second company walkthrough"),
+      detail: msg("Tell me about your company like you'd tell a new hire"),
       done: signals.chiefChatted,
       action: "open:chief",
-      actionLabel: msg("Open chat"),
+      actionLabel: hasChief ? msg("Start walkthrough") : msg("Create Chief of staff"),
+      ...(hasChief ? { resumable: true, resumeLabel: KIN_ONBOARDING_COPY.resumeLabel } : {}),
     },
     {
       id: "teammate",
@@ -120,13 +131,19 @@ export function kinOwnerSetupChecklist(signals: KinOwnerSetupSignals): KinOwnerS
 
 export function kinTeammateWelcomeActions(input: {
   readonly hasTasks: boolean;
+  /** False when no Chief of staff chat is reachable for this teammate. */
+  readonly hasChief?: boolean;
 }): readonly KinTeammateWelcomeAction[] {
   return [
-    {
-      id: "chief",
-      title: msg("Message Chief of staff"),
-      detail: msg("Ask a question, draft an update, or hand off a task."),
-    },
+    ...(input.hasChief === false
+      ? []
+      : [
+          {
+            id: "chief" as const,
+            title: msg("Message Chief of staff"),
+            detail: msg("Ask a question, draft an update, or hand off a task."),
+          },
+        ]),
     ...(input.hasTasks
       ? [
           {

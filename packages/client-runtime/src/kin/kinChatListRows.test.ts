@@ -13,6 +13,7 @@ import {
   kinChatListRowPinnable,
   kinChatListRows,
   kinChatListRowsByRecency,
+  kinChatListSections,
   kinChatsKeptUp,
   kinChatsSettleAfterHours,
   kinRoomLine,
@@ -807,5 +808,104 @@ describe("kinChatListRowsByRecency", () => {
       "middle-plain",
       "older-waiting",
     ]);
+  });
+});
+
+describe("kinChatListSections", () => {
+  it("separates Main desk, Active breakouts, Team & chats, and Settled without reclassifying human chats or company chat", () => {
+    const now = Date.parse("2026-11-20T12:00:00.000Z");
+    const recent = "2026-11-20T11:00:00.000Z";
+    const old = "2026-11-18T08:00:00.000Z";
+    const chief = row("chief", { body: "Morning." }, { agentId: "chief", lastMessageAt: old });
+    const company = row(
+      "company",
+      { body: "Welcome." },
+      { kind: "team_group", teamId: "company", lastMessageAt: old },
+    );
+    const taskBreakout = row(
+      "task-1",
+      { body: "Working on it." },
+      {
+        kind: "team_group",
+        lastMessageAt: recent,
+        task: {
+          key: "W-1",
+          title: "Ship invoice flow",
+          state: "doing",
+          dueAt: null,
+          dueAllDay: false,
+          late: false,
+          closedAt: null,
+        },
+      },
+    );
+    const invoiceBreakout = row(
+      "inv-1",
+      { body: "Sent invoice." },
+      { kind: "team_group", teamId: "invoice:rec-42", lastMessageAt: recent },
+    );
+    const recordBreakoutBase = row(
+      "rec-1",
+      { body: "Checked deal." },
+      { kind: "team_group", lastMessageAt: recent },
+    );
+    const recordBreakout = {
+      ...recordBreakoutBase,
+      chat: {
+        ...recordBreakoutBase.chat,
+        recordRef: { recordId: "r-1", key: "D-4", title: "Acme renewal", kind: "entry" },
+      },
+    } as never;
+    const humanDmBase = row(
+      "dm-priya",
+      { body: "Hey!" },
+      { kind: "team_group", teamId: "people:dm-priya", lastMessageAt: recent },
+    );
+    const humanDm = {
+      ...humanDmBase,
+      chat: {
+        ...humanDmBase.chat,
+        members: [
+          member({ _tag: "person", personId: "owner" }),
+          member({ _tag: "person", personId: "priya" }),
+        ],
+      },
+    } as never;
+    const plainGroup = row(
+      "group-ops",
+      { body: "All set." },
+      { kind: "team_group", lastMessageAt: recent },
+    );
+    const settledOld = row("old-agent", { body: "Done." }, { agentId: "lead", lastMessageAt: old });
+
+    const listed = list([
+      chief,
+      company,
+      taskBreakout,
+      invoiceBreakout,
+      recordBreakout,
+      humanDm,
+      plainGroup,
+      settledOld,
+    ]);
+    const folded = kinChatListFold(listed, {
+      mainAgentId: "chief" as never,
+      now,
+      settleAfterHours: 12,
+    });
+    const sections = kinChatListSections(folded, "chief" as never);
+
+    expect(sections.mainDesk.map((one) => one.chat.chatId)).toEqual(["chief"]);
+    expect(sections.activeBreakouts.map((one) => one.chat.chatId).toSorted()).toEqual([
+      "inv-1",
+      "rec-1",
+      "task-1",
+    ]);
+    expect(sections.teamChats.map((one) => one.chat.chatId)).toEqual([
+      "company",
+      "dm-priya",
+      "group-ops",
+    ]);
+    expect(sections.settled.map((one) => one.chat.chatId)).toEqual(["old-agent"]);
   });
 });

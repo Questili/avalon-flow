@@ -1,10 +1,15 @@
 import { kinDocRefLabel } from "@t3tools/client-runtime/kin/kinDocs";
+import { kinPendingRefAbout, kinPendingRefRemove } from "@t3tools/client-runtime/kin/kinPendingRef";
 import { KIN_WAITING_COPY } from "@t3tools/client-runtime/kin/kinWaiting";
 import type { KinComposerContext } from "@t3tools/client-runtime/kin/react/useKinComposerState";
-import { useGT } from "gt-react";
+import type { KinMessageRef } from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
+  BookmarkIcon,
+  FileTextIcon,
+  LayoutGridIcon,
   PencilIcon,
   ReplyIcon,
   SendHorizontalIcon,
@@ -13,7 +18,14 @@ import {
 
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
-import { KinDocRefMark } from "./KinMessageRows";
+
+function PendingRefIcon(props: { readonly tag: KinMessageRef["_tag"] }) {
+  if (props.tag === "space")
+    return <LayoutGridIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />;
+  if (props.tag === "record")
+    return <BookmarkIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />;
+  return <FileTextIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />;
+}
 
 /** What the queue offers on each row; edit puts the message back in the box. */
 export interface KinComposerQueueActions {
@@ -38,9 +50,11 @@ export function KinComposerContextStrip(props: {
   readonly onDone: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { context, queue } = props;
   if (context.empty) return null;
   const ours = context.queued.filter((row) => row.canAct).length;
+  const pendingLabel = context.pendingRef === null ? null : kinDocRefLabel(context.pendingRef.ref);
   return (
     <div className="flex flex-col divide-y divide-border rounded-xl border border-border bg-muted/40 text-xs">
       {context.replyTo === null ? null : (
@@ -65,15 +79,21 @@ export function KinComposerContextStrip(props: {
           </Button>
         </div>
       )}
-      {context.pendingRef === null ? null : (
-        <div className="flex min-h-8 items-center gap-1 ps-2 pe-1">
-          <KinDocRefMark label={kinDocRefLabel(context.pendingRef.ref)} />
+      {context.pendingRef === null || pendingLabel === null ? null : (
+        <div className="flex min-h-8 items-center gap-1.5 ps-2 pe-1">
+          <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5 text-xs text-foreground">
+            <PendingRefIcon tag={context.pendingRef.ref._tag} />
+            <span className="truncate">{m(kinPendingRefAbout(pendingLabel))}</span>
+          </span>
           <span className="flex-1" />
           <Button
             size="icon-xs"
             variant="ghost-muted"
-            aria-label={gt`Remove ${{ label: kinDocRefLabel(context.pendingRef.ref) }}`}
-            onClick={props.onClearRef}
+            aria-label={m(kinPendingRefRemove(pendingLabel))}
+            onClick={() => {
+              props.onClearRef();
+              props.onDone();
+            }}
           >
             <XIcon />
           </Button>

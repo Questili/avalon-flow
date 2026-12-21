@@ -150,6 +150,37 @@ describe("kinInboxScreenState", () => {
     ).toEqual({ _tag: "error", message: "nope", retry: "inbox" });
   });
 
+  it("maps raw technical error internals to plain recovery guidance", () => {
+    const rawInbox = kinInboxScreenState(
+      host(ready),
+      fail(new Error("ECONNREFUSED 127.0.0.1:3773")),
+    );
+    expect(rawInbox._tag).toBe("error");
+    if (rawInbox._tag === "error") {
+      expect(rawInbox.message).not.toContain("ECONNREFUSED");
+      expect(rawInbox.message).toMatch(/try again/i);
+    }
+
+    const rawSql = kinInboxScreenState(
+      host(ready),
+      fail(new KinChatError({ reason: "invalid_state", message: "SQLITE_BUSY: database_locked" })),
+    );
+    expect(rawSql._tag).toBe("error");
+    if (rawSql._tag === "error") {
+      expect(rawSql.message).not.toContain("SQLITE_BUSY");
+    }
+
+    const rawProbe = kinInboxScreenState(
+      host({ _tag: "error", message: "TypeError: fetch failed", transient: false }),
+      null,
+    );
+    expect(rawProbe).toEqual({
+      _tag: "error",
+      message: "Couldn't reach Avalon Flow. Check your connection to the server and try again.",
+      retry: "orgs",
+    });
+  });
+
   it("says offline over a cache only once a connection failed or was lost", () => {
     const cached = AsyncResult.success({ ...synced, live: false });
     expect(kinInboxScreenState(connecting(), cached)).toMatchObject({ offline: false });
@@ -696,7 +727,10 @@ describe("KIN_DEAD_END", () => {
         copy.linkFrom,
         copy.linkFromBrowser,
       ].flatMap((text) => (text === undefined ? [] : [mSource(text)]));
-      for (const text of words) expect(text).not.toMatch(/environment|T3|Codex|Claude|\bpair/i);
+      for (const text of words)
+        expect(text).not.toMatch(
+          /environment|T3|Codex|Claude|Connect a server|paste it into Host/i,
+        );
     },
   );
 });

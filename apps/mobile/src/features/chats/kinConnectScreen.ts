@@ -10,10 +10,10 @@ import { KIN_ONLY } from "../../lib/kinOnly";
 export const kinOnlyConnectCopy = (gt: GT) =>
   KIN_ONLY
     ? {
-        title: gt`Join with pairing code`,
+        title: gt`Enter pairing code`,
         action: gt`Connect`,
-        caption: gt`Host pairing QR code`,
-        footer: gt`On the host computer, open Settings → Advanced → Sharing & access to get the address and pairing code.`,
+        caption: gt`Workspace pairing QR code`,
+        footer: gt`In Avalon Flow, open Settings → Advanced → Sharing & access to get your workspace address and pairing code.`,
       }
     : null;
 

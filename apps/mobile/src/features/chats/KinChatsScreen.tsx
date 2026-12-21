@@ -63,11 +63,12 @@ import {
   kinChatListMatches,
   kinChatListRowLabel,
   kinChatListRows,
-  kinChatListRowsByRecency,
+  kinChatListSections,
   kinChatsKeptUp,
   kinChatsSettleAfterHours,
   kinRoomLine,
   KIN_CHATS_PIN,
+  KIN_CHATS_SECTIONS,
   KIN_CHATS_UNREAD,
   kinChatListRowMarksUnread,
   kinChatsSettledLine,
@@ -567,6 +568,7 @@ export function KinChatsView(props: {
         banner={words ? null : banner}
         memory={words ? null : props.memory}
         agents={words ? null : agents}
+        {...(props.onOpenAgent === undefined ? {} : { onOpenAgent: props.onOpenAgent })}
         onOpenWaiting={props.onOpenWaiting}
         onOpenChat={onOpenChat}
       />
@@ -595,6 +597,12 @@ export function KinChatsView(props: {
 
 type KinChatsItem =
   | {
+      readonly type: "section";
+      readonly id: "main-desk" | "active-breakouts" | "team-chats";
+      readonly title: string;
+      readonly quickDrop?: boolean;
+    }
+  | {
       readonly type: "chat";
       readonly row: KinChatListRow;
       readonly pinnable: boolean;
@@ -622,6 +630,7 @@ function KinChatsFoldedList(props: {
   readonly banner: ReturnType<typeof kinWaitingBannerView>;
   readonly memory: ReactNode;
   readonly agents: ReactElement | null;
+  readonly onOpenAgent?: (agentId: KinAgentId) => void;
   readonly onOpenWaiting: () => void;
   readonly onOpenChat: (chatId: KinChatRowView["chatId"]) => void;
 }) {
@@ -658,12 +667,19 @@ function KinChatsFoldedList(props: {
   )
     setKept({ inView, settleAfterHours: props.settleAfterHours, now: foldNow, ids: keptNext });
   const groups = kinChatListGroups(props.rows, props.inbox, nowMs);
-  const unifiedUp = kinChatListRowsByRecency(fold.up, fold.fixed);
-  const unifiedSettled = kinChatListRowsByRecency(fold.settled, fold.fixed);
+  const sections = kinChatListSections(fold, props.mainAgentId);
   const saved = useAtomValue(kinChatsSettledOpenAtom);
   const saveOpen = useAtomSet(setKinChatsSettledOpenAtom);
   const [openNow, setOpenNow] = useState<boolean | null>(null);
   const open = openNow ?? (AsyncResult.isSuccess(saved) && saved.value);
+  const chiefRow = sections.mainDesk[0] ?? null;
+  const onQuickDrop =
+    chiefRow !== null
+      ? () => onOpenChat(chiefRow.chat.chatId)
+      : props.mainAgentId !== null && props.onOpenAgent !== undefined
+        ? () => props.onOpenAgent?.(props.mainAgentId!)
+        : null;
+  const showSectionHeaders = sections.mainDesk.length > 0 || sections.activeBreakouts.length > 0;
   const canPin = useAtomValue(kinClient.pin.permissionAtom(state.environmentId));
   const runPin = useAtomCommand(kinClient.pin, KIN_CHATS_PIN.failed);
   const pinOf = (row: KinChatListRow) =>
@@ -715,12 +731,46 @@ function KinChatsFoldedList(props: {
         chat(row, groups.statuses.get(row)),
       )
     : [
-        ...unifiedUp.map((row) => chat(row, groups.statuses.get(row))),
-        ...(unifiedSettled.length === 0
+        ...(sections.mainDesk.length === 0
           ? []
           : [
-              { type: "settled" as const, count: unifiedSettled.length },
-              ...(open ? unifiedSettled.map((row) => chat(row, groups.statuses.get(row))) : []),
+              {
+                type: "section" as const,
+                id: "main-desk" as const,
+                title: m(KIN_CHATS_SECTIONS.mainDesk),
+                quickDrop: onQuickDrop !== null,
+              },
+              ...sections.mainDesk.map((row) => chat(row, groups.statuses.get(row))),
+            ]),
+        ...(sections.activeBreakouts.length === 0
+          ? []
+          : [
+              {
+                type: "section" as const,
+                id: "active-breakouts" as const,
+                title: m(KIN_CHATS_SECTIONS.activeBreakouts),
+              },
+              ...sections.activeBreakouts.map((row) => chat(row, groups.statuses.get(row))),
+            ]),
+        ...(sections.teamChats.length === 0
+          ? []
+          : [
+              ...(showSectionHeaders
+                ? [
+                    {
+                      type: "section" as const,
+                      id: "team-chats" as const,
+                      title: m(KIN_CHATS_SECTIONS.teamChats),
+                    },
+                  ]
+                : []),
+              ...sections.teamChats.map((row) => chat(row, groups.statuses.get(row))),
+            ]),
+        ...(sections.settled.length === 0
+          ? []
+          : [
+              { type: "settled" as const, count: sections.settled.length },
+              ...(open ? sections.settled.map((row) => chat(row, groups.statuses.get(row))) : []),
             ]),
       ];
   return (
@@ -745,11 +795,44 @@ function KinChatsFoldedList(props: {
             />
           ) : null
         }
-        keyExtractor={(item) => (item.type === "chat" ? item.row.chat.chatId : "settled")}
+        keyExtractor={(item) =>
+          item.type === "chat"
+            ? item.row.chat.chatId
+            : item.type === "section"
+              ? `section:${item.id}`
+              : "settled"
+        }
         getItemType={(item) => item.type}
         estimatedItemSize={64}
         recycleItems
         renderItem={({ item, index }) => {
+          if (item.type === "section")
+            return (
+              <View className="flex-row items-center justify-between gap-2 px-5 pb-1 pt-3">
+                <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+                  {item.title}
+                </Text>
+                {item.quickDrop && onQuickDrop !== null ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={m(KIN_CHATS_SECTIONS.quickDropLabel)}
+                    hitSlop={8}
+                    onPress={onQuickDrop}
+                    className="min-h-8 flex-row items-center gap-1 rounded-full bg-surface-subtle px-2.5 py-1 active:opacity-60"
+                  >
+                    <SymbolView
+                      name="tray.and.arrow.down"
+                      size={12}
+                      tintColorClassName="accent-icon-muted"
+                      type="monochrome"
+                    />
+                    <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+                      {m(KIN_CHATS_SECTIONS.quickDrop)}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            );
           if (item.type === "settled")
             return (
               <Pressable

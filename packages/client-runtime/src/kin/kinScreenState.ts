@@ -15,14 +15,14 @@ import {
   type KinWaitingReason,
   kinWhenFormat,
 } from "@t3tools/contracts";
-import { msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import type { AsyncResult } from "effect/reactivity";
 
 import type { SupervisorConnectionState } from "../connection/model.ts";
 import { kinRetiredAgentIds } from "./kinAgentRetire.ts";
-import { KIN_RETRY } from "./kinAnswers.ts";
+import { KIN_CHECK_CONNECTION, KIN_RETRY, kinFailure, kinPersonWords } from "./kinAnswers.ts";
 import type { KinSynced } from "./kinStreams.ts";
 import { kinHostLink, type KinHost, type KinRouteHost } from "./kinHost.ts";
 import { kinMessageGistMarkdown } from "./kinMessagePage.ts";
@@ -35,20 +35,28 @@ import {
 } from "./kinInboxModel.ts";
 import { kinWaitingAskHeld } from "./kinLive.ts";
 
-const CONNECT_A_SERVER = msg("Connect a server");
+const ENTER_PAIRING_CODE = msg("Enter pairing code");
 
-/** No server with Kin on this device, and where the link to connect one comes from. */
+/** No workspace with Avalon Flow on this device, and the three ways to join or recover one. */
 export const KIN_NO_HOST = {
-  title: msg("No server with Avalon Flow"),
-  detail: msg("Connect to a server that runs Avalon Flow to see your chats."),
-  action: CONNECT_A_SERVER,
+  title: msg("Connect to your team"),
+  detail: msg(
+    "Join your team's Avalon Flow workspace with an invite link, a pairing code, or a recovery code.",
+  ),
+  action: ENTER_PAIRING_CODE,
+  joinAction: msg("Join a team"),
+  joinField: msg("Invite link"),
+  joinSubmit: msg("Join"),
+  joinInvalid: msg("Paste the invite link your team sent you."),
+  joinBack: msg("Back"),
+  joinFailed: msg("Couldn't join that team. Check the link or ask for a new one."),
   linkFrom: msg(
-    "Ask whoever runs your team's Avalon Flow to make a join link in Settings → Team → Add teammate → Make link, then paste it into Host and leave the code blank.",
+    "Ask whoever runs your team's Avalon Flow for an invite link in Settings → Team → Add teammate → Make link.",
   ),
   linkFromBrowser: msg(
-    "Ask whoever runs your team's Avalon Flow to make a join link in Settings → Team → Add teammate → Make link, then open it in your browser.",
+    "Ask whoever runs your team's Avalon Flow for an invite link in Settings → Team → Add teammate → Make link, then open it in your browser.",
   ),
-  /** A host that refused this device's session: back in through a new link. */
+  /** A workspace that refused this device's session: back in through a new link. */
   signInAgain: msg("Sign in again"),
 };
 
@@ -68,16 +76,16 @@ export const KIN_DEAD_END: Record<
 > = {
   noHost: KIN_NO_HOST,
   unpaired: {
-    title: msg("Not connected to this chat's server"),
-    detail: msg("Connect to the server this chat is on to open it."),
-    action: CONNECT_A_SERVER,
+    title: msg("Not connected to this chat's workspace"),
+    detail: msg("Enter a pairing code or open an invite link to open this chat."),
+    action: ENTER_PAIRING_CODE,
   },
   unauthorized: {
     title: msg("Signed out of Avalon Flow here"),
-    detail: msg("Connect again to the server that runs Avalon Flow."),
+    detail: msg("Sign in again to your team's Avalon Flow workspace."),
   },
   noIdentity: {
-    title: msg("You're not in Avalon Flow on this server yet"),
+    title: msg("You're not in Avalon Flow on this workspace yet"),
     detail: msg("Ask whoever runs it to add you, then come back."),
   },
 };
@@ -109,11 +117,22 @@ export type KinInboxScreenState =
 
 const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
 
+const RAW_ERROR_INTERNALS =
+  /\b(?:ECONN\w+|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|SQLITE\w*|HTTP\s*5\d\d|fetch failed|network error|socket hang up)\b|^\s*at\s+\S+\s*\(|^\s*\{/i;
+
+function plainScreenError(raw: string, fallback: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || !kinPersonWords(trimmed) || RAW_ERROR_INTERNALS.test(trimmed))
+    return fallback;
+  return trimmed;
+}
+
 function causeMessage(cause: Cause.Cause<unknown>): string {
-  const error = Cause.squash(cause);
-  return error instanceof Error && error.message.length > 0
-    ? error.message
-    : "Avalon Flow didn't answer.";
+  const failure = kinFailure(cause, "Couldn't load your chats.");
+  return plainScreenError(
+    failure.text,
+    `Couldn't load your chats. ${mSource(KIN_CHECK_CONNECTION)}`,
+  );
 }
 
 /** `inbox` is null until a host is known. */
@@ -127,7 +146,14 @@ export function kinInboxScreenState(
   if (host.probe._tag === "unauthorized") return { _tag: "unauthorized" };
   if (host.probe._tag === "noIdentity") return { _tag: "noIdentity" };
   if (host.probe._tag === "error" && !host.probe.transient) {
-    return { _tag: "error", message: host.probe.message, retry: "orgs" };
+    return {
+      _tag: "error",
+      message: plainScreenError(
+        host.probe.message,
+        `Couldn't reach Avalon Flow. ${mSource(KIN_CHECK_CONNECTION)}`,
+      ),
+      retry: "orgs",
+    };
   }
   // A transient probe failure says nothing about Kin, so a live or cached inbox still shows.
   if (host.probe._tag === "error" && inbox?._tag !== "Success") {

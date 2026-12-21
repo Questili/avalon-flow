@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { kinAskAgents } from "@t3tools/client-runtime/kin/kinAskRecord";
 import { kinLeadAccounts } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import {
   KIN_ONBOARDING_COPY,
@@ -38,7 +39,7 @@ import { closeKinSettings, openKinSettings } from "./kinSettingsAddress";
 import { SPACE_HAIRLINE, SPACE_RAISED } from "./space/surfaces";
 import { useKinHost, useKinInbox } from "./useKinHost";
 import { useKinCompanyProfile } from "./useKinMoney";
-import { useKinOpenAgentChat } from "./useKinOpenChat";
+import { useKinOpenAgentChat, useKinOpenChat } from "./useKinOpenChat";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import type { KinWorkTarget } from "./useKinWork";
 
@@ -62,12 +63,13 @@ function setDismissedLocally(key: string): void {
   }
 }
 
-function useChiefAgentId(target: KinWorkTarget) {
+function useReachableChiefAgent(target: KinWorkTarget) {
   const leadsResult = useAtomValue(
     kinClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
   );
   const leads = Option.getOrNull(AsyncResult.value(leadsResult));
-  return leads?.teamAgentId ?? leads?.leads[0]?.agentId ?? null;
+  if (leads?.teamAgentId == null) return null;
+  return kinAskAgents(leads).find((agent) => agent.agentId === leads.teamAgentId) ?? null;
 }
 
 /**
@@ -97,7 +99,10 @@ export function KinOwnerSetupChecklist(props: {
   );
   const leads = Option.getOrNull(AsyncResult.value(leadsResult));
   const chiefLead =
-    leads?.leads.find((lead) => lead.agentId === leads.teamAgentId) ?? leads?.leads[0] ?? null;
+    leads?.teamAgentId == null
+      ? null
+      : (leads.leads.find((lead) => lead.agentId === leads.teamAgentId && lead.retired == null) ??
+        null);
   const chiefAgentId = chiefLead?.agentId ?? null;
   const chiefChatId = chiefLead?.ownerChatId ?? null;
 
@@ -151,6 +156,7 @@ export function KinOwnerSetupChecklist(props: {
     chiefChatted,
     teammateInvited,
     connectionAdded,
+    hasChief: chiefAgentId !== null,
     canManageProviders: !isChatOnlySession(),
   });
 
@@ -179,7 +185,7 @@ export function KinOwnerSetupChecklist(props: {
           target.environmentId,
           target.orgId,
           chiefAgentId,
-          m(KIN_ONBOARDING_COPY.chiefStarterPrompt),
+          chiefChatted ? undefined : m(KIN_ONBOARDING_COPY.chiefWalkthroughPrompt),
         ).then((problem) => {
           if (problem !== null) toastManager.add({ type: "error", title: problem });
         });
@@ -268,9 +274,16 @@ export function KinOwnerSetupChecklist(props: {
                 <p className="text-xs text-muted-foreground">{m(step.detail)}</p>
               </div>
               {step.done ? (
-                <span className="text-xs font-medium text-muted-foreground">
-                  {m(KIN_ONBOARDING_COPY.stepDoneLabel)}
-                </span>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {m(KIN_ONBOARDING_COPY.stepDoneLabel)}
+                  </span>
+                  {step.resumable && step.resumeLabel !== undefined ? (
+                    <Button size="xs" variant="ghost" onClick={() => handleAction(step.action)}>
+                      {m(step.resumeLabel)}
+                    </Button>
+                  ) : null}
+                </div>
               ) : (
                 <Button size="xs" variant="outline" onClick={() => handleAction(step.action)}>
                   {m(step.actionLabel)}
@@ -293,10 +306,14 @@ function KinTeammateWelcomeCard(props: {
   const m = useMessages();
   const router = useRouter();
   const navigate = useNavigate();
+  const openChat = useKinOpenChat();
   const openAgentChat = useKinOpenAgentChat();
-  const chiefAgentId = useChiefAgentId(target);
+  const chiefAgent = useReachableChiefAgent(target);
   const canReadWork = useAtomValue(kinClient.workRead.permissionAtom(target.environmentId));
-  const actions = kinTeammateWelcomeActions({ hasTasks: canReadWork });
+  const actions = kinTeammateWelcomeActions({
+    hasTasks: canReadWork,
+    hasChief: chiefAgent !== null,
+  });
 
   const runAction = (id: "chief" | "tasks" | "notifications") => {
     if (id === "notifications") {
@@ -307,16 +324,24 @@ function KinTeammateWelcomeCard(props: {
       void navigate(kinDestinationLink("tasks", target));
       return;
     }
-    if (chiefAgentId !== null) {
-      void openAgentChat(
+    if (chiefAgent === null) return;
+    if (chiefAgent.chatId !== null) {
+      openChat(
         target.environmentId,
         target.orgId,
-        chiefAgentId,
+        chiefAgent.chatId,
         m(KIN_ONBOARDING_COPY.chiefStarterPrompt),
-      ).then((problem) => {
-        if (problem !== null) toastManager.add({ type: "error", title: problem });
-      });
+      );
+      return;
     }
+    void openAgentChat(
+      target.environmentId,
+      target.orgId,
+      chiefAgent.agentId,
+      m(KIN_ONBOARDING_COPY.chiefStarterPrompt),
+    ).then((problem) => {
+      if (problem !== null) toastManager.add({ type: "error", title: problem });
+    });
   };
 
   return (
@@ -347,7 +372,17 @@ function KinTeammateWelcomeCard(props: {
           </Button>
         </div>
       </div>
-      <div className={cn("grid gap-2 border-t p-3 sm:grid-cols-3", SPACE_HAIRLINE)}>
+      <div
+        className={cn(
+          "grid gap-2 border-t p-3",
+          actions.length === 1
+            ? "sm:grid-cols-1"
+            : actions.length === 2
+              ? "sm:grid-cols-2"
+              : "sm:grid-cols-3",
+          SPACE_HAIRLINE,
+        )}
+      >
         {actions.map((action) => {
           const Icon =
             action.id === "chief"

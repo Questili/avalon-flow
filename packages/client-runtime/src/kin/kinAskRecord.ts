@@ -1,6 +1,16 @@
-import type { KinAgentId, KinChatId, KinLeadContact, KinLeadsListResult } from "@t3tools/contracts";
+import type {
+  KinAgentId,
+  KinChatId,
+  KinLeadContact,
+  KinLeadsListResult,
+  KinMessageRef,
+} from "@t3tools/contracts";
 
+import { kinRecordRef, kinSpaceRef } from "./kinDocs.ts";
+import type { KinDocAsk, KinPendingRef } from "./kinPendingRef.ts";
 import { kinMessageableAgents } from "./kinPeopleChat.ts";
+
+export type KinAskRecordKind = "task" | "client" | "project" | "doc" | "entry";
 
 export const KIN_ASK_RECORD = {
   askWho: "Ask an agent",
@@ -51,18 +61,56 @@ export function kinAskName(key: string, number: unknown) {
   return typeof number === "string" && number.trim() !== "" ? `${number.trim()} (${key})` : key;
 }
 
+/** Infers the record sheet kind from a key's prefix when the caller didn't supply one. */
+export function kinAskRecordKind(key: string): KinAskRecordKind {
+  const prefix = key.trim().toUpperCase().split("-", 1)[0] ?? "";
+  if (prefix === "W" || prefix === "D") return "task";
+  if (prefix === "C") return "client";
+  if (prefix === "P") return "project";
+  if (prefix === "DOC") return "doc";
+  return "entry";
+}
+
+/** Builds a structured viewport reference for a record (task, invoice, quote, client, project, deal, or entry). */
+export function kinAskRecordRef(record: {
+  readonly key: string;
+  readonly title: string;
+  readonly kind?: KinAskRecordKind;
+  readonly number?: unknown;
+}): KinMessageRef {
+  const title = record.title.trim() || record.key;
+  const number =
+    typeof record.number === "string" && record.number.trim() !== "" ? record.number.trim() : null;
+  return kinRecordRef({
+    key: record.key,
+    title,
+    kind: record.kind ?? kinAskRecordKind(record.key),
+    number,
+  });
+}
+
+/** Builds a structured viewport reference for a Space (or one of its pages). */
+export function kinAskSpaceRef(space: {
+  readonly space: string;
+  readonly page?: string | null;
+  readonly title: string;
+}): KinMessageRef {
+  return kinSpaceRef(space);
+}
+
+/** Wraps a doc, record, or Space reference as a pending composer attachment. */
+export function kinAskPendingRef(ref: KinMessageRef, intent: KinDocAsk = "ask"): KinPendingRef {
+  return { ref, intent };
+}
+
 /**
- * What an Ask about an entry starts with in the agent's composer: its name for the agent, and its
- * title, so the person sees what they are asking about. A numbered name already ends in the
- * bracketed key, so its title follows bare, as Needs attention's Ask has it.
+ * Record context now travels as a structured `KinPendingRef` (`kinAskRecordRef`), never injected
+ * into message body text so mail-derived titles are never laundered into plain user text.
  */
-export function kinAskRecordDraft(record: {
+export function kinAskRecordDraft(_record: {
   readonly key: string;
   readonly title: string;
   readonly number?: unknown;
-}) {
-  const name = kinAskName(record.key, record.number);
-  const title = record.title.trim();
-  if (title === "") return `About ${name}: `;
-  return name === record.key ? `About ${name} (${title}): ` : `About ${name} ${title}: `;
+}): string {
+  return "";
 }
