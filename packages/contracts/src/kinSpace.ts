@@ -1551,11 +1551,11 @@ export const KIN_SPACE_HOME_SLOTS = {
   money: [
     { slot: "moneyActions", part: null },
     { slot: "moneyLedgers", part: "ledgers" },
-    { slot: "moneyOwed", part: "owed" },
-    { slot: "moneyLook", part: "look" },
     { slot: "moneyBank", part: "bank" },
     { slot: "bankAlerts", part: "bank", when: "bankUnread" },
     { slot: "bankStatement", part: "bank", when: "bankUnread" },
+    { slot: "moneyOwed", part: "owed" },
+    { slot: "moneyLook", part: "look" },
     { slot: "moneyRecent", part: "recent" },
     { slot: "moneyPartners", part: "partners" },
     { slot: "moneyFolds", part: "folds" },
