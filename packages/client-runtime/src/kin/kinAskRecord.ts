@@ -10,6 +10,7 @@ import { msg } from "gt-i18n";
 import { kinRecordRef, kinSpaceRef } from "./kinDocs.ts";
 import type { KinDocAsk, KinPendingRef } from "./kinPendingRef.ts";
 import { kinMessageableAgents } from "./kinPeopleChat.ts";
+import { kinSetUpChief } from "./kinSetUp.ts";
 
 export type KinAskRecordKind = "task" | "client" | "project" | "doc" | "entry";
 
@@ -58,11 +59,26 @@ export function kinAskAgents(
 /** The company's main agent (Chief of staff), only while the viewer may message it. */
 export function kinReachableMainAgent(
   result:
-    | (NonNullable<Parameters<typeof kinAskAgents>[0]> & Pick<KinLeadsListResult, "teamAgentId">)
+    | (Omit<NonNullable<Parameters<typeof kinAskAgents>[0]>, "leads"> & {
+        readonly leads: ReadonlyArray<
+          NonNullable<Parameters<typeof kinAskAgents>[0]>["leads"][number] & {
+            readonly domain?: string;
+          }
+        >;
+      } & Pick<KinLeadsListResult, "teamAgentId">)
     | null,
 ): KinAskAgent | null {
-  if (result?.teamAgentId == null) return null;
-  return kinAskAgents(result).find((agent) => agent.agentId === result.teamAgentId) ?? null;
+  if (result === null) return null;
+  const agents = kinAskAgents(result);
+  if (result.teamAgentId != null) {
+    return agents.find((agent) => agent.agentId === result.teamAgentId) ?? null;
+  }
+  const chief = kinSetUpChief(
+    result.leads.filter(
+      (lead): lead is typeof lead & { readonly domain: string } => typeof lead.domain === "string",
+    ),
+  );
+  return chief === null ? null : (agents.find((agent) => agent.agentId === chief.agentId) ?? null);
 }
 
 /**

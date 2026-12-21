@@ -23,7 +23,7 @@ it("chat screens, cards and pieces use only the theme's own colours", () => {
   );
   // `accent-` is how an icon's tint names its colour, so `accent-accent` names `accent`.
   const family =
-    /\b(?:text|bg|border|accent)-((?:accent|surface|success|danger|warning|adaptive-[a-z]+)\b[a-z0-9-]*)/g;
+    /\b(?:text|bg|border(?:-[trblxy])?|accent)-((?:accent|surface|success|danger|destructive|warning|adaptive-[a-z]+)\b[a-z0-9-]*)/g;
   const unknown = sources(CHATS).flatMap((file) =>
     [...NodeFS.readFileSync(file, "utf8").matchAll(family)]
       .map((match) => match[1]!.replace(/\/\d+$/, ""))

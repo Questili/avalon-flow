@@ -298,7 +298,7 @@ export function KinPartnersToName(
         </Menu>
       ))}
       {matching.problem === null ? null : (
-        <Text textRole="footnote" className="bg-grouped-card px-4 py-1 text-destructive">
+        <Text textRole="footnote" className="bg-grouped-card px-4 py-1 text-danger-foreground">
           {matching.problem}
         </Text>
       )}

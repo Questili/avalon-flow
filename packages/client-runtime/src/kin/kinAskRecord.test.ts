@@ -135,6 +135,40 @@ describe("kinAskAgents", () => {
     expect(kinReachableMainAgent(null)).toBeNull();
   });
 
+  it("falls back to a live reachable Chief of staff when teamAgentId is null", () => {
+    const finance = { ...lead("finance"), domain: "finance" };
+    const maya = { ...lead("maya"), domain: "chief-of-staff" };
+    const retiredChief = { ...lead("old-chief", true), domain: "chief-of-staff" };
+    expect(
+      kinReachableMainAgent({
+        leads: [finance, maya],
+        contacts: [],
+        messageable: [messageable("finance"), messageable("maya")],
+        teamAgentId: null,
+      }),
+    ).toEqual({
+      agentId: "maya",
+      name: "maya",
+      chatId: "own-maya",
+    });
+    expect(
+      kinReachableMainAgent({
+        leads: [finance, maya],
+        contacts: [],
+        messageable: [messageable("finance")],
+        teamAgentId: null,
+      }),
+    ).toBeNull();
+    expect(
+      kinReachableMainAgent({
+        leads: [finance, retiredChief],
+        contacts: [],
+        messageable: [messageable("finance"), messageable("old-chief")],
+        teamAgentId: null,
+      }),
+    ).toBeNull();
+  });
+
   it("opens the chat the viewer already has with a listed agent", () => {
     const result = {
       leads: [lead("ops")],

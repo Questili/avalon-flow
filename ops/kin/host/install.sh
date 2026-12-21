@@ -150,15 +150,15 @@ fi
 if [ "$dry" = yes ]; then
   if [ -n "$public" ] && [[ "$public" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]]; then
     echo 'Next steps (in order):'
-    echo "  1. Create the first pairing link (as kin): ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs auth pairing create --base-url ${public%/} --ttl 30m --base-dir ~/.t3"
-    echo '  2. Owner signs in under Settings → Team & agents → AI accounts.'
-    echo '  3. Configure nightly backups in ~/.config/kin/backup.env as kin.'
+    echo '  1. Configure nightly backups in ~/.config/kin/backup.env as kin before giving the owner access.'
+    echo "  2. Create the first pairing link (as kin): ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs auth pairing create --base-url ${public%/} --ttl 30m --base-dir ~/.t3"
+    echo '  3. Owner signs in under Settings → Team & agents → AI accounts.'
   else
     echo 'Next steps (in order):'
     echo '  1. Set a public HTTPS address (as root): sudo /root/kin-ops/ops/kin/host/public-address.sh <dns-name>'
-    echo '  2. Create the first pairing link (as kin): ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs auth pairing create --base-url https://<dns-name> --ttl 30m --base-dir ~/.t3'
-    echo '  3. Owner signs in under Settings → Team & agents → AI accounts.'
-    echo '  4. Configure nightly backups in ~/.config/kin/backup.env as kin.'
+    echo '  2. Configure nightly backups in ~/.config/kin/backup.env as kin before giving the owner access.'
+    echo '  3. Create the first pairing link (as kin): ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs auth pairing create --base-url https://<dns-name> --ttl 30m --base-dir ~/.t3'
+    echo '  4. Owner signs in under Settings → Team & agents → AI accounts.'
   fi
   exit 0
 fi

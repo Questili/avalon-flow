@@ -146,7 +146,7 @@ node ~/kin-current/apps/server/dist/bin.mjs connect link --base-dir ~/.t3 --head
 systemctl --user restart kin-server
 ```
 
-To create a direct pairing link, open Avalon Flow on the server and go to **Settings → Sharing & access → Authorized clients → Create link**. From a shell on the host, `node ~/kin-current/apps/server/dist/bin.mjs pair` also works as `kin` when the client can reach the address it prints.
+To create a direct pairing link, open Avalon Flow on the server and go to **Settings → Advanced → Sharing & access → Authorized clients → Create link**. From a shell on the host, `node ~/kin-current/apps/server/dist/bin.mjs pair` also works as `kin` when the client can reach the address it prints.
 
 ## Create the first lead
 

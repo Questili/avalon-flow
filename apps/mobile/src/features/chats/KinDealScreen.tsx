@@ -165,7 +165,7 @@ function KinDealStates(props: DealTarget) {
 
 const PILL_TONE = {
   open: "text-primary-text",
-  won: "text-adaptive-emerald-600-400",
+  won: "text-adaptive-emerald-700-300",
   lost: "text-danger-foreground",
 } as const;
 

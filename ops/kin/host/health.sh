@@ -175,9 +175,13 @@ health_main() {
     fi
   elif [ "$paired" = 0 ]; then
     if [ -n "$public" ] && [[ "$public" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]]; then
-      report readiness true "ready_to_pair: as kin run ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs auth pairing create --base-url ${public%/} --ttl 30m --base-dir ~/.t3 and give the link privately to the owner" ready_to_pair
+      if [ "$pending" = 1 ]; then
+        report readiness true "ready_to_pair: 1. configure nightly backups in ~/.config/kin/backup.env before giving the owner access; 2. as kin run ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs auth pairing create --base-url ${public%/} --ttl 30m --base-dir ~/.t3 and give the link privately to the owner; 3. owner signs in under Settings → Team & agents → AI accounts" ready_to_pair
+      else
+        report readiness true "ready_to_pair: 1. as kin run ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs auth pairing create --base-url ${public%/} --ttl 30m --base-dir ~/.t3 and give the link privately to the owner; 2. owner signs in under Settings → Team & agents → AI accounts" ready_to_pair
+      fi
     else
-      report readiness true "ready_to_pair: 1. as root run sudo /root/kin-ops/ops/kin/host/public-address.sh <dns-name>; 2. as kin run ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs auth pairing create --base-url https://<dns-name> --ttl 30m --base-dir ~/.t3 and give the link privately to the owner; 3. owner signs in under Settings → Team & agents → AI accounts; 4. configure nightly backups in ~/.config/kin/backup.env" ready_to_pair
+      report readiness true "ready_to_pair: 1. as root run sudo /root/kin-ops/ops/kin/host/public-address.sh <dns-name>; 2. configure nightly backups in ~/.config/kin/backup.env before giving the owner access; 3. as kin run ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs auth pairing create --base-url https://<dns-name> --ttl 30m --base-dir ~/.t3 and give the link privately to the owner; 4. owner signs in under Settings → Team & agents → AI accounts" ready_to_pair
     fi
   elif [ "$signed_in" = no ]; then
     report readiness true "owner_setup_required: sign in under Settings → Team & agents → AI accounts" owner_setup_required

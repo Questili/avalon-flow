@@ -370,7 +370,8 @@ The **company chat** is one group with the whole team and your agents. Turn it o
 Team** and pick which agent answers general messages.
 
 The **team agent**, set under **Settings → Team**, is the one every teammate can chat with. It sees only
-what each person may see.
+what each person may see. The first Chief of staff you create on a new workspace becomes the team
+agent automatically; you can change or clear it anytime under **Settings → Team**.
 
 ### Group questions
 

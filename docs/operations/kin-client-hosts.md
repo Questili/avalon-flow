@@ -58,7 +58,7 @@ The nightly backup is skipped while `~kin/.config/kin/backup.env` is missing. No
    sudo install -d -m 0700 -o kin -g kin /mnt/backup/kin
    ```
 
-   **After a reboot:** a LUKS volume stays locked and unmounted until you run `sudo cryptsetup open /dev/<backup-disk> kin-backup && sudo mount /dev/mapper/kin-backup /mnt/backup` again (unless you configure automatic unlock). If it stays unmounted, nightly backups will fail because `/mnt/backup/kin` falls back to `/`.
+   **After a reboot:** a LUKS volume stays locked and unmounted until you run `sudo cryptsetup open /dev/<backup-disk> kin-backup && sudo mount /dev/mapper/kin-backup /mnt/backup` again (unless you configure automatic unlock). If it stays unmounted, nightly backups fail safely because `/mnt/backup/kin` does not exist until the volume is unlocked and mounted.
 
 2. As kin, write `~/.config/kin/backup.env` as in [Backups](../../ops/kin/host/README.md#backups).
 3. Run the first backup and read its result:
