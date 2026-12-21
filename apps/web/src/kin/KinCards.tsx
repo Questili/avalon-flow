@@ -144,7 +144,7 @@ import type { KinPlaceSearch } from "./kinPlaces";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { kinCardStopOptions } from "@t3tools/client-runtime/kin/kinStopDialog";
-import { ChevronDownIcon, FileTextIcon } from "lucide-react";
+import { CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, FileTextIcon } from "lucide-react";
 import {
   Menu,
   MenuGroup,
@@ -2212,35 +2212,65 @@ function KinDeferralCard(props: {
     setLastStatus(kinCardStatusAfter(outcome, actionId, revision, deferral.agent));
   };
 
-  // A settled card shrinks to how it ended and what it was, keeping Start again on stopped ones.
-  if (deferral.summary !== undefined)
+  const [expanded, setExpanded] = useState(false);
+
+  // A settled card shrinks to a whisper-quiet receipt pill, keeping Start again on stopped ones.
+  if (deferral.phase === "closed" || deferral.summary !== undefined) {
+    const headline =
+      deferral.summary ??
+      `${deferral.eyebrow} · ${deferral.lines.join(" ").replace(/\.$/, "")} · ${deferral.title}`;
+    const hasDetails = deferral.lines.length > 0 && deferral.summary !== undefined;
     return (
-      <CardFrame label={deferral.accessibilityLabel}>
-        {[deferral.summary, ...deferral.lines].map((line) => (
-          <p key={line} className="text-xs text-muted-foreground">
-            {line}
-          </p>
-        ))}
+      <section aria-label={deferral.accessibilityLabel} className="min-w-0">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          {hasDetails ? (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+              className="inline-flex min-h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-left transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <CheckCircle2Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 truncate">{headline}</span>
+              {expanded ? (
+                <ChevronDownIcon aria-hidden className="size-3 shrink-0 opacity-60" />
+              ) : (
+                <ChevronRightIcon aria-hidden className="size-3 shrink-0 opacity-60" />
+              )}
+            </button>
+          ) : (
+            <span className="inline-flex min-h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1">
+              <CheckCircle2Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 truncate">{headline}</span>
+            </span>
+          )}
+          {deferral.actions.length === 0 || !canAct
+            ? null
+            : deferral.actions.map((action) => (
+                <Button
+                  key={action.id}
+                  variant="outline"
+                  size="xs"
+                  aria-label={action.accessibilityLabel}
+                  aria-busy={pending === action.id}
+                  disabled={status?.holding === true || pending !== null}
+                  onClick={() => void press(action.id)}
+                >
+                  {action.label}
+                </Button>
+              ))}
+        </div>
         <CardNotice notice={status?.notice} />
-        {deferral.actions.length === 0 || !canAct ? null : (
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {deferral.actions.map((action) => (
-              <Button
-                key={action.id}
-                variant="outline"
-                size="sm"
-                aria-label={action.accessibilityLabel}
-                aria-busy={pending === action.id}
-                disabled={status?.holding === true || pending !== null}
-                onClick={() => void press(action.id)}
-              >
-                {action.label}
-              </Button>
+        {expanded && hasDetails ? (
+          <div className="mt-1.5 flex flex-col gap-0.5 pl-3 text-xs text-muted-foreground">
+            {deferral.lines.map((line) => (
+              <p key={line}>{line}</p>
             ))}
           </div>
-        )}
-      </CardFrame>
+        ) : null}
+      </section>
     );
+  }
 
   return (
     <CardFrame eyebrow={deferral.eyebrow} label={deferral.accessibilityLabel}>
@@ -2482,6 +2512,7 @@ function KinOwnerCheckCard(props: {
     readonly actionId: OwnerCheckAction;
   } | null>(null);
   const [notice, setNotice] = useState<KinCardNotice | null>(null);
+  const [expanded, setExpanded] = useState(false);
 
   const act = async (item: KinOwnerCheckItemView, actionId: OwnerCheckAction) => {
     if (pending !== null) return;
@@ -2511,6 +2542,47 @@ function KinOwnerCheckCard(props: {
 
   const title = gt`Memory to review`;
   const eyebrow = gt({ context: "eyebrow on a memory review card" })`Memory`;
+
+  if (ownerCheck.closed) {
+    const reviewed = gt`Memory reviewed`;
+    return (
+      <section aria-label={reviewed} className="min-w-0">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          className="inline-flex min-h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          <CheckCircle2Icon aria-hidden className="size-3.5 shrink-0 text-success" />
+          <span className="min-w-0 truncate font-medium text-foreground/80">{reviewed}</span>
+          {expanded ? (
+            <ChevronDownIcon aria-hidden className="size-3 shrink-0 opacity-60" />
+          ) : (
+            <ChevronRightIcon aria-hidden className="size-3 shrink-0 opacity-60" />
+          )}
+        </button>
+        {expanded ? (
+          <div className="mt-2 rounded-xl border border-border/60 bg-card/60 p-3">
+            <ul className="flex flex-col divide-y divide-border/60">
+              {ownerCheck.items.map((item) => (
+                <li
+                  key={item.itemId}
+                  className="flex items-center justify-between gap-2 py-1.5 text-xs"
+                >
+                  <span className="min-w-0 truncate text-muted-foreground">{item.title}</span>
+                  {item.handled === null ? null : (
+                    <span className="shrink-0 font-medium text-muted-foreground">
+                      {handledLabel(item.handled)}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </section>
+    );
+  }
 
   return (
     <CardFrame eyebrow={eyebrow} label={title}>

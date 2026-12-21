@@ -12,8 +12,9 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT } from "gt-react-native";
 import { memo, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
@@ -46,6 +47,7 @@ export const KinOwnerCheckCard = memo(function KinOwnerCheckCard(props: {
     readonly itemId: string;
     readonly notice: KinCardNotice;
   } | null>(null);
+  const [expanded, setExpanded] = useState(false);
 
   const labels: Record<OwnerCheckAction, { readonly verb: string; readonly done: string }> = {
     keep: { verb: gt({ context: "verb, keep a memory note" })`Keep`, done: gt`Kept` },
@@ -74,6 +76,54 @@ export const KinOwnerCheckCard = memo(function KinOwnerCheckCard(props: {
         notice: kinActionFailureNotice(squashAtomCommandFailure(result)),
       });
   };
+
+  if (ownerCheck.closed) {
+    const reviewed = gt`Memory reviewed`;
+    return (
+      <View className="min-w-0 gap-1.5">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded(!expanded)}
+          className="max-w-full flex-row items-center gap-1.5 self-start rounded-full border border-border-subtle bg-card-alt/70 px-3 py-1.5 active:opacity-70"
+        >
+          <SymbolView name="checkmark.circle.fill" size={14} tintColorClassName="accent-success" />
+          <Text
+            numberOfLines={1}
+            textRole="footnote"
+            className="shrink font-t3-medium text-foreground-secondary"
+          >
+            {reviewed}
+          </Text>
+          <SymbolView
+            name={expanded ? "chevron.down" : "chevron.right"}
+            size={11}
+            tintColorClassName="accent-icon-muted"
+          />
+        </Pressable>
+        {expanded ? (
+          <View className="gap-1.5 rounded-2xl border border-border-subtle bg-card-alt/60 px-3.5 py-2.5">
+            {ownerCheck.items.map((item) => (
+              <View key={item.itemId} className="flex-row items-center justify-between gap-2">
+                <Text
+                  numberOfLines={1}
+                  textRole="caption"
+                  className="min-w-0 flex-1 text-foreground-muted"
+                >
+                  {item.title}
+                </Text>
+                {item.handled === null ? null : (
+                  <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+                    {labels[item.handled].done}
+                  </Text>
+                )}
+              </View>
+            ))}
+          </View>
+        ) : null}
+      </View>
+    );
+  }
 
   return (
     <View className="gap-2 rounded-[20px] border border-border bg-card-alt px-4 py-3">

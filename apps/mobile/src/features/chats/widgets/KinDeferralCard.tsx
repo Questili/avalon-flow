@@ -4,8 +4,9 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import type { EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { memo, useRef, useState } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { Pressable, View } from "react-native";
 
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
@@ -49,10 +50,8 @@ export const KinDeferralCard = memo(function KinDeferralCard(props: {
     useRef<ReturnType<typeof createKinCardActions<KinDeferralCardView, KinDeferralActionId>>>(null);
   const [pending, setPending] = useState<KinDeferralActionId | null>(null);
   const [lastStatus, setLastStatus] = useState<KinCardStatus | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const status = visibleKinCardStatus(lastStatus, deferral.revision);
-  // Larger text wraps into more lines; the cap keeps the same words, not the same line count.
-  const { fontScale } = useWindowDimensions();
-  const titleLines = (lines: number) => Math.ceil(lines * Math.max(1, fontScale));
 
   const press = async (actionId: KinDeferralActionId) => {
     if (pending !== null) return;
@@ -78,43 +77,80 @@ export const KinDeferralCard = memo(function KinDeferralCard(props: {
     setLastStatus(kinCardStatusAfter(outcome, actionId, revision, deferral.agent));
   };
 
-  // A settled card has nothing left to press, so it shrinks to what it was and how it ended.
+  // A settled card shrinks to a whisper-quiet receipt pill instead of a leftover card box.
   if (deferral.phase === "closed" || deferral.summary !== undefined) {
+    const headline =
+      deferral.summary ??
+      `${deferral.eyebrow} · ${deferral.lines.join(" ").replace(/\.$/, "")} · ${kinFoldedTitle(deferral.title)}`;
+    const hasDetails = deferral.summary !== undefined && deferral.lines.length > 0;
     return (
-      <View
-        accessible
-        accessibilityLabel={deferral.accessibilityLabel}
-        className="gap-0.5 rounded-[20px] border border-border bg-card-alt px-3.5 py-2.5"
-      >
-        {deferral.summary === undefined ? (
-          <>
-            <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-              {`${deferral.eyebrow} · ${deferral.lines.join(" ").replace(/\.$/, "")}`}
-            </Text>
-            <Text
-              textRole="footnote"
-              numberOfLines={titleLines(3)}
-              className="text-foreground-muted"
+      <View className="min-w-0 gap-1.5">
+        <View className="flex-row flex-wrap items-center gap-2">
+          {hasDetails ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={deferral.accessibilityLabel}
+              accessibilityState={{ expanded }}
+              onPress={() => setExpanded(!expanded)}
+              className="max-w-full flex-row items-center gap-1.5 self-start rounded-full border border-border-subtle bg-card-alt/70 px-3 py-1.5 active:opacity-70"
             >
-              {kinFoldedTitle(deferral.title)}
-            </Text>
-          </>
-        ) : (
-          <>
-            <Text
-              textRole="footnote"
-              numberOfLines={titleLines(4)}
-              className="font-t3-medium text-foreground-muted"
+              <SymbolView
+                name="checkmark.circle.fill"
+                size={14}
+                tintColorClassName="accent-icon-muted"
+              />
+              <Text numberOfLines={1} textRole="footnote" className="shrink text-foreground-muted">
+                {headline}
+              </Text>
+              <SymbolView
+                name={expanded ? "chevron.down" : "chevron.right"}
+                size={11}
+                tintColorClassName="accent-icon-muted"
+              />
+            </Pressable>
+          ) : (
+            <View
+              accessible
+              accessibilityLabel={deferral.accessibilityLabel}
+              className="max-w-full flex-row items-center gap-1.5 self-start rounded-full border border-border-subtle bg-card-alt/70 px-3 py-1.5"
             >
-              {deferral.summary}
-            </Text>
+              <SymbolView
+                name="checkmark.circle.fill"
+                size={14}
+                tintColorClassName="accent-icon-muted"
+              />
+              <Text numberOfLines={1} textRole="footnote" className="shrink text-foreground-muted">
+                {headline}
+              </Text>
+            </View>
+          )}
+          {deferral.actions.length === 0 || !canAct
+            ? null
+            : deferral.actions.map((action) => (
+                <Button
+                  key={action.id}
+                  label={action.label}
+                  accessibilityLabel={action.accessibilityLabel}
+                  tone="outline"
+                  size="compact"
+                  loading={pending === action.id}
+                  disabled={status?.holding === true || (pending !== null && pending !== action.id)}
+                  onPress={() => {
+                    kinHaptics.selection();
+                    void press(action.id);
+                  }}
+                />
+              ))}
+        </View>
+        {expanded && hasDetails ? (
+          <View className="gap-0.5 pl-3">
             {deferral.lines.map((line) => (
               <Text key={line} textRole="caption" className="text-foreground-muted">
                 {line}
               </Text>
             ))}
-          </>
-        )}
+          </View>
+        ) : null}
         {/* A refused tap is told even when the card closed before its answer came. */}
         {status?.notice == null ? null : (
           <Text
@@ -125,25 +161,6 @@ export const KinDeferralCard = memo(function KinDeferralCard(props: {
           >
             {status.notice.text}
           </Text>
-        )}
-        {deferral.actions.length === 0 || !canAct ? null : (
-          <View className="flex-row flex-wrap gap-2 pt-1.5">
-            {deferral.actions.map((action) => (
-              <Button
-                key={action.id}
-                label={action.label}
-                accessibilityLabel={action.accessibilityLabel}
-                tone="outline"
-                size="compact"
-                loading={pending === action.id}
-                disabled={status?.holding === true || (pending !== null && pending !== action.id)}
-                onPress={() => {
-                  kinHaptics.selection();
-                  void press(action.id);
-                }}
-              />
-            ))}
-          </View>
         )}
       </View>
     );
