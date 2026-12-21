@@ -1,6 +1,7 @@
-// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- React hooks read the clock and pace list reads outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- React hooks read the clock and pace list reads outside an Effect runtime.
 import { useAtomValue } from "@effect/atom-react";
 import { kinInvoiceChatRecordId } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import type {
   KinBankSendersResult,
   KinBillSendersResult,
@@ -97,10 +98,10 @@ const noBankSendersAtom: Atom.Atom<AsyncResult.AsyncResult<KinBankSendersResult,
 const noBillSendersAtom: Atom.Atom<AsyncResult.AsyncResult<KinBillSendersResult, unknown>> =
   Atom.make(AsyncResult.initial());
 
-const schedule = (run: () => void, ms: number) => {
-  const timer = setTimeout(run, ms);
-  return () => clearTimeout(timer);
-};
+const schedule = (run: () => void, ms: number) =>
+  scheduleKinBounded({ delayMs: ms, maxRuns: 1 }, () => {
+    run();
+  });
 
 export type KinDatesState =
   | { readonly _tag: "loading" }

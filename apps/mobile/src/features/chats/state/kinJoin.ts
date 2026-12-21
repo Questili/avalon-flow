@@ -8,6 +8,7 @@ import {
 import { sendInvitesWith } from "@t3tools/client-runtime/kin/kinInviteOnboarding";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { fetch as expoFetch } from "expo/fetch";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
@@ -65,7 +66,11 @@ export async function joinKin(
   }
   await Promise.race([
     whenEnvironmentSessionKnown(result.value),
-    new Promise((resolve) => setTimeout(resolve, SESSION_WAIT_MS)),
+    new Promise((resolve) => {
+      scheduleKinBounded({ delayMs: SESSION_WAIT_MS, maxRuns: 1 }, () => {
+        resolve(undefined);
+      });
+    }),
   ]);
   // The same computer may have been this phone's as someone else a moment ago: ask who we are now.
   appAtomRegistry.refresh(kinClient.orgs({ environmentId: result.value, input: {} }));

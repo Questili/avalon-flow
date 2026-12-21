@@ -1,4 +1,5 @@
 import { kinSessionEnds } from "@t3tools/client-runtime/kin/kinSessionEnd";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import {
   environmentSessionGenerationAtom,
   runAtomCommand,
@@ -249,17 +250,19 @@ async function takeBackPush(environmentId: EnvironmentId) {
       }),
     );
   };
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelWait: (() => void) | undefined;
   const answers = await Promise.race([
     answer().catch((cause: unknown) => {
       console.warn("Kin push unregister failed", cause);
       return null;
     }),
     new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), UNREGISTER_WAIT_MS);
+      cancelWait = scheduleKinBounded({ delayMs: UNREGISTER_WAIT_MS, maxRuns: 1 }, () => {
+        resolve(null);
+      });
     }),
   ]);
-  clearTimeout(timer);
+  cancelWait?.();
   return { outcome: kinPushLeaveOutcome({ orgs: orgIds.length, answers }), team };
 }
 

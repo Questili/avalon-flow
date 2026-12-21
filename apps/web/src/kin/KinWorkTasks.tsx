@@ -11,6 +11,7 @@ import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { useKinHostAt } from "./useKinHost";
 import { useKinOwnerLevel, useKinViewerScope } from "./useKinOwnerLevel";
 import { KIN_MORE_FAILED, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_TASK_FILTER,
@@ -255,10 +256,10 @@ export function KinWorkTaskList(
                 .get(kinWorkLiveAtom({ environmentId, orgId }))
                 .pipe(AsyncResult.value, Option.getOrNull)?.summary ?? null,
             ),
-          schedule: (run, ms) => {
-            const timer = setTimeout(run, ms);
-            return () => clearTimeout(timer);
-          },
+          schedule: (run, ms) =>
+            scheduleKinBounded({ delayMs: ms, maxRuns: 1 }, () => {
+              run();
+            }),
           rows: () =>
             appAtomRegistry
               .get(kinWorkLiveAtom({ environmentId, orgId }))
@@ -838,9 +839,11 @@ export function KinTasksUndoToast(props: {
           }
         : {}),
     });
-    const timer = setTimeout(onDismiss, KIN_UNDO_MS);
+    const cancelDismiss = scheduleKinBounded({ delayMs: KIN_UNDO_MS, maxRuns: 1 }, () => {
+      onDismiss();
+    });
     return () => {
-      clearTimeout(timer);
+      cancelDismiss();
       toastManager.close(toast);
     };
   }, [text, tone, hasUndo, onUndo, onDismiss]);

@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers, effecttsgo/global-console -- A promise-based store driven from React, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-console -- A promise-based store driven from React, outside an Effect runtime.
 import {
   EnvironmentAuthorizationError,
   EnvironmentId,
@@ -12,6 +12,7 @@ import {
   type KinMessage,
   type KinOrgsListResult,
 } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import * as Schema from "effect/Schema";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import { mSource, msg, type M } from "gt-i18n";
@@ -573,18 +574,18 @@ export function createKinOutbox(options: KinOutboxOptions) {
   };
 
   const sendWithTimeout = (entry: KinOutboxEntry, attempt: number): Promise<KinSendOutcome> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelTimeout: (() => void) | undefined;
     let timedOut = false;
     const timeout = new Promise<KinSendOutcome>((resolve) => {
-      timer = setTimeout(() => {
+      cancelTimeout = scheduleKinBounded({ delayMs: sendTimeoutMs, maxRuns: 1 }, () => {
         timedOut = true;
         resolve(TIMED_OUT);
-      }, sendTimeoutMs);
+      });
     });
     const sent = options
       .send(entry)
       .catch(classifyKinSendFailure)
-      .finally(() => clearTimeout(timer));
+      .finally(() => cancelTimeout?.());
     void sent.then((outcome) => {
       if (timedOut) settleLate(entry.clientMessageId, attempt, outcome);
       else answered(entry.clientMessageId, attempt, outcome);

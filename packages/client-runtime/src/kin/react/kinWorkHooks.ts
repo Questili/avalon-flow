@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/global-timers -- React hooks pace and keep list and search reads outside an Effect runtime.
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { msg, type M } from "gt-i18n";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -129,10 +129,10 @@ function useKinViewer<R, ER>(
   return useAtomValue(kinAccessMeAtom(runtime, environmentId))?.personId ?? null;
 }
 
-export const kinSchedule = (run: () => void, ms: number) => {
-  const timer = setTimeout(run, ms);
-  return () => clearTimeout(timer);
-};
+export const kinSchedule = (run: () => void, ms: number) =>
+  scheduleKinBounded({ delayMs: ms, maxRuns: 1 }, () => {
+    run();
+  });
 
 type Paged<Filter extends { readonly text: string }, Row> = ReturnType<
   typeof createKinPagedList<Filter, Row>

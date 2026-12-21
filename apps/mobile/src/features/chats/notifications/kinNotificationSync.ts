@@ -5,6 +5,7 @@ import {
   type KinInboxState,
 } from "@t3tools/client-runtime/kin/kinInboxModel";
 import { kinSessionEnds } from "@t3tools/client-runtime/kin/kinSessionEnd";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   KIN_PUSH_TOPICS_MAX,
@@ -79,9 +80,11 @@ async function askHost(
   environmentId: EnvironmentId,
   input: { readonly orgId: KinOrgId; readonly topics: ReadonlyArray<KinPushTopic> },
 ) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelLate: (() => void) | undefined;
   const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), ASK_WITHIN_MS);
+    cancelLate = scheduleKinBounded({ delayMs: ASK_WITHIN_MS, maxRuns: 1 }, () => {
+      resolve(null);
+    });
   });
   const asked = runAtomCommand(
     appAtomRegistry,
@@ -89,7 +92,7 @@ async function askHost(
     { environmentId, input: { orgId: input.orgId, topics: [...input.topics] } },
     { reportFailure: false },
   ).then((result) => (result._tag === "Success" ? result.value : null));
-  return Promise.race([asked, late]).finally(() => clearTimeout(timer));
+  return Promise.race([asked, late]).finally(() => cancelLate?.());
 }
 
 /**
