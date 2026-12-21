@@ -9,7 +9,7 @@ import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { APP_VERSION } from "../../branding";
 import { connectionAtomRuntime } from "../../connection/runtime";
-import { isElectron } from "../../env";
+import { hasDesktopWindowChrome } from "../kinDesktopWindow";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { kinClient } from "../kinClient";
 import { KinLegalLinks } from "../KinLegalLinks";
@@ -48,7 +48,7 @@ export function KinGetHelpPanel(props: { readonly target: KinSettingsTarget | nu
   const copy = () =>
     copyToClipboard(
       kinHelpDetails({
-        surface: isElectron ? "desktop" : "web",
+        surface: hasDesktopWindowChrome ? "desktop" : "web",
         appVersion: APP_VERSION,
         appCommit: String(import.meta.env.VITE_KIN_BUILD_COMMIT ?? ""),
         help,
@@ -64,7 +64,7 @@ export function KinGetHelpPanel(props: { readonly target: KinSettingsTarget | nu
       <div className="flex flex-col items-start gap-2">
         {contact === null ? null : (
           <>
-            {contact.email === null || contact.mailto === null ? null : isElectron ? (
+            {contact.email === null || contact.mailto === null ? null : hasDesktopWindowChrome ? (
               // The desktop shell opens web links only, so the address is there to copy.
               <p className="flex items-center gap-2 text-sm select-text">
                 <MailIcon className="size-4 text-muted-foreground" aria-hidden />

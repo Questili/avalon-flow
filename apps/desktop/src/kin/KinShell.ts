@@ -309,8 +309,16 @@ const make = Effect.gen(function* () {
     status: number | null,
   ) {
     const result = kinShellRedeemResult(status);
-    if (result === "spent") return yield* joinFailed(seen, KIN_SHELL_COPY.spent);
-    if (result === "try-again") return yield* joinFailed(seen, KIN_SHELL_COPY.tryAgain);
+    if (result !== "joined") {
+      // Recovery keeps a spent code's one-time credential in page state on /pair; leaving the
+      // page on a transient error or mistyped code would destroy it.
+      const current = owner.attempt();
+      if (current !== null && current.generation === seen && current.kind === "recovery") return;
+      return yield* joinFailed(
+        seen,
+        result === "spent" ? KIN_SHELL_COPY.spent : KIN_SHELL_COPY.tryAgain,
+      );
+    }
     const joined = owner.joined(seen);
     if (joined === null) return;
     yield* persist(joined.origin);

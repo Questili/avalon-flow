@@ -1,3 +1,5 @@
+import { msg } from "gt-i18n";
+
 import type { KinAppGate } from "./kinAppGate.ts";
 import type { KinLink } from "./kinHost.ts";
 
@@ -11,6 +13,7 @@ export const KIN_APP_COPY = {
       "Couldn't open the link. Ask the person who runs your company's Avalon Flow for it.",
     alreadyUpdated: "Already updated? Close Avalon Flow and open it again.",
     noLink: "Ask the person who runs your company's Avalon Flow for the update link.",
+    checkAgain: msg("Check again"),
   },
   updating: {
     title: "Updating Avalon Flow",

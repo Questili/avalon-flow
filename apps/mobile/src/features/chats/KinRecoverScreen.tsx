@@ -20,7 +20,7 @@ import { pairEnvironment } from "../../state/use-remote-environment-registry";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { KinScrollView } from "./components/KinScrollView";
-import { KinWorkFieldBox } from "./components/KinWorkPieces";
+import { KinWorkFieldBox, useKinAskBeforeDiscard } from "./components/KinWorkPieces";
 
 /** Signs this phone in with a recovery code; `continueKinRecovery` decides where it goes next. */
 export function KinRecoverScreen() {
@@ -34,6 +34,8 @@ export function KinRecoverScreen() {
   const [problem, setProblem] = useState<string | null>(null);
   const [link, setLink] = useState<Extract<KinRecoveryAnswer, { ok: true }> | null>(null);
   const ready = address.trim() !== "" && code.trim() !== "" && !busy;
+  // Once redeemed, the recovery code is spent on the server and its credential lives only here.
+  const leave = useKinAskBeforeDiscard(link !== null);
 
   const submit = async () => {
     if (!ready) return;
@@ -55,12 +57,16 @@ export function KinRecoverScreen() {
     setProblem(null);
     const outcome = await continueKinRecovery(link, {
       pair: pairEnvironment,
-      join: (url) => navigation.dispatch(StackActions.replace("KinJoin", { link: url })),
+      join: (url) => {
+        leave();
+        navigation.dispatch(StackActions.replace("KinJoin", { link: url }));
+      },
     });
     setBusy(false);
     if (link.result.signIn === "invite") return;
     // A null error means the pairing already said why in its own dialog.
     if (!outcome.ok) return setProblem(outcome.error);
+    leave();
     // As the connection form: the new environment shows where it was added from.
     if (!navigation.canGoBack()) navigation.dispatch(StackActions.replace("Home"));
     else leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");

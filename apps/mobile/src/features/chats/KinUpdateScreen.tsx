@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigation } from "@react-navigation/native";
 import {
   KIN_APP_COPY,
   kinAppScreen,
@@ -7,9 +8,11 @@ import {
 } from "@t3tools/client-runtime/kin/kinAppCopy";
 import { kinAppGate } from "@t3tools/client-runtime/kin/kinAppGate";
 import { KIN_APP_LEVEL } from "@t3tools/client-runtime/kin/kinAppLevel";
+import { KIN_THIS_PHONE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import type { KinAppRequirement } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { Linking, View } from "react-native";
 
@@ -53,6 +56,13 @@ function startOverTheAir() {
   );
 }
 
+function retryOverTheAir() {
+  if (!isAppUpdateCheckAvailable()) return;
+  overTheAirStarted = false;
+  appAtomRegistry.set(overTheAirAtom, "running");
+  startOverTheAir();
+}
+
 /** What the Kin home's place draws: the home, its loading state, or the update screen. */
 export function useKinAppScreen(): KinAppScreen {
   const host = useAtomValue(kinHostAtom);
@@ -74,7 +84,10 @@ export function KinUpdateScreen(props: {
   readonly screen: Extract<KinAppScreen, { _tag: "updating" | "store" | "noLink" }>;
 }) {
   const { screen } = props;
+  const m = useMessages();
+  const navigation = useNavigation();
   const updating = screen._tag === "updating";
+  const canRetryOta = isAppUpdateCheckAvailable();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the launch's one over-the-air check, which reloads the app when it installs
   useEffect(() => {
     if (updating) startOverTheAir();
@@ -104,11 +117,27 @@ export function KinUpdateScreen(props: {
               title={KIN_APP_COPY.update.title}
               detail={KIN_APP_COPY.update.detail}
               action={
-                screen._tag === "store" ? (
-                  <KinUpdateAction link={screen.link} label={screen.label} />
-                ) : (
-                  <KinUpdateLine text={KIN_APP_COPY.update.noLink} />
-                )
+                <View className="items-center gap-3">
+                  {screen._tag === "store" ? (
+                    <KinUpdateAction link={screen.link} label={screen.label} />
+                  ) : (
+                    <KinUpdateLine text={KIN_APP_COPY.update.noLink} />
+                  )}
+                  <View className="flex-row flex-wrap justify-center gap-2 pt-1">
+                    {canRetryOta ? (
+                      <Button
+                        tone="secondary"
+                        label={m(KIN_APP_COPY.update.checkAgain)}
+                        onPress={retryOverTheAir}
+                      />
+                    ) : null}
+                    <Button
+                      tone="secondary"
+                      label={KIN_THIS_PHONE_COPY.title}
+                      onPress={() => navigation.navigate("KinThisPhone")}
+                    />
+                  </View>
+                </View>
               }
             />
           )}
