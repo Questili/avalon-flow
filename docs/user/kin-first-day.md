@@ -23,15 +23,15 @@ Profile**, on the phone in **Settings → This phone**.
 
 Your agents need an AI account before they can work. In Chats, choose **Create Chief of staff**. If no
 account is signed in yet, the form says so. Choose **Sign in to an AI account**. You can also go there
-yourself: on the web **Settings → This computer → AI accounts**, on the phone **Settings → Agents &
-automation → Providers**.
+yourself: on the web **Settings → This computer → AI accounts**, on the phone **Settings → Team &
+Agents → AI accounts**.
 
 - **Claude:** choose **Sign in** and open the sign-in page. Sign in at Claude. It shows a one-time code.
   Copy the whole code, including the part after `#`, paste it into **Paste the code** and choose
   **Continue**.
 - **OpenAI (Codex):** it is listed only once **Let agents use OpenAI** is on: on the web under
-  **Settings → Agents & automation → Agents**, on the phone under **Providers**. Then choose **Sign
-  in**. Avalon Flow shows a code. Open the link, sign in at OpenAI and enter that code there.
+  **Settings → Agents & automation → Agents**, on the phone under **AI accounts**. Then choose
+  **Sign in**. Avalon Flow shows a code. Open the link, sign in at OpenAI and enter that code there.
 
 When it worked, the provider shows as signed in. You need no terminal for either.
 
@@ -117,7 +117,7 @@ and the Trash. `README.txt` inside says what is in it; see
 - **Avalon Flow's computer** (**Settings → Activity & host** on the web, **Settings → Activity** on
   the phone) lists what needs attention and what to do about each item.
 - **AI accounts** (on the web **Settings → This computer → AI accounts**, on the phone **Settings →
-  Agents & automation → Providers**) shows whether an AI account is still signed in. Sign in again
+  Team & Agents → AI accounts**) shows whether an AI account is still signed in. Sign in again
   there.
 - Ask your Chief of staff what happened. It can explain a recent workflow run or a change it made.
 - **Get help** (at the bottom of the Settings list on the web, near the end of Settings on the

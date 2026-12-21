@@ -1761,7 +1761,9 @@ function KinSendEditor(props: {
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1 rounded-lg border border-border px-2 focus-within:border-ring">
         {(["to", "cc", "subject", "body"] as const).map((key) => (
           <Fragment key={key}>
-            <Label htmlFor={`${id}-${key}`}>{KIN_SEND_EDIT_COPY[key]}</Label>
+            <div className={key === "body" ? "flex self-start pt-1 sm:pt-1.25" : "flex"}>
+              <Label htmlFor={`${id}-${key}`}>{KIN_SEND_EDIT_COPY[key]}</Label>
+            </div>
             <div className="min-w-0 rounded-md focus-within:bg-muted">
               {key === "body" ? (
                 <Textarea

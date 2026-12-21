@@ -2045,9 +2045,9 @@ export function KinLinkedSection(props: {
             const { open } = item;
             const row = (
               <View className="min-w-0 flex-row gap-2 px-4 py-3">
-                {item.kind === "message" ? null : (
+                {item.number === null ? null : (
                   <Text textRole="body" className="text-foreground-muted">
-                    {item.name}
+                    {item.number}
                   </Text>
                 )}
                 <Text
@@ -2072,11 +2072,13 @@ export function KinLinkedSection(props: {
               <RowPressable
                 key={item.key}
                 accessibilityRole="button"
-                accessibilityLabel={
-                  item.kind === "message"
-                    ? title
-                    : `${item.name}, ${title}${item.deleted === true ? `, ${KIN_DOCS.archived}` : ""}`
-                }
+                accessibilityLabel={[
+                  item.number,
+                  title,
+                  item.deleted === true ? KIN_DOCS.archived : null,
+                ]
+                  .filter((part) => part !== null)
+                  .join(", ")}
                 onPress={() => props.onOpen(open)}
                 className="bg-grouped-card"
               >

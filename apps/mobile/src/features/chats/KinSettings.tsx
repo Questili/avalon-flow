@@ -347,6 +347,7 @@ export function KinSettings(props: {
 /** The AI accounts agents run on, and whether one is signed in, as the first agent's form checks. */
 function KinAiAccountsRow(props: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const config = useEnvironmentServerConfig(props.environmentId);
   const providers = config?.providers ?? null;
@@ -367,7 +368,7 @@ function KinAiAccountsRow(props: { readonly environmentId: EnvironmentId }) {
     <SettingsRow
       labelWholeWords
       icon="person.crop.circle"
-      label={gt`Providers`}
+      label={m(KIN_GUIDE_COPY.aiAccounts)}
       {...(value === undefined ? {} : { value, valuePosition: "below" as const })}
       onPress={() => navigation.navigate("SettingsProviderAccounts")}
     />

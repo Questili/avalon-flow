@@ -126,14 +126,23 @@ describe("kinLinked", () => {
     expect(kinLinked({ key: "D-1", links: [bare] }).groups).toEqual([]);
   });
 
-  it("names an issued entry by its number and one without a number by its key", () => {
+  it("shows a title without its key, beside an issued number the title doesn't already say", () => {
     const { groups } = kinLinked({
       key: "W-1",
-      links: [{ ...recordLink("INV-6"), number: "AM/26-27/004" }, recordLink("INV-9")],
+      links: [
+        { ...recordLink("INV-6"), number: "AM/26-27/004" },
+        recordLink("INV-9"),
+        { ...recordLink("INV-7"), number: "AM/26-27/005", record: ref("INV-7", " ") },
+        { ...recordLink("INV-8"), record: ref("INV-8", "") },
+        { ...recordLink("D-11"), record: ref("D-11", "Invoice AM/26-27/004") },
+      ],
     });
-    expect(groups[0]!.items.map((item) => [item.key, item.name])).toEqual([
-      ["INV-6", "AM/26-27/004"],
-      ["INV-9", "INV-9"],
+    expect(groups.flatMap(({ items }) => items.map((one) => [one.number, one.title]))).toEqual([
+      ["AM/26-27/004", "INV-6 title"],
+      [null, "INV-9 title"],
+      [null, "AM/26-27/005"],
+      [null, "INV-8"],
+      [null, "Invoice AM/26-27/004"],
     ]);
   });
 

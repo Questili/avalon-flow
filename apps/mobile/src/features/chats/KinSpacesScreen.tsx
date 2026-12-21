@@ -79,7 +79,7 @@ import {
 import { KinSpaceRows } from "./KinSpaceRows";
 import { kinSpaceLinkBlock } from "@t3tools/client-runtime/kin/kinSpaceRowOpen";
 import { KinSpaceNarrowed, useKinSpaceOpener } from "./KinSpaceListParts";
-import { kinSpaceReaderMenu } from "./kinSpacePageMenu";
+import { kinSpaceOverflowItems, kinSpaceReaderMenu } from "./kinSpacePageMenu";
 import { useKinSpaceCommandAdds } from "./KinSpaceCommands";
 import { kinBarOneAdd } from "./kinBarAdds";
 import {
@@ -585,30 +585,28 @@ function ReadySpace({
         : last?.agent && last.rev === view.rev && last.rev > entryRev
           ? { text: gt`${{ name: last.by }} changed your layout.`, undo: false }
           : null;
-  const shapes = canShape ? menu : [];
-  const choices = [
-    ...(record
-      ? [
-          {
-            id: "open-full-record",
-            title: m(copy.fullView),
-            icon: "list.bullet" as const,
-            onPress: () =>
-              record.kind === "client"
-                ? openRecord("KinClient", { ...target, party: record.key })
-                : record.kind === "project"
-                  ? openRecord("KinProject", { ...target, project: record.key })
-                  : openRecord("KinWorkItem", { ...target, task: record.key }),
-          },
-        ]
-      : []),
-    ...kinSpaceReaderMenu({ kit, plan, focus, views }),
-    ...(identity && shapes.length
-      ? [{ id: "space-layout", title: m(copy.yours), items: shapes }]
-      : shapes),
-    ...askSpace,
-    ...(removal.action ? [removal.action] : []),
-  ];
+  const choices = kinSpaceOverflowItems({
+    tools: [
+      ...(record
+        ? [
+            {
+              id: "open-full-record",
+              title: m(copy.fullView),
+              icon: "list.bullet" as const,
+              onPress: () =>
+                record.kind === "client"
+                  ? openRecord("KinClient", { ...target, party: record.key })
+                  : record.kind === "project"
+                    ? openRecord("KinProject", { ...target, project: record.key })
+                    : openRecord("KinWorkItem", { ...target, task: record.key }),
+            },
+          ]
+        : []),
+      ...kinSpaceReaderMenu({ kit, plan, focus, views }),
+    ],
+    layout: { title: m(copy.yours), items: canShape ? menu : [] },
+    rest: [...askSpace, ...(removal.action ? [removal.action] : [])],
+  });
   const listKit: KinSpaceKit = {
     ...kit,
     pageControls: plan,
@@ -632,7 +630,7 @@ function ReadySpace({
   const menus = clientRecord ? [] : [...addBar.menus];
   if (!clientRecord && choices.length)
     menus.push({
-      title: shapes.length && !identity ? m(copy.yours) : gt`More actions`,
+      title: gt`More actions`,
       icon: "ellipsis",
       items: choices,
     });

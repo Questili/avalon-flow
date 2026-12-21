@@ -1733,8 +1733,8 @@ export function KinLinkedGroups(props: {
               const { open } = item;
               const content = (
                 <>
-                  {item.kind === "message" ? null : (
-                    <span className="shrink-0 text-xs text-muted-foreground">{item.name}</span>
+                  {item.number === null ? null : (
+                    <span className="shrink-0 text-xs text-muted-foreground">{item.number}</span>
                   )}
                   <span className="min-w-0 flex-1 truncate text-foreground">
                     {item.title ?? KIN_LINKED.message}

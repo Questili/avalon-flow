@@ -635,8 +635,8 @@ function KinDocLinkedFooter(props: {
                 const label = item.title ?? KIN_LINKED.message;
                 const pill = (
                   <>
-                    {item.kind === "message" ? null : (
-                      <span className="shrink-0 text-muted-foreground">{item.name}</span>
+                    {item.number === null ? null : (
+                      <span className="shrink-0 text-muted-foreground">{item.number}</span>
                     )}
                     <span className="max-w-64 truncate text-foreground">{label}</span>
                     {item.deleted === true ? (
