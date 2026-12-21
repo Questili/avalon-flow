@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
 const HEALTH_SCRIPT = NodePath.resolve(import.meta.dirname, "health.sh");
+const INSTALL_SCRIPT = NodePath.resolve(import.meta.dirname, "install.sh");
 const SHA = "a".repeat(40);
 
 const BASE_HARNESS = String.raw`
@@ -117,17 +118,15 @@ echo FENCE_VERSION=4 >"$FENCE_MARKER"
 (health_main --json); echo "status $?"`);
 
     const needsSignIn = JSON.parse(out[0]!);
-    expect(needsSignIn.account.detail, said).toContain(
-      "(phone: Settings → Team & agents → AI accounts)",
-    );
+    expect(needsSignIn.account.detail, said).toContain("Settings → Team & agents → AI accounts");
+    expect(needsSignIn.account.detail).not.toContain("This computer");
+    expect(needsSignIn.account.detail).not.toContain("Agents & automation");
     expect(needsSignIn.readiness, said).toMatchObject({
       ok: true,
       value: "owner_setup_required",
     });
-    expect(needsSignIn.readiness.detail).toContain(
-      "(phone: Settings → Team & agents → AI accounts)",
-    );
-    expect(needsSignIn.account.detail).not.toContain("Agents & automation");
+    expect(needsSignIn.readiness.detail).toContain("Settings → Team & agents → AI accounts");
+    expect(needsSignIn.readiness.detail).not.toContain("This computer");
     expect(out[1]).toBe("status 0");
 
     const bootstrapBackupsPending = JSON.parse(out[2]!);
@@ -169,5 +168,81 @@ echo FENCE_VERSION=4 >"$FENCE_MARKER"
     expect(normalSandboxFail.sandbox.ok).toBe(false);
     expect(normalSandboxFail.readiness).toMatchObject({ ok: false, value: "unhealthy" });
     expect(out[13]).toBe("status 1");
+  });
+
+  it("prints operator-ordered next steps without KIN_PUBLIC_URL and real auth pairing create with KIN_PUBLIC_URL", () => {
+    const { out, said } = runHealth(`
+# Without KIN_PUBLIC_URL
+(health_main --bootstrap --json); echo "status $?"
+# With KIN_PUBLIC_URL set in service.env
+echo 'KIN_PUBLIC_URL="https://h01.example.org"' >"$SERVICE_ENV"
+curl() {
+  case "$*" in
+    *https://h01.example.org/.well-known/t3/environment*) echo certificate; return 0 ;;
+    *) return 0 ;;
+  esac
+}
+openssl() { read -r cert; [ "$cert" = certificate ] && [ "$*" = 'x509 -noout -checkend 1209600' ]; }
+(health_main --bootstrap --json); echo "status $?"`);
+
+    const withoutPublic = JSON.parse(out[0]!);
+    const unsetDetail: string = withoutPublic.readiness.detail;
+    expect(withoutPublic.readiness, said).toMatchObject({ ok: true, value: "ready_to_pair" });
+    expect(unsetDetail).toContain("public-address.sh <dns-name>");
+    expect(unsetDetail).toContain("auth pairing create --base-url https://<dns-name> --ttl 30m");
+    expect(unsetDetail).toContain("Settings → Team & agents → AI accounts");
+    expect(unsetDetail).toContain("backup.env");
+    expect(unsetDetail).not.toContain("bin.mjs pair ");
+    expect(unsetDetail.indexOf("public-address.sh")).toBeLessThan(
+      unsetDetail.indexOf("auth pairing create"),
+    );
+    expect(unsetDetail.indexOf("auth pairing create")).toBeLessThan(
+      unsetDetail.indexOf("Settings → Team & agents → AI accounts"),
+    );
+    expect(unsetDetail.indexOf("Settings → Team & agents → AI accounts")).toBeLessThan(
+      unsetDetail.indexOf("backup.env"),
+    );
+    expect(out[1]).toBe("status 0");
+
+    const withPublic = JSON.parse(out[2]!);
+    const setDetail: string = withPublic.readiness.detail;
+    expect(withPublic.public, said).toMatchObject({ ok: true });
+    expect(withPublic.readiness, said).toMatchObject({ ok: true, value: "ready_to_pair" });
+    expect(setDetail).toContain("auth pairing create --base-url https://h01.example.org --ttl 30m");
+    expect(setDetail).not.toContain("public-address.sh");
+    expect(setDetail).not.toContain("bin.mjs pair ");
+    expect(out[3]).toBe("status 0");
+
+    const missingServiceEnv = NodePath.join(NodeOS.tmpdir(), `kin-nonexistent-${process.pid}.env`);
+    const dryUnset = NodeChildProcess.spawnSync("bash", [INSTALL_SCRIPT, "--dry-run", SHA], {
+      encoding: "utf8",
+      env: { ...process.env, KIN_PUBLIC_URL: "", KIN_SERVICE_ENV: missingServiceEnv, LC_ALL: "C" },
+    });
+    expect(dryUnset.status, dryUnset.stderr).toBe(0);
+    expect(dryUnset.stdout).toContain("public-address.sh <dns-name>");
+    expect(dryUnset.stdout).toContain(
+      "auth pairing create --base-url https://<dns-name> --ttl 30m",
+    );
+    expect(dryUnset.stdout).toContain("Settings → Team & agents → AI accounts");
+    expect(dryUnset.stdout).toContain("backup.env");
+    expect(dryUnset.stdout).not.toContain("bin.mjs pair");
+    expect(dryUnset.stdout).not.toContain("This computer");
+
+    const drySet = NodeChildProcess.spawnSync("bash", [INSTALL_SCRIPT, "--dry-run", SHA], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        KIN_PUBLIC_URL: "https://h01.example.org",
+        KIN_SERVICE_ENV: missingServiceEnv,
+        LC_ALL: "C",
+      },
+    });
+    expect(drySet.status, drySet.stderr).toBe(0);
+    expect(drySet.stdout).toContain(
+      "auth pairing create --base-url https://h01.example.org --ttl 30m",
+    );
+    expect(drySet.stdout).toContain("Settings → Team & agents → AI accounts");
+    expect(drySet.stdout).not.toContain("public-address.sh");
+    expect(drySet.stdout).not.toContain("bin.mjs pair");
   });
 });

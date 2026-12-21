@@ -8,8 +8,8 @@ You set things up by talking to your agents in chat. There is no setup menu to w
 Whoever set up your company's computer sends you a link. It makes the device you open it on yours,
 with the owner's access. Open it on the device you use most:
 
-- **In a browser,** open the link. Avalon Flow opens.
-- **In the phone app,** tap **Connect my computer**, then scan the QR code or paste the link.
+- **In a browser** (on a computer or phone), open the link at your company's URL. Avalon Flow opens.
+- **On a phone,** use the Avalon Flow phone app when provided (tap **Enter pairing code**, then scan the QR code or paste the link), or open the link directly in your phone's browser at your company's URL.
 - **In the desktop app,** paste the whole link under **Paste your join link** and choose **Join**.
   Get the app from the [download page](https://app.avalonflow.app/download), which also says how to
   open it the first time.
@@ -17,20 +17,19 @@ with the owner's access. Open it on the device you use most:
 The link works once and only for a short time. If it has expired or was already used, the page shows
 an error instead of opening Avalon Flow. Ask the person who sent it for a new one. To add your other
 devices later, choose **Link a device** under **Your devices**, once for each: on the web in **Settings →
-Profile**, on the phone in **Settings → This phone**.
+Profile**, on the phone under **Advanced** once connected (**Settings → Advanced → This phone**).
 
 ## 2. Sign in an AI account
 
 Your agents need an AI account before they can work. In Chats, choose **Create Chief of staff**. If no
 account is signed in yet, the form says so. Choose **Sign in to an AI account**. You can also go there
-yourself: on the web **Settings → This computer → AI accounts**, on the phone **Settings → Team &
-Agents → AI accounts**.
+yourself under **Settings → Team & agents → AI accounts**.
 
 - **Claude:** choose **Sign in** and open the sign-in page. Sign in at Claude. It shows a one-time code.
   Copy the whole code, including the part after `#`, paste it into **Paste the code** and choose
   **Continue**.
 - **OpenAI (Codex):** it is listed only once **Let agents use OpenAI** is on: on the web under
-  **Settings → Agents & automation → Agents**, on the phone under **AI accounts**. Then choose
+  **Settings → Team & agents → Agents**, on the phone under **AI accounts**. Then choose
   **Sign in**. Avalon Flow shows a code. Open the link, sign in at OpenAI and enter that code there.
 
 When it worked, the provider shows as signed in. You need no terminal for either.
@@ -63,13 +62,12 @@ the phone. Ask for something to happen every week, and it shows under **Schedule
 
 Choose **New → Add teammate**, type their name and choose **Make link**. Avalon Flow doesn't send the
 link for you. Send it yourself; it works once, for a week, and stops working if you sign out of the
-device you made it on. They open it in a browser, tap **Join a team** in the phone app, or paste it
+device you made it on. They open it in a browser, tap **Join with link or QR** in the phone app, or paste it
 into the desktop app.
 
 | Who    | Sees                                                                                                                                                                                                                                                                                        |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owner  | Everything.                                                                                                                                                                                                                                                                                 |
-| Owner  | Everything, except the owner's private chats. Can add teammates and change settings.                                                                                                                                                                                                        |
+| Owner  | Everything in the company (except another owner's private chats). Can add teammates and change settings.                                                                                                                                                                                    |
 | Member | Their own tasks, their projects' and the team's. Client names and contacts while **Can see Clients** is on (it starts on). No money, unless you turn on **Can see Money**, which shows read-only figures you share and their projects' quotes and invoices. Leading a project adds nothing. |
 
 Everyone starts as a member. To change that, open them under **Settings → Team** and set **Access**.
@@ -99,8 +97,8 @@ with it. A workflow arrives as a draft. Open its Space and choose **Turn on** wh
 - **A Space you no longer use:** ask the Chief of staff to archive it. A card lists the workflows
   that will pause, and nothing changes until you confirm. Ask to restore it later; its workflows come
   back paused.
-- **Everything at once:** **Stop all agents** in Settings (on the web, under **Agents & automation →
-  Agents**). Messages wait, and nothing goes out until you choose **Resume**.
+- **Everything at once:** **Stop all agents** in Settings (on the web, under **Team & agents →
+  Agents**; on the phone, under **Advanced**). Messages wait, and nothing goes out until you choose **Resume**.
 
 ## 8. Get your data out
 
@@ -114,13 +112,12 @@ and the Trash. `README.txt` inside says what is in it; see
 
 ## 9. When something is wrong
 
-- **Avalon Flow's computer** (**Settings → Activity & host** on the web, **Settings → Activity** on
-  the phone) lists what needs attention and what to do about each item.
-- **AI accounts** (on the web **Settings → This computer → AI accounts**, on the phone **Settings →
-  Team & Agents → AI accounts**) shows whether an AI account is still signed in. Sign in again
-  there.
+- **Avalon Flow's computer** (**Settings → Avalon Flow's computer** on the web and phone) lists what
+  needs attention and what to do about each item.
+- **AI accounts** (**Settings → Team & agents → AI accounts**) shows whether an AI account is still
+  signed in. Sign in again there.
 - Ask your Chief of staff what happened. It can explain a recent workflow run or a change it made.
-- **Get help** (at the bottom of the Settings list on the web, near the end of Settings on the
+- **Support & diagnostics** (**Settings → Help & guides → Support & diagnostics** on the web and
   phone) shows who to contact if your company has set that up. **Copy details** copies a short
   description of your app and setup, with no names or company data, to send with your question.
 - If you can't get in at all, use your recovery code (step 3), or ask the person who set up your

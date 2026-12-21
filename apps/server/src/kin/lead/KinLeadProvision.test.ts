@@ -47,7 +47,7 @@ import { ownerLevelAgentPage, ownerLevelSetCharacter } from "./agentPage.ts";
 import { seedCharacters } from "./characters.ts";
 import { seedPlaybooks } from "../work/playbookSeeds.ts";
 import * as KinRecords from "../work/KinRecords.ts";
-import { KinLevelGate } from "./LevelGate.ts";
+import { KinLevelGate, layer as levelGateLayer } from "./LevelGate.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 import * as Presence from "../reply/KinPresence.ts";
 
@@ -1990,5 +1990,111 @@ describe("KinLeadProvision", () => {
         [{ gone: 0 }],
       );
     }).pipe(Effect.provide(paired)),
+  );
+
+  it.effect(
+    "auto-sets the first Chief of staff on an empty org as Team agent without overwriting an existing one",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const identity = yield* KinIdentity;
+        const { orgId } = identity.owner;
+        // A teammate signed in before the first Chief is created receives a direct chat automatically.
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('dev', ${orgId}, 'dev', 'Dev', '2026-11-09T00:00:00.000Z', 'member')`;
+        yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+          VALUES ('dev-phone', ${orgId}, 'dev', 0)`;
+
+        const chief = (yield* Provision.create({
+          ...input(owner, []),
+          name: "Chief of staff",
+          domain: "chief-of-staff",
+        })).lead;
+        assert.strictEqual(yield* Provision.teamAgent(orgId), chief.agentId);
+        const chiefPage = yield* ownerLevelAgentPage({
+          by: owner,
+          orgId,
+          agentId: chief.agentId,
+        });
+        assert.isTrue(chiefPage.teamAgent);
+        const dev = { _tag: "person" as const, orgId, personId: KinPersonId.make("dev") };
+        assert.deepStrictEqual(
+          (yield* Provision.contacts(dev)).map((row) => row.agentId),
+          [chief.agentId],
+        );
+
+        // Creating a second Chief does not overwrite the existing Team agent.
+        const secondChief = (yield* Provision.create({
+          ...input(owner, []),
+          name: "Deputy Chief",
+          domain: "chief",
+        })).lead;
+        assert.strictEqual(yield* Provision.teamAgent(orgId), chief.agentId);
+        const secondPage = yield* ownerLevelAgentPage({
+          by: owner,
+          orgId,
+          agentId: secondChief.agentId,
+        });
+        assert.isFalse(secondPage.teamAgent);
+      }).pipe(
+        Effect.provide(
+          KinRecords.layer.pipe(
+            Layer.provideMerge(levelGateLayer),
+            Layer.provideMerge(KinEventQueue.layer),
+            Layer.provideMerge(paired),
+          ),
+        ),
+      ),
+  );
+
+  it.effect(
+    "does not mark a first specialist as Team agent, nor auto-set Chief once another live agent exists",
+    () =>
+      Effect.gen(function* () {
+        const { orgId } = (yield* KinIdentity).owner;
+        const specialist = (yield* Provision.create({
+          ...input(owner, []),
+          name: "Finance",
+          domain: "finance",
+        })).lead;
+        assert.isNull(yield* Provision.teamAgent(orgId));
+        const specialistPage = yield* ownerLevelAgentPage({
+          by: owner,
+          orgId,
+          agentId: specialist.agentId,
+        });
+        assert.isFalse(specialistPage.teamAgent);
+
+        // A Chief created after a specialist is already live does not auto-claim Team agent.
+        const chief = (yield* Provision.create({
+          ...input(owner, []),
+          name: "Chief of staff",
+          domain: "chief-of-staff",
+        })).lead;
+        assert.isNull(yield* Provision.teamAgent(orgId));
+        const chiefPage = yield* ownerLevelAgentPage({
+          by: owner,
+          orgId,
+          agentId: chief.agentId,
+        });
+        assert.isFalse(chiefPage.teamAgent);
+
+        // If a Team agent is set explicitly, creating another Chief never overwrites it.
+        yield* Provision.setTeamAgent({ editor: owner, orgId, agentId: specialist.agentId });
+        yield* Provision.create({
+          ...input(owner, []),
+          name: "Second Chief",
+          domain: "chief",
+        });
+        assert.strictEqual(yield* Provision.teamAgent(orgId), specialist.agentId);
+      }).pipe(
+        Effect.provide(
+          KinRecords.layer.pipe(
+            Layer.provideMerge(levelGateLayer),
+            Layer.provideMerge(KinEventQueue.layer),
+            Layer.provideMerge(paired),
+          ),
+        ),
+      ),
   );
 });

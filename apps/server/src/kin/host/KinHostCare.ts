@@ -84,7 +84,7 @@ const hostAction = "Ask whoever looks after Avalon Flow's computer to check it."
 const spaceAction = "Free up space in Settings › Avalon Flow's computer or on the computer itself.";
 const troubleActions: Partial<Record<KinTroubleCause, string>> = {
   space: spaceAction,
-  signin: "Sign in again in Settings › This computer › AI accounts.",
+  signin: "Sign in again in Settings → Team & agents → AI accounts.",
   access: "Change the account or model in Settings › Agents.",
   model: "Choose an available model in Settings › Agents.",
   program: hostAction,

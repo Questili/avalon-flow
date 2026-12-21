@@ -50,13 +50,13 @@ sudo -iu kin ./t3code/ops/kin/host/health.sh            # add --json for one obj
 sudo -iu kin ./t3code/ops/kin/host/update.sh <commit>   # later releases
 ```
 
-`install.sh --dry-run <commit>` prints the plan without root, network or writes. The installer fast-forwards a clean root clone to the named commit, verifies the runner’s Node download against its SHA-256 checksum and runs the steps below. Retry the same command after an interruption. It preserves an existing `.env` and skips a build already current. It adds the support address **Settings → Get help** shows (`KIN_SUPPORT_EMAIL`, by default `support@avalonflow.com`, or `--support-email <address>`) to `~/.t3/service.env` only when that file sets none. The server runs from `~/kin-current`, not the source clone.
+`install.sh --dry-run <commit>` prints the plan without root, network or writes. The installer fast-forwards a clean root clone to the named commit, verifies the runner’s Node download against its SHA-256 checksum and runs the steps below. Retry the same command after an interruption. It preserves an existing `.env` and skips a build already current. It adds the support address **Settings → Help & guides → Support & diagnostics** shows (`KIN_SUPPORT_EMAIL`, by default `support@avalonflow.com`, or `--support-email <address>`) to `~/.t3/service.env` only when that file sets none. The server runs from `~/kin-current`, not the source clone.
 
-**Finish by hand.** The installer prints the pairing command, not a link. A fresh server can be running while install and health still exit nonzero for missing backups and sign-in.
+**Finish by hand.** On a fresh host, `install.sh` runs `health.sh --bootstrap`, prints `SETUP backup`, `SETUP account`, and `OK readiness: ready_to_pair` (with the next-step commands, not a link), and exits `0`. A nonzero exit (`Host checks failed`) is a real failure to fix before continuing. Plain `health.sh` (without `--bootstrap`) exits nonzero until backups and AI sign-in are in place.
 
-- Operator: set up [remote access](#link-the-laptop-and-phone) and give the first pairing link privately to the owner.
+- Operator: set up [remote access](#link-the-laptop-and-phone) (`public-address.sh`) and give the first pairing link (`auth pairing create --base-url ... --ttl 30m`) privately to the owner.
 - Operator: configure [push notification keys](#phone-notifications) and a separate encrypted [backup volume](#backups). Start the first backup with `systemctl --user start kin-backup` as kin.
-- Owner: sign in under **Settings → This computer → AI accounts** (phone: **Settings → Team & agents → AI accounts**). No credentials go into the install command.
+- Owner: sign in under **Settings → Team & agents → AI accounts**. No credentials go into the install command.
 
 Run health again. Exit 0 means all checks passed. It compares the process commit with the current build, checks both migration heads and the installed sandbox version and port, and requires at least 1 GiB free on the database disk. Backup age includes the latest update snapshot, but a local snapshot never excuses a failed, missing or over-36-hour-old nightly backup. Sign-in checks the two installed CLIs, not plan limits or API availability. JSON has one `{ok, detail}` entry per check.
 
@@ -150,7 +150,7 @@ To create a direct pairing link, open Avalon Flow on the server and go to **Sett
 
 ## Create the first lead
 
-The owner can create the first lead in the app, on the web, the desktop or the phone. On a fresh host the chat list offers a Chief of staff. If no AI account is signed in on the host, the form says so and leads to Providers, where the owner signs one in. With `KIN_AGENT_FENCE=on`, fenced agents ignore that sign-in and use only the token in `~/.t3/service.env` (see the agent fence above), so set the token up before you hand the host over.
+The owner can create the first lead in the app, on the web, the desktop or the phone. On a fresh host the chat list offers a Chief of staff. If no AI account is signed in on the host, the form says so and leads to AI accounts, where the owner signs one in. With `KIN_AGENT_FENCE=on`, fenced agents ignore that sign-in and use only the token in `~/.t3/service.env` (see the agent fence above), so set the token up before you hand the host over.
 
 To create it from a shell instead, pair the phone first (above), then in a kin shell find its session id:
 

@@ -160,7 +160,7 @@ health_main() {
     signed_in=yes
     report account true "signed in"
   else
-    report account false "owner: sign in under Settings → This computer → AI accounts (phone: Settings → Team & agents → AI accounts)" "" setup
+    report account false "owner: sign in under Settings → Team & agents → AI accounts" "" setup
   fi
   if [ "$failed" = 1 ]; then
     report readiness false "unhealthy: resolve the failed host checks" unhealthy
@@ -174,9 +174,13 @@ health_main() {
       report readiness false "unhealthy: cannot verify pairing; check the database and migration history" unhealthy
     fi
   elif [ "$paired" = 0 ]; then
-    report readiness true "ready_to_pair: as kin run ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs pair and give the link privately to the owner" ready_to_pair
+    if [ -n "$public" ] && [[ "$public" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]]; then
+      report readiness true "ready_to_pair: as kin run ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs auth pairing create --base-url ${public%/} --ttl 30m --base-dir ~/.t3 and give the link privately to the owner" ready_to_pair
+    else
+      report readiness true "ready_to_pair: 1. as root run sudo /root/kin-ops/ops/kin/host/public-address.sh <dns-name>; 2. as kin run ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs auth pairing create --base-url https://<dns-name> --ttl 30m --base-dir ~/.t3 and give the link privately to the owner; 3. owner signs in under Settings → Team & agents → AI accounts; 4. configure nightly backups in ~/.config/kin/backup.env" ready_to_pair
+    fi
   elif [ "$signed_in" = no ]; then
-    report readiness true "owner_setup_required: sign in under Settings → This computer → AI accounts (phone: Settings → Team & agents → AI accounts)" owner_setup_required
+    report readiness true "owner_setup_required: sign in under Settings → Team & agents → AI accounts" owner_setup_required
   elif [ "$pending" = 1 ]; then
     if [ "$bootstrap" = yes ]; then
       report readiness true "backups_pending: configure nightly backups in ~/.config/kin/backup.env before team use" backups_pending

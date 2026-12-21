@@ -34,17 +34,15 @@ the phone and in a narrow window. It opens over whatever you're looking at; clos
 where you were. What you see in each depends on your place in the team; see
 [Who sees and does what](#who-sees-and-does-what).
 
-On a phone, **Settings** puts **This phone** first when disconnected. Owners also have **Company**
-and **Agents & automation**.
+On a phone, **Settings** puts **This phone** first when disconnected, and folds it under **Advanced** once connected. Settings groups rows into **Account**, **Team & agents** (for owners: Team, Agents, AI accounts and Memory), and **Workspace** (Spaces, Company details, Standing rules, Connections and Avalon Flow's computer), followed by **Help & guides** and **Advanced**.
 
-On the web and desktop, Settings has **You** (your profile, notifications and appearance) for everyone, and for owners
-**Company**: Team; **Agents & automation** (Agents, Check-ins, Standing rules and Memory);
-**Workspace** (Company details, Sections and Deals); Connections; and Avalon Flow's computer. Every
-member has a **Company** group with Connections (their own mailbox), plus Deals (read-only) when
-they have **Can see Clients**. The person who set up the host also has **This
-computer**: **AI accounts** your agents run on, **Sharing & access** (what is connected to the
-computer, and its pairing links), and how much of each provider's usage your agents have spent. **Get help** is at the
-bottom of the list for everyone.
+On the web and desktop, Settings has **Account** (Profile, Notifications and Appearance) for everyone, and for owners
+**Team & agents** (Team, Agents, Check-ins, Memory, and **AI accounts** your agents run on) and
+**Workspace** (Company details, Standing rules, Sections, Deals, Connections, and Avalon Flow's computer). Every
+member has **Workspace** with Connections (their own mailbox), plus Deals (read-only) when
+they have **Can see Clients**. **Help & guides** (including **Support & diagnostics**) is below those groups for everyone. The person who set up the host also has **Advanced → This
+computer** for **Sharing & access** (what is connected to the
+computer, and its pairing links), Maintenance, About, and how much of each provider's usage your agents have spent.
 
 ## Getting started
 
@@ -53,10 +51,10 @@ Setting up a new company? Start with [Your company's first day](./kin-first-day.
 ### Joining a team
 
 Someone who runs the company sends you a join link. Open it in a browser, or in the Avalon Flow phone app:
-tap **Join a team** to paste the link or scan the invitation QR code. In the desktop app, paste it
+tap **Join with link or QR** to paste the link or scan the invitation QR code. In the desktop app, paste it
 under **Paste your join link**. To pair a phone with a
-computer you run instead, tap **Connect my computer** and use the pairing code from **Settings →
-Sharing & access → Authorized clients** on that computer.
+computer you run instead, tap **Enter pairing code** and use the pairing code from **Settings →
+Advanced → Sharing & access → Authorized clients** on that computer.
 
 A join link works once and lasts a week. It also stops working if the device that made it signs out or is
 removed, or if whoever made it leaves the team or stops being an owner. If yours has stopped working,
@@ -83,7 +81,7 @@ the old one; your data stays.
 ### Your devices
 
 Once you're in, you add your other devices yourself. Open **Your devices** (on the web, **Settings →
-Profile**; on the phone, **Settings → This phone → Your devices**) and choose **Link a device**.
+Profile**; on the phone, **Settings → Advanced → This phone → Your devices**) and choose **Link a device**.
 Avalon Flow shows a link and a QR code that work once, for 10 minutes; the host’s pairing link works once, for
 a few minutes. Scan the QR code with the new phone, or open the link in the new
 browser. Each time a device is linked, Avalon Flow tells you in your chat with the Team agent; without a
@@ -94,7 +92,7 @@ you didn't add.
 A linked device stays signed in while you use it; one left unused for 30 days signs out, and you
 link it again the same way. You can link as many devices as you like. Remove a device from the same list to
 sign out only that device, cancel any open one-time device links it made, and end any coding agent
-keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. If you paired with the host, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → This phone → Your devices**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. Signing out on the device itself is different: it ends that device's sign-in, its alerts, and the sign-in and join links it made that nobody has used, and you can link it again with a new link at once, with nobody letting it back in. A device removed from another device stays out until it is let back in. On the web, **Sign out of this browser**, last in **Settings → Profile**, signs that browser out, cancels the open links it made, and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new sign-in link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → This phone** signs the phone out on your
+keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. If you paired with the host, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → Advanced → This phone → Your devices**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. Signing out on the device itself is different: it ends that device's sign-in, its alerts, and the sign-in and join links it made that nobody has used, and you can link it again with a new link at once, with nobody letting it back in. A device removed from another device stays out until it is let back in. On the web, **Sign out of this browser**, last in **Settings → Profile**, signs that browser out, cancels the open links it made, and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new sign-in link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → Advanced → This phone** signs the phone out on your
 team's Avalon Flow, asks it to stop that team's notifications there, and forgets the team on every
 computer the phone holds for it. It asks first; for a paired device it says how many other devices stay
 signed in, or how you get back in: a teammate asks an owner for a new join link, and the person who set up the host
@@ -106,13 +104,13 @@ can remove any other device of yours. Owners can see and remove devices linked b
 ### If you lose your devices
 
 Owners can keep a recovery code. On the web or in the desktop app, open **Settings →
-Profile** and choose **Make a recovery code**; on the phone it is under **Settings → This phone → Your
+Profile** and choose **Make a recovery code**; on the phone it is under **Settings → Advanced → This phone → Your
 devices**. Copy it or save it somewhere safe that isn't the device you're on (on a phone, **Share**
 sends it to another app): you see it only once. Making a new one stops the old one working, and
 **Remove** deletes it.
 
 On a new device, choose **Use a recovery code**: in a browser, on the sign-in page at your team's
-Avalon Flow address; in the phone app, on the welcome screen or under **Join a team**, where you enter
+Avalon Flow address; in the phone app, on the welcome screen or under **Join with link or QR**, where you enter
 your team's address too. In the desktop app it's under the join link box, and on app.avalonflow.app
 it's on the screen you see before anything is connected and on the one that says the browser was
 signed out (with your team's address filled in): both ask for your team's address and open its
@@ -1093,8 +1091,8 @@ own check-ins, covering what they can see, in their own chat on their own time z
 enables discretionary work limits (`KIN_AGENT_WORK_LIMITS=true`; they are off by default). Once
 agents reach that limit, only your urgent messages run, on the agent's usual model, until midnight.
 
-**Settings → Agents → Stop all agents** (owners; on the phone, at the foot of
-Settings) stops every agent at once,
+**Settings → Team & agents → Agents → Stop all agents** (owners; on the phone, under
+**Settings → Advanced**) stops every agent at once,
 for everyone: work in progress stops, scheduled work due while they are stopped is skipped, and
 nothing anyone confirms goes out. Messages wait up to a day, and every chat with an agent says the
 agents are stopped. If some work can't be stopped, Settings and those chats name what is still
