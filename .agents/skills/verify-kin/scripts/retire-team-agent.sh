@@ -23,6 +23,7 @@ out="$(kv as zoya rpc kin.lead.retire "{\"agentId\":\"$CHIEF\",\"nextTeamAgentId
 kv as owner web open "/kin?settings=agents" >/dev/null
 kv as owner web click --name "Open Chief of staff" --role button >/dev/null ||
   fail "Settings → Agents has no Chief of staff to open"
+kv as owner web click --name "Advanced" --role button >/dev/null || fail "Chief of staff's page has no Advanced fold"
 kv as owner web click --name "Retire agent" >/dev/null || fail "Chief of staff's page has no Retire agent"
 kv as owner web wait "Who should the team talk to instead?" >/dev/null ||
   fail "retiring the team agent didn't ask who the team talks to instead"
