@@ -193,7 +193,12 @@ type Answer = KinAskSubmit & {
 export type MootInput = {
   readonly orgId: KinOrgId;
   readonly reason:
-    | { readonly kind: "record"; readonly key: string; readonly state: string }
+    | {
+        readonly kind: "record";
+        readonly key: string;
+        readonly state: string;
+        readonly text?: string;
+      }
     | { readonly kind: "person_removed"; readonly personId: KinPersonId }
     | { readonly kind: "agent_retired"; readonly agentId: KinAgentId }
     | { readonly kind: "chat_cleared"; readonly chatId: KinChatId };
@@ -1980,7 +1985,7 @@ const make = Effect.gen(function* () {
           title: "No longer needed",
           text:
             reason.kind === "record"
-              ? "No longer needed."
+              ? (reason.text ?? "No longer needed.")
               : reason.kind === "person_removed"
                 ? "The person no longer has access."
                 : reason.kind === "agent_retired"
