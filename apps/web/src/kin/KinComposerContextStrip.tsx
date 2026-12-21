@@ -56,7 +56,7 @@ export function KinComposerContextStrip(props: {
   const ours = context.queued.filter((row) => row.canAct).length;
   const pendingLabel = context.pendingRef === null ? null : kinDocRefLabel(context.pendingRef.ref);
   return (
-    <div className="flex flex-col divide-y divide-border rounded-xl border border-border bg-muted/40 text-xs">
+    <div className="mx-auto flex w-full max-w-(--chat-content-max-width) flex-col divide-y divide-border rounded-xl border border-border bg-muted/40 text-xs">
       {context.replyTo === null ? null : (
         <div className="flex min-h-8 items-center gap-1.5 ps-3 pe-1">
           <ReplyIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
