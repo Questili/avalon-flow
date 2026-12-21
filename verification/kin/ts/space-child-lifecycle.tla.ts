@@ -179,7 +179,7 @@ export const sendAddReq1 = (responseLost: boolean) => {
 
 /**
  * c1 replays `clientRequestId = "req1"` after a lost transport response, with either the
- * original payload `"pA"` or a mutated payload `"pB"` (`KinSpaces.ts:3496-3524`).
+ * original payload `"pA"` or a mutated payload `"pB"` (`KinSpaces.ts:3572-3590`).
  */
 export const replayAddReq1 = (payload: Payload) => {
   if (!req1PendingReplay) return;

@@ -1068,6 +1068,7 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
     : out;
   if (hasWork) {
     const ids = new Set(scopeLists.map((list) => kinSpaceRegisterId(list) ?? list));
+    if (ids.has("work")) ids.add("milestones");
     for (const list of out) {
       for (const field of list.fields)
         if (field.to) ids.add(kinSpaceRegisterId(field.to) ?? field.to);
@@ -3410,6 +3411,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinSpace
         dependencies = built.registerIds;
         if (dependencies) {
           for (const id of SOURCE_REGISTERS) dependencies.add(id);
+          if (dependencies.has("work")) dependencies.add("milestones");
           for (const opened of built.view.opened ?? []) {
             for (const table of opened.children ?? [])
               for (const field of table.fields)

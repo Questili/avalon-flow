@@ -142,7 +142,7 @@ export function advanceEffects() {
   }
   if (execStep === "patched") {
     execStep = "spawned";
-    // actionEffects.ts:223-236: spawned follow-up inherits sensitivity whenever source is sensitive.
+    // actionEffects.ts:196-199: spawned follow-up inherits sensitivity whenever source is sensitive.
     txSpawnSensitive = sourceSensitive;
     return;
   }
@@ -162,7 +162,7 @@ export function advanceEffects() {
     spawnedCount += 1;
     spawnedSensitive = txSpawnSensitive;
     spawnedLinked = true;
-    // actionEffects.ts:240-248: always consume source revision so competing proposals conflict.
+    // actionEffects.ts:213-223: always consume source revision so competing proposals conflict.
     revision += 1;
     propExecutions[p] += 1;
     totalExecutions += 1;

@@ -648,6 +648,50 @@ it.effect("an unrelated write rebuilds no subscribed viewer, a relevant write re
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+it.effect("a milestone change still rebuilds a subscribed Tasks space", () =>
+  Effect.gen(function* () {
+    yield* seedMany(1, "client");
+    const project = yield* Clients.createProject([owner], {
+      orgId,
+      name: "Release",
+      clientRequestId: "proj-ms",
+    });
+    const milestone = yield* Work.create([owner], {
+      orgId,
+      list: "milestones",
+      project: project.key,
+      title: "Launch beta",
+      clientRequestId: "ms-1",
+    });
+    const settle = Effect.gen(function* () {
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("1 second");
+      yield* TestClock.adjust("1 second");
+    });
+    let builds = 0;
+    const tracer = Tracer.make({
+      span(options) {
+        if (options.name === "KinSpaces.viewWithMeta") builds++;
+        return new Tracer.NativeSpan(options);
+      },
+    });
+    const queue = yield* KinSpaces.subscribe([owner], { orgId, space: "tasks" }).pipe(
+      Stream.toQueue({ capacity: "unbounded" }),
+      Effect.withTracer(tracer),
+    );
+    yield* Queue.take(queue);
+    yield* settle;
+    builds = 0;
+    yield* Work.update([owner], {
+      orgId,
+      key: milestone.key,
+      title: "Launch GA",
+    });
+    yield* settle;
+    assert.isAtLeast(builds, 1);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 // f98cd8f4804 projected 999 owner rows and 998 teammate rows per count. The counts
 // stay identical, including the dropped line and the line visible only to the owner.
 it.effect("a count-only rollup avoids projecting the entire child fan-out", () =>
