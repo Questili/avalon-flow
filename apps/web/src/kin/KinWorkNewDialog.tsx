@@ -18,7 +18,6 @@ import {
   kinWorkDraftHint,
   kinWorkDraftHolder,
   kinWorkDraftWords,
-  kinWorkPrincipalKey,
   kinWorkTitleCount,
   kinWorkTitleTooLong,
   type KinWorkDraft,
@@ -36,9 +35,13 @@ import {
   KIN_TASK_WITH,
   kinTaskWith,
   kinTaskWithChoices,
-  kinTaskWithout,
 } from "@t3tools/client-runtime/kin/kinTaskRecord";
-import { KIN_WORK_ALSO_ON_MAX, type KinRecordKey } from "@t3tools/contracts";
+import {
+  kinWorkDraftAssigned,
+  kinWorkDraftDropHolder,
+  kinWorkToggleAssignee,
+} from "@t3tools/client-runtime/kin/kinWorkDraft";
+import type { KinRecordKey } from "@t3tools/contracts";
 import { CalendarIcon, ChevronsUpDownIcon, PlusIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -131,26 +134,16 @@ export function KinWorkNewDialog(
     current: null,
   });
   const everyone = [...assignees.people, ...assignees.leads];
-  const mine = assignees.people[0]?.key ?? "";
-  const ownerKey = draft.owner === null ? mine : kinWorkPrincipalKey(draft.owner);
+  const mine = assignees.people[0]?.key ?? null;
+  const { ownerKey, alsoOn, full: withFull } = kinWorkDraftAssigned(draft, mine);
   const holder = everyone.find((row) => row.key === ownerKey);
-  const alsoOn = draft.alsoOn ?? [];
   const shownWith = kinTaskWith({ item: { alsoOn }, names, edit: true, change: true });
   const withChoices = kinTaskWithChoices(assignees, {
     owner: holder?.principal ?? draft.owner,
     alsoOn,
   });
-  const withFull = alsoOn.length >= KIN_WORK_ALSO_ON_MAX;
   const hasMorePeople = withChoices.people.length > 0 || withChoices.leads.length > 0;
-  const removePrimary = () => {
-    const [nextOwner, ...rest] = alsoOn;
-    if (nextOwner === undefined) return;
-    setDraft({
-      ...draft,
-      owner: kinWorkPrincipalKey(nextOwner) === mine ? null : nextOwner,
-      alsoOn: rest,
-    });
-  };
+  const removePrimary = () => setDraft(kinWorkDraftDropHolder(draft, mine));
   const checked = kinWorkDraftCheck(draft);
   const hint = kinWorkDraftHint(draft, names);
   const words = kinWorkDraftWords(draft);
@@ -300,12 +293,7 @@ export function KinWorkNewDialog(
                           size="icon-xs"
                           variant="ghost-muted"
                           aria-label={KIN_TASK_WITH.remove(who.name)}
-                          onClick={() =>
-                            setDraft({
-                              ...draft,
-                              alsoOn: kinTaskWithout({ alsoOn }, who.principal),
-                            })
-                          }
+                          onClick={() => setDraft(kinWorkToggleAssignee(draft, who, mine))}
                         >
                           <XIcon />
                         </Button>
@@ -337,9 +325,7 @@ export function KinWorkNewDialog(
                         choices={withChoices}
                         me={names.me}
                         agentLine={null}
-                        onPick={(picked) =>
-                          setDraft({ ...draft, alsoOn: [...alsoOn, picked.principal] })
-                        }
+                        onPick={(picked) => setDraft(kinWorkToggleAssignee(draft, picked, mine))}
                         trigger={
                           <Button
                             type="button"
