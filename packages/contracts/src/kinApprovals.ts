@@ -3,14 +3,7 @@ import * as Schema from "effect/Schema";
 import { type AuthEnvironmentScope } from "./auth.ts";
 import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { kinEntityId } from "./kinSchemas.ts";
-import {
-  KinAgentId,
-  KinChatId,
-  KinMessageId,
-  KinOrgId,
-  KinPersonId,
-  KinTrimmedText,
-} from "./kinChat.ts";
+import { KinAgentId, KinChatId, KinOrgId, KinPersonId, KinTrimmedText } from "./kinChat.ts";
 import { CanonicalUtcTimestamp, KinLevel } from "./kinLead.ts";
 
 /** The merge methods GitHub's merge API takes; a signed grant names one of these. */
@@ -148,9 +141,6 @@ export const KinProvenance = Schema.Struct({
   ),
   /** Some event in the wake-up's batch is below owner, whichever event the lead cited. */
   ceilingBelowOwner: Schema.Boolean,
-  afterNonOwnerMessage: Schema.optional(
-    Schema.Struct({ humanId: KinPersonId, messageId: KinMessageId }),
-  ),
 });
 export type KinProvenance = typeof KinProvenance.Type;
 

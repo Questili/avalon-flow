@@ -28,13 +28,6 @@ const on = Schema.Boolean.pipe(withDefault(Effect.succeed(true)));
 const off = Schema.Boolean.pipe(withDefault(Effect.succeed(false)));
 const togglePatch = Schema.optionalKey(Schema.Boolean);
 const Placement = Schema.Literals(["first_block", "system"]);
-/**
- * @deprecated Read by nothing since Kin lost its code mode: a session with Kin always opens to Kin.
- * Kept so saved settings and older builds decode; it goes once no supported build predates that.
- */
-export const KinStartList = Schema.Literals(["lastUsed", "threads", "kin"]);
-export type KinStartList = typeof KinStartList.Type;
-export const startList = KinStartList.pipe(withDefault(Effect.succeed("lastUsed" as const)));
 // Absent uses the built-in selection; null uses each agent’s own model.
 export const backgroundModel = Schema.optionalKey(Schema.NullOr(ModelSelection));
 export const backgroundModelPatch = Schema.optionalKey(

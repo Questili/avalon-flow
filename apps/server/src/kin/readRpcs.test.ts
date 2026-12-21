@@ -156,7 +156,6 @@ const cases = (
   "kin.work.subscribe": { payload: { orgId, acceptRows: true }, member: true },
   "kin.pulse.read": { payload: { orgId, includeHandled: true, limit: 8 }, member: true },
   "kin.pulse.subscribe": { payload: { orgId, includeHandled: true, limit: 8 }, member: true },
-  "kin.open.read": { payload: { orgId }, member: true },
   "kin.people.list": { payload: { orgId }, member: true },
   "kin.access.me": { payload: { orgId }, member: true },
   "kin.money.subscribe": {

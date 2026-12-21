@@ -4,8 +4,6 @@ import { fromYaml } from "@t3tools/shared/schemaYaml";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-export const UPSTREAM_NAME = "T3 Code";
-
 export class KinBrandError extends Schema.TaggedError<KinBrandError>()("KinBrandError", {
   message: Schema.String,
 }) {}

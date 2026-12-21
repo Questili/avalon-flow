@@ -773,7 +773,6 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.pulse.subscribe": "not a person action (screens only: live Pulse stream)",
   "kin.pulse.handle": "stays in the app: 1 (tapping a card) (marking a Pulse item handled)",
   "kin.pulse.aside": "stays in the app: 1 (tapping a card) (setting a Pulse item aside)",
-  "kin.open.read": ["list_waiting", "list_needs_you"],
   "kin.open.subscribe": "not a person action (screens only: live Needs you stream)",
   "kin.bankSenders.list": "not a person action (screens only: Settings → Bank alert addresses)",
   "kin.bankSenders.add": "stays in the app: 5 (host, company sections and settings)",
@@ -795,12 +794,6 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.host.retry": "stays in the app: 5 (host, company sections and settings)",
   "kin.goals.list": "not a person action (screens only: goals screen)",
   "kin.goals.save": ["save_goal"],
-  "kin.numbers.list": ["read_numbers"],
-  "kin.numbers.values": ["read_numbers"],
-  "kin.numbers.record": ["record_number"],
-  "kin.numbers.definitions": "not a person action (screens only: number setup form)",
-  "kin.numbers.save":
-    "stays in the app: 5 (host, company sections and settings) (a watched number's definition)",
   "kin.checkIns.list": "not a person action (screens only: Settings → Check-ins)",
   "kin.checkIns.save": "stays in the app: 5 (host, company sections and settings)",
   "kin.checkIns.act": "stays in the app: 1 (tapping a card)",
@@ -875,8 +868,6 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.spaces.list": "not a person action (screens only: the spaces in the dock)",
   "kin.spaces.subscribe": "not a person action (screens only: live space stream)",
   "kin.spaces.rows": "not a person action (screens only: paged rows for a space block)",
-  "kin.spaces.catalogue":
-    "not a person action (screens only: a person's own layout; their agent shapes it in chat)",
   "kin.spaces.shape":
     "not a person action (screens only: a person's own layout; their agent shapes it in chat)",
   "kin.spaces.childRows": "stays in the app: a person opens or changes a linked entry",
@@ -888,11 +879,20 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
     "not a person action (screens only: a space's forms; keys use create_client, update_client and update_deal)",
 };
 
+/** Tools with no Kin RPC behind them: Numbers left the apps, so people use them through an agent. */
+const withoutRpc: Readonly<Record<string, string>> = {
+  read_numbers: "a person reads watched numbers through their agent",
+  record_number: "a person records a number's value through their agent",
+};
+
 it("the reach table covers every Kin RPC and names exactly the coding agent tools", () => {
   assert.sameMembers(
     Object.keys(reach),
     KinRpcs.map((rpc) => rpc._tag),
   );
-  const tools = Object.values(reach).flatMap((entry) => (typeof entry === "string" ? [] : entry));
+  const tools = [
+    ...Object.values(reach).flatMap((entry) => (typeof entry === "string" ? [] : entry)),
+    ...Object.keys(withoutRpc),
+  ];
   assert.sameMembers([...new Set(tools)], TASKS_KEY_TOOLS);
 });

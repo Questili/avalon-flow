@@ -74,20 +74,3 @@ export function decideOutcome(source: OutsideSource, verdict: Verdict, threshold
     ? "drop"
     : "hold";
 }
-
-/** @public Copy for a future reader ledger view. */
-export const reasonSentence: Readonly<Record<ReasonCode, string>> = {
-  asks_for_reply: "The sender asks for a reply.",
-  asks_for_work: "The sender asks for work.",
-  money_or_invoice: "The item concerns money or an invoice.",
-  deadline: "The item concerns a deadline.",
-  decision_needed: "The item asks for a decision.",
-  security_or_access: "The item concerns security or access.",
-  new_contact: "The item introduces a new contact.",
-  update: "The item shares an update.",
-  receipt_or_confirmation: "The item is a receipt or confirmation.",
-  marketing: "The item is promotional.",
-  nothing_new: "The item contains no new information.",
-  unreadable: "There is too little readable text to judge the item.",
-  other: "The item has no more specific reason.",
-};

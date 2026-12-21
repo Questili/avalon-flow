@@ -517,7 +517,6 @@ export const ClientSettingsSchema = Schema.Struct({
   glassOpacity: GlassOpacity.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_GLASS_OPACITY)),
   ),
-  kinStartList: KinSettings.startList,
   fontSizeInterface: InterfaceFontSize.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_INTERFACE_FONT_SIZE)),
   ),
@@ -1465,7 +1464,7 @@ export const CloudSpeechCredentials = Schema.Struct({
   elevenlabs: CloudSpeechCredential,
 });
 
-export { DEFAULT_KIN_BACKGROUND_MODEL_SELECTION, KinStartList } from "./kinSessionSettings.ts";
+export { DEFAULT_KIN_BACKGROUND_MODEL_SELECTION } from "./kinSessionSettings.ts";
 
 export const CodexMcpToolApproval = Schema.Struct({
   projectId: ProjectId,

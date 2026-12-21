@@ -50,7 +50,6 @@ import { KinScheduledRpcs } from "./kinScheduled.ts";
 import { KinFilesRpcs, KIN_FILES_RPC_SCOPES } from "./kinFiles.ts";
 import { KinDealRpcs, KIN_DEAL_RPC_SCOPES } from "./kinDeals.ts";
 import { KinImportRpcs, KIN_IMPORT_RPC_SCOPES } from "./kinImport.ts";
-import { KinNumbersRpcs, KIN_NUMBERS_RPC_SCOPES } from "./kinNumbers.ts";
 import { KinFinanceRpcs, KIN_FINANCE_RPC_SCOPES } from "./kinFinance.ts";
 import { KinStatementRpcs, KIN_STATEMENT_RPC_SCOPES } from "./kinStatements.ts";
 import { KinMoneyAnswerRpcs, KIN_MONEY_ANSWER_RPC_SCOPES } from "./kinMoneyAnswers.ts";
@@ -333,7 +332,6 @@ export const KinRpcs = [
   ...KinFilesRpcs,
   ...KinScheduledRpcs,
   ...KinFinanceRpcs,
-  ...KinNumbersRpcs,
   ...KinMoneyAnswerRpcs,
   ...KinMoneyLiveRpcs,
   ...KinStatementRpcs,
@@ -374,7 +372,6 @@ export const KIN_RPC_SCOPES = {
   ...KIN_DOCS_RPC_SCOPES,
   ...KIN_FILES_RPC_SCOPES,
   ...KIN_FINANCE_RPC_SCOPES,
-  ...KIN_NUMBERS_RPC_SCOPES,
   ...KIN_MONEY_ANSWER_RPC_SCOPES,
   ...KIN_MONEY_LIVE_RPC_SCOPES,
   ...KIN_STATEMENT_RPC_SCOPES,
@@ -685,7 +682,6 @@ const KIN_RPC_ACCESS = {
   "kin.spaces.confirmAction": "person",
   "kin.spaces.cancelAction": "person",
   "kin.spaces.shape": "person",
-  "kin.spaces.catalogue": "person",
   "kin.work.issue": "owner_level",
   "kin.work.nextNumber": "owner_level",
   "kin.work.void": "owner_level",
@@ -748,7 +744,6 @@ const KIN_RPC_ACCESS = {
   "kin.pulse.subscribe": "person",
   "kin.pulse.handle": "person",
   "kin.pulse.aside": "person",
-  "kin.open.read": "person",
   "kin.open.subscribe": "person",
   // Which mail may write Bank transactions: the owner level's, as other money settings are.
   "kin.bankSenders.list": "owner_level",
@@ -772,11 +767,6 @@ const KIN_RPC_ACCESS = {
   "kin.host.restartHandled": "owner_level",
   "kin.goals.list": "person",
   "kin.goals.save": kinHandoverAccess("company"),
-  "kin.numbers.list": "person",
-  "kin.numbers.values": "person",
-  "kin.numbers.record": "person",
-  "kin.numbers.definitions": kinHandoverAccess("company"),
-  "kin.numbers.save": kinHandoverAccess("company"),
   "kin.checkIns.list": kinHandoverAccess("agents"),
   "kin.checkIns.save": kinHandoverAccess("agents"),
   "kin.checkIns.act": kinHandoverAccess("agents"),
@@ -897,7 +887,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.pulse.subscribe": "kin-pulse",
   "kin.pulse.handle": "kin-pulse",
   "kin.pulse.aside": "kin-pulse",
-  "kin.open.read": "kin-pulse",
   "kin.open.subscribe": "kin-pulse",
   "kin.bankSenders.list": "kin-work",
   "kin.bankSenders.add": "kin-work",
@@ -919,11 +908,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.host.restartHandled": "kin-host",
   "kin.goals.list": "kin-pulse",
   "kin.goals.save": "kin-pulse",
-  "kin.numbers.list": "kin-pulse",
-  "kin.numbers.values": "kin-pulse",
-  "kin.numbers.record": "kin-pulse",
-  "kin.numbers.definitions": "kin-pulse",
-  "kin.numbers.save": "kin-pulse",
   "kin.checkIns.list": "kin-pulse",
   "kin.checkIns.save": "kin-pulse",
   "kin.checkIns.act": "kin-pulse",
@@ -1118,7 +1102,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.spaces.confirmAction": "kin-work",
   "kin.spaces.cancelAction": "kin-work",
   "kin.spaces.shape": "kin-work",
-  "kin.spaces.catalogue": "kin-work",
   "kin.work.issue": "kin-work",
   "kin.work.void": "kin-work",
   "kin.work.unvoid": "kin-work",

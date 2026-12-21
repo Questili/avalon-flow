@@ -175,10 +175,7 @@
     "apps/server/src/kin/lead/turn/conformance.test.ts",
     "apps/server/src/kin/mcp/KinChatToolkit.test.ts",
     "apps/server/src/kin/mcp/readTools.test.ts",
-    "apps/server/src/kin/pictures/KinPictures.test.ts",
-    "apps/server/src/kin/pictures/picture.test.ts",
     "apps/server/src/kin/scheduled/KinScheduled.test.ts",
-    "apps/server/src/kin/social/Social.test.ts",
     "apps/server/src/textGeneration/CodexTextGeneration.kin.test.ts",
     "apps/web/src/components/settings/KeybindingsSettings.kin.browser.test.tsx",
     "apps/web/src/kin/KinAccessEndedGate.browser.test.tsx",
@@ -216,7 +213,6 @@
     "apps/web/src/kin/KinDailyLimit.browser.test.tsx",
     "apps/web/src/kin/KinFilesUpload.browser.test.tsx",
     "apps/web/src/kin/KinPeopleChat.browser.test.tsx",
-    "apps/web/src/kin/KinPicturesConnect.browser.test.tsx",
     "apps/web/src/kin/KinStopSetting.browser.test.tsx",
     "apps/web/src/kin/KinVisual.browser.test.tsx",
     "apps/web/src/kin/KinWorkTasks.browser.test.tsx",
@@ -249,7 +245,6 @@
     "apps/mobile/src/components/ui/Chip.kin.test.tsx",
     "apps/mobile/src/features/chats/KinAgentModelRow.test.tsx",
     "apps/mobile/src/features/chats/KinSpaceValues.test.tsx",
-    "apps/mobile/src/features/chats/components/KinClearUpdatesSection.test.tsx",
     "apps/mobile/src/features/chats/components/KinWorkToggleRow.test.tsx",
     "apps/mobile/src/features/chats/state/kinFilesLocal.test.ts",
     "apps/server/src/kin/lead/DelegatedTasks.test.ts",
@@ -328,17 +323,13 @@
     "apps/server/src/assets/AssetAccess.kin.test.ts",
     "apps/server/src/kin/files/agentSave.test.ts"
   ],
-  "13": [
-    "apps/mobile/src/features/chats/widgets/KinSocialCards.test.tsx",
-    "apps/server/src/kin/lead/TaskWake.test.ts"
-  ],
+  "13": ["apps/server/src/kin/lead/TaskWake.test.ts"],
   "14": [
     "apps/server/src/kin/fence/adversarial.testkit.ts",
     "apps/web/src/kin/KinWorkMoney.browser.test.tsx"
   ],
   "15": [
     "apps/mobile/src/features/chats/components/KinAskSheet.test.tsx",
-    "apps/mobile/src/features/chats/connections/KinPicturesConnect.test.tsx",
     "apps/mobile/src/features/chats/contract/mcpAppWebView.kin-contract.test.ts",
     "apps/mobile/src/features/chats/state/useKinRetry.test.tsx",
     "apps/server/src/kin/lead/WakeupRunner.testkit.ts",

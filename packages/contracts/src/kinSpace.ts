@@ -933,10 +933,7 @@ export function kinBarOrder(
   ];
 }
 
-export function kinPlaceInDock(
-  shell: KinShell | null | undefined,
-  id: "money" | "clients" | "files",
-) {
+function kinPlaceInDock(shell: KinShell | null | undefined, id: "money" | "clients" | "files") {
   const section = id === "files" ? "docs" : id;
   return shell?.sections.find((s) => s.id === section)?.dock !== false;
 }
@@ -1351,11 +1348,6 @@ export const KinSpaceRpcs = [
     success: KinSpaceShapeResult,
     error,
   }),
-  Rpc.make("kin.spaces.catalogue", {
-    payload: Schema.Struct({ orgId: KinOrgId }),
-    success: KinSpaceCatalogue,
-    error,
-  }),
 ] as const;
 
 export const KIN_SPACE_RPC_SCOPES = {
@@ -1370,7 +1362,6 @@ export const KIN_SPACE_RPC_SCOPES = {
   "kin.spaces.confirmAction": AuthKinChatScope,
   "kin.spaces.cancelAction": AuthKinChatScope,
   "kin.spaces.shape": AuthKinChatScope,
-  "kin.spaces.catalogue": AuthKinChatScope,
 } as const;
 
 export type KinSpaceHomeKind = "tasks" | "projects" | "clients" | "money";
