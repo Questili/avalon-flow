@@ -157,8 +157,15 @@ const KIN_OUTBOX_REASONS: Readonly<Record<string, string>> = {
   device: msg("this device isn't allowed to post here"),
   attachment: msg("an attachment is no longer available"),
 };
-const reasonText = (reason: string, resolve: M) => {
-  const known = KIN_OUTBOX_REASONS[reason];
+/** The host says `not_found` for a missing chat and a missing reference alike. */
+const KIN_OUTBOX_REF_GONE = msg(
+  "that attached item or chat is no longer available. Remove it or edit your message.",
+);
+const reasonText = (entry: KinOutboxEntry, reason: string, resolve: M) => {
+  const known =
+    reason === "not_found" && (entry.refs?.length ?? 0) > 0
+      ? KIN_OUTBOX_REF_GONE
+      : KIN_OUTBOX_REASONS[reason];
   return known === undefined ? reason : resolve(known);
 };
 
@@ -221,7 +228,9 @@ export function kinPendingStatus(
   if (entry.state === "failed")
     return {
       kind: "failed",
-      text: resolve(KIN_OUTBOX_STATUS.refused(reasonText(entry.error ?? "refused", resolve))),
+      text: resolve(
+        KIN_OUTBOX_STATUS.refused(reasonText(entry, entry.error ?? "refused", resolve)),
+      ),
     };
   const sending = resolve(KIN_OUTBOX_STATUS.sending);
   const stuck = resolve(KIN_OUTBOX_STATUS.stuck);
@@ -230,7 +239,7 @@ export function kinPendingStatus(
   if (entry.refusal !== undefined)
     return {
       kind: "stuck",
-      text: resolve(KIN_OUTBOX_STATUS.refused(reasonText(entry.refusal, resolve))),
+      text: resolve(KIN_OUTBOX_STATUS.refused(reasonText(entry, entry.refusal, resolve))),
     };
   if (entry.stopped === true)
     return { kind: "stuck", text: resolve(KIN_OUTBOX_STATUS.stopped(KIN_OUTBOX_AUTO_TRIES)) };

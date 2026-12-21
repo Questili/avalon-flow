@@ -1,4 +1,5 @@
 import { KIN_HOST_OFFLINE, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
+import { kinReachableMainAgent } from "@t3tools/client-runtime/kin/kinAskRecord";
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { KIN_CREATE_CHIEF_LABEL } from "@t3tools/client-runtime/kin/kinNavCopy";
 import { useKinWaitingCount } from "@t3tools/client-runtime/kin/react/kinWaitingHooks";
@@ -354,7 +355,8 @@ function KinFoldedChats(props: {
   const showSettled =
     toggled ?? (open || sections.settled.some((row) => row.chat.chatId === props.openChatId));
   const chiefRow = sections.mainDesk[0] ?? null;
-  const canQuickDrop = chiefRow !== null || (mainAgentId !== null && target !== null);
+  const reachableChief = kinReachableMainAgent(leads);
+  const canQuickDrop = chiefRow !== null || (reachableChief !== null && target !== null);
   const handleQuickDrop = () => {
     props.onOpen();
     if (chiefRow !== null) {
@@ -372,10 +374,12 @@ function KinFoldedChats(props: {
       });
       return;
     }
-    if (mainAgentId !== null && target !== null) {
-      void openAgentChat(target.environmentId, target.orgId, mainAgentId).then((problem) => {
-        if (problem !== null) toastManager.add({ type: "error", title: problem });
-      });
+    if (reachableChief !== null && target !== null) {
+      void openAgentChat(target.environmentId, target.orgId, reachableChief.agentId).then(
+        (problem) => {
+          if (problem !== null) toastManager.add({ type: "error", title: problem });
+        },
+      );
     }
   };
   const showSectionHeaders = sections.mainDesk.length > 0 || sections.activeBreakouts.length > 0;

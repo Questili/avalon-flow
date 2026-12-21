@@ -24,7 +24,7 @@ import type { KinHookApp } from "./kinHookApp.ts";
 const REACTABLE_WIDGETS: ReadonlySet<string> = new Set(["choice", "task", "routine"]);
 
 /** Whether a message takes a reaction here: posted, and plain or one of the reactable cards. */
-const kinMessageReactable = (
+export const kinMessageReactable = (
   message: Pick<KinMessage, "status" | "widgetId">,
   widget: Pick<KinWidget, "type" | "state" | "closedAt"> | undefined,
 ): boolean => {
@@ -39,7 +39,7 @@ const kinMessageReactable = (
         readonly answer?: unknown;
         readonly send?: unknown;
       };
-      if (state.askId !== undefined || state.answer !== undefined || state.send !== undefined)
+      if (state.askId !== undefined || state.answer != null || state.send !== undefined)
         return false;
     }
   }

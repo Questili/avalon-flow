@@ -55,6 +55,16 @@ export function kinAskAgents(
   }));
 }
 
+/** The company's main agent (Chief of staff), only while the viewer may message it. */
+export function kinReachableMainAgent(
+  result:
+    | (NonNullable<Parameters<typeof kinAskAgents>[0]> & Pick<KinLeadsListResult, "teamAgentId">)
+    | null,
+): KinAskAgent | null {
+  if (result?.teamAgentId == null) return null;
+  return kinAskAgents(result).find((agent) => agent.agentId === result.teamAgentId) ?? null;
+}
+
 /**
  * An entry as an Ask names it to an agent: an issued invoice's or quote's number, as the person
  * sees it, then the key the agent's tools take, "INV/26-27/004 (INV-1)"; else the key alone.
@@ -66,10 +76,10 @@ export function kinAskName(key: string, number: unknown) {
 /** Infers the record sheet kind from a key's prefix when the caller didn't supply one. */
 function kinAskRecordKind(key: string): KinAskRecordKind {
   const prefix = key.trim().toUpperCase().split("-", 1)[0] ?? "";
-  if (prefix === "W" || prefix === "D") return "task";
+  if (prefix === "W") return "task";
   if (prefix === "C") return "client";
   if (prefix === "P") return "project";
-  if (prefix === "DOC") return "doc";
+  if (prefix === "D" || prefix === "DOC") return "doc";
   return "entry";
 }
 

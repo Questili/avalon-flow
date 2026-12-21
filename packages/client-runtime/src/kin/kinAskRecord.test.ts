@@ -8,6 +8,7 @@ import {
   kinAskRecordDraft,
   kinAskRecordRef,
   kinAskSpaceRef,
+  kinReachableMainAgent,
 } from "./kinAskRecord.ts";
 import { kinDocRefInput, kinDocRefLabel } from "./kinDocs.ts";
 import { kinPendingRefAbout } from "./kinPendingRef.ts";
@@ -56,6 +57,9 @@ describe("kinAskRecordRef & kinAskSpaceRef", () => {
 
     const task = kinAskRecordRef({ key: "W-5", title: "Follow up" });
     expect(task).toMatchObject({ _tag: "record", key: "W-5", kind: "task" });
+
+    const doc = kinAskRecordRef({ key: "D-12", title: "Launch plan" });
+    expect(doc).toMatchObject({ _tag: "record", key: "D-12", kind: "doc" });
 
     const project = kinAskRecordRef({ key: "P-3", title: "Website relaunch" });
     expect(project).toMatchObject({ _tag: "record", key: "P-3", kind: "project" });
@@ -111,6 +115,24 @@ describe("kinAskAgents", () => {
       { agentId: "chief", name: "chief", chatId: null },
       { agentId: "finance", name: "finance", chatId: null },
     ]);
+  });
+
+  it("names the main agent only while the viewer may message it", () => {
+    const main = (teamAgentId: string | null, listed: ReadonlyArray<string>) =>
+      kinReachableMainAgent({
+        leads: [],
+        contacts: [contact("chief")],
+        messageable: listed.map(messageable),
+        teamAgentId: teamAgentId === null ? null : KinAgentId.make(teamAgentId),
+      });
+    expect(main("chief", ["sales", "chief"])).toEqual({
+      agentId: "chief",
+      name: "chief",
+      chatId: "mine-chief",
+    });
+    expect(main("chief", ["sales"])).toBeNull();
+    expect(main(null, ["sales"])).toBeNull();
+    expect(kinReachableMainAgent(null)).toBeNull();
   });
 
   it("opens the chat the viewer already has with a listed agent", () => {

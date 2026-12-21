@@ -1,14 +1,16 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { CommonActions, useNavigation } from "@react-navigation/native";
-import { kinAskAgents } from "@t3tools/client-runtime/kin/kinAskRecord";
+import { kinReachableMainAgent } from "@t3tools/client-runtime/kin/kinAskRecord";
 import { kinLeadAccounts } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import {
   KIN_ONBOARDING_COPY,
+  kinChiefChatted,
   kinOnboardingDismissKey,
   kinOwnerSetupChecklist,
   kinTeammateWelcomeActions,
   type KinSetupStepAction,
 } from "@t3tools/client-runtime/kin/kinOnboarding";
+import { kinDirectory } from "@t3tools/client-runtime/kin/kinScreenState";
 import {
   AuthProvidersManageScope,
   sessionGrantsScope,
@@ -76,22 +78,16 @@ export function KinOwnerSetupChecklist(props: {
   const company = Option.getOrNull(AsyncResult.value(companyResult));
 
   const leadsResult = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));
-  const leads = Option.getOrNull(AsyncResult.value(leadsResult));
-  const chiefLead =
-    leads?.teamAgentId == null
-      ? null
-      : (leads.leads.find((lead) => lead.agentId === leads.teamAgentId && lead.retired == null) ??
-        null);
-  const chiefAgentId = chiefLead?.agentId ?? null;
-  const chiefChatId = chiefLead?.ownerChatId ?? null;
+  const chiefAgentId =
+    kinReachableMainAgent(Option.getOrNull(AsyncResult.value(leadsResult)))?.agentId ?? null;
 
   const inbox = useKinInbox();
   const inboxChats = inbox.state._tag === "ready" ? inbox.state.inbox.value.chats : [];
-  const chiefChatted =
-    chiefChatId !== null &&
-    inboxChats.some(
-      (chat) => chat.orgId === orgId && chat.chatId === chiefChatId && chat.lastMessageAt !== null,
-    );
+  const chiefChatted = kinChiefChatted(inboxChats, {
+    orgId,
+    agentId: chiefAgentId,
+    me: kinDirectory(inbox.host).me,
+  });
 
   const { held: profiles, failed: profilesFailed } = useKinProfiles(environmentId, orgId);
   const canInvite = useAtomValue(kinClient.inviteCreate.permissionAtom(environmentId));
@@ -112,7 +108,7 @@ export function KinOwnerSetupChecklist(props: {
   const checklist = kinOwnerSetupChecklist({
     companyReady: company !== null && companyName !== "" && company.country !== null,
     aiSignedIn: accounts.signedIn.size > 0,
-    aiChecking: accounts.checking,
+    aiChecking: canManageProviders && accounts.checking,
     chiefChatted,
     teammateInvited: (profiles?.profiles.length ?? 0) > 1 || (invites?.invites.length ?? 0) > 0,
     connectionAdded: (connections?.connections.length ?? 0) > 0,
@@ -121,7 +117,8 @@ export function KinOwnerSetupChecklist(props: {
   });
   const loading =
     session === null ||
-    config === null ||
+    // The host refuses a chat-only session its config, so there it never arrives.
+    (canManageProviders && config === null) ||
     inbox.state._tag === "loading" ||
     AsyncResult.isInitial(leadsResult) ||
     (profiles === null && !profilesFailed) ||
@@ -303,11 +300,7 @@ function KinTeammateWelcomeCard(props: {
   const openAgentChat = useKinOpenAgentChat();
   const canReadWork = useAtomValue(kinClient.workRead.permissionAtom(environmentId));
   const leadsResult = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));
-  const leads = Option.getOrNull(AsyncResult.value(leadsResult));
-  const chiefAgent =
-    leads?.teamAgentId == null
-      ? null
-      : (kinAskAgents(leads).find((agent) => agent.agentId === leads.teamAgentId) ?? null);
+  const chiefAgent = kinReachableMainAgent(Option.getOrNull(AsyncResult.value(leadsResult)));
   const actions = kinTeammateWelcomeActions({
     hasTasks: canReadWork,
     hasChief: chiefAgent !== null,

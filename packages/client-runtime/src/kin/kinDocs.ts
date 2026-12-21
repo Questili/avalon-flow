@@ -951,11 +951,21 @@ export function kinSpaceRef(space: {
   };
 }
 
-/** "Launch plan › Pricing", "QST/26-27/014", or a Space's title. */
+/** The title the host gives any reference its reader may not see, whatever it points at. */
+const KIN_HIDDEN_REF_TITLE = "a private document";
+const KIN_HIDDEN_REF = {
+  record: msg("a private record"),
+  space: msg("a private Space"),
+} as const;
+
+/** "Launch plan › Pricing", "QST/26-27/014", or a Space's title; a hidden one by its kind. */
 export const kinDocRefLabel = (
   ref: KinMessageRef | { readonly title: string; readonly sectionTitle: string | null },
+  resolve: M = mSource,
 ): string => {
   if ("_tag" in ref) {
+    if (ref._tag !== "doc" && ref.title === KIN_HIDDEN_REF_TITLE)
+      return resolve(KIN_HIDDEN_REF[ref._tag]);
     if (ref._tag === "record") return ref.number ?? ref.title;
     if (ref._tag === "space") return ref.title;
   }

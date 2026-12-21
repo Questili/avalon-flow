@@ -4,7 +4,10 @@
  * - Teammate role-aware welcome card with three everyday starting points.
  */
 
+import type { KinAgentId, KinChatSummary, KinOrgId } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
+
+import { kinIsDirectChatWith } from "./kinPeopleChat.ts";
 
 export type KinSetupStepId = "company" | "ai-account" | "chief-chat" | "teammate" | "connection";
 
@@ -82,6 +85,33 @@ export const KIN_ONBOARDING_COPY = {
   ),
   progress: (completed: number, total: number) => `${completed} / ${total}`,
 } as const;
+
+/**
+ * Whether the viewer's own chat with the Chief of staff holds a message. Read from the chat's
+ * members, since a co-owner's chat is not the owner's `ownerChatId`.
+ */
+export function kinChiefChatted(
+  chats: ReadonlyArray<Pick<KinChatSummary, "orgId" | "kind" | "members" | "lastMessageAt">>,
+  chief: {
+    readonly orgId: KinOrgId;
+    readonly agentId: KinAgentId | null;
+    readonly me: ReadonlySet<string>;
+  },
+): boolean {
+  const { orgId, agentId, me } = chief;
+  return (
+    agentId !== null &&
+    chats.some(
+      (chat) =>
+        chat.orgId === orgId &&
+        chat.lastMessageAt !== null &&
+        kinIsDirectChatWith(chat, agentId) &&
+        chat.members.some(
+          ({ principal }) => principal._tag === "person" && me.has(principal.personId),
+        ),
+    )
+  );
+}
 
 export function kinOwnerSetupChecklist(signals: KinOwnerSetupSignals): KinOwnerSetupChecklist {
   const hasChief = signals.hasChief !== false;

@@ -1,3 +1,4 @@
+import { kinReachableMainAgent } from "@t3tools/client-runtime/kin/kinAskRecord";
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { KIN_MONEY } from "@t3tools/client-runtime/kin/kinMoney";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
@@ -229,6 +230,7 @@ function KinChatsForHost({
         bottomClearance={bottomClearance}
         {...(empty === undefined ? {} : { empty })}
         mainAgentId={leads?.teamAgentId ?? null}
+        mainAgentReachable={kinReachableMainAgent(leads) !== null}
         settleAfterHours={settleAfterHours}
         paused={leads === null ? null : kinPausedAgents(leads.leads)}
         agents={agents}
@@ -467,6 +469,8 @@ export function KinChatsView(props: {
   readonly onOpenAgent?: (agentId: KinAgentId) => void;
   /** The host's team agent, whose chat stays on top; null when off or not read yet. */
   readonly mainAgentId?: KinAgentId | null;
+  /** The viewer may message the team agent, so Quick drop can start that chat. */
+  readonly mainAgentReachable?: boolean;
   /** Hours after a chat's newest message before a read chat settles; defaults to 12. */
   readonly settleAfterHours?: KinChatsSettleAfterHours;
   /** Which agents are paused; null until the agents list is read. */
@@ -563,6 +567,7 @@ export function KinChatsView(props: {
         filter={words && canSearch ? { words, orgId: searchOrg } : null}
         directory={props.directory}
         mainAgentId={props.mainAgentId ?? null}
+        mainAgentReachable={props.mainAgentReachable ?? false}
         settleAfterHours={props.settleAfterHours ?? KIN_CHATS_SETTLE_AFTER_DEFAULT_HOURS}
         bottomClearance={props.bottomClearance ?? 0}
         banner={words ? null : banner}
@@ -625,6 +630,7 @@ function KinChatsFoldedList(props: {
   readonly rows: ReadonlyArray<KinChatListRow>;
   readonly directory: KinDirectory;
   readonly mainAgentId: KinAgentId | null;
+  readonly mainAgentReachable: boolean;
   readonly settleAfterHours: KinChatsSettleAfterHours;
   readonly bottomClearance: number;
   readonly banner: ReturnType<typeof kinWaitingBannerView>;
@@ -673,13 +679,16 @@ function KinChatsFoldedList(props: {
   const [openNow, setOpenNow] = useState<boolean | null>(null);
   const open = openNow ?? (AsyncResult.isSuccess(saved) && saved.value);
   const chiefRow = sections.mainDesk[0] ?? null;
+  const { mainAgentId, onOpenAgent } = props;
   const onQuickDrop =
     chiefRow !== null
       ? () => onOpenChat(chiefRow.chat.chatId)
-      : props.mainAgentId !== null && props.onOpenAgent !== undefined
-        ? () => props.onOpenAgent?.(props.mainAgentId!)
+      : mainAgentId !== null && props.mainAgentReachable && onOpenAgent !== undefined
+        ? () => onOpenAgent(mainAgentId)
         : null;
-  const showSectionHeaders = sections.mainDesk.length > 0 || sections.activeBreakouts.length > 0;
+  // Before the first message to the Chief of staff, the desk holds only Quick drop.
+  const showMainDesk = sections.mainDesk.length > 0 || onQuickDrop !== null;
+  const showSectionHeaders = showMainDesk || sections.activeBreakouts.length > 0;
   const canPin = useAtomValue(kinClient.pin.permissionAtom(state.environmentId));
   const runPin = useAtomCommand(kinClient.pin, KIN_CHATS_PIN.failed);
   const pinOf = (row: KinChatListRow) =>
@@ -731,9 +740,8 @@ function KinChatsFoldedList(props: {
         chat(row, groups.statuses.get(row)),
       )
     : [
-        ...(sections.mainDesk.length === 0
-          ? []
-          : [
+        ...(showMainDesk
+          ? [
               {
                 type: "section" as const,
                 id: "main-desk" as const,
@@ -741,7 +749,8 @@ function KinChatsFoldedList(props: {
                 quickDrop: onQuickDrop !== null,
               },
               ...sections.mainDesk.map((row) => chat(row, groups.statuses.get(row))),
-            ]),
+            ]
+          : []),
         ...(sections.activeBreakouts.length === 0
           ? []
           : [

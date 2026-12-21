@@ -1403,10 +1403,13 @@ export function KinPendingBubble(props: {
   const refs = entry.refs ?? [];
   // Only while it reads as refused or waiting: a "Sending…" bubble is on its way.
   const editable = (failed || queued) && kinOutboxRetractable(entry);
-  // Edit keeps only the text, so a message with files or doc references is only deleted.
+  // Edit keeps only the text, so a message with files is only deleted. A refused one may drop its
+  // references: one the reader can no longer point at would be refused every time.
   const hasBody = entry.body.trim().length > 0;
   const edit =
-    editable && hasBody && attachments.length === 0 && refs.length === 0 ? props.onEdit : null;
+    editable && hasBody && attachments.length === 0 && (failed || refs.length === 0)
+      ? props.onEdit
+      : null;
   const [copied, setCopied] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restore Copy after the clipboard acknowledgement
   useEffect(() => {
@@ -1425,7 +1428,7 @@ export function KinPendingBubble(props: {
       message: failed ? gt`It was never sent.` : gt`It hasn't been sent yet.`,
       confirmText: gt`Delete`,
       destructive: true,
-      onConfirm: () => props.onDiscard(edit !== null),
+      onConfirm: () => props.onDiscard(edit !== null && refs.length === 0),
     });
   const actions = [
     ...(edit === null ? [] : [{ id: "edit", title: gt`Edit` }]),

@@ -30,6 +30,7 @@ import {
   kinOutboxRetractable,
   kinPendingStatus,
   splitKinOutbox,
+  type KinOutboxEntry,
   type KinOutboxRecord,
   type KinOutboxStorage,
   type KinSendOutcome,
@@ -1137,6 +1138,30 @@ describe("kinPendingStatus", () => {
     // An attempt under way is still on its way; a refusal says why, however old.
     expect(kinPendingStatus(entry("sending"), false, late).kind).toBe("sending");
     expect(kinPendingStatus(entry("failed"), false, late).text).toBe("Not sent: this chat is gone");
+  });
+
+  it("blames the attached item or the chat when a message with a reference isn't found", () => {
+    const said = (refs?: KinOutboxEntry["refs"]) =>
+      kinPendingStatus(
+        {
+          environmentId: ENV,
+          chatId: CHAT,
+          clientMessageId: "client-1",
+          body: "Invented note",
+          createdAt: "2026-11-17T09:00:00.000Z",
+          error: "not_found",
+          state: "failed",
+          sent: null,
+          ...(refs === undefined ? {} : { refs }),
+        },
+        true,
+        0,
+      ).text;
+    expect(said()).toBe("Not sent: this chat is gone");
+    expect(said([])).toBe("Not sent: this chat is gone");
+    expect(said([{ _tag: "space", space: "sales", title: "Sales" }])).toBe(
+      "Not sent: that attached item or chat is no longer available. Remove it or edit your message.",
+    );
   });
 });
 

@@ -908,4 +908,13 @@ describe("kinChatListSections", () => {
     ]);
     expect(sections.settled.map((one) => one.chat.chatId)).toEqual(["old-agent"]);
   });
+
+  it("never puts a retired main agent's chat on the main desk", () => {
+    const folded = kinChatListFold(
+      list([row("retired-chief", { body: "Bye." }, { agentId: "old" })]),
+      { mainAgentId: "old" as never, now: Date.parse("2026-01-01T00:00:00.000Z") },
+    );
+    expect(folded.fixed.size).toBe(0);
+    expect(kinChatListSections(folded, "old" as never).mainDesk).toEqual([]);
+  });
 });

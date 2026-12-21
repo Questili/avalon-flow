@@ -3,6 +3,7 @@ import { mSource } from "gt-i18n";
 
 import {
   KIN_ONBOARDING_COPY,
+  kinChiefChatted,
   kinOnboardingDismissKey,
   kinOwnerSetupChecklist,
   kinTeammateWelcomeActions,
@@ -102,6 +103,35 @@ describe("kinOnboarding", () => {
       note: connectAiOnComputer,
     });
     expect(walkthrough({ canManageProviders: false, chiefChatted: true }).note).toBeUndefined();
+  });
+
+  it("counts the walkthrough done from the viewer's own chat with the Chief, co-owners' included", () => {
+    const person = (personId: string) => ({
+      leftAt: null,
+      principal: { _tag: "person", personId },
+    });
+    const agent = (agentId: string) => ({ leftAt: null, principal: { _tag: "agent", agentId } });
+    const chat = (members: ReadonlyArray<object>, extra: object = {}) =>
+      ({
+        orgId: "org-1",
+        kind: "direct",
+        members,
+        lastMessageAt: "2026-12-20T09:00:00.000Z",
+        ...extra,
+      }) as never;
+    const chatted = (...chats: ReadonlyArray<never>) =>
+      kinChiefChatted(chats, {
+        orgId: "org-1" as never,
+        agentId: "chief" as never,
+        me: new Set(["co-owner"]),
+      });
+    const mine = [person("co-owner"), agent("chief")];
+    expect(chatted(chat(mine))).toBe(true);
+    expect(chatted(chat(mine, { lastMessageAt: null }))).toBe(false);
+    expect(chatted(chat(mine, { orgId: "org-2" }))).toBe(false);
+    expect(chatted(chat(mine, { kind: "team_group" }))).toBe(false);
+    expect(chatted(chat([person("co-owner"), agent("sales")]))).toBe(false);
+    expect(chatted(chat([person("rhea"), agent("chief")]))).toBe(false);
   });
 
   it("tailors teammate welcome actions to work access and hides Chief tile when unreachable", () => {

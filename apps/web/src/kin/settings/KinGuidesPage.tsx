@@ -20,7 +20,7 @@ import { isChatOnlySession } from "../kinChatOnlySession";
 import { kinClient } from "../kinClient";
 import { kinDestinationLink } from "../kinListSwitch";
 import { KinOwnerSetupChecklist } from "../KinOnboardingCard";
-import { closeKinSettings, kinSettingsFindIn, openKinSettings } from "../kinSettingsAddress";
+import { kinSettingsFindIn, openKinSettings } from "../kinSettingsAddress";
 import { useKinOpenAgentChat } from "../useKinOpenChat";
 import { useKinOwnerLevel } from "../useKinOwnerLevel";
 import { KinGetHelpPanel } from "./KinGetHelp";
@@ -49,7 +49,7 @@ export function KinGuidesPage(props: KinSettingsTarget) {
     kinClient.leads({ environmentId: props.environmentId, input: { orgId: props.orgId } }),
   );
   const leads = Option.getOrNull(AsyncResult.value(leadsResult));
-  const chiefAgentId = leads?.teamAgentId ?? leads?.leads[0]?.agentId ?? null;
+  const chiefAgentId = leads?.teamAgentId ?? null;
 
   const openAction = (target: KinGuideActionTarget) => {
     switch (target) {
@@ -78,19 +78,15 @@ export function KinGuidesPage(props: KinSettingsTarget) {
         openKinSettings(router.history, "notifications");
         return;
       case "settings:providers":
-        closeKinSettings(router.history);
         void navigate({ to: "/settings/providers" });
         return;
       case "place:tasks":
-        closeKinSettings(router.history);
         void navigate(kinDestinationLink("tasks", props));
         return;
       case "place:money":
-        closeKinSettings(router.history);
         void navigate(kinDestinationLink("money", props));
         return;
       case "place:clients":
-        closeKinSettings(router.history);
         void navigate(kinDestinationLink("clients", props));
         return;
     }
@@ -101,7 +97,6 @@ export function KinGuidesPage(props: KinSettingsTarget) {
       toastManager.add({ type: "info", title: m(KIN_GUIDE_COPY.chiefUnavailable) });
       return;
     }
-    closeKinSettings(router.history);
     void openAgentChat(props.environmentId, props.orgId, chiefAgentId, prompt).then((problem) => {
       if (problem !== null) toastManager.add({ type: "error", title: problem });
     });

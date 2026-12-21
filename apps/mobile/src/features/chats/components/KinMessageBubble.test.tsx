@@ -294,15 +294,28 @@ describe("an unsent message on the phone", () => {
     expect(container.textContent).not.toContain("Invented site note 60.");
   });
 
-  it("never deletes one with a doc link on a tap, and asks before Delete drops it", async () => {
+  it("edits a refused one with a doc link, and asks before Delete drops it", async () => {
     const entry = refused({ refs: [{ docId: "doc-1" }] as never });
     const { said, tap } = await bubble(entry);
     await tap("Send the proofs to the north desk.");
-    expect(said).toEqual({ edited: 0, deleted: 0 });
+    expect(said).toEqual({ edited: 1, deleted: 0 });
     expect(asked).toEqual([]);
     await tap("Delete");
     expect(asked.map((ask) => ask.title)).toEqual(["Delete this message?"]);
     expect(said.deleted).toBe(0);
+  });
+
+  it("never edits a waiting one with a doc link, whose link Edit would drop", async () => {
+    const entry = refused({
+      state: "waiting",
+      attempted: false,
+      error: null,
+      refs: [{ docId: "doc-1" }] as never,
+    });
+    const { said, tap, find } = await bubble(entry);
+    await tap("Send the proofs to the north desk.");
+    expect(find("Edit")).toBeUndefined();
+    expect(said).toEqual({ edited: 0, deleted: 0 });
   });
 
   it("keeps retry and confirmed deletion reachable for a file without a text bubble", async () => {

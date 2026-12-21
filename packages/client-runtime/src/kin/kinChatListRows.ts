@@ -23,7 +23,12 @@ import {
   type KinInboxView,
   type KinThreadStatus,
 } from "./kinInboxModel.ts";
-import { kinMessageableAgents, kinPeopleChatWith, type KinNewChatAgent } from "./kinPeopleChat.ts";
+import {
+  kinIsDirectChatWith,
+  kinMessageableAgents,
+  kinPeopleChatWith,
+  type KinNewChatAgent,
+} from "./kinPeopleChat.ts";
 import {
   kinChatRowLabel,
   kinChatRowView,
@@ -229,12 +234,11 @@ export const kinChatsSettleAfterHours = (
 
 /** Whether a row is the viewer's direct chat with the company's main (Chief of staff) agent. */
 function kinIsMainDeskChat(row: KinChatListRow, mainAgentId: KinAgentId | null): boolean {
-  if (row.company || mainAgentId === null || row.chat.kind !== "direct") return false;
-  return row.chat.members.some(
-    (member) =>
-      member.leftAt === null &&
-      member.principal._tag === "agent" &&
-      member.principal.agentId === mainAgentId,
+  return (
+    !row.company &&
+    !row.retired &&
+    mainAgentId !== null &&
+    kinIsDirectChatWith(row.chat, mainAgentId)
   );
 }
 

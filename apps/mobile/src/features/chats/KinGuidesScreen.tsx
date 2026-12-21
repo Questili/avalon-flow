@@ -82,7 +82,7 @@ export function KinGuidesScreen({ route }: StaticScreenProps<KinGuidesParams | u
       : noLeadsAtom,
   );
   const leads = Option.getOrNull(AsyncResult.value(leadsResult));
-  const chiefAgentId = leads?.teamAgentId ?? leads?.leads[0]?.agentId ?? null;
+  const chiefAgentId = leads?.teamAgentId ?? null;
 
   const openAction = (actionTarget: KinGuideActionTarget) => {
     switch (actionTarget) {

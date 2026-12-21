@@ -503,6 +503,24 @@ describe("kinDocRef", () => {
     // A section that is no longer in the doc points at the doc, not at nothing.
     expect(kinDocRefLabel(kinDocRef(doc, "gone"))).toBe("Launch plan");
   });
+
+  it("names a hidden reference by what it is, not always as a document", () => {
+    const title = "a private document";
+    expect(kinDocRefLabel({ _tag: "record", key: "INV-1", kind: "entry", title })).toBe(
+      "a private record",
+    );
+    expect(kinDocRefLabel({ _tag: "space", space: "mine-1", title })).toBe("a private Space");
+    expect(
+      kinDocRefLabel({
+        _tag: "doc",
+        key: "D-1",
+        version: 1,
+        section: null,
+        title,
+        sectionTitle: null,
+      }),
+    ).toBe(title);
+  });
 });
 
 describe("kinDocChangeItem", () => {

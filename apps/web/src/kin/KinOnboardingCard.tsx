@@ -1,14 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
-import { kinAskAgents } from "@t3tools/client-runtime/kin/kinAskRecord";
+import { kinReachableMainAgent } from "@t3tools/client-runtime/kin/kinAskRecord";
 import { kinLeadAccounts } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import {
   KIN_ONBOARDING_COPY,
+  kinChiefChatted,
   kinOnboardingDismissKey,
   kinOwnerSetupChecklist,
   kinTeammateWelcomeActions,
   type KinSetupStepAction,
 } from "@t3tools/client-runtime/kin/kinOnboarding";
-import { kinMeIn } from "@t3tools/client-runtime/kin/kinScreenState";
+import { kinDirectory, kinMeIn } from "@t3tools/client-runtime/kin/kinScreenState";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
@@ -35,7 +36,7 @@ import { serverEnvironment } from "../state/server";
 import { isChatOnlySession } from "./kinChatOnlySession";
 import { kinClient } from "./kinClient";
 import { kinDestinationLink } from "./kinListSwitch";
-import { closeKinSettings, openKinSettings } from "./kinSettingsAddress";
+import { openKinSettings } from "./kinSettingsAddress";
 import { SPACE_HAIRLINE, SPACE_RAISED } from "./space/surfaces";
 import { useKinHost, useKinInbox } from "./useKinHost";
 import { useKinCompanyProfile } from "./useKinMoney";
@@ -67,9 +68,7 @@ function useReachableChiefAgent(target: KinWorkTarget) {
   const leadsResult = useAtomValue(
     kinClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
   );
-  const leads = Option.getOrNull(AsyncResult.value(leadsResult));
-  if (leads?.teamAgentId == null) return null;
-  return kinAskAgents(leads).find((agent) => agent.agentId === leads.teamAgentId) ?? null;
+  return kinReachableMainAgent(Option.getOrNull(AsyncResult.value(leadsResult)));
 }
 
 /**
@@ -89,6 +88,8 @@ export function KinOwnerSetupChecklist(props: {
   const [collapsed, setCollapsed] = useState(false);
 
   const company = useKinCompanyProfile(target, true);
+  // The host tells a chat-only session of no accounts, so its snapshot never arrives.
+  const canManageProviders = !isChatOnlySession();
   const settings = useEnvironmentSettings(target.environmentId);
   const providersSnapshot = useAtomValue(
     serverEnvironment.providersValueAtom(target.environmentId),
@@ -98,14 +99,8 @@ export function KinOwnerSetupChecklist(props: {
   const leadsResult = useAtomValue(
     kinClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
   );
-  const leads = Option.getOrNull(AsyncResult.value(leadsResult));
-  const chiefLead =
-    leads?.teamAgentId == null
-      ? null
-      : (leads.leads.find((lead) => lead.agentId === leads.teamAgentId && lead.retired == null) ??
-        null);
-  const chiefAgentId = chiefLead?.agentId ?? null;
-  const chiefChatId = chiefLead?.ownerChatId ?? null;
+  const chiefAgentId =
+    kinReachableMainAgent(Option.getOrNull(AsyncResult.value(leadsResult)))?.agentId ?? null;
 
   const profilesResult = useAtomValue(
     kinClient.profiles({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
@@ -141,12 +136,11 @@ export function KinOwnerSetupChecklist(props: {
     company.state._tag === "ready" && companyName !== "" && company.state.value.country !== null;
   const aiSignedIn = accounts.signedIn.size > 0;
   const inboxChats = inbox.state._tag === "ready" ? inbox.state.inbox.value.chats : [];
-  const chiefChatted =
-    chiefChatId !== null &&
-    inboxChats.some(
-      (chat) =>
-        chat.orgId === target.orgId && chat.chatId === chiefChatId && chat.lastMessageAt !== null,
-    );
+  const chiefChatted = kinChiefChatted(inboxChats, {
+    orgId: target.orgId,
+    agentId: chiefAgentId,
+    me: kinDirectory(inbox.host).me,
+  });
   const teammateInvited =
     (profiles?.profiles.length ?? 0) > 1 || (invites?.invites.length ?? 0) > 0;
   const connectionAdded = (connections?.connections.length ?? 0) > 0;
@@ -154,16 +148,16 @@ export function KinOwnerSetupChecklist(props: {
   const checklist = kinOwnerSetupChecklist({
     companyReady,
     aiSignedIn,
-    aiChecking: accounts.checking,
+    aiChecking: canManageProviders && accounts.checking,
     chiefChatted,
     teammateInvited,
     connectionAdded,
     hasChief: chiefAgentId !== null,
-    canManageProviders: !isChatOnlySession(),
+    canManageProviders,
   });
   const loading =
     company.state._tag === "loading" ||
-    providersSnapshot === null ||
+    (canManageProviders && providersSnapshot === null) ||
     inbox.state._tag === "loading" ||
     AsyncResult.isInitial(leadsResult) ||
     AsyncResult.isInitial(profilesResult) ||
@@ -177,7 +171,6 @@ export function KinOwnerSetupChecklist(props: {
         openKinSettings(router.history, "company");
         return;
       case "settings:providers":
-        if (inGuides) closeKinSettings(router.history);
         void navigate({ to: "/settings/providers" });
         return;
       case "settings:team":
@@ -191,7 +184,6 @@ export function KinOwnerSetupChecklist(props: {
           openKinSettings(router.history, "agents");
           return;
         }
-        if (inGuides) closeKinSettings(router.history);
         void openAgentChat(
           target.environmentId,
           target.orgId,
