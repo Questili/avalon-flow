@@ -614,6 +614,73 @@ export const { useKinDeals } = makeKinDealsHooks(kinHookApp);
     );
   });
 
+  it.effect("catches reverted lines from a PR whose branch merged main before merging back", () => {
+    const root = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-kin-survival-")),
+    );
+    const env = {
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+      ),
+      GIT_CONFIG_GLOBAL: NodeOS.devNull,
+      GIT_CONFIG_NOSYSTEM: "1",
+    };
+    const git = (...args: Array<string>) =>
+      NodeChildProcess.execFileSync(
+        "git",
+        ["-c", "user.name=Rhea", "-c", "user.email=rhea@ambermill.invalid", ...args],
+        { cwd: root, encoding: "utf8", env },
+      ).trim();
+    const write = (file: string, content: string) => {
+      NodeFS.mkdirSync(NodePath.dirname(NodePath.join(root, file)), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(root, file), content);
+      git("add", ".");
+    };
+    return Effect.gen(function* () {
+      git("init", "-q", "-b", "main");
+      write("app/one.ts", "export const baseLineForFixture = true;\n");
+      git("commit", "-q", "-m", "base");
+      git("checkout", "-q", "-b", "pr-branch");
+      const added = Array.from({ length: 12 }, (_, n) => line(n)).join("\n") + "\n";
+      write("app/one.ts", `export const baseLineForFixture = true;\n${added}`);
+      git("commit", "-q", "-m", "feat: add lines");
+      // Advance main on an unrelated file, then merge main into the PR branch so the final
+      // merge back into main is TREESAME to its second parent on app/one.ts.
+      git("checkout", "-q", "main");
+      write("README.md", "main moved\n");
+      git("commit", "-q", "-m", "docs: main moved");
+      git("checkout", "-q", "pr-branch");
+      git("merge", "-q", "--no-ff", "-m", "Merge main into pr-branch", "main");
+      git("checkout", "-q", "main");
+      git(
+        "merge",
+        "-q",
+        "--no-ff",
+        "-m",
+        "Merge pull request #777 from team/pr-branch",
+        "pr-branch",
+      );
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+      git("checkout", "-q", "-b", "revert-branch");
+      write("app/one.ts", "export const baseLineForFixture = true;\n");
+      git("commit", "-q", "-m", "chore: accidentally drop #777\n\nPeople-change: none");
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const { problems } = yield* kinBranchChecks(root, "origin/main", 14).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) => spawner.spawn(ChildProcess.setEnv(command, env))),
+        ),
+      );
+      assert.isTrue(
+        problems.some((problem) => problem.includes("#777") && problem.includes("app/one.ts")),
+        `expected #777 survival problem, got: ${JSON.stringify(problems)}`,
+      );
+    }).pipe(
+      Effect.provide(NodeServices.layer),
+      Effect.ensuring(Effect.sync(() => NodeFS.rmSync(root, { recursive: true, force: true }))),
+    );
+  });
+
   it("refuses a Kin file that calls the product T3 Kin, but not in a comment or fixture", () => {
     const problems = checkProductName(
       new Map([

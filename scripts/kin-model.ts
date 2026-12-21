@@ -3,6 +3,7 @@
 // the owner's words, through the model's view.ts.
 //
 //   node scripts/kin-model.ts <name>                      check every rule; exit 1 if one breaks
+//   node scripts/kin-model.ts <name> --rules <list>       check only listed rules ("invariants" or rule names)
 //   node scripts/kin-model.ts <name> --chart <file.md>    also draw the statechart to <file.md>
 //   node scripts/kin-model.ts <name> --broken <variant>   check a deliberately broken variant
 //   node scripts/kin-model.ts <name> --variants           every broken variant must break its rule
@@ -160,6 +161,80 @@ export const modelsToReconfirm = (files: ReadonlyArray<string>) =>
       !files.some((file) => file.startsWith(`verification/kin/${name}/`)),
   );
 const MODELS = NodePath.join(ROOT, "verification", "kin");
+// reply explores 2.24M states across two temporal properties; sharding keeps every CI leg under 8 min.
+const SHARDED_CI_MODELS: ReadonlySet<string> = new Set(["reply"]);
+
+export interface CiModelJob {
+  readonly label: string;
+  readonly model: string;
+  readonly rules: string;
+}
+
+const configRules = (config: string) => ({
+  invariants: [...config.matchAll(/^INVARIANTS?\s+(\w+)/gm)].map((m) => m[1] ?? ""),
+  properties: [...config.matchAll(/^PROPERTY\s+(\w+)/gm)].map((m) => m[1] ?? ""),
+});
+
+export const resolveRules = (
+  config: string,
+  raw: string | undefined,
+): { readonly invariants: ReadonlyArray<string>; readonly properties: ReadonlyArray<string> } => {
+  const all = configRules(config);
+  if (raw === undefined) return all;
+  const tokens = raw
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  if (tokens.length === 0) throw new Error("--rules requires at least one rule name.");
+  const invSet = new Set<string>();
+  const propSet = new Set<string>();
+  for (const token of tokens) {
+    if (token === "invariants") {
+      for (const inv of all.invariants) invSet.add(inv);
+    } else if (all.invariants.includes(token)) {
+      invSet.add(token);
+    } else if (all.properties.includes(token)) {
+      propSet.add(token);
+    } else {
+      throw new Error(
+        `Unknown rule ${token}; known rules: invariants, ${[...all.invariants, ...all.properties].join(", ")}.`,
+      );
+    }
+  }
+  return {
+    invariants: all.invariants.filter((inv) => invSet.has(inv)),
+    properties: all.properties.filter((prop) => propSet.has(prop)),
+  };
+};
+
+/** CI matrix entries for the models a diff can break, sharding large multi-property models. */
+export const ciModelJobs = (files: ReadonlyArray<string>): Array<CiModelJob> => {
+  const jobs: Array<CiModelJob> = [];
+  for (const name of modelsFor(files)) {
+    if (!SHARDED_CI_MODELS.has(name)) {
+      jobs.push({ label: name, model: name, rules: "" });
+      continue;
+    }
+    const dir = NodePath.join(MODELS, name);
+    const cfg = NodeFS.readdirSync(dir).find((file) => file.endsWith(".cfg"));
+    if (cfg === undefined) {
+      jobs.push({ label: name, model: name, rules: "" });
+      continue;
+    }
+    const { invariants, properties } = configRules(
+      NodeFS.readFileSync(NodePath.join(dir, cfg), "utf8"),
+    );
+    if (properties.length === 0) {
+      jobs.push({ label: name, model: name, rules: "" });
+      continue;
+    }
+    if (invariants.length > 0)
+      jobs.push({ label: `${name} (invariants)`, model: name, rules: "invariants" });
+    for (const prop of properties)
+      jobs.push({ label: `${name} (${prop})`, model: name, rules: prop });
+  }
+  return jobs;
+};
 
 export type Value = string | number | boolean | Value[] | { [key: string]: Value };
 export type Vars = Record<string, Value>;
@@ -549,11 +624,6 @@ const loadModel = async (name: string): Promise<Model> => {
   };
 };
 
-const configRules = (config: string) => ({
-  invariants: [...config.matchAll(/^INVARIANTS?\s+(\w+)/gm)].map((m) => m[1] ?? ""),
-  properties: [...config.matchAll(/^PROPERTY\s+(\w+)/gm)].map((m) => m[1] ?? ""),
-});
-
 /** The config as written, with only `keep` of its rules and `Broken` set to `broken`. */
 const configWith = (config: string, keep: ReadonlyArray<string>, broken: string) =>
   config
@@ -600,14 +670,28 @@ const spawnTlc = (
     });
   });
 
+const defaultHeapMb = (parallelJvms = 1) => {
+  const halfSystemMb = Math.floor(NodeOS.totalmem() / (1024 * 1024) / 2);
+  const totalBudget = Math.min(8192, Math.max(1024, halfSystemMb));
+  return Math.max(1024, Math.floor(totalBudget / Math.max(1, parallelJvms)));
+};
+
+interface RunTlcOptions {
+  readonly workers?: number;
+  readonly heapMb?: number;
+  readonly finalLiveness?: boolean;
+}
+
 const runTlc = async (
   model: Model,
   config: string,
   dumpDot: boolean,
-  workers = 1,
+  options: RunTlcOptions = {},
 ): Promise<{ verdict: Verdict; dot: string | null; ms: number }> => {
   const jar = await tlcJar();
   const work = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), `kin-model-${model.name}-`));
+  const workers = Math.max(1, options.workers ?? 1);
+  const heapMb = options.heapMb ?? defaultHeapMb(1);
   try {
     NodeFS.writeFileSync(NodePath.join(work, `${model.module}.tla`), model.spec);
     NodeFS.writeFileSync(NodePath.join(work, `${model.module}.cfg`), config);
@@ -618,6 +702,7 @@ const runTlc = async (
       file,
       [
         ...prefix,
+        `-Xmx${heapMb}m`,
         // TLC unpacks Naturals.tla and friends into java.io.tmpdir; a shared one races between runs.
         `-Djava.io.tmpdir=${work}`,
         "-XX:+UseParallelGC",
@@ -628,7 +713,10 @@ const runTlc = async (
         jar,
         "tlc2.TLC",
         "-workers",
-        String(Math.max(1, workers)),
+        String(workers),
+        "-checkpoint",
+        "0",
+        ...(options.finalLiveness ? ["-lncheck", "final"] : []),
         "-cleanup",
         "-metadir",
         NodePath.join(work, "states"),
@@ -652,40 +740,47 @@ const runTlc = async (
   }
 };
 
-interface RuleResult {
+export interface RuleResult {
   readonly rule: string;
   readonly verdict: Verdict;
   readonly ms: number;
 }
 
+export type TlcRuleRunner = (
+  keep: ReadonlyArray<string>,
+  options: RunTlcOptions,
+) => Promise<{ readonly verdict: Verdict; readonly ms: number }>;
+
 /**
- * Checks all invariants and temporal properties in one state-space exploration when all pass.
- * Only falls back to dropping broken invariants or isolating individual properties on failure,
- * since TLC does not name which property a liveness lasso broke.
+ * Checks all selected invariants and temporal properties in one state-space exploration when all
+ * pass. Falls back to dropping broken invariants or isolating individual properties on failure,
+ * since TLC does not name which property a liveness lasso broke and may stop exploring before
+ * visiting every state.
  */
-const checkRules = async (model: Model, broken: string, workers = 1): Promise<RuleResult[]> => {
-  const { invariants, properties } = configRules(model.config);
+export const checkRulesWith = async (
+  selected: {
+    readonly invariants: ReadonlyArray<string>;
+    readonly properties: ReadonlyArray<string>;
+  },
+  broken: string,
+  workers: number,
+  exec: TlcRuleRunner,
+): Promise<RuleResult[]> => {
+  const { invariants, properties } = selected;
   const results: RuleResult[] = [];
   let left = [...invariants];
-  if (broken === "none" && properties.length > 0) {
-    const { verdict, ms } = await runTlc(
-      model,
-      configWith(model.config, [...invariants, ...properties], broken),
-      false,
+  if (broken === "none" && invariants.length > 0 && properties.length > 0) {
+    const { verdict, ms } = await exec([...invariants, ...properties], {
       workers,
-    );
+      heapMb: defaultHeapMb(1),
+      finalLiveness: true,
+    });
     if (verdict._tag === "pass") {
       return [...invariants, ...properties].map((rule) => ({ rule, verdict, ms }));
     }
     if (verdict._tag === "property") {
-      // TLC checks invariants across the entire reachable graph before running liveness checks.
-      const pass: Verdict = {
-        _tag: "pass",
-        distinct: verdict.distinct,
-        generated: verdict.generated,
-      };
-      for (const rule of invariants) results.push({ rule, verdict: pass, ms });
-      left = [];
+      // Fall through so invariants-only runs cleanly: TLC can stop on a liveness lasso before
+      // exploring every reachable state, so unvisited states must still be checked for invariants.
     } else if (
       verdict._tag === "invariant" &&
       verdict.rule !== null &&
@@ -698,12 +793,7 @@ const checkRules = async (model: Model, broken: string, workers = 1): Promise<Ru
     }
   }
   while (left.length > 0) {
-    const { verdict, ms } = await runTlc(
-      model,
-      configWith(model.config, left, broken),
-      false,
-      workers,
-    );
+    const { verdict, ms } = await exec(left, { workers, heapMb: defaultHeapMb(1) });
     if (verdict._tag === "invariant" && verdict.rule !== null && left.includes(verdict.rule)) {
       results.push({ rule: verdict.rule, verdict, ms });
       left = left.filter((rule) => rule !== verdict.rule);
@@ -712,21 +802,41 @@ const checkRules = async (model: Model, broken: string, workers = 1): Promise<Ru
     for (const rule of left) results.push({ rule, verdict, ms });
     break;
   }
-  if (properties.length > 0) {
+  if (properties.length === 1 && properties[0] !== undefined) {
+    const rule = properties[0];
+    const { verdict, ms } = await exec([rule], {
+      workers,
+      heapMb: defaultHeapMb(1),
+      finalLiveness: broken === "none",
+    });
+    results.push({ rule, verdict, ms });
+  } else if (properties.length > 1) {
+    const pool = Math.min(2, workers, properties.length);
     const perProp = new Array<RuleResult>(properties.length);
-    await runPool(properties, Math.min(workers, properties.length), async (rule, index) => {
-      const { verdict, ms } = await runTlc(
-        model,
-        configWith(model.config, [rule], broken),
-        false,
-        Math.max(1, Math.floor(workers / Math.min(workers, properties.length))),
-      );
+    await runPool(properties, pool, async (rule, index) => {
+      const { verdict, ms } = await exec([rule], {
+        workers: Math.max(1, Math.floor(workers / pool)),
+        heapMb: defaultHeapMb(pool),
+      });
       perProp[index] = { rule, verdict, ms };
     });
     results.push(...perProp);
   }
   return results;
 };
+
+const checkRules = (
+  model: Model,
+  broken: string,
+  workers = 1,
+  selected: {
+    readonly invariants: ReadonlyArray<string>;
+    readonly properties: ReadonlyArray<string>;
+  } = configRules(model.config),
+): Promise<RuleResult[]> =>
+  checkRulesWith(selected, broken, workers, (keep, options) =>
+    runTlc(model, configWith(model.config, keep, broken), false, options),
+  );
 
 const storyOf = (view: View, verdict: Extract<Verdict, { trace: unknown }>) => {
   const lines: string[] = [];
@@ -871,7 +981,7 @@ const main = async (args: ReadonlyArray<string>) => {
   const name = args[0];
   if (name === undefined || name.startsWith("-")) {
     console.error(
-      "Usage: node scripts/kin-model.ts <name> [--chart <file.md>] [--broken <variant>] [--variants] [--concurrency <n>] [--bound <bound>]",
+      "Usage: node scripts/kin-model.ts <name> [--rules <list>] [--chart <file.md>] [--broken <variant>] [--variants] [--concurrency <n>] [--bound <bound>]",
     );
     return 2;
   }
@@ -916,11 +1026,13 @@ const main = async (args: ReadonlyArray<string>) => {
         for (const line of entry.lines) console.log(line);
       }
     };
+    const variantHeapMb = defaultHeapMb(Math.min(concurrency, view.variants.length));
     await runPool(view.variants, concurrency, async (variant, index) => {
       const { verdict, ms } = await runTlc(
         model,
         configWith(model.config, [variant.breaks], variant.name),
         false,
+        { heapMb: variantHeapMb },
       );
       const caught: RuleResult = { rule: variant.breaks, verdict, ms };
       const ok = caught.verdict._tag !== "pass" && caught.verdict._tag !== "error";
@@ -937,16 +1049,18 @@ const main = async (args: ReadonlyArray<string>) => {
     return missed === 0 ? 0 : 1;
   }
 
+  const rulesArg = argValue(args, "--rules");
+  const selectedRules = resolveRules(model.config, rulesArg);
   const broken = argValue(args, "--broken") ?? "none";
   if (broken !== "none" && !view.variants.some((one) => one.name === broken))
     throw new Error(
       `No variant ${broken}; variants: ${view.variants.map((one) => one.name).join(", ")}.`,
     );
   console.log(
-    `${view.title}${broken === "none" ? "" : `  [broken: ${broken}]`}${bound === undefined ? "" : `  [bound: ${bound}]`}\n`,
+    `${view.title}${broken === "none" ? "" : `  [broken: ${broken}]`}${bound === undefined ? "" : `  [bound: ${bound}]`}${rulesArg === undefined ? "" : `  [rules: ${rulesArg}]`}\n`,
   );
   const workers = Math.min(4, resolveConcurrency(args));
-  const results = await checkRules(model, broken, workers);
+  const results = await checkRules(model, broken, workers, selectedRules);
   for (const result of results) for (const line of say(view, result)) console.log(line);
   const failed = results.filter((one) => one.verdict._tag !== "pass");
 
