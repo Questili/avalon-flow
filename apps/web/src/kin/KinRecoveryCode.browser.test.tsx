@@ -1,4 +1,4 @@
-import { KIN_RECOVERY_REDEEM_ROUTE } from "@t3tools/contracts";
+import { EnvironmentAuthInvalidError, KIN_RECOVERY_REDEEM_ROUTE } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import "~/index.css";
@@ -6,6 +6,7 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { HostedEmptyState } from "../components/HostedEmptyState";
 import { SidebarProvider } from "../components/ui/sidebar";
+import { __setPrimaryHttpRunnerForTests } from "../lib/runtime";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinConnectServer, KinSignedOutHost } from "./KinConnectServer";
 import { KinRecoveryAddressEntry, KinRecoveryEntry } from "./KinRecoveryCode";
@@ -162,5 +163,41 @@ describe("the recovery entry on a host's own sign-in page", () => {
     expect(host.redeemed).toEqual([redeem, redeem]);
     expect([...host.redeemed, ...host.others, window.location.href].join(" ")).not.toContain(CODE);
     expect(window.location.href).toBe(before);
+  });
+
+  it("returns to the code entry with a translated expiry message when the pairing credential ran out", async () => {
+    using _host = teamHost();
+    __setPrimaryHttpRunnerForTests(() =>
+      Promise.reject(
+        new EnvironmentAuthInvalidError({
+          code: "auth_invalid",
+          reason: "invalid_credential",
+          traceId: "trace-expired",
+        }),
+      ),
+    );
+    try {
+      await using screen = await render(
+        <KinRecoveryEntry>
+          <p>Invented pairing form</p>
+        </KinRecoveryEntry>,
+        { locale: "de" },
+      );
+      await screen.getByRole("button", { name: /Wiederherstellungscode verwenden/ }).click();
+      await userEvent.fill(screen.getByLabelText(/Wiederherstellungscode/), CODE);
+      await screen.getByRole("button", { name: "Anmelden" }).click();
+      await expect.element(screen.getByRole("button", { name: "Weiter" })).toBeVisible();
+      await screen.getByRole("button", { name: "Weiter" }).click();
+      await expect
+        .element(
+          screen.getByText(
+            "Diese Anmeldung ist abgelaufen. Gib einen neuen Wiederherstellungscode ein oder bitte dein Team um einen Link.",
+          ),
+        )
+        .toBeVisible();
+      await expect.element(screen.getByLabelText(/Wiederherstellungscode/)).toBeVisible();
+    } finally {
+      __setPrimaryHttpRunnerForTests();
+    }
   });
 });
