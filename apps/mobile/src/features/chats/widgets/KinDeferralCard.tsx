@@ -6,7 +6,6 @@ import { AsyncResult } from "effect/reactivity";
 import { memo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
-import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
@@ -94,19 +93,13 @@ export const KinDeferralCard = memo(function KinDeferralCard(props: {
               onPress={() => setExpanded(!expanded)}
               className="max-w-full flex-row items-center gap-1.5 self-start rounded-full border border-border-subtle bg-card-alt/70 px-3 py-1.5 active:opacity-70"
             >
-              <SymbolView
-                name="checkmark.circle.fill"
-                size={14}
-                tintColorClassName="accent-icon-muted"
-              />
+              <View className="size-1.5 shrink-0 rounded-full bg-foreground-muted/60" />
               <Text numberOfLines={1} textRole="footnote" className="shrink text-foreground-muted">
                 {headline}
               </Text>
-              <SymbolView
-                name={expanded ? "chevron.down" : "chevron.right"}
-                size={11}
-                tintColorClassName="accent-icon-muted"
-              />
+              <Text textRole="caption" className="text-foreground-muted/70">
+                {expanded ? "▾" : "▸"}
+              </Text>
             </Pressable>
           ) : (
             <View
@@ -114,14 +107,25 @@ export const KinDeferralCard = memo(function KinDeferralCard(props: {
               accessibilityLabel={deferral.accessibilityLabel}
               className="max-w-full flex-row items-center gap-1.5 self-start rounded-full border border-border-subtle bg-card-alt/70 px-3 py-1.5"
             >
-              <SymbolView
-                name="checkmark.circle.fill"
-                size={14}
-                tintColorClassName="accent-icon-muted"
-              />
-              <Text numberOfLines={1} textRole="footnote" className="shrink text-foreground-muted">
-                {headline}
-              </Text>
+              <View className="size-1.5 shrink-0 rounded-full bg-foreground-muted/60" />
+              {deferral.summary === undefined ? (
+                <View className="min-w-0 shrink">
+                  <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+                    {`${deferral.eyebrow} · ${deferral.lines.join(" ").replace(/\.$/, "")}`}
+                  </Text>
+                  <Text numberOfLines={1} textRole="footnote" className="text-foreground-muted">
+                    {kinFoldedTitle(deferral.title)}
+                  </Text>
+                </View>
+              ) : (
+                <Text
+                  numberOfLines={1}
+                  textRole="footnote"
+                  className="shrink text-foreground-muted"
+                >
+                  {headline}
+                </Text>
+              )}
             </View>
           )}
           {deferral.actions.length === 0 || !canAct

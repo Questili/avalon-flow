@@ -19,6 +19,7 @@ import {
   kinDealWhen,
   kinDealChangeWhen,
 } from "@t3tools/client-runtime/kin/kinDeals";
+import { KIN_INVOICES } from "@t3tools/client-runtime/kin/kinInvoices";
 import { kinMoneyText } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_PROMISES, kinDealPromises } from "@t3tools/client-runtime/kin/kinPromises";
 import { kinSectionOffLine } from "@t3tools/client-runtime/kin/kinShell";
@@ -451,7 +452,7 @@ function KinDealBody(
           </View>
           {invoice.invoice === null ? null : (
             <ListRow
-              label={gt`Open draft invoice`}
+              label={m(KIN_INVOICES.openDraftInvoice)}
               {...(invoice.notice === null ? {} : { description: invoice.notice })}
               onPress={() => {
                 if (invoice.invoice !== null) openTask(invoice.invoice);

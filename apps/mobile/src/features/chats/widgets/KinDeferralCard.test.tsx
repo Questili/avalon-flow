@@ -23,6 +23,11 @@ vi.mock("expo-haptics", () => ({
 
 vi.mock("react-native", () => ({
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: phone.fontScale }),
+  Pressable: ({ children, onPress, className }: Props) => (
+    <div role="button" className={className as string | undefined} onClick={onPress as () => void}>
+      {children}
+    </div>
+  ),
   View: ({ children, className }: Props) => (
     <div className={className as string | undefined}>{children}</div>
   ),

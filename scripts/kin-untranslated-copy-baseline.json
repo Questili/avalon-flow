@@ -110,7 +110,7 @@
   "apps/web/src/kin/KinChatList.tsx": 5,
   "apps/web/src/kin/KinChatView.tsx": 13,
   "apps/web/src/kin/KinClientTouches.tsx": 1,
-  "apps/web/src/kin/KinDealPage.tsx": 4,
+  "apps/web/src/kin/KinDealPage.tsx": 3,
   "apps/web/src/kin/KinDeals.tsx": 4,
   "apps/web/src/kin/KinDealsSetting.tsx": 2,
   "apps/web/src/kin/KinDevices.tsx": 6,

@@ -14,6 +14,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinBills";
 import {
   KIN_MISSING_CARD_TEXT,
+  KIN_OWNER_CHECK_COPY,
   kinCardView,
   kinTaskCardWithoutThread,
   type KinDigestCardView,
@@ -2505,6 +2506,7 @@ function KinOwnerCheckCard(props: {
 }) {
   const { ownerCheck, environmentId } = props;
   const gt = useGT();
+  const m = useMessages();
   const canWidgetAct = useAtomValue(kinClient.widgetAction.permissionAtom(environmentId));
   const post = useWidgetPost(environmentId);
   const [pending, setPending] = useState<{
@@ -2540,11 +2542,11 @@ function KinOwnerCheckCard(props: {
     }
   };
 
-  const title = gt`Memory to review`;
+  const title = m(KIN_OWNER_CHECK_COPY.title);
   const eyebrow = gt({ context: "eyebrow on a memory review card" })`Memory`;
 
   if (ownerCheck.closed) {
-    const reviewed = gt`Memory reviewed`;
+    const reviewed = m(KIN_OWNER_CHECK_COPY.reviewed);
     return (
       <section aria-label={reviewed} className="min-w-0">
         <button

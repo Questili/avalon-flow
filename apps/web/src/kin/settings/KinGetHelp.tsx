@@ -2,21 +2,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { kinAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { KIN_HELP_COPY, kinHelpContact, kinHelpDetails } from "@t3tools/client-runtime/kin/kinHelp";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useGT, useMessages } from "gt-react";
-import { CheckIcon, CopyIcon, ExternalLinkIcon, LifeBuoyIcon, MailIcon } from "lucide-react";
+import { useMessages } from "gt-react";
+import { CheckIcon, CopyIcon, ExternalLinkIcon, MailIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../../components/ui/dialog";
-import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../../components/ui/sidebar";
 import { APP_VERSION } from "../../branding";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { isElectron } from "../../env";
@@ -28,23 +18,6 @@ import type { KinSettingsTarget } from "./kinSettingsTarget";
 const noStatus: ReturnType<typeof kinClient.hostStatusList> = Atom.make(AsyncResult.initial());
 const noHelp: ReturnType<typeof kinClient.appHelp> = Atom.make(AsyncResult.initial());
 const noAccess: ReturnType<typeof kinAccessAtom> = Atom.make(null);
-
-/** Settings' Get help row, for everyone signed in: the host's support contact and Copy details. */
-export function KinGetHelp(props: { readonly target: KinSettingsTarget | null }) {
-  const m = useMessages();
-  const [open, setOpen] = useState(false);
-  return (
-    <SidebarMenu>
-      <SidebarMenuItem>
-        <SidebarMenuButton onClick={() => setOpen(true)}>
-          <LifeBuoyIcon />
-          <span className="truncate">{m(KIN_HELP_COPY.title)}</span>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-      {open ? <KinGetHelpDialog target={props.target} onClose={() => setOpen(false)} /> : null}
-    </SidebarMenu>
-  );
-}
 
 export function KinGetHelpPanel(props: { readonly target: KinSettingsTarget | null }) {
   const m = useMessages();
@@ -129,31 +102,5 @@ export function KinGetHelpPanel(props: { readonly target: KinSettingsTarget | nu
         ) : null}
       </div>
     </div>
-  );
-}
-
-function KinGetHelpDialog(props: {
-  readonly target: KinSettingsTarget | null;
-  readonly onClose: () => void;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : props.onClose())}>
-      <DialogPopup className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{m(KIN_HELP_COPY.title)}</DialogTitle>
-          <DialogDescription>{m(KIN_HELP_COPY.noContact)}</DialogDescription>
-        </DialogHeader>
-        <DialogPanel>
-          <KinGetHelpPanel target={props.target} />
-        </DialogPanel>
-        <DialogFooter>
-          <Button variant="outline" onClick={props.onClose}>
-            {gt`Close`}
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
   );
 }

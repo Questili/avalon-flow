@@ -464,7 +464,7 @@ export const kinDocIsGeneratedFile = (
   doc: Pick<KinDocDetail, "version" | "latest"> | null,
 ): boolean => doc !== null && (doc.version.file !== undefined || doc.latest.file !== undefined);
 
-export const kinDocProjectRestorable = (
+const kinDocProjectRestorable = (
   doc:
     | (Pick<KinDocDetail, "editable" | "kind"> & Partial<Pick<KinDocDetail, "version" | "latest">>)
     | null,

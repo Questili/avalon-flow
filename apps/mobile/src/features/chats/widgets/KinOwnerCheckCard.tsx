@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  KinOwnerCheckCardView,
-  KinOwnerCheckItemView,
+import {
+  KIN_OWNER_CHECK_COPY,
+  type KinOwnerCheckCardView,
+  type KinOwnerCheckItemView,
 } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import {
   kinActionFailureNotice,
@@ -10,7 +11,7 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { T, useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { memo, useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -37,6 +38,7 @@ export const KinOwnerCheckCard = memo(function KinOwnerCheckCard(props: {
 }) {
   const { ownerCheck, environmentId } = props;
   const gt = useGT();
+  const m = useMessages();
   const canPost = useAtomValue(kinClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(kinClient.widgetAction, { reportFailure: false });
   const [pending, setPending] = useState<{
@@ -78,7 +80,7 @@ export const KinOwnerCheckCard = memo(function KinOwnerCheckCard(props: {
   };
 
   if (ownerCheck.closed) {
-    const reviewed = gt`Memory reviewed`;
+    const reviewed = m(KIN_OWNER_CHECK_COPY.reviewed);
     return (
       <View className="min-w-0 gap-1.5">
         <Pressable
@@ -128,7 +130,7 @@ export const KinOwnerCheckCard = memo(function KinOwnerCheckCard(props: {
   return (
     <View className="gap-2 rounded-[20px] border border-border bg-card-alt px-4 py-3">
       <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-        <T>Memory to review</T>
+        {m(KIN_OWNER_CHECK_COPY.title)}
       </Text>
       {ownerCheck.items.map((item) => {
         const failure = notice?.itemId === item.itemId ? notice.notice : null;

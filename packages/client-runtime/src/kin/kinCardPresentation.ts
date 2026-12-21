@@ -167,8 +167,13 @@ const OWNER_CHECK_REASONS = {
   no_evidence: msg("No supporting link"),
 } as const;
 
+export const KIN_OWNER_CHECK_COPY = {
+  title: msg("Memory to review"),
+  reviewed: msg("Memory reviewed"),
+} as const;
+
 /** Memory items queued for the owner to keep, update, or drop. */
-export function kinOwnerCheckCardView(
+function kinOwnerCheckCardView(
   widget: KinWidget,
   ownerLevel?: boolean,
   resolve: M = mSource,

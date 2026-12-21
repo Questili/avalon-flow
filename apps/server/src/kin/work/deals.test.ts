@@ -598,7 +598,7 @@ const finalAnnouncement = Effect.fn("test.dealAnnouncement")(function* () {
     yield* records.announce(orgId);
     const keys: string[] = [];
     let seq: number | undefined;
-    while (true) {
+    for (let step = 0; step < 32; step += 1) {
       for (const tick of yield* pull) {
         if (tick.key === undefined) return keys;
         if (seq !== tick.seq) keys.length = 0;
@@ -606,6 +606,7 @@ const finalAnnouncement = Effect.fn("test.dealAnnouncement")(function* () {
         keys.push(tick.key);
       }
     }
+    return yield* Effect.die("expected whole-view announcement tick");
   });
 });
 

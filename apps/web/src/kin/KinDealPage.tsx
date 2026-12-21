@@ -19,6 +19,7 @@ import {
   kinDealWhen,
   kinDealChangeWhen,
 } from "@t3tools/client-runtime/kin/kinDeals";
+import { KIN_INVOICES } from "@t3tools/client-runtime/kin/kinInvoices";
 import { kinSectionOffLine } from "@t3tools/client-runtime/kin/kinShell";
 import { kinMoneyText } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_PROMISES, kinDealPromises } from "@t3tools/client-runtime/kin/kinPromises";
@@ -395,7 +396,7 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
                 variant="ghost"
                 onClick={() => invoice.invoice !== null && props.onOpenTask(invoice.invoice)}
               >
-                Open draft invoice
+                {m(KIN_INVOICES.openDraftInvoice)}
               </Button>
             </div>
           )}

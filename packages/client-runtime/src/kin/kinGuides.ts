@@ -227,7 +227,7 @@ export const KIN_GUIDE_TOPICS: readonly KinGuideTopic[] = [
     bullets: [
       msg("Check-ins send scheduled morning or weekly briefs without you having to ask."),
       msg(
-        "Connect Google or Microsoft mail so agents can spot bills, track threads, and draft replies for your approval.",
+        "Connect your work email so agents can spot bills, track threads, and draft replies for your approval.",
       ),
       msg(
         "Mail rules let you decide automatically what agents should do when specific messages arrive.",

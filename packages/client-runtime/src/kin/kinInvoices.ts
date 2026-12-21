@@ -63,6 +63,7 @@ const TEMPLATE_DOCUMENT: Readonly<Record<string, string>> = {
 
 export const KIN_INVOICES = {
   loadFailed: "Couldn't load invoices",
+  openDraftInvoice: msg("Open draft invoice"),
   number: "Invoice number",
   sentTo: (to: string, day: string) =>
     `Sent to ${to} ${/^(today|yesterday)$/.test(day) ? day : `on ${day}`}`,
