@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
-  KinAttachment,
   KinBillBatchSummary,
   KinBillRead,
   KinBillRow,
@@ -16,14 +15,9 @@ import {
   createKinBillBatchesList,
   kinBillCardKeep,
   kinBillReader,
-  kinBillsAddingStart,
   kinBillsKeptAll,
-  kinBillsOutcome,
-  kinBillsSend,
-  kinBillsStep,
   type KinBillBatchCardView,
   type KinBillRowView,
-  type KinBillsEvent,
 } from "../kinBills.ts";
 import { kinFeedViewer } from "../kinChatFeed.ts";
 import type { KinChatState } from "../kinInboxModel.ts";
@@ -57,7 +51,7 @@ const kinBillBatchOf = (
 
 export type KinBillTap = "keep" | "drop" | "addAnyway" | "dismiss" | "readAgain";
 
-/** Bills added in bulk on one app's client: the batches, one batch's bills, its taps, and adding. */
+/** Bills added in bulk on one app's client: the batches, one batch's bills and its taps. */
 export function makeKinBillsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinBillsUses) {
   const { kinClient, registry, useAtomCommand, kinHostConnected, newId } = app;
   const batchesAtom = ({ environmentId, orgId }: KinScreenTarget) =>
@@ -292,61 +286,6 @@ export function makeKinBillsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinBillsU
   }
 
   /**
-   * Adding bills: the chosen files, each one's upload, then one `kin.bills.add`. The app hands
-   * over how a file of its own uploads; the host's refusal is said as the host said it.
-   */
-  function useKinBillsAdd<F>(
-    target: KinScreenTarget,
-    upload: (source: F, name: string) => Promise<KinAttachment>,
-  ) {
-    const { environmentId, orgId } = target;
-    const allowed = useAtomValue(kinClient.billsAdd.permissionAtom(environmentId));
-    const add = useAtomCommand(kinClient.billsAdd, { reportFailure: false });
-    const [state, setState] = useState(kinBillsAddingStart<F>);
-    const held = useRef(state);
-    const dispatch = (event: KinBillsEvent<F>) => {
-      held.current = kinBillsStep(held.current, event);
-      setState(held.current);
-    };
-    return {
-      allowed,
-      state,
-      choose: (
-        files: ReadonlyArray<{
-          readonly id: string;
-          readonly name: string;
-          readonly mimeType: string;
-          readonly source: F;
-        }>,
-      ) => dispatch({ _tag: "chose", files }),
-      remove: (id: string) => dispatch({ _tag: "removed", id }),
-      /** Uploads and adds; answers with what the add came to, or null when it didn't go in. */
-      send: async () => {
-        await kinBillsSend({
-          state: () => held.current,
-          dispatch,
-          upload,
-          newId,
-          add: async (attachments, clientRequestId) => {
-            const outcome = await kinListSend({
-              online: () => kinHostConnected(environmentId),
-              send: () => add({ environmentId, input: { orgId, attachments, clientRequestId } }),
-            });
-            if (!outcome.ok) return { ok: false, problem: outcome.problem };
-            // A bill that came back left its old batch: every list of bills reads again.
-            registry.update(
-              kinClient.billsAdded({ environmentId, input: { orgId } }),
-              (n) => n + 1,
-            );
-            return { ok: true, value: outcome.value };
-          },
-        });
-        return kinBillsOutcome(held.current);
-      },
-    };
-  }
-
-  /**
    * Keep from the card in chat: exactly the set the card holds (`expect`), one request per tap.
    * A transport retry of the same snapshot reuses its id. Once the host says the set changed,
    * Keep waits for the card's next drawing; the card itself says what was kept.
@@ -431,7 +370,6 @@ export function makeKinBillsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinBillsU
     useKinBillBatch,
     useKinBillActions,
     useKinBillFix,
-    useKinBillsAdd,
     useKinBillCardKeep,
     useKinBillReader,
     useKinCanScanBills,

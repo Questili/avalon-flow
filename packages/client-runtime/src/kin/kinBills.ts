@@ -2,18 +2,15 @@
 import {
   KIN_BILL_BATCH_CARD,
   KinBillBatchCard,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   formatKinMoney,
   formatKinWhen,
   kinCurrency,
   kinWhenFormat,
   parseKinMoney,
-  type KinAttachment,
   type KinBillBatchSummary,
   type KinBillRead,
   type KinBillRow,
   type KinBillState,
-  type KinBillsAddResult,
   type KinBillsKeepReadResult,
   type KinBillsListResult,
   type KinFileRef,
@@ -39,34 +36,8 @@ import { createKinPagedList, mapPage, type KinPagedListState } from "./kinWorkLi
 export const KIN_BILLS = {
   add: "Scan bills",
   title: "Scan bills",
-  hint: "Each bill Avalon Flow reads becomes a suggested expense with its file. Nothing counts in Money until you keep it.",
-  drop: "Drop photos or PDFs of bills here, or",
-  choose: "choose them",
-  /** The file picker's own name, and the list of what was chosen. */
-  pick: "Photos or PDFs of bills",
-  chosen: "Chosen bills",
-  photoLibrary: "Photo library",
-  files: "Files",
-  takePhoto: "Take photo",
-  cameraRefused:
-    "Avalon Flow can't use the camera. Allow it in Settings to take a photo of a bill.",
-  addN: (count: number) => (count === 1 ? "Scan 1 bill" : `Scan ${count} bills`),
-  remove: "Remove",
-  uploading: (done: number, total: number) => `Uploading ${done} of ${total}`,
-  adding: "Adding…",
   notABill: "Only photos and PDFs are read as bills.",
-  tooMany: `Up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} bills at a time.`,
   uploadFailed: "Couldn't upload this one.",
-  noneUploaded: "None of them uploaded: what went wrong is beside each one.",
-  upload: {
-    waiting: "Ready",
-    uploading: "Uploading…",
-    uploaded: "Uploaded",
-    added: "Added",
-    already: "Already added before",
-  },
-  notAdded: (reason: string) =>
-    reason.trim() === "" ? "Not added." : `Not added: ${reason.trim()}`,
   review: "Review",
   /** On Expenses: where bills added in bulk are, once there are any. */
   added: "Bills added",
@@ -132,7 +103,6 @@ export const KIN_BILLS = {
     count === 1 ? "Read the unread one again" : `Read the ${count} unread again`,
   needsDate: "Every other figure was read: fix the date and keep it, or read it again.",
   open: (key: string) => `Open ${key}`,
-  alreadyDropped: (name: string) => `${name} was added before, and its expense was dropped.`,
   keepAll: "Keep all that read cleanly",
   loadFailed: "Couldn't load these bills",
   none: {
@@ -153,7 +123,6 @@ export const KIN_BILLS = {
     title: "Bills are for the owners",
     detail: "Only an owner adds and keeps bills.",
   },
-  more: "Show more",
   /** The card in Finance's chat; its sentence, totals and needs are the host's own. */
   card: {
     keep: (count: number) =>
@@ -857,287 +826,6 @@ export function kinBillReader<Lead extends { readonly domain: string; readonly r
     live[0] ??
     null
   );
-}
-
-// Adding: choose, upload each, then one add
-
-export type KinBillUpload =
-  | { readonly _tag: "waiting" }
-  | { readonly _tag: "uploading" }
-  | { readonly _tag: "uploaded"; readonly attachment: KinAttachment }
-  | { readonly _tag: "failed"; readonly problem: string }
-  /** Sent in an add the host answered, and put in to be read. */
-  | { readonly _tag: "added" }
-  /** Sent, but the host had it as a bill already: in `batchId`, when the host says. */
-  | { readonly _tag: "already"; readonly batchId: string | null }
-  /** Not a photo or a PDF, or refused by the host on add. */
-  | { readonly _tag: "refused"; readonly reason: string; readonly fromHost?: true };
-
-export interface KinBillDraft<F> {
-  readonly id: string;
-  readonly name: string;
-  readonly source: F;
-  readonly upload: KinBillUpload;
-}
-
-export interface KinBillsAdding<F> {
-  readonly files: ReadonlyArray<KinBillDraft<F>>;
-  readonly phase: "choosing" | "uploading" | "adding";
-  /** The add last sent: a retry of the same files sends the same `clientRequestId`. */
-  readonly attempt: { readonly requestId: string; readonly sent: string } | null;
-  readonly result: KinBillsAddResult | null;
-  readonly problem: string | null;
-}
-
-export type KinBillsEvent<F> =
-  | {
-      readonly _tag: "chose";
-      readonly files: ReadonlyArray<{
-        readonly id: string;
-        readonly name: string;
-        readonly mimeType: string;
-        readonly source: F;
-      }>;
-    }
-  | { readonly _tag: "removed"; readonly id: string }
-  | { readonly _tag: "started" }
-  | { readonly _tag: "uploaded"; readonly id: string; readonly attachment: KinAttachment }
-  | { readonly _tag: "uploadFailed"; readonly id: string; readonly problem: string }
-  | { readonly _tag: "adding"; readonly freshId: string }
-  | { readonly _tag: "added"; readonly result: KinBillsAddResult }
-  | { readonly _tag: "addFailed"; readonly problem: string };
-
-export const kinBillsAddingStart = <F>(): KinBillsAdding<F> => ({
-  files: [],
-  phase: "choosing",
-  attempt: null,
-  result: null,
-  problem: null,
-});
-
-const live = (upload: KinBillUpload) =>
-  upload._tag !== "added" && upload._tag !== "already" && upload._tag !== "refused";
-const sentKey = (attachments: ReadonlyArray<KinAttachment>) =>
-  attachments.map((attachment) => attachment.id).join(",");
-
-const kinBillsToUpload = <F>(state: KinBillsAdding<F>) =>
-  state.files.filter((file) => file.upload._tag === "waiting" || file.upload._tag === "failed");
-
-const kinBillsUploaded = <F>(state: KinBillsAdding<F>): ReadonlyArray<KinAttachment> =>
-  state.files.flatMap((file) => (file.upload._tag === "uploaded" ? [file.upload.attachment] : []));
-
-export function kinBillsStep<F>(state: KinBillsAdding<F>, event: KinBillsEvent<F>) {
-  const set = (id: string, upload: KinBillUpload): KinBillsAdding<F> => ({
-    ...state,
-    files: state.files.map((file) => (file.id === id ? { ...file, upload } : file)),
-  });
-  switch (event._tag) {
-    case "chose": {
-      let room =
-        PROVIDER_SEND_TURN_MAX_ATTACHMENTS - state.files.filter((f) => live(f.upload)).length;
-      const added = event.files.map((file): KinBillDraft<F> => {
-        const refusal = kinBillFileRefusal(file) ?? (room <= 0 ? KIN_BILLS.tooMany : null);
-        if (refusal === null) room -= 1;
-        return {
-          id: file.id,
-          name: file.name,
-          source: file.source,
-          upload: refusal === null ? { _tag: "waiting" } : { _tag: "refused", reason: refusal },
-        };
-      });
-      return { ...state, files: [...state.files, ...added], problem: null };
-    }
-    case "removed":
-      return { ...state, files: state.files.filter((file) => file.id !== event.id) };
-    case "started":
-      return {
-        ...state,
-        phase: "uploading" as const,
-        problem: null,
-        result: null,
-        files: state.files.map((file) =>
-          file.upload._tag === "waiting" || file.upload._tag === "failed"
-            ? { ...file, upload: { _tag: "uploading" as const } }
-            : file,
-        ),
-      };
-    case "uploaded":
-      return set(event.id, { _tag: "uploaded", attachment: event.attachment });
-    case "uploadFailed":
-      return set(event.id, { _tag: "failed", problem: event.problem });
-    case "adding": {
-      const sent = sentKey(kinBillsUploaded(state));
-      // The same files again are the same request: the host answers it once.
-      const requestId =
-        state.attempt !== null && state.attempt.sent === sent
-          ? state.attempt.requestId
-          : event.freshId;
-      return { ...state, phase: "adding" as const, attempt: { requestId, sent } };
-    }
-    case "added": {
-      // Older hosts omit `attachmentId`: a file isn't matched by name (the host may shorten it).
-      const already = new Map(
-        event.result.already.flatMap((one) =>
-          one.attachmentId === undefined ? [] : [[one.attachmentId, one.batchId ?? null] as const],
-        ),
-      );
-      const refused = new Map(
-        event.result.refused.flatMap((one) =>
-          one.attachmentId === undefined ? [] : [[one.attachmentId, one.reason] as const],
-        ),
-      );
-      const allRefused =
-        refused.size === 0 &&
-        event.result.refused.length > 0 &&
-        event.result.added.length === 0 &&
-        event.result.already.length === 0;
-      const sharedReason =
-        allRefused &&
-        event.result.refused.every((one) => one.reason === event.result.refused[0]!.reason)
-          ? event.result.refused[0]!.reason
-          : "";
-      return {
-        ...state,
-        phase: "choosing" as const,
-        attempt: null,
-        result: event.result,
-        problem: null,
-        files: state.files.map((file): KinBillDraft<F> => {
-          if (file.upload._tag !== "uploaded") return file;
-          const batchId = already.get(file.upload.attachment.id);
-          if (batchId !== undefined) return { ...file, upload: { _tag: "already", batchId } };
-          const why = refused.get(file.upload.attachment.id);
-          if (why !== undefined)
-            return { ...file, upload: { _tag: "refused", reason: why, fromHost: true } };
-          if (allRefused)
-            return {
-              ...file,
-              upload: { _tag: "refused", reason: sharedReason, fromHost: true },
-            };
-          return { ...file, upload: { _tag: "added" } };
-        }),
-      };
-    }
-    case "addFailed":
-      return { ...state, phase: "choosing" as const, problem: event.problem };
-  }
-}
-
-/** The one button: how many of the chosen files an add would take now. */
-export function kinBillsButton<F>(state: KinBillsAdding<F>) {
-  const count = state.files.filter((file) => live(file.upload)).length;
-  return {
-    count,
-    label:
-      state.phase === "adding"
-        ? KIN_BILLS.adding
-        : state.phase === "uploading"
-          ? KIN_BILLS.uploading(
-              state.files.filter((file) => file.upload._tag === "uploaded").length,
-              count,
-            )
-          : KIN_BILLS.addN(count),
-    disabled: count === 0 || state.phase !== "choosing",
-  };
-}
-
-/** The batch a file already added before is in, to open from its line. */
-export const kinBillUploadBatch = (upload: KinBillUpload) =>
-  upload._tag === "already" ? upload.batchId : null;
-
-export function kinBillUploadText(upload: KinBillUpload) {
-  switch (upload._tag) {
-    case "failed":
-      return upload.problem;
-    case "refused":
-      return upload.fromHost === true ? KIN_BILLS.notAdded(upload.reason) : upload.reason;
-    default:
-      return KIN_BILLS.upload[upload._tag];
-  }
-}
-
-/**
- * What the last add came to, from the host's own lists (its names may be cut short, so nothing is
- * matched back to a chosen file by name). It closes onto the batch's list only when every file
- * went in as a new bill; else it stays to say what didn't, with the list one tap away.
- */
-export function kinBillsOutcome<F>(state: KinBillsAdding<F>) {
-  const { result } = state;
-  if (result === null) return null;
-  const failed = state.files.some((file) => file.upload._tag === "failed");
-  const dropped = result.already.flatMap((one) =>
-    one.dropped === true && one.expense !== undefined
-      ? [{ key: one.sha256, text: KIN_BILLS.alreadyDropped(one.name), expense: one.expense }]
-      : [],
-  );
-  const already = result.already.filter((one) => !dropped.some((gone) => gone.key === one.sha256));
-  const lines = [
-    already.length === 0
-      ? null
-      : `Already added before: ${already.map((one) => one.name).join(", ")}.`,
-    ...result.refused.map((one) => `${one.name}: ${one.reason}`),
-  ].filter((line) => line !== null);
-  const review = result.added.length === 0 ? null : result.batchId;
-  return {
-    review,
-    close: review !== null && lines.length === 0 && dropped.length === 0 && !failed,
-    lines,
-    /** Added before, its expense dropped: restored on that expense's own page, never added again. */
-    dropped,
-  };
-}
-
-/**
- * Uploads every file still to go, a few at a time, then sends the one add. A file that fails
- * stays failed while the rest go on; the add takes the ones that uploaded.
- */
-export async function kinBillsSend<F>(input: {
-  readonly state: () => KinBillsAdding<F>;
-  readonly dispatch: (event: KinBillsEvent<F>) => void;
-  readonly upload: (source: F, name: string) => Promise<KinAttachment>;
-  readonly add: (
-    attachments: ReadonlyArray<KinAttachment>,
-    clientRequestId: string,
-  ) => Promise<
-    | { readonly ok: true; readonly value: KinBillsAddResult }
-    | { readonly ok: false; readonly problem: string }
-  >;
-  readonly newId: () => string;
-  readonly at?: number;
-}): Promise<KinBillsAddResult | null> {
-  const queue = [...kinBillsToUpload(input.state())];
-  input.dispatch({ _tag: "started" });
-  const next = async (): Promise<void> => {
-    const file = queue.shift();
-    if (file === undefined) return;
-    try {
-      const attachment = await input.upload(file.source, file.name);
-      input.dispatch({ _tag: "uploaded", id: file.id, attachment });
-    } catch (cause) {
-      const said = cause instanceof Error ? cause.message.trim() : "";
-      input.dispatch({
-        _tag: "uploadFailed",
-        id: file.id,
-        problem: said === "" ? KIN_BILLS.uploadFailed : said,
-      });
-    }
-    return next();
-  };
-  await Promise.all(Array.from({ length: Math.max(1, input.at ?? 3) }, next));
-  const attachments = kinBillsUploaded(input.state());
-  if (attachments.length === 0) {
-    input.dispatch({ _tag: "addFailed", problem: KIN_BILLS.noneUploaded });
-    return null;
-  }
-  input.dispatch({ _tag: "adding", freshId: input.newId() });
-  const { attempt } = input.state();
-  const sent = await input.add(attachments, attempt?.requestId ?? input.newId());
-  if (!sent.ok) {
-    input.dispatch({ _tag: "addFailed", problem: sent.problem });
-    return null;
-  }
-  input.dispatch({ _tag: "added", result: sent.value });
-  return sent.value;
 }
 
 /**

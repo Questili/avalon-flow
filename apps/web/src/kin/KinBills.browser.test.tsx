@@ -1,25 +1,16 @@
 import {
-  kinBillsAddingStart,
-  kinBillsStep,
-  type KinBillsAdding,
-  type KinBillsEvent,
-} from "@t3tools/client-runtime/kin/kinBills";
-import {
   EnvironmentId,
-  type KinAttachment,
   KinOrgId,
   KinRecordKey,
   type KinBillBatchSummary,
   type KinBillRow,
 } from "@t3tools/contracts";
-import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 
 const state = vi.hoisted(() => ({
-  uploaded: vi.fn<(file: File) => void>(),
   rows: [] as Array<unknown>,
   batch: null as unknown,
   /** No batch at all yet, and whether this reader may scan. */
@@ -29,16 +20,6 @@ const state = vi.hoisted(() => ({
   keepAll: null as unknown as (...args: Array<unknown>) => unknown,
   readUnreadAgain: null as unknown as (...args: Array<unknown>) => unknown,
   fix: null as unknown as (...args: Array<unknown>) => Promise<boolean>,
-}));
-
-vi.mock(import("../lib/attachmentUploadQueue"), () => ({
-  startAttachmentUpload: ({ image }) => {
-    if (image.file !== null) state.uploaded(image.file);
-  },
-  awaitAttachmentUploads: async () => {},
-  getUploadedAttachments: ({ images }) => [...images],
-  readAttachmentUpload: () => undefined,
-  releaseAttachmentUpload: () => {},
 }));
 
 vi.mock(import("../assets/assetUrls"), async (original) => ({
@@ -82,27 +63,6 @@ vi.mock(import("./useKinBills"), () => ({
   useKinBillFix: (() => ({ busy: false, problem: null, save: state.fix })) as never,
   useKinBillReader: (() => null) as never,
   useKinCanScanBills: (() => state.canScan) as never,
-  // The dialog's own steps, as the shared hook keeps them; nothing is sent.
-  useKinBillsAdd: ((
-    _target: unknown,
-    upload: (file: File, name: string) => Promise<KinAttachment>,
-  ) => {
-    const [held, set] = useState<KinBillsAdding<File>>(kinBillsAddingStart<File>);
-    const step = (event: KinBillsEvent<File>) => set((was) => kinBillsStep(was, event));
-    return {
-      allowed: true,
-      state: held,
-      choose: (files: Extract<KinBillsEvent<File>, { _tag: "chose" }>["files"]) =>
-        step({ _tag: "chose", files }),
-      remove: (id: string) => step({ _tag: "removed", id }),
-      send: async () => {
-        for (const file of held.files.filter((file) => file.upload._tag === "waiting")) {
-          await upload(file.source, file.name);
-        }
-        return null;
-      },
-    };
-  }) as never,
 }));
 
 vi.mock(import("./useKinMoney"), async (importOriginal) => ({
@@ -116,7 +76,8 @@ vi.mock(import("./useKinMoney"), async (importOriginal) => ({
 
 import "~/index.css";
 import { render } from "../../test/render";
-import { KinAddBillsDialog, KinBillsAddedLink, KinBillsPage } from "./KinBills";
+import { KinBillsPage } from "./KinBills";
+import { KinBillsLink } from "./KinBillsLink";
 
 // Invented company, people and payees only.
 const target = { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("ambermill") };
@@ -181,119 +142,21 @@ function setup() {
   };
 }
 
-async function makeBillPhoto(width: number, height: number, name: string, bytes = 0) {
-  const canvas = new OffscreenCanvas(width, height);
-  try {
-    canvas.getContext("2d")!.fillRect(0, 0, width, height);
-    const jpeg = await canvas.convertToBlob({ type: "image/jpeg" });
-    return new File([jpeg, new Uint8Array(Math.max(0, bytes - jpeg.size))], name, {
-      type: "image/jpeg",
-    });
-  } finally {
-    canvas.width = 0;
-    canvas.height = 0;
-  }
-}
-
-function waitForBillUpload(name: string) {
-  const uploaded = Promise.withResolvers<File>();
-  state.uploaded.mockReset().mockImplementation((file) => {
-    if (file.name === name) uploaded.resolve(file);
-  });
-  return uploaded.promise;
-}
-
 describe("bills added in bulk", () => {
   it("offers Scanned bills on Expenses before the first batch, only to who may scan", async () => {
     setup();
     state.none = true;
     state.canScan = true;
     const onOpen = vi.fn();
-    await using view = await render(<KinBillsAddedLink {...target} onOpen={onOpen} />);
+    await using view = await render(<KinBillsLink {...target} onOpen={onOpen} />);
     await userEvent.click(page.getByRole("button", { name: /Scanned bills/ }));
     await expect.element(page.getByText("No bills scanned yet")).toBeVisible();
     expect(onOpen).toHaveBeenCalledWith(null);
     state.canScan = false;
-    await view.rerender(<KinBillsAddedLink {...target} onOpen={onOpen} />);
+    await view.rerender(<KinBillsLink {...target} onOpen={onOpen} />);
     await expect
       .element(page.getByRole("button", { name: /Scanned bills/ }))
       .not.toBeInTheDocument();
-  });
-
-  it("uploads the original phone photo while chat still caps the same file", async () => {
-    const original = await makeBillPhoto(4032, 3024, "page.jpg");
-    const uploaded = waitForBillUpload(original.name);
-    await using screen = await render(
-      <KinAddBillsDialog {...target} onReview={() => {}} onOpenKey={() => {}} onClose={() => {}} />,
-    );
-    await userEvent.upload(screen.getByLabelText("Photos or PDFs of bills"), original);
-    await userEvent.click(screen.getByRole("button", { name: "Scan 1 bill" }));
-    const sent = await uploaded;
-    expect(state.uploaded).toHaveBeenCalledOnce();
-    expect(sent.size).toBe(original.size);
-    expect(new Uint8Array(await sent.arrayBuffer())).toEqual(
-      new Uint8Array(await original.arrayBuffer()),
-    );
-    const { prepareImageForAttachment } = await import("../lib/imageCompression");
-    expect(await prepareImageForAttachment(original, 10 * 1024 * 1024)).toMatchObject({
-      ok: true,
-      recompressed: true,
-      imageSize: { width: 2000, height: 1500 },
-    });
-  });
-
-  it.each([
-    { limit: "pixels", width: 8000, height: 6500, trailingBytes: 0, expected: [7844, 6373] },
-    {
-      limit: "bytes",
-      width: 4032,
-      height: 3024,
-      trailingBytes: 12 * 1024 * 1024,
-      expected: [3312, 2484],
-    },
-  ])(
-    "fits a bill over the $limit ceiling without applying the chat edge",
-    async ({ limit, width, height, trailingBytes, expected }) => {
-      const original = await makeBillPhoto(width, height, `large-bill-${limit}.jpg`, trailingBytes);
-      const uploaded = waitForBillUpload(original.name);
-      await using screen = await render(
-        <KinAddBillsDialog
-          {...target}
-          onReview={() => {}}
-          onOpenKey={() => {}}
-          onClose={() => {}}
-        />,
-      );
-      await userEvent.upload(screen.getByLabelText("Photos or PDFs of bills"), original);
-      await userEvent.click(screen.getByRole("button", { name: "Scan 1 bill" }));
-      const sent = await uploaded;
-      expect(state.uploaded).toHaveBeenCalledOnce();
-      expect(sent.size).toBeLessThanOrEqual(10 * 1024 * 1024);
-      const bitmap = await createImageBitmap(sent);
-      try {
-        expect([bitmap.width, bitmap.height]).toEqual(expected);
-      } finally {
-        bitmap.close();
-      }
-    },
-  );
-
-  it("lists every chosen file, and says why one isn't a bill before anything uploads", async () => {
-    await using screen = await render(
-      <KinAddBillsDialog {...target} onReview={() => {}} onOpenKey={() => {}} onClose={() => {}} />,
-    );
-    await userEvent.upload(screen.getByLabelText("Photos or PDFs of bills"), [
-      new File(["a"], "sample-cloud.jpg", { type: "image/jpeg" }),
-      new File(["b"], "tidewater.pdf", { type: "application/pdf" }),
-      new File(["c"], "notes.txt", { type: "text/plain" }),
-    ]);
-    const chosen = screen.getByRole("list", { name: "Chosen bills" });
-    await expect.element(chosen.getByText("sample-cloud.jpg")).toBeVisible();
-    await expect.element(chosen.getByText("tidewater.pdf")).toBeVisible();
-    await expect.element(chosen.getByText("Only photos and PDFs are read as bills.")).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "Scan 2 bills" })).toBeEnabled();
-    await userEvent.click(screen.getByRole("button", { name: "Remove notes.txt" }));
-    await expect.element(chosen.getByText("notes.txt")).not.toBeInTheDocument();
   });
 
   it("offers each bill what its state allows, and sends the tap that was made", async () => {
