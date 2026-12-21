@@ -32,7 +32,6 @@ import {
   kinSpaceCommandAdd,
   kinSpaceCommandsOf,
   kinSpaceDedupeAdds,
-  kinSpaceSearchAll,
 } from "./kinSpaceCommands";
 
 const target = {
@@ -504,13 +503,6 @@ describe("kinSpaceCommands", () => {
         viewOwnerLevel: true,
       }),
     ).toBe(true);
-  });
-
-  it("never adds a duplicate search icon when a page already has its own search", () => {
-    const onPress = vi.fn();
-    expect(kinSpaceSearchAll({ ownSearch: true, canSearch: true, onPress })).toBeNull();
-    expect(kinSpaceSearchAll({ ownSearch: false, canSearch: true, onPress })).toBeNull();
-    expect(kinSpaceSearchAll({ ownSearch: true, canSearch: false, onPress })).toBeNull();
   });
 
   it("gathers every placed command and deduplicates action, register and command adds cleanly", () => {

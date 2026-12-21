@@ -99,7 +99,6 @@ import {
   kinSpaceAddBar,
   kinSpaceCommandsOf,
   kinSpaceIsCommandPart,
-  kinSpaceSearchAll,
   type KinSpaceAdd,
 } from "./state/kinSpaceCommands";
 import { useKinSeesClients } from "./state/kinChatOnly";
@@ -442,18 +441,6 @@ function ReadySpace({
     m(HOME_COPY.add),
     !layout.kind && !clientRecord,
   );
-  const canSearch = useAtomValue(kinClient.search.permissionAtom(target.environmentId));
-  const searchAll = kinSpaceSearchAll({
-    ownSearch: deals.search !== undefined,
-    canSearch,
-    onPress: () =>
-      navigation.dispatch(
-        StackActions.push("KinSearch", {
-          environmentId: String(target.environmentId),
-          orgId: String(target.orgId),
-        }),
-      ),
-  });
   const renameField =
     openKey && identity && !removal.undo && kit.mayChange && identity.row.can.edit
       ? fieldsOf(kit, identity.list).find(
@@ -484,11 +471,7 @@ function ReadySpace({
           }),
       }
     : null;
-  const barActions = [
-    ...(searchAll ? [searchAll] : []),
-    ...(renameAction ? [renameAction] : []),
-    ...addBar.actions,
-  ];
+  const barActions = [...(renameAction ? [renameAction] : []), ...addBar.actions];
   const [refreshId, setRefreshId] = useState(0);
   const pull = useKinListPull(deals.waiting, () => {
     setRefreshId((id) => id + 1);

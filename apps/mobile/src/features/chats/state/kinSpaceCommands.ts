@@ -392,19 +392,6 @@ export const kinSpaceIsCommandPart = (part: KinSpaceBlock) =>
   (part.type === "container" && kinSpaceCommandRow(part));
 
 /**
- * Never add a second magnifyingglass icon when a page already brings its own search bar;
- * otherwise the header renders duplicate search icons and truncates the title.
- */
-export function kinSpaceSearchAll(input: {
-  readonly ownSearch: boolean;
-  readonly canSearch: boolean;
-  readonly onPress: () => void;
-}): AppBarAction | null {
-  void input;
-  return null;
-}
-
-/**
  * The bar's one add: a plain button for a single runnable add, otherwise one menu labelled
  * `label`. `direct: false` keeps even one add in a menu, beside a home's own add button.
  */

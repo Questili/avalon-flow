@@ -4,6 +4,7 @@ import {
   KIN_DOCK_PLACES,
   KIN_PROSPECTS_NAME,
   kinBarChoiceTitle,
+  kinBarLayout,
 } from "@t3tools/client-runtime/kin/kinBar";
 import type { KinDockTab } from "@t3tools/client-runtime/kin/kinJoin";
 import { kinPlaceSpace, kinPrimarySpace } from "@t3tools/client-runtime/kin/kinNavigation";
@@ -14,7 +15,6 @@ import { FolderIcon, ListIcon, MessagesSquareIcon } from "lucide-react";
 import { useSidebar } from "../components/ui/sidebar";
 import { cn } from "../lib/utils";
 import { kinDestinationAt, kinDestinationLink, kinInboxUnreadAtom } from "./kinListSwitch";
-import { useKinNavLayout } from "./KinNavPins";
 import { kinNavRowOf, useKinNavDirectory, type KinNavSpace } from "./kinNavSpaces";
 import { KIN_SPACE_PATH } from "./kinPlaces";
 import { kinPlacesAtom } from "./kinPlacesAtom";
@@ -50,7 +50,7 @@ function KinPhoneTabs(target: KinWorkTarget) {
   const { spaces, bar, answered } = useKinNavDirectory(target);
   const shell = useKinShell(target.environmentId);
   const seesClients = useKinSeesClients(target.environmentId);
-  const layout = useKinNavLayout(target, {
+  const layout = kinBarLayout({
     destinations: places.destinations,
     spaces,
     bar,

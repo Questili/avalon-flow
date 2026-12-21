@@ -30,8 +30,7 @@ type KinHomeTabBody =
       readonly _tag: "place";
       readonly place: "tasks" | "money" | "clients" | "files";
       readonly searchDeals: boolean;
-    }
-  | { readonly _tag: "list"; readonly list: string };
+    };
 
 /**
  * What a dock tab draws. Once the host has ended this person's access, every tab says so and

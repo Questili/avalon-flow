@@ -9,8 +9,6 @@ import { kinSameTimeZone, kinZoneLabel } from "./kinTimeZone.ts";
 export const KIN_AWAY = {
   label: "Away",
   notAway: "Not away",
-  set: "Set away…",
-  change: "Change",
   back: "I'm back",
   title: "Away until",
   mineHint:

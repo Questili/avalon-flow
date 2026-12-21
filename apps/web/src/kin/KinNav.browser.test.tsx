@@ -232,7 +232,6 @@ describe("KinNav in a narrow window", () => {
         bar,
         seesClients: owner,
         shell: null,
-        lists: [],
       });
       setup(true, { spaces, bar, seesClients: owner, destinations });
       const directory = fixture.directory as Atom.Writable<unknown>;
