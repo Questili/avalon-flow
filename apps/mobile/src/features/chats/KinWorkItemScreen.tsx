@@ -958,7 +958,7 @@ function KinWorkItemBody(props: ItemTarget) {
   const notesFold = kinTaskActivityFold(activity, { open: notesOpen, older: pages.older });
   // A task's notes live in its chat now: an earlier page is its changes alone.
   const loadOlder = async () => {
-    const { changesBeforeSeq } = pages.read([]);
+    const { changesBeforeSeq } = pages.read();
     const outcome = await readOlder({
       environmentId,
       input: {
@@ -968,17 +968,7 @@ function KinWorkItemBody(props: ItemTarget) {
       },
     });
     if (AsyncResult.isFailure(outcome)) return;
-    setOlder(
-      pages.next([], {
-        comments: [],
-        older: false,
-        olderCount: 0,
-        changes: outcome.value.changes,
-        ...(outcome.value.olderChanges === undefined
-          ? {}
-          : { olderChanges: outcome.value.olderChanges }),
-      }),
-    );
+    setOlder(pages.next(outcome.value));
   };
   const showEarlier = () => {
     if (notesFold.earlier?.loads === true) void loadOlder();

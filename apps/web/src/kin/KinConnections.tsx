@@ -72,7 +72,8 @@ import {
 } from "../components/ui/select";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useAtomCommand } from "../state/use-atom-command";
-import { KinConnectionIcon, kinConnectionBrandKind } from "./KinConnectionIcon";
+import { kinConnectionBrandKind } from "@t3tools/client-runtime/kin/kinConnectionBrand";
+import { KinConnectionIcon } from "./KinConnectionIcon";
 import { KinConnectionPage } from "./KinConnectionPage";
 import { OwnerClientSetup, openSignInWindow, SignInWaiting } from "./KinConnectionSignIn";
 import { KinGitHubConnect, KinGitHubPage } from "./KinGitHubConnect";

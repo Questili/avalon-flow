@@ -535,9 +535,6 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       }),
     }),
     ...open.of({
-      "kin.open.read": Effect.fn("KinOpen.rpc.read")(function* (input) {
-        return yield* call((people) => Open.read(people, input));
-      }),
       "kin.open.subscribe": (input) => stream((people) => Open.subscribe(people, input)),
     }),
     ...pulse.of({

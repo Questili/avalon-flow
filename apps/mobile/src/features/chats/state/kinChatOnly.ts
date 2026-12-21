@@ -114,10 +114,6 @@ export function useKinAppShell(): KinAppShell {
   return useAtomValue(kinAppShellAtom);
 }
 
-export function readKinAppShell(): KinAppShell {
-  return appAtomRegistry.get(kinAppShellAtom);
-}
-
 /** The saved environments this device reaches as a teammate. */
 export function useChatOnlyEnvironments(): ReadonlyArray<EnvironmentId> {
   return useAtomValue(chatOnlyStateAtom, (state) => state.chatOnly);

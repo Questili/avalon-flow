@@ -9,7 +9,6 @@ import {
   KinPersonId,
   KinRecordId,
   KinRecordKey,
-  type KinDocRow,
   type KinDocSection,
   type KinDocVersion,
   type KinSearchResult,
@@ -36,8 +35,6 @@ import {
   kinDocCopyText,
   kinDocPieces,
   kinSearchHit,
-  kinDocsMine,
-  kinDocsMineHeld,
   kinDocRef,
   kinDocRefLabel,
   kinDocEditInput,
@@ -82,20 +79,6 @@ const version = (patch: Partial<KinDocVersion> = {}): KinDocVersion => ({
     answered: null,
     audience: "owner_only",
   },
-  ...patch,
-});
-const row = (key: string, patch: Partial<KinDocRow> = {}): KinDocRow => ({
-  recordId: KinRecordId.make(`rec-${key}`),
-  key,
-  title: `Doc ${key}`,
-  owner: growth,
-  sensitive: false,
-  archived: false,
-  bodyKind: "markdown",
-  latest: version(),
-  createdAt: version().at,
-  updatedAt: version().at,
-  rev: 1,
   ...patch,
 });
 const section = (id: string, title: string, level: number): KinDocSection => ({
@@ -249,41 +232,6 @@ describe("kinSearchHit", () => {
         "P-1",
       ).accessibilityLabel,
     ).toBe("Project: Lumen Grove. Ask the clinic before launch. P-1");
-  });
-});
-
-describe("kinDocsMine", () => {
-  const ref = (key: string) => ({ recordId: KinRecordId.make(`rec-${key}`), key, title: key });
-  const zoya = { _tag: "person", personId: KinPersonId.make("invented-zoya") } as const;
-  const held = kinDocsMineHeld(
-    zoya.personId,
-    [
-      { key: "C-1", owner: zoya },
-      { key: "C-2", owner: me },
-    ],
-    [{ key: "P-1" }],
-  );
-  const rows = [
-    row("D-1", { owner: zoya }),
-    row("D-2", { party: ref("C-1") }),
-    row("D-3", { project: ref("P-1") }),
-    row("D-4", { party: ref("C-2") }),
-    row("D-5", { project: ref("P-2"), owner: me }),
-    row("D-6", { company: true }),
-  ];
-
-  it("is mine when I keep it, or it is on a client I look after or a project I lead or am on", () => {
-    expect(kinDocsMine(rows, held, true).mine.map((one) => one.key)).toEqual(["D-1", "D-2", "D-3"]);
-    // Whoever has no id yet has nothing of theirs.
-    expect(kinDocsMine(rows, { ...held, me: null }, true).mine).toEqual([]);
-  });
-
-  it("counts both sides from the same rows, exactly only once the list holds every doc", () => {
-    expect(kinDocsMine(rows, held, true).counts).toEqual({ mine: { n: 3 }, everyone: { n: 6 } });
-    expect(kinDocsMine(rows, held, false).counts).toEqual({
-      mine: { n: 3, atLeast: true },
-      everyone: { n: 6, atLeast: true },
-    });
   });
 });
 

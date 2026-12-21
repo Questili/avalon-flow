@@ -1209,17 +1209,6 @@ export const KinProjectNoteInput = Schema.Struct({
 export type KinProjectNoteInput = typeof KinProjectNoteInput.Type;
 export const KinProjectNoteResult = Schema.Struct({ note: Schema.NullOr(KinProjectNote) });
 export type KinProjectNoteResult = typeof KinProjectNoteResult.Type;
-export const KinWorkCommentsResult = Schema.Struct({
-  comments: Schema.Array(KinRecordComment),
-  older: Schema.Boolean,
-  /** How many comments stand before the first of `comments`; absent from older hosts. */
-  olderCount: Schema.optional(NonNegativeInt),
-  /** With `changesBeforeSeq`: the changes before it, newest first, at most `KIN_RECORD_CHANGES_CAP`. */
-  changes: Schema.optional(Schema.Array(KinRecordChange)),
-  /** With `changesBeforeSeq`: how many changes stand before the last of `changes`. */
-  olderChanges: Schema.optional(NonNegativeInt),
-});
-export type KinWorkCommentsResult = typeof KinWorkCommentsResult.Type;
 
 /**
  * Every open task `from` holds goes to `to`, each recorded as one reassignment, and each person

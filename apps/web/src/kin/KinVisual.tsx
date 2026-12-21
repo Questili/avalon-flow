@@ -7,6 +7,7 @@ import {
   useKinHostAskArmed,
   useKinVisualMoved,
 } from "@t3tools/client-runtime/kin/react/kinSettled";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
@@ -62,7 +63,9 @@ const SAVE_GAP_MS = 1000;
 
 function revokeObjectUrlLater(url: string) {
   // Browsers may start downloading after the click's task; defer revocation.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  scheduleKinBounded({ delayMs: 60_000, maxRuns: 1 }, () => {
+    URL.revokeObjectURL(url);
+  });
 }
 
 function saveFile(name: string, mimeType: string, data: string) {

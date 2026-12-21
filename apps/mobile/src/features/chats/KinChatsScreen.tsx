@@ -1,6 +1,7 @@
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { KIN_MONEY } from "@t3tools/client-runtime/kin/kinMoney";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { LegendList } from "@legendapp/list/react-native";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { kinAgentAvatar } from "@t3tools/client-runtime/kin/kinScreenState";
@@ -883,17 +884,17 @@ function KinAgentsToMessage(props: {
 function useKinRowTime(sentAt: string | null): string | null {
   const messages = useMessages();
   const subscribe = (onChange: () => void) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancel: (() => void) | undefined;
     const schedule = () => {
       const delayMs = sentAt === null ? null : msUntilRelativeTimeChange(sentAt);
       if (delayMs === null) return;
-      timer = setTimeout(() => {
+      cancel = scheduleKinBounded({ delayMs, maxRuns: 1 }, () => {
         onChange();
         schedule();
-      }, delayMs);
+      });
     };
     schedule();
-    return () => clearTimeout(timer);
+    return () => cancel?.();
   };
   const read = () => (sentAt === null ? null : relativeTime(sentAt, Date.now(), messages));
   return useSyncExternalStore(subscribe, read, read);

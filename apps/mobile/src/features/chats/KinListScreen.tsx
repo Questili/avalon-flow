@@ -30,7 +30,6 @@ import {
 } from "@t3tools/client-runtime/kin/kinDates";
 import { kinEntryFacts } from "@t3tools/client-runtime/kin/kinAttention";
 import {
-  KIN_LIST_DEFAULT_FILTER,
   KIN_LIST_WATCH,
   KIN_LIST_WATCHES_CHANGE,
   KIN_LISTS,
@@ -195,11 +194,6 @@ export function KinListScreen({ route }: StaticScreenProps<KinListParams>) {
       initial={kinListFilterParam(route.params.filter)}
     />
   );
-}
-
-/** A list shown as a section in the phone's dock: its page, as a tab. */
-export function KinListTab(props: KinWorkTarget & { readonly list: KinListId }) {
-  return <KinListGate {...props} initial={KIN_LIST_DEFAULT_FILTER} />;
 }
 
 function KinListGate(

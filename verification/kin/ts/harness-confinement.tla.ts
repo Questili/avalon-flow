@@ -1,4 +1,4 @@
-// Opening an agent's provider session checked with TLA-ts: `npx tla@0.0.21 harness-confinement.tla.ts`.
+// Opening an agent's provider session checked with TLA-ts: `npx --package tla-ts@0.0.21 tla harness-confinement.tla.ts`.
 // The registry's fence check and the provider's session plan are separate steps, so a thread that
 // ends between them is explored. Paths are under apps/server/src/kin/lead/.
 

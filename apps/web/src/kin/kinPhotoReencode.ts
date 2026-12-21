@@ -6,7 +6,7 @@ import {
   MAX_COMPRESSIBLE_SOURCE_BYTES,
 } from "../lib/imageCompression";
 
-export function kinReencodedPhotoFile(file: File, blob: Blob): File {
+function kinReencodedPhotoFile(file: File, blob: Blob): File {
   return new File([blob], fileNameForMimeType(file.name || "image", blob.type), {
     type: blob.type,
     lastModified: file.lastModified,

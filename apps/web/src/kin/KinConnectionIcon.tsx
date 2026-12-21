@@ -1,20 +1,6 @@
-import type { KinConnectionPreset } from "@t3tools/contracts";
+import type { KinConnectionBrand } from "@t3tools/client-runtime/kin/kinConnectionBrand";
 
 import { GitHubIcon, GoogleIcon } from "../components/Icons";
-
-export type KinConnectionBrand = "google" | "microsoft" | "github";
-
-const BRAND_BY_PRESET: Readonly<Record<string, KinConnectionBrand>> = {
-  google: "google",
-  microsoft: "microsoft",
-  github: "github",
-};
-
-export function kinConnectionBrandKind(
-  preset: KinConnectionPreset | KinConnectionBrand | string | null | undefined,
-): KinConnectionBrand | null {
-  return preset == null ? null : (BRAND_BY_PRESET[preset] ?? null);
-}
 
 /** Crisp brand SVGs for third-party connection rows and menus on web. */
 export function KinConnectionIcon(props: {

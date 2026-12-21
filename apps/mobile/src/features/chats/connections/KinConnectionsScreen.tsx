@@ -36,7 +36,8 @@ import {
   type KinConnectionsTarget,
 } from "./kinConnectionTarget";
 import { KinVisualHosts } from "../KinVisualHosts";
-import { KinConnectionIcon, kinConnectionBrandKind } from "./KinConnectionIcon";
+import { kinConnectionBrandKind } from "@t3tools/client-runtime/kin/kinConnectionBrand";
+import { KinConnectionIcon } from "./KinConnectionIcon";
 import { KinOtherConnections } from "./KinConnectionServiceScreen";
 import { KinTeammatesConnectionsSection } from "./KinOwnConnections";
 import { useMessages } from "gt-react-native";

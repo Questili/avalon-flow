@@ -158,10 +158,6 @@ const MEMBER = [
   "kin.messages.react",
   "kin.messages.retry",
   "kin.messages.send",
-  "kin.numbers.list",
-  "kin.numbers.record",
-  "kin.numbers.values",
-  "kin.open.read",
   "kin.open.subscribe",
   "kin.org.get",
   "kin.orgs.list",
@@ -196,7 +192,6 @@ const MEMBER = [
   "kin.search",
   // Each person shapes only their own space; what it reads is refused at its lists.
   "kin.spaces.cancelAction",
-  "kin.spaces.catalogue",
   "kin.spaces.change",
   "kin.spaces.childMutate",
   "kin.spaces.childRows",
@@ -366,7 +361,6 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.app.builds",
           "kin.work.setCompanyProfile",
           "kin.goals.save",
-          "kin.numbers.definitions",
           "kin.host.status",
         ] as const;
         const ownerLevelRows = [

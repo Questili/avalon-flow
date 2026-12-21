@@ -87,7 +87,7 @@ import {
   KinWorkStaleLine,
 } from "./KinWorkParts";
 import { KinNewExpenseDialog, KinNewInvoiceDialog } from "./KinMoneyForms";
-import { KinBillsAddedLink } from "./KinBills";
+import { KinBillsLink } from "./KinBillsLink";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinClient } from "./kinClient";
 import { SpaceEntryNewDialog } from "./space/SpaceEntryNew";
@@ -301,7 +301,7 @@ function KinListEntries(
           <KinWorkStaleLine environmentId={props.environmentId} onRetry={entries.refresh} />
         ) : null}
         {def.list === "expenses" && props.onBills !== undefined ? (
-          <KinBillsAddedLink {...props} onOpen={props.onBills} />
+          <KinBillsLink {...props} onOpen={props.onBills} />
         ) : null}
         <div className="-mx-1 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <ToggleGroup

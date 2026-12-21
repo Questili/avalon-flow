@@ -15,7 +15,8 @@ import { canWriteRegister } from "./registerPolicy.ts";
 import { computation } from "./computed.ts";
 import type { baseRows } from "./workSources.ts";
 import type { ListDef } from "../work/registers.ts";
-import { type KinViewer } from "../work/teamView.ts";
+import { countedEntry } from "../work/recordRows.ts";
+import { seenBy, type KinViewer } from "../work/teamView.ts";
 import {
   customPlan,
   encodeIds,
@@ -140,6 +141,30 @@ function aggregate(
 const linkedKey = (value: KinSpaceValue | undefined) =>
   value && typeof value === "object" && "key" in value ? value.key : undefined;
 
+// The same visible, counted endpoints as baseRows + resolveRegisterLinks, without decoding
+// or projecting every child for a count. Both predicates refer to their local alias r.
+const countLinks = Effect.fn("KinSpaces.countLinks")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+  parent: string,
+  spec: Spec,
+  keys: readonly string[],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ key: string; n: number }>`WITH parents AS MATERIALIZED (
+    SELECT r.record_id, r.key FROM kin_records r
+    WHERE r.org_id=${orgId} AND r.register_id=${parent}
+      AND r.key IN (SELECT value FROM json_each(${encodeIds(keys)}))
+      AND ${seenBy(sql, viewer)} AND ${countedEntry(sql)}
+  ) SELECT p.key, COUNT(*) AS n FROM kin_records r
+    JOIN parents p ON p.record_id=json_extract(r.fields_json,${"$." + spec.via})
+    WHERE r.org_id=${orgId} AND r.register_id=${spec.from}
+      AND json_type(r.fields_json,${"$." + spec.via})='text'
+      AND ${seenBy(sql, viewer)} AND ${countedEntry(sql)}
+    GROUP BY p.key`;
+  return new Map(rows.map(({ key, n }) => [key, n]));
+});
+
 /** Only traverse one hop. The loader projects ordinary rows (including derived values),
  * never their own reverse relations, even when two registers reference each other. */
 export const registerRelations = Effect.fn("KinSpaces.registerRelations")(function* (
@@ -155,6 +180,12 @@ export const registerRelations = Effect.fn("KinSpaces.registerRelations")(functi
   const lookups = new Map<string, Record<string, KinSpaceValue>>();
   const edges = new Map<string, Map<string, KinSpaceRow[]>>();
   const plans = new Map<string, KinSpaceField[]>();
+  const counts = new Map<string, Map<string, number>>();
+  const full = new Set(
+    def.rollups
+      ?.filter((s) => s.op !== "count" && (s.op || s.field || s.sum))
+      .map((s) => s.from + ":" + s.via),
+  );
   for (const spec of def.rollups ?? []) {
     const edge = spec.from + ":" + spec.via;
     const fields = plans.get(edge) ?? (yield* reversePlan(orgId, viewer, def, spec))?.fields;
@@ -166,6 +197,16 @@ export const registerRelations = Effect.fn("KinSpaces.registerRelations")(functi
     )
       continue;
     plans.set(edge, fields);
+    if (!full.has(edge)) {
+      const linked = counts.get(edge) ?? (yield* countLinks(orgId, viewer, def.id, spec, keys));
+      counts.set(edge, linked);
+      for (const key of keys) {
+        const group = results.get(key) ?? {};
+        group[spec.name] = { count: linked.get(key) ?? 0, totals: [] };
+        results.set(key, group);
+      }
+      continue;
+    }
     let byParent = edges.get(edge);
     if (!byParent) {
       byParent = new Map();

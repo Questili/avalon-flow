@@ -1397,8 +1397,7 @@ export function KinPendingBubble(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one repaint when a wait turns into "Not sent yet"
   useEffect(() => {
     if (turnsIn === null) return;
-    const timer = setTimeout(() => setNow(Date.now()), turnsIn);
-    return () => clearTimeout(timer);
+    return scheduleKinBounded({ delayMs: turnsIn, maxRuns: 1 }, () => setNow(Date.now()));
   }, [turnsIn]);
   const attachments = entry.attachments ?? [];
   const refs = entry.refs ?? [];

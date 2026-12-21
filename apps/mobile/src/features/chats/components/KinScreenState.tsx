@@ -16,16 +16,13 @@ import { useEffect, useState, type ReactNode } from "react";
 import { AccessibilityInfo, Pressable, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
-import { AppBar } from "../../../components/ui/AppBar";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { Notice } from "../../../components/ui/Notice";
-import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { connectionTone } from "../../connection/connectionTone";
-import { KinScrollView } from "./KinScrollView";
 import { useKinTimeStacks } from "./kinTextGrows";
 import { environmentPresentations } from "../../../state/presentation";
 import {
@@ -73,30 +70,6 @@ export function kinDeadEnd(tag: keyof typeof KIN_DEAD_END, m: M) {
 }
 
 export type KinReadyState = Extract<KinInboxScreenState, { readonly _tag: "ready" }>;
-
-/** A Kin page: its bar, then the inbox's state, with `children` drawing the ready inbox. */
-export function KinInboxPage(props: {
-  readonly title: string;
-  readonly state: KinInboxScreenState;
-  readonly onRetry: () => void;
-  readonly children: (ready: KinReadyState) => ReactNode;
-}) {
-  const navigation = useNavigation();
-  return (
-    <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar title={props.title} onBack={() => navigation.goBack()} />
-      <ScreenContent surface="screen">
-        <KinScrollView
-          className="flex-1"
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={{ padding: 16, gap: 12 }}
-        >
-          <KinScreenState {...props} />
-        </KinScrollView>
-      </ScreenContent>
-    </View>
-  );
-}
 
 /** The spec's state table for one Kin screen. `loading` replaces the default spinner. */
 export function KinScreenState(props: {

@@ -1,19 +1,6 @@
-import type { KinConnectionPreset } from "@t3tools/contracts";
+import type { KinConnectionBrand } from "@t3tools/client-runtime/kin/kinConnectionBrand";
 import Svg, { Path, Rect } from "react-native-svg";
 import { useResolveClassNames } from "uniwind";
-
-export type KinConnectionBrand = "google" | "microsoft" | "github";
-
-const BRAND_BY_PRESET: Partial<Record<KinConnectionPreset, KinConnectionBrand>> = {
-  google: "google",
-  microsoft: "microsoft",
-};
-
-export function kinConnectionBrandKind(
-  preset: KinConnectionPreset | null | undefined,
-): KinConnectionBrand | null {
-  return preset == null ? null : (BRAND_BY_PRESET[preset] ?? null);
-}
 
 /** Crisp brand SVGs for third-party connection rows on mobile. */
 export function KinConnectionIcon(props: {

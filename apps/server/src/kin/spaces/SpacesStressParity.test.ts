@@ -318,6 +318,33 @@ describe("Declarative Spaces across six audiences", () => {
             price: { minor: 100, currency: i % 2 ? "USD" : "EUR" },
           },
         });
+        yield* Effect.flip(Spaces.childMutate([owner], makeLine(0)));
+        assert.deepStrictEqual((yield* Spaces.childRows([owner], target)).can, {
+          add: false,
+          edit: false,
+          remove: false,
+        });
+        const included = yield* Spaces.shape(caller("kin.spaces.shape"), {
+          orgId,
+          space,
+          team: true,
+          rev: 1,
+          ops: [
+            {
+              op: "add",
+              into: "home",
+              part: {
+                type: "list",
+                id: "line-items",
+                title: "Line items",
+                layout: "table",
+                columns: ["title"],
+                source: { list: `list:${lines.list}` },
+              },
+            },
+          ],
+        });
+        assert.isTrue(included.ok, JSON.stringify(included));
         const [first, retry] = yield* Effect.all(
           [Spaces.childMutate([owner], makeLine(0)), Spaces.childMutate([owner], makeLine(0))],
           { concurrency: 2 },
@@ -494,13 +521,20 @@ describe("Declarative Spaces across six audiences", () => {
           results.filter((r) => r._tag === "Success" && r.success._tag === "done"),
           1,
         );
-        assert.lengthOf(
-          results.filter(
-            (r) => r._tag === "Failure" && isError(r.failure) && r.failure.reason === "conflict",
+        assert.isTrue(
+          results.every((r) =>
+            r._tag === "Success"
+              ? r.success._tag === "done" ||
+                (r.success._tag === "settled" && r.success.status === "ok")
+              : isError(r.failure) && r.failure.reason === "conflict",
           ),
-          1,
         );
-        yield* Effect.flip(Spaces.confirmAction(who("lead"), held));
+        assert.deepStrictEqual(yield* Spaces.confirmAction(who("lead"), held), {
+          _tag: "settled",
+          opId: held.opId,
+          status: "ok",
+          error: null,
+        });
         assert.deepStrictEqual(
           yield* sql`SELECT number,seq FROM kin_issued_numbers WHERE org_id=${orgId}`,
           [{ number: "PO/001", seq: 1 }],
@@ -569,10 +603,10 @@ describe("Declarative Spaces across six audiences", () => {
         assert.strictEqual(privateHeld._tag, "held");
         if (privateHeld._tag === "held") {
           assert.deepStrictEqual(privateHeld.effects, [
-            { label: "Number", detail: "Issues the next PO number" },
+            { label: "Number", detail: "Next available: PO/002" },
             {
               label: "Creates",
-              detail: `Receive PO/…: Private order (${privateOrder.key}) in Work`,
+              detail: `Receive PO/002: Private order (${privateOrder.key}) in Work`,
             },
           ]);
           yield* Spaces.confirmAction([owner], {
@@ -764,7 +798,10 @@ describe("Declarative Spaces across six audiences", () => {
         yield* Effect.flip(Spaces.proposeAction(who("lead"), input));
         const held = yield* propose("owner", input);
         yield* Spaces.confirmAction([owner], held);
-        yield* Effect.flip(Spaces.confirmAction([owner], held));
+        assert.include(yield* Spaces.confirmAction([owner], held), {
+          _tag: "settled",
+          status: "ok",
+        });
         const opened = (yield* read("owner", source, row.key)).opened![0]!;
         assert.strictEqual(opened.row.values.number, "DS/0000" + i);
         assert.isUndefined(opened.actions);

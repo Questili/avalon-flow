@@ -15,7 +15,6 @@ const READS = [
   "kin.work.subscribe",
   "kin.pulse.read",
   "kin.pulse.subscribe",
-  "kin.open.read",
   "kin.people.list",
   "kin.access.me",
   "kin.money.subscribe",

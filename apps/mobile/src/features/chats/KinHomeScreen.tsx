@@ -53,7 +53,6 @@ import {
 } from "./kinHomeTabs";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { getMobileUniwindThemeName } from "../../lib/mobileThemeRuntime";
-import { KinListTab } from "./KinListScreen";
 import { KinSpaceTab } from "./KinSpacesScreen";
 import { KinDock, kinDockClearance, type KinDockProps } from "./components/KinDock";
 import { KinBrandMark } from "./components/KinBrandMark";
@@ -279,9 +278,6 @@ function KinHomeTabs(props: {
       accessEnded: ended !== null,
       work: workTarget !== null,
     });
-    if (body._tag === "list" && workTarget !== null) {
-      return <KinListTab {...workTarget} list={body.list} />;
-    }
     if (body._tag === "space" && workTarget !== null) {
       return (
         <KinSpaceTab

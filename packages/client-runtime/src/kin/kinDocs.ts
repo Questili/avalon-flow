@@ -62,7 +62,6 @@ import { kinWorkReadState, type KinWorkReadState } from "./kinWorkForms.ts";
 import { kinCount } from "./kinCount.ts";
 import { kinDaysBetween } from "./kinDays.ts";
 import { formatKinTime } from "./kinScreenState.ts";
-import { kinIsMine, type KinMineCount, type KinMineHeld } from "./kinWorkClients.ts";
 import { kinSectionNamed, kinSectionOn } from "./kinShell.ts";
 import type { KinShell } from "@t3tools/contracts";
 
@@ -414,46 +413,6 @@ export const kinDocDeletedLine = (
 export const kinDocKindOf = (row: Pick<KinDocListRow, "kind">): KinDocKind => row.kind ?? "other";
 export const kinDocUnfiled = (row: Pick<KinDocListRow, "party" | "project" | "company">) =>
   row.party === undefined && row.project === undefined && row.company !== true;
-
-/**
- * The viewer's clients and projects for `kinIsMine`: the clients they look after among those read,
- * and the projects they lead or are on.
- */
-export function kinDocsMineHeld(
-  me: KinPersonId | null,
-  clients: ReadonlyArray<{ readonly key: string; readonly owner: KinWorkPrincipal }>,
-  projects: ReadonlyArray<{ readonly key: string }>,
-): KinMineHeld {
-  return {
-    me,
-    clients: new Set(
-      clients
-        .filter((one) => one.owner._tag === "person" && one.owner.personId === me)
-        .map((one) => one.key),
-    ),
-    projects: new Set(projects.map((one) => one.key)),
-  };
-}
-
-/**
- * Docs' Mine among the rows the list holds, and both sides' counts: exact once it holds every doc
- * the host has, "at least" before. Everyone is the same rows, so Mine never shows more.
- */
-export function kinDocsMine<Row extends Parameters<typeof kinIsMine>[0]>(
-  rows: ReadonlyArray<Row>,
-  held: KinMineHeld,
-  complete: boolean,
-): {
-  readonly mine: ReadonlyArray<Row>;
-  readonly counts: { readonly mine: KinMineCount; readonly everyone: KinMineCount };
-} {
-  const mine = rows.filter((row) => kinIsMine(row, held));
-  const atLeast = complete ? {} : { atLeast: true };
-  return {
-    mine,
-    counts: { mine: { n: mine.length, ...atLeast }, everyone: { n: rows.length, ...atLeast } },
-  };
-}
 
 // What we sell
 

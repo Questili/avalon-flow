@@ -21,7 +21,6 @@ import {
   kinWorkTitleCount,
   kinWorkTitleTooLong,
   kinWorkHostClients,
-  kinWorkPrincipalKey,
   type KinWorkAssignee,
   type KinWorkDraft,
 } from "@t3tools/client-runtime/kin/kinWork";
@@ -30,7 +29,11 @@ import {
   kinPeoplePicker,
   kinPeoplePickerLikely,
 } from "@t3tools/client-runtime/kin/kinWorkList";
-import { KIN_TASK_WITH, kinTaskWithout } from "@t3tools/client-runtime/kin/kinTaskRecord";
+import { KIN_TASK_WITH } from "@t3tools/client-runtime/kin/kinTaskRecord";
+import {
+  kinWorkDraftAssigned,
+  kinWorkToggleAssignee,
+} from "@t3tools/client-runtime/kin/kinWorkDraft";
 import {
   KIN_CLIENTS,
   KIN_SHORT_FORMS,
@@ -41,7 +44,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinWorkClients";
 import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
-import { EnvironmentId, KIN_WORK_ALSO_ON_MAX, KinOrgId } from "@t3tools/contracts";
+import { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { type ComponentRef, useRef, useState } from "react";
@@ -191,15 +194,9 @@ function KinWorkNewForm(props: KinWorkTarget & { readonly start: KinWorkDraft })
     current: null,
   });
   const everyone = [...assignees.people, ...assignees.leads];
-  const ownerKey =
-    draft.owner === null ? (assignees.people[0]?.key ?? null) : kinWorkPrincipalKey(draft.owner);
-  const alsoOn = draft.alsoOn ?? [];
-  const selectedKeys = [
-    ...(ownerKey === null ? [] : [ownerKey]),
-    ...alsoOn.map(kinWorkPrincipalKey).filter((key) => key !== ownerKey),
-  ];
+  const selfKey = assignees.people[0]?.key ?? null;
+  const { keys: selectedKeys, full: assigneesFull } = kinWorkDraftAssigned(draft, selfKey);
   const selectedSet = new Set(selectedKeys);
-  const assigneesFull = alsoOn.length >= KIN_WORK_ALSO_ON_MAX;
   const checked = kinWorkDraftCheck(draft);
   const hint = kinWorkDraftHint(draft, names);
   // Five likely people, plus anyone picked outside them; the rest behind "Someone else…".
@@ -213,36 +210,8 @@ function KinWorkNewForm(props: KinWorkTarget & { readonly start: KinWorkDraft })
     .map((key) => everyone.find((to) => to.key === key))
     .filter((to): to is KinWorkAssignee => to !== undefined);
   const chips = [...likely, ...extraPicked];
-  const toggleAssignee = (to: KinWorkAssignee) => {
-    setDraft((held) => {
-      const heldOwnerKey =
-        held.owner === null ? (assignees.people[0]?.key ?? null) : kinWorkPrincipalKey(held.owner);
-      const heldAlsoOn = held.alsoOn ?? [];
-      if (to.key === heldOwnerKey) {
-        if (heldAlsoOn.length === 0) return held;
-        const [nextOwner, ...rest] = heldAlsoOn;
-        if (nextOwner === undefined) return held;
-        const nextIsMe =
-          names.me !== null && nextOwner._tag === "person" && nextOwner.personId === names.me;
-        return {
-          ...held,
-          owner: nextIsMe ? null : nextOwner,
-          alsoOn: rest,
-        };
-      }
-      if (heldAlsoOn.some((who) => kinWorkPrincipalKey(who) === to.key)) {
-        return {
-          ...held,
-          alsoOn: kinTaskWithout({ alsoOn: heldAlsoOn }, to.principal),
-        };
-      }
-      if (heldAlsoOn.length >= KIN_WORK_ALSO_ON_MAX) return held;
-      return {
-        ...held,
-        alsoOn: [...heldAlsoOn, to.principal],
-      };
-    });
-  };
+  const toggleAssignee = (to: KinWorkAssignee) =>
+    setDraft((held) => kinWorkToggleAssignee(held, to, selfKey));
 
   const fold = kinShortFormFold("task", {
     absent: [

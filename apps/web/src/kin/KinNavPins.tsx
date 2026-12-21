@@ -38,19 +38,10 @@ import {
 } from "../components/ui/menu";
 import { toastManager } from "../components/ui/toast";
 import { useKinSetBar } from "./kinNavSpaces";
-import { useKinNavLists } from "./useKinNavLists";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import type { KinScreenTarget as KinWorkTarget } from "@t3tools/client-runtime/kin/kinScreenReads";
 
-type BarInput = Omit<Parameters<typeof kinBarLayout>[0], "lists">;
-
-export function useKinNavLayout(target: KinWorkTarget, input: BarInput) {
-  useKinNavLists(target, false);
-  return {
-    ...kinBarLayout(input),
-    listsState: "ready" as const,
-  };
-}
+type BarInput = Parameters<typeof kinBarLayout>[0];
 
 /**
  * The person's bar as the phone's dock shows it (`kinBarLayout`), so a pin made on one device is
@@ -59,14 +50,13 @@ export function useKinNavLayout(target: KinWorkTarget, input: BarInput) {
 export function useKinNavPins(target: KinWorkTarget, input: BarInput) {
   const gt = useGT();
   const m = useMessages();
-  const layout = useKinNavLayout(target, input);
+  const layout = kinBarLayout(input);
   const pinned = kinBarMiddleTabs(layout.tabs);
   const { allowed, save } = useKinSetBar(target);
   const owner = useKinOwnerLevel(target.environmentId);
   const [busy, setBusy] = useState(false);
   const { bar } = input;
-  // A pinned list counts toward the three, so editing waits until the lists are read.
-  const known = bar !== undefined && layout.listsState === "ready";
+  const known = bar !== undefined;
   const send = async (change: Omit<KinSpaceSetBarInput, "orgId">) => {
     if (busy) return false;
     setBusy(true);

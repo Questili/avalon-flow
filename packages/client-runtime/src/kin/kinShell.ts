@@ -1,4 +1,4 @@
-import { kinPlaceInDock, type KinShell } from "@t3tools/contracts";
+import type { KinShell } from "@t3tools/contracts";
 import { mSource, msg, type M } from "gt-i18n";
 
 /** The company's built-in sections, in the host's fixed order. */
@@ -258,28 +258,6 @@ export function kinSectionListed(shell: KinShell | null | undefined, list: strin
 
 /** A legacy list section's id, kept for dock tab union compatibility in `kinJoin.ts`. */
 export type KinListSectionId = `list:${string}`;
-
-/** Kin's own places an owner can take out of the phone's dock; Chats and Tasks never leave. */
-export type KinDockPlace = "money" | "clients" | "files";
-const KIN_DOCK_PLACE_IDS: ReadonlySet<string> = new Set<KinDockPlace>([
-  "money",
-  "clients",
-  "files",
-]);
-
-/**
- * This person's places that the company took out of the dock: still theirs, opened from a row on
- * Chats. Only places in `tabs`, so a place they don't reach gets no row.
- */
-export function kinPlacesOutOfDock(
-  tabs: ReadonlyArray<string>,
-  shell: KinShell | null | undefined,
-): ReadonlyArray<KinDockPlace> {
-  return tabs.filter(
-    (tab): tab is KinDockPlace =>
-      KIN_DOCK_PLACE_IDS.has(tab) && !kinPlaceInDock(shell, tab as KinDockPlace),
-  );
-}
 
 /**
  * A change to one section from Settings: its switch, or its name (blank for Kin's own).

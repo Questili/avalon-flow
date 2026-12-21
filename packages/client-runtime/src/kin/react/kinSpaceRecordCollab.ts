@@ -28,13 +28,13 @@ export function useKinSpaceRecordCollab<R, E>(
   const sending = useRef(false);
   const online = () => app.kinHostConnected(environmentId);
 
-  async function run(kind: "discuss" | "steps", work: () => Promise<void>) {
+  async function run<A>(kind: "discuss" | "steps", work: () => Promise<A>) {
     if (sending.current) return;
     sending.current = true;
     setBusy(kind);
     setProblem(null);
     try {
-      await work();
+      return await work();
     } finally {
       sending.current = false;
       setBusy(null);
@@ -69,6 +69,7 @@ export function useKinSpaceRecordCollab<R, E>(
           }),
       });
       if (!result.ok) setProblem(result.changed ? m(KIN_SPACE_COPY.stepFailed) : result.problem);
+      return result.ok;
     });
 
   return {
@@ -90,14 +91,13 @@ export function useKinSpaceRecordCollab<R, E>(
         });
         if (!result.ok) setProblem(result.problem);
       }),
-    /** Null when added; otherwise why the step can't be added as typed. */
-    addStep: (title: string) => {
+    /** Null only for a saved step; failed sends report through problem. */
+    addStep: async (title: string) => {
       const typed = title.trim();
-      if (!typed) return null;
+      if (!typed || !canUpdate || !record.canEdit) return;
       const refused = kinWorkStepProblem(typed, steps.length);
       if (refused !== null) return refused;
-      void sendSteps([...steps, { title: typed, done: false }]);
-      return null;
+      if (await sendSteps([...steps, { title: typed, done: false }])) return null;
     },
     removeStep: (index: number) =>
       canUpdate ? sendSteps(steps.filter((_, at) => at !== index)) : Promise.resolve(),

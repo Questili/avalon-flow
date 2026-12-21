@@ -1,4 +1,4 @@
-// Mail intake, the nightly dream and memory checked with TLA-ts: `npx tla@0.0.21 mail-memory-dream.tla.ts`.
+// Mail intake, the nightly dream and memory checked with TLA-ts: `npx --package tla-ts@0.0.21 tla mail-memory-dream.tla.ts`.
 // Four independent scenarios, chosen at the start so their states add instead of multiplying.
 // Paths are under apps/server/src/kin/.
 

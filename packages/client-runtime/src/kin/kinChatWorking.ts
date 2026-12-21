@@ -163,40 +163,6 @@ function newestUpdate(messages: ReadonlyArray<KinMessage>, wakeupId: KinWakeupId
   return update === undefined ? null : kinPlainText(update.body) || null;
 }
 
-/**
- * What the pill counts: work other than the chat's own agents' turns, which the line at the end of
- * the messages already shows.
- */
-const kinWorkingPillItems = (items: ReadonlyArray<KinWorkingItem>) =>
-  items.filter((item) => item.kind !== "agent");
-
-/** The pill's words; null when nothing but the chat's own turn is working. No provider or model. */
-export function kinWorkingPillLabel(items: ReadonlyArray<KinWorkingItem>): string | null {
-  const counted = kinWorkingPillItems(items);
-  if (counted.length === 0) return null;
-  const named = counted.find((item) => item.kind === "handoff");
-  if (named === undefined)
-    return counted.length === 1 ? "Waiting on a worker" : `Waiting on ${counted.length} workers`;
-  if (counted.length > 1) return `${named.name} and ${counted.length - 1} more are working`;
-  return named.held ? `Waiting on ${named.name}` : `${named.name} is working on this`;
-}
-
-/** Whether this person may stop the item: the host lets them interrupt, and it has a wake-up. */
-const kinWorkingStoppable = (item: KinWorkingItem, canInterrupt: boolean) =>
-  canInterrupt && item.wakeupId !== null;
-
-/** The pill offers Stop only when the one thing it counts can be stopped. */
-export function kinWorkingPillStop(
-  items: ReadonlyArray<KinWorkingItem>,
-  canInterrupt: boolean,
-): KinWorkingItem | null {
-  const counted = kinWorkingPillItems(items);
-  const [only] = counted;
-  return counted.length === 1 && only !== undefined && kinWorkingStoppable(only, canInterrupt)
-    ? only
-    : null;
-}
-
 /** Changes when a hand-off may have started or ended, so the screen reads `kin.chat.working` again. */
 export function kinWorkingRereadKey(input: {
   readonly presence: ReadonlyArray<KinPresence>;

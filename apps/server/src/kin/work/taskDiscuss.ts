@@ -1181,9 +1181,8 @@ export const pruneTaskChatsForLostAccess = Effect.fn("KinTaskDiscuss.pruneLostAc
       );
     }
   },
-  Effect.catchCause((cause) =>
-    Effect.logWarning("Kin couldn't prune task chats after access change", cause),
-  ),
+  (effect) => Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(effect)),
+  workFailure,
 );
 
 /**

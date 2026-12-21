@@ -549,33 +549,6 @@ export const KIN_MINE = {
   everyone: "Everyone",
 } as const;
 
-/** The clients and projects the viewer looks after or is on, by key, for what sits on them. */
-export interface KinMineHeld {
-  readonly me: KinPersonId | null;
-  readonly clients: ReadonlySet<string>;
-  readonly projects: ReadonlySet<string>;
-}
-
-/**
- * The one rule for Clients, Deals and Docs: mine is what I look after or keep, or what sits on a
- * client or project of mine. The host applies its first part to clients and deals (`owner`).
- */
-export function kinIsMine(
-  row: {
-    readonly owner: KinWorkPrincipal;
-    readonly party?: { readonly key: string } | null | undefined;
-    readonly project?: { readonly key: string } | null | undefined;
-  },
-  held: KinMineHeld,
-): boolean {
-  if (held.me === null) return false;
-  if (row.owner._tag === "person" && row.owner.personId === held.me) return true;
-  return (
-    (row.party != null && held.clients.has(row.party.key)) ||
-    (row.project != null && held.projects.has(row.project.key))
-  );
-}
-
 /** Who a list's Mine asks the host for; null until the host has said who the viewer is. */
 export const kinMineOwner = (me: KinPersonId | null): KinWorkPrincipal | null =>
   me === null ? null : { _tag: "person", personId: me };

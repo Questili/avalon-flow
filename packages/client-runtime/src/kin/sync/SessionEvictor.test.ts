@@ -1,7 +1,6 @@
-import { KinChatId, KinOrgId, KinPersonId } from "@t3tools/contracts";
+import { KinOrgId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createOptimisticOutbox } from "./OptimisticOutbox.ts";
 import { createScopedSyncStore } from "./ScopedSyncStore.ts";
 import {
   createSessionEvictor,
@@ -184,28 +183,20 @@ describe("createSessionEvictor", () => {
     expect(ran).toBe(false);
   });
 
-  it("clears the store and keeps a lapsed session's unsent messages", async () => {
+  it("clears the store and hands every adapter the session's own reason", async () => {
     const store = createScopedSyncStore<string>();
-    const outbox = createOptimisticOutbox<string>();
     const ns = { orgId, sessionId: "session-1" };
     store.applyLiveSnapshot(ns, { scopeId: "chat", cursor: 1, entities: { m: { a: "Hi" } } });
-    outbox.enqueue({
-      clientRequestId: "c1",
-      orgId,
-      chatId: KinChatId.make("invented-chat"),
-      authorPersonId: KinPersonId.make("invented-ana"),
-      payload: "Unsent",
-    });
+    const reasons: Array<string> = [];
     const evictor = createSessionEvictor({ timer: manualTimer().timer });
     evictor.register({ name: "memory", evict: (t) => store.evict(t) });
-    evictor.register({ name: "outbox", evict: (t) => outbox.endSession(t.orgId, t.reason) });
+    evictor.register({ name: "outbox", evict: (t) => void reasons.push(t.reason) });
 
     const result = await evictor.evict({ ...target, reason: "session_lapsed" });
     expect(result.ok).toBe(true);
     expect(store.getState().namespaces).toEqual({});
-    expect(outbox.items().map((item) => item.state)).toEqual(["paused_auth"]);
 
     await evictor.evict({ ...target, reason: "removed" });
-    expect(outbox.items()).toEqual([]);
+    expect(reasons).toEqual(["session_lapsed", "removed"]);
   });
 });

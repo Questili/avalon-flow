@@ -48,6 +48,7 @@ import {
   kinToolMark,
   KIN_CONNECTIONS_COPY,
 } from "./kinConnections.ts";
+import { kinConnectionBrandKind } from "./kinConnectionBrand.ts";
 
 const orgId = KinOrgId.make("org");
 const connectionId = KinConnectionId.make("conn_1");
@@ -800,5 +801,15 @@ describe("a company mailbox whose sign-in stopped", () => {
       "2 company mail accounts need signing in again",
     );
     expect(KIN_ACCOUNT_PAGE.stoppedTitle).toBe("Needs sign-in");
+  });
+});
+
+describe("kinConnectionBrandKind", () => {
+  it("draws Google, Microsoft and GitHub by their own mark, and the generic icon for the rest", () => {
+    expect(kinConnectionBrandKind("google")).toBe("google");
+    expect(kinConnectionBrandKind("microsoft")).toBe("microsoft");
+    expect(kinConnectionBrandKind("github")).toBe("github");
+    expect(kinConnectionBrandKind("sentry")).toBeNull();
+    expect(kinConnectionBrandKind(null)).toBeNull();
   });
 });

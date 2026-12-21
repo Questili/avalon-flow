@@ -21,7 +21,11 @@ import * as Handovers from "../people/KinHandovers.ts";
 import { KinShell } from "../shell/KinShell.ts";
 import { defineList, updateList } from "../work/ownerMoney.ts";
 import * as Work from "../work/ownerWork.ts";
-import { discuss, pruneRecordDiscussAccess } from "../work/taskDiscuss.ts";
+import {
+  discuss,
+  pruneRecordDiscussAccess,
+  pruneTaskChatsForLostAccess,
+} from "../work/taskDiscuss.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 
 const at = "2026-12-01T12:00:00.000Z";
@@ -379,6 +383,51 @@ it.effect.each([
           assert.strictEqual(reopened.chat.chatId, chatId);
           assert.isEmpty((yield* chats.history(member, read)).messages);
         }
+      }),
+    ),
+);
+
+it.effect(
+  "a failed second task-chat departure rolls back both membership and the access change",
+  () =>
+    run(({ sql, orgId, owner, member }) =>
+      Effect.gen(function* () {
+        const { personId } = member;
+        for (const id of ["first", "second"]) {
+          const task = yield* Work.create([owner], {
+            orgId,
+            title: "Assigned " + id,
+            clientRequestId: id,
+            owner: { _tag: "person", personId },
+          });
+          const group = yield* discuss([owner], { orgId, key: task.key });
+          assert.strictEqual(group._tag, "chat");
+        }
+        const active = sql<{
+          n: number;
+        }>`SELECT COUNT(*) AS n FROM kin_chat_members m JOIN kin_chats c
+      ON c.org_id=m.org_id AND c.chat_id=m.chat_id WHERE c.task_record_id IS NOT NULL
+      AND m.org_id=${orgId} AND m.person_id=${personId} AND m.left_at IS NULL`;
+        assert.strictEqual((yield* active)[0]?.n, 2);
+        yield* sql`CREATE TEMP TRIGGER fail_second_leave BEFORE UPDATE OF left_at ON kin_chat_members
+      WHEN NEW.left_at IS NOT NULL AND EXISTS (SELECT 1 FROM kin_chat_members m
+        WHERE m.org_id=NEW.org_id AND m.person_id=NEW.person_id AND m.left_at IS NOT NULL)
+      BEGIN SELECT RAISE(ABORT, 'second leave'); END`;
+        const remove = sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`UPDATE kin_people SET removed_at=${at} WHERE org_id=${orgId} AND person_id=${personId}`;
+            yield* pruneTaskChatsForLostAccess(orgId, [personId]);
+          }),
+        );
+        assert.include(yield* Effect.flip(remove), { reason: "unavailable" });
+        assert.strictEqual((yield* active)[0]?.n, 2);
+        assert.deepStrictEqual(
+          yield* sql`SELECT removed_at FROM kin_people WHERE org_id=${orgId} AND person_id=${personId}`,
+          [{ removed_at: null }],
+        );
+        yield* sql`DROP TRIGGER fail_second_leave`;
+        yield* remove;
+        assert.strictEqual((yield* active)[0]?.n, 0);
       }),
     ),
 );

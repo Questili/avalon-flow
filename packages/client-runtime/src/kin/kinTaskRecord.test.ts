@@ -936,29 +936,18 @@ describe("a long task folds", () => {
     expect(kinTaskOlder({ olderComments: false }, null)).toBe(0);
   });
 
-  it("reads one page back of notes and changes, and a newer sheet keeps every note shown", () => {
+  it("reads one page back of changes, and a newer sheet keeps the pages read", () => {
     const seqs = (rows: ReadonlyArray<{ readonly seq: number }>) => rows.map((row) => row.seq);
-    const sheet = { comments: [comment({ seq: 5 }), comment({ seq: 6 })], olderComments: true };
-    const first = kinTaskEarlier({ ...sheet, changes: [change({ seq: 9 })] }, null);
-    expect(first.read(first.comments)).toEqual({ beforeSeq: 5, changesBeforeSeq: 9 });
-    const page = { comments: [comment({ seq: 3 }), comment({ seq: 4 })], older: true };
-    const earlier = first.next(first.comments, {
-      ...page,
-      olderCount: 2,
-      changes: [change({ seq: 8 })],
-      olderChanges: 1,
-    });
-    const newer = kinTaskEarlier(
-      { comments: [comment({ seq: 6 }), comment({ seq: 7 })], changes: [change({ seq: 9 })] },
-      earlier,
-    );
-    expect(seqs(newer.comments)).toEqual([3, 4, 5, 6, 7]);
-    expect(seqs(newer.changes)).toEqual([9, 8]);
-    expect(newer.older).toBe(3);
-    expect(newer.read(newer.comments)).toEqual({ beforeSeq: 3, changesBeforeSeq: 8 });
-    // With no notes left, the next read asks for changes only.
-    const done = kinTaskEarlier({ ...sheet, changes: [] }, { ...earlier, more: false });
-    expect(done.read(done.comments).beforeSeq).toBe(0);
+    const first = kinTaskEarlier({ changes: [change({ seq: 9 })], olderChanges: 2 }, null);
+    expect(first.older).toBe(2);
+    expect(first.read()).toEqual({ changesBeforeSeq: 9 });
+    const earlier = first.next({ changes: [change({ seq: 8 })], olderChanges: 1 });
+    const newer = kinTaskEarlier({ changes: [change({ seq: 10 }), change({ seq: 9 })] }, earlier);
+    expect(seqs(newer.changes)).toEqual([10, 9, 8]);
+    expect(newer.older).toBe(1);
+    expect(newer.read()).toEqual({ changesBeforeSeq: 8 });
+    // With no changes held, the read asks from the start.
+    expect(kinTaskEarlier({ changes: [] }, null).read()).toEqual({});
   });
 });
 

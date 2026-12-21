@@ -8,13 +8,6 @@ import { VerifyError } from "./rpc.ts";
 
 export const ROOT = NodePath.resolve(import.meta.dirname, "..", "..");
 const VERIFY_SERVER_ENTRY = "scripts/kin-verify-server.ts";
-export function isVerifyServerEntry(entry: string | undefined) {
-  if (!entry) return false;
-  const root = process.env.KIN_SIM_APP_ROOT ?? ROOT;
-  return [VERIFY_SERVER_ENTRY, "src/bin.ts"].some(
-    (file) => NodePath.resolve(entry) === NodePath.join(root, "apps/server", file),
-  );
-}
 
 export const ORG = "kin-default";
 export const OWNER_PERSON = "kin-default-owner";

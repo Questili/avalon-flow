@@ -27,7 +27,8 @@ import { KinScrollView } from "../components/KinScrollView";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
-import { KinConnectionIcon, kinConnectionBrandKind } from "./KinConnectionIcon";
+import { kinConnectionBrandKind } from "@t3tools/client-runtime/kin/kinConnectionBrand";
+import { KinConnectionIcon } from "./KinConnectionIcon";
 import { kinSignInInApp, kinSignInReturn } from "./kinConnectionSignIn";
 import { KinOwnConnectionsSection } from "./KinOwnConnections";
 import {

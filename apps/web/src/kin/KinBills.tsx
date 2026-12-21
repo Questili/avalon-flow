@@ -4,17 +4,11 @@ import {
   kinBillBatchSentence,
   kinBillExpenseStart,
   kinBillFixStart,
-  kinBillIsPdf,
   kinBillName,
   kinBillReviewCounts,
   kinBillRowViews,
-  kinBillsButton,
   kinBillsCanKeepAll,
-  kinBillsEntry,
-  kinBillsOutcome,
   kinBillsUnreadAgain,
-  kinBillUploadBatch,
-  kinBillUploadText,
   type KinBillAction,
   type KinBillRowView,
   type KinBillTone,
@@ -25,357 +19,36 @@ import { kinExpenseChoices } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import { kinWorkRefused } from "@t3tools/client-runtime/kin/kinWork";
 import {
   KIN_DEFAULT_HOME_CURRENCY,
-  type EnvironmentId,
-  type KinAttachment,
   type KinBillRow,
   type KinFileRef,
   type KinRecordKey,
 } from "@t3tools/contracts";
-import { ChevronRightIcon, FileIcon, UploadIcon, XIcon } from "lucide-react";
-import { memo, useRef, useState } from "react";
+import { ChevronRightIcon, FileIcon } from "lucide-react";
+import { memo, useState } from "react";
 
 import { useAssetUrls } from "../assets/assetUrls";
 import {
   ExpandedImageDialogHost,
   openExpandedImagePreview,
 } from "../components/chat/ExpandedImageDialog";
-import { normalizeComposerImageFileMimeType } from "../components/chat/composerAttachmentFiles";
-import type { ComposerFileAttachment, ComposerImageAttachment } from "../composerDraftStore";
 import { AttachmentImage } from "../components/media/AttachmentImage";
-import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { toastManager } from "../components/ui/toast";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../components/ui/dialog";
-import {
-  awaitAttachmentUploads,
-  getUploadedAttachments,
-  readAttachmentUpload,
-  releaseAttachmentUpload,
-  startAttachmentUpload,
-} from "../lib/attachmentUploadQueue";
-import { prepareImageForBill } from "./kinBillPhoto";
-import { cn, randomUUID } from "../lib/utils";
+import { cn } from "../lib/utils";
+import { OPENS } from "./KinBillsLink";
 import { KinBillFixDialog, KinNewExpenseDialog } from "./KinMoneyForms";
 import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
 import {
   useKinBillActions,
   useKinBillBatch,
-  useKinBillBatches,
   useKinBillBatchesList,
   useKinBillReader,
-  useKinBillsAdd,
   useKinCanScanBills,
 } from "./useKinBills";
 import { useKinOpenBillsChat } from "./useKinOpenBillsChat";
 import { useNowMinuteMs } from "./useKinClock";
 import { kinListsOf, useKinHomeCurrency, useKinLists } from "./useKinMoney";
 import type { KinWorkTarget } from "./useKinWork";
-
-const OPENS =
-  "rounded-md outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset";
-
-/** One bill's bytes through the composer's upload path; the host claims it on the add. */
-async function uploadBill(
-  environmentId: EnvironmentId,
-  file: File,
-  name: string,
-  held: Set<string>,
-): Promise<KinAttachment> {
-  const id = randomUUID();
-  let draft: ComposerImageAttachment | ComposerFileAttachment;
-  if (kinBillIsPdf({ name, mimeType: file.type })) {
-    draft = {
-      type: "file",
-      id,
-      name,
-      mimeType: "application/pdf",
-      sizeBytes: file.size,
-      file,
-    };
-  } else {
-    const prepared = await prepareImageForBill(normalizeComposerImageFileMimeType(file)).catch(
-      () => null,
-    );
-    if (prepared === null || !prepared.ok)
-      throw new Error(
-        prepared?.ok === false && prepared.reason === "too-large"
-          ? "Too large, even after making it smaller."
-          : "Couldn't read this as a photo.",
-      );
-    draft = {
-      type: "image",
-      id,
-      name,
-      mimeType: prepared.file.type,
-      sizeBytes: prepared.file.size,
-      previewUrl: "",
-      file: prepared.file,
-    };
-  }
-  held.add(id);
-  startAttachmentUpload({ environmentId, image: draft });
-  await awaitAttachmentUploads([id]);
-  const [uploaded] = getUploadedAttachments({ environmentId, images: [draft] }) ?? [];
-  if (uploaded === undefined) {
-    const upload = readAttachmentUpload(id);
-    throw new Error(upload?.status === "failed" ? upload.reason : KIN_BILLS.uploadFailed);
-  }
-  const { mimeType, sizeBytes } = uploaded;
-  return draft.type === "image"
-    ? { type: "image", id: uploaded.id, name, mimeType, sizeBytes }
-    : { type: "file", id: uploaded.id, name, mimeType, sizeBytes };
-}
-
-/**
- * Money's Add › Bills: many photos or PDFs at once, each uploaded, then one add. Once every file
- * went in as a new bill it closes onto that batch's list; else it stays to say what didn't.
- */
-export function KinAddBillsDialog(
-  props: KinWorkTarget & {
-    readonly onReview: (batchId: string) => void;
-    readonly onOpenKey: (key: KinRecordKey) => void;
-    readonly onClose: () => void;
-  },
-) {
-  const { environmentId } = props;
-  const uploads = useRef(new Set<string>());
-  const adding = useKinBillsAdd<File>(props, (file, name) =>
-    uploadBill(environmentId, file, name, uploads.current),
-  );
-  const input = useRef<HTMLInputElement>(null);
-  const [over, setOver] = useState(false);
-  const { state } = adding;
-  const busy = state.phase !== "choosing";
-  const button = kinBillsButton(state);
-  const outcome = kinBillsOutcome(state);
-  const leave = () => {
-    for (const id of uploads.current) releaseAttachmentUpload(id);
-    uploads.current.clear();
-  };
-  const close = () => {
-    if (busy) return;
-    leave();
-    props.onClose();
-  };
-  const review = (batchId: string) => {
-    leave();
-    props.onReview(batchId);
-  };
-  const openExpense = (key: KinRecordKey) => {
-    leave();
-    props.onOpenKey(key);
-  };
-  const choose = (files: FileList | null) => {
-    if (files === null || busy) return;
-    adding.choose(
-      [...files].map((file) => ({
-        id: randomUUID(),
-        name: file.name || "bill",
-        mimeType: file.type,
-        source: file,
-      })),
-    );
-  };
-  const send = async () => {
-    const done = await adding.send();
-    if (done?.close === true && done.review !== null) review(done.review);
-  };
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
-      <DialogPopup className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{KIN_BILLS.title}</DialogTitle>
-          <DialogDescription>{KIN_BILLS.hint}</DialogDescription>
-        </DialogHeader>
-        <DialogPanel>
-          <div className="flex flex-col gap-4">
-            <div
-              data-over={over}
-              className="flex flex-col items-center gap-1 rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm data-[over=true]:bg-accent"
-              onDragOver={(event) => {
-                event.preventDefault();
-                setOver(true);
-              }}
-              onDragLeave={() => setOver(false)}
-              onDrop={(event) => {
-                event.preventDefault();
-                setOver(false);
-                choose(event.dataTransfer.files);
-              }}
-            >
-              <UploadIcon className="size-5" aria-hidden />
-              <p>
-                {KIN_BILLS.drop}{" "}
-                <Button
-                  variant="link"
-                  size="xs"
-                  disabled={busy}
-                  onClick={() => input.current?.click()}
-                >
-                  {KIN_BILLS.choose}
-                </Button>
-              </p>
-              <input
-                ref={input}
-                type="file"
-                multiple
-                accept="image/*,application/pdf,.pdf,.heic,.heif"
-                aria-label={KIN_BILLS.pick}
-                className="hidden"
-                onChange={(event) => {
-                  choose(event.target.files);
-                  event.target.value = "";
-                }}
-              />
-            </div>
-            {state.files.length === 0 ? null : (
-              <ul aria-label={KIN_BILLS.chosen} className="flex flex-col divide-y divide-border">
-                {state.files.map((file) => {
-                  const wrong = file.upload._tag === "failed" || file.upload._tag === "refused";
-                  const removable =
-                    !busy &&
-                    file.upload._tag !== "added" &&
-                    file.upload._tag !== "already" &&
-                    file.upload._tag !== "uploading";
-                  const earlier = kinBillUploadBatch(file.upload);
-                  return (
-                    <li key={file.id} className="flex min-h-9 items-center gap-3 py-1 text-sm">
-                      <span className="min-w-0 flex-1 truncate text-foreground">{file.name}</span>
-                      <span
-                        className={cn(
-                          "text-xs",
-                          wrong
-                            ? "min-w-0 max-w-[60%] text-right text-destructive-foreground"
-                            : "shrink-0 text-muted-foreground",
-                        )}
-                      >
-                        {kinBillUploadText(file.upload)}
-                      </span>
-                      {earlier === null ? null : (
-                        <Button
-                          variant="link"
-                          size="xs"
-                          className="shrink-0"
-                          aria-label={`${KIN_BILLS.review} ${file.name}`}
-                          disabled={busy}
-                          onClick={() => review(earlier)}
-                        >
-                          {KIN_BILLS.review}
-                        </Button>
-                      )}
-                      <span className="size-7 shrink-0">
-                        {removable ? (
-                          <Button
-                            size="icon-xs"
-                            variant="ghost"
-                            aria-label={`${KIN_BILLS.remove} ${file.name}`}
-                            onClick={() => adding.remove(file.id)}
-                          >
-                            <XIcon />
-                          </Button>
-                        ) : null}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {state.problem === null ? null : (
-              <Alert variant="error">
-                <AlertDescription>{state.problem}</AlertDescription>
-              </Alert>
-            )}
-            {outcome === null ||
-            (outcome.lines.length === 0 && outcome.dropped.length === 0) ? null : (
-              <div role="status" className="flex flex-col gap-1 text-sm text-muted-foreground">
-                {outcome.lines.map((line) => (
-                  <p key={line}>{line}</p>
-                ))}
-                {outcome.dropped.map((one) => (
-                  <p key={one.key}>
-                    {one.text}{" "}
-                    <Button
-                      variant="link"
-                      size="xs"
-                      disabled={busy}
-                      onClick={() => openExpense(one.expense)}
-                    >
-                      {KIN_BILLS.open(one.expense)}
-                    </Button>
-                  </p>
-                ))}
-              </div>
-            )}
-          </div>
-        </DialogPanel>
-        <DialogFooter>
-          {outcome?.review == null ? (
-            <Button type="button" variant="outline" disabled={busy} onClick={close}>
-              Cancel
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => review(outcome.review ?? "")}
-            >
-              {KIN_BILLS.review}
-            </Button>
-          )}
-          {outcome !== null && button.count === 0 ? null : (
-            <Button
-              type="button"
-              disabled={button.disabled}
-              aria-busy={busy}
-              onClick={() => void send()}
-            >
-              {button.label}
-            </Button>
-          )}
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
-  );
-}
-
-/** On Expenses, one quiet line to Scanned bills: once there are any, or for who may scan. */
-export function KinBillsAddedLink(
-  props: KinWorkTarget & { readonly onOpen: (batchId: string | null) => void },
-) {
-  const { allowed, state } = useKinBillBatches(props);
-  const canScan = useKinCanScanBills(props);
-  const nowMs = useNowMinuteMs();
-  if (!allowed || state._tag !== "ready") return null;
-  const entry = kinBillsEntry(state.value.batches, new Date(nowMs), canScan);
-  if (entry === null) return null;
-  return (
-    <button
-      type="button"
-      onClick={() => props.onOpen(entry.batchId)}
-      className={cn("flex w-full items-center gap-3 px-2 py-1.5 text-start", OPENS)}
-    >
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-sm text-foreground">{entry.label}</span>
-        <span className="truncate text-xs text-muted-foreground">{entry.detail}</span>
-      </span>
-      <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-    </button>
-  );
-}
 
 /** Under Money: every batch, newest first, or one batch's bills to review. */
 export function KinBillsPage(

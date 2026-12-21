@@ -410,7 +410,6 @@
   "src/kin/questions/openQuestions.test.ts": 77.5,
   "src/kin/questions/rules.test.ts": 0.865,
   "src/kin/readRpcs.test.ts": 11.73,
-  "src/kin/reader/KinFirstReader.test.ts": 4.19,
   "src/kin/refusalTools.test.ts": 8.29,
   "src/kin/refusalWords.test.ts": 0.283,
   "src/kin/reply/KinReplyBridge.test.ts": 59.99,

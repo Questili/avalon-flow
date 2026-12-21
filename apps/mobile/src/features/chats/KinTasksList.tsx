@@ -263,10 +263,10 @@ export function KinTasksList(
           now: Date.now,
           // The first counts are in before the list exists, and say which filters the host has.
           hostFilters,
-          schedule: (run, ms) => {
-            const timer = setTimeout(run, ms);
-            return () => clearTimeout(timer);
-          },
+          schedule: (run, ms) =>
+            scheduleKinBounded({ delayMs: ms, maxRuns: 1 }, () => {
+              run();
+            }),
           rows: () =>
             appAtomRegistry
               .get(kinWorkLiveAtom({ environmentId, orgId }))

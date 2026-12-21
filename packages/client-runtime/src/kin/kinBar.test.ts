@@ -26,7 +26,6 @@ describe("kinBarLayout", () => {
         { id: "tasks", name: "Tasks" },
         { id: "ops", name: "Operations", shared: true },
       ],
-      lists: [{ list: "bookings", name: "Bookings" }],
     });
 
     expect(layout.choices.some((choice) => choice.id.startsWith("list:"))).toBe(false);
@@ -46,7 +45,6 @@ describe("kinBarLayout", () => {
         { id: "clients", name: "Clients" },
         { id: "ops", name: "Operations", shared: true as const },
       ],
-      lists: [],
     };
 
     const reordered = kinBarLayout({

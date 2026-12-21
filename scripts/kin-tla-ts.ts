@@ -20,6 +20,117 @@ const LEGACY_MODELS_DIR = NodePath.join(ROOT, "verification", "kin");
 // The checker every model was confirmed with; a newer one must be re-confirmed before CI uses it.
 const TLA_TS_VERSION = "0.0.21";
 
+const INDEX_ROOTS = ["apps", "packages", "scripts", "verification"] as const;
+const SKIP_DIRS = new Set([
+  "node_modules",
+  "dist",
+  ".git",
+  ".repos",
+  ".turbo",
+  ".expo",
+  "build",
+  "coverage",
+]);
+
+export interface CitationProblem {
+  readonly model: string;
+  readonly filePath: string;
+  readonly citation: string;
+}
+
+interface RepoFileIndex {
+  readonly paths: ReadonlySet<string>;
+  readonly byBasename: ReadonlyMap<string, ReadonlyArray<string>>;
+}
+
+function buildRepoFileIndex(root: string): RepoFileIndex {
+  const paths = new Set<string>();
+  const byBasename = new Map<string, Array<string>>();
+
+  const walk = (absDir: string, relDir: string): void => {
+    let entries: Array<NodeFS.Dirent>;
+    try {
+      entries = NodeFS.readdirSync(absDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (SKIP_DIRS.has(entry.name)) continue;
+        const nextRel = relDir === "" ? entry.name : `${relDir}/${entry.name}`;
+        walk(NodePath.join(absDir, entry.name), nextRel);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const relPath = relDir === "" ? entry.name : `${relDir}/${entry.name}`;
+      paths.add(relPath);
+      const list = byBasename.get(entry.name);
+      if (list === undefined) byBasename.set(entry.name, [relPath]);
+      else list.push(relPath);
+    }
+  };
+
+  for (const top of INDEX_ROOTS) {
+    const abs = NodePath.join(root, top);
+    if (NodeFS.existsSync(abs)) walk(abs, top);
+  }
+  return { paths, byBasename };
+}
+
+/** Extract source path and filename citations from comment lines in a `.tla.ts` spec. */
+export function extractSourceCitations(sourceText: string): Array<string> {
+  const commentLines = sourceText
+    .split(/\r?\n/)
+    .filter((line) => /^\s*(?:\/\/|\/\*|\*)/.test(line))
+    .join("\n");
+  const withoutUrls = commentLines.replace(/https?:\/\/\S+/g, " ");
+  const matches = withoutUrls.matchAll(
+    /\b(?:[A-Za-z0-9_.\-/]+\/)?[A-Za-z0-9_.-]+\.(?:tsx?|mjs|cjs|json)\b/g,
+  );
+  const found = new Set<string>();
+  for (const match of matches) {
+    const ref = match[0];
+    if (
+      ref.endsWith(".tla.ts") ||
+      ref.endsWith(".d.ts") ||
+      ref === "tsconfig.json" ||
+      ref === "package.json"
+    )
+      continue;
+    found.add(ref);
+  }
+  return [...found].toSorted((a, b) => a.localeCompare(b));
+}
+
+/** Verify every cited source path or filename in the given `.tla.ts` specs still exists on disk. */
+export function verifySourceCitations(
+  models: ReadonlyArray<Pick<ModelEntry, "name" | "filePath">>,
+  root: string = ROOT,
+): Array<CitationProblem> {
+  if (models.length === 0) return [];
+  const index = buildRepoFileIndex(root);
+  const allPaths = [...index.paths];
+  const problems: Array<CitationProblem> = [];
+
+  for (const model of models) {
+    const text = NodeFS.readFileSync(model.filePath, "utf8");
+    for (const citation of extractSourceCitations(text)) {
+      if (citation.includes("/")) {
+        const isRepoRooted = INDEX_ROOTS.some((prefix) => citation.startsWith(`${prefix}/`));
+        const exists = isRepoRooted
+          ? index.paths.has(citation) || NodeFS.existsSync(NodePath.join(root, citation))
+          : allPaths.some((p) => p === citation || p.endsWith(`/${citation}`));
+        if (!exists) {
+          problems.push({ model: model.name, filePath: model.filePath, citation });
+        }
+      } else if (!index.byBasename.has(citation)) {
+        problems.push({ model: model.name, filePath: model.filePath, citation });
+      }
+    }
+  }
+  return problems;
+}
+
 interface ModelEntry {
   readonly name: string;
   readonly kind: "ts" | "legacy";
@@ -374,6 +485,23 @@ async function main(): Promise<void> {
     return;
   }
 
+  const tsSelected = selected.filter((entry) => entry.kind === "ts");
+  const citationProblems = verifySourceCitations(tsSelected);
+  if (citationProblems.length > 0) {
+    console.error(
+      `Stale source citation(s) found in ${new Set(citationProblems.map((p) => p.model)).size} TLA-ts model(s):`,
+    );
+    for (const problem of citationProblems) {
+      const rel = NodePath.relative(ROOT, problem.filePath);
+      console.error(`  [DRIFT] ${rel}: cited file does not exist -> ${problem.citation}`);
+    }
+    process.exitCode = 1;
+    return;
+  }
+  if (tsSelected.length > 0) {
+    console.log(`Source citations verified across ${tsSelected.length} TLA-ts model(s).`);
+  }
+
   const tla = resolveTlaCommand();
   console.log(`Running ${selected.length} Avalon Flow TLA-ts model(s) via ${tla.label}...`);
 
@@ -409,4 +537,6 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+if (import.meta.main) {
+  await main();
+}

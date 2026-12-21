@@ -23,9 +23,6 @@ export const TurnEvent = TrimmedNonEmptyString.pipe(
   Schema.annotateEncoded(filled),
   Schema.withDecodingDefaultKey(Effect.succeed(UNFILLED_EVENT)),
 );
-export const TurnEventId = KinEventId.annotate(filled).pipe(
-  Schema.withDecodingDefaultKey(Effect.succeed(UNFILLED_EVENT)),
-);
 
 /** Tools whose event says only which turn asks: an id from no event of this turn is this turn's. */
 export const TURN_ONLY_EVENT_TOOLS: ReadonlySet<string> = new Set(["kin_cancel"]);

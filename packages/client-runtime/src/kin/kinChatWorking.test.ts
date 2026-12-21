@@ -10,12 +10,7 @@ import type {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  kinChatWorkingItems,
-  kinWorkingPillLabel,
-  kinWorkingPillStop,
-  kinWorkingRereadKey,
-} from "./kinChatWorking.ts";
+import { kinChatWorkingItems, kinWorkingRereadKey } from "./kinChatWorking.ts";
 
 const START = Date.parse("2026-11-08T09:00:00.000Z");
 const iso = (ms: number) => new Date(START + ms).toISOString();
@@ -164,55 +159,6 @@ describe("kinChatWorkingItems", () => {
     expect(items({ presence: [presence({ state: "deferred" })] })[0]?.state).toBe(
       "Waiting for budget",
     );
-  });
-});
-
-describe("kinWorkingPillLabel", () => {
-  it("leaves the chat's own turn to the line: one turn alone draws no pill", () => {
-    expect(kinWorkingPillLabel([])).toBeNull();
-    for (const state of ["working", "starting", "paused", "stalled", "deferred"] as const)
-      expect(kinWorkingPillLabel(items({ presence: [presence({ state })] }))).toBeNull();
-  });
-
-  it("names one hand-off, counts workers, and names the first agent of many", () => {
-    expect(kinWorkingPillLabel(items({ handoffs: [handoff()] }))).toBe(
-      "Finance is working on this",
-    );
-    expect(
-      kinWorkingPillLabel(items({ handoffs: [handoff({ state: "queued", wakeupId: null })] })),
-    ).toBe("Waiting on Finance");
-    expect(kinWorkingPillLabel(items({ widgets: [task("a", "working")] }))).toBe(
-      "Waiting on a worker",
-    );
-    expect(
-      kinWorkingPillLabel(items({ widgets: [task("a", "working"), task("b", "working")] })),
-    ).toBe("Waiting on 2 workers");
-    expect(
-      kinWorkingPillLabel(items({ widgets: [task("a", "working")], handoffs: [handoff()] })),
-    ).toBe("Finance and 1 more are working");
-    // The turn and its workers together: the pill counts the workers only; the sheet lists all.
-    const both = items({ presence: [presence()], widgets: [task("a", "working")] });
-    expect(kinWorkingPillLabel(both)).toBe("Waiting on a worker");
-    expect(both.map((item) => item.kind)).toEqual(["agent", "worker"]);
-  });
-});
-
-describe("kinWorkingPillStop", () => {
-  it("offers Stop only for one stoppable item it counts, and only to someone who may interrupt", () => {
-    const one = items({ handoffs: [handoff()] });
-    expect(kinWorkingPillStop(one, true)?.wakeupId).toBe("w2");
-    expect(kinWorkingPillStop(one, false)).toBeNull();
-    expect(kinWorkingPillStop(items({ presence: [presence()] }), true)).toBeNull();
-    expect(
-      kinWorkingPillStop(items({ presence: [presence()], handoffs: [handoff()] }), true)?.wakeupId,
-    ).toBe("w2");
-    expect(kinWorkingPillStop(items({ widgets: [task("a", "working")] }), true)).toBeNull();
-    expect(
-      kinWorkingPillStop(items({ handoffs: [handoff({ state: "queued", wakeupId: null })] }), true),
-    ).toBeNull();
-    expect(
-      kinWorkingPillStop(items({ handoffs: [handoff()], widgets: [task("a", "working")] }), true),
-    ).toBeNull();
   });
 });
 

@@ -303,7 +303,7 @@ describe("the phone's bottom bar", () => {
     for (const scope of ["team", "personal"]) {
       const bar = { ...layout.bar, [scope]: { rev: 2, tabs: ["money", "tasks", "clients"] } };
       const spaces = [{ id: "tasks", name: "Tasks" }];
-      const shown = kinBarLayout({ ...layout, spaces, bar, seesClients: false, lists: [] });
+      const shown = kinBarLayout({ ...layout, spaces, bar, seesClients: false });
       expect(shown.tabs).toEqual(["chats", "tasks", "files"]);
       expect(shown.choices.map(({ id }) => id)).toEqual(["tasks"]);
       expect(
@@ -342,7 +342,6 @@ describe("the phone's bottom bar", () => {
         { id: "my-day", name: "Today" },
       ],
       seesClients: false,
-      lists: [],
       destinations: ["chats", "tasks", "clients", "files"],
     });
     expect(lead.tabs).toEqual(["chats", "files"]);
@@ -359,7 +358,6 @@ describe("the phone's bottom bar", () => {
         { id: "my-day", name: "Today" },
       ],
       seesClients: false,
-      lists: [],
       destinations: ["chats", "tasks", "clients", "files"],
       bar: {
         team: { rev: 2, tabs: ["tasks", "clients", "space:projects"] },
@@ -384,7 +382,6 @@ describe("the phone's bottom bar", () => {
           { id: "projects", name: "Projects" },
         ],
         seesClients: false,
-        lists: [],
         destinations: ["chats", "tasks", "clients", "files"],
         bar: undefined,
       }).tabs,

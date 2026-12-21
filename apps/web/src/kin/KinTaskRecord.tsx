@@ -196,7 +196,7 @@ export function KinTaskActivity(
   const loadOlder = async () => {
     setLoadingOlder(true);
     setProblem(null);
-    const req = pages.read([]);
+    const req = pages.read();
     const outcome = await readOlder({
       environmentId,
       input: {
@@ -210,17 +210,7 @@ export function KinTaskActivity(
       return setProblem(
         kinFailureText(squashAtomCommandFailure(outcome), olderFailed, undefined, m),
       );
-    setEarlier(
-      pages.next([], {
-        comments: [],
-        older: false,
-        olderCount: 0,
-        changes: outcome.value.changes,
-        ...(outcome.value.olderChanges === undefined
-          ? {}
-          : { olderChanges: outcome.value.olderChanges }),
-      }),
-    );
+    setEarlier(pages.next(outcome.value));
   };
   const showEarlier = () => {
     if (fold.earlier?.loads === true) void loadOlder();

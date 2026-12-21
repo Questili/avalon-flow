@@ -5,7 +5,14 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it, afterAll } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
-import { MODEL_COVERS, modelsFor, modelsToReconfirm } from "./kin-model.ts";
+import {
+  checkRulesWith,
+  ciModelJobs,
+  MODEL_COVERS,
+  modelsFor,
+  modelsToReconfirm,
+  resolveRules,
+} from "./kin-model.ts";
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
 import { kinChangedChecks, kinTests, kinTreeTests } from "./check-changed.kin.ts";
 import * as NodeChildProcess from "node:child_process";
@@ -185,6 +192,97 @@ it("checks a Kin model only when its folder or its runner changed", () => {
   assert.deepStrictEqual(modelsFor(["verification/kin/money/view.ts"]), ["money"]);
   assert.deepStrictEqual(modelsFor(["scripts/kin-model.ts"]), Object.keys(MODEL_COVERS));
   assert.deepStrictEqual(modelsFor(["apps/server/src/kin/work/money.ts", "docs/kin/RULES.md"]), []);
+});
+
+it("shards reply across invariants and each temporal property without dropping any rule", () => {
+  const root = NodePath.resolve(import.meta.dirname, "..");
+  const replyCfg = NodeFS.readFileSync(
+    NodePath.join(root, "verification/kin/reply/Reply.cfg"),
+    "utf8",
+  );
+  const all = resolveRules(replyCfg, undefined);
+  const jobs = ciModelJobs(["verification/kin/reply/Reply.tla"]);
+  assert.deepStrictEqual(
+    jobs.map((job) => job.rules),
+    ["invariants", ...all.properties],
+  );
+  const coveredInvs = new Set<string>();
+  const coveredProps = new Set<string>();
+  for (const job of jobs) {
+    const part = resolveRules(replyCfg, job.rules);
+    for (const inv of part.invariants) coveredInvs.add(inv);
+    for (const prop of part.properties) coveredProps.add(prop);
+  }
+  assert.deepStrictEqual([...coveredInvs].toSorted(), [...all.invariants].toSorted());
+  assert.deepStrictEqual([...coveredProps].toSorted(), [...all.properties].toSorted());
+  assert.throws(() => resolveRules(replyCfg, "NotARule"), /Unknown rule NotARule/);
+  // Smaller models stay unsharded.
+  assert.deepStrictEqual(ciModelJobs(["verification/kin/tasks/Tasks.tla"]), [
+    { label: "tasks", model: "tasks", rules: "" },
+  ]);
+});
+
+it("re-checks invariants cleanly when a combined TLC pass stops on a temporal property failure", async () => {
+  const calls: Array<ReadonlyArray<string>> = [];
+  const results = await checkRulesWith(
+    { invariants: ["InvA", "InvB"], properties: ["Prop1", "Prop2"] },
+    "none",
+    4,
+    async (keep) => {
+      calls.push(keep);
+      if (keep.includes("InvA") && keep.includes("Prop1")) {
+        return {
+          verdict: {
+            _tag: "property",
+            rule: null,
+            trace: [],
+            loop: "stutter",
+            distinct: 10,
+            generated: 20,
+          },
+          ms: 5,
+        };
+      }
+      if (keep.includes("InvB") && !keep.includes("Prop1")) {
+        return {
+          verdict: {
+            _tag: "invariant",
+            rule: "InvB",
+            trace: [],
+            loop: null,
+            distinct: 100,
+            generated: 200,
+          },
+          ms: 5,
+        };
+      }
+      if (keep.length === 1 && keep[0] === "Prop1") {
+        return {
+          verdict: {
+            _tag: "property",
+            rule: null,
+            trace: [],
+            loop: "stutter",
+            distinct: 50,
+            generated: 90,
+          },
+          ms: 5,
+        };
+      }
+      return { verdict: { _tag: "pass", distinct: 100, generated: 200 }, ms: 5 };
+    },
+  );
+  const byRule = Object.fromEntries(results.map((r) => [r.rule, r.verdict._tag]));
+  assert.deepStrictEqual(byRule, {
+    InvA: "pass",
+    InvB: "invariant",
+    Prop1: "property",
+    Prop2: "pass",
+  });
+  assert.isTrue(
+    calls.some((keep) => keep.join(",") === "InvA,InvB"),
+    "invariants-only pass must run after early property failure",
+  );
 });
 
 it("runs no model on a change to covered code, and still asks to re-confirm it", () => {

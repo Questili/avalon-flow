@@ -16,7 +16,6 @@ import {
   kinSectionOn,
   kinListCanBeSection,
   kinListSectionOf,
-  kinPlacesOutOfDock,
   kinShellChanged,
   kinShellSwitched,
 } from "./kinShell.ts";
@@ -342,22 +341,6 @@ describe("kinSectionOffLine", () => {
 });
 
 describe("list section classification", () => {
-  it("reports built-in places taken out of the dock", () => {
-    const shell: KinShell = {
-      rev: 9,
-      sections: defaults.sections.map((section) =>
-        section.id === "money" ? { ...section, dock: false } : section,
-      ),
-    };
-    expect(kinPlacesOutOfDock(["chats", "tasks", "money", "clients", "files"], shell)).toEqual([
-      "money",
-    ]);
-    expect(kinPlacesOutOfDock(["chats", "tasks", "clients"], shell)).toEqual([]);
-    expect(kinPlacesOutOfDock(["chats", "tasks", "money", "clients", "files"], defaults)).toEqual(
-      [],
-    );
-  });
-
   it("offers only a company's own live lists, as the host takes them", () => {
     const def = { list: "stock", name: "Stock", builtIn: false, archivedAt: null };
     expect(kinListCanBeSection(def)).toBe(true);

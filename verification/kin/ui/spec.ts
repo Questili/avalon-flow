@@ -28,18 +28,18 @@ const screen = extract((state) => {
   ].filter(
     (d) => (d as HTMLElement).offsetParent !== null || getComputedStyle(d).position === "fixed",
   );
-  // The dock is inside main. Include its portals, but not the mobile sidebar sheet
-  // or a different chat's failed provider preview in the desktop sidebar.
-  const DOCK_ERROR_NOTICE =
+  // Inline cards and chat feeds live inside main. Include their portals, but not the mobile
+  // sidebar sheet or a different chat's failed provider preview in the desktop sidebar.
+  const INLINE_CARD_ERROR_NOTICE =
     /Couldn['’]t load|Failed to load|Something went wrong|Unexpected error|Render Error|Try again/i;
-  const dockError =
+  const inlineCardError =
     inKin &&
     [main, ...dialogs, ...doc.querySelectorAll("[role=alertdialog]")].some(
       (el) =>
         el &&
         !el.closest("[data-slot=sidebar]") &&
         el.getClientRects().length > 0 &&
-        DOCK_ERROR_NOTICE.test((el as HTMLElement).innerText),
+        INLINE_CARD_ERROR_NOTICE.test((el as HTMLElement).innerText),
     );
   const busy = doc.querySelectorAll("[aria-busy=true],.animate-spin,[role=progressbar]").length;
   const toggles = doc.querySelectorAll(
@@ -179,7 +179,7 @@ const screen = extract((state) => {
   }
   return {
     counts,
-    dockError,
+    inlineCardError,
     duplicateBubbles,
     unsafeIframes,
     uiFrame:
@@ -278,21 +278,21 @@ export const noRecordInRecord = always(() => {
 });
 export const noSheetOnSheet = always(() => (screen.current?.sheets ?? 0) <= 1);
 
-// Chat & Wave 3 UX invariants: no duplicate consecutive bubbles, safe approval dock / brief
-// toggles, and strict iframe sandboxing on inline HTML visuals.
+// Chat & inline-card UX invariants: no duplicate consecutive bubbles, safe inline-card and
+// chat fold/expand toggles, and strict iframe sandboxing on inline HTML visuals.
 export const noDuplicateChatBubbles = always(
   () => (screen.current?.duplicateBubbles.length ?? 0) === 0,
 );
-const CHAT_UX_CONTROL =
-  /^(?:Review before confirming|Question for you|Previous card|Next card|Read brief|Collapse)\b/i;
-export const noApprovalDockCrash = always(() =>
+const INLINE_CHAT_CONTROL =
+  /^(?:Show more|Show less|Show all|Show fewer|More details|Hide details|Read brief|Discard edits)\b/i;
+export const noInlineCardCrash = always(() =>
   next(() => {
     const fp = clicked(lastAction.current);
-    if (!fp || !CHAT_UX_CONTROL.test(fp.name)) return true;
+    if (!fp || !INLINE_CHAT_CONTROL.test(fp.name)) return true;
     const healthy = () => {
       const s = screen.current;
       if (!s) return true;
-      return !s.mainBlank && s.sheets <= 1 && !s.dockError;
+      return !s.mainBlank && s.sheets <= 1 && !s.inlineCardError;
     };
     return healthy() && next(() => healthy() && next(healthy));
   }),

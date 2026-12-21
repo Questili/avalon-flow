@@ -1,4 +1,4 @@
-// A coding agent's tasks key (`/kin/you/mcp`) checked with TLA-ts: `npx tla@0.0.21 tasks-key.tla.ts`.
+// A coding agent's tasks key (`/kin/you/mcp`) checked with TLA-ts: `npx --package tla-ts@0.0.21 tla tasks-key.tla.ts`.
 // One run covers three independent scenarios, chosen at the start so their states add instead of
 // multiplying: what each reach may see and touch, `send_message` dedupe with file uploads and two
 // racing calls, and the `get_agent_reply` long poll. Paths are under apps/server/src/kin/.
