@@ -125,7 +125,7 @@
   "apps/web/src/kin/KinLeadSheet.tsx": 5,
   "apps/web/src/kin/KinListSection.tsx": 1,
   "apps/web/src/kin/KinMemoryView.tsx": 1,
-  "apps/web/src/kin/KinMessageRows.tsx": 8,
+  "apps/web/src/kin/KinMessageRows.tsx": 7,
   "apps/web/src/kin/KinMoneyAnswers.tsx": 7,
   "apps/web/src/kin/KinMoneyEstimate.tsx": 9,
   "apps/web/src/kin/KinMoneyForms.tsx": 2,

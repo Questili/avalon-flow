@@ -240,7 +240,7 @@ function KinDocRefs(props: {
             to={place.to}
             params={params}
             search={place.search}
-            aria-label={ref._tag === "doc" ? `Open ${label}` : openLabel}
+            aria-label={openLabel}
             className={link}
           >
             <KinDocRefMark label={label} />
