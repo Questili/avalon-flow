@@ -16,7 +16,7 @@ kinds:
     title: name
     words: { one: Project, many: Projects, add: New project }
     currency: own
-    asks: [name, client, target, billing, starts, people, repos, notes, private]
+    asks: [name, client, lead, target, people, billing, notes]
     fields:
       name: { words: Name, type: text, need: true }
       client: { words: Client, type: link, to: clients }
@@ -60,7 +60,7 @@ kinds:
       stuck_tasks: "count(tasks where stage = 'waiting' and stage_since < today - 7)"
       client_quiet: "if(blank(client.gone_quiet), 'no', client.gone_quiet)"
       health: "if(passed = 'yes', 'late', if(late_tasks > 0 or stuck_tasks > 0 or overdue_invoices > 0 or client_quiet = 'yes', 'at risk', 'on track'))"
-      health_why: "if(passed = 'yes', 'Past target day', if(late_tasks > 0, 'Late tasks', if(stuck_tasks > 0, 'Task waiting over a week', if(overdue_invoices > 0, 'Overdue invoice', if(client_quiet = 'yes', 'Client gone quiet', 'On track')))))"
+      reason: "if(passed = 'yes', 'Past target day', if(late_tasks > 0, 'Late tasks', if(stuck_tasks > 0, 'Task waiting over a week', if(overdue_invoices > 0, 'Overdue invoice', if(client_quiet = 'yes', 'Client gone quiet', 'On track')))))"
       give_notice_by: "renews - notice_days"
       brought_in: "count(clients where prospect = 'no')"
       brought_prospects: "count(clients where prospect = 'yes')"
@@ -97,6 +97,12 @@ kinds:
           on: "if(blank(lead), added_by, lead)",
           while: "days(changed_at, today) >= 7",
           say: "Project quiet for 7 days",
+        }
+      no_plan:
+        {
+          on: "if(blank(lead), added_by, lead)",
+          while: "open_tasks = 0 and done_tasks = 0",
+          say: "Project has no tasks yet",
         }
   milestones:
     title: name
@@ -156,7 +162,7 @@ roles:
             private,
             stage,
             health,
-            health_why,
+            reason,
             open_tasks,
             late_tasks,
             done_tasks,
@@ -184,20 +190,70 @@ screens:
     do: { buttons: [add projects] }
     all:
       {
+        words: Active projects,
         list: projects,
         where: "stage = 'open'",
-        show: [name, client, lead, health, target, open_tasks],
-        as: [rows, board, table],
-        by: stage,
+        show: [name, client, lead, health, reason, target, open_tasks, late_tasks],
+        as: [rows, table, calendar],
+        on: target,
         sort: target,
       }
-    past: { instead_of: all, list: projects, where: "stage != 'open'", show: [name, client, stage] }
+    campaigns:
+      {
+        instead_of: all,
+        words: Campaigns,
+        list: projects,
+        where: "stage = 'open' and campaign = 'yes'",
+        show: [name, lead, brought_in, brought_prospects, target],
+        sort: target,
+      }
+    past:
+      {
+        instead_of: all,
+        words: Past,
+        list: projects,
+        where: "stage != 'open'",
+        show: [name, client, lead, stage],
+      }
   project:
     of: projects
-    top: { record: [client, lead, people, health, target, notes, note_for_tasks, repos] }
-    do: { buttons: [add tasks, add milestones, finish] }
-    milestones: { list: milestones, show: [name, due, ready, total, at_risk], sort: due }
-    tasks: { list: tasks, show: [what, owner, stage, due, milestone], as: [rows, board], by: stage }
+    top:
+      {
+        record:
+          [
+            client,
+            lead,
+            people,
+            health,
+            reason,
+            target,
+            starts,
+            renews,
+            give_notice_by,
+            billing,
+            value,
+            notes,
+            note_for_tasks,
+            repos,
+          ],
+      }
+    do: { buttons: [add tasks, add milestones, finish, drop, reopen] }
+    milestones:
+      {
+        words: Milestones,
+        list: milestones,
+        show: [name, due, ready, total, late, at_risk, stage],
+        sort: due,
+      }
+    tasks:
+      {
+        words: Tasks,
+        list: tasks,
+        show: [what, owner, stage, due, milestone],
+        as: [rows, board],
+        by: stage,
+        sort: due,
+      }
 examples:
   - say: The booking app has two tasks. One is late, so the project is at risk. You can't finish the project until both are done.
     today: 2026-12-22
@@ -225,7 +281,7 @@ examples:
           expect:
             {
               app.health: at risk,
-              app.health_why: Late tasks,
+              app.reason: Late tasks,
               app.open_tasks: 2,
               app.late_tasks: 1,
               beta.total: 2,
@@ -336,7 +392,7 @@ examples:
             {
               signs.overdue_invoices: 1,
               signs.health: at risk,
-              signs.health_why: Overdue invoice,
+              signs.reason: Overdue invoice,
               at_risk: 0,
             },
         }
@@ -490,7 +546,7 @@ examples:
             {
               web.stuck_tasks: 0,
               web.health: on track,
-              web.health_why: On track,
+              web.reason: On track,
               web.done_this_week: 1,
             },
         }
@@ -502,9 +558,9 @@ examples:
             {
               web.stuck_tasks: 1,
               web.health: at risk,
-              web.health_why: Task waiting over a week,
+              web.reason: Task waiting over a week,
               web.done_this_week: 0,
             },
         }
       - { edit: web, with: { target: 2026-12-01 } }
-      - { expect: { web.health: late, web.health_why: Past target day } }
+      - { expect: { web.health: late, web.reason: Past target day } }

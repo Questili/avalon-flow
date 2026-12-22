@@ -224,7 +224,7 @@ kinds:
   advances:
     posted: true
     title: towards
-    words: { one: Advance, many: Advances, add: Record an advance }
+    words: { one: Advance, many: Advances, add: Record advance }
     currency: own
     asks: [client, amount, paid_on, towards, project, mode]
     fields:
@@ -450,9 +450,10 @@ screens:
     do: { buttons: [add invoices, add quotes, add advances, read invoices] }
     open:
       {
+        words: Awaiting payment,
         list: invoices,
         where: "owing = 'yes'",
-        show: [number, what, client, status, due_on, owed],
+        show: [number, what, client, status, due_on, days_late, owed],
         as: [rows, table, calendar],
         on: due,
         sort: due,
@@ -461,6 +462,7 @@ screens:
     drafts:
       {
         instead_of: open,
+        words: Drafts,
         list: invoices,
         where: "stage = 'draft'",
         show: [what, client, total],
@@ -469,6 +471,7 @@ screens:
     paid:
       {
         instead_of: open,
+        words: Paid,
         list: invoices,
         where: "status = 'paid'",
         show: [number, what, client, issued, total],
@@ -477,6 +480,7 @@ screens:
     all:
       {
         instead_of: open,
+        words: All invoices,
         list: invoices,
         show: [number, what, client, status, issued, due_on, total, owed],
         as: [rows, table],
@@ -484,6 +488,7 @@ screens:
       }
     quotes:
       {
+        words: Quotes sent,
         list: quotes,
         where: "stage = 'sent'",
         show: [number, what, client, valid_until, expired, total],
@@ -492,24 +497,52 @@ screens:
     accepted:
       {
         instead_of: quotes,
+        words: Ready to invoice,
         list: quotes,
         where: "left_to_invoice = 'yes'",
         show: [number, what, client, total],
       }
-    credit_notes: { list: credit_notes, show: [number, invoice, reason, amount, stage] }
-    advances: { list: advances, show: [client, towards, paid_on, amount, unused] }
-    months: { figures: ["received by month"], as: bars }
+    all_quotes:
+      {
+        instead_of: quotes,
+        words: All quotes,
+        list: quotes,
+        show: [number, what, client, stage, valid_until, total],
+        sort: dated,
+      }
+    credit_notes:
+      { words: Credit notes, list: credit_notes, show: [number, invoice, reason, amount, stage] }
+    advances:
+      {
+        words: Advances,
+        list: advances,
+        show: [client, towards, paid_on, amount, unused],
+        sort: paid_on,
+        total: unused,
+      }
+    receipts:
+      {
+        instead_of: advances,
+        words: Receipts,
+        list: receipts,
+        show: [number, dated, stage, paid, in_advance],
+        sort: dated,
+      }
+    months: { words: Received by month, figures: ["received by month"], as: bars }
   invoice:
     of: invoices
     top:
       {
         record:
           [
+            what,
             client,
             project,
+            quote,
             status,
             issued,
             due_on,
+            days_late,
             total,
             tax,
             cash,
@@ -517,6 +550,7 @@ screens:
             from_advance,
             credited,
             owed,
+            repeat_every,
             file,
             notes,
           ],
@@ -535,14 +569,31 @@ screens:
             back_to_draft,
           ],
       }
-    lines: { list: lines, show: [what, code, qty, unit, rate, amount], total: amount }
-    paid: { list: payments, show: [paid_on, how, amount, arrived, rate_used, note], sort: paid_on }
-    credits: { list: credit_notes, show: [number, reason, amount, stage] }
+    lines:
+      { words: Line items, list: lines, show: [what, code, qty, unit, rate, amount], total: amount }
+    paid:
+      {
+        words: Payments,
+        list: payments,
+        show: [paid_on, how, amount, arrived, rate_used, note],
+        sort: paid_on,
+      }
+    credits: { words: Credit notes, list: credit_notes, show: [number, reason, amount, stage] }
   quote:
     of: quotes
-    top: { record: [client, project, stage, dated, valid_until, total, file, notes] }
-    do: { buttons: [send, accept, not_accepted, add invoices, print quotation, void] }
-    lines: { list: quote_lines, show: [what, code, qty, unit, rate, amount], total: amount }
+    top:
+      {
+        record:
+          [what, client, project, stage, dated, valid_until, expired, total, invoiced, file, notes],
+      }
+    do: { buttons: [send, accept, not_accepted, add invoices, print quotation, void, restore] }
+    lines:
+      {
+        words: Line items,
+        list: quote_lines,
+        show: [what, code, qty, unit, rate, amount],
+        total: amount,
+      }
 examples:
   - say: Kaveri pays ₹40,000 of a ₹1,18,000 invoice and holds back ₹10,000 tax. It still owes ₹68,000, six days late. Only ₹40,000 counts as received.
     today: 2026-12-22

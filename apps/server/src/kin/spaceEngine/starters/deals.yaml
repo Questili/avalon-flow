@@ -77,7 +77,7 @@ kinds:
       no_step: { on: keeper, while: "next_steps = 0", say: "Add a next step" }
   concerns:
     title: about
-    words: { one: Concern, many: What we hear, add: Add a concern }
+    words: { one: Concern, many: Concerns, add: Add concern }
     fields:
       deal: { words: Deal, type: link, to: deals, need: true, part: true }
       about: { words: Concern, type: text, need: true }
@@ -144,13 +144,17 @@ roles:
       }
 screens:
   home:
-    now: { figures: [open_value, "won in this_month", "won_value in this_month", late_steps] }
+    now:
+      {
+        figures: [open_value, "won_value in this_month", "won in this_month", win_rate, late_steps],
+      }
     do: { buttons: [add deals] }
     pipeline:
       {
+        words: Open deals,
         list: deals,
         where: "result = 'open'",
-        show: [name, client, value, expected, next_steps, keeper],
+        show: [name, client, value, expected, next_steps, quiet, keeper],
         as: [board, rows],
         by: stage,
         sort: expected,
@@ -158,18 +162,35 @@ screens:
     closed:
       {
         instead_of: pipeline,
+        words: Closed,
         list: deals,
         where: "result != 'open'",
         show: [name, client, value, stage, closed_on, lost_reason],
         sort: closed_on,
       }
-    months: { figures: ["won by month", "lost by month"], as: bars }
+    months: { words: Won and lost by month, figures: ["won by month", "lost by month"], as: bars }
   deal:
     of: deals
-    top: { record: [stage, client, value, expected, keeper, source, campaign, lost_reason, notes] }
+    top:
+      {
+        record:
+          [
+            stage,
+            client,
+            value,
+            expected,
+            keeper,
+            quiet,
+            source,
+            campaign,
+            closed_on,
+            lost_reason,
+            notes,
+          ],
+      }
     do: { buttons: [win, lose, reopen, add tasks, add projects] }
-    heard: { list: concerns, show: [about, heard] }
-    steps: { list: tasks, show: [what, type, owner, due, stage], sort: due }
+    heard: { words: What we hear, list: concerns, show: [about, heard], sort: heard }
+    steps: { words: Next steps, list: tasks, show: [what, type, owner, due, stage], sort: due }
 examples:
   - say: Tidewell is a prospect worth 450,000. You win the deal and Tidewell becomes a client. The project you start for it keeps a link to the deal.
     today: 2026-12-22

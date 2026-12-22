@@ -33,7 +33,7 @@ kinds:
     prints: []
   statements:
     title: ends
-    words: { one: Statement, many: Statements, add: Send a statement }
+    words: { one: Statement, many: Statements, add: Add statement }
     currency: account
     asks: [account, starts, ends, opening, closing, file]
     fields:
@@ -69,8 +69,9 @@ kinds:
   bank_lines:
     posted: true
     title: what
-    words: { one: Bank line, many: Bank lines, add: Add a line }
+    words: { one: Bank line, many: Bank lines, add: Add line }
     currency: statement
+    asks: [statement, day, what, direction, amount]
     fields:
       statement: { words: Statement, type: link, to: statements, need: true }
       day: { words: Day, type: date, need: true }
@@ -126,20 +127,56 @@ figures:
 roles: {}
 screens:
   home:
-    now: { figures: [in_the_bank, lines_to_explain] }
-    do: { buttons: [read statements] }
-    accounts: { list: accounts, show: [name, bank, last_digits, balance] }
+    now: { figures: [in_the_bank, on_cards, statements_waiting, lines_to_explain] }
+    do: { buttons: [add accounts, add statements, read statements] }
+    accounts:
+      {
+        words: Accounts and cards,
+        list: accounts,
+        show: [name, bank, last_digits, balance, last_confirmed, stale],
+      }
     waiting:
       {
+        words: Statements to check,
         list: statements,
         where: "stage = 'to_check'",
         show: [account, starts, ends, closing, off_by],
+        sort: ends,
+      }
+    all_statements:
+      {
+        instead_of: waiting,
+        words: All statements,
+        list: statements,
+        show: [account, starts, ends, closing, stage],
+        sort: ends,
       }
     lines:
       {
+        words: Unexplained lines,
         list: bank_lines,
         where: "answer = 'unexplained' and kept = 'yes'",
         show: [day, what, direction, amount],
+        sort: day,
+      }
+    all_lines:
+      {
+        instead_of: lines,
+        words: All confirmed lines,
+        list: bank_lines,
+        where: "kept = 'yes'",
+        show: [day, what, direction, amount, answer],
+        sort: day,
+      }
+  statement:
+    of: statements
+    top: { record: [account, starts, ends, opening, closing, moved, off_by, looks_after, file] }
+    do: { buttons: [confirm, undo, add bank_lines] }
+    lines:
+      {
+        words: Bank lines,
+        list: bank_lines,
+        show: [day, what, direction, amount, answer],
         sort: day,
       }
 examples:

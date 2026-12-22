@@ -13,7 +13,7 @@ kinds:
   clients:
     title: name
     words: { one: Client, many: Clients, add: New client }
-    asks: [name, type, prospect]
+    asks: [name, type, prospect, looks_after]
     fields:
       name: { words: Name, type: text, need: true }
       nickname: { words: Also called, type: text }
@@ -187,28 +187,68 @@ roles:
       }
 screens:
   home:
-    do: { buttons: [add clients, add contacts, read clients] }
+    now: { figures: [active_clients, prospects, quiet_clients, "contacts_made in this_month"] }
+    do: { buttons: [add clients, add contacts, add touches, read clients] }
     all:
       {
+        words: Clients,
         list: clients,
-        where: "stage = 'active' and type = 'client'",
-        show: [name, standing, looks_after, we_owe, late],
+        where: "stage = 'active' and standing = 'client'",
+        show: [name, looks_after, last_contact, gone_quiet, we_owe, late],
+        sort: name,
+      }
+    prospects:
+      {
+        instead_of: all,
+        words: Prospects,
+        list: clients,
+        where: "stage = 'active' and standing = 'prospect'",
+        show: [name, looks_after, open_deals, last_contact, source],
         sort: name,
       }
     vendors:
       {
         instead_of: all,
+        words: Vendors,
         list: clients,
         where: "stage = 'active' and type = 'vendor'",
         show: [name, looks_after],
+        sort: name,
       }
-    closed: { instead_of: all, list: clients, where: "stage = 'closed'", show: [name] }
+    closed:
+      {
+        instead_of: all,
+        words: Closed,
+        list: clients,
+        where: "stage = 'closed'",
+        show: [name, standing, looks_after],
+        sort: name,
+      }
   client:
     of: clients
-    top: { record: [standing, looks_after, source, tags, address, notes] }
+    top:
+      {
+        record:
+          [
+            standing,
+            looks_after,
+            last_contact,
+            gone_quiet,
+            next_due,
+            source,
+            tags,
+            terms,
+            address,
+            gstin,
+            tax_number,
+            accounts_for_tax,
+            place_of_supply,
+            notes,
+          ],
+      }
     do: { buttons: [add touches, add contacts, close, reopen] }
-    people: { list: contacts, show: [name, job, billing] }
-    history: { list: touches, show: [at, how, contact, note, by], sort: at }
+    people: { words: Contacts, list: contacts, show: [name, job, emails, phones, billing] }
+    history: { words: Contact log, list: touches, show: [at, how, contact, note, by], sort: at }
 examples:
   - say: You add Orbit Dental, log a call, and ask Zoya for a quote. Orbit can't be closed until that task is finished.
     today: 2026-12-22
@@ -359,10 +399,10 @@ examples:
             {
               site.client_quiet: "yes",
               site.health: at risk,
-              site.health_why: Client gone quiet,
+              site.reason: Client gone quiet,
               fair.client_quiet: "no",
               fair.health: on track,
-              fair.health_why: On track,
+              fair.reason: On track,
             },
         }
       - { move: site, by: finish }

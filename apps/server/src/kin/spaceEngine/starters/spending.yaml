@@ -134,7 +134,7 @@ kinds:
       not_nothing: { say: "Set an amount.", is: "amount != 0" }
   subscriptions:
     title: what
-    words: { one: Subscription, many: Subscriptions, add: Add a subscription }
+    words: { one: Subscription, many: Subscriptions, add: New subscription }
     currency: own
     asks: [what, amount, cycle, renews]
     fields:
@@ -227,9 +227,10 @@ roles:
 screens:
   home:
     now: { figures: [to_pay, due_soon, "spent in this_month", owed_to_partners] }
-    do: { buttons: [add expenses, read expenses, add subscriptions] }
+    do: { buttons: [add expenses, add subscriptions, read expenses] }
     to_pay:
       {
+        words: Bills to pay,
         list: expenses,
         where: "to_pay != 0",
         show: [what, vendor, category, late, due, to_pay],
@@ -238,8 +239,19 @@ screens:
         sort: due,
         total: to_pay,
       }
+    all:
+      {
+        instead_of: to_pay,
+        words: All expenses,
+        list: expenses,
+        show: [what, vendor, category, status, bought, amount],
+        as: [rows, table],
+        sort: bought,
+        total: amount,
+      }
     partners:
       {
+        words: Owed to partners,
         list: expenses,
         where: "owed_back != 0",
         show: [funded_by, what, bought, owed_back],
@@ -249,46 +261,65 @@ screens:
       }
     spent:
       {
+        words: Payments made,
         list: money_out,
         show: [expense, paid_on, how, amount],
         by: category,
         on: paid_on,
+        sort: paid_on,
         total: amount,
       }
-    all:
-      {
-        instead_of: to_pay,
-        list: expenses,
-        show: [what, vendor, category, status, bought, amount],
-        as: [rows, table],
-        sort: bought,
-        total: amount,
-      }
-    months: { figures: ["spent by month"], as: bars }
+    months: { words: Spent by month, figures: ["spent by month"], as: bars }
     subscriptions:
       {
+        words: Subscriptions,
         list: subscriptions,
         where: "stage = 'active'",
-        show: [what, cycle, renews, amount, a_month],
+        show: [what, vendor, cycle, renews, amount, a_month],
         sort: renews,
         total: a_month,
       }
     cancelled:
       {
         instead_of: subscriptions,
+        words: Cancelled,
         list: subscriptions,
         where: "stage = 'cancelled'",
-        show: [what, amount],
+        show: [what, vendor, amount],
       }
   expense:
     of: expenses
     top:
       {
         record:
-          [vendor, category, status, bought, due, amount, tax, funded_by, payback, receipt, notes],
+          [
+            vendor,
+            supplier,
+            project,
+            category,
+            status,
+            bought,
+            due,
+            amount,
+            tax,
+            to_pay,
+            owed_back,
+            paid_with,
+            funded_by,
+            payback,
+            repeat_every,
+            receipt,
+            notes,
+          ],
       }
     do: { buttons: [add money_out, void, restore] }
-    paid: { list: money_out, show: [paid_on, how, amount, proof] }
+    paid:
+      {
+        words: Payments made,
+        list: money_out,
+        show: [paid_on, how, amount, left_bank, proof],
+        sort: paid_on,
+      }
 examples:
   - say: Meera pays ₹8,200 for a flight on 9 December. The company owes her that, but has spent nothing yet. Paying her back on 11 January counts as spending.
     today: 2027-01-12
