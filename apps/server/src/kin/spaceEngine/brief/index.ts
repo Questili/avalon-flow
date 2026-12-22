@@ -7,6 +7,7 @@ export {
   formatWaitLine,
   hasLiveSpaces,
   hasSpaceBriefNews,
+  isOwnerPerson,
   latestSpaceChangeSeq,
   spaceWaitSenses,
   visibleSpaceWaitFacts,

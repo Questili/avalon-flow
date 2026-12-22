@@ -37,7 +37,9 @@ import { ownerLevelPeople } from "../people/KinAccess.ts";
 import { KinPushSender } from "../push/KinPushSenderService.ts";
 import { shortHash } from "../shortHash.ts";
 import {
+  isOwnerPerson,
   latestSpaceChangeSeq,
+  spaceStoreForBrief,
   spaceWaitSenses,
   visibleSpaceWaitFacts,
 } from "../spaceEngine/brief/index.ts";
@@ -47,7 +49,6 @@ import { dayIn } from "../work/money.ts";
 import { matchName } from "../work/nameMatch.ts";
 import { ownerZone, startOfDay } from "../work/recordRows.ts";
 import { alertsOnMail } from "../work/statements/alertMail.ts";
-import { viewSees } from "../work/teamView.ts";
 import { draftWakes } from "./draftWake.ts";
 import { factCards } from "./factCards.ts";
 import { handledOf, storedRows, type StoredRow } from "./factState.ts";
@@ -368,13 +369,15 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
   const holdReader = { _tag: "people" as const, people: personId === undefined ? [] : [personId] };
   let holds = holdsFor(input.holds ?? (yield* liveHolds(orgId, at)), holdReader);
   if (input.viewer._tag === "people" && holds.some((hold) => hold.forPersonId !== null)) {
-    const sql = yield* SqlClient.SqlClient;
-    const ids = holds.map((hold) => hold.recordId);
-    const seen = new Set(
-      (yield* sql<{ id: string }>`SELECT r.record_id AS id FROM kin_records r
-      WHERE r.org_id = ${orgId} AND r.record_id IN (SELECT value FROM json_each(${encodeKeys(ids)}))
-        AND ${viewSees(sql, input.viewer.people)} ORDER BY r.record_id`).map(({ id }) => id),
-    );
+    const store = yield* spaceStoreForBrief();
+    const ids = [...new Set(holds.map((hold) => hold.recordId))];
+    const seen = new Set<string>(ids);
+    for (const viewerId of input.viewer.people) {
+      const owner = yield* isOwnerPerson(orgId, viewerId);
+      const who = yield* store.who(orgId, { id: viewerId, owner });
+      const titles = yield* store.titles(orgId, who, [...seen]);
+      for (const id of seen) if (!titles.has(id)) seen.delete(id);
+    }
     holds = holds.filter((hold) => hold.forPersonId === null || seen.has(hold.recordId));
   }
   const asides = new Map(
@@ -1154,17 +1157,20 @@ export const aside = Effect.fn("KinPulse.aside")(function* (input: {
   readonly note: string | null;
   readonly holding: Holding;
 }) {
-  const sql = yield* SqlClient.SqlClient;
   const { orgId } = input;
   const record = yield* holdRecord(orgId, input.recordKey);
   if (input.viewer._tag === "people") {
-    const seen = yield* sql`SELECT 1 FROM kin_records r WHERE r.org_id = ${orgId}
-      AND r.record_id = ${record.recordId} AND ${viewSees(sql, input.viewer.people)}`;
-    if (seen.length === 0)
-      return yield* new KinChatError({
-        reason: "not_found",
-        message: `No record ${input.recordKey} here.`,
-      });
+    const store = yield* spaceStoreForBrief();
+    for (const viewerId of input.viewer.people) {
+      const owner = yield* isOwnerPerson(orgId, viewerId);
+      const who = yield* store.who(orgId, { id: viewerId, owner });
+      const found = yield* store.record(orgId, who, record.recordId);
+      if (found === undefined)
+        return yield* new KinChatError({
+          reason: "not_found",
+          message: `No record ${input.recordKey} here.`,
+        });
+    }
   }
   const hold = yield* holdOn({
     ...input,

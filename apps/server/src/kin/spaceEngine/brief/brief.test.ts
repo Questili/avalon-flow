@@ -70,7 +70,7 @@ kinds:
     waits: { on: holder, by: back_by, say: "Bring kit back" }
 figures:
   out_now: "count(loans where stage = 'out')"
-  deposits_held: "sum(loans.deposit where stage = 'out')"
+  deposits_held: "sum(loans.deposit where stage = 'out' and not blank(deposit))"
   internal_only: "count(loans)"
 roles:
   crew:
@@ -113,24 +113,25 @@ const seedBase = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const iso = `${TODAY}T00:00:00.000Z`;
   yield* TestClock.setTime(MORNING_AT);
-  yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Ambermill', ${iso})`;
-  yield* sql`INSERT INTO kin_trigger_settings (org_id, time_zone, updated_at)
-    VALUES (${orgId}, 'UTC', ${MORNING_AT})`;
+  yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES (${orgId}, 'Invented Ambermill', ${iso})`;
+  yield* sql`INSERT INTO kin_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
+      dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+    VALUES (${orgId}, 'UTC', '08:30', '18:00', '02:00', 0, 1, '09:00', '[]')`;
   yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, time_zone)
     VALUES (${OWNER}, ${orgId}, 'rhea', 'Rhea', ${iso}, 'owner', 'UTC'),
-      (${DEV}, ${orgId}, 'dev', 'Dev', ${iso}, NULL, 'UTC'),
-      (${NITA}, ${orgId}, 'nita', 'Nita', ${iso}, NULL, 'UTC')`;
-  yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, created_at)
-    VALUES (${OWNER_CHAT}, ${orgId}, 'dm', 'Rhea & Chief', ${iso}),
-      (${GROUP_CHAT}, ${orgId}, 'group', 'Studio Team', ${iso})`;
-  yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, joined_at)
-    VALUES ('m-o1', ${orgId}, ${OWNER_CHAT}, 'person', ${OWNER}, ${iso}),
-      ('m-g1', ${orgId}, ${GROUP_CHAT}, 'person', ${OWNER}, ${iso}),
-      ('m-g2', ${orgId}, ${GROUP_CHAT}, 'person', ${DEV}, ${iso})`;
+      (${DEV}, ${orgId}, 'dev', 'Dev', ${iso}, 'member', 'UTC'),
+      (${NITA}, ${orgId}, 'nita', 'Nita', ${iso}, 'member', 'UTC')`;
+  yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+    VALUES (${OWNER_CHAT}, ${orgId}, 'team_group', 0, ${iso}),
+      (${GROUP_CHAT}, ${orgId}, 'team_group', 0, ${iso})`;
+  yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+    VALUES ('m-o1', ${orgId}, ${OWNER_CHAT}, 'person', ${OWNER}, 'owner', ${iso}),
+      ('m-g1', ${orgId}, ${GROUP_CHAT}, 'person', ${OWNER}, 'owner', ${iso}),
+      ('m-g2', ${orgId}, ${GROUP_CHAT}, 'person', ${DEV}, 'member', ${iso})`;
   yield* sql`INSERT INTO kin_agents (agent_id, org_id, role, display_name, owner_person_id, created_at)
     VALUES (${CHIEF}, ${orgId}, 'lead', 'Chief', ${OWNER}, ${iso})`;
-  yield* sql`INSERT INTO kin_leads (org_id, agent_id, domain, name, owner_chat_id, created_at)
-    VALUES (${orgId}, ${CHIEF}, 'chief_of_staff', 'Chief', ${OWNER_CHAT}, ${iso})`;
+  yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id, domain)
+    VALUES (${CHIEF}, ${orgId}, 'Chief', 0, '{}', '[]', ${OWNER_CHAT}, 'chief-of-staff')`;
 });
 
 const publishSpaces = (
@@ -457,6 +458,131 @@ describe("spaceEngine/brief", () => {
         assert.include(groupWeekly, "Build the API");
         assert.notInclude(groupWeekly, "HIDDEN");
         assert.notInclude(groupWeekly, "Late: 2");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "evaluates via-link waits in SQL and masks hidden linked titles and outside lines in group check-ins",
+    () =>
+      Effect.gen(function* () {
+        yield* seedBase;
+        const linkedSpace = [
+          {
+            space: "vault",
+            version: 1,
+            body: `
+space: vault
+name: Vault
+kinds:
+  boxes:
+    title: label
+    words: { one: Box, many: Boxes }
+    fields:
+      label: { type: text, need: true }
+      keeper: { type: person, need: true }
+      private: { type: choice, of: ["yes", "no"], start: "'no'" }
+  checks:
+    title: box
+    words: { one: Check, many: Checks }
+    fields:
+      box: { type: link, to: boxes, need: true }
+      checker: { type: person, need: true }
+      due: { type: date }
+    stages:
+      open: {}
+      done: {}
+    moves:
+      finish: { from: [open], to: done }
+    done: "stage = 'done'"
+    waits: { on: checker, by: due }
+roles:
+  staff:
+    boxes: { see: "private = 'no'", show: all }
+    checks: { see: "checker = me", show: [box, checker, due, stage] }
+screens:
+  home:
+    open: { list: checks, where: "stage = 'open'", show: [box, checker, due] }
+examples: []
+`,
+          },
+        ];
+        const store = yield* publishSpaces(linkedSpace);
+        yield* store.setRoles(orgId, { space: "vault", person: DEV, roles: ["staff"], by: OWNER });
+        const made = yield* store.act(
+          orgId,
+          { id: OWNER, owner: true, roles: [] },
+          {
+            requestId: "seed-vault",
+            via: "test",
+            commands: [
+              {
+                do: "add",
+                kind: "boxes",
+                as: "secret_box",
+                with: { label: "HIDDEN Secret Box", keeper: OWNER, private: "yes" },
+              },
+              {
+                do: "add",
+                kind: "checks",
+                with: { box: "$secret_box", checker: DEV, due: "2026-12-20" },
+              },
+            ],
+          },
+        );
+        assert.isTrue("ok" in made);
+
+        // Dev can see the check waiting on them, but the linked hidden box title NEVER leaks.
+        const devMorning = yield* buildPersonMorning({
+          orgId,
+          personId: DEV,
+          owner: false,
+          at: MORNING_AT,
+          zone: "UTC",
+        });
+        assert.strictEqual(devMorning.needsYou.length, 1);
+        assert.notInclude(devMorning.needsYou[0]!.line, "HIDDEN Secret Box");
+
+        // Group chat with owner + dev also masks the hidden linked title.
+        const groupLines = yield* briefLinesForChat({
+          orgId,
+          chatId: GROUP_CHAT,
+          now: MORNING_AT,
+        });
+        assert.strictEqual(groupLines.length, 1);
+        assert.notInclude(groupLines[0]!, "HIDDEN Secret Box");
+
+        // Adding a non-owner to the chief's chat prevents owner-only outside lines from entering check-ins.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+          VALUES ('m-o2', ${orgId}, ${OWNER_CHAT}, 'person', ${DEV}, 'member', ${`${TODAY}T00:00:00.000Z`})`;
+        const groupCheckIn = yield* queueCheckIn({
+          orgId,
+          agentId: CHIEF,
+          scheduleId: KinMemoryItemId.make("checkin-morning"),
+          title: "Morning check-in",
+          what: "Check in",
+          dueAt: MORNING_AT,
+          looseAt: null,
+          zone: "UTC",
+          at: MORNING_AT,
+          outside: {
+            lines: [
+              {
+                source: "mail",
+                connection: "conn-1",
+                account: "owner@example.com",
+                id: "msg-1",
+                who: "bank@example.com",
+                subject: "HIDDEN Owner Mail",
+                where: null,
+                at: `${TODAY}T07:00:00.000Z`,
+              },
+            ],
+            seen: [],
+          },
+        });
+        assert.strictEqual(groupCheckIn._tag, "queued");
+        if (groupCheckIn._tag === "queued") assert.strictEqual(groupCheckIn.outside, 0);
       }).pipe(Effect.provide(layer)),
   );
 });

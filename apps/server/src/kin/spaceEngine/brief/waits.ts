@@ -10,13 +10,14 @@ import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import { cx, empty, run, type Rec } from "../engine.ts";
-import { walk, type C, type CKind, type Node } from "../lang.ts";
+import { walk, type C, type CKind, type Node, type Wait } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { mentioned, PRIVATE, titleOf } from "../service/shapes.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { kindWords } from "../service/words.ts";
-import { canHave, grantsOf } from "../sight.ts";
-import { readCatalog, tableOf } from "../store/catalog.ts";
+import * as Sight from "../sight.ts";
+import { Query, type Names, type Statement } from "../sql.ts";
+import { namesOf, readCatalog, tableOf } from "../store/catalog.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import type { Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 
@@ -43,9 +44,14 @@ type RecordFacts = {
   readonly since: string;
 };
 
+type Lens = { readonly id: string; readonly only: Sight.Lens };
+const SHOWN_LENS: Lens = { id: "shown", only: new Map() };
 const PAGE_SIZE = 200;
 const DEFAULT_KIND_CAP = 500;
 const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const decodeStringArray = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
 
 export const waitKey = (item: Pick<SpaceWaitItem, "space" | "id" | "wait">) =>
   `space_wait:${item.space}:${item.id}:${item.wait}`;
@@ -84,6 +90,104 @@ const readPeopleNames = Effect.fn("SpaceBrief.peopleNames")(function* (
       WHERE org_id = ${orgId} AND ${sql.in("agent_id", ids)}`;
   return new Map(rows.map(({ id, name }) => [id, name]));
 });
+
+const lensFor = (
+  c: C,
+  who: Who,
+  node: Node,
+  kind: string,
+): { readonly lens: Lens | undefined } | undefined => {
+  if (who.owner) return { lens: undefined };
+  const only = Sight.lensOf(c, who, node, kind);
+  if (!only) return undefined;
+  const narrowed = [...only].flatMap(([top, grants]) => {
+    const every = Sight.grantsOf(c, who, top);
+    return grants.length < every.length
+      ? [`${top}:${grants.map((g) => every.indexOf(g)).join()}`]
+      : [];
+  });
+  return { lens: narrowed.length === 0 ? SHOWN_LENS : { id: narrowed.join(";"), only } };
+};
+
+/**
+ * Builds viewer-scoped SQL for one `waits` rule on one kind, matching `spaceEngine/waits/query.ts`.
+ * Returns `undefined` when this viewer may not read the kind, `done`, `while`, or `on`.
+ */
+const buildWaitStatement = (
+  c: C,
+  names: Names,
+  who: Who,
+  moment: string,
+  currencies: ReadonlyArray<string>,
+  kind: CKind,
+  wait: Wait,
+): { readonly statement: Statement; readonly titleType: string | undefined } | undefined => {
+  if (!kind.done) return undefined;
+  if (!who.owner && Sight.grantsOf(c, who, kind.name).length === 0) return undefined;
+  const doneHave = lensFor(c, who, kind.done, kind.name);
+  const whoHave = lensFor(c, who, wait.who, kind.name);
+  const whileHave = wait.while ? lensFor(c, who, wait.while, kind.name) : { lens: undefined };
+  if (!doneHave || !whoHave || !whileHave) return undefined;
+
+  const q = new Query(c, names, who, moment, currencies);
+  const untilHave = wait.until ? lensFor(c, who, wait.until, kind.name) : undefined;
+  const titleField = kind.d.title;
+  const titleNode = titleField === undefined ? undefined : q.node(kind.name, titleField);
+  const titleHave = titleNode ? lensFor(c, who, titleNode, kind.name) : undefined;
+
+  const needs: Array<{ readonly node: Node; readonly lens: Lens | undefined }> = [
+    { node: kind.done, lens: doneHave.lens },
+    { node: wait.who, lens: whoHave.lens },
+    ...(wait.while ? [{ node: wait.while, lens: whileHave.lens }] : []),
+    ...(wait.until && untilHave ? [{ node: wait.until, lens: untilHave.lens }] : []),
+    ...(titleNode && titleHave ? [{ node: titleNode, lens: titleHave.lens }] : []),
+  ];
+  const mine = who.owner ? undefined : SHOWN_LENS;
+  const src = q.from(
+    kind.name,
+    (a) => [
+      q.live(kind.name, a, mine),
+      doneHave.lens && doneHave.lens !== mine && q.live(kind.name, a, doneHave.lens),
+      whoHave.lens && whoHave.lens !== mine && q.live(kind.name, a, whoHave.lens),
+      whileHave.lens && whileHave.lens !== mine && q.live(kind.name, a, whileHave.lens),
+    ],
+    needs,
+  );
+  const at = src.place;
+  const whoExpr = q.expr(wait.who, at, { lens: whoHave.lens });
+  const conds = [
+    `COALESCE(${q.expr(kind.done, at, { lens: doneHave.lens })}, 0) <> 1`,
+    ...(wait.while ? [`COALESCE(${q.expr(wait.while, at, { lens: whileHave.lens })}, 0) = 1`] : []),
+  ];
+  const byExpr =
+    !wait.until || !untilHave
+      ? "NULL"
+      : untilHave.lens && untilHave.lens !== mine
+        ? `(CASE WHEN ${q.live(kind.name, at.a, untilHave.lens)} THEN ${q.expr(wait.until, at, { lens: untilHave.lens })} END)`
+        : q.expr(wait.until, at, { lens: untilHave.lens });
+  const titleExpr =
+    !titleNode || !titleHave
+      ? "NULL"
+      : titleHave.lens && titleHave.lens !== mine
+        ? `(CASE WHEN ${q.live(kind.name, at.a, titleHave.lens)} THEN ${q.output(titleNode, at, { lens: titleHave.lens })} END)`
+        : q.output(titleNode, at, { lens: titleHave.lens });
+
+  return {
+    statement: q.done(
+      `${src.with}SELECT (SELECT id FROM kin_engine_ids WHERE rid = ${at.a}.rid) AS id, ${whoExpr} AS who, ${byExpr} AS by_val, ${titleExpr} AS title ${src.from} AND ${conds.join(" AND ")}`,
+    ),
+    titleType: titleNode?.ty.t,
+  };
+};
+
+const holdersFromSql = (value: unknown): ReadonlyArray<string> => {
+  if (typeof value !== "string" || value.trim() === "") return [];
+  if (value.startsWith("[")) {
+    const parsed = Option.getOrUndefined(decodeStringArray(value));
+    if (parsed !== undefined) return parsed.filter((one) => one.trim() !== "");
+  }
+  return [value];
+};
 
 const readRecordFacts = Effect.fn("SpaceBrief.recordFacts")(function* (
   orgId: string,
@@ -204,7 +308,7 @@ const evalVisible = (
       readable = false;
       return;
     }
-    if (one.op === "fact" && (facts === undefined || !canHave(c, who, row.kind, one.name))) {
+    if (one.op === "fact" && (facts === undefined || !Sight.canHave(c, who, row.kind, one.name))) {
       readable = false;
     }
   });
@@ -276,7 +380,8 @@ const pageVisibleRows = Effect.fn("SpaceBrief.pageRows")(function* (
 
 /**
  * Reads every active wait across all live, non-paused Spaces visible to `who`.
- * Isolated here so swapping onto `spaceEngine/waits` once merged is a single adapter change.
+ * Uses viewer-scoped SQL (`Query`, matching `spaceEngine/waits/query.ts`) on SQLite and falls back
+ * to `SpaceStore.list` for in-memory stores without SQLite tables.
  */
 export const readSpaceWaits = Effect.fn("SpaceBrief.readWaits")(function* (input: {
   readonly orgId: string;
@@ -291,10 +396,126 @@ export const readSpaceWaits = Effect.fn("SpaceBrief.readWaits")(function* (input
 }) {
   const store = input.store ?? (yield* spaceStoreForBrief());
   const company = input.company ?? (yield* store.company(input.orgId));
-  if (company.sources.length === 0) return [];
+  if (company.sources.length === 0) return [] as ReadonlyArray<SpaceWaitItem>;
   const outlines = outlinesFor(company);
   const now = timeIn(input.at, input.zone).slice(0, 16);
   const today = now.slice(0, 10);
+  const sql = yield* SqlClient.SqlClient;
+  const catalog = yield* readCatalog(input.orgId);
+
+  if (catalog.size > 0) {
+    const names = namesOf(catalog);
+    const currencies = (yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
+      WHERE org_id = ${input.orgId} ORDER BY code`).map((row) => row.code);
+    type SqlPending = {
+      readonly space: string;
+      readonly spaceName: string;
+      readonly kind: string;
+      readonly kindLabel: string;
+      readonly id: string;
+      readonly rawTitle: string | number | null;
+      readonly titleType: string | undefined;
+      readonly wait: string;
+      readonly who: ReadonlyArray<string>;
+      readonly by: string | null;
+      readonly say: string | undefined;
+      readonly state: SpaceWaitItem["state"];
+      readonly daysOverdue: number | null;
+    };
+    const pending: Array<SqlPending> = [];
+    const linkIds = new Set<string>();
+    const personIds = new Set<string>();
+
+    for (const outline of outlines) {
+      if (company.paused.has(outline.space)) continue;
+      for (const kindName of outline.kinds) {
+        const kind = company.c.kinds[kindName];
+        if (kind === undefined || kind.waits.length === 0 || !catalog.has(kindName)) continue;
+        const kindLabel = kindWords(kindName, kind.d as never).one;
+        for (const wait of kind.waits) {
+          const built = buildWaitStatement(
+            company.c,
+            names,
+            input.who,
+            now,
+            currencies,
+            kind,
+            wait,
+          );
+          if (built === undefined) continue;
+          const found = yield* sql.unsafe<{
+            id: string;
+            who: unknown;
+            by_val: string | null;
+            title: string | number | null;
+          }>(built.statement.text, built.statement.values as ReadonlyArray<unknown>);
+          for (const row of found) {
+            const holders = holdersFromSql(row.who);
+            if (holders.length === 0) continue;
+            if (input.forPersonId !== undefined && !holders.includes(input.forPersonId)) continue;
+            const by = typeof row.by_val === "string" && row.by_val !== "" ? row.by_val : null;
+            const { state, daysOverdue } = classifyWait(by, today, now);
+            if (typeof row.title === "string" && row.title !== "") {
+              if (built.titleType === "link") linkIds.add(row.title);
+              else if (built.titleType === "links") {
+                for (const id of holdersFromSql(row.title)) linkIds.add(id);
+              } else if (built.titleType === "person") personIds.add(row.title);
+              else if (built.titleType === "people") {
+                for (const id of holdersFromSql(row.title)) personIds.add(id);
+              }
+            }
+            pending.push({
+              space: outline.space,
+              spaceName: outline.name,
+              kind: kindName,
+              kindLabel,
+              id: row.id,
+              rawTitle: row.title,
+              titleType: built.titleType,
+              wait: wait.name,
+              who: holders,
+              by,
+              say: wait.say,
+              state,
+              daysOverdue,
+            });
+          }
+        }
+      }
+    }
+
+    if (pending.length === 0) return [] as ReadonlyArray<SpaceWaitItem>;
+    const resolvedTitles =
+      linkIds.size === 0
+        ? new Map<string, string>()
+        : yield* store.titles(input.orgId, input.who, [...linkIds]);
+    const resolvedPeople = yield* readPeopleNames(input.orgId, [...personIds]);
+
+    return pending.map(({ rawTitle, titleType, ...item }): SpaceWaitItem => {
+      let title = item.kindLabel;
+      if (rawTitle !== null && rawTitle !== undefined) {
+        if (titleType === "link" && typeof rawTitle === "string") {
+          title = resolvedTitles.get(rawTitle) ?? PRIVATE;
+        } else if (titleType === "links" && typeof rawTitle === "string") {
+          const ids = holdersFromSql(rawTitle);
+          title = ids.length === 0 ? item.kindLabel : (resolvedTitles.get(ids[0]!) ?? PRIVATE);
+        } else if (titleType === "person" && typeof rawTitle === "string") {
+          title = resolvedPeople.get(rawTitle) ?? item.kindLabel;
+        } else if (titleType === "people" && typeof rawTitle === "string") {
+          const namesText = holdersFromSql(rawTitle)
+            .map((id) => resolvedPeople.get(id) ?? "Someone")
+            .join(", ");
+          title = namesText || item.kindLabel;
+        } else {
+          const text = String(rawTitle).trim();
+          if (text !== "") title = text;
+        }
+      }
+      return { ...item, title };
+    });
+  }
+
+  // Fallback for in-memory stores without SQLite engine tables.
   const cap = input.capPerKind ?? DEFAULT_KIND_CAP;
   const home = input.home ?? (yield* homeCurrency(input.orgId as KinOrgId));
 
@@ -319,7 +540,7 @@ export const readSpaceWaits = Effect.fn("SpaceBrief.readWaits")(function* (input
     for (const kindName of outline.kinds) {
       const kind = company.c.kinds[kindName];
       if (kind === undefined || kind.waits.length === 0) continue;
-      if (!input.who.owner && grantsOf(company.c, input.who, kindName).length === 0) continue;
+      if (!input.who.owner && Sight.grantsOf(company.c, input.who, kindName).length === 0) continue;
       const rows = yield* pageVisibleRows(store, input.orgId, input.who, kindName, cap);
       if (rows.length === 0) continue;
       const factsMap = kindNeedsFacts(kind)
@@ -385,7 +606,7 @@ export const readSpaceWaits = Effect.fn("SpaceBrief.readWaits")(function* (input
     }
   }
 
-  if (pending.length === 0) return [];
+  if (pending.length === 0) return [] as ReadonlyArray<SpaceWaitItem>;
   const { records, people } = mentioned(company.c, rowsForLookup);
   people.add(input.who.id);
   const titles = yield* store.titles(input.orgId, input.who, [...records]);
@@ -412,10 +633,10 @@ export const readSharedSpaceWaits = Effect.fn("SpaceBrief.readSharedWaits")(func
   readonly store?: SpaceStore | undefined;
   readonly forPersonId?: string | undefined;
 }) {
-  if (input.viewers.length === 0) return [];
+  if (input.viewers.length === 0) return [] as ReadonlyArray<SpaceWaitItem>;
   const store = input.store ?? (yield* spaceStoreForBrief());
   const company = yield* store.company(input.orgId);
-  if (company.sources.length === 0) return [];
+  if (company.sources.length === 0) return [] as ReadonlyArray<SpaceWaitItem>;
   if (input.viewers.length === 1)
     return yield* readSpaceWaits({
       orgId: input.orgId,
