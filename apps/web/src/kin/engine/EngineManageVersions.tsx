@@ -116,7 +116,9 @@ export function EngineManageVersions(props: EngineManagePartProps) {
                   <p className="text-sm text-foreground wrap-anywhere">{one.why}</p>
                 )}
                 <VersionSays says={one.says} />
-                {one.live ? null : (
+                {one.live ? null : one.version === live?.backTo ? (
+                  <p className="text-xs text-muted-foreground">{gt`This is what is live now.`}</p>
+                ) : (
                   <Button
                     size="sm"
                     variant="outline"

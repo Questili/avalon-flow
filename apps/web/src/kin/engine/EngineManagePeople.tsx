@@ -117,6 +117,7 @@ export function EngineManagePeople(props: EngineManagePartProps) {
                         className="self-start"
                         disabled={blocked}
                         aria-busy={busy}
+                        aria-label={gt`Give ${{ role: role.name }} to someone`}
                       >
                         <PlusIcon />
                         {gt`Give to someone`}
@@ -136,7 +137,7 @@ export function EngineManagePeople(props: EngineManagePartProps) {
             : asking.has
               ? {
                   title: gt`Give ${{ name: asking.who.name }} the role ${{ role: asking.role.name }}?`,
-                  detail: gt`In ${{ space: space.name }}, from now on, this person:`,
+                  detail: gt`In ${{ space: space.name }}, this role:`,
                   action: gt({ context: "button, gives someone a role" })`Give role`,
                 }
               : {
