@@ -135,6 +135,7 @@ roles:
             side,
             owner,
             due,
+            repeat_every,
             urgent,
             notes,
             why,

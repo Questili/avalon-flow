@@ -41,7 +41,7 @@ kinds:
       bill_to_tax_number: { words: Tax number, type: text }
       bill_to_place: { words: Place of supply, type: text }
       bill_to_email: { words: Billing email, type: text, as: email }
-      issued: { words: Issued on, type: date }
+      issued: { words: Issued on, type: date, need_at: [issued] }
       due: { words: Due, type: date }
       days_to_pay: { words: Days to pay, type: number, unit: days, start: "client.terms_days" }
       typed_total: { words: Amount, type: money }
@@ -69,8 +69,7 @@ kinds:
       file_under:
         { words: Move to a project, from: [issued], to: issued, asks: [project], tap: true }
       void: { words: Void, from: [draft, issued], to: void, tap: true }
-      restore: { words: Undo void, from: [void], to: issued, tap: true }
-      back_to_draft: { words: Back to draft, from: [void], to: draft, tap: true }
+      restore: { words: Undo void, from: [void], to: previous, tap: true }
     values:
       hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(client), 'no', client.private)))"
       on_it: "project.on_it"
@@ -97,15 +96,10 @@ kinds:
           is: "stage != 'issued' or settled <= total",
         }
       has_amount: { say: "Set an amount before issuing.", is: "stage != 'issued' or total > 0" }
-      numbered:
-        {
-          say: "This was never issued. Put it back to draft.",
-          is: "stage != 'issued' or not blank(number)",
-        }
       void_keeps_cash:
         {
           say: "Take the payments back or give the money back first.",
-          is: "stage != 'void' or (cash = 0 and from_advance = 0)",
+          is: "stage = 'issued' or (cash = 0 and from_advance = 0)",
         }
       tax_fits:
         {
@@ -588,20 +582,7 @@ screens:
             notes,
           ],
       }
-    do:
-      {
-        buttons:
-          [
-            issue,
-            add payments,
-            add credit_notes,
-            print invoice,
-            correct,
-            void,
-            restore,
-            back_to_draft,
-          ],
-      }
+    do: { buttons: [issue, add payments, add credit_notes, print invoice, correct, void, restore] }
     lines:
       { words: Line items, list: lines, show: [what, code, qty, unit, rate, amount], total: amount }
     paid:
@@ -1064,8 +1045,7 @@ examples:
       - { refuse: { move: empty, by: issue, with: { issued: 2026-12-22 } }, because: has_amount }
       - { edit: empty, with: { typed_total: 10 } }
       - { move: empty, by: void }
-      - { refuse: { move: empty, by: restore }, because: numbered }
-      - { move: empty, by: back_to_draft }
+      - { move: empty, by: restore }
       - { expect: { empty.stage: draft } }
   - say: Something due today isn't late yet, and a quote still holds on its last day.
     today: 2026-12-22

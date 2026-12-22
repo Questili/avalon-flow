@@ -72,9 +72,12 @@ type Step = {
 };
 type Example = NonNullable<Def["examples"]>[number];
 
-/** Told of each rule a story shows refusing, by the kind it sits on and its name. */
-type OnRefused = (rule: string) => void;
-function playOne(c: C, ex: Example, story: number, onRefused?: OnRefused): string[] {
+/** Told of each rule a story shows refusing, by the kind it sits on and its name, and of all it shows happening. */
+type Seen = {
+  refused?: (rule: string) => void;
+  done?: (cmds: ReadonlyArray<Cmd>, wrote: ReadonlyArray<Rec>) => void;
+};
+function playOne(c: C, ex: Example, story: number, seen?: Seen): string[] {
   const wrong: string[] = [];
   // `today` is a day, or a moment when the hour matters.
   let s: State = {
@@ -224,15 +227,18 @@ function playOne(c: C, ex: Example, story: number, onRefused?: OnRefused): strin
           );
         continue;
       }
-      const a = answer(st.refuse ?? st);
+      const asked = st.refuse ?? st;
+      const cmds = request(asked.together ?? [asked]);
+      const a = decide(c, s, who, cmds);
       if (st.refuse) {
         if (!("no" in a))
           wrong.push(`${at}: allowed, but the story says it is refused (${st.because})`);
         else if (a.rule !== st.because)
           wrong.push(`${at}: refused by ${a.rule}, the story says ${st.because}`);
-        else if (a.at) onRefused?.(`${a.at}.${a.rule}`);
+        else if (a.at) seen?.refused?.(`${a.at}.${a.rule}`);
       } else if ("ok" in a) {
         s = a.state;
+        seen?.done?.(cmds, a.wrote);
         Object.assign(ids, a.names);
       } else {
         const why = "no" in a ? `refused (${a.rule}: ${a.no})` : "asked if it is the same one";
@@ -245,5 +251,5 @@ function playOne(c: C, ex: Example, story: number, onRefused?: OnRefused): strin
   return wrong;
 }
 /** Everything in the definition's stories that didn't come out as written. */
-export const playExamples = (c: C, def: Def = c.def, onRefused?: OnRefused): string[] =>
-  (def.examples ?? []).flatMap((ex, n) => playOne(c, ex, n + 1, onRefused));
+export const playExamples = (c: C, def: Def = c.def, seen?: Seen): string[] =>
+  (def.examples ?? []).flatMap((ex, n) => playOne(c, ex, n + 1, seen));

@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { check } from "./check.ts";
 import { compileSources } from "./company.ts";
-import { decide, empty, type State, type Who } from "./engine.ts";
+import { decide, empty, type Cmd, type State, type Who } from "./engine.ts";
 import { playExamples } from "./examples.ts";
 import { parity } from "./parity.ts";
 import { makeSqlSpaceStore } from "./store/SqlSpaceStore.ts";
@@ -421,7 +421,7 @@ figures:
   open: "count(chores where stage = 'open')"
 roles:
   worker:
-    chores: { see: "owner = me", show: [name, owner, due, stage], do: [finish] }
+    chores: { see: "owner = me", show: [name, owner, due, every, stage], do: [finish] }
 screens:
   home:
     now: { figures: [open] }
@@ -480,6 +480,52 @@ describe("G5: repeats keeping the original day of the month", () => {
     expect(a4.state.by.chores![2]!.f.due).toBe("2027-03-31");
     expect(parity(c, [a1.state, a2.state, a4.state]).differ).toBeUndefined();
     expect(check(c.def).found).toEqual([]);
+  });
+
+  it("begins the next one with whoever this one began with, and leaves empty what was empty", () => {
+    const body = `space: rounds
+name: Rounds
+kinds:
+  areas:
+    title: name
+    fields: { name: { type: text, need: true }, lead: { type: text } }
+  rounds:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      area: { type: link, to: areas }
+      asked_by: { type: person, auto: true, start: "me" }
+      lead: { type: text, start: "area.lead" }
+      due: { type: date, need: true }
+      every: { type: number, places: 0, need: true }
+    stages: { open: {}, finished: {} }
+    moves: { finish: { from: [open], to: finished } }
+    done: "stage = 'finished'"
+    repeats: { on: due, every: every }
+`;
+    const { c, problems } = compileSources([{ space: "rounds", body }]);
+    expect(problems).toEqual([]);
+    const did = (s: State, who: Who, cmd: Cmd) => {
+      const answer = decide(c, s, who, [cmd]);
+      if (!("ok" in answer)) throw new Error(JSON.stringify(answer));
+      return answer.state;
+    };
+    const other: Who = { id: "zoya", owner: true, roles: [] };
+    let s = did(empty(c, "2027-01-15"), OWNER, {
+      do: "add",
+      kind: "areas",
+      with: { name: "East" },
+    });
+    const round = { name: "Bins", area: "areas:1", due: "2027-01-15", every: 7 };
+    s = did(s, OWNER, { do: "add", kind: "rounds", with: round });
+    s = did(s, OWNER, { do: "edit", id: "areas:1", with: { lead: "Asha" } });
+    s = did(s, other, { do: "move", id: "rounds:1", by: "finish" });
+    expect(s.by.rounds![1]!.f).toMatchObject({
+      asked_by: OWNER.id,
+      lead: null,
+      area: "areas:1",
+      due: "2027-01-22",
+    });
   });
 
   it.effect("persists anchor_day and repeated across SqlSpaceStore transactions", () =>
