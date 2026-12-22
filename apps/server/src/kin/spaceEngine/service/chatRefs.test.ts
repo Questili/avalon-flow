@@ -100,11 +100,13 @@ kinds:
     fields:
       what: { type: text, need: true }
       holder: { type: person }
+      due: { type: date }
     stages: { open: {}, sealed: { locks: true }, back: {} }
     moves:
       seal: { from: [open], to: sealed }
       give_back: { from: [sealed], to: back }
     done: "stage = 'back'"
+    waits: { on: holder, by: due }
 roles:
   bench:
     batches: { see: "1 = 1", show: all, do: [add, edit] }
@@ -918,6 +920,30 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         [moved, left].map((list) => list.map((one) => one.label)),
         [["1 repair"], ["1 loan"]],
       );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a record due today is not late in its chat until tomorrow", () =>
+    Effect.gen(function* () {
+      yield* seedCompany;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const added = yield* store.act(orgId, systemWho("rhea"), {
+        requestId: "seed-due",
+        via: "test",
+        commands: [TODAY, "2026-12-21"].map((due) => ({
+          do: "add" as const,
+          kind: "loans_out",
+          with: { what: `Due ${due}`, holder: "rhea", due },
+        })),
+      });
+      if (!("ok" in added)) throw new Error(JSON.stringify(added));
+      const late = yield* Effect.forEach(added.wrote, ({ id }) =>
+        discussSpaceRecord([{ _tag: "person", orgId, personId: KinPersonId.make("rhea") }], {
+          orgId,
+          record: id,
+        }).pipe(Effect.map((opened) => (opened._tag === "solo" ? opened.task.late : undefined))),
+      );
+      assert.deepStrictEqual(late, [false, true]);
     }).pipe(Effect.provide(testLayer)),
   );
 });
