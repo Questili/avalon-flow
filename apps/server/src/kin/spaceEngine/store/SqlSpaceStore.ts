@@ -24,6 +24,8 @@ import type {
   KeptSpace,
   ListAnswer,
   ListAsk,
+  Misfit,
+  Moving,
   Outcome,
   Raw,
   Source,
@@ -734,11 +736,37 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const strays = strayPlaces(was.c, now.c, Object.values(now.state.by).flat());
     return strays.length > 0 ? strays : brokenRules(liveBefore, now);
   });
-  const misfits: SpaceStore["misfits"] = (org, sources) =>
+  /** Changes the records a new version needs changed, inside the caller's transaction. */
+  const settled = Effect.fn("SpaceStore.settled")(function* (
+    org: string,
+    live: Live,
+    { who, via, commands }: Moving,
+  ) {
+    const outcome = yield* act(org, who, {
+      requestId: `moving:${live.definition}`,
+      via,
+      commands,
+    });
+    if ("ok" in outcome) return;
+    const { id } = commands[outcome.step]!;
+    const loader = new Loader(sql, org, live.c, live.catalog, ANYONE);
+    yield* Effect.gen(() => loader.ensure([id]));
+    const { title } = live.c.kinds[kindOfId(id)]?.d ?? {};
+    const name = title === undefined ? undefined : loader.recs.get(id)?.rec.f[title];
+    const why = "no" in outcome ? outcome.no : "It looks the same as another one.";
+    const misfit: Misfit = {
+      place: `kinds.${kindOfId(id)}`,
+      say: `“${typeof name === "string" && name !== "" ? name : id}” can't be changed with it. ${why}`,
+    };
+    return yield* new Undone({ misfits: [misfit] });
+  });
+  const misfits: SpaceStore["misfits"] = (org, sources, moving) =>
     sql
       .withTransaction(
         Effect.gen(function* () {
-          const found = yield* fitted(org, yield* liveOf(org), sources, compiled(sources).c, true);
+          const live = yield* liveOf(org);
+          if (moving?.commands.length) yield* settled(org, live, moving);
+          const found = yield* fitted(org, live, sources, compiled(sources).c, true);
           return yield* new Undone({ misfits: found });
         }),
       )
@@ -764,6 +792,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             if (had && had.body !== source.body)
               return no(`Version ${source.version} of ${source.space} is already published.`);
           }
+          if (ask.moving?.commands.length) yield* settled(org, live, ask.moving);
           const definition = yield* bumped(org);
           const found = yield* fitted(org, live, ask.sources, c, ask.holds === true);
           if (found.length > 0) return yield* new Undone({ misfits: found });

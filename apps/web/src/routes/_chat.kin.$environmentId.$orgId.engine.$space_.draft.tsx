@@ -19,6 +19,7 @@ function KinEngineDraftRoute() {
   const navigate = useNavigate();
   const router = useRouter();
   const pushed = useLocation({ select: (location) => location.state.kinDialogPushed === true });
+  const made = useLocation({ select: (location) => location.state.kinEngineDraftMade ?? null });
   const opensIn = useKinChatOpensIn({ environmentId, orgId });
   return (
     <LiveEngineDraft
@@ -31,6 +32,15 @@ function KinEngineDraftRoute() {
       main={opensIn === "main"}
       onLive={() =>
         void navigate({ to: "/kin/$environmentId/$orgId/engine/$space", params, replace: true })
+      }
+      made={made}
+      onSettings={() =>
+        void navigate({
+          to: "/kin/$environmentId/$orgId/engine/$space",
+          params,
+          replace: true,
+          state: { kinEngineSettings: true },
+        })
       }
       onOpen={(next) => {
         if (next === null && pushed) return router.history.back();

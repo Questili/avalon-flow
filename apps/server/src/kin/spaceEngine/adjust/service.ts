@@ -15,7 +15,7 @@ import type { Asker, DraftState } from "../build/build.ts";
 import type { DraftStore } from "../build/drafts.ts";
 import type { SpaceStore, Who } from "../types.ts";
 import { inspectSpace } from "./inspect.ts";
-import { assessImpact, buildMigrationCommands, type AdjustPlan } from "./migrate.ts";
+import { assessImpact, planOf, type AdjustPlan } from "./migrate.ts";
 import { isLooksOnly, rewriteSpaceBody } from "./rewrite.ts";
 
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
@@ -218,32 +218,7 @@ export const makeSpaceAdjust = (deps: AdjustDeps) => {
           );
         }
 
-        const plan: AdjustPlan | undefined =
-          rewrite.stageMoves.length > 0 ||
-          rewrite.choiceMoves.length > 0 ||
-          rewrite.removedStages.length > 0 ||
-          rewrite.removedChoices.length > 0
-            ? {
-                stageMoves: rewrite.stageMoves,
-                choiceMoves: rewrite.choiceMoves,
-                removedStages: rewrite.removedStages,
-                removedChoices: rewrite.removedChoices,
-                summary: rewrite.summary,
-              }
-            : undefined;
-
-        const movePlan =
-          plan === undefined
-            ? { ok: true as const, records: 0 }
-            : yield* buildMigrationCommands({
-                store,
-                orgId: asker.orgId,
-                who: ownerWho(asker),
-                company,
-                plan,
-              });
-        if (!movePlan.ok) return yield* invalid(movePlan.say);
-
+        const plan = planOf(rewrite);
         const state = yield* deps.saveDraft(asker, {
           space: input.space,
           body: rewrite.body,
@@ -255,7 +230,7 @@ export const makeSpaceAdjust = (deps: AdjustDeps) => {
           _tag: "draft",
           draft: deps.viewDraft(state),
           summary: [...rewrite.summary],
-          moves: movePlan.records,
+          moves: assessed.records,
         } satisfies KinEngineAdjustApplyResult;
       }),
     );

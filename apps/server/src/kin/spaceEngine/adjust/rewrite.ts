@@ -3,15 +3,18 @@ import type {
   KinEngineAdjustPatch,
   KinEngineAdjustStageMove,
 } from "@t3tools/contracts";
-import { isMap, isSeq, Pair, parseDocument, type Document, type YAMLMap } from "yaml";
+import { isMap, isSeq, Pair, parseDocument } from "yaml";
 
 import { problem, readBody, type ProblemLine } from "../build/body.ts";
+import { manyOf } from "../build/words.ts";
 import { compileSources } from "../company.ts";
 import type { C, Def, OnlyIf } from "../lang.ts";
-import { labelOf } from "../service/words.ts";
+import { kindWords, labelOf } from "../service/words.ts";
 import type { Source } from "../types.ts";
+import { joinSteps } from "./addSteps.ts";
 import { pinnedInCompany, stageIsDone } from "./inspect.ts";
 import { numbersOfKind, replaceNumbers } from "./numbers.ts";
+import { asMap, ensureMap, flowList, keyOf, movesIn, setLabel, stringList } from "./yamlParts.ts";
 
 export type PlannedStageMove = KinEngineAdjustStageMove & { readonly kind: string };
 export type PlannedChoiceMove = KinEngineAdjustChoiceMove & { readonly kind: string };
@@ -46,26 +49,6 @@ const slugOf = (label: string, taken: ReadonlySet<string>): string => {
     const next = `${base}_${n}`;
     if (!taken.has(next)) return next;
   }
-};
-
-const asMap = (doc: Document, path: ReadonlyArray<string>): YAMLMap | undefined => {
-  const found = doc.getIn(path, true);
-  return isMap(found) ? found : undefined;
-};
-
-const ensureMap = (doc: Document, path: ReadonlyArray<string>): YAMLMap => {
-  const existing = doc.getIn(path, true);
-  if (isMap(existing)) return existing;
-  const created = doc.createNode({});
-  doc.setIn(path, created);
-  return doc.getIn(path, true) as YAMLMap;
-};
-
-const stringList = (node: unknown): Array<string> =>
-  isSeq(node) ? node.items.map((item) => String((item as { value?: unknown })?.value ?? item)) : [];
-
-const setFlowList = (doc: Document, path: ReadonlyArray<string>, items: ReadonlyArray<string>) => {
-  doc.setIn(path, doc.createNode([...items], { flow: true }));
 };
 
 /**
@@ -222,6 +205,7 @@ export function rewriteSpaceBody(input: {
       problems.push(problem(`kinds.${kindName}`, `There is no kind “${kindName}” in this Space.`));
       continue;
     }
+    const many = manyOf(beforeDef, kindName);
 
     // 1. Kind words
     for (const [slot, value] of [
@@ -230,11 +214,9 @@ export function rewriteSpaceBody(input: {
       ["add", kindPatch.add],
     ] as const) {
       if (value === undefined) continue;
-      const beforeWord = (kindDef.words as Record<string, unknown> | undefined)?.[slot];
-      if (beforeWord !== value) {
-        ensureMap(doc, ["kinds", kindName, "words"]);
-        doc.setIn(["kinds", kindName, "words", slot], value);
-        summary.push(`Changes wording on ${kindDef.words?.many ?? kindName} to “${value}”.`);
+      if (kindWords(kindName, kindDef)[slot] !== value) {
+        setLabel(ensureMap(doc, ["kinds", kindName, "words"]), slot, value);
+        summary.push(`Changes wording on ${many} to “${value}”.`);
       }
     }
 
@@ -244,7 +226,7 @@ export function rewriteSpaceBody(input: {
       if (fieldDef === undefined) continue;
       const beforeLabel = labelOf(fieldName, fieldDef as { words?: unknown });
       if (beforeLabel !== nextLabel) {
-        doc.setIn(["kinds", kindName, "fields", fieldName, "words"], nextLabel);
+        setLabel(ensureMap(doc, ["kinds", kindName, "fields", fieldName]), "words", nextLabel);
         summary.push(`Renames “${beforeLabel}” to “${nextLabel}”.`);
       }
     }
@@ -255,7 +237,7 @@ export function rewriteSpaceBody(input: {
       if (moveDef === undefined) continue;
       const beforeLabel = labelOf(moveName, moveDef as { words?: unknown });
       if (beforeLabel !== nextLabel) {
-        doc.setIn(["kinds", kindName, "moves", moveName, "words"], nextLabel);
+        setLabel(ensureMap(doc, ["kinds", kindName, "moves", moveName]), "words", nextLabel);
         summary.push(`Renames action “${beforeLabel}” to “${nextLabel}”.`);
       }
     }
@@ -326,12 +308,7 @@ export function rewriteSpaceBody(input: {
 
         if (problems.length === 0) {
           // Rebuild stages YAMLMap in the exact desired order.
-          const oldPairs = new Map(
-            stageMap.items.map((pair) => [
-              String((pair.key as { value?: unknown })?.value ?? pair.key),
-              pair,
-            ]),
-          );
+          const oldPairs = new Map(stageMap.items.map((pair) => [keyOf(pair), pair]));
           const nextPairs: Array<Pair> = [];
           const addedEntries: Array<{ readonly id: string; readonly label: string }> = [];
 
@@ -340,7 +317,7 @@ export function rewriteSpaceBody(input: {
             if (old !== undefined) {
               const oldLabel = labelOf(entry.id, kindDef.stages?.[entry.id] as { words?: unknown });
               if (oldLabel !== entry.label) {
-                if (isMap(old.value)) old.value.set("words", entry.label);
+                if (isMap(old.value)) setLabel(old.value, "words", entry.label);
                 else old.value = doc.createNode({ words: entry.label }, { flow: true });
                 summary.push(`Renames step “${oldLabel}” to “${entry.label}”.`);
                 const autoMove = kindDef.moves?.[`to_${entry.id}`];
@@ -349,8 +326,9 @@ export function rewriteSpaceBody(input: {
                   labelOf(`to_${entry.id}`, autoMove as { words?: unknown }) ===
                     `Move to ${oldLabel}`
                 ) {
-                  doc.setIn(
-                    ["kinds", kindName, "moves", `to_${entry.id}`, "words"],
+                  setLabel(
+                    ensureMap(doc, ["kinds", kindName, "moves", `to_${entry.id}`]),
+                    "words",
                     `Move to ${entry.label}`,
                   );
                 }
@@ -364,7 +342,6 @@ export function rewriteSpaceBody(input: {
                   doc.createNode({ words: entry.label }, { flow: true }),
                 ),
               );
-              summary.push(`Adds step “${entry.label}”.`);
             }
           }
           stageMap.items = nextPairs;
@@ -378,22 +355,17 @@ export function rewriteSpaceBody(input: {
             summary.push(
               desiredOrder[0] !== beforeStages[0]
                 ? `Reorders steps and starts new records at “${desired[0]!.label}”.`
-                : `Reorders steps on ${kindDef.words?.many ?? kindName}.`,
+                : `Reorders steps on ${many}.`,
             );
           }
 
           const movesMap = ensureMap(doc, ["kinds", kindName, "moves"]);
           const removedMoveIds = new Set<string>();
           const redirectMoveBy = new Map<string, string>();
-          const findMoveTo = (targetStage: string): string | undefined => {
-            for (const pair of movesMap.items) {
-              const moveId = String((pair.key as { value?: unknown })?.value ?? pair.key);
-              if (removedMoveIds.has(moveId) || !isMap(pair.value)) continue;
-              const to = String(pair.value.get("to") ?? "");
-              if (to === targetStage) return moveId;
-            }
-            return undefined;
-          };
+          const findMoveTo = (targetStage: string): string | undefined =>
+            movesIn(movesMap).find(
+              (move) => !removedMoveIds.has(move.id) && move.to === targetStage,
+            )?.id;
 
           // Handle removed stages in moves, roles, and screens.
           if (removed.length > 0) {
@@ -412,7 +384,7 @@ export function rewriteSpaceBody(input: {
             }
             const nextMoveItems: Array<Pair> = [];
             for (const pair of movesMap.items) {
-              const moveId = String((pair.key as { value?: unknown })?.value ?? pair.key);
+              const moveId = keyOf(pair);
               if (!isMap(pair.value)) {
                 nextMoveItems.push(pair);
                 continue;
@@ -425,7 +397,7 @@ export function rewriteSpaceBody(input: {
                 const target = moveTargets.get(to) ?? fallbackTarget;
                 if (fromDone && target !== undefined && keptFrom.length > 0) {
                   pair.value.set("to", target);
-                  pair.value.set("from", doc.createNode(keptFrom, { flow: true }));
+                  pair.value.set("from", flowList(doc, keptFrom));
                   nextMoveItems.push(pair);
                 } else {
                   removedMoveIds.add(moveId);
@@ -438,7 +410,7 @@ export function rewriteSpaceBody(input: {
                 continue;
               }
               if (keptFrom.length !== from.length) {
-                pair.value.set("from", doc.createNode(keptFrom, { flow: true }));
+                pair.value.set("from", flowList(doc, keptFrom));
               }
               nextMoveItems.push(pair);
             }
@@ -454,7 +426,7 @@ export function rewriteSpaceBody(input: {
                 const doSeq = kindGrant.get("do", true);
                 if (!isSeq(doSeq)) continue;
                 const keptDo = stringList(doSeq).filter((act) => !removedMoveIds.has(act));
-                kindGrant.set("do", doc.createNode(keptDo, { flow: true }));
+                kindGrant.set("do", flowList(doc, keptDo));
               }
               const screensMap = asMap(doc, ["screens"]);
               for (const scrPair of screensMap?.items ?? []) {
@@ -464,24 +436,13 @@ export function rewriteSpaceBody(input: {
                   const btns = blkPair.value.get("buttons", true);
                   if (!isSeq(btns)) continue;
                   const keptBtns = stringList(btns).filter((btn) => !removedMoveIds.has(btn));
-                  blkPair.value.set("buttons", doc.createNode(keptBtns, { flow: true }));
+                  blkPair.value.set("buttons", flowList(doc, keptBtns));
                 }
               }
               // Update examples that called a removed move, tracking each alias's stage to avoid duplicate moves.
               const examplesSeq = doc.getIn(["examples"], true);
               if (isSeq(examplesSeq)) {
-                const moveInfo = new Map<
-                  string,
-                  { readonly from: ReadonlyArray<string>; readonly to: string }
-                >();
-                for (const pair of movesMap.items) {
-                  const id = String((pair.key as { value?: unknown })?.value ?? pair.key);
-                  if (!isMap(pair.value)) continue;
-                  moveInfo.set(id, {
-                    from: stringList(pair.value.get("from", true)),
-                    to: String(pair.value.get("to") ?? ""),
-                  });
-                }
+                const moveInfo = new Map(movesIn(movesMap).map((move) => [move.id, move]));
                 const initialStage = desired[0]?.id;
                 for (const ex of examplesSeq.items) {
                   if (!isMap(ex)) continue;
@@ -489,7 +450,27 @@ export function rewriteSpaceBody(input: {
                   if (!isSeq(stepsSeq)) continue;
                   const aliasStage = new Map<string, string>();
                   const rewritten: Array<unknown> = [];
-                  for (const step of stepsSeq.items) {
+                  // A story may count its moves, so the next one is told where this one fell out.
+                  const nextMoveNow = (at: number, alias: string) => {
+                    const after = stepsSeq.items.slice(at + 1);
+                    const next = after.find((one) => !(isMap(one) && one.has("expect")));
+                    if (!isMap(next) || String(next.get("move") ?? "") !== alias) return;
+                    const info = moveInfo.get(String(next.get("by") ?? ""));
+                    const namesStep = after
+                      .slice(0, after.indexOf(next))
+                      .some((one) => isMap(one) && one.hasIn(["expect", `${alias}.stage`]));
+                    if (
+                      info === undefined ||
+                      namesStep ||
+                      !info.from.includes(aliasStage.get(alias) ?? "") ||
+                      stageIsDone(companyC, cKind, info.to)
+                    ) {
+                      return;
+                    }
+                    rewritten.push(next.clone());
+                    aliasStage.set(alias, info.to);
+                  };
+                  for (const [at, step] of stepsSeq.items.entries()) {
                     if (isMap(step) && String(step.get("add") ?? "") === kindName) {
                       const alias = String(step.get("as") ?? "");
                       if (alias && initialStage) aliasStage.set(alias, initialStage);
@@ -514,12 +495,15 @@ export function rewriteSpaceBody(input: {
                             aliasStage.set(alias, targetStage);
                             rewritten.push(step);
                           }
+                        } else {
+                          nextMoveNow(at, alias);
                         }
                         continue;
                       }
                       const info = moveInfo.get(by);
                       if (info !== undefined) {
                         if (cur !== undefined && cur === info.to && !info.from.includes(cur)) {
+                          nextMoveNow(at, alias);
                           continue;
                         }
                         aliasStage.set(alias, info.to);
@@ -533,97 +517,21 @@ export function rewriteSpaceBody(input: {
             }
           }
 
-          // Wire added stages into moves, roles, and examples so they are reachable and pass checks.
           if (addedEntries.length > 0) {
-            const remainingOpen = openBefore.filter((id) => keptIds.has(id));
-            const allOpen = [...remainingOpen, ...addedEntries.map((one) => one.id)];
-            const siblingMoves = new Set<string>();
-            for (const pair of movesMap.items) {
-              const moveId = String((pair.key as { value?: unknown })?.value ?? pair.key);
-              if (!isMap(pair.value)) continue;
-              const to = String(pair.value.get("to") ?? "");
-              const from = stringList(pair.value.get("from", true));
-              // Skip self-only special moves like `keep: from [open] to open`.
-              const isSelfOnly = from.length === 1 && from[0] === to;
-              if (remainingOpen.includes(to) && !isSelfOnly) siblingMoves.add(moveId);
-              if (!isSelfOnly && from.some((stage) => remainingOpen.includes(stage))) {
-                const extended = [...new Set([...from, ...addedEntries.map((one) => one.id)])];
-                pair.value.set("from", doc.createNode(extended, { flow: true }));
-              }
-            }
-
-            const newMoveIds: Array<string> = [];
-            for (const added of addedEntries) {
-              const moveId = slugOf(
-                `to_${added.id}`,
-                new Set(
-                  movesMap.items.map((p) => String((p.key as { value?: unknown })?.value ?? p.key)),
-                ),
-              );
-              const from = allOpen.filter((stage) => stage !== added.id);
-              if (from.length > 0) {
-                movesMap.set(
-                  moveId,
-                  doc.createNode(
-                    { words: `Move to ${added.label}`, from, to: added.id },
-                    { flow: true },
-                  ),
-                );
-                newMoveIds.push(moveId);
-              }
-            }
-
-            // Grant the new open-stage moves to roles that already hold sibling open-stage moves.
-            const rolesMap = asMap(doc, ["roles"]);
-            for (const rolePair of rolesMap?.items ?? []) {
-              if (!isMap(rolePair.value)) continue;
-              const kindGrant = rolePair.value.get(kindName, true);
-              if (!isMap(kindGrant)) continue;
-              const doSeq = kindGrant.get("do", true);
-              if (!isSeq(doSeq)) continue;
-              const acts = stringList(doSeq);
-              if (acts.some((act) => siblingMoves.has(act))) {
-                kindGrant.set(
-                  "do",
-                  doc.createNode([...new Set([...acts, ...newMoveIds])], { flow: true }),
-                );
-              }
-            }
-
-            // Exercise newly added open stages in an existing example that moves this kind through open stages.
-            const examplesSeq = doc.getIn(["examples"], true);
-            if (isSeq(examplesSeq) && newMoveIds.length > 0) {
-              let inserted = false;
-              for (const ex of examplesSeq.items) {
-                if (inserted || !isMap(ex)) continue;
-                const stepsSeq = ex.get("steps", true);
-                if (!isSeq(stepsSeq)) continue;
-                let lastIdx = -1;
-                let targetAlias: string | undefined;
-                for (let i = 0; i < stepsSeq.items.length; i += 1) {
-                  const step = stepsSeq.items[i];
-                  if (!isMap(step) || !step.has("move")) continue;
-                  const by = String(step.get("by") ?? "");
-                  if (siblingMoves.has(by)) {
-                    lastIdx = i;
-                    targetAlias = String(step.get("move") ?? "");
-                  }
-                }
-                if (lastIdx !== -1 && targetAlias) {
-                  const afterStep = stepsSeq.items[lastIdx + 1];
-                  const hasExpect = isMap(afterStep) && afterStep.has("expect");
-                  const expectTemplate = hasExpect
-                    ? afterStep.toJS(doc)
-                    : { expect: { [`${targetAlias}.done`]: false } };
-                  const extra = newMoveIds.flatMap((moveId) => [
-                    doc.createNode({ move: targetAlias, by: moveId }, { flow: true }),
-                    doc.createNode(expectTemplate, { flow: true }),
-                  ]);
-                  stepsSeq.items.splice(hasExpect ? lastIdx + 2 : lastIdx + 1, 0, ...extra);
-                  inserted = true;
-                }
-              }
-            }
+            const joined = joinSteps({
+              doc,
+              kind: kindName,
+              many,
+              moves: movesMap,
+              steps: desired,
+              added: addedEntries,
+              open: openBefore.filter((id) => keptIds.has(id)),
+              asking: new Set(
+                Object.values(cKind.fields).flatMap((field) => field.d.need_at ?? []),
+              ),
+            });
+            summary.push(...joined.summary);
+            problems.push(...joined.problems);
           }
         }
       }
@@ -685,7 +593,7 @@ export function rewriteSpaceBody(input: {
         }
       }
       if (deduped.join("\0") !== beforeOptions.join("\0")) {
-        setFlowList(doc, ["kinds", kindName, "fields", fieldName, "of"], deduped);
+        doc.setIn(["kinds", kindName, "fields", fieldName, "of"], flowList(doc, deduped));
         const fieldLabel = labelOf(fieldName, fieldDef as { words?: unknown });
         if (added.length > 0)
           summary.push(`Adds ${added.map((one) => `“${one}”`).join(", ")} to ${fieldLabel}.`);
@@ -731,8 +639,7 @@ export function rewriteSpaceBody(input: {
                     const cur = String(expectMap.get(key) ?? "");
                     if (choiceMap.has(cur)) {
                       const nextVal = choiceMap.get(cur);
-                      if (nextVal === null) expectMap.delete(key);
-                      else expectMap.set(key, nextVal);
+                      expectMap.set(key, nextVal);
                     }
                   }
                 }
@@ -835,7 +742,7 @@ export function rewriteSpaceBody(input: {
     if (blockPatch.label !== undefined) {
       const beforeLabel = labelOf(blockPatch.block, { words: blockNode.get("words") });
       if (beforeLabel !== blockPatch.label) {
-        blockNode.set("words", blockPatch.label);
+        setLabel(blockNode, "words", blockPatch.label);
         summary.push(`Renames section “${beforeLabel}” to “${blockPatch.label}”.`);
       }
     }
@@ -854,7 +761,7 @@ export function rewriteSpaceBody(input: {
         continue;
       }
       if (deduped.join(",") !== beforeShown.join(",")) {
-        blockNode.set(key, doc.createNode(deduped, { flow: true }));
+        blockNode.set(key, flowList(doc, deduped));
         const blockLabel = labelOf(blockPatch.block, { words: blockNode.get("words") });
         summary.push(`Updates fields shown in “${blockLabel}”.`);
       }

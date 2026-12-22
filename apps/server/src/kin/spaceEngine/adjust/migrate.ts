@@ -1,14 +1,19 @@
-import type { KinEngineAdjustImpact } from "@t3tools/contracts";
+import type { KinEngineAdjustImpact, KinEngineAdjustKindPatch } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { problem, type ProblemLine } from "../build/body.ts";
 import type { NeedsLook } from "../build/card.ts";
-import { fieldWord, manyOf, oneOf } from "../build/words.ts";
+import { fieldWord, listed, manyOf, oneOf } from "../build/words.ts";
 import type { CKind } from "../lang.ts";
 import { labelOf } from "../service/words.ts";
-import type { Cmd, Company, RawRow, Source, SpaceStore, Who } from "../types.ts";
-import type { PlannedChoiceMove, PlannedStageMove, RewriteResult } from "./rewrite.ts";
+import type { Company, Moving, RawRow, Source, SpaceStore, Who } from "../types.ts";
+import {
+  rewriteSpaceBody,
+  type PlannedChoiceMove,
+  type PlannedStageMove,
+  type RewriteResult,
+} from "./rewrite.ts";
 
 /** Saved on a draft made by Settings so check, publish card, and publish know where records move. */
 export type AdjustPlan = {
@@ -20,45 +25,66 @@ export type AdjustPlan = {
     readonly field: string;
     readonly value: string;
   }>;
-  readonly summary: ReadonlyArray<string>;
+};
+/** Nothing when no step or choice goes away. */
+export const planOf = (rewrite: RewriteResult): AdjustPlan | undefined => {
+  const { stageMoves, choiceMoves, removedStages, removedChoices } = rewrite;
+  return removedStages.length + removedChoices.length === 0
+    ? undefined
+    : { stageMoves, choiceMoves, removedStages, removedChoices };
 };
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
-/** Shortest sequence of moves from `from` to `to` that don't require extra fields to be typed. */
-export function findMovePath(
-  kind: CKind,
-  from: string,
-  to: string,
-  row?: RawRow,
-): ReadonlyArray<string> | undefined {
-  if (from === to) return [];
-  const moves = Object.entries(kind.d.moves ?? {});
-  const usable = (move: NonNullable<CKind["d"]["moves"]>[string]) => {
-    const asks = move.asks ?? [];
-    if (asks.length === 0) return true;
-    if (row === undefined) return false;
-    return asks.every((field) => row.cells[field] !== undefined && row.cells[field] !== null);
-  };
+/** The moves that take a record from one step to another, and what they fill in on the way. */
+type Way = { readonly by: ReadonlyArray<string>; readonly fills: ReadonlyArray<string> };
 
-  const visited = new Set<string>([from]);
-  const queue: Array<{ readonly stage: string; readonly path: ReadonlyArray<string> }> = [
-    { stage: from, path: [] },
+/**
+ * The shortest way with nothing on it the owner wasn't asked: no move that asks for a value, waits
+ * for a tap or gives a number, and no locked step. Only a single move may fill in fields, since the
+ * card says which.
+ */
+export function wayBetween(kind: CKind, from: string, to: string): Way | undefined {
+  const numbers = new Set(
+    Object.values(kind.fields).flatMap(({ d }) =>
+      d.type === "serial" && d.at !== undefined ? [d.at] : [],
+    ),
+  );
+  const moves = Object.entries(kind.d.moves ?? {}).filter(
+    ([id, move]) =>
+      !move.asks?.length &&
+      !move.tap &&
+      !numbers.has(id) &&
+      kind.d.stages?.[move.to]?.locks !== true,
+  );
+  const fillsOf = (id: string) => (kind.sets[id] ?? []).map((one) => one.name);
+  const direct = moves
+    .filter(([, move]) => move.to === to && move.from.includes(from))
+    .toSorted(([a], [b]) => fillsOf(a).length - fillsOf(b).length)[0];
+  if (direct !== undefined) return { by: [direct[0]], fills: fillsOf(direct[0]) };
+
+  const quiet = moves.filter(([id]) => fillsOf(id).length === 0);
+  const seen = new Set([from]);
+  const queue: Array<{ readonly stage: string; readonly by: ReadonlyArray<string> }> = [
+    { stage: from, by: [] },
   ];
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    for (const [moveId, move] of moves) {
-      if (!move.from.includes(current.stage)) continue;
-      if (visited.has(move.to)) continue;
-      if (!usable(move)) continue;
-      const next = [...current.path, moveId];
-      if (move.to === to) return next;
-      visited.add(move.to);
-      queue.push({ stage: move.to, path: next });
+  for (const at of queue)
+    for (const [id, move] of quiet) {
+      if (seen.has(move.to) || !move.from.includes(at.stage)) continue;
+      const by = [...at.by, id];
+      if (move.to === to) return { by, fills: [] };
+      seen.add(move.to);
+      queue.push({ stage: move.to, by });
     }
-  }
   return undefined;
 }
+
+const stageLabel = (kind: CKind | undefined, stage: string) =>
+  labelOf(stage, kind?.d.stages?.[stage] as { words?: unknown } | undefined);
+const alsoFills = (company: Company, kind: string, { fills }: Way) =>
+  fills.length === 0
+    ? ""
+    : `, which fills in ${listed(fills.map((name) => fieldWord(company.c.def, kind, name)))}`;
 
 const allMatchingRows = Effect.fn("SpaceAdjust.matchingRows")(function* (
   store: SpaceStore,
@@ -101,96 +127,111 @@ const countMatching = Effect.fn("SpaceAdjust.countMatching")(function* (
   return found?.count ?? 0;
 });
 
-/** Builds atomic engine commands to move records out of removed stages and choices. */
-export const buildMigrationCommands = Effect.fn("SpaceAdjust.buildCommands")(function* (deps: {
+/** What has to change on live records before the new version can hold them. */
+export const movingFor = Effect.fn("SpaceAdjust.movingFor")(function* (deps: {
   readonly store: SpaceStore;
   readonly orgId: string;
   readonly who: Who;
   readonly company: Company;
   readonly plan: AdjustPlan;
 }): Effect.fn.Return<
-  | { readonly ok: true; readonly commands: ReadonlyArray<Cmd>; readonly records: number }
+  | { readonly ok: true; readonly moving: Moving; readonly records: number }
   | { readonly ok: false; readonly say: string },
   SqlError
 > {
   const { store, orgId, who, company, plan } = deps;
-  const commands: Array<Cmd> = [];
+  const commands: Array<Moving["commands"][number]> = [];
   const touched = new Set<string>();
 
   for (const move of plan.stageMoves) {
-    const cKind = company.c.kinds[move.kind];
-    if (cKind === undefined) continue;
+    const kind = company.c.kinds[move.kind];
+    if (kind === undefined) continue;
     const rows = yield* allMatchingRows(store, orgId, who, move.kind, "stage", move.from);
+    if (rows.length === 0) continue;
+    const way = wayBetween(kind, move.from, move.to);
+    if (way === undefined)
+      return {
+        ok: false as const,
+        say: `Records at “${stageLabel(kind, move.from)}” can't move by themselves to “${stageLabel(kind, move.to)}”. Pick another step.`,
+      };
     for (const row of rows) {
-      const path = findMovePath(cKind, move.from, move.to, row);
-      if (path === undefined) {
-        const fromLabel = labelOf(
-          move.from,
-          cKind.d.stages?.[move.from] as { words?: unknown } | undefined,
-        );
-        const toLabel = labelOf(
-          move.to,
-          cKind.d.stages?.[move.to] as { words?: unknown } | undefined,
-        );
-        return {
-          ok: false as const,
-          say: `Records at “${fromLabel}” can't move automatically to “${toLabel}”. Pick another step.`,
-        };
-      }
-      for (const by of path) commands.push({ do: "move", id: row.id, by });
+      for (const by of way.by) commands.push({ do: "move", id: row.id, by });
       touched.add(row.id);
     }
   }
 
   for (const move of plan.choiceMoves) {
-    const cKind = company.c.kinds[move.kind];
-    if (cKind === undefined) continue;
+    const kind = company.c.kinds[move.kind];
+    if (kind === undefined) continue;
     const rows = yield* allMatchingRows(store, orgId, who, move.kind, move.field, move.from);
-    if (rows.length > 0 && cKind.d.posted) {
+    if (rows.length > 0 && kind.d.posted)
       return {
         ok: false as const,
         say: `${rows.length} posted ${plural(rows.length, oneOf(company.c.def, move.kind), manyOf(company.c.def, move.kind))} use “${move.from}” and can't be changed.`,
       };
-    }
     for (const row of rows) {
       commands.push({ do: "edit", id: row.id, with: { [move.field]: move.to } });
       touched.add(row.id);
     }
   }
 
-  return { ok: true as const, commands, records: touched.size };
+  return { ok: true as const, moving: { who, via: "adjust", commands }, records: touched.size };
 });
 
-/** Runs (or dry-runs) the planned record moves through the real engine rules. */
-export const runMigration = Effect.fn("SpaceAdjust.runMigration")(function* (deps: {
-  readonly store: SpaceStore;
-  readonly orgId: string;
-  readonly who: Who;
-  readonly company: Company;
-  readonly plan: AdjustPlan;
-  readonly requestId: string;
-  readonly dry: boolean;
-}): Effect.fn.Return<
-  { readonly ok: true; readonly moved: number } | { readonly ok: false; readonly say: string },
-  SqlError
-> {
-  const built = yield* buildMigrationCommands(deps);
-  if (!built.ok) return built;
-  if (built.commands.length === 0) return { ok: true as const, moved: 0 };
-  const outcome = yield* deps.store.act(deps.orgId, deps.who, {
-    requestId: deps.requestId,
-    via: "adjust",
-    commands: built.commands,
-    dry: deps.dry,
+/**
+ * The live company once the planned records have moved and before anything else changes, so the
+ * check can follow every other record from here into the new version.
+ */
+export function onceMoved(
+  company: Company,
+  space: string,
+  plan: AdjustPlan,
+): { readonly sources: ReadonlyArray<Source>; readonly problems: ReadonlyArray<ProblemLine> } {
+  const source = company.sources.find((one) => one.space === space);
+  if (source === undefined) return { sources: company.sources, problems: [] };
+  const names = new Set([...plan.removedStages, ...plan.removedChoices].map((one) => one.kind));
+  const kinds = [...names].flatMap((name): ReadonlyArray<KinEngineAdjustKindPatch> => {
+    const kind = company.c.kinds[name];
+    if (kind === undefined) return [];
+    const gone = plan.removedStages.filter((one) => one.kind === name).map((one) => one.stage);
+    const fields = Map.groupBy(
+      plan.removedChoices.filter((one) => one.kind === name),
+      (one) => one.field,
+    );
+    return [
+      {
+        kind: name,
+        ...(gone.length === 0
+          ? {}
+          : {
+              stages: kind.stages
+                .filter((id) => !gone.includes(id))
+                .map((id) => ({ id, label: stageLabel(kind, id) })),
+              stageMoves: plan.stageMoves.filter((one) => one.kind === name),
+            }),
+        choices: [...fields].flatMap(([field, removed]) => {
+          const ty = kind.fields[field]?.ty;
+          if (ty?.t !== "choice") return [];
+          return [
+            { field, options: ty.of.filter((one) => !removed.some((was) => was.value === one)) },
+          ];
+        }),
+        choiceMoves: plan.choiceMoves.filter((one) => one.kind === name),
+      },
+    ];
   });
-  if ("ok" in outcome) return { ok: true as const, moved: built.records };
-  if ("ask" in outcome)
-    return {
-      ok: false as const,
-      say: "Moving those records would look like a duplicate already kept here.",
-    };
-  return { ok: false as const, say: outcome.no };
-});
+  const { body, problems } = rewriteSpaceBody({
+    sources: company.sources,
+    companyC: company.c,
+    space,
+    body: source.body,
+    patch: { kinds },
+  });
+  return {
+    sources: company.sources.map((one) => (one.space === space ? { ...one, body } : one)),
+    problems,
+  };
+}
 
 /** Summarizes what a settings change means for records currently in the Space. */
 export const assessImpact = Effect.fn("SpaceAdjust.assessImpact")(function* (deps: {
@@ -204,6 +245,8 @@ export const assessImpact = Effect.fn("SpaceAdjust.assessImpact")(function* (dep
   {
     readonly impact: ReadonlyArray<KinEngineAdjustImpact>;
     readonly problems: ReadonlyArray<ProblemLine>;
+    /** How many records it moves or changes. */
+    readonly records: number;
   },
   SqlError
 > {
@@ -216,10 +259,7 @@ export const assessImpact = Effect.fn("SpaceAdjust.assessImpact")(function* (dep
     if (cKind === undefined) continue;
     const count = yield* countMatching(store, orgId, who, removed.kind, "stage", removed.stage);
     if (count === 0) continue;
-    const fromLabel = labelOf(
-      removed.stage,
-      cKind.d.stages?.[removed.stage] as { words?: unknown } | undefined,
-    );
+    const fromLabel = stageLabel(cKind, removed.stage);
     const kindLabel = plural(
       count,
       oneOf(company.c.def, removed.kind),
@@ -240,9 +280,9 @@ export const assessImpact = Effect.fn("SpaceAdjust.assessImpact")(function* (dep
         | { words?: unknown }
         | undefined,
     );
-    const path = findMovePath(cKind, chosen.from, chosen.to);
-    if (path === undefined) {
-      const say = `${count} ${kindLabel} at “${fromLabel}” can't move directly to “${toLabel}”. Pick another step.`;
+    const way = wayBetween(cKind, chosen.from, chosen.to);
+    if (way === undefined) {
+      const say = `${count} ${kindLabel} at “${fromLabel}” can't move by ${count === 1 ? "itself" : "themselves"} to “${toLabel}”. Pick another step.`;
       impact.push({ kind: removed.kind, kindLabel, records: count, say, severity: "block" });
       problems.push(problem(`kinds.${removed.kind}.stages.${removed.stage}`, say));
       continue;
@@ -251,7 +291,7 @@ export const assessImpact = Effect.fn("SpaceAdjust.assessImpact")(function* (dep
       kind: removed.kind,
       kindLabel,
       records: count,
-      say: `${count} ${kindLabel} at “${fromLabel}” will move to “${toLabel}” when you publish.`,
+      say: `${count} ${kindLabel} at “${fromLabel}” will move to “${toLabel}” when you publish${alsoFills(company, removed.kind, way)}.`,
       severity: "move",
     });
   }
@@ -309,61 +349,34 @@ export const assessImpact = Effect.fn("SpaceAdjust.assessImpact")(function* (dep
     });
   }
 
-  // Dry-run planned moves so rule/need_at failures surface before saving the draft.
-  if (problems.length === 0 && (rewrite.stageMoves.length > 0 || rewrite.choiceMoves.length > 0)) {
-    const plan: AdjustPlan = {
-      stageMoves: rewrite.stageMoves,
-      choiceMoves: rewrite.choiceMoves,
-      removedStages: rewrite.removedStages,
-      removedChoices: rewrite.removedChoices,
-      summary: rewrite.summary,
-    };
-    const dry = yield* runMigration({
-      store,
-      orgId,
-      who,
-      company,
-      plan,
-      requestId: `adjust-dry:${space}:${company.definition}`,
-      dry: true,
-    });
-    if (!dry.ok) {
-      const firstKind = rewrite.stageMoves[0]?.kind ?? rewrite.choiceMoves[0]?.kind ?? "";
+  let records = 0;
+  if (problems.length === 0 && rewrite.kind === "meaning") {
+    const block = (kind: string, place: string, say: string) => {
+      const known = company.c.def.kinds[kind] !== undefined;
       impact.push({
-        kind: firstKind,
-        kindLabel: firstKind ? manyOf(company.c.def, firstKind) : "records",
+        kind: known ? kind : space,
+        kindLabel: known ? manyOf(company.c.def, kind) : "records",
         records: 0,
-        say: dry.say,
+        say,
         severity: "block",
       });
-      problems.push(problem(`kinds.${firstKind || space}`, dry.say));
+      problems.push(problem(place, say));
+    };
+    const plan = planOf(rewrite);
+    const planned =
+      plan === undefined ? undefined : yield* movingFor({ store, orgId, who, company, plan });
+    if (planned?.ok === false) block("", `space.${space}`, planned.say);
+    else {
+      records = planned?.records ?? 0;
+      const next = company.sources.map((one) =>
+        one.space === space ? { ...one, version: one.version + 1, body: rewrite.body } : one,
+      );
+      for (const { place, say } of yield* store.misfits(orgId, next, planned?.moving))
+        block(place.split(".")[1] ?? "", place, say);
     }
   }
 
-  // Check whether existing records break any changed rule (for example, a tighter limit).
-  if (
-    problems.length === 0 &&
-    rewrite.kind === "meaning" &&
-    rewrite.removedStages.length === 0 &&
-    rewrite.removedChoices.length === 0
-  ) {
-    const nextSources: ReadonlyArray<Source> = company.sources.map((one) =>
-      one.space === space ? { ...one, version: one.version + 1, body: rewrite.body } : one,
-    );
-    const misfits = yield* store.misfits(orgId, nextSources);
-    for (const misfit of misfits) {
-      const kind = misfit.place.split(".")[1] ?? "";
-      impact.push({
-        kind: kind || space,
-        kindLabel: kind && company.c.def.kinds[kind] ? manyOf(company.c.def, kind) : "records",
-        records: 0,
-        say: misfit.say,
-        severity: "warn",
-      });
-    }
-  }
-
-  return { impact, problems };
+  return { impact, problems, records };
 });
 
 /** Lines for the publish card showing how many live records will move when the owner taps Publish. */
@@ -381,15 +394,11 @@ export const migrationNeedsLook = Effect.fn("SpaceAdjust.needsLook")(function* (
     if (cKind === undefined) continue;
     const count = yield* countMatching(store, orgId, who, move.kind, "stage", move.from);
     if (count === 0) continue;
-    const fromLabel = labelOf(
-      move.from,
-      cKind.d.stages?.[move.from] as { words?: unknown } | undefined,
-    );
-    const toLabel = labelOf(move.to, cKind.d.stages?.[move.to] as { words?: unknown } | undefined);
+    const way = wayBetween(cKind, move.from, move.to);
     out.push({
       kind: move.kind,
       count,
-      why: `moving from ${fromLabel} to ${toLabel}`,
+      why: `moving from ${stageLabel(cKind, move.from)} to ${stageLabel(cKind, move.to)}${way === undefined ? "" : alsoFills(company, move.kind, way)}`,
     });
   }
   for (const move of plan.choiceMoves) {
