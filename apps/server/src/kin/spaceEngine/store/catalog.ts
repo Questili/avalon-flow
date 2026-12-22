@@ -132,7 +132,17 @@ export const readCatalog = Effect.fn("SpaceStore.readCatalog")(function* (org: s
   ) satisfies Catalog;
 });
 
-const createTable = (kind: number) => {
+const columnSql = (column: Column) => {
+  const limits = {
+    number: ` CHECK (abs(${columnOf(column.field)}) <= ${Number.MAX_SAFE_INTEGER})`,
+    link: ` REFERENCES ${column.toKind === null ? "kin_engine_ids" : tableOf(column.toKind)}(rid)`,
+    text: "",
+    links: "",
+    list: ` CHECK (${columnOf(column.field)} IS NULL OR json_valid(${columnOf(column.field)}))`,
+  }[column.holds];
+  return `${columnOf(column.field)} ${TYPE[column.holds]}${limits}`;
+};
+const createTable = (kind: number, columns: ReadonlyArray<Column>) => {
   const n = numbered(kind);
   return `CREATE TABLE ${tableOf(kind)} (
     rid INTEGER PRIMARY KEY,
@@ -148,18 +158,9 @@ const createTable = (kind: number) => {
     anchor_day INTEGER,
     repeated INTEGER,
     gone_at TEXT,
+    ${columns.map((column) => `${columnSql(column)},`).join("\n    ")}
     FOREIGN KEY (rid, kind) REFERENCES kin_engine_ids(rid, kind)
   ) STRICT`;
-};
-const addColumn = (kind: number, column: Column) => {
-  const limits = {
-    number: ` CHECK (abs(${columnOf(column.field)}) <= ${Number.MAX_SAFE_INTEGER})`,
-    link: ` REFERENCES ${column.toKind === null ? "kin_engine_ids" : tableOf(column.toKind)}(rid)`,
-    text: "",
-    links: "",
-    list: ` CHECK (${columnOf(column.field)} IS NULL OR json_valid(${columnOf(column.field)}))`,
-  }[column.holds];
-  return `ALTER TABLE ${tableOf(kind)} ADD COLUMN ${columnOf(column.field)} ${TYPE[column.holds]}${limits}`;
 };
 /** A kind's own table belongs to one company; a link to any record has to be held to it. */
 const sameCompanyTriggers = (kind: number, field: number) => {
@@ -305,8 +306,7 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: strin
     const [row] = yield* sql<{ kind: number }>`INSERT INTO kin_engine_kinds (org_id, name)
       VALUES (${org}, ${k.name})
       ON CONFLICT (org_id, name) DO UPDATE SET retired_at = NULL RETURNING kind`;
-    if (!before.has(k.name)) yield* sql.unsafe(createTable(row!.kind));
-    else {
+    if (before.has(k.name)) {
       const info = yield* sql.unsafe<{ name: string }>(`PRAGMA table_info(${tableOf(row!.kind)})`);
       if (!info.some((col) => col.name === "prev_stage"))
         yield* sql.unsafe(`ALTER TABLE ${tableOf(row!.kind)} ADD COLUMN prev_stage TEXT`);
@@ -334,6 +334,7 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: strin
         yield* sql`UPDATE kin_engine_fields SET retired_at = ${now}
           WHERE kind = ${kind} AND field = ${column.field}`;
     let next = Math.max(0, ...ever.map((one) => one.field));
+    const added: Array<Column> = [];
     yield* sql.unsafe(`DROP TRIGGER IF EXISTS ${tableOf(kind)}_posted`);
     yield* sql.unsafe(`DROP TRIGGER IF EXISTS ${tableOf(kind)}_stays`);
     for (const one of wanted) {
@@ -355,15 +356,22 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: strin
       next += 1;
       const column: Column = { ...one, field: next };
       ever.push(column);
-      yield* sql.unsafe(addColumn(kind, column));
+      added.push(column);
       yield* sql`INSERT INTO kin_engine_fields (org_id, kind, field, name, holds, to_kind, places)
         VALUES (${org}, ${kind}, ${next}, ${one.name}, ${one.holds}, ${one.toKind}, ${one.places})`;
-      if (one.holds === "link" && one.toKind === null)
-        for (const trigger of sameCompanyTriggers(kind, next)) yield* sql.unsafe(trigger);
-      if (one.holds === "link")
-        yield* sql.unsafe(
-          `CREATE INDEX ${tableOf(kind)}_${columnOf(next)} ON ${tableOf(kind)} (${columnOf(next)})`,
-        );
+    }
+    // SQLite reads its whole schema again for each added column, so a new table is made with its own.
+    if (had === undefined) yield* sql.unsafe(createTable(kind, added));
+    else
+      for (const column of added)
+        yield* sql.unsafe(`ALTER TABLE ${tableOf(kind)} ADD COLUMN ${columnSql(column)}`);
+    for (const { field, holds, toKind } of added) {
+      if (holds !== "link") continue;
+      if (toKind === null)
+        for (const trigger of sameCompanyTriggers(kind, field)) yield* sql.unsafe(trigger);
+      yield* sql.unsafe(
+        `CREATE INDEX ${tableOf(kind)}_${columnOf(field)} ON ${tableOf(kind)} (${columnOf(field)})`,
+      );
     }
     if (k.stages.length > 0)
       yield* sql.unsafe(`UPDATE ${tableOf(kind)} SET stage = ? WHERE stage IS NULL`, [k.stages[0]]);
