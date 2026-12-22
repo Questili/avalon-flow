@@ -10,7 +10,7 @@ import { ReadResult } from "../../apps/server/src/kin/docs/leadDocs.ts";
 
 import { KIN_KEY_TOOLKIT, KIN_TOOLKITS } from "./kin.ts";
 import { KIN_CASE_SETS } from "./kin-cases.ts";
-import { kinCaseText, kinMockProblems, kinPromptProblems } from "./kin-checks.ts";
+import { kinCaseText, kinFactProblems, kinMockProblems, kinPromptProblems } from "./kin-checks.ts";
 import { buildBase, McpToolUseCase, nextMock, normalizeToolName } from "./run.ts";
 
 const known = new Set(["delegate_task"]);
@@ -192,6 +192,19 @@ it("finds every Kin case's headings and quote labels ones Kin's prompt writes", 
     kinPromptProblems(kinCaseText(testCase)).map((problem) => `${testCase.id}: ${problem}`),
   );
   assert.deepStrictEqual(problems, []);
+});
+
+it("finds no Kin case handing over a fact nothing makes any more", () => {
+  const gone = { prompt: '"key":"invoice_overdue:INV-4"', setup: {}, expect: {} } as never;
+  assert.deepStrictEqual(kinFactProblems(gone), [
+    "a fact Avalon Flow no longer makes: invoice_overdue:INV-4",
+  ]);
+  assert.deepStrictEqual(
+    kinCases.flatMap((testCase) =>
+      kinFactProblems(testCase as never).map((problem) => `${testCase.id}: ${problem}`),
+    ),
+    [],
+  );
 });
 
 // A missing file fails every `kin:*` run, and a check on a tool that is gone passes for nothing.
