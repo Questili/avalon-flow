@@ -1,43 +1,74 @@
-import type {
-  KinEngineCheckProgress,
-  KinEngineDraftView,
-  KinEnginePublishCard,
+import {
+  formatKinWhen,
+  type KinEngineCheckProgress,
+  type KinEngineDraftStudio,
+  type KinEngineDraftView,
+  type KinEnginePublishCard,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
+import { CheckCircle2Icon, EyeIcon, MessageSquareIcon, RefreshCwIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../../components/ui/alert";
+import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
 import { Radio, RadioGroup } from "../../components/ui/radio-group";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
-import { ShareBar } from "../space/values";
+import { DraftChangesCard } from "./build/DraftChangesCard";
+import { DraftCheckProgress } from "./build/DraftCheckProgress";
+import { DraftProblemsCard } from "./build/DraftProblemsCard";
+import { isAnswerMismatch, type KinEngineProblem } from "./build/draftCopy";
 
-/** What a draft says about itself, above its own page of made-up records. */
+/** What a draft says about itself, above its interactive sample preview. */
 export function EngineDraftFrame(props: {
   readonly draft: KinEngineDraftView;
+  readonly studio: KinEngineDraftStudio | null;
+  readonly viewers: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  /** Set when another person or agent saved a newer revision while this page was open. */
+  readonly updatedNotice: string | null;
+  readonly onDismissUpdated: () => void;
   readonly progress: KinEngineCheckProgress | null;
   /** A check is under way, whoever started it. */
   readonly checking: boolean;
+  /** True when joining a check started by someone else. */
+  readonly joinedCheck: boolean;
   readonly busy: boolean;
   readonly online: boolean;
+  /** Whether this device may publish Spaces. */
+  readonly mayPublish: boolean;
+  readonly zone: string | undefined;
   /** Why the last try didn't go through. */
   readonly problem: string | null;
   readonly onCheck: () => void;
-  /** Hands the problems to whoever builds Spaces here; null when nobody can. */
-  readonly onFix: (() => void) | null;
+  /** Hands one specific problem to the Chief of staff; null when nobody can. */
+  readonly onFixOne: ((problem: KinEngineProblem) => void) | null;
+  /** Hands all problems to the Chief of staff; null when nobody can. */
+  readonly onFixAll: (() => void) | null;
+  /** Hands a worked-example disagreement to the Chief of staff. */
+  readonly onClarifyAnswer: ((question: string, chosen: string | undefined) => void) | null;
   readonly onOpenLive: () => void;
-  readonly onPublish: (card: KinEnginePublishCard, answer: string | undefined) => void;
+  readonly onPublish: (
+    card: KinEnginePublishCard,
+    answer: string | undefined,
+    why: string | undefined,
+  ) => void;
 }) {
-  const { draft, progress, checking } = props;
+  const { draft, studio, viewers, progress, checking } = props;
   const gt = useGT();
-  const working = progress?._tag === "working" ? progress : null;
+  const locale = useLocale();
   const report = progress?._tag === "finished" ? progress.report : draft.report;
   const problems =
     report !== undefined && report.problems.length > 0 ? report.problems : draft.problems;
   const blocked = props.busy || !props.online;
   const passed = report?.result === "passed";
   const again = report?.result === "unfinished";
-  if (draft.live === true)
+  const savedAt =
+    studio !== null && studio.savedAt > 0
+      ? formatKinWhen(studio.savedAt, "dateTimeYear", { zone: props.zone, locale })
+      : null;
+
+  if (draft.live === true) {
     return (
       <Alert variant="success" data-engine-draft>
         <AlertTitle>{gt`This is live`}</AlertTitle>
@@ -49,57 +80,72 @@ export function EngineDraftFrame(props: {
         </AlertAction>
       </Alert>
     );
+  }
+
   return (
     <div className="flex flex-col gap-3" data-engine-draft>
-      <Alert variant="info">
-        <AlertDescription>
-          {draft.over === null
-            ? gt`This is a draft. Nobody is using it yet, and any records you see are made up.`
-            : gt`This is a draft. Any records you see are made up, and everyone still uses the live one.`}
-        </AlertDescription>
-      </Alert>
-      {checking ? (
-        <SpaceSurface className="flex flex-col gap-2.5 px-4 py-3.5 sm:px-5" role="status">
-          <SpaceHeading title={gt`Checking it`} />
-          <ShareBar share={working === null || working.of === 0 ? 0 : working.done / working.of} />
-          <p className="line-clamp-2 text-sm text-muted-foreground">
-            {working?.say ?? gt`Starting`}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {gt`This can take a few minutes. You can leave, and it carries on.`}
-          </p>
-        </SpaceSurface>
-      ) : problems.length > 0 ? (
-        <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5 sm:px-5">
-          <SpaceHeading title={gt`Fix these before it goes live`} count={problems.length} />
-          <ul className="flex flex-col gap-3 text-sm">
-            {problems.map((one) => (
-              <li key={`${one.place}:${one.say}`} className="flex flex-col gap-1">
-                <span className="text-foreground wrap-anywhere">{one.say}</span>
-                {one.steps === undefined ? null : (
-                  <ol className="list-decimal ps-5 text-xs text-muted-foreground">
-                    {one.steps.map((step, at) => (
-                      // oxlint-disable-next-line react/no-array-index-key -- the same step can come twice, and their order never changes
-                      <li key={`${at}:${step}`} className="wrap-anywhere">
-                        {step}
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </li>
-            ))}
-          </ul>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button size="sm" variant="outline" disabled={blocked} onClick={props.onCheck}>
-              {gt`Check again`}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge size="sm" variant="info">
+            {draft.over === null ? gt`New Space draft` : gt`Draft · rev ${{ rev: draft.rev }}`}
+          </Badge>
+          {studio?.savedBy !== null && studio?.savedBy !== undefined ? (
+            <span>
+              {savedAt === null
+                ? gt`Updated by ${{ name: studio.savedBy.name }}`
+                : gt`Updated by ${{ name: studio.savedBy.name }} · ${{ when: savedAt }}`}
+            </span>
+          ) : (
+            <span>
+              {draft.over === null
+                ? gt`Nobody is using this yet.`
+                : gt`Everyone still uses the live version while you test this.`}
+            </span>
+          )}
+        </div>
+        {viewers.length > 0 ? (
+          <Badge size="sm" variant="outline" data-engine-draft-viewers>
+            <EyeIcon aria-hidden />
+            {viewers.length === 1 && viewers[0] !== undefined
+              ? gt`${{ name: viewers[0].name }} is also looking`
+              : gt`${{ count: viewers.length }} others are also looking`}
+          </Badge>
+        ) : null}
+      </div>
+
+      {props.updatedNotice === null ? null : (
+        <Alert variant="info" data-engine-draft-updated>
+          <RefreshCwIcon />
+          <AlertDescription>{props.updatedNotice}</AlertDescription>
+          <AlertAction>
+            <Button size="xs" variant="ghost-muted" onClick={props.onDismissUpdated}>
+              {gt`Dismiss`}
             </Button>
-            {props.onFix === null ? null : (
-              <Button size="sm" disabled={blocked} onClick={props.onFix}>
-                {gt`Ask to have these fixed`}
-              </Button>
-            )}
-          </div>
-        </SpaceSurface>
+          </AlertAction>
+        </Alert>
+      )}
+
+      {studio !== null && (studio.sinceLast.length > 0 || studio.sinceLive.length > 0) ? (
+        <DraftChangesCard
+          key={draft.rev}
+          isNew={draft.over === null}
+          rev={draft.rev}
+          sinceLast={studio.sinceLast}
+          sinceLive={studio.sinceLive}
+          defaultOpen={props.updatedNotice !== null || studio.sinceLast.length > 0}
+        />
+      ) : null}
+
+      {checking ? (
+        <DraftCheckProgress progress={progress} joined={props.joinedCheck} />
+      ) : problems.length > 0 ? (
+        <DraftProblemsCard
+          problems={problems}
+          blocked={blocked}
+          onCheck={props.onCheck}
+          onFixOne={props.onFixOne}
+          onFixAll={props.onFixAll}
+        />
       ) : draft.card !== null ? (
         <EnginePublish
           key={draft.card.checkId}
@@ -107,11 +153,14 @@ export function EngineDraftFrame(props: {
           first={draft.over === null}
           busy={props.busy}
           online={props.online}
+          mayPublish={props.mayPublish}
+          statesChecked={report?.states}
           problem={props.problem}
+          onClarifyAnswer={props.onClarifyAnswer}
           onPublish={props.onPublish}
         />
       ) : (
-        <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5 sm:px-5">
+        <SpaceSurface className="flex flex-col gap-3 px-4 py-4 sm:px-5">
           <SpaceHeading
             title={
               passed
@@ -125,9 +174,18 @@ export function EngineDraftFrame(props: {
             {passed
               ? gt`Read who will see it and what it does, then put it live.`
               : again
-                ? gt`So this can't go live yet. Try it again.`
-                : gt`We try everything people could do in it and look for mistakes. This can take a few minutes.`}
+                ? gt`An unfinished check cannot publish a Space. Run the check again once ready.`
+                : gt`We try every step, rule, role and worked example before anyone uses it. This can take a few minutes.`}
           </p>
+          {again && report !== undefined && report.unchecked.length > 0 ? (
+            <ul className="flex list-disc flex-col gap-1 ps-4 text-xs text-muted-foreground">
+              {report.unchecked.map((line) => (
+                <li key={line} className="wrap-anywhere">
+                  {line}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {props.problem === null ? null : (
             <Alert variant="error">
               <AlertDescription>{props.problem}</AlertDescription>
@@ -135,7 +193,7 @@ export function EngineDraftFrame(props: {
           )}
           <div className="flex justify-end">
             <Button size="sm" disabled={blocked} onClick={props.onCheck}>
-              {passed ? gt`Read it` : again ? gt`Check again` : gt`Check it`}
+              {passed ? gt`Read publish card` : again ? gt`Check again` : gt`Check it`}
             </Button>
           </div>
         </SpaceSurface>
@@ -150,22 +208,54 @@ export function EnginePublish(props: {
   readonly first: boolean;
   readonly busy: boolean;
   readonly online: boolean;
+  readonly mayPublish?: boolean;
+  readonly statesChecked?: number | undefined;
   readonly problem: string | null;
-  readonly onPublish: (card: KinEnginePublishCard, answer: string | undefined) => void;
+  readonly onClarifyAnswer?:
+    | ((question: string, chosen: string | undefined) => void)
+    | null
+    | undefined;
+  readonly onPublish: (
+    card: KinEnginePublishCard,
+    answer: string | undefined,
+    why: string | undefined,
+  ) => void;
 }) {
   const { card } = props;
   const gt = useGT();
   const asks = useId();
+  const whyId = useId();
   const [answer, setAnswer] = useState<string | undefined>();
+  const [why, setWhy] = useState("");
   const { part } = card;
   const last = part === undefined || part.at === part.of;
   const waits = card.question !== undefined && answer === undefined;
+  const mayPublish = props.mayPublish ?? true;
+  const mismatch = isAnswerMismatch(props.problem);
+
   return (
     <SpaceSurface className="flex flex-col gap-4 px-4 py-4 sm:px-5" data-engine-publish>
-      <SpaceHeading
-        title={card.name}
-        aside={part === undefined ? null : gt`${part.at} of ${part.of}`}
-      />
+      <div className="flex flex-col gap-1">
+        <SpaceHeading
+          title={
+            <span className="inline-flex items-center gap-2">
+              <CheckCircle2Icon className="size-4 shrink-0 text-success-foreground" aria-hidden />
+              <span>{card.name}</span>
+            </span>
+          }
+          aside={
+            part === undefined
+              ? gt`Ready to publish`
+              : gt`Step ${{ at: part.at }} of ${{ of: part.of }}`
+          }
+        />
+        {part !== undefined && part.at < part.of ? (
+          <p className="text-xs text-muted-foreground">
+            {gt`Review this part first, then continue to confirm and put it live.`}
+          </p>
+        ) : null}
+      </div>
+
       <ul className="flex flex-col gap-1.5 text-sm text-foreground">
         {card.lines.map((line) => (
           <li key={line} className="wrap-anywhere">
@@ -173,8 +263,9 @@ export function EnginePublish(props: {
           </li>
         ))}
       </ul>
+
       {card.question === undefined ? null : (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-foreground/[0.025] p-3">
           <p id={asks} className="text-sm font-medium text-foreground wrap-anywhere">
             {card.question.ask}
           </p>
@@ -184,35 +275,76 @@ export function EnginePublish(props: {
             onValueChange={(value) => setAnswer(String(value))}
           >
             {card.question.answers.map((one) => (
-              <label key={one} className="flex min-h-9 items-center gap-2.5 text-sm">
+              <label key={one} className="flex min-h-9 cursor-pointer items-center gap-2.5 text-sm">
                 <Radio value={one} />
-                {one}
+                <span>{one}</span>
               </label>
             ))}
           </RadioGroup>
         </div>
       )}
+
+      {!props.first && last ? (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={whyId} className="text-xs font-medium text-muted-foreground">
+            {gt`Note for version history (optional)`}
+          </label>
+          <Input
+            id={whyId}
+            size="sm"
+            maxLength={200}
+            value={why}
+            disabled={props.busy || !mayPublish}
+            placeholder={gt`Why are you making this change?`}
+            onChange={(event) => setWhy(event.target.value)}
+          />
+        </div>
+      ) : null}
+
+      <p className="text-xs text-muted-foreground">
+        {props.statesChecked !== undefined && props.statesChecked > 0
+          ? gt`Checked ${{ count: props.statesChecked }} situations. Amounts and days were tested at the edges your rules name.`
+          : gt`Amounts and days were checked at the edges your rules name.`}
+      </p>
+
       {props.problem === null ? null : (
         <Alert variant="error">
           <AlertDescription>{props.problem}</AlertDescription>
+          {mismatch && card.question !== undefined && props.onClarifyAnswer ? (
+            <AlertAction>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => props.onClarifyAnswer?.(card.question!.ask, answer)}
+              >
+                <MessageSquareIcon />
+                {gt`Tell Chief of staff`}
+              </Button>
+            </AlertAction>
+          ) : null}
         </Alert>
       )}
+
       <div className="flex flex-wrap items-center justify-end gap-3">
-        {props.online && !waits ? null : (
+        {!props.online ? (
+          <span className="text-xs text-muted-foreground">{gt`Needs a connection.`}</span>
+        ) : !mayPublish ? (
           <span className="text-xs text-muted-foreground">
-            {props.online ? gt`Answer the question first.` : gt`Needs a connection.`}
+            {gt`Use a device where you signed in as an owner to publish.`}
           </span>
-        )}
+        ) : waits ? (
+          <span className="text-xs text-muted-foreground">{gt`Answer the question first.`}</span>
+        ) : null}
         <Button
           size="sm"
-          disabled={props.busy || waits || !props.online}
+          disabled={props.busy || waits || !props.online || !mayPublish}
           aria-busy={props.busy}
-          onClick={() => props.onPublish(card, answer)}
+          onClick={() => props.onPublish(card, answer, why.trim() || undefined)}
         >
           {!last
-            ? gt`Next`
+            ? gt`Continue to step ${{ next: (part?.at ?? 1) + 1 }}`
             : props.first
-              ? gt`Start using ${card.name}`
+              ? gt`Start using ${{ name: card.name }}`
               : gt`Put this version live`}
         </Button>
       </div>
