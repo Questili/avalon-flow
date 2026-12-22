@@ -6,6 +6,12 @@ import {
 } from "./kinCompanySettings.ts";
 import { KinShellRpcs, KIN_SHELL_RPC_SCOPES } from "./kinShell.ts";
 import { KinEngineRpcs, KIN_ENGINE_RPC_SCOPES } from "./kinEngine.ts";
+import {
+  KinEngineLiveRpcs,
+  KIN_ENGINE_LIVE_RPC_ACCESS,
+  KIN_ENGINE_LIVE_RPC_AGGREGATES,
+  KIN_ENGINE_LIVE_RPC_SCOPES,
+} from "./kinEngineLive.ts";
 import { KinSpaceRpcs, KIN_SPACE_RPC_SCOPES } from "./kinSpace.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
@@ -315,6 +321,7 @@ export type KinSubscriptionRpcTag =
   | "kin.money.subscribe"
   | "kin.spaces.subscribe"
   | "kin.engine.changes"
+  | "kin.engine.live"
   | "kin.engine.check"
   | "kin.open.subscribe"
   | "kin.ui.subscribe"
@@ -343,6 +350,7 @@ export const KinRpcs = [
   ...KinShellRpcs,
   ...KinSpaceRpcs,
   ...KinEngineRpcs,
+  ...KinEngineLiveRpcs,
   ...KinTasksKeyRpcs,
   ...KinConnectionRpcs,
   ...KinMailRuleRpcs,
@@ -384,6 +392,7 @@ export const KIN_RPC_SCOPES = {
   ...KIN_SHELL_RPC_SCOPES,
   ...KIN_SPACE_RPC_SCOPES,
   ...KIN_ENGINE_RPC_SCOPES,
+  ...KIN_ENGINE_LIVE_RPC_SCOPES,
   ...KIN_TASKS_KEY_RPC_SCOPES,
   ...KIN_VISUAL_RPC_SCOPES,
   ...KIN_CONNECTION_RPC_SCOPES,
@@ -693,6 +702,7 @@ const KIN_RPC_ACCESS = {
   "kin.engine.list": "person",
   "kin.engine.act": "person",
   "kin.engine.changes": "person",
+  ...KIN_ENGINE_LIVE_RPC_ACCESS,
   "kin.engine.draftSave": "owner_level",
   "kin.engine.draft": "owner_level",
   "kin.engine.draftPage": "owner_level",
@@ -1132,6 +1142,7 @@ export const KIN_RPC_AGGREGATES = {
   "kin.engine.list": "kin-spaces",
   "kin.engine.act": "kin-spaces",
   "kin.engine.changes": "kin-spaces",
+  ...KIN_ENGINE_LIVE_RPC_AGGREGATES,
   "kin.engine.draftSave": "kin-spaces",
   "kin.engine.draft": "kin-spaces",
   "kin.engine.draftPage": "kin-spaces",

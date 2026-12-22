@@ -25,6 +25,7 @@ import { runKinCommand } from "../kinRunCommand.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
 import { makeKinEngineTaps, type KinEngineAnswer } from "./act.ts";
 import { makeKinEngineClient } from "./engineClient.ts";
+import { makeKinEngineLiveHooks } from "./live.ts";
 import {
   kinHoldList,
   kinListMore,
@@ -70,6 +71,13 @@ const TYPING_MS = 250;
 /** The engine's Spaces on one app's client. Call once per app, as `makeKinSpaceHooks`. */
 export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
   const client = makeKinEngineClient(app.runtime);
+  const {
+    live,
+    useKinEngineLook,
+    useKinEngineRecordSight,
+    useKinEngineSightChange,
+    useKinEngineSinceLooked,
+  } = makeKinEngineLiveHooks(app);
   const { useKinLiveScope } = makeKinLiveHooks(app);
 
   const nothing: KinEngineShown = { spaces: [], drafts: [] };
@@ -81,7 +89,7 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     return Atom.make((get): KinEngineShown => {
       const { viewer } = get(app.kinClient.liveViewer({ environmentId, orgId }));
       if (viewer === null) return nothing;
-      const read = get(client.engineSpaces({ environmentId, input: { orgId, viewer } }));
+      const read = get(live.spaces({ environmentId, input: { orgId, viewer } }));
       const held = Option.getOrNull(AsyncResult.value(read));
       return held === null ? nothing : { spaces: held.spaces, drafts: held.drafts ?? [] };
     });
@@ -97,7 +105,7 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     const atom: Read<{ readonly spaces: ReadonlyArray<KinEngineCard> }> =
       scope.viewer === null
         ? scope.atom
-        : client.engineSpaces({ environmentId, input: { orgId, viewer: scope.viewer } });
+        : live.spaces({ environmentId, input: { orgId, viewer: scope.viewer } });
     const result = useAtomValue(atom);
     return { ...kinWorkReadState(result), refresh: useAtomRefresh(atom) };
   }
@@ -112,7 +120,7 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     const atom: Read<KinEnginePageView> =
       scope.viewer === null
         ? scope.atom
-        : client.enginePage({ environmentId, input: { ...ask, orgId, viewer: scope.viewer } });
+        : live.page({ environmentId, input: { ...ask, orgId, viewer: scope.viewer } });
     const result = useAtomValue(scope.active ? atom : heldAtom(atom));
     return {
       ...kinWorkReadState(result),
@@ -433,7 +441,7 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
 
   return {
     /** For `makeKinEngineGovernHooks`, so both hear one change stream. */
-    engineDefinitions: client.engineDefinitions,
+    engineDefinitions: live.definitions,
     kinEngineShownAtom,
     useKinEngineDraft,
     useKinEngineSpaces,
@@ -441,5 +449,9 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     useKinEngineList,
     useKinEngineOptions,
     useKinEngineAct,
+    useKinEngineLook,
+    useKinEngineSinceLooked,
+    useKinEngineRecordSight,
+    useKinEngineSightChange,
   };
 }
