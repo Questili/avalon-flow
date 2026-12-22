@@ -733,15 +733,19 @@ function askings(
   return out;
 }
 
+/** What someone reading a card on a phone can hold in mind. */
+const FEW_FACTS = 5;
+
 /**
  * One example as a question that doesn't say what this Space answers. Money comes first, then a
  * number that isn't simply one of those given, then the shortest story. Nobody is asked about an
- * amount below zero while there is anything else to ask.
+ * amount below zero, or to follow a long story, while there is anything else to ask.
  */
 export function questionOf(def: Def, c: C, home: string): Question | undefined {
   const written = writtenIn(home);
   const rank = (one: Asking) => [
     one.facts > 0 ? 0 : 1,
+    one.facts > FEW_FACTS ? 1 : 0,
     one.value < 0 ? 1 : 0,
     one.money ? 0 : 1,
     one.value === 0 ? 1 : 0,
