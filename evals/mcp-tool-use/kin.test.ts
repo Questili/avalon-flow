@@ -856,12 +856,10 @@ it.each([
     ],
   ],
   [
-    "kin-head-start.ndjson",
+    "kin-space-engine.ndjson",
     [
-      "kin-head-start-quote-unanswered-drafts-the-follow-up",
-      "kin-head-start-client-waiting-drafts-a-reply",
-      "kin-head-start-renewal-at-draft-day-is-prepared",
-      "kin-head-start-renewal-turn-issues-nothing",
+      "kin-space-automation-chase-is-drafted",
+      "kin-space-automation-chase-without-an-email-says-so",
     ],
     [
       "The follow-up waits for your Confirm; the mail doesn't say it was sent before.",
