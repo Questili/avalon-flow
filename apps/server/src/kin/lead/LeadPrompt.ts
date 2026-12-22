@@ -72,7 +72,7 @@ import { inheritPrivacy, privateTo } from "../connections/privateTurn.ts";
 import { inheritCarried, readablePrivately } from "../connections/privateCarry.ts";
 import { isEveningCheckIn, isMorningCheckIn, wantsWeekly } from "../pulse/weekly.ts";
 import { issuedNumber } from "../work/recordRows.ts";
-import { billTurn } from "../work/billTurn.ts";
+import { billTurn } from "../bills/billTurn.ts";
 import {
   entriesShown,
   heldSensitiveMarks,

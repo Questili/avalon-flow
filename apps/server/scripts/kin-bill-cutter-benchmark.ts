@@ -6,8 +6,8 @@ import { createCanvas, ImageData } from "@napi-rs/canvas";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 
-import { cutBillPage } from "../src/kin/work/billCutter.ts";
-import type { BillBox, BillPageInput } from "../src/kin/work/billCutterProtocol.ts";
+import { cutBillPage } from "../src/kin/bills/billCutter.ts";
+import type { BillBox, BillPageInput } from "../src/kin/bills/billCutterProtocol.ts";
 
 const grid = [15, 348, 681];
 const boxes: ReadonlyArray<BillBox> = grid.flatMap((y) =>

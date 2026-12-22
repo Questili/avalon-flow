@@ -15,7 +15,7 @@ import type { SenseContext, SensedFact } from "../../pulse/senses/shared.ts";
 import { dayIn, timeIn } from "../../work/money.ts";
 import { fold } from "../../work/nameMatch.ts";
 import { ownerZone } from "../../work/recordRows.ts";
-import { spaceRecordsHere } from "../service/SpaceRecords.ts";
+import { spaceStore } from "../service/SpaceRecords.ts";
 import type { Who } from "../types.ts";
 import { waitFact, waitKey } from "../waits/facts.ts";
 import {
@@ -85,7 +85,7 @@ export const buildPersonMorning = Effect.fn("SpaceBrief.personMorning")(function
   readonly at: number;
   readonly zone: string;
 }) {
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   const who = yield* store.who(input.orgId, { id: input.personId, owner: input.owner });
   const waits = yield* readSpaceWaits({
     orgId: input.orgId,
@@ -172,7 +172,7 @@ const viewersOf = Effect.fn("SpaceBrief.viewers")(function* (
   orgId: KinOrgId,
   people: ReadonlyArray<{ readonly personId: KinPersonId; readonly owner: boolean }>,
 ) {
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   return yield* Effect.forEach(
     people,
     (one): Effect.Effect<Who, Effect.Error<ReturnType<typeof store.who>>> =>

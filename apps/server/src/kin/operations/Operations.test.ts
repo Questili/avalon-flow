@@ -10,7 +10,6 @@ import {
   KinMemberId,
   KinOrgId,
   KinPersonId,
-  KinRecordKey,
   KinWidgetId,
   ProviderInstanceId,
   ThreadId,
@@ -40,8 +39,6 @@ import { makeKinWorkHandlers } from "../work/rpcHandlers.ts";
 import * as Work from "../work/ownerWork.ts";
 import * as LeadWork from "../work/leadWork.ts";
 import { KinRecords } from "../work/KinRecords.ts";
-import { setStateMine, updateTask } from "../tasksKey/tasks.ts";
-import type { LiveTasksKey } from "../tasksKey/TasksKeys.ts";
 import * as ActionCatalogue from "../widgets/actionCatalogue.ts";
 import * as CardActions from "../widgets/cardActions.ts";
 import * as Operations from "./Operations.ts";
@@ -165,11 +162,10 @@ const seedPeopleAndAgent = Effect.fn("OperationsTest.seed")(function* () {
 
 describe("Operations runner", () => {
   it.effect(
-    "records task state changes through every door: RPC, set_task_state, update_task, agent record_update, and card tap",
+    "records task state changes through every door: RPC, agent record_update, and card tap",
     () =>
       Effect.gen(function* () {
         const { orgId, ownerId, agentId } = yield* seedPeopleAndAgent();
-        const sql = yield* SqlClient.SqlClient;
         const identity = yield* KinIdentity;
         const owner = [identity.owner];
         const task = yield* Work.create(owner, {
@@ -221,27 +217,7 @@ describe("Operations runner", () => {
         });
         assert.strictEqual(afterRpc.state, "open");
 
-        // 3. Programmatic access MCP: set_task_state + update_task
-        const keyId = AuthSessionId.make("key-owner-1");
-        yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
-          VALUES (${keyId}, 'kin-coding-agent', '["kin:tasks"]', 'bearer-access-token', ${at}, '2099-01-01T00:00:00.000Z')`;
-        yield* sql`INSERT INTO kin_tasks_keys (session_id, org_id, person_id, label, created_at, expires_at, made_by_session_id)
-          VALUES (${keyId}, ${orgId}, ${ownerId}, 'Test key', 0, ${Date.parse("2099-01-01T00:00:00.000Z")}, ${ownerSession.sessionId})`;
-        const holder: LiveTasksKey = {
-          orgId,
-          personId: ownerId,
-          sessionId: keyId,
-          reach: "everything",
-        };
-        const afterSetState = yield* setStateMine(holder, { key: task.key, state: "doing" });
-        assert.strictEqual(afterSetState.state, "doing");
-        const afterUpdateTask = yield* updateTask(holder, {
-          key: KinRecordKey.make(task.key),
-          title: "Verify operations runner doors (updated)",
-        });
-        assert.strictEqual(afterUpdateTask.title, "Verify operations runner doors (updated)");
-
-        // 4. Card tap: task.done
+        // 3. Card tap: task.done
         const latest = yield* Work.get(owner, { orgId, key: task.key });
         const prepared = yield* ActionCatalogue.prepareForCall(
           {
@@ -279,7 +255,7 @@ describe("Operations runner", () => {
         assert.isAbove(latest.rev, 0);
 
         const rows = yield* readOps(orgId);
-        assert.strictEqual(rows.length, 5);
+        assert.strictEqual(rows.length, 3);
         assert.deepStrictEqual(
           rows.map((r) => [
             r.operation,
@@ -294,8 +270,6 @@ describe("Operations runner", () => {
           [
             ["work.update", "change", "agent", agentId, "turn:wake-1", task.key, "ok", null],
             ["work.update", "change", "person", ownerId, "rpc", task.key, "ok", null],
-            ["work.update", "change", "person", ownerId, `key:${keyId}`, task.key, "ok", null],
-            ["work.update", "change", "person", ownerId, `key:${keyId}`, task.key, "ok", null],
             [
               "work.update",
               "change",

@@ -27,17 +27,17 @@ import * as Reach from "../lead/Reach.ts";
 import { memoryDateMillis } from "../memory/frontMatter.ts";
 import { CHAT_SOURCE, readableSources } from "../memory/quoteAccess.ts";
 import { accessSql, ownerInChatSql, ownerLevelSql } from "../people/KinAccess.ts";
-import { looksLikeRecordReference } from "../shell/sections.ts";
+import {
+  canPersonSeeRecord,
+  extractSerialTokens,
+  extractSpaceRecordIds,
+  isRecordDone,
+  resolveRecordRef,
+} from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import {
-  KIN_OWNER_LEVEL,
-  listNumberSeenBy,
-  seenBy,
-  unreadableBy,
-  viewerOfPeople,
-  type KinViewer,
-} from "../work/teamView.ts";
+import { KIN_OWNER_LEVEL, unreadableBy, viewerOfPeople, type KinViewer } from "../work/teamView.ts";
 import { askerOf } from "./deferralOrigin.ts";
 import {
   confirmText,
@@ -54,19 +54,19 @@ export interface StartAgainReader {
   readonly viewer: KinViewer;
 }
 
-const CLOSED_RECORD_STATES = ["done", "closed", "cancelled", "void", "paid", "dropped"];
 const decodeCard = Schema.decodeUnknownOption(Schema.fromJsonString(KinDeferralCard));
 
-const recordReferences = (head: MemoryItemHead) => {
-  const mentioned =
-    head.title.match(
-      /(?<![\w/-])(?:[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}|[A-Z0-9-]+(?:\/[A-Z0-9-]+)+)(?![\w/-])/gi,
-    ) ?? [];
+/** Extracts Space record ids (`kind:n`) and serial tokens named in a follow-up's links or title. */
+export const recordReferences = (
+  head: Pick<MemoryItemHead, "title" | "links">,
+): ReadonlySet<string> => {
+  const fromLinks = head.links
+    .map((value) => value.trim())
+    .filter((value) => [...extractSpaceRecordIds(value), ...extractSerialTokens(value)].length > 0);
   return new Set([
-    ...head.links
-      .map((value) => value.trim())
-      .filter((value) => looksLikeRecordReference(value, true)),
-    ...mentioned.filter((value) => looksLikeRecordReference(value)),
+    ...fromLinks,
+    ...extractSpaceRecordIds(head.title),
+    ...extractSerialTokens(head.title),
   ]);
 };
 
@@ -102,39 +102,48 @@ const runOf = Effect.fn("KinStartAgain.run")(function* (
   return run;
 });
 
+/** True when at least one reference resolves to a live Space record and every resolved record is done. */
 const subjectClosed = Effect.fn("KinStartAgain.subjectClosed")(function* (
   orgId: KinOrgId,
   refs: ReadonlySet<string>,
 ) {
   if (refs.size === 0) return false;
+  const store = yield* spaceStore();
+  const company = yield* store.company(orgId);
   const sql = yield* SqlClient.SqlClient;
-  const upper = [...refs].map((ref) => ref.toUpperCase());
-  const rows = yield* sql<{ state: string }>`SELECT r.state FROM kin_records r
-    WHERE r.org_id = ${orgId}
-      AND (r.key IN ${sql.in(upper)} OR json_extract(r.fields_json, '$.number') IN ${sql.in([...refs])})
-    UNION ALL SELECT r.state FROM kin_docs r
-    WHERE r.org_id = ${orgId} AND r.key IN ${sql.in(upper)}`;
-  return rows.length > 0 && rows.every((row) => CLOSED_RECORD_STATES.includes(row.state));
+  const docs = yield* sql<{ state: string }>`SELECT state FROM kin_docs
+    WHERE org_id = ${orgId} AND key IN ${sql.in([...refs].map((ref) => ref.toUpperCase()))}`;
+  if (docs.some((doc) => doc.state !== "dropped")) return false;
+  let found = docs.length;
+  for (const refInput of refs) {
+    const ref = yield* resolveRecordRef(orgId, refInput, company);
+    if (ref === undefined) continue;
+    found += 1;
+    if (!(yield* isRecordDone(orgId, ref, company))) return false;
+  }
+  return found > 0;
 });
 
+/** True when every live Space record named in `refs` is open to `reader`. */
 const titleMayName = Effect.fn("KinStartAgain.titleMayName")(function* (
   orgId: KinOrgId,
   reader: StartAgainReader,
   refs: ReadonlySet<string>,
 ) {
-  if (refs.size === 0) return true;
+  if (refs.size === 0 || reader.viewer._tag === "ownerLevel") return true;
   const sql = yield* SqlClient.SqlClient;
-  const upper = [...refs].map((ref) => ref.toUpperCase());
-  const [hidden] = yield* sql`SELECT 1 FROM kin_records r WHERE r.org_id = ${orgId}
-    AND (r.key IN ${sql.in(upper)}
-      OR json_extract(r.fields_json, '$.number') IN ${sql.in([...refs])})
-    AND (NOT (${seenBy(sql, reader.viewer)})
-      OR (json_extract(r.fields_json, '$.number') IN ${sql.in([...refs])}
-        AND NOT (${listNumberSeenBy(sql, reader.viewer)})))
-    UNION ALL SELECT 1 FROM kin_docs r WHERE r.org_id = ${orgId}
-      AND r.key IN ${sql.in(upper)} AND NOT (${docSeenBy(sql, reader.viewer)})
-    LIMIT 1`;
-  return hidden === undefined;
+  const [hidden] = yield* sql`SELECT 1 FROM kin_docs r WHERE r.org_id = ${orgId}
+    AND r.key IN ${sql.in([...refs].map((ref) => ref.toUpperCase()))}
+    AND NOT (${docSeenBy(sql, reader.viewer)}) LIMIT 1`;
+  if (hidden !== undefined) return false;
+  const store = yield* spaceStore();
+  const company = yield* store.company(orgId);
+  for (const refInput of refs) {
+    const ref = yield* resolveRecordRef(orgId, refInput, company);
+    if (ref === undefined) continue;
+    if (!(yield* canPersonSeeRecord(orgId, reader.personId, ref))) return false;
+  }
+  return true;
 });
 
 const cardOf = (run: Run) => {
@@ -154,9 +163,7 @@ const chatFromSource = (source: string): KinChatId | undefined => {
 
 /**
  * Who sees a follow-up and who may start it again: owner level sees all; the asker sees their own;
- * a teammate only when they can read its card or source and every record its title names. Start
- * again is whoever may stop it (its setter, or someone owner level still in its chat) or whoever
- * stopped it, never once its setter has left, and only on an agent the restarter reaches.
+ * a teammate only when they can read its card or source and every Space record its title names.
  */
 const startAgainAccess = Effect.fn("KinStartAgain.access")(function* (
   sql: SqlClient.SqlClient,
@@ -207,7 +214,6 @@ const startAgainAccess = Effect.fn("KinStartAgain.access")(function* (
 const notFound = () =>
   new KinChatError({ reason: "not_found", message: "No such follow-up here." });
 
-/** A one-time follow-up, the only kind a person starts again. */
 const oneTimeFollowUp = (head: MemoryItemHead | undefined): head is MemoryItemHead =>
   head !== undefined && head.kind === "deferral" && head.every === undefined;
 
@@ -233,7 +239,7 @@ const activeReader = Effect.fn("KinStartAgain.activeReader")(function* (
 
 /**
  * Starts a stopped follow-up again from its card's Start again. It then runs with the restarter's
- * reach (`restartedBy`). False when it is no longer open, its due moved, or its subject closed.
+ * reach (`restartedBy`). False when it is no longer open, its due moved, or its Space record closed.
  */
 export const restartFollowUp = Effect.fn("KinStartAgain.restart")(function* (
   orgId: KinOrgId,
@@ -286,8 +292,6 @@ export const restartFollowUp = Effect.fn("KinStartAgain.restart")(function* (
       lateSince: _late,
       ...openCard
     } = access.card;
-    // Started again past its due, the run now fires at a new time: the card says that time, and
-    // its Undo acts on it, as a Monday move's does.
     const [armed] = yield* sql<{ dueAt: number | null }>`SELECT due_at AS "dueAt"
       FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = ${itemId}`;
     const dueAt = armed?.dueAt ?? Date.parse(openCard.dueAt);

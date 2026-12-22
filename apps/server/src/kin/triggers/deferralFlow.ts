@@ -23,7 +23,6 @@ import * as MemoryCache from "../memory/MemoryCache.ts";
 import { KinPushSender } from "../push/KinPushSender.ts";
 import { settleDue } from "../questions/openQuestions.ts";
 import { textLocale, type TextClock } from "../work/companyProfile.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import { DeferralSnapshot, makeDeferralRedraw, ownerDateTime, promiserLead } from "./deferrals.ts";
 import { deliverHeld } from "./heldDelivery.ts";
 import * as Pings from "./pings.ts";
@@ -40,7 +39,6 @@ const make = Effect.gen(function* () {
   const ticks = yield* Scheduler.Scheduler;
   const redraw = yield* makeDeferralRedraw;
   const queue = yield* KinEventQueue.KinEventQueue;
-  const records = yield* Effect.serviceOption(KinRecords);
   const { readRun, readCommitted } = yield* makeDeferralReads;
   const push = Option.getOrUndefined(yield* Effect.serviceOption(KinPushSender));
   const sweptAt = new Map<KinOrgId, number>();
@@ -161,7 +159,7 @@ const make = Effect.gen(function* () {
         ),
         // Open questions whose day came: a default taken, or raised once more, once each.
         Effect.andThen(
-          settleDue(orgId, now, { chat, queue, records: Option.getOrUndefined(records) }).pipe(
+          settleDue(orgId, now, { chat, queue }).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.catch((cause) =>
               Effect.logWarning("Kin open questions not settled", { orgId, cause }),

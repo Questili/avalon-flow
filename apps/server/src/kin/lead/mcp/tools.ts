@@ -426,7 +426,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("kin_github_link", {
     ...prCare,
     description:
-      "Link a GitHub issue or PR URL to a Work entry by key. A PR merge closes its task. In teammate chats, link only watched PRs to tasks everyone here can see.",
+      "Link a GitHub issue or PR URL to a Space record by id. When it merges or closes, the record makes the move its Space marks for that. In teammate chats, link only watched PRs to records everyone here can see.",
     parameters: GitHubLink.LinkInput,
     success: GitHubLink.LinkResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

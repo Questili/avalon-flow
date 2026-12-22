@@ -12,7 +12,7 @@ import { shortHash } from "../../shortHash.ts";
 import { textLocale } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { addDate } from "../reader.ts";
-import { spaceRecordsHere } from "../service/SpaceRecords.ts";
+import { spaceStore } from "../service/SpaceRecords.ts";
 import { waitFact } from "./facts.ts";
 import { EVERYTHING, readSpaceWaits, readWaitHolders, type SpaceWaitItem } from "./query.ts";
 import {
@@ -54,7 +54,7 @@ export const dueFor = Effect.fn("SpaceWaits.dueFor")(function* (input: {
 }) {
   const { orgId, at, person, kinds } = input;
   const id = person.personId;
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   const moment = timeIn(at, person.zone).slice(0, 16);
   const today = moment.slice(0, 10);
   // Read as they may: a date they can't see must not show through when they are told.

@@ -82,11 +82,11 @@ import * as ChatService from "../chat/KinChatService.ts";
 import * as Floor from "../floor/KinFloor.ts";
 import * as BillFiles from "../chat/KinAttachmentStore.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
-import * as Bills from "../work/bills.ts";
+import * as Bills from "../bills/bills.ts";
 import { confirm as confirmWork } from "../work/ownerWork.ts";
-import { readSince } from "../work/billMail/billCatchUp.ts";
-import * as BillSenders from "../work/billMail/billSenders.ts";
-import { readBillMail } from "../work/billMail/billMailReads.ts";
+import { readSince } from "../bills/billMail/billCatchUp.ts";
+import * as BillSenders from "../bills/billMail/billSenders.ts";
+import { readBillMail } from "../bills/billMail/billMailReads.ts";
 import { moneySummary } from "../work/moneyViews.ts";
 import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
@@ -114,6 +114,7 @@ import { weeklyFigures } from "../pulse/weekly.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
 import { askTurnText, KinAsks } from "../questions/KinAsks.ts";
+import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { docOpen } from "../docs/access.ts";
 import { alertsOnMail } from "../work/statements/alertMail.ts";
@@ -375,7 +376,7 @@ const layerFor = <R>(fake: FakeMail, gates: Gates, gate: GateLayer<R>, cards: Ar
           (gates.alertRead ?? Effect.void).pipe(Effect.andThen(fixtureBankAlertReader.read(mail))),
       }),
     ),
-    Layer.provideMerge(Layer.merge(Connections.layer, KinRecords.layer)),
+    Layer.provideMerge(Layer.mergeAll(Connections.layer, KinRecords.layer, SpaceRecords.layer)),
     Layer.provideMerge(gate),
     Layer.provideMerge(gatedSecrets(gates)),
     Layer.provide(McpGateway.layer),
@@ -722,6 +723,7 @@ type Env =
   | KinConnections
   | KinIdentity
   | KinRecords.KinRecords
+  | SpaceRecords.SpaceRecords
   | BillFiles.KinAttachmentStore
   | ChatService.KinChatService
   | KinEventQueue.KinEventQueue

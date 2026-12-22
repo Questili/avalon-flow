@@ -54,7 +54,7 @@
     "apps/server/src/kin/triggers/KinTriggerStore.test.ts",
     "apps/server/src/kin/work/allDayZone.test.ts",
     "apps/server/src/kin/work/assignNotices.test.ts",
-    "apps/server/src/kin/work/bills.test.ts",
+    "apps/server/src/kin/bills/bills.test.ts",
     "apps/server/src/kin/work/listNew.test.ts",
     "apps/server/src/kin/work/moneyLists.test.ts",
     "apps/server/src/kin/work/statements/moneyInCheck.test.ts",

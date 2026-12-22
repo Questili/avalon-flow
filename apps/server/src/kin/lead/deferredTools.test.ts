@@ -11,7 +11,7 @@ import { KinChatToolkit } from "../mcp/KinChatToolkit.ts";
 import contextBudget from "../mcp/agentContextBudget.json" with { type: "json" };
 import { KinPulseToolkit } from "../pulse/mcp.ts";
 import { KinSalesToolkit } from "../sales/mcp.ts";
-import { KinBillToolkit } from "../work/mcp/billTools.ts";
+import { KinBillToolkit } from "../bills/mcp/billTools.ts";
 import { KinFilesReadToolkit } from "../files/mcp/readTools.ts";
 import { KinFilesSaveToolkit } from "../files/mcp/saveTool.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";

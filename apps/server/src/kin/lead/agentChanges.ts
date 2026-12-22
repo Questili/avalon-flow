@@ -142,14 +142,11 @@ export const ownerLevelUndoAgentChange = Effect.fn("KinAgentChanges.undo")(
           orgId: input.orgId,
           questionId,
           agentId: input.agentId,
-          writer,
           by: input.by,
           key: row.key,
-          patch,
           name: row.key,
         },
         {
-          records,
           chat: Option.getOrUndefined(yield* Effect.serviceOption(KinChatService)),
         },
       );

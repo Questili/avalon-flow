@@ -105,6 +105,24 @@ kinds:
           say: "Pay partner back",
         }
     repeats: due
+    takes:
+      {
+        bills:
+          {
+            title: what,
+            amount: amount,
+            day: bought,
+            from: vendor,
+            file: receipt,
+            tax: tax,
+            category: category,
+            payer: funded_by,
+            payback: payback,
+            notes: notes,
+            owner: looks_after,
+            void_move: void,
+          },
+      }
   money_out:
     posted: true
     title: paid_on

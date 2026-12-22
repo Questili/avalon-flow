@@ -27,7 +27,7 @@ import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import { actCardVia } from "../spaceEngine/build/actCard.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
-import * as Bills from "../work/bills.ts";
+import * as Bills from "../bills/bills.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { DAY_MS } from "../durations.ts";

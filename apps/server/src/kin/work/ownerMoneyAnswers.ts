@@ -47,7 +47,7 @@ import {
 import { findBankList } from "./statements/bankList.ts";
 import { type AlertBalance, rejectedAlerts } from "./statements/bankAlerts.ts";
 import { KinRecords, requestHashOf } from "./KinRecords.ts";
-import { answeredByHand } from "./bills.ts";
+import { answeredByHand } from "../bills/bills.ts";
 import { asViewer, dueMillis, ownFiles, ownerAtSave, ownerWriter, theOwner } from "./ownerWork.ts";
 import { isOwnerOnly, iso, notFound, type RecordRow, workFailure } from "./recordRows.ts";
 import { matchPartner as matchPartnerOf, partnersOwed } from "./partnersOwed.ts";

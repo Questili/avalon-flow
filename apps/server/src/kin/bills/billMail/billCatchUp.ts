@@ -17,9 +17,9 @@ import { KinConnections, type BillSearchMessage } from "../../connections/Connec
 import { normalizeAddress } from "../../connections/MailSignals.ts";
 import { MINUTE_MS } from "../../durations.ts";
 import { sectionOnFor } from "../../shell/KinShell.ts";
-import { onlyOwnerLevel } from "../mailSenderAccess.ts";
-import { dayIn } from "../money.ts";
-import { ownerZone, startOfDay } from "../recordRows.ts";
+import { onlyOwnerLevel } from "../../work/mailSenderAccess.ts";
+import { dayIn } from "../../work/money.ts";
+import { ownerZone, startOfDay } from "../../work/recordRows.ts";
 import { BILL_SENDERS_OWNER_ONLY } from "./billSenders.ts";
 
 export const CATCH_UP_MAIL_LIMIT = 200;

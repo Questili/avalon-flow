@@ -62,7 +62,7 @@ import { fullSessionRefusal } from "./AgentSession.ts";
 import { SESSION_REFUSAL } from "./Audience.ts";
 import { githubTriggerText } from "../github/eventPrompt.ts";
 import { postedResult } from "../github/GitHubWatch.ts";
-import { billTurnText } from "../work/billTurn.ts";
+import { billTurnText } from "../bills/billTurn.ts";
 import { feedTurnText } from "../numbers/words.ts";
 import { isEveningCheckIn, isMorningCheckIn, WEEKLY_RULE, wantsWeekly } from "../pulse/weekly.ts";
 import { MONEY_RULE, WITHDRAWN_WORK, WORK_RULE } from "../work/workPrompt.ts";

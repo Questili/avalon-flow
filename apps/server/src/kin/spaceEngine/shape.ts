@@ -127,6 +127,7 @@ const KIND: Shape = {
       say: "a date field, or `on`, `every`, and optional `when`",
     },
     prints: "names",
+    takes: { map: { map: "text" } },
   },
 };
 const BLOCK: Shape = {

@@ -10,7 +10,7 @@ import { ANY, type C, type CKind, type Node, type Wait } from "../lang.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { PRIVATE } from "../service/shapes.ts";
-import { spaceRecordsHere } from "../service/SpaceRecords.ts";
+import { spaceStore } from "../service/SpaceRecords.ts";
 import { kindWords } from "../service/words.ts";
 import * as Sight from "../sight.ts";
 import { Query, type Statement } from "../sql.ts";
@@ -300,7 +300,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
   readonly kinds?: ReadonlySet<string> | undefined;
 }) {
   const { orgId, who, moment } = input;
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   return yield* inOnePicture(
     Effect.gen(function* () {
       const room = yield* roomFor(orgId, store);
@@ -456,7 +456,7 @@ export const readWaitHolders = Effect.fn("SpaceWaits.holders")(function* (
   orgId: string,
   moment: string,
 ) {
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   return yield* inOnePicture(
     Effect.gen(function* () {
       const room = yield* roomFor(orgId, store);
@@ -491,7 +491,7 @@ export const readOpenRecords = Effect.fn("SpaceWaits.open")(function* (
   orgId: string,
   moment: string,
 ) {
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   return yield* inOnePicture(
     Effect.gen(function* () {
       const room = yield* roomFor(orgId, store);
@@ -528,7 +528,7 @@ export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
   readonly ids: ReadonlyArray<string>;
 }) {
   const { orgId, who, moment } = input;
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   return yield* inOnePicture(
     Effect.gen(function* () {
       const room = yield* roomFor(orgId, store);
@@ -574,7 +574,7 @@ export const readLinkedChange = Effect.fn("SpaceWaits.linkedChange")(function* (
   id: string,
   after: number,
 ) {
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   const sql = yield* SqlClient.SqlClient;
   return yield* inOnePicture(
     Effect.gen(function* () {

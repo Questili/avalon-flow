@@ -765,7 +765,7 @@ describe("KinRefreshHub", () => {
       kin_visual_seal: ["chat/KinVisualHosts.ts"],
       kin_money_budgets: ["work/budgets.ts"],
       // The host's clear of every chat marks reads in flight unreadable with the server stopped.
-      kin_bill_reads: ["work/bills.ts", "chat/clearAllChats.ts"],
+      kin_bill_reads: ["bills/bills.ts", "chat/clearAllChats.ts"],
       kin_github_watch: ["github/GitHubWatch.ts"],
       kin_github_branch_guards: ["github/branchGuard.ts"],
       kin_github_owner_uses: [

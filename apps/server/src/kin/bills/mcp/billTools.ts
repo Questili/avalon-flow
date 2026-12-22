@@ -19,7 +19,6 @@ import { KinChatRepository } from "../../chat/KinChatRepository.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinEventQueue } from "../../lead/KinEventQueue.ts";
 import * as Bills from "../leadBills.ts";
-import { KinRecords } from "../KinRecords.ts";
 
 // tools/list runs this before handler services are provided; the Kin MCP endpoint provides `KinIdentity`.
 const enabled = McpToolAccess.threadBoundGate(() => {
@@ -40,7 +39,6 @@ const shared = {
     McpInvocationContext,
     ThreadManagementService,
     KinIdentity,
-    KinRecords,
     KinEventQueue,
     KinChatRepository,
     KinChatHub,

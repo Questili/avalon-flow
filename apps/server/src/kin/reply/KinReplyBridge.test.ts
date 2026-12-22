@@ -82,7 +82,7 @@ import {
 import * as Kin from "../layer.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as LeadDocs from "../docs/leadDocs.ts";
-import { spaceRecordsHere } from "../spaceEngine/service/SpaceRecords.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -1599,7 +1599,7 @@ const lateInASpace = Effect.fn("test.lateInASpace")(function* (
   owner: { readonly orgId: KinOrgId; readonly personId: KinPersonId },
   items: ReadonlyArray<string>,
 ) {
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   const { definition } = yield* store.company(owner.orgId);
   const published = yield* store.publish(owner.orgId, {
     sources: [

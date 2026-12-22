@@ -19,7 +19,7 @@ import * as AttachmentStore from "./KinAttachmentStore.ts";
 import { authorizeAttachmentRead, authorizeAttachmentServe } from "./attachmentAccess.ts";
 import * as SessionStore from "../../auth/SessionStore.ts";
 import { KinServer, type Services as KinServices } from "../KinServer.ts";
-import { billPhotoPreviewId } from "../work/billPhotoForModel.ts";
+import { billPhotoPreviewId } from "../bills/billPhotoForModel.ts";
 import { environment } from "./TaskCard.testkit.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { CommandId } from "@t3tools/contracts";
