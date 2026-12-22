@@ -2,12 +2,15 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
+import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { makeSpaceBuild, type Asker } from "../build/build.ts";
-import { memoryDrafts } from "../build/drafts.ts";
+import { memoryDrafts, sqlDrafts } from "../build/drafts.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
 import { fullCheck } from "../checker/full.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { readBody } from "../build/body.ts";
+import { starterSources } from "../starters/starters.ts";
+import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import { isLooksOnly } from "./rewrite.ts";
 
 const ORG = "org_adjust";
@@ -463,4 +466,230 @@ it.effect("refuses non-owners on every adjust endpoint and proves isLooksOnly sa
     assert.isTrue(isLooksOnly(base, renamed));
     assert.isFalse(isLooksOnly(base, ruleChanged));
   }),
+);
+
+it.effect("works on the real shipped starter Spaces (deals, tasks, clients, spending)", () =>
+  Effect.gen(function* () {
+    const sources = starterSources();
+    const store = makeMemoryStore({ sources, today: () => "2026-12-22" });
+    const drafts = memoryDrafts();
+    const build = makeSpaceBuild({
+      store,
+      drafts,
+      people: () => Effect.succeed([{ id: "rhea", name: "Rhea", owner: true, here: true }]),
+      check: () =>
+        Stream.make({
+          _tag: "finished" as const,
+          checkId: "chk_starters",
+          report: {
+            result: "passed",
+            problems: [],
+            notices: [],
+            unchecked: [],
+            states: 1,
+            ms: 1,
+            engine: ENGINE_ID,
+          },
+        }),
+      engine: ENGINE_ID,
+    });
+
+    const deals = yield* build.adjustRead(OWNER, "deals");
+    const dealStages = new Map(deals.kinds[0]!.stages.map((s) => [s.id, s]));
+    assert.isTrue(dealStages.get("won")!.pinned);
+    assert.isTrue(dealStages.get("lost")!.pinned);
+    assert.isFalse(dealStages.get("proposal")!.pinned);
+
+    const tasks = yield* build.adjustRead(OWNER, "tasks");
+    assert.isTrue(tasks.kinds[0]!.numbers.some((n) => n.name === "thirty_steps" && n.value === 30));
+
+    const clients = yield* build.adjustRead(OWNER, "clients");
+    assert.isTrue(
+      clients.kinds[0]!.numbers.some(
+        (n) => n.name === "gone_quiet" && n.value === 14 && n.unit === "days",
+      ),
+    );
+
+    // Seed a client + deal at Proposal and an expense with category hardware.
+    const seeded = yield* store.act(ORG, OWNER_WHO, {
+      requestId: "seed-starters",
+      via: "test",
+      commands: [
+        { do: "add", kind: "clients", as: "c1", with: { name: "Orbit Dental" } },
+        { do: "add", kind: "deals", as: "d1", with: { name: "Rebrand", client: "$c1" } },
+        { do: "move", id: "$d1", by: "to_proposal" },
+        {
+          do: "add",
+          kind: "expenses",
+          as: "e1",
+          with: { what: "Monitor", amount: 20000, category: "hardware" },
+        },
+      ],
+    });
+    assert.isTrue("ok" in seeded);
+
+    // Removing Proposal -> Deciding on real deals migrates the live deal cleanly.
+    const removeProposal = {
+      kinds: [
+        {
+          kind: "deals",
+          stages: [
+            { id: "new", label: "New" },
+            { id: "in_talks", label: "In talks" },
+            { id: "deciding", label: "Deciding" },
+            { id: "won", label: "Won" },
+            { id: "lost", label: "Lost" },
+          ],
+          stageMoves: [{ from: "proposal", to: "deciding" }],
+        },
+      ],
+    };
+    const appliedDeals = yield* build.adjustApply(OWNER, {
+      space: "deals",
+      version: 1,
+      patch: removeProposal,
+    });
+    assert.strictEqual(appliedDeals._tag, "draft");
+    yield* Stream.runCollect(build.check(OWNER, "deals"));
+    const askedDeals = yield* build.askToPublish(OWNER, "deals");
+    for (const card of askedDeals.cards) {
+      yield* build.publish(OWNER, {
+        draftId: card.draftId,
+        checkId: card.checkId,
+        ...(card.question ? { answer: askedDeals.draft.asked?.answer } : {}),
+      });
+    }
+    const dealRows = yield* store.list(ORG, OWNER_WHO, { kind: "deals" });
+    assert.strictEqual(dealRows!.rows[0]!.stage, "deciding");
+
+    // Removing choice "hardware" -> "office" on real spending migrates the live expense & rewrites examples.
+    const spending = yield* build.adjustRead(OWNER, "spending");
+    const catChoices = spending.kinds[0]!.fields.find((f) => f.name === "category")!.choices!;
+    const withoutHardware = catChoices.map((c) => c.id).filter((id) => id !== "hardware");
+    const appliedSpend = yield* build.adjustApply(OWNER, {
+      space: "spending",
+      version: 1,
+      patch: {
+        kinds: [
+          {
+            kind: "expenses",
+            choices: [{ field: "category", options: withoutHardware }],
+            choiceMoves: [{ field: "category", from: "hardware", to: "office" }],
+          },
+        ],
+      },
+    });
+    assert.strictEqual(appliedSpend._tag, "draft");
+    yield* Stream.runCollect(build.check(OWNER, "spending"));
+    const askedSpend = yield* build.askToPublish(OWNER, "spending");
+    for (const card of askedSpend.cards) {
+      yield* build.publish(OWNER, {
+        draftId: card.draftId,
+        checkId: card.checkId,
+        ...(card.question ? { answer: askedSpend.draft.asked?.answer } : {}),
+      });
+    }
+    const expRows = yield* store.list(ORG, OWNER_WHO, { kind: "expenses" });
+    assert.strictEqual(expRows!.rows[0]!.cells.category, "office");
+  }),
+);
+
+it.effect("persists looks+undo and stage migration end-to-end on real SQLite tables", () =>
+  Effect.gen(function* () {
+    const store = yield* makeSqlSpaceStore({ moment: () => Effect.succeed("2026-12-22T10:05") });
+    const drafts = yield* sqlDrafts;
+    const seeded = yield* store.publish(ORG, {
+      sources: [{ space: "pipeline", version: 1, body: PIPELINE }],
+      over: 0,
+      checkId: "seed",
+      by: "rhea",
+    });
+    assert.isTrue(seeded.ok);
+
+    let checks = 0;
+    const build = makeSpaceBuild({
+      store,
+      drafts,
+      people: () => Effect.succeed([{ id: "rhea", name: "Rhea", owner: true, here: true }]),
+      check: (ask) =>
+        Stream.suspend(() => {
+          checks += 1;
+          return Stream.make({
+            _tag: "finished" as const,
+            checkId: `sql_chk_${checks}`,
+            report: fullCheck(ask),
+          });
+        }),
+      engine: ENGINE_ID,
+    });
+
+    // Seed a real SQLite record at Proposal.
+    const added = yield* store.act(ORG, OWNER_WHO, {
+      requestId: "sql-seed-1",
+      via: "test",
+      commands: [
+        {
+          do: "add",
+          kind: "deals",
+          as: "d1",
+          with: { name: "Kaveri", category: "design", seats: 8 },
+        },
+        { do: "move", id: "$d1", by: "to_proposal" },
+      ],
+    });
+    assert.isTrue("ok" in added);
+
+    // 1. Looks-only edit + undo on real SQLite.
+    const looks = yield* build.adjustApply(OWNER, {
+      space: "pipeline",
+      version: 1,
+      patch: { name: "Deal Flow" },
+    });
+    assert.strictEqual(looks._tag, "applied");
+    if (looks._tag !== "applied") return;
+    assert.strictEqual(looks.version, 2);
+    const undone = yield* build.adjustUndo(OWNER, { space: "pipeline", version: 2, backTo: 1 });
+    assert.strictEqual(undone.version, 3);
+    const afterUndo = yield* build.adjustRead(OWNER, "pipeline");
+    assert.strictEqual(afterUndo.name, "Pipeline");
+
+    // 2. Remove Proposal -> Deciding on real SQLite with fullCheck + publish card + holds: true.
+    const draft = yield* build.adjustApply(OWNER, {
+      space: "pipeline",
+      version: 3,
+      patch: {
+        kinds: [
+          {
+            kind: "deals",
+            stages: [
+              { id: "new", label: "New" },
+              { id: "in_talks", label: "In talks" },
+              { id: "deciding", label: "Deciding" },
+              { id: "won", label: "Won" },
+              { id: "lost", label: "Lost" },
+            ],
+            stageMoves: [{ from: "proposal", to: "deciding" }],
+          },
+        ],
+      },
+    });
+    assert.strictEqual(draft._tag, "draft");
+    const steps = yield* Stream.runCollect(build.check(OWNER, "pipeline"));
+    const last = steps.at(-1);
+    assert.strictEqual(last?._tag, "finished");
+    if (last?._tag === "finished") assert.strictEqual(last.report.result, "passed");
+
+    const asked = yield* build.askToPublish(OWNER, "pipeline");
+    for (const card of asked.cards) {
+      yield* build.publish(OWNER, {
+        draftId: card.draftId,
+        checkId: card.checkId,
+        ...(card.question ? { answer: asked.draft.asked?.answer } : {}),
+      });
+    }
+
+    const rows = yield* store.list(ORG, OWNER_WHO, { kind: "deals" });
+    assert.strictEqual(rows?.count, 1);
+    assert.strictEqual(rows?.rows[0]?.stage, "deciding");
+  }).pipe(Effect.provide(makeMigratedSqliteLayer())),
 );

@@ -1,0 +1,272 @@
+import type {
+  KinEngineAdjustPatch,
+  KinEngineAdjustPreview,
+  KinEngineAdjustView,
+} from "@t3tools/contracts";
+import { useState } from "react";
+import { describe, expect, it } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+import { render } from "../../../test/render";
+import { EngineAdjustEditor } from "./EngineAdjust";
+
+const SAMPLE_VIEW: KinEngineAdjustView = {
+  space: "deals",
+  name: "Deals",
+  version: 1,
+  draftWaits: false,
+  kinds: [
+    {
+      kind: "deals",
+      one: "Deal",
+      many: "Deals",
+      add: "New deal",
+      posted: false,
+      records: 4,
+      stages: [
+        {
+          id: "new",
+          label: "New",
+          locks: false,
+          records: 1,
+          pinned: false,
+          done: false,
+          canReceive: true,
+        },
+        {
+          id: "in_talks",
+          label: "In talks",
+          locks: false,
+          records: 1,
+          pinned: false,
+          done: false,
+          canReceive: true,
+        },
+        {
+          id: "proposal",
+          label: "Proposal",
+          locks: false,
+          records: 2,
+          pinned: false,
+          done: false,
+          canReceive: true,
+        },
+        {
+          id: "deciding",
+          label: "Deciding",
+          locks: false,
+          records: 0,
+          pinned: false,
+          done: false,
+          canReceive: true,
+        },
+        {
+          id: "won",
+          label: "Won",
+          locks: false,
+          records: 0,
+          pinned: true,
+          pinnedReason: "Used by rules or totals",
+          done: true,
+          canReceive: false,
+        },
+        {
+          id: "lost",
+          label: "Lost",
+          locks: false,
+          records: 0,
+          pinned: true,
+          pinnedReason: "Used by rules or totals",
+          done: true,
+          canReceive: false,
+        },
+      ],
+      fields: [
+        { name: "name", label: "Deal", type: { _tag: "text" }, auto: false, need: true },
+        {
+          name: "category",
+          label: "Category",
+          type: {
+            _tag: "choice",
+            of: [
+              { id: "design", label: "Design" },
+              { id: "build", label: "Build" },
+              { id: "support", label: "Support" },
+            ],
+          },
+          auto: false,
+          need: false,
+          choices: [
+            { id: "design", records: 2, pinned: false },
+            { id: "build", records: 1, pinned: false },
+            { id: "support", records: 1, pinned: false },
+          ],
+        },
+      ],
+      moves: [{ id: "win", label: "Mark won" }],
+      numbers: [
+        {
+          id: "rule:max_seats:0",
+          where: "rule",
+          name: "max_seats",
+          label: "At most 30 seats per deal.",
+          say: "At most 30 seats per deal.",
+          value: 30,
+          unit: "seats",
+          formula: "blank(seats) or seats <= 30",
+        },
+      ],
+    },
+  ],
+  screens: [
+    {
+      screen: "home",
+      label: "Deals",
+      blocks: [
+        {
+          id: "pipeline",
+          label: "Pipeline",
+          kind: "deals",
+          mode: "list",
+          shown: ["name", "category", "stage"],
+          available: [
+            { name: "name", label: "Deal" },
+            { name: "category", label: "Category" },
+            { name: "stage", label: "Stage" },
+            { name: "seats", label: "Seats" },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+function Harness(props: {
+  readonly onPreview: (
+    version: number,
+    patch: KinEngineAdjustPatch,
+  ) => Promise<KinEngineAdjustPreview>;
+  readonly onApply: (
+    version: number,
+    patch: KinEngineAdjustPatch,
+    overDraft: boolean,
+  ) => Promise<boolean>;
+  readonly onUndo?: (version: number, backTo: number) => Promise<void>;
+}) {
+  const [view, setView] = useState(SAMPLE_VIEW);
+  const [lastUndo, setLastUndo] = useState<{
+    readonly version: number;
+    readonly backTo: number;
+    readonly summary: ReadonlyArray<string>;
+  } | null>(null);
+
+  return (
+    <div className="mx-auto max-w-md bg-background p-4 text-foreground">
+      <EngineAdjustEditor
+        key={view.version}
+        view={view}
+        online
+        may
+        busy={false}
+        problem={null}
+        lastUndo={lastUndo}
+        onClearUndo={() => setLastUndo(null)}
+        onUndo={async (version, backTo) => {
+          await props.onUndo?.(version, backTo);
+          setView((prev) => ({ ...prev, name: SAMPLE_VIEW.name, version: prev.version + 1 }));
+          setLastUndo(null);
+        }}
+        onPreview={props.onPreview}
+        onApply={async (version, patch, overDraft) => {
+          const ok = await props.onApply(version, patch, overDraft);
+          if (ok && patch.name) {
+            const nextVersion = version + 1;
+            setView((prev) => ({ ...prev, name: patch.name!, version: nextVersion }));
+            setLastUndo({
+              version: nextVersion,
+              backTo: version,
+              summary: [`Renames the Space to “${patch.name}”.`],
+            });
+          }
+          return ok;
+        }}
+      />
+    </div>
+  );
+}
+
+describe("EngineAdjustEditor", () => {
+  it("applies display-only edits immediately with undo and asks where records go when removing a step", async () => {
+    const applied: Array<KinEngineAdjustPatch> = [];
+    let undone = false;
+
+    await using screen = await render(
+      <Harness
+        onPreview={async (_version, patch) => {
+          const removedProposal = patch.kinds?.[0]?.stages?.every((s) => s.id !== "proposal");
+          if (removedProposal) {
+            const move = patch.kinds?.[0]?.stageMoves?.find((m) => m.from === "proposal");
+            return {
+              kind: "meaning",
+              summary: ["Removes step “Proposal” and moves its records to “Deciding”."],
+              impact: [
+                {
+                  kind: "deals",
+                  kindLabel: "deals",
+                  records: 2,
+                  say: move
+                    ? `2 deals at “Proposal” will move to “${move.to}” when you publish.`
+                    : "2 deals are at “Proposal”. Pick where they go.",
+                  severity: move ? "move" : "block",
+                },
+              ],
+              problems: [],
+              canApply: move !== undefined,
+            };
+          }
+          return {
+            kind: "looks",
+            summary: [`Renames the Space to “${patch.name ?? "Deals"}”.`],
+            impact: [],
+            problems: [],
+            canApply: true,
+          };
+        }}
+        onApply={async (_version, patch) => {
+          applied.push(patch);
+          return true;
+        }}
+        onUndo={async () => {
+          undone = true;
+        }}
+      />,
+    );
+
+    // 1. Looks-only rename -> Save now -> Undo!
+    const nameInput = screen.getByRole("textbox", { name: "Space name" });
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, "Sales Deals");
+
+    await expect.element(screen.getByText("Display only: updates now")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Save now" }));
+
+    await expect.element(screen.getByText("Updated right away")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(undone).toBe(true);
+    await expect.element(screen.getByRole("textbox", { name: "Space name" })).toHaveValue("Deals");
+
+    // 2. Remove Proposal (2 deals) -> shows destination picker & meaning preview -> Make draft & check!
+    await userEvent.click(screen.getByRole("button", { name: "Remove Proposal" }));
+    await expect.element(screen.getByText(/2 Deals at “Proposal”\. Move to:/)).toBeVisible();
+    await expect.element(screen.getByText("Rules or steps: checks first")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Make draft & check" }));
+    expect(applied.at(-1)?.kinds?.[0]?.stageMoves?.[0]?.from).toBe("proposal");
+
+    // 3. Verify narrow 390px layout doesn't horizontally overflow the sheet container.
+    await page.viewport(390, 844);
+    const overflow = document.documentElement.scrollWidth > document.documentElement.clientWidth;
+    expect(overflow).toBe(false);
+  });
+});

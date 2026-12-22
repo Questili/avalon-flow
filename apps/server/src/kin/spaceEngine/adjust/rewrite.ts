@@ -689,10 +689,57 @@ export function rewriteSpaceBody(input: {
         const fieldLabel = labelOf(fieldName, fieldDef as { words?: unknown });
         if (added.length > 0)
           summary.push(`Adds ${added.map((one) => `“${one}”`).join(", ")} to ${fieldLabel}.`);
-        if (removed.length > 0)
+        if (removed.length > 0) {
           summary.push(
             `Removes ${removed.map((one) => `“${one}”`).join(", ")} from ${fieldLabel}.`,
           );
+          const choiceMap = new Map<string, string | null>();
+          for (const opt of removed) {
+            const explicit = choiceMoves.find(
+              (one) => one.kind === kindName && one.field === fieldName && one.from === opt,
+            );
+            choiceMap.set(opt, explicit !== undefined ? explicit.to : deduped[0]!);
+          }
+          const examplesSeq = doc.getIn(["examples"], true);
+          if (isSeq(examplesSeq)) {
+            for (const ex of examplesSeq.items) {
+              if (!isMap(ex)) continue;
+              const stepsSeq = ex.get("steps", true);
+              if (!isSeq(stepsSeq)) continue;
+              const aliases = new Set<string>();
+              for (const step of stepsSeq.items) {
+                if (!isMap(step)) continue;
+                const isAdd = String(step.get("add") ?? "") === kindName;
+                if (isAdd && step.has("as")) aliases.add(String(step.get("as") ?? ""));
+                const isEdit = step.has("edit") && aliases.has(String(step.get("edit") ?? ""));
+                if (isAdd || isEdit) {
+                  const withMap = step.get("with", true);
+                  if (isMap(withMap) && withMap.has(fieldName)) {
+                    const cur = String(withMap.get(fieldName) ?? "");
+                    if (choiceMap.has(cur)) {
+                      const nextVal = choiceMap.get(cur);
+                      if (nextVal === null) withMap.delete(fieldName);
+                      else withMap.set(fieldName, nextVal);
+                    }
+                  }
+                }
+                const expectMap = step.get("expect", true);
+                if (isMap(expectMap)) {
+                  for (const alias of aliases) {
+                    const key = `${alias}.${fieldName}`;
+                    if (!expectMap.has(key)) continue;
+                    const cur = String(expectMap.get(key) ?? "");
+                    if (choiceMap.has(cur)) {
+                      const nextVal = choiceMap.get(cur);
+                      if (nextVal === null) expectMap.delete(key);
+                      else expectMap.set(key, nextVal);
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
         if (added.length === 0 && removed.length === 0)
           summary.push(`Reorders choices for ${fieldLabel}.`);
       }

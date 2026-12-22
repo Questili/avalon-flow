@@ -40,7 +40,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/toolt
 import { KinConfirm } from "../KinConfirm";
 import { kinHookApp } from "../kinHookApp";
 import { useKinAskChief } from "../kinNavSpaces";
-import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
+import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import { EngineDraftFrame } from "./EngineDraft";
 import type { EngineManagePartProps } from "./engineHost";
 import { intoView, ManageGap, ManageNotice } from "./engineManageParts";
@@ -341,7 +341,7 @@ export function EngineAdjust(props: EngineManagePartProps) {
   }
 
   return (
-    <AdjustEditor
+    <EngineAdjustEditor
       key={adjust.view.value.version}
       view={adjust.view.value}
       online={online}
@@ -460,7 +460,7 @@ function AdjustDraftCheck(props: {
   );
 }
 
-function AdjustEditor(props: {
+export function EngineAdjustEditor(props: {
   readonly view: KinEngineAdjustView;
   readonly online: boolean;
   readonly may: boolean;
@@ -602,7 +602,9 @@ function AdjustEditor(props: {
       {view.screens.length > 0 ? (
         <section className="flex flex-col gap-2.5">
           <SpaceHeading title={gt`Fields shown`} />
-          <SpaceNote>{gt`Pick which details appear on each list or page, and in what order.`}</SpaceNote>
+          <p className="text-xs text-muted-foreground">
+            {gt`Pick which details appear on each list or page, and in what order.`}
+          </p>
           {view.screens.map((screen) =>
             screen.blocks.map((block) => {
               const key = blockKey(screen.screen, block.id);
