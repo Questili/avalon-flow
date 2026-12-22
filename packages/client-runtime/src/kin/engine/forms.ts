@@ -17,7 +17,7 @@ import type { KinCellPart, KinLaneLook, KinListLook, KinRowLook } from "./lookTy
 
 /**
  * What a person has put in a field: typed text for text, numbers, amounts, days ("2026-12-22"),
- * times ("2026-12-22T11:00") and a choice's id; the picked people, records or files; or yes and no.
+ * times ("2026-12-22T11:00", or the day alone) and a choice's id; the picked people, records or files; or yes and no.
  * Several texts are typed as one, with commas between them.
  */
 export type KinDraftValue = string | boolean | ReadonlyArray<KinCellPart>;
@@ -183,10 +183,10 @@ export function kinFieldSent(
       return { ok: true, value: { minor: minus ? -minor : minor, currency: typed } };
     }
     case "date":
-      if (field.type.time)
-        return TIME.test(text) && isCalendarDay(text.slice(0, 10))
-          ? { ok: true, value: text }
-          : problem(COPY.badTime);
+      if (field.type.time && text.includes("T")) {
+        if (!isCalendarDay(text.slice(0, text.indexOf("T")))) return problem(COPY.badDate);
+        return TIME.test(text) ? { ok: true, value: text } : problem(COPY.badTime);
+      }
       return isCalendarDay(text) ? { ok: true, value: text } : problem(COPY.badDate);
     case "text": {
       if (field.type.many !== true) return { ok: true, value: text };
@@ -325,6 +325,55 @@ export function kinLaneDrop(
     _tag: "send",
     command: { do: "edit", id: row.id, rev: row.row.rev, with: { [by]: lane.value } },
   };
+}
+
+/** How a saved move or change is taken back, or null when this person has no way to. */
+export function kinUndo(input: {
+  readonly command: KinEngineCommand;
+  /** The record as it was before. */
+  readonly row: KinEngineRow;
+  /** Where it stood, when the row itself doesn't say. */
+  readonly stage?: string | undefined;
+  /** What the save left it at. */
+  readonly rev: number | undefined;
+  readonly can: ReadonlyArray<KinEngineDoable>;
+  readonly columns: ReadonlyArray<KinEngineColumn>;
+}): ReadonlyArray<KinEngineCommand> | null {
+  const { command, row, rev, can } = input;
+  if (command.do !== "move" && command.do !== "edit") return null;
+  const was: Record<string, SentValue> = {};
+  let whole = true;
+  for (const name of Object.keys(command.with ?? {})) {
+    const column = input.columns.find((one) => one.name === name && one.editable);
+    const cell = row.cells[name];
+    const read =
+      column === undefined || cell === undefined
+        ? null
+        : kinFieldSent({ name, type: column.type, start: cell }, kinDraftValue(cell));
+    if (read?.ok === true) was[name] = read.value;
+    else whole = false;
+  }
+  const revised = rev === undefined ? {} : { rev };
+  if (command.do === "edit")
+    return whole ? [{ do: "edit", id: row.id, ...revised, with: was }] : null;
+  const of = can.filter((one) => one.kind === row.kind);
+  const move = of.find((one) => one.id === command.by);
+  const said = row.cells.stage;
+  const stage =
+    typeof said === "string"
+      ? said
+      : (input.stage ?? (move?.from?.length === 1 ? move.from[0] : undefined));
+  const to = move?.to;
+  if (stage === undefined || to === undefined || to === stage) return null;
+  const back = of.find(
+    (one) =>
+      one.to === stage && one.from?.includes(to) === true && !one.confirm && one.asks.length === 0,
+  );
+  if (back === undefined) return null;
+  return [
+    { do: "move", id: row.id, ...revised, by: back.id },
+    ...(Object.keys(was).length === 0 ? [] : [{ do: "edit" as const, id: row.id, with: was }]),
+  ];
 }
 
 export interface KinSameChoices {

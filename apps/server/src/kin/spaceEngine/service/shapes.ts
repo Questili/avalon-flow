@@ -321,6 +321,7 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
     ),
     confirm: move.tap === true || !back,
     to: move.to,
+    from: move.from,
   };
 };
 
@@ -341,6 +342,7 @@ export const recordDoables = (
   const can = moves.flatMap((move) => moveDoable(asking, kind, move) ?? []);
   if (kind.d.posted && rights.may(kindName, "reverse"))
     can.push({ id: "reverse", kind: kindName, label: `Remove ${one}`, asks: [], confirm: true });
+  const { waits } = askedFirst(kind);
   const edits = options.edits.filter(
     (name) => changeable(kind, name) && rights.fills(kindName, "edit", name),
   );
@@ -349,16 +351,18 @@ export const recordDoables = (
       id: "edit",
       kind: kindName,
       label: `Edit ${one}`,
-      asks: edits.map((name) =>
-        formField(
+      asks: edits.map((name) => {
+        const field = kind.fields[name]!;
+        const asked = formField(
           asking,
           kindName,
           name,
-          kind.fields[name]!.d.need ?? false,
+          field.d.need ?? false,
           options.row?.cells[name],
           options.row?.currency ?? null,
-        ),
-      ),
+        );
+        return waits(field) ? { ...asked, more: true } : asked;
+      }),
       confirm: false,
     });
   return can;

@@ -534,13 +534,9 @@ const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lo
   const { c, rights } = room;
   const kind = c.kinds[about.kind]!;
   const asking = { c, rights, me: room.who.id, today: room.today, lookup };
-  const titles = new Map([...lookup.titles, [about.id, titleOf(c, about, lookup)]]);
   const adds = buttons
     .filter((button) => button.startsWith("add "))
-    .flatMap(
-      (button) =>
-        addDoable({ ...asking, lookup: { ...lookup, titles } }, button.slice(4), about) ?? [],
-    );
+    .flatMap((button) => addDoable(asking, button.slice(4), about) ?? []);
   const own = recordDoables(asking, about.kind, {
     first: buttons,
     edits: Object.keys(kind.fields).filter((name) => rights.reads(about.kind, name)),
@@ -697,11 +693,19 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     });
   }
 
-  const lookup = yield* readLookup(
+  const found = yield* readLookup(
     room,
     blocks.flatMap((block) => block.rows),
     blocks.map((block) => block.grouped),
   );
+  // A new record's form names the record its page is about, which no row may point at yet.
+  const lookup =
+    about === undefined
+      ? found
+      : {
+          ...found,
+          titles: new Map([...found.titles, [about.id, titleOf(room.c, about, found)]]),
+        };
   const page: KinEnginePageView = {
     space: cardOf(room, outline)!,
     screen: {

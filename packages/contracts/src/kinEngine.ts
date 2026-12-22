@@ -94,6 +94,8 @@ export const KinEngineDoable = Schema.Struct({
   confirm: Schema.Boolean,
   /** Where a move leaves the record. */
   to: Schema.optional(Name),
+  /** The stages a move starts from, so an app can find the move that takes one back. */
+  from: Schema.optional(Schema.Array(Name)),
 });
 export type KinEngineDoable = typeof KinEngineDoable.Type;
 

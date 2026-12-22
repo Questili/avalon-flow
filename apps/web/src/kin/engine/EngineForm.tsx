@@ -139,6 +139,27 @@ export function EngineField(props: {
         </SelectPopup>
       </Select>
     );
+  } else if (type._tag === "date" && type.time) {
+    const [day = "", time = ""] = text.split("T");
+    const set = (nextDay: string, nextTime: string) =>
+      onChange(nextTime === "" ? nextDay : `${nextDay}T${nextTime}`);
+    input = (
+      <div className="flex gap-2">
+        <Input
+          {...control}
+          type="date"
+          value={day}
+          onChange={(event) => set(event.target.value, time)}
+        />
+        <Input
+          type="time"
+          aria-label={gt`${field.label}, time if it matters`}
+          disabled={props.busy}
+          value={time}
+          onChange={(event) => set(day, event.target.value)}
+        />
+      </div>
+    );
   } else if (type._tag === "text" && type.long === true)
     input = (
       <Textarea {...control} value={text} onChange={(event) => onChange(event.target.value)} />
@@ -151,9 +172,7 @@ export function EngineField(props: {
         value={text}
         type={
           type._tag === "date"
-            ? type.time
-              ? "datetime-local"
-              : "date"
+            ? "date"
             : type._tag === "text" && type.as !== undefined && !several
               ? INPUT_TYPE[type.as]
               : "text"

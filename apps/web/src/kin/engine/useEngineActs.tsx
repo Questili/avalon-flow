@@ -8,6 +8,7 @@ import {
   kinRefusal,
   kinRowCurrency,
   kinSameChoices,
+  kinUndo,
   type KinEngineDraft,
   type KinRefusal,
 } from "@t3tools/client-runtime/kin/engine/forms";
@@ -16,6 +17,7 @@ import type {
   KinEngineColumn,
   KinEngineCommand,
   KinEngineDoable,
+  KinEnginePageView,
   KinEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
@@ -26,8 +28,9 @@ import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import { KinSettingsDialog, KinSettingsFormDialog } from "../settings/KinSettingsControls";
-import { toastKinDone } from "../kinUndoToast";
+import { toastKinDone, toastKinUndo } from "../kinUndoToast";
 import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "../space/surfaces";
+import { UNDO_FOR } from "../space/kit";
 import type { DrawnKit } from "../space/listParts";
 import { EngineField } from "./EngineForm";
 import type { EngineHost } from "./engineHost";
@@ -47,10 +50,12 @@ export function useEngineActs(input: {
   readonly kit: DrawnKit;
   readonly space: string;
   readonly columns: (kind: string) => ReadonlyArray<KinEngineColumn>;
+  readonly page: KinEnginePageView;
   /** The record this page is about, whose currency a new record's amounts are read in. */
   readonly about: KinEngineRow | undefined;
 }) {
   const { host } = input;
+  const gt = useGT();
   const m = useMessages();
   const [asking, setAsking] = useState<Asking | null>(null);
   const [refused, setRefused] = useState<{
@@ -65,10 +70,54 @@ export function useEngineActs(input: {
       if (document.activeElement !== document.body && document.activeElement !== null) return;
       document.querySelector<HTMLElement>(`[data-kin-row="${CSS.escape(id)}"]`)?.focus();
     });
+  const { page } = input;
+  /** Says what became of the record, with the way back where there is one. */
+  const saved = (
+    answer: KinEngineAnswer,
+    commands: ReadonlyArray<KinEngineCommand>,
+    row: KinEngineRow | undefined,
+  ) => {
+    const [command, another] = commands;
+    if (answer._tag !== "done" || row === undefined) return;
+    if (command === undefined || another !== undefined) return;
+    if (command.do !== "move" && command.do !== "edit") return;
+    const can = [
+      ...(page.about?.can ?? []),
+      ...page.blocks.flatMap((one) => (one._tag === "list" ? one.can : [])),
+    ];
+    const to =
+      command.do === "move"
+        ? can.find((one) => one.kind === row.kind && one.id === command.by)?.to
+        : undefined;
+    const undo = kinUndo({
+      command,
+      row,
+      stage: page.about?.row.id === row.id ? page.about.stage : undefined,
+      rev: answer.wrote.find((one) => one.id === row.id)?.rev,
+      can,
+      columns: input.columns(row.kind),
+    });
+    const stage = page.space.kinds
+      .find((one) => one.kind === row.kind)
+      ?.stages.find((one) => one.id === to)?.label;
+    toastKinUndo({
+      title: stage === undefined ? gt`Saved` : `${stage}: ${row.title}`,
+      timeout: UNDO_FOR,
+      undone: gt`Put back`,
+      undo:
+        undo === null
+          ? null
+          : async () => {
+              const back = await host.act(undo);
+              return back._tag === "refused" || back._tag === "unsent" ? back.say : null;
+            },
+    });
+  };
   const send = async (commands: ReadonlyArray<KinEngineCommand>, row: KinEngineRow) => {
     setBusy(row.id);
     const answer = await host.act(commands);
     setBusy(null);
+    saved(answer, commands, row);
     if (answer._tag === "refused")
       setRefused({ title: row.title, answer: kinRefusal(answer, undefined, m) });
     if (answer._tag === "unsent") toastKinDone("", answer.say);
@@ -101,6 +150,7 @@ export function useEngineActs(input: {
           kit={input.kit}
           space={input.space}
           currency={kinRowCurrency(asking.row ?? input.about) ?? host.currency}
+          onDone={(answer, commands) => saved(answer, commands, asking.row)}
           onClose={() => setAsking(null)}
         />
       )}
@@ -127,6 +177,7 @@ function EngineFormDialog(props: {
   readonly kit: DrawnKit;
   readonly space: string;
   readonly currency: string | undefined;
+  readonly onDone: (answer: KinEngineAnswer, commands: ReadonlyArray<KinEngineCommand>) => void;
   readonly onClose: () => void;
 }) {
   const { asking, host, kit } = props;
@@ -162,7 +213,10 @@ function EngineFormDialog(props: {
     setSent(commands);
     const next = await host.act(commands);
     setBusy(false);
-    if (next._tag === "done") return props.onClose();
+    if (next._tag === "done") {
+      props.onDone(next, commands);
+      return props.onClose();
+    }
     setAnswer(next);
     const field = next._tag === "refused" ? kinRefusal(next, can, m).field : null;
     // The control was off while it was sent; it takes the keyboard once it is back.
