@@ -8,7 +8,7 @@ import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import type { KinEngineAdjustView } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Keyboard, View } from "react-native";
 
 import { AppText as Text } from "../../../../components/ui/AppText";
 import { Button } from "../../../../components/ui/Button";
@@ -135,7 +135,11 @@ function Settings(props: {
         label: looks ? gt`Save` : gt`Review`,
         disabled: blocked || preview === null || preview.kind === "none",
         loading: busy,
-        onPress: () => (looks ? void save(false) : setReviewing(true)),
+        onPress: () => {
+          Keyboard.dismiss();
+          if (looks) void save(false);
+          else setReviewing(true);
+        },
       }}
     >
       <GovernNotice online={online} may={may} problem={problem} onDismiss={adjust.clear} />
