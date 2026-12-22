@@ -43,6 +43,7 @@ import {
   OWNER,
   plainValue,
   say,
+  readyFor,
   severals,
   shortOf,
   slice,
@@ -209,6 +210,8 @@ type CheckOpts = {
   before?: Def | ReadonlyArray<Def>;
   /** Only what these parts take part in is tried. The rest is live as it is and was checked then. */
   touched?: Touched;
+  /** The version these records will move to. */
+  next?: C;
   /** Skips what each role sees, for a caller who only wants the situations reached. */
   withoutRoles?: boolean;
   limits?: Partial<Limits>;
@@ -860,10 +863,12 @@ function checkIn(
         };
       spread([...good]);
       let stops = 0;
+      const stuckAt = new Set<string>();
       for (const i of open) {
         if (good.has(i) || (starts !== undefined && i >= starts)) continue;
         const rec = find(nodes[i]!.s, id)!;
         const where = `kinds.${rec.kind}${rec.stage ? `.stages.${rec.stage}` : ".done"}`;
+        if (stuckAt.has(where)) continue;
         if (onward && seenFault.has("finish" + where)) break;
         if (isSpent()) {
           out.unchecked.push(
@@ -911,7 +916,8 @@ function checkIn(
             () => e.trail(i),
             { id, cmds: () => e.played(i) },
           );
-          break;
+          // The same record can be stuck at another step for a reason of its own.
+          stuckAt.add(where);
         } else {
           out.unchecked.push(
             `${LAWS[law]}: a search from one state of ${kindOfId(id)} hit its limit`,
@@ -1183,7 +1189,7 @@ function checkIn(
   const touched = opts.touched;
   const offered = slices(c, lim.room)
       .filter((sl) => !touched || sl.kinds.some((kind) => touched.kinds.has(kind)))
-      .map((sl) => ({ ...sl, leftOut })),
+      .map((sl) => ({ ...(opts.next ? readyFor(opts.next, sl) : sl), leftOut })),
     sls: Slice[] = [],
     done: ReturnType<typeof explore>[] = [];
   const each = Math.ceil(lim.states / Math.max(1, offered.filter((sl) => !sl.whole).length));
@@ -1758,6 +1764,7 @@ function checkIn(
           ? undefined
           : check(opts.before, {
               limits: lim,
+              next: c,
               withoutRoles: true,
               ...(moved ? { touched: moved } : {}),
             });

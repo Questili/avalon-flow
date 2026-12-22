@@ -34,6 +34,8 @@ export type Bounds = {
   readonly people?: ReadonlyArray<string>;
   /** How many times the day may change. */
   readonly days?: number;
+  /** Past this many situations a definition isn't tiny, and the search stops loudly instead of looking complete. */
+  readonly states?: number;
 };
 export type RefLaw =
   | "finish"
@@ -51,12 +53,15 @@ export type Finding = {
   readonly say: string;
   readonly steps: ReadonlyArray<string>;
 };
-export type Searched = { readonly found: ReadonlyArray<Finding>; readonly states: number };
+export type Searched = {
+  readonly found: ReadonlyArray<Finding>;
+  readonly states: number;
+  /** Every situation met, as the live records of a next version. */
+  readonly met: ReadonlyArray<State>;
+};
 
 const START = "2026-12-22";
 const OWNER: Who = { id: "owner", owner: true, roles: [] };
-/** Past this a definition isn't tiny. The search stops loudly instead of looking complete. */
-const MOST_STATES = 60_000;
 type Did = Cmd | { readonly do: "day"; readonly to: string };
 type Edge = { readonly from: number; readonly did: Did };
 type Seen = {
@@ -87,8 +92,8 @@ const product = (of: ReadonlyArray<readonly [string, ReadonlyArray<Cell | undefi
     [{}],
   );
 
-/** Every single thing a person could ask for in this situation. */
-function askers(c: C, bounds: Bounds) {
+/** Every single thing a person could ask for in this situation. `wide` adds to the chosen values all the others. */
+function askers(c: C, bounds: Bounds, wide = false) {
   const people = bounds.people ?? ["ana", "ben"];
   const nodes = formulasOf(c).flatMap(everyNode);
   const numbers = new Set([0, 1]);
@@ -105,7 +110,15 @@ function askers(c: C, bounds: Bounds) {
       case "choice":
         return ty.of;
       case "date":
-        return timed([addDate(START, -1, "days"), START, addDate(START, 1, "days"), "2027-01-01"]);
+        return timed([
+          ...new Set([
+            addDate(START, -1, "days"),
+            START,
+            addDate(START, 1, "days"),
+            s.today,
+            "2027-01-01",
+          ]),
+        ]);
       case "person":
         return people;
       case "people":
@@ -121,7 +134,10 @@ function askers(c: C, bounds: Bounds) {
     }
   };
   const valuesOf = (k: CKind, f: Field, s: State): ReadonlyArray<Cell> => {
-    const given = bounds.values?.[`${k.name}.${f.name}`] ?? filled(f.ty, s);
+    const chosen = bounds.values?.[`${k.name}.${f.name}`];
+    const given = wide
+      ? [...new Set([...(chosen ?? []), ...filled(f.ty, s)])]
+      : (chosen ?? filled(f.ty, s));
     return f.d.need ? given : [...given, null];
   };
   return (s: State, most: Readonly<Record<string, number>>): Cmd[] => {
@@ -201,10 +217,18 @@ function postedIn(c: C, n: Node): ReadonlySet<string> | undefined {
   return c.kinds[n.kind]!.d.posted ? new Set([n.kind]) : postedIn(c, n.item!);
 }
 
-export function reference(def: Def | ReadonlyArray<Def>, bounds: Bounds): Searched {
+/** `live` are records an earlier version left behind: anything could be there when this one starts. */
+export function reference(
+  def: Def | ReadonlyArray<Def>,
+  bounds: Bounds,
+  live: ReadonlyArray<State> = [],
+): Searched {
   const { c, problems } = compile(def);
   if (problems.length) throw new Error(problems.map((p) => `${p.place}: ${p.message}`).join("\n"));
   const every = askers(c, bounds);
+  // Fewer values may hide a fault, but must never invent one: a way out may use any.
+  const anything = askers(c, bounds, true);
+  const mostStates = bounds.states ?? 60_000;
   const kinds = Object.values(c.kinds);
   const readsFacts = formulasOf(c)
     .flatMap(everyNode)
@@ -229,7 +253,11 @@ export function reference(def: Def | ReadonlyArray<Def>, bounds: Bounds): Search
   const found = new Map<string, Finding>();
   const trail = (i: number, last?: Did): string[] => {
     const steps = last ? [told(last)] : [];
-    for (let at = seen[i]!; at.via; at = seen[at.via.from]!) steps.unshift(told(at.via.did));
+    let at = seen[i]!;
+    for (; at.via; at = seen[at.via.from]!) steps.unshift(told(at.via.did));
+    const began = Object.values(at.s.by).flat();
+    if (began.length)
+      steps.unshift(`Live already: ${began.map((r) => `${r.id} ${r.stage}`).join(", ")}`);
     return steps;
   };
   const report = (law: RefLaw, at: string, say: string, steps: () => string[]) => {
@@ -266,12 +294,12 @@ export function reference(def: Def | ReadonlyArray<Def>, bounds: Bounds): Search
       if (via && had !== via.from) seen[had]!.into.push(via);
       return;
     }
-    if (seen.length >= MOST_STATES)
-      throw new Error(
-        `More than ${MOST_STATES} situations: make the definition or bounds smaller.`,
-      );
+    if (seen.length >= mostStates)
+      throw new Error(`More than ${mostStates} situations: make the definition or bounds smaller.`);
     index.set(key, seen.length);
     seen.push({ s, days, into: via ? [via] : [], ...(via ? { via } : {}) });
+    for (const r of Object.values(s.by).flat())
+      if (r.stage) happened.add(`kinds.${r.kind}.stages.${r.stage}`);
     const x = cx(c, s, OWNER.id);
     for (const [f, { node }] of Object.entries(c.figures)) {
       if (!nothing(run(x, node))) happened.add(`figures.${f}`);
@@ -285,6 +313,7 @@ export function reference(def: Def | ReadonlyArray<Def>, bounds: Bounds): Search
     }
   };
   enter(empty(c, START), 0);
+  for (const s of live) enter({ ...s, by: { ...empty(c, START).by, ...s.by } }, 0);
   for (let i = 0; i < seen.length; i++) {
     const { s, days } = seen[i]!;
     const was = amounts(s);
@@ -312,8 +341,7 @@ export function reference(def: Def | ReadonlyArray<Def>, bounds: Bounds): Search
       if (!("ok" in a)) continue;
       const now = a.wrote[0]!;
       const k = c.kinds[now.kind]!;
-      happened.add(`kinds.${k.name}`);
-      if (now.stage) happened.add(`kinds.${k.name}.stages.${now.stage}`);
+      if (cmd.do === "add") happened.add(`kinds.${k.name}`);
       if (cmd.do === "move") happened.add(`kinds.${k.name}.moves.${cmd.by}`);
       moved(a.state, cmd, k.d.posted ? k.name : undefined);
       const after = cx(c, a.state, OWNER.id);
@@ -361,8 +389,19 @@ export function reference(def: Def | ReadonlyArray<Def>, bounds: Bounds): Search
     const k = c.kinds[kindOfId(id)]!;
     const met = new Set([exactly(from)]);
     const queue = [from];
-    for (const s of queue)
-      for (const cmd of every(s, roomy)) {
+    const waits = [1, 2, 3]
+      .map((n) => addDate(from.today, n, "days")!)
+      .concat("2027-01-02", "2099-01-01");
+    for (const s of queue) {
+      for (const today of bounds.days ? waits : [])
+        if (today > s.today) {
+          const later = { ...s, today };
+          if (isDone(cx(c, later, OWNER.id), k, find(later, id)!)) return true;
+          const key = exactly(later);
+          if (!met.has(key)) queue.push(later);
+          met.add(key);
+        }
+      for (const cmd of anything(s, roomy)) {
         if (cmd.do === "reverse") continue;
         const a = act(c, s, OWNER, cmd);
         if (!("ok" in a)) continue;
@@ -371,11 +410,12 @@ export function reference(def: Def | ReadonlyArray<Def>, bounds: Bounds): Search
         const known = index.get(key);
         if (known !== undefined && good.has(known)) return true;
         if (met.has(key)) continue;
-        if (met.size >= MOST_STATES)
+        if (met.size >= mostStates)
           throw new Error(`Looking for a way to finish ${id} is too big.`);
         met.add(key);
         queue.push(a.state);
       }
+    }
     return false;
   };
   for (const k of kinds) {
@@ -436,7 +476,7 @@ export function reference(def: Def | ReadonlyArray<Def>, bounds: Bounds): Search
     if (!happened.has(`figures.${f}`)) unused(`figures.${f}`, "It is never anything but nothing.");
 
   readers(c, seen, every, bounds, report, trail);
-  return { found: [...found.values()], states: seen.length };
+  return { found: [...found.values()], states: seen.length, met: seen.map((one) => one.s) };
 }
 
 /** Each role, and each two roles one person may hold, against the same company without the records that person can't open. */
@@ -460,6 +500,20 @@ function readers(
         by: Object.fromEntries(Object.entries(s.by).map(([k, rs]) => [k, rs.filter(see)])),
       };
       if (Object.keys(s.by).every((k) => s.by[k]!.length === bare.by[k]!.length)) continue;
+      // A hidden record that decides which others they see is one fault, and it would show up in every answer.
+      const still = seer(c, bare, who)!;
+      const comes = Object.values(bare.by)
+        .flat()
+        .find((r) => !still(r));
+      if (comes) {
+        report(
+          "hidden",
+          `roles.${by}.${comes.kind}.see`,
+          `They see ${comes.id} only because of a record they can't open.`,
+          () => trail(i),
+        );
+        continue;
+      }
       const [full, less] = [view(c, s, who), view(c, bare, who)];
       for (const part of ["figures", "months", "lists", "records"] as const)
         for (const [name, v] of Object.entries(full[part]))

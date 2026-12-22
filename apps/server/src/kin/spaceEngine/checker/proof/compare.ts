@@ -9,9 +9,10 @@ import { reference, type Finding } from "./reference.ts";
 
 /**
  * named: a problem at the fault's own place. on the card: only a notice, which an owner may tap past.
- * missed: the checker says "passed" and nothing about it. unnamed: it didn't pass, but for some other reason.
+ * missed: the checker says "passed" and nothing about it. unfinished: it says it left something out, so it can't be
+ * published. unnamed: it failed for some other reason.
  */
-export type Verdict = "named" | "on the card" | "missed" | "unnamed";
+export type Verdict = "named" | "on the card" | "missed" | "unfinished" | "unnamed";
 export type Compared = {
   readonly found: ReadonlyArray<Finding & { readonly verdict: Verdict }>;
   /** What the checker refuses that the slow search shows to be fine. */
@@ -35,10 +36,14 @@ export function spacesOf(one: Case): Def[] {
 
 export function compare(one: Case): Compared {
   const defs = spacesOf(one);
-  const { found, states } = reference(defs, one.bounds);
+  const before = one.before?.map((text) => yaml(text) as unknown as Def) ?? [];
+  const live = before.length ? reference(before, one.bounds).met : [];
+  const { found, states } = reference(defs, one.bounds, live);
+  const sources = (of: ReadonlyArray<Def>, version: number) =>
+    of.map((d) => ({ space: d.space, version, body: JSON.stringify(d) }));
   const report = fullCheck({
-    sources: defs.map((d) => ({ space: d.space, version: 1, body: JSON.stringify(d) })),
-    before: [],
+    sources: sources(defs, before.length ? 2 : 1),
+    before: sources(before, 1),
     depth: "full",
   });
   const plain = (place: string) =>
@@ -54,7 +59,8 @@ export function compare(one: Case): Compared {
       f.at.startsWith("roles.") &&
       report.notices.some((n) => n.includes(role) && n.includes(rest.join(".")));
     if (isOnCard) return "on the card";
-    return report.result === "passed" ? "missed" : "unnamed";
+    if (report.result === "failed") return "unnamed";
+    return report.result === "passed" ? "missed" : "unfinished";
   };
   return {
     found: found.map((f) => ({ ...f, verdict: verdict(f) })),
@@ -62,4 +68,17 @@ export function compare(one: Case): Compared {
     report,
     states,
   };
+}
+
+/** One word for the whole definition, the worst first. */
+export function outcome({
+  found,
+  falseAlarms,
+  report,
+}: Compared): Verdict | "false alarm" | "right" {
+  for (const worst of ["missed", "unnamed", "unfinished"] as const)
+    if (found.some((f) => f.verdict === worst)) return worst;
+  if (falseAlarms.length) return "false alarm";
+  if (!found.length && report.result === "unfinished") return "unfinished";
+  return found.some((f) => f.verdict === "on the card") ? "on the card" : "right";
 }

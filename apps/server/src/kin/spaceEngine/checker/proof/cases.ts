@@ -6,6 +6,8 @@ export type Case = {
   /** What is wrong with it, or why it is right. */
   readonly why: string;
   readonly spaces: ReadonlyArray<string>;
+  /** The version that is live, with records in it. */
+  readonly before?: ReadonlyArray<string>;
   /** Examples its author wrote because the checker asked for one. The rest are in examples.json, drafted by the checker's own drafter. */
   readonly stories?: string;
   readonly bounds: Bounds;
@@ -13,7 +15,7 @@ export type Case = {
   readonly faults: ReadonlyArray<string>;
   /** A known gap, and the reason for it. Take the line out once the checker does better. */
   readonly gap?: {
-    readonly is: "missed" | "false alarm";
+    readonly is: "missed" | "unnamed" | "unfinished" | "false alarm" | "on the card";
     readonly because: string;
   };
 };
@@ -130,11 +132,6 @@ kinds:${TRIP}${bound("shifts", "early")}${bound("refuels", "late")}`,
     ],
     bounds: { most: { trips: 1, shifts: 1, refuels: 1 }, room: 0 },
     faults: ["finish kinds.trips.stages.planned"],
-    gap: {
-      is: "missed",
-      because:
-        "Each kind is tried with what its own rules read, so two kinds whose rules read a third never meet.",
-    },
   },
   {
     name: "ferry_two_spaces",
@@ -157,10 +154,6 @@ kinds:${bound("refuels", "late")}`,
     ],
     bounds: { most: { trips: 1, shifts: 1, refuels: 1 }, room: 0 },
     faults: ["finish kinds.trips.stages.planned"],
-    gap: {
-      is: "missed",
-      because: "The same: the crew's Space and the fuel's Space are never tried in one world.",
-    },
   },
   {
     name: "one_space_blocks_another",
@@ -222,9 +215,9 @@ kinds:
     bounds: { most: { pools: 1, tests: 1 }, room: 0 },
     faults: ["finish kinds.pools.stages.shut"],
     gap: {
-      is: "missed",
+      is: "false alarm",
       because:
-        "Past 64 combinations of one new record only every pair of answers is tried, and the report doesn't say so.",
+        "The fault is named. The check also asks for one more example, which its author does owe.",
     },
   },
   {
@@ -267,10 +260,6 @@ kinds:
     - { move: r, by: ride }`,
     bounds: { most: { rafts: 1, riders: 4 }, room: 0 },
     faults: ["finish kinds.rafts.stages.ashore"],
-    gap: {
-      is: "missed",
-      because: "No world holds more than two of a kind, whatever number a rule names.",
-    },
   },
   {
     name: "locker",
@@ -297,10 +286,6 @@ kinds:
     - { refuse: { move: l, by: give_back }, because: own }`,
     bounds: { most: { lockers: 1 } },
     faults: ["finish kinds.lockers.stages.taken"],
-    gap: {
-      is: "missed",
-      because: "Outside the look at roles, every record is given to one and the same person.",
-    },
   },
   {
     name: "freight",
@@ -335,11 +320,6 @@ kinds:
     - { move: big, by: leave }`,
     bounds: { most: { crates: 1 } },
     faults: ["finish kinds.crates.stages.held"],
-    gap: {
-      is: "missed",
-      because:
-        "Only the four smallest edges of an amount are tried, so a third limit is never reached.",
-    },
   },
   {
     name: "waiting_list",
@@ -375,11 +355,6 @@ roles:
     - { expect: { second.before_them: 1, friday.waiting: 2 } }`,
     bounds: { most: { evenings: 1, guests: 2 } },
     faults: ["told roles.host.guests.before_them"],
-    gap: {
-      is: "missed",
-      because:
-        "Only yes or no is compared for a role, not what the app fills in on the record it adds.",
-    },
   },
   {
     name: "market_stall",
@@ -426,7 +401,8 @@ kinds:
     faults: [],
     gap: {
       is: "false alarm",
-      because: "Outside the look at roles there is only one person, so nobody else can sign.",
+      because:
+        "No fault is claimed any more. The check only asks for examples its author does owe.",
     },
   },
   {
@@ -451,11 +427,6 @@ kinds:
     ],
     bounds: { most: { frames: 1 } },
     faults: [],
-    gap: {
-      is: "false alarm",
-      because:
-        "An edit changes one field at a time, so two that must match can never be changed together.",
-    },
   },
   {
     name: "needed_later",
@@ -476,7 +447,565 @@ kinds:
     faults: [],
     gap: {
       is: "false alarm",
-      because: "A field no formula reads is never filled in, even when a stage needs it.",
+      because:
+        "No fault is claimed any more. The check only asks for examples its author does owe.",
+    },
+  },
+  {
+    name: "three_tests",
+    why: "Three separate posted tests together, one bad in each way, close the pool for good. Any two of them don't.",
+    spaces: [
+      `
+space: pool
+name: Pool
+kinds:
+  pools:
+    title: name
+    fields: { name: { type: text, need: true } }
+    stages: { shut: {}, open: {} }
+    moves: { start: { from: [shut], to: open } }
+    values:
+      dirty: "count(tests where colour = 'd' and smell = 'a' and acid = 'a')"
+      foul: "count(tests where colour = 'a' and smell = 'd' and acid = 'a')"
+      sour: "count(tests where colour = 'a' and smell = 'a' and acid = 'd')"
+    rules:
+      safe: { say: "It failed in every way.", is: "stage = 'shut' or dirty = 0 or foul = 0 or sour = 0" }
+    done: "stage = 'open'"
+  tests:
+    posted: true
+    title: colour
+    fields:
+      pool: { type: link, to: pools, need: true }
+      colour: { type: choice, of: [a, b, c, d], need: true }
+      smell: { type: choice, of: [a, b, c, d], need: true }
+      acid: { type: choice, of: [a, b, c, d], need: true }
+    same: [pool, colour, smell, acid]`,
+    ],
+    stories: `
+- say: Failing in every way keeps the pool shut.
+  today: 2026-12-22
+  steps:
+    - { add: pools, as: p, with: { name: Lido } }
+    - { add: tests, with: { pool: p, colour: d, smell: a, acid: a } }
+    - { add: tests, with: { pool: p, colour: a, smell: d, acid: a } }
+    - { expect: { p.dirty: 1, p.foul: 1, p.sour: 0 } }
+    - { add: tests, with: { pool: p, colour: a, smell: a, acid: d } }
+    - { expect: { p.sour: 1, p.done: false } }
+    - { refuse: { move: p, by: start }, because: safe }`,
+    bounds: {
+      most: { pools: 1, tests: 3 },
+      room: 0,
+      values: { "tests.colour": ["a", "d"], "tests.smell": ["a", "d"], "tests.acid": ["a", "d"] },
+    },
+    faults: ["finish kinds.pools.stages.shut"],
+  },
+  {
+    name: "minibus",
+    why: "Two grown-ups and two children fill a minibus past what it may carry, and nobody can get off.",
+    spaces: [
+      `
+space: bus
+name: Bus
+kinds:
+  buses:
+    title: name
+    fields: { name: { type: text, need: true } }
+    stages: { waiting: {}, back: {} }
+    moves: { drive: { from: [waiting], to: back } }
+    rules:
+      mix: { say: "Two of each is one too many.", is: "stage = 'waiting' or count(adults) < 2 or count(children) < 2" }
+    done: "stage = 'back'"
+  adults:
+    title: name
+    fields: { bus: { type: link, to: buses, need: true, part: true }, name: { type: text, need: true } }
+  children:
+    title: name
+    fields: { bus: { type: link, to: buses, need: true, part: true }, name: { type: text, need: true } }`,
+    ],
+    stories: `
+- say: Two of each can't leave.
+  today: 2026-12-22
+  steps:
+    - { add: buses, as: b, with: { name: Red } }
+    - { add: adults, with: { bus: b, name: Ann } }
+    - { add: adults, with: { bus: b, name: Bo } }
+    - { add: children, with: { bus: b, name: Cy } }
+    - { add: children, with: { bus: b, name: Di } }
+    - { refuse: { move: b, by: drive }, because: mix }
+- say: Two and one can.
+  today: 2026-12-22
+  steps:
+    - { add: buses, as: b, with: { name: Red } }
+    - { add: adults, with: { bus: b, name: Ann } }
+    - { add: adults, with: { bus: b, name: Bo } }
+    - { add: children, with: { bus: b, name: Cy } }
+    - { move: b, by: drive }
+- say: One and two can.
+  today: 2026-12-22
+  steps:
+    - { add: buses, as: b, with: { name: Red } }
+    - { add: adults, with: { bus: b, name: Ann } }
+    - { add: children, with: { bus: b, name: Bo } }
+    - { add: children, with: { bus: b, name: Cy } }
+    - { move: b, by: drive }`,
+    bounds: { most: { buses: 1, adults: 2, children: 2 }, room: 0 },
+    faults: ["finish kinds.buses.stages.waiting"],
+  },
+  {
+    name: "guest_house",
+    why: "Two days pass: a guest arrives after the first day and, once the second is over, can never leave.",
+    spaces: [
+      `
+space: house
+name: House
+kinds:
+  guests:
+    title: arrives
+    fields: { arrives: { type: date, need: true }, leaves: { type: date, need: true } }
+    stages: { booked: { locks: true }, here: { locks: true }, gone: { locks: true } }
+    moves:
+      arrive: { from: [booked], to: here, only_if: { say: "Not yet.", is: "today > arrives and today <= leaves" } }
+      cancel: { from: [booked], to: gone }
+      leave: { from: [here], to: gone, only_if: { say: "The stay was over.", is: "today <= leaves" } }
+    done: "stage = 'gone'"`,
+    ],
+    bounds: { most: { guests: 1 }, days: 3 },
+    faults: ["finish kinds.guests.stages.here"],
+    gap: {
+      is: "unnamed",
+      because:
+        "It asks for an example of leaving too late, and an example has one day only, so none can be written. The stuck guest isn't mentioned.",
+    },
+  },
+  {
+    name: "seed_order",
+    why: "Two of three choices together, on a record that is locked from its first moment.",
+    spaces: [
+      `
+space: seeds
+name: Seeds
+kinds:
+  orders:
+    title: plant
+    fields:
+      plant: { type: choice, of: [a, b, c, d, e], need: true }
+      soil: { type: choice, of: [a, b, c, d, e], need: true }
+      pot: { type: choice, of: [a, b, c], need: true }
+    stages: { asked: { locks: true }, sent: { locks: true } }
+    moves: { send: { from: [asked], to: sent } }
+    rules:
+      grows: { say: "That plant dies in that soil.", is: "stage = 'asked' or plant != 'e' or soil != 'e' or pot = 'a'" }
+    done: "stage = 'sent'"`,
+    ],
+    stories: `
+- say: What would die isn't sent.
+  today: 2026-12-22
+  steps:
+    - { add: orders, as: o, with: { plant: e, soil: e, pot: b } }
+    - { refuse: { move: o, by: send }, because: grows }`,
+    bounds: { most: { orders: 1 } },
+    faults: ["finish kinds.orders.stages.asked"],
+    gap: {
+      is: "false alarm",
+      because:
+        "The fault is named. The check also asks for one more example, which its author does owe.",
+    },
+  },
+  {
+    name: "quiet_room",
+    why: "A refusal tells someone that a record they can't open is in the way. The card says it may.",
+    spaces: [
+      `
+space: rooms
+name: Rooms
+kinds:
+  bookings:
+    title: "for"
+    fields:
+      for: { type: person, need: true, start: "me" }
+      hour: { type: choice, of: [nine, ten], need: true }
+    unique: [hour]
+roles:
+  guest:
+    bookings: { see: "for = me", show: all, do: [add] }`,
+    ],
+    stories: `
+- say: One booking an hour.
+  today: 2026-12-22
+  steps:
+    - { add: bookings, as: b, with: { for: ana, hour: nine } }
+    - { refuse: { add: bookings, with: { for: ben, hour: nine } }, because: unique }`,
+    bounds: { most: { bookings: 2 } },
+    faults: ["told roles.guest.bookings.unique"],
+    gap: {
+      is: "on the card",
+      because:
+        "Meant so: a unique hour has to be refused, and the owner reads that before publishing.",
+    },
+  },
+  {
+    name: "two_hats",
+    why: "Sound: one person holds two roles, each with its own records.",
+    spaces: [
+      `
+space: farm
+name: Farm
+kinds:
+  fields:
+    title: name
+    fields: { name: { type: text, need: true }, keeper: { type: person, need: true } }
+    values: { sacks: "count(loads)" }
+  loads:
+    title: driver
+    fields: { field: { type: link, to: fields, need: true }, driver: { type: person, need: true } }
+roles:
+  grower:
+    fields: { see: "keeper = me", show: all, do: [edit] }
+  driver:
+    fields: { see: all, show: [name] }
+    loads: { see: "driver = me", show: all, do: [add] }`,
+    ],
+    stories: `
+- say: A load is counted on its field.
+  today: 2026-12-22
+  steps:
+    - { add: fields, as: north, with: { name: North, keeper: ana } }
+    - { add: loads, with: { field: north, driver: ben } }
+    - { expect: { north.sacks: 1 } }`,
+    bounds: { most: { fields: 2, loads: 1 } },
+    faults: [],
+  },
+  {
+    name: "raffle",
+    why: "The laws one at a time: a ticket entered twice counts twice, one with no day is in no month, and nobody is named to draw it.",
+    spaces: [
+      `
+space: raffle
+name: Raffle
+kinds:
+  draws:
+    title: name
+    fields: { name: { type: text, need: true }, drawer: { type: person } }
+    stages: { ready: {}, drawn: {} }
+    moves: { draw: { from: [ready], to: drawn } }
+    done: "stage = 'drawn'"
+    waits: { on: drawer }
+  tickets:
+    posted: true
+    title: amount
+    fields: { amount: { type: money, need: true }, sold_on: { type: date } }
+figures: { sold: "sum(tickets.amount on sold_on)" }`,
+    ],
+    bounds: { most: { draws: 1, tickets: 1 }, values: { "tickets.amount": [100] } },
+    faults: ["alike kinds.tickets.same", "holder kinds.draws.waits", "period figures.raffle__sold"],
+  },
+  {
+    name: "new_question",
+    why: "Sound: the next version needs a level on every class, and the live ones without it can be filled in.",
+    before: [
+      `
+space: studio
+name: Studio
+kinds:
+  classes:
+    title: name
+    fields: { name: { type: text, need: true } }
+    stages: { open: {}, over: {} }
+    moves: { end: { from: [open], to: over } }
+    done: "stage = 'over'"`,
+    ],
+    spaces: [
+      `
+space: studio
+name: Studio
+kinds:
+  classes:
+    title: name
+    fields: { name: { type: text, need: true }, level: { type: choice, of: [first, next], need: true } }
+    stages: { open: {}, over: {} }
+    moves: { end: { from: [open], to: over } }
+    done: "stage = 'over'"`,
+    ],
+    bounds: { most: { classes: 1 } },
+    faults: [],
+  },
+  {
+    name: "guest_house_long_stay",
+    why: "The same where the author can show both refusals: the last day passes while a guest is in the house.",
+    spaces: [
+      `
+space: house
+name: House
+kinds:
+  guests:
+    title: arrives
+    fields: { arrives: { type: date, need: true }, leaves: { type: date, need: true } }
+    stages: { booked: { locks: true }, here: { locks: true }, gone: { locks: true } }
+    moves:
+      arrive: { from: [booked], to: here, only_if: { say: "Not yet.", is: "today > arrives" } }
+      leave: { from: [here], to: gone, only_if: { say: "The stay was over.", is: "today <= leaves" } }
+    rules:
+      nights: { say: "Stay two nights or more.", is: "leaves > arrives + 1" }
+    done: "stage = 'gone'"`,
+    ],
+    stories: `
+- say: A guest who stayed on can't leave.
+  today: 2026-12-22
+  steps:
+    - { add: guests, as: late, with: { arrives: 2026-12-10, leaves: 2026-12-21 } }
+    - { move: late, by: arrive }
+    - { refuse: { move: late, by: leave }, because: only_if }
+- say: On the last day they can.
+  today: 2026-12-22
+  steps:
+    - { add: guests, as: g, with: { arrives: 2026-12-10, leaves: 2026-12-22 } }
+    - { move: g, by: arrive }
+    - { move: g, by: leave }
+- say: Nobody arrives before the day after.
+  today: 2026-12-22
+  steps:
+    - { add: guests, as: g, with: { arrives: 2026-12-22, leaves: 2026-12-24 } }
+    - { refuse: { move: g, by: arrive }, because: only_if }`,
+    bounds: {
+      most: { guests: 1 },
+      days: 3,
+      values: { "guests.arrives": ["2026-12-22"], "guests.leaves": ["2026-12-23", "2026-12-24"] },
+    },
+    faults: ["finish kinds.guests.stages.booked", "finish kinds.guests.stages.here"],
+    gap: {
+      is: "missed",
+      because: "The day changes once in a world, never twice.",
+    },
+  },
+  {
+    name: "torn_books",
+    why: "The next version lends no torn books and calls none finished. The torn ones out now can never be finished.",
+    before: [
+      `
+space: library
+name: Library
+kinds:
+  loans:
+    title: state
+    fields: { state: { type: choice, of: [fine, torn], need: true } }
+    stages: { out: { locks: true }, back: { locks: true } }
+    moves: { give_back: { from: [out], to: back } }
+    done: "stage = 'back'"`,
+    ],
+    spaces: [
+      `
+space: library
+name: Library
+kinds:
+  loans:
+    title: state
+    fields: { state: { type: choice, of: [fine, torn], need: true } }
+    only_if: { say: "We lend no torn books.", is: "state = 'fine'" }
+    stages: { out: { locks: true }, back: { locks: true } }
+    moves: { give_back: { from: [out], to: back } }
+    done: "stage = 'back' and state = 'fine'"`,
+    ],
+    bounds: { most: { loans: 1 } },
+    faults: ["finish kinds.loans.stages.back", "finish kinds.loans.stages.out"],
+  },
+  {
+    name: "garden",
+    why: "Two choices together: every garden is finished after two visits, but nobody may visit a large one on clay.",
+    spaces: [
+      `
+space: gardens
+name: Gardens
+kinds:
+  gardens:
+    title: soil
+    fields:
+      soil: { type: choice, of: [sand, loam, peat, chalk, clay], need: true }
+      size: { type: choice, of: [small, middling, large], need: true }
+    stages: { ours: { locks: true } }
+    done: "count(visits) >= 2"
+  visits:
+    title: garden
+    fields: { garden: { type: link, to: gardens, need: true } }
+    rules:
+      reach: { say: "We can't work there.", is: "garden.soil != 'clay' or garden.size != 'large'" }`,
+    ],
+    stories: `
+- say: Nobody visits a large garden on clay.
+  today: 2026-12-22
+  steps:
+    - { add: gardens, as: g, with: { soil: clay, size: large } }
+    - { expect: { g.done: false } }
+    - { refuse: { add: visits, with: { garden: g } }, because: reach }
+- say: Two visits finish one.
+  today: 2026-12-22
+  steps:
+    - { add: gardens, as: g, with: { soil: clay, size: small } }
+    - { add: visits, with: { garden: g } }
+    - { add: visits, with: { garden: g } }
+    - { expect: { g.done: true } }`,
+    bounds: { most: { gardens: 1, visits: 1 }, room: 1 },
+    faults: ["finish kinds.gardens.stages.ours"],
+  },
+  {
+    name: "same_rule_name",
+    why: "Two linked Spaces each have a rule called in_time. The crew's can never refuse anything.",
+    spaces: [
+      `
+space: ferry
+name: Ferry
+kinds:
+  trips:
+    title: name
+    fields: { name: { type: text, need: true }, hours: { type: number, places: 0, need: true } }
+    rules:
+      in_time: { say: "It has to be back the same day.", is: "hours <= 9" }`,
+      `
+space: crew
+name: Crew
+uses: { trips: {} }
+kinds:
+  shifts:
+    title: trip
+    fields: { trip: { type: link, to: trips, need: true } }
+    rules:
+      in_time: { say: "That trip is too long for one shift.", is: "trip.hours <= 9" }`,
+    ],
+    stories: `
+- say: A trip of ten hours isn't taken on.
+  today: 2026-12-22
+  steps:
+    - { refuse: { add: trips, with: { name: Far, hours: 10 } }, because: in_time }`,
+    bounds: { most: { trips: 1, shifts: 1 } },
+    faults: ["dead kinds.shifts.rules.in_time"],
+    gap: {
+      is: "missed",
+      because:
+        "An example that shows one rule refusing counts for every rule of that name in the company.",
+    },
+  },
+  {
+    name: "empty_shelf",
+    why: "Sound: a shelf is taken down once it is empty, and a jar can always be moved to a new shelf.",
+    spaces: [
+      `
+space: larder
+name: Larder
+kinds:
+  shelves:
+    title: name
+    fields: { name: { type: text, need: true } }
+    stages: { up: {}, down: {} }
+    moves: { take_down: { from: [up], to: down } }
+    rules:
+      empty: { say: "Move its jars first.", is: "stage = 'up' or count(jars) = 0" }
+    done: "stage = 'down'"
+  jars:
+    title: name
+    fields: { shelf: { type: link, to: shelves, need: true }, name: { type: text, need: true } }`,
+    ],
+    bounds: { most: { shelves: 2, jars: 1 } },
+    faults: [],
+    gap: {
+      is: "false alarm",
+      because:
+        "Looking for a way to finish, it never adds a second record of a kind that links to nothing.",
+    },
+  },
+  {
+    name: "rowing_boat",
+    why: "Two sailors in different seats fill a boat that may leave with one, and nobody can get out.",
+    spaces: [
+      `
+space: rowing
+name: Rowing
+kinds:
+  boats:
+    title: name
+    fields: { name: { type: text, need: true } }
+    stages: { ashore: {}, back: {} }
+    moves: { row: { from: [ashore], to: back } }
+    rules:
+      one: { say: "It takes one.", is: "stage = 'ashore' or count(sailors) <= 1" }
+    done: "stage = 'back'"
+  sailors:
+    title: seat
+    fields: { boat: { type: link, to: boats, need: true, part: true }, seat: { type: choice, of: [front, rear], need: true } }
+    unique: [boat, seat]`,
+    ],
+    stories: `
+- say: Two can't leave, and one seat is one sailor's.
+  today: 2026-12-22
+  steps:
+    - { add: boats, as: b, with: { name: Wren } }
+    - { add: sailors, with: { boat: b, seat: front } }
+    - { refuse: { add: sailors, with: { boat: b, seat: front } }, because: unique }
+    - { add: sailors, with: { boat: b, seat: rear } }
+    - { refuse: { move: b, by: row }, because: one }
+- say: One can.
+  today: 2026-12-22
+  steps:
+    - { add: boats, as: b, with: { name: Wren } }
+    - { add: sailors, with: { boat: b, seat: front } }
+    - { move: b, by: row }`,
+    bounds: { most: { boats: 1, sailors: 2 }, room: 0 },
+    faults: ["finish kinds.boats.stages.ashore"],
+  },
+  {
+    name: "phase_out",
+    why: "Sound: the next version holds no more orders, and keeps the way out for those held now.",
+    before: [
+      `
+space: orders
+name: Orders
+kinds:
+  orders:
+    title: what
+    fields: { what: { type: text, need: true } }
+    stages: { new: {}, held: {}, sent: {} }
+    moves: { hold: { from: [new], to: held }, release: { from: [held], to: sent }, send: { from: [new], to: sent } }
+    done: "stage = 'sent'"`,
+    ],
+    spaces: [
+      `
+space: orders
+name: Orders
+kinds:
+  orders:
+    title: what
+    fields: { what: { type: text, need: true } }
+    stages: { new: {}, held: {}, sent: {} }
+    moves: { release: { from: [held], to: sent }, send: { from: [new], to: sent } }
+    done: "stage = 'sent'"`,
+    ],
+    bounds: { most: { orders: 1 } },
+    faults: [],
+    gap: {
+      is: "false alarm",
+      because:
+        "Whether a move is of use is judged from new records only. It also asks for an example at a stage no example can reach.",
+    },
+  },
+  {
+    name: "night_shift",
+    why: "Sound: a shift is closed with the day it was worked, which has to be over.",
+    spaces: [
+      `
+space: nights
+name: Nights
+kinds:
+  shifts:
+    title: place
+    fields: { place: { type: text, need: true }, worked_on: { type: date } }
+    stages: { planned: { locks: true }, closed: {} }
+    moves: { close: { from: [planned], to: closed, asks: [worked_on], only_if: { say: "That night isn't over.", is: "worked_on < today" } } }
+    done: "stage = 'closed'"`,
+    ],
+    bounds: { most: { shifts: 1 }, days: 1 },
+    faults: [],
+    gap: {
+      is: "false alarm",
+      because:
+        "A move that asks for a day is given today or the first of next month, never a day that is over.",
     },
   },
 ];
