@@ -100,14 +100,17 @@ export function setEngineNavPrefs(storageKey: string, next: KinEngineNavPrefs): 
   appAtomRegistry.set(prefsAtomFamily(storageKey), clean);
 }
 
+const emptyPrefsAtom = Atom.make<KinEngineNavPrefs>(EMPTY_ENGINE_NAV_PREFS).pipe(Atom.keepAlive);
+
 /** Personal order and hidden Spaces for this viewer in this company. */
-export function useKinEngineNavPrefs(target: KinScreenTarget) {
+export function useKinEngineNavPrefs(target: KinScreenTarget | null) {
   ensureStorageListener();
   const host = useKinHost();
-  const viewerId = kinMeIn(host, target.orgId);
-  const storageKey = engineNavStorageKey(target, viewerId);
-  const prefs = useAtomValue(prefsAtomFamily(storageKey));
+  const viewerId = target === null ? null : kinMeIn(host, target.orgId);
+  const storageKey = target === null ? null : engineNavStorageKey(target, viewerId);
+  const prefs = useAtomValue(storageKey === null ? emptyPrefsAtom : prefsAtomFamily(storageKey));
   const update = (fn: (current: KinEngineNavPrefs) => KinEngineNavPrefs) => {
+    if (storageKey === null) return;
     setEngineNavPrefs(storageKey, fn(getEngineNavPrefs(storageKey)));
   };
   return {

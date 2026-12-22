@@ -1,22 +1,27 @@
 import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
 import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
-import { useGT, useMessages } from "gt-react";
-import { kinClient } from "./kinClient";
-import { kinHostTarget, useKinHost } from "./useKinHost";
-import { KinComputerAttention } from "./KinSettingsIcon";
-import { SidebarChromeFooter, SidebarChromeHeader } from "../components/sidebar/SidebarChrome";
-import { SidebarContent, SidebarGroup } from "../components/ui/sidebar";
 import { useRouter } from "@tanstack/react-router";
+import { useGT, useMessages } from "gt-react";
+
+import { SidebarChromeFooter, SidebarChromeHeader } from "../components/sidebar/SidebarChrome";
+import { Separator } from "../components/ui/separator";
+import { SidebarContent, SidebarGroup } from "../components/ui/sidebar";
 import { isChatOnlySession } from "./kinChatOnlySession";
-import { openKinSettings } from "./kinSettingsAddress";
-import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinChatList } from "./KinChatList";
+import { kinClient } from "./kinClient";
+import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinNav } from "./KinNav";
 import { KinNewLeadButton } from "./KinNewLeadButton";
+import { openKinSettings } from "./kinSettingsAddress";
+import { KinComputerAttention } from "./KinSettingsIcon";
+import { kinHostTarget, useKinHost } from "./useKinHost";
 
 export const KIN_MAIN_ID = "kin-main";
 
-/** The app sidebar while Kin is the open list: the same chrome as threads, over Kin's chats. */
+/**
+ * The app sidebar while Avalon Flow is open: top built-in links, the company's Spaces, and Chats
+ * in one unified scroll area so a long list of Spaces never traps scrolling or hides Chats.
+ */
 export function KinSidebar() {
   const router = useRouter();
   const m = useMessages();
@@ -36,21 +41,16 @@ export function KinSidebar() {
         {gt`Skip to main content`}
       </a>
       <SidebarChromeHeader isElectron={hasDesktopWindowChrome} />
-      <KinNav />
-      <SidebarContent
-        className="min-h-full"
-        fixedHeader={
-          <SidebarGroup className="z-[1]">
-            <div className="flex h-8 items-center gap-1 ps-2">
-              <h2 className="min-w-0 flex-1 text-sm font-medium text-sidebar-muted-foreground">
-                Chats
-              </h2>
-              <KinNewLeadButton />
-            </div>
-          </SidebarGroup>
-        }
-      >
+      <SidebarContent className="min-h-full">
+        <KinNav />
+        <Separator className="mx-3 w-auto!" />
         <SidebarGroup>
+          <div className="flex h-8 items-center gap-1 ps-2">
+            <h2 className="min-w-0 flex-1 text-xs font-medium text-sidebar-muted-foreground">
+              Chats
+            </h2>
+            <KinNewLeadButton />
+          </div>
           <KinChatList />
         </SidebarGroup>
       </SidebarContent>
