@@ -7,8 +7,8 @@ import type {
   KinEngineValueType,
 } from "@t3tools/contracts";
 
-import { allReads, cx, DECIMALS, empty, HOME, run, type Rec } from "../engine.ts";
-import { walk, type C, type CKind, type CList, type Node, type T } from "../lang.ts";
+import { allReads, cx, empty, run, type Rec } from "../engine.ts";
+import { ANY, walk, type C, type CKind, type CList, type Node, type T } from "../lang.ts";
 import type { Raw, RawRow } from "../types.ts";
 import type { Rights } from "./rights.ts";
 import { kindWords, labelOf, optionLabel } from "./words.ts";
@@ -17,6 +17,8 @@ import { kindWords, labelOf, optionLabel } from "./words.ts";
 export type Lookup = {
   readonly titles: ReadonlyMap<string, string>;
   readonly people: ReadonlyMap<string, string>;
+  /** The currency the company keeps its books in. */
+  readonly home: string;
 };
 /** What stands in for a linked record this person can't open. */
 export const PRIVATE = "Private";
@@ -66,7 +68,7 @@ export const valueType = (type: T, kind?: CKind, name?: string): KinEngineValueT
     case "people":
       return { _tag: "person", many: true };
     case "link":
-      return { _tag: "link", kind: type.to, many: false };
+      return { _tag: "link", kind: type.to === ANY ? "any" : type.to, many: false };
     case "links":
       return { _tag: "link", kind: type.to, many: true };
     case "file":
@@ -116,7 +118,12 @@ export const cellOf = (
     case "money": {
       const amounts =
         typeof value === "number"
-          ? [{ minor: value, currency: type.cur === "home" ? HOME : (currency ?? HOME) }]
+          ? [
+              {
+                minor: value,
+                currency: type.cur === "home" ? lookup.home : (currency ?? lookup.home),
+              },
+            ]
           : Object.entries(value as Readonly<Record<string, number>>)
               .filter(([, minor]) => minor !== 0)
               .map(([held, minor]) => ({ minor, currency: held }));
@@ -180,6 +187,9 @@ export const columnOf = (c: C, rights: Rights, kindName: string, name: string): 
 const startsWith = (node: Node | undefined, me: string, today: string): Raw =>
   node?.op === "lit" ? node.v : node?.op === "me" ? me : node?.op === "today" ? today : null;
 
+/** What a form offers beside the company's own. All of them in every form would double a page. */
+const OFFERED = ["USD", "EUR", "GBP", "AED", "SGD", "AUD", "CAD", "JPY"];
+
 type Asking = {
   readonly c: C;
   readonly rights: Rights;
@@ -239,9 +249,12 @@ export const addDoable = (
     asks.push({
       name: "currency",
       label: "Currency",
-      type: { _tag: "choice", of: Object.keys(DECIMALS).map((id) => ({ id, label: id })) },
+      type: {
+        _tag: "choice",
+        of: [...new Set([asking.lookup.home, ...OFFERED])].map((id) => ({ id, label: id })),
+      },
       need: true,
-      start: HOME,
+      start: asking.lookup.home,
     });
   const label = kindWords(kindName, kind.d as never).add;
   return { id: "add", kind: kindName, label, asks, confirm: false };
@@ -338,7 +351,7 @@ const plainRecord = (id: string, kind: string, stage: string): Rec => ({
   kind,
   stage,
   rev: 1,
-  cur: HOME,
+  cur: "",
   f: {},
   by: "",
   at: "2000-01-01T00:00",
@@ -443,7 +456,7 @@ const doneOf = (c: C, row: RawRow, me: string, today: string): boolean | undefin
   );
   const record: Rec = {
     ...plainRecord(row.id, row.kind, row.stage ?? ""),
-    cur: row.currency ?? HOME,
+    cur: row.currency ?? "",
     f: cells,
   };
   const at = cx(c, empty(c, today), me);

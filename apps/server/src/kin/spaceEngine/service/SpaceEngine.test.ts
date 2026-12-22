@@ -24,7 +24,7 @@ import { wireBytes } from "../../wireBudget.testkit.ts";
 import { starterSources } from "../starters/starters.ts";
 import { makeMemoryStore } from "./memoryStore.ts";
 import * as SpaceEngine from "./SpaceEngine.ts";
-import { SpaceRecords } from "./SpaceRecords.ts";
+import * as SpaceRecords from "./SpaceRecords.ts";
 
 // Invented company, people and records only.
 const orgId = KinOrgId.make("org");
@@ -35,15 +35,22 @@ const readAct = Schema.decodeEffect(KinEngineActInput);
 const sendAct = Schema.encodeEffect(KinEngineActResult);
 const sendPage = Schema.encodeEffect(KinEnginePageView);
 const sendList = Schema.encodeEffect(KinEngineListBlock);
-const layer = SpaceEngine.layer.pipe(
-  Layer.provideMerge(
-    Layer.sync(SpaceRecords, () => makeMemoryStore({ sources, today: () => TODAY })),
-  ),
-  Layer.provideMerge(KinPersistence.layer),
+const database = KinPersistence.layer.pipe(
   Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-space-engine-" })),
   Layer.provideMerge(NodeServices.layer),
 );
+const inMemory = Layer.sync(SpaceRecords.SpaceRecords, () =>
+  makeMemoryStore({ sources, today: () => TODAY }),
+);
+/** Both stores must draw the same pages and hide the same things. */
+const STORES = {
+  memory: SpaceEngine.layer.pipe(Layer.provideMerge(inMemory), Layer.provideMerge(database)),
+  database: SpaceEngine.layer.pipe(
+    Layer.provideMerge(SpaceRecords.layer),
+    Layer.provideMerge(database),
+  ),
+};
 
 const as = (name: string, org = orgId) => [
   { _tag: "person" as const, orgId: org, personId: KinPersonId.make(name) },
@@ -87,7 +94,12 @@ const seed = Effect.gen(function* () {
       ('nita', ${orgId}, 'nita', 'Nita', ${at}, NULL),
       ('gone', ${orgId}, 'gone', 'Gone', ${at}, NULL)`;
   yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE person_id = 'gone'`;
-  const store = yield* SpaceRecords;
+  const store = yield* SpaceRecords.SpaceRecords;
+  const { definition } = yield* store.company(orgId);
+  if ((yield* store.company(orgId)).sources.length === 0)
+    assert.isTrue(
+      (yield* store.publish(orgId, { sources, over: definition, checkId: "check", by: "rhea" })).ok,
+    );
   for (const person of ["dev", "nita", "gone"])
     yield* store.setRoles(orgId, {
       space: "tasks",
@@ -135,7 +147,8 @@ const noneHidden = (seen: unknown, ids: ReadonlyArray<string>) => {
     assert.notInclude(text, hidden);
 };
 
-describe("SpaceEngine", () => {
+describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", (kept) => {
+  const layer = STORES[kept];
   it.effect("draws each person's page with nothing hidden anywhere in it", () =>
     Effect.gen(function* () {
       const { client, app, api, other } = yield* seed;
@@ -188,7 +201,7 @@ describe("SpaceEngine", () => {
       noneHidden(grouped, [client, other]);
 
       // His other role alone isn't shown `finished`, but may read the stage it rests on.
-      const store = yield* SpaceRecords;
+      const store = yield* SpaceRecords.SpaceRecords;
       yield* store.setRoles(orgId, {
         space: "tasks",
         person: "dev",

@@ -662,6 +662,13 @@ it.effect(
           uncovered: "the lists it offers follow the person's places, read fresh each call",
         },
         space_shape: "write-only",
+        space_map: { uncovered: "the map is read fresh each call" },
+        space_find: { uncovered: "records are read fresh each call" },
+        space_guide: { uncovered: "the page never changes within a session" },
+        space_draft: "write-only",
+        space_check: "write-only",
+        space_publish_ask: "write-only",
+        space_do: "write-only",
       };
       const registered = [
         KinLeadToolkit,

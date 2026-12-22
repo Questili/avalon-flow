@@ -12,4 +12,8 @@ export const kinWorkerCommands: ReadonlyMap<string, RunWorker> = new Map<string,
     "__kin-statement-check",
     (input) => import("./statements/statementCheck.ts").then((m) => m.runStatementCheck(input)),
   ],
+  [
+    "__kin-space-check",
+    () => import("../spaceEngine/checker/worker.ts").then((m) => m.runCheckWorker()),
+  ],
 ]);
