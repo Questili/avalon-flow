@@ -52,8 +52,33 @@ it.layer(layer)("Kin retention", (it) => {
       for (const days of [8, 7, 6])
         yield* sql`INSERT INTO kin_push_outcomes (at, org_id, person_id, platform, outcome, reason)
           VALUES (${now - days * DAY}, 'ambermill', 'rhea', 'ios', 'suppressed', 'watching_chat')`;
+      // A Space's answers to taps and agents go after 90 days; what may be read or come again stays.
+      yield* sql`INSERT INTO kin_engine_companies (org_id) VALUES ('ambermill')`;
+      for (const [source, days] of [
+        ["rpc", 91],
+        ["turn", 91],
+        ["key", 91],
+        ["undo", 91],
+        ["rpc", 89],
+        ["import", 400],
+        ["feed", 400],
+        ["card", 400],
+      ] as const)
+        yield* sql`INSERT INTO kin_engine_requests (org_id, request_id, asked, seq, wrote, at)
+          VALUES ('ambermill', ${`["${source}","rhea","${days}"]`}, 'hash', 1, '[]',
+            ${now - days * DAY})`;
       yield* TestClock.setTime(now);
       yield* KinRetention.prune();
+      assert.deepStrictEqual(
+        (yield* sql<{ id: string }>`SELECT request_id AS id FROM kin_engine_requests
+          ORDER BY request_id`).map((row) => row.id),
+        [
+          '["card","rhea","400"]',
+          '["feed","rhea","400"]',
+          '["import","rhea","400"]',
+          '["rpc","rhea","89"]',
+        ],
+      );
       assert.deepStrictEqual(yield* sql`SELECT at FROM kin_gate_hits ORDER BY at`, [
         { at: now - 7 * DAY },
         { at: now - 6 * DAY },

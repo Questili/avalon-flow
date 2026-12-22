@@ -48,9 +48,17 @@ export type SpaceDraft = {
 export interface DraftStore {
   readonly get: (orgId: string, space: string) => Effect.Effect<SpaceDraft | undefined, SqlError>;
   readonly all: (orgId: string) => Effect.Effect<ReadonlyArray<SpaceDraft>, SqlError>;
-  /** Saves over revision `was` (0 when there is none); false when someone saved in between. */
-  readonly save: (draft: SpaceDraft, was: number) => Effect.Effect<boolean, SqlError>;
+  /**
+   * Saves over the draft exactly as it was read, its check and its taps too; false when anyone
+   * saved anything in between.
+   */
+  readonly save: (
+    draft: SpaceDraft,
+    was: SpaceDraft | undefined,
+  ) => Effect.Effect<boolean, SqlError>;
 }
+
+const written = (draft: SpaceDraft) => JSON.stringify(draft);
 
 export const memoryDrafts = (): DraftStore => {
   const kept = new Map<string, SpaceDraft>();
@@ -61,7 +69,8 @@ export const memoryDrafts = (): DraftStore => {
     save: (draft, was) =>
       Effect.sync(() => {
         const at = key(draft.orgId, draft.space);
-        if ((kept.get(at)?.rev ?? 0) !== was) return false;
+        const now = kept.get(at);
+        if ((now && written(now)) !== (was && written(was))) return false;
         kept.set(at, draft);
         return true;
       }),
@@ -88,13 +97,13 @@ export const sqlDrafts: Effect.Effect<DraftStore, never, SqlClient.SqlClient> = 
       ),
     save: (draft, was) =>
       Effect.map(
-        was === 0
+        was === undefined
           ? sql`INSERT INTO kin_engine_drafts (org_id, space, rev, json, saved_at)
-              VALUES (${draft.orgId}, ${draft.space}, ${draft.rev}, ${JSON.stringify(draft)}, ${draft.at})
+              VALUES (${draft.orgId}, ${draft.space}, ${draft.rev}, ${written(draft)}, ${draft.at})
               ON CONFLICT (org_id, space) DO NOTHING RETURNING rev`
           : sql`UPDATE kin_engine_drafts
-              SET rev = ${draft.rev}, json = ${JSON.stringify(draft)}, saved_at = ${draft.at}
-              WHERE org_id = ${draft.orgId} AND space = ${draft.space} AND rev = ${was}
+              SET rev = ${draft.rev}, json = ${written(draft)}, saved_at = ${draft.at}
+              WHERE org_id = ${draft.orgId} AND space = ${draft.space} AND json = ${written(was)}
               RETURNING rev`,
         (rows) => rows.length > 0,
       ),

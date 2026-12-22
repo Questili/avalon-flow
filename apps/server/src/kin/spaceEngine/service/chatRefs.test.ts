@@ -38,6 +38,8 @@ import {
   hiddenInText,
   whoFor,
 } from "./chatRefs.ts";
+import { markOutside } from "../../lead/OutsideContent.ts";
+import { outsideIn } from "../build/outside.ts";
 import { ensureKeptTables, rememberMoved } from "../movein/keep.ts";
 import { registerRecordKey } from "../search/keys.ts";
 import type { Who } from "../types.ts";
@@ -550,8 +552,10 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         );
 
         // 3. Outgoing mail: sentToClient logs email contact, markSent runs `on: sent`, subjectOff/subjectClosed enforce Space pause & locked terminal stage.
+        yield* markOutside({ orgId, wakeupId: "wake-mail" }, "web:evil.example");
         yield* sentToClient({
           orgId,
+          wakeupId: "wake-mail",
           askId: "ask-1",
           personId: "rhea",
           to: ["billing@orbit.example"],
@@ -561,6 +565,7 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         const logs = yield* store.list(orgId, systemWho(), { kind: "notices" });
         assert.strictEqual(logs?.rows.length, 1);
         assert.strictEqual(logs?.rows[0]?.cells.how, "email");
+        assert.lengthOf(yield* outsideIn(store, orgId, systemWho(), [logs!.rows[0]!.id]), 1);
 
         const billBeforeSend = yield* resolveRecordForViewer(orgId, systemWho(), billId);
         const fakeAttachment: Attachment = {
@@ -732,6 +737,7 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
       for (const n of [0, 120, 249])
         yield* sentToClient({
           orgId,
+          wakeupId: "wake-mail",
           askId: `ask-many-${n}`,
           personId: "rhea",
           to: [`desk${n}@many.example`],
@@ -747,6 +753,7 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
       // Dev's own mailbox logs only what Dev may add, and a teammate with no role logs nothing.
       yield* sentToClient({
         orgId,
+        wakeupId: "wake-mail",
         askId: "ask-own",
         personId: "rhea",
         to: ["desk1@many.example"],

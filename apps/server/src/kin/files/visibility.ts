@@ -16,6 +16,7 @@ import { DAY_MS } from "../durations.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { docOwnSeen } from "../docs/docRules.ts";
 import { recordOpen } from "../access/recordSight.ts";
+import { filesThroughRecords, spacesOpen } from "../spaceEngine/store/held.ts";
 import { fileOpen } from "./fileSight.ts";
 import { OFFERINGS_ORIGIN } from "../work/offerings.ts";
 import { MAX_CHAIN, MAX_DEPTH } from "./names.ts";
@@ -86,6 +87,8 @@ export type Row = {
   readonly afterReading: string | null;
   /** Saved from this person's own mailbox (`source.privateTo`): theirs alone (`privateOk`). */
   readonly privateTo: string | null;
+  /** Open to this viewer only because of a Space: to read, and changed on its record. */
+  readonly bySpace?: true;
 };
 const ROW = `f.file_id AS "fileId", f.serial, f.kind, f.parent_id AS "parentId", f.name,
   f.disk_name AS "diskName", f.trashed_reach_json AS "trashedReach",
@@ -167,6 +170,10 @@ export const roleRecord = (full: string | null) => {
     ? role.slice(at + 1)
     : undefined;
 };
+
+/** The Space whose folder this is, given up or not. */
+export const roleSpace = (full: string | null) =>
+  full?.startsWith("space:") === true ? full.slice("space:".length).split("~")[0]! : undefined;
 
 export const rowsBy = (sql: SqlClient.SqlClient, where: Statement.Fragment) =>
   sql<Row>`SELECT ${sql.literal(ROW)} FROM kin_files f WHERE ${where}`;
@@ -267,9 +274,11 @@ export const recordsSeen = Effect.fn("KinFiles.recordsSeen")(function* (
  */
 const gatesOf = (chain: ReadonlyArray<Row>) => [
   ...chain.flatMap((node) => roleRecord(node.role) ?? []).slice(-1),
-  ...chain.flatMap((node) =>
-    node.recordId === null ? [] : [`${node.recordId}@${node.docVersion ?? 0}`],
-  ),
+  ...chain.flatMap((node) => {
+    const space = roleSpace(node.role);
+    if (space !== undefined) return [`space:${space}`];
+    return node.recordId === null ? [] : [`${node.recordId}@${node.docVersion ?? 0}`];
+  }),
 ];
 /**
  * A chain's reach as structure, the same whoever is on the team today. Kin's own owners-only mark
@@ -401,10 +410,32 @@ export const audienceOf = (chain: ReadonlyArray<Row>): KinFileAudience =>
 export const trashedIn = (chain: ReadonlyArray<Row>) =>
   chain.some((node) => node.trashedAt !== null);
 
+/** Everyone an ask is for, as the Spaces know them. */
+const askersOf = (viewer: Viewer) => {
+  const below = new Set(viewer.all ? [] : viewer.people.map((person) => person.personId as string));
+  return (viewer.who ?? (viewer.all ? [] : viewer.people.map((person) => person.personId))).map(
+    (id) => ({ id, owner: !below.has(id) }),
+  );
+};
+/**
+ * A file someone may open only through a record, as they see it: where it is filed, and that it is
+ * in Trash, are the owners' to know unless they can open that folder too.
+ */
+const throughRecord = (chain: ReadonlyArray<Row>, folderSeen: boolean): ReadonlyArray<Row> => {
+  const file = chain.at(-1)!;
+  if (folderSeen && !trashedIn(chain)) return [...chain.slice(0, -1), { ...file, bySpace: true }];
+  const top = chain[0]!;
+  return [
+    top,
+    { ...file, parentId: top.fileId, trashedAt: null, trashedReach: null, bySpace: true },
+  ];
+};
+
 /**
  * The rows of `ids` this viewer may see, each with its chain; anything else is left out. The one
- * place Files decides who may see a stored file: every person behind the ask must pass
- * `fileOpen`, the rule the Docs side and the asset route ask too. The owner level sees all.
+ * place Files decides who may see a stored file: every person behind the ask must pass `fileOpen`,
+ * the rule the Docs side and the asset route ask too, or read a field that holds it on a record
+ * (`filesThroughRecords`). The owner level sees all.
  */
 export const visible = Effect.fn("KinFiles.visible")(function* (
   orgId: KinOrgId,
@@ -415,30 +446,94 @@ export const visible = Effect.fn("KinFiles.visible")(function* (
   const out = new Map<string, ReadonlyArray<Row>>();
   const present = [...new Set(ids)].filter((id) => chainIn(rows, id).length > 0);
   if (present.length === 0) return out;
-  let open: ReadonlySet<string>;
-  if (viewer.all) open = new Set(present);
-  else if (viewer.people.length === 0) return out;
-  else {
-    const sql = yield* SqlClient.SqlClient;
-    const passed = yield* sql<{ fileId: string }>`SELECT s.file_id AS "fileId" FROM kin_files s
-      WHERE s.org_id = ${orgId} AND s.file_id IN ${sql.in(present)}
-        AND ${sql.and(viewer.people.map((person) => fileOpen(sql, person.personId)))}`;
-    open = new Set(passed.map((row) => row.fileId));
+  if (!viewer.all && viewer.people.length === 0) return out;
+  const sql = yield* SqlClient.SqlClient;
+  // Each file's folder is looked at too: whether its name may be told with a file in it.
+  const asked = [
+    ...new Set([...present, ...present.flatMap((id) => rows.get(id)!.parentId ?? [])]),
+  ];
+  const chains = new Map(asked.map((id) => [id, chainIn(rows, id)]));
+  // For each person, what the folders give them; the owner level has it all but others' own mail.
+  const below = new Map<string, ReadonlySet<string>>();
+  if (!viewer.all)
+    for (const { personId } of viewer.people) {
+      const passed = yield* sql<{ fileId: string }>`SELECT s.file_id AS "fileId" FROM kin_files s
+        WHERE s.org_id = ${orgId} AND s.file_id IN ${sql.in(asked)}
+          AND ${fileOpen(sql, personId)}`;
+      below.set(personId, new Set(passed.map((row) => row.fileId)));
+    }
+  const filed = (person: string, id: string) =>
+    below.get(person)?.has(id) !== false && ownMailOf(chains.get(id)!, person);
+  const askers = askersOf(viewer);
+  const folders = new Map(
+    asked.flatMap((id) => {
+      const row = chains.get(id)!.at(-1)!;
+      const space = row.trashedAt === null ? roleSpace(row.role) : undefined;
+      return space === undefined ? [] : [[id, space] as const];
+    }),
+  );
+  // Asked only for what someone is short of, so an ordinary read never touches a Space.
+  const spaces = new Map<string, ReadonlySet<string>>();
+  for (const person of askers) {
+    const short = asked.filter((id) => !filed(person.id, id));
+    const open = new Set(
+      yield* filesThroughRecords(
+        orgId,
+        person,
+        short.filter((id) => chains.get(id)!.at(-1)!.kind === "file"),
+      ),
+    );
+    const theirs = yield* spacesOpen(orgId, person, [
+      ...new Set(short.flatMap((id) => folders.get(id) ?? [])),
+    ]);
+    for (const [id, space] of folders) if (theirs.has(space)) open.add(id);
+    spaces.set(person.id, open);
   }
+  const plainly = (id: string) => askers.every((person) => filed(person.id, id));
+  const either = (id: string) =>
+    askers.every((person) => filed(person.id, id) || spaces.get(person.id)!.has(id));
   for (const id of ids) {
-    const chain = chainIn(rows, id);
-    if (chain.length > 0 && open.has(id) && privateOk(viewer, chain)) out.set(id, chain);
+    const chain = chains.get(id);
+    if (chain === undefined || !either(id)) continue;
+    if (plainly(id)) out.set(id, chain);
+    else if (chain.at(-1)!.kind === "folder")
+      out.set(id, [...chain.slice(0, -1), { ...chain.at(-1)!, bySpace: true }]);
+    else out.set(id, throughRecord(chain, either(chain.at(-2)!.fileId)));
   }
   return out;
+});
+
+/**
+ * The same, for opening one to read: a file in Trash still opens to whoever may read it on a
+ * record that holds it, so deleting it in Files never empties a record.
+ */
+export const readable = Effect.fn("KinFiles.readable")(function* (
+  orgId: KinOrgId,
+  viewer: Viewer,
+  ids: ReadonlyArray<string>,
+) {
+  const shown = yield* visible(orgId, viewer, ids);
+  const binned = [...shown].flatMap(([id, chain]) =>
+    trashedIn(chain) && chain.at(-1)!.kind === "file" ? [id] : [],
+  );
+  if (binned.length === 0) return shown;
+  let held = new Set(binned);
+  const askers = askersOf(viewer);
+  for (const person of askers)
+    held = held.intersection(yield* filesThroughRecords(orgId, person, [...held]));
+  if (askers.length > 0) for (const id of held) shown.set(id, throughRecord(shown.get(id)!, false));
+  return shown;
 });
 
 /**
  * Mail someone saved from their own mailbox is theirs alone: no one else asking, the owner level
  * included, reaches it, as the asset route and the company's export already hold it.
  */
-const privateOk = (viewer: Viewer, chain: ReadonlyArray<Row>) => {
+const privateOk = (viewer: Viewer, chain: ReadonlyArray<Row>) =>
+  viewer.who === undefined || viewer.who.every((person) => ownMailOf(chain, person));
+const ownMailOf = (chain: ReadonlyArray<Row>, person: string) => {
   const to = chain.at(-1)?.privateTo ?? null;
-  return to === null || viewer.who === undefined || viewer.who.every((person) => person === to);
+  return to === null || to === person;
 };
 
 const pathText = (chain: ReadonlyArray<Row>) =>
@@ -458,7 +553,7 @@ export const chips = Effect.fn("KinFiles.chips")(function* (
   ids: ReadonlyArray<string>,
 ) {
   const viewer = yield* viewerOf(orgId, actor);
-  const shown = yield* visible(orgId, viewer, ids);
+  const shown = yield* readable(orgId, viewer, ids);
   const known = viewer.all ? yield* ancestry(orgId, ids) : new Map<string, Row>();
   const now = yield* Clock.currentTimeMillis;
   return ids.map((id): KinMessageFileChip => {

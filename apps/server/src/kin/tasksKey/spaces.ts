@@ -127,6 +127,7 @@ export const spaceDo = Effect.fn("KinTasksKeySpaces.do")(function* (
                 ? `key-${live.sessionId}-${SecureRandom.uuidV4Unsafe()}`
                 : `key-${live.sessionId}-${payloadHash([requestId, ready]).slice(0, 32)}`,
             via: `key:${live.sessionId}`,
+            lead: null,
             onTap: (why) =>
               Effect.succeed({
                 ok: false as const,

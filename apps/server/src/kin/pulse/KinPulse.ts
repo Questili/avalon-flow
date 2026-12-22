@@ -35,14 +35,12 @@ import { ownerLevelPeople } from "../people/KinAccess.ts";
 import { KinPushSender } from "../push/KinPushSenderService.ts";
 import { shortHash } from "../shortHash.ts";
 import {
-  isOwnerPerson,
   latestSpaceChangeSeq,
   spaceWaitSenses,
   visibleSpaceWaitFacts,
   WAITS_OVERFLOW,
 } from "../spaceEngine/brief/index.ts";
 import { PRIVATE } from "../spaceEngine/service/shapes.ts";
-import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { isWaitFact, waitOfFact } from "../spaceEngine/waits/facts.ts";
 import { agentQuietUntil } from "../triggers/quietHold.ts";
 import { postCountryAsk } from "../work/countryAsk.ts";
@@ -61,6 +59,7 @@ import {
   liveHolds,
   setHold,
   snoozeFact,
+  titlesFor,
 } from "./holds.ts";
 import { keepTick, pulseEpoch, senseAfresh } from "./lastTick.ts";
 import { fromConnections, noOutside, poll } from "./outside.ts";
@@ -270,30 +269,6 @@ const visibleTo = Effect.fn("KinPulse.visibleTo")(function* (
   return [...spaceWaits, ...ownMail];
 });
 
-/** What each of these records is called for all of `people`; one that any of them can't open is left out. */
-const titlesFor = Effect.fn("KinPulse.titlesFor")(function* (
-  orgId: KinOrgId,
-  people: ReadonlyArray<KinPersonId>,
-  ids: ReadonlyArray<string>,
-) {
-  const store = yield* spaceStore();
-  let shared: ReadonlyMap<string, string> | undefined;
-  for (const personId of people) {
-    const who = yield* store.who(orgId, {
-      id: personId,
-      owner: yield* isOwnerPerson(orgId, personId),
-    });
-    const theirs = yield* store.titles(orgId, who, shared === undefined ? ids : [...shared.keys()]);
-    shared = new Map(
-      [...theirs].map(([id, title]) => [
-        id,
-        shared === undefined || shared.get(id) === title ? title : PRIVATE,
-      ]),
-    );
-  }
-  return shared ?? new Map<string, string>();
-});
-
 /** The facts that need attention as of `at`, for one viewer, filtered by scope. */
 export const read = Effect.fn("KinPulse.read")(function* (input: {
   readonly orgId: KinOrgId;
@@ -305,7 +280,7 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
   readonly excludeOverflow?: boolean | undefined;
   readonly withAside?: boolean | undefined;
   readonly personId?: string | null | undefined;
-  readonly limit?: number | undefined;
+  readonly limit?: number | "all" | undefined;
   readonly factKeys?: ReadonlySet<string> | undefined;
   readonly sensed?: ReadonlyArray<SensedFact> | undefined;
   readonly ownerLevel?: ReadonlySet<string> | undefined;
@@ -384,7 +359,10 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
   return {
     asOf: iso(at),
     total: facts.length,
-    facts: facts.slice(0, Math.max(1, Math.min(input.limit ?? READ_CAP, 200))),
+    facts:
+      input.limit === "all"
+        ? facts
+        : facts.slice(0, Math.max(1, Math.min(input.limit ?? READ_CAP, 200))),
     ...((input.includeHandled === true || input.withAside === true) && shownHolds.length > 0
       ? { setAside: shownHolds.map((hold) => asideView(hold, input.viewer, personId)) }
       : {}),

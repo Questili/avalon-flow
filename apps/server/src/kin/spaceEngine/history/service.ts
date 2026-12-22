@@ -109,13 +109,21 @@ export const makeSpaceHistory = () => {
       const wanted = ask.limit - lines.length;
       const found = yield* seenChanges(viewer, about, { under: ask.under, before, limit: wanted });
       const refs = collectHistoryRefs(viewer.c, found.items);
-      const [titles, people, wakeups, keys] = yield* Effect.all([
+      const [titles, people, files, wakeups, keys] = yield* Effect.all([
         viewer.titles(refs.records),
         one.people([...refs.people]),
+        one.store.files(one.org, [...refs.files]),
         resolveWakeups(one.org, [...refs.wakeups]),
         resolveKeys(one.org, [...refs.keys]),
       ]);
-      const lookup: HistoryLookup = { titles, people, wakeups, keys, home: viewer.home };
+      const lookup: HistoryLookup = {
+        titles,
+        people,
+        files,
+        wakeups,
+        keys,
+        home: viewer.home,
+      };
       for (const item of found.items) {
         const entry = buildHistoryEntry({ c: viewer.c, who: one.who, ...item, lookup });
         // A blank that became another kind of blank reads as no change, so the next one takes its place.

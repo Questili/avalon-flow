@@ -34,6 +34,7 @@ import {
   kinPhoneSpaceTab,
 } from "./kinPhoneDock";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
+import { engineIcon } from "./engine/engineIcon";
 import { EngineArchivedSpaces } from "./engine/govern/EngineArchived";
 import { useKinPhoneDock } from "./state/useKinPhoneDock";
 import type { KinWorkTarget } from "./state/useKinWork";
@@ -153,7 +154,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
                         className="min-w-0 flex-1 bg-grouped-card"
                       >
                         <ListRowLayout
-                          icon="square.grid.2x2"
+                          icon={engineIcon(card.icon)}
                           label={card.name}
                           {...describe(card)}
                         />
@@ -218,7 +219,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
                         className="min-w-0 flex-1 bg-grouped-card"
                       >
                         <ListRowLayout
-                          icon="square.grid.2x2"
+                          icon={engineIcon(card.icon)}
                           label={card.name}
                           {...describe(card)}
                         />
@@ -241,7 +242,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
                   {dock.drafts.map((draft) => (
                     <ListRow
                       key={draft.draftId}
-                      icon="pencil"
+                      icon={engineIcon(draft.icon)}
                       label={draft.name}
                       {...(draft.changes
                         ? { description: gt`Changes one people already use` }
@@ -280,7 +281,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
                   {archived.map((space) => (
                     <ListRow
                       key={space.space}
-                      icon="square.grid.2x2"
+                      icon={engineIcon(space.icon)}
                       label={space.name}
                       onPress={() => {
                         navigation.goBack();
@@ -316,7 +317,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
               {pinnedCards.map((card) => (
                 <ListRow
                   key={card.space}
-                  icon="square.grid.2x2"
+                  icon={engineIcon(card.icon)}
                   label={card.name}
                   onPress={() => {
                     dock.apply({

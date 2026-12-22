@@ -7,7 +7,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { appAtomRegistry } from "../../../state/atom-registry";
-import { kinEngineShownAtom, useKinEngineSpaces } from "../engine/useKinEngine";
+import { kinBarOrderAtom, kinEngineShownAtom, useKinEngineSpaces } from "../engine/useKinEngine";
 import {
   buildKinPhoneCachedDock,
   kinPhoneDockLayout,
@@ -103,9 +103,11 @@ export function useKinPhoneDock(target: KinWorkTarget) {
 
   const chosen = AsyncResult.getOrElse(prefResult, () => null);
   const spaces: readonly KinEngineCard[] = state._tag === "ready" ? state.value.spaces : [];
-  const layout = kinPhoneDockLayout({ spaces, chosen });
-  const answered = state._tag !== "loading" && prefResult._tag !== "Initial";
-  const known = state._tag === "ready" && prefResult._tag === "Success";
+  const start = useAtomValue(kinBarOrderAtom(target));
+  const layout = kinPhoneDockLayout({ spaces, chosen, start: start ?? [] });
+  const decided = chosen !== null || start !== null || state._tag !== "ready";
+  const answered = state._tag !== "loading" && prefResult._tag !== "Initial" && decided;
+  const known = state._tag === "ready" && prefResult._tag === "Success" && decided;
 
   const apply = (action: KinPhoneDockAction): KinPhoneDockMutation => {
     const result = kinPhoneDockMutate({

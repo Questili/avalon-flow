@@ -160,7 +160,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       const linked = whole.blocks.filter((block) => block._tag === "list" && block.from);
       assert.sameMembers(
         linked.map((block) => (block._tag === "list" ? block.from : "")),
-        ["Projects", "Tasks", "Deals"],
+        ["Invoices", "Projects", "Tasks", "Deals"],
       );
 
       const tags = ["Pune, west", "Retainer"];
@@ -216,6 +216,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       });
       yield* sendList(picked);
       assert.strictEqual(picked.count, 0);
+      assert.strictEqual(picked.empty, "No projects match. Rhea can add one.");
       const projects = { orgId, space: "projects", screen: "home", block: "home.all" };
       for (const probe of [
         { sort: { name: "value", down: true } },
@@ -308,7 +309,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
             do: "add",
             kind: "payments",
             as: "payment",
-            with: { invoice, how: "cash", amount: amount(currency), paid_on: TODAY },
+            with: { invoice, how: "money received", amount: amount(currency), paid_on: TODAY },
           },
         ]);
       assert.include(yield* pay("INR"), {
@@ -367,6 +368,32 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       assert.deepEqual((yield* page("dev", "tasks", api)).about?.can, []);
       yield* engine.pause(as("rhea"), { ...pause, paused: false });
       yield* act("dev", [{ do: "move", id: api, by: "finish" }]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("offers what the record a form opens on says, and keeps nothing nobody chose", () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const typed_total = { minor: 100_000, currency: "INR" };
+      const made = yield* act("rhea", [
+        { do: "add", kind: "invoices", as: "bill", with: { what: "Site", client, typed_total } },
+        { do: "move", id: "$bill", by: "issue", with: { issued: TODAY } },
+      ]);
+      const bill = idOf(made, "bill");
+      const { about } = yield* page("rhea", "invoices", bill);
+      const pay = about?.can.find((one) => one.kind === "payments");
+      const offered = (name: string) => pay?.asks.find((one) => one.name === name)?.start;
+      assert.deepEqual(offered("amount"), { _tag: "money", amounts: [typed_total] });
+      assert.strictEqual(offered("paid_on"), TODAY);
+      assert.isUndefined(about?.can.find((one) => one.id === "add" && one.kind === "lines"));
+      const blank = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "payments",
+          with: { invoice: bill, how: "money received", paid_on: TODAY },
+        },
+      ]);
+      assert.notStrictEqual(blank._tag, "done");
     }).pipe(Effect.provide(layer)),
   );
 
@@ -553,6 +580,17 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           "Money:spending",
           "Money:bank",
         ]);
+        // Each has its own icon, and someone who can open one part still sees the holder's.
+        assert.deepEqual(
+          [
+            ownerSpaces.find((one) => one.space === "overview"),
+            devSpaces.spaces.find((one) => one.space === "invoices"),
+          ].map((one) => [one?.icon, one?.inside?.icon]),
+          [
+            ["money", undefined],
+            ["document", "money"],
+          ],
+        );
         // Paused, it holds nothing: he keeps his one row, and gains none for the paused holder.
         yield* engine.pause(as("rhea"), { orgId, space: "overview", paused: true });
         const whilePaused = (yield* engine.spaces(as("dev"), orgId)).spaces;
@@ -596,3 +634,34 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       }).pipe(Effect.provide(layer)),
   );
 });
+
+it.effect(
+  "says the disk is full in plain words, keeps nothing half saved, and saves once there is room",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const owner = { id: "rhea", owner: true, roles: [] };
+      const many = Array.from({ length: 40 }, (_, at): KinEngineCommand => ({
+        do: "add",
+        kind: "clients",
+        with: { name: `Invented client ${at} ${"x".repeat(150)}` },
+      }));
+      const clients = Effect.map(
+        store.list(orgId, owner, { kind: "clients" }),
+        (all) => all?.count,
+      );
+      const [pages] = yield* sql<{ n: number }>`SELECT page_count AS n FROM pragma_page_count`;
+      yield* sql.unsafe(`PRAGMA max_page_count = ${pages!.n}`);
+      const before = yield* clients;
+      const full = yield* Effect.flip(act("rhea", many, "when-full"));
+      assert.propertyVal(full, "reason", "limit");
+      assert.include(full.message, "out of disk space");
+      assert.strictEqual(yield* clients, before);
+      yield* sql.unsafe("PRAGMA max_page_count = 1000000");
+      yield* act("rhea", many, "when-full");
+      yield* act("rhea", many, "when-full");
+      assert.strictEqual(yield* clients, before! + many.length);
+    }).pipe(Effect.provide(STORES.database)),
+);

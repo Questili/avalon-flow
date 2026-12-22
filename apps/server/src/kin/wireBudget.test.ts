@@ -17,6 +17,11 @@ import {
   KinChatStreamEvent,
   type KinMyMailbox,
   KinPersonId,
+  KIN_PULSE_LATER_SENSES,
+  KinPulseEvent,
+  KinPulseRpcs,
+  type KinPulseScreenRead,
+  kinPulseApply,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -42,13 +47,22 @@ import * as ChatRepository from "./chat/KinChatRepository.ts";
 import * as ChatService from "./chat/KinChatService.ts";
 import { KinConnections } from "./connections/ConnectionsService.ts";
 import * as Groups from "./chat/KinGroups.ts";
-import { type AgentIdentity, KinIdentity, KinIdentityConfig } from "./chat/KinIdentity.ts";
+import {
+  type AgentIdentity,
+  KinIdentity,
+  KinIdentityConfig,
+  type PersonIdentity,
+} from "./chat/KinIdentity.ts";
 import * as Pins from "./chat/pins.ts";
 import { environment } from "./chat/TaskCard.testkit.ts";
 import * as KinEventQueue from "./lead/KinEventQueue.ts";
 import * as KinPersistence from "./persistence/KinPersistence.ts";
 import * as Presence from "./reply/KinPresence.ts";
+import * as RefreshHub from "./chat/KinRefreshHub.ts";
 import { subscribeRefreshes } from "./chat/refreshes.ts";
+import * as KinPulse from "./pulse/KinPulse.ts";
+import * as Pulse from "./pulse/people.ts";
+import { addJob, addJobs, finishJob, publishJobs } from "./spaceEngine/waits/jobs.testkit.ts";
 import budget from "./kinWireBudget.json" with { type: "json" };
 import * as Docs from "./docs/docs.ts";
 import * as OwnerDocs from "./docs/ownerDocs.ts";
@@ -56,6 +70,7 @@ import {
   as,
   coOwnerId,
   created,
+  day,
   layer,
   memberId,
   NOW,
@@ -92,6 +107,93 @@ const reconnect = Effect.fn("KinWireBudget.reconnect")(function* () {
       KIN_REFRESH_TOPICS.filter((topic) => before[topic] !== again[topic]).length +
       (before.boot === again.boot ? 0 : 1);
     measured[`reconnect.${name}.refreshBytes`] = wireBytes(SCHEMAS.refreshes, again);
+  }
+  return measured;
+});
+
+/** Needs attention as the home asks for it, and the whole of it, on a Space with work running late. */
+const attentionReads = Effect.fn("KinWireBudget.attentionReads")(function* () {
+  yield* publishJobs(orgId, ownerId, { [memberId]: "hand" });
+  yield* addJobs(
+    orgId,
+    ownerId,
+    Array.from({ length: 60 }, (_, i) => ({
+      what: `Invented job ${i + 1}`,
+      holder: [ownerId, memberId, coOwnerId][i % 3]!,
+      due: day(i - 40),
+    })),
+  );
+  const measured: Record<string, number> = {};
+  const attention = { orgId, includeHandled: true, acceptSenses: KIN_PULSE_LATER_SENSES } as const;
+  for (const [name, personId] of VIEWERS)
+    for (const [read, input] of [
+      ["needsYou", { ...attention, limit: 8 }],
+      ["attentionAll", attention],
+    ] as const) {
+      const page = yield* Pulse.read(as(personId), input);
+      measured[`${name}.${read}.bytes`] = wireBytes(
+        successOf(KinPulseRpcs, "kin.pulse.read"),
+        page,
+      );
+      measured[`${name}.${read}.rows`] = rowsOf(page, "facts");
+    }
+  return measured;
+});
+
+/**
+ * One fact in Needs attention moves (a late job is done): what each viewer's home is sent
+ * for it over `kin.pulse.subscribe`, and that the page folded from it is a fresh read's.
+ */
+const attentionMove = Effect.fn("KinWireBudget.attentionMove")(function* () {
+  const measured: Record<string, number> = {};
+  // A late job the member holds, so every viewer's page moves.
+  const job = yield* addJob(orgId, ownerId, {
+    what: "Invented: print the signs",
+    holder: memberId,
+    due: day(-3),
+  });
+  yield* KinPulse.tick(orgId, NOW);
+  const page = {
+    orgId,
+    includeHandled: true,
+    limit: 8,
+    acceptSenses: KIN_PULSE_LATER_SENSES,
+  } as const;
+  const about = (people: ReadonlyArray<PersonIdentity>) =>
+    Pulse.read(people, page).pipe(
+      Effect.map((read) => ("outline" in read ? (read.outline?.records ?? []) : [])),
+    );
+  for (const [name, personId] of VIEWERS) expect(yield* about(as(personId)), name).toContain(job);
+  const watching = yield* Effect.forEach(VIEWERS, ([name, personId]) =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<KinPulseEvent>();
+      yield* Pulse.subscribe(as(personId), page).pipe(
+        Stream.runForEach((event) => Queue.offer(events, event)),
+        Effect.forkScoped,
+      );
+      const first = yield* Queue.take(events);
+      if (first._tag !== "snapshot") return yield* Effect.die(new Error("No first page."));
+      return { name, personId, events, held: first.read };
+    }),
+  );
+  yield* finishJob(orgId, ownerId, job);
+  yield* KinPulse.tick(orgId, NOW + 60_000);
+  yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
+  expect(yield* about(as(ownerId))).not.toContain(job);
+  for (const { name, personId, events, held } of watching) {
+    const change = yield* Queue.take(events);
+    if (change._tag !== "changed") return yield* Effect.die(new Error(`${name}: no change`));
+    const folded: KinPulseScreenRead = kinPulseApply(held, change);
+    const fresh = yield* Pulse.read(as(personId), page);
+    expect({ ...folded, asOf: fresh.asOf }, `${name} folds to a fresh read`).toEqual(fresh);
+    measured[`attention.${name}.reads`] = 0;
+    measured[`attention.${name}.bytes`] = wireBytes(KinPulseEvent, change);
+    // A new session that names the page held, nothing having moved since.
+    const resumed = yield* Stream.runHead(
+      Pulse.subscribe(as(personId), { ...page, held: change.hash }),
+    ).pipe(Effect.map(Option.getOrThrow));
+    expect(resumed._tag, `${name} resumes`).toBe("current");
+    measured[`reconnect.${name}.pulseBytes`] = wireBytes(KinPulseEvent, resumed);
   }
   return measured;
 });
@@ -329,6 +431,8 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
     Effect.gen(function* () {
       yield* seed();
       const measured: Record<string, number> = {};
+      Object.assign(measured, yield* attentionReads());
+      Object.assign(measured, yield* attentionMove());
       Object.assign(measured, yield* reconnect());
       Object.assign(measured, chatList());
       Object.assign(measured, yield* accessBytes().pipe(Effect.provide(KinShell.layer)));

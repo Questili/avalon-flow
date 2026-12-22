@@ -30,21 +30,25 @@ const phrase = (words: string) => {
 
 const tidy = (text: string) => text.replace(/[^\S\n]+/gu, " ").trim();
 
+/** Every different value there, up to the second: two are already one too many, and a mail can be long. */
 const between = (text: string, after: string | undefined, before: string | undefined) => {
   const values = new Set<string>();
-  if (after === undefined) {
-    for (const hit of text.matchAll(phrase(before!)))
-      values.add(tidy(text.slice(text.lastIndexOf("\n", hit.index - 1) + 1, hit.index)));
-  } else {
-    for (const hit of text.matchAll(phrase(after))) {
+  for (const hit of text.matchAll(phrase(after ?? before!))) {
+    let value: string;
+    if (after === undefined)
+      value = text.slice(text.lastIndexOf("\n", hit.index - 1) + 1, hit.index);
+    else {
       // A table's cells come one per line, so the value can stand on the next one.
       const rest = text.slice(hit.index + hit[0].length).replace(/^[\s:]+/u, "");
-      const end =
-        before === undefined ? rest.search(/\n|$/u) : (phrase(before).exec(rest)?.index ?? -1);
-      if (end >= 0) values.add(tidy(rest.slice(0, end)));
+      const end = before === undefined ? rest.search(/\n|$/u) : phrase(before).exec(rest)?.index;
+      // What isn't in the rest of the mail isn't further on either.
+      if (end === undefined) break;
+      value = rest.slice(0, end);
     }
+    const said = tidy(value);
+    if (said !== "") values.add(said);
+    if (values.size > 1) break;
   }
-  values.delete("");
   return [...values];
 };
 
@@ -77,7 +81,7 @@ export const readField = (mail: FeedMail, read: KinEngineFeedRead): Found => {
     say:
       values.length === 0
         ? `Nothing stands ${where} in ${PART[read.part]}.`
-        : `Different words stand ${where} in ${PART[read.part]}: ${values.slice(0, 3).map(quoted).join(", ")}.`,
+        : `Different words stand ${where} in ${PART[read.part]}: ${values.map(quoted).join(", ")}.`,
   };
 };
 

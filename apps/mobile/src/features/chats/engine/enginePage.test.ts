@@ -2,13 +2,13 @@ import {
   KIN_ENGINE_SAMPLES,
   KIN_ENGINE_SAMPLE_TODAY,
 } from "@t3tools/client-runtime/kin/engine/samples";
-import { kinListLook, spaceLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
-import type { KinEngineColumn, KinEngineListBlock, KinEngineRow } from "@t3tools/contracts";
+import { spaceLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
+import type { KinEngineColumn, KinEngineRow } from "@t3tools/contracts";
 import { mSource } from "gt-react-native";
 import { expect, it } from "vite-plus/test";
 
 import { engineCharts, enginePageItems } from "./enginePage";
-import { engineAsksOf, engineToggleColumn } from "./enginePage";
+import { engineAsksOf } from "./enginePage";
 import {
   engineClearSort,
   engineFilterChoices,
@@ -169,23 +169,5 @@ it("sorts only scalar columns, keeps active filters, ticks checklist lists, and 
     of: [{ id: "p1", label: "p1" }],
   });
 
-  const checklist: KinEngineListBlock = {
-    _tag: "list",
-    id: "task.steps",
-    label: "Steps",
-    kind: "steps",
-    views: ["rows"],
-    columns: [columns[0]!, columns[5]!],
-    can: [],
-    rows: [],
-    count: 0,
-    empty: "No steps yet.",
-  };
-  const look = kinListLook(checklist, {
-    now: Date.parse(`${KIN_ENGINE_SAMPLE_TODAY}T06:00:00Z`),
-    locale: "en",
-    m: mSource,
-  });
-  expect(engineToggleColumn(look)?.name).toBe("ticked");
   expect(engineAsksOf(columns, { cells: {} }).map((one) => one.name)).toContain("proof");
 });

@@ -70,13 +70,20 @@ describe("spaceLook", () => {
     expect(team!.lanes.filter((one) => one.folded).map((one) => one.label)).toEqual(["Dropped"]);
   });
 
-  it("keeps the source Space name on cross-Space figures and bar series", () => {
+  it("names a figure's Space only beside another figure of that name", () => {
     const sample = KIN_ENGINE_SAMPLES.invoiceList;
     const withFrom = {
       ...sample,
       blocks: sample.blocks.map((block) =>
         block._tag === "figures"
-          ? { ...block, items: block.items.map((item) => ({ ...item, from: "Invoices" })) }
+          ? {
+              ...block,
+              items: [
+                { ...block.items[0]!, name: "a", from: "Invoices" },
+                { ...block.items[0]!, name: "b", from: "Quotes" },
+                { ...block.items[1]!, name: "c", from: "Quotes" },
+              ],
+            }
           : block._tag === "bars"
             ? { ...block, series: block.series.map((item) => ({ ...item, from: "Invoices" })) }
             : block,
@@ -85,7 +92,11 @@ describe("spaceLook", () => {
     const look = spaceLook(withFrom, context);
     const figures = look.blocks.find((one) => one._tag === "figures");
     const bars = look.blocks.find((one) => one._tag === "bars");
-    expect(figures?._tag === "figures" ? figures.items[0]?.from : null).toBe("Invoices");
+    expect(figures?._tag === "figures" ? figures.items.map((one) => one.from) : null).toEqual([
+      "Invoices",
+      "Quotes",
+      null,
+    ]);
     expect(figures?._tag === "figures" ? figures.items[0]?.spoken : "").toContain("Invoices");
     expect(bars?._tag === "bars" ? bars.series[0]?.label : "").toContain("Invoices:");
   });

@@ -209,7 +209,7 @@ it.effect("each role reads what it may see, and no more", () =>
     assert.strictEqual(coOwner.rows.at(-1)?.id, "waiting:wait-approval");
     assert.strictEqual(coOwner.counts.waiting, 0);
     assert.strictEqual(coOwner.counts.needsYou, coOwner.rows.length - 1);
-    // Meera: her own late one and what is coming, none of Rhea's.
+    // Meera: her own late one and today's, not yet tomorrow's, and none of Rhea's.
     const member = yield* open(meera);
     const seen = member.rows.flatMap((row) =>
       row.item._tag === "spaceWait" ? [[row.item.wait.recordId, row.late]] : [],
@@ -217,7 +217,6 @@ it.effect("each role reads what it may see, and no more", () =>
     assert.deepStrictEqual(seen, [
       ["tasks:3", true],
       ["tasks:4", false],
-      ["tasks:6", false],
     ]);
     assert.isFalse(JSON.stringify(member).includes("Salary talk"));
     assert.isFalse(JSON.stringify(member).includes("Send the deck"));
@@ -383,7 +382,7 @@ it.effect("counts stay whole past the 200 rows sent, in the same number of queri
         Array.from({ length: count }, (_, index) => ({
           do: "add" as const,
           kind: "tasks",
-          with: { what: `Invented ${index}`, owner: arjun, due: "2026-11-25" },
+          with: { what: `Invented ${index}`, owner: arjun, due: "2026-11-19" },
         })),
       );
     yield* add(1);

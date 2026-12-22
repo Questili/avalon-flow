@@ -11,6 +11,7 @@ import type {
   KinEngineAdjustStageEdit,
   KinEngineAdjustStageMove,
   KinEngineAdjustView,
+  KinEngineIcon,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import {
@@ -41,6 +42,7 @@ import { KinConfirm } from "../KinConfirm";
 import { kinHookApp } from "../kinHookApp";
 import { SPACE_VARS, SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { EngineManagePartProps } from "./engineHost";
+import { EngineIconPick } from "./EngineIconPick";
 import { intoView, ManageGap, ManageNotice } from "./engineManageParts";
 import { useOpenSettingsDraft } from "./engineSettingsDraft";
 import { kinEngineHooks } from "./kinEngineHooks";
@@ -72,12 +74,15 @@ interface BlockDraft {
 interface FormDraft {
   readonly version: number;
   readonly name: string;
+  readonly icon: KinEngineIcon;
   readonly kinds: Readonly<Record<string, KindDraft>>;
   readonly blocks: Readonly<Record<string, BlockDraft>>;
 }
 
 const blockKey = (screen: string, block: string) => `${screen}\0${block}`;
 const choiceMoveKey = (field: string, option: string) => `${field}\0${option}`;
+
+const iconIn = (view: KinEngineAdjustView) => view.icon ?? "squares";
 
 function initialDraft(view: KinEngineAdjustView): FormDraft {
   const kinds: Record<string, KindDraft> = {};
@@ -118,13 +123,14 @@ function initialDraft(view: KinEngineAdjustView): FormDraft {
       };
     }
   }
-  return { version: view.version, name: view.name, kinds, blocks };
+  return { version: view.version, name: view.name, icon: iconIn(view), kinds, blocks };
 }
 
 function buildPatch(view: KinEngineAdjustView, draft: FormDraft): KinEngineAdjustPatch | null {
   let dirty = false;
   const patch: {
     name?: string;
+    icon?: KinEngineIcon;
     kinds?: Array<KinEngineAdjustKindPatch>;
     blocks?: Array<{
       screen: string;
@@ -137,6 +143,11 @@ function buildPatch(view: KinEngineAdjustView, draft: FormDraft): KinEngineAdjus
   const trimmedName = draft.name.trim();
   if (trimmedName && trimmedName !== view.name) {
     patch.name = trimmedName;
+    dirty = true;
+  }
+
+  if (draft.icon !== iconIn(view)) {
+    patch.icon = draft.icon;
     dirty = true;
   }
 
@@ -475,10 +486,18 @@ export function EngineAdjustEditor(props: {
       ) : null}
 
       <section className="flex flex-col gap-2">
-        <SpaceHeading title={gt`Space name`} />
+        <SpaceHeading title={gt`Name and icon`} />
         <SpaceSurface className="flex flex-col gap-2 px-4 py-3.5">
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="text-xs text-muted-foreground">{gt`Shown in the sidebar and page title`}</span>
+          <span className="text-xs text-muted-foreground">{gt`Shown wherever people find this Space`}</span>
+          <div className="flex items-center gap-2">
+            <EngineIconPick
+              icon={draft.icon}
+              disabled={blocked}
+              onPick={(icon) => {
+                props.onClearUndo();
+                setDraft((prev) => ({ ...prev, icon }));
+              }}
+            />
             <Input
               value={draft.name}
               disabled={blocked}
@@ -489,7 +508,7 @@ export function EngineAdjustEditor(props: {
                 setDraft((prev) => ({ ...prev, name: event.target.value }));
               }}
             />
-          </label>
+          </div>
         </SpaceSurface>
       </section>
 

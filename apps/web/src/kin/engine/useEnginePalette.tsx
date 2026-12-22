@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   kinEngineHitMeta,
   kinEnginePageContext,
@@ -5,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/kin/engine/search";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import { Atom } from "effect/reactivity";
 import { PlusIcon } from "lucide-react";
 
 import {
@@ -12,13 +14,16 @@ import {
   type CommandPaletteGroup,
   ITEM_ICON_CLASS,
 } from "../../components/CommandPalette.logic";
-import { kinSpaceLucide } from "../kinSpaceIcon";
 import type { KinWorkTarget } from "../useKinWork";
+import { engineIcon } from "./engineIcon";
+import { kinEngineShownAtom } from "./kinEngineHooks";
 import {
   openKinEngineQuickAdd,
   useKinEngineQuickAddOptions,
   useKinEngineSearch,
 } from "./useEngineSearch";
+
+const noEngineAtom: ReturnType<typeof kinEngineShownAtom> = Atom.make({ spaces: [], drafts: [] });
 
 /**
  * Dynamic Space entries for the command palette: "Add <one>" for every kind this viewer may add
@@ -33,6 +38,9 @@ export function useKinEnginePalette(input: {
   const navigate = useNavigate();
   const gt = useGT();
   const searchStr = typeof window === "undefined" ? "" : window.location.search;
+  const { spaces } = useAtomValue(
+    input.target === null ? noEngineAtom : kinEngineShownAtom(input.target),
+  );
   const pageContext = kinEnginePageContext(input.pathname, searchStr);
   const { options, about } = useKinEngineQuickAddOptions(
     input.target,
@@ -75,7 +83,7 @@ export function useKinEnginePalette(input: {
           value: "kin-engine-search",
           label: state.more ? gt`Spaces · add a word to narrow` : gt`Spaces`,
           items: hits.map((hit) => {
-            const Icon = kinSpaceLucide(hit.space);
+            const Icon = engineIcon(spaces.find((one) => one.space === hit.space)?.icon);
             return {
               kind: "action",
               value: `kin-engine-hit:${hit.id}`,

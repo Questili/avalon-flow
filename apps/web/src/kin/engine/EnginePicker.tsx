@@ -1,9 +1,10 @@
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import type { SpaceOption } from "@t3tools/client-runtime/kin/kinSpaceFields";
+import { kinPickAddLabel, type KinPickAdd } from "@t3tools/client-runtime/kin/engine/picks";
 import { KIN_PICKER_COPY } from "@t3tools/client-runtime/kin/kinWorkList";
 import { useGT, useMessages } from "gt-react";
-import { XIcon } from "lucide-react";
+import { PlusIcon, XIcon } from "lucide-react";
 import { use, useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -29,31 +30,33 @@ interface Picks {
   readonly control: React.ComponentProps<typeof ComboboxInput>;
 }
 
+interface RecordPicks extends Picks {
+  readonly target: KinWorkTarget;
+  readonly space: string;
+  readonly kind: string;
+  /** How often something was saved from here, so one just added is there to choose. */
+  readonly saves: number;
+  /** Opens the kind's own form, with what was typed as its name. */
+  readonly onAdd: ((add: KinPickAdd, typed: string) => void) | undefined;
+}
+
+/** The row that adds one, among the records to choose. No record's id is blank. */
+const ADD = "";
+
 /** Records a link may point at, found on the host by name (or in the draft sandbox). */
-export function RecordPicker(
-  props: Picks & { readonly target: KinWorkTarget; readonly space: string; readonly kind: string },
-) {
+export function RecordPicker(props: RecordPicks) {
   const scope = use(DraftPickerContext);
   if (scope !== null) return <DraftRecordPicker {...props} scope={scope} />;
   return <LiveRecordPicker {...props} />;
 }
 
-function LiveRecordPicker(
-  props: Picks & { readonly target: KinWorkTarget; readonly space: string; readonly kind: string },
-) {
-  const { target, space, kind, ...picks } = props;
-  return <Picker {...picks} {...useKinEngineOptions(target, space, kind)} />;
+function LiveRecordPicker(props: RecordPicks) {
+  const { target, space, kind, saves, ...picks } = props;
+  return <Picker {...picks} {...useKinEngineOptions(target, space, kind, saves)} />;
 }
 
-function DraftRecordPicker(
-  props: Picks & {
-    readonly target: KinWorkTarget;
-    readonly space: string;
-    readonly kind: string;
-    readonly scope: DraftPickerScope;
-  },
-) {
-  const { target, space, kind, scope, ...picks } = props;
+function DraftRecordPicker(props: RecordPicks & { readonly scope: DraftPickerScope }) {
+  const { target, space, kind, saves: _saves, scope, ...picks } = props;
   const found = useKinEngineDraftTryOptions(target, {
     draftId: scope.draftId,
     space,
@@ -90,14 +93,23 @@ function Picker(
     readonly more: boolean;
     readonly retry?: () => void;
     readonly faces?: boolean;
+    readonly add?: KinPickAdd | null;
+    /** What the host says when there is nothing to choose. */
+    readonly none?: string | null;
+    readonly onAdd?: RecordPicks["onAdd"];
   },
 ) {
-  const { held, many, onChange, setText, options, control } = props;
+  const { many, onChange, setText, options, control, onAdd } = props;
   const gt = useGT();
   const m = useMessages();
-  const items = many
-    ? (options ?? []).filter((one) => !held.some((other) => other.id === one.id))
-    : (options ?? []);
+  // A record added a moment ago may be named only once the host has listed it.
+  const held = props.held.map((one) => options?.find((other) => other.id === one.id) ?? one);
+  const add = onAdd === undefined ? null : (props.add ?? null);
+  const adds = kinPickAddLabel({ options: options ?? [], add }, props.text, m);
+  const items = [
+    ...(options ?? []).filter((one) => !many || !held.some((other) => other.id === one.id)),
+    ...(adds === null ? [] : [{ id: ADD, name: adds }]),
+  ];
   const value = many ? null : (held[0] ?? null);
   const face = (one: SpaceOption) =>
     props.faces === true ? (
@@ -113,7 +125,7 @@ function Picker(
         filter={null}
         value={value}
         autoHighlight
-        itemToStringLabel={(one: SpaceOption) => one.name}
+        itemToStringLabel={(one: SpaceOption) => (one.id === ADD ? props.text : one.name)}
         isItemEqualToValue={(a: SpaceOption, b: SpaceOption) => a.id === b.id}
         {...(many ? { inputValue: props.text } : {})}
         onInputValueChange={(text, details) => {
@@ -124,6 +136,7 @@ function Picker(
         }}
         onValueChange={(one: SpaceOption | null) => {
           setText("");
+          if (one?.id === ADD) return add !== null && onAdd?.(add, props.text);
           if (many) return one !== null && onChange([...held, one]);
           onChange(one === null ? [] : [one]);
         }}
@@ -135,12 +148,19 @@ function Picker(
               ? null
               : options === undefined
                 ? KIN_PICKER_COPY.searching
-                : m(KIN_SPACE_COPY.noMatches)}
+                : (props.none ?? m(KIN_SPACE_COPY.noMatches))}
           </ComboboxEmpty>
           <ComboboxList>
             {(one: SpaceOption) => (
               <ComboboxItem key={one.id} value={one} title={one.name}>
-                {face(one)}
+                {one.id === ADD ? (
+                  <span className="flex min-w-0 items-center gap-2">
+                    <PlusIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="truncate">{one.name}</span>
+                  </span>
+                ) : (
+                  face(one)
+                )}
               </ComboboxItem>
             )}
           </ComboboxList>

@@ -205,7 +205,7 @@ examples:
 `;
 
 describe("Word 3: company.<detail> and {company_year}", () => {
-  it("matches in memory and SQL, rejects unknown details and dated details in rules, and reports company details in checker", () => {
+  it("matches in memory and SQL, rejects unknown details and dated details in rules, and checks a rule about them for every company", () => {
     const { c, problems } = compileSources([{ space: "taxtest", body: COMPANY_SPACE }]);
     expect(problems).toEqual([]);
     expect(playExamples(c)).toEqual([]);
@@ -241,10 +241,9 @@ describe("Word 3: company.<detail> and {company_year}", () => {
     if (!("ok" in a1)) throw new Error(JSON.stringify(a1));
     expect(parity(c, [a1.state]).differ).toBeUndefined();
 
-    // Checker discloses sampled company details for values and marks unchecked when a rule depends on them.
     const repVal = check(c.def);
     expect(repVal.found).toEqual([]);
-    expect(repVal.sampled.some((line) => line.includes("Company details"))).toBe(true);
+    expect(repVal.sampled.some((line) => line.includes("company details"))).toBe(true);
 
     const withRule = compileSources([
       {
@@ -256,7 +255,11 @@ describe("Word 3: company.<detail> and {company_year}", () => {
       },
     ]).c;
     const repRule = check(withRule.def);
-    expect(repRule.unchecked.some((line) => line.includes("company details"))).toBe(true);
+    // Tried in one company it holds; in one that isn't registered an invoice could never be finished.
+    expect(repRule.found.map((one) => [one.law, one.at])).toContainEqual([
+      "finish",
+      "kinds.bills.stages.draft",
+    ]);
   });
 
   it.effect("reads company details in SqlSpaceStore for formulas and {company_year}", () =>
@@ -526,6 +529,20 @@ kinds:
       area: "areas:1",
       due: "2027-01-22",
     });
+    // A next one no calendar here reaches is refused in words.
+    for (const every of [3_000_000, 99_999_999, 9_000_000_000]) {
+      const far = did(s, OWNER, {
+        do: "add",
+        kind: "rounds",
+        with: { name: "Far", due: "2027-01-15", every },
+      });
+      expect(decide(c, far, OWNER, [{ do: "move", id: "rounds:3", by: "finish" }])).toEqual({
+        step: 0,
+        no: "The next one would come after the year 9999. Make it come sooner.",
+        rule: "type",
+        field: "every",
+      });
+    }
   });
 
   it.effect("persists anchor_day and repeated across SqlSpaceStore transactions", () =>

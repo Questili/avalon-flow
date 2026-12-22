@@ -10,6 +10,7 @@ import { ownerZone } from "../../work/recordRows.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import { kindWords } from "../service/words.ts";
+import { filesNamed } from "../store/held.ts";
 import { openViewer, type Held } from "../store/viewer.ts";
 import type { Change, Raw, Who } from "../types.ts";
 import type { KinViewer } from "../../work/teamView.ts";
@@ -145,6 +146,7 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
       people: yield* peopleNames(orgId, [...refs.people]),
       wakeups: yield* resolveWakeups(orgId, [...refs.wakeups]),
       keys: yield* resolveKeys(orgId, [...refs.keys]),
+      files: yield* filesNamed(orgId, [...refs.files]),
       home,
     };
     const told = new Map(

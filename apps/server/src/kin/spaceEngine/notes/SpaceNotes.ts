@@ -20,7 +20,6 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { PendingUploadOwner } from "../../../assets/AttachmentUpload.ts";
@@ -47,28 +46,16 @@ import {
   markNoteRemoved,
   type StoredNoteRow,
 } from "./store.ts";
+import { settledAs } from "../settled.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
 
 const PAGE_SIZE = 50;
 const NOTE_PREFIX = "enote_";
-const isChatError = Schema.is(KinChatError);
 const notTheirs = new KinChatError({ reason: "not_found", message: "You can't open this." });
-const unavailable = new KinChatError({
-  reason: "unavailable",
-  message: "This didn't load. Try again.",
-});
 
-const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.tapError((error) =>
-      isChatError(error)
-        ? Effect.void
-        : Effect.logWarning("Space notes read or write failed", { error: String(error) }),
-    ),
-    Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
-  );
+const settled = settledAs("Space notes read or write failed");
 
 const hashParts = (parts: ReadonlyArray<string>) => sha256Hex(parts.join("\n"));
 

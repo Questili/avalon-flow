@@ -36,6 +36,7 @@ import {
   viewAllowed,
 } from "./spec.ts";
 import { buildViewListSql, decodeViewCursor, encodeViewCursor } from "./sqlView.ts";
+import { settledAs } from "../settled.ts";
 
 type Answer<A> = Effect.Effect<A, KinChatError>;
 
@@ -63,26 +64,13 @@ const encodeSpec = Schema.encodeSync(SpecJson);
 const decodeChoice = Schema.decodeUnknownOption(ChoiceJson);
 const encodeChoice = Schema.encodeSync(ChoiceJson);
 
-const isChatError = Schema.is(KinChatError);
 const notTheirs = new KinChatError({ reason: "not_found", message: "You can't open this." });
 const ownersOnly = new KinChatError({
   reason: "not_allowed",
   message: "Only an owner can save or change a view for everyone.",
 });
-const unavailable = new KinChatError({
-  reason: "unavailable",
-  message: "This didn't load. Try again.",
-});
 
-const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.tapError((error) =>
-      isChatError(error)
-        ? Effect.void
-        : Effect.logWarning("Space views read or write failed", { error: String(error) }),
-    ),
-    Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
-  );
+const settled = settledAs("Space views read or write failed");
 
 const canonical = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(canonical);

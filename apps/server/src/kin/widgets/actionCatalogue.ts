@@ -47,6 +47,7 @@ import {
   runActPlan,
   SpaceActInput,
 } from "../spaceEngine/build/actCard.ts";
+import { filesGiven } from "../spaceEngine/build/agentFiles.ts";
 import { commandsOf } from "../spaceEngine/build/records.ts";
 import {
   ASK_ACTIONS,
@@ -744,19 +745,24 @@ const spaceActEntry = define({
     const { orgId } = ctx.lead;
     const owner = yield* ownerLevel(orgId, askerId);
     const store = yield* resolveSpaceStore;
-    const { commands } = yield* commandsOf(
+    const who = yield* store.who(orgId, { id: askerId, owner });
+    const company = yield* store.company(orgId);
+    const given = yield* filesGiven(
+      ctx.lead.orgId,
+      ctx.lead,
       store,
-      orgId,
-      yield* store.who(orgId, { id: askerId, owner }),
-      yield* store.company(orgId),
+      who,
+      company.c,
       input.commands,
     );
+    const { commands } = yield* commandsOf(store, orgId, who, company, given.commands);
     const prepared = yield* prepareActCard({
       orgId,
       askerId,
       owner,
       draw: ctx.turn.drawn,
       commands,
+      files: given.files,
     });
     return {
       plan: prepared.plan,

@@ -10,12 +10,14 @@ import { useGT, useLocale } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
+import { AppText as Text } from "../../../../components/ui/AppText";
 import { Button } from "../../../../components/ui/Button";
 import * as Dialog from "../../../../components/ui/Dialog";
 import { IconButton } from "../../../../components/ui/IconButton";
 import { ListActionRow } from "../../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
+import { ListRow } from "../../../../components/ui/ListRow";
 import { Sheet } from "../../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../../components/ui/SheetScrollView";
 import { KinAvatar } from "../../components/KinAvatar";
@@ -47,6 +49,9 @@ export function EngineGovernPeople(props: {
   readonly zone: string | null;
   readonly online: boolean;
   readonly state: ReturnType<typeof useKinEnginePeople>;
+  /** The Spaces inside this one. Each keeps its own people. */
+  readonly parts: ReadonlyArray<{ readonly space: string; readonly name: string }>;
+  readonly onPart: (part: { readonly space: string; readonly name: string }) => void;
   readonly onProblem: () => void;
 }) {
   const { target, spaceName, online, state } = props;
@@ -108,13 +113,11 @@ export function EngineGovernPeople(props: {
         ))}
       </ListSection>
       {read.roles.length === 0 ? (
-        <ListSection>
-          <ListRowLayout
-            label={gt`Only owners can open this Space`}
-            description={gt`This Space has no roles yet. Ask for one to be added to share it.`}
-            disabled
-          />
-        </ListSection>
+        <Text textRole="footnote" className="px-2 text-foreground-muted">
+          {props.parts.length === 0
+            ? gt`This Space has no roles, so only owners can open it. Ask for one to be added to share it.`
+            : gt`Only owners see its first page. The Spaces inside it each have their own people.`}
+        </Text>
       ) : (
         read.roles.map((role) => {
           const left = governRoleCandidates(read, role);
@@ -176,6 +179,13 @@ export function EngineGovernPeople(props: {
           );
         })
       )}
+      {props.parts.length === 0 ? null : (
+        <ListSection title={gt`Inside it`}>
+          {props.parts.map((part) => (
+            <ListRow key={part.space} label={part.name} onPress={() => props.onPart(part)} />
+          ))}
+        </ListSection>
+      )}
       {picking === null ? null : (
         <Sheet
           title={
@@ -196,7 +206,6 @@ export function EngineGovernPeople(props: {
                 {picking.role.says.length === 0 ? null : (
                   <ListSection title={gt`In ${{ space: spaceName }}, this role:`}>
                     <GovernBullets lines={picking.role.says} />
-                    <View className="pb-2" />
                   </ListSection>
                 )}
                 <KinPeoplePicker
@@ -229,7 +238,6 @@ export function EngineGovernPeople(props: {
                     description={picking.role.name}
                   />
                   <GovernBullets lines={picking.role.says} />
-                  <View className="pb-2" />
                 </ListSection>
                 <View className="gap-3">
                   <Button

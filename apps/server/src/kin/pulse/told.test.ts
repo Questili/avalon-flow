@@ -12,8 +12,8 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import { addTask } from "../spaceEngine/tasks.testkit.ts";
 import { leadWakeup } from "../lead/LeadDelivery.testkit.ts";
+import { addJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
 import { holdLine } from "../triggers/quietHold.ts";
 import { addLead, fixture, orgId, seed } from "../triggers/routines.testkit.ts";
@@ -51,16 +51,15 @@ const fact = (over: Partial<KinPulseFact>): KinPulseFact => ({
 });
 
 it.effect.each([
-  { body: "tasks:1 is waiting.", kept: ["tasks:1"] },
-  { body: "Please SEND THE ERP FOLLOW-UP. tasks:10 is separate.", kept: ["tasks:1"] },
-  { body: "Pay is too short a title, and tasks:10 is another task.", kept: [] },
-  { body: "One decision is ready.", card: "Can we start tasks:1?", kept: ["tasks:1"] },
-  { body: "One decision is ready.", handle: true, kept: ["tasks:1"] },
+  { body: "Please SEND THE ERP FOLLOW-UP. jobs:10 is separate.", kept: ["jobs:1"] },
+  { body: "Pay is too short a title, and jobs:10 is another job.", kept: [] },
+  { body: "One decision is ready.", card: "Can we start jobs:1?", kept: ["jobs:1"] },
+  { body: "One decision is ready.", handle: true, kept: ["jobs:1"] },
   { body: undefined, handle: true, kept: [] },
   // A line left with the agent for this check-in is told once it posts, then closed.
-  { body: "tasks:1 is waiting. Meera moved the kickoff.", left: true, kept: ["tasks:1"] },
+  { body: "jobs:1 is waiting. Meera moved the kickoff.", left: true, kept: ["jobs:1"] },
   { body: undefined, left: true, kept: [] },
-])("records what a check-in tells or handles ($body, handle $handle)", (row) =>
+])("records what a check-in tells or handles ($body, handle $handle, left $left)", (row) =>
   Effect.gen(function* () {
     yield* seed();
     yield* TestClock.setTime(MONDAY);
@@ -69,9 +68,11 @@ it.effect.each([
     const chatId = KinChatId.make("chat-a");
     yield* sql`INSERT INTO kin_trigger_settings VALUES (${orgId}, 'UTC', '08:30', '18:30',
       '03:00', 0, 1, '09:00', '[]')`;
-    const owned = KinPersonId.make("owner-a");
-    for (const title of ["Send the ERP follow-up", "Pay"])
-      yield* addTask(orgId, owned, { title, dueAt: MONDAY - DAY });
+    const [lead] = yield* sql<{ owner: KinPersonId }>`SELECT owner_person_id AS owner
+      FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+    yield* publishJobs(orgId, lead!.owner);
+    for (const what of ["Send the ERP follow-up", "Pay"])
+      yield* addJob(orgId, lead!.owner, { what, holder: lead!.owner, due: "2026-11-15" });
     const queue = (at: number) =>
       queueCheckIn({
         orgId,
@@ -85,8 +86,6 @@ it.effect.each([
         zone: "UTC",
         outside: { lines: [], seen: [] },
       });
-    const [lead] = yield* sql<{ owner: KinPersonId }>`SELECT owner_person_id AS owner
-      FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
     // Meera's word, left with the agent for the owner's check-in; its own fallback time is past.
     if (row.left === true)
       yield* holdLine({
@@ -108,10 +107,7 @@ it.effect.each([
     const [held] = yield* sql<{ holdId: string }>`SELECT hold_id AS "holdId" FROM kin_held_posts
       WHERE org_id = ${orgId}`;
     const leftKey = `left:${held?.holdId}`;
-    assert.include(yield* queue(MONDAY), {
-      _tag: "queued",
-      facts: 2,
-    });
+    assert.include(yield* queue(MONDAY), { _tag: "queued", facts: 2 });
     const [event] = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId" FROM kin_events
       WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY queued_at`;
     const eventId = event!.eventId;
@@ -180,7 +176,7 @@ it.effect.each([
         at: MONDAY + 1_000,
         viewer: { _tag: "owner" },
         by: { _tag: "agent", agentId },
-        factKey: keyOf("tasks:1"),
+        factKey: keyOf("jobs:1"),
         action: "got_it",
         wakeupId,
       });
@@ -226,7 +222,7 @@ it.effect.each([
       orgId,
       next.map((one) => one.eventId),
     );
-    assert.isTrue(offered.has(keyOf("tasks:2")));
+    assert.isTrue(offered.has(keyOf("jobs:2")));
     // Told, it is closed; a check-in that posted nothing leaves it for the next one.
     assert.strictEqual(offered.has(leftKey), row.left === true && row.body === undefined);
     if (row.left === true)
@@ -236,8 +232,8 @@ it.effect.each([
         [{ closed: row.body === undefined ? 0 : 1 }],
       );
     assert.strictEqual(
-      offered.has(keyOf("tasks:1")),
-      row.handle !== true && !row.kept.some((key) => key === "tasks:1"),
+      offered.has(keyOf("jobs:1")),
+      row.handle !== true && !row.kept.some((key) => key === "jobs:1"),
     );
   }).pipe(Effect.provide(fixture())),
 );
@@ -304,12 +300,12 @@ it.effect("an agent's own wake hands back to its owner's check-ins what it never
   }).pipe(Effect.provide(fixture())),
 );
 
-it.effect("a late record a notice only counted is new when first named, not still open", () =>
+it.effect("a late task a notice only counted is new when first named, not still open", () =>
   Effect.gen(function* () {
     yield* seed();
     const sql = yield* SqlClient.SqlClient;
     const input = { orgId, personId: "owner-a", zone: "UTC" };
-    yield* markCounted({ ...input, eventId: "invented-notice", facts: [lateEntry(1)], at: MONDAY });
+    yield* markCounted({ ...input, eventId: "invented-notice", facts: [lateTask(1)], at: MONDAY });
     yield* sql`INSERT INTO kin_events (org_id, event_id, agent_id, tag, priority, json,
         received_at, queued_at, state)
       VALUES (${orgId}, 'invented-pulse', 'lead-a', 'pulse', 'P2', '{}', ${MONDAY + DAY},
@@ -317,11 +313,11 @@ it.effect("a late record a notice only counted is new when first named, not stil
     yield* markTold({
       ...input,
       eventId: "invented-pulse",
-      facts: [lateEntry(3)],
+      facts: [lateTask(3)],
       at: MONDAY + DAY,
     });
     assert.deepStrictEqual(
-      [...(yield* lateReminders(orgId, ["invented-pulse"], [lateEntry(3)], "UTC")).keys()],
+      [...(yield* lateReminders(orgId, ["invented-pulse"], [lateTask(3)], "UTC")).keys()],
       [],
     );
   }).pipe(Effect.provide(fixture())),
@@ -329,6 +325,11 @@ it.effect("a late record a notice only counted is new when first named, not stil
 
 const overdue = (days: number) =>
   fact({ measure: { value: days, unit: "days", threshold: 7, from: { _tag: "default" } } });
+const lateTask = (days: number) =>
+  fact({
+    sense: "task_late",
+    measure: { value: days * 24, unit: "hours", threshold: 0, from: { _tag: "default" } },
+  });
 const lateEntry = (days: number) =>
   fact({
     sense: "entry_late",
@@ -349,8 +350,7 @@ const offCheck = (days: number) =>
   });
 const dueIn = (hours: number) =>
   fact({
-    sense: "entry_late",
-    key: "entry_late:LIC-4:soon=1",
+    sense: "task_due_soon",
     measure: { value: hours, unit: "hours", threshold: 24, from: { _tag: "default" } },
   });
 
@@ -363,13 +363,13 @@ const held = (agentId: string) => ({
 
 describe("what a told fact is compared on", () => {
   it.each([
-    { name: "a late record from day one to two", a: lateEntry(1), b: lateEntry(2), same: true },
-    { name: "a late record reaches day three", a: lateEntry(2), b: lateEntry(3), same: false },
-    { name: "a late record reaches day seven", a: lateEntry(6), b: lateEntry(7), same: false },
-    { name: "a late record a week on", a: lateEntry(13), b: lateEntry(14), same: false },
-    { name: "a late record within its week", a: lateEntry(8), b: lateEntry(13), same: true },
-    { name: "a record coming due, a day on", a: entrySoon(60), b: entrySoon(36), same: true },
-    { name: "a record off its check for days", a: offCheck(1), b: offCheck(9), same: true },
+    { name: "a late list entry from day one to two", a: lateEntry(1), b: lateEntry(2), same: true },
+    { name: "a late list entry reaches day three", a: lateEntry(2), b: lateEntry(3), same: false },
+    { name: "a late list entry reaches day seven", a: lateEntry(6), b: lateEntry(7), same: false },
+    { name: "a late list entry a week on", a: lateEntry(13), b: lateEntry(14), same: false },
+    { name: "a late list entry within its week", a: lateEntry(8), b: lateEntry(13), same: true },
+    { name: "a list entry coming due, a day on", a: entrySoon(60), b: entrySoon(36), same: true },
+    { name: "a list entry off its check for days", a: offCheck(1), b: offCheck(9), same: true },
     { name: "a day older, same chase interval", a: overdue(8), b: overdue(13), same: true },
     { name: "past another chase interval", a: overdue(13), b: overdue(14), same: false },
     { name: "due tomorrow, then due today", a: dueIn(30), b: dueIn(5), same: false },
@@ -386,8 +386,14 @@ describe("what a told fact is compared on", () => {
       }),
       same: true,
     },
+    {
+      name: "a renewal into the days to draft it",
+      a: fact({ sense: "renewal_due", stage: "heads_up" }),
+      b: fact({ sense: "renewal_due", stage: "draft" }),
+      same: false,
+    },
   ])("$name", ({ a, b, same }) => {
-    const at = MONDAY - (a.key.includes(":soon=") && same === false ? DAY : 0);
+    const at = MONDAY - (a.sense === "task_due_soon" && same === false ? DAY : 0);
     assert.strictEqual(factSig(a, at, "UTC") === factSig(b, MONDAY, "UTC"), same);
   });
 
