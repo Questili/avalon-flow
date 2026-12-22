@@ -619,6 +619,16 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         return { op: "round", a: inner, ty: withPlaces(a[0].ty, 0) };
       }
       case "bin": {
+        const share =
+          r.o === "*" ? [r.a, r.b].find((x) => x.op === "bin" && x.o === "/") : undefined;
+        if (share?.op === "bin") {
+          // a / b * c is worked out as a * c / b, so the division is the only step that rounds.
+          const other = share === r.a ? r.b : r.a;
+          if (type(share.a, s).ty.t !== "money" || type(other, s).ty.t !== "money") {
+            const top: Plain = { op: "bin", o: "*", a: share.a, b: other };
+            return type({ op: "bin", o: "/", a: top, b: share.b }, s);
+          }
+        }
         const a = type(r.a, s),
           b = type(r.b, s),
           o = r.o;
