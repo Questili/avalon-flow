@@ -30,6 +30,9 @@ export type Given = {
   readonly fuel: { left: number };
 };
 
+/** The answers so far on one way through. One of one is an answer that had to be so, kept so it isn't worked out again. */
+type Script = Array<{ i: number; readonly n: number; readonly of?: unknown }>;
+
 const IMPOSSIBLE = new Error("no such company");
 export const TOO_MUCH = new Error("too much to go through");
 export const NOTHING: Lin = { c: 0, t: new Map() };
@@ -100,7 +103,7 @@ const lawsOf = (c: C, k: CKind) => {
 
 export class Company {
   readonly given: Given;
-  private script: Array<{ i: number; readonly n: number }>;
+  private script: Script;
   private at = 0;
   private lins: ReadonlyArray<Lin> = [];
   private places = new Map<string, number>();
@@ -122,7 +125,7 @@ export class Company {
   /** Collects every amount that was compared with nothing, for whoever looks for one that fits. */
   seen: Array<{ readonly lin: Lin; readonly p: Company }> | undefined;
 
-  constructor(given: Given, script: Array<{ i: number; n: number }> = []) {
+  constructor(given: Given, script: Script = []) {
     this.given = given;
     this.script = script;
   }
@@ -145,12 +148,25 @@ export class Company {
     this.doubts = from.doubts;
     this.seen = from.seen;
   }
-  copy(script: Array<{ i: number; n: number }> = []) {
+  copy(script: Script = []) {
     const out = new Company(this.given, script);
     out.take(this);
     return out;
   }
-  /** Which of `n` answers this time. Answers that had to be so are kept in the script too, as the only one. */
+  /** Works something out the first time through and remembers it for the times after. */
+  private once<R>(work: () => R): R {
+    const had = this.script[this.at];
+    if (!had) {
+      const script = this.script;
+      const of = work();
+      script.push({ i: 0, n: 1, of });
+      this.at = script.length;
+      return of;
+    }
+    this.at++;
+    return had.of as R;
+  }
+  /** Which of `n` answers this time. */
   fork(n: number): number {
     const had = this.script[this.at++];
     if (had) return had.i;
@@ -163,7 +179,7 @@ export class Company {
   /** Goes through `run` once for every way its questions can be answered. */
   every<R>(run: (p: Company) => R): Array<{ readonly p: Company; readonly r: R }> {
     const out: Array<{ p: Company; r: R }> = [];
-    const script: Array<{ i: number; n: number }> = [];
+    const script: Script = [];
     do {
       if (--this.given.fuel.left < 0) throw TOO_MUCH;
       const p = this.copy(script);
@@ -484,17 +500,21 @@ export class Company {
         return this.truth(`${this.rep(a.sym)} has ${this.rep(b.sym)}`);
       }
       case "days": {
-        const [a, b] = [this.ev(n.a, o, v, env), this.ev(n.b, o, v, env)];
+        const a = this.ev(n.a, o, v, env);
+        const b = a === null ? null : this.ev(n.b, o, v, env);
         return isNum(a) && isNum(b) ? { lin: plus(b.lin, a.lin, -1) } : null;
       }
-      case "cmp":
-        return this.compared(n, this.ev(n.a, o, v, env), this.ev(n.b, o, v, env));
+      case "cmp": {
+        const a = this.ev(n.a, o, v, env);
+        return a === null ? null : this.compared(n, a, this.ev(n.b, o, v, env));
+      }
       case "round": {
         const a = this.ev(n.a, o, v, env);
         return isNum(a) ? this.rounded(a.lin) : a === null ? null : this.unknown(n, o, v, env);
       }
       case "bin": {
-        const [a, b] = [this.ev(n.a, o, v, env), this.ev(n.b, o, v, env)];
+        const a = this.ev(n.a, o, v, env);
+        const b = a === null ? null : this.ev(n.b, o, v, env);
         if (a === null || b === null) return null;
         const is = isNum(a) && isNum(b) ? this.worked(n, a, b) : undefined;
         return is === undefined ? this.unknown(n, o, v, env) : is;
@@ -515,6 +535,7 @@ export class Company {
       return n.o === "!=" || (n.o !== "=" && n.o.startsWith(least ? ">" : "<"));
     }
     if (isSym(a) && isSym(b)) return this.isSame(a, b) === (n.o === "=");
+    if (typeof a === "boolean" && typeof b === "boolean") return (a === b) === (n.o === "=");
     return this.truth(`${nameOf(n)} ${JSON.stringify([a, b])}`);
   }
   /** Whether it never has more than this many decimals. */
@@ -651,6 +672,18 @@ export class Company {
       all = plus(all, is);
     }
     if (!isFar) return answer({ lin: now });
+    const { isUp, isDown, isNone } = this.once(() => this.others(n, id, w, j));
+    if (isNone) return answer({ lin: all });
+    if (isUp && isDown) return answer({ lin: now });
+    const nature = this.nature(n, id);
+    if (nature.blank && this.truth(`${key}?`)) return answer(null);
+    const after = this.amount(key, places(n.ty), !nature.below);
+    if (isUp) this.learn(plus(after, now, -1));
+    if (isDown) this.learn(plus(now, after, -1));
+    return answer({ lin: after });
+  }
+  /** Which way the `j`th write can move what the records nobody spoke of bring to a sum. */
+  private others(n: Agg, id: string, w: Write, j: number) {
     let [isUp, isDown, isNone] = [true, true, true];
     for (const { p, r } of this.every((x) => {
       const q = x.one(n, id);
@@ -664,19 +697,13 @@ export class Company {
         none: !is.t.size && !is.c,
       };
     })) {
-      if ((r.up && r.down && r.none) || p.isRuledOut()) continue;
+      const isTold = (r.up || !isUp) && (r.down || !isDown) && (r.none || !isNone);
+      if (isTold || p.isRuledOut([], r.up && r.down)) continue;
       isUp &&= r.up;
       isDown &&= r.down;
       isNone &&= r.none;
     }
-    if (isNone) return answer({ lin: all });
-    if (isUp && isDown) return answer({ lin: now });
-    const nature = this.nature(n, id);
-    if (nature.blank && this.truth(`${key}?`)) return answer(null);
-    const after = this.amount(key, places(n.ty), !nature.below);
-    if (isUp) this.learn(plus(after, now, -1));
-    if (isDown) this.learn(plus(now, after, -1));
-    return answer({ lin: after });
+    return { isUp, isDown, isNone };
   }
   /** What it comes to before anything is written. */
   private start(n: Agg, id: string): Val {
@@ -684,13 +711,18 @@ export class Company {
     const had = this.sums.get(key);
     if (had !== undefined) return had;
     // Asked inside itself, it settles for what the finished step alone says.
-    isInside++;
     const isNone =
       this.given.settled.has(n.kind) &&
-      this.every((x) => x.brings(n, x.one(n, id), id, 0)).every(
-        ({ p, r }) => (r && !r.t.size && !r.c) || (isInside === 1 && p.isRuledOut()),
-      );
-    isInside--;
+      this.once(() => {
+        isInside++;
+        try {
+          return this.every((x) => x.brings(n, x.one(n, id), id, 0)).every(
+            ({ p, r }) => (r && !r.t.size && !r.c) || (isInside === 1 && p.isRuledOut()),
+          );
+        } finally {
+          isInside--;
+        }
+      });
     const nature = this.nature(n, id);
     const val: Val = isNone
       ? count(0)
@@ -806,15 +838,15 @@ export class Company {
         });
     return out;
   }
-  /** True when no company can be like this. Not finding out in time says that one may be. */
-  isRuledOut(also: ReadonlyArray<Law> = []): boolean {
+  /** True when no company can be like this. Not finding out in time says that one may be. `isBrief` asks less. */
+  isRuledOut(also: ReadonlyArray<Law> = [], isBrief = false): boolean {
     const most = Math.min(MOST_DOUBTS, this.given.fuel.left);
     const fuel = { left: most };
     const p = new Company({ ...this.given, fuel });
     p.take(this);
     p.seen = undefined;
     try {
-      return p.isContradiction(also);
+      return p.isContradiction(also, isBrief);
     } catch (e) {
       if (e !== TOO_MUCH) throw e;
       return false;
@@ -822,7 +854,7 @@ export class Company {
       this.given.fuel.left -= most - Math.max(0, fuel.left);
     }
   }
-  private isContradiction(also: ReadonlyArray<Law>): boolean {
+  private isContradiction(also: ReadonlyArray<Law>, isBrief: boolean): boolean {
     for (;;) {
       let best: { key: string; ways: Company[] } | undefined;
       let isFurther = false;
@@ -837,10 +869,10 @@ export class Company {
         } else if (!best || ways.length < best.ways.length) best = { key: law.key, ways };
       }
       if (isFurther) continue;
-      if (!best) return false;
+      if (!best || isBrief) return false;
       return best.ways.every((p) => {
         p.asked.add(best.key);
-        return p.isContradiction(also);
+        return p.isContradiction(also, isBrief);
       });
     }
   }

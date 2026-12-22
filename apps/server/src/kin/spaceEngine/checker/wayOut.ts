@@ -140,7 +140,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
           rank: rank + (no?.met ?? 0),
           ...(no ? { foot: footOf(c, no.node, no.kind).all } : {}),
         };
-        const fine = ways.filter(({ p: q, r }) => r === true && !q.isRuledOut());
+        const fine = ways.filter(({ p: q, r }) => r === true && !q.isRuledOut([], true));
         if (!fine.length) return reason;
         const other = Company.common(bad.map((way) => way.p));
         const { writes } = p;
@@ -502,18 +502,25 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
     const additions = (kind: CKind, foot: ReadonlySet<string>, of: string): Act[][] => {
       const fills: Record<string, Fill> = {};
       const splits: Array<readonly [string, string[]]> = [];
-      for (const f of Object.values(kind.fields).filter(isOpen)) {
+      const open = Object.values(kind.fields).filter(isOpen);
+      const isRead = (f: Field) => foot.has(`${kind.name}.${f.name}`);
+      const isAmount = (f: Field) => f.ty.t === "num" || f.ty.t === "money";
+      const amounts = open.filter((f) => isAmount(f) && isRead(f));
+      const hole = amounts.findLast((f) => f.d.need) ?? amounts.at(-1);
+      for (const f of open) {
         const ways = answers(f, kind);
-        const isRead = foot.has(`${kind.name}.${f.name}`);
         const isLinked = f.ty.t === "link" && ways[0]?.startsWith("@");
-        if (isRead && f.ty.t === "choice") splits.push([f.name, f.ty.of.map((v) => `'${v}`)]);
-        if (f.start !== undefined && !isRead) continue;
-        if (!f.d.need && !isRead) continue;
+        if (isRead(f) && f.ty.t === "choice") splits.push([f.name, f.ty.of.map((v) => `'${v}`)]);
+        if (isAmount(f)) {
+          if (f === hole) fills[f.name] = "solve";
+          else if (f.d.need && f.start === undefined) fills[f.name] = "#1";
+          continue;
+        }
+        if (f.start !== undefined && !isRead(f)) continue;
+        if (!f.d.need && !isRead(f)) continue;
         if (f.d.need && !ways.length) return [];
         if (f.ty.t === "link" && !isLinked && !f.d.need) continue;
-        const isAmount = f.ty.t === "num" || f.ty.t === "money";
-        if (f.start !== undefined && !isAmount) continue;
-        fills[f.name] = isAmount && !isRead ? "#1" : ways[0]!;
+        if (f.start === undefined) fills[f.name] = ways[0]!;
       }
       const act: Act = { do: "add", of, kind: kind.name, fills };
       const kinds = splits.reduce<Act[]>(
