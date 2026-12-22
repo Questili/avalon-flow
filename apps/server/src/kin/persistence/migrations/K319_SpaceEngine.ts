@@ -10,7 +10,7 @@ export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   // `definition` goes up at each publish and pause; it is what a check card was made against.
   yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_companies (
-    org_id TEXT PRIMARY KEY,
+    org_id TEXT NOT NULL PRIMARY KEY,
     definition INTEGER NOT NULL DEFAULT 0
   ) STRICT, WITHOUT ROWID`;
   yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_versions (
@@ -49,14 +49,17 @@ export default Effect.gen(function* () {
     UNIQUE (org_id, kind)
   ) STRICT`;
   yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_fields (
-    kind INTEGER NOT NULL REFERENCES kin_engine_kinds(kind),
+    org_id TEXT NOT NULL,
+    kind INTEGER NOT NULL,
     field INTEGER NOT NULL,
     name TEXT NOT NULL,
     holds TEXT NOT NULL,
-    to_kind INTEGER REFERENCES kin_engine_kinds(kind),
+    to_kind INTEGER,
     places INTEGER NOT NULL DEFAULT 0,
     retired_at INTEGER,
-    PRIMARY KEY (kind, field)
+    PRIMARY KEY (kind, field),
+    FOREIGN KEY (org_id, kind) REFERENCES kin_engine_kinds(org_id, kind),
+    FOREIGN KEY (org_id, to_kind) REFERENCES kin_engine_kinds(org_id, kind)
   ) STRICT, WITHOUT ROWID`;
   yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS kin_engine_fields_live
     ON kin_engine_fields (kind, name) WHERE retired_at IS NULL`;
@@ -146,10 +149,12 @@ export default Effect.gen(function* () {
   // One row for each text field, so a field the reader can't see is never matched.
   yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_words_of (
     word_id INTEGER PRIMARY KEY,
+    org_id TEXT NOT NULL,
     rid INTEGER NOT NULL,
     kind INTEGER NOT NULL,
     field INTEGER NOT NULL,
     UNIQUE (rid, field),
+    FOREIGN KEY (org_id, rid) REFERENCES kin_engine_ids(org_id, rid),
     FOREIGN KEY (rid, kind) REFERENCES kin_engine_ids(rid, kind)
   ) STRICT`;
   yield* sql`CREATE VIRTUAL TABLE IF NOT EXISTS kin_engine_words USING fts5(
@@ -165,4 +170,10 @@ export default Effect.gen(function* () {
     at INTEGER NOT NULL,
     PRIMARY KEY (org_id, person, space, role)
   ) STRICT, WITHOUT ROWID`;
+  // Whoever leaves loses every role, and coming back doesn't bring one back.
+  yield* sql`CREATE TRIGGER IF NOT EXISTS kin_engine_roles_left
+    AFTER UPDATE OF removed_at ON kin_people
+    WHEN OLD.removed_at IS NULL AND NEW.removed_at IS NOT NULL
+    BEGIN DELETE FROM kin_engine_roles
+      WHERE org_id = NEW.org_id AND person = NEW.person_id; END`;
 });

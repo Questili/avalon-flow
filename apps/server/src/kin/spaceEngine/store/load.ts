@@ -65,7 +65,11 @@ export class Loader {
   #table(kind: string): KindTable {
     return this.catalog.get(kind)!;
   }
-  *#fetch(kind: string, where: string, values: ReadonlyArray<unknown>): Reads<ReadonlyArray<string>> {
+  *#fetch(
+    kind: string,
+    where: string,
+    values: ReadonlyArray<unknown>,
+  ): Reads<ReadonlyArray<string>> {
     const table = this.#table(kind);
     const rows = yield* this.sql.unsafe<Record<string, unknown>>(
       `SELECT t.rid, t.rev, t.stage, t.cur, t.added_by, t.added_at, t.changed_at, t.stage_since, t.gone_at, (SELECT id FROM kin_engine_ids WHERE rid = t.rid) AS id${columnsOf(
@@ -221,7 +225,10 @@ export class Loader {
   }
   /** What deciding whether the asker may open these records reads. */
   *#sight(ids: Iterable<string>): Reads<void> {
-    for (const [kind, some] of Map.groupBy(ids, (id) => this.#fresh.get(id)?.kind ?? kindOfId(id))) {
+    for (const [kind, some] of Map.groupBy(
+      ids,
+      (id) => this.#fresh.get(id)?.kind ?? kindOfId(id),
+    )) {
       let now: Ids = new Set(some);
       let at = this.c.kinds[kind];
       while (at) {
@@ -329,10 +336,13 @@ export class Loader {
     for (const id of touched) {
       const kind = this.#fresh.get(id)?.kind ?? kindOfId(id);
       for (const field of Object.values(c.kinds[kind]!.fields))
-        if (field.ty.t === "link" || field.ty.t === "links") for (const to of this.#links(id, field.name)) linked.add(to);
+        if (field.ty.t === "link" || field.ty.t === "links")
+          for (const to of this.#links(id, field.name)) linked.add(to);
     }
     yield* this.ensure(linked);
-    yield* this.#sight([...touched, ...linked].filter((id) => this.recs.has(id) || this.#fresh.has(id)));
+    yield* this.#sight(
+      [...touched, ...linked].filter((id) => this.recs.has(id) || this.#fresh.has(id)),
+    );
 
     const judged = new Map<string, Set<string>>();
     const { all, when } = checksOf(c);
@@ -380,4 +390,8 @@ export class Loader {
     if (!this.who.owner) yield* this.#sight([...this.recs.keys()]);
   }
 }
-type Reads<A> = Generator<Effect.Effect<ReadonlyArray<Record<string, unknown>>, SqlError>, A, never>;
+type Reads<A> = Generator<
+  Effect.Effect<ReadonlyArray<Record<string, unknown>>, SqlError>,
+  A,
+  never
+>;

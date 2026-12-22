@@ -168,7 +168,13 @@ const sameCompanyTriggers = (kind: number, field: number) => {
 /** A posted record can be reversed once and never otherwise changed, whatever code asks. */
 const postedTriggers = (kind: number, columns: ReadonlyArray<Column>) => {
   const table = tableOf(kind);
-  const kept = ["stage", "cur", "added_by", "added_at", ...columns.map((one) => columnOf(one.field))]
+  const kept = [
+    "stage",
+    "cur",
+    "added_by",
+    "added_at",
+    ...columns.map((one) => columnOf(one.field)),
+  ]
     .map((column) => `NEW.${column} IS OLD.${column}`)
     .join(" AND ");
   return [
@@ -244,8 +250,8 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: strin
       const column: Column = { ...one, field: next };
       ever.push(column);
       yield* sql.unsafe(addColumn(kind, column));
-      yield* sql`INSERT INTO kin_engine_fields (kind, field, name, holds, to_kind, places)
-        VALUES (${kind}, ${next}, ${one.name}, ${one.holds}, ${one.toKind}, ${one.places})`;
+      yield* sql`INSERT INTO kin_engine_fields (org_id, kind, field, name, holds, to_kind, places)
+        VALUES (${org}, ${kind}, ${next}, ${one.name}, ${one.holds}, ${one.toKind}, ${one.places})`;
       if (one.holds === "link" && one.toKind === null)
         for (const trigger of sameCompanyTriggers(kind, next)) yield* sql.unsafe(trigger);
       if (one.holds === "link")
@@ -255,8 +261,7 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: strin
     }
     if (k.stages.length > 0)
       yield* sql.unsafe(`UPDATE ${tableOf(kind)} SET stage = ? WHERE stage IS NULL`, [k.stages[0]]);
-    if (k.d.posted)
-      for (const trigger of postedTriggers(kind, ever)) yield* sql.unsafe(trigger);
+    if (k.d.posted) for (const trigger of postedTriggers(kind, ever)) yield* sql.unsafe(trigger);
   }
 
   const catalog = yield* readCatalog(org);
