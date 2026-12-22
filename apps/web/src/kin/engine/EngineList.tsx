@@ -42,7 +42,8 @@ import { useKinEngineViews } from "./kinEngineViewsHooks";
 import { EngineListMenu } from "./EngineTransferMenu";
 import type { EngineActs } from "./useEngineActs";
 
-const GLANCE = 8;
+/** This many rows are read at a glance, on a page and on a record's page. */
+const GLANCE = { page: 5, record: 8 };
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The lists this one shares its place with. */
@@ -252,8 +253,7 @@ export function EngineList(props: {
       : baseDrawn;
 
   const count = block.count;
-  // A few records on a record's page, or a single one anywhere, are read at a glance: narrowing
-  // them is only noise unless active.
+  // Narrowing a few rows is only noise unless active.
   const narrows =
     state.still !== true &&
     (searching ||
@@ -261,7 +261,7 @@ export function EngineList(props: {
       views.saved.length > 0 ||
       ask.sort !== undefined ||
       ask.group !== undefined ||
-      block.count > (props.about === undefined ? 1 : GLANCE));
+      block.count > (props.about === undefined ? GLANCE.page : GLANCE.record));
   const total =
     shape === "table" || look.total === null || props.said.has(look.total) ? null : look.total;
   const empty = look.rows.length === 0 && !narrowed && failed === null;

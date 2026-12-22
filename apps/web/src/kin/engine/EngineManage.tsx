@@ -139,7 +139,7 @@ export function EngineManageMenu(props: EngineManagePartProps) {
       />
       {owner ? (
         <Sheet open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
-          <SheetPopup side="right" finalFocus={trigger}>
+          <SheetPopup side="right" finalFocus={trigger} className="max-w-lg">
             <SheetHeader>
               <SheetTitle className="me-8 wrap-anywhere">{gt`Manage ${managed.name}`}</SheetTitle>
               <SheetDescription>{gt`Only owners see this.`}</SheetDescription>

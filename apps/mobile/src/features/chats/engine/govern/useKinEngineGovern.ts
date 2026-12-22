@@ -16,13 +16,14 @@ import {
   kinEngineShownAtom,
   sayKinEngineDone,
 } from "../useKinEngine";
-import { governMenuEntries, type GovernPart } from "./governState";
+import { governMenuEntries, type GovernMenuEntry } from "./governState";
 
 export const {
   useKinEnginePeople,
   useKinEngineVersions,
   useKinEngineNotes,
   useKinEngineArchive,
+  useKinEngineFeeds,
   useKinEnginePlace,
   useKinEngineAutomations,
 } = makeKinEngineGovernHooks(kinHookApp, { engineDefinitions });
@@ -40,8 +41,14 @@ export const useEngineDraftWaits = (target: KinWorkTarget, space: string): boole
 /** Opens a Space's draft on the phone, where it is checked and put live. */
 export function useOpenEngineDraft(target: KinWorkTarget) {
   const navigation = useNavigation();
-  return (space: string, draftId = space, mode: "push" | "replace" = "push") => {
-    const params = { ...target, space, draft: draftId };
+  /** `made` is the revision Settings just made, which then checks itself. */
+  return (space: string, draftId = space, mode: "push" | "replace" = "push", made?: number) => {
+    const params = {
+      ...target,
+      space,
+      draft: draftId,
+      ...(made === undefined ? {} : { made }),
+    };
     navigation.dispatch(
       mode === "replace"
         ? StackActions.replace("KinEngine", params)
@@ -107,7 +114,7 @@ function useEnginePlaceItems(
 /** Owner-only Space management items for a live Space's overflow menu; empty for everyone else. */
 export function useEngineManageMenuItems(
   target: KinWorkTarget,
-  space: Pick<KinEngineCard, "space" | "name" | "paused"> | null,
+  space: Pick<KinEngineCard, "space" | "name"> | null,
 ): ReadonlyArray<AppBarMenuItem> {
   const navigation = useNavigation();
   const gt = useGT();
@@ -115,30 +122,27 @@ export function useEngineManageMenuItems(
   const entries = governMenuEntries(owner, space);
   const places = useEnginePlaceItems(target, space?.space);
   if (entries.length === 0 || space === null) return [];
-  const open = (part: GovernPart) =>
+  const open = ({ part, kind }: GovernMenuEntry) =>
     navigation.dispatch(
       StackActions.push("KinEngineManage", {
         ...target,
         space: space.space,
         name: space.name,
-        paused: space.paused,
-        part,
+        ...(part === null ? {} : { part }),
+        ...(kind === "icon" ? { pickIcon: true } : {}),
       }),
     );
   const titles = {
     people: gt`Who can open it`,
-    automations: gt`What it does by itself`,
-    versions: gt`Versions`,
     icon: gt`Change the icon`,
-    pause: gt`Pause or archive`,
-    resume: gt`Turn on or archive`,
+    manage: gt`Manage this Space`,
   };
   return [
     ...entries.map((entry) => ({
       id: entry.id,
       title: titles[entry.kind],
       icon: entry.icon,
-      onPress: () => open(entry.part),
+      onPress: () => open(entry),
     })),
     ...places,
   ];

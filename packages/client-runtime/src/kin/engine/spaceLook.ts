@@ -351,15 +351,13 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
   )?.text;
   const late = isLate ? (word ?? m(COPY.late)) : null;
   const title = rowTitle(plan, row, cells);
-  // A row with nothing in the list's own amount still says the amount it does have.
+  // A row whose own amount is blank, or works out to nothing, says another it does have.
+  const says = (one: KinCellLook) => !saysNothing(one, row.cells[one.name]);
+  const own = cells.find((one) => one.name === plan.trailing?.name && one.text !== null);
   const trailing =
-    cells.find((one) => one.name === plan.trailing?.name && one.text !== null) ??
-    cells.findLast(
-      (one) =>
-        one.text !== null &&
-        !saysNothing(one, row.cells[one.name]) &&
-        plan.columns.some((column) => column.name === one.name && column.type._tag === "money"),
-    );
+    own !== undefined && says(own)
+      ? own
+      : (cells.findLast((one) => one.column.type._tag === "money" && says(one)) ?? own);
   const led = lead._tag === "none" ? undefined : plan.leadColumn?.name;
   const level = lead._tag === "level" ? block.facts?.level?.left : undefined;
   const rank = (one: KinCellLook) => (one.name === level ? -1 : SECOND[one.role]!);
@@ -368,6 +366,11 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     late && !dueShown && due !== undefined && row.cells[due] != null
       ? [kinCellLook(dayColumn(due), row.cells[due], context, "late")]
       : [];
+  // "Dec 20" is read as the day it is due; a day worked out from other records says which it is.
+  const isLooseDay = (one: KinCellLook) =>
+    one.column.type._tag === "date" &&
+    one.column.worked &&
+    ![due, block.on, plan.leadColumn?.name].includes(one.name);
   const isLateWord = (one: KinCellLook) => late && isYesNo(one) && one.label === m(COPY.late);
   // An open circle already says it hasn't moved from its first step.
   const isUnmoved = (one: KinCellLook) =>
@@ -396,7 +399,9 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
           ? lead.text
           : isYesNo(one)
             ? one.label
-            : labelled(one),
+            : isLooseDay(one)
+              ? `${one.label} ${one.text}`
+              : labelled(one),
     }));
   const spoken = [
     leadSpoken(lead, context),
