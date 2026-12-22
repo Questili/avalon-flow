@@ -2879,7 +2879,10 @@ it.effect("a reply and its answered mark commit together: a crash between them c
 );
 
 it.effect.each([
-  { reply: "Here is the invoice. I've put up a card to send it.", after: ["avalon-no-card"] },
+  {
+    reply: "Here is the invoice. I've put up a card to send it.",
+    after: [STORED_ID.noCard.slice(0, -1)],
+  },
   { reply: "The invoice total is 59,000.", after: [] },
 ])(
   "a turn that fails after its reply adds a line only for a card it named ($after)",

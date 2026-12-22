@@ -14,8 +14,7 @@ import { ServerConfig } from "../config.ts";
  */
 
 /** `/kin/…` and `/api/kin/…` as the address that answers now. */
-export const currentAddress = (url: string) =>
-  url.replace(/^(\/api)?\/kin(?=[/?#]|$)/, "$1/avalon");
+const currentAddress = (url: string) => url.replace(/^(\/api)?\/kin(?=[/?#]|$)/, "$1/avalon");
 
 export const oldAddresses = <E, R>(
   answer: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,

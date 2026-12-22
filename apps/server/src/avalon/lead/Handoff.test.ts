@@ -4239,7 +4239,7 @@ it.effect(
         const lines = sql<{ body: string }>`SELECT body FROM avalon_held_posts
           WHERE org_id = ${orgId} AND kind GLOB ${`${STORED_ID.relay}*:checkin-*`}`;
         yield* sql`CREATE TRIGGER held_line_fails BEFORE INSERT ON avalon_held_posts
-          WHEN NEW.kind GLOB ${`${STORED_ID.relay}*:checkin-*`}
+          WHEN NEW.kind GLOB ${sql.literal(`'${STORED_ID.relay}*:checkin-*'`)}
           BEGIN SELECT RAISE(ABORT, 'held posts unavailable'); END`;
         const failed = yield* Effect.exit(send());
         assert.isTrue(Exit.isFailure(failed), "the tap must not report a line it didn't leave");

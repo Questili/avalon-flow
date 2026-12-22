@@ -1,11 +1,11 @@
 {
-  "mcpToolListJsonBytes": 73213,
-  "avalonToolListJsonBytes": 3572,
+  "mcpToolListJsonBytes": 73231,
+  "avalonToolListJsonBytes": 3590,
   "avalonInstructionsBytes": {
     "owner": 11950,
     "confined": 11939
   },
-  "avalonSharedInstructionsHash": "f24f70348292c6805f9eacb51c4e40b54afdc6d08e60608b82639560b574a308",
+  "avalonSharedInstructionsHash": "c670352dd7cdc2e4c52c98a6c58a20ebfb689e322dbcc9273cc46b895bbef62c",
   "avalonLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "avalonLeadToolBytes": {
     "agent_update": {

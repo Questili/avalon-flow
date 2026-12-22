@@ -898,7 +898,7 @@ describe("AvalonBudget", () => {
       });
       // The process dies as the owner's notice is written, after the hold and the asker's line.
       yield* sql`CREATE TRIGGER crash BEFORE INSERT ON avalon_messages
-        WHEN NEW.message_id LIKE ${`${STORED_ID.budgetNotice}%`} BEGIN SELECT RAISE(ABORT, 'crash'); END`;
+        WHEN NEW.message_id LIKE ${sql.literal(`'${STORED_ID.budgetNotice}%'`)} BEGIN SELECT RAISE(ABORT, 'crash'); END`;
       yield* defer.pipe(Effect.flip);
       assert.deepStrictEqual(
         yield* sql`SELECT state, budget_deferred FROM avalon_events WHERE event_id = 'asked'`,
