@@ -16,6 +16,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
@@ -78,6 +79,7 @@ const idOf = (result: KinEngineActResult, name: string) => {
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const at = `${TODAY}T00:00:00.000Z`;
+  yield* TestClock.setTime(1_797_919_200_000);
   yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Ambermill', ${at})`;
   yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
     VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
@@ -132,6 +134,7 @@ describe("SpaceEngine", () => {
         noneHidden(yield* page("dev", space, record), [client, other]);
       const task = yield* page("dev", "tasks", api);
       assert.strictEqual(task.about?.can[0]?.id, "finish");
+      assert.include(task.about?.row, { done: false, late: true });
       const record = task.blocks.find((block) => block._tag === "record");
       assert.deepEqual(record?._tag === "record" && record.row.cells.client, {
         _tag: "links",
@@ -146,16 +149,26 @@ describe("SpaceEngine", () => {
       });
       yield* Schema.encodeEffect(KinEngineListBlock)(picked);
       assert.strictEqual(picked.count, 0);
-      const sorted = yield* Effect.flip(
-        engine.list(as("dev"), {
-          orgId,
-          space: "projects",
-          screen: "home",
-          block: "home.all",
-          sort: { name: "value", down: true },
-        }),
-      );
-      assert.strictEqual(sorted.message, "You can't open this.");
+      const projects = { orgId, space: "projects", screen: "home", block: "home.all" };
+      for (const probe of [
+        { sort: { name: "value", down: true } },
+        { sort: { name: "client", down: true } },
+        { filters: [{ name: "client", is: [client] }] },
+      ])
+        assert.strictEqual(
+          (yield* Effect.flip(engine.list(as("dev"), { ...projects, ...probe }))).message,
+          "You can't open this.",
+        );
+      const grouped = yield* engine.list(as("dev"), { ...projects, group: "client" });
+      assert.deepEqual(grouped.groups, [{ value: "private", label: "Private", count: 1 }]);
+      noneHidden(grouped, [client, other]);
+
+      // His other role alone isn't shown `finished`, but may read the stage it rests on.
+      const store = yield* SpaceRecords;
+      yield* store.setRoles(orgId, { space: "tasks", person: "dev", roles: ["task_worker"], by: "rhea" });
+      const plain = yield* page("dev", "tasks", api);
+      assert.include(plain.about?.row, { done: false, late: true });
+      assert.notInclude(JSON.stringify(plain), "finished");
 
       noneHidden(yield* page("nita", "tasks"), [client, app, api, other]);
       noneHidden(yield* engine.spaces(as("nita"), orgId), [client, app, api, other]);
