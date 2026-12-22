@@ -18,7 +18,6 @@ import { selectKinInboxView } from "./kinInboxModel.ts";
 import {
   KIN_PINS_COPY,
   kinChatMayWritePins,
-  kinGoalPinnable,
   kinNextDayStart,
   kinPinFailureText,
   kinPinnableChats,
@@ -37,40 +36,15 @@ const meta = {
 };
 const task = {
   ...meta,
-  _tag: "task",
-  key: "W-142",
+  _tag: "record",
+  key: "tasks:142",
+  space: "tasks",
   title: "Check the cold room",
   state: "open",
   dueAt: "2026-11-27T15:00:00.000Z",
   dueAllDay: true,
   late: false,
 } satisfies KinChatPin;
-const project = {
-  ...meta,
-  _tag: "project",
-  key: "P-73",
-  name: "Tidewater Freight",
-  state: "doing",
-  targetAt: "2026-12-27T15:00:00.000Z",
-  targetAllDay: true,
-  done: 7,
-  total: 12,
-  late: 2,
-} satisfies KinChatPin;
-const goal = {
-  ...meta,
-  _tag: "goal",
-  key: "G-22",
-  title: "Juniper Cold Chain hires",
-  state: "open",
-  measure: "manual",
-  unit: "hires",
-  current: 62,
-  target: 100,
-  dueOn: null,
-  behind: true,
-} satisfies KinChatPin;
-
 describe("pinned cards", () => {
   it.each([
     ["all-day", true, "Due today"],
@@ -79,16 +53,14 @@ describe("pinned cards", () => {
     expect(kinPinView({ ...task, dueAllDay }, now, names).line).toBe(line);
   });
 
-  const { unit: _unit, ...unitlessGoal } = goal;
   it.each([
-    ["task date", task, "Check the cold room", "Due today", "normal", "task"],
+    ["task date", task, "Check the cold room", "Due today", "normal"],
     [
       "later task",
       { ...task, dueAt: "2026-12-09T15:00:00.000Z" },
       "Check the cold room",
       "Due in 12 days",
       "normal",
-      "task",
     ],
     [
       "late task",
@@ -96,23 +68,14 @@ describe("pinned cards", () => {
       "Check the cold room",
       "3 days late",
       "late",
-      "task",
     ],
-    [
-      "task without date",
-      { ...task, dueAt: null },
-      "Check the cold room",
-      "Not started",
-      "normal",
-      "task",
-    ],
+    ["task without date", { ...task, dueAt: null }, "Check the cold room", "Not started", "normal"],
     [
       "waiting",
       { ...task, state: "waiting", dueAt: null },
       "Check the cold room",
       "Waiting",
       "normal",
-      "task",
     ],
     [
       "doing",
@@ -120,51 +83,17 @@ describe("pinned cards", () => {
       "Check the cold room",
       "In progress",
       "normal",
-      "task",
     ],
-    [
-      "steps",
-      { ...task, steps: { done: 2, total: 5 }, dueAt: "2026-12-04T15:00:00.000Z" },
-      "Check the cold room",
-      "2 of 5 steps · due Fri",
-      "normal",
-      "task",
-    ],
-    ["done", { ...task, state: "done" }, "Check the cold room", "Done", "muted", "task"],
-    ["dropped", { ...task, state: "dropped" }, "Check the cold room", "Dropped", "muted", "task"],
-    [
-      "project",
-      project,
-      "Tidewater Freight",
-      "7 of 12 done · 2 late · ends in 30 days",
-      "late",
-      "project",
-    ],
-    [
-      "project without date",
-      { ...project, targetAt: null, late: 0 },
-      "Tidewater Freight",
-      "7 of 12 done",
-      "normal",
-      "project",
-    ],
-    ["goal", goal, "Juniper Cold Chain hires", "62 of 100 hires · behind", "late", "goal"],
-    [
-      "goal without unit",
-      { ...unitlessGoal, behind: false },
-      "Juniper Cold Chain hires",
-      "62 of 100",
-      "normal",
-      "goal",
-    ],
-    ["gone", { ...meta, _tag: "gone" }, "No longer in Avalon Flow", null, "muted", null],
-    ["hidden", { _tag: "hidden", pinId: meta.pinId }, "A pin you can't open", null, "muted", null],
-  ] as const)("presents %s", (_name, pin, title, line, tone, kind) => {
+    ["done", { ...task, state: "done" }, "Check the cold room", "Done", "muted"],
+    ["dropped", { ...task, state: "dropped" }, "Check the cold room", "Dropped", "muted"],
+    ["gone", { ...meta, _tag: "gone" }, "No longer in Avalon Flow", null, "muted"],
+    ["hidden", { _tag: "hidden", pinId: meta.pinId }, "A pin you can't open", null, "muted"],
+  ] as const)("presents %s", (_name, pin, title, line, tone) => {
     expect(kinPinView(pin, now, names)).toEqual({
       title,
       line,
       tone,
-      opens: kind === null || !("key" in pin) ? null : { kind, key: pin.key },
+      opens: "key" in pin ? { key: pin.key, space: pin.space } : null,
     });
   });
 
@@ -211,37 +140,6 @@ describe("pinned cards", () => {
     expect(onlyHidden.hasActions).toBe(false);
   });
 
-  it("turns a goal pin into a plain glance when the reader has no Money place", () => {
-    const goalView = kinPinView(goal, now, names);
-    const taskView = kinPinView(task, now, names);
-
-    const guestNoMoney = kinPinStrip([goal], [goalView], {
-      canUnpin: true,
-      writable: false,
-      hasMoney: false,
-    });
-    expect(guestNoMoney.first?.view.opens).toBeNull();
-    expect(guestNoMoney.hasActions).toBe(false);
-
-    const teammateNoMoney = kinPinStrip([goal, task], [goalView, taskView], {
-      canUnpin: true,
-      writable: true,
-      hasMoney: false,
-    });
-    expect(teammateNoMoney.items[0]?.view.opens).toBeNull();
-    expect(teammateNoMoney.items[0]?.canUnpin).toBe(true);
-    expect(teammateNoMoney.items[1]?.view.opens).toEqual({ kind: "task", key: "W-142" });
-    expect(teammateNoMoney.hasActions).toBe(true);
-
-    const withMoney = kinPinStrip([goal], [goalView], {
-      canUnpin: true,
-      writable: false,
-      hasMoney: true,
-    });
-    expect(withMoney.first?.view.opens).toEqual({ kind: "goal", key: "G-22" });
-    expect(withMoney.hasActions).toBe(true);
-  });
-
   it("checks active non-guest membership for writing pins", () => {
     const orgId = KinOrgId.make("org-tidewater");
     const personId = KinPersonId.make("person-rhea");
@@ -263,14 +161,6 @@ describe("pinned cards", () => {
       false,
     );
     expect(kinChatMayWritePins([member("owner")], null)).toBe(false);
-  });
-
-  it("excludes money goals from pin actions", () => {
-    expect(kinGoalPinnable({ measure: "tasks_done" })).toBe(true);
-    expect(kinGoalPinnable({ measure: "clients_won" })).toBe(true);
-    expect(kinGoalPinnable({ measure: "manual" })).toBe(true);
-    expect(kinGoalPinnable({ measure: "revenue_received" })).toBe(false);
-    expect(kinGoalPinnable({ measure: "manual", currency: "USD" })).toBe(false);
   });
 
   it("lists only active writable chats in this org in chat-list order", () => {

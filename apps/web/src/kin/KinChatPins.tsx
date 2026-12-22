@@ -22,8 +22,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../components/ui/popover";
 import { cn } from "../lib/utils";
-import { KIN_PLACE_PATH, kinRecordPlace } from "./kinPlaces";
-import { useKinDestinations } from "./useKinPlaces";
+import { KIN_ENGINE_PATH } from "./kinPlaces";
 import {
   subscribeKinPinsForeground,
   useKinPinActions,
@@ -108,7 +107,6 @@ export function KinChatPinsStrip(props: {
     subscribeForeground: subscribeKinPinsForeground,
   });
   const actions = useKinPinActions({ environmentId, orgId });
-  const { destinations } = useKinDestinations({ environmentId, orgId });
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [unpinning, setUnpinning] = useState<KinChatPinId | null>(null);
   const [problem, setProblem] = useState<{
@@ -142,19 +140,15 @@ export function KinChatPinsStrip(props: {
   const strip = kinPinStrip(pins, views, {
     canUnpin: actions.canUnpin,
     writable,
-    hasMoney: destinations.includes("money"),
   });
   if (!supported || strip.count === 0 || strip.first === null) return null;
 
   const openSource = (opens: NonNullable<KinPinView["opens"]>) => {
     setPopoverOpen(false);
-    if (opens.kind === "goal") {
-      void navigate({ to: KIN_PLACE_PATH.money, params: { environmentId, orgId } });
-      return;
-    }
     void navigate({
-      ...kinRecordPlace({ kind: opens.kind, key: opens.key }),
-      params: { environmentId, orgId },
+      to: KIN_ENGINE_PATH,
+      params: { environmentId, orgId, space: opens.space },
+      search: { record: opens.key },
     });
   };
 

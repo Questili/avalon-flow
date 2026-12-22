@@ -1706,45 +1706,21 @@ export class KinChatError extends Schema.TaggedError<KinChatError>()("KinChatErr
 export const KinChatPinId = kinEntityId("KinChatPinId");
 export type KinChatPinId = typeof KinChatPinId.Type;
 
-const KinChatPinState = KinChatTaskState;
 const KinChatPinMeta = {
   pinId: KinChatPinId,
   pinnedAt: IsoDateTime,
   pinnedBy: Schema.String,
 };
 export const KinChatPin = Schema.Union([
-  Schema.TaggedStruct("task", {
+  Schema.TaggedStruct("record", {
     ...KinChatPinMeta,
-    key: KinRefKey,
+    key: KinRecordName,
+    space: KinSpaceRefId,
     title: Schema.String,
-    state: KinChatPinState,
+    state: KinChatTaskState,
     dueAt: Schema.NullOr(IsoDateTime),
     dueAllDay: Schema.Boolean,
-    steps: Schema.optionalKey(Schema.Struct({ done: NonNegativeInt, total: PositiveInt })),
     late: Schema.Boolean,
-  }),
-  Schema.TaggedStruct("project", {
-    ...KinChatPinMeta,
-    key: KinRefKey,
-    name: Schema.String,
-    state: KinChatPinState,
-    targetAt: Schema.NullOr(IsoDateTime),
-    targetAllDay: Schema.Boolean,
-    done: NonNegativeInt,
-    total: NonNegativeInt,
-    late: NonNegativeInt,
-  }),
-  Schema.TaggedStruct("goal", {
-    ...KinChatPinMeta,
-    key: KinRefKey,
-    title: Schema.String,
-    state: Schema.Literals(["open", "done", "dropped"]),
-    measure: Schema.Literals(["clients_won", "tasks_done", "manual"]),
-    unit: Schema.optionalKey(Schema.String),
-    current: Schema.Finite,
-    target: Schema.Finite,
-    dueOn: Schema.NullOr(Schema.String.check(Schema.isPattern(/^[1-9]\d{3}-\d{2}-\d{2}$/))),
-    behind: Schema.Boolean,
   }),
   Schema.TaggedStruct("gone", {
     pinId: KinChatPinId,
@@ -1757,7 +1733,7 @@ export type KinChatPin = typeof KinChatPin.Type;
 
 export const KinChatPinsInput = Schema.Struct({ orgId: KinOrgId, chatId: KinChatId });
 export type KinChatPinsInput = typeof KinChatPinsInput.Type;
-export const KinChatPinInput = Schema.Struct({ ...KinChatPinsInput.fields, key: KinRefKey });
+export const KinChatPinInput = Schema.Struct({ ...KinChatPinsInput.fields, key: KinRecordName });
 export type KinChatPinInput = typeof KinChatPinInput.Type;
 export const KinChatUnpinInput = Schema.Struct({ ...KinChatPinsInput.fields, pinId: KinChatPinId });
 export type KinChatUnpinInput = typeof KinChatUnpinInput.Type;

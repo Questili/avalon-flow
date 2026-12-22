@@ -29,7 +29,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
-import { scopesNamed } from "./access/KinScopes.testkit.ts";
+import { addTask, worksInTasks } from "./spaceEngine/tasks.testkit.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -663,25 +663,13 @@ const chatBudget = Effect.fn("KinWireBudget.chat")(function* () {
     ["member", zoya],
   ] as const;
   const pins = yield* Pins.KinChatPins;
-  yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-    VALUES (${chatOrg}, 'work', 'Work', 'W', 1, 0),
-           (${chatOrg}, 'projects', 'Projects', 'P', 1, 0),
-           (${chatOrg}, 'goals', 'Goals', 'G', 1, 0)`;
-  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-      owner_id, origin_key, created_by_kind, created_at, updated_at, fields_json, due_at, due_all_day,
-      team_shared, steps_json)
-    VALUES (${chatOrg}, 'kin-record-cold-room', 'work', 'W-142', 'Check the cold room',
-      'person', ${owner.personId}, 'pin-cold-room', 'person', ${NOW}, ${NOW}, '{}', ${NOW}, 1, 1,
-      '[{"title":"Review the floor plan","done":true},{"title":"Book the cold room","done":false}]'),
-    (${chatOrg}, 'kin-record-freight', 'projects', 'P-3', 'Tidewater Freight',
-      'person', ${owner.personId}, 'pin-freight', 'person', ${NOW}, ${NOW},
-      ${JSON.stringify({ members: [`person:${zoya.personId}`] })}, ${NOW}, 0, 0, NULL),
-    (${chatOrg}, 'kin-record-hiring', 'goals', 'G-1', 'Juniper Cold Chain hires',
-      'person', ${owner.personId}, 'pin-hiring', 'person', ${NOW}, ${NOW},
-      '{"measure":"manual","target":"100","current":"62","unit":"hires"}', NULL, 0, 0, NULL)`;
-  yield* scopesNamed(chatOrg);
+  const pinned = yield* Effect.forEach(
+    ["Check the cold room", "Tidewater Freight", "Juniper Cold Chain hires"],
+    (title) => addTask(chatOrg, owner.personId, { title, dueAt: NOW, also: { shared: "yes" } }),
+  );
+  yield* worksInTasks(chatOrg, zoya.personId, owner.personId);
   const pinInput = { orgId: chatOrg, chatId: room.chatId };
-  for (const key of ["W-142", "P-3", "G-1"]) yield* pins.pin([owner], { ...pinInput, key });
+  for (const key of pinned) yield* pins.pin([owner], { ...pinInput, key });
   const measured: Record<string, number> = {};
   const watching = yield* Effect.forEach(viewers, ([name, viewer]) =>
     Effect.gen(function* () {
