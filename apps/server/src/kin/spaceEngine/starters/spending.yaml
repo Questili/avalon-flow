@@ -7,6 +7,7 @@
 space: spending
 name: Spending
 uses:
+  clients: {}
   projects:
     values:
       cost: "sum(expenses.counted)"
@@ -32,13 +33,15 @@ kinds:
       looks_after: {words: Looked after by, type: person, start: "me"}
       receipt: {words: Receipt, type: file}
       notes: {words: Notes, type: text, long: true}
-      private: {words: Owners only, type: choice, of: ["yes", "no"], start: "'yes'"}
+      private: {words: Owners only, type: choice, of: ["yes", "no"], start: "'no'"}
       repeat_every: {words: Repeats every, type: choice, of: [month, quarter, year]}
     stages: {open: {words: Open}, void: {words: Void}}
     moves:
       void: {words: Void, from: [open], to: void}
       restore: {words: Undo void, from: [void], to: open}
     values:
+      hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(supplier), 'no', supplier.private)))"
+      on_it: "project.on_it"
       paid: "sum(money_out.amount)"
       to_pay: "if(stage = 'open' and blank(funded_by) and not blank(amount), amount - paid, 0)"
       owed_back: "if(stage = 'open' and not blank(funded_by) and not blank(amount) and payback = 'owed', amount - paid, 0)"
@@ -71,6 +74,8 @@ kinds:
       proof: {words: Proof, type: file}
     same: [expense, how, amount, paid_on]
     values:
+      hidden: "expense.hidden"
+      on_it: "expense.on_it"
       category: "expense.category"
       project: "expense.project"
     rules:
@@ -92,15 +97,16 @@ kinds:
       renews: {words: Renews, type: date}
       paid_with: {words: Paid with, type: choice, of: [bank transfer, upi, card, cash, cheque, other]}
       notes: {words: Notes, type: text, long: true}
-      private: {words: Owners only, type: choice, of: ["yes", "no"], start: "'yes'"}
+      private: {words: Owners only, type: choice, of: ["yes", "no"], start: "'no'"}
     stages: {active: {words: Active}, cancelled: {words: Cancelled}}
     moves:
       cancel: {words: Mark cancelled, from: [active], to: cancelled}
       not_cancelled: {words: Not cancelled, from: [cancelled], to: active}
     values:
-      times_a_year: "if(blank(cycle), 0, if(cycle = 'monthly', 12, if(cycle = 'quarterly', 4, if(cycle = 'every 6 months', 2, if(cycle = 'yearly', 1, 365 / 7)))))"
-      a_year: "if(stage = 'active', round(amount * times_a_year), 0)"
-      a_month: "if(stage = 'active', round(amount * times_a_year / 12), 0)"
+      days_a_week: "if(cycle = 'weekly', 7, 1)"
+      times_a_year: "if(blank(cycle), 0, if(cycle = 'monthly', 12, if(cycle = 'quarterly', 4, if(cycle = 'every 6 months', 2, if(cycle = 'yearly', 1, 365)))))"
+      a_year: "if(stage = 'active' and not blank(cycle), round(amount * times_a_year / days_a_week), 0)"
+      a_month: "if(stage = 'active' and not blank(cycle), round(amount * times_a_year / (12 * days_a_week)), 0)"
       next_charge: "if(stage = 'active', amount, 0)"
       renewing: "if(stage = 'active' and not blank(renews) and renews >= today and renews <= today + 30, 'yes', 'no')"
     done: "stage = 'cancelled'"
@@ -119,12 +125,13 @@ figures:
   renewing: "sum(subscriptions.next_charge on renews)"
 roles:
   books:
-    expenses: {see: all, do: []}
-    money_out: {see: all, do: [add, reverse]}
+    expenses: {see: "hidden = 'no'", do: []}
+    money_out: {see: "hidden = 'no'", do: [add, reverse]}
   payer:
-    expenses: {see: "paid_by = me", show: [what, vendor, category, amount, bought, paid_with, receipt, stage, status]}
+    expenses: {see: "funded_by = me and hidden = 'no'", show: [what, vendor, category, amount, bought, paid_with, receipt, stage, status, payback, owed_back]}
   money_reader:
-    expenses: {see: "private = 'no' and project.on_it = 'yes' and project.hidden = 'no'", show: [what, vendor, category, project, amount, bought, due, stage, status]}
+    expenses: {see: "hidden = 'no' and on_it = 'yes'", show: [what, vendor, category, project, amount, bought, due, stage, status, funded_by, payback, paid, to_pay, pay_on, late]}
+    money_out: {see: "hidden = 'no' and on_it = 'yes'", do: []}
 screens:
   home:
     now: {figures: [to_pay, due_soon, "spent in this_month", owed_to_partners]}
