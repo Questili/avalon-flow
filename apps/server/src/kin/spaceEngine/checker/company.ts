@@ -250,8 +250,14 @@ export class Company {
     const [now, old] = isFirst ? [ka, kb] : [kb, ka];
     this.same.set(old, now);
     if (!this.records.has(old)) return;
-    const spoken = new RegExp(`(^|[[|·])${old.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[.\\]|~]|$)`, "g");
-    const both = <V>(known: ReadonlyMap<string, V>, meet: (key: string, had: V, to: string) => void) => {
+    const spoken = new RegExp(
+      `(^|[[|·])${old.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[.\\]|~]|$)`,
+      "g",
+    );
+    const both = <V>(
+      known: ReadonlyMap<string, V>,
+      meet: (key: string, had: V, to: string) => void,
+    ) => {
       for (const [key, had] of [...known]) {
         const to = key.replace(spoken, `$1${now}`);
         if (to !== key) meet(key, had, to);
@@ -583,11 +589,7 @@ export class Company {
     }
     if (n.where && this.ev(n.where, q, v, o) !== true) return NOTHING;
     if (n.from) {
-      const [from, to, on] = [
-        this.ev(n.from, o, v),
-        this.ev(n.to!, o, v),
-        this.ev(n.on!, q, v, o),
-      ];
+      const [from, to, on] = [this.ev(n.from, o, v), this.ev(n.to!, o, v), this.ev(n.on!, q, v, o)];
       if (!isNum(from) || !isNum(to) || !isNum(on)) return NOTHING;
       if (!this.isLeast(plus(on.lin, from.lin, -1)) || !this.isLeast(plus(to.lin, on.lin, -1)))
         return NOTHING;
@@ -750,7 +752,8 @@ export class Company {
     out.lins = out.lins.filter((lin) => lines.every((has) => has.has(keyOf(lin))));
     const keep = (of: (p: Company) => Map<string, unknown>, isLike = Object.is) => {
       for (const [key, had] of of(out))
-        if (!others.every((p) => of(p).has(key) && isLike(of(p).get(key), had))) of(out).delete(key);
+        if (!others.every((p) => of(p).has(key) && isLike(of(p).get(key), had)))
+          of(out).delete(key);
     };
     keep((p) => p.truths);
     keep((p) => p.same);
@@ -759,9 +762,7 @@ export class Company {
       (p) => p.sums,
       (a, b) => JSON.stringify(told(a as Val)) === JSON.stringify(told(b as Val)),
     );
-    keep(
-      (p) => p.records,
-    );
+    keep((p) => p.records);
     for (const key of out.leaves.keys()) if (!out.sums.has(key)) out.leaves.delete(key);
     for (const key of out.products.keys()) if (!out.places.has(key)) out.products.delete(key);
     for (const key of out.unlike)
@@ -811,7 +812,9 @@ export class Company {
             p.learn(times(is, -1)!);
           } else {
             const by = la === lb ? 1 : -1;
-            p.learn(plus(times(is, by)!, { c: (p.places.get(key) ?? 0) > 6 ? 0 : -1, t: new Map() }));
+            p.learn(
+              plus(times(is, by)!, { c: (p.places.get(key) ?? 0) > 6 ? 0 : -1, t: new Map() }),
+            );
           }
           return true;
         },

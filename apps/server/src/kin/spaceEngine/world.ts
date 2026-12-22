@@ -177,73 +177,12 @@ export function slice(
   const who = people ?? (tellsPeopleApart(c, kinds) ? ["ana", "ben"] : ["ana"]);
   return { name, kinds, limit, live, ticks, people: who, room };
 }
-/** Several of one kind at a time, one of every other: what a world can hold and still be gone through. */
-export const severals = ({ kinds, limit, room }: Slice): Slice["limit"][] => {
-  const more = kinds.filter((k) => limit[k]! > 1 + room);
-  if (more.length < 2) return [limit];
-  return more.map((k) => Object.fromEntries(kinds.map((o) => [o, o === k ? limit[o]! : 1 + room])));
-};
-/** The same world, with everything varied that the version coming next asks about these records. */
-export function readyFor(next: C, sl: Slice): Slice {
-  const all = slice(next, "next", Object.keys(next.kinds));
-  const live = Object.fromEntries(
-    sl.kinds.map((k) => [k, new Set([...sl.live[k]!, ...(all.live[k] ?? [])])]),
-  );
-  return {
-    ...sl,
-    next,
-    live,
-    ticks: sl.ticks || all.ticks,
-    people: all.people.length > sl.people.length ? all.people : sl.people,
-  };
-}
-/** Judge each kind in the smallest world that holds what it reads. A world inside another is dropped. */
-export function slices(c: C, room = 0): Slice[] {
-  const kindsIn = (n: Node, k: string) =>
-    allReads(c, n, k).flatMap((r) => (r.kind ? [r.kind] : []));
-  const shown = [
-    ...Object.values(c.kinds).flatMap((k) =>
-      Object.values(k.values).map((v) => [k.name, ...kindsIn(v.node, k.name)]),
-    ),
-    ...Object.values(c.figures).map((f) => kindsIn(f.node, "")),
-  ].map((ks) => closure(c, ks));
-  const sets = Object.values(c.kinds)
-    .filter(
-      (k) =>
-        k.done ||
-        k.d.posted ||
-        k.rules.length ||
-        k.unique ||
-        k.apart ||
-        k.stages.length ||
-        Object.values(c.figures).some((f) =>
-          allReads(c, f.node, "").some((r) => r.kind === k.name),
-        ),
-    )
-    .map((k) => closure(c, [k.name]))
-    .concat(shown);
-  return sets
-    .filter(
-      (s, i) =>
-        !sets.some(
-          (t, j) => j !== i && s.every((k) => t.includes(k)) && (t.length > s.length || j < i),
-        ),
-    )
-    .flatMap((ks) => {
-      // Several of one kind at a time, one of every other. Mistakes that need several of two kinds at once are not looked for here.
-      const all = slice(c, ks.join("+"), ks, [], undefined, room);
-      // A page can only lie about a list that has more than one row.
-      for (const l of c.lists) if (l.total && all.limit[l.kind] === 1 + room) all.limit[l.kind]!++;
-      const ways = severals(all);
-      // Everything at once first. Only when that is too much is it split.
-      const whole =
-        ways.length > 1 ? [{ ...all, name: `${all.name} (several of all)`, whole: true }] : [];
-      const split = ways.map((limit) => {
-        const many = ks.find((k) => ways.length > 1 && limit[k]! > 1 + room);
-        return { ...all, limit, ...(many ? { name: `${all.name} (several ${many})` } : {}) };
-      });
-      return [...whole, ...split];
-    });
+/** A world of these kinds, with a second row for every list that adds something up: a page can't lie about one. */
+export function worldOf(c: C, name: string, kinds: string[], room = 0): Slice {
+  const out = slice(c, name, kinds, [], undefined, room);
+  for (const l of c.lists)
+    if (l.total && out.limit[l.kind]) out.limit[l.kind] = Math.max(2 + room, out.limit[l.kind]!);
+  return out;
 }
 
 const inValues = (c: C, n: Node, on: (m: Node) => void) =>
@@ -306,103 +245,6 @@ export function meeting(c: C): Set<string> {
   }
   return out;
 }
-/** A record's kind with every kind whose rules can be broken by what happens to it, and theirs in turn. */
-export function reachOf(c: C, kind: string): string[] {
-  const out = new Set([kind]);
-  for (let had = 0; had !== out.size;) {
-    had = out.size;
-    for (const k of closure(c, [...out])) out.add(k);
-    for (const k of Object.values(c.kinds)) {
-      if (out.has(k.name) || k.d.posted) continue;
-      const rules = [
-        ...k.rules.flatMap((r) => r.reads),
-        ...(k.unique?.reads ?? []),
-        ...(k.apart?.reads ?? []),
-      ];
-      if (rules.some((r) => r.steps.length && r.kind !== k.name && out.has(r.kind)))
-        out.add(k.name);
-    }
-  }
-  return Object.keys(c.kinds).filter((k) => out.has(k));
-}
-/** Kinds that none of these worlds holds together with everything whose rules can stop them. */
-export const beyond = (c: C, sls: ReadonlyArray<Slice>): string[] =>
-  Object.values(c.kinds)
-    .filter((k) => k.done && sls.some((sl) => sl.kinds.includes(k.name)))
-    .map((k) => k.name)
-    .filter((name) => {
-      const all = reachOf(c, name);
-      return !sls.some((sl) => all.every((o) => sl.kinds.includes(o)));
-    });
-/**
- * Kinds of which two at once can be more than one with a larger amount. When every rule asks one same sum or
- * count of a kind, one record can stand for all of them. Two different questions need a record each.
- */
-export function tellsApart(c: C): Set<string> {
-  const asked = new Map<string, Set<string>>();
-  const out = new Set<string>();
-  for (const k of Object.values(c.kinds)) {
-    if (k.unique || k.apart) out.add(k.name);
-    for (const n of governing(k))
-      inValues(c, n, (m) => {
-        if (m.op === "agg") {
-          const had = asked.get(m.kind) ?? new Set<string>();
-          asked.set(m.kind, had.add(JSON.stringify([m.link, m.from, m.to, m.where, m.by, m.each])));
-          let usesThis = false;
-          walk(m, (x) => {
-            if (x.op === "this") usesThis = true;
-          });
-          if (
-            m.fn === "earliest" ||
-            m.fn === "latest" ||
-            m.fn === "first" ||
-            m.fn === "last" ||
-            m.from ||
-            m.by ||
-            usesThis
-          )
-            out.add(m.kind);
-        }
-        if (m.op === "cmp" && m.a.ty.t === "link") out.add(m.a.ty.to);
-      });
-  }
-  for (const [kind, questions] of asked) if (questions.size > 1) out.add(kind);
-  for (const [kind, most] of Object.entries(countsTo(c))) if (most > 1) out.add(kind);
-  return out;
-}
-/** What these worlds, taken together, are too small for. */
-export function shortOf(c: C, sls: ReadonlyArray<Slice>): string[] {
-  const out = new Set<string>();
-  const words = (ks: Iterable<string>) => [...ks].join(", ").replaceAll("_", " ");
-  const counts = countsTo(c);
-  for (const [kind, need] of Object.entries(counts)) {
-    const most = Math.max(0, ...sls.map((sl) => sl.limit[kind] ?? 0));
-    if (most && most < need)
-      out.add(
-        `a rule or value counts ${words([kind])} up to ${need - 1}, and no more than ${most} were tried together`,
-      );
-  }
-  const alone = [...meeting(c)].filter(
-    (kind) =>
-      sls.some((sl) => sl.kinds.includes(kind)) && !sls.some((sl) => (sl.limit[kind] ?? 0) > 1),
-  );
-  if (alone.length) out.add(`two of ${words(alone)} were never tried together`);
-  for (const sl of sls)
-    if (sl.people.length < 2 && tellsPeopleApart(c, sl.kinds))
-      out.add(`who is who matters for ${words(sl.kinds)}, and only one person was tried`);
-  // Several of two kinds at once are never in one world.
-  const bySet = Map.groupBy(sls, (sl) => sl.kinds.join());
-  const apart = tellsApart(c);
-  for (const same of bySet.values()) {
-    const several = same[0]!.kinds.filter(
-      (k) => apart.has(k) && same.some((sl) => sl.limit[k]! > 1),
-    );
-    if (several.length > 1 && !same.some((sl) => several.every((k) => sl.limit[k]! > 1)))
-      out.add(`several of ${words(several)} were never tried at the same time`);
-  }
-  return [...out];
-}
-
 const EDGE = nextMonth(month(TODAY)) + "-01"; // the first day of a period: the day that is counted twice or never
 const plainText = (f: Field, kind: string, n: number): string => {
   if (f.d.as === "email") return `${kind}.${n}@example.com`;
@@ -425,7 +267,7 @@ export const plainValue = (
     case "choice":
       return f.ty.of[0];
     case "date":
-      return f.ty.time ? today + "T10:00" : today;
+      return f.ty.time ? today + "T00:00" : today;
     case "text":
       return plainText(f, kind, n);
     case "texts":
