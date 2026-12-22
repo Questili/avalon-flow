@@ -43,6 +43,15 @@ publish, or pause/resume), plus archive/bring-back, cross-Space linked-record ed
 and 2 offline devices. 132,739 distinct states; all 9 rules hold; `--variants`: 14/14 caught.
 `--bound wide`: `MaxVer = 3`, `MaxRev = 3`, `MaxDef = 4`, `Troubles = 2`.
 
+**Left out.**
+
+- Individual record fields, formulas, SQL parity, and role sight (covered by `check.ts` and
+  `checker/roleProof.ts`).
+- Multi-Space `beside` bundles of 2+ simultaneous new drafts (represented by `otherVer` for
+  cross-Space dependency invalidation and `linkedOk` for cross-Space rule enforcement).
+- Role-assignment and `space_manage_ask` chat cards (modeled directly via `TogglePause`, `Archive`,
+  and `BringBack*`; remaining TOCTOU windows on `who` and `manage` cards are documented separately).
+
 **Covers**: `apps/server/src/kin/spaceEngine/build/build.ts` (drafts, checks, cards, publish tap),
 `apps/server/src/kin/spaceEngine/build/govern.ts` (go back, archive, bring back, manage cards),
 `apps/server/src/kin/spaceEngine/build/drafts.ts` (optimistic rev save of drafts),
@@ -51,6 +60,7 @@ and 2 offline devices. 132,739 distinct states; all 9 rules hold; `--variants`: 
 `apps/server/src/kin/spaceEngine/store/SqlSpaceStore.ts` (transactional publish, fits, act, dedupe,
 pause), `apps/server/src/kin/spaceEngine/store/fits.ts` (lostPlaces and brokenRules checks),
 `apps/server/src/kin/spaceEngine/service/SpaceEngine.ts` (pause check and act entry point),
+`apps/server/src/kin/spaceEngine/service/memoryStore.ts` (in-memory store pause and dedupe parity),
 `apps/server/src/kin/spaceEngine/engine.ts` (`decide` revision check and rule evaluation),
 `packages/client-runtime/src/kin/engine/act.ts` (client `requestId` reuse on retry and clear on
 refusal).

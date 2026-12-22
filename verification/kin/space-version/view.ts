@@ -101,7 +101,7 @@ export const variants = [
 export const chartConstants = {
   MaxVer: "2",
   MaxRev: "1",
-  MaxDef: "2",
+  MaxDef: "3",
   Troubles: "1",
 };
 
@@ -186,3 +186,93 @@ export const step = (action: string, _from: Vars, to: Vars) => {
       return action;
   }
 };
+
+const listOf = (v: Value | undefined): Value[] => (Array.isArray(v) ? v : []);
+const arrAt = (v: Value | undefined, index: number): Value | undefined =>
+  Array.isArray(v)
+    ? v[index]
+    : typeof v === "object" && v !== null
+      ? v[String(index + 1)]
+      : undefined;
+
+export const charts = [
+  {
+    title: "Draft, check, card and live Space",
+    guide:
+      "Each box is where the Space stands from draft to live, paused or archived. Stale taps and unfitting swaps draw no arrow because they change nothing.",
+    state: (vars: Vars) => {
+      if (Number(vars["liveVer"]) > 0) return vars["paused"] === true ? "Live (paused)" : "Live";
+      if (Number(vars["archVer"]) > 0) return "Archived";
+      const card = recOf(vars["card"]);
+      if (card["active"] === true)
+        return Number(card["tapped"]) > 0 ? "Card 1 of 2 tapped" : "Publish card shown";
+      const chk = recOf(vars["chk"]);
+      if (chk["res"] === "passed") return "Check passed";
+      if (chk["res"] === "bad") return "Check failed";
+      if (listOf(vars["running"]).length > 0) return "Checking";
+      return Number(vars["draftRev"]) > 0 ? "Draft saved" : "Not built yet";
+    },
+    step: (action: string, from: Vars, to: Vars) => {
+      switch (action) {
+        case "DraftSave":
+          return "Save draft";
+        case "GoBackDraft":
+        case "BringBackAsDraft":
+          return "Draft earlier version";
+        case "CheckStart":
+          return "Start check";
+        case "CheckFinish":
+          return recOf(to["chk"])["res"] === "passed" ? "Check passes" : "Check fails";
+        case "AskToPublish":
+          return "Show publish card";
+        case "TapFirstCard":
+          return "Tap card 1 of 2";
+        case "TapFinalCard":
+          return "Tap publish";
+        case "TogglePause":
+          return to["paused"] === true ? "Pause" : "Resume";
+        case "Archive":
+          return "Archive";
+        case "BringBackFast":
+          return "Bring back directly";
+        case "SecondOwnerPublishOther":
+          return "Other Space published";
+        case "Crash":
+          return listOf(from["running"]).length > 0 ? "Crash stops check" : null;
+        default:
+          return null;
+      }
+    },
+  },
+  {
+    title: "Offline device writes and retries",
+    guide:
+      "Each box is where Device 1's queued offline edit stands. Retrying an already-committed requestId returns done even if the Space was paused meanwhile.",
+    state: (vars: Vars) => {
+      const st = String(arrAt(vars["devSt"], 0) ?? "idle");
+      const req = Number(arrAt(vars["devReq"], 0) ?? 0);
+      const committed = listOf(vars["reqTable"]).includes(req);
+      if (st === "pending" && committed) return "Committed (reply lost)";
+      if (st === "pending") return "Queued offline";
+      if (st === "acked") return "Confirmed";
+      if (st === "refused") return "Refused";
+      return "Idle";
+    },
+    step: (action: string, _from: Vars, to: Vars) => {
+      switch (action) {
+        case "DeviceQueueOffline":
+          return "Queue offline edit";
+        case "DeviceDeliver":
+          return String(arrAt(to["devSt"], 0)) === "acked"
+            ? "Deliver (acked)"
+            : String(arrAt(to["devSt"], 0)) === "refused"
+              ? "Deliver (refused)"
+              : "Commit (reply lost)";
+        case "DeviceRetryAfterRefusal":
+          return "Retry after refusal";
+        default:
+          return null;
+      }
+    },
+  },
+];

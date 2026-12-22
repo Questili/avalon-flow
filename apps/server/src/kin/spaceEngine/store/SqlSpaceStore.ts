@@ -562,6 +562,9 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const before = away.length ? compiled([...live.sources, ...away]) : undefined;
     const wasC = before?.problems.length === 0 ? before.c : live.c;
     const was = { c: wasC, state: yield* everything(org, wasC, live.catalog) };
+    const liveBefore = away.length
+      ? { c: live.c, state: yield* everything(org, live.c, live.catalog) }
+      : was;
     const records = Object.values(was.state.by)
       .flat()
       .filter((rec) => !rec.undone);
@@ -570,7 +573,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const catalog = yield* provide(fitTables(org, c));
     const now = { c, state: yield* everything(org, c, catalog) };
     const strays = strayPlaces(was.c, now.c, Object.values(now.state.by).flat());
-    return strays.length > 0 ? strays : brokenRules(was, now);
+    return strays.length > 0 ? strays : brokenRules(liveBefore, now);
   });
   const misfits: SpaceStore["misfits"] = (org, sources) =>
     sql
