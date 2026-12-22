@@ -1,17 +1,25 @@
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { useKinLiveViewer } from "@t3tools/client-runtime/kin/react/kinHookApp";
+import {
+  kinPlaceOf,
+  kinPlaceTabs,
+  kinSpacePlaces,
+} from "@t3tools/client-runtime/kin/engine/places";
 import type { KinChatOpensIn } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 
 import { retryKinAccess } from "../kinClient";
 import { kinHookApp } from "../kinHookApp";
 import { useNowMinuteMs } from "../useKinClock";
 import { useKinHostAt } from "../useKinHost";
+import { useKinOpenSpaceWaits } from "../useKinSidebarAttention";
 import { useKinHomeCurrency } from "../useKinMoney";
 import { useKinWorkDirectory, type KinWorkTarget } from "../useKinWork";
 import { EngineGonePage } from "./EngineArchived";
 import { EngineManageMenu } from "./EngineManage";
 import { LiveListRead, useKinEngineAct, useKinEnginePage, type EngineHost } from "./engineHost";
+import { kinEngineShownAtom } from "./kinEngineHooks";
 import { EnginePage, type EnginePageState } from "./EnginePage";
 
 interface Opening {
@@ -20,6 +28,7 @@ interface Opening {
   readonly record: string | null;
   readonly opensIn: KinChatOpensIn;
   readonly onOpen: (record: string | null) => void;
+  readonly onTab: (tab: { readonly space: string; readonly screen?: string }) => void;
 }
 
 /** A Space as its host has it. Another person signing in here starts it afresh. */
@@ -29,8 +38,16 @@ export function LiveEnginePage(props: KinWorkTarget & Opening) {
 }
 
 function ViewerPage(props: KinWorkTarget & Opening) {
-  const { environmentId, orgId, space, screen, record, onOpen } = props;
+  const { environmentId, orgId, screen, record, onOpen } = props;
   const target = { environmentId, orgId };
+  const { spaces } = useAtomValue(kinEngineShownAtom(target));
+  const { bySpace } = useKinOpenSpaceWaits(target);
+  const found = kinPlaceOf(kinSpacePlaces(spaces), props.space);
+  // The holder's address, for someone who can open only a part of it, is that part.
+  const space =
+    found === undefined || found.spaces.some((one) => one.space === props.space)
+      ? props.space
+      : found.opens;
   const ask = { space, ...(screen === undefined ? {} : { screen }) };
   const home = useKinEnginePage(target, ask);
   // With no record open this is the page's own read again, so nothing more is asked.
@@ -38,6 +55,14 @@ function ViewerPage(props: KinWorkTarget & Opening) {
   const { names } = useKinWorkDirectory(target, true);
   const { may, act } = useKinEngineAct(target);
   const [saves, setSaves] = useState(0);
+  const place =
+    found === undefined
+      ? undefined
+      : {
+          name: found.name,
+          tabs: kinPlaceTabs(found, { space, screen }, bySpace),
+          onTab: props.onTab,
+        };
   const host: EngineHost = {
     target,
     me: names.me ?? "",
@@ -84,6 +109,7 @@ function ViewerPage(props: KinWorkTarget & Opening) {
       record={record === null ? null : stateOf(opened)}
       host={host}
       main={props.opensIn === "main"}
+      place={place}
     />
   );
 }

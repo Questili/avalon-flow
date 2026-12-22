@@ -896,6 +896,7 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.engine.notes.remove": "stays in the app: a person removes a comment on a space record",
   "kin.engine.notes.talk":
     "stays in the app: a person opens a chat with an agent about a space record",
+  "kin.engine.place": "stays in the app: an owner moves a space into another, or out",
   "kin.engine.archived": "stays in the app: an owner reads the spaces put away",
   "kin.engine.archive": "stays in the app: an owner puts a space away",
   "kin.engine.bringBack": "stays in the app: an owner brings a space back",

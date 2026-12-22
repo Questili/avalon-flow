@@ -47,7 +47,8 @@ export function withoutSpace(sources: ReadonlyArray<Source>, space: string): Rea
 
 /**
  * The other new drafts this one can't work without, and theirs in turn: those with a kind it names
- * under `uses` that nothing live has. They are checked and published with it, as one.
+ * under `uses` that nothing live has, or a Space it `holds` that isn't live yet. They are checked and
+ * published with it, as one.
  */
 export function neededDrafts<A extends Written>(
   live: ReadonlyArray<Source>,
@@ -63,9 +64,14 @@ export function neededDrafts<A extends Written>(
   const needed = new Map<string, A>();
   const from: Array<Def | undefined> = [readBody(draft.space, draft.body).def];
   for (const def of from)
-    for (const kind of Object.keys(def?.uses ?? {})) {
-      if (has.has(kind) || def?.kinds[kind] !== undefined) continue;
-      const found = others.find((other) => other.def.kinds[kind] !== undefined);
+    for (const found of [
+      ...Object.keys(def?.uses ?? {})
+        .filter((kind) => !has.has(kind) && def?.kinds[kind] === undefined)
+        .map((kind) => others.find((other) => other.def.kinds[kind] !== undefined)),
+      ...(def?.holds ?? [])
+        .filter((space) => !live.some((one) => one.space === space))
+        .map((space) => others.find((other) => other.def.space === space)),
+    ]) {
       if (found === undefined || needed.has(found.one.space)) continue;
       needed.set(found.one.space, found.one);
       from.push(found.def);

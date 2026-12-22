@@ -1,3 +1,5 @@
+import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
+import { useGT } from "gt-react-native";
 import { ScrollView, View } from "react-native";
 
 import { Chip } from "../../../components/ui/Chip";
@@ -6,6 +8,8 @@ export interface KinTabChip {
   readonly id: string;
   readonly label: string;
   readonly selected: boolean;
+  /** What waits on this person there. */
+  readonly count?: number;
   readonly onPress?: () => void;
 }
 
@@ -14,6 +18,7 @@ export function KinTabChips(props: {
   readonly label: string;
   readonly tabs: ReadonlyArray<KinTabChip>;
 }) {
+  const gt = useGT();
   return (
     <View accessibilityLabel={props.label}>
       <ScrollView
@@ -22,14 +27,20 @@ export function KinTabChips(props: {
         className="-mx-4"
         contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
       >
-        {props.tabs.map((tab) => (
-          <Chip
-            key={tab.id}
-            label={tab.label}
-            selected={tab.selected}
-            {...(tab.onPress === undefined ? {} : { onPress: tab.onPress })}
-          />
-        ))}
+        {props.tabs.map((tab) => {
+          const count = kinAttentionBadge(tab.count ?? 0);
+          return (
+            <Chip
+              key={tab.id}
+              label={count === null ? tab.label : `${tab.label} ${count}`}
+              {...(count === null
+                ? {}
+                : { accessibilityLabel: gt`${{ tab: tab.label }}, ${{ count }} waiting on you` })}
+              selected={tab.selected}
+              {...(tab.onPress === undefined ? {} : { onPress: tab.onPress })}
+            />
+          );
+        })}
       </ScrollView>
     </View>
   );

@@ -110,6 +110,10 @@ export function makeKinEngineGovernClient<R, ER>(
       label: "kin:engine:goBack",
       tag: "kin.engine.goBack",
     }),
+    enginePlace: createKinRpcCommand(runtime, {
+      label: "kin:engine:place",
+      tag: "kin.engine.place",
+    }),
     engineArchive: createKinRpcCommand(runtime, {
       label: "kin:engine:archive",
       tag: "kin.engine.archive",

@@ -27,6 +27,7 @@ import { EngineManageMail } from "./EngineManageMail";
 import { EngineManagePeople } from "./EngineManagePeople";
 import { EngineManageStatus } from "./EngineManageStatus";
 import { EngineManageVersions } from "./EngineManageVersions";
+import { EnginePlaceItems } from "./EnginePlace";
 import {
   EngineTransferItems,
   EngineTransferSheets,
@@ -104,6 +105,7 @@ export function EngineManageMenu(props: EngineManagePartProps) {
                 <PauseIcon />
                 {space.paused ? gt`Turn on or archive` : gt`Pause or archive`}
               </MenuItem>
+              <EnginePlaceItems target={props.target} space={space.space} />
               <MenuSeparator />
             </>
           ) : null}
