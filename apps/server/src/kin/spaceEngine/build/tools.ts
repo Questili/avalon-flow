@@ -26,7 +26,6 @@ import { ownerLevel } from "../../people/KinAccess.ts";
 import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { shortHash } from "../../shortHash.ts";
 import { chiefRequest } from "../../spaces/chief.ts";
-import { SpaceActCmd } from "../../widgets/cardPlans.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { admitted, leadTool, viewOf, type Lead } from "../../work/leadWork.ts";
 import { playExamples } from "../examples.ts";
@@ -39,11 +38,17 @@ import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
 import { postActCard, postCards, postManageCard } from "./chatCard.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
-import { commandsOf, figureText, filterValuesOf, formatHistory, shownRows } from "./records.ts";
+import {
+  commandsOf,
+  figureText,
+  filterValuesOf,
+  formatHistory,
+  HISTORY_SHOWN,
+  shownRows,
+} from "./records.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
 import { capital, listed as listedNames, manyOf } from "./words.ts";
 
-const sealable = Schema.decodeUnknownEffect(Schema.Array(SpaceActCmd));
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
@@ -219,6 +224,8 @@ export const SpaceFindResult = Schema.Union([
     next: Schema.optional(Schema.String),
     parts: Schema.optional(Schema.Array(FoundRow)),
     history: Schema.optional(Schema.Array(HistoryRow)),
+    /** What this answer leaves out, and how to read it. */
+    leftOut: Schema.optional(Schema.Array(Schema.String)),
   }),
   Schema.Struct({
     figure: Schema.String,
@@ -807,6 +814,7 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
     const partKinds = Object.values(c.kinds).filter(
       (one) => one.part?.to === row.kind && rights.opens(one.name),
     );
+    const leftOut: string[] = [];
     const partRows = (yield* Effect.forEach(partKinds, (child) =>
       Effect.gen(function* () {
         const found = yield* store.list(orgId, who, {
@@ -814,25 +822,26 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
           linked: { field: child.part!.field, to: row.id },
           size: 50,
         });
-        return found?.rows.length ? yield* shownRows(store, orgId, who, c, found.rows) : [];
+        if (!found?.rows.length) return [];
+        if (found.count > found.rows.length)
+          leftOut.push(
+            `${found.count - found.rows.length} more ${manyOf(c.def, child.name)}. Read them all with space_find({"kind": "${child.name}", "is": {"${child.part!.field}": "${row.id}"}}).`,
+          );
+        return yield* shownRows(store, orgId, who, c, found.rows);
       }),
     )).flat();
+    const changes =
+      input.history === true ? ((yield* store.history(orgId, who, row.id)) ?? []) : undefined;
+    if (changes !== undefined && changes.length > HISTORY_SHOWN)
+      leftOut.push(`${changes.length - HISTORY_SHOWN} older changes aren't here.`);
     const history =
-      input.history === true
-        ? yield* formatHistory(
-            store,
-            orgId,
-            who,
-            c,
-            row,
-            (yield* store.history(orgId, who, row.id)) ?? [],
-          )
-        : undefined;
+      changes === undefined ? undefined : yield* formatHistory(store, orgId, who, c, row, changes);
     return {
       rows,
       count: 1,
       ...(partRows.length ? { parts: partRows } : {}),
       ...(history !== undefined ? { history } : {}),
+      ...(leftOut.length ? { leftOut } : {}),
     };
   }
   const { kind } = input;
@@ -991,7 +1000,7 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
     };
   });
 
-  if (tap !== undefined) {
+  if (tap.length > 0) {
     const check = yield* store.act(orgId, who, {
       requestId,
       via: `turn:${lead.wakeupId}`,
@@ -1002,14 +1011,11 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
     if ((yield* turnChat(lead)) === undefined)
       return {
         ok: false as const,
-        say: `Nothing was saved. ${tap.reasons.join(" ")} Ask the person to open the Space and confirm.`,
+        say: `Nothing was saved. ${tap.join(" ")} Ask the person to open the Space and confirm.`,
       };
-    const sealed = yield* sealable(commands).pipe(
-      Effect.mapError(() => invalid("One of these values can't go on a card. Write it as text.")),
-    );
     const { prepared } = yield* postActCard(lead, orgId, {
       askerId: asker.personId,
-      commands: sealed,
+      commands,
     });
     return {
       ok: false as const,

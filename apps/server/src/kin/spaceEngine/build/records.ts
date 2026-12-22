@@ -12,7 +12,7 @@ import { near } from "../parse.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
 import type { Change, Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { treeOf } from "./body.ts";
-import { fieldWord, manyOf, moveWord, oneOf, typeOf } from "./words.ts";
+import { fieldWord, manyOf, moveWord, typeOf } from "./words.ts";
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
@@ -39,13 +39,6 @@ export type HistoryEntry = {
   readonly via: string;
   readonly op: Change["op"];
   readonly changed: Readonly<Record<string, { readonly was?: string; readonly became?: string }>>;
-};
-
-export type TapPrompt = {
-  readonly question: string;
-  readonly detail: string;
-  readonly yes: string;
-  readonly reasons: ReadonlyArray<string>;
 };
 
 const peopleLookup = Effect.fn("SpaceRecords.peopleLookup")(function* (orgId: KinOrgId) {
@@ -128,7 +121,10 @@ export const shownRows = Effect.fn("SpaceRecords.shown")(function* (
   });
 });
 
-/** Formats a record's change log in plain words, newest first, strictly over viewer-readable fields. */
+/** How many changes a history answer holds: the rest are counted, not dropped quietly. */
+export const HISTORY_SHOWN = 25;
+
+/** Formats a record's newest changes in plain words, newest first, strictly over viewer-readable fields. */
 export const formatHistory = Effect.fn("SpaceRecords.history")(function* (
   store: SpaceStore,
   orgId: KinOrgId,
@@ -137,7 +133,7 @@ export const formatHistory = Effect.fn("SpaceRecords.history")(function* (
   row: RawRow,
   changes: ReadonlyArray<Change>,
 ) {
-  const recent = [...changes].reverse().slice(0, 25);
+  const recent = [...changes].reverse().slice(0, HISTORY_SHOWN);
   const links: string[] = [];
   for (const change of recent)
     for (const side of [change.was, change.became])
@@ -206,44 +202,45 @@ const hasMoney = (c: C, kind: string) =>
 
 const sameRaw = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-type MadeMeta = {
-  readonly kind: string;
+/** A record this same request adds, by "$name" or by the id a dry run gave it. */
+type Made = {
   readonly currency: string | null;
   readonly fields: Readonly<Record<string, unknown>>;
 };
 
-/** Resolves the currency a money field uses, following links through this batch or stored records. */
-const currencyOf = Effect.fn("SpaceRecords.currency")(function* (
+/**
+ * The currency a money field is kept in, following links through this batch or stored records.
+ * Undefined when it hangs on a record this person can't open: nobody guesses what it is.
+ */
+export const currencyOf = Effect.fn("SpaceRecords.currency")(function* (
   store: SpaceStore,
   orgId: KinOrgId,
   who: Who,
   home: string,
-  curPath: string,
-  ownCurrency: string | null,
-  ownFields: Readonly<Record<string, unknown>>,
-  made: ReadonlyMap<string, MadeMeta>,
+  field: { readonly name: string; readonly cur: string },
+  own: Made,
+  made: ReadonlyMap<string, Made>,
+  /** The record as it is now, when it isn't new. */
+  before: RawRow | undefined,
 ) {
-  if (curPath === "home") return home;
-  if (curPath === "@") return ownCurrency ?? home;
-  const hops = curPath.slice(1).split(".").filter(Boolean);
-  let fields: Readonly<Record<string, unknown>> = ownFields;
-  let cur: string | null = ownCurrency;
-  for (const link of hops) {
-    const target = fields[link];
-    if (typeof target !== "string") return home;
-    if (target.startsWith("$")) {
-      const ref = made.get(target.slice(1));
-      if (ref === undefined) return home;
-      fields = ref.fields;
-      cur = ref.currency;
-    } else {
-      const row = yield* store.record(orgId, who, target);
-      if (row === undefined) return home;
-      fields = row.cells;
-      cur = row.currency;
-    }
+  if (field.cur === "home") return home;
+  const links = field.cur.slice(1).split(".").filter(Boolean);
+  const [first] = links;
+  // Its link is as it was, perhaps one they may not see: the amount already there names its currency.
+  if (before !== undefined && first !== undefined && own.fields[first] === before.cells[first]) {
+    const kept = Object.keys(treeOf(before.cells[field.name]));
+    if (kept.length === 1) return kept[0];
+    if (!(first in before.cells)) return undefined;
   }
-  return cur ?? home;
+  let at = own;
+  for (const link of links) {
+    const target = at.fields[link];
+    if (typeof target !== "string") return home;
+    const next = made.get(target) ?? (yield* store.record(orgId, who, target));
+    if (next === undefined) return undefined;
+    at = "cells" in next ? { currency: next.currency, fields: next.cells } : next;
+  }
+  return at.currency ?? home;
 });
 
 /** A model's command as the engine takes it: names become ids and amounts become minor units. */
@@ -257,19 +254,14 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
   const { c } = company;
   const home = yield* homeCurrency(orgId);
   const out: Cmd[] = [];
-  const made = new Map<string, MadeMeta>();
+  const made = new Map<string, Made & { readonly kind: string }>();
   const reasons: string[] = [];
-  const detailLines: string[] = [];
-  let question: string | undefined;
-  let yes = "Save";
   const allKinds = Object.keys(c.kinds);
 
   for (const [step, command] of asked.entries()) {
     const at = `Command ${step + 1}: `;
     const fromMade =
-      command.do !== "add" && command.id.startsWith("$")
-        ? made.get(command.id.slice(1))
-        : undefined;
+      command.do !== "add" && command.id.startsWith("$") ? made.get(command.id) : undefined;
     let kind = command.do === "add" ? command.kind : fromMade?.kind;
     let existing: RawRow | undefined;
     let currency: string | null = fromMade?.currency ?? null;
@@ -356,11 +348,15 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
           orgId,
           who,
           home,
-          field.ty.cur,
-          currency,
-          baseFields,
+          { name, cur: field.ty.cur },
+          { currency, fields: baseFields },
           made,
+          existing,
         );
+        if (unit === undefined)
+          return yield* invalid(
+            `${at}${name} takes its currency from a record you can't open, so its amount can't be read.`,
+          );
         const read = parseAmount(String(value), unit, field.d.signed === true);
         if ("error" in read) return yield* read.error;
         if (read.money.currency !== unit) {
@@ -382,98 +378,32 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
     }
 
     if (command.do === "add" && command.as !== undefined)
-      made.set(command.as, { kind, currency, fields: given });
+      made.set(`$${command.as}`, { kind, currency, fields: given });
 
     const many = manyOf(c.def, kind);
-    const one = oneOf(c.def, kind);
-    const title =
-      (held.d.title && typeof given[held.d.title] === "string"
-        ? String(given[held.d.title])
-        : undefined) ??
-      (existing && held.d.title && typeof existing.cells[held.d.title] === "string"
-        ? String(existing.cells[held.d.title])
-        : undefined) ??
-      one;
 
     // 1. Posted money kinds always wait for a person's own tap (add or reverse).
     if (held.d.posted && hasMoney(c, kind)) {
       const verb = command.do === "reverse" ? "Reversing" : "Adding";
       reasons.push(`${verb} ${many} waits for a person's tap: once saved, it is never edited.`);
-      question ??=
-        command.do === "reverse" ? `Reverse ${one} (${title})?` : `Record ${one} (${title})?`;
-      yes = command.do === "reverse" ? "Reverse" : "Record";
-      for (const [name, value] of Object.entries(given)) {
-        const field = held.fields[name];
-        if (field === undefined || value === null) continue;
-        const text =
-          field.ty.t === "money"
-            ? formatKinMoney(
-                Number(value),
-                yield* currencyOf(
-                  store,
-                  orgId,
-                  who,
-                  home,
-                  field.ty.cur,
-                  currency,
-                  baseFields,
-                  made,
-                ),
-              )
-            : Array.isArray(value)
-              ? value.join(", ")
-              : String(value);
-        detailLines.push(`${fieldWord(c.def, kind, name)}: ${text}`);
-      }
-      if (command.do === "reverse") detailLines.push(`Reverse ${one}: ${title}`);
     }
 
     // 2. Moves marked tap: true or assigning a serial number wait for a tap.
     if (command.do === "move") {
-      const move = held.d.moves?.[command.by];
       const numbered = Object.values(held.fields).some(
         (field) => field.d.type === "serial" && field.d.at === command.by,
       );
-      if (move !== undefined && (move.tap || numbered)) {
-        const label = moveWord(c.def, kind, command.by);
-        reasons.push(`“${label}” on ${many} waits for a person's tap.`);
-        question ??= `${label} ${title}?`;
-        yes = label;
-        detailLines.push(`${label}: ${title}`);
-      }
+      if (held.d.moves?.[command.by]?.tap || numbered)
+        reasons.push(`“${moveWord(c.def, kind, command.by)}” on ${many} waits for a person's tap.`);
     }
 
     // 3. E16: any field marked tap: true written or changed by an agent waits for a tap.
     for (const [name, value] of Object.entries(given)) {
-      const field = held.fields[name];
-      if (!field?.d.tap) continue;
+      if (!held.fields[name]?.d.tap) continue;
       const before = existing?.cells[name] ?? null;
       if (command.do === "add" ? value === null || value === undefined : sameRaw(before, value))
         continue;
-      const label = fieldWord(c.def, kind, name);
-      const formatted =
-        value === null
-          ? "blank"
-          : field.ty.t === "money"
-            ? formatKinMoney(
-                Number(value),
-                yield* currencyOf(
-                  store,
-                  orgId,
-                  who,
-                  home,
-                  field.ty.cur,
-                  currency,
-                  baseFields,
-                  made,
-                ),
-              )
-            : Array.isArray(value)
-              ? value.join(", ")
-              : String(value);
-      reasons.push(`Setting ${label} on ${many} waits for a person's tap.`);
-      question ??= command.do === "add" ? `Add ${one} ${title}?` : `Save changes to ${title}?`;
-      detailLines.push(`${label}: ${formatted}`);
+      reasons.push(`Setting ${fieldWord(c.def, kind, name)} on ${many} waits for a person's tap.`);
     }
 
     out.push(
@@ -483,16 +413,8 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
     );
   }
 
-  const uniqueReasons = [...new Set(reasons)];
-  const tap: TapPrompt | undefined = uniqueReasons.length
-    ? {
-        question: question ?? "Save this change?",
-        detail: [...new Set(detailLines)].slice(0, 8).join("\n") || uniqueReasons.join("\n"),
-        yes,
-        reasons: uniqueReasons,
-      }
-    : undefined;
-  return { commands: out, ...(tap === undefined ? {} : { tap }) };
+  /** Why these wait for a person's own tap. None when they may run now. */
+  return { commands: out, tap: [...new Set(reasons)] };
 });
 
 const personId = Effect.fn("SpaceRecords.person")(function* (
@@ -501,6 +423,12 @@ const personId = Effect.fn("SpaceRecords.person")(function* (
   typed: string,
 ) {
   if (typed === "me") return who.id;
+  const sql = yield* SqlClient.SqlClient;
+  const [direct] = yield* sql<{ id: string }>`
+    SELECT person_id AS id FROM kin_people WHERE org_id = ${orgId} AND person_id = ${typed}
+    UNION ALL SELECT agent_id AS id FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${typed}
+    LIMIT 1`;
+  if (direct !== undefined) return direct.id;
   const found = yield* personNamed(orgId, typed);
   return found._tag === "found" ? found.item.id : yield* invalid(personMiss(typed, found));
 });

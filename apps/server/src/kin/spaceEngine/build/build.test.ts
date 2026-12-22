@@ -30,6 +30,9 @@ import {
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { scopesNamed } from "../../access/KinScopes.testkit.ts";
+import type { KinChatHub } from "../../chat/KinChatHub.ts";
+import type { KinChatRepository } from "../../chat/KinChatRepository.ts";
+import type { KinChatService } from "../../chat/KinChatService.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer, type Services } from "../../KinServer.ts";
 import { KinLevelGate } from "../../lead/LevelGate.ts";
@@ -46,8 +49,13 @@ import { playExamples } from "../examples.ts";
 import { compile } from "../lang.ts";
 import { parse, Problem } from "../parse.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
-import { actFromCard, manageFromCard, postActCard, publishFromCard } from "./chatCard.ts";
-import { actCardVia, runActPlan, tapReasonsFor } from "./actCard.ts";
+import { ownerLevel } from "../../people/KinAccess.ts";
+import { CATALOGUE, runTap } from "../../widgets/actionCatalogue.ts";
+import type { SpaceActPlan } from "../../widgets/cardPlans.ts";
+import type { KinRecords } from "../../work/KinRecords.ts";
+import type { Cmd } from "../types.ts";
+import { manageFromCard, postActCard, publishFromCard } from "./chatCard.ts";
+import { actCardVia, prepareActCard, runActPlan } from "./actCard.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
 import { cardLines } from "./card.ts";
 import { memoryDrafts } from "./drafts.ts";
@@ -320,12 +328,44 @@ const askedBy = Effect.fnUntraced(function* (person: KinPersonId) {
   yield* recordAudience(turn, yield* turnAudience(turn));
 });
 
+// Other entries of the catalogue use these; a Space's never does.
+const unusedServices = Context.empty() as never as Context.Context<
+  KinChatHub | KinChatRepository | KinChatService | KinRecords
+>;
+/** A tap on an act card, by the one path the product has for it. */
+const tapAct = Effect.fnUntraced(function* (
+  on: typeof build,
+  personId: KinPersonId,
+  widgetId: string,
+  plan: SpaceActPlan,
+) {
+  return yield* runTap(CATALOGUE.get("space.act")!, plan, {
+    tap: { orgId, personId, widget: { widgetId } } as never,
+    records: {} as never,
+    chat: {} as never,
+    owner: yield* ownerLevel(orgId, personId),
+    draws: [plan.draw],
+    answering: [widgetId],
+  }).pipe(Effect.provideService(SpaceBuildHost, on), Effect.provideContext(unusedServices));
+});
+const lastPlan = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const { widgetId } = posted.at(-1)!;
+  const [row] = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
+    WHERE widget_id = ${widgetId}`;
+  return { widgetId, plan: JSON.parse(row!.plan) as SpaceActPlan };
+});
+
 /** A tool called as the agent's provider calls it, through the gate every agent goes through. */
-const call = Effect.fnUntraced(function* (name: string, args: Record<string, unknown>) {
+const callOn = Effect.fnUntraced(function* (
+  on: typeof build,
+  name: string,
+  args: Record<string, unknown>,
+) {
   const server = yield* McpServer.McpServer;
   const services = Context.make(KinIdentity, yield* KinIdentity).pipe(
     Context.add(SqlClient.SqlClient, yield* SqlClient.SqlClient),
-    Context.add(SpaceBuildHost, build),
+    Context.add(SpaceBuildHost, on),
   ) as unknown as Context.Context<Services>;
   const result = yield* server.callTool({ name, arguments: args }).pipe(
     Effect.provideService(McpSchema.McpServerClient, client),
@@ -343,6 +383,7 @@ const call = Effect.fnUntraced(function* (name: string, args: Record<string, unk
     json: text.startsWith("{") ? JSON.parse(text) : {},
   };
 });
+const call = (name: string, args: Record<string, unknown>) => callOn(build, name, args);
 const owner = { orgId, personId: rhea, owner: true };
 const small = (cards: ReadonlyArray<ReadonlyArray<string>>) => {
   for (const lines of cards) {
@@ -819,28 +860,8 @@ roles:
         check: (ask) =>
           Stream.make({ _tag: "finished" as const, checkId: "local-1", report: fullCheck(ask) }),
       });
-      const callLocal = Effect.fnUntraced(function* (name: string, args: Record<string, unknown>) {
-        const server = yield* McpServer.McpServer;
-        const services = Context.make(KinIdentity, yield* KinIdentity).pipe(
-          Context.add(SqlClient.SqlClient, yield* SqlClient.SqlClient),
-          Context.add(SpaceBuildHost, localBuild),
-        ) as unknown as Context.Context<Services>;
-        const result = yield* server.callTool({ name, arguments: args }).pipe(
-          Effect.provideService(McpSchema.McpServerClient, client),
-          Effect.provideService(McpInvocationContext, scope),
-          Effect.provideService(KinServer, {
-            services: Option.some(services),
-            subscribeForViewer: Option.none(),
-            taskCardUpdater: Layer.empty,
-          }),
-        );
-        const text = result.content.find((item) => item.type === "text")?.text ?? "";
-        return {
-          failed: result.isError === true,
-          text,
-          json: text.startsWith("{") ? JSON.parse(text) : {},
-        };
-      });
+      const callLocal = (name: string, args: Record<string, unknown>) =>
+        callOn(localBuild, name, args);
 
       // 1. Add account + part (line) + non-money posted note in ONE call, then reverse the note.
       const added = yield* callLocal("space_do", {
@@ -882,19 +903,18 @@ roles:
       assert.lengthOf(posted, beforeCards + 1);
       const stillBlank = yield* callLocal("space_find", { id: acc.id });
       assert.isUndefined(stillBlank.json.rows[0].fields.tax_id);
-      const sql = yield* SqlClient.SqlClient;
-      const [planRow] = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
-      WHERE widget_id = ${posted.at(-1)!.widgetId}`;
-      const plan = JSON.parse(planRow!.plan);
-      const widgetId = posted.at(-1)!.widgetId;
-      const wrongPerson = yield* actFromCard({ orgId, personId: zoya, widgetId }, plan).pipe(
-        Effect.provideService(SpaceBuildHost, localBuild),
+      const taxCard = yield* lastPlan;
+      const wrongPerson = yield* tapAct(localBuild, zoya, taxCard.widgetId, taxCard.plan).pipe(
+        Effect.flip,
       );
-      assert.isTrue("refused" in wrongPerson, "another non-owner cannot tap someone else's card");
-      const tapped = yield* actFromCard({ orgId, personId: rhea, widgetId }, plan).pipe(
-        Effect.provideService(SpaceBuildHost, localBuild),
+      assert.propertyVal(
+        wrongPerson,
+        "reason",
+        "not_allowed",
+        "another non-owner cannot tap someone else's card",
       );
-      assert.isFalse("refused" in tapped, JSON.stringify(tapped));
+      const tapped = yield* tapAct(localBuild, rhea, taxCard.widgetId, taxCard.plan);
+      assert.strictEqual(tapped.title, "Done", JSON.stringify(tapped));
       const updated = yield* callLocal("space_find", { id: acc.id });
       assert.strictEqual(updated.json.rows[0].fields.tax_id, "29ABCDE1234F1Z5");
 
@@ -909,12 +929,8 @@ roles:
         ],
       });
       assert.isTrue(payReq.json.waiting, payReq.text);
-      const [payPlanRow] = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
-      WHERE widget_id = ${posted.at(-1)!.widgetId}`;
-      yield* actFromCard(
-        { orgId, personId: rhea, widgetId: posted.at(-1)!.widgetId },
-        JSON.parse(payPlanRow!.plan),
-      ).pipe(Effect.provideService(SpaceBuildHost, localBuild));
+      const payCard = yield* lastPlan;
+      yield* tapAct(localBuild, rhea, payCard.widgetId, payCard.plan);
       const monthly = yield* callLocal("space_find", { figure: "accounts.collected", by: "month" });
       assert.lengthOf(monthly.json.parts, 1, monthly.text);
       assert.strictEqual(monthly.json.parts[0].key, "2026-12");
@@ -947,28 +963,8 @@ roles:
           return Stream.empty;
         },
       });
-      const callFast = Effect.fnUntraced(function* (name: string, args: Record<string, unknown>) {
-        const server = yield* McpServer.McpServer;
-        const services = Context.make(KinIdentity, yield* KinIdentity).pipe(
-          Context.add(SqlClient.SqlClient, yield* SqlClient.SqlClient),
-          Context.add(SpaceBuildHost, fastBuild),
-        ) as unknown as Context.Context<Services>;
-        const result = yield* server.callTool({ name, arguments: args }).pipe(
-          Effect.provideService(McpSchema.McpServerClient, client),
-          Effect.provideService(McpInvocationContext, scope),
-          Effect.provideService(KinServer, {
-            services: Option.some(services),
-            subscribeForViewer: Option.none(),
-            taskCardUpdater: Layer.empty,
-          }),
-        );
-        const text = result.content.find((item) => item.type === "text")?.text ?? "";
-        return {
-          failed: result.isError === true,
-          text,
-          json: text.startsWith("{") ? JSON.parse(text) : {},
-        };
-      });
+      const callFast = (name: string, args: Record<string, unknown>) =>
+        callOn(fastBuild, name, args);
       yield* callFast("space_draft", { space: "quickfail", body: brokenEx });
       const fastFail = yield* callFast("space_check", { space: "quickfail" });
       assert.strictEqual(fastFail.json.result, "failed", fastFail.text);
@@ -1039,7 +1035,7 @@ examples:
 );
 
 it.effect(
-  "space_act card seals exact acts, record revs and Space versions; diffs changes, re-asks, acts once, guards rights and names the agent in history",
+  "space_act card seals exact acts, record revs and Space versions; diffs changes, acts once, guards rights and names the agent in history",
   () =>
     Effect.gen(function* () {
       yield* seed;
@@ -1096,6 +1092,11 @@ roles:
           Stream.make({ _tag: "finished" as const, checkId: "act-c1", report: fullCheck(ask) }),
       });
       const withActHost = Effect.provideService(SpaceBuildHost, actBuild);
+      const tapped = (
+        personId: KinPersonId,
+        card: Effect.Success<ReturnType<typeof postActCard>>,
+        on = actBuild,
+      ) => tapAct(on, personId, card.widget.widgetId, card.prepared.plan);
       const rheaWho = yield* actStore.who(orgId, { id: rhea, owner: true });
 
       // Seed one draft order.
@@ -1113,26 +1114,6 @@ roles:
       assert.isTrue("ok" in created);
       const orderId = "ok" in created ? created.wrote[0]!.id : "";
 
-      // tapReasonsFor detects tap: true moves, posted records, and owner-marked tap fields (E16).
-      const comp = yield* actStore.company(orgId);
-      const reasons = tapReasonsFor(
-        comp.c,
-        [
-          { do: "edit", id: orderId, with: { tax_id: "29ABCDE1234F1Z5" } },
-          { do: "move", id: orderId, by: "approve" },
-          { do: "add", kind: "receipts", with: { order: orderId, amount: 100000, note: "Part 1" } },
-        ],
-        new Map([["orders", new Set(["tax_id"])]]),
-      );
-      assert.deepStrictEqual(
-        reasons.map((r) => [r.reason, r.field]),
-        [
-          ["tap_field", "tax_id"],
-          ["tap_move", undefined],
-          ["posted", undefined],
-        ],
-      );
-
       const actLead = {
         _tag: "agent" as const,
         orgId,
@@ -1142,16 +1123,17 @@ roles:
         wakeupId: "wake",
         startedAt: 0,
       };
+      const change: ReadonlyArray<Cmd> = [
+        { do: "edit", id: orderId, with: { tax_id: "29ABCDE1234F1Z5" } },
+        { do: "move", id: orderId, by: "approve" },
+      ];
+      const offer = (askerId: KinPersonId) =>
+        postActCard(actLead, orgId, { askerId, commands: change }).pipe(withActHost);
       // 1. Agent proposes editing an owner-tap field + approving a tap: true move in one batch.
-      const proposed = yield* postActCard(actLead, orgId, {
-        askerId: rhea,
-        commands: [
-          { do: "edit", id: orderId, with: { tax_id: "29ABCDE1234F1Z5" } },
-          { do: "move", id: orderId, by: "approve" },
-        ],
-      }).pipe(withActHost);
-      const { plan, detail, show } = proposed.prepared;
+      const proposed = yield* offer(rhea);
+      const { plan, detail, show, question } = proposed.prepared;
       assert.strictEqual(plan.kind, "space_act");
+      assert.strictEqual(question, "Update and approve order “Studio chairs”?");
       assert.include(detail, "OLD-TAX → 29ABCDE1234F1Z5");
       assert.include(detail, "Draft → Approved");
       assert.include(detail, "Numbered when you tap");
@@ -1159,33 +1141,24 @@ roles:
       assert.strictEqual(plan.spaces[0]?.version, 1);
       assert.strictEqual(plan.revs[0]?.rev, 1);
 
-      // 2. Unauthorized teammate (Zoya has no role yet) cannot tap — refused even if record changes.
+      // 2. Unauthorized teammate cannot tap — refused even if record changes.
       yield* actStore.act(orgId, rheaWho, {
         requestId: "mutate-before-zoya",
         via: "app",
         commands: [{ do: "edit", id: orderId, with: { note: "Updated note" } }],
       });
-      const zoyaDenied = yield* actFromCard(
-        { orgId, personId: zoya, widgetId: proposed.widget.widgetId },
-        plan,
-      ).pipe(withActHost, Effect.flip);
+      const zoyaDenied = yield* tapped(zoya, proposed).pipe(Effect.flip);
       assert.propertyVal(zoyaDenied, "reason", "not_allowed");
 
-      // 3. Owner taps the stale card: says specifically what changed and asks again with a fresh seal.
-      const stale = yield* actFromCard(
-        { orgId, personId: rhea, widgetId: proposed.widget.widgetId },
-        plan,
-        { reask: { lead: actLead } },
-      ).pipe(withActHost);
+      // 3. Owner taps the stale card: says specifically what changed.
+      const stale = yield* tapped(rhea, proposed);
       assert.strictEqual(stale.title, "Nothing was done");
       assert.include(stale.text, "Studio chairs changed");
       assert.include(stale.text, "note is now Updated note, was Initial");
-      assert.isDefined("reasked" in stale ? stale.reasked : undefined);
-      const refreshed = "reasked" in stale ? stale.reasked! : undefined;
-      assert.strictEqual(refreshed!.prepared.plan.revs[0]?.rev, 2);
-      assert.include(refreshed!.prepared.detail, "Changed since the last card");
+      const refreshed = yield* offer(rhea);
+      assert.strictEqual(refreshed.prepared.plan.revs[0]?.rev, 2);
 
-      // 4. Space version bumps (v1 -> v2): tapping the v1 card refuses, names the Space version change, and asks again.
+      // 4. Space version bumps (v1 -> v2): tapping the v1 card refuses and names the version change.
       const ORDERS_V2 = ORDERS_V1.replace("name: Orders", "name: Orders\n# v2");
       const nowComp = yield* actStore.company(orgId);
       const pub = yield* actStore.publish(orgId, {
@@ -1195,43 +1168,32 @@ roles:
         by: rhea,
       });
       assert.isTrue(pub.ok);
-      const versionStale = yield* actFromCard(
-        { orgId, personId: rhea, widgetId: refreshed!.widget.widgetId },
-        refreshed!.prepared.plan,
-        { reask: { lead: actLead } },
-      ).pipe(withActHost);
+      const versionStale = yield* tapped(rhea, refreshed);
       assert.strictEqual(versionStale.title, "Nothing was done");
       assert.include(versionStale.text, "Orders changed from version 1 to version 2");
-      const v2Card = "reasked" in versionStale ? versionStale.reasked! : undefined;
-      assert.strictEqual(v2Card!.prepared.plan.spaces[0]?.version, 2);
 
-      // 5. Grant Zoya the approver role; Zoya taps twice -> acts once, runs as Zoya, names agent in history.
+      // 5. Zoya, an approver now, taps the card made for her twice -> acts once, as Zoya, naming the agent.
       yield* actStore.setRoles(orgId, {
         space: "orders",
         person: zoya,
         roles: ["approver"],
         by: rhea,
       });
-      const firstTap = yield* actFromCard(
-        { orgId, personId: zoya, widgetId: v2Card!.widget.widgetId },
-        v2Card!.prepared.plan,
-      ).pipe(withActHost);
+      const hers = yield* offer(zoya);
+      assert.strictEqual(hers.prepared.plan.spaces[0]?.version, 2);
+      const firstTap = yield* tapped(zoya, hers);
       assert.strictEqual(firstTap.title, "Done", firstTap.text);
       const afterFirst = yield* actStore.record(orgId, rheaWho, orderId);
       assert.strictEqual(afterFirst?.stage, "approved");
       assert.strictEqual(afterFirst?.cells.tax_id, "29ABCDE1234F1Z5");
       assert.strictEqual(afterFirst?.cells.ref, "ORD-001");
 
-      // Second tap through actFromCard sees the record moved -> refuses (zero duplicate writes);
-      // replaying runActPlan directly with the same widgetId hits idempotent requestId -> acts once.
-      const secondTap = yield* actFromCard(
-        { orgId, personId: zoya, widgetId: v2Card!.widget.widgetId },
-        v2Card!.prepared.plan,
-      ).pipe(withActHost);
+      // A second tap sees the record moved -> refuses; the same request replayed acts once.
+      const secondTap = yield* tapped(zoya, hers);
       assert.strictEqual(secondTap.title, "Nothing was done");
       const replayed = yield* runActPlan(
-        { orgId, personId: zoya, widgetId: v2Card!.widget.widgetId, owner: false },
-        v2Card!.prepared.plan,
+        { orgId, personId: zoya, widgetId: hers.widget.widgetId, owner: false },
+        hers.prepared.plan,
       ).pipe(withActHost);
       assert.strictEqual(replayed.outcome.title, "Done");
       const history = yield* actStore.history(orgId, rheaWho, orderId);
@@ -1248,10 +1210,9 @@ roles:
           {
             do: "add",
             kind: "receipts",
-            with: { order: orderId, amount: "2,400.00", note: "Full settlement" },
+            with: { order: orderId, amount: 240000, note: "Full settlement" },
           },
         ],
-        parse: true,
       }).pipe(withActHost);
       assert.include(payCard.prepared.detail, "Posted");
       assert.strictEqual(payCard.prepared.plan.commands[0]?.do, "add");
@@ -1269,10 +1230,7 @@ roles:
       });
       assert.isTrue("ok" in earlier);
       const receiptId = "ok" in earlier ? earlier.wrote[0]!.id : "";
-      const payStale = yield* actFromCard(
-        { orgId, personId: rhea, widgetId: payCard.widget.widgetId },
-        payCard.prepared.plan,
-      ).pipe(withActHost);
+      const payStale = yield* tapped(rhea, payCard);
       assert.strictEqual(payStale.title, "Nothing was done");
       assert.include(payStale.text, "Studio chairs changed");
       assert.include(payStale.text, "owed is now");
@@ -1284,17 +1242,11 @@ roles:
       }).pipe(withActHost);
       assert.include(revCard.prepared.detail, "Posted → Reversed");
       yield* actStore.pause(orgId, "orders", true, rhea);
-      const pausedTap = yield* actFromCard(
-        { orgId, personId: rhea, widgetId: revCard.widget.widgetId },
-        revCard.prepared.plan,
-      ).pipe(withActHost);
+      const pausedTap = yield* tapped(rhea, revCard);
       assert.strictEqual(pausedTap.title, "Nothing was done");
       assert.include(pausedTap.text, "Orders is paused");
       yield* actStore.pause(orgId, "orders", false, rhea);
-      const reversedTap = yield* actFromCard(
-        { orgId, personId: rhea, widgetId: revCard.widget.widgetId },
-        revCard.prepared.plan,
-      ).pipe(withActHost);
+      const reversedTap = yield* tapped(rhea, revCard);
       assert.strictEqual(reversedTap.title, "Done");
 
       // Verify sealed plan was persisted in kin_card_plans.
@@ -1363,18 +1315,14 @@ roles:
           {
             do: "add",
             kind: "quote_lines",
-            with: { quote: "$q", item: "Design", price: "250.00" },
+            with: { quote: "$q", item: "Design", price: 25000 },
           },
           { do: "move", id: "$q", by: "send" },
         ],
-        parse: true,
       }).pipe(withMulti);
       assert.include(batchCard.prepared.detail, "Price: $250");
       assert.include(batchCard.prepared.detail, "Draft → Sent");
-      const batchDone = yield* actFromCard(
-        { orgId, personId: rhea, widgetId: batchCard.widget.widgetId },
-        batchCard.prepared.plan,
-      ).pipe(withMulti);
+      const batchDone = yield* tapped(rhea, batchCard, multiBuild);
       assert.strictEqual(batchDone.title, "Done");
 
       // Teammate with `writer` (may edit `note`, cannot see/edit `margin`) draws an edit on `note`;
@@ -1398,10 +1346,7 @@ roles:
         askerId: zoya,
         commands: [{ do: "edit", id: q2Id, with: { note: "v2" } }],
       }).pipe(withMulti);
-      const ownerTapsZoyaCard = yield* actFromCard(
-        { orgId, personId: rhea, widgetId: zoyaCard.widget.widgetId },
-        zoyaCard.prepared.plan,
-      ).pipe(withMulti);
+      const ownerTapsZoyaCard = yield* tapped(rhea, zoyaCard, multiBuild);
       assert.strictEqual(ownerTapsZoyaCard.title, "Done", ownerTapsZoyaCard.text);
 
       // Owner draws an edit on hidden `margin`; then edits `note` underneath; Zoya taps ->
@@ -1415,12 +1360,201 @@ roles:
         via: "app",
         commands: [{ do: "edit", id: q2Id, with: { note: "v3" } }],
       });
-      const zoyaMarginDenied = yield* actFromCard(
-        { orgId, personId: zoya, widgetId: marginCard.widget.widgetId },
-        marginCard.prepared.plan,
-      ).pipe(withMulti, Effect.flip);
+      const zoyaMarginDenied = yield* tapped(zoya, marginCard, multiBuild).pipe(Effect.flip);
       assert.propertyVal(zoyaMarginDenied, "reason", "not_allowed");
     }).pipe(Effect.provide(layer)),
+);
+
+const JOBS = `space: jobs
+name: Jobs
+kinds:
+  clients:
+    title: name
+    currency: own
+    words: {one: Client, many: Clients}
+    fields:
+      name: {type: text, need: true}
+      phone: {type: text}
+  jobs:
+    title: name
+    currency: client
+    words: {one: Job, many: Jobs}
+    fields:
+      name: {type: text, need: true}
+      client: {type: link, to: clients, need: true}
+      fee: {type: money, tap: true}
+      brief: {type: text}
+${Array.from({ length: 13 }, (_, at) => `      a${at + 1}: {type: text}`).join("\n")}
+      sent_on: {type: date, auto: true, words: Sent on}
+      sent_by: {type: person, auto: true, words: Sent by}
+      made_by: {type: person, start: "me", words: Made by}
+    stages: {draft: {}, sent: {locks: true}}
+    moves:
+      send: {from: [draft], to: sent, tap: true, sets: {sent_on: "today", sent_by: "me"}}
+    values:
+      hours: "sum(steps.hours)"
+    done: "stage = 'sent'"
+  steps:
+    title: what
+    words: {one: Step, many: Steps}
+    fields:
+      job: {type: link, to: jobs, part: true, need: true}
+      what: {type: text, need: true}
+      hours: {type: number, need: true}
+roles:
+  crew:
+    jobs: {see: all, show: [name, fee], do: [edit]}
+`;
+const jobs = Effect.gen(function* () {
+  const jobStore = makeMemoryStore({
+    sources: [{ space: "jobs", version: 1, body: JOBS }],
+    today: () => "2026-12-22",
+    home: "INR",
+  });
+  const on = makeSpaceBuild({
+    store: jobStore,
+    drafts: memoryDrafts(),
+    engine: ENGINE_ID,
+    people: () => Effect.succeed([]),
+    check: () => Stream.empty,
+  });
+  const who = yield* jobStore.who(orgId, { id: rhea, owner: true });
+  let sent = 0;
+  const write = Effect.fnUntraced(function* (...commands: ReadonlyArray<Cmd>) {
+    sent += 1;
+    const done = yield* jobStore.act(orgId, who, { requestId: `s${sent}`, via: "app", commands });
+    assert.isTrue("ok" in done, JSON.stringify(done));
+    return "ok" in done ? done.wrote.map((one) => one.id) : [];
+  });
+  const [client, job, step] = yield* write(
+    { do: "add", kind: "clients", as: "c", with: { name: "Kumo", phone: "1", currency: "JPY" } },
+    { do: "add", kind: "jobs", as: "j", with: { name: "Lobby", client: "$c", fee: 90000 } },
+    { do: "add", kind: "steps", with: { job: "$j", what: "Draw", hours: 4 } },
+  );
+  const send = { commands: [{ do: "move", id: job, by: "send" }] };
+  return { on, write, client: client!, job: job!, step: step!, send };
+});
+
+it.effect(
+  "an act card shows all it will save: every field, what the app fills in, real money",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const { on, client, job, send } = yield* jobs;
+      const prepare = (commands: ReadonlyArray<Cmd>) =>
+        prepareActCard({
+          orgId,
+          askerId: rhea,
+          owner: true,
+          draw: {
+            agentId: lead,
+            wakeupId: "wake",
+            ceiling: "owner",
+            people: [rhea],
+            askers: [rhea],
+          },
+          commands,
+        }).pipe(Effect.provideService(SpaceBuildHost, on));
+      const many = Object.fromEntries(
+        Array.from({ length: 13 }, (_, at) => [`a${at + 1}`, `v${at}.`]),
+      );
+      const brief = "Long words. ".repeat(60).trim();
+      const whole = yield* prepare([
+        { do: "add", kind: "jobs", with: { name: "Yard", client, brief, ...many } },
+      ]);
+      const shown = JSON.stringify(whole.show);
+      for (const value of [...Object.values(many), brief, "Made by"]) {
+        assert.include(shown, value);
+        assert.include(whole.detail, value);
+      }
+      const lots = yield* prepare(
+        Array.from({ length: 30 }, (_, at) => ({
+          do: "add" as const,
+          kind: "clients",
+          with: { name: `Client ${at}.` },
+        })),
+      );
+      assert.isAtMost(lots.show.length, 12);
+      for (let at = 0; at < 30; at += 1) assert.include(JSON.stringify(lots.show), `Client ${at}.`);
+
+      // The move writes two fields of its own, and the card says so before the tap.
+      const sending = yield* callOn(on, "space_do", send);
+      assert.isTrue(sending.json.waiting, sending.text);
+      assert.include(sending.json.card, "Sent on: Blank → 2026-12-22");
+      assert.include(sending.json.card, "Sent by: Blank → Rhea");
+
+      // A yen job's fee is read and shown in yen though the call never names the client.
+      const fee = yield* callOn(on, "space_do", {
+        commands: [{ do: "edit", id: job, with: { fee: "75,000" } }],
+      });
+      assert.include(fee.json.card, "Fee: ¥90,000 → ¥75,000", fee.text);
+      const { plan } = yield* lastPlan;
+      assert.deepInclude(plan.commands[0], { with: { fee: 75000 } });
+
+      // Zoya may set the fee and not see whose job it is: still yen, never the home currency.
+      yield* on.store.setRoles(orgId, { space: "jobs", person: zoya, roles: ["crew"], by: rhea });
+      yield* askedBy(zoya);
+      const hers = yield* callOn(on, "space_do", {
+        commands: [{ do: "edit", id: job, with: { fee: "70,000" } }],
+      });
+      assert.include(hers.json.card, "Fee: ¥90,000 → ¥70,000", hers.text);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a tap on a move is called off when a part or a linked record changed underneath", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const { on, write, client, job, step, send } = yield* jobs;
+    const offer = Effect.gen(function* () {
+      const asked = yield* callOn(on, "space_do", send);
+      assert.isTrue(asked.json.waiting, asked.text);
+      return yield* lastPlan;
+    });
+    const refused = Effect.fnUntraced(function* (...changes: ReadonlyArray<Cmd>) {
+      const card = yield* offer;
+      yield* write(...changes);
+      const said = yield* tapAct(on, rhea, card.widgetId, card.plan);
+      assert.strictEqual(said.title, "Nothing was done", said.text);
+      return said.text;
+    });
+    assert.include(
+      yield* refused({ do: "edit", id: step, with: { what: "Draw twice" } }),
+      "what is now Draw twice, was Draw",
+    );
+    // The job's own hours stay 4: only its parts tell.
+    assert.include(
+      yield* refused({ do: "add", kind: "steps", with: { job, what: "Extra", hours: 0 } }),
+      "Lobby changed (1 step was added)",
+    );
+    assert.include(
+      yield* refused({ do: "edit", id: client, with: { phone: "2" } }),
+      "phone is now 2, was 1",
+    );
+    // Drawn for an owner who isn't one any more.
+    const card = yield* offer;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${rhea}`;
+    const gone = yield* tapAct(on, zoya, card.widgetId, card.plan).pipe(Effect.flip);
+    assert.propertyVal(gone, "reason", "not_allowed");
+    yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${zoya}`;
+    const other = yield* tapAct(on, zoya, card.widgetId, card.plan);
+    assert.include(other.text, "no longer an owner");
+    yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = ${rhea}`;
+    const last = yield* offer;
+    const done = yield* tapAct(on, rhea, last.widgetId, last.plan);
+    assert.strictEqual(done.title, "Done", done.text);
+    // A card's words are one person's view, so it never goes where someone else reads.
+    const cards = posted.length;
+    yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${zoya}`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('zoya-too', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
+    yield* recordAudience(turn, yield* turnAudience(turn));
+    const shared = yield* callOn(on, "space_do", {
+      commands: [{ do: "reverse", id: job }],
+    });
+    assert.include(shared.text, "Others read this chat");
+    assert.lengthOf(posted, cards);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
