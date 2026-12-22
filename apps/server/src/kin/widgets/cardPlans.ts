@@ -893,6 +893,12 @@ export const CardPlan = Schema.Union([
     model: Schema.optional(ModelSelection),
   }),
   Schema.Struct({
+    kind: Schema.Literal("space_publish"),
+    draftId: Schema.String,
+    checkId: Schema.String,
+    answer: Schema.optional(Schema.String),
+  }),
+  Schema.Struct({
     kind: Schema.Literal("space_archive"),
     personId: KinPersonId,
     space: Schema.String,

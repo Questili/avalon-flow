@@ -29,8 +29,7 @@ import * as SpaceRecords from "./SpaceRecords.ts";
 // Invented company, people and records only.
 const orgId = KinOrgId.make("org");
 const TODAY = "2026-12-22";
-const FOUR = ["clients", "projects", "tasks", "deals"];
-const sources = starterSources().filter(({ space }) => FOUR.includes(space));
+const sources = starterSources();
 const readAct = Schema.decodeEffect(KinEngineActInput);
 const sendAct = Schema.encodeEffect(KinEngineActResult);
 const sendPage = Schema.encodeEffect(KinEnginePageView);
@@ -162,6 +161,35 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         ["Projects", "Tasks", "Deals"],
       );
 
+      const tags = ["Pune, west", "Retainer"];
+      const quoted = yield* act("rhea", [
+        { do: "edit", id: client, with: { tags } },
+        {
+          do: "add",
+          kind: "quotes",
+          as: "quote",
+          with: { what: "HIDDEN quote", client, valid_until: "2026-12-01" },
+        },
+      ]);
+      const tagged = (yield* page("rhea", "clients", client)).blocks.flatMap((block) =>
+        block._tag === "record" && block.row.cells.tags !== undefined ? [block.row.cells.tags] : [],
+      );
+      assert.deepEqual(tagged, [{ _tag: "texts", texts: tags }]);
+      // Its day has passed, but nobody waits on a quote until it is sent.
+      const quote = idOf(quoted, "quote");
+      const unsent = yield* page("rhea", "invoices", quote);
+      assert.deepInclude(unsent.about?.row, { done: false });
+      assert.isUndefined(unsent.about?.row.late);
+      yield* act("rhea", [
+        {
+          do: "move",
+          id: quote,
+          by: "send",
+          with: { dated: "2026-11-20", valid_until: "2026-12-01" },
+        },
+      ]);
+      assert.isTrue((yield* page("rhea", "invoices", quote)).about?.row.late);
+
       for (const [space, record] of [
         ["projects", app],
         ["tasks", api],
@@ -209,8 +237,10 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         by: "rhea",
       });
       const plain = yield* page("dev", "tasks", api);
-      assert.include(plain.about?.row, { done: false, late: true });
-      assert.notInclude(JSON.stringify(plain), "finished");
+      assert.include(plain.about?.row, { done: false });
+      // Nor is it shown `suggested`, which decides whether anyone waits on this.
+      assert.isUndefined(plain.about?.row.late);
+      for (const name of ["finished", "suggested"]) assert.notInclude(JSON.stringify(plain), name);
 
       noneHidden(yield* page("nita", "tasks"), [client, app, api, other]);
       noneHidden(yield* engine.spaces(as("nita"), orgId), [client, app, api, other]);

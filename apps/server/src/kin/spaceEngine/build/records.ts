@@ -6,7 +6,8 @@ import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { parseAmount } from "../../work/money.ts";
 import { HOME } from "../engine.ts";
 import type { C } from "../lang.ts";
-import type { Cmd, Raw, RawRow, SpaceStore, Who } from "../types.ts";
+import { isPausedFor } from "../service/pageBuilder.ts";
+import type { Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { treeOf } from "./body.ts";
 import { manyOf, moveWord, typeOf } from "./words.ts";
 
@@ -109,9 +110,10 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
   store: SpaceStore,
   orgId: KinOrgId,
   who: Who,
-  c: C,
+  company: Company,
   asked: ReadonlyArray<Cmd>,
 ) {
+  const { c } = company;
   const out: Cmd[] = [];
   const made = new Map<string, string>();
   const taps: string[] = [];
@@ -131,6 +133,9 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
       return yield* invalid(
         `${at}there is no kind "${kind}". There are ${Object.keys(c.kinds).join(", ")}.`,
       );
+    const paused = isPausedFor(company, kind);
+    if (paused !== undefined)
+      return yield* invalid(`${paused} is paused. Nothing in it changes until an owner turns it back on.`);
     if (command.do === "add" && command.as !== undefined) made.set(command.as, kind);
     const tap = needsTap(c, kind, command.do === "move" ? command.by : command.do);
     if (tap !== undefined) taps.push(tap);

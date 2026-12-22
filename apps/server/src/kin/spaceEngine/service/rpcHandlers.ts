@@ -8,8 +8,7 @@ import * as Stream from "effect/Stream";
 import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
-import { SpaceBuilding } from "./SpaceBuilding.ts";
-import { SpaceEngine } from "./SpaceEngine.ts";
+import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
 
 const group = RpcGroup.make(...KinEngineRpcs);
 const disabled = new KinChatError({
@@ -39,8 +38,7 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     const { context, engine, people } = yield* services;
     const asker = yield* engine.asker(people, orgId);
     if (!asker.who.owner) return yield* ownersOnly;
-    const by = { orgId, personId: asker.person.personId, owner: true };
-    return { build: Context.get(context, SpaceBuilding), by };
+    return { build: Context.get(context, SpaceBuilding), asker };
   });
   return group.of({
     "kin.engine.spaces": Effect.fn("SpaceEngine.rpc.spaces")(function* (input) {
@@ -66,32 +64,24 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
       return yield* engine.pause(people, input);
     }),
     "kin.engine.draftSave": Effect.fn("SpaceEngine.rpc.draftSave")(function* (input) {
-      const { build, by } = yield* building(input.orgId);
-      return yield* build.draftSave(by, input);
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.draftSave(asker, input);
     }),
     "kin.engine.draft": Effect.fn("SpaceEngine.rpc.draft")(function* (input) {
-      const { build, by } = yield* building(input.orgId);
-      return yield* build.draft(by, input.draftId);
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.draft(asker, input);
     }),
     "kin.engine.draftPage": Effect.fn("SpaceEngine.rpc.draftPage")(function* (input) {
-      const { build, by } = yield* building(input.orgId);
-      return yield* build.draftPage(by, {
-        draftId: input.draftId,
-        ...(input.screen === undefined ? {} : { screen: input.screen }),
-        ...(input.record === undefined ? {} : { record: input.record }),
-      });
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.draftPage(asker, input);
     }),
     "kin.engine.check": (input) =>
       Stream.unwrap(
-        Effect.map(building(input.orgId), ({ build, by }) => build.check(by, input.draftId)),
+        Effect.map(building(input.orgId), ({ build, asker }) => build.check(asker, input)),
       ),
     "kin.engine.publish": Effect.fn("SpaceEngine.rpc.publish")(function* (input) {
-      const { build, by } = yield* building(input.orgId);
-      return yield* build.publish(by, {
-        draftId: input.draftId,
-        checkId: input.checkId,
-        ...(input.answer === undefined ? {} : { answer: input.answer }),
-      });
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.publish(asker, input);
     }),
   });
 });

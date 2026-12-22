@@ -402,6 +402,34 @@
       "desc": 1021,
       "schema": 1501
     },
+    "space_check": {
+      "desc": 138,
+      "schema": 155
+    },
+    "space_do": {
+      "desc": 240,
+      "schema": 1019
+    },
+    "space_draft": {
+      "desc": 271,
+      "schema": 703
+    },
+    "space_find": {
+      "desc": 148,
+      "schema": 1064
+    },
+    "space_guide": {
+      "desc": 110,
+      "schema": 46
+    },
+    "space_map": {
+      "desc": 205,
+      "schema": 148
+    },
+    "space_publish_ask": {
+      "desc": 125,
+      "schema": 155
+    },
     "space_catalogue": {
       "desc": 310,
       "schema": 149

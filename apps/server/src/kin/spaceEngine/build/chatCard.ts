@@ -1,0 +1,111 @@
+import {
+  KinChatError,
+  type KinEnginePublishCard,
+  type KinOrgId,
+  type KinPersonId,
+  KinChatId,
+  KinWakeupId,
+  KinWidgetId,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { turnChat } from "../../lead/Audience.ts";
+import { KinLevelGate } from "../../lead/LevelGate.ts";
+import { ownerLevel } from "../../people/KinAccess.ts";
+import { sealPlans } from "../../widgets/cardPlans.ts";
+import type { Lead } from "../../work/leadWork.ts";
+import { SpaceBuildHost } from "./build.ts";
+
+/** Puts each publish card in the chat that asked, its buttons sealed to this draft and this check. */
+export const postCards = Effect.fn("SpacePublishCard.post")(function* (
+  lead: Lead,
+  orgId: KinOrgId,
+  cards: ReadonlyArray<KinEnginePublishCard>,
+) {
+  const chat = yield* turnChat(lead);
+  if (chat === undefined) return;
+  const sql = yield* SqlClient.SqlClient;
+  const gate = yield* KinLevelGate;
+  const chatId = KinChatId.make(chat.chatId);
+  yield* sql.withTransaction(
+    Effect.forEach(cards, (card, at) =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        const { draftId, checkId, question } = card;
+        const answers = question?.answers ?? [];
+        const more = at < cards.length - 1;
+        yield* gate.ask(
+          { ...lead, wakeupId: KinWakeupId.make(lead.wakeupId) },
+          {
+            chatId,
+            clientMessageId: `space-publish:${lead.wakeupId}:${checkId}`,
+            question:
+              question !== undefined
+                ? `Publish ${card.name}? First: ${question.ask}`
+                : more
+                  ? `${card.name}: who will see it`
+                  : `Publish ${card.name}?`,
+            detail: card.lines.join("\n"),
+            options: [
+              ...(answers.length
+                ? answers.map((label) => ({ label }))
+                : [{ label: more ? "Right" : "Publish", kind: "yes" as const }]),
+              { label: "Not now", kind: "no" as const },
+            ],
+          },
+          (widget) =>
+            sealPlans({
+              orgId,
+              chatId,
+              widgetId: KinWidgetId.make(widget.widgetId),
+              now,
+              plans: (answers.length ? answers : [undefined]).map((answer, index) => ({
+                optionId: `option-${index + 1}`,
+                plan: {
+                  kind: "space_publish" as const,
+                  draftId,
+                  checkId,
+                  ...(answer === undefined ? {} : { answer }),
+                },
+              })),
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+        );
+      }),
+    ),
+  );
+});
+
+/** An owner's tap on that card. A tap that no longer fits publishes nothing and says why. */
+export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
+  tap: { readonly orgId: KinOrgId; readonly personId: KinPersonId },
+  plan: { readonly draftId: string; readonly checkId: string; readonly answer?: string | undefined },
+) {
+  const build = yield* SpaceBuildHost;
+  if (build === undefined)
+    return yield* new KinChatError({
+      reason: "unavailable",
+      message: "Spaces are unavailable right now.",
+    });
+  const { orgId, personId } = tap;
+  const asker = { orgId, personId, owner: yield* ownerLevel(orgId, personId) };
+  return yield* build
+    .publish(asker, {
+      draftId: plan.draftId,
+      checkId: plan.checkId,
+      ...(plan.answer === undefined ? {} : { answer: plan.answer }),
+    })
+    .pipe(
+      Effect.flatMap((card) =>
+        Effect.map(build.draft(asker, plan.draftId), (draft) =>
+          draft.card === null
+            ? { title: `${card.name} is live`, text: "Open it from Spaces." }
+            : { title: "Noted", text: "One more card to read, then it goes live." },
+        ),
+      ),
+      Effect.catchTag("KinChatError", (error) =>
+        Effect.succeed({ title: "Not published", text: error.message, refused: true as const }),
+      ),
+    );
+});

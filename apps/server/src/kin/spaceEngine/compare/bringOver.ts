@@ -4,6 +4,7 @@ import {
   type KinMoney,
   type KinOrgId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -129,32 +130,74 @@ const CYCLES: Record<string, string> = {
 /** Each list's fields a cell is made from; any other with a value is named in `leftOut`. */
 const READ: Record<string, ReadonlyArray<string>> = {
   work: [
-    ...["milestone", "size", "reason", "attendees", "where", "from", "alsoOn", "promisedTo"],
+    "milestone",
+    "size",
+    "reason",
+    "attendees",
+    "where",
+    "from",
+    "alsoOn",
+    "promisedTo",
     "mistaken",
   ],
   clients: [
-    ...["terms", "address", "gstin", "accountsForTax", "placeOfSupply", "source", "tags"],
+    "terms",
+    "address",
+    "gstin",
+    "accountsForTax",
+    "placeOfSupply",
+    "source",
+    "tags",
     "nickname",
   ],
   contacts: ["role", "email", "phone", "emails", "phones", "tags", "billing"],
   projects: [
-    ...["repos", "billing", "value", "billableHours", "hourlyRate", "hourlyCap", "agreedTotal"],
-    ...["startsOn", "renewsOn", "noticeDays", "members", "audience"],
+    "repos",
+    "billing",
+    "value",
+    "billableHours",
+    "hourlyRate",
+    "hourlyCap",
+    "agreedTotal",
+    "startsOn",
+    "renewsOn",
+    "noticeDays",
+    "members",
+    "audience",
   ],
   milestones: [],
   deals: ["stage", "value", "source", "lostReason", "concerns"],
   invoices: [
-    ...["number", "tax", "file", "billToName", "billToAddress", "billToTaxNumber", "billToPlace"],
+    "number",
+    "tax",
+    "file",
+    "billToName",
+    "billToAddress",
+    "billToTaxNumber",
+    "billToPlace",
     "billToEmail",
   ],
   quotes: [
-    ...["number", "tax", "file", "billToName", "billToAddress", "billToTaxNumber", "billToPlace"],
+    "number",
+    "tax",
+    "file",
+    "billToName",
+    "billToAddress",
+    "billToTaxNumber",
+    "billToPlace",
     "billToEmail",
   ],
   credit_notes: ["number", "invoice", "reason", "file"],
   receipts: ["number", "towards", "mode", "reference", "invoice", "payment", "file"],
   expenses: [
-    ...["vendor", "tax", "paidWith", "paidBy", "receipt", "fundedBy", "reimbursement", "repaidOn"],
+    "vendor",
+    "tax",
+    "paidWith",
+    "paidBy",
+    "receipt",
+    "fundedBy",
+    "reimbursement",
+    "repaidOn",
     "paidPersonallyBy",
   ],
   subscriptions: ["billingCycle", "vendor", "usedFor", "usedBy", "paidWith"],
@@ -181,15 +224,8 @@ const minorOf = (fields: FieldValues, key: string): KinMoney | null => {
 const decodeLines = Schema.decodeUnknownOption(Schema.Array(KinDocumentLine));
 
 /** A moment as the engine holds one: the company's own day and clock. */
-export const momentIn = (zone: string) => {
-  const clock = new Intl.DateTimeFormat("en-GB", {
-    timeZone: zone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
-  return (ms: number) => `${dayIn(ms, zone)}T${clock.format(ms)}`;
-};
+export const momentIn = (zone: string) => (ms: number) =>
+  DateTime.formatIsoZoned(DateTime.makeZonedUnsafe(ms, { timeZone: zone })).slice(0, 16);
 const repeats = (row: RecordRow, week: boolean): Raw | undefined => {
   const rule = repeatOf(row.repeatJson)?.rule;
   if (rule === undefined) return row.repeatJson === null ? null : undefined;
@@ -311,7 +347,8 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
     if (kind === undefined) {
       leave(
         `Entries on the list "${row.registerId}"`,
-        LISTS_WITHOUT_A_SPACE[row.registerId] ?? "The company made this list; it needs its own Space.",
+        LISTS_WITHOUT_A_SPACE[row.registerId] ??
+          "The company made this list; it needs its own Space.",
         row.key,
       );
       continue;
@@ -402,11 +439,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       : undefined;
   const sameCurrency = (row: RecordRow, name: string, money: KinMoney | null, currency: string) => {
     if (money === null || money.currency === currency) return money?.minor ?? null;
-    leave(
-      `${name} in another currency than its record`,
-      "A record holds one currency.",
-      row.key,
-    );
+    leave(`${name} in another currency than its record`, "A record holds one currency.", row.key);
     return null;
   };
   const billTo = (fields: FieldValues) => ({
@@ -431,8 +464,14 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       0,
     );
     const rate = said.tax ?? 0;
-    const oneRate = lines.every(({ line }) => line.taxRate == null || Number(line.taxRate) === rate);
-    if (lines.length === 0 || !oneRate || net + Math.round((net * rate) / 100) !== row.amountMinor) {
+    const oneRate = lines.every(
+      ({ line }) => line.taxRate == null || Number(line.taxRate) === rate,
+    );
+    if (
+      lines.length === 0 ||
+      !oneRate ||
+      net + Math.round((net * rate) / 100) !== row.amountMinor
+    ) {
       leave(
         `Lines of ${kind}s`,
         oneRate
@@ -589,7 +628,11 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
     const notes = row.notes === "" ? null : row.notes;
     for (const key of Object.keys(fields))
       if (!READ[row.registerId]!.includes(key))
-        leave(`"${key}" on ${KIND[row.registerId]}`, "The starter Space has no field for it.", row.key);
+        leave(
+          `"${key}" on ${KIND[row.registerId]}`,
+          "The starter Space has no field for it.",
+          row.key,
+        );
     if (row.registerId !== "work" && row.dueAt !== null && row.dueAllDay === 0)
       leave("The time of a due day", "Only tasks keep a time here; the day came over.", row.key);
     if (row.handedBackId !== null)
@@ -627,7 +670,11 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
           return listed.length > 0 ? listed : single === null ? [] : [single];
         };
         if (row.partyId === null)
-          leave("Contacts with no client", "Brought in, but a contact here names a client.", row.key);
+          leave(
+            "Contacts with no client",
+            "Brought in, but a contact here names a client.",
+            row.key,
+          );
         add(row, row.state === "dropped" ? "left" : "active", {
           name: row.title,
           client: to(row.partyId),
@@ -837,7 +884,11 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       case "credit_notes": {
         const invoice = byKey.get(fieldText(fields, "invoice") ?? "");
         if (invoice === undefined)
-          leave("Credit notes with no invoice", "Brought in, but one here names an invoice.", row.key);
+          leave(
+            "Credit notes with no invoice",
+            "Brought in, but one here names an invoice.",
+            row.key,
+          );
         add(
           row,
           row.state === "open" ? "draft" : row.state === "dropped" ? "void" : "issued",
@@ -989,7 +1040,11 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
   }
   for (const one of touches) {
     if (idOf.get(one.partyId) === undefined) {
-      leave("Contact logged with a client that stays behind", "Its client stays behind too.", one.id);
+      leave(
+        "Contact logged with a client that stays behind",
+        "Its client stays behind too.",
+        one.id,
+      );
       continue;
     }
     part(
