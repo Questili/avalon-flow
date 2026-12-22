@@ -384,7 +384,7 @@ export function buildViewListSql(
     return group.node.ty.t === "date" ? `substr(${raw}, 1, 10)` : raw;
   };
 
-  const down = ask.sort?.down === true;
+  const down = (ask.sort ?? def)?.down === true;
   const ty = total?.node.ty;
   const path = ty?.t === "money" ? ty.cur : "home";
   const found = `${src.with}SELECT ${[

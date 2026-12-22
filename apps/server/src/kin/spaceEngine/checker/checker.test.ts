@@ -248,7 +248,7 @@ describe("a correct Space", () => {
     };
     def.examples = [];
     const report = fullCheck(askAbout("kennel", def, "full"));
-    expect(report.problems.map((one) => one.place)).toContain("kennel.kinds.payments.rules.odd");
+    expect(report.problems.map((one) => one.place)).toContain("kennel: kinds.payments.rules.odd");
     expect(report.result).toBe("failed");
   });
 });

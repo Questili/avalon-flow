@@ -183,6 +183,7 @@ export type Block = {
   as?: string[];
   by?: string;
   on?: string;
+  /** A field or value; "-paid_on" puts the newest first. */
   sort?: string;
   total?: string;
   /** The first of the lists this one is another way in to, shown as tabs in one place. */
@@ -307,6 +308,8 @@ export type CList = {
   where?: Node | undefined;
   show: string[];
   sort?: string | undefined;
+  /** Largest or newest first. What has none comes last either way. */
+  down?: boolean | undefined;
   total?: string | undefined;
 };
 export type C = {
@@ -1842,10 +1845,8 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               name !== b && (one as Block | null)?.list && !(one as Block).instead_of ? [name] : [],
             ),
           );
-        for (const n of [
-          ...(x.show ?? []),
-          ...[x.by, x.on, x.sort, x.total].flatMap((q) => q ?? []),
-        ])
+        const sort = x.sort?.replace(/^-/, "");
+        for (const n of [...(x.show ?? []), ...[x.by, x.on, sort, x.total].flatMap((q) => q ?? [])])
           if (!all.includes(n)) throw new Problem(p, `${x.list} has no "${n}".`, near(n, all));
         // A value that is wrong itself has no type, and is named at its own place.
         const typeOf = (name: string): T | undefined =>
@@ -1854,7 +1855,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             : (listed.fields[name] ?? listed.values[name]?.node ?? listed.facts[name])?.ty;
         const isList = (ty: T) => ["people", "texts", "links", "files"].includes(ty.t);
         const fitting = (key: "sort" | "total" | "on", needs: string, fits: (ty: T) => boolean) => {
-          const name = x[key];
+          const name = key === "sort" ? sort : x[key];
           const ty = name === undefined ? undefined : typeOf(name);
           if (!ty || fits(ty)) return;
           throw new Problem(
@@ -1885,7 +1886,8 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               )
             : undefined,
           show: x.show ?? usual,
-          sort: x.sort,
+          sort,
+          ...(x.sort?.startsWith("-") ? { down: true } : {}),
           total: x.total,
         });
       });

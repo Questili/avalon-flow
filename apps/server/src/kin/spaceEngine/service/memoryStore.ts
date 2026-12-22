@@ -186,9 +186,10 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
       ),
     );
   for (const filter of ask.filters ?? []) rows = rows.filter((row) => fitsFilter(row, filter));
-  const sort = ask.sort ?? (list?.sort === undefined ? undefined : { name: list.sort });
+  const sort =
+    ask.sort ?? (list?.sort === undefined ? undefined : { name: list.sort, down: list.down });
   if (sort) {
-    const way = "down" in sort && sort.down ? -1 : 1;
+    const way = sort.down ? -1 : 1;
     rows = rows.toSorted((a, b) => compared(a.cells[sort.name], b.cells[sort.name], way));
   }
   const total = list?.total;

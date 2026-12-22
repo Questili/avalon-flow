@@ -158,7 +158,7 @@ screens:
         list: bank_lines,
         where: "answer = 'unexplained' and kept = 'yes'",
         show: [day, what, direction, amount],
-        sort: day,
+        sort: -day,
       }
     all_lines:
       {
@@ -167,7 +167,7 @@ screens:
         list: bank_lines,
         where: "kept = 'yes'",
         show: [day, what, direction, amount, answer],
-        sort: day,
+        sort: -day,
       }
   statement:
     of: statements
@@ -182,7 +182,7 @@ screens:
         words: Bank lines,
         list: bank_lines,
         show: [day, what, direction, amount, answer],
-        sort: day,
+        sort: -day,
       }
 examples:
   - say: December's statement opens at ₹50,000 and closes at ₹86,580. It counts only when you confirm it, and only if every line adds up.
