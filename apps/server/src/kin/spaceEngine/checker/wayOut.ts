@@ -47,10 +47,10 @@ export type Trap = {
 
 const MOST_PLANS = 90;
 const MOST_ACTS = 5;
-const MOST_FUEL = 60_000;
+/** Most ways out are plain, so every step is asked about briefly before any is asked about at length. */
+const FUEL = [3_000, 25_000] as const;
 const NONE: ReadonlySet<string> = new Set();
-const isStuck = Symbol("stuck");
-type Stuck = { readonly [isStuck]: true; readonly reasons: ReadonlyMap<string, string> };
+const STUCK = new Error("no way out");
 
 export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
   const isKept: Given["isKept"] = (kind, name) => {
@@ -60,11 +60,12 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
     return !!f.d.need || (f.d.type === "serial" && !f.d.at);
   };
   const spent = { tried: 0 };
+  let fuel: number = FUEL[0];
   const given = (settled: ReadonlySet<string>): Given => ({
     c,
     settled,
     isKept,
-    fuel: { left: MOST_FUEL },
+    fuel: { left: fuel },
   });
   const ends = new Map<string, boolean>();
   const canEnd = (kind: string, stage: string) => {
@@ -107,6 +108,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
     isOnward: boolean,
   ) {
     const won: Plan[] = [];
+    let reasons = new Map<string, string>();
     const slotKind = (plan: Plan, of: string) =>
       of === "r" ? k.name : plan.find((a) => a.do === "add" && a.of === of)!.kind;
 
@@ -631,12 +633,16 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
     ];
     const solve = (p: Company): void => {
       type Next = { plan: Plan; left: number; rank: number };
-      const queue: Next[] = [
-        ...won.map((plan) => ({ plan, left: -1, rank: 0 })),
-        ...starts.map((plan) => ({ plan, left: 0, rank: 0 })),
-      ];
-      const seen = new Set(queue.map(({ plan }) => JSON.stringify(plan)));
-      const reasons = new Map<string, string>();
+      const queue: Next[] = [];
+      const seen = new Set<string>();
+      const offer = (plan: Plan, left: number, rank: number) => {
+        const key = JSON.stringify(plan);
+        if (!seen.has(key)) queue.push({ plan, left, rank });
+        seen.add(key);
+      };
+      for (const plan of won) offer(plan, -1, 0);
+      for (const plan of starts) offer(plan, 0, 0);
+      reasons = new Map();
       for (let n = 0; queue.length && n < MOST_PLANS; n++) {
         let best = 0;
         for (const [i, x] of queue.entries()) {
@@ -653,24 +659,18 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
         }
         const last = plan.findLast((a) => a.do === "move" && a.of === "r")?.by ?? "";
         if (!reasons.has(last)) reasons.set(last, no.say);
-        for (const next of repairs(plan, no)) {
-          const key = JSON.stringify(next);
-          if (seen.has(key)) continue;
-          seen.add(key);
-          queue.push({ plan: next, left: plan.length - no.at + 1, rank: no.rank });
-        }
+        for (const next of repairs(plan, no)) offer(next, plan.length - no.at + 1, no.rank);
       }
       if (p.isRuledOut()) return;
-      throw { [isStuck]: true, reasons } satisfies Stuck;
+      throw STUCK;
     };
     return (): ReadonlyMap<string, string> | undefined => {
       try {
         at(k.name, stage, settled).every(solve);
         return undefined;
       } catch (e) {
-        if (e === TOO_MUCH) return new Map([["", "there is too much that could be in the way"]]);
-        if (typeof e === "object" && e && isStuck in e) return (e as Stuck).reasons;
-        throw e;
+        if (e !== TOO_MUCH && e !== STUCK) throw e;
+        return reasons;
       }
     };
   }
@@ -702,7 +702,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
       again = false;
       for (const stage of stagesOf(k).toReversed()) {
         if (has.has(stage)) continue;
-        for (const first of settled.size ? [NONE, settled] : [NONE]) {
+        for (const first of settled.size ? [settled, NONE] : [NONE]) {
           const others = new Set([...first].filter((kind) => kind !== k.name));
           const no = prover(k, stage, others, has, law === "forward")();
           if (no) why.set(`${law} ${k.name}.${stage}`, no);
@@ -718,7 +718,8 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
   };
   const isAll = (k: CKind, law: Trap["law"]) =>
     stagesOf(k).every((stage) => good[law].get(k.name)?.has(stage));
-  for (let again = true; again; ) {
+  for (let again = true, more = 0; again || ++more < FUEL.length; ) {
+    fuel = FUEL[again ? 0 : more]!;
     again = false;
     for (const k of kinds) {
       if (settled.has(k.name) || (isAll(k, "forward") && !isLocal(k))) continue;
@@ -733,6 +734,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
   for (const k of kinds) {
     if (isAll(k, "forward")) continue;
     good.finish.set(k.name, new Set(good.forward.get(k.name)));
+    fuel = FUEL.at(-1)!;
     look(k, "finish");
     for (const stage of stagesOf(k)) {
       if (good.forward.get(k.name)!.has(stage)) continue;
