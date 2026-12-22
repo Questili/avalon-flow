@@ -1,7 +1,8 @@
 // lang.ts: formulas become ONE typed tree. The in-memory reader (engine.ts) and the SQL writer (sql.ts) both walk it.
 // It knows records, links, stages, posting, dates and currencies as types. It knows no business.
 import { combine } from "./company.ts";
-import { parse, Problem, type Plain } from "./parse.ts";
+import { near, parse, Problem, type Plain } from "./parse.ts";
+import { shapeProblems } from "./shape.ts";
 
 export { Problem } from "./parse.ts";
 
@@ -199,25 +200,6 @@ export type C = {
   lists: CList[];
 };
 
-/** How many letters differ, so a misspelt name brings up the ones it is closest to. */
-const distance = (a: string, b: string): number => {
-  let prior = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i];
-    for (let j = 1; j <= b.length; j++) {
-      const swapped = prior[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1);
-      row.push(Math.min(row[j - 1]! + 1, prior[j]! + 1, swapped));
-    }
-    prior = row;
-  }
-  return prior[b.length]!;
-};
-const near = (want: string, names: string[]) =>
-  names
-    .map((name) => ({ name, far: distance(want, name) }))
-    .sort((a, b) => a.far - b.far)
-    .slice(0, 6)
-    .map((x) => x.name);
 export const show = (t: T): string =>
   t.t === "money"
     ? `money (${t.cur === "home" ? "home currency" : t.cur === "each" ? "several currencies" : t.cur === "@" ? "this record's currency" : `currency of ${t.cur.slice(1)}`})`
@@ -260,7 +242,14 @@ const withPlaces = (t: T, places: number): T => {
 
 /** One Space, or several as one company. A name that clashes or is missing comes back as a problem. */
 export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Problem[] } {
-  const joined = combine(Array.isArray(from) ? from : [from as Def], !Array.isArray(from));
+  const alone = !Array.isArray(from);
+  const defs: ReadonlyArray<Def> = alone ? [from as Def] : (from as ReadonlyArray<Def>);
+  const slips = defs.flatMap((d) => shapeProblems(d, alone));
+  // Nothing in a misshapen definition can be trusted, so its names aren't looked up yet.
+  return slips.length ? { c: build([], alone).c, problems: slips } : build(defs, alone);
+}
+function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Problem[] } {
+  const joined = combine(defs, alone);
   const { def, homes, added, uses } = joined;
   const problems: Problem[] = [...joined.problems];
   const guard = <X>(f: () => X): X | undefined => {
@@ -375,7 +364,7 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
         place,
         `These formulas go round in a circle: ${[...stack.slice(stack.indexOf(me)), me].join(" → ")}.`,
       );
-    const node = type(parse(def.kinds[k]!.values![v]!, `kinds.${k}.values.${v}`), {
+    const node = type(parse(String(def.kinds[k]!.values![v]), `kinds.${k}.values.${v}`), {
       kind: k,
       place: `kinds.${k}.values.${v}`,
       stack: [...stack, me],
@@ -992,7 +981,7 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
     for (const [b, x] of Object.entries(blocks as Record<string, any>))
       guard(() => {
         const p = `screens.${scr}.${b}`;
-        if (typeof x !== "object") return;
+        if (!x || typeof x !== "object") return;
         for (const f of x.figures ?? []) {
           const m = /^(\w+)(?: (in|by) (\w+))?$/.exec(f);
           if (!m || !(def.figures ?? {})[m[1]!])

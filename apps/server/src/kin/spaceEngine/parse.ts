@@ -11,6 +11,25 @@ export class Problem extends Error {
   }
 }
 
+/** How many letters differ, so a misspelt name brings up the ones it is closest to. */
+const distance = (a: string, b: string): number => {
+  let prior = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const swapped = prior[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1);
+      row.push(Math.min(row[j - 1]! + 1, prior[j]! + 1, swapped));
+    }
+    prior = row;
+  }
+  return prior[b.length]!;
+};
+export const near = (want: string, names: string[]) =>
+  names
+    .map((name) => ({ name, far: distance(want, name) }))
+    .sort((a, b) => a.far - b.far)
+    .slice(0, 6)
+    .map((x) => x.name);
 const AGGREGATES = ["sum", "count", "earliest", "latest"] as const;
 export type Plain =
   | { op: "num"; v: number }
