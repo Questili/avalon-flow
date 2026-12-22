@@ -31,6 +31,7 @@ import {
   mentioned,
   mentionsMe,
   recordDoables,
+  saysLate,
   stageLabels,
   standing,
   titleOf,
@@ -142,6 +143,10 @@ const begin = Effect.fn("SpacePages.begin")(function* (drawing: Drawing) {
 });
 type Room = Effect.Success<ReturnType<typeof begin>>;
 
+const askerOf = (room: Room) => ({
+  me: room.who.id,
+  now: room.now ?? `${room.today}T00:00`,
+});
 const homeOf = (room: Room, kind: string) =>
   room.outlines.find((outline) => outline.kinds.includes(kind));
 
@@ -186,7 +191,7 @@ const cardOf = (
     kinds: kinds.map((kind) => {
       const held = room.c.kinds[kind]!;
       const { one, many } = kindWords(kind, held.d as never);
-      const stages = room.rights.reads(kind, "stage") ? stageLabels(held) : [];
+      const stages = room.rights.reads(kind, "stage") ? stageLabels(held, room.c) : [];
       return { kind, one, many, stages, ...(room.rights.may(kind, "add") ? { add: true } : {}) };
     }),
     paused: room.company.paused.has(outline.space),
@@ -469,7 +474,9 @@ const rowView = (
         cellOf(typeIn(kind, name)!, row.cells[name], row.currency, lookup),
       ]),
     ),
-    can: paused(room, row.kind) ? [] : fitting(room.c, room.rights, row, can, locked),
+    can: paused(room, row.kind)
+      ? []
+      : fitting(room.c, room.rights, row, can, askerOf(room), locked),
     ...(row.stage === null || cells.includes("stage") || !room.rights.reads(row.kind, "stage")
       ? {}
       : { stage: row.stage }),
@@ -506,6 +513,7 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
     ...(source === undefined ? {} : { from: source }),
     type: valueType(type),
     value: cell(answer.value),
+    ...(saysLate(figure.late, answer.value) ? { late: true } : {}),
     ...(how === "in" ? { period: readable(period) } : {}),
     ...(answer.parts
       ? { parts: answer.parts.map((part) => ({ key: part.key, value: cell(part.value) })) }
@@ -581,7 +589,7 @@ const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lo
     edits: Object.keys(kind.fields).filter((name) => rights.reads(about.kind, name)),
     row: about,
   });
-  const fits = fitting(c, rights, about, own);
+  const fits = fitting(c, rights, about, own, askerOf(room));
   const written = (one: KinEngineDoable) => (one.id === "add" ? `add ${one.kind}` : one.id);
   const place = (one: KinEngineDoable) => {
     const at = buttons.indexOf(written(one));

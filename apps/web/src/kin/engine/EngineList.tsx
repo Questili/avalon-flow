@@ -2,6 +2,7 @@ import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinWorkDueLabel } from "@t3tools/client-runtime/kin/kinWork";
 import { kinCellText } from "@t3tools/client-runtime/kin/engine/cells";
+import { KIN_ENGINE_SEARCH_MAX } from "@t3tools/client-runtime/kin/engine/search";
 import {
   kinListLook,
   type KinLaneLook,
@@ -204,7 +205,6 @@ export function EngineList(props: {
     kit: props.kit,
     group,
     unfolded,
-    late: gt`Late`,
     opener: (row) => () => host.open(row.row),
     move: async (row, to) => {
       const drop = kinBoardDrop(effectiveBlock, boardBy, row, to === "" ? null : to);
@@ -280,6 +280,7 @@ export function EngineList(props: {
         size="sm"
         autoFocus={tabs === undefined}
         type="search"
+        maxLength={KIN_ENGINE_SEARCH_MAX}
         aria-label={gt`Search ${look.label}`}
         placeholder={gt`Search`}
         value={ask.search ?? ""}

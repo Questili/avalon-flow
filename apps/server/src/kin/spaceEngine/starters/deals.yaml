@@ -91,8 +91,12 @@ figures:
   won: "count(deals on closed_on where stage = 'won')"
   won_value: "sum(deals.value on closed_on where stage = 'won' and not blank(value))"
   lost: "count(deals on closed_on where stage = 'lost')"
-  win_rate: "100 * count(deals on closed_on where stage = 'won') / count(deals on closed_on where result != 'open')"
-  late_steps: "sum(deals.late_steps)"
+  win_rate:
+    {
+      is: "100 * count(deals on closed_on where stage = 'won') / count(deals on closed_on where result != 'open')",
+      unit: "%",
+    }
+  late_steps: { is: "sum(deals.late_steps)", late: true }
   heard: "count(concerns on heard)"
 roles:
   sales:

@@ -60,7 +60,9 @@ type ReadyAgg =
       readonly cte: string;
       readonly n: string;
       readonly f?: string;
+      /** The answer so far, or the upper half of a sum. */
       readonly s?: string;
+      readonly low?: string;
       readonly byCur: boolean;
       readonly split: boolean;
     };
@@ -98,7 +100,7 @@ type FromOptions = {
 /** One way to be given a value: on records seen through `grants`, worked out over `lens`. */
 type Way = { readonly grants: Grants | undefined; readonly lens: Lens | undefined };
 /** A column, given on records seen through `grants`; `all` when that is every record they can open. */
-type Col = {
+export type Col = {
   readonly node: Node;
   readonly grants: Grants;
   readonly lens: Lens | undefined;
@@ -108,7 +110,7 @@ export type After = { readonly v: Bound; readonly rid: number };
 
 const LISTS: ReadonlySet<string> = new Set(["people", "texts", "links", "files"]);
 const ALL: Sight.Lens = new Map();
-const SHOWN: Lens = { id: "shown", only: ALL };
+export const SHOWN: Lens = { id: "shown", only: ALL };
 const NAMED: Lens = { id: "named", only: ALL, named: true };
 const NOWHERE: Place = { a: "", kind: "", ready: new Map() };
 const OWN_COLUMN =
@@ -264,6 +266,27 @@ export const exactly = (n: string, places: number) => {
   const past = BigInt(largest(places)) + 1n;
   return `nullif(nullif(max(-${past}, min(${past}, ${n})), ${past}), -${past})`;
 };
+/**
+ * A sum in two halves. SQLite stops the whole statement when a sum passes 64 bits, which about a
+ * thousand of the largest amounts do; each half here has room for two billion of them.
+ */
+type Halves = { readonly up: string; readonly low: string };
+const halves = (v: string, only = ""): Halves => ({
+  up: `COALESCE(SUM((${v}) >> 32)${only}, 0)`,
+  low: `COALESCE(SUM((${v}) & 4294967295)${only}, 0)`,
+});
+const together = ({ up, low }: Halves) => `(${up} * 4294967296 + ${low})`;
+const summed = (v: string, only = "") => together(halves(v, only));
+/** The two halves as one text, for `tallied`, which adds groups up without a limit. */
+const asText = ({ up, low }: Halves) => `${up} || ' ' || ${low}`;
+/** One row for each group and currency in `matches`: how many, how many have an amount, and the sum. */
+export const counted = (path: string) => {
+  const tally = "COUNT(*) AS n, COUNT(v) AS filled, COALESCE(SUM(o), 0) AS open";
+  const head = "SELECT NULL, NULL, NULL, g";
+  return path === "each"
+    ? `${head}, NULL AS k, ${tally}, NULL AS v FROM matches GROUP BY g UNION ALL ${head}, e.key, 0, 0, 0, ${asText(halves("e.value"))} FROM matches, json_each(matches.v) e GROUP BY g, e.key`
+    : `${head}, k, ${tally}, ${asText(halves("v"))} AS v FROM matches GROUP BY g, k`;
+};
 /** Whether every whole number in these rows fits, as a test over a group of them. */
 const allFit = (n: string, places: number) => `COALESCE(MAX(abs(${n})), 0) <= ${largest(places)}`;
 /** A fraction in its lowest terms. */
@@ -272,6 +295,10 @@ const lowest = (top: number, under: number): readonly [number, number] => {
   const by = common(top, under);
   return [top / by, under / by];
 };
+const soFar = (pre: Extract<ReadyAgg, { kind: "grouped" }>): Halves => ({
+  up: pre.s!,
+  low: pre.low!,
+});
 /** Whether every record summed had an amount, in a currency it could tell. */
 const filled = (pre: Extract<ReadyAgg, { kind: "grouped" }>, bag = true) =>
   `COALESCE(SUM(${pre.n}), 0) = COALESCE(SUM(${pre.f!})${bag ? ` FILTER (WHERE k IS NOT NULL)` : ""}, 0)`;
@@ -442,20 +469,20 @@ export class Query {
     return enough < 0 ? asked : asked.slice(0, enough + 1);
   }
   /** Whether a record is seen through any of these grants; undefined when it always is. */
-  #through(grants: Grants, kind: string, a: string): string | undefined {
+  through(grants: Grants, kind: string, a: string): string | undefined {
     const k = this.c.kinds[kind]!;
     const blocked = (k.follows ?? []).map((field) => {
       const ty = k.fields[field]!.ty;
       if (ty.t !== "link") return undefined;
       const p = this.alias();
-      const seen = this.#through(Sight.grantsOf(this.c, this.who, ty.to), ty.to, p);
+      const seen = this.through(Sight.grantsOf(this.c, this.who, ty.to), ty.to, p);
       if (seen === undefined) return undefined;
       return `NOT EXISTS (SELECT 1 FROM ${this.names.table(ty.to)} ${p} WHERE ${p}.rid = ${a}.${this.names.column(kind, field)} AND NOT ${seen})`;
     });
     const own = () => {
       if (k.part) {
         const p = this.alias();
-        const up = this.#through(grants, k.part.to, p);
+        const up = this.through(grants, k.part.to, p);
         return `EXISTS (SELECT 1 FROM ${this.names.table(k.part.to)} ${p} WHERE ${joined([
           `${p}.rid = ${a}.${this.names.column(kind, k.part.field)}`,
           up,
@@ -482,7 +509,7 @@ export class Query {
     if (lens === undefined) return undefined;
     const top = Sight.topKind(this.c, kind);
     const grants = lens.only.get(top) ?? Sight.grantsOf(this.c, this.who, top);
-    return this.#through(grants, kind, a);
+    return this.through(grants, kind, a);
   }
   live(kind: string, a: string, lens: Lens | undefined): string {
     return joined([`${a}.gone_at IS NULL`, this.#seen(lens, kind, a)]);
@@ -492,7 +519,7 @@ export class Query {
     return { a, kind, ready: new Map() };
   }
   /** Records of a kind that link to a row through a field, whether it holds one link or several. */
-  #linksTo(kind: string, field: string, a: string, rid: string): string {
+  linksTo(kind: string, field: string, a: string, rid: string): string {
     if (!this.c.kinds[kind]!.fields[field]!.d.many)
       return `${a}.${this.names.column(kind, field)} = ${rid}`;
     return `${a}.rid IN (SELECT from_rid FROM kin_engine_links WHERE to_rid = ${rid} AND field = ${this.bind(this.names.field(kind, field))})`;
@@ -778,7 +805,7 @@ export class Query {
         const item = itemOf(agg, childSrc.place);
         if (agg.fn !== "sum")
           return `${agg.fn === "earliest" ? "MIN" : "MAX"}(${item})${flt} AS ${col}`;
-        const sum = exactly(`COALESCE(SUM(${item})${flt}, 0)`, placesOf(agg.ty));
+        const sum = exactly(summed(item, flt), placesOf(agg.ty));
         return `CASE WHEN COUNT(*)${flt} = COUNT(${item})${flt} THEN ${sum} END AS ${col}`;
       });
       ctes.push(
@@ -813,14 +840,16 @@ export class Query {
         const col = this.alias();
         const n = this.alias();
         const f = this.alias();
-        const s = this.alias();
+        const half: Halves = { up: this.alias(), low: this.alias() };
         const flt = fltOf(agg, childSrc.place);
         const item = itemOf(agg, childSrc.place);
         innerCols.push(
           `COUNT(*)${flt} AS ${n}`,
           `COUNT(${item})${flt} AS ${f}`,
-          `COALESCE(SUM(${item})${flt}, 0) AS ${s}`,
+          `${halves(item, flt).up} AS ${half.up}`,
+          `${halves(item, flt).low} AS ${half.low}`,
         );
+        const s = together(half);
         outerCols.push(
           `CASE WHEN SUM(${n}) = COALESCE(SUM(${f}) FILTER (WHERE _k IS NOT NULL), 0) AND ${allFit(s, placesOf(agg.ty))} THEN COALESCE(json_group_object(_k, ${s}) FILTER (WHERE ${s} <> 0), '{}') END AS ${col}`,
         );
@@ -843,14 +872,18 @@ export class Query {
           } else {
             const n = this.alias();
             const f = this.alias();
-            const s = this.alias();
+            const half: Halves = { up: this.alias(), low: this.alias() };
             const item = itemOf(agg, childSrc.place);
             innerCols.push(
               `COUNT(*)${flt} AS ${n}`,
               `COUNT(${item})${flt} AS ${f}`,
-              `COALESCE(SUM(${item})${flt}, 0) AS ${s}`,
+              `${halves(item, flt).up} AS ${half.up}`,
+              `${halves(item, flt).low} AS ${half.low}`,
             );
-            const sum = exactly(`COALESCE(SUM(${s}), 0)`, placesOf(agg.ty));
+            const sum = exactly(
+              `(SUM(${half.up}) * 4294967296 + SUM(${half.low}))`,
+              placesOf(agg.ty),
+            );
             outerCols.push(`CASE WHEN SUM(${n}) = SUM(${f}) THEN ${sum} END AS ${col}`);
           }
           cols.push({ key: k, col, bag: false, fn: agg.fn });
@@ -906,11 +939,12 @@ export class Query {
     bucket: string | undefined,
   ): string {
     const where = pre.split && bucket !== undefined ? ` WHERE m IS ${bucket}` : "";
-    return `(SELECT CASE WHEN ${filled(pre)} AND ${allFit(pre.s!, placesOf(n.ty))} THEN COALESCE(json_group_object(k, ${pre.s!}) FILTER (WHERE ${pre.s!} <> 0), '{}') END FROM ${pre.cte}${where})`;
+    const s = together(soFar(pre));
+    return `(SELECT CASE WHEN ${filled(pre)} AND ${allFit(s, placesOf(n.ty))} THEN COALESCE(json_group_object(k, ${s}) FILTER (WHERE ${s} <> 0), '{}') END FROM ${pre.cte}${where})`;
   }
   #bagAgg(n: Agg, at: Place, how: How): string {
     const rows = this.#rows(n, at, { ...how, cur: undefined });
-    const sum = exactly("SUM(v)", placesOf(n.ty));
+    const sum = exactly(summed("v"), placesOf(n.ty));
     return `(${rows.with}SELECT CASE WHEN COUNT(*) = COUNT(v) AND COUNT(*) = COUNT(k) THEN COALESCE(json_group_object(k, v) FILTER (WHERE v <> 0), '{}') END FROM (SELECT k, CASE WHEN COUNT(*) = COUNT(v) THEN ${sum} END AS v FROM (${rows.select}) GROUP BY k))`;
   }
   /** With no currency in use there is no amount yet, but the answer can still be blank. */
@@ -959,7 +993,7 @@ export class Query {
         const last = ways.at(-1);
         if (!last) return "NULL";
         const cases = ways.slice(0, -1).map((way) => {
-          const seen = this.#through(way.grants!, n.kind, at.a) ?? "1";
+          const seen = this.through(way.grants!, n.kind, at.a) ?? "1";
           return `WHEN ${seen} THEN ${this.#worth(n, at, how, way.lens)}`;
         });
         const rest = this.#worth(n, at, how, last.lens);
@@ -1132,7 +1166,7 @@ export class Query {
       (p) => {
         const plain: Place = { ...this.#plain(n.kind, p), outer: at };
         return [
-          n.link !== undefined && at && this.#linksTo(n.kind, n.link, p, `${at.a}.rid`),
+          n.link !== undefined && at && this.linksTo(n.kind, n.link, p, `${at.a}.rid`),
           ...pushedWhere.map((part) => this.expr(part, plain, { lens })),
           ...(pushOn ? bounds(plain) : []),
         ];
@@ -1193,9 +1227,12 @@ export class Query {
         const fn = n.fn === "earliest" ? "MIN" : "MAX";
         return `(SELECT ${fn}(${pre.s!}) FROM ${pre.cte} WHERE ${joined([own])})`;
       }
-      const amount =
-        isBag(n.ty) && how.cur ? `CASE WHEN k = ${how.cur} THEN ${pre.s!} END` : pre.s!;
-      const sum = exactly(`COALESCE(SUM(${amount}), 0)`, placesOf(n.ty));
+      const mine = isBag(n.ty) && how.cur ? ` FILTER (WHERE k = ${how.cur})` : "";
+      const { up, low } = soFar(pre);
+      const sum = exactly(
+        `(COALESCE(SUM(${up})${mine}, 0) * 4294967296 + COALESCE(SUM(${low})${mine}, 0))`,
+        placesOf(n.ty),
+      );
       return `(SELECT CASE WHEN ${filled(pre, isBag(n.ty))} THEN ${sum} END FROM ${pre.cte} WHERE ${joined([own])})`;
     }
     const rows = pre === undefined ? this.#rows(n, at, how) : undefined;
@@ -1215,8 +1252,8 @@ export class Query {
       const grp = this.alias();
       const groupPlace: Place = { a: "", kind: "", ready: new Map(), outer: at, group: grp };
       const eachSql = this.expr(n.each, groupPlace, { lens: how.lens });
-      const grouped = `SELECT g, CASE WHEN COUNT(*) = COUNT(v) THEN ${exactly("SUM(v)", placesOf(n.item!.ty))} END AS v FROM ${source} GROUP BY g`;
-      return `(SELECT CASE WHEN COUNT(*) = COUNT(e) THEN ${exactly("COALESCE(SUM(e), 0)", placesOf(n.ty))} END FROM (SELECT ${eachSql} AS e FROM (${grouped}) ${grp}))`;
+      const grouped = `SELECT g, CASE WHEN COUNT(*) = COUNT(v) THEN ${exactly(summed("v"), placesOf(n.item!.ty))} END AS v FROM ${source} GROUP BY g`;
+      return `(SELECT CASE WHEN COUNT(*) = COUNT(e) THEN ${exactly(summed("e"), placesOf(n.ty))} END FROM (SELECT ${eachSql} AS e FROM (${grouped}) ${grp}))`;
     }
     let v = "v";
     if (isBag(n.ty) && how.cur) {
@@ -1225,7 +1262,7 @@ export class Query {
       else if (pre !== undefined)
         v = `CASE WHEN v IS NOT NULL THEN COALESCE((SELECT value FROM json_each(v) WHERE key = ${how.cur}), 0) END`;
     }
-    return `(SELECT CASE WHEN COUNT(*) = COUNT(${v}) THEN ${exactly(`COALESCE(SUM(${v}), 0)`, placesOf(n.ty))} END FROM ${source})`;
+    return `(SELECT CASE WHEN COUNT(*) = COUNT(${v}) THEN ${exactly(summed(v), placesOf(n.ty))} END FROM ${source})`;
   }
 
   /** Pre-aggregates top-level figure aggregates once per kind (and optional bucket/currency). */
@@ -1322,13 +1359,15 @@ export class Query {
         } else {
           const f = this.alias();
           const s = this.alias();
+          const low = this.alias();
           const item = this.expr(agg.item!, src.place, { lens });
           selectCols.push(
             `COUNT(*)${flt} AS ${n}`,
             `COUNT(${item})${flt} AS ${f}`,
-            `COALESCE(SUM(${item})${flt}, 0) AS ${s}`,
+            `${halves(item, flt).up} AS ${s}`,
+            `${halves(item, flt).low} AS ${low}`,
           );
-          ready.set(agg, { kind: "grouped", cte, n, f, s, byCur, split: key !== undefined });
+          ready.set(agg, { kind: "grouped", cte, n, f, s, low, byCur, split: key !== undefined });
         }
       }
       const within = joined(!pushOn ? this.#periodBounds(on, src.place, lens, period) : []);
@@ -1402,7 +1441,7 @@ export class Query {
     return { op: "field", kind, name, ty: k.fields[name]!.ty };
   }
   /** A column this asker may be given, and on which records. */
-  #column(kind: string, name: string): Col | undefined {
+  column(kind: string, name: string): Col | undefined {
     const k = this.c.kinds[kind]!;
     const known =
       k.fields[name] ||
@@ -1424,14 +1463,14 @@ export class Query {
   #needs(cols: ReadonlyArray<Col | undefined>) {
     return cols.flatMap((col) => (col ? [{ node: col.node, lens: col.lens }] : []));
   }
-  #given(col: Col, at: Place): string {
+  given(col: Col, at: Place): string {
     const text = this.output(col.node, at, { lens: col.lens });
-    const open = this.#open(col, at);
+    const open = this.open(col, at);
     return open === undefined ? text : `(CASE WHEN ${open} THEN ${text} END)`;
   }
   /** Whether a row's cell is open at all; undefined when it is on every row the asker can see. */
-  #open(col: Col, at: Place): string | undefined {
-    return col.all ? undefined : this.#through(col.grants, at.kind, at.a);
+  open(col: Col, at: Place): string | undefined {
+    return col.all ? undefined : this.through(col.grants, at.kind, at.a);
   }
   /** Records as this asker may see them. For column n, `g<n>` says if it is open and `k<n>` its currency. */
   records(
@@ -1444,9 +1483,10 @@ export class Query {
       ...(k.stages.length > 0 ? ["stage"] : []),
       ...Object.keys(k.fields),
       ...Object.keys(k.values),
+      ...Object.keys(k.facts),
     ].filter((name) => only === undefined || only.includes(name));
     const cols = names.flatMap((name) => {
-      const col = this.#column(kind, name);
+      const col = this.column(kind, name);
       return col ? [{ name, col }] : [];
     });
     const src = this.from(
@@ -1470,12 +1510,12 @@ export class Query {
       `${a}.cur AS cur`,
       ...roles.map(
         (role, at) =>
-          `${this.#through([Sight.grantOf(this.c, role, kind)!], kind, a) ?? "1"} AS r${at}`,
+          `${this.through([Sight.grantOf(this.c, role, kind)!], kind, a) ?? "1"} AS r${at}`,
       ),
     ];
     for (const [at, { col }] of cols.entries()) {
-      parts.push(`${this.#given(col, src.place)} AS c${at}`);
-      const open = this.#open(col, src.place);
+      parts.push(`${this.given(col, src.place)} AS c${at}`);
+      const open = this.open(col, src.place);
       if (open !== undefined) parts.push(`${open} AS g${at}`);
       const ty = col.node.ty;
       if (ty.t === "money" && ty.cur.length > 1 && ty.cur.startsWith("@"))
@@ -1554,10 +1594,10 @@ export class Query {
         ? undefined
         : this.c.lists.find((l) => l.id === ask.list && l.kind === kind);
     if (ask.list !== undefined && !def) return undefined;
-    const listed = def && this.#listed(def);
+    const listed = def && this.listed(def);
     if (def && !listed) return undefined;
-    const col = (name: string) => this.#column(kind, name);
-    const sortName = ask.sort?.name ?? def?.sort;
+    const col = (name: string) => this.column(kind, name);
+    const sortName = ask.sort?.name ?? (def && Sight.usualSort(this.c, this.who, def));
     const sort = sortName === undefined ? undefined : col(sortName);
     const group = ask.group === undefined ? undefined : col(ask.group);
     const total = def?.total === undefined ? undefined : col(def.total);
@@ -1567,13 +1607,9 @@ export class Query {
     if (filters.some((f) => !f.col)) return undefined;
     const linked = ask.linked && this.c.kinds[kind]!.fields[ask.linked.field]?.ty;
     const link = ask.linked && col(ask.linked.field);
-    if (ask.linked && (linked?.t !== "link" || !link)) return undefined;
-    const from =
-      ask.linked && linked?.t === "link" && linked.to === ANY
-        ? kindOfId(ask.linked.to)
-        : linked?.t === "link"
-          ? linked.to
-          : undefined;
+    const to = linked?.t === "link" || linked?.t === "links" ? linked.to : undefined;
+    if (ask.linked && (to === undefined || !link)) return undefined;
+    const from = ask.linked && to === ANY ? kindOfId(ask.linked.to) : to;
     if (from !== undefined && !this.c.kinds[from]) return undefined;
     const whereParts = def?.where && listed ? conjuncts(def.where) : [];
     const canPushWhere = listed !== undefined && listed.grants === undefined;
@@ -1607,14 +1643,14 @@ export class Query {
         return [
           ask.linked &&
             from !== undefined &&
-            this.#linksTo(
+            this.linksTo(
               kind,
               ask.linked.field,
               a,
               `(SELECT rid FROM kin_engine_ids WHERE id = ${this.bind(ask.linked.to)} AND kind = ${this.bind(this.names.kind(from))})`,
             ),
-          link && this.#open(link, plain),
-          ...this.#search(kind, a, ask.search),
+          link && this.open(link, plain),
+          ...this.searched(kind, a, ask.search),
           ...pushedWhere.map((part) => this.expr(part, plain, { lens: listed!.lens })),
           ...pushedFilters.map((f) => this.#filter(f.filter, f.col!, plain)),
         ];
@@ -1627,7 +1663,7 @@ export class Query {
     );
     const at = src.place;
     const conditions = joined([
-      listed?.grants && this.#through(listed.grants, kind, at.a),
+      listed?.grants && this.through(listed.grants, kind, at.a),
       ...restWhere.map((part) => `COALESCE(${this.expr(part, at, { lens: listed!.lens })}, 0)`),
       ...restFilters.map((f) => this.#filter(f.filter, f.col!, at)),
     ]);
@@ -1638,31 +1674,26 @@ export class Query {
     const path = ty?.t === "money" ? ty.cur : "home";
     const found = rows([
       `${at.a}.rid AS rid`,
-      `${sort ? this.#given(sort, at) : "NULL"} AS s`,
-      `${group ? this.#given(group, at) : "NULL"} AS g`,
-      `${total ? this.#given(total, at) : "0"} AS v`,
+      `${sort ? this.given(sort, at) : "NULL"} AS s`,
+      `${group ? this.given(group, at) : "NULL"} AS g`,
+      `${total ? this.given(total, at) : "0"} AS v`,
       `${path !== "home" && path !== "each" ? this.currency(kind, at.a, path) : "NULL"} AS k`,
-      `${(total && this.#open(total, at)) ?? "1"} AS o`,
+      `${(total && this.open(total, at)) ?? "1"} AS o`,
     ]);
     const order = `ORDER BY s IS NULL, s ${down ? "DESC" : "ASC"}, rid`;
-    const page = `SELECT rid, s FROM matches WHERE ${this.#after(after, down)} ${order} LIMIT ${this.bind(size + 1)}`;
-    const tally = "COUNT(*) AS n, COUNT(v) AS filled, COALESCE(SUM(o), 0) AS open";
-    const sums =
-      path === "each"
-        ? `SELECT NULL, NULL, NULL, g, NULL AS k, ${tally}, 0 AS v FROM matches GROUP BY g UNION ALL SELECT NULL, NULL, NULL, g, e.key, 0, 0, 0, CAST(SUM(e.value) AS TEXT) FROM matches, json_each(matches.v) e GROUP BY g, e.key`
-        : `SELECT NULL, NULL, NULL, g, k, ${tally}, CAST(SUM(v) AS TEXT) AS v FROM matches GROUP BY g, k`;
+    const page = `SELECT rid, s FROM matches WHERE ${this.after(after, down)} ${order} LIMIT ${this.bind(size + 1)}`;
     const withMatches = [...src.ctes, `matches AS MATERIALIZED (${found})`].join(", ");
     return {
       // One statement, so what every match needs is worked out once: a page's rows have a place.
       asked: this.done(
-        `WITH ${withMatches} SELECT row_number() OVER (${order}) AS place, rid, s, NULL AS g, NULL AS k, NULL AS n, NULL AS filled, NULL AS open, NULL AS v FROM (${page}) UNION ALL ${sums}`,
+        `WITH ${withMatches} SELECT row_number() OVER (${order}) AS place, rid, s, NULL AS g, NULL AS k, NULL AS n, NULL AS filled, NULL AS open, NULL AS v FROM (${page}) UNION ALL ${counted(path)}`,
       ),
       group: group?.node.ty,
       total: total && { ty: total.node.ty },
     };
   }
   /** What a list's test stands on for this asker, and the grants that open its records to it. */
-  #listed(def: CList): Way | undefined {
+  listed(def: CList): Way | undefined {
     if (!Sight.listOpen(this.c, this.who, def)) return undefined;
     const have = def.where && this.#lensFor(def.where, def.kind);
     const top = Sight.topKind(this.c, def.kind);
@@ -1670,7 +1701,7 @@ export class Query {
   }
   // Blanks come last whichever way it goes, as the in-memory reader sorts them: a task with no day
   // never stands above one that is late.
-  #after(after: After | undefined, down: boolean): string {
+  after(after: After | undefined, down: boolean): string {
     if (!after) return "1";
     const rid = this.bind(after.rid);
     if (after.v === null) return `(s IS NULL AND rid > ${rid})`;
@@ -1678,8 +1709,8 @@ export class Query {
     return `(s ${down ? "<" : ">"} ${v} OR s IS NULL OR (s = ${v} AND rid > ${rid}))`;
   }
   #filter(filter: NonNullable<ListAsk["filters"]>[number], col: Col, at: Place): string {
-    const text = this.#given(col, at);
-    const open = this.#open(col, at);
+    const text = this.given(col, at);
+    const open = this.open(col, at);
     if (!("is" in filter)) {
       const day = `substr(${text}, 1, 10)`;
       return joined([
@@ -1707,20 +1738,16 @@ export class Query {
     return ways.length === 0 ? "0" : joined([`(${ways.join(" OR ")})`, open]);
   }
   /** Every word must begin a word in some text field the asker may read on that record. */
-  #search(kind: string, a: string, search: string | undefined): ReadonlyArray<string> {
-    const words =
-      (search ?? "")
-        .normalize("NFC")
-        .match(/[\p{L}\p{N}\p{M}\p{Co}]+/gu)
-        ?.slice(0, 8) ?? [];
+  searched(kind: string, a: string, search: string | undefined): ReadonlyArray<string> {
+    const words = (search ?? "").normalize("NFC").match(/[\p{L}\p{N}\p{M}\p{Co}]+/gu) ?? [];
     if (words.length === 0) return search?.trim() ? ["0"] : [];
     const fields = Object.values(this.c.kinds[kind]!.fields)
       .filter((f) => f.ty.t === "text" || f.ty.t === "texts")
       .flatMap((f) => {
-        const have = this.#column(kind, f.name);
+        const have = this.column(kind, f.name);
         if (!have) return [];
         return [
-          { number: this.names.field(kind, f.name), gate: this.#open(have, this.#plain(kind, a)) },
+          { number: this.names.field(kind, f.name), gate: this.open(have, this.#plain(kind, a)) },
         ];
       });
     if (fields.length === 0) return ["0"];

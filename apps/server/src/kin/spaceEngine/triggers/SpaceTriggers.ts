@@ -41,7 +41,7 @@ import { ownerZone } from "../../work/recordRows.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import type { Company, Who } from "../types.ts";
-import { peopleNames } from "../waits/query.ts";
+import { peopleNames } from "../store/titles.ts";
 import { inTheDay } from "../waits/tell.ts";
 import {
   deliverFire,

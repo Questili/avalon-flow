@@ -13,6 +13,7 @@ import type {
 
 import type { KinLaneDrop } from "./forms.ts";
 import type { KinRowLook } from "./lookTypes.ts";
+import { KIN_ENGINE_SEARCH_MAX } from "./search.ts";
 
 /** What a reader has narrowed a list to. The empty one shows the list as its page has it. */
 export type KinListQuery = Pick<KinEngineListInput, "search" | "filters" | "sort" | "group">;
@@ -30,7 +31,7 @@ export const KIN_VIEW_QUERY: KinViewQuery = {};
 
 /** The query without what says nothing, so the same view always asks the same thing. */
 export function kinListQuery(query: KinListQuery): KinListQuery {
-  const search = query.search?.trim().slice(0, 200);
+  const search = query.search?.trim().slice(0, KIN_ENGINE_SEARCH_MAX);
   const filters = query.filters?.filter(
     (one) => (one.is?.length ?? 0) > 0 || one.from !== undefined || one.before !== undefined,
   );
@@ -57,7 +58,7 @@ export const kinViewFilterActive = (filter: KinEngineViewFilter): boolean =>
 
 /** Normalizes a full view query by stripping empty search text and empty filter entries. */
 export function kinViewQuery(query: KinViewQuery): KinViewQuery {
-  const search = query.search?.trim().slice(0, 200);
+  const search = query.search?.trim().slice(0, KIN_ENGINE_SEARCH_MAX);
   const filters = query.filters
     ?.map((one) => {
       const trimmed = one.contains?.trim();

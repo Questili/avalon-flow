@@ -80,19 +80,19 @@ export function pinnedInCompany(company: C, ownSpace: string): Pinned {
 
   for (const kind of Object.values(company.kinds)) {
     const other = kind.space !== ownSpace;
-    const prefix = other ? "Used by another Space" : "Used by rules or totals";
-    for (const rule of kind.rules) inspectNode(rule.node, other ? prefix : "Used by a rule");
+    const prefix = other ? "used by another Space" : "used by rules or totals";
+    for (const rule of kind.rules) inspectNode(rule.node, other ? prefix : "used by a rule");
     for (const list of Object.values(kind.only))
-      for (const rule of list) inspectNode(rule.node, other ? prefix : "Used by a rule");
+      for (const rule of list) inspectNode(rule.node, other ? prefix : "used by a rule");
     for (const val of Object.values(kind.values))
-      inspectNode(val.node, other ? prefix : "Used by a worked-out value");
+      inspectNode(val.node, other ? prefix : "used by a worked-out value");
     if (kind.done) inspectNode(kind.done, other ? prefix : "Says when records are finished");
     for (const wait of kind.waits) {
-      if (wait.while) inspectNode(wait.while, other ? prefix : "Used by reminders");
-      inspectNode(wait.who, other ? prefix : "Used by reminders");
+      if (wait.while) inspectNode(wait.while, other ? prefix : "used by reminders");
+      inspectNode(wait.who, other ? prefix : "used by reminders");
     }
-    if (kind.unique?.where) inspectNode(kind.unique.where, other ? prefix : "Used by a rule");
-    if (kind.apart?.where) inspectNode(kind.apart.where, other ? prefix : "Used by a rule");
+    if (kind.unique?.where) inspectNode(kind.unique.where, other ? prefix : "used by a rule");
+    if (kind.apart?.where) inspectNode(kind.apart.where, other ? prefix : "used by a rule");
     for (const sets of Object.values(kind.sets))
       for (const item of sets) inspectNode(item.node, other ? prefix : "Filled in by a step");
     for (const field of Object.values(kind.fields)) {
@@ -110,14 +110,14 @@ export function pinnedInCompany(company: C, ownSpace: string): Pinned {
     }
   }
 
-  for (const figure of Object.values(company.figures)) inspectNode(figure.node, "Used by a total");
+  for (const figure of Object.values(company.figures)) inspectNode(figure.node, "used by a total");
   for (const grants of Object.values(company.roles))
     for (const grant of Object.values(grants))
-      if (grant.see) inspectNode(grant.see, "Used by who can open records");
+      if (grant.see) inspectNode(grant.see, "used by who can open records");
   for (const list of company.lists)
     if (list.where) inspectNode(list.where, "Used to filter a list");
   for (const { when } of company.automations)
-    if (when.on === "moved") pin(stages, `${when.kind}:${when.to}`, "Used by an automation");
+    if (when.on === "moved") pin(stages, `${when.kind}:${when.to}`, "used by an automation");
 
   return { stages, choices };
 }

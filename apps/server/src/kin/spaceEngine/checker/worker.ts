@@ -25,6 +25,7 @@ export const runCheckWorker = async () => {
       if (process.ppid !== server) process.exit(1);
       tell({ step });
     },
+    onProblem: (problem) => tell({ problem }),
   });
   tell({ report });
 };

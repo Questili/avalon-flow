@@ -146,7 +146,12 @@ export const shownRows = Effect.fn("SpaceRecords.shown")(function* (
   return rows.map((row): ShownRow => {
     const fields: Record<string, string> = {};
     for (const [name, value] of Object.entries(row.cells))
-      if (value !== null && value !== "" && name !== "stage")
+      if (
+        value !== null &&
+        value !== "" &&
+        name !== "stage" &&
+        !Object.hasOwn(c.kinds[row.kind]!.facts, name)
+      )
         fields[name] = formatCell(
           c,
           row.kind,

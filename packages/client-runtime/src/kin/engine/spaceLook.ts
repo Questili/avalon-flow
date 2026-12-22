@@ -14,6 +14,7 @@ import { mSource } from "gt-i18n";
 import { kinMonthLabel } from "../kinLists.ts";
 import {
   kinAmountTexts,
+  kinCellLate,
   kinCellLook,
   kinCellText,
   kinDaysFrom,
@@ -316,26 +317,49 @@ const dayColumn = (name: string): KinEngineColumn => ({
   editable: false,
 });
 
+/** The fields that say late now, and whether it is. What a definition marks late decides over a passed day. */
+function lateness(columns: ReadonlyArray<KinEngineColumn>, row: KinEngineRow) {
+  const marks = columns.filter((one) => one.late !== undefined);
+  const saysSo = new Set(
+    marks.filter((one) => kinCellLate(one, row.cells[one.name])).map((one) => one.name),
+  );
+  const isLate = row.done !== true && (marks.length > 0 ? saysSo.size > 0 : row.late === true);
+  return { isLate, saysSo };
+}
+
 function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
   const { block, context } = plan;
   const m = resolver(context);
   const lead = rowLead(plan, row);
   const due = block.facts?.due;
   const dueShown = plan.columns.some((one) => one.name === due) || plan.leadColumn?.name === due;
-  const late = row.late === true && row.done !== true;
+  const { isLate, saysSo } = lateness(plan.block.columns, row);
   const cells = plan.columns.map((column) => {
     const cell = kinCellLook(
       column,
       row.cells[column.name],
       context,
-      late && column.name === due ? "late" : "plain",
+      isLate && (saysSo.has(column.name) || column.name === due) ? "late" : "plain",
     );
     return isYesNo(cell) && saysNothing(cell, row.cells[column.name])
       ? { ...cell, text: null, tone: "quiet" as const }
       : cell;
   });
+  // A choice such as "Overdue" is the word for it; "Yes" and a number are not.
+  const word = cells.find(
+    (one) => saysSo.has(one.name) && one.column.type._tag === "choice" && !isYesNo(one),
+  )?.text;
+  const late = isLate ? (word ?? m(COPY.late)) : null;
   const title = rowTitle(plan, row, cells);
-  const trailing = cells.find((one) => one.name === plan.trailing?.name && one.text !== null);
+  // A row with nothing in the list's own amount still says the amount it does have.
+  const trailing =
+    cells.find((one) => one.name === plan.trailing?.name && one.text !== null) ??
+    cells.findLast(
+      (one) =>
+        one.text !== null &&
+        !saysNothing(one, row.cells[one.name]) &&
+        plan.columns.some((column) => column.name === one.name && column.type._tag === "money"),
+    );
   const led = lead._tag === "none" ? undefined : plan.leadColumn?.name;
   const level = lead._tag === "level" ? block.facts?.level?.left : undefined;
   const rank = (one: KinCellLook) => (one.name === level ? -1 : SECOND[one.role]!);
@@ -379,7 +403,7 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     title,
     ...second.filter((one) => one.name !== level).map((one) => one.text),
     trailing === undefined || trailing.name === level ? null : labelled(trailing),
-    late ? m(COPY.late) : null,
+    word === undefined ? late : null,
   ].filter((one) => one !== null);
   return {
     id: row.id,
@@ -388,7 +412,8 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     title,
     second,
     trailing: trailing ?? null,
-    tone: row.done ? "done" : late ? "late" : "plain",
+    tone: row.done ? "done" : late !== null ? "late" : "plain",
+    late,
     cells,
     can: doablesOf(row, block.can),
     spoken: spoken.join(", "),
@@ -481,16 +506,19 @@ function lanesOf(
   const others = [...held]
     .filter(([value]) => !known.some((one) => one.value === value))
     .map(([value, rows]) => ({ value, label: labelOf(rows[0]!), count: rows.length }));
-  const finish = block.can.find((one) => one.id === block.facts?.tick)?.to;
-  const finishAt = known.findIndex((one) => one.value === finish);
+  const ended = new Set(
+    group === STAGE ? choices.flatMap((one) => (one.done ? [one.id] : [])) : [],
+  );
+  // A list of finished records keeps its lanes: folding all of them would show nothing.
+  const folds = known.some((one) => !ended.has(one.value));
   const grouped: ListPlan = { ...plan, group };
-  return [...known, ...others].map((one, at) => ({
+  return [...known, ...others].map((one) => ({
     value: one.value === "" ? null : one.value,
     label: one.label,
     count: one.count ?? held.get(one.value)?.length ?? 0,
     total: "total" in one ? kinCellText({ _tag: "money" }, one.total, context) : null,
     rows: (held.get(one.value) ?? []).map((row) => rowLook(grouped, row)),
-    folded: group === STAGE && finishAt >= 0 && at > finishAt && at < known.length,
+    folded: folds && ended.has(one.value),
   }));
 }
 
@@ -609,7 +637,14 @@ export function kinFigureLook(figure: KinEngineFigure, context: KinLookContext):
     each: amounts.length > 0 ? amounts : text === null ? [] : [text],
     period: figure.period ?? null,
     from: figure.from ?? null,
-    spoken: [figure.from, figure.label, figure.period, text ?? resolver(context)(COPY.none)]
+    late: figure.late === true,
+    spoken: [
+      figure.from,
+      figure.label,
+      figure.period,
+      text ?? resolver(context)(COPY.none),
+      figure.late ? resolver(context)(COPY.late) : undefined,
+    ]
       .filter((one) => one !== undefined)
       .join(", "),
   };
@@ -700,15 +735,19 @@ const WORTH_FOLDING = 3;
 
 type RecordBlock = Extract<KinEnginePageView["blocks"][number], { readonly _tag: "record" }>;
 
-const cellsOf = (page: KinEnginePageView, block: RecordBlock, context: KinLookContext) =>
-  block.columns.map((column) =>
+const cellsOf = (page: KinEnginePageView, block: RecordBlock, context: KinLookContext) => {
+  const { isLate, saysSo } = lateness(block.columns, block.row);
+  return block.columns.map((column) =>
     kinCellLook(
       column,
       block.row.cells[column.name],
       context,
-      block.row.late && column.name === page.about?.facts?.due ? "late" : "plain",
+      isLate && (saysSo.has(column.name) || column.name === page.about?.facts?.due)
+        ? "late"
+        : "plain",
     ),
   );
+};
 const leads = (block: RecordBlock, cell: KinCellLook) =>
   cell.text !== null && block.lead?.includes(cell.name) === true;
 
@@ -737,6 +776,7 @@ function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["
   if (about === undefined) return null;
   const { row, facts } = about;
   const columns = page.blocks.flatMap((one) => (one._tag === "record" ? one.columns : []));
+  const { isLate } = lateness(columns, row);
   const stages = page.space.kinds.find((one) => one.kind === row.kind)?.stages ?? [];
   const key = page.blocks.flatMap((block) => {
     if (block._tag !== "record" || block.lead === undefined) return [];
@@ -769,20 +809,17 @@ function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["
       : {
           ...stands,
           text: status.text,
-          tone: row.late === true && !row.done ? "late" : stands.tone,
+          tone: isLate ? "late" : stands.tone,
         };
   const due = facts?.due === undefined ? null : row.cells[facts.due];
-  const days =
-    row.late === true && row.done !== true && typeof due === "string"
-      ? kinDaysFrom(due, kinEngineToday(context))
-      : 0;
+  const days = isLate && typeof due === "string" ? kinDaysFrom(due, kinEngineToday(context)) : 0;
   const m = resolver(context);
-  if (lead._tag === "none" && row.late !== true && key.length === 0) return null;
+  if (lead._tag === "none" && !isLate && key.length === 0) return null;
   return {
     lead,
     key: key.filter((one) => one !== status || lead._tag !== "stage"),
     text: lead._tag === "level" || lead._tag === "stage" ? lead.text : null,
-    late: row.late !== true || row.done ? null : days > 0 ? m(COPY.daysLate(days)) : m(COPY.late),
+    late: !isLate ? null : days > 0 ? m(COPY.daysLate(days)) : m(COPY.late),
   };
 }
 
