@@ -5,7 +5,7 @@ description: Model-check Kin's riskiest flows (the send card, a turn's reply, th
 
 # Verify Kin's models
 
-Ten small TLA+ models live in `verification/kin/<name>/`. Each has a `README.md` with its rules, bound, what it leaves out, and the files it covers.
+Ten small TLA+ models live in `verification/kin/<name>/`. Each has a `README.md` with its rules, bound, what it leaves out, and the files it covers. A passing model shows that the design holds, not that the code follows it: product proof is a test or a `verify-kin` scenario.
 
 | Model           | Run it when you change                                                                                                                                                                                    |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

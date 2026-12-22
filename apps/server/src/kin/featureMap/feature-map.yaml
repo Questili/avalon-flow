@@ -145,7 +145,6 @@ features:
       chat shows the agent what it changed lately, so it can put it back.
     tools: [doc_edit, doc_restore, record_update, record_assign]
     proof:
-      - verification/kin/ts/artifact-turn-freshness.tla.ts
       - apps/server/src/kin/lead/LeadPrompt.test.ts
       - apps/server/src/kin/work/docs.test.ts
       - .agents/skills/verify-kin/scripts/character-and-undo.sh
@@ -160,7 +159,6 @@ features:
     tools: [kin_ask, kin_widget_upsert, kin_chart, kin_visual, kin_ui]
     rpcs: [kin.ui.subscribe, kin.ui.propose, kin.ui.confirm, kin.ui.cancel]
     proof:
-      - verification/kin/ts/role-card-action-parity.tla.ts
       - .agents/skills/verify-kin/scripts/role-card-parity.sh
       - apps/server/src/kin/widgets/registry.test.ts
       - apps/server/src/kin/visualSeal.test.ts
@@ -255,7 +253,6 @@ features:
       - apps/server/src/kin/questions/openQuestions.test.ts
       - apps/server/src/kin/questions/rules.test.ts
       - packages/client-runtime/src/kin/kinWaitingAsk.test.ts
-      - verification/kin/questions/Questions.tla
       - .agents/skills/verify-kin/scripts/open-questions.sh
       - apps/web/src/kin/KinNeedsYou.browser.test.tsx
       - apps/mobile/src/features/chats/components/KinAskSheet.test.tsx
@@ -861,7 +858,6 @@ features:
       with Back to the entry, as on web.
     tools: [kin_document, kin_recipes, kin_issue, kin_recipe_undo]
     proof:
-      - verification/kin/ts/artifact-turn-freshness.tla.ts
       - .agents/skills/verify-kin/scripts/invoice-multiturn-pdf.sh
       - apps/server/src/kin/gendocs/render.test.ts
       - apps/server/src/kin/gendocs/documents.test.ts
@@ -1224,7 +1220,6 @@ features:
       still sees it; a quote of its client is linked from a picker. Only the owner level marks it
       private.
     proof:
-      - verification/kin/ts/deal-conversion-and-recovery.tla.ts
       - apps/server/src/kin/work/deals.test.ts
       - apps/web/src/kin/KinDeals.browser.test.tsx
     walk: [phone]
@@ -1510,7 +1505,6 @@ features:
     tools: [doc_history, doc_restore]
     proof:
       - packages/client-runtime/src/kin/kinDocChanges.test.ts
-      - verification/kin/ts/generated-file-capabilities.tla.ts
       - .agents/skills/verify-kin/scripts/invoice-multiturn-pdf.sh
     walk: [web, phone]
 
@@ -2213,7 +2207,6 @@ features:
       Owner-level people only. The code is shown once; the host keeps a hash. Redeeming it hands back
       the person's usual one-time pairing or join link, spent the usual way.
     proof:
-      - verification/kin/ts/deal-conversion-and-recovery.tla.ts
       - apps/server/src/kin/auth/recoveryCodes.test.ts
       - apps/web/src/kin/KinRecoveryCode.browser.test.tsx
     walk: [phone]
