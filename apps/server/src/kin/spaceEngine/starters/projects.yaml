@@ -271,3 +271,150 @@ examples:
         }
       - { move: ads, by: finish }
       - { expect: { ads.late: "no" } }
+  - say: The website is past its target day. The stall was due today, and the signs and leaflets are over. Only open projects count.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: projects, as: web, with: { name: Website, target: 2026-12-21 } }
+      - { add: projects, as: stall, with: { name: Stall, target: 2026-12-22 } }
+      - { add: projects, as: signs, with: { name: Signs, target: 2026-12-01 } }
+      - { add: projects, as: leaflets, with: { name: Leaflets } }
+      - { move: signs, by: finish }
+      - { move: leaflets, by: drop }
+      - {
+          expect:
+            {
+              open: 2,
+              late: 1,
+              at_risk: 0,
+              web.passed: "yes",
+              web.health: late,
+              stall.passed: "no",
+              signs.passed: "no",
+              leaflets.passed: "no",
+            },
+        }
+      - {
+          expect:
+            { web.done: false, signs.done: true, leaflets.done: true, signs.health: on track },
+        }
+      - {
+          add: invoices,
+          as: inv,
+          with: { what: Signs, project: signs, typed_total: 100, due: 2026-12-01 },
+        }
+      - { move: inv, by: issue, with: { issued: 2026-11-01 } }
+      - { expect: { signs.overdue_invoices: 1, signs.health: at risk, at_risk: 0 } }
+  - say: A project has one task at each step. Three are still open and one is finished. The dropped one and the mistake don't count towards its milestone.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: projects, as: p, with: { name: Website } }
+      - { add: milestones, as: m, with: { name: Launch, project: p, due: 2027-02-01 } }
+      - { add: tasks, as: fresh, with: { what: One, project: p, milestone: m } }
+      - { add: tasks, as: going, with: { what: Two, project: p, milestone: m } }
+      - { add: tasks, as: held, with: { what: Three, project: p, milestone: m } }
+      - { add: tasks, as: ready, with: { what: Four, project: p, milestone: m } }
+      - { add: tasks, as: gone, with: { what: Five, project: p, milestone: m } }
+      - { add: tasks, as: slip, with: { what: Six, type: promise, project: p, milestone: m } }
+      - { move: going, by: start }
+      - { move: held, by: wait }
+      - { move: ready, by: finish }
+      - { move: gone, by: drop }
+      - { move: slip, by: made_by_mistake }
+      - { expect: { p.open_tasks: 3, p.done_tasks: 1, m.total: 4, m.ready: 1 } }
+      - {
+          expect:
+            {
+              fresh.done: false,
+              going.done: false,
+              held.done: false,
+              ready.done: true,
+              gone.done: true,
+              slip.done: true,
+            },
+        }
+      - { refuse: { move: p, by: drop }, because: nothing_open }
+  - say: A milestone two days away with work running past it is at risk. One three days away isn't yet, nor one with no day, nor one you finished.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: projects, as: p, with: { name: Website } }
+      - { add: milestones, as: near, with: { name: Near, project: p, due: 2026-12-24 } }
+      - { add: milestones, as: far, with: { name: Far, project: p, due: 2026-12-25 } }
+      - { add: milestones, as: free, with: { name: Free, project: p } }
+      - { add: milestones, as: over, with: { name: Over, project: p, due: 2026-12-21 } }
+      - { add: milestones, as: now, with: { name: Now, project: p, due: 2026-12-22 } }
+      - { add: milestones, as: gone, with: { name: Gone, project: p, due: 2026-12-21 } }
+      - {
+          add: tasks,
+          as: t1,
+          with: { what: After it, project: p, milestone: near, due: 2026-12-25 },
+        }
+      - { add: tasks, with: { what: On the day, project: p, milestone: near, due: 2026-12-24 } }
+      - {
+          add: tasks,
+          as: t2,
+          with: { what: Done after it, project: p, milestone: near, due: 2026-12-25 },
+        }
+      - { add: tasks, with: { what: Late, project: p, milestone: far, due: 2026-12-20 } }
+      - { add: tasks, with: { what: Also late, project: p, milestone: free, due: 2026-12-20 } }
+      - { move: t2, by: finish }
+      - { move: gone, by: drop }
+      - {
+          expect:
+            {
+              near.late_work: 1,
+              near.at_risk: "yes",
+              far.late_work: 1,
+              far.at_risk: "no",
+              free.at_risk: "no",
+              free.late: "no",
+            },
+        }
+      - {
+          expect:
+            {
+              over.late: "yes",
+              over.at_risk: "no",
+              now.late: "no",
+              gone.late: "no",
+              near.done: false,
+              gone.done: true,
+            },
+        }
+      - { move: near, by: finish }
+      - { expect: { near.at_risk: "no", near.done: true } }
+      - { edit: t1, with: { due: 2026-12-24 } }
+      - { expect: { near.late_work: 0 } }
+      - {
+          refuse: { add: tasks, with: { what: No project, milestone: far } },
+          because: same_project,
+        }
+  - say: You are on a project you lead, one that names you, and one where you hold a task. Zoya's own project isn't yours.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: projects, as: led, with: { name: Led } }
+      - { add: projects, as: named, with: { name: Named, lead: zoya, people: [rhea, dev] } }
+      - { add: projects, as: held, with: { name: Held, lead: zoya } }
+      - { add: projects, as: hers, with: { name: Hers, lead: zoya, people: [dev] } }
+      - { add: tasks, with: { what: Mine, project: held } }
+      - { add: tasks, with: { what: Not mine, project: hers, owner: dev } }
+      - { expect: { led.on_it: "yes", named.on_it: "yes", held.on_it: "yes", hers.on_it: "no" } }
+  - say: Only owners see a private project, or any project of a private client.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: quiet, with: { name: Quiet Harbour, private: "yes" } }
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: projects, as: a, with: { name: Pay review, private: "yes" } }
+      - { add: projects, as: b, with: { name: Rebrand, client: quiet } }
+      - { add: projects, as: c, with: { name: Website, client: orbit } }
+      - { add: projects, as: d, with: { name: Office move } }
+      - { expect: { a.hidden: "yes", b.hidden: "yes", c.hidden: "no", d.hidden: "no" } }
+      - { add: tasks, as: t, with: { what: Draw it, project: c } }
+      - { refuse: { edit: t, with: { client: null } }, because: same_client }
+      - { refuse: { edit: d, with: { notice_days: 0, renews: 2027-03-31 } }, because: notice_fits }
+      - { edit: d, with: { notice_days: 1, renews: 2027-03-31 } }
+      - { edit: d, with: { notice_days: 730 } }
