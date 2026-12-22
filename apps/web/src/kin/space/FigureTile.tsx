@@ -82,7 +82,7 @@ export function FigureTile(props: {
       )}
       <div className="flex min-h-7 flex-col justify-center">
         {props.numbers === null ? (
-          <span className="flex h-6 items-center">
+          <span className="flex h-5 items-center sm:h-7">
             <NoValue label={props.none} large />
           </span>
         ) : null}

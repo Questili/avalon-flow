@@ -103,6 +103,12 @@ export function EngineList(props: {
       />
     );
   };
+  const foldedAfter = (value: string | null) =>
+    value !== lastOpen?.value || folded.length === 0 || unfolded ? null : (
+      <Button size="xs" variant="ghost-muted" onClick={() => setUnfolded(true)}>
+        {folded.map((lane) => `${lane.count} ${lane.label}`).join(", ")}
+      </Button>
+    );
   const drawn = engineDrawn({
     look,
     shape,
@@ -119,12 +125,7 @@ export function EngineList(props: {
     slots: {
       control: tickOf,
       end: menuOf,
-      lane: (value) =>
-        value !== lastOpen?.value || folded.length === 0 || unfolded ? null : (
-          <Button size="xs" variant="ghost-muted" onClick={() => setUnfolded(true)}>
-            {folded.map((lane) => `${lane.count} ${lane.label}`).join(", ")}
-          </Button>
-        ),
+      lane: foldedAfter,
     },
   });
   const count = look.lanes.length > 0 || state.narrowed ? look.count : state.block.count;
@@ -188,7 +189,6 @@ export function EngineList(props: {
     >
       <BlockHeader
         block={drawn.block}
-        kit={drawn.kit}
         count={count}
         total={shape === "table" ? null : look.total}
         tools={tools}

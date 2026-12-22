@@ -1,7 +1,7 @@
 import { kinCellCommand, kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
 import { kinMoneyDraft } from "@t3tools/client-runtime/kin/kinLists";
 import type { KinRecordLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
-import type { KinEngineCell, KinEngineRow, KinSpaceRow, KinSpaceValue } from "@t3tools/contracts";
+import type { KinEngineCell, KinSpaceRow, KinSpaceValue } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 
 import { RecordProperties } from "../space/RecordBlock";

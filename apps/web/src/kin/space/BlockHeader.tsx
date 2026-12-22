@@ -150,7 +150,8 @@ export function ShapeMenu(props: {
  */
 export function BlockHeader(props: {
   readonly block: KinSpaceBlock;
-  readonly kit: Kit;
+  /** For the lone "Show as"; a header with its own tools needs none. */
+  readonly kit?: Kit;
   readonly count?: number;
   readonly total?: string | null;
   /** A list's own tools (whose, search, filter, view), in place of the lone "Show as". */
@@ -173,7 +174,7 @@ export function BlockHeader(props: {
         {props.total === undefined || props.total === null ? null : (
           <Amount text={props.total} className="text-sm font-semibold text-foreground" />
         )}
-        {props.tools === undefined ? (
+        {props.tools === undefined && kit !== undefined ? (
           <ShapeMenu block={block} kit={kit} reveal="block" className="-me-1.5" />
         ) : null}
       </div>

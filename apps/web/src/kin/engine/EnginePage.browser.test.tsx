@@ -1,12 +1,8 @@
-import {
-  KIN_ENGINE_SAMPLES,
-  type KinEngineSampleName,
-} from "@t3tools/client-runtime/kin/engine/samples";
+import { KIN_ENGINE_SAMPLES } from "@t3tools/client-runtime/kin/engine/samples";
 import {
   KinOrgId,
   type EnvironmentId,
   type KinEngineCommand,
-  type KinEngineDraftView,
   type KinEnginePageView,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
@@ -14,7 +10,6 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
-import { EngineDraftFrame } from "./EngineDraft";
 import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import { StillListRead, type EngineHost } from "./engineHost";
 import { EnginePage, type EnginePageState } from "./EnginePage";
@@ -44,21 +39,14 @@ const ready = (view: KinEnginePageView): EnginePageState => ({
   readAt: null,
 });
 
-function Screen(props: {
-  readonly view: KinEnginePageView;
-  readonly record?: KinEnginePageView;
-  readonly host?: Partial<EngineHost>;
-  readonly state?: EnginePageState;
-  readonly notice?: React.ReactNode;
-}) {
+function Screen(props: { readonly view: KinEnginePageView; readonly host?: Partial<EngineHost> }) {
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
       <EnginePage
-        state={props.state ?? ready(props.view)}
-        record={props.record === undefined ? null : ready(props.record)}
+        state={ready(props.view)}
+        record={null}
         host={makeHost(props.host)}
         main={false}
-        notice={props.notice}
       />
     </div>
   );
@@ -132,204 +120,5 @@ describe("EnginePage", () => {
     await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
     await expect.poll(() => sent).toEqual([{ do: "move", id: "tasks:2", rev: 1, by: "start" }]);
     await expect.element(card).toHaveFocus();
-  });
-});
-
-const DRAFT: KinEngineDraftView = {
-  draftId: "d1",
-  space: "invoices",
-  body: "",
-  rev: 2,
-  over: 3,
-  problems: [],
-  card: {
-    draftId: "d1",
-    checkId: "c1",
-    name: "Invoices",
-    lines: [
-      "Everyone in Finance can see every invoice.",
-      "A payment can't be more than what is owed.",
-      "Nothing is sent.",
-      "Received stays ₹2,10,000.",
-    ],
-    question: {
-      ask: "Nila Foods owes ₹24,000 and pays ₹10,000. What is still owed?",
-      answers: ["₹14,000", "₹24,000", "₹10,000"],
-    },
-  },
-};
-
-/** Set VITE_KIN_ENGINE_PICTURES for every sample, wide and narrow, light and dark. */
-const folder: string | undefined = import.meta.env.VITE_KIN_ENGINE_PICTURES;
-describe.runIf(folder)("pictures", () => {
-  const shoot = async (name: string, rtl = false) => {
-    document.documentElement.dir = rtl ? "rtl" : "ltr";
-    for (const theme of ["light", "dark"] as const) {
-      document.documentElement.classList.toggle("dark", theme === "dark");
-      for (const [width, height] of [
-        [1440, 1000],
-        [390, 844],
-      ] as const) {
-        await page.viewport(width, height);
-        await new Promise((done) => setTimeout(done, 120));
-        await page.screenshot({ path: `__screenshots__/${folder}/${name}-${width}-${theme}.png` });
-        const wide = document.documentElement.scrollWidth;
-        if (wide > width) console.warn(`${name} at ${width} scrolls sideways: ${wide}`);
-      }
-    }
-    document.documentElement.classList.remove("dark");
-    document.documentElement.dir = "ltr";
-  };
-  const only: string | undefined = import.meta.env.VITE_KIN_ENGINE_ONLY;
-  const picture = (name: string, run: () => Promise<void>) =>
-    it.runIf(only === undefined || only.split(",").includes(name))(name, run, 60_000);
-  const HOMES: ReadonlyArray<KinEngineSampleName> = [
-    "clinicDay",
-    "invoiceList",
-    "taskBoard",
-    "emptySpace",
-    "longNames",
-    "seesLittle",
-  ];
-  for (const name of HOMES)
-    picture(name, async () => {
-      await using _screen = await render(<Screen view={KIN_ENGINE_SAMPLES[name]} />);
-      await shoot(name);
-    });
-  const RECORDS = [
-    ["clinicPatient", "clinicDay"],
-    ["invoiceRecord", "invoiceList"],
-    ["projectPage", "taskBoard"],
-  ] as const;
-  for (const [name, home] of RECORDS)
-    picture(name, async () => {
-      await using _screen = await render(
-        <Screen view={KIN_ENGINE_SAMPLES[home]} record={KIN_ENGINE_SAMPLES[name]} />,
-      );
-      await shoot(name);
-    });
-  picture("form", async () => {
-    await using screen = await render(<Screen view={KIN_ENGINE_SAMPLES.invoiceList} />);
-    await page.viewport(1440, 1000);
-    await screen.getByRole("button", { name: "New invoice" }).first().click();
-    await page.getByRole("dialog").getByRole("button", { name: "New invoice" }).click();
-    await shoot("form");
-  });
-  picture("refusal", async () => {
-    await using screen = await render(
-      <Screen
-        view={KIN_ENGINE_SAMPLES.invoiceList}
-        record={KIN_ENGINE_SAMPLES.invoiceRecord}
-        host={{
-          act: async () => ({
-            _tag: "refused",
-            say: "Payments can't be more than the invoice's total. ₹24,000 is still owed.",
-            step: 0,
-            field: "amount",
-            fix: [],
-          }),
-        }}
-      />,
-    );
-    await page.viewport(1440, 1000);
-    await screen
-      .getByRole("complementary")
-      .getByRole("button", { name: "Record payment" })
-      .first()
-      .click();
-    const amount = page.getByRole("dialog").getByRole("textbox", { name: "Amount (INR)" });
-    await amount.fill("30000");
-    await page.getByRole("dialog").getByRole("button", { name: "Record payment" }).click();
-    await shoot("refusal");
-  });
-  picture("same", async () => {
-    await using screen = await render(
-      <Screen
-        view={KIN_ENGINE_SAMPLES.invoiceList}
-        record={KIN_ENGINE_SAMPLES.invoiceRecord}
-        host={{
-          act: async () => ({
-            _tag: "same",
-            step: 0,
-            like: [
-              {
-                id: "payments:8",
-                kind: "payments",
-                rev: 1,
-                title: "₹24,000 on 22 Dec",
-                cells: {},
-                can: [],
-              },
-            ],
-          }),
-        }}
-      />,
-    );
-    await page.viewport(1440, 1000);
-    await screen
-      .getByRole("complementary")
-      .getByRole("button", { name: "Record payment" })
-      .first()
-      .click();
-    await page.getByRole("dialog").getByRole("button", { name: "Record payment" }).click();
-    await shoot("same");
-  });
-  picture("draft", async () => {
-    await using _screen = await render(
-      <Screen
-        view={KIN_ENGINE_SAMPLES.invoiceList}
-        notice={
-          <EngineDraftFrame
-            draft={DRAFT}
-            progress={null}
-            busy={false}
-            online
-            problem={null}
-            onCheck={() => undefined}
-            onPublish={() => undefined}
-          />
-        }
-      />,
-    );
-    await shoot("draft");
-  });
-  picture("offline", async () => {
-    await using _screen = await render(
-      <Screen
-        view={KIN_ENGINE_SAMPLES.taskBoard}
-        host={{ online: false }}
-        state={{
-          _tag: "ready",
-          page: KIN_ENGINE_SAMPLES.taskBoard,
-          readAt: Date.parse("2026-12-22T09:12:00+05:30"),
-        }}
-      />,
-    );
-    await shoot("offline");
-  });
-  picture("states", async () => {
-    await using screen = await render(
-      <Screen view={KIN_ENGINE_SAMPLES.taskBoard} state={{ _tag: "loading" }} />,
-    );
-    await shoot("loading");
-    await screen.rerender(
-      <Screen
-        view={KIN_ENGINE_SAMPLES.taskBoard}
-        state={{ _tag: "failed", cause: null, retry: () => undefined }}
-      />,
-    );
-    await shoot("failed");
-  });
-  picture("rtl", async () => {
-    await using _screen = await render(
-      <Screen view={KIN_ENGINE_SAMPLES.invoiceList} record={KIN_ENGINE_SAMPLES.clinicPatient} />,
-    );
-    await shoot("rtl", true);
-  });
-  picture("large", async () => {
-    document.documentElement.style.fontSize = "200%";
-    await using _screen = await render(<Screen view={KIN_ENGINE_SAMPLES.invoiceList} />);
-    await shoot("large-text");
-    document.documentElement.style.fontSize = "";
   });
 });
