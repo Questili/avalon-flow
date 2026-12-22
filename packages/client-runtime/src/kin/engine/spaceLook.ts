@@ -289,7 +289,12 @@ function rowTitle(plan: ListPlan, row: KinEngineRow, cells: ReadonlyArray<KinCel
     titleColumn === null
       ? null
       : kinCellText(titleColumn.type, row.cells[titleColumn.name], plan.context);
-  return own ?? cells.find((one) => one.text !== null)?.text ?? m(COPY.untitled);
+  const { leadColumn, trailing } = plan;
+  // What the lead and the end already say isn't said again; then the row does without a name.
+  const other = cells.find(
+    (one) => one.text !== null && one.name !== leadColumn?.name && one.name !== trailing?.name,
+  );
+  return own ?? other?.text ?? (leadColumn === undefined ? m(COPY.untitled) : "");
 }
 
 function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {

@@ -109,6 +109,8 @@ export function useEngineKit(
       send: {} as Send,
       amount: (amount, currency) => kinSpaceAmount(amount, currency, locale),
       text: (field, value) => {
+        // A row whose day and amount say it all has no name; its id is never shown for one.
+        if (field?.name === "title" && value === "") return "";
         if (value === null || value === undefined || value === "") return null;
         if (typeof value === "object")
           return "title" in value
@@ -170,9 +172,16 @@ export function engineDrawn(input: {
           ...personOf(row).filter((cell) => !row.second.includes(cell)),
           ...row.second.filter(
             (cell) =>
-              !loudCell(row, cell) && !(row.lead._tag === "level" && row.lead.text === cell.text),
+              !loudCell(row, cell) &&
+              !repeats(row, cell) &&
+              !(row.lead._tag === "level" && row.lead.text === cell.text),
           ),
         ];
+  // An amount equal to the one the row ends with is said there.
+  function repeats(row: KinRowLook, cell: KinCellLook) {
+    const whole = row.cells.find((one) => one.name === cell.name)?.text;
+    return cell.role === "amount" && row.trailing !== null && whole === row.trailing.text;
+  }
   // The word that stands out is said once, before the line, never again inside it.
   function loudCell(row: KinRowLook, cell: KinCellLook) {
     return shape !== "table" && loud(row)?.text === cell.text;

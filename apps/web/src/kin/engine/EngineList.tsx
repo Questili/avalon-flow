@@ -22,7 +22,6 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { cn } from "../../lib/utils";
 import { KinTaskTick } from "../KinTaskRowParts";
 import { KinFilter, type KinFilterGroup } from "../KinWorkParts";
 import { BlockHeader } from "../space/BlockHeader";
@@ -101,7 +100,7 @@ export function EngineList(props: {
         <KinTaskTick
           state={lead.on ? "done" : "open"}
           tick={lead.run === null || !host.online || !host.may ? null : lead.on ? "reopen" : "done"}
-          title={row.title}
+          title={row.title || row.row.title}
           saving={acts.busy === row.id}
           onTick={() => lead.run !== null && void acts.run(lead.run, row.row)}
         />
@@ -114,7 +113,7 @@ export function EngineList(props: {
     const can = row.can.filter((one) => one !== tick && one.id !== "edit");
     return can.length === 0 || host.made === true ? null : (
       <EngineMore
-        title={row.title}
+        title={row.title || row.row.title}
         can={can}
         row={row.row}
         disabled={blocked}
@@ -227,24 +226,13 @@ export function EngineList(props: {
             block={drawn.block}
             count={count}
             total={total}
-            tools={
-              <div
-                className={cn(
-                  "flex min-w-0 flex-wrap items-center gap-2",
-                  (narrows || (look.views.length > 1 && !empty)) &&
-                    "basis-full @2xl/block:basis-auto",
-                )}
-              >
-                <span className="flex-1" />
-                {tools}
-              </div>
-            }
+            tools={<div className="flex min-w-0 flex-wrap items-center gap-2">{tools}</div>}
           />
           {searching ? search : null}
         </>
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div className="max-w-full min-w-0 basis-full overflow-x-auto @2xl/block:basis-auto">
+          <div className="max-w-full min-w-0 overflow-x-auto">
             <ToggleGroup
               aria-label={gt`Lists`}
               value={[tabs.current]}
@@ -264,13 +252,16 @@ export function EngineList(props: {
               })}
             </ToggleGroup>
           </div>
-          <div className="min-w-40 flex-1">
-            {state.still === true || (nothing && ask.search === undefined) ? null : search}
+          {/* They go to the next line together, or not at all. */}
+          <div className="flex min-w-0 flex-1 basis-80 items-center gap-2">
+            <div className="min-w-24 flex-1">
+              {state.still === true || (nothing && ask.search === undefined) ? null : search}
+            </div>
+            {total === null ? null : (
+              <Amount text={total} className="text-sm font-semibold text-foreground" />
+            )}
+            {tools}
           </div>
-          {total === null ? null : (
-            <Amount text={total} className="text-sm font-semibold text-foreground" />
-          )}
-          {tools}
         </div>
       )}
       {look.same.length === 0 ? null : (
