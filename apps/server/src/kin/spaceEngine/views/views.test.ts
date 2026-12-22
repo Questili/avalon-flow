@@ -512,4 +512,133 @@ describe("SpaceViews", () => {
         assert.strictEqual(afterDelete.kept?.view, "table");
       }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect(
+    "handles multi-currency amounts, private link groups, ungrouping, person-name sort, and read-only board gating",
+    () =>
+      Effect.gen(function* () {
+        const ids = yield* seed;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const views = yield* SpaceViews.SpaceViews;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const rhea = yield* engine.asker(as("rhea"), orgId);
+        const dev = yield* engine.asker(as("dev"), orgId);
+
+        // Explicit ungrouping (group: null) on deals pipeline (whose default is board by stage)
+        const ungrouped = yield* views.query(rhea, {
+          orgId,
+          space: "deals",
+          screen: "home",
+          block: "home.pipeline",
+          group: null,
+        });
+        assert.isUndefined(ungrouped.block.groups);
+        assert.strictEqual(ungrouped.block.count, 4);
+
+        // Sort tasks by person display name (Dev, Rhea, Zoya) ascending
+        const byOwnerAsc = yield* views.query(rhea, {
+          orgId,
+          space: "tasks",
+          screen: "home",
+          block: "home.team",
+          sort: { name: "owner", down: false },
+        });
+        const ownersAsc = byOwnerAsc.block.rows.map((r) => {
+          const cell = r.cells.owner;
+          return cell !== null && typeof cell === "object" && cell._tag === "people"
+            ? cell.who[0]?.name
+            : "";
+        });
+        assert.deepEqual(ownersAsc, ["Dev", "Dev", "Rhea", "Zoya"]);
+
+        // Non-blank filter on due returns only dated tasks
+        const datedTasks = yield* views.query(rhea, {
+          orgId,
+          space: "tasks",
+          screen: "home",
+          block: "home.team",
+          filters: [{ name: "due", blank: false }],
+        });
+        assert.strictEqual(datedTasks.block.count, 3);
+        assert.notInclude(
+          datedTasks.block.rows.map((r) => r.id),
+          ids.t3,
+        );
+
+        // Grouping projects by client for Dev (no clients role) merges hidden clients into "Private"
+        const devGrouped = yield* views.query(dev, {
+          orgId,
+          space: "projects",
+          screen: "home",
+          block: "home.all",
+          group: "client",
+        });
+        assert.deepEqual(devGrouped.block.groups, [
+          { value: "private", label: "Private", count: 1 },
+        ]);
+        assert.notInclude(JSON.stringify(devGrouped), ids.c_open);
+        assert.notInclude(JSON.stringify(devGrouped), ids.c_priv);
+
+        // Multi-currency bag amount filter on clients.owed (INR & USD invoices)
+        const invs = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "invoices",
+            as: "inv_usd",
+            with: {
+              what: "USD audit",
+              client: ids.c_open,
+              currency: "USD",
+              typed_total: { minor: 250_000, currency: "USD" },
+            },
+          },
+          {
+            do: "add",
+            kind: "invoices",
+            as: "inv_inr",
+            with: {
+              what: "INR retainer",
+              client: ids.c_priv,
+              currency: "INR",
+              typed_total: { minor: 50_000, currency: "INR" },
+            },
+          },
+        ]);
+        yield* act("rhea", [
+          { do: "move", id: idOf(invs, "inv_usd"), by: "issue", with: { issued: TODAY } },
+          { do: "move", id: idOf(invs, "inv_inr"), by: "issue", with: { issued: TODAY } },
+        ]);
+        const usdOwed = yield* views.query(rhea, {
+          orgId,
+          space: "clients",
+          screen: "home",
+          block: "home.all",
+          filters: [{ name: "owed", min: 100_000, currency: "USD" }],
+        });
+        assert.deepEqual(
+          usdOwed.block.rows.map((r) => r.id),
+          [ids.c_open],
+        );
+
+        // Read-only role on deals (only `sales` — can add, no moves, no edit) gets NO board view
+        yield* store.setRoles(orgId, {
+          space: "deals",
+          person: "zoya",
+          roles: ["sales"],
+          by: "rhea",
+        });
+        const zoyaReadOnly = yield* engine.asker(as("zoya"), orgId);
+        const zoyaDealsState = yield* views.list(zoyaReadOnly, {
+          orgId,
+          space: "deals",
+          screen: "home",
+          block: "home.pipeline",
+        });
+        assert.notInclude([...zoyaDealsState.views], "board");
+        assert.isUndefined(zoyaDealsState.boardBy);
+        assert.include([...zoyaDealsState.views], "rows");
+        assert.include([...zoyaDealsState.views], "table");
+        assert.include([...zoyaDealsState.views], "calendar");
+      }).pipe(Effect.provide(testLayer)),
+  );
 });
