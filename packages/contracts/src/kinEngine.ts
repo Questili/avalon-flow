@@ -5,6 +5,9 @@ import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
 import { KinRequestId } from "./kinSchemas.ts";
+import { KIN_ENGINE_TRANSFER_RPC_SCOPES, KinEngineTransferRpcs } from "./kinEngineTransfer.ts";
+
+export * from "./kinEngineTransfer.ts";
 
 /**
  * Spaces that a definition describes: the host works out a page for one person, and every app
@@ -584,6 +587,7 @@ export const KinEngineRpcs = [
     ]),
     error,
   }),
+  ...KinEngineTransferRpcs,
 ] as const;
 
 export const KIN_ENGINE_RPC_SCOPES = {
@@ -606,4 +610,5 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.archived": AuthKinChatScope,
   "kin.engine.archive": AuthKinChatScope,
   "kin.engine.bringBack": AuthKinChatScope,
+  ...KIN_ENGINE_TRANSFER_RPC_SCOPES,
 } as const;
