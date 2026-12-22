@@ -142,11 +142,6 @@ kinds:
       },
     },
     faults: ["finish kinds.vats.stages.open"],
-    gap: {
-      is: "missed",
-      because:
-        "tellsApart() in world.ts keys aggregate questions only on [m.link, m.where], omitting m.fn and m.item; sum(acids.vp) and sum(acids.vq) collapse to one key, leaving both acids and bases out of tellsApart() so shortOf() stays silent when whole splits.",
-    },
   },
   {
     name: "bounded_sum_three",
@@ -198,11 +193,6 @@ kinds:
     - { refuse: { add: boxes, with: { van: v, kilos: 11 } }, because: box_cap }`,
     bounds: { most: { vans: 1, boxes: 3 }, room: 2, values: { "boxes.kilos": [10, 11] } },
     faults: ["finish kinds.vans.stages.loading"],
-    gap: {
-      is: "missed",
-      because:
-        "countsTo() and tellsApart() ignore sum(), assuming one record can stand for any sum; slice() caps locked part boxes at 2 and never reaches 3 bounded records summing past 20.",
-    },
   },
   {
     name: "count_against_locked_plan_cap",
@@ -260,11 +250,6 @@ kinds:
     - { refuse: { add: plans, with: { cap: 3 } }, because: fixed_cap }`,
     bounds: { most: { plans: 1, jobs: 1, parts: 3 }, room: 2, values: { "plans.cap": [2, 3] } },
     faults: ["finish kinds.jobs.stages.open"],
-    gap: {
-      is: "missed",
-      because:
-        "countsTo() only reads literal numbers on the opposite side of count(), ignoring field/via bounds and leaving parts at limit 2 and out of tellsApart() and shortOf().",
-    },
   },
   {
     name: "role_part_existence_oracle",
@@ -830,11 +815,6 @@ kinds:
     - { refuse: { move: i, by: close }, because: only_if }`,
     bounds: { most: { items: 1 }, room: 2 },
     faults: ["finish kinds.items.stages.open"],
-    gap: {
-      is: "missed",
-      because:
-        "world.ts commands() offers edits to auto: true fields and draft() permits OWNER to overwrite them, letting check.ts unstick records no real form can edit.",
-    },
   },
   {
     name: "later_day_skips_event_day",
@@ -890,11 +870,6 @@ kinds:
       values: { "tickets.event_day": ["2026-12-22", "2026-12-23"] },
     },
     faults: ["finish kinds.tickets.stages.checked_in"],
-    gap: {
-      is: "missed",
-      because:
-        "laterDay() in world.ts advances straight to day + 1 even when day > s.today, skipping the event day itself so check_in is never taken during exploration.",
-    },
   },
   {
     name: "role_repeat_starts_from_hidden",

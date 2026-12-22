@@ -80,6 +80,8 @@ export type FieldDef = {
   words?: Words;
   /** How text is meant: a phone number to call, an address to open. */
   as?: string;
+  /** Text of more than a line. */
+  long?: boolean;
   /** Decimals a number keeps. */
   places?: number;
   need?: boolean;
