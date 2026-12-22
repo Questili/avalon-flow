@@ -20,6 +20,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { uuidv4 } from "../../../lib/uuid";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
+import { useKinAskBeforeDiscard } from "./KinWorkPieces";
 
 /**
  * A project's one "Note for every task": its tasks show it at the top of their Activity. The
@@ -36,6 +37,7 @@ export function KinProjectNoteSection(props: {
   const m = useMessages();
   const save = useAtomCommand(kinClient.workProjectNote, { reportFailure: false });
   const [draft, setDraft] = useState<string | null>(null);
+  useKinAskBeforeDiscard(draft !== null && draft.trim() !== (props.note?.body ?? "").trim());
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // One id per wording until the host takes it, so a retry after a dropped answer writes once.

@@ -27,6 +27,7 @@ import {
   type KinScheduledScope,
   type KinScheduledStatus,
 } from "@t3tools/client-runtime/kin/kinScheduled";
+import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { scheduledBehavior, scheduledOutcome } from "@t3tools/client-runtime/kin/scheduledText";
 import {
   squashAtomCommandFailure,
@@ -65,7 +66,7 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinLoadFailed } from "./components/KinLoadFailed";
-import { KinWorkLoading } from "./components/KinWorkPieces";
+import { KinWorkLoading, useKinAskBeforeDiscard } from "./components/KinWorkPieces";
 import { KinScheduledEditView } from "./KinScheduledEdit";
 import { useKinHostAt } from "./state/useKinHost";
 import { kinScheduled } from "./state/kinScheduled";
@@ -146,6 +147,8 @@ function KinScheduledFrame(props: {
       />
       <ScreenContent surface="screen">
         <KinScrollView
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 16 }}
@@ -370,6 +373,8 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
   const [busy, setBusy] = useState(false);
   const [starting, setStarting] = useState(false);
   const [editing, setEditing] = useState<KinScheduledDraft | null>(null);
+  const [opened, setOpened] = useState<KinScheduledDraft | null>(null);
+  useKinAskBeforeDiscard(editing !== null && opened !== null && kinFormTyped(opened, editing));
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<KinScheduledSaid | null>(null);
   const refresh = () => {
@@ -461,6 +466,7 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
             : () => {
                 setProblem(null);
                 setSaid(null);
+                setOpened(draft);
                 setEditing(draft);
               }
         }

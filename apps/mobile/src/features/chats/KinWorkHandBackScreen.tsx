@@ -73,6 +73,7 @@ export function KinWorkHandBackScreen({ route }: StaticScreenProps<KinWorkHandBa
       <AppBar title={KIN_WORK_HAND_BACK.title} onClose={close} />
       <ScreenContent surface="screen">
         <KinScrollView
+          automaticallyAdjustKeyboardInsets
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"

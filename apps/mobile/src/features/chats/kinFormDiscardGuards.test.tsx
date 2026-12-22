@@ -105,6 +105,8 @@ const connectionFormsSource = NodeFS.readFileSync(
   NodeURL.fileURLToPath(new URL("./connections/KinConnectionFormScreens.tsx", import.meta.url)),
   "utf8",
 );
+const source = (path: string) =>
+  NodeFS.readFileSync(NodeURL.fileURLToPath(new URL(path, import.meta.url)), "utf8");
 const briefsSource = NodeFS.readFileSync(
   NodeURL.fileURLToPath(new URL("./KinBriefs.tsx", import.meta.url)),
   "utf8",
@@ -233,6 +235,15 @@ describe("Mobile form discard guards", () => {
     // All three mobile connection forms (AddForm, NoteForm, EditForm) wire useKinAskBeforeDiscard and release before goBack().
     expect(connectionFormsSource.match(/useKinAskBeforeDiscard\(/g)).toHaveLength(3);
     expect(connectionFormsSource.match(/leave\(\);\s*navigation\.goBack\(\);/g)).toHaveLength(3);
+
+    // Your own connections: adding one and replacing its key.
+    const own = source("./connections/KinOwnConnections.tsx");
+    expect(own).toMatch(/useKinAskBeforeDiscard\(kinConnectionDraftTyped\(shown\)\)/);
+    expect(own).toMatch(/useKinAskBeforeDiscard\(value\.trim\(\) !== ""\)/);
+    expect(own.match(/leave\(\);\s*navigation\.goBack\(\);/g)).toHaveLength(2);
+    // Text edited in place on a page that is itself no form.
+    for (const page of ["./KinAgentInstructions.tsx", "./components/KinProjectNote.tsx"])
+      expect(source(page)).toMatch(/useKinAskBeforeDiscard\(draft !== null && /);
 
     // Mobile BriefForm wires useKinAskBeforeDiscard(kinFormTyped(opened, draft)) and releases before goBack().
     expect(briefsSource).toMatch(/useKinAskBeforeDiscard\(kinFormTyped\(opened, draft\)\)/);

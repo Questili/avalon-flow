@@ -95,6 +95,7 @@ export function KinRecoverScreen() {
       />
       <ScreenContent surface="screen">
         <KinScrollView
+          automaticallyAdjustKeyboardInsets
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
