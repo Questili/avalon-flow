@@ -36,9 +36,9 @@ type Reason = {
   readonly foot?: ReadonlySet<string>;
   readonly needs?: { readonly of: string; readonly field: string };
   readonly rank: number;
-  /** It only happens in some companies, and the facts now speak of one of those. */
-  readonly isSplit?: boolean;
 };
+/** Where a plan that works is refused all the same: a company like this. */
+type Except = { readonly no: Reason; readonly p: Company };
 export type Trap = {
   readonly law: "finish" | "forward";
   readonly at: string;
@@ -50,7 +50,6 @@ const MOST_ACTS = 5;
 /** Most ways out are plain, so every step is asked about briefly before any is asked about at length. */
 const FUEL = [3_000, 25_000] as const;
 const NONE: ReadonlySet<string> = new Set();
-const STUCK = new Error("no way out");
 
 export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
   const isKept: Given["isKept"] = (kind, name) => {
@@ -107,12 +106,13 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
     good: ReadonlySet<string>,
     isOnward: boolean,
   ) {
-    const won: Plan[] = [];
+    let won: Plan[] = [];
     let reasons = new Map<string, string>();
     const slotKind = (plan: Plan, of: string) =>
       of === "r" ? k.name : plan.find((a) => a.do === "add" && a.of === of)!.kind;
 
-    function attempt(p: Company, plan: Plan, isLoose: boolean): Reason | undefined {
+    /** What refuses the plan in any company. What refuses it only in some goes to `except`. */
+    function attempt(p: Company, plan: Plan, except?: Except[]): Reason | undefined {
       spent.tried++;
       p.writes = [];
       const ids = new Map([["r", "r"]]);
@@ -124,7 +124,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
       ): Reason | undefined => {
         rank += 100;
         const ways = p.every(holds);
-        if (isLoose) return undefined;
+        if (!except) return undefined;
         const bad = ways.filter(
           ({ p: q, r }) => r !== true && !q.isRuledOut(r === false ? [] : (r as Law[])),
         );
@@ -138,10 +138,8 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
           ...(no ? { foot: footOf(c, no.node, no.kind).all } : {}),
         };
         if (bad.length === ways.length) return reason;
-        // Either it holds whatever else is there, or this is a company where it doesn't.
-        if (!p.fork(2)) return undefined;
-        p.take(Company.common(bad.map((way) => way.p)));
-        return { ...reason, isSplit: true };
+        except.push({ no: reason, p: Company.common(bad.map((way) => way.p)) });
+        return undefined;
       };
       const push = (w: Omit<Write, "id">) => {
         p.writes = [...p.writes, { ...w, id: p.nextWrite() }];
@@ -511,13 +509,12 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
         ...next.map((by): Act[] => [one, asking(kind, by, of)]),
       ]);
     };
-    const asking = (kind: CKind, by: string, of: string): Act => ({
-      do: "move",
-      of,
-      kind: kind.name,
-      by,
-      fills: {},
-    });
+    /** Words a move asks for are written anew. Anything else it asks for stays as it is, if it is there. */
+    const asking = (kind: CKind, by: string, of: string): Act => {
+      const words = (kind.d.moves![by]!.asks ?? []).filter((f) => kind.fields[f]!.ty.t === "text");
+      const fills = Object.fromEntries(words.map((f) => [f, "new"]));
+      return { do: "move", of, kind: kind.name, by, fills };
+    };
     /** The same plan with one thing done differently, or one thing done first. */
     function repairs(plan: Plan, { at, foot, needs }: Reason): Plan[] {
       const out: Plan[] = [];
@@ -585,7 +582,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
       const seen: NonNullable<Company["seen"]> = [];
       p.every((q) => {
         q.seen = seen;
-        attempt(q, plan, true);
+        attempt(q, plan);
       });
       const exact = new Map<string, Lin>();
       for (const { lin, p: from } of seen.toReversed()) {
@@ -601,25 +598,33 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
         p.meet(at, from);
         exact.set(key, at);
       }
-      const all = [...exact.values()].slice(0, 6);
+      const all = [...exact.values()].slice(0, 5);
       const step = UNIT / 10 ** placesOf(f?.ty);
-      const near = all.flatMap((lin) => [step, -step].map((by) => ({ ...lin, c: lin.c + by })));
+      const near = all.slice(0, 2).flatMap((lin) => [step, -step].map((by) => ({ ...lin, c: lin.c + by })));
       return [...all, ...near].map((lin) => ({ lin }));
     };
-    function run(p: Company, plan: Plan): Reason | undefined {
+    /** What refuses it whatever the company is like, or else the companies where it doesn't work. */
+    function run(p: Company, plan: Plan): { no?: Reason; except: Except[] } {
       for (const [i, act] of plan.entries())
         for (const [name, fill] of Object.entries(act.fills)) {
           if (fill !== "solve") continue;
           let last: Reason = { at: i, rank: 0, say: "no amount would do" };
           for (const val of solutions(p, plan, i, name)) {
             const filled = { ...act, fills: { ...act.fills, [name]: { val } } };
-            const no = run(p, plan.with(i, filled));
-            if (!no || no.isSplit) return no;
+            const { no, except } = run(p, plan.with(i, filled));
+            if (!no) return { except };
             if (no.at > last.at || (no.at === last.at && no.rank > last.rank)) last = no;
           }
-          return last;
+          return { no: last, except: [] };
         }
-      return attempt(p, plan, false);
+      const ways = p.every((q) => {
+        const except: Except[] = [];
+        const no = attempt(q, plan, except);
+        return no ? { no, p: q } : except;
+      });
+      const works = ways.filter(({ r }) => Array.isArray(r));
+      if (ways.length && !works.length) return { no: (ways[0]!.r as Except).no, except: [] };
+      return { except: ways.flatMap(({ r }) => r) };
     }
 
     const moves = Object.keys(k.d.moves ?? {}).filter((by) => isMoveFrom(k, by, stage));
@@ -631,18 +636,22 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
         .sort((a, b) => Number(isEnd(b)) - Number(isEnd(a)))
         .map((by) => [asking(k, by, "r")]),
     ];
-    const solve = (p: Company): void => {
-      type Next = { plan: Plan; left: number; rank: number };
-      const queue: Next[] = [];
-      const seen = new Set<string>();
+    type Next = { readonly plan: Plan; readonly left: number; readonly rank: number };
+    /** Goes on with `queue` until something works in every company like `p`, one part of them after another. */
+    const isSolved = (p: Company, queue: Next[], seen: Set<string>): boolean => {
       const offer = (plan: Plan, left: number, rank: number) => {
         const key = JSON.stringify(plan);
         if (!seen.has(key)) queue.push({ plan, left, rank });
         seen.add(key);
       };
+      const tried = new Map<string, string>();
+      const repair = (plan: Plan, no: Reason) => {
+        const last = plan.findLast((a) => a.do === "move" && a.of === "r")?.by ?? "";
+        if (!tried.has(last)) tried.set(last, no.say);
+        for (const next of repairs(plan, no)) offer(next, plan.length - no.at + 1, no.rank);
+      };
+      p.writes = [];
       for (const plan of won) offer(plan, -1, 0);
-      for (const plan of starts) offer(plan, 0, 0);
-      reasons = new Map();
       for (let n = 0; queue.length && n < MOST_PLANS; n++) {
         let best = 0;
         for (const [i, x] of queue.entries()) {
@@ -650,26 +659,33 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
           if (x.left < b.left || (x.left === b.left && x.rank > b.rank)) best = i;
         }
         const [{ plan }] = queue.splice(best, 1) as [Next];
-        const no = run(p, plan);
-        if (!no) {
-          const at = won.findIndex((one) => JSON.stringify(one) === JSON.stringify(plan));
-          if (at >= 0) won.splice(at, 1);
-          won.unshift(plan);
-          return;
+        const { no, except } = run(p, plan);
+        reasons = tried;
+        if (no) {
+          repair(plan, no);
+          continue;
         }
-        const last = plan.findLast((a) => a.do === "move" && a.of === "r")?.by ?? "";
-        if (!reasons.has(last)) reasons.set(last, no.say);
-        for (const next of repairs(plan, no)) offer(next, plan.length - no.at + 1, no.rank);
+        won = [plan, ...won.filter((one) => JSON.stringify(one) !== JSON.stringify(plan))];
+        return except.every((x) => {
+          const more = [...queue];
+          const met = new Set(seen);
+          for (const next of repairs(plan, x.no)) {
+            const key = JSON.stringify(next);
+            if (!met.has(key)) more.push({ plan: next, left: plan.length - x.no.at + 1, rank: x.no.rank });
+            met.add(key);
+          }
+          return isSolved(x.p, more, met);
+        });
       }
-      if (p.isRuledOut()) return;
-      throw STUCK;
+      return p.isRuledOut();
     };
     return (): ReadonlyMap<string, string> | undefined => {
       try {
-        at(k.name, stage, settled).every(solve);
-        return undefined;
+        const queue = starts.map((plan) => ({ plan, left: 0, rank: 0 }));
+        const seen = new Set(starts.map((plan) => JSON.stringify(plan)));
+        return isSolved(at(k.name, stage, settled), queue, seen) ? undefined : reasons;
       } catch (e) {
-        if (e !== TOO_MUCH && e !== STUCK) throw e;
+        if (e !== TOO_MUCH) throw e;
         return reasons;
       }
     };
