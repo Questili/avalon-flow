@@ -73,11 +73,11 @@ function OwnerGate(props: ManageProps & { readonly onNoAccess: () => void }) {
   const gt = useGT();
   if (!useKinEngineOwner(props.target.environmentId))
     return (
-      <KinWorkFrame title={props.params.name ?? ""} onBack={props.onNoAccess}>
+      <KinWorkFrame title={props.params.name ?? gt`Manage this Space`} onBack={props.onNoAccess}>
         <EmptyState
           variant="plain"
-          title={gt`This isn't here any more`}
-          detail={gt`Only an owner can see this.`}
+          title={gt`Only owners can do this`}
+          detail={gt`Ask an owner to change it.`}
         />
       </KinWorkFrame>
     );
