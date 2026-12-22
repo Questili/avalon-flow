@@ -3336,5 +3336,74 @@
         }
       ]
     }
+  ],
+  "night_shift": [
+    {
+      "say": "Settles kinds.shifts.moves.close.only_if",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "shifts",
+          "as": "shifts_1",
+          "with": {
+            "place": "shifts place 1",
+            "worked_on": "2026-12-22"
+          }
+        },
+        {
+          "refuse": {
+            "move": "shifts_1",
+            "by": "close",
+            "with": {
+              "worked_on": "2026-12-22"
+            }
+          },
+          "because": "only_if"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shifts.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "shifts",
+          "as": "shifts_1",
+          "with": {
+            "place": "shifts place 1",
+            "worked_on": "2026-12-22"
+          }
+        },
+        {
+          "expect": {
+            "shifts_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shifts.done",
+      "today": "2026-12-23",
+      "steps": [
+        {
+          "add": "shifts",
+          "as": "shifts_1",
+          "with": {
+            "place": "shifts place 1",
+            "worked_on": "2026-12-22"
+          }
+        },
+        {
+          "move": "shifts_1",
+          "by": "close",
+          "with": {}
+        },
+        {
+          "expect": {
+            "shifts_1.done": true
+          }
+        }
+      ]
+    }
   ]
 }

@@ -133,7 +133,7 @@ kinds:${TRIP}${bound("shifts", "early")}${bound("refuels", "late")}`,
     bounds: { most: { trips: 1, shifts: 1, refuels: 1 }, room: 0 },
     faults: ["finish kinds.trips.stages.planned"],
     gap: {
-      is: "missed",
+      is: "unfinished",
       because:
         "Each kind is tried with what its own rules read, so two kinds whose rules read a third never meet.",
     },
@@ -160,7 +160,7 @@ kinds:${bound("refuels", "late")}`,
     bounds: { most: { trips: 1, shifts: 1, refuels: 1 }, room: 0 },
     faults: ["finish kinds.trips.stages.planned"],
     gap: {
-      is: "missed",
+      is: "unfinished",
       because: "The same: the crew's Space and the fuel's Space are never tried in one world.",
     },
   },
@@ -224,9 +224,9 @@ kinds:
     bounds: { most: { pools: 1, tests: 1 }, room: 0 },
     faults: ["finish kinds.pools.stages.shut"],
     gap: {
-      is: "missed",
+      is: "unfinished",
       because:
-        "Past 64 combinations of one new record only every pair of answers is tried, and the report doesn't say so.",
+        "Past 64 combinations of one new record only every pair of answers is tried, and none of them is all three.",
     },
   },
   {
@@ -270,7 +270,7 @@ kinds:
     bounds: { most: { rafts: 1, riders: 4 }, room: 0 },
     faults: ["finish kinds.rafts.stages.ashore"],
     gap: {
-      is: "missed",
+      is: "unfinished",
       because: "No world holds more than two of a kind, whatever number a rule names.",
     },
   },
@@ -300,7 +300,7 @@ kinds:
     bounds: { most: { lockers: 1 } },
     faults: ["finish kinds.lockers.stages.taken"],
     gap: {
-      is: "missed",
+      is: "unfinished",
       because: "Outside the look at roles, every record is given to one and the same person.",
     },
   },
@@ -338,7 +338,7 @@ kinds:
     bounds: { most: { crates: 1 } },
     faults: ["finish kinds.crates.stages.held"],
     gap: {
-      is: "missed",
+      is: "unfinished",
       because:
         "Only the four smallest edges of an amount are tried, so a third limit is never reached.",
     },
@@ -378,7 +378,7 @@ roles:
     bounds: { most: { evenings: 1, guests: 2 } },
     faults: ["told roles.host.guests.before_them"],
     gap: {
-      is: "missed",
+      is: "unfinished",
       because:
         "Only yes or no is compared for a role, not what the app fills in on the record it adds.",
     },
@@ -581,7 +581,7 @@ kinds:
     bounds: { most: { buses: 1, adults: 2, children: 2 }, room: 0 },
     faults: ["finish kinds.buses.stages.waiting"],
     gap: {
-      is: "missed",
+      is: "unfinished",
       because: "When two kinds may both be several, each is tried with only one of the other.",
     },
   },
@@ -640,7 +640,7 @@ kinds:
     bounds: { most: { orders: 1 } },
     faults: ["finish kinds.orders.stages.asked"],
     gap: {
-      is: "missed",
+      is: "unfinished",
       because:
         "Past 64 combinations a record that isn't posted is tried with one choice changed at a time. Edits make up the rest, and this one is locked.",
     },
@@ -708,6 +708,10 @@ roles:
     - { expect: { north.sacks: 1 } }`,
     bounds: { most: { fields: 2, loads: 1 } },
     faults: [],
+    gap: {
+      is: "unfinished",
+      because: "Sound, but two loads were never tried together, so it can't be called checked.",
+    },
   },
   {
     name: "raffle",
@@ -762,10 +766,6 @@ kinds:
     ],
     bounds: { most: { classes: 1 } },
     faults: [],
-    gap: {
-      is: "false alarm",
-      because: "A needed field that no formula reads is never filled in on a live record.",
-    },
   },
   {
     name: "guest_house_long_stay",
@@ -888,11 +888,6 @@ kinds:
     - { expect: { g.done: true } }`,
     bounds: { most: { gardens: 1, visits: 1 }, room: 1 },
     faults: ["finish kinds.gardens.stages.ours"],
-    gap: {
-      is: "missed",
-      because:
-        "After twelve searches among records at the same stage the rest are trusted. Their choices differ, though the report says only amounts or days do.",
-    },
   },
   {
     name: "same_rule_name",
@@ -998,7 +993,7 @@ kinds:
     bounds: { most: { boats: 1, sailors: 2 }, room: 0 },
     faults: ["finish kinds.boats.stages.ashore"],
     gap: {
-      is: "missed",
+      is: "unfinished",
       because:
         "A choice that only unique reads never varies, so the second sailor always clashes with the first.",
     },
@@ -1036,6 +1031,29 @@ kinds:
       is: "false alarm",
       because:
         "Whether a move is of use is judged from new records only. It also asks for an example at a stage no example can reach.",
+    },
+  },
+  {
+    name: "night_shift",
+    why: "Sound: a shift is closed with the day it was worked, which has to be over.",
+    spaces: [
+      `
+space: nights
+name: Nights
+kinds:
+  shifts:
+    title: place
+    fields: { place: { type: text, need: true }, worked_on: { type: date } }
+    stages: { planned: { locks: true }, closed: {} }
+    moves: { close: { from: [planned], to: closed, asks: [worked_on], only_if: { say: "That night isn't over.", is: "worked_on < today" } } }
+    done: "stage = 'closed'"`,
+    ],
+    bounds: { most: { shifts: 1 }, days: 1 },
+    faults: [],
+    gap: {
+      is: "false alarm",
+      because:
+        "A move that asks for a day is given today or the first of next month, never a day that is over.",
     },
   },
 ];

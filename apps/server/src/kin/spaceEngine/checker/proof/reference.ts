@@ -92,8 +92,8 @@ const product = (of: ReadonlyArray<readonly [string, ReadonlyArray<Cell | undefi
     [{}],
   );
 
-/** Every single thing a person could ask for in this situation. */
-function askers(c: C, bounds: Bounds) {
+/** Every single thing a person could ask for in this situation. `wide` adds to the chosen values all the others. */
+function askers(c: C, bounds: Bounds, wide = false) {
   const people = bounds.people ?? ["ana", "ben"];
   const nodes = formulasOf(c).flatMap(everyNode);
   const numbers = new Set([0, 1]);
@@ -110,7 +110,15 @@ function askers(c: C, bounds: Bounds) {
       case "choice":
         return ty.of;
       case "date":
-        return timed([addDate(START, -1, "days"), START, addDate(START, 1, "days"), "2027-01-01"]);
+        return timed([
+          ...new Set([
+            addDate(START, -1, "days"),
+            START,
+            addDate(START, 1, "days"),
+            s.today,
+            "2027-01-01",
+          ]),
+        ]);
       case "person":
         return people;
       case "people":
@@ -126,7 +134,10 @@ function askers(c: C, bounds: Bounds) {
     }
   };
   const valuesOf = (k: CKind, f: Field, s: State): ReadonlyArray<Cell> => {
-    const given = bounds.values?.[`${k.name}.${f.name}`] ?? filled(f.ty, s);
+    const chosen = bounds.values?.[`${k.name}.${f.name}`];
+    const given = wide
+      ? [...new Set([...(chosen ?? []), ...filled(f.ty, s)])]
+      : (chosen ?? filled(f.ty, s));
     return f.d.need ? given : [...given, null];
   };
   return (s: State, most: Readonly<Record<string, number>>): Cmd[] => {
@@ -215,6 +226,8 @@ export function reference(
   const { c, problems } = compile(def);
   if (problems.length) throw new Error(problems.map((p) => `${p.place}: ${p.message}`).join("\n"));
   const every = askers(c, bounds);
+  // Fewer values may hide a fault, but must never invent one: a way out may use any.
+  const anything = askers(c, bounds, true);
   const mostStates = bounds.states ?? 60_000;
   const kinds = Object.values(c.kinds);
   const readsFacts = formulasOf(c)
@@ -388,7 +401,7 @@ export function reference(
           if (!met.has(key)) queue.push(later);
           met.add(key);
         }
-      for (const cmd of every(s, roomy)) {
+      for (const cmd of anything(s, roomy)) {
         if (cmd.do === "reverse") continue;
         const a = act(c, s, OWNER, cmd);
         if (!("ok" in a)) continue;
