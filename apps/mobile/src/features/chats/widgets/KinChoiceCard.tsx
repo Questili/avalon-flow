@@ -1350,11 +1350,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                       tone={confirm ? "primary" : "outline"}
                       size="compact"
                       label={
-                        confirm && dirty
-                          ? messages(KIN_CHOICE_INLINE_COPY.confirmEdits)
-                          : negative
-                            ? gt`Decline`
-                            : option.label
+                        confirm && dirty ? messages(KIN_CHOICE_INLINE_COPY.sendEdits) : option.label
                       }
                       accessibilityHint={option.action ?? "Sends this as your reply"}
                       loading={pending === option.id || (confirm && editBusy === "sending")}
@@ -1412,7 +1408,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
               maxLength={240}
             />
             <Button
-              label={gt`Decline`}
+              label={decline.label}
               tone="outline"
               size="compact"
               loading={pending === decline.id}

@@ -19,6 +19,8 @@ import {
   type KinWaitingItem,
   type KinWidget,
   kinIsBrief,
+  kinIsMoveNotice,
+  kinNoticeWords,
   kinThreadLinksAsWords,
   kinPlainTables,
   KIN_CODE_SPAN,
@@ -359,16 +361,10 @@ export type KinNoticeOpen = {
   readonly kind: "task" | "project";
   readonly label: string;
 };
-// The host's notices of a task or project that came to someone (`assignNotices.ts`).
-const HANDED = "kin-assign-";
 const NOTICE_KEY = /\b([A-Z]{1,4})-(\d{1,6})\b/;
 /** The one entry a hand-off notice names, to open from it; a list of several opens none. */
 const kinNoticeOpen = (message: Pick<KinMessage, "messageId" | "body">) => {
-  if (
-    (!message.messageId.startsWith(HANDED) && !message.messageId.startsWith("kin-task-move-")) ||
-    message.body.includes("\n")
-  )
-    return null;
+  if (!kinIsMoveNotice(message.messageId) || message.body.includes("\n")) return null;
   const found = NOTICE_KEY.exec(message.body);
   if (found === null) return null;
   const key: KinRecordKey = `${found[1]}-${found[2]}`;
@@ -860,7 +856,9 @@ export function buildKinFeedRows(
           ? noticeHeading(message.body)
           : {
               title: null,
-              text: notice ? noticeText(message.body, retry !== null) : message.body,
+              text: notice
+                ? noticeText(message.body, retry !== null)
+                : kinNoticeWords(message.messageId, message.body),
             }),
         openAgents: noAgent,
         retry,

@@ -1122,6 +1122,12 @@ export const KinWaitingItem = Schema.Struct({
   ),
 });
 export type KinWaitingItem = typeof KinWaitingItem.Type;
+/** The host's notices of a task or project that came to someone or changed (`assignNotices.ts`). */
+export const kinIsMoveNotice = (messageId: string) =>
+  messageId.startsWith("kin-assign-") || messageId.startsWith("kin-task-move-");
+/** Such a notice as people read it: each entry by its name. Its key stays in the body to open it by. */
+export const kinNoticeWords = (messageId: string, body: string) =>
+  kinIsMoveNotice(messageId) ? body.replace(/^(.*?)\b[A-Z]{1,4}-\d{1,6} (?=\S)/gm, "$1") : body;
 /** A page's line for a chat row, sent with `acceptPreview` instead of the page's whole body. */
 export const KinChatPreview = Schema.Struct({
   /** `kinPageGist` of the whole body. */

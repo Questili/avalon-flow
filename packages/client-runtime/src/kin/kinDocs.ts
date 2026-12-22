@@ -1394,7 +1394,7 @@ export const KIN_SEARCH_INITIAL: KinSearchState = {
   failed: null,
 };
 
-const KIN_SEARCH_MESSAGES = msg("Messages");
+export const KIN_SEARCH_MESSAGES = msg("Messages");
 
 export type KinSearchCategoryId = "tasks" | "people" | "files" | "money" | "memory" | "messages";
 
@@ -1480,9 +1480,11 @@ export function kinSearchMessageRow(
   resolve: M = mSource,
   now?: Date,
 ): KinSearchMessageRow {
+  const author = hit.mine === true ? resolve(msg("You")) : hit.author;
   const meta = [
-    hit.mine === true ? resolve(msg("You")) : hit.author,
-    hit.chat,
+    author,
+    // A direct chat is named after the one who wrote it.
+    ...(hit.chat === author ? [] : [hit.chat]),
     formatKinTime(new Date(hit.at), now),
   ].join(" · ");
   const excerpt = snippetText(hit.excerpt);

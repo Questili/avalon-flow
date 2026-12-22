@@ -2852,8 +2852,16 @@ describe("KinChatService", () => {
         body: "Send the receipt to Tidewater Freight?",
         intent: "question",
       });
-      assert.isTrue(
-        (yield* repo.listOpenWaiting(person)).some((item) => item.messageId === question.messageId),
+      yield* service.send(agent, {
+        chatId: chat.chatId,
+        clientMessageId: "written-after-asking",
+        body: "The rest of the week is clear.",
+        intent: "answer",
+      });
+      assert.strictEqual(
+        (yield* repo.listOpenWaiting(person)).find((item) => item.messageId === question.messageId)
+          ?.question,
+        "Send the receipt to Tidewater Freight?",
       );
       yield* react(question.messageId, "👍");
 

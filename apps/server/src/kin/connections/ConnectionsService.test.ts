@@ -102,7 +102,7 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 // Invented org, people and services only; no request leaves the process.
 const buttons = "Confirm, Cancel";
 const withButtons = (note: string, edit = false) =>
-  `${note} Its buttons are ${edit ? "Confirm, Edit, Cancel" : buttons}.`;
+  `${note} Its buttons are ${edit ? "Send, Edit, Don't send" : buttons}.`;
 
 const orgId = KinOrgId.make("org");
 const ownerId = KinPersonId.make("owner");
@@ -1164,7 +1164,7 @@ describe("KinConnections", () => {
             arguments: { flag: "beta" },
           });
           assert.strictEqual(asked.note, withButtons(ASKED));
-          assert.include(asked.note, "Only a tap on Confirm sends it; Cancel drops it.");
+          assert.include(asked.note, "Only a tap on it sends it.");
           assert.strictEqual(calls(), before);
           assert.strictEqual(cards.length, 1);
           assert.strictEqual(cards[0]!.send?.action, "call");
@@ -3547,7 +3547,7 @@ describe("KinConnections sending", () => {
           const singleCc = yield* sendCall(tool, { ...draft, to: [to], cc });
           // The same action: the card that is up is named, and none is drawn.
           const up = {
-            note: "That card is already up, unchanged: in Lead. Its buttons are Confirm, Edit, Cancel. Tell them where it is in one line; don't draw another.",
+            note: "That card is already up, unchanged: in Lead. Its buttons are Send, Edit, Don't send. Tell them where it is in one line; don't draw another.",
           };
           assert.deepStrictEqual([singleTo, singleCc], [up, up]);
           assert.lengthOf(cards, count);
@@ -4266,10 +4266,7 @@ describe("KinConnections sending", () => {
             );
           const asked = yield* sendCall("mail_send", { ...mail, body: "Attached." });
           assert.strictEqual(asked.note, withButtons(Connections.DRAFTED, true));
-          assert.include(
-            asked.note,
-            "the owner or a co-owner taps Confirm there; Cancel drops it.",
-          );
+          assert.include(asked.note, "the owner or a co-owner confirms it there.");
           assert.lengthOf(vendor.vendor.sent, 0);
           const searched = vendor.vendor.googleRequests.length;
           const found = yield* connections.call(scope, {

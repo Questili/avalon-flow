@@ -530,7 +530,7 @@ const readTools = (vendor: MailVendor) => {
 };
 
 const sendConfirm =
-  "Nothing is sent until the mailbox's own person, the asker it was handed to or an owner taps Confirm on the full draft. Use this for drafts too: Cancel drops them.";
+  "Nothing is sent until the mailbox's own person, the asker it was handed to or an owner taps Send on the full draft. Use this for drafts too: Don't send drops them.";
 
 const sendTools = (vendor: MailVendor) => {
   const words = vendor.words;

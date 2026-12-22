@@ -328,8 +328,7 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
   if (watched !== undefined) return watched;
   if (details !== undefined) return details;
   if (made !== undefined) return made.outcome;
-  if (asked?._tag === "declined")
-    return { title: "Not sent", text: "You cancelled it, so nothing was sent." };
+  if (asked?._tag === "declined") return { title: "Not sent", text: "Nothing was sent." };
   if (currency !== undefined)
     return {
       title: "Currency set",

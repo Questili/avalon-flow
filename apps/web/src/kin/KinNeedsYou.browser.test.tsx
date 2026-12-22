@@ -792,7 +792,6 @@ describe("The opening screen when Work can't be read", () => {
 
 function Landing(props: { readonly above?: ReactNode }) {
   const due = useKinTodayDue({ environmentId: env, orgId: org });
-  const hasDue = due.tasks.length > 0;
   return (
     <div className="flex h-[800px] flex-col overflow-y-auto">
       <KinWaitingBody
@@ -802,17 +801,8 @@ function Landing(props: { readonly above?: ReactNode }) {
         hideEmptyOnNarrow
         above={props.above}
         emptyDescription="Nothing waiting on you right now. Pick a chat or Space from the sidebar."
-        hasBelowItems={hasDue}
-        below={
-          hasDue ? (
-            <KinTodayDueSection
-              environmentId={env}
-              orgId={org}
-              tasks={due.tasks}
-              names={due.names}
-            />
-          ) : null
-        }
+        hasBelowItems={due.shows}
+        below={<KinTodayDueSection environmentId={env} orgId={org} due={due} />}
       />
     </div>
   );
@@ -848,6 +838,28 @@ describe("The /kin landing view", () => {
     );
     await expect.element(page.getByText("Send the Ambermill brief")).toBeVisible();
     await expect.element(page.getByText("All caught up")).not.toBeInTheDocument();
+  });
+
+  it("claims nothing is waiting only once your due tasks have loaded", async () => {
+    setup({ waiting: [] });
+    fixture.dueAnswers = [
+      AsyncResult.failure(Cause.fail(new Error("socket closed"))),
+      AsyncResult.success({ records: [], total: 0 }),
+    ];
+    work.set({ _tag: "ready", stale: false, live: { seq: 1, lists: {}, unlisted: 0, unnamed: 0 } });
+    const { innerWidth, innerHeight } = window;
+    await using _viewport = { [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight) };
+    await page.viewport(1280, 800);
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <Landing />
+      </AppAtomRegistryProvider>,
+      { router: "/kin" },
+    );
+    await expect.element(page.getByText(/^Couldn't load your tasks due today\./)).toBeVisible();
+    await expect.element(page.getByText("All caught up")).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    await expect.element(page.getByText("All caught up")).toBeVisible();
   });
 
   it("keeps the first-run card on a phone when caught up, and the empty state on desktop only", async () => {

@@ -763,13 +763,14 @@ function DealEdit(
   const read = kinDealValueRead(draft.value, deal.value?.currency ?? home, useMessages());
   const quotes = kinDealQuoteChoices(props.page, draft.quote);
   const set = (change: Partial<typeof draft>) => setDraft((held) => ({ ...held, ...change }));
-  const save = async () => {
+  const save = async (leave: () => void) => {
     if (!request.ok) return;
     setBusy(true);
     setProblem(null);
     const outcome = await send.update(request.input);
     setBusy(false);
     if (!outcome.ok) return setProblem(outcome.problem);
+    leave();
     props.onClose();
   };
   return (
@@ -780,7 +781,7 @@ function DealEdit(
       canSave={request.ok}
       problem={problem === null ? null : { kind: "invalid", text: problem }}
       onOpenExisting={() => {}}
-      onSave={() => void save()}
+      onSave={(leave) => void save(leave)}
       onClose={props.onClose}
       typed={kinFormTyped(opened, draft)}
     >

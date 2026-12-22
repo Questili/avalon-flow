@@ -883,7 +883,7 @@ const KinPartyCounts = {
 /**
  * Derived by rule on every read, never stored or typed: `late` once the target date passed,
  * `at_risk` while an entry is late or has waited more than a week, an invoice for it is overdue,
- * or its client has gone past their check-in days without contact, else `on_track`.
+ * or its client has gone past their check-in days since their last logged contact, else `on_track`.
  */
 export const KinProjectHealth = Schema.Literals(["on_track", "at_risk", "late"]);
 export type KinProjectHealth = typeof KinProjectHealth.Type;

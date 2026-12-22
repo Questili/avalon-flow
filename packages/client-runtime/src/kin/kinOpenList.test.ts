@@ -273,7 +273,7 @@ describe("one list behind every Needs you", () => {
       expect(block?.total).toBe(held ? 0 : 1);
       expect(block?.needs).toMatchObject([
         {
-          detail: "Send it Monday?",
+          title: "Send it Monday?",
           asking: held ? "Asking now…" : null,
           open: { type: "chat", chatId: chat.chatId, messageId: ask.messageId },
         },

@@ -3,6 +3,7 @@ import {
   KIN_COMPANY_CHAT_TEAM_ID,
   kinInvoiceChatRecordId,
   kinIsPeopleChat,
+  kinNoticeWords,
   type KinAgentId,
   type KinChatId,
   type KinChatMembersResult,
@@ -94,7 +95,7 @@ function previewOf(
   }
   if (last.body.trim() === "" && last.attachments !== undefined)
     return kinAttachmentSummary(last.attachments);
-  return view.preview;
+  return kinNoticeWords(last.messageId, view.preview);
 }
 
 function pausedDirect(chat: KinChatSummary, paused: KinPausedAgents | null): boolean {

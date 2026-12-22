@@ -11,7 +11,13 @@ import * as ChatRepository from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
-import { TASK_NEWS, taskNewsBanner, tellHolding } from "./assignNotices.ts";
+import {
+  movedNotices,
+  TASK_NEWS,
+  taskNewsBanner,
+  tellHolding,
+  tellOnTasks,
+} from "./assignNotices.ts";
 import { byId } from "./recordRows.ts";
 
 const orgId = KinOrgId.make("org-notices");
@@ -104,7 +110,7 @@ it.effect(
       );
       assert.deepInclude(banner, {
         personId: mate,
-        body: "Lead gave you W-1 Invented secret plan",
+        body: "Lead gave you Invented secret plan",
         gives: true,
         tasks: ["W-1"],
       });
@@ -152,6 +158,41 @@ it.effect("task news with neither a chat nor a banner says so by ids only and te
     for (const secret of ["Mate Invented", "Invented secret plan", "W-1"])
       assert.notInclude(said, secret);
   }).pipe(Effect.provide(harness(logs, tries)));
+});
+
+it.effect("a changed due date, and its undo, says the new date and the old one", () => {
+  const logs: Array<unknown> = [];
+  return Effect.gen(function* () {
+    const [notice] = yield* seed;
+    const due = (day: string) => ({
+      ...notice!.row,
+      dueAt: Date.parse(`${day}T06:00:00.000Z`),
+      dueAllDay: 1,
+    });
+    const [january, march] = [due("2027-01-08"), due("2027-03-15")];
+    const moved = (change: string, before: typeof january, after: typeof january) =>
+      tellOnTasks(
+        { orgId, personId: KinPersonId.make("owner"), agentId: null, change },
+        movedNotices(before, after),
+      );
+    const said = Effect.gen(function* () {
+      const held = yield* banners;
+      return (yield* taskNewsBanner(
+        orgId,
+        held.map(({ holdId }) => holdId),
+      ))?.body;
+    });
+    yield* moved("move", january, march);
+    assert.strictEqual(
+      yield* said,
+      "Owner updated Invented secret plan: due Mon 15 Mar, was Fri 8 Jan",
+    );
+    yield* moved("undo", march, january);
+    assert.strictEqual(
+      yield* said,
+      "Owner updated Invented secret plan: due Fri 8 Jan, was Mon 15 Mar",
+    );
+  }).pipe(Effect.provide(harness(logs, { count: 0 })));
 });
 
 it.effect("a task an agent gave because someone asked names who asked, via the agent", () => {

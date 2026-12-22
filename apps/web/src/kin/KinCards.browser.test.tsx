@@ -221,6 +221,8 @@ function hideTab() {
 const RHEA = "rhea@ambermill.example";
 const BILLING = "billing@ambermill.example";
 
+const AT = "2026-11-19T09:01:00.000Z";
+
 // Ambermill's Chief of staff drafted this mail to an invented client.
 const mail = (change: { revision?: number; send?: Record<string, unknown> } = {}): KinWidget =>
   ({
@@ -235,8 +237,8 @@ const mail = (change: { revision?: number; send?: Record<string, unknown> } = {}
       question: "Send this email from Gmail?",
       detail: null,
       options: [
-        { optionId: "option-1", label: "Confirm", kind: "yes" },
-        { optionId: "option-2", label: "Cancel", kind: "no" },
+        { optionId: "option-1", label: "Send", kind: "yes" },
+        { optionId: "option-2", label: "Don't send", kind: "no" },
       ],
       send: {
         service: "Gmail",
@@ -315,7 +317,11 @@ const heldCall = (tool: string, does: string | undefined, args: Record<string, u
     },
   });
   const drawn = call.state as { question: string };
-  return { ...call, state: { ...drawn, question: `Run ${tool} on Ledgerly?` } } as never;
+  const options = [
+    { optionId: "option-1", label: "Confirm", kind: "yes" },
+    { optionId: "option-2", label: "Cancel", kind: "no" },
+  ];
+  return { ...call, state: { ...drawn, options, question: `Run ${tool} on Ledgerly?` } } as never;
 };
 
 const SHOTS = import.meta.env.VITE_KIN_SHOTS as string | undefined;
@@ -467,7 +473,7 @@ it("a held call always names its tool, and nothing it is given hides that or the
   expect(inView(screen.getByText("$50,000").element())).toBe(true);
   expect(inView(tool.element())).toBe(true);
   expect(inView(page.getByRole("button", { name: "Confirm" }).element())).toBe(true);
-  expect(inView(page.getByRole("button", { name: "Decline" }).element())).toBe(true);
+  expect(inView(page.getByRole("button", { name: "Cancel" }).element())).toBe(true);
   expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
 });
 
@@ -555,11 +561,11 @@ describe("a mail card's Edit", () => {
     // The account it goes from and the file are shown, not editable; Confirm starts clean.
     await expect.element(fromLine()).toHaveTextContent(RHEA);
     await expect.element(screen.getByText("INV-26-27-004.pdf")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
 
     await userEvent.clear(to);
     await userEvent.type(to, "anita at orbit");
-    await userEvent.click(page.getByRole("button", { name: "Confirm edits" }));
+    await userEvent.click(page.getByRole("button", { name: "Send with edits" }));
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent("anita at orbit in To isn't a plain address such as ana@example.com.");
@@ -571,14 +577,14 @@ describe("a mail card's Edit", () => {
       page.getByLabelText("Mail message", { exact: true }),
       "Hi Anita,\nThe invoice is attached.\nRhea\nPS: GST is on page 2.",
     );
-    await userEvent.click(page.getByRole("button", { name: "Confirm edits" }));
+    await userEvent.click(page.getByRole("button", { name: "Send with edits" }));
     // An earlier try reached those people: the refusal brings the tick, for that try, here.
     await expect
       .element(screen.getByRole("status").filter({ hasText: /may already have gone/ }))
       .toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Confirm edits" })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Send with edits" })).toBeDisabled();
     await userEvent.click(page.getByRole("checkbox", { name: "I've checked the sent mail" }));
-    await userEvent.click(page.getByRole("button", { name: "Confirm edits" }));
+    await userEvent.click(page.getByRole("button", { name: "Send with edits" }));
 
     await expect.element(page.getByLabelText("To")).not.toBeInTheDocument();
     expect(state.sent).toHaveLength(3);
@@ -605,7 +611,7 @@ describe("a mail card's Edit", () => {
     await using screen = await render(view());
     await userEvent.type(page.getByLabelText("Subject"), " for November");
     await userEvent.click(page.getByRole("button", { name: "Discard edits" }));
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice");
     expect(state.sent).toHaveLength(0);
     expect(state.saved).toHaveLength(0);
@@ -677,36 +683,36 @@ describe("a mail card's Edit", () => {
 
     // The grant goes, as a session's scopes change, and the open card falls back to read-only fields.
     appAtomRegistry.set(state.canEdit!, false);
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
   });
 
-  it("holds Confirm and Confirm edits for the tick while an earlier try may have gone, then carries it", async () => {
+  it("holds Send and Send with edits for the tick while an earlier try may have gone, then carries it", async () => {
     setup();
     await using screen = await render(
       view(mail({ send: { mayHaveGone: { tryId: "ask-a", at: "2026-11-19T08:30:00.000Z" } } })),
     );
     await expect.element(screen.getByText(/may already have gone/)).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeDisabled();
-    await expect.element(page.getByRole("button", { name: "Decline" })).toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Don't send" })).toBeEnabled();
     const tick = page.getByRole("checkbox", { name: "I've checked the sent mail" });
     await userEvent.click(tick);
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
     // A later try becomes the reason: the tick was for the earlier one, so it clears.
     const later = "2026-11-19T08:45:00.000Z";
     await screen.rerender(
       view(mail({ revision: 3, send: { mayHaveGone: { tryId: "ask-b", at: later } } })),
     );
     await expect.element(tick).not.toBeChecked();
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
     await userEvent.fill(
       page.getByLabelText("Mail message", { exact: true }),
       "Hi Anita,\nResending the invoice.\nRhea",
     );
-    await expect.element(page.getByRole("button", { name: "Confirm edits" })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Send with edits" })).toBeDisabled();
     await userEvent.click(tick);
     await expect.element(tick).toBeChecked();
-    await userEvent.click(page.getByRole("button", { name: "Confirm edits" }));
+    await userEvent.click(page.getByRole("button", { name: "Send with edits" }));
     await expect.element(page.getByLabelText("To")).not.toBeInTheDocument();
     expect(state.sent[0]).toMatchObject({
       widgetId: "choice:m1",
@@ -716,7 +722,7 @@ describe("a mail card's Edit", () => {
     await screen.rerender(
       view(mail({ revision: 4, send: { mayHaveGone: { tryId: "ask-b", at: later } } })),
     );
-    await userEvent.click(page.getByRole("button", { name: "Confirm" }));
+    await userEvent.click(page.getByRole("button", { name: "Send", exact: true }));
     await vi.waitFor(() => expect(state.acted).toHaveLength(1));
     expect(state.acted[0]).toMatchObject({
       value: "option-1",
@@ -764,7 +770,7 @@ describe("a mail card's Edit", () => {
 
     // From changed on another device. The host knows first: its refusal lands before the card's
     // update does, so there is no newer card to send yet.
-    const send = page.getByRole("button", { name: "Confirm edits" });
+    const send = page.getByRole("button", { name: "Send with edits" });
     await userEvent.click(send);
     await expect
       .element(page.getByRole("alert"))
@@ -774,7 +780,7 @@ describe("a mail card's Edit", () => {
     expect(state.sent[0]).toMatchObject({ revision: 2, body: words });
     await expect.element(send).toBeDisabled();
 
-    // The card arrives: who it goes from now is shown, and Confirm edits carries that card.
+    // The card arrives: who it goes from now is shown, and Send with edits carries that card.
     await screen.rerender(view(mail({ revision: 3, send: { from: BILLING, account: BILLING } })));
     await expect.element(fromLine().last()).toHaveTextContent(BILLING);
     await expect.element(send).toBeEnabled();
@@ -903,29 +909,50 @@ describe("an agent's open question", () => {
     await expect.element(page.getByText("Dismissed by Zoya Sheikh")).toBeVisible();
     await expect.element(page.getByRole("button", { name: /^Undo/ })).not.toBeInTheDocument();
     await screen.rerender(view(mail()));
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     await expect.element(page.getByRole("button", { name: /^Dismiss/ })).not.toBeInTheDocument();
   });
 
-  it("opens an inline Why prompt before sending a mail's Decline, lets the user back out, and submits once confirmed", async () => {
+  it("opens an inline Why prompt before a mail's Don't send, lets the user back out, and submits once confirmed", async () => {
     setup();
     await using _screen = await render(view());
-    await userEvent.click(page.getByRole("button", { name: "Decline" }));
+    await userEvent.click(page.getByRole("button", { name: "Don't send" }));
     await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
     await expect.element(page.getByLabelText("Why?")).toBeVisible();
     expect(state.acted).toHaveLength(0);
 
-    // Backing out keeps the card open without sending Decline.
+    // Backing out keeps the card open without answering.
     await userEvent.click(page.getByRole("button", { name: "Back" }));
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeEnabled();
-    await expect.element(page.getByRole("button", { name: "Decline" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Don't send" })).toBeVisible();
     expect(state.acted).toHaveLength(0);
 
-    // Confirming Decline sends the negative option once.
-    await userEvent.click(page.getByRole("button", { name: "Decline" }));
-    await userEvent.click(page.getByRole("button", { name: "Decline" }));
+    // Confirming it sends the negative option once.
+    await userEvent.click(page.getByRole("button", { name: "Don't send" }));
+    await userEvent.click(page.getByRole("button", { name: "Don't send" }));
     await vi.waitFor(() => expect(state.acted).toHaveLength(1));
     expect(state.acted[0]).toMatchObject({ widgetId: "choice:m1", value: "option-2" });
+  });
+
+  it("a mail's folded row says who sent it, or who chose not to", async () => {
+    setup();
+    const settled = (optionId: string, by: string, name: string, outcome: object | null) => {
+      const card = mail({ send: { outcome } });
+      const answer = { optionId, personId: by, via: "tap", emoji: null, answeredAt: AT };
+      return {
+        ...card,
+        awaiting: [],
+        closedAt: AT,
+        state: { ...(card.state as object), answer, decidedBy: { personId: by, name } },
+      } as never;
+    };
+    await using screen = await render(view(settled("option-2", "rhea", "Rhea Kapoor", null)));
+    await expect
+      .element(page.getByRole("button", { name: /^You chose not to send it/ }))
+      .toBeVisible();
+    const sent = { state: "sent", reason: null, at: AT };
+    await screen.rerender(view(settled("option-1", "meera", "Meera Shah", sent)));
+    await expect.element(page.getByRole("button", { name: /^Meera Shah sent it/ })).toBeVisible();
   });
 });
 

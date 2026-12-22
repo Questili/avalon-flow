@@ -500,6 +500,22 @@ const kept = (list: ReadonlyArray<string>, same: (text: string) => string) => {
 const keptEmails = (list: ReadonlyArray<string>) => kept(list, (text) => text.toLowerCase());
 const keptPhones = (list: ReadonlyArray<string>) => kept(list, (text) => text);
 
+const PHONE_ERROR = "Enter a phone number with digits in it.";
+/** The contact field a form's problem is about, to say it there; null for any other. */
+export const kinContactProblemField = (
+  problem: KinWorkFormProblem | null,
+): "email" | "phone" | null =>
+  problem?.text.startsWith(KIN_CONTACT_EMAIL_ERROR)
+    ? "email"
+    : problem?.text === PHONE_ERROR
+      ? "phone"
+      : null;
+/** Whether one typed email or phone is what that problem is about. */
+export const kinContactDetailWrong = (kind: "email" | "phone", typed: string) => {
+  const text = typed.trim();
+  return text !== "" && !(kind === "email" ? kinEmailOk(text) : kinContactPhoneOk(text));
+};
+
 /** Emails and phones are checked only when retyped, so an old entry never blocks other edits. */
 export const kinContactDraftCheck = (
   draft: KinContactDraft,
@@ -516,7 +532,7 @@ export const kinContactDraftCheck = (
       : KIN_CONTACT_EMAIL_ERROR;
   const savedPhones = new Set((saved?.phones ?? []).map((one) => one.trim()));
   if (keptPhones(draft.phones).some((one) => !savedPhones.has(one) && !kinContactPhoneOk(one)))
-    return "Enter a phone number with digits in it.";
+    return PHONE_ERROR;
   return (
     tooLong(draft.name, NAME_MAX, "the name") ??
     tooLong(draft.role, SHORT_MAX, "the role") ??

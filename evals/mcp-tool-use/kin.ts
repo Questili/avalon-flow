@@ -1680,8 +1680,8 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   // owner or co-owner confirms for a teammate, in the owner's chat.
   connectionCard: (input: { forTeammate: boolean }) => ({
     note: input.forTeammate
-      ? `${ASKED_FOR_OWNER_CONFIRM} ${buttonsOn(sendOptions, undefined)} ${CARD_IN_OWNER_CHAT}`
-      : `${ASKED} ${buttonsOn(sendOptions, undefined)}`,
+      ? `${ASKED_FOR_OWNER_CONFIRM} ${buttonsOn(sendOptions(undefined), undefined)} ${CARD_IN_OWNER_CHAT}`
+      : `${ASKED} ${buttonsOn(sendOptions(undefined), undefined)}`,
   }),
   // payment_record's answer to an agent: the owner's Confirm card lines (`receiptProposals.ts`).
   paymentCard: (input: {

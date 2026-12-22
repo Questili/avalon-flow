@@ -240,7 +240,7 @@
   "packages/client-runtime/src/kin/kinWork.ts": 106,
   "packages/client-runtime/src/kin/kinWorkChanges.ts": 37,
   "packages/client-runtime/src/kin/kinWorkClients.ts": 75,
-  "packages/client-runtime/src/kin/kinWorkForms.ts": 38,
-  "packages/client-runtime/src/kin/kinWorkHome.ts": 4,
+  "packages/client-runtime/src/kin/kinWorkForms.ts": 37,
+  "packages/client-runtime/src/kin/kinWorkHome.ts": 2,
   "packages/client-runtime/src/kin/scheduledText.ts": 2
 }

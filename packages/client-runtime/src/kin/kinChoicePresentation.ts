@@ -1077,8 +1077,9 @@ export function kinChoiceDecidedLine(
     const yes = view.options.find((option) => option.id === answer.optionId)?.kind === "yes";
     const mail = view.send.edit !== null;
     // Only a mail is "sent"; a calendar event's own outcome line says it was saved.
-    if (yes)
-      return `${who} ${mail && view.send.outcome?.tone === "ok" ? "sent it" : "confirmed it"}.`;
+    if (yes && mail)
+      return `${who} ${view.send.outcome?.tone === "ok" ? "sent it" : "chose to send it"}.`;
+    if (yes) return `${who} confirmed it.`;
     return `${who} chose not to ${mail ? "send it" : "go ahead"}.`;
   }
   const chosenLine = `${who} chose “${answer.label}”`;
@@ -1604,7 +1605,7 @@ export function kinChoiceInlineView(view: KinChoiceCardView): KinChoiceInlineVie
   };
 }
 
-/** The person changed the mail's words in place: Confirm then sends their words. */
+/** The person changed the mail's words in place: Send then sends their words. */
 export function kinChoiceInlineDirty(
   original: KinSendEditDraft | null,
   edited: KinSendEditDraft | null,
@@ -1635,7 +1636,7 @@ export const KIN_CHOICE_INLINE_COPY = {
   lessonSaving: msg("Saving lesson…"),
   lessonSaved: msg("Lesson saved"),
   replyInChat: msg("Reply in chat"),
-  confirmEdits: msg("Confirm edits"),
+  sendEdits: msg("Send with edits"),
   why: msg("Why?"),
   whyHint: msg("Say why, so the agent learns for next time (optional)"),
 } as const;

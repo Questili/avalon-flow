@@ -36,6 +36,7 @@ import {
   kinMessageSubject,
   kinPageGist,
   kinPageShape,
+  kinNoticeWords,
   kinPlainBody,
   KIN_CODE_SPAN,
   kinThreadLinksAsWords,
@@ -846,7 +847,7 @@ const make = Effect.gen(function* () {
           ? `${greeting} · ${kinPageGist(row.body)}`
           : kinPageShape(row.body) === "page"
             ? kinPageGist(row.body)
-            : kinPlainBody(row.body),
+            : kinPlainBody(kinNoticeWords(messageId, row.body)),
       { quotedSpans: row.author_kind === "system" },
     );
     const own =

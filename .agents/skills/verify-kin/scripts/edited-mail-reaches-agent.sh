@@ -8,7 +8,7 @@ kv tool finance kin_connection_call "{\"connection\":\"hello@ambermill.example\"
 kv as owner web open chat:finance >/dev/null
 kv as owner web wait "$SUBJECT" >/dev/null || fail "no mail card in the owner's chat"
 kv as owner web type --name "Mail message" "$WORDS" >/dev/null
-kv as owner web click --name "Confirm edits" --within "$SUBJECT" >/dev/null
+kv as owner web click --name "Send with edits" --within "$SUBJECT" >/dev/null
 for _ in $(seq 1 20); do contains "$(kv mail sent --json)" "$WORDS" && break; sleep 0.5; done
 expect_in "$(keep mail.json kv mail sent --json)" "\"body\": \"$WORDS\"" "the edited words didn't go out"
 expect_not_in "$(kv mail sent --json)" "\"body\": \"Original words $RUN\"" "the unedited mail went out"

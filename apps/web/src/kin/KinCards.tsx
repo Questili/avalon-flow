@@ -1635,11 +1635,7 @@ function KinChoiceCard(props: {
                       }
                       onClick={() => choose(option.id)}
                     >
-                      {confirm && dirty
-                        ? m(KIN_CHOICE_INLINE_COPY.confirmEdits)
-                        : negative
-                          ? gt`Decline`
-                          : option.label}
+                      {confirm && dirty ? m(KIN_CHOICE_INLINE_COPY.sendEdits) : option.label}
                     </Button>
                   );
                 })}
@@ -1706,7 +1702,7 @@ function KinChoiceCard(props: {
               disabled={busy}
               onClick={submit}
             >
-              {gt`Decline`}
+              {decline.label}
             </Button>
             <Button
               variant="ghost-muted"

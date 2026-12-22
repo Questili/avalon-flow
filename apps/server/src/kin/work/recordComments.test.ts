@@ -284,7 +284,7 @@ it.effect("putting someone on a task tells them once and does not tell the mover
     });
     assert.deepStrictEqual(
       (yield* taskNews(made.key)).filter(([id]) => id !== arjunId),
-      [[zoyaId, `Rhea put you on ${made.key} Invented: call the printer.`]],
+      [[zoyaId, `Rhea put you on Invented: call the printer.`]],
     );
     const keyed = yield* task("collect the proofs", { owner: onTask(arjunId) });
     yield* OwnerWork.update([rhea], {
@@ -301,10 +301,10 @@ it.effect("putting someone on a task tells them once and does not tell the mover
       orgId,
       held.map(({ id }) => id),
     );
-    assert.include(mixed?.body, `Rhea put you on ${made.key} Invented: call the printer.`);
+    assert.include(mixed?.body, `Rhea put you on Invented: call the printer.`);
     assert.include(
       mixed?.body,
-      `Rhea Patel (coding agent) put you on ${keyed.key} Invented: collect the proofs.`,
+      `Rhea Patel (coding agent) put you on Invented: collect the proofs.`,
     );
   }).pipe(Effect.provide(layer)),
 );
@@ -325,8 +325,8 @@ it.effect("taking someone off is told only if they can still see it; promotion o
     assert.deepStrictEqual(
       (yield* taskNews(removed.key)).filter(([, body]) => body !== undefined),
       [
-        [arjunId, `Rhea gave you ${removed.key} Invented: call the printer`],
-        [zoyaId, `Rhea took you off ${removed.key} Invented: call the printer.`],
+        [arjunId, `Rhea gave you Invented: call the printer`],
+        [zoyaId, `Rhea took you off Invented: call the printer.`],
       ],
     );
     const privateTask = yield* task("sort samples", { alsoOn: [onTask(zoyaId)] });
@@ -360,8 +360,8 @@ it.effect("leaving tells the holder and latest adder once, never the person leav
     assert.deepStrictEqual(
       (yield* taskNews(made.key)).filter(([, body]) => body?.includes(" left ")),
       [
-        [arjunId, `Zoya left ${made.key} Invented: call the printer.`],
-        [rheaId, `Zoya left ${made.key} Invented: call the printer.`],
+        [arjunId, `Zoya left Invented: call the printer.`],
+        [rheaId, `Zoya left Invented: call the printer.`],
       ],
     );
   }).pipe(Effect.provide(layer)),
@@ -388,7 +388,7 @@ it.effect("suggestion participants hear only when kept, and departed people neve
     yield* scopesNamed(orgId);
     yield* OwnerWork.confirm([rhea], { orgId, key: made.row.key, rev: made.row.rev });
     assert.deepStrictEqual(yield* taskNews(made.row.key), [
-      [zoyaId, `Rhea put you on ${made.row.key} Invented: call the printer.`],
+      [zoyaId, `Rhea put you on Invented: call the printer.`],
     ]);
   }).pipe(Effect.provide(layer)),
 );
@@ -757,7 +757,7 @@ it.effect("asking a late task's holder where it stands tells them once a day, on
         orgId,
         held.map((one) => one.id),
       ))?.body,
-      `Rhea asked where ${made.key} Invented: call the printer stands`,
+      `Rhea asked where Invented: call the printer stands`,
     );
     assert.deepInclude((yield* OwnerWork.list([zoya], { orgId, byMove: true })).moves?.[0], {
       key: made.key,

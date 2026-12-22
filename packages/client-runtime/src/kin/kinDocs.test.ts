@@ -844,6 +844,10 @@ describe("createKinSearch", () => {
     expect(
       kinSearchMessageRow({ ...said, mine: true }).meta.startsWith("You · Chief of staff · "),
     ).toBe(true);
+    // A direct chat carries its agent's name: once is enough.
+    expect(
+      kinSearchMessageRow({ ...said, author: said.chat }).meta.match(/Chief of staff/g),
+    ).toHaveLength(1);
   });
 
   it("asks for a set number of hits and, when the answer fills it, says to narrow", async () => {

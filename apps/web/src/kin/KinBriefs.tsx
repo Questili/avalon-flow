@@ -8,7 +8,7 @@ import {
   kinBriefTitle,
   kinBriefTurnsOff,
   kinCoveredLine,
-  kinCheckInTime,
+  kinCheckInTimeHelp,
   kinBriefProblem,
   kinBriefSave,
 } from "@t3tools/client-runtime/kin/kinCheckIns";
@@ -183,7 +183,7 @@ function BriefDialog(props: {
     >
       <KinSettingsField
         label={KIN_BRIEFS.time}
-        help={draft.around ? kinCheckInTime(draft.at, true, m) : undefined}
+        help={kinCheckInTimeHelp(draft, draft.on ? opened.at : draft.at, props.zone, undefined, m)}
       >
         {(ids) => (
           <Input

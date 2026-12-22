@@ -498,8 +498,9 @@ Owners can choose manual milestone links, suggestions or automatic links for cle
 matches in **Company details**. You can undo an automatic link on the task.
 
 A project has a lead, a target day, milestones and its tasks. Its page says whether it's on track,
-what's late or stuck, and who's on it. An overdue invoice for it, or no contact with its client
-for longer than their check-in days (`client_checkin_days`, 14 by default), puts it at risk. Only
+what's late or stuck, and who's on it. An overdue invoice for it, or a last logged contact with its
+client longer ago than their check-in days (`client_checkin_days`, 14 by default), puts it at risk;
+a client with no contact logged at all doesn't. Only
 invoices linked to the project count; Avalon Flow never guesses which project an invoice is for.
 The project's people are everyone on it and anyone holding one of its tasks; its lead is one of
 them. The lead is a label that says who to ask first. It gives no extra access. The project's
@@ -641,7 +642,7 @@ hosting", "the GST filing is due on the 20th". It records the entry and answers 
 - **Invoices.** Open an invoice and choose **Make its PDF**; the PDF is filed in Files under Money and shows on the
   invoice. **Record payment** marks money received; an invoice paid in full becomes Paid. A draft
   isn't owed yet, so **Issue** it before recording a payment. When an invoice goes overdue, the agent drafts a reminder in
-  the same email thread and waits for your Confirm.
+  the same email thread and waits for you to tap **Send**.
 - **Receipts.** A receipt is made for each payment. For money received before any invoice, use
   **Add → Issue receipt** on your phone (**Add → New receipt** on the web). When you issue the
   invoice for that client, choose **Set against**.
@@ -783,7 +784,7 @@ the team can be used in a Space.
 ## Email and connections
 
 Owners connect services under **Settings → Connections**: Google or Microsoft mail,
-GitHub, and others. Each mail account reads, and sends only on your Confirm. Tell an agent what an
+GitHub, and others. Each mail account reads, and sends only when you tap **Send**. Tell an agent what an
 account is for ("accounts@ is for invoices") and it sends from the right one. A reply always goes
 from the account and thread the email is in. An agent that reads an email reads its attachments
 too: a PDF (a scanned one as pictures of its pages), a photo, a spreadsheet or document, or a
@@ -825,14 +826,14 @@ Flow is still waiting, copy the address it shows and paste it into Avalon Flow's
 Outlook needs the `Mail.ReadWrite` permission alongside sending and calendar write permissions so
 Avalon Flow can send mail with attachments through a draft. If an older sign-in lacks write
 permissions (or its sign-in has lapsed), Avalon Flow pauses mail sends and calendar changes and
-keeps the **Confirm** card open without sending until the account is signed in again under
+keeps the card open without sending until the account is signed in again under
 **Settings → Connections** (or **Settings → Connections → Your mailboxes** for a personal mailbox).
 
-The card shows exactly what will be sent, from which account, to whom. One **Confirm** sends it
-once. Only an owner can confirm. To fix a mail's words yourself, tap **Edit**:
-change To, Cc, Subject or the message, then **Send edited mail** sends it as you left it, with
+The card shows exactly what will be sent, from which account, to whom. One **Send** sends it
+once; **Don't send** drops it. Only an owner can choose. To fix a mail's words yourself,
+change To, Cc, Subject or the message on the card, then **Send with edits** sends it as you left it, with
 no new draft from the agent. **Save** keeps your words on the card without sending, marked as
-edited by you, and its **Confirm** then sends them; leaving the chat or the app with changes saves
+edited by you, and its **Send** then sends them; leaving the chat or the app with changes saves
 them too. If the card changed meanwhile, your words stay on that device until the page is reloaded
 or the app restarts, and show again on the card for you to check and save. **Discard edits** puts
 the agent's draft back. Attached files go as they were. Both Gmail and Outlook cap attachments at
@@ -841,7 +842,7 @@ smaller files, or split them across emails.
 
 If an earlier try at a mail may already have gone (the account gave no clear answer, or Avalon Flow
 restarted while sending), every card for that mail says so, in any chat. Check the account's sent
-mail, then tick **I've checked the sent mail** to Confirm. For Outlook, an uncertain send can also
+mail, then tick **I've checked the sent mail** to send. For Outlook, an uncertain send can also
 leave an unsent copy in the mailbox's **Drafts** folder—the card warns when that may have
 happened, so check **Drafts** and delete any stray draft there so it doesn't go out by mistake.
 From Tasks, open the card with **Review**.
@@ -1138,7 +1139,7 @@ switches it off. A teammate can't pass one on, and one never opens what another 
 | **Manages company settings** | Company details, time zone, AI limits, goals and numbers to watch; pause and resume the company | The host computer, updates, backups and export  |
 
 A shared mailbox is handed over in chat, by its name. Agents can then read it and draft from it
-for that teammate, and a mail goes when that teammate taps **Confirm** on its card in their own
+for that teammate, and a mail goes when that teammate taps **Send** on its card in their own
 chat; a mail carrying a quote or invoice still waits for an owner. A file their agent saves from it is filed in **From mail** for the owners, and the teammate gets their own copy in **Unfiled**, which opens for them while they hold the mailbox. That teammate can also ask their agent for a mail rule on it, turn it on with one tap, and pause or remove it under **Settings → Connections**; if the mailbox is taken back, the rule is held until it is handed back, and they can still see and remove it there. It pauses if they leave, and owners see and can turn off every rule. Every teammate's agent reads the
 company calendar, and adds or changes an event once the teammate who asked taps **Confirm**. Turning on **Keeps the books** also
 turns on **Can see Money**, and turning Money off turns the books off.

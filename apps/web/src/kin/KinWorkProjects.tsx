@@ -266,7 +266,7 @@ function ProjectPage(
                       <button
                         type="button"
                         onClick={() => props.onOpenClient(party.key)}
-                        className="rounded-sm underline-offset-2 outline-none ring-ring hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-inset"
+                        className="rounded-sm text-start underline-offset-2 outline-none ring-ring hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-inset"
                       >
                         {party.title}
                       </button>

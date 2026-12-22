@@ -1,5 +1,5 @@
 import { computerNotice } from "../host/computerNotices.ts";
-import { cutText } from "../text.ts";
+import { cutLine, cutText, oneLine } from "../text.ts";
 import { STORED_UPDATE_PREFIX } from "../reply/turnVoice.ts";
 import { McpInvocationContext, type McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
 import { wakeupOfActiveRun } from "./wakeupRuns.ts";
@@ -86,6 +86,7 @@ import { CARD_POINTERS, CLEARED_ASK_REASON, MESSAGE_POINTERS } from "./clearedRe
 import { heldFiles, keepFileAccess } from "./keptFiles.ts";
 import {
   chatShared,
+  personReads,
   readableBy,
   readableFrom,
   recordJoin,
@@ -636,6 +637,24 @@ const waitingColumns = `${waitingBaseColumns},
     'askedBy', json_extract(g.state_json, '$.askedBy'), 'whileOpen', json_extract(g.state_json, '$.whileOpen'))
   FROM kin_widgets g WHERE g.org_id = kin_waiting.org_id AND g.widget_id = kin_waiting.widget_id
     AND json_extract(g.state_json, '$.send') IS NULL) AS "about"`;
+/**
+ * `waitingColumns` with what only a reader of the asking message may see: its words, and whom a
+ * mail goes to and about what. An owner-level ask's mail opens for every owner-level person.
+ */
+const waitingColumnsFor = (sql: SqlClient.SqlClient, viewer: Statement.Fragment) => {
+  const asking = sql`kin_messages.org_id = kin_waiting.org_id
+    AND kin_messages.message_id = kin_waiting.message_id
+    AND kin_messages.status <> 'deleted' AND ${personReads(sql, viewer)}`;
+  return sql`${sql.literal(waitingColumns)},
+ (SELECT substr(kin_messages.body, 1, ${ASKED_BODY_CHARS}) FROM kin_messages WHERE ${asking}) AS "asked",
+ (SELECT json_object('to', json(json_extract(g.state_json, '$.send.to')),
+    'subject', json_extract(g.state_json, '$.send.subject'))
+  FROM kin_widgets g WHERE g.org_id = kin_waiting.org_id AND g.widget_id = kin_waiting.widget_id
+    AND json_extract(g.state_json, '$.send.action') IN ('email', 'reply')
+    AND (EXISTS (SELECT 1 FROM kin_messages WHERE ${asking})
+      OR EXISTS (SELECT 1 FROM kin_asks a WHERE a.org_id = g.org_id AND a.widget_id = g.widget_id
+        AND a.recipient = 'owner_level'))) AS "mail"`;
+};
 const WaitingAskRow = Schema.Struct({
   ...KinWaitingItem.fields,
   askId: Schema.optional(Schema.NullOr(KinWaitingItem.fields.askId.schema)),
@@ -656,12 +675,28 @@ const WaitingAskRow = Schema.Struct({
       ),
     ),
   ),
+  asked: Schema.NullOr(Schema.String),
+  mail: Schema.NullOr(
+    Schema.fromJsonString(
+      Schema.Struct({ to: Schema.Array(Schema.String), subject: Schema.String }),
+    ),
+  ),
   waitsForName: Schema.optional(Schema.NullOr(Schema.String)),
 });
 /** The most options a waiting ask carries that apps from before this release decode. */
 const OLD_APP_ASK_OPTIONS = 8;
 const EXCERPT_LINES = 3;
 const EXCERPT_CHARS = 300;
+const ASKED_BODY_CHARS = 2_000;
+const firstLines = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => line.replace(/^[\s#>*-]+/, "").trim())
+    .filter((line) => line !== "")
+    .slice(0, EXCERPT_LINES);
+/** First lines cut to what a row holds; undefined when there are none. */
+const rowText = (lines: ReadonlyArray<string>) =>
+  lines.length === 0 ? undefined : cutText(lines.join("\n"), EXCERPT_CHARS, { trimEnd: true });
 /** A card's first lines of what it asks about, past the asker's and while-open lines. */
 const excerptOf = (about: {
   detail: string | null;
@@ -671,30 +706,31 @@ const excerptOf = (about: {
   let text = about.detail ?? "";
   for (const lead of [about.askedBy, about.whileOpen])
     if (lead !== null && text.startsWith(lead)) text = text.slice(lead.length);
-  const lines = text
-    .split("\n")
-    .map((line) => line.replace(/^[\s#>*-]+/, "").trim())
-    .filter((line) => line !== "")
-    .slice(0, EXCERPT_LINES)
-    .join("\n");
-  if (lines === "") return undefined;
-  return cutText(lines, EXCERPT_CHARS, { trimEnd: true });
+  return rowText(firstLines(text));
 };
+const mailLines = (mail: { to: ReadonlyArray<string>; subject: string }) =>
+  rowText([
+    ...(mail.to.length === 0 ? [] : [`To ${cutLine(mail.to.join(", "), EXCERPT_CHARS / 2)}`]),
+    ...(mail.subject.trim() === "" ? [] : [oneLine(mail.subject)]),
+  ]);
 const withoutNoQuestion = ({
   question,
   ask,
   ordinaryTurnAsk,
   card,
   about,
+  asked,
+  mail,
   waitsForName,
   askId,
   status,
   ...item
 }: typeof WaitingAskRow.Type): KinWaitingItem => {
-  const excerpt = about == null ? undefined : excerptOf(about);
+  const excerpt = mail !== null ? mailLines(mail) : about == null ? undefined : excerptOf(about);
+  const words = question ?? (asked === null ? undefined : rowText(firstLines(asked)));
   return {
     ...item,
-    ...(question == null ? {} : { question }),
+    ...(words === undefined ? {} : { question: words }),
     // Apps from before options were unbounded read at most 8 here, and a list event that fails
     // to decode costs them the whole chat list: past 8 the summary is left out, the card has them.
     ...(ask == null || ask.options.length > OLD_APP_ASK_OPTIONS ? {} : { ask }),
@@ -1443,7 +1479,7 @@ const make = Effect.gen(function* () {
         Request: Schema.Unknown,
         Result: WaitingAskRow,
         execute: () =>
-          sql`SELECT ${sql.literal(waitingColumns)} FROM kin_waiting WHERE org_id = ${input.orgId} AND waiting_id = ${input.waitingId}`,
+          sql`SELECT ${waitingColumnsFor(sql, sql`kin_waiting.person_id`)} FROM kin_waiting WHERE org_id = ${input.orgId} AND waiting_id = ${input.waitingId}`,
       })(input).pipe(NodeSqliteClient.readOnly, Effect.map(Option.map(withoutNoQuestion)));
     },
     Effect.mapError(toRepositoryError("KinChatRepository.getWaiting")),
@@ -1461,7 +1497,7 @@ const make = Effect.gen(function* () {
    * row waiting on that one person. A holder sees only an ask addressed to that handover.
    */
   const ownersWaiting = (input: Scope & { readonly personId: KinPersonId }) =>
-    sql`SELECT ${sql.literal(waitingColumns)},
+    sql`SELECT ${waitingColumnsFor(sql, sql`${input.personId}`)},
         (SELECT p.display_name FROM kin_people p WHERE p.org_id = kin_waiting.org_id
           AND p.person_id = kin_waiting.person_id
           AND NOT EXISTS (SELECT 1 FROM kin_asks a WHERE a.org_id = kin_waiting.org_id
@@ -2363,7 +2399,7 @@ const make = Effect.gen(function* () {
           Request: Schema.Unknown,
           Result: WaitingAskRow,
           execute: () =>
-            sql`SELECT ${sql.literal(waitingColumns)} FROM kin_waiting WHERE org_id = ${input.orgId} AND widget_id = ${input.widgetId} AND resolved_at IS NULL ORDER BY created_at, waiting_id`,
+            sql`SELECT ${waitingColumnsFor(sql, sql`kin_waiting.person_id`)} FROM kin_waiting WHERE org_id = ${input.orgId} AND widget_id = ${input.widgetId} AND resolved_at IS NULL ORDER BY created_at, waiting_id`,
         })(input).pipe(
           NodeSqliteClient.readOnly,
           Effect.map((rows) => rows.map(withoutNoQuestion)),
@@ -2479,7 +2515,7 @@ const make = Effect.gen(function* () {
           Request: Schema.Unknown,
           Result: WaitingAskRow,
           execute: () =>
-            sql`SELECT ${sql.literal(waitingColumns)} FROM kin_waiting WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND resolved_at IS NULL ORDER BY created_at, waiting_id`,
+            sql`SELECT ${waitingColumnsFor(sql, sql`kin_waiting.person_id`)} FROM kin_waiting WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND resolved_at IS NULL ORDER BY created_at, waiting_id`,
         })(input).pipe(
           NodeSqliteClient.readOnly,
           Effect.map((rows) => rows.map(withoutNoQuestion)),

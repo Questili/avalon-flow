@@ -142,7 +142,8 @@ const healthOf = (
       : because.late > 0 ||
           because.waitingOverAWeek > 0 ||
           (because.overdueInvoices ?? 0) > 0 ||
-          because.noContact !== undefined
+          // Nothing logged at all is a gap in the notes, not a client gone quiet.
+          (because.noContact?.lastContactAt ?? null) !== null
         ? "at_risk"
         : "on_track";
 

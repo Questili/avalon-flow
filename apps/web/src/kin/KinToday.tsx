@@ -12,6 +12,7 @@ import { retryKinAccess } from "./kinClient";
 import { KinNeedsYou } from "./KinNeedsYou";
 import { pressKinTask, useKinNextTaskCode, useKinOpenTaskRow } from "./kinNextCode";
 import { kinPlaceOfRecord } from "./kinPlaces";
+import { KinReadProblem } from "./KinReadProblem";
 import {
   SPACE_CANVAS,
   SPACE_RAISED,
@@ -25,11 +26,17 @@ import { kinWorkLiveAtom, useKinWork, useKinWorkDirectory, type KinWorkTarget } 
 
 const WAITING_FOR_WORK = { records: null, state: { _tag: "loading" }, retry: () => {} } as const;
 
-/** The viewer's own open tasks due by the end of today (late first), for `/kin`'s landing view. */
-export function useKinTodayDue(props: KinWorkTarget): {
+export interface KinTodayDue {
   readonly tasks: ReadonlyArray<KinRecord>;
   readonly names: KinWorkNames;
-} {
+  readonly read: KinReadState;
+  readonly retry: () => void;
+  /** False only once it is known that nothing is due. */
+  readonly shows: boolean;
+}
+
+/** The viewer's own open tasks due by the end of today (late first), for `/kin`'s landing view. */
+export function useKinTodayDue(props: KinWorkTarget): KinTodayDue {
   const state = useKinWork(props);
   const ready = state._tag === "ready";
   const directory = useKinWorkDirectory(props, ready);
@@ -44,21 +51,52 @@ export function useKinTodayDue(props: KinWorkTarget): {
     records.length <= 1
       ? records
       : [...records.filter((record) => record.late), ...records.filter((record) => !record.late)];
-  return { tasks, names: directory.names };
+  // Someone kept from Work has nothing due here; Work held but stale can't start this read.
+  const keptOut = state._tag === "refused" && state.device !== true;
+  const blocked = ready && state.stale && mine.records === null;
+  const read: KinReadState = keptOut
+    ? { _tag: "ready" }
+    : !ready
+      ? state
+      : blocked
+        ? { _tag: "failed" }
+        : mine.state;
+  return {
+    tasks,
+    names: directory.names,
+    read,
+    retry:
+      ready && !blocked
+        ? mine.retry
+        : () => {
+            retryKinAccess(props.environmentId);
+            appAtomRegistry.refresh(kinWorkLiveAtom(props));
+          },
+    shows: tasks.length > 0 || read._tag !== "ready",
+  };
 }
 
-/** Due today tasks rendered below Waiting on you on `/kin` when the viewer has tasks due. */
-export function KinTodayDueSection(
-  props: KinWorkTarget & {
-    readonly tasks: ReadonlyArray<KinRecord>;
-    readonly names: KinWorkNames;
-  },
-) {
-  const { environmentId, orgId, tasks, names } = props;
+/** Due today below Waiting on you on `/kin`: the tasks, or where their read stands. */
+export function KinTodayDueSection(props: KinWorkTarget & { readonly due: KinTodayDue }) {
+  const { environmentId, orgId } = props;
+  const { tasks, names, read, retry } = props.due;
   const gt = useGT();
   const navigate = useNavigate();
   const openRow = useKinOpenTaskRow();
   const now = new Date(useNowMinuteMs());
+  if (read._tag !== "ready")
+    return (
+      <KinReadProblem
+        environmentId={environmentId}
+        state={read}
+        words={{
+          what: gt`Couldn't load your tasks due today.`,
+          loading: gt`Checking what is due today…`,
+        }}
+        placeholder={<></>}
+        onRetry={retry}
+      />
+    );
   if (tasks.length === 0) return null;
   const params = { environmentId, orgId };
   return (
@@ -67,7 +105,7 @@ export function KinTodayDueSection(
       <ul className={cn("flex flex-col gap-0.5 rounded-xl p-1", SPACE_RAISED)}>
         {tasks.map((record) => {
           const row = kinWorkRow(record, names, now);
-          const detail = [record.key, row.about, row.late ? gt`Late` : null, row.due]
+          const detail = [row.about, row.late ? gt`Late` : null, row.due]
             .filter((part) => part !== null)
             .join(" · ");
           return (

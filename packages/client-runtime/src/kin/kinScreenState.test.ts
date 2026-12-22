@@ -642,6 +642,8 @@ describe("kinWaitingRowView", () => {
 
   it("shows the asking message and the chat's derived title", () => {
     expect(kinWaitingRowView(item("m-2"), chats, agentNames)).toEqual({
+      title: "Merge #212 now?",
+      about: "Question · Atlas",
       label: "Question",
       chatTitle: "Atlas",
       text: "Merge #212 now?",
