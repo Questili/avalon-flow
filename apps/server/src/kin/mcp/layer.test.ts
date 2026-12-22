@@ -2291,7 +2291,11 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
               ? antigravityRuntime
               : provider === "acpRegistry"
                 ? Buffer.byteLength(
-                    buildRuntimeInstructions({ harness: provider, model: "fixture" }),
+                    buildRuntimeInstructions({
+                      harness: provider,
+                      model: "fixture",
+                      pullRequestLinking: false,
+                    }),
                   )
                 : 0;
           const start = instructions + tools + indexBytes + runtime;

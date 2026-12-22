@@ -520,6 +520,57 @@ it.effect("a three-paragraph waiting message supplies a single short row to the 
   ),
 );
 
+it.effect("a waiting card is named by its own question, never an empty title", () =>
+  withFixture(
+    [],
+    Effect.gen(function* () {
+      yield* seedCheckIn;
+      const sql = yield* SqlClient.SqlClient;
+      const chat = yield* Chat.KinChatService;
+      const waiting = Effect.fn("test.waiting")(function* (
+        n: number,
+        body: string,
+        state: Record<string, unknown> | undefined,
+      ) {
+        const card = state === undefined ? null : `card-${n}`;
+        yield* chat.notice({
+          audience: "chat",
+          orgId,
+          chatId: KinChatId.make("owner-chat"),
+          messageId: KinMessageId.make(`asks-${n}`),
+          body: "Asked",
+        });
+        yield* sql`UPDATE kin_messages SET body = ${body} WHERE message_id = ${`asks-${n}`}`;
+        if (state !== undefined)
+          yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class,
+              type, revision, state_json, awaiting_json, updated_at)
+            VALUES (${card}, ${orgId}, 'owner-chat', ${`asks-${n}`}, 'native', 'choice', 1,
+              ${JSON.stringify(state)}, '[]', ${timestamp})`;
+        yield* sql`INSERT INTO kin_waiting (waiting_id, org_id, person_id, chat_id, message_id,
+            widget_id, reason, created_at)
+          VALUES (${`waits-${n}`}, ${orgId}, 'owner', 'owner-chat', ${`asks-${n}`}, ${card},
+            'question', ${`2026-11-08T18:4${n}:00Z`})`;
+      });
+      yield* waiting(1, "", { question: "Send Harbour Foods the reminder?" });
+      yield* waiting(2, "Two quotes are ready.", { question: "Which quote goes out?" });
+      yield* waiting(3, "Pick a launch day.", {});
+      yield* waiting(4, "", { title: "Release 2.4" });
+      yield* waiting(5, " ", undefined);
+      const facts = yield* readMorning();
+      assert.deepStrictEqual(
+        facts.waiting.map((row) => row.title),
+        [
+          "Send Harbour Foods the reminder?",
+          "Which quote goes out?",
+          "Pick a launch day.",
+          "Release 2.4",
+          "question",
+        ],
+      );
+    }),
+  ),
+);
+
 it.effect(
   "a co-owner's lead sees the company mailbox and its own, never the owner's or a teammate's",
   () =>

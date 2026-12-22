@@ -418,8 +418,7 @@ it.effect.each([
       const delegated = yield* open(fake, "task-from-lead", { cwd: () => `${stateDir}/scratch` });
       assert.include(delegated.wire.prompt, "T3's guidance");
       if (append) assert.include(delegated.wire.append, "<pull_request_linking>");
-      if (driver === "antigravity" && !append)
-        assert.include(delegated.wire.prompt, "<pull_request_linking>");
+      else assert.include(delegated.wire.prompt, "<pull_request_linking>");
       if (driver === "antigravity") return yield* expectSharedRefusal(fake, "kin-shared:tech");
       const shared = yield* open(fake, "kin-shared:tech");
       const confined = kinInstructions("confined", expectedDriver).text;

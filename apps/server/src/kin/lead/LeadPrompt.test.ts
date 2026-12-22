@@ -864,7 +864,7 @@ it.effect("a prompt a teammate can read carries only the parts declared safe for
       "Invented teammate question",
       "Owner time:",
       "Your notes here hold only what the team can know",
-      "Start no helper task here: when the owner asks here for code or other work a helper task would do, say in one line you'll pick it up in your direct chat.",
+      "Start no helper task here: when the owner asks in a group for code or other work a helper task would do, call kin_take_private,",
       // A teammate asking in their own chat for tasks of their own gets them made.
       "You can make, read and update the tasks on Tasks that everyone here can see, a person's own tasks among them;",
       "When asked, queue a review of a watched PR for the asker or link a watched PR to a task everyone here can see.",

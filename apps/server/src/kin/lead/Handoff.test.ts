@@ -3737,7 +3737,7 @@ it.effect(
 
         // What the owner types next in their own chat is theirs: the asker's turn never quotes it.
         yield* TestClock.adjust("2 minutes");
-        const reply = yield* chats.send(owner, {
+        yield* chats.send(owner, {
           chatId: chiefChat,
           body: "Yes to all — extend staging and invite QA.",
           clientMessageId: "owner-answer-burst",
@@ -3750,15 +3750,36 @@ it.effect(
         });
         assert.lengthOf(answeredBeforeResolve, 12);
         assert.strictEqual(answeredBeforeResolve[0]!.state, "open");
-        // The owner's own agent still reads the reply beside the ask.
-        const { relays: ownSide } = yield* relaysFor({
-          orgId,
-          agentId: chief,
-          now: Date.UTC(1970, 0, 1, 12, 12),
+        // In the owner's own turn it is a possibility: nothing ties what they typed to any one ask.
+        const ownRelays = Effect.map(
+          relaysFor({ orgId, agentId: chief, now: Date.UTC(1970, 0, 1, 12, 12) }),
+          ({ relays }) => relays,
+        );
+        const maybe = "open; they have written there since, which may or may not be about this";
+        assert.deepStrictEqual(
+          new Set((yield* ownRelays).map((relay) => relay.state)),
+          new Set([maybe]),
+        );
+        // A reply to one relay answers that one only, and an unrelated message after it changes nothing.
+        yield* TestClock.adjust("10 seconds");
+        yield* chats.send(owner, {
+          chatId: chiefChat,
+          body: "Yes, extend it a week.",
+          replyTo: relayed[0]!.messageId,
+          clientMessageId: "owner-reply-burst-1",
         });
-        assert.strictEqual(
-          ownSide[0]!.state,
-          "answered: Yes to all — extend staging and invite QA.",
+        yield* TestClock.adjust("10 seconds");
+        const reply = yield* chats.send(owner, {
+          chatId: chiefChat,
+          body: "How many invoices are overdue?",
+          clientMessageId: "owner-unrelated",
+        });
+        const replied = yield* ownRelays;
+        assert.deepStrictEqual(
+          replied
+            .filter((relay) => relay.state !== maybe)
+            .map(({ asked, state }) => [asked, state]),
+          [[replied.at(-1)!.asked, "answered: Yes, extend it a week."]],
         );
         yield* sql`UPDATE kin_waiting SET resolved_at = ${reply.createdAt}, resolution = 'answered'
         WHERE org_id = ${orgId} AND chat_id = ${chiefChat} AND person_id = ${owner.personId}
@@ -3771,6 +3792,10 @@ it.effect(
         });
         assert.lengthOf(answeredFacts, 12);
         assert.strictEqual(answeredFacts[0]!.state, "answered");
+        assert.strictEqual(
+          (yield* ownRelays)[0]!.state,
+          "answered; the last they wrote before that: How many invoices are overdue?",
+        );
 
         // Once answered, a new relay from Zoya opens a fresh message and rings again (silent = 0).
         yield* nextTurn("chief-wake-13", "burst-13", "One more: which branch do we tag?");
