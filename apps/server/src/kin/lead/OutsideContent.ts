@@ -1579,8 +1579,8 @@ const PASTED_MAIL = outsideSource("pasted-mail", [{ k: "mail" }]);
 const PASTED_CHAT = outsideSource("pasted-chat", [{ k: "pasted-chat" }]);
 
 // Bracketed dated exports, comma-dated WhatsApp exports, Telegram headers and dividers taint at once.
-// Comma-less dated lines, time-only headers, colon-less Teams headers and Slack pairs need a second
-// speaker header or prior typed text so single-block reminders/notes stay typed.
+// Comma-less dated lines, time-only and name-and-time headers, colon-less Teams headers and Slack
+// pairs need a second speaker header or prior typed text so single-block reminders/notes stay typed.
 const CHAT_DIVIDER =
   /^(?:[-–—]{2,}\s*)?(?:forwarded|copied) from [\p{L}\p{N}#@][\p{L}\p{N}._&@#-]{0,60}(?: [\p{L}\p{N}._&@#-]{1,60}){0,2}[:：]?(?:\s+[-–—]{2,})?$/iu;
 const CHAT_FULL_DATE = /\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4}/.source;
@@ -1607,13 +1607,45 @@ const TIMED_CHAT = new RegExp(
 );
 const SLACK_SPEAKER = new RegExp(String.raw`^${CHAT_NAME}$`, "u");
 const SLACK_TIME_LINE = new RegExp(String.raw`^(?:${CHAT_REL_DAY}\s+at\s+)?${CHAT_TIME}$`, "i");
+// Copied Slack messages part the name from the time by two spaces or a tab; a typed line uses one.
+const NAME_TIME_LINE = new RegExp(
+  String.raw`^${CHAT_NAME}(?:[ ]{2,}|[ ]*\t)[ \t]*(?:${CHAT_REL_DAY}\s+at\s+)?${CHAT_TIME}$`,
+  "iu",
+);
 const normalizeChatLine = (line: string) =>
   unwrapHeaderLine(line)
     .replace(/\p{Bidi_Control}/gu, "")
     .replace(/[\u00a0\u202f]/g, " ");
 
+/** Whether a fence opened on a line has its closing line further down. */
+const closingFences = (lines: ReadonlyArray<string>) => {
+  const after = Array.from<{ readonly "`": number; readonly "~": number }>({
+    length: lines.length,
+  });
+  let longest = { "`": 0, "~": 0 };
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    after[i] = longest;
+    const bare = FENCE_LINE.exec(lines[i]!)?.[1];
+    if (bare === undefined || lines[i]!.trim() !== bare) continue;
+    longest = {
+      "`": bare[0] === "`" ? Math.max(longest["`"], bare.length) : longest["`"],
+      "~": bare[0] === "~" ? Math.max(longest["~"], bare.length) : longest["~"],
+    };
+  }
+  return (at: number, mark: string) => after[at]![mark[0] as "`" | "~"] >= mark.length;
+};
+
+/** A name and time header with words under it: a typed list of times has another one there. */
+const isNameTimeHeader = (chat: string, lines: ReadonlyArray<string>, at: number) => {
+  const isHeader = (line: string) => line.length <= 120 && NAME_TIME_LINE.test(line);
+  if (!isHeader(chat)) return false;
+  const under = lines.slice(at + 1, at + 4).find((line) => line.trim() !== "");
+  return under !== undefined && !isHeader(normalizeChatLine(under));
+};
+
 const pastedPart = (lines: ReadonlyArray<string>) => {
   const startsMailHeaders = mailHeaderBlockStarts(lines);
+  const fenceCloses = closingFences(lines);
   let timed: number | undefined;
   let seenTyped = false;
   let fence: { readonly char: string; readonly length: number } | undefined;
@@ -1631,7 +1663,7 @@ const pastedPart = (lines: ReadonlyArray<string>) => {
       continue;
     }
     const open = FENCE_LINE.exec(line)?.[1];
-    if (open !== undefined) {
+    if (open !== undefined && fenceCloses(i, open)) {
       timed = undefined;
       seenTyped = true;
       fence = { char: open[0]!, length: open.length };
@@ -1661,7 +1693,7 @@ const pastedPart = (lines: ReadonlyArray<string>) => {
       if (isSlackPair) i += 1;
       continue;
     }
-    if (TIMED_CHAT.test(chat)) {
+    if (TIMED_CHAT.test(chat) || isNameTimeHeader(chat, lines, i)) {
       if (timed !== undefined) return { start: timed, stamp: PASTED_CHAT };
       timed = i;
       continue;
