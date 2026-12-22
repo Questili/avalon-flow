@@ -7,8 +7,8 @@ import type {
   KinEngineValueType,
 } from "@t3tools/contracts";
 
-import { allReads, cx, DECIMALS, empty, HOME, run, type Rec } from "../engine.ts";
-import { walk, type C, type CKind, type CList, type Node, type T } from "../lang.ts";
+import { allReads, cx, empty, run, type Rec } from "../engine.ts";
+import { ANY, walk, type C, type CKind, type CList, type Node, type T } from "../lang.ts";
 import type { Raw, RawRow } from "../types.ts";
 import type { Rights } from "./rights.ts";
 import { kindWords, labelOf, optionLabel } from "./words.ts";
@@ -17,14 +17,20 @@ import { kindWords, labelOf, optionLabel } from "./words.ts";
 export type Lookup = {
   readonly titles: ReadonlyMap<string, string>;
   readonly people: ReadonlyMap<string, string>;
+  /** The currency the company keeps its books in. */
+  readonly home: string;
 };
 /** What stands in for a linked record this person can't open. */
 export const PRIVATE = "Private";
 
+/** Long text belongs on a record, not in a row. */
+export const isLong = (kind: CKind, name: string) =>
+  (kind.d.fields[name] as { long?: boolean } | undefined)?.long === true;
+
 export const typeIn = (kind: CKind, name: string): T | undefined =>
   name === "stage" && kind.stages.length > 0
     ? { t: "choice", of: kind.stages }
-    : (kind.values[name]?.node.ty ?? kind.fields[name]?.ty);
+    : (kind.values[name]?.node.ty ?? kind.fields[name]?.ty ?? kind.facts[name]?.ty);
 
 const wordsFor = (kind: CKind, name: string) => {
   const from = kind.d.fields[name] ?? kind.d.values?.[name];
@@ -37,13 +43,13 @@ export const stageLabels = (kind: CKind) =>
 
 export const valueType = (type: T, kind?: CKind, name?: string): KinEngineValueType => {
   const field = name === undefined ? undefined : kind?.d.fields[name];
-  const more = field as { places?: number; long?: boolean; as?: never } | undefined;
+  const more = field as { long?: boolean; as?: never } | undefined;
   switch (type.t) {
     case "num":
       return {
         _tag: "number",
         ...(type.unit === undefined ? {} : { unit: type.unit }),
-        ...(more?.places === undefined ? {} : { places: more.places }),
+        ...(type.places === undefined ? {} : { places: type.places }),
       };
     case "money":
       return { _tag: "money" };
@@ -62,9 +68,13 @@ export const valueType = (type: T, kind?: CKind, name?: string): KinEngineValueT
     case "people":
       return { _tag: "person", many: true };
     case "link":
-      return { _tag: "link", kind: type.to, many: field?.many === true };
+      return { _tag: "link", kind: type.to === ANY ? "any" : type.to, many: false };
+    case "links":
+      return { _tag: "link", kind: type.to, many: true };
     case "file":
-      return { _tag: "file", many: field?.many === true };
+      return { _tag: "file", many: false };
+    case "files":
+      return { _tag: "file", many: true };
     case "bool":
       return { _tag: "yesno" };
     default:
@@ -87,7 +97,11 @@ export const mentioned = (c: C, rows: ReadonlyArray<RawRow>) => {
     for (const [name, value] of Object.entries(row.cells)) {
       const type = typeIn(c.kinds[row.kind]!, name);
       const into =
-        type?.t === "link" ? records : type?.t === "person" || type?.t === "people" ? people : null;
+        type?.t === "link" || type?.t === "links"
+          ? records
+          : type?.t === "person" || type?.t === "people"
+            ? people
+            : null;
       if (into) for (const id of idsIn(value)) into.add(id);
     }
   return { records, people };
@@ -104,13 +118,19 @@ export const cellOf = (
     case "money": {
       const amounts =
         typeof value === "number"
-          ? [{ minor: value, currency: type.cur === "home" ? HOME : (currency ?? HOME) }]
+          ? [
+              {
+                minor: value,
+                currency: type.cur === "home" ? lookup.home : (currency ?? lookup.home),
+              },
+            ]
           : Object.entries(value as Readonly<Record<string, number>>)
               .filter(([, minor]) => minor !== 0)
               .map(([held, minor]) => ({ minor, currency: held }));
       return { _tag: "money", amounts };
     }
     case "link":
+    case "links":
       return {
         _tag: "links",
         to: idsIn(value).map((id) => {
@@ -125,6 +145,7 @@ export const cellOf = (
         who: idsIn(value).map((id) => ({ id, name: lookup.people.get(id) ?? "Someone" })),
       };
     case "file":
+    case "files":
       return { _tag: "files", files: idsIn(value).map((id) => ({ id, name: id })) };
     default:
       if (Array.isArray(value)) return value.join(", ");
@@ -163,9 +184,11 @@ export const columnOf = (c: C, rights: Rights, kindName: string, name: string): 
   };
 };
 
-// ---------- what this person may do ----------
 const startsWith = (node: Node | undefined, me: string, today: string): Raw =>
   node?.op === "lit" ? node.v : node?.op === "me" ? me : node?.op === "today" ? today : null;
+
+/** What a form offers beside the company's own. All of them in every form would double a page. */
+const OFFERED = ["USD", "EUR", "GBP", "AED", "SGD", "AUD", "CAD", "JPY"];
 
 type Asking = {
   readonly c: C;
@@ -226,9 +249,12 @@ export const addDoable = (
     asks.push({
       name: "currency",
       label: "Currency",
-      type: { _tag: "choice", of: Object.keys(DECIMALS).map((id) => ({ id, label: id })) },
+      type: {
+        _tag: "choice",
+        of: [...new Set([asking.lookup.home, ...OFFERED])].map((id) => ({ id, label: id })),
+      },
       need: true,
-      start: HOME,
+      start: asking.lookup.home,
     });
   const label = kindWords(kindName, kind.d as never).add;
   return { id: "add", kind: kindName, label, asks, confirm: false };
@@ -266,7 +292,11 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
 export const recordDoables = (
   asking: Asking,
   kindName: string,
-  options: { readonly first?: ReadonlyArray<string>; readonly edits: ReadonlyArray<string>; readonly row?: RawRow },
+  options: {
+    readonly first?: ReadonlyArray<string>;
+    readonly edits: ReadonlyArray<string>;
+    readonly row?: RawRow;
+  },
 ): ReadonlyArray<KinEngineDoable> => {
   const { c, rights } = asking;
   const kind = c.kinds[kindName]!;
@@ -316,12 +346,22 @@ export const fitting = (
   });
 };
 
-// ---------- what the definition alone says ----------
+const plainRecord = (id: string, kind: string, stage: string): Rec => ({
+  id,
+  kind,
+  stage,
+  rev: 1,
+  cur: "",
+  f: {},
+  by: "",
+  at: "2000-01-01T00:00",
+  changed: "2000-01-01T00:00",
+  since: "2000-01-01T00:00",
+});
 const stageOnly = (c: C, kind: CKind, node: Node) =>
   allReads(c, node, kind.name).every((read) => read.name === "stage" && read.steps.length === 0);
 const atStage = (c: C, kind: CKind, node: Node, stage: string) => {
-  const record: Rec = { id: `${kind.name}:0`, kind: kind.name, stage, cur: HOME, f: {} };
-  return run(cx(c, empty(c, "2000-01-01")), node, record) as unknown;
+  return run(cx(c, empty(c, "2000-01-01")), node, plainRecord(`${kind.name}:0`, kind.name, stage));
 };
 const finishes = (c: C, kind: CKind, stage: string) =>
   kind.done !== undefined &&
@@ -366,7 +406,7 @@ export const factsOf = (c: C, rights: Rights, kindName: string): KinEngineFacts 
   const reads = (name: string) => rights.reads(kindName, name);
   const first = kind.stages[0];
   const tick =
-    kind.waits !== undefined && first !== undefined && reads("stage")
+    kind.waits.length > 0 && first !== undefined && reads("stage")
       ? Object.entries(kind.d.moves ?? {}).find(
           ([, move]) =>
             move.from.includes(first) &&
@@ -376,7 +416,7 @@ export const factsOf = (c: C, rights: Rights, kindName: string): KinEngineFacts 
         )?.[0]
       : undefined;
   const level = levelOf(kind);
-  const due = kind.waits?.by;
+  const due = kind.waits[0]?.by;
   return {
     ...(kind.d.posted ? { posted: true } : {}),
     ...(tick === undefined ? {} : { tick }),
@@ -389,18 +429,24 @@ export const factCells = (facts: KinEngineFacts) => [
   ...(facts.due === undefined ? [] : [facts.due]),
 ];
 
-/** `done` from the row's own cells. Unknown when it rests on something that isn't in them. */
+/**
+ * Whether this can be worked out from the cells this person was given. A value that isn't among
+ * them is followed down to the fields it reads, so nothing hidden is ever answered from.
+ */
+const knownFrom = (c: C, row: RawRow, node: Node): boolean => {
+  let known = true;
+  walk(node, (one) => {
+    if (one.op === "agg" || one.op === "via" || one.op === "fact") known = false;
+    if (one.op === "stage" && row.stage === null) known = false;
+    if (one.op === "field" && row.cells[one.name] === undefined) known = false;
+    if (one.op === "value" && row.cells[one.name] === undefined)
+      known &&= knownFrom(c, row, c.kinds[one.kind]!.values[one.name]!.node);
+  });
+  return known;
+};
 const doneOf = (c: C, row: RawRow, me: string, today: string): boolean | undefined => {
   const kind = c.kinds[row.kind]!;
-  if (kind.done === undefined) return;
-  let known = true;
-  walk(kind.done, (node) => {
-    if (node.op === "agg" || node.op === "via") known = false;
-    if (node.op === "stage" && row.stage === null) known = false;
-    if ((node.op === "field" || node.op === "value") && row.cells[node.name] === undefined)
-      known = false;
-  });
-  if (!known) return;
+  if (kind.done === undefined || !knownFrom(c, row, kind.done)) return;
   const plain = (value: Raw | undefined) =>
     typeof value === "object" && value !== null && !Array.isArray(value)
       ? Object.values(value).reduce((sum, minor) => sum + minor, 0)
@@ -409,21 +455,22 @@ const doneOf = (c: C, row: RawRow, me: string, today: string): boolean | undefin
     Object.entries(row.cells).map(([name, value]) => [name, plain(value)]),
   );
   const record: Rec = {
-    id: row.id,
-    kind: row.kind,
-    stage: row.stage ?? "",
-    cur: row.currency ?? HOME,
+    ...plainRecord(row.id, row.kind, row.stage ?? ""),
+    cur: row.currency ?? "",
     f: cells,
   };
   const at = cx(c, empty(c, today), me);
-  const worked: Array<unknown> = [];
-  for (const value of Object.values(kind.values)) worked[value.i] = cells[value.name];
+  const worked: Array<Raw> = [];
+  for (const value of Object.values(kind.values)) {
+    const cell = cells[value.name];
+    if (cell !== undefined) worked[value.i] = cell;
+  }
   at.memo.set(record, worked);
   return run(at, kind.done, record) === true;
 };
 export const standing = (c: C, row: RawRow, me: string, today: string) => {
   const done = doneOf(c, row, me, today);
-  const by = c.kinds[row.kind]!.waits?.by;
+  const by = c.kinds[row.kind]!.waits[0]?.by;
   const day = by === undefined ? undefined : row.cells[by];
   const late = done === false && typeof day === "string" && day.slice(0, 10) < today.slice(0, 10);
   return { ...(done === undefined ? {} : { done }), ...(late ? { late } : {}) };

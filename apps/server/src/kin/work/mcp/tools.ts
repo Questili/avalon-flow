@@ -37,6 +37,15 @@ import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { companySections } from "../../shell/mcp.ts";
 import { handoverTool } from "../../people/handoverTool.ts";
 import { spaceCatalogueTool, spaceReadTool, spaceShapeTool } from "../../spaces/mcp.ts";
+import {
+  spaceCheckTool,
+  spaceDoTool,
+  spaceDraftTool,
+  spaceFindTool,
+  spaceGuideTool,
+  spaceMapTool,
+  spacePublishAskTool,
+} from "../../spaceEngine/build/tools.ts";
 import { numbersWatchTool } from "../../numbers/watch.ts";
 
 // tools/list runs this before handler services are provided; the Kin MCP endpoint provides `KinIdentity`.
@@ -327,4 +336,11 @@ suggested true only on an expense, quote or invoice you inferred or couldn't rea
   spaceReadTool,
   spaceShapeTool,
   spaceCatalogueTool,
+  spaceMapTool,
+  spaceGuideTool,
+  spaceDraftTool,
+  spaceCheckTool,
+  spacePublishAskTool,
+  spaceFindTool,
+  spaceDoTool,
 );
