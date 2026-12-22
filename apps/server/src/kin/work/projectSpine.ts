@@ -18,7 +18,8 @@ import { sectionsOf } from "./docBody.ts";
 import { latestOf } from "./docs.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { fieldList, fieldText, isMoney, parseFields, type FieldValues } from "./lists.ts";
-import { pricedQuantity } from "./money.ts";
+import { homeCurrency } from "./companyProfile.ts";
+import { addUp, pricedQuantity } from "./money.ts";
 import { iso, principal, type RecordRow, selectRecords, toRecord } from "./recordRows.ts";
 import { playbookThreshold } from "./playbooks.ts";
 import { listDef } from "./registers.ts";
@@ -272,9 +273,9 @@ export const projectSpecChanges = Effect.fn("KinProjectSpine.projectSpecChanges"
 });
 
 /**
- * Quotes, invoices and receipts filed under the project, by the counted rule, per currency. A
- * draft quote or invoice is no figure yet, as in what is still to invoice; a Draft receipt only
- * lacks its number, so receipts count unless void.
+ * Quotes and invoices filed under the project, by the counted rule, per currency; a draft one is
+ * no figure yet, as in what is still to invoice. Received is what Money counts as received on its
+ * invoices and its own advances: an advance set against an invoice moves its payment there.
  */
 export const moneyOf = Effect.fn("KinProjectSpine.money")(function* (
   orgId: KinOrgId,
@@ -282,27 +283,33 @@ export const moneyOf = Effect.fn("KinProjectSpine.money")(function* (
   viewer: KinViewer,
 ) {
   const records = yield* KinRecords;
-  const sums = Effect.fn("KinProjectSpine.sums")(function* (list: string, issuedOnly: boolean) {
+  const sums = Effect.fn("KinProjectSpine.sums")(function* (
+    list: string,
+    of: "issued" | "received",
+  ) {
     const def = yield* listDef(orgId, list);
     if (def === undefined) return undefined;
     return yield* records.totals(orgId, {
       list,
       projectId,
-      ...(issuedOnly
+      ...(of === "issued"
         ? { states: def.states.filter((state) => state !== "open" && state !== "dropped") }
-        : {}),
+        : { paidFrom: "0000-00-00" }),
       ...(viewer._tag === "ownerLevel" ? {} : { view: viewer.people }),
     });
   });
-  const quotes = yield* sums("quotes", true);
-  const invoices = yield* sums("invoices", true);
-  const receipts = yield* sums("receipts", false);
+  const quotes = yield* sums("quotes", "issued");
+  const invoices = yield* sums("invoices", "issued");
+  const received = [
+    ...((yield* sums("invoices", "received"))?.received ?? []),
+    ...((yield* sums("receipts", "received"))?.received ?? []),
+  ];
   const of = (money: ReadonlyArray<KinMoney> | undefined) => [...(money ?? [])];
   return {
     quoted: of(quotes?.accepted),
     awaitingAcceptance: of(quotes?.sent),
     invoiced: of(invoices?.total),
-    received: of(receipts?.total),
+    received: [...addUp(received, yield* homeCurrency(orgId))],
     unpaid: of(invoices?.owed),
   } satisfies KinProjectMoney;
 });

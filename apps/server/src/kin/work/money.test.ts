@@ -126,6 +126,7 @@ import * as OwnerMoneyAnswers from "./ownerMoneyAnswers.ts";
 import * as OwnerWork from "./ownerWork.ts";
 import * as LeadDocuments from "../gendocs/leadDocuments.ts";
 import * as Quotes from "../gendocs/quotes.ts";
+import { backed, setAgainst } from "../gendocs/receipts.ts";
 import { endOfDay } from "./recordRows.ts";
 import { moneyOf } from "./projectSpine.ts";
 import { agentPaid, agentPaymentTap, agentTook } from "./agentPayment.testkit.ts";
@@ -4165,10 +4166,40 @@ describe("invoices", () => {
           [(yield* records.get(orgId, deposit!))?.projectId, invoiced.projectId, next?.projectId],
           [site.recordId, site.recordId, retainer.recordId],
         );
-        // A receipt is Draft until numbered, yet its money arrived, so it counts.
-        assert.deepStrictEqual((yield* moneyOf(orgId, site.recordId, KIN_OWNER_LEVEL)).received, [
-          { minor: 3_000_000, currency: "INR" },
-        ]);
+        // Received is money recorded as received, as Money counts it: a part payment on the
+        // project's invoice, never tax withheld, nor the paper receipt nobody recorded money on.
+        const receivedOnSite = Effect.map(
+          moneyOf(orgId, site.recordId, KIN_OWNER_LEVEL),
+          (money) => money.received,
+        );
+        assert.deepStrictEqual(yield* receivedOnSite, []);
+        for (const [originKey, minor, withheld] of [
+          ["part", 40_000, false],
+          ["tds", 300_000, true],
+        ] as const)
+          yield* records.pay(orgId, owner, deposit!, {
+            amount: { minor, currency: "INR" },
+            paidOn: "2026-11-11",
+            withheld,
+            originKey,
+          });
+        assert.deepStrictEqual(yield* receivedOnSite, [{ minor: 40_000, currency: "INR" }]);
+        // An advance on the project counts until it is set against its invoice, then there, once.
+        const { row: advance } = yield* records.create(orgId, owner, {
+          list: "receipts",
+          title: "Invented site advance",
+          owner: { _tag: "person", personId: ownerId },
+          partyId: site.partyId,
+          projectId: site.recordId,
+          amount: { minor: 100_000, currency: "INR" },
+          dateAt: endOfDay("2026-11-11", "Asia/Kolkata"),
+          originKey: "advance",
+        });
+        yield* backed(orgId, owner, advance.key, false);
+        const withAdvance = [{ minor: 140_000, currency: "INR" }];
+        assert.deepStrictEqual(yield* receivedOnSite, withAdvance);
+        yield* setAgainst(orgId, owner, advance.key, deposit!, false);
+        assert.deepStrictEqual(yield* receivedOnSite, withAdvance);
         // The quote's invoice is a draft until issued, so only the deposit counts so far.
         assert.deepStrictEqual(
           [
