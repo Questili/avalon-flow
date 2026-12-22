@@ -1,14 +1,14 @@
-import type { KinPageLook, KinRecordLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
+import { kinCellCommand } from "@t3tools/client-runtime/kin/engine/forms";
+import { kinMoneyDraft } from "@t3tools/client-runtime/kin/kinLists";
+import type { KinRecordLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
 import type { KinEngineCell, KinEngineRow, KinSpaceRow, KinSpaceValue } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useMessages } from "gt-react";
 
 import { RecordProperties } from "../space/RecordBlock";
 import { ENGINE_LIST, engineField, type useEngineKit } from "./engineDrawn";
 import type { EngineHost } from "./engineHost";
-import { engineSent } from "./engineFields";
 import type { EngineActs } from "./useEngineActs";
 import { toastKinDone } from "../kinUndoToast";
-import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
 
 type Field = KinRecordLook["fields"][number];
 
@@ -51,7 +51,8 @@ export function EngineRecordFields(props: {
   readonly acts: EngineActs;
 }) {
   const { look, host, acts } = props;
-  const mayEdit = look.row.can.includes("edit") && host.online;
+  const m = useMessages();
+  const mayEdit = look.row.can.includes("edit") && host.online && host.may;
   const kit = props.kit(look.fields.map((one) => [one, look.row.cells[one.name]] as const));
   const row: KinSpaceRow = {
     key: look.row.id,
@@ -70,23 +71,25 @@ export function EngineRecordFields(props: {
             const [name, next] = Object.entries(values)[0] ?? [];
             const field = look.fields.find((one) => one.name === name);
             if (field === undefined) return false;
-            const { column } = field;
-            const { type } = column;
-            if (next === null || next === undefined || next === "")
-              return acts.edit(look.row, { [column.name]: null });
-            if (typeof next === "object" && "minor" in next && next.currency !== host.currency) {
-              toastKinDone("", KIN_LISTS.entry.amountPlaceholder);
+            const typed =
+              next !== null && typeof next === "object" && "minor" in next
+                ? kinMoneyDraft(next, "")
+                : String(next ?? "");
+            const draft =
+              field.column.type._tag === "person"
+                ? typed === ""
+                  ? []
+                  : [{ id: typed, text: typed }]
+                : typed;
+            const made = kinCellCommand(look.row, field.column, draft, {
+              currency: host.currency,
+              m,
+            });
+            if (!made.ok) {
+              toastKinDone("", made.problems[field.name] ?? null);
               return false;
             }
-            if (typeof next === "object")
-              return "minor" in next ? acts.edit(look.row, { [column.name]: next.minor }) : false;
-            if (type._tag !== "number") return acts.edit(look.row, { [column.name]: next });
-            const sent = engineSent(
-              { name: column.name, label: column.label, type, need: false },
-              { text: String(next), held: [] },
-              host.currency,
-            );
-            return "value" in sent ? acts.edit(look.row, { [column.name]: sent.value }) : false;
+            return made.command === null || acts.send([made.command], look.row);
           },
         }}
         list={ENGINE_LIST}
@@ -101,10 +104,4 @@ export function EngineRecordFields(props: {
       />
     </section>
   );
-}
-
-/** A record's title, for its page: what the page is about, or "No name yet". */
-export function useRecordTitle(look: KinPageLook, row: KinEngineRow | undefined) {
-  const gt = useGT();
-  return row?.title.trim() || look.title || gt`No name yet`;
 }

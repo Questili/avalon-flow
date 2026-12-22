@@ -1,7 +1,7 @@
+import { kinLaneDrop } from "@t3tools/client-runtime/kin/engine/forms";
 import { kinSpaceAmount } from "@t3tools/client-runtime/kin/kinSpace";
 import type {
   KinCellLook,
-  KinLaneLook,
   KinListLook,
   KinListView,
   KinRowLook,
@@ -9,7 +9,6 @@ import type {
 import type {
   KinEngineCell,
   KinEngineColumn,
-  KinEngineDoable,
   KinSpaceField,
   KinSpaceList,
   KinSpaceListBlock,
@@ -125,23 +124,6 @@ export function useEngineKit(
   };
 }
 
-/** The lanes a record may go to: by a move that ends there, or by setting the field itself. */
-export function engineLanes(
-  row: KinRowLook,
-  by: KinEngineColumn,
-  lanes: ReadonlyArray<KinLaneLook>,
-): ReadonlyArray<{ readonly value: string; readonly by: KinEngineDoable | "edit" }> {
-  const at = laneOf(row, by);
-  return lanes.flatMap((lane) => {
-    if (lane.value === null || lane.value === at) return [];
-    const move = row.can.find((one) => one.to === lane.value);
-    if (move !== undefined) return [{ value: lane.value, by: move }];
-    return by.editable && !by.worked && row.can.some((one) => one.id === "edit")
-      ? [{ value: lane.value, by: "edit" as const }]
-      : [];
-  });
-}
-
 const laneOf = (row: KinRowLook, by: KinEngineColumn): string | null => {
   const raw = row.row.cells[by.name];
   return typeof raw === "string" ? raw : (peopleOf(raw)[0]?.id ?? null);
@@ -231,7 +213,13 @@ export function engineDrawn(input: {
         edit: row.can.length > 0,
         remove: false,
         ...(board && by !== undefined
-          ? { states: engineLanes(row, by, look.lanes).map((one) => one.value) }
+          ? {
+              states: look.lanes.flatMap((lane) =>
+                lane.value !== null && kinLaneDrop(look, row, lane)._tag !== "no"
+                  ? [lane.value]
+                  : [],
+              ),
+            }
           : {}),
       },
     };

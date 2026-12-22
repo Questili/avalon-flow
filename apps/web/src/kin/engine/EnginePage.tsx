@@ -11,8 +11,7 @@ import {
   type KinEnginePageView,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
-import { SearchIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { XIcon } from "lucide-react";
 
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
@@ -22,18 +21,16 @@ import { Skeleton } from "../../components/ui/skeleton";
 import { cn } from "../../lib/utils";
 import { hasDesktopWindowChrome } from "../kinDesktopWindow";
 import { KinLoadFailed, KinWorkNotice } from "../KinWorkParts";
-import { SpacePageSearch } from "../space/ListTools";
 import { AddButton } from "../space/SpaceAdds";
 import { SpaceCanvas, SpacePane } from "../space/SpaceCanvas";
 import { SpaceSkeleton } from "../space/SpaceSkeleton";
 import { SPACE_CANVAS, SPACE_VARS } from "../space/surfaces";
 import { EngineBars, EngineFigures, EngineHead, EngineMore } from "./EngineBlocks";
-import { ENGINE_LIST, useEngineKit } from "./engineDrawn";
+import { useEngineKit } from "./engineDrawn";
 import type { EngineHost } from "./engineHost";
 import { EngineList } from "./EngineList";
-import { EngineRecordFields, useRecordTitle } from "./EngineRecord";
+import { EngineRecordFields } from "./EngineRecord";
 import { useEngineActs } from "./useEngineActs";
-import { useEngineLists } from "./useEngineLists";
 
 export type EnginePageState =
   | { readonly _tag: "loading" }
@@ -54,7 +51,6 @@ export function EnginePage(props: {
   readonly host: EngineHost;
   /** A record opens as the whole page, as this reader's chats do. */
   readonly main: boolean;
-  readonly onRetry: () => void;
   /** Above the page, such as what a draft says about itself. */
   readonly notice?: React.ReactNode;
 }) {
@@ -79,6 +75,7 @@ export function EnginePage(props: {
           page={home}
           readAt={state._tag === "ready" ? state.readAt : null}
           host={host}
+          openId={record?._tag === "ready" ? (record.page.about?.row.id ?? null) : null}
           pane={
             record === null ? null : (
               <SpacePane
@@ -166,10 +163,8 @@ function EngineHeader(props: {
 function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: string | null) {
   const m = useMessages();
   const locale = useLocale();
-  const [typed, setTyped] = useState("");
   const context: KinLookContext = { now: host.now, zone: host.zone, locale, m };
   const look = spaceLook(page, context);
-  const lists = useEngineLists(host, page, typed);
   const own = page.blocks.filter((one) => one._tag === "list");
   const kit = useEngineKit(host, openId);
   const acts = useEngineActs({
@@ -195,21 +190,34 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
         return <EngineRecordFields key={block.id} look={block} host={host} kit={kit} acts={acts} />;
       case "list":
         return (
-          <EngineList
+          <host.ListRead
             key={block.id}
-            state={lists.of(block.block)}
-            host={host}
-            context={context}
-            kit={kit}
-            acts={acts}
-            about={page.about?.row}
-            narrow={narrow}
-            addShown={buttons.some((one) => one.id === "add" && one.kind === block.block.kind)}
-          />
+            target={host.target}
+            place={{
+              space: page.space.space,
+              screen: page.screen.id,
+              ...(page.about === undefined ? {} : { record: page.about.row.id }),
+            }}
+            block={block.block}
+            seq={page.seq}
+          >
+            {(read) => (
+              <EngineList
+                state={read}
+                host={host}
+                context={context}
+                kit={kit}
+                acts={acts}
+                about={page.about?.row}
+                narrow={narrow}
+                addShown={buttons.some((one) => one.id === "add" && one.kind === block.block.kind)}
+              />
+            )}
+          </host.ListRead>
         );
     }
   };
-  return { look, own, acts, draw, typed, setTyped };
+  return { look, acts, draw };
 }
 
 function ReadyPage(props: {
@@ -219,12 +227,10 @@ function ReadyPage(props: {
   readonly main: boolean;
   readonly notice?: React.ReactNode;
   readonly pane: React.ReactNode;
+  readonly openId: string | null;
 }) {
   const { page, host } = props;
-  const gt = useGT();
-  const [searching, setSearching] = useState(false);
-  const openId = null;
-  const { look, own, acts, draw, typed, setTyped } = useEngineScreen(page, host, openId);
+  const { look, acts, draw } = useEngineScreen(page, host, props.openId);
   const entries = [look.can.main, ...look.can.more].flatMap((one) =>
     one === null
       ? []
@@ -232,40 +238,17 @@ function ReadyPage(props: {
           {
             key: `${one.kind}:${one.id}`,
             label: one.label,
-            disabled: !host.online || page.space.paused,
-            run: () => void acts.run(one, null),
+            disabled: !host.online || !host.may || page.space.paused,
+            run: () => void acts.run(one, undefined),
           },
         ],
   );
   const wide = look.blocks.some((one) => one._tag === "list" && one.view === "board");
-  const search = {
-    typed: { list: ENGINE_LIST, query: typed },
-    search: (_list: unknown, text: string) => setTyped(text),
-    toggleSearch: () => {
-      setTyped("");
-      setSearching((on) => !on);
-    },
-  };
-  const label = gt`Search`;
   return (
     <>
       <EngineHeader name={look.title} loading={false}>
-        {own.length === 0 ? null : (
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={label}
-            title={label}
-            aria-pressed={searching}
-            disabled={!host.online}
-            onClick={search.toggleSearch}
-          >
-            <SearchIcon />
-          </Button>
-        )}
         {entries.length === 0 ? null : <AddButton entries={entries} primary />}
       </EngineHeader>
-      {searching ? <SpacePageSearch focus={search} list={ENGINE_LIST} /> : null}
       <div className="flex min-h-0 flex-1">
         <div
           className={cn(
@@ -326,11 +309,11 @@ function EngineRecordPage(props: {
   const { page, host } = props;
   const row = page.about?.row;
   const { look, acts, draw } = useEngineScreen(page, host, null);
-  const title = useRecordTitle(look, row);
+  const { title } = look;
   const stages = page.space.kinds.find((one) => one.kind === row?.kind)?.stages ?? [];
-  const run = (one: KinEngineDoable) => void acts.run(one, one.id === "add" ? null : (row ?? null));
+  const run = (one: KinEngineDoable) => void acts.run(one, one.id === "add" ? undefined : row);
   const { main, more } = look.can;
-  const disabled = !host.online || acts.busy !== null || page.space.paused;
+  const disabled = !host.online || !host.may || acts.busy !== null || page.space.paused;
   return (
     <div
       className={cn("flex flex-col gap-8 px-5 pt-5 pb-8 sm:px-6", props.main && "mx-auto w-full max-w-3xl")}

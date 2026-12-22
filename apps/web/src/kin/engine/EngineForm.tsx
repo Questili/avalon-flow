@@ -1,3 +1,4 @@
+import type { KinDraftValue } from "@t3tools/client-runtime/kin/engine/forms";
 import type { SpaceOption } from "@t3tools/client-runtime/kin/kinSpaceFields";
 import type { KinEngineFormField, KinEngineListBlock } from "@t3tools/contracts";
 import { useGT } from "gt-react";
@@ -16,7 +17,6 @@ import { Textarea } from "../../components/ui/textarea";
 import type { DrawnKit } from "../space/listParts";
 import { SpacePicker } from "../space/SpacePicker";
 import { PersonValue } from "../space/values";
-import type { EngineDraft, EngineFieldProblem } from "./engineFields";
 
 /** Records a link may point at: the ones already on this page. */
 export const linkOptions = (
@@ -40,27 +40,26 @@ const INPUT_TYPE = { phone: "tel", email: "email", web: "url", address: "text" }
 /** One thing the form asks, with its name, its control and what is wrong with it. */
 export function EngineField(props: {
   readonly field: KinEngineFormField;
-  readonly draft: EngineDraft;
-  readonly problem: EngineFieldProblem | null;
+  readonly draft: KinDraftValue | undefined;
+  readonly problem: string | null;
   readonly busy: boolean;
   readonly first: boolean;
   readonly kit: DrawnKit;
   readonly options: ReadonlyArray<SpaceOption>;
-  readonly onChange: (draft: EngineDraft) => void;
+  readonly onChange: (draft: KinDraftValue) => void;
 }) {
-  const { field, draft, kit } = props;
+  const { field, kit, problem: said, onChange } = props;
   const { type } = field;
   const gt = useGT();
   const id = useId();
   const why = useId();
-  const said =
-    props.problem === null
-      ? null
-      : props.problem === "missing"
-        ? gt`${field.label} is needed.`
-        : props.problem === "number"
-          ? gt`Type a number.`
-          : gt`Type an amount in ${kit.currency ?? ""}.`;
+  const text = typeof props.draft === "string" ? props.draft : "";
+  const held =
+    typeof props.draft === "object"
+      ? props.draft.flatMap((one) => (one.id === null ? [] : [{ id: one.id, name: one.text }]))
+      : [];
+  const hold = (next: ReadonlyArray<SpaceOption>) =>
+    onChange(next.map((one) => ({ id: one.id, text: one.name })));
   const control = {
     id,
     name: field.name,
@@ -70,15 +69,14 @@ export function EngineField(props: {
     "aria-required": field.need || undefined,
     "aria-describedby": said === null ? undefined : why,
   };
-  const text = (next: string) => props.onChange({ ...draft, text: next });
   const picks = type._tag === "link" || type._tag === "file" || (type._tag === "person" && type.many);
   let input: React.ReactNode;
   if (type._tag === "yesno")
     input = (
       <Switch
         {...control}
-        checked={draft.text === "yes"}
-        onCheckedChange={(on) => text(on ? "yes" : "")}
+        checked={props.draft === true}
+        onCheckedChange={(on) => onChange(on)}
       />
     );
   else if (picks)
@@ -92,9 +90,9 @@ export function EngineField(props: {
           writes: true,
           ...(type._tag === "file" ? { attachment: true as const } : {}),
         }}
-        held={draft.held}
+        held={held}
         disabled={props.busy}
-        onChange={(held) => props.onChange({ ...draft, held: type.many ? held : held.slice(-1) })}
+        onChange={(next) => hold(type.many ? next : next.slice(-1))}
         many={type.many}
         {...(type._tag === "file" ? {} : { options: props.options })}
       />
@@ -104,23 +102,18 @@ export function EngineField(props: {
       type._tag === "choice"
         ? type.of.map((one) => ({ value: one.id, label: one.label }))
         : props.options.map((one) => ({ value: one.id, label: one.name }));
-    const value = type._tag === "choice" ? draft.text : (draft.held[0]?.id ?? "");
-    const picked = items.find((one) => one.value === value) ?? (draft.held[0] && {
-      value: draft.held[0].id,
-      label: draft.held[0].name,
-    });
+    const value = type._tag === "choice" ? text : (held[0]?.id ?? "");
+    const picked =
+      items.find((one) => one.value === value) ??
+      (held[0] && { value: held[0].id, label: held[0].name });
     input = (
       <Select
         disabled={props.busy}
         value={value}
         onValueChange={(next) => {
           const item = items.find((one) => one.value === next);
-          if (type._tag === "choice") text(item?.value ?? "");
-          else
-            props.onChange({
-              text: "",
-              held: item === undefined ? [] : [{ id: item.value, name: item.label }],
-            });
+          if (type._tag === "choice") onChange(item?.value ?? "");
+          else hold(item === undefined ? [] : [{ id: item.value, name: item.label }]);
         }}
       >
         <SelectTrigger {...control}>
@@ -146,14 +139,14 @@ export function EngineField(props: {
     );
   } else if (type._tag === "text" && type.long === true)
     input = (
-      <Textarea {...control} value={draft.text} onChange={(event) => text(event.target.value)} />
+      <Textarea {...control} value={text} onChange={(event) => onChange(event.target.value)} />
     );
   else
     input = (
       <Input
         {...control}
         autoComplete="off"
-        value={draft.text}
+        value={text}
         type={
           type._tag === "date"
             ? type.time
@@ -169,7 +162,7 @@ export function EngineField(props: {
         onFocus={(event) => {
           if (type._tag === "money" || type._tag === "number") event.currentTarget.select();
         }}
-        onChange={(event) => text(event.target.value)}
+        onChange={(event) => onChange(event.target.value)}
       />
     );
   const unit = type._tag === "number" && type.unit !== undefined ? ` (${type.unit})` : "";

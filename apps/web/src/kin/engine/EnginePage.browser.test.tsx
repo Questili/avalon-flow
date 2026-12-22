@@ -14,10 +14,11 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { EngineDraftFrame } from "./EngineDraft";
-import type { EngineAnswer, EngineHost } from "./engineHost";
+import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
+import { StillListRead, type EngineHost } from "./engineHost";
 import { EnginePage, type EnginePageState } from "./EnginePage";
 
-const makeHost = (view: KinEnginePageView, over: Partial<EngineHost> = {}): EngineHost => ({
+const makeHost = (over: Partial<EngineHost> = {}): EngineHost => ({
   target: { environmentId: "env" as EnvironmentId, orgId: KinOrgId.make("org") },
   me: "person_rhea",
   people: [
@@ -29,13 +30,8 @@ const makeHost = (view: KinEnginePageView, over: Partial<EngineHost> = {}): Engi
   now: Date.parse("2026-12-22T10:05:00+05:30"),
   currency: "INR",
   online: true,
-  list: async (id, ask) => {
-    const block = view.blocks.find((one) => one._tag === "list" && one.id === id);
-    if (block?._tag !== "list") return null;
-    const words = (ask.search ?? "").toLowerCase();
-    const rows = block.rows.filter((row) => row.title.toLowerCase().includes(words));
-    return { ...block, rows, count: rows.length };
-  },
+  may: true,
+  ListRead: StillListRead,
   act: async () => ({ _tag: "done", seq: 419, wrote: [] }),
   open: () => undefined,
   ...over,
@@ -59,9 +55,8 @@ function Screen(props: {
       <EnginePage
         state={props.state ?? ready(props.view)}
         record={props.record === undefined ? null : ready(props.record)}
-        host={makeHost(props.view, props.host)}
+        host={makeHost(props.host)}
         main={false}
-        onRetry={() => undefined}
         notice={props.notice}
       />
     </div>
@@ -85,7 +80,7 @@ describe("EnginePage", () => {
     await screen.getByRole("button", { name: "Add item" }).first().click();
     const dialog = page.getByRole("dialog", { name: "Add item" });
     await dialog.getByRole("button", { name: "Add item" }).click();
-    await expect.element(dialog.getByText("Name is needed.")).toBeVisible();
+    await expect.element(dialog.getByText("Fill this in.")).toBeVisible();
     const name = dialog.getByRole("textbox", { name: "Name" });
     await expect.element(name).toHaveFocus();
     expect(sent).toEqual([]);
@@ -96,7 +91,7 @@ describe("EnginePage", () => {
 
   it("shows why a move is refused, and opens the record that would let it through", async () => {
     const opened: string[] = [];
-    const refused: EngineAnswer = {
+    const refused: KinEngineAnswer = {
       _tag: "refused",
       say: "Finish every step before this task is done.",
       step: 0,
@@ -163,7 +158,7 @@ const DRAFT: KinEngineDraftView = {
   },
 };
 
-/** VITE_KIN_ENGINE_PICTURES names a folder: every sample, wide and narrow, light and dark. */
+/** Set VITE_KIN_ENGINE_PICTURES for every sample, wide and narrow, light and dark. */
 const folder: string | undefined = import.meta.env.VITE_KIN_ENGINE_PICTURES;
 describe.runIf(folder)("pictures", () => {
   const shoot = async (name: string, rtl = false) => {
@@ -176,7 +171,7 @@ describe.runIf(folder)("pictures", () => {
       ] as const) {
         await page.viewport(width, height);
         await new Promise((done) => setTimeout(done, 120));
-        await page.screenshot({ path: `${folder}/${name}-${width}-${theme}.png` });
+        await page.screenshot({ path: `__screenshots__/${folder}/${name}-${width}-${theme}.png` });
         const wide = document.documentElement.scrollWidth;
         if (wide > width) console.warn(`${name} at ${width} scrolls sideways: ${wide}`);
       }

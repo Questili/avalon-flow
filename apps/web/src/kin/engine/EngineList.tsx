@@ -1,3 +1,4 @@
+import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   kinListLook,
@@ -5,15 +6,23 @@ import {
   type KinLookContext,
   type KinRowLook,
 } from "@t3tools/client-runtime/kin/engine/spaceLook";
-import type { KinEngineColumn, KinEngineRow } from "@t3tools/contracts";
+import { kinLaneDrop } from "@t3tools/client-runtime/kin/engine/forms";
+import {
+  KIN_LIST_QUERY,
+  kinListControls,
+  type KinListQuery,
+} from "@t3tools/client-runtime/kin/engine/lists";
+import { kinSpaceDayIn, type KinEngineColumn, type KinEngineRow } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { PlusIcon } from "lucide-react";
+import { PlusIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
 
+import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { KinTaskTick } from "../KinTaskRowParts";
-import { KinFilter, KinLoadFailed, type KinFilterGroup } from "../KinWorkParts";
+import { KinFilter, type KinFilterGroup } from "../KinWorkParts";
 import { BlockHeader } from "../space/BlockHeader";
 import { ListBoard } from "../space/ListBoard";
 import { ListCalendar } from "../space/ListCalendar";
@@ -23,16 +32,15 @@ import { ViewSwitch } from "../space/ListTools";
 import { SpaceNote } from "../space/surfaces";
 import { Amount } from "../space/values";
 import { EngineMore } from "./EngineBlocks";
-import { engineDrawn, engineLanes, type EngineShape, type useEngineKit } from "./engineDrawn";
-import type { EngineAsk, EngineHost } from "./engineHost";
+import { engineDrawn, type EngineShape, type useEngineKit } from "./engineDrawn";
+import type { EngineHost, EngineListRead } from "./engineHost";
 import type { EngineActs } from "./useEngineActs";
-import type { EngineListState } from "./useEngineLists";
 
 const ANY = "\u0000any";
 
 /** Records of one kind, as rows, a table, a board or a calendar, under the app's own list header. */
 export function EngineList(props: {
-  readonly state: EngineListState;
+  readonly state: EngineListRead;
   readonly host: EngineHost;
   readonly context: KinLookContext;
   readonly kit: ReturnType<typeof useEngineKit>;
@@ -49,7 +57,8 @@ export function EngineList(props: {
   const wide = useMediaQuery("(width >= 56rem)");
   const [picked, setPicked] = useState<KinListView | undefined>();
   const [unfolded, setUnfolded] = useState(false);
-  const { ask } = state;
+  const [searching, setSearching] = useState(false);
+  const { query: ask } = state;
   const group = ask.group ?? state.block.by;
   const look = kinListLook(state.block, props.context, {
     about: props.about,
@@ -60,10 +69,9 @@ export function EngineList(props: {
     look.view === "rows" && look.table && wide && !props.narrow && look.lead !== "entry"
       ? "table"
       : look.view;
-  const by = look.block.columns.find((one) => one.name === group);
   const folded = look.lanes.filter((lane) => lane.folded && lane.count > 0);
   const lastOpen = look.lanes.findLast((lane) => !lane.folded);
-  const blocked = !host.online || acts.busy !== null;
+  const blocked = !host.online || !host.may || acts.busy !== null;
   const tickOf = (row: KinRowLook) => {
     const { lead } = row;
     if (lead._tag !== "tick") return null;
@@ -71,7 +79,7 @@ export function EngineList(props: {
       <span className="[&>*]:mt-0 [&>*]:pt-0">
         <KinTaskTick
           state={lead.on ? "done" : "open"}
-          tick={lead.run === null || !host.online ? null : lead.on ? "reopen" : "done"}
+          tick={lead.run === null || !host.online || !host.may ? null : lead.on ? "reopen" : "done"}
           title={row.title}
           saving={acts.busy === row.id}
           onTick={() => lead.run !== null && void acts.run(lead.run, row.row)}
@@ -101,11 +109,9 @@ export function EngineList(props: {
     late: gt`Late`,
     opener: (row) => () => host.open(row.row),
     move: async (row, to) => {
-      const lane = by && engineLanes(row, by, look.lanes).find((one) => one.value === to);
-      if (lane === undefined || by === undefined) return false;
-      return lane.by === "edit"
-        ? acts.edit(row.row, { [by.name]: to })
-        : acts.run(lane.by, row.row);
+      const drop = kinLaneDrop(look, row, { value: to });
+      if (drop._tag === "ask") return acts.run(drop.doable, row.row);
+      return drop._tag === "send" && acts.send([drop.command], row.row);
     },
     slots: {
       control: tickOf,
@@ -122,7 +128,23 @@ export function EngineList(props: {
   const tools = (
     <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 @2xl/block:basis-auto">
       <span className="flex-1" />
-      <EngineFilter state={state} onNarrow={state.narrow} host={host} />
+      {state.block.count === 0 && !searching ? null : (
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={gt`Search ${look.label}`}
+          title={gt`Search`}
+          aria-pressed={searching}
+          onClick={() => {
+            const { search: _search, ...rest } = ask;
+            if (searching) state.setQuery(rest);
+            setSearching(!searching);
+          }}
+        >
+          <SearchIcon />
+        </Button>
+      )}
+      <EngineFilter state={state} onNarrow={state.setQuery} host={host} />
       <ViewSwitch
         block={drawn.block}
         kit={{ m }}
@@ -137,7 +159,7 @@ export function EngineList(props: {
           size="sm"
           variant="outline"
           disabled={blocked}
-          onClick={() => look.add !== null && void acts.run(look.add, null)}
+          onClick={() => look.add !== null && void acts.run(look.add, undefined)}
         >
           <PlusIcon />
           {look.add.label}
@@ -150,7 +172,8 @@ export function EngineList(props: {
       className="group/block @container/block flex min-w-0 flex-col gap-3"
       data-kin-block={look.id}
       data-kin-layout={shape}
-      aria-busy={state.busy || undefined}
+      aria-busy={state.loading || undefined}
+      onPointerDown={state.hold}
     >
       <BlockHeader
         block={drawn.block}
@@ -159,6 +182,17 @@ export function EngineList(props: {
         total={shape === "table" ? null : look.total}
         tools={tools}
       />
+      {searching ? (
+        <Input
+          autoFocus
+          type="search"
+          size="sm"
+          aria-label={gt`Search ${look.label}`}
+          placeholder={gt`Search`}
+          value={ask.search ?? ""}
+          onChange={(event) => state.setQuery({ ...ask, search: event.currentTarget.value })}
+        />
+      ) : null}
       {look.same.length === 0 ? null : (
         <p className="flex min-w-0 flex-wrap gap-x-4 text-xs text-muted-foreground">
           {look.same.map((cell) => (
@@ -168,26 +202,37 @@ export function EngineList(props: {
           ))}
         </p>
       )}
-      {state.failed ? (
-        <KinLoadFailed
-          what={m(KIN_SPACE_COPY.loadFailed)}
-          cause={null}
-          onRetry={state.retry}
-          className="w-full"
-        />
+      {state.fresh === 0 && !state.moved ? null : (
+        <div className="flex justify-center">
+          <Button size="xs" variant="outline" onClick={state.showNew}>
+            {state.fresh === 0 ? gt`Show the latest` : gt`${state.fresh} new`}
+          </Button>
+        </div>
+      )}
+      {state.failed !== null ? (
+        <div className="flex flex-col items-start gap-3">
+          <Alert variant="error">
+            <AlertDescription role="alert">{state.failed.problem}</AlertDescription>
+          </Alert>
+          {state.failed.retry ? (
+            <Button size="sm" variant="outline" onClick={state.retry}>
+              {m(KIN_RETRY)}
+            </Button>
+          ) : null}
+        </div>
       ) : look.rows.length === 0 ? (
         <SpaceNote className="flex-col gap-3">
           {state.narrowed ? gt`Nothing matches.` : look.empty}
-          {state.narrowed && (ask.filters?.length ?? 0) > 0 ? (
-            <Button size="sm" variant="outline" onClick={() => state.narrow({})}>
+          {state.narrowed ? (
+            <Button size="sm" variant="outline" onClick={() => state.setQuery(KIN_LIST_QUERY)}>
               {gt`Clear`}
             </Button>
-          ) : look.add !== null && !state.narrowed ? (
+          ) : look.add !== null ? (
             <Button
               size="sm"
               variant="outline"
               disabled={blocked}
-              onClick={() => look.add !== null && void acts.run(look.add, null)}
+              onClick={() => look.add !== null && void acts.run(look.add, undefined)}
             >
               <PlusIcon />
               {look.add.label}
@@ -208,13 +253,13 @@ export function EngineList(props: {
       ) : (
         <ListRows {...drawn} />
       )}
-      {look.next === null ? null : (
+      {state.more === null ? null : (
         <div className="flex items-center justify-center pt-1">
           <Button
             size="xs"
             variant="outline"
-            disabled={state.busy || !host.online}
-            aria-busy={state.busy}
+            disabled={state.loading || !host.online}
+            aria-busy={state.loading}
             onClick={state.more}
           >
             {m(KIN_SPACE_COPY.showMore)}
@@ -226,19 +271,21 @@ export function EngineList(props: {
 }
 
 const DAY_MS = 86_400_000;
+/** Days are the company's, not this browser's. */
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /** Filter, sort and group in the app's one Filter control. */
 function EngineFilter(props: {
-  readonly state: EngineListState;
+  readonly state: EngineListRead;
   readonly host: EngineHost;
-  readonly onNarrow: (ask: EngineAsk) => void;
+  readonly onNarrow: (ask: KinListQuery) => void;
 }) {
   const gt = useGT();
   const { state, host } = props;
-  const { ask, block } = state;
+  const { query: ask, block } = state;
+  const controls = kinListControls(block);
   const filters = ask.filters ?? [];
-  const today = Date.parse(iso(host.now));
+  const today = kinSpaceDayIn(host.zone)(host.now) * DAY_MS;
   const optionsOf = (column: KinEngineColumn): ReadonlyArray<{ value: string; label: string }> => {
     const { type } = column;
     if (type._tag === "choice") return type.of.map((one) => ({ value: one.id, label: one.label }));
@@ -272,7 +319,7 @@ function EngineFilter(props: {
     return one.from === undefined ? "past" : one.before === iso(today + DAY_MS) ? "today" : "week";
   };
   const long = true;
-  const narrowable = block.columns.filter((one) => optionsOf(one).length > 1);
+  const narrowable = controls.filter.filter((one) => optionsOf(one).length > 1);
   const groups: KinFilterGroup[] = narrowable.map((column) => ({
     label: column.label,
     long,
@@ -302,25 +349,21 @@ function EngineFilter(props: {
       value: ask.sort === undefined ? ANY : `${ask.sort.name}:${ask.sort.down ? "down" : "up"}`,
       options: [
         { value: ANY, label: gt`Usual order` },
-        ...block.columns
-          .filter((one) => one.type._tag !== "file")
-          .flatMap((one) =>
+        ...controls.sort.flatMap((one) =>
             one.type._tag === "date" || one.type._tag === "money" || one.type._tag === "number"
               ? [
                   { value: `${one.name}:up`, label: sortWords(one, false) },
                   { value: `${one.name}:down`, label: sortWords(one, true) },
                 ]
               : [{ value: `${one.name}:up`, label: one.label }],
-          ),
+        ),
       ],
       onChange: (value) => {
         const [name = "", way] = value.split(":");
         props.onNarrow(value === ANY ? unsorted : { ...ask, sort: { name, down: way === "down" } });
       },
     });
-    const groupable = block.columns.filter(
-      (one) => one.type._tag === "choice" || (one.type._tag === "person" && !one.type.many),
-    );
+    const groupable = controls.group;
     if (groupable.length > 0)
       groups.push({
         label: gt`Group by`,
