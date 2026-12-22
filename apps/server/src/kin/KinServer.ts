@@ -50,6 +50,7 @@ import type { KinFiles } from "./files/KinFiles.ts";
 import type { SpaceSearch } from "./spaceEngine/search/SpaceSearch.ts";
 import type { SpaceBuilding, SpaceEngine } from "./spaceEngine/service/SpaceEngine.ts";
 import type { SpaceNotes } from "./spaceEngine/notes/SpaceNotes.ts";
+import type { SpaceTransfer } from "./spaceEngine/transfer/SpaceTransfer.ts";
 import type { SpaceRecords } from "./spaceEngine/service/SpaceRecords.ts";
 import type { SpaceViews } from "./spaceEngine/views/SpaceViews.ts";
 import type { KinNumbers } from "./numbers/KinNumbers.ts";
@@ -74,6 +75,7 @@ export type Services =
   | SpaceEngine
   | SpaceSearch
   | SpaceNotes
+  | SpaceTransfer
   | SpaceRecords
   | SpaceViews
   | KinFiles

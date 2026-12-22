@@ -7,6 +7,9 @@ import { KinChatError, KinOrgId } from "./kinChat.ts";
 import { KIN_ENGINE_NOTES_RPC_SCOPES, KinEngineNotesRpcs } from "./kinEngineNotes.ts";
 import { KIN_ENGINE_HISTORY_RPC_SCOPES, KinEngineHistoryRpcs } from "./kinEngineHistory.ts";
 import { KinRequestId } from "./kinSchemas.ts";
+import { KIN_ENGINE_TRANSFER_RPC_SCOPES, KinEngineTransferRpcs } from "./kinEngineTransfer.ts";
+
+export * from "./kinEngineTransfer.ts";
 
 export * from "./kinEngineHistory.ts";
 
@@ -592,6 +595,7 @@ export const KinEngineRpcs = [
   }),
   ...KinEngineNotesRpcs,
   ...KinEngineHistoryRpcs,
+  ...KinEngineTransferRpcs,
 ] as const;
 
 export const KIN_ENGINE_RPC_SCOPES = {
@@ -616,4 +620,5 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.archived": AuthKinChatScope,
   "kin.engine.archive": AuthKinChatScope,
   "kin.engine.bringBack": AuthKinChatScope,
+  ...KIN_ENGINE_TRANSFER_RPC_SCOPES,
 } as const;

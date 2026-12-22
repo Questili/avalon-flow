@@ -19,6 +19,7 @@ import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
 import { SpaceSearch } from "../search/SpaceSearch.ts";
 import { SpaceNotes } from "../notes/SpaceNotes.ts";
+import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
 import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
 import { SpaceViews } from "../views/SpaceViews.ts";
 
@@ -49,6 +50,7 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     return {
       context,
       engine: Context.get(context, SpaceEngine),
+      transfer: Context.get(context, SpaceTransfer),
       people: yield* Context.get(context, KinIdentity).resolve(session),
     };
   });
@@ -265,6 +267,26 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     "kin.engine.adjustUndo": Effect.fn("SpaceEngine.rpc.adjustUndo")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
       return yield* build.adjustUndo(asker, input);
+    }),
+    "kin.engine.transfer.check": Effect.fn("SpaceEngine.rpc.transferCheck")(function* (input) {
+      const { transfer, people } = yield* services;
+      return yield* transfer.check(people, input);
+    }),
+    "kin.engine.transfer.apply": Effect.fn("SpaceEngine.rpc.transferApply")(function* (input) {
+      const { transfer, people } = yield* services;
+      return yield* transfer.apply(people, input);
+    }),
+    "kin.engine.transfer.runs": Effect.fn("SpaceEngine.rpc.transferRuns")(function* (input) {
+      const { transfer, people } = yield* services;
+      return yield* transfer.runs(people, input);
+    }),
+    "kin.engine.transfer.undo": Effect.fn("SpaceEngine.rpc.transferUndo")(function* (input) {
+      const { transfer, people } = yield* services;
+      return yield* transfer.undo(people, input);
+    }),
+    "kin.engine.transfer.export": Effect.fn("SpaceEngine.rpc.transferExport")(function* (input) {
+      const { transfer, people } = yield* services;
+      return yield* transfer.exportCsv(people, input);
     }),
   });
 });
