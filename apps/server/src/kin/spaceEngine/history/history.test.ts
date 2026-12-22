@@ -165,9 +165,11 @@ describe.each(["memory", "database"] as const)("SpaceHistory over %s store", (ke
         yield* act("rhea", [{ do: "edit", id: project, with: { value: 55555500 } }]);
         yield* advance(1_000);
         yield* act("rhea", [{ do: "edit", id: secretTask, with: { what: "HIDDEN pay review 2" } }]);
-        // Agent acts for Rhea on the visible task; Dev acts via a coding agent key.
+        // Agent acts for Rhea on the visible task; Rhea acts for Dev; Dev acts via a coding agent key.
         yield* advance(1_000);
         yield* act("rhea", [{ do: "edit", id: task, with: { due: "2026-12-28" } }], "turn:wake-1");
+        yield* advance(1_000);
+        yield* act("rhea", [{ do: "edit", id: task, with: { due: "2026-12-29" } }], "for:dev");
         yield* advance(1_000);
         yield* act("dev", [{ do: "move", id: task, by: "finish" }], "key:key-1");
 
@@ -185,8 +187,8 @@ describe.each(["memory", "database"] as const)("SpaceHistory over %s store", (ke
         for (const leaked of ["HIDDEN", "55555500", "98765432", `"${client}"`, `"${secretTask}"`])
           assert.notInclude(text, leaked);
 
-        // Newest entry is Dev's move via coding agent; next is Rhea's edit via Chief of Staff.
-        const [first, second] = devPage.entries;
+        // Newest entry is Dev's move via coding agent; next is Rhea acting for Dev; then via Chief of Staff.
+        const [first, second, third] = devPage.entries;
         assert.strictEqual(first?.record.id, task);
         assert.strictEqual(first?.record.own, false);
         assert.strictEqual(first?.who?.name, "Dev");
@@ -199,13 +201,19 @@ describe.each(["memory", "database"] as const)("SpaceHistory over %s store", (ke
 
         assert.strictEqual(second?.record.id, task);
         assert.strictEqual(second?.who?.name, "Rhea");
-        assert.deepEqual(second?.via, {
+        assert.deepEqual(second?.forWhom, { id: "dev", name: "Dev" });
+        assert.strictEqual(second?.changes[0]?.from, "28 Dec 2026");
+        assert.strictEqual(second?.changes[0]?.to, "29 Dec 2026");
+
+        assert.strictEqual(third?.record.id, task);
+        assert.strictEqual(third?.who?.name, "Rhea");
+        assert.deepEqual(third?.via, {
           kind: "agent",
           id: "chief",
           name: "Chief of Staff",
         });
-        assert.strictEqual(second?.changes[0]?.from, "20 Dec 2026");
-        assert.strictEqual(second?.changes[0]?.to, "28 Dec 2026");
+        assert.strictEqual(third?.changes[0]?.from, "20 Dec 2026");
+        assert.strictEqual(third?.changes[0]?.to, "28 Dec 2026");
 
         // Pagination: limit 2 returns 2 entries + exact count of remaining visible entries (not hidden ones).
         const page1 = yield* engine.history(as("dev"), { orgId, record: project, limit: 2 });
@@ -235,7 +243,7 @@ describe.each(["memory", "database"] as const)("SpaceHistory over %s store", (ke
     "undoes one's own last move or edit within the short window, and refuses with plain reasons when rules or timing forbid",
     () =>
       Effect.gen(function* () {
-        const { task } = yield* seed;
+        const { project, task, secretTask } = yield* seed;
         const engine = yield* SpaceEngine.SpaceEngine;
 
         // Dev marks task done.
@@ -343,6 +351,54 @@ describe.each(["memory", "database"] as const)("SpaceHistory over %s store", (ke
           record: pay,
         });
         assert.strictEqual(payReplay._tag, "undone");
+
+        // Hidden superseding edit on project: Dev edits, Rhea edits hidden `value`, Dev's undo is
+        // refused as superseded without naming Rhea or the hidden field.
+        yield* advance(1_000);
+        const devEdit = yield* act("dev", [
+          { do: "edit", id: project, with: { name: "Booking app v2" } },
+        ]);
+        if (devEdit._tag !== "done") throw new Error(JSON.stringify(devEdit));
+        yield* advance(1_000);
+        yield* act("rhea", [{ do: "edit", id: project, with: { value: 77777700 } }]);
+        const superseded = yield* engine.undo(as("dev"), {
+          orgId,
+          requestId: nextReq("undo"),
+          record: project,
+          seq: devEdit.seq,
+        });
+        assert.include(superseded, { _tag: "refused", reason: "superseded" });
+        assert.notInclude(JSON.stringify(superseded), "77777700");
+        assert.notInclude(JSON.stringify(superseded), "Rhea");
+
+        // Cross-Space rule refusal on undo: once every task is done and the project is finished,
+        // undoing finishing the task is refused by the finished project's rule.
+        yield* advance(1_000);
+        assert.strictEqual(
+          (yield* act("rhea", [{ do: "move", id: secretTask, by: "finish" }]))._tag,
+          "done",
+        );
+        assert.strictEqual(
+          (yield* act("rhea", [{ do: "move", id: task, by: "finish" }]))._tag,
+          "done",
+        );
+        assert.strictEqual(
+          (yield* act("rhea", [{ do: "move", id: project, by: "finish" }]))._tag,
+          "done",
+        );
+        const blockedHist = yield* engine.history(as("rhea"), { orgId, record: task });
+        assert.strictEqual(blockedHist.undo?.allowed, false);
+        assert.strictEqual(blockedHist.undo?.why, "Finish or drop its open tasks first.");
+        const blockedUndo = yield* engine.undo(as("rhea"), {
+          orgId,
+          requestId: nextReq("undo"),
+          record: task,
+        });
+        assert.include(blockedUndo, {
+          _tag: "refused",
+          reason: "rule",
+          say: "Finish or drop its open tasks first.",
+        });
       }).pipe(Effect.provide(layer())),
   );
 });

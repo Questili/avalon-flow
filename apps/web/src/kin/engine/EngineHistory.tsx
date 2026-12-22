@@ -21,7 +21,7 @@ import {
   RotateCcwIcon,
   Undo2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
@@ -117,10 +117,21 @@ export function EngineHistoryView(props: EngineHistoryViewProps) {
   const m = useMessages();
   const locale = useLocale();
   const [open, setOpen] = useState(false);
+  const [expiredSeq, setExpiredSeq] = useState<number | null>(null);
 
   const fold = kinEngineHistoryFold(props.entries, { open, older: props.older });
-  const activeUndo = kinEngineUndoActive(props.undoOffer, props.now);
+  const rawUndo = kinEngineUndoActive(props.undoOffer, props.now);
+  const activeUndo = rawUndo !== null && rawUndo.seq !== expiredSeq ? rawUndo : null;
   const canUndo = activeUndo !== null && activeUndo.allowed;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hides the Undo button when its short server window runs out between minute clock ticks
+  useEffect(() => {
+    if (rawUndo === null) return;
+    const leftMs = rawUndo.until - props.now;
+    if (leftMs <= 0) return;
+    const timer = setTimeout(() => setExpiredSeq(rawUndo.seq), leftMs);
+    return () => clearTimeout(timer);
+  }, [rawUndo, props.now]);
 
   const showEarlier = () => {
     if (fold.earlier?.loads === true) props.onLoadEarlier();
