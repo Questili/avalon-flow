@@ -233,7 +233,8 @@ function rowLead(plan: ListPlan, row: KinEngineRow): KinRowLead {
         ? NO_LEAD
         : levelLead(row, block.facts.level, block.columns, context);
     case "stage":
-      return stageLead(row, leadColumn, context);
+      // Its lane is headed by the step already.
+      return plan.group === STAGE ? NO_LEAD : stageLead(row, leadColumn, context);
     case "file": {
       if (leadColumn === undefined) return NO_LEAD;
       const { parts } = kinCellLook(leadColumn, cell, context);
@@ -851,8 +852,10 @@ export function spaceLook(page: KinEnginePageView, context: KinLookContext): Kin
                 }),
               },
             ];
-      case "bars":
-        return [barsLook(block, context)];
+      case "bars": {
+        const bars = barsLook(block, context);
+        return bars.series.some((one) => one.bars.length > 0) ? [bars] : [];
+      }
       case "buttons":
         return [];
       case "record":
