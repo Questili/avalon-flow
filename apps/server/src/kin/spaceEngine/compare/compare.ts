@@ -40,19 +40,17 @@ import { type Brought, type BroughtOver, momentIn } from "./bringOver.ts";
  */
 export const COVERS = {
   "tasks: what each one says": [
-    ...[
-      "W.T13",
-      "W.T14",
-      "W.T16",
-      "W.T17",
-      "W.T18",
-      "W.T19",
-      "W.T21",
-      "W.T22",
-      "W.T23",
-      "W.T34",
-      "W.T40",
-    ],
+    "W.T13",
+    "W.T14",
+    "W.T16",
+    "W.T17",
+    "W.T18",
+    "W.T19",
+    "W.T21",
+    "W.T22",
+    "W.T23",
+    "W.T34",
+    "W.T40",
   ],
   "tasks: who can open them": ["W.T37", "W.T38"],
   "clients: what each one says": ["W.C5", "W.C6", "W.C7"],
@@ -67,7 +65,15 @@ export const COVERS = {
   "deals: who can open them": ["W.D13"],
   "deals: figures": ["W.D1"],
   "invoices: what each one says": [
-    ...["M.I1", "M.I4", "M.I9", "M.I10", "M.I13", "M.P1", "M.P3", "M.P6", "M.P10"],
+    "M.I1",
+    "M.I4",
+    "M.I9",
+    "M.I10",
+    "M.I13",
+    "M.P1",
+    "M.P3",
+    "M.P6",
+    "M.P10",
   ],
   "invoices: who can open them": ["M.I6"],
   "quotes: what each one says": ["M.Q1", "M.Q3", "M.Q4", "M.Q8"],
@@ -212,7 +218,9 @@ const readersOf = Effect.fn("SpaceCompare.readers")(function* (orgId: KinOrgId) 
           name: one.id,
           viewer: viewerOfPeople([KinPersonId.make(one.id)]),
           roles: [
-            ...["team", "task_worker", "payer"],
+            "team",
+            "task_worker",
+            "payer",
             ...(one.clients === 1
               ? ["sales", "client_keeper", "touch_logger", "contact_editor", "deal_keeper"]
               : []),
@@ -698,7 +706,7 @@ const engineFor = (
           return {
             stage: rec.stage,
             ...plain("number"),
-            amount: purse(of === undefined ? [] : [[of.cur, of.f.amount]]),
+            amount: purse(of === undefined ? [] : [[of.cur, Number(of.f.amount)]]),
           };
         }
         case "expenses": {
@@ -945,6 +953,15 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
 });
 /** Counts that change with who reads them. */
 const COUNTS = new Set([
-  ...["we_owe", "they_owe", "late", "they_late", "open_tasks", "late_tasks", "health"],
-  ...["total", "ready", "at_risk", "owed"],
+  "we_owe",
+  "they_owe",
+  "late",
+  "they_late",
+  "open_tasks",
+  "late_tasks",
+  "health",
+  "total",
+  "ready",
+  "at_risk",
+  "owed",
 ]);

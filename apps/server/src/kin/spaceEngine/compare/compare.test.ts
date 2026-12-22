@@ -2,14 +2,7 @@
 import "../../chat/KinChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  KinAgentId,
-  KinChatError,
-  KinOrgId,
-  KinPersonId,
-  type KinWorkPrincipal,
-  ThreadId,
-} from "@t3tools/contracts";
+import { KinOrgId, KinPersonId, type KinWorkPrincipal } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -17,12 +10,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../../../config.ts";
+import * as KinChatRepository from "../../chat/KinChatRepository.ts";
+import { KinIdentity, KinIdentityConfig } from "../../chat/KinIdentity.ts";
 import { scopesNamed } from "../../access/KinScopes.testkit.ts";
-import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { receiptsList, setAgainst } from "../../gendocs/receipts.ts";
 import { withFixtureClock } from "../../fixtureClock.testkit.ts";
 import * as KinEventQueue from "../../lead/KinEventQueue.ts";
-import { KinLevelGate } from "../../lead/LevelGate.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as KinShell from "../../shell/KinShell.ts";
@@ -38,8 +31,8 @@ import { bringOver } from "./bringOver.ts";
 import { compareCompany, type Difference } from "./compare.ts";
 
 // Invented company (Ambermill), people, clients and amounts only.
-const orgId = KinOrgId.make("org");
-const ownerId = KinPersonId.make("rhea");
+const orgId = KinOrgId.make("kin-default");
+const ownerId = KinPersonId.make("kin-default-owner");
 const at = "2026-04-01T00:00:00.000Z";
 const NOW = Date.parse("2026-12-22T06:00:00.000Z");
 const person = (id: string): KinWorkPrincipal => ({
@@ -48,27 +41,18 @@ const person = (id: string): KinWorkPrincipal => ({
 });
 
 const layer = KinImport.layer.pipe(
+  Layer.provideMerge(Layer.mergeAll(KinRecords.layer, KinShell.layer)),
+  // The host's own identity makes the company and its owner, under fixed ids.
   Layer.provideMerge(
-    Layer.mergeAll(
-      KinRecords.layer,
-      Layer.mock(KinIdentity)({
-        owner: { _tag: "person", orgId, personId: ownerId },
-        isAgentThread: () => true,
-        isLeadThread: () => true,
-        resolveAgent: () =>
-          Effect.succeed({
-            _tag: "agent" as const,
-            orgId,
-            agentId: KinAgentId.make("lead"),
-            ownerPersonId: ownerId,
-            threadId: ThreadId.make("lead-thread"),
-          }),
-      }),
-      Layer.mock(KinLevelGate)({
-        ask: () =>
-          Effect.fail(new KinChatError({ reason: "unavailable", message: "No chat here." })),
-      }),
-      KinShell.layer,
+    KinIdentity.layer.pipe(
+      Layer.provide(
+        Layer.succeed(KinIdentityConfig, {
+          orgName: "Ambermill",
+          ownerHandle: "rhea",
+          ownerDisplayName: "Rhea",
+        }),
+      ),
+      Layer.provideMerge(KinChatRepository.layer),
     ),
   ),
   Layer.provideMerge(KinEventQueue.layer),
@@ -469,13 +453,11 @@ const rows = [
 /** Rhea owns it; Zoya sells; Dev leads the site and sees money; Arjun keeps the books; Tara only works. */
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Ambermill', ${at})`;
   yield* sql`INSERT INTO kin_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
       dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
     VALUES (${orgId}, 'Asia/Kolkata', '08:00', '18:00', '02:00', 0, 1, '09:00', '[]')`;
   yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
-    VALUES (${ownerId}, ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
-      ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, 'member'),
+    VALUES ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, 'member'),
       ('dev', ${orgId}, 'dev', 'Dev', ${at}, 'member'),
       ('arjun', ${orgId}, 'arjun', 'Arjun', ${at}, 'member'),
       ('tara', ${orgId}, 'tara', 'Tara', ${at}, 'member')`;
@@ -689,7 +671,7 @@ describe("Space comparison", () => {
       });
       const caught = planted.differences.map(lineOf).filter((line) => !was.has(line));
       for (const line of [
-        `rhea (owner) | invoices: what each one says | ${key("Packaging design")} | amount | today INR 11800000 | engine INR 11800100`,
+        `${ownerId} (owner) | invoices: what each one says | ${key("Packaging design")} | amount | today INR 11800000 | engine INR 11800100`,
         `zoya | clients: who can open them | ${key("Quiet Harbour")} | can open (clients) | today no | engine yes`,
         `zoya | clients: who can open them | ${key("Croma Stores")} | can open (clients) | today yes | engine no`,
       ])

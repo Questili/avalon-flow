@@ -4,6 +4,7 @@ import {
   type KinMoney,
   type KinOrgId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -129,32 +130,74 @@ const CYCLES: Record<string, string> = {
 /** Each list's fields a cell is made from; any other with a value is named in `leftOut`. */
 const READ: Record<string, ReadonlyArray<string>> = {
   work: [
-    ...["milestone", "size", "reason", "attendees", "where", "from", "alsoOn", "promisedTo"],
+    "milestone",
+    "size",
+    "reason",
+    "attendees",
+    "where",
+    "from",
+    "alsoOn",
+    "promisedTo",
     "mistaken",
   ],
   clients: [
-    ...["terms", "address", "gstin", "accountsForTax", "placeOfSupply", "source", "tags"],
+    "terms",
+    "address",
+    "gstin",
+    "accountsForTax",
+    "placeOfSupply",
+    "source",
+    "tags",
     "nickname",
   ],
   contacts: ["role", "email", "phone", "emails", "phones", "tags", "billing"],
   projects: [
-    ...["repos", "billing", "value", "billableHours", "hourlyRate", "hourlyCap", "agreedTotal"],
-    ...["startsOn", "renewsOn", "noticeDays", "members", "audience"],
+    "repos",
+    "billing",
+    "value",
+    "billableHours",
+    "hourlyRate",
+    "hourlyCap",
+    "agreedTotal",
+    "startsOn",
+    "renewsOn",
+    "noticeDays",
+    "members",
+    "audience",
   ],
   milestones: [],
   deals: ["stage", "value", "source", "lostReason", "concerns"],
   invoices: [
-    ...["number", "tax", "file", "billToName", "billToAddress", "billToTaxNumber", "billToPlace"],
+    "number",
+    "tax",
+    "file",
+    "billToName",
+    "billToAddress",
+    "billToTaxNumber",
+    "billToPlace",
     "billToEmail",
   ],
   quotes: [
-    ...["number", "tax", "file", "billToName", "billToAddress", "billToTaxNumber", "billToPlace"],
+    "number",
+    "tax",
+    "file",
+    "billToName",
+    "billToAddress",
+    "billToTaxNumber",
+    "billToPlace",
     "billToEmail",
   ],
   credit_notes: ["number", "invoice", "reason", "file"],
   receipts: ["number", "towards", "mode", "reference", "invoice", "payment", "file"],
   expenses: [
-    ...["vendor", "tax", "paidWith", "paidBy", "receipt", "fundedBy", "reimbursement", "repaidOn"],
+    "vendor",
+    "tax",
+    "paidWith",
+    "paidBy",
+    "receipt",
+    "fundedBy",
+    "reimbursement",
+    "repaidOn",
     "paidPersonallyBy",
   ],
   subscriptions: ["billingCycle", "vendor", "usedFor", "usedBy", "paidWith"],
@@ -181,15 +224,8 @@ const minorOf = (fields: FieldValues, key: string): KinMoney | null => {
 const decodeLines = Schema.decodeUnknownOption(Schema.Array(KinDocumentLine));
 
 /** A moment as the engine holds one: the company's own day and clock. */
-export const momentIn = (zone: string) => {
-  const clock = new Intl.DateTimeFormat("en-GB", {
-    timeZone: zone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
-  return (ms: number) => `${dayIn(ms, zone)}T${clock.format(ms)}`;
-};
+export const momentIn = (zone: string) => (ms: number) =>
+  DateTime.formatIsoZoned(DateTime.makeZonedUnsafe(ms, { timeZone: zone })).slice(0, 16);
 const repeats = (row: RecordRow, week: boolean): Raw | undefined => {
   const rule = repeatOf(row.repeatJson)?.rule;
   if (rule === undefined) return row.repeatJson === null ? null : undefined;
