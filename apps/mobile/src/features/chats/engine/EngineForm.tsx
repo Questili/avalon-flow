@@ -19,7 +19,8 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
-import { EngineFormField, type EngineChoices, type EngineFileUpload } from "./EngineFormFields";
+import type { EngineFileChoices, EngineFileUpload } from "./EngineFileField";
+import { EngineFormField, type EngineChoices } from "./EngineFormFields";
 import { EngineAnswerBody } from "./EngineSheets";
 import { engineCurrencyOf } from "./enginePage";
 import type { EngineBefore } from "./engineUndo";
@@ -43,7 +44,8 @@ export interface EngineFormProps {
   readonly currency: string | null;
   readonly context: KinLookContext;
   readonly choices: EngineChoices;
-  readonly uploadFile?: EngineFileUpload | undefined;
+  readonly files: EngineFileChoices;
+  readonly uploadFile: EngineFileUpload;
   readonly send: EngineSend;
   readonly onTyped: (typed: boolean) => void;
   readonly onBusy?: (busy: boolean) => void;
@@ -61,6 +63,8 @@ export function EngineForm(props: EngineFormProps) {
   const row = props.row ?? undefined;
   const [draft, setDraft] = useState<KinEngineDraft>(() => kinFormStart(doable, row));
   const [checked, setChecked] = useState(false);
+  /** Files on their way: a save now would leave them behind. */
+  const [uploading, setUploading] = useState(0);
   const acts = useEngineActs(props.send);
   const busy = acts.busy !== null;
   const reportBusy = useEffectEvent((next: boolean) => props.onBusy?.(next));
@@ -137,7 +141,7 @@ export function EngineForm(props: EngineFormProps) {
     );
   }, [show, overlap]);
   const save = () => {
-    if (busy) return;
+    if (busy || uploading > 0) return;
     setChecked(true);
     if (!sent.ok) {
       const { problems } = sent;
@@ -145,13 +149,13 @@ export function EngineForm(props: EngineFormProps) {
         field: [...first, ...rest].find((one) => problems[one.name] !== undefined)?.name ?? null,
       });
     }
-    const { command } = sent;
+    const { command, uploads } = sent;
     if (command === null) return props.onSaved();
     engineConfirmed(
       doable,
       { title: saves, message: gt`You can't undo this yourself.` },
       () =>
-        void acts.run(doable.label, [command], before).then((done) => {
+        void acts.run(doable.label, [command], before, { uploads }).then((done) => {
           if (done) props.onSaved();
           else setShow({ field: null });
         }),
@@ -177,7 +181,10 @@ export function EngineForm(props: EngineFormProps) {
         }
         context={context}
         choices={props.choices}
+        files={props.files}
         uploadFile={props.uploadFile}
+        alone={doable.asks.length === 1}
+        onUploading={(on) => setUploading((count) => count + (on ? 1 : -1))}
         onChange={(value) => {
           setDraft((held) => ({ ...held, [field.name]: value }));
           if (answer?._tag === "same") acts.clear();
@@ -202,7 +209,14 @@ export function EngineForm(props: EngineFormProps) {
           onCancel={props.onClose}
           {...(answer?._tag === "same"
             ? {}
-            : { confirm: { label: saves, onPress: save, loading: busy, disabled: busy } })}
+            : {
+                confirm: {
+                  label: saves,
+                  onPress: save,
+                  loading: busy,
+                  disabled: busy || uploading > 0,
+                },
+              })}
         />
       }
     >

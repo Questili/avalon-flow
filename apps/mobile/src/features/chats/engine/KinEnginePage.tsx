@@ -370,6 +370,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           <EngineRecord
             record={block}
             acts={{
+              target: draft === undefined ? (props.place?.target ?? null) : null,
               busy: acts.busy !== null,
               onSet:
                 edit === undefined

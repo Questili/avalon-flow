@@ -1,3 +1,4 @@
+import { KIN_ENGINE_FILES } from "@t3tools/client-runtime/kin/engine/files";
 import {
   kinParseAddresses,
   kinPrintBytes,
@@ -219,6 +220,11 @@ function PrintSheetBody(props: {
               <Notice
                 message={gt`Send card ready in chat with ${{ file: mailSent.fileName }} attached. Tap Send there when you're ready.`}
               />
+            )}
+            {state.ready.result.saved === undefined ? null : (
+              <Text textRole="footnote" className="px-2 text-foreground-muted">
+                {m(state.ready.result.saved ? KIN_ENGINE_FILES.saved : KIN_ENGINE_FILES.notSaved)}
+              </Text>
             )}
             {shareProblem === null ? null : <Notice tone="danger" message={shareProblem} />}
             <ListSection>
