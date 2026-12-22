@@ -637,3 +637,100 @@ it.effect("tells a listener what it missed and then each change, once", () =>
     );
   }).pipe(Effect.provide(onDisk)),
 );
+
+it.effect(
+  "catches duplicate spoken money amounts and enforces rules and unique on fields set by a move",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* newStore;
+      const body = `space: checks
+name: Checks
+kinds:
+  payments:
+    posted: true
+    title: ref
+    same: [ref, amount]
+    fields:
+      ref: {type: text, need: true}
+      amount: {type: money, need: true}
+  bills:
+    title: ref
+    unique: {fields: [amount], say: "Duplicate bill amount."}
+    fields:
+      ref: {type: text, need: true}
+      amount: {type: money, need: true}
+  rooms:
+    title: name
+    fields:
+      name: {type: text, need: true}
+      max_active: {type: number, start: "1"}
+    rules:
+      one_active: {say: "Too many active slots.", is: "count(slots where active = 'yes') <= max_active"}
+  slots:
+    title: label
+    unique: {fields: [room, active], where: "active = 'yes'", say: "Already an active slot in this room."}
+    fields:
+      label: {type: text, need: true}
+      room: {type: link, to: rooms, need: true}
+      active: {type: text, start: "'no'"}
+    stages: {idle: {}, live: {}}
+    moves:
+      activate: {from: [idle], to: live, sets: {active: "'yes'"}}
+`;
+      yield* published(store, "org", [{ space: "checks", version: 1, body }]);
+
+      // D23: spoken { minor, currency } triggers both `same` and `unique` on money fields.
+      const p1 = yield* act(store, "org", "m1", [
+        {
+          do: "add",
+          kind: "payments",
+          with: { ref: "B1", amount: { minor: 5000, currency: "INR" } },
+        },
+      ]);
+      assert.isTrue("ok" in p1);
+      const p2 = yield* act(store, "org", "m2", [
+        {
+          do: "add",
+          kind: "payments",
+          with: { ref: "B1", amount: { minor: 5000, currency: "INR" } },
+        },
+      ]);
+      assert.isTrue("ask" in p2, `expected same prompt, got ${JSON.stringify(p2)}`);
+
+      const u1 = yield* act(store, "org", "m3", [
+        {
+          do: "add",
+          kind: "bills",
+          with: { ref: "U1", amount: { minor: 9900, currency: "INR" } },
+        },
+      ]);
+      assert.isTrue("ok" in u1);
+      const u2 = yield* act(store, "org", "m4", [
+        {
+          do: "add",
+          kind: "bills",
+          with: { ref: "U2", amount: { minor: 9900, currency: "INR" } },
+        },
+      ]);
+      assert.strictEqual("no" in u2 && u2.rule, "unique");
+
+      // D24: move.sets enforces both unique (even on a field mutated by sets) and parent rules.
+      const [roomA, roomB, s1, s2, s3] = wrote(
+        yield* act(store, "org", "s1", [
+          { do: "add", kind: "rooms", as: "a", with: { name: "A", max_active: 5 } },
+          { do: "add", kind: "rooms", as: "b", with: { name: "B", max_active: 0 } },
+          { do: "add", kind: "slots", with: { label: "First", room: "$a" } },
+          { do: "add", kind: "slots", with: { label: "Second", room: "$a" } },
+          { do: "add", kind: "slots", with: { label: "Third", room: "$b" } },
+        ]),
+      );
+      assert.isDefined(roomA);
+      assert.isDefined(roomB);
+      const a1 = yield* act(store, "org", "s2", [{ do: "move", id: s1!.id, by: "activate" }]);
+      assert.isTrue("ok" in a1);
+      const a2 = yield* act(store, "org", "s3", [{ do: "move", id: s2!.id, by: "activate" }]);
+      assert.strictEqual("no" in a2 && a2.rule, "unique");
+      const a3 = yield* act(store, "org", "s4", [{ do: "move", id: s3!.id, by: "activate" }]);
+      assert.strictEqual("no" in a3 && a3.rule, "one_active");
+    }).pipe(Effect.provide(memory)),
+);
