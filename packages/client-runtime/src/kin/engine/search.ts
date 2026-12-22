@@ -103,7 +103,7 @@ export function createKinEngineSearch(options: {
         loading: false,
         failed: null,
       });
-    } else if (kinFailure(result, "").kind === "refused") {
+    } else if (!kinFailure(result, "").retry) {
       set({ hits: null, more: false, answered: "", loading: false, failed: { cause: result } });
     } else {
       set({ loading: false, failed: { cause: result } });
