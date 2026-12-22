@@ -184,6 +184,15 @@ export default Effect.gen(function* () {
   yield* sql`CREATE TRIGGER IF NOT EXISTS kin_engine_roles_left
     AFTER UPDATE OF removed_at ON kin_people
     WHEN OLD.removed_at IS NULL AND NEW.removed_at IS NOT NULL
-    BEGIN DELETE FROM kin_engine_roles
-      WHERE org_id = NEW.org_id AND person = NEW.person_id; END`;
+    BEGIN
+      INSERT INTO kin_engine_changes (org_id, at, by_id, via, op, definition, became)
+        SELECT r.org_id, CAST(unixepoch('subsec') * 1000 AS INTEGER), r.person, 'left', 'roles',
+          c.definition, json_object('did', 'roles', 'space', r.space, 'person', r.person,
+            'gave', json_array(), 'took', json_group_array(r.role), 'left', json('true'))
+        FROM kin_engine_roles r JOIN kin_engine_companies c ON c.org_id = r.org_id
+        WHERE r.org_id = NEW.org_id AND r.person = NEW.person_id
+        GROUP BY r.space;
+      DELETE FROM kin_engine_roles
+        WHERE org_id = NEW.org_id AND person = NEW.person_id;
+    END`;
 });

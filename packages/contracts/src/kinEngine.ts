@@ -336,6 +336,8 @@ export const KinEnginePublishCard = Schema.Struct({
   draftId: Schema.String,
   checkId: Schema.String,
   name: Words,
+  /** It puts this earlier version back, as a new one. What people added since stays. */
+  backTo: Schema.optional(NonNegativeInt),
   /** Access first, at most five lines. */
   lines: Schema.Array(Words).check(Schema.isMaxLength(5)),
   question: Schema.optional(Schema.Struct({ ask: Words, answers: Schema.Array(Words) })),
@@ -348,12 +350,76 @@ export const KinEngineDraftView = Schema.Struct({
   rev: NonNegativeInt,
   /** The live version this draft would replace; null for a new Space. */
   over: Schema.NullOr(NonNegativeInt),
+  /** It is this earlier version again. */
+  backTo: Schema.optional(NonNegativeInt),
   problems: Schema.Array(KinEngineProblemLine),
   card: Schema.NullOr(KinEnginePublishCard),
 });
 export type KinEngineDraftView = typeof KinEngineDraftView.Type;
 
+const Someone = Schema.Struct({ id: Schema.String, name: Words });
+/** When, in milliseconds. */
+const When = NonNegativeInt;
+/** One role of a Space. It is held here alone: the same name in another Space is another role. */
+export const KinEngineRole = Schema.Struct({
+  role: Name,
+  name: Words,
+  /** What it sees and may do, a sentence each, written by the host from the definition. */
+  says: Schema.Array(Words),
+  people: Schema.Array(Schema.Struct({ ...Someone.fields, by: Someone, at: When })),
+});
+export type KinEngineRole = typeof KinEngineRole.Type;
+/** Who can open a Space and what each may do there, for its owners. */
+export const KinEnginePeople = Schema.Struct({
+  space: Name,
+  name: Words,
+  /** Send it with `kin.engine.setRole`: the words above were written from this version. */
+  version: NonNegativeInt,
+  /** They see and do everything, and hold no role. */
+  owners: Schema.Array(Someone),
+  roles: Schema.Array(KinEngineRole),
+  /** Everyone else in the company, holding a role here or not. */
+  team: Schema.Array(Someone),
+});
+export type KinEnginePeople = typeof KinEnginePeople.Type;
+
+export const KinEngineVersion = Schema.Struct({
+  version: NonNegativeInt,
+  at: When,
+  /** Who tapped. */
+  by: Someone,
+  /** Their own words, when they gave any. */
+  why: Schema.optional(Words),
+  /** What changed, as the card they tapped said it. */
+  says: Schema.Array(Words),
+  live: Schema.Boolean,
+  backTo: Schema.optional(NonNegativeInt),
+});
+export type KinEngineVersion = typeof KinEngineVersion.Type;
+/** One thing someone did to a Space itself: a sentence, never edited. */
+export const KinEngineNote = Schema.Struct({
+  seq: NonNegativeInt,
+  at: When,
+  by: Someone,
+  say: Words,
+});
+export type KinEngineNote = typeof KinEngineNote.Type;
+/** A Space put away. Its records, versions and roles are kept for when it comes back. */
+export const KinEngineArchived = Schema.Struct({
+  space: Name,
+  name: Words,
+  version: NonNegativeInt,
+  at: When,
+  by: Someone,
+  /** Who gets a role back with it. */
+  people: Schema.Array(Schema.Struct({ ...Someone.fields, role: Words })),
+});
+export type KinEngineArchived = typeof KinEngineArchived.Type;
+
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
+const OneSpace = Schema.Struct({ orgId: KinOrgId, space: Name });
+/** There is a draft that was never published, and going back would write over it. */
+const overDraft = Schema.optional(Schema.Boolean);
 const Draft = Schema.Struct({ orgId: KinOrgId, draftId: Schema.String });
 export const KinEngineRpcs = [
   Rpc.make("kin.engine.spaces", {
@@ -409,6 +475,8 @@ export const KinEngineRpcs = [
       ...Draft.fields,
       checkId: Schema.String,
       answer: Schema.optional(Words),
+      /** Why, in the owner's own words. Kept with the version. */
+      why: Schema.optional(Words.check(Schema.isMaxLength(200))),
     }),
     success: KinEngineCard,
     error,
@@ -416,6 +484,58 @@ export const KinEngineRpcs = [
   Rpc.make("kin.engine.pause", {
     payload: Schema.Struct({ orgId: KinOrgId, space: Name, paused: Schema.Boolean }),
     success: KinEngineCard,
+    error,
+  }),
+  Rpc.make("kin.engine.people", { payload: OneSpace, success: KinEnginePeople, error }),
+  /** Gives one person one role, or takes it away. Their open pages follow at once. */
+  Rpc.make("kin.engine.setRole", {
+    payload: Schema.Struct({
+      ...OneSpace.fields,
+      version: NonNegativeInt,
+      role: Name,
+      person: Schema.String,
+      has: Schema.Boolean,
+    }),
+    success: KinEnginePeople,
+    error,
+  }),
+  Rpc.make("kin.engine.versions", {
+    payload: OneSpace,
+    success: Schema.Struct({ name: Words, versions: Schema.Array(KinEngineVersion) }),
+    error,
+  }),
+  /**
+   * Drafts an earlier version again. It then takes its own check, card and tap, as any draft does.
+   * `problems` says at once which records it couldn't hold, and why.
+   */
+  Rpc.make("kin.engine.goBack", {
+    payload: Schema.Struct({ ...OneSpace.fields, version: NonNegativeInt, overDraft }),
+    success: KinEngineDraftView,
+    error,
+  }),
+  Rpc.make("kin.engine.notes", {
+    payload: Schema.Struct({ ...OneSpace.fields, before: Schema.optional(NonNegativeInt) }),
+    success: Schema.Struct({
+      notes: Schema.Array(KinEngineNote),
+      /** Send as `before` for older ones. */
+      next: Schema.optional(NonNegativeInt),
+    }),
+    error,
+  }),
+  Rpc.make("kin.engine.archived", {
+    payload: Schema.Struct({ orgId: KinOrgId }),
+    success: Schema.Struct({ spaces: Schema.Array(KinEngineArchived) }),
+    error,
+  }),
+  /** Takes a Space out of everyone's way. Refused, naming them, while other Spaces stand on it. */
+  Rpc.make("kin.engine.archive", { payload: OneSpace, success: KinEngineArchived, error }),
+  /** Live again at once if nothing beside it changed; otherwise a draft to check first. */
+  Rpc.make("kin.engine.bringBack", {
+    payload: Schema.Struct({ ...OneSpace.fields, overDraft }),
+    success: Schema.Union([
+      Schema.TaggedStruct("live", { space: KinEngineCard }),
+      Schema.TaggedStruct("draft", { draft: KinEngineDraftView }),
+    ]),
     error,
   }),
 ] as const;
@@ -432,4 +552,12 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.check": AuthKinChatScope,
   "kin.engine.publish": AuthKinChatScope,
   "kin.engine.pause": AuthKinChatScope,
+  "kin.engine.people": AuthKinChatScope,
+  "kin.engine.setRole": AuthKinChatScope,
+  "kin.engine.versions": AuthKinChatScope,
+  "kin.engine.goBack": AuthKinChatScope,
+  "kin.engine.notes": AuthKinChatScope,
+  "kin.engine.archived": AuthKinChatScope,
+  "kin.engine.archive": AuthKinChatScope,
+  "kin.engine.bringBack": AuthKinChatScope,
 } as const;

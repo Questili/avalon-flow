@@ -11,18 +11,22 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import type { SqlError } from "effect/sql/SqlError";
 
+import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
+import { heldIn } from "../roles.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawPage, drawSpaces } from "../service/pageBuilder.ts";
 import type { CheckAsk, Company, Source, SpaceStore, Who } from "../types.ts";
 import { patchBody, problem, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
-import { cardLines, questionOf, type NeedsLook, type Side } from "./card.ts";
+import { cardLines, questionOf, type NeedsLook, type Say, type Side } from "./card.ts";
 import type { DraftCheck, DraftStore, SpaceDraft } from "./drafts.ts";
 import { playInto } from "./played.ts";
 import { secondKinds } from "./reuse.ts";
-import { defsOf, neededDrafts, readWhole } from "./whole.ts";
-import { capital, listed } from "./words.ts";
+import { defsOf, neededDrafts, readWhole, withoutSpace } from "./whole.ts";
+import { makeSpaceGovern, type CompanyPerson } from "./govern.ts";
+import { capital, listed, roleWord } from "./words.ts";
 
 /** The person a draft is made for or a tap comes from; an agent passes on whoever asked it. */
 export type Asker = {
@@ -36,6 +40,8 @@ export type Asker = {
 export type BuildDeps = {
   readonly store: SpaceStore;
   readonly drafts: DraftStore;
+  /** Everyone who is or was in the company. */
+  readonly people: (orgId: string) => Effect.Effect<ReadonlyArray<CompanyPerson>, SqlError>;
   /** Runs in its own process. The last item is always the report. */
   readonly check: (ask: CheckAsk) => Stream.Stream<KinEngineCheckProgress>;
   /** Changes whenever the engine or the checker does. */
@@ -118,9 +124,25 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   const stateOf = Effect.fn("SpaceBuild.state")(function* (draft: SpaceDraft) {
     const company = yield* store.company(draft.orgId);
     const beside = neededDrafts(company.sources, draft, yield* drafts.all(draft.orgId));
-    const whole = readWhole(company.sources, draft, beside);
+    const kept = yield* store.kept(draft.orgId);
+    const last = new Map(kept.map((one) => [one.space, one.version]));
+    const whole = readWhole(company.sources, draft, beside, last);
     const live = defsOf(company.sources);
     const defs = defsOf(whole.sources);
+    // A kind takes its records with it, so a new Space can't pick up an archived one's by its name.
+    const taken = [...defsOf(kept.filter((one) => !one.live && !defs.has(one.space))).values()];
+    const archived = [draft, ...beside].flatMap((one) =>
+      Object.keys(defs.get(one.space)?.kinds ?? {}).flatMap((kind) =>
+        taken
+          .filter((def) => def.kinds[kind] !== undefined)
+          .map((def) =>
+            problem(
+              `kinds.${kind}`,
+              `${def.name} is archived and still keeps its own ${kind}. An owner can bring it back, or use another name here.`,
+            ),
+          ),
+      ),
+    );
     const second = [draft, ...beside].flatMap((one) => {
       const def = defs.get(one.space);
       return def === undefined
@@ -139,7 +161,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       sources: whole.sources,
       ...(whole.def === undefined ? {} : { def: whole.def }),
       ...(whole.c === undefined ? {} : { c: whole.c }),
-      problems: [...second, ...whole.problems],
+      problems: [...archived, ...second, ...whole.problems],
     } satisfies DraftState;
   });
 
@@ -166,12 +188,14 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   const view = (state: DraftState): KinEngineDraftView => {
     const asked = askedNow(state);
     const { draft, company } = state;
+    const { back } = draft;
     return {
       draftId: draft.space,
       space: draft.space,
       body: draft.body,
       rev: draft.rev,
       over: company.sources.find((one) => one.space === draft.space)?.version ?? null,
+      ...(back === undefined ? {} : { backTo: back }),
       problems: state.problems,
       card: asked?.cards.find((card) => !asked.tapped.includes(card.checkId)) ?? null,
     };
@@ -185,6 +209,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       readonly rev?: number;
       /** Only ever a person's own choice, never an agent's. */
       readonly keepBoth?: ReadonlyArray<string>;
+      /** Set only by going back, which sends that version's own body. */
+      readonly back?: number;
     },
   ) {
     yield* owners(asker);
@@ -201,6 +227,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       by: asker.personId,
       at: yield* Clock.currentTimeMillis,
       keepBoth: [...new Set([...(was?.keepBoth ?? []), ...(input.keepBoth ?? [])])],
+      ...(input.back === undefined ? {} : { back: input.back }),
     };
     if (!(yield* drafts.save(draft, was?.rev ?? 0)))
       return yield* invalid("Someone changed this draft just now. Read it again first.");
@@ -303,10 +330,25 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               checkId: had.checkId,
               report: had.report,
             });
+          const returning = state.draft.back !== undefined;
+          if (returning) {
+            const misfits = yield* store.misfits(asker.orgId, state.sources);
+            if (misfits.length)
+              return Stream.make(
+                failed(
+                  state,
+                  misfits.map((one) => problem(one.place, one.say)),
+                ),
+              );
+          }
           return deps
             .check({
               sources: state.sources,
-              before: state.company.sources,
+              // An earlier version may have fewer steps than the live one. Today's records were just
+              // held against it, so it is checked as new, not refused for what they could have been.
+              before: returning
+                ? withoutSpace(state.company.sources, state.draft.space)
+                : state.company.sources,
               depth: "full",
             })
             .pipe(
@@ -357,21 +399,51 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     return out;
   });
 
+  /** Who this lets in by name: nobody for a new Space, or whoever still holds a role that returns. */
+  const peopleOf = Effect.fn("SpaceBuild.peopleOf")(function* (state: DraftState, def: Def) {
+    const { orgId, space } = state.draft;
+    const held = (yield* store.held(orgId)).filter(
+      (one) =>
+        one.space === space &&
+        def.roles?.[one.role] !== undefined &&
+        state.company.c.roles[heldIn(space, one.role)] === undefined,
+    );
+    const everyone = yield* deps.people(orgId);
+    const back = held.flatMap((one) => {
+      const them = everyone.find((person) => person.id === one.person);
+      return them?.here && !them.owner ? [{ name: them.name, role: one.role }] : [];
+    });
+    if (back.length)
+      return [...Map.groupBy(back, (one) => one.role)].map(([role, who]): Say => ({
+        long: `${listed(who.map((one) => one.name))} will have ${roleWord(role)} again.`,
+        short: `${who.length} ${who.length === 1 ? "person gets" : "people get"} ${roleWord(role)} back.`,
+      }));
+    const isNew = !state.company.sources.some((one) => one.space === space);
+    const line = "Only owners can open it yet.";
+    return isNew && Object.keys(def.roles ?? {}).length ? [{ long: line, short: line }] : [];
+  });
+
   const cardsOf = (
     state: DraftState,
     sides: { def: Def; c: C },
     checkId: string,
     look: ReadonlyArray<NeedsLook>,
+    people: ReadonlyArray<Say>,
     home: string,
   ) => {
+    const { back } = state.draft;
     const isNew = !state.company.sources.some((one) => one.space === state.draft.space);
-    const before: Side = { c: state.company.c, def: state.company.c.def };
+    // Compiled as the new side is, whose roles go by the names their author gave them.
+    const { c: live } = compileSources(state.company.sources);
+    const before: Side = { c: live, def: live.def };
     const groups = cardLines({
       before: isNew && !state.company.sources.length ? undefined : before,
       after: { c: sides.c, def: sides.c.def },
       look,
+      people,
     });
-    const question = questionOf(sides.def, sides.c, home);
+    // An owner agreed to an earlier version's examples when it first went live.
+    const question = back === undefined ? questionOf(sides.def, sides.c, home) : undefined;
     return {
       right: question?.right,
       cards: groups.map((lines, at): KinEnginePublishCard => ({
@@ -381,6 +453,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           sides.def.name,
           ...state.beside.map(({ space }) => defsOf(state.sources).get(space)?.name ?? space),
         ]),
+        ...(back === undefined ? {} : { backTo: back }),
         lines: [...lines],
         ...(question !== undefined && at === groups.length - 1
           ? { question: { ask: question.ask, answers: question.answers } }
@@ -408,7 +481,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const look = yield* needsLook(state, state.c, who);
     const sides = { def: state.def, c: state.c };
     const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
-    const { cards, right } = cardsOf(state, sides, had.checkId, look, home);
+    const people = yield* peopleOf(state, state.def);
+    const { cards, right } = cardsOf(state, sides, had.checkId, look, people, home);
     const draft: SpaceDraft = {
       ...state.draft,
       asked: {
@@ -433,6 +507,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       readonly draftId: string;
       readonly checkId: string;
       readonly answer?: string | undefined;
+      readonly why?: string | undefined;
     },
   ) {
     const state = yield* loaded(asker, input.draftId);
@@ -475,6 +550,17 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       over: company.definition,
       checkId: asked.checkId,
       by: asker.personId,
+      ...(input.why === undefined ? {} : { why: input.why }),
+      notes: [
+        {
+          did: "published",
+          space: draft.space,
+          version: state.sources.find((one) => one.space === draft.space)!.version,
+          said: asked.cards.flatMap((one) => one.lines),
+          ...(draft.back === undefined ? {} : { backTo: draft.back }),
+        },
+      ],
+      holds: draft.back !== undefined,
     });
     if (!done.ok) return yield* invalid(done.say);
     const published = yield* spaceCard(store, asker, draft.space);
@@ -517,8 +603,31 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     return page ?? (yield* invalid("The draft has no such page."));
   });
 
+  const govern = makeSpaceGovern({
+    store,
+    drafts,
+    engine: deps.engine,
+    people: deps.people,
+    owners,
+    card: spaceCard.bind(undefined, store),
+    saveBack: save,
+    view,
+  });
+
   return {
     store,
+    /** `kin.engine.people`, and the rest an owner needs once a Space is live. */
+    people: (...args: Parameters<typeof govern.people>) => kept(govern.people(...args)),
+    setRole: (...args: Parameters<typeof govern.setRole>) => kept(govern.setRole(...args)),
+    versions: (...args: Parameters<typeof govern.versions>) => kept(govern.versions(...args)),
+    goBack: (...args: Parameters<typeof govern.goBack>) => kept(govern.goBack(...args)),
+    archived: (...args: Parameters<typeof govern.archived>) => kept(govern.archived(...args)),
+    archive: (...args: Parameters<typeof govern.archive>) => kept(govern.archive(...args)),
+    bringBack: (...args: Parameters<typeof govern.bringBack>) => kept(govern.bringBack(...args)),
+    notes: (...args: Parameters<typeof govern.notes>) => kept(govern.notes(...args)),
+    /** What a card an agent asks for says, and the owner's tap on it. */
+    propose: (...args: Parameters<typeof govern.propose>) => kept(govern.propose(...args)),
+    manage: (...args: Parameters<typeof govern.manage>) => kept(govern.manage(...args)),
     /** Every draft being worked on, for the map. */
     drafts: (asker: Asker) =>
       kept(asker.owner ? drafts.all(asker.orgId) : Effect.succeed<ReadonlyArray<SpaceDraft>>([])),

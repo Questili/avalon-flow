@@ -17,7 +17,7 @@ const disabled = new KinChatError({
 });
 const ownersOnly = new KinChatError({
   reason: "not_allowed",
-  message: "Only an owner can build a Space.",
+  message: "Only an owner can build or run a Space.",
 });
 
 /** Thin transport: resolve the session's people, then one call. */
@@ -82,6 +82,38 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     "kin.engine.publish": Effect.fn("SpaceEngine.rpc.publish")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
       return yield* build.publish(asker, input);
+    }),
+    "kin.engine.people": Effect.fn("SpaceEngine.rpc.people")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.people(asker, input);
+    }),
+    "kin.engine.setRole": Effect.fn("SpaceEngine.rpc.setRole")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.setRole(asker, input);
+    }),
+    "kin.engine.versions": Effect.fn("SpaceEngine.rpc.versions")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.versions(asker, input);
+    }),
+    "kin.engine.goBack": Effect.fn("SpaceEngine.rpc.goBack")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.goBack(asker, input);
+    }),
+    "kin.engine.notes": Effect.fn("SpaceEngine.rpc.notes")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.notes(asker, input);
+    }),
+    "kin.engine.archived": Effect.fn("SpaceEngine.rpc.archived")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.archived(asker);
+    }),
+    "kin.engine.archive": Effect.fn("SpaceEngine.rpc.archive")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.archive(asker, input);
+    }),
+    "kin.engine.bringBack": Effect.fn("SpaceEngine.rpc.bringBack")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.bringBack(asker, input);
     }),
   });
 });

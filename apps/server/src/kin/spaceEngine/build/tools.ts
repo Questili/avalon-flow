@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { McpSchema, Tool } from "effect/ai";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -22,6 +23,7 @@ import { KinServer } from "../../KinServer.ts";
 import { chatAsker } from "../../lead/Audience.ts";
 import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
+import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { shortHash } from "../../shortHash.ts";
 import { chiefRequest } from "../../spaces/chief.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
@@ -31,11 +33,12 @@ import { rightsOf, type Rights } from "../service/rights.ts";
 import type { Cmd, Company, FigureAsk, ListAsk } from "../types.ts";
 import { treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
-import { postCards } from "./chatCard.ts";
+import { postCards, postManageCard } from "./chatCard.ts";
+import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
 import { commandsOf, figureText, shownRows } from "./records.ts";
 import { defsOf } from "./whole.ts";
-import { capital, manyOf } from "./words.ts";
+import { capital, listed as listedNames, manyOf } from "./words.ts";
 
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
@@ -82,6 +85,11 @@ export const SpaceMapResult = Schema.Struct({
   definition: Schema.optional(Schema.String),
   /** Set when `definition` is a draft: send it with the next space_draft. */
   rev: Schema.optional(Schema.Number),
+  /** "sales: Dev and Zoya" */
+  roles: Schema.optional(Schema.Array(Schema.String)),
+  /** "2 (live), 22 Dec 2026: New totals: hours spent." */
+  versions: Schema.optional(Schema.Array(Schema.String)),
+  archived: Schema.optional(Schema.Array(Schema.String)),
   next: Schema.optional(Schema.String),
 });
 
@@ -101,6 +109,10 @@ export const SpaceDraftInput = Schema.Struct({
   }),
   rev: Schema.optional(NonNegativeInt).annotate({
     description: "The rev you last read; refused if someone changed the draft since.",
+  }),
+  version: Schema.optional(NonNegativeInt).annotate({
+    description:
+      "Alone: draft this earlier version again, from space_map. Records stay as they are.",
   }),
 });
 export const SpaceDraftResult = Schema.Struct({
@@ -125,6 +137,23 @@ export const SpacePublishAskResult = Schema.Struct({
   asked: Schema.Literal(true),
   /** What the card says, written by the app. */
   cards: Schema.Array(Schema.Array(Schema.String)),
+  next: Schema.String,
+});
+
+export const SpaceManageAskInput = Schema.Struct({
+  space: SpaceId,
+  change: Schema.Literals(["give_role", "take_role", "pause", "resume", "archive", "bring_back"]),
+  role: Schema.optional(Schema.String).annotate({
+    description: "With give_role or take_role: a role from space_map, such as sales.",
+  }),
+  person: Schema.optional(Schema.String).annotate({
+    description: "With give_role or take_role: whose, by name.",
+  }),
+});
+export const SpaceManageAskResult = Schema.Struct({
+  asked: Schema.Literal(true),
+  /** What the card says, written by the app. */
+  card: Schema.String,
   next: Schema.String,
 });
 
@@ -355,13 +384,17 @@ const runMap = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceMapIn
     return map;
   }
   const drafts = yield* build.drafts(asker);
+  const away = (yield* build.archived(asker)).spaces;
+  const archived = away.length ? { archived: away.map((one) => one.space) } : {};
   const listed = drafts
     .filter((one) => !company.sources.some((live) => live.body === one.body))
+    .filter((one) => !away.some((put) => put.space === one.space))
     .map(({ space, rev }) => ({ space, rev }));
   if (input.space === undefined)
     return {
       ...map,
       ...(listed.length ? { drafts: listed } : {}),
+      ...archived,
       next: map.spaces.length
         ? "Link to these kinds rather than making a second one. Read space_guide before you draft."
         : "Nothing is built yet. Read space_guide, then space_draft.",
@@ -373,7 +406,27 @@ const runMap = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceMapIn
     return yield* invalid(
       `There is no Space or draft "${input.space}". There are ${[...new Set([...company.sources, ...drafts].map((one) => one.space))].join(", ") || "none yet"}.`,
     );
-  return { ...map, definition, ...(draft === undefined ? {} : { rev: draft.rev }) };
+  const held = live === undefined ? undefined : yield* build.people(asker, input.space);
+  const roles = held?.roles.map(
+    (one) => `${one.role}: ${listedNames(one.people.map((person) => person.name)) || "nobody"}`,
+  );
+  const past =
+    live === undefined && !away.some((one) => one.space === input.space)
+      ? []
+      : (yield* build.versions(asker, input.space)).versions;
+  const versions = past
+    .slice(0, 10)
+    .map(
+      (one) =>
+        `${one.version}${one.live ? " (live)" : ""}, ${DateTime.formatIsoDateUtc(DateTime.makeUnsafe(one.at))}: ${one.says.join(" ") || "first kept"}`,
+    );
+  return {
+    ...map,
+    definition,
+    ...(draft === undefined ? {} : { rev: draft.rev }),
+    ...(roles?.length ? { roles } : {}),
+    ...(versions.length ? { versions } : {}),
+  };
 });
 
 const runGuide = Effect.fnUntraced(function* (lead: Lead, input: typeof Tool.EmptyParams.Type) {
@@ -385,6 +438,12 @@ const runDraft = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDra
   const { build, asker } = yield* builderOf(lead, "space_draft", input);
   const { space, body, set, clear, rev } = input;
   const patching = set !== undefined || clear !== undefined;
+  if (input.version !== undefined) {
+    if (patching || body !== undefined)
+      return yield* invalid("Send version alone. Change it with set and clear afterwards.");
+    const back = yield* build.goBack(asker, { space, version: input.version });
+    return drafted(space, back.rev, back.problems);
+  }
   if ((body === undefined) === !patching)
     return yield* invalid("Send either body, or set and clear. Never both.");
   if (body !== undefined) {
@@ -451,6 +510,31 @@ const runPublishAsk = Effect.fnUntraced(function* (
         ? "It asks them one question; don't tell them the answer. "
         : ""
     }Don't repeat the card.`,
+  };
+});
+
+const runManageAsk = Effect.fnUntraced(function* (
+  lead: Lead,
+  input: typeof SpaceManageAskInput.Type,
+) {
+  const { build, orgId, asker } = yield* builderOf(lead, "space_manage_ask", input);
+  const { space, role, person } = input;
+  const changeOf = Effect.fnUntraced(function* () {
+    if (input.change !== "give_role" && input.change !== "take_role")
+      return { do: input.change } satisfies ManageChange;
+    if (role === undefined || person === undefined)
+      return yield* invalid("Say which role, and whose.");
+    const found = yield* personNamed(orgId, person);
+    if (found._tag !== "found") return yield* invalid(personMiss(person, found));
+    return { do: input.change, role, person: found.item.id } satisfies ManageChange;
+  });
+  const change: ManageChange = yield* changeOf();
+  const shown = yield* build.propose(asker, space, change);
+  yield* postManageCard(lead, orgId, space, change, shown);
+  return {
+    asked: true as const,
+    card: `${shown.question}\n${shown.detail}`,
+    next: "The card is in this chat, for an owner to tap. Nothing changes until then. Don't repeat the card.",
   };
 });
 
@@ -638,6 +722,13 @@ export const spacePublishAskTool = Tool.make("space_publish_ask", {
   parameters: SpacePublishAskInput,
   success: SpacePublishAskResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
+export const spaceManageAskTool = Tool.make("space_manage_ask", {
+  ...shared,
+  description:
+    "Ask an owner to give or take someone's role in a live Space, pause or resume it, archive it or bring it back. The app writes the card. You can't do any of these; only their tap does.",
+  parameters: SpaceManageAskInput,
+  success: SpaceManageAskResult,
+}).annotate(McpSchema.EnabledWhen, enabled);
 export const spaceFindTool = Tool.make("space_find", {
   ...shared,
   description:
@@ -668,6 +759,7 @@ const guide = leadTool("SpaceEngineTools.guide", runGuide);
 const draft = leadTool("SpaceEngineTools.draft", runDraft);
 const check = leadTool("SpaceEngineTools.check", runCheck);
 const publishAsk = leadTool("SpaceEngineTools.publishAsk", runPublishAsk);
+const manageAsk = leadTool("SpaceEngineTools.manageAsk", runManageAsk);
 const find = leadTool("SpaceEngineTools.find", runFind);
 const act = leadTool("SpaceEngineTools.do", runDo);
 
@@ -695,6 +787,11 @@ export const spaceEngineHandlers = {
   space_publish_ask: McpToolAccess.actsAsCaller(
     Effect.fn("SpaceEngineToolkit.publishAsk")(function* (input: typeof SpacePublishAskInput.Type) {
       return yield* publishAsk(yield* McpInvocationContext, input);
+    }, kept),
+  ),
+  space_manage_ask: McpToolAccess.actsAsCaller(
+    Effect.fn("SpaceEngineToolkit.manageAsk")(function* (input: typeof SpaceManageAskInput.Type) {
+      return yield* manageAsk(yield* McpInvocationContext, input);
     }, kept),
   ),
   space_find: McpToolAccess.reads(

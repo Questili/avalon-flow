@@ -156,6 +156,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   space_draft: "Build or change a Space to keep track of something",
   space_find: "Find records or read a figure in a built Space",
   space_guide: "How to write a Space, with a whole example",
+  space_manage_ask: "Ask an owner to change a Space's roles, pause or archive it",
   space_map: "What the company keeps: Spaces, kinds, links, figures",
   space_publish_ask: "Ask an owner to publish a checked draft",
   space_catalogue: "List a Space's possible columns, sort, board, fields",

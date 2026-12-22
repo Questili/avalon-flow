@@ -22,13 +22,28 @@ export const defsOf = (sources: ReadonlyArray<Source>): ReadonlyMap<string, Def>
     }),
   );
 
-export const withDraft = (live: ReadonlyArray<Source>, draft: Written): ReadonlyArray<Source> => {
-  const was = live.find((source) => source.space === draft.space);
-  return [
-    ...live.filter((source) => source.space !== draft.space),
-    { space: draft.space, version: (was?.version ?? 0) + 1, body: draft.body },
-  ];
+/** `last` holds the newest version ever published of each Space, so an archived one counts on. */
+export const withDraft = (
+  live: ReadonlyArray<Source>,
+  draft: Written,
+  last: ReadonlyMap<string, number> = new Map(),
+): ReadonlyArray<Source> => {
+  const { space, body } = draft;
+  const was = last.get(space) ?? live.find((source) => source.space === space)?.version ?? 0;
+  return [...live.filter((source) => source.space !== space), { space, version: was + 1, body }];
 };
+
+/** What stays when a Space and everything that stands on it are taken out. */
+export function withoutSpace(sources: ReadonlyArray<Source>, space: string): ReadonlyArray<Source> {
+  const defs = defsOf(sources);
+  const out = new Set([space]);
+  for (const gone of out) {
+    const kinds = Object.keys(defs.get(gone)?.kinds ?? {});
+    for (const [other, def] of defs)
+      if (kinds.some((kind) => def.uses !== undefined && kind in def.uses)) out.add(other);
+  }
+  return sources.filter((source) => !out.has(source.space));
+}
 
 /**
  * The other new drafts this one can't work without, and theirs in turn: those with a kind it names
@@ -72,8 +87,9 @@ export function readWhole(
   live: ReadonlyArray<Source>,
   draft: Written,
   beside: ReadonlyArray<Written> = [],
+  last?: ReadonlyMap<string, number>,
 ): Whole {
-  const sources = withDraft(beside.reduce(withDraft, live), draft);
+  const sources = [...beside, draft].reduce((all, one) => withDraft(all, one, last), live);
   const own = readBody(draft.space, draft.body);
   if (own.def === undefined) return { sources, problems: own.problems };
   const { def } = own;

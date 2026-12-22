@@ -2,13 +2,17 @@ import {
   KinChatError,
   type KinEngineActInput,
   type KinEngineActResult,
+  type KinEngineArchived,
   type KinEngineCard,
   type KinEngineCheckProgress,
   type KinEngineDraftView,
   type KinEngineListBlock,
   type KinEngineListInput,
+  type KinEngineNote,
   type KinEnginePageInput,
   type KinEnginePageView,
+  type KinEnginePeople,
+  type KinEngineVersion,
   type KinOrgId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -44,6 +48,8 @@ type Answer<A> = Effect.Effect<A, KinChatError>;
 export type SpaceAsker = Drawing & { readonly orgId: KinOrgId; readonly person: PersonIdentity };
 
 type Draft = { readonly orgId: KinOrgId; readonly draftId: string };
+type OneSpace = { readonly orgId: KinOrgId; readonly space: string };
+type OverDraft = { readonly overDraft?: boolean | undefined };
 
 /**
  * Drafts, checks and publishing, which `spaceEngine/build` provides as a layer. Each gets a person
@@ -67,8 +73,45 @@ export class SpaceBuilding extends Context.Service<
     ) => Stream.Stream<KinEngineCheckProgress, KinChatError>;
     readonly publish: (
       asker: SpaceAsker,
-      input: Draft & { readonly checkId: string; readonly answer?: string | undefined },
+      input: Draft & {
+        readonly checkId: string;
+        readonly answer?: string | undefined;
+        readonly why?: string | undefined;
+      },
     ) => Answer<KinEngineCard>;
+    readonly people: (asker: SpaceAsker, input: OneSpace) => Answer<KinEnginePeople>;
+    readonly setRole: (
+      asker: SpaceAsker,
+      input: OneSpace & {
+        readonly version: number;
+        readonly role: string;
+        readonly person: string;
+        readonly has: boolean;
+      },
+    ) => Answer<KinEnginePeople>;
+    readonly versions: (
+      asker: SpaceAsker,
+      input: OneSpace,
+    ) => Answer<{ readonly name: string; readonly versions: ReadonlyArray<KinEngineVersion> }>;
+    readonly goBack: (
+      asker: SpaceAsker,
+      input: OneSpace & OverDraft & { readonly version: number },
+    ) => Answer<KinEngineDraftView>;
+    readonly notes: (
+      asker: SpaceAsker,
+      input: OneSpace & { readonly before?: number | undefined },
+    ) => Answer<{ readonly notes: ReadonlyArray<KinEngineNote>; readonly next?: number }>;
+    readonly archived: (
+      asker: SpaceAsker,
+    ) => Answer<{ readonly spaces: ReadonlyArray<KinEngineArchived> }>;
+    readonly archive: (asker: SpaceAsker, input: OneSpace) => Answer<KinEngineArchived>;
+    readonly bringBack: (
+      asker: SpaceAsker,
+      input: OneSpace & OverDraft,
+    ) => Answer<
+      | { readonly _tag: "live"; readonly space: KinEngineCard }
+      | { readonly _tag: "draft"; readonly draft: KinEngineDraftView }
+    >;
   }
 >()("t3/kin/spaceEngine/service/SpaceEngine/SpaceBuilding") {}
 

@@ -238,6 +238,7 @@ const SHARED_TOOL_ASKERS: ReadonlySet<string> = new Set([
   "space_draft",
   "space_check",
   "space_publish_ask",
+  "space_manage_ask",
   "space_find",
   "space_do",
 ]);
@@ -408,6 +409,7 @@ export const SHARED_TOOLS = {
   space_draft: spaceAsker,
   space_check: spaceAsker,
   space_publish_ask: spaceAsker,
+  space_manage_ask: spaceAsker,
   space_find: spaceAsker,
   space_do: spaceAsker,
   bill_cut: ownersKeep,

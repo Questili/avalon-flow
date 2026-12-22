@@ -2,6 +2,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
@@ -10,16 +11,21 @@ import { parse } from "yaml";
 import { sha256Hex } from "../../shortHash.ts";
 import { decide, empty, find, kindOfId, topKind, type Rec, type State } from "../engine.ts";
 import { compile, type C, type Def } from "../lang.ts";
+import { heldIn, withHeldRoles } from "../roles.ts";
 import { fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
 import type {
   Change,
   Company,
+  HeldRole,
+  KeptSpace,
   ListAnswer,
   ListAsk,
   Outcome,
   Raw,
   Source,
+  SpaceNote,
   SpaceStore,
+  SpaceVersion,
   Who,
   Written,
 } from "../types.ts";
@@ -34,12 +40,15 @@ import {
   tooLarge,
   type Catalog,
 } from "./catalog.ts";
+import { brokenRules, lostPlaces } from "./fits.ts";
 import { Loader } from "./load.ts";
 
 const PAGE = 50;
 const MOST = 200;
 /** Settled changes are told once; a screen that was away longer simply reads again. */
 const MISSED = 500;
+const NOTES = 50;
+const ANYONE: Who = { id: "", owner: true, roles: [] };
 
 type Live = Company & { readonly catalog: Catalog; readonly names: Names };
 type Moved = {
@@ -47,6 +56,11 @@ type Moved = {
   readonly kinds: ReadonlyArray<string>;
   readonly definition: boolean;
 };
+
+/** Undoes a publish that was only tried, or that some records don't fit. */
+class Undone extends Schema.TaggedError<Undone>()("SpaceStore.Undone", {
+  misfits: Schema.Array(Schema.Struct({ place: Schema.String, say: Schema.String })),
+}) {}
 
 const compiled = (sources: ReadonlyArray<Source>) =>
   compile(sources.map((source) => parse(source.body) as Def));
@@ -62,6 +76,7 @@ const canonical = (value: unknown): unknown => {
 };
 const fingerprint = (value: unknown) => sha256Hex(JSON.stringify(canonical(value)));
 const asJson = (value: ReadonlyArray<unknown>) => JSON.stringify(value);
+const asNote = (note: SpaceNote) => JSON.stringify(note);
 const writtenIn = (text: string) => JSON.parse(text) as ReadonlyArray<Written>;
 
 const toCursor = (after: After, asked: string) =>
@@ -117,7 +132,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const sources = spaces.map(({ space, version, body }) => ({ space, version, body }));
     const catalog = yield* provide(readCatalog(org));
     const live: Live = {
-      c: compiled(sources).c,
+      c: withHeldRoles(compiled(sources).c),
       sources,
       definition,
       paused: new Set(spaces.filter((one) => one.paused === 1).map((one) => one.space)),
@@ -296,12 +311,17 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     op: "publish" | "pause" | "roles",
     by: string,
     definition: number,
+    notes: ReadonlyArray<SpaceNote>,
   ) {
     const at = yield* Clock.currentTimeMillis;
-    const [row] = yield* sql<{ seq: number }>`INSERT INTO kin_engine_changes
-        (org_id, at, by_id, via, op, definition)
-      VALUES (${org}, ${at}, ${by}, 'app', ${op}, ${definition}) RETURNING seq`;
-    yield* announce(org, { seq: row!.seq, kinds: [], definition: true });
+    let seq = 0;
+    for (const note of notes) {
+      const [row] = yield* sql<{ seq: number }>`INSERT INTO kin_engine_changes
+          (org_id, at, by_id, via, op, definition, became)
+        VALUES (${org}, ${at}, ${by}, 'app', ${op}, ${definition}, ${asNote(note)}) RETURNING seq`;
+      seq = row!.seq;
+    }
+    yield* announce(org, { seq, kinds: [], definition: true });
   });
 
   const save = Effect.fn("SpaceStore.save")(function* (
@@ -503,43 +523,98 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     return row!.definition;
   });
 
+  const everything = Effect.fn("SpaceStore.everything")(function* (
+    org: string,
+    c: C,
+    catalog: Catalog,
+  ) {
+    const loader = new Loader(sql, org, c, catalog, ANYONE);
+    yield* Effect.gen(() => loader.everything());
+    const moment = yield* options.moment(org);
+    const state: State = {
+      ...empty(c, moment.slice(0, 10)),
+      now: moment,
+      ...(options.home ? { home: yield* options.home(org) } : {}),
+    };
+    for (const { rec } of loader.recs.values()) state.by[rec.kind]?.push(rec);
+    return state;
+  });
+  /** Fits the tables to `c`; asked to, says which records now in them that would leave wrong. */
+  const fitted = Effect.fn("SpaceStore.fitted")(function* (
+    org: string,
+    live: Live,
+    c: C,
+    holds: boolean,
+  ) {
+    if (!holds) return yield* Effect.as(provide(fitTables(org, c)), []);
+    const was = { c: live.c, state: yield* everything(org, live.c, live.catalog) };
+    const records = Object.values(was.state.by)
+      .flat()
+      .filter((rec) => !rec.undone);
+    const lost = lostPlaces(was.c, c, records);
+    if (lost.length > 0) return lost;
+    const catalog = yield* provide(fitTables(org, c));
+    return brokenRules(was, { c, state: yield* everything(org, c, catalog) });
+  });
+  const misfits: SpaceStore["misfits"] = (org, sources) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const found = yield* fitted(org, yield* liveOf(org), compiled(sources).c, true);
+          return yield* new Undone({ misfits: found });
+        }),
+      )
+      .pipe(Effect.catchTags({ "SpaceStore.Undone": (undone) => Effect.succeed(undone.misfits) }));
+
   const publish: SpaceStore["publish"] = (org, ask) =>
-    sql.withTransaction(
-      Effect.gen(function* () {
-        const no = (say: string) => ({ ok: false as const, say });
-        const live = yield* liveOf(org);
-        if (live.definition !== ask.over)
-          return no("Something else was published first. Check this again.");
-        const { c, problems } = compiled(ask.sources);
-        if (problems.length > 0) return no(problems[0]!.message);
-        const versions = yield* sql<Source>`SELECT space, version, body FROM kin_engine_versions
-          WHERE org_id = ${org}`;
-        const at = yield* Clock.currentTimeMillis;
-        for (const source of ask.sources) {
-          const had = versions.find(
-            (one) => one.space === source.space && one.version === source.version,
-          );
-          if (had && had.body !== source.body)
-            return no(`Version ${source.version} of ${source.space} is already published.`);
-        }
-        const definition = yield* bumped(org);
-        yield* provide(fitTables(org, c));
-        for (const { space, version, body } of ask.sources) {
-          yield* sql`INSERT INTO kin_engine_versions
-              (org_id, space, version, body, check_id, by_id, why, at)
-            VALUES (${org}, ${space}, ${version}, ${body}, ${ask.checkId}, ${ask.by},
-              ${ask.why ?? null}, ${at})
-            ON CONFLICT (org_id, space, version) DO NOTHING`;
-          yield* sql`INSERT INTO kin_engine_spaces (org_id, space, live)
-            VALUES (${org}, ${space}, ${version})
-            ON CONFLICT (org_id, space) DO UPDATE SET live = excluded.live`;
-        }
-        yield* sql`DELETE FROM kin_engine_spaces WHERE org_id = ${org}
-          AND space NOT IN (SELECT value FROM json_each(${asJson(ask.sources.map((one) => one.space))}))`;
-        yield* logged(org, "publish", ask.by, definition);
-        return { ok: true as const, definition };
-      }),
-    );
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const no = (say: string) => ({ ok: false as const, say });
+          const live = yield* liveOf(org);
+          if (live.definition !== ask.over)
+            return no("Something else was published first. Check this again.");
+          const { c, problems } = compiled(ask.sources);
+          if (problems.length > 0) return no(problems[0]!.message);
+          const versions = yield* sql<Source>`SELECT space, version, body FROM kin_engine_versions
+            WHERE org_id = ${org}`;
+          const at = yield* Clock.currentTimeMillis;
+          const isKept = (source: Source) =>
+            versions.find((one) => one.space === source.space && one.version === source.version);
+          for (const source of ask.sources) {
+            const had = isKept(source);
+            if (had && had.body !== source.body)
+              return no(`Version ${source.version} of ${source.space} is already published.`);
+          }
+          const definition = yield* bumped(org);
+          const found = yield* fitted(org, live, c, ask.holds === true);
+          if (found.length > 0) return yield* new Undone({ misfits: found });
+          for (const { space, version, body } of ask.sources) {
+            yield* sql`INSERT INTO kin_engine_versions
+                (org_id, space, version, body, check_id, by_id, why, at)
+              VALUES (${org}, ${space}, ${version}, ${body}, ${ask.checkId}, ${ask.by},
+                ${ask.why ?? null}, ${at})
+              ON CONFLICT (org_id, space, version) DO NOTHING`;
+            yield* sql`INSERT INTO kin_engine_spaces (org_id, space, live)
+              VALUES (${org}, ${space}, ${version})
+              ON CONFLICT (org_id, space) DO UPDATE SET live = excluded.live`;
+          }
+          yield* sql`DELETE FROM kin_engine_spaces WHERE org_id = ${org}
+            AND space NOT IN (SELECT value FROM json_each(${asJson(ask.sources.map((one) => one.space))}))`;
+          const said = ask.notes ?? [];
+          const unsaid = ask.sources
+            .filter((source) => !isKept(source) && !said.some((one) => one.space === source.space))
+            .map(({ space, version }) => ({ did: "published" as const, space, version, said: [] }));
+          yield* logged(org, "publish", ask.by, definition, [...unsaid, ...said]);
+          return { ok: true as const, definition };
+        }),
+      )
+      .pipe(
+        Effect.catchTags({
+          "SpaceStore.Undone": ({ misfits }) =>
+            Effect.succeed({ ok: false as const, say: misfits.map((one) => one.say).join(" ") }),
+        }),
+      );
 
   const pause: SpaceStore["pause"] = (org, space, paused, by) =>
     sql.withTransaction(
@@ -547,23 +622,77 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const moved = yield* sql`UPDATE kin_engine_spaces SET paused = ${paused ? 1 : 0}
           WHERE org_id = ${org} AND space = ${space} AND paused <> ${paused ? 1 : 0}
           RETURNING space`;
-        if (moved.length > 0) yield* logged(org, "pause", by, yield* bumped(org));
+        if (moved.length === 0) return;
+        const did = paused ? ("paused" as const) : ("resumed" as const);
+        yield* logged(org, "pause", by, yield* bumped(org), [{ did, space }]);
       }),
     );
 
-  const setRoles: SpaceStore["setRoles"] = (org, input) =>
+  const setRoles: SpaceStore["setRoles"] = (org, { space, person, roles: wanted, by }) =>
     sql.withTransaction(
       Effect.gen(function* () {
         const at = yield* Clock.currentTimeMillis;
         yield* sql`INSERT INTO kin_engine_companies (org_id) VALUES (${org})
           ON CONFLICT (org_id) DO NOTHING`;
-        yield* sql`DELETE FROM kin_engine_roles
-          WHERE org_id = ${org} AND person = ${input.person} AND space = ${input.space}`;
-        for (const role of new Set(input.roles))
+        const held = yield* sql<{ role: string }>`SELECT role FROM kin_engine_roles
+          WHERE org_id = ${org} AND person = ${person} AND space = ${space}`;
+        const had = new Set(held.map((one) => one.role));
+        const roles = typeof wanted === "function" ? wanted([...had]) : wanted;
+        const gave = [...new Set(roles)].filter((role) => !had.has(role));
+        const took = [...had].filter((role) => !roles.includes(role));
+        if (gave.length + took.length === 0) return;
+        for (const role of took)
+          yield* sql`DELETE FROM kin_engine_roles WHERE org_id = ${org}
+            AND person = ${person} AND space = ${space} AND role = ${role}`;
+        for (const role of gave)
           yield* sql`INSERT INTO kin_engine_roles (org_id, space, person, role, by_id, at)
-            VALUES (${org}, ${input.space}, ${input.person}, ${role}, ${input.by}, ${at})`;
-        yield* logged(org, "roles", input.by, (yield* liveOf(org)).definition);
+            SELECT ${org}, ${space}, ${person}, ${role}, ${by}, ${at}
+            WHERE NOT EXISTS (SELECT 1 FROM kin_people WHERE org_id = ${org}
+              AND person_id = ${person} AND removed_at IS NOT NULL)`;
+        yield* logged(org, "roles", by, (yield* liveOf(org)).definition, [
+          { did: "roles", space, person, gave, took },
+        ]);
       }),
+    );
+  const held: SpaceStore["held"] = (org) =>
+    NodeSqliteClient.readOnly(sql<HeldRole>`SELECT space, person, role, by_id AS "by", at
+      FROM kin_engine_roles WHERE org_id = ${org} ORDER BY at, person, role`);
+  const keptSpaces: SpaceStore["kept"] = (org) =>
+    NodeSqliteClient.readOnly(sql<Omit<KeptSpace, "live"> & { live: number }>`SELECT v.space,
+        v.version, v.body, s.space IS NOT NULL AS live
+      FROM kin_engine_versions v LEFT JOIN kin_engine_spaces s
+        ON s.org_id = v.org_id AND s.space = v.space
+      WHERE v.org_id = ${org} AND v.version = (SELECT MAX(version) FROM kin_engine_versions
+        WHERE org_id = v.org_id AND space = v.space) ORDER BY v.space`).pipe(
+      Effect.map((rows) => rows.map((row) => ({ ...row, live: row.live === 1 }))),
+    );
+  const versionsOf: SpaceStore["versions"] = (org, space) =>
+    NodeSqliteClient.readOnly(sql<
+      Omit<SpaceVersion, "said" | "backTo"> & { note: string | null }
+    >`SELECT v.version, v.body, v.by_id AS "by", v.at, v.why, (SELECT became FROM kin_engine_changes
+          WHERE org_id = v.org_id AND rid IS NULL AND op = 'publish'
+            AND json_extract(became, '$.did') = 'published'
+            AND json_extract(became, '$.space') = v.space
+            AND json_extract(became, '$.version') = v.version LIMIT 1) AS note
+      FROM kin_engine_versions v WHERE v.org_id = ${org} AND v.space = ${space}
+      ORDER BY v.version DESC`).pipe(
+      Effect.map((rows) =>
+        rows.map(({ note, ...row }): SpaceVersion => {
+          const read = note === null ? undefined : (JSON.parse(note) as SpaceNote);
+          if (read?.did !== "published") return { ...row, said: [] };
+          const { said, backTo } = read;
+          return { ...row, said, ...(backTo === undefined ? {} : { backTo }) };
+        }),
+      ),
+    );
+  const notes: SpaceStore["notes"] = (org, space, before) =>
+    NodeSqliteClient.readOnly(sql<{ seq: number; at: number; by: string; note: string }>`SELECT seq,
+        at, by_id AS "by", became AS note FROM kin_engine_changes
+      WHERE org_id = ${org} AND rid IS NULL AND json_extract(became, '$.space') = ${space}
+        AND seq < ${before ?? Number.MAX_SAFE_INTEGER} ORDER BY seq DESC LIMIT ${NOTES}`).pipe(
+      Effect.map((rows) =>
+        rows.map(({ note, ...row }) => ({ ...row, note: JSON.parse(note) as SpaceNote })),
+      ),
     );
 
   const missed = Effect.fn("SpaceStore.missed")(function* (org: string, after: number) {
@@ -599,11 +728,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   return {
     company: (org) => reading(committed(org)),
     who: (org, person) =>
-      NodeSqliteClient.readOnly(sql<{ role: string }>`SELECT DISTINCT r.role
+      NodeSqliteClient.readOnly(sql<{ space: string; role: string }>`SELECT r.space, r.role
         FROM kin_engine_roles r JOIN kin_engine_spaces s
           ON s.org_id = r.org_id AND s.space = r.space
-        WHERE r.org_id = ${org} AND r.person = ${person.id} ORDER BY r.role`).pipe(
-        Effect.map((rows) => ({ ...person, roles: rows.map((row) => row.role) })),
+        WHERE r.org_id = ${org} AND r.person = ${person.id} ORDER BY r.space, r.role`).pipe(
+        Effect.map((rows) => ({
+          ...person,
+          roles: rows.map((row) => heldIn(row.space, row.role)),
+        })),
       ),
     setRoles,
     record,
@@ -613,6 +745,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     act,
     history,
     publish,
+    misfits,
+    kept: keptSpaces,
+    versions: versionsOf,
+    held,
+    notes,
     pause,
     changes,
   } satisfies SpaceStore;

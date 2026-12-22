@@ -17,6 +17,7 @@ import { ownerLevel } from "../../people/KinAccess.ts";
 import { sealPlans } from "../../widgets/cardPlans.ts";
 import type { Lead } from "../../work/leadWork.ts";
 import { SpaceBuildHost } from "./build.ts";
+import type { ManageChange } from "./govern.ts";
 
 /** Puts each publish card in the chat that asked, its buttons sealed to this draft and this check. */
 export const postCards = Effect.fn("SpacePublishCard.post")(function* (
@@ -33,7 +34,11 @@ export const postCards = Effect.fn("SpacePublishCard.post")(function* (
     Effect.forEach(cards, (card, at) =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
-        const { draftId, checkId, question } = card;
+        const { draftId, checkId, question, backTo } = card;
+        const what =
+          backTo === undefined
+            ? `Publish ${card.name}?`
+            : `Go back to version ${backTo} of ${card.name}?`;
         const answers = question?.answers ?? [];
         const more = at < cards.length - 1;
         yield* gate.ask(
@@ -43,10 +48,10 @@ export const postCards = Effect.fn("SpacePublishCard.post")(function* (
             clientMessageId: `space-publish:${lead.wakeupId}:${checkId}`,
             question:
               question !== undefined
-                ? `Publish ${card.name}? First: ${question.ask}`
+                ? `${what} First: ${question.ask}`
                 : more
                   ? `${card.name}: who will see it`
-                  : `Publish ${card.name}?`,
+                  : what,
             detail: card.lines.join("\n"),
             options: [
               ...(answers.length
@@ -77,7 +82,78 @@ export const postCards = Effect.fn("SpacePublishCard.post")(function* (
   );
 });
 
-/** An owner's tap on that card. A tap that no longer fits publishes nothing and says why. */
+/** Puts a change to a live Space in front of an owner: who may open it, or whether it runs. */
+export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
+  lead: Lead,
+  orgId: KinOrgId,
+  space: string,
+  change: ManageChange,
+  shown: {
+    readonly version: number;
+    readonly question: string;
+    readonly detail: string;
+    readonly yes: string;
+  },
+) {
+  const chat = yield* turnChat(lead);
+  if (chat === undefined) return;
+  const sql = yield* SqlClient.SqlClient;
+  const gate = yield* KinLevelGate;
+  const chatId = KinChatId.make(chat.chatId);
+  const { version, question, detail, yes } = shown;
+  const which = "person" in change ? `${change.role}:${change.person}` : "";
+  yield* gate.ask(
+    { ...lead, wakeupId: KinWakeupId.make(lead.wakeupId) },
+    {
+      chatId,
+      clientMessageId: `space-manage:${lead.wakeupId}:${space}:${change.do}:${which}`,
+      question,
+      detail,
+      options: [
+        { label: yes, kind: "yes" as const },
+        { label: "Not now", kind: "no" as const },
+      ],
+    },
+    (widget) =>
+      Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        sealPlans({
+          orgId,
+          chatId,
+          widgetId: KinWidgetId.make(widget.widgetId),
+          now,
+          plans: [
+            {
+              optionId: "option-1",
+              plan: { kind: "space_manage" as const, space, version, change },
+            },
+          ],
+        }),
+      ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+  );
+});
+
+const offNow = new KinChatError({
+  reason: "unavailable",
+  message: "Spaces are unavailable right now.",
+});
+/** An owner's tap on that card. Whoever taps is asked again whether they are an owner. */
+export const manageFromCard = Effect.fn("SpaceManageCard.manage")(function* (
+  tap: { readonly orgId: KinOrgId; readonly personId: KinPersonId },
+  plan: { readonly space: string; readonly version: number; readonly change: ManageChange },
+) {
+  const build = yield* SpaceBuildHost;
+  if (build === undefined) return yield* offNow;
+  const { orgId, personId } = tap;
+  const asker = { orgId, personId, owner: yield* ownerLevel(orgId, personId) };
+  return yield* build.manage(asker, plan.space, plan.version, plan.change).pipe(
+    Effect.catchTags({
+      KinChatError: (error) =>
+        Effect.succeed({ title: "Nothing changed", text: error.message, refused: true as const }),
+    }),
+  );
+});
+
+/** An owner's tap on a publish card. A tap that no longer fits publishes nothing and says why. */
 export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
   tap: { readonly orgId: KinOrgId; readonly personId: KinPersonId },
   plan: {
@@ -87,11 +163,7 @@ export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
   },
 ) {
   const build = yield* SpaceBuildHost;
-  if (build === undefined)
-    return yield* new KinChatError({
-      reason: "unavailable",
-      message: "Spaces are unavailable right now.",
-    });
+  if (build === undefined) return yield* offNow;
   const { orgId, personId } = tap;
   const asker = { orgId, personId, owner: yield* ownerLevel(orgId, personId) };
   return yield* Effect.gen(function* () {

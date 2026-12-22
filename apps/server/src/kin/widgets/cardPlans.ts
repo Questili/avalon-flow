@@ -899,6 +899,19 @@ export const CardPlan = Schema.Union([
     answer: Schema.optional(Schema.String),
   }),
   Schema.Struct({
+    kind: Schema.Literal("space_manage"),
+    space: Schema.String,
+    version: Schema.Number,
+    change: Schema.Union([
+      Schema.Struct({
+        do: Schema.Literals(["give_role", "take_role"]),
+        role: Schema.String,
+        person: Schema.String,
+      }),
+      Schema.Struct({ do: Schema.Literals(["pause", "resume", "archive", "bring_back"]) }),
+    ]),
+  }),
+  Schema.Struct({
     kind: Schema.Literal("space_archive"),
     personId: KinPersonId,
     space: Schema.String,
