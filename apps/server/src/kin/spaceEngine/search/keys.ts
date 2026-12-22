@@ -11,6 +11,7 @@ export const normalizeKey = (key: string) => key.trim().toUpperCase();
 export const prefixEnd = (prefix: string) => {
   if (prefix.length === 0) return "";
   const last = prefix.codePointAt(prefix.length - 1)!;
+  if (last >= 0x10ffff) return `${prefix}\uffff`;
   return prefix.slice(0, prefix.length - (last > 0xffff ? 2 : 1)) + String.fromCodePoint(last + 1);
 };
 

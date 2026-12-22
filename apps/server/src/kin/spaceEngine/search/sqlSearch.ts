@@ -224,33 +224,28 @@ export const runSqlSearch = Effect.fn("SpaceSearch.runSqlSearch")(function* (
             if (kind !== undefined) addCandidate(byKind, kind, row.rid, { ftsRank: row.rank });
           }
 
-          // Cross-field AND: when query has multiple words spread across different readable fields.
+          // Cross-field AND via SQL INTERSECT so ubiquitous words never truncate rare matches.
           if (query.words.length > 1 && sameField.length < limit * 2) {
-            let shared: Map<number, { kind: number; rank: number }> | undefined;
-            for (const word of query.words) {
-              const hits = yield* runFts([word], 500);
-              const next = new Map<number, { kind: number; rank: number }>();
-              for (const row of hits) {
-                const prev = next.get(row.rid);
-                if (prev === undefined || row.rank < prev.rank)
-                  next.set(row.rid, { kind: row.kind, rank: row.rank });
-              }
-              if (shared === undefined) {
-                shared = next;
-              } else {
-                for (const [rid, entry] of shared) {
-                  const other = next.get(rid);
-                  if (other === undefined) shared.delete(rid);
-                  else entry.rank += other.rank;
-                }
-              }
-              if (shared.size === 0) break;
-            }
-            if (shared !== undefined) {
-              for (const [rid, entry] of shared) {
-                const kind = kindByNum.get(entry.kind);
-                if (kind !== undefined) addCandidate(byKind, kind, rid, { ftsRank: entry.rank });
-              }
+            const branches = query.words.map(
+              () =>
+                `SELECT w.rid, w.kind FROM kin_engine_words
+                 JOIN kin_engine_words_of w ON w.word_id = kin_engine_words.rowid
+                 WHERE kin_engine_words MATCH ?
+                   AND w.org_id = ?
+                   AND (${fieldClauses.join(" OR ")})`,
+            );
+            const params = query.words.flatMap((word) => [
+              ftsPhrase([word]),
+              ctx.org,
+              ...fieldParams,
+            ]);
+            const shared = yield* sql.unsafe<{ rid: number; kind: number }>(
+              `${branches.join(" INTERSECT ")} LIMIT ?`,
+              [...params, ftsCap],
+            );
+            for (const row of shared) {
+              const kind = kindByNum.get(row.kind);
+              if (kind !== undefined) addCandidate(byKind, kind, row.rid);
             }
           }
 

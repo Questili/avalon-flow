@@ -236,6 +236,56 @@ describe.each(["memory", "database"] as const)("SpaceSearch over %s store", (kep
       assert.isNull(resolvedHidden.found);
       const resolvedPrivate = yield* search.resolveKey(as("dev"), { orgId, key: ids.secret });
       assert.isNull(resolvedPrivate.found);
+
+      // Cross-field AND ("Print" in what + "matte" in notes), diacritics, and FTS operator safety.
+      const crossField = yield* search.search(as("dev"), { orgId, text: "Print matte" });
+      assert.strictEqual(crossField.hits[0]?.id, ids.banner);
+
+      yield* act("rhea", [{ do: "add", kind: "clients", as: "cafe", with: { name: "Café Sol" } }]);
+      const diacritic = yield* search.search(as("rhea"), { orgId, text: "cafe" });
+      assert.isTrue(diacritic.hits.some((h) => h.title === "Café Sol"));
+
+      const ftsSafe = yield* search.search(as("rhea"), {
+        orgId,
+        text: 'OR NOT "quoted" (a-b)*',
+      });
+      assert.lengthOf(ftsSafe.hits, 0);
+
+      // Reversed posted records disappear from search and key resolution.
+      const paid = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "payments",
+          as: "pay",
+          with: {
+            invoice: ids.invoice,
+            how: "cash",
+            amount: 1000,
+            paid_on: TODAY,
+            note: "WireRef9988",
+          },
+        },
+      ]);
+      const payId = idOf(paid, "pay");
+      assert.strictEqual(
+        (yield* search.search(as("rhea"), { orgId, text: "WireRef9988" })).hits[0]?.id,
+        payId,
+      );
+      yield* act("rhea", [{ do: "reverse", id: payId }]);
+      assert.lengthOf((yield* search.search(as("rhea"), { orgId, text: "WireRef9988" })).hits, 0);
+      assert.isNull((yield* search.resolveKey(as("rhea"), { orgId, key: payId })).found);
+
+      // Removed person is refused cleanly across all three entry points.
+      const goneSearch = yield* search
+        .search(as("gone"), { orgId, text: "Orbit" })
+        .pipe(Effect.flip);
+      assert.strictEqual(goneSearch._tag, "KinChatError");
+      const goneAdd = yield* search.quickAdd(as("gone"), { orgId }).pipe(Effect.flip);
+      assert.strictEqual(goneAdd._tag, "KinChatError");
+      const goneKey = yield* search
+        .resolveKey(as("gone"), { orgId, key: ids.banner })
+        .pipe(Effect.flip);
+      assert.strictEqual(goneKey._tag, "KinChatError");
     }).pipe(Effect.provide(STORES[kept])),
   );
 
