@@ -1,6 +1,6 @@
 # Avalon Flow: the end goal
 
-Set by the owner on 10 Nov 2026. Read this before planning, appraising, or cutting scope. It overrides any summary, plan, or review that reads Avalon Flow as only a single-owner assistant. Any change to it needs the owner's sign-off.
+Set by the owner on 10 Nov 2026; Spaces added by the owner on 22 Dec 2026. Read this before planning, appraising, or cutting scope. It overrides any summary, plan, or review that reads Avalon Flow as only a single-owner assistant. Any change to it needs the owner's sign-off.
 
 **Run an entire company from the phone.** Avalon Flow is a messaging app, like WhatsApp, where the people and AI agents of a company work together. Think Grok bot plus T3 Code, but for every function of the company, not just coding.
 
@@ -14,12 +14,15 @@ Set by the owner on 10 Nov 2026. Read this before planning, appraising, or cutti
 - **Teams of people and agents.** Team members join the same group chats. Several agents on different models work in the open without drowning out the people. The groups, levels, floor, and organizations in [DESIGN.md](DESIGN.md) all serve this goal. Don't cut them as "not needed for one user".
 - **Members bring their own leads.** "Teammate" and "lead" mean the same thing. Any member can create and customise a lead through a creation form: its name, domain, charter and model. It runs on the main host. Its authority comes from the member who made it, never from the group, and never more than that member has. Self-hosted agents, running on a member's own machine, are deferred.
 - **Work goes to T3 threads.** Coding work runs in Claude Code and Codex threads. The lead decides, remembers, and follows up, and the workers do the work.
-- **One place for the work.** Everything someone owes someone, from a coding task to a client obligation, is an entry in Avalon Flow's Work, kept current by code where it can be and by leads where it can't, so status comes from there and never from a lead's recollection.
+- **Only Chats and Files are built in.** Everything else a company works with is a Space: tasks, projects, clients, deals, money, invoices, stock, appointments, whatever that company needs. A new company starts with Chats and Files and nothing it didn't ask for.
+- **A Space is made for one company.** Someone says what they need to keep track of. An agent builds the Space with them: its records, rules, figures and screens. They try it, accept it, and keep changing it by asking. It works the same on phone, desktop and web.
+- **Spaces rest on three things:** governance for the whole app, building blocks for screens and functions, and agents that put those blocks together with tools. Governance is the strongest of the three. A Space is checked before anyone relies on it, by running the same code that will run it, so an agent can't publish one that loses money, counts it twice, shows someone what they may not see, or leaves work with no way to finish it. The checks prove that a Space keeps its rules. Whether they are the right rules is for a person to say.
+- **Nothing owed is forgotten.** Who owes whom what, and by when, is kept by the app itself, whichever Spaces a company has or changes. Status comes from there and from the records in Spaces, never from a lead's recollection.
 - **Authority never passes through a model.** Only the owner approves privileged actions, by signing on a device. Nothing a group member or an agent writes becomes an approval.
 
 ## Surfaces
 
-- **Mobile:** the Avalon Flow app is Avalon Flow and nothing else. It opens on Chats, the list of every lead, DM, and group, with Work and Settings beside it. Coding sessions live in the T3 Code app.
+- **Mobile:** the Avalon Flow app is Avalon Flow and nothing else. It opens on Chats, the list of every lead, DM, and group, with Files, the company's Spaces and Settings beside it. Coding sessions live in the T3 Code app.
 - **Desktop:** Avalon Flow, and nothing that leads to T3's coding threads; it opens on Avalon Flow. Coding happens in each person's own T3 Code, connected to Avalon Flow through its MCP endpoint.
 - **Web:** the same as desktop, wherever it's reasonable.
 
