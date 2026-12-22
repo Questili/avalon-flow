@@ -39,6 +39,7 @@ import {
   outline,
   OWNER,
   say,
+  shortOf,
   slice,
   slices,
   spans,
@@ -93,6 +94,8 @@ export type Report = {
   /** Searches for a way to finish that were skipped because twelve like them had one. */
   trusted: number;
   idle: Law[];
+  /** The most of one kind that stood together in a world. */
+  together: number;
   exercised: Record<Law, number>;
   states: number;
   tries: number;
@@ -200,6 +203,7 @@ export function check(
     sampled: [],
     trusted: 0,
     idle: [],
+    together: 0,
     exercised: Object.fromEntries(Object.keys(LAWS).map((k) => [k, 0])) as Record<Law, number>,
     states: 0,
     tries: 0,
@@ -213,6 +217,11 @@ export function check(
   if (problems.length) return out;
   let share = 0.5;
   let until = Infinity;
+  /** What a limit left out. None of it was looked at, so none of it can be called right. */
+  const leftOut = (what: string) => {
+    const line = `Not everything was tried: ${what}.`;
+    if (!out.unchecked.includes(line)) out.unchecked.push(line);
+  };
   const late = () => performance.now() > Math.min(until, t0 + lim.ms * share); // each part of the check gets its share of the time
 
   // The engine, or an engine with one seeded fault. The faults show that each law can fail.
@@ -844,7 +853,7 @@ export function check(
           );
           break;
         } else {
-          (onward ? out.sampled : out.unchecked).push(
+          out.unchecked.push(
             `${LAWS[law]}: a search from one state of ${kindOfId(id)} hit its limit`,
           );
           break;
@@ -1093,11 +1102,13 @@ export function check(
   // 1. Every law except the readers', world by world.
   let t = performance.now();
   const touched = opts.touched;
-  const sls = slices(c, lim.room).filter(
-      (sl) => !touched || sl.kinds.some((kind) => touched.kinds.has(kind)),
-    ),
+  const sls = slices(c, lim.room)
+      .filter((sl) => !touched || sl.kinds.some((kind) => touched.kinds.has(kind)))
+      .map((sl) => ({ ...sl, leftOut })),
     done: ReturnType<typeof explore>[] = [];
   const each = Math.ceil(lim.states / sls.length);
+  for (const what of shortOf(c, sls)) leftOut(what);
+  out.together = Math.max(0, ...sls.flatMap((sl) => Object.values(sl.limit)));
   for (const [i, sl] of sls.entries()) {
     // Every world gets a fair part of what is left, so a large one can't use up the others' time.
     until = performance.now() + (t0 + lim.ms * share - performance.now()) / (sls.length - i);
@@ -1110,14 +1121,16 @@ export function check(
       const starts = unlock(last);
       if (!starts.length) break;
       done.push((last = explore(sl, Math.ceil(each / 4), starts)));
-    }
-    if (!e.full) {
-      if (e.pairsLeft) {
-        cut = true;
-        out.unchecked.push(
-          `Too much can happen with ${sl.kinds.join(", ").replaceAll("_", " ")} to try it all: ${e.pairsLeft} situations with something new in them were never followed`,
+      if (last.outlinesLeft && !e.outlinesLeft)
+        leftOut(
+          `${grouped(last.outlinesLeft)} combinations of ${sl.kinds.join(", ").replaceAll("_", " ")} that follow a step only reached late`,
         );
-      }
+    }
+    if (e.outlinesLeft) {
+      cut = true;
+      out.unchecked.push(
+        `Too much can happen with ${sl.kinds.join(", ").replaceAll("_", " ")} to try it all: ${grouped(e.outlinesLeft)} combinations of records, steps, choices and blanks were found and never followed`,
+      );
     }
     out.worlds.push({
       name: sl.name,
@@ -1333,6 +1346,13 @@ export function check(
           `${role}'s list ${l.id} is filtered by something worked out from ${hiddenKinds(role, l.where, l.kind)} they can't open`,
         );
     // One of everything first, then two of each kind the role sees only some of: one theirs, one hidden.
+    sl.leftOut = leftOut;
+    for (const g of Object.keys(c.roles[role]!))
+      for (const f of c.roles[role]![g]!.do.has("add") ? Object.values(c.kinds[g]!.fields) : [])
+        if (f.start && allReads(c, f.start, g).some((x) => x.steps.length))
+          leftOut(
+            `what the app fills in as ${f.name} when ${role} adds one of the ${g} was not compared`,
+          );
     const worlds = [
       sl,
       ...own.filter(([, g]) => g.see).map(([k]) => ({ ...sl, limit: { ...sl.limit, [k]: 2 } })),
@@ -1348,16 +1368,18 @@ export function check(
       const isNovel = new Set(e.novel);
       const order = [
         ...e.novel.map((i) => e.nodes[i]!),
-        ...sample(
-          e.nodes.filter((_, i) => !isNovel.has(i)),
-          lim.states > 5000 ? 20000 : 250,
-        ),
+        ...e.nodes.filter((_, i) => !isNovel.has(i)),
       ];
+      if (e.outlinesLeft)
+        leftOut(
+          `${grouped(e.outlinesLeft)} combinations were found and never followed for what ${role.replaceAll("_", " ")} can see`,
+        );
       const until = performance.now() + (lim.ms * share - (performance.now() - t0)) / runsLeft--;
       for (const [tried, n] of order.entries()) {
         if (performance.now() > until) {
-          if (tried < e.novel.length)
-            out.unchecked.push(`${LAWS.hidden}: time ran out for ${role.replaceAll("_", " ")}`);
+          out.unchecked.push(
+            `${LAWS.hidden}: time ran out for ${role.replaceAll("_", " ")} with ${grouped(order.length - tried)} situations left to look at`,
+          );
           break;
         }
         const see = seer(c, n.s, who)!;
@@ -1489,15 +1511,18 @@ export function check(
     else {
       // Seen from the live version, so what the new one leaves out counts too.
       const moved = touched && touchedBy(c, old.c);
-      const from =
-          moved?.kinds.size === 0
-            ? []
-            : check(opts.before, {
-                limits: { ...lim, ms: Math.max(300, lim.ms / 3) },
-                withoutRoles: true,
-                ...(moved ? { touched: moved } : {}),
-              }).reached,
-        starts: Start[] = [];
+      const was =
+        moved?.kinds.size === 0
+          ? undefined
+          : check(opts.before, {
+              limits: { ...lim, ms: Math.max(300, lim.ms / 3) },
+              withoutRoles: true,
+              ...(moved ? { touched: moved } : {}),
+            });
+      if (was?.unchecked.length)
+        leftOut("not every situation the live version can be in was moved to the new one");
+      const from = was?.reached ?? [];
+      const starts: Start[] = [];
       for (const { s } of from) {
         let ok = true;
         for (const k of Object.keys(s.by))
@@ -1541,7 +1566,11 @@ export function check(
           });
       }
       for (const sl of starts.length ? sls : []) {
-        const seeds = sample(starts, 250),
+        // One of every combination first; what is left differs only in amounts and days.
+        const kinds = Map.groupBy(starts, (x) => outline(c, x.s, sl));
+        const seeds = [
+            ...new Set([...[...kinds.values()].map((xs) => xs[0]!), ...sample(starts, 250)]),
+          ],
           e = explore(sl, seeds.length + Math.max(400, Math.ceil(lim.states / 20)), seeds, true);
         finishing(e, "version", seeds.length);
       }

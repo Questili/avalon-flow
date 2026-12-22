@@ -12,6 +12,8 @@ import { load, PLANTS } from "../plants.ts";
 import type { CheckAsk } from "../types.ts";
 import { changesBetween } from "./changes.ts";
 import { fullCheck } from "./full.ts";
+import { CASES } from "./proof/cases.ts";
+import { spacesOf } from "./proof/compare.ts";
 import { CHECKER_LIMITS, checkSpaces, type CheckerLimits } from "./process.ts";
 
 const FIXTURES = ["tasks", "invoices", "clinic", "shop", "admissions", "rental", "coaching"];
@@ -21,6 +23,9 @@ const askAbout = (name: string, def: Def, depth: CheckAsk["depth"]): CheckAsk =>
   before: [],
   depth,
 });
+
+/** Small enough that everything about it is tried, and shown to be right by a search that skips nothing. */
+const kennel = () => spacesOf(CASES.find((one) => one.name === "kennel")!)[0]!;
 
 type Catcher =
   /** The definition doesn't make sense. */
@@ -172,8 +177,29 @@ describe("a correct Space", () => {
   });
 
   it("passes a full check", () => {
-    const report = fullCheck(askAbout("tasks", fixture("tasks"), "full"), { workMs: 240_000 });
+    const report = fullCheck(askAbout("kennel", kennel(), "full"), { workMs: 240_000 });
     expect(report).toMatchObject({ result: "passed", problems: [] });
+  });
+
+  it("is unfinished, not passed, when a limit left something out", () => {
+    const def = kennel();
+    def.kinds.payments!.fields = {
+      ...def.kinds.payments!.fields,
+      ...Object.fromEntries(
+        ["paid_by", "paid_at", "paid_in"].map((name) => [
+          name,
+          { type: "choice", of: ["a", "b", "c", "d", "e"], need: true },
+        ]),
+      ),
+    };
+    def.kinds.payments!.same = ["stay", "amount", "paid_by", "paid_at", "paid_in"];
+    def.kinds.payments!.rules = {
+      odd: { say: "No.", is: "paid_by != 'e' or paid_at != 'e' or paid_in != 'e'" },
+    };
+    def.examples = [];
+    const report = fullCheck(askAbout("kennel", def, "full"), { workMs: 240_000 });
+    expect(report.unchecked.join(" ")).toContain("more than 64 ways");
+    expect(report.result).not.toBe("passed");
   });
 });
 
@@ -217,7 +243,7 @@ describe("the checker's own process", () => {
 
   it.live("streams its steps and ends with a passed report", () =>
     Effect.gen(function* () {
-      const items = yield* run(askAbout("tasks", fixture("tasks"), "full"));
+      const items = yield* run(askAbout("kennel", kennel(), "full"));
       expect(items.filter((x) => x._tag === "working").length).toBeGreaterThan(3);
       expect(last(items)).toMatchObject({ result: "passed", problems: [] });
     }),
