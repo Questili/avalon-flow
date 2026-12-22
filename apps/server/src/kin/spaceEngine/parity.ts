@@ -1,7 +1,8 @@
 // parity.ts: the in-memory reader against the database's own answers, for an owner and every role, on states the explorer reached.
 import * as NodeSqlite from "node:sqlite";
 
-import { placesOf, view, type Rec, type State, type Who } from "./engine.ts";
+import type { CompanyDetails } from "./companyDetails.ts";
+import { homeOf, placesOf, view, type Rec, type State, type Who } from "./engine.ts";
 import type { C } from "./lang.ts";
 import { fromSql, Query, type Bound, type Names, type Statement } from "./sql.ts";
 import { columnOf, holdsOf, tableOf } from "./store/catalog.ts";
@@ -98,12 +99,23 @@ function throwaway(c: C, names: Names) {
 }
 
 /** Every question one person's screens ask on one day, written once and asked of each state. */
-function questions(c: C, names: Names, who: Who, today: string) {
-  const query = () => new Query(c, names, who, today);
-  const figures = Object.entries(c.figures).flatMap(([name, { node, dated }]) => {
+function questions(c: C, names: Names, who: Who, today: string, company?: CompanyDetails) {
+  const query = () => new Query(c, names, who, today, undefined, company);
+  const figures = Object.entries(c.figures).flatMap(([name, { node, dated, splits }]) => {
     const whole = query().figure(node, {});
     return whole
-      ? [{ name, ty: node.ty, whole, months: dated ? query().months(node, {}) : undefined }]
+      ? [
+          {
+            name,
+            ty: node.ty,
+            whole,
+            months: dated ? query().months(node, {}) : undefined,
+            splits: splits.flatMap((by) => {
+              const q = query().byField(node, by, {});
+              return q ? [{ by, q }] : [];
+            }),
+          },
+        ]
       : [];
   });
   const lists = c.lists.flatMap((l) => {
@@ -149,6 +161,8 @@ function fromMemory(c: C, s: State, who: Who): Answers {
   for (const [name, value] of Object.entries(v.figures)) out[`figures.${name}`] = plain(value);
   for (const [name, months] of Object.entries(v.months))
     out[`figures.${name} by month`] = plain(withoutEmpty(months));
+  for (const [name, parts] of Object.entries(v.splits))
+    out[`figures.${name}`] = plain(withoutEmpty(parts));
   for (const [id, l] of Object.entries(v.lists)) {
     out[`screens.${id} count`] = l.count;
     out[`screens.${id} total`] = plain(l.total);
@@ -175,6 +189,14 @@ function fromDatabase(
         withoutEmpty(
           Object.fromEntries(
             all(f.months).map((r) => [(r.m as string | null) ?? "", fromSql(f.ty, r.v)]),
+          ),
+        ),
+      );
+    for (const s of f.splits)
+      out[`figures.${f.name} by ${s.by}`] = plain(
+        withoutEmpty(
+          Object.fromEntries(
+            all(s.q).map((r) => [(r.m as string | null) ?? "", fromSql(f.ty, r.v)]),
           ),
         ),
       );
@@ -230,9 +252,13 @@ export function parity(
     store.db.exec("BEGIN");
     store.load(s);
     for (const [i, who] of people.entries()) {
-      const key = `${i} ${s.today}`;
+      const company: CompanyDetails = {
+        ...s.company,
+        home_currency: s.company?.home_currency ?? homeOf(s),
+      };
+      const key = `${i} ${s.today} ${JSON.stringify(company)}`;
       let ask = asked.get(key);
-      if (!ask) asked.set(key, (ask = questions(c, names, who, s.today)));
+      if (!ask) asked.set(key, (ask = questions(c, names, who, s.today, company)));
       const memory = fromMemory(c, s, who);
       const database = fromDatabase(ask, all, (rid) => ids[rid - 1]!);
       screens++;

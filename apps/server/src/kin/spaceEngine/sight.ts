@@ -1,5 +1,14 @@
 // Who may see and do what. A person may hold several roles: each gives its own records, fields and actions.
-import { reads, type C, type CGrant, type CList, type Node, type Read } from "./lang.ts";
+import {
+  fieldNode,
+  inside,
+  reads,
+  type C,
+  type CGrant,
+  type CList,
+  type Node,
+  type Read,
+} from "./lang.ts";
 import { cx, find, run, type Cell, type Cx, type Rec, type State } from "./reader.ts";
 import type { Who } from "./types.ts";
 
@@ -124,6 +133,8 @@ export type Eyes = {
   through: (r: Rec) => ReadonlyArray<CGrant>;
   /** Works a formula out as this person may have it. Undefined when they may not. */
   mine: (node: Node, kind: string) => Cx | undefined;
+  /** Works a figure split by `field` out as this person may have it. Undefined when they may not. */
+  mineSplit: (node: Node, field: string) => Cx | undefined;
   /** The same over plain fields and links, for a comparison that is no formula. */
   over: (rs: ReadonlyArray<Read>) => Cx | undefined;
   /** For one value on a record its card shows. */
@@ -140,6 +151,7 @@ export function eyes(c: C, s: State, who: Who): Eyes {
       see: undefined,
       through: () => [],
       mine: () => open,
+      mineSplit: () => open,
       over: () => open,
     };
   const seen = new Map<string, ReadonlyArray<CGrant>>();
@@ -195,11 +207,15 @@ export function eyes(c: C, s: State, who: Who): Eyes {
     const lens = lensOf(c, who, node, kind);
     return lens && viewOf(lens);
   };
+  const mineSplit = (node: Node, field: string) => {
+    const lens = splitLens(c, who, node, field);
+    return lens && viewOf(lens);
+  };
   const over = (rs: ReadonlyArray<Read>) => {
     const lens = narrowed(c, who, rs, (g, r) => shows(c, g, r.kind, r.name));
     return lens && viewOf(lens);
   };
-  return { c, who, open, see, through, mine, over, shown: viewOf(new Map()) };
+  return { c, who, open, see, through, mine, mineSplit, over, shown: viewOf(new Map()) };
 }
 export const seer = (c: C, s: State, who: Who) => eyes(c, s, who).see;
 
@@ -236,3 +252,30 @@ export const listOpen = (c: C, who: Asker, l: CList): boolean =>
   (grantsOf(c, who, l.kind).length > 0 &&
     (!l.where || mayRead(c, who, l.where, l.kind)) &&
     (!l.sort || canHave(c, who, l.kind, l.sort)));
+
+const outerAggs = (n: Node, out: Array<Extract<Node, { op: "agg" }>> = []) => {
+  if (n.op === "agg") out.push(n);
+  else for (const m of inside(n)) outerAggs(m, out);
+  return out;
+};
+/** Lens that permits reading both `node` and the split `field` on every outer aggregate kind. */
+export function splitLens(c: C, who: Asker, node: Node, field: string): Lens | undefined {
+  const base = lensOf(c, who, node, "");
+  if (!base) return undefined;
+  const aggs = outerAggs(node);
+  if (!aggs.length) return undefined;
+  const merged = new Map(base);
+  for (const agg of aggs) {
+    const fn = fieldNode(c, agg.kind, field);
+    if (!fn) return undefined;
+    const sub = lensOf(c, who, fn, agg.kind);
+    if (!sub) return undefined;
+    for (const [top, grants] of sub) {
+      const prev = merged.get(top);
+      const next = prev ? prev.filter((g) => grants.includes(g)) : grants;
+      if (!next.length) return undefined;
+      merged.set(top, next);
+    }
+  }
+  return merged;
+}

@@ -1,5 +1,6 @@
 import type { KinEngineViewFilter, KinEngineViewSort } from "@t3tools/contracts";
 
+import type { CompanyDetails } from "../companyDetails.ts";
 import { kindOfId } from "../engine.ts";
 import { ANY, type C, type CGrant, type CList, type Node, type T } from "../lang.ts";
 import { placesOf } from "../reader.ts";
@@ -27,6 +28,7 @@ export interface ViewListAsk {
   /** Absent uses the list default; null means explicitly ungrouped; string groups by column. */
   readonly group?: string | null | undefined;
   readonly homeCurrency: string;
+  readonly company?: CompanyDetails | undefined;
 }
 
 export interface ViewListPlan {
@@ -59,7 +61,10 @@ export function buildViewListSql(
   after: After | undefined,
   size: number,
 ): ViewListPlan | undefined {
-  const q = new Query(c, names, who, moment, currencies);
+  const q = new Query(c, names, who, moment, currencies, {
+    ...ask.company,
+    home_currency: ask.homeCurrency,
+  });
   const mine: Lens | undefined = who.owner ? undefined : SHOWN;
   const { kind } = ask;
   const k = c.kinds[kind];
