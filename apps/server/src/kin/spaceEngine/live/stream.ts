@@ -616,18 +616,18 @@ export const makeLiveStream = <E>(params: {
         .changes(initial.org, nowSeq)
         .pipe(Stream.mapError(params.onError));
 
+      const { after, seq } = params.input;
       let opening: KinEngineLiveEvent;
-      if (params.input.after === undefined) {
+      if (after === undefined && seq === undefined) {
         opening = {
           _tag: "ready",
           cursor: params.codec.seal(initial.org, initial.person.personId, nowSeq),
         };
       } else {
-        const afterSeq = params.codec.open(
-          initial.org,
-          initial.person.personId,
-          params.input.after,
-        );
+        const afterSeq =
+          after === undefined
+            ? seq
+            : params.codec.open(initial.org, initial.person.personId, after);
         if (afterSeq === undefined) {
           // Cursor from before a host restart (or invalid): ask client for one clean reload.
           opening = {

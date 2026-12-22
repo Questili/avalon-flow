@@ -868,7 +868,6 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.engine.page": "not a person action (screens only: one person's page of a space)",
   "kin.engine.list": "not a person action (screens only: paged rows of a space's list)",
   "kin.engine.act": "stays in the app: a person changes records of a space on its page",
-  "kin.engine.changes": "not a person action (screens only: says a space's page is out of date)",
   "kin.engine.draftSave": "stays in the app: an owner builds a space",
   "kin.engine.draft": "stays in the app: an owner builds a space",
   "kin.engine.draftPage": "stays in the app: an owner looks at a space being built",

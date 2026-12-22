@@ -52,7 +52,6 @@ import {
   drawRows,
   drawSpaces,
   isPausedFor,
-  openKinds,
   type Drawing,
 } from "./pageBuilder.ts";
 import { SpaceRecords } from "./SpaceRecords.ts";
@@ -193,11 +192,6 @@ export class SpaceBuilding extends Context.Service<
   }
 >()("t3/kin/spaceEngine/service/SpaceEngine/SpaceBuilding") {}
 
-type Changed = {
-  readonly seq: number;
-  readonly kinds: ReadonlyArray<string>;
-  readonly definition: boolean;
-};
 export class SpaceEngine extends Context.Service<
   SpaceEngine,
   {
@@ -218,10 +212,6 @@ export class SpaceEngine extends Context.Service<
       input: KinEngineHistoryInput,
     ) => Answer<KinEngineHistoryPage>;
     readonly undo: (people: People, input: KinEngineUndoInput) => Answer<KinEngineUndoResult>;
-    readonly changes: (
-      people: People,
-      input: { readonly orgId: KinOrgId; readonly after: number },
-    ) => Stream.Stream<Changed, KinChatError>;
     readonly pause: (
       people: People,
       input: { readonly orgId: KinOrgId; readonly space: string; readonly paused: boolean },
@@ -361,23 +351,6 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
-  const changes = (people: People, input: { readonly orgId: KinOrgId; readonly after: number }) =>
-    Stream.unwrap(
-      Effect.map(asker(people, input.orgId), () =>
-        store.changes(input.orgId, input.after).pipe(
-          Stream.mapError(() => unavailable),
-          // Asked again each time: someone removed, or given other roles, stops hearing at once.
-          Stream.mapEffect((change) =>
-            Effect.gen(function* () {
-              const one = yield* asker(people, input.orgId);
-              return { ...change, kinds: yield* openKinds(one, change.kinds) };
-            }).pipe(settled),
-          ),
-          Stream.filter((change) => change.definition || change.kinds.length > 0),
-        ),
-      ),
-    );
-
   const pause = Effect.fn("SpaceEngine.pause")(
     function* (
       people: People,
@@ -410,7 +383,7 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
-  return SpaceEngine.of({ asker, spaces, page, list, act, history, undo, changes, pause });
+  return SpaceEngine.of({ asker, spaces, page, list, act, history, undo, pause });
 });
 
 export const layer = Layer.effect(SpaceEngine, make);

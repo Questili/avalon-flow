@@ -123,7 +123,6 @@ const MEMBER = [
   // what their folders' audiences don't give them reads as not found (`files/KinFiles.test.ts`).
   // A definition's own roles decide what each person reads and does there.
   "kin.engine.act",
-  "kin.engine.changes",
   "kin.engine.history",
   "kin.engine.list",
   "kin.engine.live",

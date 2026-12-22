@@ -20,6 +20,7 @@ import type {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import * as Stream from "effect/Stream";
 import { mSource, msg, part, plural } from "gt-i18n";
@@ -38,7 +39,6 @@ import { resubscribeWhenKinReturns, retryWhileKinUnavailable } from "../kinStrea
 import { subscribeKinDynamic } from "../kinSubscription.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
 import { makeKinLiveHooks, type KinHookApp } from "../react/kinHookApp.ts";
-import type { KinEnginePageAsk } from "./engineClient.ts";
 
 /** Burst window on the client: consecutive visible events become one page refetch. */
 const GATHER = "150 millis";
@@ -52,6 +52,8 @@ interface LiveState {
   readonly definitions: number;
 }
 
+/** A signed-in viewer is part of what is asked, so nobody is shown what another was sent. */
+export type KinEnginePageAsk = KinEnginePageInput & { readonly viewer: string };
 type LiveTarget = Omit<KinEngineLiveSubscribeInput, "after"> & { readonly viewer: string };
 type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
 
@@ -70,7 +72,11 @@ const liveStream = (ask: Omit<KinEngineLiveSubscribeInput, "after">) =>
             ...(ask.space === undefined ? {} : { space: ask.space }),
             ...(ask.screen === undefined ? {} : { screen: ask.screen }),
             ...(ask.record === undefined ? {} : { record: ask.record }),
-            ...(state.cursor === undefined ? {} : { after: state.cursor }),
+            ...(state.cursor === undefined
+              ? ask.seq === undefined
+                ? {}
+                : { seq: ask.seq }
+              : { after: state.cursor }),
           })),
         ),
       ),
@@ -147,9 +153,49 @@ export function makeKinEngineLivePages<R, ER, E>(
           ...(target.space === undefined ? {} : { space: target.space }),
           ...(target.screen === undefined ? {} : { screen: target.screen }),
           ...(target.record === undefined ? {} : { record: target.record }),
+          ...(target.seq === undefined ? {} : { seq: target.seq }),
         },
       ]),
     );
+
+  const keyOf = ({
+    environmentId,
+    input,
+  }: {
+    readonly environmentId: EnvironmentId;
+    readonly input: KinEnginePageAsk;
+  }) =>
+    JSON.stringify([
+      environmentId,
+      {
+        orgId: input.orgId,
+        viewer: input.viewer,
+        space: input.space,
+        screen: input.screen,
+        record: input.record,
+      },
+    ]);
+  /** The change the page held was drawn at. */
+  const seenAtom = Atom.family((_page: string) =>
+    Atom.make<number | null>(null).pipe(Atom.setIdleTTL(5 * 60_000)),
+  );
+  /** The first of those since the page was opened: listening starts there and never starts over. */
+  const fromAtom = Atom.family((page: string) =>
+    Atom.make((get): number | null =>
+      Option.getOrElse(
+        Option.filter(get.self<number | null>(), (seq) => seq !== null),
+        () => get(seenAtom(page)),
+      ),
+    ).pipe(Atom.setIdleTTL(0)),
+  );
+  const behindAtom = Atom.family((page: string) =>
+    Atom.make((get) => {
+      const seq = get(fromAtom(page));
+      if (seq === null) return 0;
+      const [environmentId, target] = JSON.parse(page) as [EnvironmentId, LiveTarget];
+      return get(movesFor(environmentId, { ...target, seq }));
+    }).pipe(Atom.setIdleTTL(0)),
+  );
 
   return {
     movesFor,
@@ -159,7 +205,9 @@ export function makeKinEngineLivePages<R, ER, E>(
       label: "kin:engine:livePage",
       execute: ({ viewer: _viewer, ...input }: KinEnginePageAsk) => readPage(input),
       staleTimeMs: FRESH_MS,
-      refreshTrigger: ({ environmentId, input }) => movesFor(environmentId, input),
+      refreshTrigger: (target) => behindAtom(keyOf(target)),
+      onAnswer: (target, page, registry) =>
+        Effect.sync(() => registry.set(seenAtom(keyOf(target)), page.seq)),
     }),
   };
 }
@@ -234,6 +282,11 @@ export function makeKinEngineLiveClient<R, ER>(
       { label: "kin:engine:sightChange", tag: "kin.engine.sightChange" },
     ),
   };
+}
+
+/** Moves when a definition or someone's role changes, for the reads that follow only that. */
+export interface KinEngineHears {
+  readonly engineDefinitions: ReturnType<typeof makeKinEngineLiveClient>["definitions"];
 }
 
 const heldAtom = Atom.family(<A>(source: Atom.Atom<A>) =>
@@ -433,7 +486,8 @@ export function kinEngineSightLossWarning(
         ? m(LIVE_COPY.twoPeople(names[0]!, names[1]!))
         : m(LIVE_COPY.manyPeople(names[0]!, names[1]!, names.length - 2));
   const first = loses[0]!;
-  const extraLinked = loses.reduce((sum, one) => sum + (one.alsoCount ?? 0), 0);
+  // Several people lose much the same records, so theirs are not added up.
+  const extraLinked = Math.max(...loses.map((one) => one.alsoCount ?? 0));
   const subject = first.recordTitle !== "" ? first.recordTitle : m(LIVE_COPY.thisRecord);
   return extraLinked > 0
     ? m(LIVE_COPY.losesSightAndLinked(who, subject, extraLinked))

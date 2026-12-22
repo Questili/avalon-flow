@@ -955,12 +955,20 @@ describe("SpaceLive over a made-up Space", () => {
           .live(as("dev"), { orgId, space: "floor", after: opened!.cursor })
           .pipe(Stream.take(1), Stream.runCollect);
 
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const { seq } = yield* engine.page(as("dev"), { orgId, space: "floor" });
+      const sincePage = live
+        .live(as("dev"), { orgId, space: "floor", seq })
+        .pipe(Stream.take(1), Stream.runCollect);
+
       yield* cards(510, { keeper: "rhea" });
       assert.strictEqual((yield* since())[0]?._tag, "ready");
+      assert.strictEqual((yield* sincePage)[0]?._tag, "ready");
 
       yield* cards(1, { keeper: "dev" });
       yield* cards(510, { keeper: "rhea" });
       const [event] = yield* since();
+      assert.strictEqual((yield* sincePage)[0]?._tag, "changed");
       assert.deepStrictEqual(event?._tag === "changed" && [event.kinds, event.reload], [
         ["cards"],
         undefined,
