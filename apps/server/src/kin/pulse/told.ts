@@ -31,7 +31,7 @@ const lateReminder = (fact: KinPulseFact, zone: string) =>
 
 const unitMs = (unit: string) => (unit === "hours" ? HOUR_MS : unit === "days" ? DAY_MS : 0);
 
-/** A list entry coming due (`entry_late:<key>:soon=<due>`), told as a task due soon is. */
+/** An item coming due (`*:soon=<day>`), told once on its day. */
 export const entryDueSoon = (fact: Pick<KinPulseFact, "sense" | "key">) =>
   fact.sense === "entry_late" && fact.key.includes(":soon=");
 const comingDue = (fact: KinPulseFact) =>
@@ -44,7 +44,7 @@ export const lateBandDays = (hours: number) => {
   return days < 3 ? 0 : days < 7 ? 3 : Math.floor(days / 7) * 7;
 };
 
-/** How late a late task or list entry is, in bands it is told again at: 3 days, 7, then weekly. */
+/** How late an overdue wait is, in bands it is told again at: 3 days, 7, then weekly. */
 const lateBand = (fact: KinPulseFact) => {
   const late = fact.sense === "task_late" || (fact.sense === "entry_late" && !entryDueSoon(fact));
   if (!late || fact.measure?.unit !== "hours") return 0;
@@ -58,13 +58,14 @@ const dueToday = (fact: KinPulseFact, at: number, zone: string) => {
   return ms > 0 && dayIn(at + Math.max(0, fact.measure.value) * ms, zone) === dayIn(at, zone);
 };
 
-/** Work its holder must hear of: late, owed to us and late, or due today and not started. */
+/** What a holder must hear of: late waits or items due today. */
 export const forHolder = (fact: KinPulseFact, at: number, zone: string) =>
   fact.sense === "task_late" ||
   fact.sense === "theirs_late" ||
-  (fact.sense === "task_due_soon" && dueToday(fact, at, zone));
+  (fact.sense === "task_due_soon" && dueToday(fact, at, zone)) ||
+  entryForHolder(fact, at, zone);
 
-/** A list section's entry its holder must hear of, as a task: late, due today, or off its check. */
+/** A Space wait its holder must hear of: overdue, due today, or waiting without a date. */
 export const entryForHolder = (fact: KinPulseFact, at: number, zone: string) =>
   fact.sense === "entry_check" ||
   (fact.sense === "entry_late" && (!entryDueSoon(fact) || dueToday(fact, at, zone)));
