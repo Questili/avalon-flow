@@ -720,6 +720,31 @@ it("a fill ask's amount field opens the number pad and submits the typed value",
   ]);
 });
 
+it("an ask keeps what was typed when its row scrolls away, until the answer is taken", async () => {
+  using screen = setup();
+  const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  const box = () => screen.container.querySelector<HTMLInputElement>("input");
+  const ask = card(
+    oneAsk(somethingElse, { addressedTo: { kind: "person", personId: "rhea" } }),
+    "rhea",
+  );
+  screen.render(ask);
+  act(() => screen.button("Something else").click());
+  act(() => {
+    typed.call(box()!, "Hold until Friday");
+    box()!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  screen.render(null);
+  screen.render(ask);
+  expect(box()?.value).toBe("Hold until Friday");
+
+  await act(async () => screen.button("Send").click());
+  expect(harness.posted).toMatchObject([{ value: { button: "else", words: "Hold until Friday" } }]);
+  screen.render(null);
+  screen.render(ask);
+  expect(box()).toBeNull();
+});
+
 const proof = {
   v: 1,
   show: [],
