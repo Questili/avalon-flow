@@ -34,7 +34,8 @@ type Said = {
 export type NeedsLook = { readonly kind: string; readonly count: number; readonly why: string };
 export type Side = { readonly c: C; readonly def: Def };
 
-const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
 const visible = (side: Side, role: string, kind: string): ReadonlySet<string> => {
   const grant = side.c.roles[role]?.[kind];
   if (grant === undefined) return new Set();
@@ -82,11 +83,8 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
         (name) => !saw.has(name) && exists(before!, kind, name),
       );
       if (more.length)
-        fields.push(
-          `${listed(more.map((name) => fieldWord(after.def, kind, name)))} on ${many}`,
-        );
-      for (const act of grant.do)
-        if (!was.do.has(act)) acts.push(actWord(after.def, kind, act));
+        fields.push(`${listed(more.map((name) => fieldWord(after.def, kind, name)))} on ${many}`);
+      for (const act of grant.do) if (!was.do.has(act)) acts.push(actWord(after.def, kind, act));
     }
     const sees = [
       ...(all.length ? [`all ${listed(all)}`] : []),
@@ -144,7 +142,8 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
       continue;
     }
     for (const stage of Object.keys(was.stages ?? {}))
-      if (now.stages?.[stage] === undefined) gone.push(`the step ${stage.replace(/_/g, " ")} on ${many}`);
+      if (now.stages?.[stage] === undefined)
+        gone.push(`the step ${stage.replace(/_/g, " ")} on ${many}`);
     for (const [name, field] of Object.entries(was.fields))
       if (now.fields[name] === undefined && field !== undefined)
         gone.push(`${fieldWord(before!.def, kind, name)} on ${many}`);
@@ -170,7 +169,12 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   }
   return [
     ...(gone.length
-      ? [{ long: `Takes away ${listed(gone)}.`, short: `Takes away ${plural(gone.length, "part")}.` }]
+      ? [
+          {
+            long: `Takes away ${listed(gone)}.`,
+            short: `Takes away ${plural(gone.length, "part")}.`,
+          },
+        ]
       : []),
     ...lost.map((long) => ({ long, short: long })),
     ...(rules.length
@@ -231,7 +235,12 @@ function totalsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
         ]
       : []),
     ...(gone.length
-      ? [{ long: `No longer shown: ${listed(gone)}.`, short: `Drops ${plural(gone.length, "total")}.` }]
+      ? [
+          {
+            long: `No longer shown: ${listed(gone)}.`,
+            short: `Drops ${plural(gone.length, "total")}.`,
+          },
+        ]
       : []),
     ...(added.length
       ? [
@@ -350,7 +359,9 @@ function askings(def: Def, c: C, example: NonNullable<Def["examples"]>[number]) 
           : [];
       });
       if (step.move !== undefined)
-        facts.push(`${capital(nameOf(as))}: ${[moveWord(c.def, kind, String(step.by)), ...said].join(", ")}.`);
+        facts.push(
+          `${capital(nameOf(as))}: ${[moveWord(c.def, kind, String(step.by)), ...said].join(", ")}.`,
+        );
       else if (step.reverse !== undefined) facts.push(`${capital(nameOf(as))}: reversed.`);
       else if (step.add !== undefined) {
         const title = nameOf(as);

@@ -23,7 +23,10 @@ import { McpSchema, McpServer, Toolkit } from "effect/ai";
 import { liveThreadShell } from "../../../mcp/McpToolAccess.testkit.ts";
 import { ServerConfig } from "../../../config.ts";
 import * as McpHttpServer from "../../../mcp/McpHttpServer.ts";
-import { McpInvocationContext, type McpInvocationScope } from "../../../mcp/McpInvocationContext.ts";
+import {
+  McpInvocationContext,
+  type McpInvocationScope,
+} from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { scopesNamed } from "../../access/KinScopes.testkit.ts";
@@ -181,12 +184,17 @@ const identity = Layer.mock(KinIdentity)({
     }),
 });
 /** Keeps each card's buttons, as the chat does, so a test can tap one. */
-let posted: Array<{ widgetId: string; options: ReadonlyArray<{ label: string }>; detail: string }> = [];
+let posted: Array<{ widgetId: string; options: ReadonlyArray<{ label: string }>; detail: string }> =
+  [];
 const gate = Layer.mock(KinLevelGate)({
   ask: (_agent, input, bind) =>
     Effect.gen(function* () {
       const widget = { widgetId: `card-${posted.length + 1}` } as never as KinWidget;
-      posted.push({ widgetId: widget.widgetId, options: input.options, detail: input.detail ?? "" });
+      posted.push({
+        widgetId: widget.widgetId,
+        options: input.options,
+        detail: input.detail ?? "",
+      });
       yield* bind!(widget).pipe(Effect.orDie);
       return widget;
     }),
@@ -195,13 +203,15 @@ const base = Layer.mergeAll(identity, gate).pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
-  Layer.provideMerge(Layer.mock(ThreadManagementService)({
+  Layer.provideMerge(
+    Layer.mock(ThreadManagementService)({
       getThreadShell: (id) =>
         Effect.succeed({
           ...liveThreadShell(id),
           providerInstanceId: ProviderInstanceId.make("claude"),
         }),
-    })),
+    }),
+  ),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-space-build-" })),
   Layer.provideMerge(NodeServices.layer),
@@ -290,7 +300,11 @@ const call = Effect.fnUntraced(function* (name: string, args: Record<string, unk
     }),
   );
   const text = result.content.find((item) => item.type === "text")?.text ?? "";
-  return { failed: result.isError === true, text, json: text.startsWith("{") ? JSON.parse(text) : {} };
+  return {
+    failed: result.isError === true,
+    text,
+    json: text.startsWith("{") ? JSON.parse(text) : {},
+  };
 });
 const owner = { orgId, personId: rhea, owner: true };
 const small = (cards: ReadonlyArray<ReadonlyArray<string>>) => {
@@ -325,7 +339,9 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
         "kinds:\n  buyers:\n    title: name\n    fields:\n      name: {type: text, need: true}\n      email: {type: text}\n      phone: {type: text}\n",
       ),
     });
-    const stopped = second.json.problems.find((one: { place: string }) => one.place === "kinds.buyers");
+    const stopped = second.json.problems.find(
+      (one: { place: string }) => one.place === "kinds.buyers",
+    );
     assert.include(stopped?.say, "Clients are already kept", second.text);
 
     const first = yield* call("space_draft", { space: "visits", body: VISITS });
@@ -378,13 +394,12 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const card = (yield* build.draft(owner, "visits")).card!;
     assert.include(card.question?.answers, "3");
     const tap = (plan: (typeof sealed)[number], personId = rhea) =>
-      publishFromCard({ orgId, personId }, plan).pipe(
-        Effect.provideService(SpaceBuildHost, build),
-      );
+      publishFromCard({ orgId, personId }, plan).pipe(Effect.provideService(SpaceBuildHost, build));
     const right = sealed.find((plan) => plan.answer === "3");
     for (const plan of [...sealed.filter((one) => one !== right), right!]) {
       const isRight = plan === right;
-      if (isRight) assert.isTrue("refused" in (yield* tap(plan, zoya)), "only an owner's tap counts");
+      if (isRight)
+        assert.isTrue("refused" in (yield* tap(plan, zoya)), "only an owner's tap counts");
       const result = yield* tap(plan);
       assert.strictEqual("refused" in result, !isRight, JSON.stringify(result));
     }

@@ -80,7 +80,11 @@ export const postCards = Effect.fn("SpacePublishCard.post")(function* (
 /** An owner's tap on that card. A tap that no longer fits publishes nothing and says why. */
 export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
   tap: { readonly orgId: KinOrgId; readonly personId: KinPersonId },
-  plan: { readonly draftId: string; readonly checkId: string; readonly answer?: string | undefined },
+  plan: {
+    readonly draftId: string;
+    readonly checkId: string;
+    readonly answer?: string | undefined;
+  },
 ) {
   const build = yield* SpaceBuildHost;
   if (build === undefined)

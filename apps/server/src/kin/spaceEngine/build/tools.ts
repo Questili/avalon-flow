@@ -146,7 +146,9 @@ export const SpaceFindInput = Schema.Struct({
   figure: Schema.optional(Schema.String).annotate({
     description: 'A figure from space_map, such as "loans.late". Never add rows up yourself.',
   }),
-  from: Schema.optional(Schema.String).annotate({ description: "With figure: first day, 2026-12-01." }),
+  from: Schema.optional(Schema.String).annotate({
+    description: "With figure: first day, 2026-12-01.",
+  }),
   before: Schema.optional(Schema.String).annotate({
     description: "With figure: the day after the last, 2027-01-01.",
   }),
@@ -297,7 +299,9 @@ const mapOf = (company: Company, rights: Rights, only?: string) => {
       const fields = Object.values(held.fields).filter((field) => rights.reads(kind, field.name));
       for (const field of fields)
         if (field.ty.t === "link") links.push(`${kind}.${field.name} → ${field.ty.to}`);
-      const acts = held.d.posted ? ["add", "reverse"] : ["add", "edit", ...Object.keys(held.d.moves ?? {})];
+      const acts = held.d.posted
+        ? ["add", "reverse"]
+        : ["add", "edit", ...Object.keys(held.d.moves ?? {})];
       return [
         {
           kind,
@@ -317,10 +321,11 @@ const mapOf = (company: Company, rights: Rights, only?: string) => {
       rights.figure(`${source.space}__${name}`),
     );
     if (!kinds.length && !figures.length) return [];
-    const uses = Object.entries(treeOf(treeOf(def).uses)).flatMap(([kind, adds]) => [
-      ...Object.keys(treeOf(treeOf(adds).fields)),
-      ...Object.keys(treeOf(treeOf(adds).values)),
-    ].filter((name) => rights.reads(kind, name)).map((name) => `${kind}.${name}`));
+    const uses = Object.entries(treeOf(treeOf(def).uses)).flatMap(([kind, adds]) =>
+      [...Object.keys(treeOf(treeOf(adds).fields)), ...Object.keys(treeOf(treeOf(adds).values))]
+        .filter((name) => rights.reads(kind, name))
+        .map((name) => `${kind}.${name}`),
+    );
     return [
       {
         space: source.space,
@@ -390,7 +395,9 @@ const runDraft = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDra
     ...(rev === undefined ? {} : { rev }),
   });
   const answer = drafted(space, done.draft.rev, done.problems);
-  return done.saved ? answer : { ...answer, next: "Nothing was saved. Fix these places and send again." };
+  return done.saved
+    ? answer
+    : { ...answer, next: "Nothing was saved. Fix these places and send again." };
 });
 const drafted = (
   space: string,
@@ -609,7 +616,7 @@ export const spaceGuideTool = Tool.make("space_guide", {
 export const spaceDraftTool = Tool.make("space_draft", {
   ...shared,
   description:
-    'Build or change a Space when someone wants to keep track of something. Saves a draft; the live Space and its records stay as they are. Send body for a whole one, or set and clear for parts. Answers with every problem at once: its place, what is wrong and what fits there.',
+    "Build or change a Space when someone wants to keep track of something. Saves a draft; the live Space and its records stay as they are. Send body for a whole one, or set and clear for parts. Answers with every problem at once: its place, what is wrong and what fits there.",
   parameters: SpaceDraftInput,
   success: SpaceDraftResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

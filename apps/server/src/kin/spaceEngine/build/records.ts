@@ -77,7 +77,8 @@ export const shownRows = Effect.fn("SpaceRecords.shown")(function* (
   return rows.map((row): ShownRow => {
     const fields: Record<string, string> = {};
     for (const [name, value] of Object.entries(row.cells))
-      if (value !== null && value !== "" && name !== "stage") fields[name] = words(row, name, value);
+      if (value !== null && value !== "" && name !== "stage")
+        fields[name] = words(row, name, value);
     return {
       id: row.id,
       kind: row.kind,
@@ -124,7 +125,9 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
     if (command.do !== "add" && kind === undefined) {
       const row = yield* store.record(orgId, who, command.id);
       if (row === undefined)
-        return yield* invalid(`${at}there is no record ${command.id} here. Find its id with space_find.`);
+        return yield* invalid(
+          `${at}there is no record ${command.id} here. Find its id with space_find.`,
+        );
       kind = row.kind;
       currency = row.currency;
     }
@@ -135,7 +138,9 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
       );
     const paused = isPausedFor(company, kind);
     if (paused !== undefined)
-      return yield* invalid(`${paused} is paused. Nothing in it changes until an owner turns it back on.`);
+      return yield* invalid(
+        `${paused} is paused. Nothing in it changes until an owner turns it back on.`,
+      );
     if (command.do === "add" && command.as !== undefined) made.set(command.as, kind);
     const tap = needsTap(c, kind, command.do === "move" ? command.by : command.do);
     if (tap !== undefined) taps.push(tap);

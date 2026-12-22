@@ -5,7 +5,8 @@ import { treeOf } from "./body.ts";
 
 const spaced = (id: string) => id.replace(/_/g, " ");
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-const lower = (text: string) => (/^\p{Lu}\p{Ll}/u.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text);
+const lower = (text: string) =>
+  /^\p{Lu}\p{Ll}/u.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text;
 
 /** What people call a part, from its own words or else its id. */
 const saidOf = (part: unknown, which: string, id: string) => {
@@ -16,8 +17,7 @@ const saidOf = (part: unknown, which: string, id: string) => {
   const first = typeof said === "string" ? said : Object.values(treeOf(said ?? words))[0];
   return typeof first === "string" && first.trim() ? first.trim() : spaced(id);
 };
-export const manyOf = (def: Def, kind: string) =>
-  lower(saidOf(def.kinds[kind], "many", kind));
+export const manyOf = (def: Def, kind: string) => lower(saidOf(def.kinds[kind], "many", kind));
 export const oneOf = (def: Def, kind: string) => lower(saidOf(def.kinds[kind], "one", kind));
 export const fieldWord = (def: Def, kind: string, field: string) =>
   lower(saidOf(def.kinds[kind]?.fields?.[field], "one", field));
