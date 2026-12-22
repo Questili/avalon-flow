@@ -8,6 +8,8 @@ import * as Schema from "effect/Schema";
 import { outlineOf, WHOLE_DOC } from "../../apps/server/src/kin/work/docBody.ts";
 import { ReadResult } from "../../apps/server/src/kin/work/leadDocs.ts";
 
+import { KIN_KEY_TOOLKIT, KIN_TOOLKITS } from "./kin.ts";
+import { KIN_CASE_SETS } from "./kin-cases.ts";
 import { kinCaseText, kinMockProblems, kinPromptProblems } from "./kin-checks.ts";
 import { buildBase, McpToolUseCase, nextMock, normalizeToolName } from "./run.ts";
 
@@ -149,7 +151,6 @@ const base = buildBase(capture, {
   kinAgent: true,
   kinLead: true,
   kinSession: true,
-  kinSocial: true,
   kinGitHub: true,
   kinEngineering: true,
 });
@@ -168,6 +169,7 @@ const kinCases = NodeFS.readdirSync(CASES)
           JSON.parse(line) as {
             id: string;
             prompt: string;
+            expect: typeof McpToolUseCase.Type.expect;
             setup: {
               mocks?: Record<string, unknown>;
               world?: never;
@@ -190,4 +192,33 @@ it("finds every Kin case's headings and quote labels ones Kin's prompt writes", 
     kinPromptProblems(kinCaseText(testCase)).map((problem) => `${testCase.id}: ${problem}`),
   );
   assert.deepStrictEqual(problems, []);
+});
+
+// A missing file fails every `kin:*` run, and a check on a tool that is gone passes for nothing.
+it("lists every Kin case file that exists, and only cases whose tools do", () => {
+  const files = NodeFS.readdirSync(CASES).filter((name) => /^kin.*\.ndjson$/.test(name));
+  assert.sameMembers([...new Set(Object.values(KIN_CASE_SETS).flat())], files);
+  const scripts = NodeFS.readFileSync(new URL("../package.json", import.meta.url), "utf8");
+  assert.notInclude(scripts, "cases/kin", "a script names a set of kin-cases.ts, never a file");
+  const registered = new Set([
+    ...catalog,
+    ...[...KIN_TOOLKITS, KIN_KEY_TOOLKIT].flatMap((toolkit) => Object.keys(toolkit.tools)),
+  ]);
+  const gone = kinCases.flatMap(({ id, expect }) => {
+    const expected = [
+      ...[...(expect.calls ?? []), ...(expect.distinctCalls ?? [])].map(({ tool }) => tool),
+      ...(expect.order ?? []),
+      ...Object.keys(expect.minCalls ?? {}),
+    ];
+    const refused = [
+      ...(expect.notCalls ?? []),
+      ...(expect.callsMustNot ?? []).map(({ tool }) => tool),
+      ...Object.keys(expect.maxCalls ?? {}),
+    ].filter((tool) => tool.startsWith("kin_"));
+    return [...expected, ...refused]
+      .flatMap((tool) => tool.split("|"))
+      .filter((tool) => !registered.has(tool))
+      .map((tool) => `${id}: ${tool}`);
+  });
+  assert.deepStrictEqual(gone, []);
 });
