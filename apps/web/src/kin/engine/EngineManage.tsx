@@ -1,6 +1,8 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
+  ChevronLeftIcon,
   EllipsisIcon,
   HistoryIcon,
   MailIcon,
@@ -24,6 +26,7 @@ import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { useKinOwnerLevel } from "../useKinOwnerLevel";
 import { EngineAdjust } from "./EngineAdjust";
 import type { EngineManagePartProps } from "./engineHost";
+import { kinEngineShownAtom } from "./kinEngineHooks";
 import { EngineManageAutomations } from "./EngineManageAutomations";
 import { intoView } from "./engineManageParts";
 import { EngineManageMail } from "./EngineManageMail";
@@ -44,6 +47,13 @@ type Part = (typeof PARTS)[number];
 export function EngineManageMenu(props: EngineManagePartProps) {
   const gt = useGT();
   const { space } = props;
+  /** The Space inside this one that the sheet moved on to. */
+  const [inner, setInner] = useState<string | null>(null);
+  const inside = useAtomValue(kinEngineShownAtom(props.target)).spaces.filter(
+    (one) => one.inside?.space === space.space,
+  );
+  const managed = inside.find((one) => one.space === inner) ?? space;
+  const managing = { ...props, space: managed };
   const owner = useKinOwnerLevel(props.target.environmentId);
   const [moving, setMoving] = useState<EngineTransferSheet | null>(null);
   const { history } = useRouter();
@@ -53,6 +63,7 @@ export function EngineManageMenu(props: EngineManagePartProps) {
   const [open, setOpen] = useState(() => history.location.state.kinEngineSettings === true);
   const trigger = useRef<HTMLButtonElement>(null);
   const show = (next: Part) => {
+    setInner(null);
     setPart(next);
     setOpen(true);
   };
@@ -130,8 +141,19 @@ export function EngineManageMenu(props: EngineManagePartProps) {
         <Sheet open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
           <SheetPopup side="right" finalFocus={trigger}>
             <SheetHeader>
-              <SheetTitle className="me-8 wrap-anywhere">{gt`Manage ${space.name}`}</SheetTitle>
+              <SheetTitle className="me-8 wrap-anywhere">{gt`Manage ${managed.name}`}</SheetTitle>
               <SheetDescription>{gt`Only owners see this.`}</SheetDescription>
+              {managed === space ? null : (
+                <Button
+                  size="sm"
+                  variant="ghost-muted"
+                  className="self-start"
+                  onClick={() => setInner(null)}
+                >
+                  <ChevronLeftIcon className="rtl:-scale-x-100" />
+                  {space.name}
+                </Button>
+              )}
               <div className="-mx-6 mt-2 overflow-x-auto px-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 <ToggleGroup
                   variant="segmented"
@@ -152,20 +174,25 @@ export function EngineManageMenu(props: EngineManagePartProps) {
             </SheetHeader>
             <div
               className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-8"
+              key={managed.space}
               data-engine-manage-part={part}
             >
               {part === "people" ? (
-                <EngineManagePeople {...props} />
+                <EngineManagePeople
+                  {...managing}
+                  inside={managed === space ? inside : []}
+                  onInside={setInner}
+                />
               ) : part === "settings" ? (
-                <EngineAdjust {...props} />
+                <EngineAdjust {...managing} />
               ) : part === "automations" ? (
-                <EngineManageAutomations {...props} />
+                <EngineManageAutomations {...managing} />
               ) : part === "mail" ? (
-                <EngineManageMail {...props} />
+                <EngineManageMail {...managing} />
               ) : part === "versions" ? (
-                <EngineManageVersions {...props} />
+                <EngineManageVersions {...managing} />
               ) : (
-                <EngineManageStatus {...props} />
+                <EngineManageStatus {...managing} />
               )}
             </div>
           </SheetPopup>
