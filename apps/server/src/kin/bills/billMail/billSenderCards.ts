@@ -12,10 +12,10 @@ import { ownsAgent } from "../../people/KinAccess.ts";
 import { isOrgPaused } from "../../lead/orgState.ts";
 import { sectionOnFor } from "../../shell/KinShell.ts";
 import type { BillSenderPlan } from "../../widgets/cardPlans.ts";
-import { dayIn } from "../money.ts";
-import { ownerZone, startOfDay } from "../recordRows.ts";
+import { dayIn } from "../../work/money.ts";
+import { ownerZone, startOfDay } from "../../work/recordRows.ts";
 import { billReader } from "../billReader.ts";
-import { orgOwner } from "../toolNames.ts";
+import { orgOwner } from "../../work/toolNames.ts";
 import { decisionLabel } from "./billSenders.ts";
 import { turnThreadSql } from "../../lead/turnThread.ts";
 

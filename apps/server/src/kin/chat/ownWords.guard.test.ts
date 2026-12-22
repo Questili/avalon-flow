@@ -76,7 +76,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/agentReasons/KinWhy.ts": [3, 1, 0, SHOWN],
   "kin/agentReasons/triggerSources.ts": [1, 0, 0, SHOWN],
   "kin/agentReasons/turnWrites.ts": [1, 0, 0, SHOWN],
-  "kin/work/bills.ts": [1, 2, 0, OWN_WORD],
+  "kin/bills/bills.ts": [1, 2, 0, OWN_WORD],
   // A doc page a coding agent wrote through a key is decided as a key's send: it waits for a tap.
   "kin/work/docFiles.ts": [0, 0, 2, OWN_WORD],
   // The transcript credits the message's author; it never treats the text as an instruction.

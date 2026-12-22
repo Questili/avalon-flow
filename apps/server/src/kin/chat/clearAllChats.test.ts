@@ -42,7 +42,8 @@ import * as ServerOwnership from "../../serverOwnership.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { managedRoots, runClearAllChats } from "../cli/chatsCommand.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
-import * as Bills from "../work/bills.ts";
+import * as Bills from "../bills/bills.ts";
+import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { chatColumns, knownChatColumn, runClearInTransaction } from "./clearAllChats.ts";
 import { CARD_POINTERS, MESSAGE_POINTERS } from "./clearedRefs.ts";
@@ -1478,7 +1479,12 @@ describe("clearing every chat in a company", () => {
         }
         const readAgain = Bills.readAgain([owner], { orgId, sha256: "sha-bill" }).pipe(
           Effect.provideService(Identity.KinIdentity, company.identity),
-          Effect.provide(Layer.provideMerge(KinRecords.layer, KinEventQueue.layer)),
+          Effect.provide(
+            Layer.merge(
+              Layer.provideMerge(KinRecords.layer, KinEventQueue.layer),
+              SpaceRecords.layer,
+            ),
+          ),
         );
         assert.deepStrictEqual(yield* readAgain, { queued: 0 });
         assert.deepStrictEqual(

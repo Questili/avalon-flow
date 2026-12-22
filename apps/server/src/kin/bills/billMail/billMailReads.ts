@@ -35,8 +35,8 @@ import { ownerLevelSql } from "../../people/KinAccess.ts";
 import { sectionOnFor } from "../../shell/KinShell.ts";
 import { capText } from "../../text.ts";
 import { addMailBills, mailBillsReady } from "../bills.ts";
-import { ownerZone } from "../recordRows.ts";
-import { orgOwner } from "../toolNames.ts";
+import { ownerZone } from "../../work/recordRows.ts";
+import { orgOwner } from "../../work/toolNames.ts";
 
 const MAX_DUE = 10;
 const MAX_PDFS = 5;

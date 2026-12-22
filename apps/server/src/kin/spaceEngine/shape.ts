@@ -94,6 +94,7 @@ const KIND: Shape = {
     waits: { either: [WAIT, { map: WAIT }], say: "`on` and `by`, or named ones" },
     repeats: "text",
     prints: "names",
+    takes: { map: { map: "text" } },
   },
 };
 const BLOCK: Shape = {

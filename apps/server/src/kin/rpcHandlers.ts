@@ -47,7 +47,7 @@ import { KIN_READ_RPCS, readOnlyStream } from "./readRpcs.ts";
 import { makeKinLevelAndAuditHandlers } from "./levelAndAuditHandlers.ts";
 import { BankAlertReader } from "./work/statements/BankAlertReader.ts";
 import { KinDecisionModel } from "./connections/marking.ts";
-import { makeKinBillSenderHandlers } from "./work/billMail/rpcHandlers.ts";
+import { makeKinBillSenderHandlers } from "./bills/billMail/rpcHandlers.ts";
 import { makeKinBankSenderHandlers } from "./work/statements/bankSenderRpcHandlers.ts";
 import { makeKinHostHandlers } from "./host/rpcHandlers.ts";
 import { makeKinWorkHandlers } from "./work/rpcHandlers.ts";

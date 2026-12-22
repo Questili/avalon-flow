@@ -29,7 +29,7 @@ import K107Connections from "./migrations/K107_Connections.ts";
 import LegacyBankAlerts from "./migrations/K204_BankAlerts.ts";
 import BankSendersMigration from "./migrations/K229_BankSenders.ts";
 import BillCropsMigration from "./migrations/K236_BillCrops.ts";
-import { billPhotoPreviewId } from "../work/billPhotoForModel.ts";
+import { billPhotoPreviewId } from "../bills/billPhotoForModel.ts";
 import CardTapDeliveries from "./migrations/K237_CardTapDeliveries.ts";
 
 import { assert, describe, it } from "@effect/vitest";

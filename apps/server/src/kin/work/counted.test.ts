@@ -47,7 +47,7 @@ const OWN_READS: Readonly<Record<string, number>> = {
   "work/moneyAnswers.ts": 4,
   // The expenses one bill may already be, by its own amount; the expenses a batch's bills became,
   // each shown on its own row as it stands. Nothing summed.
-  "work/bills.ts": 2,
+  "bills/bills.ts": 2,
   // A statement's own rows, and the entries and recorded payments one row may match.
   "work/statements/bankList.ts": 1,
   // The entries one bank alert may already be, and a statement's alert entries listed one by

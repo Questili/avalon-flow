@@ -4126,7 +4126,7 @@ const make = Effect.gen(function* () {
             (row.state !== state && (row.state === "dropped" || state === "dropped")))
         ) {
           // Bills uses KinRecords to settle and keep; don't load the chat stack during module init.
-          const { refreshForExpense } = yield* Effect.promise(() => import("./bills.ts"));
+          const { refreshForExpense } = yield* Effect.promise(() => import("../bills/bills.ts"));
           yield* refreshForExpense(orgId, row.recordId).pipe(provideSql);
         }
         if (directoryChanged || changesIndirectRows) yield* pruneDiscussions(orgId);

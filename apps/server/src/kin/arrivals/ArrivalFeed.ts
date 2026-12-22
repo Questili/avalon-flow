@@ -27,10 +27,10 @@ import { KinBudget } from "../lead/KinBudget.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { mailLine } from "../pulse/outside.ts";
 import { sectionOnFor } from "../shell/KinShell.ts";
-import { billsOnMail, pruneHeldBillMail } from "../work/billMail/billSenderArrivals.ts";
-import { offer } from "../work/billMail/billSenderCards.ts";
-import { readBillMail } from "../work/billMail/billMailReads.ts";
-import { KinRecords } from "../work/KinRecords.ts";
+import { billsOnMail, pruneHeldBillMail } from "../bills/billMail/billSenderArrivals.ts";
+import { offer } from "../bills/billMail/billSenderCards.ts";
+import { readBillMail } from "../bills/billMail/billMailReads.ts";
+import { SpaceRecords } from "../spaceEngine/service/SpaceRecords.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import * as ArrivalStore from "./ArrivalStore.ts";
@@ -412,7 +412,7 @@ const runtimeLayer = Layer.effectDiscard(
     const store = yield* Effect.serviceOption(KinAttachmentStore);
     const repo = yield* Effect.serviceOption(KinChatRepository);
     const hub = yield* Effect.serviceOption(KinChatHub);
-    const records = yield* Effect.serviceOption(KinRecords);
+    const spaceRecords = yield* Effect.serviceOption(SpaceRecords);
     const care = Option.getOrUndefined(yield* Effect.serviceOption(KinHostCare));
     const digest = {
       connections,
@@ -423,7 +423,10 @@ const runtimeLayer = Layer.effectDiscard(
     const mailboxStopped = care?.mailboxStopped;
     const mailboxesRead = care?.mailboxesRead;
     const drain =
-      Option.isSome(store) && Option.isSome(repo) && Option.isSome(hub) && Option.isSome(records)
+      Option.isSome(store) &&
+      Option.isSome(repo) &&
+      Option.isSome(hub) &&
+      Option.isSome(spaceRecords)
         ? (orgId: KinOrgId, now: number, moneyOn: boolean) =>
             readBillMail(orgId, now, moneyOn).pipe(
               Effect.provideService(KinConnections, connections),
@@ -431,7 +434,7 @@ const runtimeLayer = Layer.effectDiscard(
               Effect.provideService(KinAttachmentStore, store.value),
               Effect.provideService(KinChatRepository, repo.value),
               Effect.provideService(KinChatHub, hub.value),
-              Effect.provideService(KinRecords, records.value),
+              Effect.provideService(SpaceRecords, spaceRecords.value),
             )
         : () => Effect.logDebug("Kin bill mail reader services are unavailable");
     const due = new Map<

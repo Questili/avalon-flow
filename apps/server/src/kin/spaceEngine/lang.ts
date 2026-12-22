@@ -124,6 +124,7 @@ export type KindDef = {
   waits?: WaitDef | Record<string, WaitDef>;
   repeats?: string;
   prints?: string[];
+  takes?: Record<string, Record<string, string>>;
 };
 export type Grant = {
   see: string;

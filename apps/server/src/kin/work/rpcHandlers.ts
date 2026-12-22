@@ -48,7 +48,7 @@ import * as Money from "./ownerMoney.ts";
 import * as MoneyAnswers from "./ownerMoneyAnswers.ts";
 import * as MoneyStream from "./moneyStream.ts";
 import * as Statements from "./ownerStatements.ts";
-import * as Bills from "./bills.ts";
+import * as Bills from "../bills/bills.ts";
 import * as Work from "./ownerWork.ts";
 import * as ChatPromises from "./chatPromises.ts";
 import { workFailure } from "./recordRows.ts";

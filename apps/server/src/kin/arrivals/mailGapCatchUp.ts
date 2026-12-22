@@ -16,7 +16,7 @@ import {
   CATCH_UP_MAIL_LIMIT,
   listCatchUpPage,
   queueCatchUpBills,
-} from "../work/billMail/billCatchUp.ts";
+} from "../bills/billMail/billCatchUp.ts";
 import { alertMessage } from "../work/statements/alertMail.ts";
 import { ALERT_RETRY_WINDOW, takeAlerts } from "../work/statements/bankAlerts.ts";
 import { sendersOf } from "../work/statements/bankSenderRows.ts";
