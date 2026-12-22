@@ -175,7 +175,7 @@ const cardOf = (
       const held = room.c.kinds[kind]!;
       const { one, many } = kindWords(kind, held.d as never);
       const stages = room.rights.reads(kind, "stage") ? stageLabels(held) : [];
-      return { kind, one, many, stages };
+      return { kind, one, many, stages, ...(room.rights.may(kind, "add") ? { add: true } : {}) };
     }),
     paused: room.company.paused.has(outline.space),
   };

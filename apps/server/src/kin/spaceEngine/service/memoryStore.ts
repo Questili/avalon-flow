@@ -22,6 +22,8 @@ import {
 } from "../engine.ts";
 import { compileSources } from "../company.ts";
 import type { C } from "../lang.ts";
+import { takeBack } from "../takeBack.ts";
+import { requestKey } from "../store/requestKey.ts";
 import { heldIn, withHeldRoles } from "../roles.ts";
 import type {
   Change,
@@ -283,6 +285,30 @@ export const makeMemoryStore = (options: {
     const at = eyes(room.company.c, room.state, who);
     return record && opens(at, record) ? { record, at } : undefined;
   };
+  const write = Effect.fn("MemoryStore.write")(function* (
+    room: Room,
+    after: { readonly state: State; readonly wrote: ReadonlyArray<Rec> },
+    who: Who,
+    via: string,
+  ) {
+    const before = room.state;
+    room.state = after.state;
+    room.seq += 1;
+    for (const now of after.wrote) {
+      const was = find(before, now.id);
+      room.log.push({
+        seq: room.seq,
+        id: now.id,
+        at: options.now?.() ?? 0,
+        by: who.id,
+        via,
+        op: opOf(was, now),
+        ...diff(was, now),
+      });
+    }
+    const kinds = [...new Set(after.wrote.map((one) => one.kind))];
+    yield* PubSub.publish(room.moved, { seq: room.seq, kinds, definition: false });
+  });
   const definitionMoved = (
     room: Room,
     company: Partial<Company>,
@@ -374,8 +400,8 @@ export const makeMemoryStore = (options: {
     act: (org, who, ask) =>
       Effect.suspend(() => {
         const room = roomOf(org);
-        const key = `${who.id}/${ask.requestId}`;
-        const held = room.answered.get(key);
+        const key = requestKey(who.id, ask.via, ask.requestId);
+        const held = ask.dry ? undefined : room.answered.get(key);
         if (held && "ok" in held) {
           const repeat: Outcome = { ...held, repeat: true };
           return Effect.succeed(repeat);
@@ -404,28 +430,22 @@ export const makeMemoryStore = (options: {
         });
         const outcome: Outcome = { ok: true, seq: room.seq + 1, wrote, repeat: false };
         if (ask.dry) return Effect.succeed(outcome);
-        const before = room.state;
-        room.state = answer.state;
-        room.seq += 1;
-        for (const now of answer.wrote) {
-          const was = find(before, now.id);
-          room.log.push({
-            seq: room.seq,
-            id: now.id,
-            at: options.now?.() ?? 0,
-            by: who.id,
-            via: ask.via,
-            op: opOf(was, now),
-            ...diff(was, now),
-          });
-        }
         room.answered.set(key, outcome);
-        const kinds = [...new Set(wrote.map((one) => one.kind))];
-        return Effect.as(
-          PubSub.publish(room.moved, { seq: room.seq, kinds, definition: false }),
-          outcome,
-        );
+        return Effect.as(write(room, answer, who, ask.via), outcome);
       }),
+    takeBack: Effect.fn("MemoryStore.takeBack")(function* (org, who, ask) {
+      const room = roomOf(org);
+      const { c } = room.company;
+      if (ask.records.some(({ id }) => room.paused.has(c.kinds[kindOfId(id)]?.space ?? "")))
+        return { no: "This Space is paused." };
+      const answer = takeBack(c, room.state, who, ask.records);
+      if (answer.wrote.length > 0) yield* write(room, answer, who, ask.via);
+      return {
+        gone: answer.wrote.map((rec) => rec.id),
+        stayed: answer.stayed,
+        hidden: answer.hidden,
+      };
+    }),
     history: (org, who, id) =>
       Effect.sync(() => {
         const room = roomOf(org);

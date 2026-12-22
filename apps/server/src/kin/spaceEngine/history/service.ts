@@ -16,6 +16,7 @@ import { ANY } from "../lang.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
+import { requestKey } from "../store/requestKey.ts";
 import type { Change, RawRow } from "../types.ts";
 import { buildHistoryEntry, collectHistoryRefs, planUndo, type HistoryLookup } from "./describe.ts";
 
@@ -283,7 +284,7 @@ export const makeSpaceHistory = () => {
     const [prior] = yield* sql<{ seq: number; wrote: string }>`
       SELECT r.seq, r.wrote FROM kin_engine_requests r
       JOIN kin_engine_changes c ON c.org_id = r.org_id AND c.seq = r.seq
-      WHERE r.org_id = ${one.org} AND r.request_id = ${input.requestId}
+      WHERE r.org_id = ${one.org} AND r.request_id = ${requestKey(one.who.id, "undo", input.requestId)}
         AND c.by_id = ${one.who.id} AND c.via LIKE 'undo:%'`;
     if (prior !== undefined) {
       const wrote = yield* decodeWritten(prior.wrote);

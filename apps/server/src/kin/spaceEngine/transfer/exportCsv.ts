@@ -1,10 +1,8 @@
 import {
   KIN_DEFAULT_HOME_CURRENCY,
-  KIN_IMPORT_MAX_ROWS,
   KinChatError,
-  type KinEngineCell,
   type KinEngineColumn,
-  type KinEngineRow,
+  type KinEngineListBlock,
   type KinEngineTransferExportFile,
   type KinEngineTransferExportInput,
 } from "@t3tools/contracts";
@@ -15,16 +13,15 @@ import * as Stream from "effect/Stream";
 import { zipStream } from "../../work/zipStream.ts";
 import type { C } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
-import { drawList } from "../service/pageBuilder.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
 import { cellOf, columnOf, mentioned, typeIn, type Lookup } from "../service/shapes.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords } from "../service/words.ts";
 import type { RawRow } from "../types.ts";
-import { formatCellForCsv, writeCsv } from "./csv.ts";
+import type { SpaceViews } from "../views/SpaceViews.ts";
+import { csvLines, formatCellForCsv, writeCsv } from "./csv.ts";
 
 const PAGE_SIZE = 200;
-const MAX_PAGES = Math.ceil(KIN_IMPORT_MAX_ROWS / PAGE_SIZE);
 const MAX_EXPORT_BYTES = 20 * 1024 * 1024;
 
 const notFound = new KinChatError({ reason: "not_found", message: "You can't open this." });
@@ -32,6 +29,20 @@ const tooBig = new KinChatError({
   reason: "invalid_state",
   message: "This export is too large for a single download. Filter the list and export in parts.",
 });
+
+const moved = new KinChatError({
+  reason: "invalid_state",
+  message: "This Space changed while it was read. Export it again.",
+});
+
+/** Adds up what a download holds as it is read, so one too large is refused, never cut short. */
+const measured = () => {
+  let bytes = 0;
+  return (csv: string) => {
+    bytes += Buffer.byteLength(csv, "utf8") + 2;
+    return bytes <= MAX_EXPORT_BYTES;
+  };
+};
 
 const safeSlug = (text: string) =>
   text
@@ -64,63 +75,65 @@ const exportKindCsv = Effect.fn("SpaceTransfer.exportKind")(function* (
   rights: Rights,
   space: string,
   kindName: string,
+  fits: ReturnType<typeof measured>,
 ) {
   const kind = c.kinds[kindName]!;
   const columns = readableColumns(c, rights, kindName);
-  const rawRows: Array<RawRow> = [];
+  const own = kind.cur === "@";
+  const parts = [writeCsv([...columns.map((col) => col.label), ...(own ? ["Currency"] : [])], [])];
+  let rows = 0;
   let cursor: string | undefined;
-
-  for (let page = 0; page < MAX_PAGES; page += 1) {
-    const answer = yield* asker.store.list(asker.org, asker.who, {
+  do {
+    const page = yield* asker.store.list(asker.org, asker.who, {
       kind: kindName,
       size: PAGE_SIZE,
       ...(cursor === undefined ? {} : { cursor }),
     });
-    if (answer === undefined) break;
-    rawRows.push(...answer.rows);
-    cursor = answer.next;
-    if (cursor === undefined) break;
-  }
-
-  const ids = mentioned(c, rawRows);
-  const titles =
-    ids.records.size === 0
-      ? new Map<string, string>()
-      : yield* asker.store.titles(asker.org, asker.who, [...ids.records]);
-  const people =
-    ids.people.size === 0 ? new Map<string, string>() : yield* asker.people([...ids.people]);
-  const lookup: Lookup = {
-    titles,
-    people,
-    home: asker.home ?? KIN_DEFAULT_HOME_CURRENCY,
-  };
-
-  const hasCurrencyCol = kind.cur === "@";
-  const headers = [...columns.map((col) => col.label), ...(hasCurrencyCol ? ["Currency"] : [])];
-  const csvRows = rawRows.map((row) => [
-    ...columns.map((col) => {
-      const ty = typeIn(kind, col.name)!;
-      const rawVal = col.name === "stage" ? row.stage : row.cells[col.name];
-      const cell: KinEngineCell = cellOf(ty, rawVal, row.currency, lookup);
-      return formatCellForCsv(cell, col.type);
-    }),
-    ...(hasCurrencyCol ? [{ text: row.currency ?? "" }] : []),
-  ]);
-
-  const label = kindWords(kindName, kind.d as { words?: unknown }).many;
-  const csv = writeCsv(headers, csvRows);
+    if (page === undefined) break;
+    const lookup = yield* lookupFor(asker, c, page.rows);
+    const csv = csvLines(
+      page.rows.map((row) => [
+        ...columns.map((col) => {
+          const held = col.name === "stage" ? row.stage : row.cells[col.name];
+          const cell = cellOf(typeIn(kind, col.name)!, held, row.currency, lookup);
+          return formatCellForCsv(cell, col.type);
+        }),
+        ...(own ? [{ text: row.currency ?? "" }] : []),
+      ]),
+    );
+    if (!fits(csv)) return yield* tooBig;
+    if (page.rows.length > 0) parts.push(csv);
+    rows += page.rows.length;
+    cursor = page.next;
+  } while (cursor !== undefined);
   return {
     kind: kindName,
-    label,
+    label: kindWords(kindName, kind.d as { words?: unknown }).many,
     fileName: `${safeSlug(space)}-${safeSlug(kindName)}-${asker.today}.csv`,
-    rows: rawRows.length,
-    csv,
+    rows,
+    csv: parts.join("\r\n"),
   };
+});
+
+const lookupFor = Effect.fnUntraced(function* (
+  asker: SpaceAsker,
+  c: C,
+  rows: ReadonlyArray<RawRow>,
+) {
+  const ids = mentioned(c, rows);
+  const lookup: Lookup = {
+    titles: yield* asker.store.titles(asker.org, asker.who, [...ids.records]),
+    people: yield* asker.people([...ids.people]),
+    home: asker.home ?? KIN_DEFAULT_HOME_CURRENCY,
+  };
+  return lookup;
 });
 
 export const exportTransfer = Effect.fn("SpaceTransfer.export")(function* (
   asker: SpaceAsker,
   input: KinEngineTransferExportInput,
+  /** What draws the list on screen, so an export holds what its reader narrowed it to. */
+  read: SpaceViews["Service"]["query"],
 ) {
   const company = yield* asker.store.company(asker.org);
   const outline = outlinesFor(company).find((one) => one.space === input.space);
@@ -129,14 +142,18 @@ export const exportTransfer = Effect.fn("SpaceTransfer.export")(function* (
 
   // Mode 1: export a single list block (respecting search, filters, sort and viewer sight).
   if (input.list !== undefined) {
-    const rows: Array<KinEngineRow> = [];
-    let columns: ReadonlyArray<KinEngineColumn> = [];
+    const fits = measured();
+    const parts: Array<string> = [];
     let label = outline.name;
     let kindName = "";
+    let count = 0;
+    const seen = new Set<string>();
     let cursor: string | undefined;
-
-    for (let page = 0; page < MAX_PAGES; page += 1) {
-      const block = yield* drawList(asker, {
+    do {
+      const { block }: { readonly block: KinEngineListBlock } = yield* read(asker, {
+        orgId: input.orgId,
+        size: PAGE_SIZE,
+        group: null,
         space: input.space,
         screen: input.list.screen,
         block: input.list.block,
@@ -146,29 +163,37 @@ export const exportTransfer = Effect.fn("SpaceTransfer.export")(function* (
         ...(input.list.sort === undefined ? {} : { sort: input.list.sort }),
         ...(cursor === undefined ? {} : { cursor }),
       });
-      if (block === undefined) return yield* notFound;
-      if (page === 0) {
-        columns = block.columns;
+      const { columns, rows } = block;
+      // A Space published meanwhile starts the list over, and may have changed its columns.
+      if (seen.has(rows[0]?.id ?? "")) return yield* moved;
+      for (const row of rows) seen.add(row.id);
+      if (parts.length === 0) {
         label = block.label;
         kindName = block.kind;
+        parts.push(
+          writeCsv(
+            columns.map((col) => col.label),
+            [],
+          ),
+        );
       }
-      rows.push(...block.rows);
+      const csv = csvLines(
+        rows.map((row) =>
+          columns.map((col) => formatCellForCsv(row.cells[col.name] ?? null, col.type)),
+        ),
+      );
+      if (!fits(csv)) return yield* tooBig;
+      if (rows.length > 0) parts.push(csv);
+      count += rows.length;
       cursor = block.next;
-      if (cursor === undefined) break;
-    }
-
-    const headers = columns.map((col) => col.label);
-    const csvRows = rows.map((row) =>
-      columns.map((col) => formatCellForCsv(row.cells[col.name] ?? null, col.type)),
-    );
-    const csv = writeCsv(headers, csvRows);
-    if (Buffer.byteLength(csv, "utf8") > MAX_EXPORT_BYTES) return yield* tooBig;
+    } while (cursor !== undefined);
+    const csv = parts.join("\r\n");
     const fileName = `${safeSlug(outline.name)}-${safeSlug(label)}-${asker.today}.csv`;
     return {
       space: outline.space,
       spaceName: outline.name,
       fileName,
-      files: [{ kind: kindName, label, fileName, rows: rows.length, csv }],
+      files: [{ kind: kindName, label, fileName, rows: count, csv }],
     };
   }
 
@@ -182,14 +207,11 @@ export const exportTransfer = Effect.fn("SpaceTransfer.export")(function* (
 
   if (targetKinds.length === 0) return yield* notFound;
 
-  const files: Array<KinEngineTransferExportFile> = [];
-  let totalBytes = 0;
-  for (const kindName of targetKinds) {
-    const file = yield* exportKindCsv(asker, company.c, rights, outline.name, kindName);
-    totalBytes += Buffer.byteLength(file.csv, "utf8");
-    if (totalBytes > MAX_EXPORT_BYTES) return yield* tooBig;
-    files.push(file);
-  }
+  const fits = measured();
+  const files: ReadonlyArray<KinEngineTransferExportFile> = yield* Effect.forEach(
+    targetKinds,
+    (kindName) => exportKindCsv(asker, company.c, rights, outline.name, kindName, fits),
+  );
 
   if (files.length === 1) {
     return {
