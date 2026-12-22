@@ -26,6 +26,21 @@ export function SpaceLink({
 }) {
   const navigate = useNavigate();
   const clients = useKinOpensClients(kit.target.environmentId);
+  const { openLink } = kit;
+  if (openLink && value && typeof value === "object" && "key" in value && value.key !== "")
+    return (
+      <Button
+        variant="link"
+        size="sm-multiline"
+        className="-ms-2.5 min-w-0 max-w-full shrink"
+        onClick={(event) => {
+          event.stopPropagation();
+          openLink(value.key);
+        }}
+      >
+        <span className="text-start whitespace-normal wrap-anywhere">{value.title}</span>
+      </Button>
+    );
   if (!value || typeof value !== "object" || !("key" in value) || !field.to)
     return <span className="wrap-anywhere">{kit.text(field, value)}</span>;
   const to = kinSpaceRowOpen(
@@ -62,10 +77,14 @@ type Props = {
   disabled: boolean;
   linked?: KinSpaceValue | undefined;
   onChange: (options: readonly SpaceOption[]) => void;
+  /** The choices, when they aren't read from today's lists; `many` keeps what is held. */
+  options?: readonly SpaceOption[];
+  many?: boolean;
 };
 export function SpacePicker(props: Props) {
   const { kit, field, held, disabled, onChange } = props;
   const [open, setOpen] = useState(false);
+  const Choices = props.options === undefined ? Options : GivenOptions;
   return (
     <div className="flex w-full min-w-0 flex-col items-start gap-1">
       {held.map((one) => (
@@ -103,7 +122,7 @@ export function SpacePicker(props: Props) {
         </Button>
       )}
       {open && !disabled && (
-        <Options
+        <Choices
           {...props}
           onChange={(next) => {
             setOpen(false);
@@ -114,8 +133,41 @@ export function SpacePicker(props: Props) {
     </div>
   );
 }
-function Options({ kit, field, held, onChange }: Props) {
-  const result = useKinSpaceOptions(kit.target, kit.view, field);
+function Options(props: Props) {
+  return (
+    <OptionList
+      {...props}
+      result={useKinSpaceOptions(props.kit.target, props.kit.view, props.field)}
+    />
+  );
+}
+
+function GivenOptions(props: Props) {
+  const [text, setText] = useState("");
+  const words = text.trim().toLocaleLowerCase();
+  return (
+    <OptionList
+      {...props}
+      onChange={(next) => props.onChange(props.many ? [...props.held, ...next] : next)}
+      result={{
+        text,
+        setText,
+        options: (props.options ?? []).filter((one) => one.name.toLocaleLowerCase().includes(words)),
+        more: false,
+        retry: () => undefined,
+      }}
+    />
+  );
+}
+
+/** The search box and what it finds. */
+function OptionList({
+  kit,
+  field,
+  held,
+  onChange,
+  result,
+}: Props & { readonly result: ReturnType<typeof useKinSpaceOptions> }) {
   const choices = result.options?.filter((option) => !held.some((one) => one.id === option.id));
   return (
     <div className="flex w-full min-w-0 flex-col gap-1">

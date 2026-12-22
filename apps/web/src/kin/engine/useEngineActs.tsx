@@ -1,0 +1,298 @@
+import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
+import {
+  kinFormCommand,
+  kinFormStart,
+  kinRefusal,
+  kinRowCurrency,
+  kinSameChoices,
+  type KinEngineDraft,
+  type KinRefusal,
+} from "@t3tools/client-runtime/kin/engine/forms";
+import type {
+  KinEngineActResult,
+  KinEngineColumn,
+  KinEngineCommand,
+  KinEngineDoable,
+  KinEngineListBlock,
+  KinEngineRow,
+} from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react";
+import { ChevronRightIcon } from "lucide-react";
+import { useRef, useState } from "react";
+
+import { Alert, AlertDescription } from "../../components/ui/alert";
+import { cn } from "../../lib/utils";
+import { KinSettingsDialog, KinSettingsFormDialog } from "../settings/KinSettingsControls";
+import { toastKinDone } from "../kinUndoToast";
+import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "../space/surfaces";
+import type { DrawnKit } from "../space/listParts";
+import { EngineField, linkOptions } from "./EngineForm";
+import type { EngineHost } from "./engineHost";
+
+type Same = Extract<KinEngineActResult, { readonly _tag: "same" }>;
+interface Asking {
+  readonly can: KinEngineDoable;
+  readonly row: KinEngineRow | undefined;
+}
+
+/**
+ * Everything a person does on a page goes through here: at once when nothing has to be asked, in a
+ * form when it does. A refusal says why and shows the records that would fix it.
+ */
+export function useEngineActs(input: {
+  readonly host: EngineHost;
+  readonly kit: DrawnKit;
+  readonly lists: ReadonlyArray<KinEngineListBlock>;
+  readonly columns: (kind: string) => ReadonlyArray<KinEngineColumn>;
+  /** The record this page is about, whose currency a new record's amounts are read in. */
+  readonly about: KinEngineRow | undefined;
+}) {
+  const { host } = input;
+  const m = useMessages();
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const [refused, setRefused] = useState<{ readonly title: string; readonly answer: KinRefusal } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  /** Once it is saved, the keyboard goes back to the record it was on, wherever that is now. */
+  const refocus = (id: string) =>
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body && document.activeElement !== null) return;
+      document.querySelector<HTMLElement>(`[data-kin-row="${CSS.escape(id)}"]`)?.focus();
+    });
+  const send = async (commands: ReadonlyArray<KinEngineCommand>, row: KinEngineRow) => {
+    setBusy(row.id);
+    const answer = await host.act(commands);
+    setBusy(null);
+    if (answer._tag === "refused")
+      setRefused({ title: row.title, answer: kinRefusal(answer, undefined, m) });
+    if (answer._tag === "unsent") toastKinDone("", answer.say);
+    refocus(row.id);
+    return answer._tag === "done";
+  };
+  const run = (can: KinEngineDoable, row: KinEngineRow | undefined): Promise<boolean> => {
+    if (can.id === "edit" && can.asks.length === 0 && row !== undefined) {
+      const asks = input
+        .columns(row.kind)
+        .filter((one) => one.editable && !one.worked)
+        .map((one) => ({ name: one.name, label: one.label, type: one.type, need: false }));
+      setAsking({ can: { ...can, asks }, row });
+      return Promise.resolve(true);
+    }
+    if (row !== undefined && !can.confirm && can.asks.length === 0 && can.id !== "add") {
+      const made = kinFormCommand(can, {}, row);
+      if (made.ok && made.command !== null) return send([made.command], row);
+    }
+    setAsking({ can, row });
+    return Promise.resolve(true);
+  };
+  const dialog = (
+    <>
+      {asking === null ? null : (
+        <EngineFormDialog
+          key={`${asking.can.id}:${asking.row?.id ?? ""}`}
+          asking={asking}
+          host={host}
+          kit={input.kit}
+          lists={input.lists}
+          currency={kinRowCurrency(asking.row ?? input.about) ?? host.currency}
+          onClose={() => setAsking(null)}
+        />
+      )}
+      {refused === null ? null : (
+        <KinSettingsDialog title={refused.title} onClose={() => setRefused(null)}>
+          <Refusal
+            answer={refused.answer}
+            onOpen={(row) => {
+              setRefused(null);
+              host.open(row);
+            }}
+          />
+        </KinSettingsDialog>
+      )}
+    </>
+  );
+  return { run, send, busy, dialog };
+}
+export type EngineActs = ReturnType<typeof useEngineActs>;
+
+function EngineFormDialog(props: {
+  readonly asking: Asking;
+  readonly host: EngineHost;
+  readonly kit: DrawnKit;
+  readonly lists: ReadonlyArray<KinEngineListBlock>;
+  readonly currency: string | undefined;
+  readonly onClose: () => void;
+}) {
+  const { asking, host, kit } = props;
+  const { can, row } = asking;
+  const gt = useGT();
+  const m = useMessages();
+  const start = kinFormStart(can, row);
+  const [typed, setTyped] = useState<KinEngineDraft>({});
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState<KinEngineAnswer | null>(null);
+  const [sent, setSent] = useState<ReadonlyArray<KinEngineCommand>>([]);
+  const body = useRef<HTMLDivElement>(null);
+  const draft = { ...start, ...typed };
+  const made = kinFormCommand(can, draft, row, { currency: props.currency, m });
+  const problems = tried && !made.ok ? made.problems : {};
+  const refusal = answer?._tag === "refused" ? kinRefusal(answer, can, m) : null;
+  const same = answer?._tag === "same" ? answer : null;
+  const focus = (name: string) =>
+    body.current
+      ?.querySelector<HTMLElement>(`[data-engine-field="${CSS.escape(name)}"]`)
+      ?.querySelector<HTMLElement>("input, textarea, button")
+      ?.focus();
+  const send = async (commands: ReadonlyArray<KinEngineCommand>) => {
+    setBusy(true);
+    setSent(commands);
+    const next = await host.act(commands);
+    setBusy(false);
+    if (next._tag === "done") return props.onClose();
+    setAnswer(next);
+    const field = next._tag === "refused" ? kinRefusal(next, can, m).field : null;
+    // The control was off while it was sent; it takes the keyboard once it is back.
+    if (field !== null) requestAnimationFrame(() => focus(field));
+  };
+  const submit = () => {
+    setTried(true);
+    if (!made.ok) {
+      const wrong = can.asks.find((field) => made.problems[field.name] !== undefined);
+      if (wrong !== undefined) focus(wrong.name);
+      return;
+    }
+    if (made.command === null) return props.onClose();
+    void send(same === null ? [made.command] : kinSameChoices(same, sent, m).both);
+  };
+  const amountCurrency = (field: KinEngineDoable["asks"][number]) => {
+    const start = field.start ?? null;
+    if (start !== null && typeof start === "object" && start._tag === "money")
+      return start.amounts[0]?.currency ?? props.currency;
+    return typeof draft.currency === "string" && draft.currency !== ""
+      ? draft.currency
+      : props.currency;
+  };
+  const open = (to: KinEngineRow) => {
+    props.onClose();
+    host.open(to);
+  };
+  return (
+    <KinSettingsFormDialog
+      title={can.label}
+      description={
+        !can.confirm
+          ? row?.title
+          : row === undefined
+            ? gt`This can't be undone.`
+            : gt`${row.title}. This can't be undone.`
+      }
+      submitLabel={same === null ? can.label : kinSameChoices(same, sent, m).bothLabel}
+      busy={busy}
+      notReady={host.online ? null : gt`Needs a connection.`}
+      problem={answer?._tag === "unsent" ? answer.say : null}
+      typed={Object.keys(typed).length > 0}
+      onSubmit={submit}
+      onClose={props.onClose}
+    >
+      <div ref={body} className="flex flex-col gap-3 empty:hidden">
+        {can.asks.map((field, at) => (
+          <EngineField
+            key={field.name}
+            field={field}
+            draft={draft[field.name]}
+            problem={problems[field.name] ?? null}
+            currency={amountCurrency(field)}
+            busy={busy}
+            first={at === 0}
+            kit={kit}
+            options={
+              field.type._tag === "person"
+                ? host.people
+                : field.type._tag === "link"
+                  ? linkOptions(props.lists, field.type.kind)
+                  : []
+            }
+            onChange={(next) => {
+              setTyped((held) => ({ ...held, [field.name]: next }));
+              if (answer !== null) setAnswer(null);
+            }}
+          />
+        ))}
+      </div>
+      {refusal === null ? null : <Refusal answer={refusal} onOpen={open} />}
+      {same === null ? null : <LooksTheSame answer={same} onOpen={open} />}
+    </KinSettingsFormDialog>
+  );
+}
+
+/** Why it wasn't done, and the records that would let it through. */
+function Refusal(props: {
+  readonly answer: KinRefusal;
+  readonly onOpen: (row: KinEngineRow) => void;
+}) {
+  const gt = useGT();
+  return (
+    <div className="flex flex-col gap-3" data-engine-refusal>
+      <Alert variant="warning">
+        <AlertDescription>{props.answer.say}</AlertDescription>
+      </Alert>
+      {props.answer.fix.length === 0 ? null : (
+        <FixRows label={gt`Change one of these first`} rows={props.answer.fix.map((one) => one.row)}
+          onOpen={props.onOpen}
+        />
+      )}
+    </div>
+  );
+}
+
+function LooksTheSame(props: {
+  readonly answer: Same;
+  readonly onOpen: (row: KinEngineRow) => void;
+}) {
+  const gt = useGT();
+  return (
+    <div className="flex flex-col gap-3" data-engine-same>
+      <Alert variant="info">
+        <AlertDescription>
+          {gt`This looks like one that's already here. If it's the same, open that one instead.`}
+        </AlertDescription>
+      </Alert>
+      <FixRows label={gt`Already here`} rows={props.answer.like} onOpen={props.onOpen} />
+    </div>
+  );
+}
+
+function FixRows(props: {
+  readonly label: string;
+  readonly rows: ReadonlyArray<KinEngineRow>;
+  readonly onOpen: (row: KinEngineRow) => void;
+}) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-xs font-medium text-muted-foreground">{props.label}</h3>
+      <SpaceSurface className="overflow-hidden">
+        <ul className={cn("flex flex-col divide-y", SPACE_HAIRLINE)}>
+          {props.rows.map((row) => (
+            <li key={row.id}>
+              <button
+                type="button"
+                className={cn(
+                  "flex min-h-11 w-full items-center gap-3 px-4 py-2 text-start text-sm font-medium",
+                  SPACE_ROW_STATES,
+                )}
+                onClick={() => props.onOpen(row)}
+              >
+                <span className="line-clamp-2 min-w-0 flex-1">{row.title}</span>
+                <ChevronRightIcon
+                  aria-hidden
+                  className="size-4 shrink-0 text-muted-foreground/60 rtl:rotate-180"
+                />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </SpaceSurface>
+    </section>
+  );
+}

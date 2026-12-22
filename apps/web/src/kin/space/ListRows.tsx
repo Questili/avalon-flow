@@ -5,6 +5,7 @@ import { ChevronRightIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 import { KinInitials } from "../KinAvatar";
+import { KIN_TASK_LEAD_TONE } from "../KinTaskRowParts";
 import {
   amountColumn,
   bandsShown,
@@ -25,7 +26,7 @@ import { Amount, ChoiceValue, NoValue } from "./values";
  * heading is left out.
  */
 export function ListRows(props: Drawn) {
-  const { block, kit, groups } = props;
+  const { block, kit, groups, slots } = props;
   const rest = restColumns(props);
   const chip = rest.find((name) => fieldOf(props, name)?.kind === "choice");
   const people = rest.filter((name) => fieldOf(props, name)?.kind === "person");
@@ -60,18 +61,26 @@ export function ListRows(props: Drawn) {
                 const open = props.opener(row);
                 const total = rowTotal(props, row);
                 const { who, words } = metaOf(row);
+                const said = slots?.said?.(row) ?? null;
+                const under = slots?.under?.(row) ?? null;
                 const chipValue = chip === undefined ? undefined : row.values[chip];
                 const chipField = fieldOf(props, chip);
                 const chipText = chipField === undefined ? null : kit.text(chipField, chipValue);
                 const inner = (
                   <span className="flex w-full min-w-0 items-center gap-3">
+                    {slots?.before?.(row)}
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <RowName
                         drawn={props}
                         row={row}
-                        className="line-clamp-2 min-w-0 text-sm font-medium text-foreground"
+                        className={cn(
+                          "line-clamp-2 min-w-0 text-sm font-medium wrap-anywhere",
+                          slots?.quiet?.(row) === true
+                            ? "text-muted-foreground"
+                            : "text-foreground",
+                        )}
                       />
-                      {who.length === 0 && words.length === 0 ? null : (
+                      {who.length === 0 && words.length === 0 && said === null ? null : (
                         // Who never gives way: the rest of the line cuts off before it does.
                         <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
                           {who.map((one, at) => (
@@ -85,14 +94,21 @@ export function ListRows(props: Drawn) {
                               </span>
                             </span>
                           ))}
-                          {words.length === 0 ? null : (
+                          {words.length === 0 && said === null ? null : (
                             <span className="min-w-0 truncate">
                               {who.length === 0 ? null : <span aria-hidden>· </span>}
+                              {said === null ? null : (
+                                <span className={cn("font-medium", KIN_TASK_LEAD_TONE[said.tone])}>
+                                  {said.text}
+                                </span>
+                              )}
+                              {said === null || words.length === 0 ? null : " · "}
                               {words.join(" · ")}
                             </span>
                           )}
                         </span>
                       )}
+                      {under}
                     </span>
                     {chipField === undefined ||
                     typeof chipValue !== "string" ||
@@ -110,7 +126,7 @@ export function ListRows(props: Drawn) {
                         )}
                       </span>
                     ) : null}
-                    {open !== undefined ? (
+                    {open !== undefined && !props.slots?.end?.(row) ? (
                       <ChevronRightIcon
                         aria-hidden
                         className="size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover/row:text-foreground rtl:rotate-180"
@@ -118,9 +134,21 @@ export function ListRows(props: Drawn) {
                     ) : null}
                   </span>
                 );
-                const look = "flex min-h-12 w-full items-center px-4 py-2 text-start";
+                const control = slots?.control?.(row) ?? null;
+                const end = slots?.end?.(row) ?? null;
+                const look = cn(
+                  "flex min-h-12 w-full min-w-0 items-center px-4 py-2 text-start",
+                  control !== null && "ps-1",
+                  end !== null && "pe-12",
+                );
                 return (
-                  <li key={row.key}>
+                  <li
+                    key={row.key}
+                    className={
+                      control === null && end === null ? undefined : "relative flex items-center gap-1"
+                    }
+                  >
+                    {control === null ? null : <span className="ps-2">{control}</span>}
                     {open === undefined ? (
                       <div className={look}>{inner}</div>
                     ) : (
@@ -134,6 +162,7 @@ export function ListRows(props: Drawn) {
                         {inner}
                       </button>
                     )}
+                    {end === null ? null : <span className="absolute end-3">{end}</span>}
                   </li>
                 );
               })}

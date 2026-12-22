@@ -1,0 +1,67 @@
+import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
+import {
+  makeKinEngineHooks,
+  type KinEngineListPlace,
+} from "@t3tools/client-runtime/kin/engine/hooks";
+import { KIN_LIST_QUERY } from "@t3tools/client-runtime/kin/engine/lists";
+import type { KinEngineCommand, KinEngineListBlock, KinEngineRow } from "@t3tools/contracts";
+import type { ReactNode } from "react";
+
+import { kinHookApp } from "../kinHookApp";
+import type { KinWorkTarget } from "../useKinWork";
+
+export const { useKinEngineSpaces, useKinEnginePage, useKinEngineList, useKinEngineAct } =
+  makeKinEngineHooks(kinHookApp);
+
+/** One list as this reader narrowed it, and the ways to narrow it further. */
+export type EngineListRead = ReturnType<typeof useKinEngineList>;
+export interface EngineListReadProps {
+  readonly target: KinWorkTarget;
+  readonly place: KinEngineListPlace;
+  readonly block: KinEngineListBlock;
+  readonly seq: number;
+  readonly children: (read: EngineListRead) => ReactNode;
+}
+
+/** Where a page reads and writes. A draft hands over one with made-up records. */
+export interface EngineHost {
+  readonly target: KinWorkTarget;
+  readonly me: string;
+  readonly people: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  readonly zone: string | undefined;
+  readonly now: number;
+  readonly currency: string | undefined;
+  readonly online: boolean;
+  /** This person may change things from this device. */
+  readonly may: boolean;
+  readonly ListRead: (props: EngineListReadProps) => ReactNode;
+  /** All of these are saved, or none. */
+  readonly act: (commands: ReadonlyArray<KinEngineCommand>) => Promise<KinEngineAnswer>;
+  readonly open: (row: Pick<KinEngineRow, "id" | "kind"> | null) => void;
+}
+
+/** A list the host narrows, sorts, groups and pages. */
+export function LiveListRead(props: EngineListReadProps) {
+  return props.children(
+    useKinEngineList(props.target, props.place, props.block, props.seq),
+  );
+}
+
+/** A list as its page has it, where nothing can be asked again: a draft's made-up records. */
+export function StillListRead(props: EngineListReadProps) {
+  return props.children({
+    block: props.block,
+    fresh: 0,
+    gone: new Set(),
+    moved: false,
+    query: KIN_LIST_QUERY,
+    setQuery: () => undefined,
+    narrowed: false,
+    loading: false,
+    failed: null,
+    retry: () => undefined,
+    more: null,
+    hold: () => undefined,
+    showNew: () => undefined,
+  });
+}

@@ -16,10 +16,50 @@ import { groupName, type Kit, type Send } from "./kit";
 import { SPACE_HAIRLINE, SPACE_WELL } from "./surfaces";
 import { Amount, PersonValue, choiceTone, ToneDot } from "./values";
 
+/** What a shape needs of its page: how values read, and how a record opens or changes. */
+export type DrawnKit = Pick<
+  Kit,
+  | "target"
+  | "view"
+  | "m"
+  | "text"
+  | "edit"
+  | "currency"
+  | "amount"
+  | "send"
+  | "mayChange"
+  | "now"
+  | "param"
+  | "openKey"
+  | "listTools"
+> &
+  Partial<Pick<Kit, "open" | "openLink">>;
+
+/** What a list may add to each of its records, beyond the record's own fields. */
+export interface RowSlots {
+  /** A control of its own before the record, such as a tick. */
+  readonly control?: (row: KinSpaceRow) => React.ReactNode;
+  /** What the record is read by before its name, such as its time. */
+  readonly before?: (row: KinSpaceRow) => React.ReactNode;
+  /** The one coloured word: late, or nearly at a limit. */
+  readonly said?: (
+    row: KinSpaceRow,
+  ) => { readonly text: string; readonly tone: "late" | "soon" } | null;
+  /** Under the name and its line, such as how much is left. */
+  readonly under?: (row: KinSpaceRow) => React.ReactNode;
+  /** What this reader may do to it, after the record. */
+  readonly end?: (row: KinSpaceRow) => React.ReactNode;
+  /** Said at the end of a board lane's header, such as the finished lanes folded into it. */
+  readonly lane?: (value: string | null) => React.ReactNode;
+  /** Finished, good or bad: the name steps back. */
+  readonly quiet?: (row: KinSpaceRow) => boolean;
+}
+
 /** A list block as one of its shapes draws it. */
 export interface Drawn {
+  readonly slots?: RowSlots;
   readonly block: KinSpaceListBlock;
-  readonly kit: Kit;
+  readonly kit: DrawnKit;
   readonly list: KinSpaceList;
   readonly fields: ReadonlyArray<KinSpaceField>;
   readonly groups: ReturnType<typeof kinSpaceGroups>;

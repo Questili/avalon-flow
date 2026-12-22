@@ -19,8 +19,8 @@ import { cn } from "../../lib/utils";
 import { ShapeMenu } from "./BlockHeader";
 import { groupName, reads, summaryOf, type Kit } from "./kit";
 import { useUnreadWords } from "./UnreadNote";
-import { SpaceSurface } from "./surfaces";
-import { Amount, choiceTone, NoValue, ToneDot } from "./values";
+import { FigureTile } from "./FigureTile";
+import { choiceTone } from "./values";
 
 /**
  * One number over a list: its title and the "Show as" inside the tile, the number, and a scope note
@@ -35,46 +35,30 @@ export function FigureBlock(props: {
 }) {
   const { block, kit } = props;
   const unread = useUnreadWords(kit, block.source.list);
-  const framed = props.framed !== false;
   const title = kinSpaceBlockTitle(block);
   const controls = useSpaceFocus();
   if (kit.listTools && controls?.focus) return null;
   const canFocus = controls !== null && kinSpaceFigureCanFocus(kit.view.body, block, kit.param);
   const selected = canFocus && controls.active(block.source);
   const late = block.source.where?.some((w) => w.op === "before" && w.value === "today");
-  const Frame = framed ? SpaceSurface : "div";
-  const head = (
-    <div className="flex min-h-7 items-center gap-2">
-      <h2
-        className={cn(
-          "min-w-0 flex-1 text-xs font-medium wrap-anywhere",
-          selected ? "text-primary dark:text-info-foreground" : "text-muted-foreground",
-        )}
-      >
-        {title}
-      </h2>
+  const shared = {
+    id: block.id,
+    title,
+    none: kit.m(KIN_SPACE_COPY.none),
+    framed: props.framed,
+    compact: props.compact,
+    selected: !!selected,
+    menu: (
       <ShapeMenu
         block={block}
         kit={kit}
         reveal="figure"
         className={cn("relative z-10 -me-1.5 shrink-0", props.compact && "max-sm:hidden")}
       />
-    </div>
-  );
-  const frame = cn(
-    "group/figure relative flex min-w-0 flex-col px-4 py-2",
-    framed && "h-full",
-    props.compact &&
-      "max-sm:min-h-11 max-sm:flex-col-reverse max-sm:justify-end max-sm:p-0 max-sm:[&>div]:min-h-0",
-    selected && "bg-primary/5",
-  );
+    ),
+  };
   if (!reads(kit, block.source.list))
-    return (
-      <Frame className={frame} data-kin-block={block.id} data-kin-unread>
-        {head}
-        <p className="mt-1 text-sm text-muted-foreground">{unread}</p>
-      </Frame>
-    );
+    return <FigureTile {...shared} numbers={null} unread={unread} />;
   const { fields, rows } = kinSpaceListView(kit.view, block.source.list);
   const context = { me: kit.view.me, now: kit.now, param: kit.param, zone: kit.view.zone };
   const serverSummary = summaryOf(kit, block.id);
@@ -114,103 +98,35 @@ export function FigureBlock(props: {
             line: values(group.rows),
             hidden: unseen(group.rows),
           }));
+  const money = summed?.kind === "money";
   return (
-    <Frame className={frame} data-kin-block={block.id} data-kin-layout="figure">
-      {head}
-      {canFocus ? (
-        <button
-          type="button"
-          aria-label={title}
-          aria-pressed={!!selected}
-          className="absolute inset-0 cursor-pointer rounded-sm hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          onClick={() => controls.select(block.source)}
-        />
-      ) : null}
-      <div className="flex min-h-7 flex-col justify-center">
-        {/* A money sum with nothing to add and no currency to name: a rule, never a bare 0. */}
-        {summed?.kind === "money" && big.every((one) => one.currency === null) ? (
-          <NoValue label={kit.m(KIN_SPACE_COPY.none)} large />
-        ) : null}
-        {big.map((one) =>
-          summed?.kind === "money" && one.currency === null ? null : (
-            <Amount
-              key={`${one.currency}`}
-              text={kit.amount(one.amount, one.currency)}
-              large
-              className={cn(
-                "text-xl leading-tight font-semibold tracking-tight tabular-nums sm:text-2xl",
-                props.compact && "max-sm:text-base",
-                late && one.amount > 0
-                  ? "text-destructive"
-                  : selected
-                    ? "text-primary dark:text-info-foreground"
-                    : "text-foreground",
-              )}
-            />
-          ),
-        )}
-      </div>
-      {summed?.note === undefined ? null : (
-        <p className="mt-0.5 text-xs text-muted-foreground">{summed.note}</p>
-      )}
-      {/* With nothing to break down, a breakdown is only noise. */}
-      {groupLines.length === 0 || totalCount === 0 ? null : (
-        <div className="mt-3 flex flex-col gap-2.5">
-          {whole > 0 ? (
-            <div aria-hidden className="flex h-1.5 gap-0.5 overflow-hidden rounded-full">
-              {groupLines.map((group) => {
-                const share = group.line[0]?.amount ?? 0;
-                if (share <= 0) return null;
-                const tone = choiceTone(groupField, group.value);
-                return (
-                  <span
-                    key={group.value ?? ""}
-                    className={cn(
-                      "h-full",
-                      tone === null
-                        ? "bg-muted-foreground/45"
-                        : "bg-(--tone) dark:bg-(--tone-dark)",
-                    )}
-                    style={
-                      {
-                        flexGrow: share,
-                        ...(tone === null
-                          ? {}
-                          : { "--tone": tone.light, "--tone-dark": tone.dark }),
-                      } as React.CSSProperties
-                    }
-                  />
-                );
-              })}
-            </div>
-          ) : null}
-          <dl className="flex flex-wrap gap-x-5 gap-y-1.5 text-xs">
-            {groupLines.map((group) => {
-              const zero = group.hidden || group.line.every((one) => one.amount === 0);
-              return (
-                <div key={group.value ?? ""} className="flex min-w-0 items-center gap-1.5">
-                  <ToneDot tone={choiceTone(groupField, group.value)} />
-                  <dt className="min-w-0 truncate text-muted-foreground">
-                    {groupName(kit, groupField, group.value)}
-                  </dt>
-                  <dd className={cn("shrink-0", !zero && "font-semibold text-foreground")}>
-                    {group.hidden ? (
-                      <NoValue label={kit.m(KIN_SPACE_COPY.none)} />
-                    ) : (
-                      <Amount
-                        quiet={zero}
-                        text={group.line
-                          .map((one) => kit.amount(one.amount, one.currency))
-                          .join(" + ")}
-                      />
-                    )}
-                  </dd>
-                </div>
-              );
-            })}
-          </dl>
-        </div>
-      )}
-    </Frame>
+    <FigureTile
+      {...shared}
+      // A money sum with nothing to add and no currency to name: a rule, never a bare 0.
+      numbers={
+        money && big.every((one) => one.currency === null)
+          ? null
+          : big
+              .filter((one) => !money || one.currency !== null)
+              .map((one) => kit.amount(one.amount, one.currency))
+      }
+      late={late === true && big.some((one) => one.amount > 0)}
+      note={summed?.note}
+      onSelect={canFocus ? () => controls.select(block.source) : undefined}
+      // With nothing to break down, a breakdown is only noise.
+      parts={
+        totalCount === 0
+          ? []
+          : groupLines.map((group) => ({
+              key: group.value ?? "",
+              label: groupName(kit, groupField, group.value),
+              tone: choiceTone(groupField, group.value),
+              share: whole > 0 ? Math.max(0, group.line[0]?.amount ?? 0) : 0,
+              text: group.line.map((one) => kit.amount(one.amount, one.currency)).join(" + "),
+              quiet: group.hidden || group.line.every((one) => one.amount === 0),
+              hidden: group.hidden,
+            }))
+      }
+    />
   );
 }

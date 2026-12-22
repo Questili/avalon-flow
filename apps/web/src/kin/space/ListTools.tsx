@@ -61,9 +61,9 @@ export interface ReaderView {
  * The reader's own view of the list, on this screen: it changes only what this screen draws, never the
  * layout ("Show as" saves one). Hidden while there is only one.
  */
-function ViewSwitch(props: {
+export function ViewSwitch(props: {
   readonly block: KinSpaceListBlock;
-  readonly kit: Kit;
+  readonly kit: Pick<Kit, "m">;
   readonly view: ReaderView;
 }) {
   const { kit, view } = props;
@@ -207,8 +207,8 @@ export function SpacePageSearch({
   list,
   searchHost,
 }: {
-  searchHost: (host: HTMLDivElement | null) => void;
-  focus: SpaceFocus;
+  searchHost?: (host: HTMLDivElement | null) => void;
+  focus: Pick<SpaceFocus, "typed" | "search" | "toggleSearch">;
   list: KinSpaceListBlock["source"]["list"];
 }) {
   const gt = useGT();
@@ -250,7 +250,7 @@ export function SpacePageSearch({
           </Button>
         ) : null}
       </div>
-      <div ref={searchHost} className="mt-1 flex min-w-0 empty:hidden" />
+      <div ref={searchHost ?? null} className="mt-1 flex min-w-0 empty:hidden" />
     </div>
   );
 }

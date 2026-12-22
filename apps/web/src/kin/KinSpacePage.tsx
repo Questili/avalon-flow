@@ -87,6 +87,7 @@ import { ClientsHome, WorkHome, SpaceMoneyHome, SpaceBlocks } from "./space/Spac
 import { KIN_SPACE_DEAL_PAGE, kinRecordPlace } from "./kinPlaces";
 import { SpaceEntryAdds } from "./space/SpaceEntryAdds";
 import { useSpaceEntryAdds } from "./space/SpaceEntryNew";
+import { SpaceCanvas, SpacePane, spaceWidth } from "./space/SpaceCanvas";
 import { SpaceSkeleton } from "./space/SpaceSkeleton";
 import { SPACE_CANVAS, SPACE_FILL, SPACE_VARS, SpaceNote } from "./space/surfaces";
 import { useDebouncedValue } from "../state/queries";
@@ -319,34 +320,6 @@ function SpaceHeader(props: {
         </div>
       )}
     </WorkspacePageHeader>
-  );
-}
-
-/** One column reads best narrow; a side column or a board keeps the room it needs. */
-const spaceWidth = (wide: boolean) => (wide ? "max-w-7xl" : "max-w-5xl");
-
-function SpaceCanvas(props: {
-  readonly main?: boolean;
-  readonly hidden?: boolean;
-  readonly wide?: boolean;
-  readonly children: React.ReactNode;
-}) {
-  return (
-    <div
-      className={cn(
-        "min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both",
-        props.hidden && (props.main ? "hidden" : "hidden lg:block"),
-      )}
-    >
-      <div
-        className={cn(
-          "mx-auto flex w-full flex-col gap-6 px-3 py-4 sm:gap-8 sm:px-6 sm:py-6 lg:px-8",
-          spaceWidth(props.wide === true),
-        )}
-      >
-        {props.children}
-      </div>
-    </div>
   );
 }
 
@@ -714,14 +687,9 @@ function ReadySpace(
               </aside>
             )}
             {opened === undefined || props.openKey === null ? null : (
-              <aside
-                aria-label={identity?.title ?? kinSpaceBlockTitle({ ...opened, type: "container" })}
-                className={cn(
-                  "flex min-h-0 w-full flex-col overflow-y-auto scrollbar-gutter-both",
-                  !main &&
-                    "lg:w-[30rem] lg:shrink-0 lg:border-s lg:border-border lg:shadow-lg/5 dark:lg:border-foreground/10",
-                  SPACE_FILL,
-                )}
+              <SpacePane
+                label={identity?.title ?? kinSpaceBlockTitle({ ...opened, type: "container" })}
+                main={main}
               >
                 {closesInRecord ? null : (
                   <div className={cn("sticky top-0 z-10 flex justify-end px-2 pt-2", SPACE_FILL)}>
@@ -754,7 +722,7 @@ function ReadySpace(
                     </RecordPanelFields>
                   </div>
                 )}
-              </aside>
+              </SpacePane>
             )}
           </SpaceAddsProvider>
         </div>
