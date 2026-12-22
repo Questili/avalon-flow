@@ -21,6 +21,7 @@ import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { readCatalog } from "../store/catalog.ts";
 import { openViewer, type Held, type Viewer } from "../store/viewer.ts";
 import { seenChanges, type SeenChange } from "./changes.ts";
+import { requestKey } from "../store/requestKey.ts";
 import { buildHistoryEntry, collectHistoryRefs, planUndo, type HistoryLookup } from "./describe.ts";
 
 const WrittenJson = Schema.fromJsonString(
@@ -220,7 +221,7 @@ export const makeSpaceHistory = () => {
     const [prior] = yield* sql<{ seq: number; wrote: string }>`
       SELECT r.seq, r.wrote FROM kin_engine_requests r
       JOIN kin_engine_changes c ON c.org_id = r.org_id AND c.seq = r.seq
-      WHERE r.org_id = ${one.org} AND r.request_id = ${input.requestId}
+      WHERE r.org_id = ${one.org} AND r.request_id = ${requestKey(one.who.id, "undo", input.requestId)}
         AND c.by_id = ${one.who.id} AND c.via LIKE 'undo:%'`;
     if (prior === undefined) return undefined;
     const wrote = yield* decodeWritten(prior.wrote);

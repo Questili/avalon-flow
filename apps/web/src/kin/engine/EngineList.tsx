@@ -8,8 +8,14 @@ import {
   type KinLookContext,
   type KinRowLook,
 } from "@t3tools/client-runtime/kin/engine/spaceLook";
+import { kinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
 import { kinBoardDrop, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
-import type { KinEngineListBlock, KinEngineRow, KinEngineViewMode } from "@t3tools/contracts";
+import type {
+  KinEngineCard,
+  KinEngineListBlock,
+  KinEngineRow,
+  KinEngineViewMode,
+} from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { PlusIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
@@ -32,6 +38,7 @@ import { EngineViewsMenu } from "./EngineViewsBar";
 import { engineDrawn, type EngineShape, type useEngineKit } from "./engineDrawn";
 import type { EngineHost, EngineListRead } from "./engineHost";
 import { useKinEngineViews } from "./kinEngineViewsHooks";
+import { EngineListMenu } from "./EngineTransferMenu";
 import type { EngineActs } from "./useEngineActs";
 
 const GLANCE = 8;
@@ -52,6 +59,7 @@ export interface EngineTabs {
 export function EngineList(props: {
   readonly state: EngineListRead;
   readonly host: EngineHost;
+  readonly space: KinEngineCard;
   readonly context: KinLookContext;
   readonly kit: ReturnType<typeof useEngineKit>;
   readonly acts: EngineActs;
@@ -349,6 +357,18 @@ export function EngineList(props: {
           <PlusIcon />
           {look.add.label}
         </Button>
+      )}
+      {livePlace === undefined || host.made === true || quiet ? null : (
+        <EngineListMenu
+          target={host.target}
+          space={props.space}
+          zone={host.zone}
+          online={host.online}
+          may={host.may}
+          kind={block.kind}
+          list={kinExportList(livePlace, block, ask)}
+          exportOnly={props.about !== undefined}
+        />
       )}
     </>
   );

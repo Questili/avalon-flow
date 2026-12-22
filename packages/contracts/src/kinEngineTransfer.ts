@@ -2,12 +2,12 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
+import { KinEngineViewFilter, KinEngineViewSort } from "./kinEngineViews.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
 import {
   KIN_IMPORT_MAX_COLUMNS,
   KIN_IMPORT_MAX_FILE_BYTES,
-  KIN_IMPORT_MAX_ROWS,
   KinImportDateFormat,
   KinImportUpload,
 } from "./kinImport.ts";
@@ -19,11 +19,13 @@ import { KinRequestId } from "./kinSchemas.ts";
  * visible list or whole Space to CSV. Every field, match and rule comes from the Space definition.
  */
 
+/** Every row is tried on every rule at once, holding the company's records meanwhile: ten seconds' worth. */
+export const KIN_ENGINE_TRANSFER_MAX_ROWS = 5_000;
+
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
 const Words = KinTrimmedText;
 const RecordId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
 const BlockId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
-const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d\d-\d\d$/));
 const Text = Schema.String.check(Schema.isMaxLength(200));
 const CellEdit = Schema.String.check(Schema.isMaxLength(4_000));
 const BatchId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/));
@@ -115,6 +117,7 @@ export const KinEngineTransferLinkAsk = Schema.Struct({
   fieldLabel: Words,
   typed: Schema.String,
   candidates: Schema.Array(Schema.Struct({ id: RecordId, title: Schema.String })),
+  moreCandidates: NonNegativeInt,
 });
 export type KinEngineTransferLinkAsk = typeof KinEngineTransferLinkAsk.Type;
 
@@ -146,15 +149,12 @@ export type KinEngineTransferPreviewRow = typeof KinEngineTransferPreviewRow.Typ
 const EditsMap = Schema.Record(
   RowKey,
   Schema.Record(Schema.String, CellEdit).check(Schema.isMaxProperties(KIN_IMPORT_MAX_COLUMNS)),
-).check(Schema.isMaxProperties(KIN_IMPORT_MAX_ROWS));
+).check(Schema.isMaxProperties(KIN_ENGINE_TRANSFER_MAX_ROWS));
 const LinksMap = Schema.Record(
   RowKey,
   Schema.Record(Name, RecordId).check(Schema.isMaxProperties(40)),
-).check(Schema.isMaxProperties(KIN_IMPORT_MAX_ROWS));
-const LookAlikesMap = Schema.Record(RowKey, Schema.Literals(["add", "skip"])).check(
-  Schema.isMaxProperties(KIN_IMPORT_MAX_ROWS),
-);
-const SkipRows = Schema.Array(NonNegativeInt).check(Schema.isMaxLength(KIN_IMPORT_MAX_ROWS));
+).check(Schema.isMaxProperties(KIN_ENGINE_TRANSFER_MAX_ROWS));
+const Rows = Schema.Array(NonNegativeInt).check(Schema.isMaxLength(KIN_ENGINE_TRANSFER_MAX_ROWS));
 
 export const KinEngineTransferCheckInput = Schema.Struct({
   orgId: KinOrgId,
@@ -163,14 +163,14 @@ export const KinEngineTransferCheckInput = Schema.Struct({
   source: KinEngineTransferSource,
   mapping: Schema.optional(KinEngineTransferMapping),
   edits: Schema.optional(EditsMap),
-  skipRows: Schema.optional(SkipRows),
+  skipRows: Schema.optional(Rows),
   links: Schema.optional(LinksMap),
-  lookAlikes: Schema.optional(LookAlikesMap),
+  /** Rows to add although each looks like a record already here. */
+  keepBoth: Schema.optional(Rows),
 });
 export type KinEngineTransferCheckInput = typeof KinEngineTransferCheckInput.Type;
 
 export const KinEngineTransferCheck = Schema.Struct({
-  batch: BatchId,
   space: Name,
   kind: Name,
   kindLabel: Words,
@@ -188,10 +188,17 @@ export const KinEngineTransferCheck = Schema.Struct({
     currency: Schema.optional(Schema.Boolean),
     decimalMark: Schema.optional(Schema.Boolean),
     links: Schema.Array(KinEngineTransferLinkAsk),
+    moreLinks: NonNegativeInt,
     lookAlikes: Schema.Array(KinEngineTransferLookAlike),
+    /** Every row that looks like a record already here, listed above or not. */
+    lookAlikeRows: Schema.Array(NonNegativeInt),
   }),
   problems: Schema.Array(KinEngineTransferRowProblem),
   moreProblems: NonNegativeInt,
+  /** Every row with a problem, listed above or not. */
+  problemRows: Schema.Array(NonNegativeInt),
+  /** What else to know before importing: what an undo couldn't take back, what wasn't looked at. */
+  notices: Schema.Array(Words),
   preview: Schema.Array(KinEngineTransferPreviewRow),
   fingerprint: Schema.String,
 });
@@ -201,15 +208,15 @@ export const KinEngineTransferApplyInput = Schema.Struct({
   orgId: KinOrgId,
   space: Name,
   kind: Name,
-  batch: BatchId,
   fingerprint: Schema.String,
   requestId: KinRequestId,
   source: KinEngineTransferSource,
   mapping: KinEngineTransferMapping,
   edits: Schema.optional(EditsMap),
-  skipRows: Schema.optional(SkipRows),
+  skipRows: Schema.optional(Rows),
   links: Schema.optional(LinksMap),
-  lookAlikes: Schema.optional(LookAlikesMap),
+  /** Rows to add although each looks like a record already here. */
+  keepBoth: Schema.optional(Rows),
 });
 export type KinEngineTransferApplyInput = typeof KinEngineTransferApplyInput.Type;
 
@@ -242,7 +249,8 @@ export const KinEngineTransferRun = Schema.Struct({
       by: Schema.String,
       byName: Words,
       removed: NonNegativeInt,
-      kept: NonNegativeInt,
+      /** How many it left in place. Undoing again takes those that can go by then. */
+      left: NonNegativeInt,
     }),
   ),
 });
@@ -252,13 +260,20 @@ export const KinEngineTransferRunsInput = Schema.Struct({
   orgId: KinOrgId,
   space: Name,
   kind: Schema.optional(Name),
+  /** `next` of the page before. */
+  before: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
 });
 export type KinEngineTransferRunsInput = typeof KinEngineTransferRunsInput.Type;
+
+export const KinEngineTransferRunsPage = Schema.Struct({
+  runs: Schema.Array(KinEngineTransferRun),
+  next: Schema.optional(Schema.String),
+});
+export type KinEngineTransferRunsPage = typeof KinEngineTransferRunsPage.Type;
 
 export const KinEngineTransferUndoInput = Schema.Struct({
   orgId: KinOrgId,
   batch: BatchId,
-  includeChanged: Schema.optional(Schema.Boolean),
 });
 export type KinEngineTransferUndoInput = typeof KinEngineTransferUndoInput.Type;
 
@@ -267,7 +282,10 @@ export const KinEngineTransferUndone = Schema.Struct({
   space: Name,
   kind: Name,
   kindLabel: Words,
+  /** How many this undo took back. */
   removed: NonNegativeInt,
+  /** How many of the import are still there, with those this person can't open. */
+  left: NonNegativeInt,
   kept: Schema.Array(
     Schema.Struct({
       id: RecordId,
@@ -275,16 +293,8 @@ export const KinEngineTransferUndone = Schema.Struct({
       reason: Words,
     }),
   ),
-  alreadyUndone: Schema.Boolean,
 });
 export type KinEngineTransferUndone = typeof KinEngineTransferUndone.Type;
-
-const ExportListFilter = Schema.Struct({
-  name: Name,
-  is: Schema.optional(Schema.Array(Schema.NullOr(Schema.String))),
-  from: Schema.optional(Day),
-  before: Schema.optional(Day),
-});
 
 export const KinEngineTransferExportInput = Schema.Struct({
   orgId: KinOrgId,
@@ -296,8 +306,8 @@ export const KinEngineTransferExportInput = Schema.Struct({
       block: BlockId,
       record: Schema.optional(RecordId),
       search: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
-      filters: Schema.optional(Schema.Array(ExportListFilter).check(Schema.isMaxLength(12))),
-      sort: Schema.optional(Schema.Struct({ name: Name, down: Schema.Boolean })),
+      filters: Schema.optional(Schema.Array(KinEngineViewFilter).check(Schema.isMaxLength(12))),
+      sort: Schema.optional(KinEngineViewSort),
     }),
   ),
   /** Export every visible record of one kind in this Space. */
@@ -338,7 +348,7 @@ export const KinEngineTransferRpcs = [
   }),
   Rpc.make("kin.engine.transfer.runs", {
     payload: KinEngineTransferRunsInput,
-    success: Schema.Struct({ runs: Schema.Array(KinEngineTransferRun) }),
+    success: KinEngineTransferRunsPage,
     error,
   }),
   Rpc.make("kin.engine.transfer.undo", {

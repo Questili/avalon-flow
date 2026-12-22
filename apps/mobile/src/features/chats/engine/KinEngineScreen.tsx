@@ -8,6 +8,7 @@ import {
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
+import type { KinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
 import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
 import {
   type KinEngineDoable,
@@ -32,6 +33,7 @@ import { targetOf } from "../KinWorkFormScreens";
 import { useKinHostAt } from "../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { EngineDraft } from "./EngineDraft";
+import { EngineExportSheet, useEngineMayExport } from "./EngineExport";
 import { EnginePrintSheet } from "./EnginePrint";
 import { engineAsksOf, engineFolded } from "./enginePage";
 import { engineStageOf } from "./engineUndo";
@@ -163,6 +165,8 @@ function LivePage({ target, params }: PageProps) {
   const bottom = useKinBottomInset() + useContentBottomInset() + 12;
   const done = useAtomValue(kinEngineDoneAtom);
   const [printing, setPrinting] = useState<KinEnginePrintOption | null>(null);
+  const [exporting, setExporting] = useState<{ readonly list: KinExportList | null } | null>(null);
+  const mayExport = useEngineMayExport(target.environmentId);
   const gt = useGT();
   const manage = useEngineManageMenuItems(
     target,
@@ -216,6 +220,7 @@ function LivePage({ target, params }: PageProps) {
         manage={manage}
         onScreen={onScreen}
         onPrint={setPrinting}
+        onExport={mayExport ? (list) => setExporting({ list }) : undefined}
         over={
           done === null ||
           !focused ||
@@ -267,6 +272,14 @@ function LivePage({ target, params }: PageProps) {
           recordId={page.about.row.id}
           option={printing}
           onClose={() => setPrinting(null)}
+        />
+      )}
+      {exporting === null ? null : (
+        <EngineExportSheet
+          target={target}
+          space={page.space}
+          list={exporting.list}
+          onClose={() => setExporting(null)}
         />
       )}
     </>

@@ -25,15 +25,19 @@ export const escapeCsvCell = (value: string, options?: { readonly numeric?: bool
   return neutralized;
 };
 
+export const csvLines = (rows: ReadonlyArray<ReadonlyArray<CsvCellOut>>): string =>
+  rows
+    .map((row) =>
+      row.map((cell) => escapeCsvCell(cell.text, { numeric: cell.numeric === true })).join(","),
+    )
+    .join("\r\n");
+
 export const writeCsv = (
   headers: ReadonlyArray<string>,
   rows: ReadonlyArray<ReadonlyArray<CsvCellOut>>,
 ): string => {
-  const head = headers.map((one) => escapeCsvCell(one)).join(",");
-  const body = rows.map((row) =>
-    row.map((cell) => escapeCsvCell(cell.text, { numeric: cell.numeric === true })).join(","),
-  );
-  return [head, ...body].join("\r\n");
+  const head = csvLines([headers.map((text) => ({ text }))]);
+  return rows.length === 0 ? head : `${head}\r\n${csvLines(rows)}`;
 };
 
 /** Exact decimal string from integer minor units without floating-point drift. */
