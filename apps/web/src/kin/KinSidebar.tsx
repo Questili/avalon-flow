@@ -26,7 +26,7 @@ export function KinSidebar() {
     <>
       <a
         href={`#${KIN_MAIN_ID}`}
-        className="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm font-medium text-foreground ring-2 ring-ring focus:not-sr-only focus:absolute focus:start-2 focus:top-2"
+        className="sr-only z-50 rounded-md bg-background text-sm font-medium text-foreground outline-none ring-2 ring-ring focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:px-3 focus:py-2"
         onClick={(event) => {
           // The address stays the page's own: a hash would be one more step for Back.
           event.preventDefault();
