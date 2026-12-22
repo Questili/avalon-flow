@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
+import { kinPlaceCount, kinSpacePlaces } from "@t3tools/client-runtime/kin/engine/places";
 import { KIN_WAITING_TITLE } from "@t3tools/client-runtime/kin/kinInboxModel";
 import type { KinScreenTarget } from "@t3tools/client-runtime/kin/kinScreenReads";
 import { Link, useLocation } from "@tanstack/react-router";
@@ -14,6 +15,7 @@ import { kinInboxUnreadAtom, kinInboxWaitingCountAtom } from "./kinListSwitch";
 import { kinSpaceLucide } from "./kinSpaceIcon";
 import { useKinDestinations } from "./useKinDestinations";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
+import { useKinOpenSpaceWaits } from "./useKinSidebarAttention";
 
 type ShellTabTarget =
   | { readonly to: "/kin/$environmentId/$orgId"; readonly params: KinScreenTarget }
@@ -57,10 +59,11 @@ function KinShellPhoneTabs(target: KinScreenTarget) {
   const places = useKinDestinations(target);
   const unread = useAtomValue(kinInboxUnreadAtom(environmentId));
   const waiting = useAtomValue(kinInboxWaitingCountAtom(environmentId));
+  const spaceWaits = useKinOpenSpaceWaits(target);
   const engine = useAtomValue(kinEngineShownAtom(target));
   const { prefs } = useKinEngineNavPrefs(target);
 
-  const ordered = orderEngineSpaces(engine.spaces, prefs);
+  const ordered = orderEngineSpaces(kinSpacePlaces(engine.spaces), prefs);
   const topSpaces = ordered.visible.slice(0, 2);
   const engineAt = /^\/kin\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
   const isWaiting = /^\/kin\/[^/]+\/[^/]+\/waiting(?:$|[/?#])/.test(pathname);
@@ -72,7 +75,7 @@ function KinShellPhoneTabs(target: KinScreenTarget) {
     (!isWaiting && !isFiles && engineAt === null && !pathname.includes("/scheduled"));
 
   const unreadBadge = kinAttentionBadge(unread);
-  const waitingBadge = kinAttentionBadge(waiting);
+  const waitingBadge = kinAttentionBadge(waiting + spaceWaits.total);
   const tabs: ShellTab[] = [
     {
       id: "chats",
@@ -106,16 +109,31 @@ function KinShellPhoneTabs(target: KinScreenTarget) {
             },
           }),
     },
-    ...topSpaces.map((space): ShellTab => ({
-      id: `engine:${space.space}`,
-      label: space.name,
-      icon: kinSpaceLucide(space.space),
-      active: engineAt?.[1] === space.space && engineAt[2] === undefined,
-      target: {
-        to: "/kin/$environmentId/$orgId/engine/$space" as const,
-        params: { environmentId, orgId, space: space.space },
-      },
-    })),
+    ...topSpaces.map((place): ShellTab => {
+      const waits = kinAttentionBadge(kinPlaceCount(place, spaceWaits.bySpace));
+      return {
+        id: `engine:${place.space}`,
+        label: place.name,
+        icon: kinSpaceLucide(place.space),
+        active:
+          engineAt !== null &&
+          engineAt[2] === undefined &&
+          (place.space === engineAt[1] || place.spaces.some((one) => one.space === engineAt[1])),
+        target: {
+          to: "/kin/$environmentId/$orgId/engine/$space" as const,
+          params: { environmentId, orgId, space: place.opens },
+        },
+        ...(waits === null
+          ? {}
+          : {
+              badge: {
+                text: waits,
+                label: gt`${{ count: waits }} waiting on you`,
+                urgent: true,
+              },
+            }),
+      };
+    }),
     ...(places.destinations.includes("files")
       ? [
           {

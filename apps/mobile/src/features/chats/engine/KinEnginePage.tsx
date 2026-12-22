@@ -56,6 +56,7 @@ import {
 } from "./enginePage";
 import { engineStageOf, type EngineBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
+import type { EnginePlaceBar } from "./useEnginePlace";
 import { useEngineSearch } from "./useEngineSearch";
 
 export interface KinEnginePageProps {
@@ -69,8 +70,8 @@ export interface KinEnginePageProps {
   readonly onOpenFile: (id: string, name: string) => void;
   /** Opens the form for what an act asks. `only` narrows a change to one field. */
   readonly onForm: (doable: KinEngineDoable, row: KinEngineRow | null, only?: string) => void;
-  /** Shows another of this Space's own screens in place of this one. */
-  readonly onScreen: (screen: string) => void;
+  /** The tabs over the page, and the name of the Space that holds this one. */
+  readonly bar: EnginePlaceBar | null;
   /** Opens the A4 PDF print sheet for this record. */
   readonly onPrint?: ((option: KinEnginePrintOption) => void) | undefined;
   /** Takes out a list as it is narrowed now, or everything here when it names none. */
@@ -328,7 +329,6 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     props.place !== null &&
     page.blocks.some((block) => block._tag === "list");
   const bar = useEngineSearch(page.space.name, typed, search);
-  const { screens } = page.space;
 
   const draw = (item: EngineItem) => {
     switch (item.kind) {
@@ -532,7 +532,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
       <AppBar
         title={
           about === null
-            ? look.title
+            ? (props.bar?.title ?? look.title)
             : (page.space.kinds.find((one) => one.kind === about.row.kind)?.one ?? look.title)
         }
         actions={kinTabActions(tab, actions)}
@@ -587,18 +587,8 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           }
           ListHeaderComponent={
             <View className="gap-3 px-4 pb-1">
-              {about === null && screens.length > 1 ? (
-                <KinTabChips
-                  label={gt`Pages in ${{ space: page.space.name }}`}
-                  tabs={screens.map((one) => ({
-                    id: one.id,
-                    label: one.label,
-                    selected: one.id === page.screen.id,
-                    onPress: () => {
-                      if (one.id !== page.screen.id) props.onScreen(one.id);
-                    },
-                  }))}
-                />
+              {about === null && props.bar !== null && props.bar.tabs.length > 0 ? (
+                <KinTabChips label={props.bar.label} tabs={props.bar.tabs} />
               ) : null}
               {draft}
               {props.notice}

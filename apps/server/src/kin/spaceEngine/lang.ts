@@ -177,6 +177,8 @@ export type Block = {
 export type Def = {
   space: string;
   name: string;
+  /** Other Spaces kept in this one's place, in tab order. Each stays a whole Space of its own. */
+  holds?: string[];
   /** Other Spaces' kinds this one reads, and the fields and values it adds to them. */
   uses?: Record<
     string,

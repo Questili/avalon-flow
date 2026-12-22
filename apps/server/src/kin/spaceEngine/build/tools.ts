@@ -32,6 +32,7 @@ import { playExamples } from "../examples.ts";
 import { kindOfId } from "../engine.ts";
 import type { C, Def, FieldDef } from "../lang.ts";
 import { near } from "../parse.ts";
+import { holdersOf, outlinesFor } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
 import { triggerMaker } from "../triggers/wake.ts";
 import type {
@@ -99,6 +100,8 @@ const MapSpace = Schema.Struct({
   name: Schema.String,
   version: Schema.Number,
   paused: Schema.optional(Schema.Literal(true)),
+  /** The Space it is a tab of. */
+  inside: Schema.optional(Schema.String),
   kinds: Schema.Array(MapKind),
   addsTo: Schema.optional(Schema.Array(Schema.String)),
   figures: Schema.Array(Schema.String),
@@ -171,7 +174,19 @@ export const SpacePublishAskResult = Schema.Struct({
 
 export const SpaceManageAskInput = Schema.Struct({
   space: SpaceId,
-  change: Schema.Literals(["give_role", "take_role", "pause", "resume", "archive", "bring_back"]),
+  change: Schema.Literals([
+    "give_role",
+    "take_role",
+    "move_into",
+    "take_out",
+    "pause",
+    "resume",
+    "archive",
+    "bring_back",
+  ]),
+  into: Schema.optional(SpaceId).annotate({
+    description: "With move_into: the Space it becomes a tab of.",
+  }),
   role: Schema.optional(Schema.String).annotate({
     description: "With give_role or take_role: a role from space_map, such as sales.",
   }),
@@ -381,6 +396,7 @@ const mapOf = (company: Company, rights: Rights, only?: string) => {
   const { c } = company;
   const defs = defsOf(company.sources);
   const links: string[] = [];
+  const holders = holdersOf(outlinesFor(company), company.paused);
   const spaces = company.sources.flatMap((source) => {
     const def: Def | undefined = defs.get(source.space);
     if (def === undefined || (only !== undefined && only !== source.space)) return [];
@@ -445,6 +461,7 @@ const mapOf = (company: Company, rights: Rights, only?: string) => {
         name: def.name,
         version: source.version,
         ...(company.paused.has(source.space) ? { paused: true as const } : {}),
+        ...(holders.has(source.space) ? { inside: holders.get(source.space)!.space } : {}),
         kinds,
         ...(uses.length ? { addsTo: uses } : {}),
         figures: figures.map((name) => `${source.space}.${name}`),
@@ -764,6 +781,13 @@ const runManageAsk = Effect.fnUntraced(function* (
   const { build, orgId, asker } = yield* builderOf(lead, "space_manage_ask", input);
   const { space, role, person } = input;
   const changeOf = Effect.fnUntraced(function* () {
+    if (input.change === "move_into") {
+      if (input.into === undefined)
+        return yield* invalid(
+          `Say where: {"space": "${space}", "change": "move_into", "into": "the other Space's id"}.`,
+        );
+      return { do: input.change, into: input.into } satisfies ManageChange;
+    }
     if (input.change !== "give_role" && input.change !== "take_role")
       return { do: input.change } satisfies ManageChange;
     if (role === undefined || person === undefined)
@@ -1164,7 +1188,7 @@ export const spacePublishAskTool = Tool.make("space_publish_ask", {
 export const spaceManageAskTool = Tool.make("space_manage_ask", {
   ...shared,
   description:
-    "Ask an owner to give or take someone's role in a live Space, pause or resume it, archive it or bring it back. The app writes the card. You can't do any of these; only their tap does.",
+    "Ask an owner to give or take someone's role in a live Space, move it into another as a tab or take it out, pause or resume it, archive it or bring it back. The app writes the card. You can't do any of these; only their tap does.",
   parameters: SpaceManageAskInput,
   success: SpaceManageAskResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

@@ -63,10 +63,12 @@ export const leftBeside = Effect.fn("SpaceMovein.leftBeside")(function* (orgId: 
   );
   yield* ask(
     "Reminders put off until a day",
-    "A Space reminds from its own dates and doesn't know they were put off.",
+    "One on a client or a project put off everything under it, and now only itself. One on something else than an entry is lost.",
     sql<{ key: string | null }>`SELECT r.key FROM kin_holds h
       LEFT JOIN kin_records r ON r.org_id = h.org_id AND r.record_id = h.record_id
       WHERE h.org_id = ${orgId} AND h.lifted_at IS NULL
+        AND (r.register_id IN ('clients', 'projects') OR h.record_id NOT IN
+          (SELECT i.id FROM kin_engine_ids i WHERE i.org_id = ${orgId}))
       UNION ALL SELECT fact_key FROM kin_pulse_snoozes WHERE org_id = ${orgId}
         AND until_at > unixepoch('subsec') * 1000`,
   );

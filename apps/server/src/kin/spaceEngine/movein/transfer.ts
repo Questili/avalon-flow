@@ -426,6 +426,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     orgId,
     now,
     zone: brought.zone,
+    moment: momentIn(brought.zone)(now),
   });
 
   const leftOut = [...brought.leftOut, ...(yield* leftBeside(orgId))];

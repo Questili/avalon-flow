@@ -1,9 +1,10 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { kinPlaceParts, type KinSpacePlace } from "@t3tools/client-runtime/kin/engine/places";
 import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
 import { KIN_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/kin/kinNavCopy";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import type { EnvironmentId, KinEngineCard, KinOrgId } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react-native";
+import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -50,6 +51,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
+  const locale = useLocale();
   const insets = useSafeAreaInsets();
   const rippleStyle = useResolveClassNames("bg-subtle-strong");
   const target: KinWorkTarget = {
@@ -58,9 +60,9 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
   };
   const dock = useKinPhoneDock(target);
   const pull = useKinListPull(false, dock.refresh);
-  const [replaceTarget, setReplaceTarget] = useState<KinEngineCard | null>(null);
+  const [replaceTarget, setReplaceTarget] = useState<KinSpacePlace | null>(null);
 
-  const byId = new Map(dock.spaces.map((card) => [card.space, card]));
+  const byId = new Map(dock.places.map((card) => [card.space, card]));
   const pinnedCards = dock.pinnedSpaces.flatMap((id) => {
     const card = byId.get(id);
     return card === undefined ? [] : [card];
@@ -68,20 +70,27 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
   const activeReplace = kinPhoneDockActiveReplace({
     target: replaceTarget,
     pinnedSpaces: dock.pinnedSpaces,
-    spaces: dock.spaces,
+    spaces: dock.places,
   });
 
-  const openPinned = (card: KinEngineCard) => {
+  const openPinned = (card: KinSpacePlace) => {
     appAtomRegistry.set(kinHomeTabAtom, { tab: kinPhoneSpaceTab(card.space) });
     navigation.goBack();
   };
 
-  const openSpace = (card: KinEngineCard) => {
+  const openSpace = (card: KinSpacePlace) => {
     navigation.goBack();
-    navigation.navigate("KinEngine", { ...target, space: card.space });
+    navigation.navigate("KinEngine", { ...target, space: card.opens });
   };
 
-  const togglePin = (card: KinEngineCard) => {
+  /** Under its name: that it is paused, or the Spaces to be found in it. */
+  const describe = (card: KinSpacePlace) => {
+    if (card.paused) return { description: gt`Paused` };
+    const parts = kinPlaceParts(card, locale, m);
+    return parts === null ? {} : { description: parts };
+  };
+
+  const togglePin = (card: KinSpacePlace) => {
     const outcome = dock.apply({ kind: "toggle", space: card.space });
     if (outcome.kind === "full") setReplaceTarget(card);
   };
@@ -113,7 +122,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
               cause={dock.state.cause}
               onRetry={dock.refresh}
             />
-          ) : dock.spaces.length === 0 && dock.drafts.length === 0 ? (
+          ) : dock.places.length === 0 && dock.drafts.length === 0 ? (
             <EmptyState
               variant="plain"
               title={gt`No spaces yet`}
@@ -146,7 +155,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
                         <ListRowLayout
                           icon="square.grid.2x2"
                           label={card.name}
-                          {...(card.paused ? { description: gt`Paused` } : {})}
+                          {...describe(card)}
                         />
                       </RowPressable>
                       <View className="pr-1">
@@ -211,7 +220,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
                         <ListRowLayout
                           icon="square.grid.2x2"
                           label={card.name}
-                          {...(card.paused ? { description: gt`Paused` } : {})}
+                          {...describe(card)}
                         />
                       </RowPressable>
                       <View className="pr-1">

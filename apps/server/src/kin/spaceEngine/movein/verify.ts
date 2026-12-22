@@ -219,10 +219,14 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   const x = cx(held, state, ownerId);
   const all = Object.entries(held.figures);
   for (const [name, figure] of all) {
-    const asked = new Query(held, namesOf(catalog), owner, moment, currencies).figure(
-      figure.node,
-      {},
-    );
+    const asked = new Query(
+      held,
+      namesOf(catalog),
+      owner,
+      moment,
+      currencies,
+      state.company,
+    ).figure(figure.node, {});
     const [answer] =
       asked === undefined
         ? []

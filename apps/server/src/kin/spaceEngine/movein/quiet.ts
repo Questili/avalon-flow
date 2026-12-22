@@ -1,12 +1,16 @@
 import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
 
-import { markTold } from "../../pulse/told.ts";
-import { validZone } from "../../triggers/quietHold.ts";
-import { timeIn } from "../../work/money.ts";
-import { waitFact } from "../waits/facts.ts";
-import { EVERYTHING, readSpaceWaits } from "../waits/query.ts";
+import { markTold, SHELL_QUIET_EVENT_PREFIX } from "../../pulse/told.ts";
+import { textLocale } from "../../work/companyProfile.ts";
+import { spaceWaitSenses } from "../brief/brief.ts";
+import { sweepDone } from "../waits/done.ts";
+import { readWaitHolders } from "../waits/query.ts";
+import { dueFor } from "../waits/remind.ts";
+import { reachable } from "../waits/tell.ts";
+
+/** Counts as told for reminders, morning pages and check-ins, though nothing was said. */
+const BY_THE_MOVE = `${SHELL_QUIET_EVENT_PREFIX}movein`;
 
 /**
  * The first look for what is due must not tell people about years of finished work, nor remind them
@@ -16,40 +20,30 @@ export const startQuietly = Effect.fn("SpaceMovein.startQuietly")(function* (inp
   readonly orgId: KinOrgId;
   readonly now: number;
   readonly zone: string;
+  readonly moment: string;
 }) {
-  const sql = yield* SqlClient.SqlClient;
-  const { orgId, now } = input;
-  yield* sql`INSERT INTO kin_engine_wait_cursor (org_id, last_seq)
-    SELECT ${orgId}, COALESCE(MAX(seq), 0) FROM kin_engine_changes WHERE org_id = ${orgId}
-    ON CONFLICT (org_id) DO UPDATE SET last_seq = excluded.last_seq`;
-  const people = yield* sql<{ id: string; zone: string | null }>`SELECT person_id AS id,
-      time_zone AS zone FROM kin_people WHERE org_id = ${orgId} AND removed_at IS NULL`;
+  const { orgId, now: at, zone } = input;
+  const people = yield* reachable(orgId, zone);
+  const look = { orgId, at, companyMoment: input.moment, people };
+  // With nobody to say it, the first look only takes note of what is open.
+  yield* sweepDone({ ...look, by: undefined });
+  const told = { orgId, eventId: BY_THE_MOVE, at };
+  const locale = yield* textLocale(orgId);
   let late = 0;
-  // A thing is late on its holder's own clock.
-  for (const [zone, some] of Map.groupBy(
-    people,
-    (one) => validZone(one.zone ?? undefined) ?? input.zone,
-  )) {
-    const here = new Set(some.map((one) => one.id));
-    const moment = timeIn(now, zone).slice(0, 16);
-    const waits = yield* readSpaceWaits({
-      orgId,
-      who: EVERYTHING,
-      moment,
-      dueBy: moment.slice(0, 10),
-    });
-    const mine = waits.filter((one) => one.state === "late" && here.has(one.holder));
-    for (const [personId, items] of Map.groupBy(mine, (one) => one.holder)) {
-      late += items.length;
-      yield* markTold({
-        orgId,
-        personId,
-        eventId: "movein",
-        facts: items.map((one) => ({ ...waitFact(one, now, zone, ""), handled: null })),
-        at: now,
-        zone,
-      });
-    }
+  for (const [id, kinds] of yield* readWaitHolders(orgId, input.moment)) {
+    const person = people.get(id);
+    if (person === undefined) continue;
+    const facts = (yield* dueFor({ ...look, person, kinds, locale })).flatMap(({ item, fact }) =>
+      item.state === "late" ? [{ ...fact, handled: null }] : [],
+    );
+    yield* markTold({ ...told, personId: id, zone: person.zone, facts });
+    late += facts.length;
   }
+  // Owners hear of everyone's in check-ins, on the company's clock.
+  const facts = (yield* spaceWaitSenses({ orgId, at, zone })).flatMap((fact) =>
+    fact.key.includes(":soon=") ? [] : [{ ...fact, handled: null }],
+  );
+  for (const person of people.values())
+    if (person.owner) yield* markTold({ ...told, personId: person.personId, zone, facts });
   return late;
 });

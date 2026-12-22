@@ -229,6 +229,8 @@ export const KinEngineCard = Schema.Struct({
     }),
   ),
   paused: Schema.Boolean,
+  /** The Space it is a part of now. Someone who can open only the part still reads this name. */
+  inside: Schema.optional(Schema.Struct({ space: Name, name: Words })),
 });
 export type KinEngineCard = typeof KinEngineCard.Type;
 
@@ -477,6 +479,13 @@ export const KinEngineArchived = Schema.Struct({
 });
 export type KinEngineArchived = typeof KinEngineArchived.Type;
 
+/** Where a Space is now, and where it was among the ones beside it: place it there to undo it. */
+export const KinEnginePlaced = Schema.Struct({
+  into: Schema.NullOr(Name),
+  was: Schema.NullOr(Schema.Struct({ space: Name, at: NonNegativeInt })),
+});
+export type KinEnginePlaced = typeof KinEnginePlaced.Type;
+
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 const OneSpace = Schema.Struct({ orgId: KinOrgId, space: Name });
 /** There is a draft that was never published, and going back would write over it. */
@@ -538,6 +547,17 @@ export const KinEngineRpcs = [
   Rpc.make("kin.engine.pause", {
     payload: Schema.Struct({ orgId: KinOrgId, space: Name, paused: Schema.Boolean }),
     success: KinEngineCard,
+    error,
+  }),
+  /** Keeps a Space inside another, as one of its tabs, or takes it out. Changes nobody's access. */
+  Rpc.make("kin.engine.place", {
+    payload: Schema.Struct({
+      ...OneSpace.fields,
+      into: Schema.NullOr(Name),
+      /** Its turn among what is there; last when absent. */
+      at: Schema.optional(NonNegativeInt),
+    }),
+    success: KinEnginePlaced,
     error,
   }),
   Rpc.make("kin.engine.people", { payload: OneSpace, success: KinEnginePeople, error }),
@@ -613,6 +633,7 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.check": AuthKinChatScope,
   "kin.engine.publish": AuthKinChatScope,
   "kin.engine.pause": AuthKinChatScope,
+  "kin.engine.place": AuthKinChatScope,
   "kin.engine.people": AuthKinChatScope,
   "kin.engine.setRole": AuthKinChatScope,
   "kin.engine.versions": AuthKinChatScope,

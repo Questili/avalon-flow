@@ -536,10 +536,12 @@ export function cardLines(input: {
   readonly look: ReadonlyArray<NeedsLook>;
   /** Who gets a role from this, or that nobody has one. */
   readonly people?: ReadonlyArray<Say>;
+  /** Spaces it moves in or takes out. */
+  readonly places?: ReadonlyArray<Say>;
 }): ReadonlyArray<ReadonlyArray<string>> {
   const said: Said = {
     access: accessOf(input.before, input.after),
-    adds: addsOf(input.before, input.after),
+    adds: [...(input.places ?? []), ...addsOf(input.before, input.after)],
     people: input.people ?? [],
     stops: [...stopsOf(input.before, input.after), ...worksOf(input.before, input.after)],
     sends: sendsOf(input.before, input.after),

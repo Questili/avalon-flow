@@ -40,6 +40,7 @@ import { engineStageOf } from "./engineUndo";
 import { EngineGoneScreen } from "./govern/EngineArchived";
 import { useEngineManageMenuItems } from "./govern/useKinEngineGovern";
 import { KinEnginePage } from "./KinEnginePage";
+import { useEnginePlace } from "./useEnginePlace";
 import { useEngineOpenFile } from "./useEngineOpenFile";
 import { useEngineSearch } from "./useEngineSearch";
 import {
@@ -49,7 +50,6 @@ import {
   useKinEnginePage,
   useKinEngineSend,
   useKinEngineSpaceOf,
-  useKinEngineSpaces,
 } from "./useKinEngine";
 
 type Params = {
@@ -149,16 +149,19 @@ function formOf(page: KinEnginePageView, doable: KinEngineDoable, only: string |
 
 function LivePage({ target, params }: PageProps) {
   const navigation = useNavigation();
-  const { space, screen, record } = params;
+  const { record } = params;
+  const { at, name, bar } = useEnginePlace(target, params, (next) =>
+    navigation.setParams({ space: next.space, screen: next.screen } as never),
+  );
+  const { space, screen } = at;
   const { refresh, ...state } = useKinEnginePage(target, {
     space,
     ...(screen === undefined ? {} : { screen }),
     ...(record === undefined ? {} : { record }),
   });
-  const spaces = useKinEngineSpaces(target);
   const spaceOf = useKinEngineSpaceOf(target, space);
   const { zone } = useKinWorkZone(target);
-  const { send, undo } = useKinEngineSend(target, space);
+  const { send } = useKinEngineSend(target, space);
   const link = kinHostLink(useKinHostAt(target.environmentId));
   const pull = useKinListPull(false, refresh);
   const focused = useIsFocused();
@@ -167,35 +170,23 @@ function LivePage({ target, params }: PageProps) {
   const [printing, setPrinting] = useState<KinEnginePrintOption | null>(null);
   const [exporting, setExporting] = useState<{ readonly list: KinExportList | null } | null>(null);
   const mayExport = useEngineMayExport(target.environmentId);
-  const gt = useGT();
   const manage = useEngineManageMenuItems(
     target,
     state._tag === "ready" && record === undefined ? state.value.space : null,
   );
   const openFile = useEngineOpenFile(target);
-  const onScreen = (next: string) => navigation.setParams({ screen: next } as never);
   if (state._tag !== "ready") {
     if ((state._tag === "gone" || state._tag === "refused") && record === undefined)
       return <EngineGoneScreen target={target} space={space} state={state} onRestored={refresh} />;
-    const card =
-      spaces._tag === "ready" ? spaces.value.spaces.find((one) => one.space === space) : undefined;
     return (
       <Waiting
         state={state}
-        title={card?.name ?? ""}
+        title={name ?? ""}
         searches={record === undefined}
         onRetry={refresh}
         tabs={
-          card === undefined || record !== undefined || card.screens.length < 2 ? null : (
-            <KinTabChips
-              label={gt`Pages in ${{ space: card.name }}`}
-              tabs={card.screens.map((one, index) => ({
-                id: one.id,
-                label: one.label,
-                selected: screen === undefined ? index === 0 : one.id === screen,
-                onPress: () => onScreen(one.id),
-              }))}
-            />
+          bar === null || record !== undefined || bar.tabs.length === 0 ? null : (
+            <KinTabChips label={bar.label} tabs={bar.tabs} />
           )
         }
       />
@@ -218,7 +209,7 @@ function LivePage({ target, params }: PageProps) {
         place={{ target, record }}
         send={send}
         manage={manage}
-        onScreen={onScreen}
+        bar={bar}
         onPrint={setPrinting}
         onExport={mayExport ? (list) => setExporting({ list }) : undefined}
         over={
@@ -230,7 +221,7 @@ function LivePage({ target, params }: PageProps) {
               key={done.at}
               text={done.text}
               bottom={bottom}
-              onUndo={done.back === null ? null : () => void undo(done.back!)}
+              onUndo={done.back}
               onDismiss={dismissKinEngineDone}
             />
           )
@@ -341,7 +332,19 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
       send={() =>
         Promise.resolve({ _tag: "unsent", say: gt`Nothing in a draft is saved.`, retry: false })
       }
-      onScreen={(next) => navigation.setParams({ screen: next } as never)}
+      bar={{
+        title: undefined,
+        label: gt`Pages in ${{ space: page.value.space.name }}`,
+        tabs:
+          page.value.space.screens.length < 2
+            ? []
+            : page.value.space.screens.map((one) => ({
+                id: one.id,
+                label: one.label,
+                selected: one.id === page.value.screen.id,
+                onPress: () => navigation.setParams({ screen: one.id } as never),
+              })),
+      }}
       pull={pull}
       draft={
         record === undefined ? (
