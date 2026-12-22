@@ -16,7 +16,7 @@ import {
   kinEngineShownAtom,
   sayKinEngineDone,
 } from "../useKinEngine";
-import { governMenuEntries, type GovernPart } from "./governState";
+import { governMenuEntries, type GovernMenuEntry } from "./governState";
 
 export const {
   useKinEnginePeople,
@@ -122,18 +122,19 @@ export function useEngineManageMenuItems(
   const entries = governMenuEntries(owner, space);
   const places = useEnginePlaceItems(target, space?.space);
   if (entries.length === 0 || space === null) return [];
-  const open = (part: GovernPart | null) =>
+  const open = ({ part, kind }: GovernMenuEntry) =>
     navigation.dispatch(
       StackActions.push("KinEngineManage", {
         ...target,
         space: space.space,
         name: space.name,
         ...(part === null ? {} : { part }),
+        ...(kind === "icon" ? { pickIcon: true } : {}),
       }),
     );
   const titles = {
     people: gt`Who can open it`,
-    settings: gt`Settings and icon`,
+    icon: gt`Change the icon`,
     manage: gt`Manage this Space`,
   };
   return [
@@ -141,7 +142,7 @@ export function useEngineManageMenuItems(
       id: entry.id,
       title: titles[entry.kind],
       icon: entry.icon,
-      onPress: () => open(entry.part),
+      onPress: () => open(entry),
     })),
     ...places,
   ];

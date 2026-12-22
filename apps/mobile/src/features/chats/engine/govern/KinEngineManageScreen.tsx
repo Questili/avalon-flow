@@ -40,6 +40,8 @@ export type KinEngineManageParams = {
   readonly name?: string;
   /** The part to open. Without one, all of them are listed. */
   readonly part?: GovernPart;
+  /** In `settings`: the icons are open already. */
+  readonly pickIcon?: boolean;
   /** In `mail`: the sender whose mail is being set up, or `new`. */
   readonly feed?: string;
 };
@@ -150,7 +152,13 @@ function Manage({ target, params }: ManageProps) {
         />
       );
     case "settings":
-      return <EngineGovernSettings {...shared} />;
+      return (
+        <EngineGovernSettings
+          {...shared}
+          pickIcon={params.pickIcon === true}
+          onIconsClosed={() => navigation.setParams({ pickIcon: undefined })}
+        />
+      );
     case "automations":
       return <Automations {...shared} />;
     case "mail":

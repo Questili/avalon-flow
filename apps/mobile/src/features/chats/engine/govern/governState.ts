@@ -94,8 +94,8 @@ export interface GovernMenuEntry {
   readonly id: string;
   /** Null opens the list of every part. */
   readonly part: GovernPart | null;
-  readonly icon: "person.2" | "slider.horizontal.3" | "gearshape";
-  readonly kind: "people" | "settings" | "manage";
+  readonly icon: "person.2" | "paintbrush" | "gearshape";
+  readonly kind: "people" | "icon" | "manage";
 }
 
 /** What an owner's menu on a live Space offers: the two they come for most, then everything. */
@@ -107,7 +107,7 @@ export const governMenuEntries = (
     ? []
     : [
         { id: "govern:people", part: "people", icon: "person.2", kind: "people" },
-        { id: "govern:settings", part: "settings", icon: "slider.horizontal.3", kind: "settings" },
+        { id: "govern:icon", part: "settings", icon: "paintbrush", kind: "icon" },
         { id: "govern:manage", part: null, icon: "gearshape", kind: "manage" },
       ];
 

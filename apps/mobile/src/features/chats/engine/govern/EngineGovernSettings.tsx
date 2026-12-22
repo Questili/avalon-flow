@@ -50,6 +50,9 @@ export function EngineGovernSettings(props: {
   readonly space: string;
   readonly spaceName: string;
   readonly online: boolean;
+  /** Opens with the icons to pick from. */
+  readonly pickIcon: boolean;
+  readonly onIconsClosed: () => void;
 }) {
   const { target, space, spaceName, online } = props;
   const gt = useGT();
@@ -71,6 +74,8 @@ export function EngineGovernSettings(props: {
       adjust={adjust}
       saved={saved}
       onSaved={setSaved}
+      pickIcon={props.pickIcon}
+      onIconsClosed={props.onIconsClosed}
     />
   );
 }
@@ -82,6 +87,8 @@ function Settings(props: {
   readonly adjust: Adjust;
   readonly saved: Saved | null;
   readonly onSaved: (saved: Saved | null) => void;
+  readonly pickIcon: boolean;
+  readonly onIconsClosed: () => void;
 }) {
   const { view, online, adjust, saved } = props;
   const { may, busy, problem } = adjust;
@@ -91,11 +98,15 @@ function Settings(props: {
   const openDraft = useOpenEngineDraft(props.target);
   const form = useKinAdjustForm({ view, online, preview: adjust.preview });
   const { edits, patch, preview } = form;
-  const [icons, setIcons] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [topTick, setTopTick] = useState(0);
   useKinAskBeforeDiscard(patch !== null);
   const blocked = governBlocked({ online, may, busy });
+  const [icons, setIcons] = useState(props.pickIcon && !blocked);
+  const closeIcons = () => {
+    setIcons(false);
+    props.onIconsClosed();
+  };
   const looks = preview === null || (preview.kind === "looks" && preview.canApply);
 
   /** The revision of the draft it made, or null when it is live or was refused. */
@@ -198,10 +209,10 @@ function Settings(props: {
           title={gt`Icon for ${{ name: view.name }}`}
           icon={edits.icon}
           onPick={(icon) => {
-            setIcons(false);
+            closeIcons();
             form.set({ icon });
           }}
-          onClose={() => setIcons(false)}
+          onClose={closeIcons}
         />
       ) : null}
       {reviewing ? (

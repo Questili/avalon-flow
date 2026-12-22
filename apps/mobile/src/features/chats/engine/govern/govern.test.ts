@@ -38,6 +38,7 @@ describe("phone govern design system and platform icons", () => {
   it("draws every govern screen from the app's own parts and uses icons mapped on Android", () => {
     const NATIVE = new Set([
       "View",
+      "Keyboard",
       "Platform",
       "useWindowDimensions",
       "TextInputInstance",
@@ -172,7 +173,7 @@ describe("phone govern state, permissions, offline and clash handling", () => {
     expect(governMenuEntries(true, null)).toEqual([]);
     expect(governMenuEntries(true, liveCard).map((e) => e.kind)).toEqual([
       "people",
-      "settings",
+      "icon",
       "manage",
     ]);
 
