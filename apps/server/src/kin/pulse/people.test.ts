@@ -4,9 +4,11 @@ import "../chat/KinChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  KIN_PULSE_LATER_SENSES,
   KinChatError,
   KinOrgId,
   KinPersonId,
+  KinRecordId,
   KinRecordKey,
   type KinPulseEvent,
   kinPulseApply,
@@ -36,6 +38,7 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinImport from "../work/KinImport.ts";
 import { readOnlyStream } from "../readRpcs.ts";
 import * as KinRecords from "../work/KinRecords.ts";
+import { addJob, addJobs, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import * as Work from "../work/ownerWork.ts";
 import * as KinPulse from "./KinPulse.ts";
 import * as Pulse from "./people.ts";
@@ -85,6 +88,9 @@ const importTasks = (batch: string, entries: ReadonlyArray<unknown>) =>
       Stream.fromIterable(lines.map((line) => JSON.stringify(line))),
     );
   });
+/** A job of the owner's, two days late. */
+const lateJob = (what: string) => addJob(orgId, ownerId, { what, holder: ownerId, due: day(-2) });
+const JOB = KinRecordId.make("jobs:1");
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* TestClock.setTime(NOW);
@@ -102,10 +108,16 @@ const seed = Effect.gen(function* () {
       VALUES (${person}, ${orgId}, ${person}, ${person}, '2026-01-01', ${access}, 1, 1)`;
   yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
     VALUES ('session-cora', ${orgId}, ${coraId}, 0)`;
-  // The owner's own task is late: on a co-owner's Needs attention, not a member's.
-  yield* importTasks("pulse-people", [lateTask("t1", "Invented: send the venue the floor plan")]);
+  // The owner's own job is late: on a co-owner's Needs attention, not a member's.
+  yield* publishJobs(orgId, ownerId);
+  yield* lateJob("Invented: send the venue the floor plan");
 });
-const page = { orgId, includeHandled: true, limit: 8 } as const;
+const page = {
+  orgId,
+  includeHandled: true,
+  limit: 8,
+  acceptSenses: KIN_PULSE_LATER_SENSES,
+} as const;
 const watch = (personId: KinPersonId, onReader = false) =>
   Effect.gen(function* () {
     const events = yield* Queue.unbounded<KinPulseEvent>();
@@ -187,7 +199,7 @@ it.effect(
     Effect.scoped(
       Effect.gen(function* () {
         yield* seed;
-        const record = KinRecordKey.make("W-1");
+        const record = JOB;
         const screen = yield* watch(ownerId);
         yield* Pulse.aside(as(ownerId), { orgId, record, action: "set", until: day(1) });
         yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
@@ -230,17 +242,17 @@ it.effect("a co-owner made a member mid-stream has her Needs attention moved to 
       const sql = yield* SqlClient.SqlClient;
       yield* seed;
       yield* KinPulse.tick(orgId, NOW);
-      yield* Pulse.aside(as(coraId), { orgId, record: KinRecordKey.make("W-1"), action: "set" });
+      yield* Pulse.aside(as(coraId), { orgId, record: JOB, action: "set" });
       const screen = yield* watch(coraId);
       assert.lengthOf(screen.first.setAside!, 1);
-      assert.isAbove(screen.first.facts.length, 0, "the owner's task as a co-owner sees it");
+      assert.isAbove(screen.first.facts.length, 0, "the owner's job as a co-owner sees it");
 
       yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${coraId}`;
       yield* (yield* KinRecords.KinRecords).peopleMoved(orgId, [coraId]);
       const { folded, fresh } = yield* screen.next;
       assert.deepStrictEqual<unknown>(folded, { ...fresh, setAside: [] });
       assert.strictEqual(fresh.setAside, undefined);
-      assert.strictEqual(folded.facts.length, 0, "a member is shown none of the owner's tasks");
+      assert.strictEqual(folded.facts.length, 0, "a member is shown none of the owner's jobs");
     }),
   ).pipe(Effect.provide(testLayer)),
 );
@@ -252,11 +264,11 @@ it.effect("a screen the pulse moves shows its tick's facts, never an older tick'
       yield* seed;
       yield* KinPulse.tick(orgId, NOW - 60_000);
       // Late since that tick: the screen opened after it shows it.
-      yield* importTasks("pulse-people-2", [lateTask("t2", "Invented: book the caterer")]);
+      yield* lateJob("Invented: book the caterer");
       const screen = yield* watch(ownerId);
       assert.strictEqual(screen.first.facts.length, 2);
 
-      // Its page moves with no tick since: the older tick's facts would drop the second task.
+      // Its page moves with no tick since: the older tick's facts would drop the second job.
       yield* sql`UPDATE kin_pulse_facts SET handled_by_kind = 'person', handled_by_id = ${ownerId},
         handled_at = ${NOW} WHERE org_id = ${orgId}`;
       yield* (yield* RefreshHub.KinRefreshObserver).touch(orgId, "pulse");
@@ -265,7 +277,7 @@ it.effect("a screen the pulse moves shows its tick's facts, never an older tick'
       assert.deepStrictEqual<unknown>(handled.folded, handled.fresh);
       assert.strictEqual(handled.folded.facts.length, 2);
 
-      yield* importTasks("pulse-people-3", [lateTask("t3", "Invented: print the menus")]);
+      yield* lateJob("Invented: print the menus");
       yield* KinPulse.tick(orgId, NOW);
       yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
       const ticked = yield* screen.next;
@@ -279,6 +291,7 @@ it.effect("Tasks' Needs you count rides the stream that asks for it and moves wi
   Effect.scoped(
     Effect.gen(function* () {
       yield* seed;
+      yield* importTasks("pulse-people", [lateTask("t1", "Invented: call the printer")]);
       yield* KinPulse.tick(orgId, NOW);
       const events = yield* Queue.unbounded<KinPulseEvent>();
       const clock = yield* Clock.Clock;
@@ -345,35 +358,17 @@ it.effect("Tasks' Needs you count rides the stream that asks for it and moves wi
 it.effect("a tick at ten thousand entries finishes with four Needs attention streams open", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
       yield* seed;
-      // Ten thousand open tasks copied from the imported one in one statement; one in 25 late, under the senses' cap.
-      const columns = (yield* sql<{
-        name: string;
-      }>`SELECT name FROM pragma_table_info('kin_records')
-        ORDER BY cid`).map((row) => row.name);
-      const copied: Record<string, string> = {
-        record_id: "'bulk-' || n",
-        key: "'W-' || (n + 100)",
-        origin_key: "'bulk:' || n",
-        title: "'Invented: bulk task ' || n",
-        due_at: `CASE WHEN n % 25 = 0 THEN ${NOW - 2 * 86_400_000} ELSE ${NOW + 30 * 86_400_000} END`,
-      };
-      yield* sql.unsafe(
-        `WITH RECURSIVE bulk(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM bulk
-          WHERE n < 10000)
-        INSERT INTO kin_records (${columns.join(", ")})
-        SELECT ${columns.map((name) => copied[name] ?? `t.${name}`).join(", ")}
-        FROM bulk, kin_records t WHERE t.org_id = ? AND t.origin_key = (SELECT origin_key
-          FROM kin_records WHERE org_id = ? ORDER BY created_at LIMIT 1)`,
-        [orgId, orgId],
+      // Ten thousand open jobs, one in 25 late, under the senses' cap.
+      yield* addJobs(
+        orgId,
+        ownerId,
+        Array.from({ length: 10_000 }, (_, n) => ({
+          what: `Invented: bulk job ${n}`,
+          holder: ownerId,
+          due: day(n % 25 === 0 ? -2 : 30),
+        })),
       );
-      yield* sql`UPDATE kin_registers SET next_number = 20000 WHERE org_id = ${orgId}
-        AND register_id = (SELECT register_id FROM kin_records WHERE org_id = ${orgId}
-          AND record_id = 'bulk-1')`;
-      const [count] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_records
-        WHERE org_id = ${orgId}`;
-      assert.strictEqual(count!.n, 10_001);
       const before = yield* KinPulse.tick(orgId, NOW - 60_000);
       assert.isAtLeast(before.facts, 400);
       // As the RPC boundary serves them: on the reader pool.
@@ -384,7 +379,7 @@ it.effect("a tick at ten thousand entries finishes with four Needs attention str
       assert.isAtLeast(shown, 400);
       for (const screen of screens) assert.strictEqual(screen.first.total, shown);
 
-      yield* importTasks("pulse-streams", [lateTask("t2", "Invented: book the caterer")]);
+      yield* lateJob("Invented: book the caterer");
       const ticked = yield* KinPulse.tick(orgId, NOW);
       assert.strictEqual(ticked.facts, before.facts + 1);
       yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
