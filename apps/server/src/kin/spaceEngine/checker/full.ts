@@ -113,10 +113,13 @@ export function fullCheck(
   notices.push(...looked.notices);
   for (const why of looked.unchecked) stopped(why);
   unchecked.push(...looked.sampled);
+  unchecked.push(
+    `Tried with up to ${looked.together} of a kind together. Amounts, days and words were tried only at the edges the formulas name.`,
+  );
   const alike = looked.worlds.reduce((n, w) => n + w.statesLeft, 0);
   if (alike)
     unchecked.push(
-      `${looked.worlds.some((w) => w.outlinesLeft) ? "" : "Every combination of records, steps, choices and blanks was followed. "}${grouped(alike)} situations that differ from a followed one only in amounts or days were not.`,
+      `${grouped(alike)} situations that differ from a followed one only in amounts, days or words were not followed.`,
     );
   if (looked.trusted)
     unchecked.push(
