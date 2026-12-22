@@ -57,34 +57,81 @@ examples:
       - {expect: {camera.free: 1, shoot.late: "no", shoot.done: true, late: 0, lent_now: 1}}
 `;
 
-export const GUIDE = `A Space is one YAML definition: the records people keep, what is worked out from them, what is refused, who sees what, and the pages. The app draws it. You never write code or choose a look. A key this page doesn't name is refused.
+export const GUIDE = `A Space is one YAML definition. The app stores records, enforces rules and draws screens. Any unlisted key is refused.
 
-Before you draft
-1. space_map shows what the company has, and with space: name that Space's whole definition. Link to a kind that exists; never make a second one.
-2. Ask the person at most three questions, only ones that change the result: who may see it, can it happen in parts, when is it finished.
-3. Tell them one short story with real numbers and ask if the answer is right. That story becomes an example.
+Flow
+1. Call space_map first. Link to existing kinds via \`uses\`; never duplicate one.
+2. Ask at most 3 questions that change rules or access, plus confirm 1 short numbered story (becomes an example).
+3. space_draft (body, or set/clear for edits) until ok: true -> space_check -> space_publish_ask. Only an owner's tap publishes. Never drop a live kind or stage.
 
-Parts
-kinds: records. Ids are small letters and _, and are unique in the whole company. title names the field that names a record. words: {one, many, add} is what people call it.
-fields: type is text (as: phone, email, address or web), number (unit; places: decimals kept, 2 unless you say), money (neither goes below zero unless signed: true), date (time: true for a time), choice (of: [a, b]), person, link (to: kind), file, or serial (pattern: "S-{0000}", at: the move that gives the number). many: true holds several, on text, person, link and file. need: true must be filled; need_at: [stages] only while it is at one of those. start is a formula. auto: true is filled only by its start, a move or the app: no form asks it and no role changes it. words is its label. part: true on a link makes the record belong to its parent: whoever may edit the parent adds and changes its parts, so no role lists them. If a role may only add them, such as payments, use follows instead.
-stages and moves: where a record can be and the only ways between. locks: true stops edits. asks: [field] must be filled to move. sets: {field: formula} is what the move fills in by itself. tap: true needs a person.
-asks: [fields] on a kind is what its form asks first, in order; the rest wait under More. Three to six is right.
-posted: true: facts that are added or reversed, never edited, such as a payment or a stock count. No stages. Refunds are their own record.
-values: a formula for each record. figures: a formula for the whole Space, given a date with "on" to split by period, as in "sum(payments.amount on paid_on)".
-rules: {name: {say, is}}. True after every save; say is what people read when it isn't. A rule can't read today or now. What must stay true is a rule, even if it is about one stage: "stage != 'handed_back' or owed <= 0" also stops a later refund. An only_if on the move would not.
-only_if: {say, is}, or several named ones, on a kind or on a move. Asked once, when adding or making that move, so it may read today or now.
-unique: [fields] refuses a second one. same: [fields] on a posted kind asks if it is the one already there.
-done: when nothing more is needed. waits: {on: person field, by: date field, while: test, say: words} reminds that person until it is done, so it needs done. For several, name each: waits: {approve: {on: checker}, pay: {on: payer, by: due}}.
-follows: a link, or a list of them. Whoever can't open the linked record can't open this one.
-uses: name another Space's kind here before you link to it or read it: uses: {clients: {}}. uses: {clients: {fields: {...}, values: {...}}} adds to it, never needed ones. Only its own Space sets its roles, rules and stages.
-roles: for each kind, see (all, or a test), show ([fields], or all), do ([add, edit, reverse, or a move]). What isn't listed isn't seen. Owners see and do everything. A figure is shown only to a role that may read everything it reads. Every count and sum a role is shown covers only records it may open; in_full: [value] gives that one value worked out over all of them, so name it only when the owner agrees.
-screens: home, and one for a kind with of: kind. Give a button to add every kind people start from, or an empty Space has no way in. Blocks: figures, list (where, show, by, on, sort, total; as: rows, board, calendar), record, buttons. instead_of: mine on a list makes it a tab beside the list called mine, for two ways in to the same records. "late in this_month" and "paid by month" split a figure that has "on". On a screen of a kind, list: payments shows that record's own.
-examples: say, today (a day, or a time such as "2026-12-22T09:31"), me, steps: add, edit, move, reverse, together (a list of steps saved at once), day (the story goes on from that later day, as in {day: 2027-03-20}), expect, refuse with because (the rule's or only_if's name; only_if when it has none; or unique, locked, needs, from, or type when a field can't hold it, such as an amount below zero).
-space_check fails what no example settles, so the stories together must: expect each value and figure, a month of one as in "paid in 2026-12": 300; expect record.done, true or false, at every stage; refuse once for each rule and only_if; and for each test have one record just inside it and one just outside, as with the loan due today below. Every stage needs a way on to done.
+Fields (under kinds.<k>.fields)
+  name: {type: text, need: true, as: email}             # as: phone | email | address | web; long: true
+  qty: {type: number, places: 0, unit: hrs, start: "1"} # places: 0..6 (default 2); signed: true allows <0
+  price: {type: money, tap: true}                       # >=0 unless signed: true; tap: true -> agent writes wait for tap
+  due: {type: date, time: true, lasts: "minutes"}       # time: true for timestamps; lasts with unique stops overlaps
+  kind: {type: choice, of: [a, b], start: "'a'"}        # choice values in formulas use single quotes: 'a'
+  who: {type: person, many: true, start: "me"}          # many: true works on text, person, link, file (not choice)
+  client: {type: link, to: clients, part: true}         # part: true = owned by parent (omit from roles); else use follows
+  code: {type: serial, pattern: "INV-{year}-{0000}", at: issue}
+  ref: {type: text, auto: true, start: "'x'", need_at: [sent], words: Reference} # auto: never asked on forms
+  asks: [name, client, due]                             # on kind: 3-6 fields shown first on form; rest under More
 
-Formulas: names, one step through a link (item.name), + - * /, = != < <= > >=, and or not, in ('a', 'b'), people has me for a field that holds several, if(test, a, b), round(x), blank(price) and not blank(price), sum(kind.field where ...), count(kind where ...), earliest(kind.date), latest(kind.date), days(a, b) for the days from a to b, today, now, me, and on any record added_by, added_at, changed_at and, with stages, stage_since. added_at, changed_at and stage_since are moments with a time, so to keep the day something happened, have the move fill a date: sets: {collected_on: "today"}. Text is in single quotes. Many linked records are only read with sum, count, earliest or latest. A date with a time is late against now; a day alone is late once it is over, so due < now fits both. Blank is not zero. Amounts in different currencies don't add. Money is in the company's own currency; currency: own on a kind lets each record have its own, and currency: a link takes the linked record's.
+Stages, posted facts, rules and overlaps (under kinds.<k>)
+  stages: {draft: {}, sent: {}, paid: {locks: true}}    # locks: true stops edits
+  moves:
+    send: {from: [draft], to: sent, asks: [due], sets: {sent_on: "today"}, tap: true, only_if: {say: "Future only.", is: "due >= today"}}
+    # sets only writes valid values of a field's type (cannot clear a choice to blank).
+  posted: true                                          # add or reverse only, never edit; no stages/moves
+  same: [client, amount, paid_on]                       # on posted kind: use same (NOT unique) so real duplicates can confirm
+  currency: own                                         # or a link (currency: invoice); records take currency in with (not a list by/show field)
+  rules:                                                # ALWAYS true after every save; CANNOT read today or now
+    ok: {say: "Overpaid.", is: "paid <= total"}
+  only_if: {say: "Not in the past.", is: "day >= today"} # checked ONCE on add (not edit) or on a move; MAY read today/now
+  unique: {fields: [name], where: "stage != 'closed'", say: "Already active."} # stored fields only (not values); where ignores excluded stages
+  apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}
+  done: "stage = 'paid'"                                # every stage must be able to reach done
+  waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or named map {pay: {...}, sign: {...}}
+  follows: client                                       # or [client, project]; hides record if viewer can't open linked one
 
-Then: space_draft until it answers with no problems, space_check, and space_publish_ask. Only an owner's own tap publishes. To change a live Space, send set and clear for just those parts. Its kinds and stages stay: the check refuses a version that drops one, as records may be in it.
+Cross-Space links (top-level uses)
+  uses:
+    clients: {}                                         # declare before linking or reading
+    clients: {fields: {tier: {type: text}}, values: {owed: "sum(invoices.owed)"}} # never need: true; can't alter home rules/roles
 
-A whole Space that works:
+Figures, roles and screens (top-level)
+  figures:
+    paid: "sum(payments.amount on paid_on where stage = 'paid')" # "on <date>" goes BEFORE "where"; enables "in 2026-12" & "by month"
+  roles:
+    staff:                                              # unlisted kinds/fields are hidden; owners see and do all
+      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], do: [add, edit, send]}
+      # Omit part: true child kinds from roles; if a role must hide child fields, use follows: instead of part: true.
+  screens:
+    home:
+      top: {figures: [paid in this_month, paid by month]}
+      do: {buttons: [add orders]}                       # include add <kind> for starting kinds
+      open: {list: orders, where: "stage = 'open'", show: [name, due], as: [rows, board, calendar], by: stage, on: due, sort: due, total: amount}
+      all: {instead_of: open, list: orders, show: [name, stage]} # tab beside open
+    order:
+      of: orders                                        # record detail screen: record takes a LIST of field names
+      info: {record: [name, client, total, stage]}
+      do: {buttons: [add payments, send]}
+      lines: {list: order_lines, show: [item, qty, amount]}
+
+Formulas
+  Single quotes for text ('open'); operators: + - * / = != < <= > >= and or not; stage in ('a', 'b'); people has me;
+  if(test, a, b); round(x) (keeps money type); blank(x); not blank(x); days(a, b);
+  sum(k.f on d where ...); count(k where ...); earliest(k.d); latest(k.d); ("on" ALWAYS before "where").
+  today, now (due < now fits dates and timestamps), me, added_by, added_at, changed_at, stage_since.
+  One hop through a link (item.name). Blank != 0. Different currencies never add.
+  Money formulas only use 0 or another money field (no non-zero money literals; store thresholds/fees as a money field on a record).
+
+Examples (space_check fails any rule/value/stage no example settles, and returns ready-to-paste examples)
+  steps: {add: k, as: a, with: {...}}, {edit: a, with: {...}}, {move: a, by: m, with: {...}}, {reverse: a},
+    {together: [{add: ...}, {add: ...}]}, {day: 2026-12-25},
+    {expect: {a.val: 10, a.done: false, paid: 500, "paid in 2026-12": 500}},
+    {refuse: {add: k, with: {...}}, because: rule_name} # because: rule/only_if name, only_if, unique, apart, locked, needs, from, type.
+  Cover: every value & figure (for "on" money figures expect BOTH bare figure AND one "in YYYY-MM"; multi-currency as "47200 + 200 USD"),
+    record.done at every stage, 1 refusal per rule/only_if/unique/apart, boundary just inside & outside each test.
+
+A complete Space that passes space_check:
 `;

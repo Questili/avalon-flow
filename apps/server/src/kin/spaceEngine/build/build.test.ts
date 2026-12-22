@@ -42,15 +42,20 @@ import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
 import { fullCheck } from "../checker/full.ts";
+import { playExamples } from "../examples.ts";
+import { compile } from "../lang.ts";
+import { parse, Problem } from "../parse.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { manageFromCard, publishFromCard } from "./chatCard.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
 import { cardLines } from "./card.ts";
 import { memoryDrafts } from "./drafts.ts";
 import { GUIDE_EXAMPLE } from "./guide.ts";
+import { actFromCard } from "./tapCard.ts";
 import * as Tools from "./tools.ts";
 import { readWhole } from "./whole.ts";
 import { wordCount } from "./words.ts";
+import { parse as parseYaml } from "yaml";
 
 // Invented company, people and records only.
 const orgId = KinOrgId.make("org");
@@ -646,3 +651,277 @@ roles:
     ["Changes only words or how pages are laid out."],
   ]);
 });
+
+it("parse refusals include snippets and space_check lists every missed slip with pasteable examples", () => {
+  const badFormulas = [
+    ['stage = "done"', "single quotes"],
+    ["a = 1 && b = 2", "`and`"],
+    ["a = 1 || b = 2", "`or`"],
+    ["stage == 'done'", "one `=`"],
+    ["count(*)", "Name the kind"],
+    ["sum(payments.amount where stage = 'paid' on paid_on)", "before `where`"],
+    ["stage in ['open', 'done']", "parentheses"],
+    ["stage <> 'done'", "`!=`"],
+  ] as const;
+  for (const [formula, expectText] of badFormulas) {
+    let caught: Problem | undefined;
+    try {
+      parse(formula, "test");
+    } catch (error) {
+      if (error instanceof Problem) caught = error;
+    }
+    assert.isDefined(caught, formula);
+    assert.include(caught!.message, expectText, formula);
+    assert.isAbove(caught!.fits.length, 0, formula);
+  }
+
+  // A Space with a compound value and an uncovered stage: every missed slip is listed with ready YAML.
+  const body = `space: tickets
+name: Tickets
+kinds:
+  tickets:
+    title: subject
+    fields:
+      subject: {type: text, need: true}
+      hours: {type: number, places: 0, start: "1"}
+      due: {type: date, need: true}
+    stages: {open: {}, closed: {locks: true}}
+    moves:
+      close: {from: [open], to: closed}
+    values:
+      urgent: "if(stage = 'open' and due < today, 'yes', 'no')"
+    done: "stage = 'closed'"
+examples:
+  - say: One open ticket.
+    today: 2026-12-22
+    steps:
+      - {add: tickets, as: t, with: {subject: Leak, due: 2026-12-25}}
+      - {expect: {t.done: false}}
+`;
+  const report = fullCheck({
+    sources: [{ space: "tickets", version: 1, body }],
+    before: [],
+    depth: "full",
+  });
+  assert.strictEqual(report.result, "failed");
+  const urgentProblem = report.problems.find((one) =>
+    one.place.endsWith("kinds.tickets.values.urgent"),
+  );
+  assert.isDefined(urgentProblem, JSON.stringify(report.problems));
+  assert.notInclude(urgentProblem!.say, "other small mistakes");
+  assert.include(urgentProblem!.say, "Paste under examples");
+  const stageProblem = report.problems.find((one) =>
+    one.place.endsWith("kinds.tickets.stages.closed"),
+  );
+  assert.isDefined(stageProblem, JSON.stringify(report.problems));
+  assert.include(stageProblem!.say, "Paste under examples");
+  // Every pasted YAML snippet parses, passes playExamples, and together settles the whole check.
+  const def = parseYaml(body);
+  const { c } = compile(def);
+  const addedExamples: Array<unknown> = [];
+  for (const one of report.problems) {
+    const yamlBlock = one.say.split("):\n")[1];
+    assert.isDefined(yamlBlock, one.say);
+    const parsed = parseYaml(yamlBlock!);
+    assert.isArray(parsed, yamlBlock);
+    assert.deepStrictEqual(
+      playExamples(c, { ...def, examples: parsed }),
+      [],
+      `generated example failed: ${yamlBlock}`,
+    );
+    addedExamples.push(...parsed);
+  }
+  const fixedBody = `${body}${report.problems
+    .map((one) =>
+      one.say
+        .split("):\n")[1]!
+        .split("\n")
+        .map((line) => `  ${line}`)
+        .join("\n"),
+    )
+    .join("\n")}\n`;
+  const passed = fullCheck({
+    sources: [{ space: "tickets", version: 1, body: fixedBody }],
+    before: [],
+    depth: "full",
+  });
+  assert.strictEqual(passed.result, "passed", JSON.stringify(passed.problems));
+});
+
+it.effect(
+  "space_find reads parts and viewer-scoped history; space_do handles reverse and E16 tap fields",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const accountsYaml = `space: accounts
+name: Accounts
+kinds:
+  accounts:
+    title: name
+    words: {one: Account, many: Accounts}
+    fields:
+      name: {type: text, need: true}
+      tax_id: {type: text, tap: true}
+      secret_note: {type: text}
+      owner: {type: person, start: "me"}
+    stages: {active: {}, closed: {locks: true}}
+    moves:
+      close: {from: [active], to: closed}
+    done: "stage = 'closed'"
+  lines:
+    title: label
+    words: {one: Line, many: Lines}
+    fields:
+      account: {type: link, to: accounts, part: true, need: true}
+      label: {type: text, need: true}
+  notes:
+    posted: true
+    title: body
+    words: {one: Note, many: Notes}
+    fields:
+      account: {type: link, to: accounts, need: true}
+      body: {type: text, need: true}
+  payments:
+    posted: true
+    title: note
+    words: {one: Payment, many: Payments}
+    fields:
+      account: {type: link, to: accounts, need: true}
+      amount: {type: money, need: true}
+      paid_on: {type: date, need: true}
+      note: {type: text}
+figures:
+  collected: "sum(payments.amount on paid_on)"
+roles:
+  staff:
+    accounts: {see: all, show: [name, tax_id, owner, stage], do: [edit]}
+    notes: {see: all, show: all, do: [add, reverse]}
+`;
+      const localStore = makeMemoryStore({
+        sources: [{ space: "accounts", version: 1, body: accountsYaml }],
+        today: () => "2026-12-22",
+      });
+      yield* localStore.setRoles(orgId, {
+        space: "accounts",
+        person: zoya,
+        roles: ["staff"],
+        by: rhea,
+      });
+      const localBuild = makeSpaceBuild({
+        store: localStore,
+        drafts: memoryDrafts(),
+        engine: ENGINE_ID,
+        people: () =>
+          Effect.succeed([
+            { id: rhea, name: "Rhea", owner: true, here: true },
+            { id: zoya, name: "Zoya", owner: false, here: true },
+          ]),
+        check: (ask) =>
+          Stream.make({ _tag: "finished" as const, checkId: "local-1", report: fullCheck(ask) }),
+      });
+      const callLocal = Effect.fnUntraced(function* (name: string, args: Record<string, unknown>) {
+        const server = yield* McpServer.McpServer;
+        const services = Context.make(KinIdentity, yield* KinIdentity).pipe(
+          Context.add(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+          Context.add(SpaceBuildHost, localBuild),
+        ) as unknown as Context.Context<Services>;
+        const result = yield* server.callTool({ name, arguments: args }).pipe(
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.provideService(McpInvocationContext, scope),
+          Effect.provideService(KinServer, {
+            services: Option.some(services),
+            subscribeForViewer: Option.none(),
+            taskCardUpdater: Layer.empty,
+          }),
+        );
+        const text = result.content.find((item) => item.type === "text")?.text ?? "";
+        return {
+          failed: result.isError === true,
+          text,
+          json: text.startsWith("{") ? JSON.parse(text) : {},
+        };
+      });
+
+      // 1. Add account + part (line) + non-money posted note in ONE call, then reverse the note.
+      const added = yield* callLocal("space_do", {
+        commands: [
+          {
+            do: "add",
+            kind: "accounts",
+            as: "acc",
+            with: { name: "Orbit", secret_note: "Owner eyes only", owner: "Zoya" },
+          },
+          { do: "add", kind: "lines", with: { account: "$acc", label: "Retainer" } },
+          { do: "add", kind: "notes", with: { account: "$acc", body: "Intro call" } },
+        ],
+      });
+      assert.isTrue(added.json.ok, added.text);
+      const [acc, _line, note] = added.json.saved;
+      const reversed = yield* callLocal("space_do", {
+        commands: [{ do: "reverse", id: note.id }],
+      });
+      assert.isTrue(reversed.json.ok, reversed.text);
+
+      // 2. space_find with person name filter, parts on id read, and history.
+      const byName = yield* callLocal("space_find", { kind: "accounts", is: { owner: "Zoya" } });
+      assert.strictEqual(byName.json.count, 1, byName.text);
+      const full = yield* callLocal("space_find", { id: acc.id, history: true });
+      assert.lengthOf(full.json.parts, 1, full.text);
+      assert.strictEqual(full.json.parts[0].title, "Retainer");
+      assert.isAtLeast(full.json.history.length, 1, full.text);
+      assert.strictEqual(full.json.history[0].changed.secret_note.became, "Owner eyes only");
+
+      // 3. E16: editing tap: true field posts a tap card and saves ONLY after tap!
+      const beforeCards = posted.length;
+      const tapReq = yield* callLocal("space_do", {
+        commands: [{ do: "edit", id: acc.id, with: { tax_id: "29ABCDE1234F1Z5" } }],
+      });
+      assert.isFalse(tapReq.json.ok, tapReq.text);
+      assert.isTrue(tapReq.json.waiting, tapReq.text);
+      assert.include(tapReq.json.card, "29ABCDE1234F1Z5");
+      assert.lengthOf(posted, beforeCards + 1);
+      const stillBlank = yield* callLocal("space_find", { id: acc.id });
+      assert.isUndefined(stillBlank.json.rows[0].fields.tax_id);
+      const sql = yield* SqlClient.SqlClient;
+      const [planRow] = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
+      WHERE widget_id = ${posted.at(-1)!.widgetId}`;
+      const plan = JSON.parse(planRow!.plan);
+      const wrongPerson = yield* actFromCard({ orgId, personId: zoya }, plan).pipe(
+        Effect.provideService(SpaceBuildHost, localBuild),
+      );
+      assert.isTrue("refused" in wrongPerson, "another non-owner cannot tap someone else's card");
+      const tapped = yield* actFromCard({ orgId, personId: rhea }, plan).pipe(
+        Effect.provideService(SpaceBuildHost, localBuild),
+      );
+      assert.strictEqual(tapped.title, "Saved", JSON.stringify(tapped));
+      const updated = yield* callLocal("space_find", { id: acc.id });
+      assert.strictEqual(updated.json.rows[0].fields.tax_id, "29ABCDE1234F1Z5");
+
+      // 4. Posted money kind also waits for a tap card, and monthly figure works after tap.
+      const payReq = yield* callLocal("space_do", {
+        commands: [
+          {
+            do: "add",
+            kind: "payments",
+            with: { account: acc.id, amount: "1,500", paid_on: "2026-12-22", note: "Advance" },
+          },
+        ],
+      });
+      assert.isTrue(payReq.json.waiting, payReq.text);
+      const [payPlanRow] = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
+      WHERE widget_id = ${posted.at(-1)!.widgetId}`;
+      yield* actFromCard({ orgId, personId: rhea }, JSON.parse(payPlanRow!.plan)).pipe(
+        Effect.provideService(SpaceBuildHost, localBuild),
+      );
+      const monthly = yield* callLocal("space_find", { figure: "accounts.collected", by: "month" });
+      assert.lengthOf(monthly.json.parts, 1, monthly.text);
+      assert.strictEqual(monthly.json.parts[0].key, "2026-12");
+
+      // 5. Viewer sight: Zoya's history read NEVER leaks hidden secret_note!
+      yield* askedBy(zoya);
+      const zoyaView = yield* callLocal("space_find", { id: acc.id, history: true });
+      assert.isUndefined(zoyaView.json.rows[0].fields.secret_note, zoyaView.text);
+      for (const entry of zoyaView.json.history)
+        assert.isUndefined(entry.changed.secret_note, JSON.stringify(entry));
+    }).pipe(Effect.provide(layer)),
+);

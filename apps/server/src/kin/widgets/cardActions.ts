@@ -133,6 +133,7 @@ type PresentedPlan = Exclude<
         | "space_archive"
         | "space_publish"
         | "space_manage"
+        | "space_act"
         | "filing"
         | "agent_create";
     }
@@ -377,6 +378,7 @@ const drawDefault = Effect.fn("KinCardActions.drawDefault")(function* (
     sealed?.kind === "space_archive" ||
     sealed?.kind === "space_publish" ||
     sealed?.kind === "space_manage" ||
+    sealed?.kind === "space_act" ||
     sealed?.kind === "mail_rule" ||
     sealed?.kind === "bill_sender" ||
     sealed?.kind === "bill_duplicate" ||
@@ -537,6 +539,7 @@ export const redraw = Effect.fn("KinCardActions.redraw")(function* (
     sealed.kind === "space_archive" ||
     sealed.kind === "space_publish" ||
     sealed.kind === "space_manage" ||
+    sealed.kind === "space_act" ||
     sealed.kind === "mail_rule" ||
     sealed.kind === "bill_sender" ||
     sealed.kind === "bill_duplicate" ||
@@ -694,6 +697,7 @@ const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
   if (plan.kind === "space_archive") return yield* notAllowed("Answer on the archive card.");
   if (plan.kind === "space_publish") return yield* notAllowed("Answer on the publish card.");
   if (plan.kind === "space_manage") return yield* notAllowed("Answer on the Space's own card.");
+  if (plan.kind === "space_act") return yield* notAllowed("Confirm the change on its card.");
   if (plan.kind === "mail_rule") return yield* notAllowed("Answer the mail rule on its own card.");
   if (plan.kind === "bill_sender") {
     yield* BillSenders.decide(

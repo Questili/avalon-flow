@@ -73,6 +73,8 @@ export type FieldDef = {
   need_at?: string[];
   /** Filled by its start, a move or the app. No form asks for it. */
   auto?: boolean;
+  /** What an agent writes in this field waits for a person's tap. */
+  tap?: boolean;
   start?: string;
   of?: string[];
   to?: string;

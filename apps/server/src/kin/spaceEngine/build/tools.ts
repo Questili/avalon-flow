@@ -28,16 +28,19 @@ import { shortHash } from "../../shortHash.ts";
 import { chiefRequest } from "../../spaces/chief.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { admitted, leadTool, viewOf, type Lead } from "../../work/leadWork.ts";
+import { playExamples } from "../examples.ts";
 import type { Def, FieldDef } from "../lang.ts";
+import { near } from "../parse.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
-import type { Cmd, Company, FigureAsk, ListAsk } from "../types.ts";
-import { treeOf } from "./body.ts";
+import type { Cmd, Company, FigureAsk, ListAsk, Outcome } from "../types.ts";
+import { problem, treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
 import { postCards, postManageCard } from "./chatCard.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
-import { commandsOf, figureText, shownRows } from "./records.ts";
-import { defsOf } from "./whole.ts";
+import { commandsOf, figureText, filterValuesOf, formatHistory, shownRows } from "./records.ts";
+import { postActTapCard } from "./tapCard.ts";
+import { defsOf, neededDrafts, readWhole } from "./whole.ts";
 import { capital, listed as listedNames, manyOf } from "./words.ts";
 
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -159,30 +162,25 @@ export const SpaceManageAskResult = Schema.Struct({
 
 const FieldValue = Schema.Union([Schema.String, Schema.Number, Schema.Boolean]);
 export const SpaceFindInput = Schema.Struct({
-  kind: Schema.optional(Schema.String).annotate({
-    description: "The kind to look in, from space_map, such as loans.",
+  kind: Schema.optional(Schema.String).annotate({ description: "Kind from space_map." }),
+  id: Schema.optional(Schema.String).annotate({ description: "One record by id." }),
+  history: Schema.optional(Schema.Boolean).annotate({
+    description: "With id: include change history.",
   }),
-  id: Schema.optional(Schema.String).annotate({ description: "One record by its id." }),
   search: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
   is: Schema.optional(
     Schema.Record(Schema.String, Schema.Union([FieldValue, Schema.Array(FieldValue)])),
   ).annotate({
-    description:
-      'Exact values by field: {"stage": "out"} or {"stage": ["out", "late"]}. Links and people take ids.',
+    description: 'Exact field filter, e.g. {"stage": "out"} or {"holder": "me"}.',
   }),
-  sort: Schema.optional(Schema.String).annotate({
-    description: 'A field; "-" in front for largest or latest first.',
-  }),
+  sort: Schema.optional(Schema.String).annotate({ description: 'Field; "-" for descending.' }),
   cursor: Schema.optional(Schema.String),
   figure: Schema.optional(Schema.String).annotate({
-    description: 'A figure from space_map, such as "loans.late". Never add rows up yourself.',
+    description: 'Figure from space_map, e.g. "loans.late".',
   }),
-  from: Schema.optional(Schema.String).annotate({
-    description: "With figure: first day, 2026-12-01.",
-  }),
-  before: Schema.optional(Schema.String).annotate({
-    description: "With figure: the day after the last, 2027-01-01.",
-  }),
+  from: Schema.optional(Schema.String).annotate({ description: "From 2026-12-01." }),
+  before: Schema.optional(Schema.String).annotate({ description: "Before 2027-01-01." }),
+  by: Schema.optional(Schema.Literal("month")).annotate({ description: 'Figure by "month".' }),
 });
 const FoundRow = Schema.Struct({
   id: Schema.String,
@@ -192,14 +190,36 @@ const FoundRow = Schema.Struct({
   stage: Schema.optional(Schema.String),
   fields: Schema.Record(Schema.String, Schema.String),
 });
+const HistoryRow = Schema.Struct({
+  seq: Schema.Number,
+  at: Schema.String,
+  by: Schema.String,
+  via: Schema.String,
+  op: Schema.Literals(["add", "edit", "move", "reverse"]),
+  changed: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      was: Schema.optional(Schema.String),
+      became: Schema.optional(Schema.String),
+    }),
+  ),
+});
 export const SpaceFindResult = Schema.Union([
   Schema.Struct({
     rows: Schema.Array(FoundRow),
     /** Every record that matches and this person can open, not only the rows here. */
     count: Schema.Number,
     next: Schema.optional(Schema.String),
+    parts: Schema.optional(Schema.Array(FoundRow)),
+    history: Schema.optional(Schema.Array(HistoryRow)),
   }),
-  Schema.Struct({ figure: Schema.String, value: Schema.String }),
+  Schema.Struct({
+    figure: Schema.String,
+    value: Schema.String,
+    parts: Schema.optional(
+      Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String })),
+    ),
+  }),
 ]);
 
 const Given = Schema.Record(
@@ -207,7 +227,7 @@ const Given = Schema.Record(
   Schema.NullOr(Schema.Union([FieldValue, Schema.Array(Schema.String)])),
 ).annotate({
   description:
-    'Fields by name. Amounts as people write them ("1,200.50"), days as 2026-12-22, times as 2026-12-22T10:00, links by id or "$name" of a record added in this call, people by name or "me". null clears.',
+    'Fields: amounts ("1,200.50"), days (2026-12-22), times (2026-12-22T10:00), links (id or "$name"), people (name or "me"), null clears.',
 });
 export const SpaceDoInput = Schema.Struct({
   commands: Schema.Array(
@@ -215,12 +235,10 @@ export const SpaceDoInput = Schema.Struct({
       Schema.Struct({
         do: Schema.Literal("add"),
         kind: Schema.String,
-        as: Schema.optional(Schema.String).annotate({
-          description: 'A name for later commands here to link to, as "$name".',
-        }),
+        as: Schema.optional(Schema.String).annotate({ description: 'Ref for "$name" links.' }),
         with: Given,
         notSameAs: Schema.optional(Schema.Array(Schema.String)).annotate({
-          description: "Only after the person said it really is another one.",
+          description: "Ids confirmed not duplicates.",
         }),
       }),
       Schema.Struct({
@@ -233,8 +251,12 @@ export const SpaceDoInput = Schema.Struct({
         do: Schema.Literal("move"),
         id: Schema.String,
         rev: Schema.optional(NonNegativeInt),
-        by: Schema.String.annotate({ description: "A move from space_map, such as give_back." }),
+        by: Schema.String.annotate({ description: "Move name from space_map." }),
         with: Schema.optional(Given),
+      }),
+      Schema.Struct({
+        do: Schema.Literal("reverse"),
+        id: Schema.String,
       }),
     ]),
   ).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
@@ -251,6 +273,8 @@ export const SpaceDoResult = Schema.Union([
     /** Which command, counted from 1. None of them was saved. */
     command: Schema.optional(Schema.Number),
     say: Schema.String,
+    waiting: Schema.optional(Schema.Literal(true)),
+    card: Schema.optional(Schema.String),
     like: Schema.optional(Schema.Array(FoundRow)),
     fix: Schema.optional(Schema.Array(FoundRow)),
   }),
@@ -315,6 +339,7 @@ const fieldLine = (name: string, field: FieldDef) =>
         : `${field.type}${field.many ? ", several" : ""}${field.unit ? ` in ${field.unit}` : ""}`,
     ...(field.need ? ["needed"] : []),
     ...(field.part ? ["its parent"] : []),
+    ...(field.tap ? ["waits for tap"] : []),
   ].join(", ")}`;
 
 const mapOf = (company: Company, rights: Rights, only?: string) => {
@@ -379,8 +404,16 @@ const runMap = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceMapIn
   const who = yield* build.store.who(asker.orgId, { id: asker.personId, owner: asker.owner });
   const map = mapOf(company, rightsOf(company.c, who), input.space);
   if (!asker.owner || !chief) {
-    if (input.space !== undefined && !map.spaces.length)
-      return yield* invalid(`There is no Space "${input.space}" you can open.`);
+    if (input.space !== undefined && !map.spaces.length) {
+      const open = mapOf(company, rightsOf(company.c, who)).spaces.map((one) => one.space);
+      return yield* invalid(
+        `There is no Space "${input.space}" you can open.${
+          open.length
+            ? ` Try space_map({"space": "${open[0]}"}) or space_map({}).`
+            : " Call space_map({}) to see what is open."
+        }`,
+      );
+    }
     return map;
   }
   const drafts = yield* build.drafts(asker);
@@ -402,10 +435,17 @@ const runMap = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceMapIn
   const draft = drafts.find((one) => one.space === input.space);
   const live = company.sources.find((one) => one.space === input.space);
   const definition = draft?.body ?? live?.body;
-  if (definition === undefined)
+  if (definition === undefined) {
+    const names = [...new Set([...company.sources, ...drafts].map((one) => one.space))];
+    const pick = names[0];
     return yield* invalid(
-      `There is no Space or draft "${input.space}". There are ${[...new Set([...company.sources, ...drafts].map((one) => one.space))].join(", ") || "none yet"}.`,
+      `There is no Space or draft "${input.space}". Available: ${names.join(", ") || "none yet"}.${
+        pick
+          ? ` Call space_map({"space": "${pick}"}) or start one with space_draft({"space": "${input.space}", "body": "..."}).`
+          : ` Start one with space_draft({"space": "${input.space}", "body": "..."}).`
+      }`,
     );
+  }
   const held = live === undefined ? undefined : yield* build.people(asker, input.space);
   const roles = held?.roles.map(
     (one) => `${one.role}: ${listedNames(one.people.map((person) => person.name)) || "nobody"}`,
@@ -440,12 +480,16 @@ const runDraft = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDra
   const patching = set !== undefined || clear !== undefined;
   if (input.version !== undefined) {
     if (patching || body !== undefined)
-      return yield* invalid("Send version alone. Change it with set and clear afterwards.");
+      return yield* invalid(
+        `Send version alone: {"space": "${space}", "version": ${input.version}}. Change it with set and clear afterwards.`,
+      );
     const back = yield* build.goBack(asker, { space, version: input.version });
     return drafted(space, back.rev, back.problems);
   }
   if ((body === undefined) === !patching)
-    return yield* invalid("Send either body, or set and clear. Never both.");
+    return yield* invalid(
+      `Send either body or set/clear, never both. Example: {"space": "${space}", "body": "..."} or {"space": "${space}", "set": {"kinds.x.fields.note": {"type": "text"}}}.`,
+    );
   if (body !== undefined) {
     const state = yield* build.save(asker, { space, body, ...(rev === undefined ? {} : { rev }) });
     return drafted(space, state.draft.rev, state.problems);
@@ -461,39 +505,134 @@ const runDraft = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDra
     ? answer
     : { ...answer, next: "Nothing was saved. Fix these places and send again." };
 });
+const enrichDraftProblem = (
+  one: typeof KinEngineProblemLine.Type,
+): typeof KinEngineProblemLine.Type => {
+  if (one.place.includes(".sets.") && /Starts with something/i.test(one.say))
+    return {
+      ...one,
+      say: one.say.replace("Starts with", "Sets"),
+      fits: one.fits.length
+        ? one.fits
+        : [
+            "Use a valid choice value (sets cannot clear a choice to blank); use where: \"stage != 'cancelled'\" on unique/apart instead.",
+          ],
+    };
+  if (one.fits.length > 0) return one;
+  if (one.place.endsWith(".record") && /list/i.test(one.say))
+    return { ...one, fits: ["[name, stage] (list of field or value names of this screen's kind)"] };
+  if (/needs `say`, the words, and `is`/i.test(one.say))
+    return { ...one, fits: ['{say: "Reason shown to people.", is: "field > 0"}'] };
+  return one;
+};
+
 const drafted = (
   space: string,
   rev: number,
-  problems: ReadonlyArray<typeof KinEngineProblemLine.Type>,
-): typeof SpaceDraftResult.Type => ({
-  ok: problems.length === 0,
-  space,
-  rev,
-  problems,
-  next: problems.length
-    ? "Saved as a draft. Fix every problem at its place with set and clear, in one call."
-    : "Saved as a draft; nothing is live. Run space_check next.",
-});
+  rawProblems: ReadonlyArray<typeof KinEngineProblemLine.Type>,
+): typeof SpaceDraftResult.Type => {
+  const problems = rawProblems.map(enrichDraftProblem);
+  const first = problems.find((one) => one.fits.length > 0 && !one.place.includes(" "));
+  const hint = first
+    ? ` Example: space_draft({"space": "${space}", "rev": ${rev}, "set": {"${first.place}": ${JSON.stringify(first.fits[0])}}}).`
+    : "";
+  return {
+    ok: problems.length === 0,
+    space,
+    rev,
+    problems,
+    next: problems.length
+      ? `Saved as a draft. Fix every problem at its place with set and clear, in one call.${hint}`
+      : "Saved as a draft; nothing is live. Run space_check next.",
+  };
+};
+
+const enrichCheckProblem = (
+  one: typeof KinEngineProblemLine.Type,
+): typeof KinEngineProblemLine.Type => {
+  if (one.fits.length > 0) return one;
+  if (one.place.endsWith(".unique") && /second, real one just like it/i.test(one.say))
+    return {
+      ...one,
+      fits: ["On a posted kind, replace `unique: [...]` with `same: [...]`."],
+    };
+  if (/taken without a question.*counts twice/i.test(one.say))
+    return {
+      ...one,
+      fits: ["Add `same: [field1, field2]` on this posted kind so duplicates ask before saving."],
+    };
+  if (/has no date, so it is in the total and in no period/i.test(one.say))
+    return {
+      ...one,
+      fits: ["Mark the date field used by `on` as `need: true` or `need_at: [stage]`."],
+    };
+  if (/There are no examples/i.test(one.say))
+    return {
+      ...one,
+      fits: [
+        'examples: [{say: "...", today: "2026-12-22", steps: [{add: kind, as: a, with: {...}}, {expect: {a.done: false}}]}]',
+      ],
+    };
+  if (one.place.endsWith("examples") && /refused by (\w+), the story says (\w+)/i.test(one.say))
+    return {
+      ...one,
+      fits: [
+        "Update the step's `because` to the firing rule, or adjust the step so the intended rule fails first.",
+      ],
+    };
+  return one;
+};
 
 /** Agent apps give up on a call after a minute or so; the check itself doesn't stop. */
 const CHECK_WAIT = "45 seconds";
 const runCheck = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceCheckInput.Type) {
   const { build, asker } = yield* builderOf(lead, "space_check", input);
-  const heard = yield* build
-    .check(asker, input.space)
-    .pipe(Stream.runLast, Effect.timeoutOption(CHECK_WAIT));
-  if (Option.isNone(heard))
+  // Fail fast in milliseconds on broken example steps instead of waiting minutes for model search.
+  const drafts = yield* build.drafts(asker);
+  const currentDraft = drafts.find((one) => one.space === input.space);
+  if (currentDraft !== undefined) {
+    const company = yield* build.store.company(asker.orgId);
+    const beside = neededDrafts(company.sources, currentDraft, drafts);
+    const whole = readWhole(company.sources, currentDraft, beside);
+    if (whole.c !== undefined && whole.problems.length === 0) {
+      const wrong = playExamples(whole.c);
+      if (wrong.length > 0) {
+        const plain = (text: string) => text.replace(/\b[a-z][a-z0-9_]*?__(?=[a-z])/g, "");
+        return {
+          result: "failed" as const,
+          problems: wrong.map((say) => enrichCheckProblem(problem("examples", plain(say)))),
+          notices: [],
+          unchecked: ["The full search waits until every example step passes."],
+          next: "Fix these failing example steps in one space_draft call, then run space_check again.",
+        };
+      }
+    }
+  }
+  let progress: { readonly say: string; readonly done: number; readonly of: number } | undefined;
+  const heard = yield* build.check(asker, input.space).pipe(
+    Stream.tap((step) =>
+      Effect.sync(() => {
+        if (step._tag === "working") progress = step;
+      }),
+    ),
+    Stream.runLast,
+    Effect.timeoutOption(CHECK_WAIT),
+  );
+  if (Option.isNone(heard)) {
+    const at = progress ? ` (${progress.done}/${progress.of}: ${progress.say})` : "";
     return {
       result: "checking" as const,
       problems: [],
       notices: [],
       unchecked: [],
-      next: "Still checking; it carries on by itself. Run space_check again for the answer. Changing the draft starts it over.",
+      next: `Still checking${at}; it carries on by itself. Run space_check again for the answer. Changing the draft starts it over.`,
     };
+  }
   const last = heard.value;
   if (Option.isNone(last) || last.value._tag !== "finished")
     return yield* invalid("The check stopped before it finished. Run it again.");
-  const { result, problems, notices, unchecked } = last.value.report;
+  const { result, problems: rawProblems, notices, unchecked } = last.value.report;
+  const problems = rawProblems.map(enrichCheckProblem);
   return {
     result,
     problems,
@@ -503,7 +642,7 @@ const runCheck = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceChe
       result === "passed"
         ? "Passed. Run space_publish_ask to ask an owner."
         : result === "failed"
-          ? "Each problem's steps show how it goes wrong. Fix the draft, then check again."
+          ? "Fix every problem and add any suggested examples (check the expected answers first) in one space_draft call, then run space_check again."
           : "No mistake was found, but there was too much to try, so it can't be published. unchecked says what was left out. Running it again gives the same answer. If something there isn't needed, take it out; otherwise tell the person it can't go live yet. Don't drop what they asked for to get a pass.",
   };
 });
@@ -536,7 +675,9 @@ const runManageAsk = Effect.fnUntraced(function* (
     if (input.change !== "give_role" && input.change !== "take_role")
       return { do: input.change } satisfies ManageChange;
     if (role === undefined || person === undefined)
-      return yield* invalid("Say which role, and whose.");
+      return yield* invalid(
+        `Say which role and whose: {"space": "${space}", "change": "${input.change}", "role": "sales", "person": "Zoya"}.`,
+      );
     const found = yield* personNamed(orgId, person);
     if (found._tag !== "found") return yield* invalid(personMiss(person, found));
     return { do: input.change, role, person: found.item.id } satisfies ManageChange;
@@ -563,35 +704,127 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
       name,
       ...(input.from === undefined ? {} : { from: input.from }),
       ...(input.before === undefined ? {} : { before: input.before }),
+      ...(input.by === undefined ? {} : { by: input.by }),
     };
     const answer = yield* store.figure(orgId, who, ask);
-    const open = Object.keys(c.figures).filter(rights.figure);
+    const open = Object.keys(c.figures)
+      .filter(rights.figure)
+      .map((one) => one.replace("__", "."));
     if (answer === undefined)
       return yield* invalid(
-        `There is no figure "${input.figure}" you can open. There are ${open.map((one) => one.replace("__", ".")).join(", ") || "none"}.`,
+        `There is no figure "${input.figure}" you can open. Available: ${open.join(", ") || "none"}.${
+          open[0] ? ` Try space_find({"figure": "${open[0]}"}).` : ""
+        }`,
       );
     const value = figureText(c, name, answer.value, asker.home);
-    return { figure: input.figure, value };
-  }
-  if (input.id !== undefined) {
-    const row = yield* store.record(orgId, who, input.id);
-    if (row === undefined) return yield* invalid("There is no such record you can open.");
-    return { rows: yield* shownRows(store, orgId, who, c, [row]), count: 1 };
+    return {
+      figure: input.figure,
+      value,
+      ...(answer.parts?.length
+        ? {
+            parts: answer.parts.map((part) => ({
+              key: part.key,
+              value: figureText(c, name, part.value, asker.home),
+            })),
+          }
+        : {}),
+    };
   }
   const kinds = Object.keys(c.kinds).filter(rights.opens);
+  if (input.id !== undefined) {
+    const row = yield* store.record(orgId, who, input.id);
+    if (row === undefined)
+      return yield* invalid(
+        `There is no record "${input.id}" you can open.${
+          kinds[0] ? ` Search first: space_find({"kind": "${kinds[0]}", "search": "..."}).` : ""
+        }`,
+      );
+    const rows = yield* shownRows(store, orgId, who, c, [row]);
+    const partKinds = Object.values(c.kinds).filter(
+      (one) => one.part?.to === row.kind && rights.opens(one.name),
+    );
+    const partRows = (yield* Effect.forEach(partKinds, (child) =>
+      Effect.gen(function* () {
+        const found = yield* store.list(orgId, who, {
+          kind: child.name,
+          linked: { field: child.part!.field, to: row.id },
+          size: 50,
+        });
+        return found?.rows.length ? yield* shownRows(store, orgId, who, c, found.rows) : [];
+      }),
+    )).flat();
+    const history =
+      input.history === true
+        ? yield* formatHistory(
+            store,
+            orgId,
+            who,
+            c,
+            row,
+            (yield* store.history(orgId, who, row.id)) ?? [],
+          )
+        : undefined;
+    return {
+      rows,
+      count: 1,
+      ...(partRows.length ? { parts: partRows } : {}),
+      ...(history !== undefined ? { history } : {}),
+    };
+  }
   const { kind } = input;
-  if (kind === undefined || !kinds.includes(kind))
-    return yield* invalid(`Say which kind: ${kinds.join(", ") || "you can't open any yet"}.`);
+  if (kind === undefined || !kinds.includes(kind)) {
+    const pick = kind ? (near(kind, kinds)[0] ?? kinds[0]) : kinds[0];
+    return yield* invalid(
+      `Say which kind: ${kinds.join(", ") || "you can't open any yet"}.${
+        pick ? ` Try space_find({"kind": "${pick}"}).` : ""
+      }`,
+    );
+  }
+  const held = c.kinds[kind]!;
   const known = [
-    ...(c.kinds[kind]!.stages.length ? ["stage"] : []),
-    ...[...Object.keys(c.kinds[kind]!.fields), ...Object.keys(c.kinds[kind]!.values)].filter(
-      (name) => rights.reads(kind, name),
+    ...(held.stages.length ? ["stage"] : []),
+    ...[...Object.keys(held.fields), ...Object.keys(held.values)].filter((name) =>
+      rights.reads(kind, name),
     ),
   ];
   const sort = input.sort?.replace(/^-/, "");
   for (const name of [...Object.keys(input.is ?? {}), ...(sort === undefined ? [] : [sort])])
-    if (!known.includes(name))
-      return yield* invalid(`${kind} has no "${name}". It has ${known.join(", ")}.`);
+    if (!known.includes(name)) {
+      const close = near(name, known);
+      return yield* invalid(
+        `${kind} has no "${name}".${
+          close.length ? ` Did you mean ${close.slice(0, 3).join(", ")}?` : ""
+        } Available: ${known.join(", ")}.${
+          known[0] ? ` Try space_find({"kind": "${kind}", "is": {"${known[0]}": "..."}}).` : ""
+        }`,
+      );
+    }
+  const filters: Array<NonNullable<ListAsk["filters"]>[number]> = [];
+  if (input.is !== undefined)
+    for (const [name, value] of Object.entries(input.is)) {
+      const ty = held.values[name]?.node.ty ?? held.fields[name]?.ty;
+      const values = yield* filterValuesOf(orgId, who, ty, Array.isArray(value) ? value : [value]);
+      filters.push({ name, is: values });
+    }
+  if (input.from !== undefined || input.before !== undefined) {
+    const dateFields = Object.values(held.fields)
+      .filter((field) => field.ty.t === "date" && rights.reads(kind, field.name))
+      .map((field) => field.name);
+    const dateField =
+      (sort !== undefined && dateFields.includes(sort) ? sort : undefined) ??
+      held.waits.find((wait) => wait.by && dateFields.includes(wait.by))?.by ??
+      (dateFields.length === 1 ? dateFields[0] : undefined);
+    if (dateField !== undefined)
+      filters.push({
+        name: dateField,
+        ...(input.from === undefined ? {} : { from: input.from }),
+        ...(input.before === undefined ? {} : { before: input.before }),
+      });
+    else if (dateFields.length > 1)
+      return yield* invalid(
+        `${kind} has several date fields (${dateFields.join(", ")}). Name one in sort to filter by from/before, e.g. space_find({"kind": "${kind}", "sort": "${dateFields[0]}", "from": "${input.from ?? "2026-12-01"}"}).`,
+      );
+  }
   const ask: ListAsk = {
     kind,
     size: 20,
@@ -600,16 +833,7 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
     ...(sort === undefined
       ? {}
       : { sort: { name: sort, down: input.sort?.startsWith("-") === true } }),
-    ...(input.is === undefined
-      ? {}
-      : {
-          filters: Object.entries(input.is).map(([name, value]) => ({
-            name,
-            is: (Array.isArray(value) ? value : [value]).map((one) =>
-              one === "me" ? who.id : one,
-            ),
-          })),
-        }),
+    ...(filters.length ? { filters } : {}),
   };
   const found = yield* store.list(orgId, who, ask);
   if (found === undefined) return { rows: [], count: 0 };
@@ -626,14 +850,13 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
   const company = yield* store.company(orgId);
   const { c } = company;
   const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
-  const { commands, taps } = yield* commandsOf(
+  const { commands, tap } = yield* commandsOf(
     store,
     orgId,
     who,
     company,
     input.commands as ReadonlyArray<Cmd>,
   );
-  if (taps.length) return { ok: false as const, say: `Nothing was saved. ${taps.join(" ")}` };
   const rows = Effect.fnUntraced(function* (ids: ReadonlyArray<string>) {
     const found = yield* Effect.forEach([...new Set(ids)], (id) => store.record(orgId, who, id));
     return yield* shownRows(
@@ -644,9 +867,71 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
       found.flatMap((row) => (row === undefined ? [] : [row])),
     );
   });
+  // The same call sent twice in one turn is one act.
+  const requestId = `agent-${shortHash(toJson([lead.wakeupId, commands]), 32)}`;
+  const explainFailure = Effect.fnUntraced(function* (
+    done: Exclude<Outcome, { readonly ok: true }>,
+  ) {
+    if ("ask" in done)
+      return {
+        ok: false as const,
+        command: done.step + 1,
+        say: `Nothing was saved. It looks like one that is already here. Ask the person whether it is the same; if not, resend with "notSameAs": ${toJson(done.ask)}.`,
+        like: yield* rows(done.ask),
+      };
+    const failed = commands[done.step];
+    let hint = "";
+    if (done.rule === "rev" && failed && failed.do !== "add")
+      hint = ` Read the latest rev with space_find({"id": "${failed.id}"}) and retry.`;
+    else if (done.rule === "needs" && done.field) hint = ` Include "${done.field}" in \`with\`.`;
+    else if (done.rule === "from" && failed?.do === "move") {
+      const current = yield* store.record(orgId, who, failed.id);
+      const valid =
+        current?.stage != null
+          ? Object.entries(c.kinds[current.kind]?.d.moves ?? {})
+              .filter(([, move]) => move.from.includes(current.stage!))
+              .map(([name]) => name)
+          : [];
+      if (valid.length) hint = ` From "${current!.stage}", valid moves are: ${valid.join(", ")}.`;
+    }
+    return {
+      ok: false as const,
+      command: done.step + 1,
+      say: `Nothing was saved. ${done.no}${done.field === undefined ? "" : ` (${done.field})`}${hint}`,
+      ...(done.fix?.length ? { fix: yield* rows(done.fix) } : {}),
+    };
+  });
+
+  if (tap !== undefined) {
+    const check = yield* store.act(orgId, who, {
+      requestId,
+      via: `turn:${lead.wakeupId}`,
+      commands,
+      dry: true,
+    });
+    if (!("ok" in check)) return yield* explainFailure(check);
+    const posted = yield* postActTapCard(lead, orgId, asker.personId, {
+      requestId,
+      commands,
+      question: tap.question,
+      detail: tap.detail,
+      yes: tap.yes,
+    });
+    return posted.posted
+      ? {
+          ok: false as const,
+          waiting: true as const,
+          card: posted.card,
+          say: "Waiting for a tap on the card in this chat. Nothing was saved yet. Don't repeat the card.",
+        }
+      : {
+          ok: false as const,
+          say: `Nothing was saved. ${tap.reasons.join(" ")} Ask the person to open the Space and confirm.`,
+        };
+  }
+
   const done = yield* store.act(orgId, who, {
-    // The same call sent twice in one turn is one act.
-    requestId: `agent-${shortHash(toJson([lead.wakeupId, commands]), 32)}`,
+    requestId,
     via: `turn:${lead.wakeupId}`,
     commands,
   });
@@ -656,19 +941,7 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
       saved: yield* rows(done.wrote.map((one) => one.id)),
       ...(done.repeat ? { already: true as const } : {}),
     };
-  if ("ask" in done)
-    return {
-      ok: false as const,
-      command: done.step + 1,
-      say: "Nothing was saved. It looks like one that is already here. Ask the person whether it is the same.",
-      like: yield* rows(done.ask),
-    };
-  return {
-    ok: false as const,
-    command: done.step + 1,
-    say: `Nothing was saved. ${done.no}${done.field === undefined ? "" : ` (${done.field})`}`,
-    ...(done.fix?.length ? { fix: yield* rows(done.fix) } : {}),
-  };
+  return yield* explainFailure(done);
 });
 
 const enabled = McpToolAccess.threadBoundGate(() => {
@@ -745,14 +1018,14 @@ export const spaceManageAskTool = Tool.make("space_manage_ask", {
 export const spaceFindTool = Tool.make("space_find", {
   ...shared,
   description:
-    "Find records in a Space, or read a figure, as the person asking sees them. count covers all that match. Several could fit? Ask which one. Read-only.",
+    "Find records, read one (with parts and history), or read a figure as the asker sees it. count covers all matches. Read-only.",
   parameters: SpaceFindInput,
   success: SpaceFindResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 export const spaceDoTool = Tool.make("space_do", {
   ...shared,
   description:
-    "Add, edit or move records in a Space, by the rules of the person asking. All commands are saved, or none. A refusal says why: pass it on, don't work round it. Some moves, and money or stock that is added for good, need the person's own tap.",
+    "Add (with parts via $name), edit, move or reverse records in a Space, all or none. Tap-marked fields, moves and posted money post a card for a person's tap. Pass refusals on.",
   parameters: SpaceDoInput,
   success: SpaceDoResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
