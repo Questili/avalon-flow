@@ -6,7 +6,7 @@ import type {
 import { useGT } from "gt-react";
 import { useId, useState } from "react";
 
-import { Alert, AlertDescription } from "../../components/ui/alert";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Radio, RadioGroup } from "../../components/ui/radio-group";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
@@ -16,35 +16,61 @@ import { ShareBar } from "../space/values";
 export function EngineDraftFrame(props: {
   readonly draft: KinEngineDraftView;
   readonly progress: KinEngineCheckProgress | null;
+  /** A check is under way, whoever started it. */
+  readonly checking: boolean;
   readonly busy: boolean;
   readonly online: boolean;
   /** Why the last try didn't go through. */
   readonly problem: string | null;
   readonly onCheck: () => void;
+  /** Hands the problems to whoever builds Spaces here; null when nobody can. */
+  readonly onFix: (() => void) | null;
+  readonly onOpenLive: () => void;
   readonly onPublish: (card: KinEnginePublishCard, answer: string | undefined) => void;
 }) {
-  const { draft, progress } = props;
+  const { draft, progress, checking } = props;
   const gt = useGT();
   const working = progress?._tag === "working" ? progress : null;
-  const report = progress?._tag === "finished" ? progress.report : null;
-  const problems = report !== null && report.problems.length > 0 ? report.problems : draft.problems;
+  const report = progress?._tag === "finished" ? progress.report : draft.report;
+  const problems =
+    report !== undefined && report.problems.length > 0 ? report.problems : draft.problems;
+  const blocked = props.busy || !props.online;
+  const passed = report?.result === "passed";
+  const again = report?.result === "unfinished";
+  if (draft.live === true)
+    return (
+      <Alert variant="success" data-engine-draft>
+        <AlertTitle>{gt`This is live`}</AlertTitle>
+        <AlertDescription>{gt`People who may open it will find it under Spaces.`}</AlertDescription>
+        <AlertAction>
+          <Button size="xs" variant="outline" onClick={props.onOpenLive}>
+            {gt`Open it`}
+          </Button>
+        </AlertAction>
+      </Alert>
+    );
   return (
     <div className="flex flex-col gap-3" data-engine-draft>
-      <Alert variant="warning">
+      <Alert variant="info">
         <AlertDescription>
           {draft.over === null
-            ? gt`Draft. Try anything, nothing here is real.`
-            : gt`Draft. Try anything, nothing here is real. Everyone still uses the live one.`}
+            ? gt`This is a draft. Nobody is using it yet, and its records are made up.`
+            : gt`This is a draft with made-up records. Everyone still uses the live one.`}
         </AlertDescription>
       </Alert>
-      {working === null ? null : (
-        <SpaceSurface className="flex flex-col gap-2 px-4 py-3" role="status">
-          <span className="text-sm text-foreground">{working.say}</span>
-          <ShareBar share={working.of === 0 ? 0 : working.done / working.of} />
+      {checking ? (
+        <SpaceSurface className="flex flex-col gap-2.5 px-4 py-3.5 sm:px-5" role="status">
+          <SpaceHeading title={gt`Checking it`} />
+          <ShareBar share={working === null || working.of === 0 ? 0 : working.done / working.of} />
+          <p className="line-clamp-2 text-sm text-muted-foreground">
+            {working?.say ?? gt`Starting`}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {gt`This can take a few minutes. You can leave, and it carries on.`}
+          </p>
         </SpaceSurface>
-      )}
-      {working !== null || problems.length === 0 ? null : (
-        <SpaceSurface className="flex flex-col gap-2 px-4 py-3.5">
+      ) : problems.length > 0 ? (
+        <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5 sm:px-5">
           <SpaceHeading title={gt`Fix these before it goes live`} count={problems.length} />
           <ul className="flex flex-col gap-3 text-sm">
             {problems.map((one) => (
@@ -52,24 +78,29 @@ export function EngineDraftFrame(props: {
                 <span className="text-foreground wrap-anywhere">{one.say}</span>
                 {one.steps === undefined ? null : (
                   <ol className="list-decimal ps-5 text-xs text-muted-foreground">
-                    {one.steps.map((step) => (
-                      <li key={step}>{step}</li>
+                    {one.steps.map((step, at) => (
+                      // oxlint-disable-next-line react/no-array-index-key -- the same step can come twice, and their order never changes
+                      <li key={`${at}:${step}`} className="wrap-anywhere">
+                        {step}
+                      </li>
                     ))}
                   </ol>
                 )}
               </li>
             ))}
           </ul>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button size="sm" variant="outline" disabled={blocked} onClick={props.onCheck}>
+              {gt`Check again`}
+            </Button>
+            {props.onFix === null ? null : (
+              <Button size="sm" disabled={blocked} onClick={props.onFix}>
+                {gt`Ask to have these fixed`}
+              </Button>
+            )}
+          </div>
         </SpaceSurface>
-      )}
-      {report?.result === "unfinished" ? (
-        <Alert variant="info">
-          <AlertDescription>
-            {gt`The check ran out of time, so this can't go live yet. Try it again.`}
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      {working !== null ? null : draft.card !== null && problems.length === 0 ? (
+      ) : draft.card !== null ? (
         <EnginePublish
           key={draft.card.checkId}
           card={draft.card}
@@ -80,16 +111,34 @@ export function EngineDraftFrame(props: {
           onPublish={props.onPublish}
         />
       ) : (
-        <div className="flex justify-end">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={props.busy || !props.online}
-            onClick={props.onCheck}
-          >
-            {gt`Check it`}
-          </Button>
-        </div>
+        <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5 sm:px-5">
+          <SpaceHeading
+            title={
+              passed
+                ? gt`It passed its check`
+                : again
+                  ? gt`The check didn't finish`
+                  : gt`Check it before it goes live`
+            }
+          />
+          <p className="text-sm text-muted-foreground">
+            {passed
+              ? gt`Read who will see it and what it does, then put it live.`
+              : again
+                ? gt`So this can't go live yet. Try it again.`
+                : gt`We try everything people could do in it and look for mistakes. This can take a few minutes.`}
+          </p>
+          {props.problem === null ? null : (
+            <Alert variant="error">
+              <AlertDescription>{props.problem}</AlertDescription>
+            </Alert>
+          )}
+          <div className="flex justify-end">
+            <Button size="sm" disabled={blocked} onClick={props.onCheck}>
+              {passed ? gt`Read it` : again ? gt`Check again` : gt`Check it`}
+            </Button>
+          </div>
+        </SpaceSurface>
       )}
     </div>
   );

@@ -86,6 +86,7 @@ import { Route as ChatKinEnvironmentIdOrgIdPlacesMoneyRouteImport } from './rout
 import { Route as ChatKinEnvironmentIdOrgIdPlacesFilesRouteImport } from './routes/_chat.kin.$environmentId.$orgId._places.files'
 import { Route as ChatKinEnvironmentIdOrgIdPlacesDocsRouteImport } from './routes/_chat.kin.$environmentId.$orgId._places.docs'
 import { Route as ChatKinEnvironmentIdOrgIdPlacesClientsRouteImport } from './routes/_chat.kin.$environmentId.$orgId._places.clients'
+import { Route as ChatKinEnvironmentIdOrgIdEngineSpaceDraftRouteImport } from './routes/_chat.kin.$environmentId.$orgId.engine.$space_.draft'
 
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
@@ -502,6 +503,12 @@ const ChatKinEnvironmentIdOrgIdPlacesClientsRoute =
     path: '/clients',
     getParentRoute: () => ChatKinEnvironmentIdOrgIdPlacesRoute,
   } as any)
+const ChatKinEnvironmentIdOrgIdEngineSpaceDraftRoute =
+  ChatKinEnvironmentIdOrgIdEngineSpaceDraftRouteImport.update({
+    id: '/$environmentId/$orgId/engine/$space_/draft',
+    path: '/$environmentId/$orgId/engine/$space/draft',
+    getParentRoute: () => ChatKinRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof ChatIndexRoute
@@ -580,6 +587,7 @@ export interface FileRoutesByFullPath {
   '/kin/$environmentId/$orgId/settings/$page': typeof ChatKinEnvironmentIdOrgIdSettingsPageRoute
   '/kin/$environmentId/$orgId/space/$space': typeof ChatKinEnvironmentIdOrgIdSpaceSpaceRoute
   '/kin/$environmentId/$orgId/settings/': typeof ChatKinEnvironmentIdOrgIdSettingsIndexRoute
+  '/kin/$environmentId/$orgId/engine/$space/draft': typeof ChatKinEnvironmentIdOrgIdEngineSpaceDraftRoute
 }
 export interface FileRoutesByTo {
   '/approve-agent': typeof ApproveAgentRoute
@@ -655,6 +663,7 @@ export interface FileRoutesByTo {
   '/kin/$environmentId/$orgId/settings/$page': typeof ChatKinEnvironmentIdOrgIdSettingsPageRoute
   '/kin/$environmentId/$orgId/space/$space': typeof ChatKinEnvironmentIdOrgIdSpaceSpaceRoute
   '/kin/$environmentId/$orgId/settings': typeof ChatKinEnvironmentIdOrgIdSettingsIndexRoute
+  '/kin/$environmentId/$orgId/engine/$space/draft': typeof ChatKinEnvironmentIdOrgIdEngineSpaceDraftRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -735,6 +744,7 @@ export interface FileRoutesById {
   '/_chat/kin/$environmentId/$orgId/settings/$page': typeof ChatKinEnvironmentIdOrgIdSettingsPageRoute
   '/_chat/kin/$environmentId/$orgId/space/$space': typeof ChatKinEnvironmentIdOrgIdSpaceSpaceRoute
   '/_chat/kin/$environmentId/$orgId/settings/': typeof ChatKinEnvironmentIdOrgIdSettingsIndexRoute
+  '/_chat/kin/$environmentId/$orgId/engine/$space_/draft': typeof ChatKinEnvironmentIdOrgIdEngineSpaceDraftRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -815,6 +825,7 @@ export interface FileRouteTypes {
     | '/kin/$environmentId/$orgId/settings/$page'
     | '/kin/$environmentId/$orgId/space/$space'
     | '/kin/$environmentId/$orgId/settings/'
+    | '/kin/$environmentId/$orgId/engine/$space/draft'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/approve-agent'
@@ -890,6 +901,7 @@ export interface FileRouteTypes {
     | '/kin/$environmentId/$orgId/settings/$page'
     | '/kin/$environmentId/$orgId/space/$space'
     | '/kin/$environmentId/$orgId/settings'
+    | '/kin/$environmentId/$orgId/engine/$space/draft'
   id:
     | '__root__'
     | '/_chat'
@@ -969,6 +981,7 @@ export interface FileRouteTypes {
     | '/_chat/kin/$environmentId/$orgId/settings/$page'
     | '/_chat/kin/$environmentId/$orgId/space/$space'
     | '/_chat/kin/$environmentId/$orgId/settings/'
+    | '/_chat/kin/$environmentId/$orgId/engine/$space_/draft'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1525,6 +1538,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdPlacesClientsRouteImport
       parentRoute: typeof ChatKinEnvironmentIdOrgIdPlacesRoute
     }
+    '/_chat/kin/$environmentId/$orgId/engine/$space_/draft': {
+      id: '/_chat/kin/$environmentId/$orgId/engine/$space_/draft'
+      path: '/$environmentId/$orgId/engine/$space/draft'
+      fullPath: '/kin/$environmentId/$orgId/engine/$space/draft'
+      preLoaderRoute: typeof ChatKinEnvironmentIdOrgIdEngineSpaceDraftRouteImport
+      parentRoute: typeof ChatKinRoute
+    }
   }
 }
 
@@ -1589,6 +1609,7 @@ interface ChatKinRouteChildren {
   ChatKinEnvironmentIdOrgIdEngineSpaceRoute: typeof ChatKinEnvironmentIdOrgIdEngineSpaceRoute
   ChatKinEnvironmentIdOrgIdListListRoute: typeof ChatKinEnvironmentIdOrgIdListListRoute
   ChatKinEnvironmentIdOrgIdSpaceSpaceRoute: typeof ChatKinEnvironmentIdOrgIdSpaceSpaceRoute
+  ChatKinEnvironmentIdOrgIdEngineSpaceDraftRoute: typeof ChatKinEnvironmentIdOrgIdEngineSpaceDraftRoute
 }
 
 const ChatKinRouteChildren: ChatKinRouteChildren = {
@@ -1613,6 +1634,8 @@ const ChatKinRouteChildren: ChatKinRouteChildren = {
     ChatKinEnvironmentIdOrgIdListListRoute,
   ChatKinEnvironmentIdOrgIdSpaceSpaceRoute:
     ChatKinEnvironmentIdOrgIdSpaceSpaceRoute,
+  ChatKinEnvironmentIdOrgIdEngineSpaceDraftRoute:
+    ChatKinEnvironmentIdOrgIdEngineSpaceDraftRoute,
 }
 
 const ChatKinRouteWithChildren =

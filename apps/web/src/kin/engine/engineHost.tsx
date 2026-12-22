@@ -1,20 +1,19 @@
 import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
-import {
-  makeKinEngineHooks,
-  type KinEngineListPlace,
-} from "@t3tools/client-runtime/kin/engine/hooks";
+import type { KinEngineListPlace } from "@t3tools/client-runtime/kin/engine/hooks";
 import { KIN_LIST_QUERY } from "@t3tools/client-runtime/kin/engine/lists";
 import type { KinEngineCommand, KinEngineListBlock, KinEngineRow } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 
-import { kinHookApp } from "../kinHookApp";
 import type { KinWorkTarget } from "../useKinWork";
+import { kinEngineHooks } from "./kinEngineHooks";
 
-export const { useKinEngineSpaces, useKinEnginePage, useKinEngineList, useKinEngineAct } =
-  makeKinEngineHooks(kinHookApp);
+export const { useKinEnginePage, useKinEngineList, useKinEngineAct } = kinEngineHooks;
 
 /** One list as this reader narrowed it, and the ways to narrow it further. */
-export type EngineListRead = ReturnType<typeof useKinEngineList>;
+export type EngineListRead = ReturnType<typeof useKinEngineList> & {
+  /** Nothing can be asked again, so there is nothing to search or narrow with. */
+  readonly still?: true;
+};
 export interface EngineListReadProps {
   readonly target: KinWorkTarget;
   readonly place: KinEngineListPlace;
@@ -34,6 +33,8 @@ export interface EngineHost {
   readonly online: boolean;
   /** This person may change things from this device. */
   readonly may: boolean;
+  /** Its records are made up, so nothing can be done to them. */
+  readonly made?: true;
   readonly ListRead: (props: EngineListReadProps) => ReactNode;
   /** All of these are saved, or none. */
   readonly act: (commands: ReadonlyArray<KinEngineCommand>) => Promise<KinEngineAnswer>;
@@ -61,5 +62,6 @@ export function StillListRead(props: EngineListReadProps) {
     more: null,
     hold: () => undefined,
     showNew: () => undefined,
+    still: true,
   });
 }

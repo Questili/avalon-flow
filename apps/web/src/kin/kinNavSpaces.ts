@@ -43,24 +43,26 @@ export function useKinSetBar(target: KinWorkTarget) {
 }
 
 /**
- * Spaces' +: opens the person's own chat with their Chief of staff with a new Space asked for in
- * its box, resolving to the problem when the chat can't open. Null without a Chief of staff.
+ * Opens the person's own chat with their Chief of staff with these words in its box, resolving to
+ * the problem when the chat can't open. Null without a Chief of staff.
  */
-export function useKinNewSpaceAsk(target: KinWorkTarget) {
-  const gt = useGT();
+export function useKinAskChief(target: KinWorkTarget) {
   const read = useAtomValue(
     kinClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
   );
   const chief = kinSetUpChief(Option.getOrNull(AsyncResult.value(read))?.leads ?? []);
   const openAgentChat = useKinOpenAgentChat();
   if (chief === null) return null;
+  return (words: string) => openAgentChat(target.environmentId, target.orgId, chief.agentId, words);
+}
+
+/** Spaces' +: asks for a new Space, which the person finishes in their own words. */
+export function useKinNewSpaceAsk(target: KinWorkTarget) {
+  const gt = useGT();
+  const ask = useKinAskChief(target);
+  if (ask === null) return null;
   return () =>
-    openAgentChat(
-      target.environmentId,
-      target.orgId,
-      chief.agentId,
-      gt({ context: "chat box, the person finishes the sentence" })`I'd like a new Space for `,
-    );
+    ask(gt({ context: "chat box, the person finishes the sentence" })`I'd like a new Space for `);
 }
 
 /**

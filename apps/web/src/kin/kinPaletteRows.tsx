@@ -46,6 +46,7 @@ import { type CommandPaletteActionItem, ITEM_ICON_CLASS } from "../components/Co
 import { toastManager } from "../components/ui/toast";
 import { KinAvatar } from "./KinAvatar";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
+import { kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { kinDestinationLink } from "./kinListSwitch";
 import { KIN_PLACE_PATH, KIN_PROSPECTS_SPACE, KIN_SPACE_PATH } from "./kinPlaces";
 import { useKinBillReader, useKinCanScanBills } from "./useKinBills";
@@ -53,6 +54,7 @@ import { useKinAccessMeAt } from "./useKinOwnerLevel";
 import { kinClient } from "./kinClient";
 import { useKinOpenBillsChat } from "./useKinOpenBillsChat";
 import { kinScheduled } from "./useKinScheduled";
+import { kinSpaceLucide } from "./kinSpaceIcon";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { kinOwnerLevelHereAtom, kinPlacesAtom } from "./kinPlacesAtom";
 import { useKinSectionOn, useKinShell } from "./useKinShell";
@@ -106,6 +108,7 @@ const PLACE: Record<
 
 const noPlacesAtom = Atom.make<KinPlaces | null>(null);
 const noOwnerAtom = Atom.make(false);
+const noEngineAtom: ReturnType<typeof kinEngineShownAtom> = Atom.make({ spaces: [], drafts: [] });
 const noSpacesAtom: ReturnType<typeof kinClient.spacesList> = Atom.make(AsyncResult.initial());
 const PROSPECTS_WORDS = ["deals", "pipeline", "prospects", "won", "lost", "sales", "leads"];
 const PROJECTS_WORDS = ["projects", "status", "health", "blocked", "at risk", "late"];
@@ -146,6 +149,8 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
     ),
   );
   const spaces = directory?.spaces ?? [];
+  const engine = useAtomValue(target === null ? noEngineAtom : kinEngineShownAtom(target));
+  const gt = useGT();
   const shell = useKinShell(target?.environmentId ?? null);
   const m = useMessages();
   const named = (text: string) => kinSectionNamed(shell, text);
@@ -223,6 +228,34 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
           },
         );
       }),
+    ...(engine.spaces ?? []).map((space) =>
+      row(
+        `engine-${space.space}`,
+        space.name,
+        kinSpaceLucide(space.space),
+        ["go", "open", "space", space.name, ...space.kinds.map((kind) => kind.many)],
+        async () => {
+          await navigate({
+            to: "/kin/$environmentId/$orgId/engine/$space",
+            params: { ...target, space: space.space },
+          });
+        },
+      ),
+    ),
+    ...(engine.drafts ?? []).map((draft) =>
+      row(
+        `engine-draft-${draft.draftId}`,
+        gt`${draft.name} (draft)`,
+        kinSpaceLucide(draft.draftId),
+        ["draft", "space", draft.name],
+        async () => {
+          await navigate({
+            to: "/kin/$environmentId/$orgId/engine/$space/draft",
+            params: { ...target, space: draft.draftId },
+          });
+        },
+      ),
+    ),
     ...(canSchedule
       ? [
           row(

@@ -56,6 +56,17 @@ const changesStream = ({ orgId }: { readonly orgId: KinOrgId }) =>
     );
   });
 
+interface KinEngineDraftAsk {
+  readonly orgId: KinOrgId;
+  readonly draftId: string;
+  readonly viewer: string;
+}
+interface KinEngineDraftPageAsk extends KinEngineDraftAsk {
+  readonly rev: number;
+  readonly screen?: string;
+  readonly record?: string;
+}
+
 /** A signed-in viewer is part of what is asked, so nobody is shown what another was sent. */
 export type KinEnginePageAsk = KinEnginePageInput & { readonly viewer: string };
 
@@ -155,6 +166,16 @@ export function makeKinEngineClient<R, ER>(
     createKinRpcCommand(runtime, { label: "kin:engine:page:read", tag: "kin.engine.page" }),
   );
 
+  const readDraft = kinGuardedRead(
+    createKinRpcCommand(runtime, { label: "kin:engine:draft:read", tag: "kin.engine.draft" }),
+  );
+  const readDraftPage = kinGuardedRead(
+    createKinRpcCommand(runtime, {
+      label: "kin:engine:draftPage:read",
+      tag: "kin.engine.draftPage",
+    }),
+  );
+
   const pages = makeKinEnginePages(runtime, readPage);
   return {
     engineSpaces: createKinQueryAtomFamily(runtime, {
@@ -169,6 +190,35 @@ export function makeKinEngineClient<R, ER>(
     engineList: createKinRpcCommand<R, ER, "kin.engine.list", KinEngineListInput>(runtime, {
       label: "kin:engine:list",
       tag: "kin.engine.list",
+    }),
+    engineDraft: createKinQueryAtomFamily(runtime, {
+      label: "kin:engine:draft",
+      execute: ({ viewer: _viewer, ...input }: KinEngineDraftAsk) => readDraft(input),
+      staleTimeMs: FRESH_MS,
+    }),
+    /** `rev` reads the page again when the draft it draws is another one. */
+    engineDraftPage: createKinQueryAtomFamily(runtime, {
+      label: "kin:engine:draftPage",
+      execute: ({ viewer: _viewer, rev: _rev, ...input }: KinEngineDraftPageAsk) =>
+        readDraftPage(input),
+      staleTimeMs: FRESH_MS,
+    }),
+    /**
+     * A check while someone watches it; the host carries on without them. A new `ask` starts one
+     * again, unless one is running, which is then the one heard.
+     */
+    engineCheck: createEnvironmentSubscriptionAtomFamily(runtime, {
+      label: "kin:engine:check",
+      sensitiveInput: true,
+      idleTtlMs: 0,
+      subscribe: ({ orgId, draftId }: KinEngineDraftAsk & { readonly ask: number }) =>
+        retryWhileKinUnavailable(
+          subscribeKinDynamic("kin.engine.check", () => Effect.succeed({ orgId, draftId })),
+        ).pipe(Stream.takeUntil((step) => step._tag === "finished")),
+    }),
+    enginePublish: createKinRpcCommand(runtime, {
+      label: "kin:engine:publish",
+      tag: "kin.engine.publish",
     }),
     /** Never sent twice by itself: `makeKinEngineTap` keeps one `requestId` for a retry. */
     engineAct: createKinRpcCommand(runtime, { label: "kin:engine:act", tag: "kin.engine.act" }),
