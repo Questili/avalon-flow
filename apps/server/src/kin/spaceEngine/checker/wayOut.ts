@@ -72,9 +72,9 @@ const MOST_ACTS = 5;
 const MOST_PATHS = 12;
 const MOST_IDLE = 1;
 /** Most ways out are plain, so every step is asked about briefly before any is asked about at length. */
-const FUEL = [3_000, 60_000] as const;
-/** For the whole call: some fifteen seconds. What is still open then comes back as unknown. */
-const MOST_WORK = 1_000_000;
+const FUEL = [3_000, 120_000] as const;
+/** For the whole call: some ten seconds of work. What is still open then comes back as unknown. */
+const MOST_WORK = 600_000;
 const NONE: ReadonlySet<string> = new Set();
 
 export function waysOut(now: C, live?: C): WaysOut {
@@ -980,7 +980,9 @@ export function waysOut(now: C, live?: C): WaysOut {
       for (const stage of stagesOf(k).toReversed()) {
         if (has.has(stage)) continue;
         const ways = [false, ...(k.repeat?.every ? [true] : [])].flatMap((mayComeAgain) =>
-          (settled.size ? [NONE, settled] : [NONE]).map((first) => ({ first, mayComeAgain })),
+          (!settled.size ? [NONE] : fuel === FUEL[0] ? [NONE, settled] : [settled, NONE]).map(
+            (first) => ({ first, mayComeAgain }),
+          ),
         );
         for (const { first, mayComeAgain } of ways) {
           const others = new Set([...first].filter((kind) => kind !== k.name));
@@ -997,8 +999,10 @@ export function waysOut(now: C, live?: C): WaysOut {
           if (failed.has(key)) continue;
           const no = prover(k, stage, others, has, law === "forward", mayComeAgain)();
           if (no) failed.add(key);
-          if (no) why.set(`${law} ${k.name}.${stage}`, no);
-          else {
+          if (no) {
+            // What stands in the way once the others are finished says the most.
+            if (first === settled || !settled.size) why.set(`${law} ${k.name}.${stage}`, no);
+          } else {
             has.add(stage);
             if (mayComeAgain) unending.add(k.name);
             again = isFurther = true;
