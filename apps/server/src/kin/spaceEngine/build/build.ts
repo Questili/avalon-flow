@@ -260,6 +260,24 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       engine: deps.engine,
     },
   });
+  /** The compiler calls a figure "space__name"; whoever wrote it knows only the name. */
+  const inOwnWords = (step: KinEngineCheckProgress): KinEngineCheckProgress => {
+    if (step._tag !== "finished") return step;
+    const plain = (text: string) => text.replace(/\b[a-z][a-z0-9_]*?__(?=[a-z])/g, "");
+    return {
+      ...step,
+      report: {
+        ...step.report,
+        problems: step.report.problems.map((one) => ({
+          ...one,
+          place: plain(one.place),
+          say: plain(one.say),
+        })),
+        notices: step.report.notices.map(plain),
+        unchecked: step.report.unchecked.map(plain),
+      },
+    };
+  };
   const remember = Effect.fn("SpaceBuild.remember")(function* (
     state: DraftState,
     checkId: string,
@@ -313,6 +331,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               depth: "full",
             })
             .pipe(
+              Stream.map(inOwnWords),
               Stream.tap((step) =>
                 step._tag === "finished"
                   ? kept(remember(state, step.checkId, step.report))
