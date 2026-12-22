@@ -11,35 +11,38 @@ kinds:
     title: what
     words: { one: Task, many: Tasks, add: New task }
     fields:
-      what: { type: text, need: true }
-      type: { type: choice, of: [task, issue, promise, meeting], start: "'task'" }
-      side: { type: choice, of: [ours, theirs], start: "'ours'" }
-      owner: { type: person, agents: true, need: true, start: "me" }
-      asked_by: { type: person, start: "me" }
-      with: { type: person, many: true, agents: true }
-      due: { type: date, time: true }
-      urgent: { type: choice, of: ["yes", "no"], start: "'no'" }
-      notes: { type: text, long: true }
-      why: { type: text }
-      promised_in: { type: text }
-      waiting_on: { type: person, agents: true }
-      repo: { type: text }
-      place: { type: text }
-      attending: { type: person, many: true }
-      repeat_every: { type: choice, of: [week, 2 weeks, month, quarter, year] }
-      suggested: { type: choice, of: ["yes", "no"], start: "'no'" }
-      shared: { type: choice, of: ["yes", "no"], start: "'no'" }
-      private: { type: choice, of: ["yes", "no"], start: "'no'" }
-      marked_by: { type: person }
-    stages: { open: {}, doing: {}, waiting: {}, done: {}, dropped: {}, mistake: {} }
+      what: { words: Task, type: text, need: true }
+      type: { words: Kind, type: choice, of: [task, issue, promise, meeting], start: "'task'" }
+      side: { words: Who owes it, type: choice, of: [ours, theirs], start: "'ours'" }
+      owner: { words: Assigned to, type: person, agents: true, need: true, start: "me" }
+      asked_by: { words: Asked by, type: person, start: "me" }
+      given_by: { words: Given by, type: person }
+      with: { words: With, type: person, many: true, agents: true }
+      due: { words: Due, type: date, time: true }
+      urgent: { words: Urgent, type: choice, of: ["yes", "no"], start: "'no'" }
+      notes: { words: Notes, type: text, long: true }
+      why: { words: Why, type: text }
+      promised_in: { words: Promised in, type: text }
+      promised_to: { words: Promised to, type: person }
+      size: { words: Size, type: choice, of: [S, M, L] }
+      waiting_on: { words: Waiting on, type: person, agents: true }
+      repo: { words: Repository, type: text }
+      place: { words: Where, type: text }
+      attending: { words: Who attends, type: person, many: true }
+      repeat_every: { words: Repeats every, type: choice, of: [week, 2 weeks, month, quarter, year] }
+      suggested: { words: Suggested, type: choice, of: ["yes", "no"], start: "'no'" }
+      shared: { words: Shared with the team, type: choice, of: ["yes", "no"], start: "'no'" }
+      private: { words: Private, type: choice, of: ["yes", "no"], start: "'no'" }
+      marked_by: { words: Marked private by, type: person }
+    stages: { open: { words: Not started }, doing: { words: In progress }, waiting: { words: Waiting }, done: { words: Done }, dropped: { words: Dropped }, mistake: { words: Recorded by mistake } }
     moves:
-      not_started: { from: [doing, waiting], to: open }
-      start: { from: [open, waiting], to: doing }
-      wait: { from: [open, doing], to: waiting }
-      finish: { from: [open, doing, waiting], to: done, on: merged }
-      drop: { from: [open, doing, waiting], to: dropped }
-      made_by_mistake: { from: [open, doing, waiting], to: mistake }
-      reopen: { from: [done, dropped, mistake], to: open }
+      not_started: { words: Not started, from: [doing, waiting], to: open }
+      start: { words: Start, from: [open, waiting], to: doing }
+      wait: { words: Waiting, from: [open, doing], to: waiting }
+      finish: { words: Mark done, from: [open, doing, waiting], to: done, on: merged }
+      drop: { words: Drop, from: [open, doing, waiting], to: dropped }
+      made_by_mistake: { words: Recorded by mistake, from: [open, doing, waiting], to: mistake }
+      reopen: { words: Reopen, from: [done, dropped, mistake], to: open }
     values:
       finished: "if(stage in ('done', 'dropped', 'mistake'), 'yes', 'no')"
       late: "if(finished = 'yes' or blank(due), 'no', if(due < today, 'yes', 'no'))"
@@ -63,10 +66,11 @@ kinds:
     repeats: due
   steps:
     title: what
+    words: { one: Step, many: Steps, add: Add step }
     fields:
-      task: { type: link, to: tasks, need: true, part: true }
-      what: { type: text, need: true }
-      ticked: { type: choice, of: ["yes", "no"], start: "'no'" }
+      task: { words: Task, type: link, to: tasks, need: true, part: true }
+      what: { words: Task, type: text, need: true }
+      ticked: { words: Done, type: choice, of: ["yes", "no"], start: "'no'" }
 figures:
   open: "count(tasks where finished = 'no' and suggested = 'no')"
   late: "count(tasks where late = 'yes')"
@@ -75,14 +79,14 @@ roles:
   team:
     tasks:
       {
-        see: "owner = me or with has me or attending has me or marked_by = me or (hidden = 'no' and (asked_by = me or shared = 'yes' or project.on_it = 'yes'))",
+        see: "owner = me or with has me or attending has me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me or shared = 'yes' or project.on_it = 'yes'))",
         show: all,
         do: [add],
       }
   task_worker:
     tasks:
       {
-        see: "owner = me or marked_by = me or (hidden = 'no' and (asked_by = me or project.on_it = 'yes'))",
+        see: "owner = me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me or project.on_it = 'yes'))",
         show:
           [
             what,
