@@ -486,14 +486,14 @@ export function KinWaitingBody(
   const doneRef = useRef<HTMLParagraphElement>(null);
   const sectionRef = useRef<HTMLDivElement>(null);
   const view = useKinWaitingView(props, doneRef, sectionRef);
-  const caughtUp =
+  const noWaiting =
     view.signedOut === null &&
     view.state._tag === "ready" &&
     view.waiting.length === 0 &&
-    view.orderedWaitsFor.length === 0 &&
-    props.hasBelowItems !== true;
-  // Narrow, the chat list follows, so a caught-up page takes only the room `above` needs.
-  const wideOnly = caughtUp && props.hideEmptyOnNarrow === true;
+    view.orderedWaitsFor.length === 0;
+  const caughtUp = noWaiting && props.hasBelowItems !== true;
+  // Narrow, the chat list follows, so an empty waiting area takes only the room `above` needs.
+  const wideOnly = noWaiting && props.hideEmptyOnNarrow === true;
   return (
     <>
       <div

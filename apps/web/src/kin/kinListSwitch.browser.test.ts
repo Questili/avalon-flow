@@ -10,22 +10,28 @@ import {
   EnvironmentId,
   KinOrgId,
   type KeybindingCommand,
+  type KinEngineCard,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
-import { AsyncResult, AtomRegistry } from "effect/reactivity";
+import { AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { registerCommands } from "../shortcuts/dispatcher";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { kinEngineShownAtom } from "./engine/kinEngineHooks";
+import {
+  EMPTY_ENGINE_NAV_PREFS,
+  engineNavStorageKey,
+  setEngineNavPrefs,
+} from "./kinEngineNavPrefs";
 import {
   kinDestinationAt,
   kinDestinationLink,
   registerKinListCommands,
   startKinListTracking,
 } from "./kinListSwitch";
-import { kinClient } from "./kinClient";
-import { kinOwnerLevelHereAtom, kinPlacesAtom } from "./kinPlacesAtom";
+import { kinPlacesAtom } from "./kinPlacesAtom";
 import { kinHostAtom } from "./useKinHost";
 
 const KIN_HOST: KinHost = {
@@ -86,27 +92,35 @@ function digit(n: number) {
   );
 }
 
+function makeSpace(space: string, name: string): KinEngineCard {
+  return {
+    space,
+    name,
+    version: 1,
+    screens: [{ id: "home", label: name }],
+    kinds: [{ kind: space, one: name, many: name, stages: [] }],
+    paused: false,
+  };
+}
+
 function renderSwitch(input: {
-  readonly ownerLevel: boolean;
   readonly destinations: ReadonlyArray<KinDestination>;
   readonly spaces: ReadonlyArray<{ readonly id: string; readonly name: string }>;
 }) {
+  setEngineNavPrefs(engineNavStorageKey(KIN_TARGET, null), EMPTY_ENGINE_NAV_PREFS);
   const stack = new DisposableStack();
   const registry = stack.adopt(
     AtomRegistry.make({
       initialValues: [
         [kinHostAtom, KIN_HOST_READY],
         [primaryServerKeybindingsAtom, keybindings],
-        [kinOwnerLevelHereAtom(KIN_TARGET.environmentId), input.ownerLevel],
         [kinPlacesAtom(KIN_TARGET), { destinations: [...input.destinations], answered: true }],
         [
-          kinClient.spacesList({
-            environmentId: KIN_TARGET.environmentId,
-            input: { orgId: KIN_TARGET.orgId },
-          }),
-          AsyncResult.success({
-            spaces: input.spaces.map((one) => ({ ...one, dock: true, rev: 0, mine: false })),
-          }) as never,
+          kinEngineShownAtom(KIN_TARGET),
+          {
+            spaces: input.spaces.map((one) => makeSpace(one.id, one.name)),
+            drafts: [],
+          },
         ],
       ],
     }),
@@ -164,22 +178,14 @@ describe("registerKinListCommands", () => {
     expect(t3).toHaveBeenCalledTimes(row.reaches ? 1 : 0);
   });
 
-  it.each([
-    { name: "whoever may add a task on Tasks", canAdd: true, tasks: true, opens: true },
-    { name: "someone the host lets add none", canAdd: false, tasks: true, opens: false },
-    { name: "someone without Tasks", canAdd: true, tasks: false, opens: false },
-  ])("New over Kin opens a blank new task for $name: $opens", (row) => {
+  it("New over Kin never leaks to coding threads or opens legacy Tasks", () => {
     using stack = new DisposableStack();
     const registry = stack.adopt(
       AtomRegistry.make({
         initialValues: [
           [kinHostAtom, KIN_HOST_READY],
           [primaryServerKeybindingsAtom, keybindings],
-          [kinClient.workCreate.permissionAtom(KIN_TARGET.environmentId), row.canAdd],
-          [
-            kinPlacesAtom(KIN_TARGET),
-            { destinations: row.tasks ? ["chats", "tasks"] : ["chats"], answered: true },
-          ],
+          [kinPlacesAtom(KIN_TARGET), { destinations: ["chats", "files"], answered: true }],
         ],
       }),
       (made) => made.dispose(),
@@ -191,16 +197,9 @@ describe("registerKinListCommands", () => {
 
     const event = press("k");
 
-    // Either way the key never starts a coding thread behind Kin.
     expect(t3).not.toHaveBeenCalled();
     expect(event.defaultPrevented).toBe(true);
-    if (row.opens)
-      expect(navigate).toHaveBeenCalledExactlyOnceWith({
-        to: "/kin/$environmentId/$orgId/tasks",
-        params: KIN_TARGET,
-        search: { open: "new" },
-      });
-    else expect(navigate).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("Next and Previous step through the chats the list shows, around its ends", () => {
@@ -265,8 +264,7 @@ describe("registerKinListCommands", () => {
         initialValues: [
           [kinHostAtom, KIN_HOST_READY],
           [primaryServerKeybindingsAtom, keybindings],
-          [kinClient.workCreate.permissionAtom(KIN_TARGET.environmentId), true],
-          [kinPlacesAtom(KIN_TARGET), { destinations: ["chats", "tasks"], answered: true }],
+          [kinPlacesAtom(KIN_TARGET), { destinations: ["chats", "files"], answered: true }],
         ],
       }),
       (made) => made.dispose(),
@@ -304,82 +302,74 @@ describe("registerKinListCommands", () => {
     expect(events.every((event) => event.defaultPrevented)).toBe(true);
   });
 
-  it("keeps ⌘1 to ⌘5 on the destinations and nothing on the digit after them", () => {
-    using stack = new DisposableStack();
-    const registry = stack.adopt(
-      AtomRegistry.make({
-        initialValues: [
-          [kinHostAtom, KIN_HOST],
-          [primaryServerKeybindingsAtom, keybindings],
-        ],
-      }),
-      (made) => made.dispose(),
-    );
-    const nav = stack.adopt(document.body.appendChild(document.createElement("nav")), (made) =>
-      made.remove(),
-    );
-    const clicked: Array<string> = [];
-    for (const name of ["chats", "tasks", "money", "clients", "files"]) {
-      const link = nav.appendChild(document.createElement("a"));
-      link.textContent = name;
-      link.setAttribute("data-kin-destination", name);
-      link.addEventListener("click", (event) => {
-        event.preventDefault();
-        clicked.push(name);
-      });
-    }
-    const { router } = fakeRouter("/kin/kin-host/org/tasks");
-    stack.defer(registerKinListCommands(router, registry));
+  it("routes ⌘1..⌘9 to Chats, Files, Waiting on you, and visible engine Spaces in personal order", () => {
+    using sw = renderSwitch({
+      destinations: ["chats", "files"],
+      spaces: [
+        { id: "bookings", name: "Bookings" },
+        { id: "stock", name: "Stock" },
+      ],
+    });
 
+    digit(1);
+    expect(sw.navigate).toHaveBeenLastCalledWith({
+      to: "/kin/$environmentId/$orgId",
+      params: KIN_TARGET,
+    });
+    digit(2);
+    expect(sw.navigate).toHaveBeenLastCalledWith({
+      to: "/kin/$environmentId/$orgId/files",
+      params: KIN_TARGET,
+    });
+    digit(3);
+    expect(sw.navigate).toHaveBeenLastCalledWith({
+      to: "/kin/$environmentId/$orgId/waiting",
+      params: KIN_TARGET,
+    });
+    digit(4);
+    expect(sw.navigate).toHaveBeenLastCalledWith({
+      to: "/kin/$environmentId/$orgId/engine/$space",
+      params: { ...KIN_TARGET, space: "bookings" },
+    });
     digit(5);
-    digit(6);
+    expect(sw.navigate).toHaveBeenLastCalledWith({
+      to: "/kin/$environmentId/$orgId/engine/$space",
+      params: { ...KIN_TARGET, space: "stock" },
+    });
 
-    expect(clicked).toEqual(["files"]);
+    sw.navigate.mockClear();
+    digit(6);
+    expect(sw.navigate).not.toHaveBeenCalled();
   });
 
-  it("opens available primary Spaces from narrow-window ⌘1-⌘5 regardless of customized, with old-host and project-only fallback", () => {
+  it("skips hidden Spaces and follows personal Space order for digit shortcuts", () => {
     using sw = renderSwitch({
-      ownerLevel: true,
-      destinations: ["chats", "tasks", "money", "clients", "files"],
+      destinations: ["chats"],
       spaces: [
-        { id: "tasks", name: "Tasks" },
-        { id: "clients", name: "Clients" },
+        { id: "bookings", name: "Bookings" },
+        { id: "stock", name: "Stock" },
+        { id: "clinic", name: "Clinic" },
       ],
+    });
+    setEngineNavPrefs(engineNavStorageKey(KIN_TARGET, null), {
+      order: ["clinic", "stock"],
+      hidden: ["bookings"],
     });
 
     digit(2);
     expect(sw.navigate).toHaveBeenLastCalledWith({
-      to: "/kin/$environmentId/$orgId/space/$space",
-      params: { ...KIN_TARGET, space: "tasks" },
-    });
-    // Money not advertised -> falls back to full Money home.
-    digit(3);
-    expect(sw.navigate).toHaveBeenLastCalledWith({
-      to: "/kin/$environmentId/$orgId/money",
+      to: "/kin/$environmentId/$orgId/waiting",
       params: KIN_TARGET,
     });
-    // Clients advertised and owner-level -> opens Clients Space.
-    digit(4);
-    expect(sw.navigate).toHaveBeenLastCalledWith({
-      to: "/kin/$environmentId/$orgId/space/$space",
-      params: { ...KIN_TARGET, space: "clients" },
-    });
-  });
-
-  it("opens the Projects Space on Clients' digit for a project lead without every client", () => {
-    using sw = renderSwitch({
-      ownerLevel: false,
-      destinations: ["chats", "tasks", "clients", "files"],
-      spaces: [
-        { id: "tasks", name: "Tasks" },
-        { id: "projects", name: "Projects" },
-      ],
-    });
-
     digit(3);
     expect(sw.navigate).toHaveBeenLastCalledWith({
-      to: "/kin/$environmentId/$orgId/space/$space",
-      params: { ...KIN_TARGET, space: "projects" },
+      to: "/kin/$environmentId/$orgId/engine/$space",
+      params: { ...KIN_TARGET, space: "clinic" },
+    });
+    digit(4);
+    expect(sw.navigate).toHaveBeenLastCalledWith({
+      to: "/kin/$environmentId/$orgId/engine/$space",
+      params: { ...KIN_TARGET, space: "stock" },
     });
   });
 
