@@ -1545,8 +1545,17 @@ const dayStart = (day: string, zone: string) => {
     { timeZone: zone, adjustForTimeZone: true },
   );
 };
-const calendarDay = (ms: number, zone: string) =>
-  Date.parse(DateTime.formatIsoDate(DateTime.makeZonedUnsafe(ms, { timeZone: zone })));
+/** Lists ask for the same few days thousands of times, and a zone's clock is slow to read. */
+const daysRead = new Map<string, number>();
+const calendarDay = (ms: number, zone: string) => {
+  const at = `${zone}|${ms}`;
+  const read = daysRead.get(at);
+  if (read !== undefined) return read;
+  const day = Date.parse(DateTime.formatIsoDate(DateTime.makeZonedUnsafe(ms, { timeZone: zone })));
+  if (daysRead.size >= 5000) daysRead.clear();
+  daysRead.set(at, day);
+  return day;
+};
 /**
  * Days overdue, for money and tasks alike: whole calendar days in `zone`, the company's, from the
  * day `dueAt` falls on to today's. Due the 8th, on the 20th that is 12; due today, 0.
