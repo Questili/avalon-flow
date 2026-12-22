@@ -138,14 +138,15 @@ describe("a planted mistake", () => {
     );
   });
 
-  it.each(all.filter((x) => CAUGHT[x.plant.id]).map((x) => [x.plant.id, x.name, CAUGHT[x.plant.id]!, x.plant] as const))(
-    "%s in %s is caught by %s",
-    (_, name, by, plant) => {
-      const planted = fixture(name);
-      plant.edit(planted);
-      expect(isCaught(by, fixture(name), planted, plant.live === true)).toBe(true);
-    },
-  );
+  it.each(
+    all
+      .filter((x) => CAUGHT[x.plant.id])
+      .map((x) => [x.plant.id, x.name, CAUGHT[x.plant.id]!, x.plant] as const),
+  )("%s in %s is caught by %s", (_, name, by, plant) => {
+    const planted = fixture(name);
+    plant.edit(planted);
+    expect(isCaught(by, fixture(name), planted, plant.live === true)).toBe(true);
+  });
 });
 
 describe("a correct Space", () => {

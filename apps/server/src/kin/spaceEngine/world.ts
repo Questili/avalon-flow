@@ -499,31 +499,29 @@ export function likeness(c: C, s: State, sl: Slice, only?: Set<string>): string 
 export const outline = (c: C, s: State, sl: Slice): string =>
   sl.kinds
     .map((k) =>
-      s.by[k]!
-        .map(
-          (r) =>
-            r.stage +
-            (r.undone ? "~" : "") +
-            (c.kinds[k]!.d.posted
-              ? Object.values(c.kinds[k]!.fields)
-                  .filter((f) => f.ty.t === "choice" && sl.live[k]!.has(f.name))
-                  .map((f) => r.f[f.name])
-                  .join()
-              : "") +
-            Object.values(c.kinds[k]!.fields)
-              .filter((f) => !f.d.need && f.d.type !== "serial" && sl.live[k]!.has(f.name))
-              .map((f) => (r.f[f.name] == null ? "_" : "."))
-              .join("") +
-            (sl.people.length > 1
-              ? Object.values(c.kinds[k]!.fields)
-                  .filter(
-                    (f) => (f.ty.t === "person" || f.ty.t === "people") && sl.live[k]!.has(f.name),
-                  )
-                  .map((f) => r.f[f.name])
-                  .join()
-              : ""),
-        )
-        .join(),
+      s.by[k]!.map(
+        (r) =>
+          r.stage +
+          (r.undone ? "~" : "") +
+          (c.kinds[k]!.d.posted
+            ? Object.values(c.kinds[k]!.fields)
+                .filter((f) => f.ty.t === "choice" && sl.live[k]!.has(f.name))
+                .map((f) => r.f[f.name])
+                .join()
+            : "") +
+          Object.values(c.kinds[k]!.fields)
+            .filter((f) => !f.d.need && f.d.type !== "serial" && sl.live[k]!.has(f.name))
+            .map((f) => (r.f[f.name] == null ? "_" : "."))
+            .join("") +
+          (sl.people.length > 1
+            ? Object.values(c.kinds[k]!.fields)
+                .filter(
+                  (f) => (f.ty.t === "person" || f.ty.t === "people") && sl.live[k]!.has(f.name),
+                )
+                .map((f) => r.f[f.name])
+                .join()
+            : ""),
+      ).join(),
     )
     .join("|");
 /** What can be said of a state one thing at a time: a record's step, a choice it holds, a field left empty. */

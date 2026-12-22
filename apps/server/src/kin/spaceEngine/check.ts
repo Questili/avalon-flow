@@ -384,7 +384,8 @@ export function check(
     const kind = c.kinds[kindOfRule(cmd)];
     if (cmd.do === "add")
       return Object.entries(cmd.with).every(
-        ([f, v]) => kind!.fields[f]?.ty.t !== "date" || v == null || String(v).slice(0, 10) >= s.today,
+        ([f, v]) =>
+          kind!.fields[f]?.ty.t !== "date" || v == null || String(v).slice(0, 10) >= s.today,
       );
     const r = find(s, cmd.id)!;
     if (cmd.do === "move") return !reopens(kind!.name, r.stage, kind!.d.moves![cmd.by]!.to);
@@ -941,7 +942,9 @@ export function check(
       .filter((f) => f.ty.t === "link")
       .map((f) => cmd.with[f.name])
       .filter(Boolean);
-    return links.length ? links.some((l) => near.has(l as string)) : !s.by[cmd.kind]!.some((r) => !r.undone);
+    return links.length
+      ? links.some((l) => near.has(l as string))
+      : !s.by[cmd.kind]!.some((r) => !r.undone);
   };
   /** Can this one record still be finished? Reversing something that truly happened is not a way to finish.
    *  First with every rule ignored: if even that fails, nothing can. Then for real, using only commands that could matter. */
@@ -1207,7 +1210,6 @@ export function check(
   );
   share = 1; // 4. What each role sees and is told, against a world where the hidden records don't exist.
   for (const role of Object.keys(c.roles)) {
-    opts.onStep?.(`Checking what ${role.replaceAll("_", " ")} can see and is told`);
     const own = Object.entries(c.roles[role]!),
       who: Who = { id: "ana", owner: false, roles: [role] };
     const extra = own.flatMap(([k, g]) => [
@@ -1222,14 +1224,12 @@ export function check(
       ...own.map(([k]) => k),
       ...extra.flatMap((x) => allReads(c, x.node, x.kind).map((r) => r.kind)).filter(Boolean),
     ]);
-    const sl = slice(
-      c,
-      role,
-      ks,
-      extra,
-      own.some(([, g]) => g.see) ? ["ana", "ben"] : ["ana"],
-      0,
-    );
+    if (touched && !ks.some((kind) => touched.kinds.has(kind))) {
+      runsLeft -= 1 + own.filter(([, g]) => g.see).length;
+      continue;
+    }
+    opts.onStep?.(`Checking what ${role.replaceAll("_", " ")} can see and is told`);
+    const sl = slice(c, role, ks, extra, own.some(([, g]) => g.see) ? ["ana", "ben"] : ["ana"], 0);
     for (const k of ks) sl.limit[k] = 1;
     for (const x of extra)
       for (const r of allReads(c, x.node, x.kind)) sl.live[r.kind]?.add(r.name);
@@ -1279,7 +1279,7 @@ export function check(
           a === "reverse" ||
           (a === "edit"
             ? f !== "stage"
-            : f === "stage" || c.kinds[k].d.moves?.[a!]?.asks?.includes(f)),
+            : f === "stage" || c.kinds[k!]!.d.moves?.[a!]?.asks?.includes(f)),
       );
       if (acts.length)
         for (const w of ws)

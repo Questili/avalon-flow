@@ -182,7 +182,9 @@ function differs(c: C, d: C, b: Break, s: State): Rec | "figure" | undefined {
     const [p, q] = [bad(c), bad(d)];
     return s.by[kind]!.find((r) => !r.undone && (p?.(x, r) ?? false) !== (q?.(y, r) ?? false));
   }
-  return s.by[kind]!.find((r) => !r.undone && !same(run(x, at(c, path), r), run(y, at(d, path), r)));
+  return s.by[kind]!.find(
+    (r) => !r.undone && !same(run(x, at(c, path), r), run(y, at(d, path), r)),
+  );
 }
 const describe = (c: C, s: State, only: Rec | "figure"): string => {
   const near =
