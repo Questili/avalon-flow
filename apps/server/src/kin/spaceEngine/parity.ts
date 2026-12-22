@@ -181,9 +181,14 @@ function fromDatabase(
 export function parity(
   c: C,
   states: ReadonlyArray<State>,
-  /** Rewrites the database's questions, to show that a wrong one is noticed. */
-  twist: (text: string) => string = (text) => text,
-  late: () => boolean = () => false,
+  {
+    late = () => false,
+    twist = (text) => text,
+  }: {
+    readonly late?: () => boolean;
+    /** Rewrites the database's questions, to show that a wrong one is noticed. */
+    readonly twist?: (text: string) => string;
+  } = {},
 ): Parity {
   const started = performance.now();
   const names = numbersFor(c);

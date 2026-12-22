@@ -50,6 +50,7 @@ import {
   type Slice,
 } from "./world.ts";
 import { empty } from "./engine.ts";
+import type { Touched } from "./checker/touched.ts";
 export const LAWS = {
   paging: "A total ignores paging",
   period: "Each record falls in exactly one period",
@@ -164,6 +165,8 @@ export function check(
   def: Def | ReadonlyArray<Def>,
   opts: {
     before?: Def | ReadonlyArray<Def>;
+    /** Only what these parts take part in is tried. The rest is live as it is and was checked then. */
+    touched?: Touched;
     limits?: Partial<Limits>;
     faults?: Fault[];
     onStep?: (say: string) => void;
@@ -268,21 +271,27 @@ export function check(
       }
   }
 
-  // Sums over posted records, wherever they are written: in a figure, or on a record.
+  // Sums over posted records, wherever they are written: in a figure, or on a record. A count is of things still to do as often as not.
   type Start = { s: State; pre: string[] };
   type Term = { at: string; node: Extract<Node, { op: "agg" }>; kind?: string };
   const terms: Term[] = [],
     dated: Term[] = [];
   for (const [f, { node }] of Object.entries(c.figures))
     for (const a of topAggs(node)) {
-      if (c.kinds[a.kind].d.posted) terms.push({ at: `figures.${f}`, node: a });
+      if (a.fn === "sum" && c.kinds[a.kind].d.posted) terms.push({ at: `figures.${f}`, node: a });
       if (a.on) dated.push({ at: `figures.${f}`, node: a });
     }
   for (const k of Object.values(c.kinds))
     for (const v of Object.values(k.values))
       for (const a of topAggs(v.node))
-        if (c.kinds[a.kind].d.posted)
+        if (a.fn === "sum" && c.kinds[a.kind].d.posted)
           terms.push({ at: `kinds.${k.name}.values.${v.name}`, node: a, kind: k.name });
+
+  /** `unique` over links alone says how many a thing may have. With an amount or a day in it, it says two real events can't be alike. */
+  const onePerThing = (kind: string) => {
+    const unique = c.kinds[kind].unique;
+    return !!unique && !unique.where && unique.fields.every((f) => c.kinds[kind].fields[f].ty.t === "link");
+  };
 
   /** Days that change nothing are passed over, or the search would stop at the first of them. */
   const nextDay = (s: State, sl: Slice): string | undefined => {
@@ -626,7 +635,13 @@ export function check(
                 "A second one just like it is taken without a question, so one real event entered by two people counts twice.",
                 label,
               );
-            else if ("no" in b && ["same", "unique", "apart"].includes(b.rule))
+            else if ("no" in b && b.rule === "unique" && onePerThing(kind)) {
+              alikeTried.add(probe);
+              bit.add(`${kind}.unique`);
+              out.notices.push(
+                `Only one of the ${kind} can be kept for each ${c.kinds[kind].unique!.fields.join(" and ")}. A second is refused: "${b.no}"`,
+              );
+            } else if ("no" in b && ["same", "unique", "apart"].includes(b.rule))
               report(
                 "alike",
                 `kinds.${kind}.${b.rule}`,
@@ -1037,7 +1052,8 @@ export function check(
 
   // 1. Every law except the readers', world by world.
   let t = performance.now();
-  const sls = slices(c, lim.room),
+  const touched = opts.touched;
+  const sls = slices(c, lim.room).filter((sl) => !touched || sl.kinds.some((kind) => touched.kinds.has(kind))),
     done: ReturnType<typeof explore>[] = [];
   const each = Math.ceil(lim.states / sls.length);
   for (const [i, sl] of sls.entries()) {
@@ -1105,6 +1121,7 @@ export function check(
   // 3. Parts nobody can use.
   const dead: [string, string][] = [];
   for (const k of Object.values(c.kinds)) {
+    if (touched && !touched.places.has(`kinds.${k.name}`)) continue;
     if (!sls.some((s) => s.kinds.includes(k.name))) continue;
     if (!used.has(`${k.name}.add`)) {
       dead.push([`kinds.${k.name}`, `No ${k.name} can ever be added.`]);
@@ -1134,13 +1151,13 @@ export function check(
         ]);
   }
   for (const f of Object.keys(c.figures))
-    if (!moved.has(f)) dead.push([`figures.${f}`, "Nothing we tried changes it. Add an example where it isn't zero."]);
+    if (!moved.has(f) && (!touched || touched.places.has(`figures.${f}`))) dead.push([`figures.${f}`, "Nothing we tried changes it. Add an example where it isn't zero."]);
   out.exercised.dead += used.size;
   for (const [at, why] of dead)
     if (cut)
       out.unchecked.push(`${LAWS.dead}: ${at} was never seen working before the world was cut`);
     else report("dead", at, why, () => []);
-  void first;
+  out.notices = [...new Set(out.notices)];
   /** Hidden records that decide whether a shown one is shown: its access was written that way. */
   const heldUp = (role: string, s: State, see: (r: Rec) => boolean): Set<string> => {
     const out = new Set<string>();

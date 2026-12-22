@@ -290,12 +290,15 @@ export function unnoticed(
   opts: {
     readonly onBreak?: (done: number, of: number) => void;
     readonly late?: () => boolean;
+    /** Leaves out the parts of a company that are live as they are. */
+    readonly asksAbout?: (at: string) => boolean;
     /** Also write the missing examples, answered as the definition answers today. */
     readonly draft?: boolean;
   } = {},
 ): { found: Unnoticed[]; tried: number; caught: number; cut: boolean; drafts: Example[] } {
   const { c } = compile(def);
-  const all = breaks(c);
+  const asksAbout = opts.asksAbout ?? (() => true);
+  const all = breaks(c).filter((b) => asksAbout(b.at));
   const open = new Map<string, Unnoticed & { says: string[]; more: number }>();
   const drafts: Example[] = [];
   let caught = 0;
@@ -344,7 +347,7 @@ export function unnoticed(
         steps: where.steps,
       });
   }
-  const found = [...unshownStages(c), ...open.values()].map(({ at: place, say, steps, ...rest }) => {
+  const found = [...unshownStages(c).filter((x) => asksAbout(x.at)), ...open.values()].map(({ at: place, say, steps, ...rest }) => {
     const more = "more" in rest ? (rest.more as number) : 0;
     return {
       at: place,
