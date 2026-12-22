@@ -2,6 +2,7 @@
 # more than one money Space. Matches today's budgets, goals, dates and watched numbers.
 space: plans
 name: Plans
+icon: chart
 uses:
   clients: {}
   projects: {}
@@ -125,7 +126,8 @@ kinds:
     moves:
       start: { words: Start, from: [upcoming], to: in_progress }
       hand_over: { words: Send to accountant, from: [upcoming, in_progress], to: with_accountant }
-      file: { words: Mark filed, from: [upcoming, in_progress, with_accountant], to: filed }
+      file:
+        { words: Mark filed, from: [upcoming, in_progress, with_accountant], to: filed, tick: true }
       skip:
         {
           words: Not applicable,
@@ -135,7 +137,11 @@ kinds:
       reopen: { words: Reopen, from: [filed, not_applicable], to: upcoming }
     values:
       still_due: "if(stage in ('filed', 'not_applicable') or blank(amount), 0, amount)"
-      late: "if(stage not in ('filed', 'not_applicable') and due < today, 'yes', 'no')"
+      late:
+        {
+          is: "if(stage not in ('filed', 'not_applicable') and due < today, 'yes', 'no')",
+          late: true,
+        }
     done: "stage in ('filed', 'not_applicable')"
     waits: { on: "if(blank(looks_after), added_by, looks_after)", by: due }
     repeats: due

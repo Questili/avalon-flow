@@ -3,6 +3,7 @@
 # Anything today that this file can't say is listed in ../WORK.md, never quietly left out.
 space: clients
 name: Clients
+icon: clients
 uses:
   deals: {}
   projects: {}
@@ -72,13 +73,13 @@ kinds:
         {
           on: "if(blank(looks_after), added_by, looks_after)",
           while: "gone_quiet = 'yes'",
-          say: "Client gone quiet — check in",
+          say: "Client gone quiet, time to check in",
         }
       cold:
         {
           on: "if(blank(looks_after), added_by, looks_after)",
           while: "gone_cold = 'yes'",
-          say: "Prospect gone cold — follow up",
+          say: "Prospect gone cold, time to follow up",
         }
   contacts:
     title: name

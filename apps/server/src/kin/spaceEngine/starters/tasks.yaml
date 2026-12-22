@@ -3,6 +3,7 @@
 # Matches today's list "work" and its steps.
 space: tasks
 name: Tasks
+icon: tasks
 uses:
   projects: {}
   deals: {}
@@ -59,7 +60,7 @@ kinds:
         }
       start: { words: Start, from: [open, waiting], to: doing }
       wait: { words: Waiting, from: [open, doing], to: waiting }
-      finish: { words: Mark done, from: [open, doing, waiting], to: done, on: merged }
+      finish: { words: Mark done, from: [open, doing, waiting], to: done, on: merged, tick: true }
       drop: { words: Drop, from: [open, doing, waiting], to: dropped }
       made_by_mistake:
         {
@@ -114,7 +115,7 @@ kinds:
       ticked: { words: Done, type: choice, of: ["yes", "no"], start: "'no'" }
 figures:
   open: "count(tasks where finished = 'no' and suggested = 'no')"
-  late: "count(tasks where late = 'yes')"
+  late: { is: "count(tasks where late = 'yes')", late: true }
   to_confirm: "count(tasks where finished = 'no' and suggested = 'yes')"
 automations:
   late: { when: { late: tasks, wait: due }, tell: asked_by }

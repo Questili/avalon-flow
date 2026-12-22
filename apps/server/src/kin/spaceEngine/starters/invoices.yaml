@@ -7,6 +7,7 @@
 #           Design A's `refund` keeps both dates true.
 space: invoices
 name: Invoices
+icon: invoice
 uses:
   clients:
     fields:
@@ -85,7 +86,11 @@ kinds:
       owing: "if(owed > 0, 'yes', 'no')"
       due_on: "if(blank(due), issued + days_to_pay, due)"
       late: "if(blank(due_on), 'no', if(due_on < today, 'yes', 'no'))"
-      status: "if(stage != 'issued', stage, if(owed = 0, 'paid', if(late = 'yes', 'overdue', if(settled > 0, 'part paid', 'issued'))))"
+      status:
+        {
+          is: "if(stage != 'issued', stage, if(owed = 0, 'paid', if(late = 'yes', 'overdue', if(settled > 0, 'part paid', 'issued'))))",
+          late: [overdue],
+        }
       overdue: "if(status = 'overdue', owed, 0)"
       days_late: "if(status = 'overdue', days(due_on, today), 0)"
       same_state: "if(blank(bill_to_place) or blank(company.state), 'no', if(bill_to_place = company.state, 'yes', 'no'))"
@@ -390,8 +395,8 @@ kinds:
 figures:
   owed: "sum(invoices.owed)"
   owed_count: "count(invoices where owing = 'yes')"
-  overdue: "sum(invoices.overdue)"
-  overdue_count: "count(invoices where status = 'overdue')"
+  overdue: { is: "sum(invoices.overdue)", late: true }
+  overdue_count: { is: "count(invoices where status = 'overdue')", late: true }
   billed: "sum(invoices.total on issued where stage = 'issued')"
   received: "sum(payments.amount on paid_on where how = 'cash') + sum(advances.amount on paid_on) - sum(payments.amount on paid_on where how = 'refund')"
   reached_bank: "sum(payments.arrived on paid_on where how = 'cash' and not blank(arrived)) + sum(advances.arrived on paid_on where not blank(arrived)) - sum(payments.arrived on paid_on where how = 'refund' and not blank(arrived))"
