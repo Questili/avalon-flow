@@ -9,4 +9,5 @@ export const {
   useKinEngineNotes,
   useKinEngineArchive,
   useKinEnginePlace,
+  useKinEngineAutomations,
 } = makeKinEngineGovernHooks(kinHookApp, kinEngineHooks);

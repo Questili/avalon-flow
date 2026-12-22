@@ -71,6 +71,22 @@ Each part keeps its own records, roles and versions, and moving it changes nobod
 who can open only one part finds that one tab. A Space that is already inside another can't hold
 Spaces of its own.
 
+## What a Space does by itself
+
+A Space can watch its own records: when one is added, reaches a step, is due soon or is late, or
+when a figure passes a limit, it tells the people you name or asks your agent to do something. Say
+it when you ask for the Space ("tell me two weeks before a contract renews"), or later. The
+starting Spaces already watch late invoices, renewals and late tasks.
+
+The publish card lists every one in words, and ends with who sees the Space, what it does by itself
+and what it connects to. If something it needs isn't connected, such as mail, **Connect** is right
+there. You can publish first: what needs it waits until then.
+
+Each one acts as the owner who published it, with that owner's access, and anything an agent would
+change or send still waits for a tap. To see what each has done, or switch one off without changing
+the Space, open **⋯ → What it does by itself**. What you switch off stays off when the Space
+changes.
+
 ## Who sees what
 
 - **Owners** see and do everything in every Space.

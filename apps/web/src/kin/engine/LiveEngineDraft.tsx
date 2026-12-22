@@ -1,6 +1,7 @@
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { KinEngineDraftView, KinEnginePageView } from "@t3tools/contracts";
+import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
@@ -9,6 +10,7 @@ import { Button } from "../../components/ui/button";
 import { toastManager } from "../../components/ui/toast";
 import { retryKinAccess } from "../kinClient";
 import { useKinAskChief } from "../kinNavSpaces";
+import { openKinSettings } from "../kinSettingsAddress";
 import { KinWorkNotice } from "../KinWorkParts";
 import { useNowMinuteMs } from "../useKinClock";
 import { useKinHostAt } from "../useKinHost";
@@ -97,6 +99,7 @@ export function LiveEngineDraft(
   const tryReset = useKinEngineDraftTryReset(target, draftId);
   const publish = useKinEnginePublish(target);
   const askChief = useKinAskChief(target);
+  const router = useRouter();
   const now = useNowMinuteMs();
   const currency = useKinHomeCurrency(target);
 
@@ -325,6 +328,7 @@ export function LiveEngineDraft(
                         )
                 }
                 onOpenLive={props.onLive}
+                onConnect={() => openKinSettings(router.history, "connections")}
                 onPublish={(card, answer, why) => void handlePublish(card, answer, why)}
               />
 

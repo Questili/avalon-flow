@@ -367,52 +367,6 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
   );
 });
 
-/** Of one kind, what is past its date now as far as `who` sees, and passes `also`, in SQL. */
-export const readLateWaits = Effect.fn("SpaceWaits.late")(function* (input: {
-  readonly orgId: string;
-  readonly who: Who;
-  readonly moment: string;
-  readonly kind: string;
-  readonly wait?: string | undefined;
-  readonly ids?: ReadonlyArray<string> | undefined;
-  readonly also: (
-    row: { readonly id: string; readonly by: string; readonly wait: string },
-    bind: (value: string) => string,
-  ) => string | false;
-}) {
-  const { orgId, who, moment } = input;
-  const store = yield* spaceRecordsHere();
-  return yield* inOnePicture(
-    Effect.gen(function* () {
-      const room = yield* roomFor(orgId, store);
-      const found: Array<{ readonly id: string; readonly by: string; readonly wait: string }> = [];
-      for (const { kind } of waitingKinds(room.company, room.catalog)) {
-        if (kind.name !== input.kind) continue;
-        for (const wait of kind.waits) {
-          if (wait.until === undefined || (input.wait !== undefined && wait.name !== input.wait))
-            continue;
-          const src = waitingOver(room, who, moment, kind, wait, undefined, input.ids);
-          if (src === undefined) continue;
-          const bind = (value: string) => src.q.bind(value);
-          const id = idOf(src.a);
-          const by = src.maybe(wait.until);
-          const rows = yield* run<{ id: string; by: string }>(
-            src.select(`${id} AS id, ${by} AS by`, [
-              ...src.open,
-              `${by} <> '' AND ${by} < substr(${bind(moment)}, 1, length(${by}))`,
-              input.also({ id, by, wait: wait.name }, bind),
-            ]),
-          );
-          for (const row of rows) found.push({ ...row, wait: wait.name });
-        }
-      }
-      return found.toSorted((a, b) =>
-        a.by < b.by ? -1 : a.by > b.by ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
-      );
-    }),
-  );
-});
-
 /**
  * What is due by `dueBy` that every one of `viewers` may know in the same way, for words they all
  * read. A date or title one of them can't see is left out for all.

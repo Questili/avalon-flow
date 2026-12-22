@@ -3,6 +3,7 @@ import type {
   KinEngineArchived,
   KinEngineNote,
   KinEnginePeople,
+  KinEngineTrigger,
   KinEngineVersion,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -183,6 +184,55 @@ export function makeKinEngineGovernHooks<R, ER>(app: KinHookApp<R, ER>, engine: 
     };
   }
 
+  /** What a Space does by itself, switching one on or off, and what each has done. */
+  function useKinEngineAutomations(target: KinScreenTarget, space: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useKinLiveScope(target);
+    const atom: Read<{ readonly triggers: ReadonlyArray<KinEngineTrigger> }> =
+      viewer === null
+        ? waiting
+        : client.engineAutomations({ environmentId, input: { orgId, space, viewer } });
+    const automations = kinWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    const { run, ...sending } = useSending(environmentId);
+    const may = useAtomValue(client.engineAutomationPause.permissionAtom(environmentId));
+    return {
+      automations,
+      refresh,
+      may,
+      ...sending,
+      /** On, it acts as whoever switched it on. */
+      switchTo: async (triggerId: string, on: boolean) => {
+        const done = await run(() =>
+          runKinCommand(app.registry, client.engineAutomationPause, {
+            environmentId,
+            input: { orgId, triggerId, paused: !on },
+          }),
+        );
+        refresh();
+        return done !== null;
+      },
+      remove: async (triggerId: string) => {
+        const done = await run(() =>
+          runKinCommand(app.registry, client.engineAutomationRemove, {
+            environmentId,
+            input: { orgId, triggerId },
+          }),
+        );
+        refresh();
+        return done !== null;
+      },
+      /** Newest first; `before` is the last page's `next`. */
+      runs: (triggerId: string, before?: number) =>
+        run(() =>
+          runKinCommand(app.registry, client.engineAutomationRuns, {
+            environmentId,
+            input: { orgId, triggerId, ...(before === undefined ? {} : { before }) },
+          }),
+        ),
+    };
+  }
+
   /** The Spaces put away, putting one away, pausing one, and bringing one back. */
   function useKinEngineArchive(target: KinScreenTarget) {
     const { environmentId, orgId } = target;
@@ -237,5 +287,6 @@ export function makeKinEngineGovernHooks<R, ER>(app: KinHookApp<R, ER>, engine: 
     useKinEngineNotes,
     useKinEngineArchive,
     useKinEnginePlace,
+    useKinEngineAutomations,
   };
 }

@@ -60,6 +60,11 @@ const ToolWhen = Schema.Union([
     on: Schema.Literal("late"),
     kind: Name,
     wait: Schema.optional(Name),
+    days: Schema.optional(
+      Schema.Int.check(Schema.isBetween({ minimum: -365, maximum: 365 })),
+    ).annotate({
+      description: "10 for ten days late, -7 for seven days before it is due. Omit for once late.",
+    }),
   }),
   Schema.Struct({
     on: Schema.Literal("figure"),
@@ -114,7 +119,12 @@ const TriggerSummary = Schema.Struct({
   space: Schema.String,
   name: Schema.String,
   state: Schema.Literals(["active", "paused", "removed"]),
+  /** Whoever switched it on: it acts as them. */
   madeBy: Schema.String,
+  /** Its name in the Space's definition, where it is changed or taken out. */
+  part: Schema.optional(Schema.String),
+  /** Apps that have to be connected before it runs. */
+  waitsFor: Schema.optional(Schema.Array(Schema.String)),
   pausedWhy: Schema.NullOr(Schema.String),
   runCount: Schema.Number,
   lastRanAt: Schema.NullOr(Schema.Number),
@@ -136,16 +146,21 @@ export const SpaceTriggerResult = Schema.Struct({
   next: Schema.optional(Schema.String),
 });
 
-const summarize = (trigger: KinEngineTrigger): typeof TriggerSummary.Type => ({
-  triggerId: trigger.triggerId,
-  space: trigger.space,
-  name: trigger.name,
-  state: trigger.state,
-  madeBy: trigger.madeBy.name,
-  pausedWhy: trigger.pausedWhy,
-  runCount: trigger.runCount,
-  lastRanAt: trigger.lastRanAt,
-});
+const summarize = (trigger: KinEngineTrigger): typeof TriggerSummary.Type => {
+  const waitsFor = trigger.needs.filter((need) => !need.ready).map((need) => need.label);
+  return {
+    triggerId: trigger.triggerId,
+    space: trigger.space,
+    name: trigger.name,
+    state: trigger.state,
+    madeBy: trigger.madeBy.name,
+    pausedWhy: trigger.pausedWhy,
+    runCount: trigger.runCount,
+    lastRanAt: trigger.lastRanAt,
+    ...(trigger.part === undefined ? {} : { part: trigger.part }),
+    ...(waitsFor.length === 0 ? {} : { waitsFor }),
+  };
+};
 
 const summarizeRun = (run: KinEngineTriggerRun): typeof RunSummary.Type => ({
   fireKey: run.fireKey,
@@ -326,6 +341,7 @@ const runSpaceTrigger = Effect.fnUntraced(function* (
       _tag: "late",
       kind: input.when.kind,
       ...(input.when.wait === undefined ? {} : { wait: input.when.wait }),
+      ...(input.when.days === undefined ? {} : { days: input.when.days }),
     };
   } else {
     const key = figureKeyOf(space, input.when.figure);
@@ -456,7 +472,7 @@ export const spaceTriggerTool = Tool.make("space_trigger", {
     SqlClient.SqlClient,
   ],
   description:
-    "Set up, list, pause, resume, remove or inspect runs of a Space trigger for an owner: when a record is added, reaches a step, becomes late, or a figure crosses a number, tell a person or chat, or wake an agent with that record. Runs with the owner's access, never more.",
+    "Set up, list, pause, resume, remove or inspect runs of a Space trigger for an owner: when a record is added, reaches a step, becomes late, or a figure crosses a number, tell a person or chat, or wake an agent with that record. Runs with the owner's access, never more. One with `part` comes from its Space's definition: pause it here, or change it with the Space.",
   parameters: SpaceTriggerInput,
   success: SpaceTriggerResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

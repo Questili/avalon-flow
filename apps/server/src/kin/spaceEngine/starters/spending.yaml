@@ -176,6 +176,11 @@ figures:
   subscriptions_a_month: "sum(subscriptions.a_month)"
   subscriptions_a_year: "sum(subscriptions.a_year)"
   renewing: "sum(subscriptions.next_charge on renews where not blank(renews))"
+automations:
+  renewals:
+    when: { due: subscriptions, within: 14 }
+    tell: [me, used_by]
+    say: "Keep it, or cancel it before it charges again?"
 roles:
   books:
     expenses: { see: "hidden = 'no'", do: [] }

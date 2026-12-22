@@ -10,18 +10,19 @@ client or a task is. If one ever has to, the design has failed.
 
 ## Words
 
-| Word            | Means                                                                                                                                                    |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Definition      | The YAML text that describes a Space. Every published version is kept for ever.                                                                          |
-| Kind            | A sort of record, such as an appointment. It has one home Space; other Spaces can link to it.                                                            |
-| Field, value    | What someone enters; what a formula works out. Values are never stored.                                                                                  |
-| Stage, move     | Where a record can be, and the only ways between.                                                                                                        |
-| Posted          | Can be added and reversed, never edited. For things that happened: money, stock, attendance.                                                             |
-| Rule, `only_if` | A rule holds after every save on every record touched; `only_if` is asked once when adding or making a move.                                             |
-| `waits`         | Who a record waits on, until when, and while what holds. Ranked first on pages and checked so nothing waits on nobody (notifications are not wired yet). |
-| Role            | What its holders see, are shown and may do. Nothing listed means nothing seen.                                                                           |
-| `holds`         | The Spaces kept inside this one, as tabs in one place.                                                                                                   |
-| Example         | A short story with the answers the owner expects.                                                                                                        |
+| Word            | Means                                                                                                                                   |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Definition      | The YAML text that describes a Space. Every published version is kept for ever.                                                         |
+| Kind            | A sort of record, such as an appointment. It has one home Space; other Spaces can link to it.                                           |
+| Field, value    | What someone enters; what a formula works out. Values are never stored.                                                                 |
+| Stage, move     | Where a record can be, and the only ways between.                                                                                       |
+| Posted          | Can be added and reversed, never edited. For things that happened: money, stock, attendance.                                            |
+| Rule, `only_if` | A rule holds after every save on every record touched; `only_if` is asked once when adding or making a move.                            |
+| `waits`         | Who a record waits on, until when, and while what holds. Ranked first on pages, reminded about, and checked so nothing waits on nobody. |
+| Automation      | Something the Space does by itself: `when` a thing happens, `tell` people or ask the `agent`.                                           |
+| Role            | What its holders see, are shown and may do. Nothing listed means nothing seen.                                                          |
+| `holds`         | The Spaces kept inside this one, as tabs in one place.                                                                                  |
+| Example         | A short story with the answers the owner expects.                                                                                       |
 
 ## Decisions, and why
 
@@ -59,6 +60,37 @@ tabs. It changes no record, role or rule, so an owner moves one without a check.
 drawn is worked out from the live, unpaused holder and never stored on the part: pausing or
 archiving the holder gives its parts their own rows back, and nothing can strand them. Addresses
 stay those of the part, so every link keeps working wherever it sits. One level only.
+
+## Who acts
+
+One rule: **everything a Space does is done by a person, with that person's access.**
+
+- People act by their role in the definition. Owners see and may do everything.
+- An agent acts for the person it is working for, and never sees or does more than they may.
+- An automation acts as whoever switched it on: the owner who published the version it came with,
+  or the owner who switched it on again since. If they stop being an owner, it stops and says so.
+- An outside MCP client acts as the person who holds its key.
+- A Space has no rights of its own, and neither has the link between two Spaces.
+
+What an agent wants to change or send waits for a tap, and is then done by whoever tapped.
+
+## What a Space does by itself
+
+`automations` are part of the definition, so a Space arrives with them working. They are compiled,
+checked and versioned with everything else, and written out in words on the publish card.
+
+- **Each can be switched off** under Manage, without a new version. Off stays off when the Space is
+  published again: only a person switches it back on.
+- **Starting is quiet.** What was already late or already past a limit when one is switched on is
+  not announced. Neither are records brought in by an import or a move.
+- **`needs`** names the kind of connected app an agent can't do without. Until that person or the
+  company has it, the automation waits; it doesn't fail or pile up work. What happened while it
+  waited is counted in its history and not replayed.
+- **No loops, by two means.** A telling changes no record, and an agent's changes wait for a tap.
+  When a tapped change would set off an automation that led to it, the chain is cut
+  (`triggers/deliver.ts`). That can't be read off a definition, because it depends on what the agent
+  asks for, so the compiler refuses only what is certain: two that do the same, one that repeats the
+  app's own reminder, one that watches the parts of a record.
 
 ## Spaces used together
 
@@ -177,7 +209,9 @@ An agent can draft, check and ask. Only an owner can publish, give or take roles
 archive or bring a Space back. The publish card (`build/card.ts`) is written by the host from the
 definition and the check, never by the model: who can newly see what, what it adds or stops, what it
 reminds people of, which totals change, and which live records need a look. Five lines at most; when
-there is more to say, who sees it comes first on its own card.
+there is more to say, who sees it comes first on its own card. The last card ends with what the
+whole Space can do: who sees it, what it does by itself, and what it connects to, with Connect for
+an app that is missing.
 
 The tap publishes only the exact draft rev that passed, by the engine that checked it, over the live
 company definition it was compared with. Going back to an earlier version drafts that version,

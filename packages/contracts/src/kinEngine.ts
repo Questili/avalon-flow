@@ -15,7 +15,11 @@ import { KIN_ENGINE_WAITS_RPC_SCOPES, KinEngineWaitsRpcs } from "./kinEngineWait
 import { KinRequestId } from "./kinSchemas.ts";
 
 export * from "./kinEngineHistory.ts";
-import { KIN_ENGINE_TRIGGER_RPC_SCOPES, KinEngineTriggerRpcs } from "./kinEngineTriggers.ts";
+import {
+  KIN_ENGINE_TRIGGER_RPC_SCOPES,
+  KinEngineNeed,
+  KinEngineTriggerRpcs,
+} from "./kinEngineTriggers.ts";
 
 /**
  * Spaces that a definition describes: the host works out a page for one person, and every app
@@ -374,6 +378,16 @@ export const KinEngineCheckProgress = Schema.Union([
 ]);
 export type KinEngineCheckProgress = typeof KinEngineCheckProgress.Type;
 
+/** What a Space can do once it is live, in plain lines. */
+export const KinEngineCan = Schema.Struct({
+  sees: Words,
+  /** What it does by itself, one line each. */
+  itself: Schema.Array(Words),
+  /** Outside apps it works with. Empty when it connects to nothing. */
+  connects: Schema.Array(KinEngineNeed),
+});
+export type KinEngineCan = typeof KinEngineCan.Type;
+
 /** What an owner reads before the tap. Written by the host from the definition, never by an agent. */
 export const KinEnginePublishCard = Schema.Struct({
   draftId: Schema.String,
@@ -383,6 +397,8 @@ export const KinEnginePublishCard = Schema.Struct({
   backTo: Schema.optional(NonNegativeInt),
   /** Access first, at most five lines. */
   lines: Schema.Array(Words).check(Schema.isMaxLength(5)),
+  /** On the last card: all this Space can do, with nothing left out. */
+  can: Schema.optional(KinEngineCan),
   question: Schema.optional(Schema.Struct({ ask: Words, answers: Schema.Array(Words) })),
   /** When there is more than fits one card: a tap on any but the last only says it was read. */
   part: Schema.optional(Schema.Struct({ at: NonNegativeInt, of: NonNegativeInt })),

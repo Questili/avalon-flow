@@ -288,15 +288,15 @@ function edges(c: C, s: State, sl: Slice, make: (x: number) => Cmd, f: Field): n
       const next = put(d.s1, d.now, !d.was),
         out: (number | null)[] = [];
       const v = cx(c, next, "owner");
-        for (const k of sl.kinds)
-          for (const r of next.by[k]!)
-            if (!r.undone)
-              for (const { node, numeric } of atomsOf(c)[k] ?? [])
-                if (numeric) {
-                  const p = run(v, node.a, r),
-                    q = run(v, node.b, r);
-                  out.push(p === null || q === null ? null : Number(p) - Number(q));
-                }
+      for (const k of sl.kinds)
+        for (const r of next.by[k]!)
+          if (!r.undone)
+            for (const { node, numeric } of atomsOf(c)[k] ?? [])
+              if (numeric) {
+                const p = run(v, node.a, r),
+                  q = run(v, node.b, r);
+                out.push(p === null || q === null ? null : Number(p) - Number(q));
+              }
       return out;
     };
   const a = gaps(x1),
@@ -656,16 +656,16 @@ export function likeness(c: C, s: State, sl: Slice, only?: Set<string>): string 
                   ? "," + Math.round(2 * Math.log2(Math.abs(Number(v)) + 1))
                   : ","; /* a size, not the exact amount: another record may read it later */
       }
-        for (const { node, numeric } of atomsOf(c)[k] ?? []) {
-          if (numeric) {
-            const p = run(x, node.a, r),
-              q = run(x, node.b, r);
-            out += p === null || q === null ? "?" : p < q ? "<" : p > q ? ">" : "=";
-          } else {
-            const v = run(x, node, r);
-            out += v === null ? "?" : v ? "1" : "0";
-          }
+      for (const { node, numeric } of atomsOf(c)[k] ?? []) {
+        if (numeric) {
+          const p = run(x, node.a, r),
+            q = run(x, node.b, r);
+          out += p === null || q === null ? "?" : p < q ? "<" : p > q ? ">" : "=";
+        } else {
+          const v = run(x, node, r);
+          out += v === null ? "?" : v ? "1" : "0";
         }
+      }
     }
   }
   return out;

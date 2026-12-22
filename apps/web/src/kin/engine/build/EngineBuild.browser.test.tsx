@@ -71,6 +71,7 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
           onFixAll={onFixAll}
           onClarifyAnswer={null}
           onOpenLive={() => undefined}
+          onConnect={vi.fn()}
           onPublish={() => undefined}
         />
       </div>,
@@ -105,7 +106,13 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
         ask: "After two visits are completed, how many remain open?",
         answers: ["0", "1", "2"],
       },
+      can: {
+        sees: "Owners, Asha (Staff).",
+        itself: ["Tells you when a visit is late."],
+        connects: [{ need: "mail", label: "mail", ready: false }],
+      },
     };
+    const onConnect = vi.fn();
     await using screen = await render(
       <div className="bg-background p-4 text-foreground">
         <EnginePublish
@@ -117,6 +124,7 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
           statesChecked={420}
           problem="This Space comes to a different answer. Say what it should be, and your agent will change it."
           onClarifyAnswer={onClarify}
+          onConnect={onConnect}
           onPublish={onPublish}
         />
       </div>,
@@ -124,6 +132,9 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
 
     const publishButton = screen.getByRole("button", { name: "Put this version live" });
     await expect.element(publishButton).toBeDisabled();
+    await expect.element(screen.getByText("Tells you when a visit is late.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Connect mail" }));
+    expect(onConnect).toHaveBeenCalledOnce();
     await expect.element(screen.getByText(/Tried in 420 situations/)).toBeVisible();
 
     await userEvent.click(screen.getByRole("radio", { name: "0" }));
