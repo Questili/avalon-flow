@@ -62,6 +62,9 @@ const NO_DRAFT = "There is no draft of that Space.";
 const MOVED =
   "Something changed after the check, so this card is out of date. Check the draft again to get a new one.";
 
+export const DIFFERENT_ANSWER =
+  "This Space comes to a different answer. Say what it should be, and your agent will change it.";
+
 export type DraftState = {
   readonly draft: SpaceDraft;
   readonly company: Company;
@@ -453,9 +456,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       return yield* invalid("Read the first card before this one.");
     if (card.question !== undefined && input.answer !== asked.answer)
       return yield* invalid(
-        input.answer === undefined
-          ? "Answer the question on the card first."
-          : "This Space comes to a different answer. Go through the example together before publishing.",
+        input.answer === undefined ? "Answer the question on the card first." : DIFFERENT_ANSWER,
       );
     const tapped = [...new Set([...asked.tapped, card.checkId])];
     if (!(yield* drafts.save({ ...draft, asked: { ...asked, tapped } }, draft.rev)))

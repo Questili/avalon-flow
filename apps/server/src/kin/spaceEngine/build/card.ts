@@ -1,4 +1,9 @@
-import { kinCurrency, type KinEnginePublishCard } from "@t3tools/contracts";
+import {
+  formatKinWhen,
+  KIN_TEXT_LOCALE,
+  kinCurrency,
+  type KinEnginePublishCard,
+} from "@t3tools/contracts";
 
 import { walk, type C, type Def, type Node, type OnlyIf } from "../lang.ts";
 import { shortHash } from "../../shortHash.ts";
@@ -34,6 +39,12 @@ type Said = {
 export type NeedsLook = { readonly kind: string; readonly count: number; readonly why: string };
 export type Side = { readonly c: C; readonly def: Def };
 
+// A day has no zone: noon UTC names the same day everywhere.
+const dayText = (day: string) =>
+  formatKinWhen(Date.parse(`${day}T12:00:00Z`), "dayYear", {
+    zone: "UTC",
+    locale: KIN_TEXT_LOCALE,
+  });
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 const visible = (side: Side, role: string, kind: string): ReadonlySet<string> => {
@@ -231,8 +242,13 @@ function sendsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
     if (waits !== undefined && JSON.stringify(waits) !== JSON.stringify(had)) kinds.push(kind);
   }
   if (!kinds.length) return [];
-  const long = `Reminds people about ${listed(kinds.map((kind) => manyOf(after.def, kind)))} waiting on them.`;
-  return [{ long, short: `Reminds people about ${plural(kinds.length, "list")}.` }];
+  const about = listed(kinds.map((kind) => manyOf(after.def, kind)));
+  return [
+    {
+      long: `Reminds people about ${about} waiting on them.`,
+      short: `Reminds people about ${about}.`,
+    },
+  ];
 }
 
 /** A formula with everything it leans on, so a change further down counts as a change here. */
@@ -398,7 +414,11 @@ function askings(
         const type = typeOf(c, kind, name)?.t;
         const word = fieldWord(c.def, kind, name);
         if (typeof value !== "number")
-          return type === "date" || type === "choice" ? [`${word} ${String(value)}`] : [];
+          return type === "date"
+            ? [`${word} ${dayText(String(value).slice(0, 10))}`]
+            : type === "choice"
+              ? [`${word} ${String(value)}`]
+              : [];
         numbers.add(value);
         return type === "money" || type === "num"
           ? [`${word} ${written(value, type === "money")}`]
@@ -429,7 +449,7 @@ function askings(
           ? `“${figureWord(head)}”`
           : `“${fieldWord(c.def, record!.kind, part)}” on ${nameOf(head)}`;
       out.push({
-        ask: `${capital(example.say.trim())} ${facts.join(" ")} What should ${label} say then?`,
+        ask: [capital(example.say.trim()), ...facts, `What should ${label} say then?`].join("\n"),
         value,
         money: type.t === "money",
         numbers: [...numbers],

@@ -403,7 +403,8 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     assert.include(asked.text, "New totals: hours spent.");
     const [shown] = posted;
     assert.lengthOf(posted, 1);
-    assert.strictEqual(shown!.detail, asked.json.cards[0].join("\n"));
+    assert.isTrue(shown!.detail?.startsWith(`${asked.json.cards[0].join("\n")}\n\n`));
+    assert.match(shown!.detail ?? "", /\nWhat should .+ say then\?$/);
     const sql = yield* SqlClient.SqlClient;
     const plans = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
       WHERE widget_id = ${shown!.widgetId} ORDER BY option_id`;
