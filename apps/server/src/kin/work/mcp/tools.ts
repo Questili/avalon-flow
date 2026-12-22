@@ -47,6 +47,7 @@ import {
   spacePublishAskTool,
   spaceManageAskTool,
 } from "../../spaceEngine/build/tools.ts";
+import { spaceTriggerTool } from "../../spaceEngine/triggers/tools.ts";
 import { numbersWatchTool } from "../../numbers/watch.ts";
 
 // tools/list runs this before handler services are provided; the Kin MCP endpoint provides `KinIdentity`.
@@ -345,4 +346,5 @@ suggested true only on an expense, quote or invoice you inferred or couldn't rea
   spaceManageAskTool,
   spaceFindTool,
   spaceDoTool,
+  spaceTriggerTool,
 );

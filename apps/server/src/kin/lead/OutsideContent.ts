@@ -319,6 +319,7 @@ export const OUTSIDE_TOOLS = {
   space_manage_ask: "allowed",
   space_find: "allowed",
   space_do: "allowed",
+  space_trigger: "allowed",
   // Proposes an owner Confirm card; the feed it confirms runs marked by this read.
   numbers_watch: "allowed",
   statement_read: "allowed",

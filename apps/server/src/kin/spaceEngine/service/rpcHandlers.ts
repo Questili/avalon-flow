@@ -9,6 +9,7 @@ import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
 import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
+import { SpaceTriggers } from "../triggers/SpaceTriggers.ts";
 
 const group = RpcGroup.make(...KinEngineRpcs);
 const disabled = new KinChatError({
@@ -118,6 +119,26 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     "kin.engine.bringBack": Effect.fn("SpaceEngine.rpc.bringBack")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
       return yield* build.bringBack(asker, input);
+    }),
+    "kin.engine.triggers": Effect.fn("SpaceEngine.rpc.triggers")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceTriggers).list(people, input);
+    }),
+    "kin.engine.triggerCreate": Effect.fn("SpaceEngine.rpc.triggerCreate")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceTriggers).create(people, input);
+    }),
+    "kin.engine.triggerPause": Effect.fn("SpaceEngine.rpc.triggerPause")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceTriggers).pause(people, input);
+    }),
+    "kin.engine.triggerRemove": Effect.fn("SpaceEngine.rpc.triggerRemove")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceTriggers).remove(people, input);
+    }),
+    "kin.engine.triggerRuns": Effect.fn("SpaceEngine.rpc.triggerRuns")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceTriggers).runs(people, input);
     }),
   });
 });
