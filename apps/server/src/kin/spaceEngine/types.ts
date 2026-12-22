@@ -179,6 +179,8 @@ export type SpaceNote =
       /** What the card said, as the owner read it. */
       readonly said: ReadonlyArray<string>;
       readonly backTo?: number;
+      /** Changed only for another Space, moved or counted in: what it does by itself keeps its maker. */
+      readonly beside?: true;
     }
   | {
       readonly did: "archived";

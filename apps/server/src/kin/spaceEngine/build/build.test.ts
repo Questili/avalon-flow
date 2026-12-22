@@ -2140,6 +2140,8 @@ it.effect(
         "*nope",
         "",
         "[".repeat(100_000),
+        `space: visits\nname: ${"[".repeat(1000)}${"]".repeat(1000)}\n`,
+        `space: visits\n${Array.from({ length: 9000 }, (_, deep) => `${" ".repeat(deep)}a:`).join("\n")}`,
       ];
       for (const [n, body] of bodies.entries()) {
         // Saved before this was looked at, as some already are.
@@ -2151,6 +2153,7 @@ it.effect(
         );
         const opened = yield* own.draft(asker, "visits");
         assert.isNotEmpty(opened.problems, `body ${n}`);
+        assert.notMatch(JSON.stringify(opened.problems), /call stack/, `body ${n}`);
         assert.strictEqual(opened.body, body);
         const saved = yield* own.draftSave(asker, { space: "visits", body });
         assert.isNotEmpty(saved.problems, `body ${n}`);
@@ -2185,7 +2188,9 @@ it.effect("the publish card ends with who sees it, what it does by itself and wh
       home: "INR",
     });
     let connected = false;
+    let makers: ReadonlyArray<string> = [];
     const local = makeSpaceBuild({
+      makers: () => Effect.succeed(makers),
       store,
       drafts: memoryDrafts(),
       engine: ENGINE_ID,
@@ -2193,6 +2198,7 @@ it.effect("the publish card ends with who sees it, what it does by itself and wh
         Effect.succeed([
           { id: rhea, name: "Rhea", owner: true, here: true },
           { id: zoya, name: "Zoya", owner: false, here: true },
+          { id: "ana", name: "Ana", owner: true, here: true },
         ]),
       powers: (_org, _person, needs) =>
         Effect.succeed({
@@ -2250,10 +2256,12 @@ it.effect("the publish card ends with who sees it, what it does by itself and wh
       });
     }
     yield* store.setRoles(orgId, { space: "loans", person: zoya, roles: ["team"], by: rhea });
+    makers = ["Ana"];
     const next = yield* put(loans(chase.replace("by: 3", "by: 5")));
     assert.deepStrictEqual(
       next.cards.flatMap((card) => card.lines),
       [
+        "What it does by itself acts as Ana now. After this it acts as whoever publishes it.",
         "Different by itself: Asks Chief when a loan is 5 days late: “Draft a reminder.” No longer by itself: Tells you, whoever is under “Holder” and everyone with the role Team when a loan is added.",
       ],
     );
