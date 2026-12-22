@@ -50,7 +50,8 @@ export function FigureTile(props: {
     <div className="flex min-h-7 items-center gap-2">
       <h2
         className={cn(
-          "min-w-0 flex-1 text-xs font-medium wrap-anywhere",
+          "min-w-0 flex-1 text-xs font-medium",
+          props.compact ? "wrap-anywhere max-sm:wrap-break-word" : "wrap-anywhere",
           selected ? "text-primary dark:text-info-foreground" : "text-muted-foreground",
         )}
       >
@@ -81,7 +82,7 @@ export function FigureTile(props: {
       )}
       <div className="flex min-h-7 flex-col justify-center">
         {props.numbers === null ? (
-          <span className="flex h-6 items-center">
+          <span className="flex h-5 items-center sm:h-7">
             <NoValue label={props.none} large />
           </span>
         ) : null}
@@ -92,7 +93,7 @@ export function FigureTile(props: {
             large
             className={cn(
               "text-xl leading-tight font-semibold tracking-tight tabular-nums sm:text-2xl",
-              props.compact && "max-sm:text-base",
+              props.compact && "max-sm:text-base max-sm:whitespace-nowrap",
               props.late
                 ? "text-destructive"
                 : selected
@@ -197,7 +198,7 @@ export function FigureStrip(props: {
             className={cn(
               "min-w-0 border-s border-t",
               SPACE_HAIRLINE,
-              chips && "max-sm:min-w-11 max-sm:grow max-sm:basis-auto max-sm:border-0",
+              chips && "max-sm:min-w-min max-sm:grow max-sm:basis-auto max-sm:border-0",
               item.broken ? "grow-4 basis-88" : "grow basis-40",
             )}
           >

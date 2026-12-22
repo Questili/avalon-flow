@@ -50,7 +50,10 @@ export function useEngineActs(input: {
   const { host } = input;
   const m = useMessages();
   const [asking, setAsking] = useState<Asking | null>(null);
-  const [refused, setRefused] = useState<{ readonly title: string; readonly answer: KinRefusal } | null>(null);
+  const [refused, setRefused] = useState<{
+    readonly title: string;
+    readonly answer: KinRefusal;
+  } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   /** Once it is saved, the keyboard goes back to the record it was on, wherever that is now. */
@@ -238,7 +241,9 @@ function Refusal(props: {
         <AlertDescription>{props.answer.say}</AlertDescription>
       </Alert>
       {props.answer.fix.length === 0 ? null : (
-        <FixRows label={gt`Change one of these first`} rows={props.answer.fix.map((one) => one.row)}
+        <FixRows
+          label={gt`Change one of these first`}
+          rows={props.answer.fix.map((one) => one.row)}
           onOpen={props.onOpen}
         />
       )}

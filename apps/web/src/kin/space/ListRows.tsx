@@ -67,9 +67,10 @@ export function ListRows(props: Drawn) {
                 const chipField = fieldOf(props, chip);
                 const chipText = chipField === undefined ? null : kit.text(chipField, chipValue);
                 const inner = (
-                  <span className="flex w-full min-w-0 items-center gap-3">
+                  // With large text the values wrap under the name instead of squeezing it out.
+                  <span className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                     {slots?.before?.(row)}
-                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="flex min-w-0 shrink grow basis-20 flex-col gap-0.5">
                       <RowName
                         drawn={props}
                         row={row}
@@ -145,7 +146,9 @@ export function ListRows(props: Drawn) {
                   <li
                     key={row.key}
                     className={
-                      control === null && end === null ? undefined : "relative flex items-center gap-1"
+                      control === null && end === null
+                        ? undefined
+                        : "relative flex items-center gap-1"
                     }
                   >
                     {control === null ? null : <span className="ps-2">{control}</span>}

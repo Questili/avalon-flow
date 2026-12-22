@@ -194,7 +194,8 @@ export function engineDrawn(input: {
   const drawnRow = (row: KinRowLook): KinSpaceRow => {
     const cells = [...cellsOf(row), ...(row.trailing === null ? [] : [row.trailing])];
     const values: Record<string, KinSpaceValue> = { title: row.title };
-    if (stageColumn !== undefined) values[stageColumn.name] = row.row.cells[stageColumn.name] as string;
+    if (stageColumn !== undefined)
+      values[stageColumn.name] = row.row.cells[stageColumn.name] as string;
     for (const cell of cells)
       if (cell.name !== "title") values[cell.name] = drawnValue(cell, row.row.cells[cell.name]);
     if (on !== undefined) {
@@ -322,13 +323,13 @@ export function Level(props: { readonly row: Pick<KinRowLook, "lead"> }) {
   if (lead._tag !== "level") return null;
   const near = lead.tone === "near";
   return (
-    <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2">
+    <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       {lead.dots === null ? (
         <ShareBar share={lead.share} near={near} className="w-24 shrink-0" />
       ) : (
         <ShareDots on={lead.dots.on} of={lead.dots.of} near={near} />
       )}
-      <span dir="auto" className="min-w-0">
+      <span dir="auto" className="min-w-0 text-xs">
         <Amount quiet text={lead.text} className="text-xs" />
       </span>
     </span>

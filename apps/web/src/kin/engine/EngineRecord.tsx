@@ -1,7 +1,7 @@
 import { kinCellCommand, kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
 import { kinMoneyDraft } from "@t3tools/client-runtime/kin/kinLists";
 import type { KinRecordLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
-import type { KinEngineCell, KinEngineRow, KinSpaceRow, KinSpaceValue } from "@t3tools/contracts";
+import type { KinEngineCell, KinSpaceRow, KinSpaceValue } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 
 import { RecordProperties } from "../space/RecordBlock";
@@ -36,9 +36,7 @@ const valueOf = (field: Field, raw: KinEngineCell | undefined): KinSpaceValue =>
   if (raw._tag === "people" && raw.who.length === 1) return raw.who[0]?.id ?? null;
   if (raw._tag === "links" && raw.to.length === 1) {
     const one = raw.to[0];
-    return one === undefined || one.id === null
-      ? field.text
-      : { key: one.id, title: one.title };
+    return one === undefined || one.id === null ? field.text : { key: one.id, title: one.title };
   }
   return field.text;
 };

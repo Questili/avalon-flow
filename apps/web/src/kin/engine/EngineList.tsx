@@ -103,6 +103,12 @@ export function EngineList(props: {
       />
     );
   };
+  const foldedAfter = (value: string | null) =>
+    value !== lastOpen?.value || folded.length === 0 || unfolded ? null : (
+      <Button size="xs" variant="ghost-muted" onClick={() => setUnfolded(true)}>
+        {folded.map((lane) => `${lane.count} ${lane.label}`).join(", ")}
+      </Button>
+    );
   const drawn = engineDrawn({
     look,
     shape,
@@ -119,17 +125,13 @@ export function EngineList(props: {
     slots: {
       control: tickOf,
       end: menuOf,
-      lane: (value) =>
-        value !== lastOpen?.value || folded.length === 0 || unfolded ? null : (
-          <Button size="xs" variant="ghost-muted" onClick={() => setUnfolded(true)}>
-            {folded.map((lane) => `${lane.count} ${lane.label}`).join(", ")}
-          </Button>
-        ),
+      lane: foldedAfter,
     },
   });
   const count = look.lanes.length > 0 || state.narrowed ? look.count : state.block.count;
   // A few records on a record's page are read at a glance: narrowing them is only noise.
-  const narrows = props.about === undefined || searching || state.narrowed || state.block.count > GLANCE;
+  const narrows =
+    props.about === undefined || searching || state.narrowed || state.block.count > GLANCE;
   const tools = (
     <div
       className={cn(
@@ -187,7 +189,6 @@ export function EngineList(props: {
     >
       <BlockHeader
         block={drawn.block}
-        kit={drawn.kit}
         count={count}
         total={shape === "table" ? null : look.total}
         tools={tools}
@@ -257,7 +258,9 @@ export function EngineList(props: {
         <ListTable
           {...drawn}
           rowEnd={
-            look.rows.some((row) => row.can.length > 0) ? (row) => drawn.slots?.end?.(row) : undefined
+            look.rows.some((row) => row.can.length > 0)
+              ? (row) => drawn.slots?.end?.(row)
+              : undefined
           }
         />
       ) : (
@@ -360,12 +363,12 @@ function EngineFilter(props: {
       options: [
         { value: ANY, label: gt`Usual order` },
         ...controls.sort.flatMap((one) =>
-            one.type._tag === "date" || one.type._tag === "money" || one.type._tag === "number"
-              ? [
-                  { value: `${one.name}:up`, label: sortWords(one, false) },
-                  { value: `${one.name}:down`, label: sortWords(one, true) },
-                ]
-              : [{ value: `${one.name}:up`, label: one.label }],
+          one.type._tag === "date" || one.type._tag === "money" || one.type._tag === "number"
+            ? [
+                { value: `${one.name}:up`, label: sortWords(one, false) },
+                { value: `${one.name}:down`, label: sortWords(one, true) },
+              ]
+            : [{ value: `${one.name}:up`, label: one.label }],
         ),
       ],
       onChange: (value) => {
@@ -383,8 +386,7 @@ function EngineFilter(props: {
           { value: ANY, label: gt`Usual groups` },
           ...groupable.map((one) => ({ value: one.name, label: one.label })),
         ],
-        onChange: (value) =>
-          props.onNarrow(value === ANY ? ungrouped : { ...ask, group: value }),
+        onChange: (value) => props.onNarrow(value === ANY ? ungrouped : { ...ask, group: value }),
       });
   }
   function sortWords(column: KinEngineColumn, down: boolean) {

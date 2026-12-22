@@ -152,7 +152,9 @@ function GivenOptions(props: Props) {
       result={{
         text,
         setText,
-        options: (props.options ?? []).filter((one) => one.name.toLocaleLowerCase().includes(words)),
+        options: (props.options ?? []).filter((one) =>
+          one.name.toLocaleLowerCase().includes(words),
+        ),
         more: false,
         retry: () => undefined,
       }}

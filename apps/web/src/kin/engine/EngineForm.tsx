@@ -71,15 +71,12 @@ export function EngineField(props: {
     "aria-required": field.need || undefined,
     "aria-describedby": said === null ? undefined : why,
   };
-  const picks = type._tag === "link" || type._tag === "file" || (type._tag === "person" && type.many);
+  const picks =
+    type._tag === "link" || type._tag === "file" || (type._tag === "person" && type.many);
   let input: React.ReactNode;
   if (type._tag === "yesno")
     input = (
-      <Switch
-        {...control}
-        checked={props.draft === true}
-        onCheckedChange={(on) => onChange(on)}
-      />
+      <Switch {...control} checked={props.draft === true} onCheckedChange={(on) => onChange(on)} />
     );
   else if (picks)
     input = (
