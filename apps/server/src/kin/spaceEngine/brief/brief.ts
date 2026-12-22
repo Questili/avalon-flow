@@ -42,7 +42,9 @@ const formatDay = (day: string) =>
     locale: KIN_TEXT_LOCALE,
   });
 
-export const formatWaitLine = (item: SpaceWaitItem) => {
+export const formatWaitLine = (
+  item: Pick<SpaceWaitItem, "title" | "spaceName" | "say" | "state" | "daysOverdue" | "by">,
+) => {
   const place = `${item.title} (${item.spaceName})`;
   const note = item.say ? `: ${item.say}` : "";
   if (item.state === "late") return `${place}, ${overdueText(item.daysOverdue ?? 0)}${note}.`;
