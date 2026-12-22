@@ -15,7 +15,8 @@ import { openViewer, type Held } from "../store/viewer.ts";
 import type { Change, Raw, Who } from "../types.ts";
 import type { KinViewer } from "../../work/teamView.ts";
 import { whoFor } from "../service/chatRefs.ts";
-import { EVERYTHING, peopleNames } from "../waits/query.ts";
+import { peopleNames } from "../store/titles.ts";
+import { EVERYTHING } from "../waits/query.ts";
 import { buildHistoryEntry, collectHistoryRefs, parseVia } from "./describe.ts";
 import { resolveKeys, resolveWakeups } from "./service.ts";
 
