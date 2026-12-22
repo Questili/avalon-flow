@@ -9,6 +9,7 @@ import {
   KIN_TEAMMATE_UNREACHABLE,
 } from "../kinOnlyCopy";
 import { useAtomValue } from "@effect/atom-react";
+import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { useGT, useMessages, type M } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -437,6 +438,12 @@ export function KinStaleNoticeView(props: {
         : {})}
     />
   );
+}
+
+/** Over a chat opened on a message it no longer holds, such as one deleted since its alert. */
+export function KinMessageMissing(props: { readonly onDismiss: () => void }) {
+  const m = useMessages();
+  return <Notice message={m(KIN_CHAT_COPY.landMissing)} onDismiss={props.onDismiss} floating />;
 }
 
 /** Above the keyboard, keep the full timestamp available without pushing messages out of view. */

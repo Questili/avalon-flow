@@ -1417,6 +1417,7 @@ export const KIN_CHAT_COPY = {
   stopAgent: (name: string) => `Stop ${name}`,
   stopAll: "Stop all",
   earlierFailed: "Couldn't load earlier messages.",
+  landMissing: msg("Couldn't find that message. It may have been deleted."),
   empty: "Everyone in this chat reads what you write here.",
   emptyDirect: "It reads every message here.",
   awayHolds: (away: string) => `${away}. Avalon Flow holds what can wait until then.`,

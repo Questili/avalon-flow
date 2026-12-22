@@ -1353,6 +1353,11 @@ function KinChatFeed(props: {
             {notice}
           </p>
         )}
+        {feed.landMissing ? (
+          <p role="status" className="pb-2 text-center text-xs text-muted-foreground">
+            {lineWords(KIN_CHAT_COPY.landMissing)}
+          </p>
+        ) : null}
         {session.groupNotice === null ? null : (
           <p role="status" className="pb-2 text-center text-xs text-muted-foreground">
             {session.groupNotice}

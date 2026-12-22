@@ -1,6 +1,5 @@
 {
   "apps/mobile/src/features/chats/components/KinChatRow.tsx": 3,
-  "apps/mobile/src/features/chats/components/KinComposer.tsx": 6,
   "apps/mobile/src/features/chats/components/KinCountryPicker.tsx": 1,
   "apps/mobile/src/features/chats/components/KinIntro.tsx": 1,
   "apps/mobile/src/features/chats/components/KinInviteLink.tsx": 3,

@@ -231,6 +231,9 @@ export const kinReadsEarlierAtTop = (at: {
 /** Where a chat's writing area stands: a retired agent's Restore line, a read-only line, or open. */
 export type KinComposerState = "retired" | "read-only" | "open";
 
+/** How many earlier messages a chat reads looking for the one it was opened on. */
+const KIN_LAND_SEARCH_MAX = 1_000;
+
 type KinChatFeedInput = {
   readonly chatId: KinChatId;
   readonly live: KinChatState;
@@ -466,11 +469,16 @@ export function kinChatFeedRows(input: KinChatFeedInput) {
           }
         : null;
   const earlierPage = kinEarlierPage(input.chatId, messages, input.exhausted, live.clearedSeq);
-  // Older than what has loaded: page back to it rather than open at the end.
+  // Older than what has loaded: page back to it rather than open at the end. A deleted one is
+  // never found, so the search stops at the chat's start or after so many messages.
+  const seeksLand =
+    landOn !== null &&
+    landIndex < 0 &&
+    input.caughtUp &&
+    held?.ids.has(landOn) !== true &&
+    !messages.some((message) => message.messageId === landOn);
   const landPage =
-    landOn !== null && landIndex < 0 && input.caughtUp && held?.ids.has(landOn) !== true
-      ? earlierPage
-      : null;
+    seeksLand && input.earlier.messages.length < KIN_LAND_SEARCH_MAX ? earlierPage : null;
   const showIntro = kinIntroVisible({
     // Nobody is there to greet in a retired agent's chat.
     ownsLead: input.ownsLead && !input.retired,
@@ -503,6 +511,8 @@ export function kinChatFeedRows(input: KinChatFeedInput) {
     hiddenEarlier,
     /** The page to read next to reach `landOn`; null once it has loaded or nothing is left. */
     landPage,
+    /** `landOn` wasn't found, and the search is over. */
+    landMissing: seeksLand && landPage === null && !live.needsHistoryReload,
     /** The row to open the feed on, or null to open at its end. */
     openRow,
     // A monotone read mark cannot skip the hidden row, even if later rows are visible.

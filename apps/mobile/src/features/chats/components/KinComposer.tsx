@@ -122,8 +122,7 @@ export const KIN_COMPOSER_GUTTER = 12;
 /** The composer's height above `bottomInset` with one line and no hint, until it's measured. */
 export const KIN_COMPOSER_COLLAPSED_HEIGHT = 54;
 
-const KIN_SEND: ComposerSendPresentation = {
-  label: "Send",
+const KIN_SEND: Omit<ComposerSendPresentation, "label"> = {
   icon: "arrow.up",
   action: null,
   alternate: null,
@@ -135,7 +134,7 @@ const CHOICE_ACTION = { now: "steer", wait: "queue" } as const satisfies Record<
   KinSendChoice,
   ActiveTurnComposerAction
 >;
-const KIN_SEND_CHOICE: ComposerSendPresentation = {
+const KIN_SEND_CHOICE: typeof KIN_SEND = {
   ...KIN_SEND,
   action: CHOICE_ACTION[KIN_WAITING_DEFAULT],
   alternate: CHOICE_ACTION[KIN_WAITING_DEFAULT === "now" ? "wait" : "now"],
@@ -281,18 +280,18 @@ export function KinComposer({
       return true;
     },
   }));
+  const gt = useGT();
+  const messages = useMessages();
   // T3's dictation: it writes into this chat's draft at the cursor, as in the thread composer.
   const voice = useVoiceInputController({
     ownerKey: draftKey,
-    label: props.recipient ?? "Avalon Flow chat",
+    label: props.recipient ?? gt`Avalon Flow chat`,
     readDraftMessage: () => getComposerDraftSnapshot(draftKey).text,
     selection,
     keepsInterruptedRecording: true,
     onChangeDraftMessage: (text) => setComposerDraftText(draftKey, text),
     onChangeSelection: setSelection,
   });
-  const gt = useGT();
-  const messages = useMessages();
   const voicePresentation = resolveVoiceComposerPresentation(voice.state, messages);
   const showsDictation = voice.blocksSubmission;
   const recordingTime =
@@ -421,7 +420,7 @@ export function KinComposer({
         : uploadBlock !== null
           ? `${uploadBlock}.`
           : hasAttachments && !props.connected
-            ? "Attachments send once the server is connected."
+            ? gt`Attachments send once you're connected again.`
             : refused?.text === draft.text
               ? refused.why
               : null;
@@ -578,7 +577,7 @@ export function KinComposer({
               label={
                 target.handle === null ? `@${target.name}` : `@${target.name} @${target.handle}`
               }
-              accessibilityLabel={`Ask ${target.handle === null ? target.name : `${target.name} @${target.handle}`}`}
+              accessibilityLabel={gt`Ask ${{ name: target.handle === null ? target.name : `${target.name} @${target.handle}` }}`}
               onPress={() => {
                 const cursor = shared.mention.pick(target);
                 if (cursor !== null) setSelection({ start: cursor, end: cursor });
@@ -687,8 +686,8 @@ export function KinComposer({
                     : props.onlyWhenNamed
                       ? messages(KIN_CHAT_COPY.nameAgent)
                       : props.recipient === null
-                        ? "Message"
-                        : `Message ${props.recipient}`
+                        ? gt`Message`
+                        : gt`Message ${{ name: props.recipient }}`
                 }
                 readOnly={voice.freezesEditor || sending}
                 selection={selection}
@@ -747,12 +746,13 @@ export function KinComposer({
           {showsDictation ? null : (
             <SendActionButton
               size={controlSize}
-              accessibilityLabel={hint ?? "Send"}
-              presentation={
-                props.waiting?.offered === true && (length > 0 || hasAttachments)
+              accessibilityLabel={hint ?? gt`Send`}
+              presentation={{
+                label: gt`Send`,
+                ...(props.waiting?.offered === true && (length > 0 || hasAttachments)
                   ? KIN_SEND_CHOICE
-                  : KIN_SEND
-              }
+                  : KIN_SEND),
+              }}
               choiceLabels={KIN_CHOICE_LABELS}
               disabled={!canSend}
               onSend={(followUp) =>
