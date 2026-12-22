@@ -1,0 +1,368 @@
+// The in-memory reader of the formula tree. The database reads the same tree through sql.ts.
+import type { C, Node, T } from "./lang.ts";
+import type { Raw } from "./types.ts";
+
+export type Bag = Record<string, number>;
+export type Cell = Raw;
+export type Rec = {
+  id: string;
+  kind: string;
+  rev: number;
+  stage: string;
+  cur: string;
+  f: Record<string, Cell>;
+  /** Who added it, and the moments it was added, last changed and reached its stage. */
+  by: string;
+  at: string;
+  changed: string;
+  since: string;
+  undone?: string;
+};
+/** `now` is the moment a write is stamped with; without it, midnight today. */
+export type State = {
+  today: string;
+  now?: string;
+  by: Record<string, Rec[]>;
+  n: Record<string, number>;
+};
+export const HOME = "INR";
+export const DECIMALS: Record<string, number> = { INR: 2, USD: 2, JPY: 0, KWD: 3 };
+
+export const empty = (c: C, today: string): State => ({
+  today,
+  by: Object.fromEntries(Object.keys(c.kinds).map((k) => [k, []])),
+  n: {},
+});
+export const kindOfId = (id: string) => id.slice(0, id.lastIndexOf(":"));
+export const find = (s: State, id: Cell | undefined): Rec | undefined => {
+  if (typeof id !== "string" || !id) return undefined;
+  for (const r of s.by[kindOfId(id)] ?? []) if (r.id === id) return r;
+  return undefined;
+};
+
+export type Cx = {
+  c: C;
+  s: State;
+  me: string;
+  see?: ((r: Rec) => boolean) | undefined;
+  /** A period: from a day, up to but not including another. `from: ""` means records with no date. */
+  from?: string;
+  to?: string;
+  memo: Map<Rec, Cell[]>;
+};
+type Fn = (x: Cx, r: Rec) => Cell;
+export const cx = (c: C, s: State, me = "", see?: Cx["see"]): Cx => ({
+  c,
+  s,
+  me,
+  see,
+  memo: new Map(),
+});
+
+// ---------- exact numbers ----------
+// Every number has a fixed count of decimal places. Sums are done on whole numbers at that scale,
+// so 0.1 + 0.2 is 0.3. What no longer fits is blank, never nearly right.
+const scale = (places: number) => 10 ** places;
+const whole = (v: number, places: number) => (places ? Math.round(v * scale(places)) : v);
+const back = (n: number, places: number) =>
+  Number.isSafeInteger(n) ? (places ? n / scale(places) : n) || 0 : null;
+export const placesOf = (ty: T): number =>
+  ty.t === "num" || ty.t === "money" ? (ty.places ?? 0) : 0;
+const plus = (a: number, b: number, sign: number, p: number) =>
+  back(whole(a, p) + sign * whole(b, p), p);
+const times = (a: number, pa: number, b: number, pb: number) =>
+  back(whole(a, pa) * whole(b, pb), pa + pb);
+/** Whole-number division, half away from zero. */
+export const divide = (top: bigint, under: bigint): bigint => {
+  const minus = top < 0n !== under < 0n;
+  const t = top < 0n ? -top : top;
+  const u = under < 0n ? -under : under;
+  const q = (2n * t + u) / (2n * u);
+  return minus ? -q : q;
+};
+const over = (a: number, pa: number, b: number, pb: number, p: number) => {
+  const top = BigInt(whole(a, pa)) * 10n ** BigInt(p + pb);
+  const under = BigInt(whole(b, pb)) * 10n ** BigInt(pa);
+  return under === 0n ? null : back(Number(divide(top, under)), p);
+};
+const half = (v: number, p: number) =>
+  p ? Number(divide(BigInt(whole(v, p)), 10n ** BigInt(p))) || 0 : v;
+
+const UNIT: Record<string, number> = { min: 60e3, hours: 3600e3, days: 86400e3 };
+export const addDate = (d: string, n: number, unit: string) => {
+  const t = new Date(`${d.length > 10 ? d : `${d}T00:00`}:00Z`);
+  t.setTime(t.getTime() + Math.round(n * UNIT[unit]!));
+  return t.toISOString().slice(0, d.length > 10 ? 16 : 10);
+};
+const dayNumber = (d: string) => Date.parse(`${d.slice(0, 10)}T00:00:00Z`) / UNIT.days!;
+
+/** The currency a record's money is in, following the path the type names. */
+export const curAt = (s: State, r: Rec | undefined, path: string): string | null => {
+  let at = r;
+  for (const link of path.slice(1).split(".").filter(Boolean)) {
+    if (!at) return null;
+    at = find(s, at.f[link]);
+  }
+  return at ? at.cur : null;
+};
+export const merge = (a: Bag, b: Bag, sign = 1, p = 0): Bag | null => {
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) {
+    const sum = plus(out[k] ?? 0, v, sign, p);
+    if (sum === null) return null;
+    out[k] = sum;
+  }
+  return out;
+};
+
+const fns = new WeakMap<Node, Fn>();
+const NOBODY = {} as Rec;
+export const run = (x: Cx, n: Node, r: Rec = NOBODY): Cell => fn(n)(x, r);
+const fn = (n: Node): Fn => {
+  let f = fns.get(n);
+  if (!f) fns.set(n, (f = build(n)));
+  return f;
+};
+const FACT = {
+  added_by: "by",
+  added_at: "at",
+  changed_at: "changed",
+  stage_since: "since",
+} as const;
+export const fact = (r: Rec, name: keyof typeof FACT): string => r[FACT[name]];
+
+const compare = (o: string, p: Cell, q: Cell): boolean => {
+  const [a, b] = [p as number, q as number];
+  if (o === "=") return a === b;
+  if (o === "!=") return a !== b;
+  if (o === "<") return a < b;
+  if (o === "<=") return a <= b;
+  return o === ">" ? a > b : a >= b;
+};
+const isBag = (ty: T) => ty.t === "money" && ty.cur === "each";
+
+function build(n: Node): Fn {
+  switch (n.op) {
+    case "lit": {
+      const v = n.v;
+      return () => v;
+    }
+    case "today":
+      return (x) => x.s.today;
+    case "me":
+      return (x) => x.me;
+    case "stage":
+      return (_, r) => r.stage;
+    case "fact": {
+      const key = FACT[n.name];
+      return (_, r) => r[key];
+    }
+    case "field": {
+      const f = n.name;
+      return (_, r) => r.f[f] ?? null;
+    }
+    case "value": {
+      const { kind, name } = n;
+      let i = 0;
+      let f: Fn | undefined;
+      return (x, r) => {
+        if (!f) {
+          const v = x.c.kinds[kind]!.values[name]!;
+          i = v.i;
+          f = fn(v.node);
+        }
+        let m = x.memo.get(r);
+        if (!m) x.memo.set(r, (m = []));
+        const had = m[i];
+        return had === undefined ? (m[i] = f(x, r)) : had;
+      };
+    }
+    case "via": {
+      const link = n.link;
+      const f = fn(n.x);
+      return (x, r) => {
+        const t = find(x.s, r.f[link]);
+        return t && !t.undone && (!x.see || x.see(t)) ? f(x, t) : null;
+      };
+    }
+    case "and":
+    case "or": {
+      const a = fn(n.a);
+      const b = fn(n.b);
+      const settles = n.op === "or";
+      return (x, r) => {
+        const p = a(x, r);
+        if (p === settles) return settles;
+        const q = b(x, r);
+        if (q === settles) return settles;
+        return p === null || q === null ? null : !settles;
+      };
+    }
+    case "not": {
+      const a = fn(n.a);
+      return (x, r) => {
+        const p = a(x, r);
+        return p === null ? null : !p;
+      };
+    }
+    case "if": {
+      const c = fn(n.c);
+      const a = fn(n.a);
+      const b = fn(n.b);
+      const bag = isBag(n.ty);
+      return (x, r) => {
+        const p = c(x, r);
+        if (p === null) return null;
+        const v = p ? a(x, r) : b(x, r);
+        return bag && v === 0 ? {} : v;
+      };
+    }
+    case "round": {
+      const a = fn(n.a);
+      const p = placesOf(n.a.ty);
+      return (x, r) => {
+        const v = a(x, r);
+        return v === null ? null : half(v as number, p);
+      };
+    }
+    case "blank": {
+      const a = fn(n.a);
+      return (x, r) => a(x, r) === null;
+    }
+    case "days": {
+      const a = fn(n.a);
+      const b = fn(n.b);
+      return (x, r) => {
+        const p = a(x, r);
+        const q = b(x, r);
+        return p === null || q === null ? null : dayNumber(q as string) - dayNumber(p as string);
+      };
+    }
+    case "in": {
+      const a = fn(n.a);
+      const of = new Set(n.of);
+      const no = n.not;
+      return (x, r) => {
+        const p = a(x, r);
+        return p === null ? null : of.has(p as string) !== no;
+      };
+    }
+    case "has": {
+      const a = fn(n.a);
+      const b = fn(n.b);
+      return (x, r) => {
+        const p = a(x, r) as ReadonlyArray<string> | null;
+        return p === null ? false : p.includes(b(x, r) as string);
+      };
+    }
+    case "cmp": {
+      const a = fn(n.a);
+      const b = fn(n.b);
+      const { o, day } = n;
+      return (x, r) => {
+        const p = a(x, r);
+        const q = b(x, r);
+        if (p === null || q === null) return null;
+        return day
+          ? compare(o, (p as string).slice(0, 10), (q as string).slice(0, 10))
+          : compare(o, p, q);
+      };
+    }
+    case "bin":
+      return sums(n);
+    case "agg":
+      return many(n);
+  }
+}
+
+function sums(n: Extract<Node, { op: "bin" }>): Fn {
+  const a = fn(n.a);
+  const b = fn(n.b);
+  const both =
+    (f: (p: number, q: number) => Cell): Fn =>
+    (x, r) => {
+      const p = a(x, r);
+      const q = b(x, r);
+      return p === null || q === null ? null : f(p as number, q as number);
+    };
+  const sign = n.o === "-" ? -1 : 1;
+  const p = placesOf(n.ty);
+  if (n.ty.t === "date") {
+    const unit = (n.b.ty.t === "num" && n.b.ty.unit) || "days";
+    return (x, r) => {
+      const d = a(x, r);
+      const q = b(x, r);
+      return d === null || q === null ? null : addDate(d as string, sign * (q as number), unit);
+    };
+  }
+  if (isBag(n.ty))
+    return (x, r) => {
+      const l = a(x, r);
+      const q = b(x, r);
+      return l === null || q === null ? null : merge((l || {}) as Bag, (q || {}) as Bag, sign, p);
+    };
+  const pa = placesOf(n.a.ty);
+  const pb = placesOf(n.b.ty);
+  if (n.o === "*") return both((l, r) => times(l, pa, r, pb));
+  if (n.o === "/") return both((l, r) => over(l, pa, r, pb, p));
+  return both((l, r) => plus(l, r, sign, p));
+}
+
+/** The records an aggregate reads, before its `item` is taken. */
+export function* counted(x: Cx, n: Extract<Node, { op: "agg" }>, r: Rec): Generator<Rec> {
+  const where = n.where && fn(n.where);
+  const on = n.on && fn(n.on);
+  for (const c of x.s.by[n.kind]!) {
+    if (c.undone || (n.link && c.f[n.link] !== r.id) || (x.see && !x.see(c))) continue;
+    if (where && where(x, c) !== true) continue;
+    if (on && x.from !== undefined) {
+      const d = (on(x, c) as string | null)?.slice(0, 10);
+      if (x.from === "" ? d !== undefined : d === undefined || d < x.from || d >= x.to!) continue;
+    }
+    yield c;
+  }
+}
+function many(n: Extract<Node, { op: "agg" }>): Fn {
+  if (n.fn === "count")
+    return (x, r) => {
+      let t = 0;
+      for (const _ of counted(x, n, r)) t++;
+      return t;
+    };
+  const item = n.item!;
+  const it = fn(item);
+  if (n.fn !== "sum") {
+    const first = n.fn === "earliest";
+    return (x, r) => {
+      let best: string | null = null;
+      for (const c of counted(x, n, r)) {
+        const v = it(x, c) as string | null;
+        if (v !== null && (best === null || (first ? v < best : v > best))) best = v;
+      }
+      return best;
+    };
+  }
+  const p = placesOf(item.ty);
+  if (!isBag(n.ty))
+    return (x, r) => {
+      let t = 0;
+      for (const c of counted(x, n, r)) {
+        const v = it(x, c);
+        if (v === null) return null;
+        t += whole(v as number, p);
+      }
+      return back(t, p);
+    };
+  const path = item.ty.t === "money" ? item.ty.cur : "";
+  return (x, r) => {
+    let bag: Bag | null = {};
+    for (const c of counted(x, n, r)) {
+      const v = it(x, c);
+      if (v === null) return null;
+      const more = path === "each" ? (v as Bag) : { [curAt(x.s, c, path) ?? "?"]: v as number };
+      bag = merge(bag, more, 1, p);
+      if (!bag) return null;
+    }
+    return bag;
+  };
+}
