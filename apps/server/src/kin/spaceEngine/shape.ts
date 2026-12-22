@@ -128,6 +128,7 @@ const TOGETHER: Shape = { list: ONE_STEP };
 const STEP: Shape = {
   keys: {
     ...STEP_KEYS,
+    day: "text",
     together: TOGETHER,
     refuse: { keys: { ...STEP_KEYS, together: TOGETHER } },
   },

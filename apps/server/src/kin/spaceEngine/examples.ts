@@ -57,6 +57,8 @@ type Step = {
   as?: string;
   by?: string;
   with?: Given;
+  /** The story goes on from this later day, or moment. */
+  day?: string;
   /** Several steps saved as one request. */
   together?: Step[];
   expect?: Record<string, unknown>;
@@ -150,6 +152,15 @@ function playOne(c: C, ex: Example, story: number): string[] {
     const st = raw as Step;
     const at = `story ${story} step ${i + 1}`;
     try {
+      if (st.day !== undefined) {
+        const later = String(st.day);
+        const day = later.slice(0, 10);
+        if (addDate(day, 0, "days") !== day || later < (s.now ?? s.today))
+          return [...wrong, `${at}: "${later}" isn't a later day than ${s.now ?? s.today}.`];
+        const { now: _was, ...rest } = s;
+        s = { ...rest, today: day, ...(later.length > 10 ? { now: later } : {}) };
+        continue;
+      }
       if (st.expect) {
         for (const [name, want] of Object.entries(st.expect)) {
           const got = read(name, want);
@@ -157,7 +168,7 @@ function playOne(c: C, ex: Example, story: number): string[] {
           if (got === undefined)
             wrong.push(
               / in (this|last|next)_/.test(name)
-                ? `${at}: a story names the period itself, such as "${said.split(" in ")[0]} in ${ex.today.slice(0, 7)}", not "${said}".`
+                ? `${at}: a story names the period itself, such as "${said.split(" in ")[0]} in ${s.today.slice(0, 7)}", not "${said}".`
                 : `${at}: a story can't read "${said}". It reads a figure, or a field, value, stage or done of a record it named with as.`,
             );
           else if (JSON.stringify(got) !== JSON.stringify(want))

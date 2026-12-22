@@ -504,7 +504,7 @@ const runCheck = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceChe
         ? "Passed. Run space_publish_ask to ask an owner."
         : result === "failed"
           ? "Each problem's steps show how it goes wrong. Fix the draft, then check again."
-          : "There was too much to try, so it hasn't passed and can't be published. Running it again gives the same answer. Make the draft smaller, or split it into linked Spaces.",
+          : "No mistake was found, but there was too much to try, so it can't be published. unchecked says what was left out. Running it again gives the same answer. If something there isn't needed, take it out; otherwise tell the person it can't go live yet. Don't drop what they asked for to get a pass.",
   };
 });
 

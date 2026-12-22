@@ -480,6 +480,10 @@ function askings(
       : `the ${oneOf(c.def, record.kind)}`;
   };
   for (const step of steps) {
+    if (step.day !== undefined) {
+      facts.push(`It is now ${dayText(String(step.day).slice(0, 10))}.`);
+      continue;
+    }
     const given = treeOf(step.with);
     const as = String(step.as ?? step.edit ?? step.move ?? step.reverse ?? "");
     if (typeof step.add === "string") made.set(as, { kind: step.add, with: { ...given } });
