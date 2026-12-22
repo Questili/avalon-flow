@@ -3,22 +3,22 @@
 // parity.ts: the in-memory reader against the generated SQL, for the owner and every role, on states the explorer reached.
 import { compile, type Def } from "./lang.ts";
 import { view, type Person } from "./engine.ts";
-import { check, FULL, sample } from "./check.ts";
 import { openStore, plainly, plan, sqlView } from "./sql.ts";
-import { load } from "./plants.ts";
 import type { State } from "./engine.ts";
 export function parity(
   def: Def,
   states: State[],
   twist?: (sql: string) => string,
-): { screens: number; answers: number; ms: number; differ?: string; longest: number } {
+  late: () => boolean = () => false,
+): { screens: number; answers: number; ms: number; differ?: string; longest: number; cut: boolean } {
   const { c } = compile(def),
     st = openStore(c),
     t = performance.now();
   let screens = 0,
     answers = 0,
     differ: string | undefined,
-    longest = 0;
+    longest = 0,
+    cut = false;
   const people: Person[] = [
       { name: "owner", role: "owner" },
       ...Object.keys(c.roles).map((role) => ({ name: "ana", role })),
@@ -39,6 +39,10 @@ export function parity(
     return out;
   };
   outer: for (const s of states) {
+    if (late()) {
+      cut = true;
+      break;
+    }
     st.db.exec("BEGIN");
     st.load(s);
     for (const [i, who] of people.entries())
@@ -60,21 +64,6 @@ export function parity(
       }
     st.db.exec("ROLLBACK");
   }
-  return { screens, answers, ms: performance.now() - t, differ, longest };
-}
-if (import.meta.main) {
-  const names = (
-      process.argv[2] ?? "defs/tasks,defs/invoices,defs/clinic,defs/shop,defs/admissions"
-    ).split(","),
-    n = Number(process.argv[3] ?? 2000);
-  for (const f of names) {
-    const def = load(f + ".json"),
-      r = check(def, { limits: { ...FULL, states: 30000, ms: 30000 } }),
-      xs = sample(r.reached, n),
-      p = parity(def, xs),
-      t = parity(def, xs, (q) => q.replaceAll("< :to", "<= :to"));
-    console.log(
-      `${f}: ${xs.length} of ${r.reached.length} states, ${p.screens} screens, ${p.ms.toFixed(0)} ms, longest query ${p.longest} letters, ${p.differ ? "DIFFER " + p.differ : "equal"}; with the last day of a period let in: ${t.differ ? "noticed" : "NOT NOTICED"}`,
-    );
-  }
+  st.db.close();
+  return { screens, answers, ms: performance.now() - t, differ, longest, cut };
 }

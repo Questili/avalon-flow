@@ -172,7 +172,7 @@ export function slices(c: C, room = 0): Slice[] {
 }
 
 const EDGE = nextMonth(month(TODAY)) + "-01"; // the first day of a period: the day that is counted twice or never
-const plainValue = (f: Field, kind: string, n: number, people: string[]): any => {
+const plainValue = (f: Field, kind: string, n: number, people: string[], today: string): any => {
   switch (f.ty.t) {
     case "num":
       return 1;
@@ -181,7 +181,7 @@ const plainValue = (f: Field, kind: string, n: number, people: string[]): any =>
     case "choice":
       return f.ty.of[0];
     case "date":
-      return f.ty.time ? TODAY + "T10:00" : TODAY;
+      return f.ty.time ? today + "T10:00" : today;
     case "text":
       return `${kind} ${f.name} ${n}`;
     case "file":
@@ -252,12 +252,17 @@ export function commands(c: C, s: State, sl: Slice, more = 0, tag = ""): Cmd[] {
             ? [...sl.people]
             : f.ty.t === "people"
               ? sl.people.map((p) => [p])
-              : [plainValue(f, kind, n, sl.people)];
+              : [plainValue(f, kind, n, sl.people, s.today)];
       return alsoBlank && !f.d.need ? [...v, null] : v;
     };
+    // A rule about this very amount is only met when there is none of it.
+    const ruled = (f: Field) =>
+      k.rules.some((r) =>
+        r.reads.some((x) => x.kind === kind && x.name === f.name && !x.steps.length),
+      );
     const three = (f: Field): any[] =>
       isNum(f) && f.d.need && on(f) && !k.d.posted
-        ? [plainValue(f, kind, n, sl.people), 3 * plainValue(f, kind, n, sl.people)]
+        ? [plainValue(f, kind, n, sl.people, s.today), 3 * plainValue(f, kind, n, sl.people, s.today)]
         : choices(f, true);
     if (
       recs.filter((r) => !r.undone).length < sl.limit[kind] + more &&
@@ -280,7 +285,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0, tag = ""): Cmd[] {
         if (f.ty.t !== "link") {
           if (on(f) && !(f.start && !["choice", "person"].includes(f.ty.t)))
             dims.push([f.name, three(f)]);
-          else if (f.d.need && !f.start) dims.push([f.name, [plainValue(f, kind, n, sl.people)]]);
+          else if (f.d.need && !f.start) dims.push([f.name, [plainValue(f, kind, n, sl.people, s.today)]]);
         }
       const req = `${tag}${kind}${n}`;
       for (const combo of product(dims.map(([, v]) => v))) {
@@ -290,10 +295,14 @@ export function commands(c: C, s: State, sl: Slice, more = 0, tag = ""): Cmd[] {
         for (const f of fs)
           if (on(f) && base[f.name] !== null) {
             if (isNum(f))
-              for (const x of edges(c, s, sl, (v) => add({ [f.name]: v }), f))
+              for (const x of [
+                ...edges(c, s, sl, (v) => add({ [f.name]: v }), f),
+                ...(ruled(f) ? [0] : []),
+              ])
                 out.push(add({ [f.name]: x }));
             else if (f.ty.t === "date")
-              out.push(add({ [f.name]: f.ty.time ? EDGE + "T10:00" : EDGE }));
+              for (const day of s.today === TODAY ? [EDGE] : [EDGE, TODAY])
+                out.push(add({ [f.name]: f.ty.time ? day + "T10:00" : day }));
           }
       }
       if (k.cur === "@" && recs.length === 0) {
@@ -314,11 +323,11 @@ export function commands(c: C, s: State, sl: Slice, more = 0, tag = ""): Cmd[] {
             vs = isNum(f)
               ? [
                   ...edges(c, s, sl, set, f),
-                  plainValue(f, kind, n, sl.people),
+                  plainValue(f, kind, n, sl.people, s.today),
                   ...(f.d.need ? [] : [null]),
                 ]
               : f.ty.t === "date"
-                ? [TODAY, EDGE]
+                ? [...new Set([s.today, TODAY, EDGE])]
                     .map((d) => ((f.ty as { time: boolean }).time ? d + "T10:00" : d))
                     .concat(f.d.need ? [] : [null as any])
                 : choices(f, true);
@@ -339,7 +348,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0, tag = ""): Cmd[] {
             w = Object.fromEntries(
               asks.map((f) => [
                 f.name,
-                on(f) || r.f[f.name] == null ? plainValue(f, kind, n, sl.people) : r.f[f.name],
+                on(f) || r.f[f.name] == null ? plainValue(f, kind, n, sl.people, s.today) : r.f[f.name],
               ]),
             );
           out.push({ do: "move", id: r.id, by: m, with: w });
