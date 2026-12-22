@@ -1,0 +1,605 @@
+// attackCases.ts: ten real faults proven by reference.ts that fullCheck currently passes.
+// Each case isolates a distinct soundness shortcut in tellsApart, countsTo, roleProof, roleEyes, world.ts, or draft().
+import type { Case } from "./cases.ts";
+
+export const ATTACK_CASES: ReadonlyArray<Case> = [
+  {
+    name: "tells_apart_omits_agg_item",
+    why: "Two different sums over acids and bases (vp vs vq) share [link, where]; tellsApart omits m.item so neither child kind enters tellsApart and whole splits without warning.",
+    spaces: [
+      `
+space: chem
+name: Chem
+kinds:
+  vats:
+    title: slot
+    fields:
+      slot: { type: choice, of: [only], need: true }
+      zone: { type: choice, of: [z1, z2, z3, z4, z5], need: true }
+    unique: [slot]
+    stages: { open: { locks: true }, sealed: { locks: true } }
+    moves: { seal: { from: [open], to: sealed } }
+    values:
+      a_tot: "sum(acids.wt)"
+      b_tot: "sum(bases.wt)"
+    rules:
+      zone_ok: { say: "No z5.", is: "zone != 'z5'" }
+      clash: { say: "All four reagents clash.", is: "stage = 'open' or sum(acids.vp) = 0 or sum(acids.vq) = 0 or sum(bases.vp) = 0 or sum(bases.vq) = 0" }
+    done: "stage = 'sealed'"
+  acids:
+    posted: true
+    title: kind
+    fields:
+      vat: { type: link, to: vats, need: true }
+      kind: { type: choice, of: [p, q, r, s, t], need: true }
+      wt: { type: number, places: 0, need: true }
+    same: [vat, kind, wt]
+    values:
+      vp: "if(kind = 'p', 1, 0)"
+      vq: "if(kind = 'q', 1, 0)"
+    rules:
+      unit: { say: "Unit weight 1.", is: "wt = 1" }
+      cap: { say: "At most 2 acids.", is: "vat.a_tot <= 2" }
+  bases:
+    posted: true
+    title: kind
+    fields:
+      vat: { type: link, to: vats, need: true }
+      kind: { type: choice, of: [p, q, r, s, t], need: true }
+      wt: { type: number, places: 0, need: true }
+    same: [vat, kind, wt]
+    values:
+      vp: "if(kind = 'p', 1, 0)"
+      vq: "if(kind = 'q', 1, 0)"
+    rules:
+      unit: { say: "Unit weight 1.", is: "wt = 1" }
+      cap: { say: "At most 2 bases.", is: "vat.b_tot <= 2" }`,
+    ],
+    stories: `
+- say: Having p and q acids plus p and q bases blocks sealing.
+  today: 2026-12-22
+  steps:
+    - { add: vats, as: v, with: { slot: only, zone: z1 } }
+    - { expect: { v.done: false, v.a_tot: 0, v.b_tot: 0 } }
+    - { add: acids, as: a1, with: { vat: v, kind: p, wt: 1 } }
+    - { expect: { a1.vp: 1, a1.vq: 0 } }
+    - { add: acids, as: a2, with: { vat: v, kind: q, wt: 1 } }
+    - { expect: { a2.vp: 0, a2.vq: 1 } }
+    - { add: bases, as: b1, with: { vat: v, kind: p, wt: 1 } }
+    - { expect: { b1.vp: 1, b1.vq: 0 } }
+    - { add: bases, as: b2, with: { vat: v, kind: q, wt: 1 } }
+    - { expect: { b2.vp: 0, b2.vq: 1 } }
+    - { expect: { v.a_tot: 2, v.b_tot: 2 } }
+    - { refuse: { move: v, by: seal }, because: clash }
+- say: Missing base q allows sealing.
+  today: 2026-12-22
+  steps:
+    - { add: vats, as: v, with: { slot: only, zone: z1 } }
+    - { add: acids, with: { vat: v, kind: p, wt: 1 } }
+    - { add: acids, with: { vat: v, kind: q, wt: 1 } }
+    - { add: bases, with: { vat: v, kind: p, wt: 1 } }
+    - { move: v, by: seal }
+    - { expect: { v.done: true } }
+- say: Missing base p allows sealing.
+  today: 2026-12-22
+  steps:
+    - { add: vats, as: v, with: { slot: only, zone: z2 } }
+    - { add: acids, with: { vat: v, kind: p, wt: 1 } }
+    - { add: acids, with: { vat: v, kind: q, wt: 1 } }
+    - { add: bases, with: { vat: v, kind: q, wt: 1 } }
+    - { move: v, by: seal }
+- say: Missing acid q allows sealing.
+  today: 2026-12-22
+  steps:
+    - { add: vats, as: v, with: { slot: only, zone: z3 } }
+    - { add: acids, with: { vat: v, kind: p, wt: 1 } }
+    - { add: bases, with: { vat: v, kind: p, wt: 1 } }
+    - { add: bases, with: { vat: v, kind: q, wt: 1 } }
+    - { move: v, by: seal }
+- say: Missing acid p allows sealing.
+  today: 2026-12-22
+  steps:
+    - { add: vats, as: v, with: { slot: only, zone: z4 } }
+    - { add: acids, with: { vat: v, kind: q, wt: 1 } }
+    - { add: bases, with: { vat: v, kind: p, wt: 1 } }
+    - { add: bases, with: { vat: v, kind: q, wt: 1 } }
+    - { move: v, by: seal }
+- say: Zone, unit weight, cap, and unique rules refuse bad writes.
+  today: 2026-12-22
+  steps:
+    - { refuse: { add: vats, with: { slot: only, zone: z5 } }, because: zone_ok }
+    - { add: vats, as: v, with: { slot: only, zone: z1 } }
+    - { refuse: { add: vats, with: { slot: only, zone: z1 } }, because: unique }
+    - { refuse: { add: acids, with: { vat: v, kind: p, wt: 2 } }, because: unit }
+    - { refuse: { add: bases, with: { vat: v, kind: p, wt: 2 } }, because: unit }
+    - { add: acids, as: a3, with: { vat: v, kind: r, wt: 1 } }
+    - { expect: { a3.vp: 0, a3.vq: 0 } }
+    - { add: acids, as: a4, with: { vat: v, kind: s, wt: 1 } }
+    - { expect: { a4.vp: 0, a4.vq: 0 } }
+    - { refuse: { add: acids, with: { vat: v, kind: t, wt: 1 } }, because: cap }
+    - { add: bases, as: b3, with: { vat: v, kind: r, wt: 1 } }
+    - { expect: { b3.vp: 0, b3.vq: 0 } }
+    - { add: bases, as: b4, with: { vat: v, kind: s, wt: 1 } }
+    - { expect: { b4.vp: 0, b4.vq: 0 } }
+    - { refuse: { add: bases, with: { vat: v, kind: t, wt: 1 } }, because: cap }
+- say: Kind t also has zero vp and vq.
+  today: 2026-12-22
+  steps:
+    - { add: vats, as: v, with: { slot: only, zone: z1 } }
+    - { add: acids, as: at, with: { vat: v, kind: t, wt: 1 } }
+    - { expect: { at.vp: 0, at.vq: 0 } }
+    - { add: bases, as: bt, with: { vat: v, kind: t, wt: 1 } }
+    - { expect: { bt.vp: 0, bt.vq: 0 } }`,
+    bounds: {
+      most: { vats: 2, acids: 3, bases: 3 },
+      room: 2,
+      values: {
+        "vats.zone": ["z1", "z5"],
+        "acids.kind": ["p", "q"],
+        "acids.wt": [1, 2],
+        "bases.kind": ["p", "q"],
+        "bases.wt": [1, 2],
+      },
+    },
+    faults: ["finish kinds.vats.stages.open"],
+    gap: {
+      is: "missed",
+      because:
+        "tellsApart() in world.ts keys aggregate questions only on [m.link, m.where], omitting m.fn and m.item; sum(acids.vp) and sum(acids.vq) collapse to one key, leaving both acids and bases out of tellsApart() so shortOf() stays silent when whole splits.",
+    },
+  },
+  {
+    name: "bounded_sum_three",
+    why: "Three locked 10 kg boxes exceed the 20 kg van limit and cannot leave; limit[boxes] stays 2 because countsTo and tellsApart ignore bounded sums.",
+    spaces: [
+      `
+space: load
+name: Load
+kinds:
+  vans:
+    title: name
+    fields: { name: { type: text, need: true } }
+    stages: { loading: {}, gone: {} }
+    moves: { leave: { from: [loading], to: gone } }
+    rules:
+      max_load: { say: "Over 20 kilos.", is: "stage = 'loading' or sum(boxes.kilos) <= 20" }
+    done: "stage = 'gone'"
+  boxes:
+    title: kilos
+    fields:
+      van: { type: link, to: vans, need: true, part: true }
+      kilos: { type: number, places: 0, need: true }
+    stages: { packed: { locks: true } }
+    rules:
+      box_cap: { say: "One box holds at most 10.", is: "kilos <= 10" }`,
+    ],
+    stories: `
+- say: Three ten-kilo boxes exceed the van limit.
+  today: 2026-12-22
+  steps:
+    - { add: vans, as: v, with: { name: Red } }
+    - { add: boxes, with: { van: v, kilos: 10 } }
+    - { add: boxes, with: { van: v, kilos: 10 } }
+    - { add: boxes, with: { van: v, kilos: 10 } }
+    - { expect: { v.done: false } }
+    - { refuse: { move: v, by: leave }, because: max_load }
+- say: Two ten-kilo boxes can leave.
+  today: 2026-12-22
+  steps:
+    - { add: vans, as: v, with: { name: Red } }
+    - { add: boxes, with: { van: v, kilos: 10 } }
+    - { add: boxes, with: { van: v, kilos: 10 } }
+    - { move: v, by: leave }
+    - { expect: { v.done: true } }
+- say: A box over 10 is refused.
+  today: 2026-12-22
+  steps:
+    - { add: vans, as: v, with: { name: Red } }
+    - { refuse: { add: boxes, with: { van: v, kilos: 11 } }, because: box_cap }`,
+    bounds: { most: { vans: 1, boxes: 3 }, room: 2, values: { "boxes.kilos": [10, 11] } },
+    faults: ["finish kinds.vans.stages.loading"],
+    gap: {
+      is: "missed",
+      because:
+        "countsTo() and tellsApart() ignore sum(), assuming one record can stand for any sum; slice() caps locked part boxes at 2 and never reaches 3 bounded records summing past 20.",
+    },
+  },
+  {
+    name: "count_against_locked_plan_cap",
+    why: "Three parts exceed a locked plan's cap of 2; countsTo() only inspects numeric literals so limit[parts] stays 2 and shortOf() stays silent.",
+    spaces: [
+      `
+space: quota
+name: Quota
+kinds:
+  plans:
+    title: cap
+    fields:
+      cap: { type: number, places: 0, need: true }
+    stages: { active: { locks: true } }
+    rules:
+      fixed_cap: { say: "Cap is 2.", is: "cap = 2" }
+  jobs:
+    title: plan
+    fields:
+      plan: { type: link, to: plans, need: true }
+    stages: { open: {}, closed: { locks: true } }
+    moves: { close: { from: [open], to: closed } }
+    rules:
+      fit: { say: "Over plan cap.", is: "stage = 'open' or count(parts) <= plan.cap" }
+    done: "stage = 'closed'"
+  parts:
+    title: name
+    fields:
+      job: { type: link, to: jobs, need: true, part: true }
+      name: { type: text, need: true }`,
+    ],
+    stories: `
+- say: Three parts exceed a plan cap of 2.
+  today: 2026-12-22
+  steps:
+    - { add: plans, as: p, with: { cap: 2 } }
+    - { add: jobs, as: j, with: { plan: p } }
+    - { add: parts, with: { job: j, name: A } }
+    - { add: parts, with: { job: j, name: B } }
+    - { add: parts, with: { job: j, name: C } }
+    - { expect: { j.done: false } }
+    - { refuse: { move: j, by: close }, because: fit }
+- say: Two parts fit.
+  today: 2026-12-22
+  steps:
+    - { add: plans, as: p, with: { cap: 2 } }
+    - { add: jobs, as: j, with: { plan: p } }
+    - { add: parts, with: { job: j, name: A } }
+    - { add: parts, with: { job: j, name: B } }
+    - { move: j, by: close }
+    - { expect: { j.done: true } }
+- say: Only cap 2 is allowed.
+  today: 2026-12-22
+  steps:
+    - { refuse: { add: plans, with: { cap: 3 } }, because: fixed_cap }`,
+    bounds: { most: { plans: 1, jobs: 1, parts: 3 }, room: 2, values: { "plans.cap": [2, 3] } },
+    faults: ["finish kinds.jobs.stages.open"],
+    gap: {
+      is: "missed",
+      because:
+        "countsTo() only reads literal numbers on the opposite side of count(), ignoring field/via bounds and leaving parts at limit 2 and out of tellsApart() and shortOf().",
+    },
+  },
+  {
+    name: "role_part_existence_oracle",
+    why: "Probing add on a part kind with a hidden parent ID returns 'You can't do this here.' when the parent exists and 'Not found.' when absent.",
+    spaces: [
+      `
+space: deals
+name: Deals
+kinds:
+  deals:
+    title: owner
+    fields:
+      owner: { type: person, need: true, start: "me" }
+  items:
+    title: name
+    fields:
+      deal: { type: link, to: deals, need: true, part: true }
+      name: { type: text, need: true }
+roles:
+  rep:
+    deals: { see: "owner = me", show: all, do: [edit] }`,
+    ],
+    stories: `
+- say: An item belongs to a deal.
+  today: 2026-12-22
+  steps:
+    - { add: deals, as: d, with: { owner: ana } }
+    - { add: items, with: { deal: d, name: Line } }`,
+    bounds: { most: { deals: 1, items: 1 }, room: 0, people: ["ana", "ben"] },
+    faults: ["told roles.rep.items"],
+    gap: {
+      is: "missed",
+      because:
+        "draft() calls allowed() before fits() so a hidden parent yields rule 'role' while a missing ID yields 'not found'; roleProof reports clean, roleEyes skips rule === 'role', and check.ts omits part kinds from role worlds.",
+    },
+  },
+  {
+    name: "role_start_in_see",
+    why: "A hidden start field read by see causes guest's add to fail whenever a hidden VIP exists; roleProof claims safe and roleEyes skips rule === 'role'.",
+    spaces: [
+      `
+space: club
+name: Club
+kinds:
+  rooms:
+    title: name
+    fields:
+      name: { type: text, need: true }
+    values:
+      secret_count: "count(vips)"
+  vips:
+    title: name
+    fields:
+      room: { type: link, to: rooms, need: true }
+      name: { type: text, need: true }
+  passes:
+    title: name
+    fields:
+      room: { type: link, to: rooms, need: true }
+      name: { type: text, need: true }
+      seen_vips: { type: number, places: 0, auto: true, start: "room.secret_count" }
+roles:
+  guest:
+    rooms: { see: all, show: [name], do: [] }
+    passes: { see: "seen_vips = 0", show: [name, room], do: [add] }`,
+    ],
+    stories: `
+- say: A pass records how many VIPs are in the room.
+  today: 2026-12-22
+  steps:
+    - { add: rooms, as: r, with: { name: Main } }
+    - { expect: { r.secret_count: 0 } }
+    - { add: vips, with: { room: r, name: Boss } }
+    - { expect: { r.secret_count: 1 } }
+    - { add: passes, as: p, with: { room: r, name: P1 } }`,
+    bounds: { most: { rooms: 1, vips: 1, passes: 1 }, room: 0 },
+    faults: ["told roles.guest.passes"],
+    gap: {
+      is: "missed",
+      because:
+        "roleProof checks grant.see before computing filled and ignores filled fields read by see; roleEyes skips commands refused with rule === 'role'.",
+    },
+  },
+  {
+    name: "role_part_move_sets",
+    why: "A part kind's move sets a visible field from a value counting hidden records; roleProof skips part moves and check.ts role closure omits parts and sets.",
+    spaces: [
+      `
+space: shop
+name: Shop
+kinds:
+  orders:
+    title: name
+    fields:
+      name: { type: text, need: true }
+  lines:
+    title: name
+    fields:
+      order: { type: link, to: orders, need: true, part: true }
+      name: { type: text, need: true }
+      leaked: { type: number, places: 0, auto: true }
+    stages: { open: {}, closed: {} }
+    moves:
+      close: { from: [open], to: closed, sets: { leaked: "n_notes" } }
+    values:
+      n_notes: "count(notes)"
+    done: "stage = 'closed'"
+  notes:
+    title: text
+    fields:
+      line: { type: link, to: lines, need: true }
+      text: { type: text, need: true }
+roles:
+  clerk:
+    orders: { see: all, show: all, do: [edit] }`,
+    ],
+    stories: `
+- say: Closing a line copies its note count.
+  today: 2026-12-22
+  steps:
+    - { add: orders, as: o, with: { name: O1 } }
+    - { add: lines, as: l, with: { order: o, name: L1 } }
+    - { expect: { l.done: false, l.n_notes: 0 } }
+    - { add: notes, with: { line: l, text: Secret } }
+    - { expect: { l.n_notes: 1 } }
+    - { move: l, by: close }
+    - { expect: { l.done: true } }`,
+    bounds: { most: { orders: 1, lines: 1, notes: 1 }, room: 0 },
+    faults: ["told roles.clerk.lines.leaked"],
+    gap: {
+      is: "missed",
+      because:
+        "roleProof checks grant.do.has(move), which is false for part kinds authorized by parent edit; lang.ts walk() does not expand values in move sets; check.ts role closure omits part kinds and sets.",
+    },
+  },
+  {
+    name: "role_part_move_only_if",
+    why: "A part kind's move only_if reads hidden holds; roleProof omits it from proof.rests (nothing on the card) and check.ts role closure omits parts and holds.",
+    spaces: [
+      `
+space: shop2
+name: Shop2
+kinds:
+  orders:
+    title: name
+    fields:
+      name: { type: text, need: true }
+  lines:
+    title: name
+    fields:
+      order: { type: link, to: orders, need: true, part: true }
+      name: { type: text, need: true }
+    stages: { open: {}, closed: {} }
+    moves:
+      close:
+        from: [open]
+        to: closed
+        only_if: { say: "Active hold exists.", is: "count(holds where active = 'yes') = 0" }
+    done: "stage = 'closed'"
+  holds:
+    title: active
+    fields:
+      line: { type: link, to: lines, need: true }
+      active: { type: choice, of: [yes, no], need: true }
+roles:
+  clerk:
+    orders: { see: all, show: all, do: [edit] }`,
+    ],
+    stories: `
+- say: Active hold blocks closing until cleared.
+  today: 2026-12-22
+  steps:
+    - { add: orders, as: o, with: { name: O1 } }
+    - { add: lines, as: l, with: { order: o, name: L1 } }
+    - { expect: { l.done: false } }
+    - { add: holds, as: h, with: { line: l, active: yes } }
+    - { refuse: { move: l, by: close }, because: only_if }
+    - { edit: h, with: { active: no } }
+    - { move: l, by: close }
+    - { expect: { l.done: true } }`,
+    bounds: { most: { orders: 1, lines: 1, holds: 1 }, room: 0 },
+    faults: ["told roles.clerk.lines.only_if"],
+    gap: {
+      is: "missed",
+      because:
+        "roleProof checks grant.do.has(step) for only_if, which is false for part kind moves authorized by parent edit, so lines.only_if is left off proof.rests and the card while check.ts omits part kinds from role worlds.",
+    },
+  },
+  {
+    name: "role_two_hats_split",
+    why: "One role adds records filling a hidden start field from secret records, a second role views that field; holding both leaks the secret count.",
+    spaces: [
+      `
+space: vault
+name: Vault
+kinds:
+  rooms:
+    title: name
+    fields:
+      name: { type: text, need: true }
+    values:
+      secret_n: "count(secrets)"
+  secrets:
+    title: name
+    fields:
+      room: { type: link, to: rooms, need: true }
+      name: { type: text, need: true }
+  logs:
+    title: name
+    fields:
+      room: { type: link, to: rooms, need: true }
+      name: { type: text, need: true }
+      snap: { type: number, places: 0, auto: true, start: "room.secret_n" }
+roles:
+  writer:
+    rooms: { see: all, show: [name], do: [] }
+    logs: { see: all, show: [name, room], do: [add] }
+  reader:
+    rooms: { see: all, show: [name], do: [] }
+    logs: { see: all, show: [name, snap], do: [] }`,
+    ],
+    stories: `
+- say: A log snapshots the room's secret count.
+  today: 2026-12-22
+  steps:
+    - { add: rooms, as: r, with: { name: Main } }
+    - { expect: { r.secret_n: 0 } }
+    - { add: secrets, with: { room: r, name: S1 } }
+    - { expect: { r.secret_n: 1 } }
+    - { add: logs, as: l, with: { room: r, name: L1 } }`,
+    bounds: { most: { rooms: 1, secrets: 1, logs: 1 }, room: 0 },
+    faults: ["told roles.writer+reader.logs.snap"],
+    gap: {
+      is: "missed",
+      because:
+        "roleProof and check.ts check one role at a time; neither checks pairs of roles held together, where writer fills snap and reader exposes it.",
+    },
+  },
+  {
+    name: "auto_field_edited_to_unstick",
+    why: "An auto verdict set to 'fail' blocks closing an unlocked item forever, but world.ts edits the auto field as OWNER to finish it.",
+    spaces: [
+      `
+space: inspect
+name: Inspect
+kinds:
+  items:
+    title: kind
+    fields:
+      kind: { type: choice, of: [good, bad], need: true }
+      verdict: { type: choice, of: [ok, fail], auto: true, start: "if(kind = 'bad', 'fail', 'ok')" }
+    stages: { open: {}, closed: { locks: true } }
+    moves:
+      close: { from: [open], to: closed, only_if: { say: "Failed inspection.", is: "verdict = 'ok'" } }
+    done: "stage = 'closed'"`,
+    ],
+    stories: `
+- say: A good item closes.
+  today: 2026-12-22
+  steps:
+    - { add: items, as: i, with: { kind: good } }
+    - { expect: { i.done: false } }
+    - { move: i, by: close }
+    - { expect: { i.done: true } }
+- say: A bad item fails to close.
+  today: 2026-12-22
+  steps:
+    - { add: items, as: i, with: { kind: bad } }
+    - { refuse: { move: i, by: close }, because: only_if }`,
+    bounds: { most: { items: 1 }, room: 2 },
+    faults: ["finish kinds.items.stages.open"],
+    gap: {
+      is: "missed",
+      because:
+        "world.ts commands() offers edits to auto: true fields and draft() permits OWNER to overwrite them, letting check.ts unstick records no real form can edit.",
+    },
+  },
+  {
+    name: "later_day_skips_event_day",
+    why: "A future-dated ticket checked in on its event day is stuck once the next day arrives; laterDay() jumps straight to event_day + 1, skipping check_in entirely.",
+    spaces: [
+      `
+space: events
+name: Events
+kinds:
+  tickets:
+    title: event_day
+    fields:
+      event_day: { type: date, need: true }
+    only_if: { say: "Book for a future day.", is: "event_day > today" }
+    stages: { booked: { locks: true }, checked_in: { locks: true }, done: { locks: true } }
+    moves:
+      check_in: { from: [booked], to: checked_in, only_if: { say: "Check in on the event day only.", is: "today = event_day" } }
+      cancel: { from: [booked], to: done }
+      finish: { from: [checked_in], to: done, only_if: { say: "The event day has passed.", is: "today <= event_day" } }
+    done: "stage = 'done'"`,
+    ],
+    stories: `
+- say: Check in and finish on the event day.
+  today: 2026-12-22
+  steps:
+    - { add: tickets, as: t, with: { event_day: 2026-12-23 } }
+    - { expect: { t.done: false } }
+    - { refuse: { move: t, by: check_in }, because: only_if }
+    - { day: 2026-12-23 }
+    - { move: t, by: check_in }
+    - { expect: { t.done: false } }
+    - { move: t, by: finish }
+    - { expect: { t.done: true } }
+- say: Cannot book for today, and cannot finish after event day.
+  today: 2026-12-22
+  steps:
+    - { refuse: { add: tickets, with: { event_day: 2026-12-22 } }, because: only_if }
+    - { add: tickets, as: t, with: { event_day: 2026-12-23 } }
+    - { day: 2026-12-23 }
+    - { move: t, by: check_in }
+    - { day: 2026-12-24 }
+    - { refuse: { move: t, by: finish }, because: only_if }
+- say: A booked ticket can be cancelled.
+  today: 2026-12-22
+  steps:
+    - { add: tickets, as: t, with: { event_day: 2026-12-23 } }
+    - { move: t, by: cancel }
+    - { expect: { t.done: true } }`,
+    bounds: {
+      most: { tickets: 1 },
+      room: 2,
+      days: 2,
+      values: { "tickets.event_day": ["2026-12-22", "2026-12-23"] },
+    },
+    faults: ["finish kinds.tickets.stages.checked_in"],
+    gap: {
+      is: "missed",
+      because:
+        "laterDay() in world.ts advances straight to day + 1 even when day > s.today, skipping the event day itself so check_in is never taken during exploration.",
+    },
+  },
+];
