@@ -201,15 +201,16 @@ describe("a correct Space", () => {
     expect(report).toMatchObject({ result: "passed", problems: [] });
   });
 
-  it("draws every page the examples lead to, also where a formula answers with no words", () => {
+  it("draws every page the examples lead to, also with a link to any record or a formula with no words", () => {
     const body = `space: kit
 name: Kit
 kinds:
   things:
     title: name
-    fields: { name: { type: text, need: true }, n: { type: number, places: 0 } }
+    fields: { name: { type: text, need: true }, n: { type: number, places: 0 }, about: { type: link, to: any record } }
     values: { state: "if(n > 5, 'much', '')" }
 roles: { hand: { things: { see: all, show: all, do: [add] } } }
+screens: { home: { do: { buttons: [add things] } } }
 examples:
   - say: One thing.
     today: 2026-12-22
