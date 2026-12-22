@@ -806,7 +806,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
       ? one.originKey.slice(FROM_RECEIPT.length).split(":")[0]!
       : undefined;
     const advance = receipt === undefined ? undefined : advanceOf.get(receipt);
-    const how = one.withheld === 1 ? "tax withheld" : advance ? "from advance" : "cash";
+    const how = one.withheld === 1 ? "tax withheld" : advance ? "from advance" : "money received";
     const foreign = one.receivedCurrency !== null && one.receivedCurrency !== home;
     if (foreign)
       leave(
@@ -815,7 +815,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
         row.key,
       );
     const arrived =
-      how !== "cash"
+      how !== "money received"
         ? null
         : one.currency === home
           ? one.minor

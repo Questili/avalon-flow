@@ -338,8 +338,11 @@ examples:
       - { add: tasks, as: a, with: { what: Pay review, private: "yes" } }
       - { add: tasks, as: b, with: { what: Hold the price, type: promise, deal: dark } }
       - { add: tasks, as: c, with: { what: Book a room, deal: dark } }
+      - { add: tasks, as: c2, with: { what: Fix the demo, type: issue, deal: dark } }
+      - { add: tasks, as: c3, with: { what: Meet them, type: meeting, deal: dark } }
       - { add: tasks, as: d, with: { what: Send samples, type: promise, deal: plain } }
       - { add: tasks, as: e, with: { what: Call them, type: promise } }
+      - { expect: { c2.hidden: "no", c3.hidden: "no" } }
       - {
           expect:
             { a.hidden: "yes", b.hidden: "yes", c.hidden: "no", d.hidden: "no", e.hidden: "no" },

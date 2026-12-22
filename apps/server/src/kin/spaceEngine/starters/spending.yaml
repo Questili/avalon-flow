@@ -316,17 +316,17 @@ screens:
       {
         record:
           [
+            status,
+            to_pay,
+            owed_back,
+            due,
+            amount,
+            tax,
             vendor,
             supplier,
             project,
             category,
-            status,
             bought,
-            due,
-            amount,
-            tax,
-            to_pay,
-            owed_back,
             paid_with,
             funded_by,
             payback,
@@ -514,6 +514,22 @@ examples:
             },
           because: pay_fits,
         }
+      - {
+          refuse:
+            {
+              add: money_out,
+              with: { expense: paper, how: company paid, amount: -100, paid_on: 2026-12-22 },
+            },
+          because: pay_fits,
+        }
+      - {
+          refuse:
+            {
+              add: money_out,
+              with: { expense: laptop, how: paid back, amount: 1000, paid_on: 2026-12-22 },
+            },
+          because: right_way,
+        }
       - { refuse: { move: laptop, by: void }, because: void_keeps_cash }
       - { reverse: p }
       - { move: laptop, by: void }
@@ -564,6 +580,14 @@ examples:
             {
               add: money_out,
               with: { expense: seat, how: company paid, amount: -900.01, paid_on: 2026-12-14 },
+            },
+          because: pay_fits,
+        }
+      - {
+          refuse:
+            {
+              add: money_out,
+              with: { expense: seat, how: company paid, amount: 100, paid_on: 2026-12-14 },
             },
           because: pay_fits,
         }

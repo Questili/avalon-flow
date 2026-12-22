@@ -735,7 +735,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
             kind: "payments",
             with: {
               invoice: invId,
-              how: "cash",
+              how: "money received",
               amount: { minor: 50_000, currency: "INR" },
               paid_on: "2026-12-22",
             },
@@ -869,7 +869,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
             kind: "payments",
             with: {
               invoice,
-              how: "cash",
+              how: "money received",
               amount: { minor: 50_000, currency: "INR" },
               paid_on: "2026-12-22",
             },

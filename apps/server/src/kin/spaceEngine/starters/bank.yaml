@@ -256,6 +256,14 @@ examples:
           refuse:
             {
               add: bank_lines,
+              with: { statement: dec, day: 2026-11-30, what: EARLY, direction: out, amount: 1 },
+            },
+          because: in_period,
+        }
+      - {
+          refuse:
+            {
+              add: bank_lines,
               with: { statement: dec, day: 2026-12-17, what: NOTHING, direction: out, amount: 0 },
             },
           because: more_than_nothing,
@@ -418,7 +426,14 @@ examples:
       - {
           add: payments,
           as: paid,
-          with: { invoice: packs, how: cash, amount: 40000, arrived: 40000, paid_on: 2026-12-08 },
+          with:
+            {
+              invoice: packs,
+              how: money received,
+              amount: 40000,
+              arrived: 40000,
+              paid_on: 2026-12-08,
+            },
         }
       - { add: expenses, as: rent, with: { what: Studio rent, amount: 25000, bought: 2026-12-05 } }
       - {

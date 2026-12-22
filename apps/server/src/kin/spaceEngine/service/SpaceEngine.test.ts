@@ -308,7 +308,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
             do: "add",
             kind: "payments",
             as: "payment",
-            with: { invoice, how: "cash", amount: amount(currency), paid_on: TODAY },
+            with: { invoice, how: "money received", amount: amount(currency), paid_on: TODAY },
           },
         ]);
       assert.include(yield* pay("INR"), {

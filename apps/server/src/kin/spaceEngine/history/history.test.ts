@@ -313,7 +313,7 @@ describe("SpaceHistory", () => {
             as: "pay",
             with: {
               invoice: inv,
-              how: "cash",
+              how: "money received",
               amount: { minor: 50_000, currency: "INR" },
               paid_on: TODAY,
             },

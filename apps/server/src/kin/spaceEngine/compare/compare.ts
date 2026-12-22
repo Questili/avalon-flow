@@ -681,8 +681,8 @@ const engineFor = (
             owed: cash("owed"),
             overdue: status === "overdue" ? "yes" : "no",
             due: owing ? value("due_on") : null,
-            received: cash("cash", "from_advance"),
-            withheld: cash("withheld"),
+            received: cash("received", "from_advance"),
+            withheld: cash("tax_withheld"),
             ...link("client"),
             ...link("project"),
           };

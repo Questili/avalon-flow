@@ -296,6 +296,9 @@ examples:
       - { add: contacts, as: ana, with: { name: Ana, client: orbit, billing: "yes" } }
       - { add: contacts, as: ben, with: { name: Ben, client: orbit, billing: "yes" } }
       - { expect: { ana.billing: "no", ben.billing: "yes" } }
+      - { move: ben, by: leave }
+      - { add: contacts, as: cyrus, with: { name: Cyrus, client: orbit, billing: "yes" } }
+      - { expect: { ben.billing: "yes", cyrus.billing: "yes" } }
       - {
           refuse: { add: touches, with: { client: orbit, how: call, at: "2026-12-23T10:00" } },
           because: not_ahead,
@@ -366,6 +369,9 @@ examples:
       - { expect: { lumen.my_client: "yes", lumen.open_deals: 2 } }
       - { move: d, by: win, with: { closed_on: 2026-12-22 } }
       - { expect: { lumen.my_client: "no", lumen.open_deals: 1 } }
+      - { add: deals, as: lost, with: { name: Signs, client: lumen } }
+      - { move: lost, by: lose, with: { closed_on: 2026-12-22, lost_reason: Too dear } }
+      - { expect: { lumen.my_client: "no", lumen.open_deals: 1 } }
   - say: You last spoke to Orbit 14 days ago, so it has gone quiet and its project is at risk. A client you check on monthly, one you spoke to 13 days ago, a prospect and one you never called haven't.
     today: 2026-12-22
     me: rhea
@@ -432,6 +438,7 @@ examples:
               fresh.gone_cold: "no",
               gone.gone_cold: "no",
               vend.gone_cold: "no",
+              vend.gone_quiet: "no",
               active.gone_cold: "no",
             },
         }
@@ -455,16 +462,19 @@ examples:
           because: not_ahead,
         }
       - { add: touches, with: { client: orbit, how: call, at: "2026-12-22T09:31" } }
-  - say: You still owe Orbit a draft and its website is still open. It can't be closed until both are finished.
+  - say: Orbit owes you its logo, you owe it a draft, and its website is still open. It can't be closed until all three are finished.
     today: 2026-12-22
     me: rhea
     steps:
       - { add: clients, as: orbit, with: { name: Orbit Dental } }
-      - { add: tasks, as: draft, with: { what: Send the draft, client: orbit } }
+      - { add: tasks, as: logo, with: { what: Send us the logo, side: theirs, client: orbit } }
       - { add: projects, as: site, with: { name: Website, client: orbit } }
+      - { refuse: { move: orbit, by: close }, because: nothing_open }
+      - { add: tasks, as: draft, with: { what: Send the draft, client: orbit } }
+      - { move: site, by: finish }
       - { refuse: { move: orbit, by: close }, because: nothing_open }
       - { move: draft, by: finish }
       - { refuse: { move: orbit, by: close }, because: nothing_open }
-      - { move: site, by: finish }
+      - { move: logo, by: finish }
       - { move: orbit, by: close }
       - { expect: { orbit.done: true } }
