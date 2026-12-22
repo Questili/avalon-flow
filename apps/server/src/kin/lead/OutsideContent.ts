@@ -1,7 +1,7 @@
 import { KEY_MESSAGE_SOURCE_PREFIX, typedBy, typedSql } from "../chat/keySent.ts";
 import { capText } from "../text.ts";
 import { isPdf, mimeOf } from "../files/declaredType.ts";
-import type { KinAgentId, KinAttachment, KinOrgId } from "@t3tools/contracts";
+import type { KinAgentId, KinAttachment, KinChatId, KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -163,7 +163,7 @@ export const setUpHere = Effect.fn("KinOutsideContent.setUpHere")(function* (
 // Reminders, starts, asks and chases in this turn's own chat carry the read into their wake
 // (`snapshotSource` -> `inheritOutside`). Naming someone else in `ask` would reach another chat.
 // A chase pings whoever set it there, as a notice (`KinPings`), not a wake: its title masked
-// (`chaseTitle`), and a turn reading it or its escalation marked (`markNoticesRead`).
+// (`chaseTitle`), and a turn reading it or its escalation marked (`chatMessagesShown`).
 const defersHere: Condition = (_turn, args) => Effect.succeed(field(args, "ask") === undefined);
 
 export const OUTSIDE_TOOLS = {
@@ -995,7 +995,7 @@ export const chaseTitle = Effect.fn("KinOutsideContent.chaseTitle")(function* (
 
 const noticeKey = (messageId: string) => `notice-outside:${messageId}`;
 
-/** Keeps on a notice Kin posts the stamps of the items it quotes (`markNoticesRead`). */
+/** Keeps on a notice Kin posts the stamps of the items it quotes (`chatMessagesShown`). */
 export const stampNotice = Effect.fn("KinOutsideContent.stampNotice")(function* (
   orgId: KinOrgId,
   messageId: string,
@@ -1010,28 +1010,17 @@ export const stampNotice = Effect.fn("KinOutsideContent.stampNotice")(function* 
     ON CONFLICT (org_id, event_id) DO UPDATE SET outside_from = excluded.outside_from`;
 });
 
-/** A turn that reads a notice quoting an item made after an outside read is marked by it. */
-export const markNoticesRead = Effect.fn("KinOutsideContent.markNoticesRead")(function* (
-  turn: Pick<Turn, "orgId" | "wakeupId">,
-  messageIds: ReadonlyArray<string>,
-) {
-  if (messageIds.length === 0) return;
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ source: string }>`SELECT outside_from AS source FROM kin_event_outside
-    WHERE org_id = ${turn.orgId} AND event_id IN ${sql.in(messageIds.map(noticeKey))}
-    ORDER BY event_id`;
-  for (const row of rows) yield* markOutside(turn, row.source, undefined, "wakeup");
-});
-
 /**
- * Marks the turn for chat messages it is shown out of their chats (`kin_chat_search`): one a turn
+ * Marks the turn for chat messages a tool shows it (`kin_chat_search`, `kin_chat_read`): one a turn
  * wrote after an outside read, a coding agent's key message, a notice, or a pasted mail or chat.
  * Each such message's label by id, as `docs_search` and `memory_search` give theirs.
  */
 export const chatMessagesShown = Effect.fn("KinOutsideContent.chatMessagesShown")(function* (
   turn: Pick<Turn, "orgId" | "wakeupId">,
   messageIds: ReadonlyArray<string>,
-  reader: string,
+  reader?: string,
+  /** The agent's own posts here don't mark: this chat's carried session holds them unmarked too. */
+  own?: { readonly agentId: KinAgentId; readonly chatId: KinChatId },
 ) {
   const labels = new Map<string, string>();
   if (messageIds.length === 0) return labels;
@@ -1043,35 +1032,39 @@ export const chatMessagesShown = Effect.fn("KinOutsideContent.chatMessagesShown"
     key: string | null;
     notice: string | null;
   }>`SELECT m.message_id AS "messageId", m.body,
+      ${
+        own === undefined
+          ? sql``
+          : sql`CASE WHEN m.chat_id = ${own.chatId} AND m.author_agent_id = ${own.agentId}
+        THEN NULL ELSE`
+      }
       (SELECT r.source FROM kin_wakeup_outside_reads r
-        WHERE r.org_id = m.org_id AND r.wakeup_id = m.posting_wakeup_id) AS posted,
+        WHERE r.org_id = m.org_id AND r.wakeup_id = m.posting_wakeup_id)
+      ${own === undefined ? sql`` : sql`END`} AS posted,
       (SELECT o.outside_from FROM kin_event_outside o WHERE o.org_id = m.org_id
         AND o.event_id = ${KEY_MESSAGE_SOURCE_PREFIX} || m.message_id AND o.outside_from <> '') AS "key",
       (SELECT o.outside_from FROM kin_event_outside o WHERE o.org_id = m.org_id
         AND o.event_id = ${noticeKey("")} || m.message_id) AS notice
     FROM kin_messages m WHERE m.org_id = ${turn.orgId} AND m.message_id IN ${sql.in(messageIds)}`;
+  const keyed = new Set<string>();
+  const marks = new Set<string>();
   for (const row of rows) {
-    const stamps: Array<string> = [];
-    if (row.key !== null) {
-      yield* codingAgentTextShown(turn, row.key);
-      stamps.push(row.key);
-    }
-    for (const stamp of [row.posted, row.notice]) {
-      if (stamp === null) continue;
-      yield* markOutside(turn, stamp, undefined, "wakeup");
-      stamps.push(stamp);
-    }
-    const stamp = pastedPart(row.body.split(/\r?\n/))?.stamp;
-    if (stamp !== undefined) {
-      yield* markOutside(turn, stamp, undefined, "wakeup");
-      stamps.push(stamp);
-    }
+    if (row.key !== null) keyed.add(row.key);
+    const others = [
+      row.posted,
+      row.notice,
+      pastedPart(row.body.split(/\r?\n/))?.stamp ?? null,
+    ].filter((stamp) => stamp !== null);
+    for (const stamp of others) marks.add(stamp);
+    const stamps = row.key === null ? others : [row.key, ...others];
     if (stamps.length > 0)
       labels.set(
         row.messageId,
         joinRenderedSources(stamps.map((stamp) => renderSource(stamp, false, reader))),
       );
   }
+  for (const stamp of keyed) yield* codingAgentTextShown(turn, stamp);
+  for (const stamp of marks) yield* markOutside(turn, stamp, undefined, "wakeup");
   return labels;
 });
 
