@@ -1,0 +1,129 @@
+import type { KinEngineCard } from "@t3tools/contracts";
+import { msg, type M } from "gt-i18n";
+
+import { formatConjunctionList } from "../../listFormat.ts";
+
+type Card = Pick<KinEngineCard, "space" | "name" | "paused" | "inside">;
+
+/** One row, tab or button in an app's navigation: a Space by itself, or one with the parts it holds. */
+export interface KinSpacePlace<C extends Card = KinEngineCard> {
+  /** The holder's id, even for someone who can open only a part of it. */
+  readonly space: string;
+  readonly name: string;
+  /** Nothing in it can change: every Space here is paused. */
+  readonly paused: boolean;
+  /** What this person can open here, in order: the holder first when it is one of them. */
+  readonly spaces: ReadonlyArray<C>;
+  /** The Space it opens on. */
+  readonly opens: string;
+}
+
+/** The Spaces a person may open, as the places they are found in. Cards keep the host's order. */
+export function kinSpacePlaces<C extends Card>(
+  cards: ReadonlyArray<C>,
+): ReadonlyArray<KinSpacePlace<C>> {
+  const places = new Map<string, { readonly name: string; readonly spaces: C[] }>();
+  for (const card of cards) {
+    const { space, name } = card.inside ?? card;
+    const place = places.get(space);
+    if (place === undefined) places.set(space, { name, spaces: [card] });
+    else place.spaces.push(card);
+  }
+  return [...places].map(([space, { name, spaces }]) => ({
+    space,
+    name,
+    paused: spaces.every((card) => card.paused),
+    spaces,
+    opens: spaces[0]!.space,
+  }));
+}
+
+/** The place a Space is in, by its own id or the holder's. */
+export const kinPlaceOf = <C extends Card>(
+  places: ReadonlyArray<KinSpacePlace<C>>,
+  space: string,
+): KinSpacePlace<C> | undefined =>
+  places.find((place) => place.space === space || place.spaces.some((one) => one.space === space));
+
+/** What waits on this person anywhere in the place. */
+export const kinPlaceCount = (
+  place: Pick<KinSpacePlace<Card>, "spaces">,
+  counts: Readonly<Record<string, number>>,
+) => place.spaces.reduce((sum, card) => sum + (counts[card.space] ?? 0), 0);
+
+export interface KinPlaceTab {
+  readonly id: string;
+  readonly space: string;
+  /** Absent for the Space's first page. */
+  readonly screen?: string;
+  /** Null for a holder's own first page: the app calls it Overview. */
+  readonly label: string | null;
+  readonly current: boolean;
+  readonly count: number;
+}
+
+/**
+ * The tabs over a page: a holder's own pages, then its parts, one each. A Space by itself has its
+ * own pages, and none when there is only one.
+ */
+export function kinPlaceTabs(
+  place: KinSpacePlace,
+  at: { readonly space: string; readonly screen?: string | undefined },
+  counts: Readonly<Record<string, number>> = {},
+): ReadonlyArray<KinPlaceTab> {
+  const held = place.spaces.some((card) => card.inside !== undefined);
+  const tabs = place.spaces.flatMap((card): ReadonlyArray<KinPlaceTab> => {
+    const count = counts[card.space] ?? 0;
+    if (card.inside !== undefined)
+      return [
+        {
+          id: card.space,
+          space: card.space,
+          label: card.name,
+          current: card.space === at.space,
+          count,
+        },
+      ];
+    const [first] = card.screens;
+    return card.screens.map(({ id, label }) => ({
+      id: `${card.space}.${id}`,
+      space: card.space,
+      ...(id === first?.id ? {} : { screen: id }),
+      label:
+        held && id === first?.id && label === card.name && card.kinds.length === 0 ? null : label,
+      current: card.space === at.space && id === (at.screen ?? first?.id),
+      count: id === first?.id ? count : 0,
+    }));
+  });
+  return held || tabs.length > 1 ? tabs : [];
+}
+
+/** Whether a Space can go inside another, and which: one level only, and never into a paused one. */
+export function kinPlacesFor(
+  places: ReadonlyArray<KinSpacePlace>,
+  space: string,
+): ReadonlyArray<{ readonly space: string; readonly name: string }> {
+  const from = kinPlaceOf(places, space);
+  const holds = from?.space === space && from.spaces.length > 1;
+  if (from === undefined || holds) return [];
+  return places.flatMap((place) =>
+    place === from || place.spaces[0]?.space !== place.space || place.spaces[0].paused
+      ? []
+      : [{ space: place.space, name: place.name }],
+  );
+}
+
+/** What happens to the Spaces it keeps when a holder is paused or put away. Null when it keeps none. */
+export function kinPartsStay(
+  cards: ReadonlyArray<KinEngineCard>,
+  space: string,
+  locale: string,
+  m: M,
+): string | null {
+  const parts = cards.flatMap((card) => (card.inside?.space === space ? [card.name] : []));
+  if (parts.length === 0) return null;
+  const names = formatConjunctionList(parts, locale, m);
+  return parts.length === 1
+    ? m(msg`${{ names }} stays on and gets a row of its own.`)
+    : m(msg`${{ names }} stay on and get rows of their own.`);
+}

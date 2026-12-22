@@ -1,3 +1,4 @@
+import { kinSpacePlaces } from "@t3tools/client-runtime/kin/engine/places";
 import { useAtomValue } from "@effect/atom-react";
 import { kinChatListRows } from "@t3tools/client-runtime/kin/kinChatListRows";
 import {
@@ -64,7 +65,7 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
 
   const mod = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl+";
   const hasFiles = destinations.includes("files");
-  const ordered = orderEngineSpaces(engine.spaces, navPrefs.prefs);
+  const ordered = orderEngineSpaces(kinSpacePlaces(engine.spaces), navPrefs.prefs);
 
   const row = (
     value: string,
@@ -158,12 +159,12 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
           "space",
           space.name,
           ...(space.paused ? ["paused"] : []),
-          ...space.kinds.flatMap((kind) => [kind.one, kind.many]),
+          ...space.spaces[0]!.kinds.flatMap((kind) => [kind.one, kind.many]),
         ],
         async () => {
           await navigate({
             to: "/kin/$environmentId/$orgId/engine/$space",
-            params: { ...target, space: space.space },
+            params: { ...target, space: space.opens },
           });
         },
         description === undefined ? undefined : { description },
@@ -186,15 +187,36 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
           "hidden",
           space.name,
           ...(space.paused ? ["paused"] : []),
-          ...space.kinds.flatMap((kind) => [kind.one, kind.many]),
+          ...space.spaces[0]!.kinds.flatMap((kind) => [kind.one, kind.many]),
         ],
         async () => {
           await navigate({
             to: "/kin/$environmentId/$orgId/engine/$space",
-            params: { ...target, space: space.space },
+            params: { ...target, space: space.opens },
           });
         },
         { description },
+      ),
+    );
+  }
+
+  // Each part by its own name, straight to its tab.
+  for (const part of engine.spaces) {
+    if (part.inside === undefined) continue;
+    const { name: place } = part.inside;
+    items.push(
+      row(
+        `engine-${part.space}`,
+        part.name,
+        kinSpaceLucide(part.space),
+        ["go", "open", "space", part.name, ...part.kinds.flatMap((kind) => [kind.one, kind.many])],
+        async () => {
+          await navigate({
+            to: "/kin/$environmentId/$orgId/engine/$space",
+            params: { ...target, space: part.space },
+          });
+        },
+        { description: gt`In ${{ place }}` },
       ),
     );
   }
