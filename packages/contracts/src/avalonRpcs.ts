@@ -866,6 +866,8 @@ const AVALON_RPC_ACCESS = {
   "avalon.github.app.look": avalonHandoverAccess("connections"),
   // Never refused for an old phone: it is how the phone learns it must update.
   "avalon.app.requirement": "person",
+  "kin.app.requirement": "person",
+  "kin.orgs.list": "person",
   "avalon.app.builds": avalonHandoverAccess("company"),
   "avalon.app.help": "person",
 } as const satisfies Record<(typeof AvalonRpcs)[number]["_tag"], AvalonRpcAccess>;
@@ -1235,6 +1237,8 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.github.app.look": "avalon-connections",
   "avalon.media.issueUrl": "avalon-chat",
   "avalon.app.requirement": "avalon-app",
+  "kin.app.requirement": "avalon-app",
+  "kin.orgs.list": "avalon-app",
   "avalon.app.builds": "avalon-app",
   "avalon.app.help": "avalon-app",
 } as const;

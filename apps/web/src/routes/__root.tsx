@@ -83,7 +83,7 @@ export const Route = createRootRoute({
         } as const,
       };
     }
-    const avalonLanding = avalonRootLanding(location.pathname);
+    const avalonLanding = avalonRootLanding(location);
     if (avalonLanding) return avalonLanding;
 
     if (

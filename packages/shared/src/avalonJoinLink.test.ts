@@ -58,6 +58,13 @@ it("finds a teammate's join link however it arrives, and nothing else", () => {
   ).toBeNull();
 });
 
+it("takes an invite sent before the rename", () => {
+  const old = "https://avalon.example.com/kin/invite#org.invite.secret";
+  expect(readAvalonJoinLink(old)).toBe(old);
+  expect(readAvalonJoinLink(buildAvalonJoinAppLink("t3code", old))).toBe(old);
+  expect(resolveAvalonInviteTarget(old)).not.toBeNull();
+});
+
 it.each([
   ["userinfo before another host", "https://team.example@evil.example/avalon/invite#s1"],
   ["look-alike host with encoded userinfo", "https://te%61m.example@evil.example/avalon/invite#s1"],

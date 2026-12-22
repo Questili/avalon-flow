@@ -9,6 +9,7 @@ import {
   parseAvalonAppLevel,
   parseAvalonSupportContact,
   type AssetResource,
+  type AvalonOrgsListResult,
   type ClientSurface,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -30,11 +31,11 @@ export const TOO_OLD =
   "This app is too old for this company's Avalon Flow. Update this app, then open it again.";
 
 /**
- * The phone level this host needs whatever `AVALON_MIN_PHONE_LEVEL` says: 4 decodes `record` and
- * `space` refs on `AvalonMessage.refs` that level-3 builds fail to decode. A phone build carrying it
- * ships before a host with it.
+ * The phone level this host needs whatever `AVALON_MIN_PHONE_LEVEL` says: 5 calls the host by its
+ * `avalon.*` names, where level-4 builds still say `kin.*`. A phone build carrying it is approved
+ * before a host with it, and released right after: it can't open a host from before.
  */
-export const AVALON_REQUIRED_PHONE_LEVEL = 4;
+export const AVALON_REQUIRED_PHONE_LEVEL = 5;
 
 /** The host's release configuration, read once at start. Nothing in Avalon writes it. */
 export interface AvalonAppRequirementSettings {
@@ -140,6 +141,8 @@ export const gateAvalonFile = (
 export const NEVER_GATED: ReadonlySet<string> = new Set([
   "avalon.app.requirement",
   "avalon.orgs.list",
+  "kin.app.requirement",
+  "kin.orgs.list",
 ]);
 
 const group = RpcGroup.make(...AvalonAppRpcs);
@@ -155,17 +158,27 @@ const unavailable = new AvalonChatError({
 
 export const makeAvalonAppHandlers = Effect.fn("makeAvalonAppHandlers")(function* (
   connection: AvalonAppConnection | undefined,
+  orgsList: () => Effect.Effect<
+    AvalonOrgsListResult,
+    AvalonChatError | EnvironmentAuthorizationError
+  >,
 ) {
   const avalon = yield* Effect.serviceOption(AvalonServer);
   const requirement = connection?.requirement ?? { minimumLevel: null, ios: null, android: null };
   const os = connection?.client.os;
+  const answer = () =>
+    Effect.succeed({
+      minimumLevel: requirement.minimumLevel,
+      link: os === "iOS" ? requirement.ios : os === "Android" ? requirement.android : null,
+      hostVersion: packageJson.version,
+    });
   return group.of({
-    "avalon.app.requirement": () =>
-      Effect.succeed({
-        minimumLevel: requirement.minimumLevel,
-        link: os === "iOS" ? requirement.ios : os === "Android" ? requirement.android : null,
-        hostVersion: packageJson.version,
-      }),
+    "avalon.app.requirement": answer,
+    "kin.app.requirement": answer,
+    // Only a phone reads the requirement next. An old web page finding its host would open it, and
+    // every other call would fail.
+    "kin.orgs.list": () =>
+      connection?.client.surface === "mobile" ? orgsList() : Effect.fail(disabled),
     "avalon.app.builds": Effect.fn("AvalonApp.builds")(function* () {
       const services = Option.flatMap(avalon, (server) => server.services);
       if (Option.isNone(services)) return yield* disabled;

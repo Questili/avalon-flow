@@ -103,25 +103,24 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const router = yield* HttpRouter.HttpRouter;
     const mac = yield* Mac.Mac;
-    yield* router.add(
-      "*",
-      AVALON_GITHUB_HOOK_ROUTE,
-      AvalonServer.pipe(
-        Effect.flatMap((avalon) =>
-          receive(
-            mac,
-            Option.flatMap(avalon.services, (services) =>
-              Context.getOption(services, AvalonGitHubHook),
-            ),
-          ),
-        ),
-        // Nothing of the request in the log: it is outside text until verified.
-        Effect.catchCause(() =>
-          Effect.logWarning("Avalon's GitHub webhook couldn't answer a delivery").pipe(
-            Effect.as(answer(500, "Error")),
+    const handler = AvalonServer.pipe(
+      Effect.flatMap((avalon) =>
+        receive(
+          mac,
+          Option.flatMap(avalon.services, (services) =>
+            Context.getOption(services, AvalonGitHubHook),
           ),
         ),
       ),
+      // Nothing of the request in the log: it is outside text until verified.
+      Effect.catchCause(() =>
+        Effect.logWarning("Avalon's GitHub webhook couldn't answer a delivery").pipe(
+          Effect.as(answer(500, "Error")),
+        ),
+      ),
     );
+    yield* router.add("*", AVALON_GITHUB_HOOK_ROUTE, handler);
+    // Where a GitHub App made before the rename still delivers: GitHub follows no redirect.
+    yield* router.add("*", "/kin/github/hook", handler);
   }),
 );

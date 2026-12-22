@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 
 import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { IsoDateTime } from "./baseSchemas.ts";
-import { AvalonChatError } from "./avalonChat.ts";
+import { AvalonChatError, AvalonOrgsListInput, AvalonOrgsListResult } from "./avalonChat.ts";
 
 /** The range of an Avalon app level: the host's minimum and every phone's level stay inside it. */
 export const AVALON_APP_LEVEL_BOUNDS = { minimum: 1, maximum: 1_000_000 } as const;
@@ -88,6 +88,9 @@ const AVALON_APP_WS_METHODS = {
   requirement: "avalon.app.requirement",
   builds: "avalon.app.builds",
   help: "avalon.app.help",
+  // The two calls a phone app from before the rename makes first; answering both tells it to update.
+  oldOrgsList: "kin.orgs.list",
+  oldRequirement: "kin.app.requirement",
 } as const;
 
 const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
@@ -108,10 +111,22 @@ export const AvalonAppRpcs = [
     success: AvalonAppHelp,
     error,
   }),
+  Rpc.make(AVALON_APP_WS_METHODS.oldOrgsList, {
+    payload: AvalonOrgsListInput,
+    success: AvalonOrgsListResult,
+    error,
+  }),
+  Rpc.make(AVALON_APP_WS_METHODS.oldRequirement, {
+    payload: AvalonAppRequirementInput,
+    success: AvalonAppRequirement,
+    error,
+  }),
 ] as const;
 
 export const AVALON_APP_RPC_SCOPES = {
   [AVALON_APP_WS_METHODS.requirement]: AuthAvalonChatScope,
   [AVALON_APP_WS_METHODS.builds]: AuthAvalonChatScope,
   [AVALON_APP_WS_METHODS.help]: AuthAvalonChatScope,
+  [AVALON_APP_WS_METHODS.oldOrgsList]: AuthAvalonChatScope,
+  [AVALON_APP_WS_METHODS.oldRequirement]: AuthAvalonChatScope,
 } as const;

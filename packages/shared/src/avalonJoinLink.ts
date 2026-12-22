@@ -2,6 +2,8 @@ import { isPrivateNetworkHost } from "./hostClassification.ts";
 import { isAppLinkProtocol, resolveRemotePairingTarget } from "./remote.ts";
 
 export const AVALON_INVITE_LINK_PATH = "/avalon/invite";
+/** An invite sent before the rename says `/kin`; the host takes both. */
+const INVITE_PATH = /^\/(?:avalon|kin)\/invite$/;
 
 export const buildAvalonJoinAppLink = (scheme: string, joinLink: string): string =>
   `${scheme}://kin/join?${new URLSearchParams({ link: joinLink })}`;
@@ -40,12 +42,12 @@ const NOT_A_LINK = { _tag: "NotALink" } as const;
 const INVALID = { _tag: "Invalid" } as const;
 
 // Match the raw path and authority: URL otherwise normalizes dot segments and drops empty userinfo.
-const WEB_TARGET = /^https?:\/\/[^/@?#\\%\s]+\/avalon\/invite#([\w.-]+)$/i;
+const WEB_TARGET = /^https?:\/\/[^/@?#\\%\s]+\/(?:avalon|kin)\/invite#([\w.-]+)$/i;
 const SPACE_OR_CONTROL = /[\s\u0000-\u001f\u007f-\u009f]/;
 
 function readWebTarget(raw: string, url: URL): AvalonJoinLinkRead {
   if (
-    url.pathname !== AVALON_INVITE_LINK_PATH ||
+    !INVITE_PATH.test(url.pathname) ||
     !WEB_TARGET.test(raw) ||
     SPACE_OR_CONTROL.test(raw) ||
     url.username !== "" ||
@@ -89,7 +91,7 @@ export function inspectAvalonJoinLink(
     const app = isAppProtocol(url.protocol);
     if (!web && !app && !/^[a-z][\w+.-]*:\/\//i.test(raw)) continue;
     links++;
-    if (web && url.pathname === AVALON_INVITE_LINK_PATH) invite = readWebTarget(raw, url);
+    if (web && INVITE_PATH.test(url.pathname)) invite = readWebTarget(raw, url);
     if (web && `${url.origin}${url.pathname}` === AVALON_APP_JOIN_LINK)
       invite = readWrapper(raw, url);
     if (app && avalonJoinWrapperParam(url) !== null) invite = readWrapper(raw, url);

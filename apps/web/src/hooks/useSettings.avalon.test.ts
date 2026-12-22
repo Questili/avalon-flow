@@ -27,10 +27,7 @@ import {
 
 function setAvalonDesktopWindow(enabled: boolean) {
   if (enabled) {
-    vi.stubGlobal(
-      "window",
-      Object.assign(new EventTarget(), { avalonDesktopWindow: true as const }),
-    );
+    vi.stubGlobal("window", Object.assign(new EventTarget(), { kinDesktopWindow: true as const }));
   } else {
     vi.unstubAllGlobals();
   }

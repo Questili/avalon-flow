@@ -7,6 +7,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import { redirectCodingToAvalon } from "./avalonNoCode";
+import { avalonRootLanding } from "./avalonRootLanding";
 
 const HELPER = "thread:delegated-task:command%3Amcp%3Aa1%3Adelegate-task%3Ab2";
 
@@ -25,6 +26,24 @@ function appRouter(path: string, avalonOnly: boolean) {
     history: createMemoryHistory({ initialEntries: [path] }),
   });
 }
+
+describe("avalonRootLanding", () => {
+  it.each([
+    ["/kin", "/avalon"],
+    ["/kin/env-1/org-1/chat-1?message=m-1", "/avalon/env-1/org-1/chat-1?message=m-1"],
+    ["/kin/invite#org-1.invite-1.s3cret", "/avalon/invite#org-1.invite-1.s3cret"],
+  ])("opens the old address %s under today's name", async (old, now) => {
+    const root = createRootRoute({
+      beforeLoad: ({ location }) => void avalonRootLanding(location),
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([createRoute({ getParentRoute: () => root, path: "/$" })]),
+      history: createMemoryHistory({ initialEntries: [old] }),
+    });
+    await router.load();
+    expect(router.state.location.href).toBe(now);
+  });
+});
 
 describe("redirectCodingToAvalon", () => {
   it("lands an Avalon web app restored on a helper's thread on Avalon's home, naming the thread", async () => {

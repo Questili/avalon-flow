@@ -350,7 +350,7 @@ describe("Avalon's rows in the command palette", () => {
 
   it("leaves workspace focus out of the Avalon Flow desktop window", async () => {
     setup(["chats", "tasks"]);
-    vi.stubGlobal("avalonDesktopWindow", true);
+    vi.stubGlobal("kinDesktopWindow", true);
     try {
       await using _screen = await renderPalette();
       const actions = groupsSeen.values.at(-1);

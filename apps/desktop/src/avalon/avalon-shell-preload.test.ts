@@ -13,8 +13,8 @@ it("keeps the boolean window marker for older host pages and exposes reveal sepa
     const { contextBridge, ipcRenderer } = await import("electron");
     await import("./avalon-shell-preload.ts");
     const exposed = vi.mocked(contextBridge.exposeInMainWorld).mock.calls;
-    expect(exposed).toContainEqual(["avalonDesktopWindow", true]);
-    const reveal: unknown = exposed.find(([key]) => key === "avalonDesktopReveal")?.[1];
+    expect(exposed).toContainEqual(["kinDesktopWindow", true]);
+    const reveal: unknown = exposed.find(([key]) => key === "kinDesktopReveal")?.[1];
     if (typeof reveal !== "function") throw new Error("Missing reveal bridge");
     await reveal();
     expect(ipcRenderer.invoke).toHaveBeenCalledWith(AVALON_SHELL_REVEAL_CHANNEL);

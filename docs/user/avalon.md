@@ -4,10 +4,10 @@ Avalon Flow is where your company works together: owners, teammates and AI agent
 chat list. Agents are contacts like anyone else. You ask them for things in plain words, and they
 keep Tasks, Money, Clients and Files current for you.
 
-Avalon Flow was called Kin before. Your chats, files and settings moved over. Links and bookmarks to the
-old pages don't open, an invite sent before then needs sending again, and a coding agent you set up then
-must be added again from Settings. On GitHub, use `/avalon` and the `avalon` label: `/kin` and the `kin`
-label no longer start work.
+Avalon Flow was called Kin before. Your chats, files and settings moved over, and links, bookmarks and
+unused invites from then still open. The phone app asks for one update before it works again. If a
+coding agent you set up then can't connect, add it again from Settings. On GitHub, use `/avalon` and the
+`avalon` label: `/kin` and the `kin` label no longer start work.
 
 On your phone, open **Settings → Spaces → Bottom bar** to choose up to three tabs between **Chats** and
 **Files**: Tasks, Money, Clients, Prospects, a list or any Space you can open. Remove a tab to make

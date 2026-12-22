@@ -15,8 +15,8 @@ if (isAppPageUrl(location.href)) {
     back: () => ipcRenderer.invoke(Channels.AVALON_SHELL_BACK_CHANNEL),
   });
 } else {
-  contextBridge.exposeInMainWorld("avalonDesktopWindow", true);
-  contextBridge.exposeInMainWorld("avalonDesktopReveal", () =>
+  contextBridge.exposeInMainWorld("kinDesktopWindow", true);
+  contextBridge.exposeInMainWorld("kinDesktopReveal", () =>
     ipcRenderer.invoke(Channels.AVALON_SHELL_REVEAL_CHANNEL),
   );
   // Pushed by the main process, so the page can drop the buttons' space as T3 Code's window does.
@@ -24,7 +24,7 @@ if (isAppPageUrl(location.href)) {
   ipcRenderer.on(Channels.AVALON_SHELL_FULLSCREEN_CHANNEL, (_event, value: unknown) => {
     if (typeof value === "boolean") fullscreen = value;
   });
-  contextBridge.exposeInMainWorld("avalonWindowFullscreen", {
+  contextBridge.exposeInMainWorld("kinWindowFullscreen", {
     getWindowFullscreenState: () => fullscreen,
     onWindowFullscreenStateChange: (listener: (fullscreen: boolean) => void) => {
       const wrapped = (_event: Electron.IpcRendererEvent, value: unknown) => {

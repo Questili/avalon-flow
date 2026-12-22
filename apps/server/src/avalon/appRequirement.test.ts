@@ -3,6 +3,7 @@ import {
   AuthAvalonChatScope,
   AuthSessionId,
   AuthStandardClientScopes,
+  type AvalonChatError,
   type EnvironmentAuthorizationError,
   STORED_ID,
 } from "@t3tools/contracts";
@@ -140,15 +141,28 @@ it.effect("a gated phone is refused everything but finding its host and the requ
       TOO_OLD,
       "This app is too old for this company's Avalon Flow. Update this app, then open it again.",
     );
-    const orgs = yield* call(handlers, "avalon.orgs.list") as Effect.Effect<{ me: Array<unknown> }>;
-    assert.lengthOf(orgs.me, 1);
-    const requirement = yield* call(handlers, "avalon.app.requirement") as Effect.Effect<{
-      minimumLevel: number | null;
-      link: string | null;
-      hostVersion: string;
-    }>;
-    assert.deepInclude(requirement, { minimumLevel: 3, link: links.ios });
-    assert.isNotEmpty(requirement.hostVersion);
+    // A phone app from before the rename asks by the old names; answering only one leaves it on
+    // "isn't running at that address" instead of "update".
+    for (const name of ["avalon", "kin"]) {
+      const orgs = yield* call(handlers, `${name}.orgs.list`) as Effect.Effect<{
+        me: Array<unknown>;
+      }>;
+      assert.lengthOf(orgs.me, 1);
+      const requirement = yield* call(handlers, `${name}.app.requirement`) as Effect.Effect<{
+        minimumLevel: number | null;
+        link: string | null;
+        hostVersion: string;
+      }>;
+      assert.deepInclude(requirement, { minimumLevel: 3, link: links.ios });
+      assert.isNotEmpty(requirement.hostVersion);
+    }
+    const oldWeb = yield* makeAvalonHandlers(session, undefined, atMinimum(3, { surface: "web" }));
+    assert.include(
+      yield* (call(oldWeb, "kin.orgs.list") as Effect.Effect<never, AvalonChatError>).pipe(
+        Effect.flip,
+      ),
+      { reason: "disabled" },
+    );
   }).pipe(Effect.provide(avalon)),
 );
 
@@ -175,13 +189,13 @@ it.effect("an invalid minimum falls back to the level this host needs, and logs 
     });
     assert.lengthOf(logs, 1);
     assert.include(JSON.stringify(logs), "AVALON_MIN_PHONE_LEVEL");
-    // A level-3 phone can't decode record/space refs on AvalonMessage.refs: it is told to update.
+    // A level-4 phone calls the host by its old names: it is told to update.
     assert.strictEqual(
-      gateFor({ client: { surface: "mobile", avalonLevel: 3 }, requirement }),
+      gateFor({ client: { surface: "mobile", avalonLevel: 4 }, requirement }),
       "tooOld",
     );
     assert.strictEqual(
-      gateFor({ client: { surface: "mobile", avalonLevel: 4 }, requirement }),
+      gateFor({ client: { surface: "mobile", avalonLevel: 5 }, requirement }),
       "open",
     );
     assert.strictEqual(gateFor({ client: { surface: "web" }, requirement }), "open");

@@ -884,6 +884,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "avalon.companySettings.set": "stays in the app: 5 (host, company sections and settings)",
   "avalon.app.requirement":
     "not a person action (screens only: whether this phone app is new enough)",
+  "kin.app.requirement": "not a person action (an old phone app asks it, and is told to update)",
+  "kin.orgs.list": "not a person action (an old phone app asks it, and is told to update)",
   "avalon.app.builds": "not a person action (screens only: which phone apps are in use)",
   "avalon.app.help": "not a person action (screens only: the host's support contact and build)",
   "avalon.spaces.setBar": "stays in the app: a phone navigation preference, like pinning a chat",

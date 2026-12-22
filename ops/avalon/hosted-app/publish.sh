@@ -13,6 +13,9 @@ case "${1:-}" in
     scratch="$(mktemp -d "${TMPDIR:-/tmp}/avalon-hosted.XXXXXXXX")"
     trap 'rm -rf -- "$scratch"' EXIT
     mkdir "$scratch/app-links"
+    # The settings may still carry the names they had before the rename.
+    export AVALON_APPLE_TEAM_ID="${AVALON_APPLE_TEAM_ID:-${KIN_APPLE_TEAM_ID:-}}"
+    export AVALON_ANDROID_CERT_SHA256="${AVALON_ANDROID_CERT_SHA256:-${KIN_ANDROID_CERT_SHA256:-}}"
     node "$repo/ops/avalon/hosted-app/app-links.ts" "$scratch/app-links"
     cd "$repo"
     node scripts/avalon-brand.ts --target "$scratch/source"
@@ -52,6 +55,13 @@ case "${1:-}" in
     ;;
   --production)
     [[ $# == 2 && -f "$2/.vercel/output/static/index.html" ]] || exit 2
+    # Without these, invites and sign-ins stop opening the installed phone apps.
+    for file in apple-app-site-association.json assetlinks.json; do
+      if ! grep -q 'com\.gldroger\.kin' "$2/.vercel/output/static/.well-known/$file"; then
+        echo "Refusing to publish: .well-known/$file names no phone app. Build again with AVALON_APPLE_TEAM_ID and AVALON_ANDROID_CERT_SHA256 set." >&2
+        exit 1
+      fi
+    done
     unset VERCEL_PROJECT_ID VERCEL_ORG_ID VERCEL_PROJECT_NAME
     cd "$2"
     vercel link --project "$project" --scope "$scope" --yes

@@ -1831,7 +1831,7 @@ const RAW_ROUTES: Record<string, string> = Object.fromEntries(
       [["GET /api/avalon/visual-lib/*", "GET /api/assets/avalon-fonts/*"], "public files, no data"],
       [["GET /api/avalon/invites/app"], "public: names the app's link scheme, nothing else"],
       [
-        ["POST /avalon/invites/accept", "POST /api/avalon/invites/accept"],
+        ["POST /avalon/invites/accept", "POST /api/kin/invites/accept"],
         "an invite's one-time secret; the browser one also checks the origin",
       ],
       [
@@ -1851,7 +1851,8 @@ const RAW_ROUTES: Record<string, string> = Object.fromEntries(
         ["GET /api/avalon/github-app/new", "GET /api/avalon/github-app/created"],
         "the GitHub App setup's one-time state",
       ],
-      [["* /avalon/github/hook"], "GitHub's signature over the body"],
+      [["* /avalon/github/hook", "* /kin/github/hook"], "GitHub's signature over the body"],
+      [["* /kin", "* /kin/*", "* /api/kin/*"], "only a redirect to the same path under /avalon"],
       [
         [
           "GET /api/links/thread/stream",

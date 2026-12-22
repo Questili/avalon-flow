@@ -311,9 +311,7 @@ text:
     from: "This t3 runs from a Node script, so it was installed by npm or built from source. Remove it the same way (`npm uninstall -g t3`, or delete the checkout)."
     to: "Avalon Flow runs from source. Ask the server owner to retire the host without removing its data."
 
-  # Every `kin` below (bundle and desktop ids, URL schemes, data folders, service and package
-  # names) is what app stores, phones, computers and installed apps know us by. A new value is a
-  # new app that starts empty, so they stay until the owner changes them at the public launch.
+  # Every `kin` below stays until the public launch: AVALON.md says why.
 
   # Mobile: app name, URL schemes, bundle ids. Widgets, sharing and the keychain derive from these.
   - files: [apps/mobile/app.config.ts]

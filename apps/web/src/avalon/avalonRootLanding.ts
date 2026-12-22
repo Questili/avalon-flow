@@ -1,7 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { AVALON_INVITE_LINK_PATH } from "@t3tools/shared/avalonJoinLink";
-import { redirect } from "@tanstack/react-router";
+import { redirect, type ParsedLocation } from "@tanstack/react-router";
 
 import { GUEST_PAGE_PATH } from "../guestPage";
 import { AVALON_CODING_SETTINGS } from "./avalonNoCode";
@@ -89,8 +89,13 @@ export function redirectCodingToAvalon(pathname: string, avalonOnly = AVALON_WEB
   });
 }
 
-/** The root route's first step: an invite link opens as a guest link does; coding addresses go home. */
-export function avalonRootLanding(pathname: string) {
+/**
+ * The root route's first step: an address from before the rename opens under today's name, an
+ * invite link opens as a guest link does, and coding addresses go home.
+ */
+export function avalonRootLanding({ pathname, href }: Pick<ParsedLocation, "pathname" | "href">) {
+  if (/^\/kin(?:\/|$)/.test(pathname))
+    throw redirect({ href: href.replace(/^\/kin/, "/avalon"), replace: true });
   if (pathname === AVALON_INVITE_LINK_PATH) return { authGateState: { status: "guest" as const } };
   redirectCodingToAvalon(pathname);
   return null;

@@ -265,6 +265,8 @@ const MEMBER = [
   "avalon.work.updateList",
   "avalon.work.updateParty",
   "avalon.work.updateProject",
+  "kin.app.requirement",
+  "kin.orgs.list",
 ];
 
 const accessLayer = AvalonIdentity.layer.pipe(

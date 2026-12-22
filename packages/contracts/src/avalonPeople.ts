@@ -484,9 +484,9 @@ export const AvalonInviteAcceptResult = Schema.Struct({
 });
 export type AvalonInviteAcceptResult = typeof AvalonInviteAcceptResult.Type;
 export const AVALON_INVITE_ACCEPT_ROUTE = "/avalon/invites/accept";
-/** The same accept for a browser: under `/api` so the web app reaches it, answered with a cookie. */
-export const AVALON_INVITE_BROWSER_ACCEPT_ROUTE = "/api/avalon/invites/accept";
-/** A URL scheme, such as `avalon`, without the colon. */
+/** The same accept for a browser: under `/api` so the web app reaches it, answered with a cookie. The installed desktop app watches this address to learn that an invite was taken. */
+export const AVALON_INVITE_BROWSER_ACCEPT_ROUTE = "/api/kin/invites/accept";
+/** A URL scheme, such as `kin`, without the colon. */
 export const AvalonAppScheme = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9+.-]{0,31}$/));
 /**
  * GET with no session: the scheme of the app this host's teammates install, for the invite page

@@ -10,6 +10,7 @@ import * as AvalonOutsideMediaHttp from "./media/http.ts";
 import * as AvalonOutsideMedia from "./media/AvalonOutsideMedia.ts";
 import * as AvalonVisualFonts from "./visualFonts.ts";
 import * as AvalonGitHubAppSetupHttp from "./github/appSetupHttp.ts";
+import * as OldAddresses from "./http/oldAddresses.ts";
 import * as AvalonGitHubHookHttp from "./github/hookHttp.ts";
 import { mailRuleTap } from "./arrivals/mailRuleTap.ts";
 import { AvalonWidgetId } from "@t3tools/contracts";
@@ -433,4 +434,5 @@ export const layerRoutes = Layer.mergeAll(
   AvalonOutsideMediaHttp.layer,
   AvalonGitHubAppSetupHttp.layer,
   AvalonGitHubHookHttp.layer,
+  OldAddresses.layer,
 );

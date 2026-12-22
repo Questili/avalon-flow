@@ -194,6 +194,7 @@ export const makeAvalonHandlers = Effect.fn("makeAvalonHandlers")(function* (
   const decisionModel = yield* Effect.serviceOption(AvalonDecisionModel);
   const services = Option.flatMap(avalon, (avalon) => avalon.services);
   const touchMemberSession = makeMemberSessionTouch(session, Option.getOrUndefined(sessions));
+  const chat = yield* makeAvalonChatHandlers(session);
   const handlers = group.of({
     ...(yield* makeAvalonPeopleHandlers(session)),
     ...(yield* makeAvalonShellHandlers(session)),
@@ -201,7 +202,7 @@ export const makeAvalonHandlers = Effect.fn("makeAvalonHandlers")(function* (
     ...(yield* makeAvalonUiHandlers(session)),
     ...(yield* makeAvalonCompanySettingsHandlers(session)),
     ...(yield* makeAvalonTasksKeyHandlers(session)),
-    ...(yield* makeAvalonChatHandlers(session)),
+    ...chat,
     ...(yield* makeAvalonLevelAndAuditHandlers(session)),
     ...(yield* makeAvalonMemoryHandlers(session)),
     ...(yield* makeAvalonWorkHandlers(session)),
@@ -214,7 +215,7 @@ export const makeAvalonHandlers = Effect.fn("makeAvalonHandlers")(function* (
     ...(yield* makeAvalonBankSenderHandlers(session)),
     ...(yield* makeAvalonBillSenderHandlers(session)),
     ...(yield* makeAvalonHostHandlers(session, usage)),
-    ...(yield* makeAvalonAppHandlers(app)),
+    ...(yield* makeAvalonAppHandlers(app, chat["avalon.orgs.list"])),
   });
   // Read once per connection: a host restart, which reconnects every socket, applies a new minimum.
   const gated = gateFor(app) === "tooOld";
