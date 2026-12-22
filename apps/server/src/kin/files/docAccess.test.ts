@@ -21,7 +21,7 @@ const inFiles = (persona: Persona) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const items = yield* sql<{ fileId: string; key: DocKey }>`SELECT f.file_id AS "fileId",
-        r.key FROM kin_files f JOIN kin_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+        r.key FROM kin_files f JOIN kin_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
       WHERE f.org_id = ${orgId}`;
     const viewer = yield* viewerOf(orgId, {
       _tag: "person",
@@ -126,7 +126,7 @@ describe("Files is the one rule for docs", () => {
       // A doc already in Files from a host that ran with Files on, then refiled in Docs to the
       // company: its item sits in the client's folder, which is no longer its home.
       assert.isTrue(yield* t.files.syncDoc(orgId, "d3"));
-      yield* sql`UPDATE kin_records SET party_id = NULL,
+      yield* sql`UPDATE kin_docs SET party_id = NULL,
           fields_json = json_set(COALESCE(fields_json, '{}'), '$.home', 'company')
         WHERE org_id = ${orgId} AND record_id = 'd3'`;
       // Who sees what by the doc rule, with the old-way filing in place, before the move runs.
@@ -151,7 +151,7 @@ describe("Files is the one rule for docs", () => {
       const docs = yield* sql<{ recordId: string; key: DocKey; latest: number }>`SELECT
           r.record_id AS "recordId", r.key, (SELECT MAX(v.version) FROM kin_doc_versions v
             WHERE v.org_id = r.org_id AND v.record_id = r.record_id) AS latest
-        FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'docs'`;
+        FROM kin_docs r WHERE r.org_id = ${orgId}`;
       assert.strictEqual(yield* t.files.homeRoleOf(orgId, "d3"), "company");
       for (const doc of docs) {
         const items = yield* sql<{ fileId: string; docVersion: number; trashedAt: number | null }>`
@@ -183,9 +183,9 @@ describe("Files is the one rule for docs", () => {
         );
         // Its old address still opens it: the key leads to the same doc, and Files' item to it.
         const [byKey] = yield* sql<{ recordId: string; itemRecord: string }>`SELECT
-            r.record_id AS "recordId", f.record_id AS "itemRecord" FROM kin_records r
+            r.record_id AS "recordId", f.record_id AS "itemRecord" FROM kin_docs r
           JOIN kin_files f ON f.org_id = r.org_id AND f.file_id = ${item.fileId}
-          WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND r.key = ${doc.key}`;
+          WHERE r.org_id = ${orgId} AND r.key = ${doc.key}`;
         assert.deepStrictEqual(
           byKey,
           { recordId: doc.recordId, itemRecord: doc.recordId },

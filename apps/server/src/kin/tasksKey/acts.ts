@@ -26,11 +26,11 @@ import { numberFields } from "../numbers/numberRows.ts";
 import { parseFields } from "../work/lists.ts";
 import * as Open from "../open/people.ts";
 import { keyHidden } from "../work/codingAgent.ts";
-import { outlineOf } from "../work/docBody.ts";
-import { docNotFound } from "../work/docs.ts";
+import { outlineOf } from "../docs/docBody.ts";
+import { docNotFound } from "../docs/docs.ts";
 import * as Deals from "../work/deals.ts";
 import * as Clients from "../work/ownerClients.ts";
-import * as Docs from "../work/ownerDocs.ts";
+import * as Docs from "../docs/ownerDocs.ts";
 import * as Money from "../work/ownerMoney.ts";
 import * as MoneyAnswers from "../work/ownerMoneyAnswers.ts";
 import * as Goals from "../work/goals.ts";
@@ -732,8 +732,8 @@ const documentReached = Effect.fn("KinTasksKeyActs.documentReached")(function* (
     ORDER BY created_at DESC, worker_id DESC LIMIT 1`.pipe(workFailure);
   if (job === undefined) return true;
   if (job.sensitive === 1) return false;
-  const docs = yield* sql<{ id: string }>`SELECT record_id AS id FROM kin_records
-    WHERE org_id = ${holder.orgId} AND register_id = 'docs'
+  const docs = yield* sql<{ id: string }>`SELECT record_id AS id FROM kin_docs
+    WHERE org_id = ${holder.orgId}
       AND substr(origin_key, 1, ${job.origin.length + 1}) = ${`${job.origin}:`}
     ORDER BY record_id`.pipe(workFailure);
   return (

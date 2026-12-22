@@ -20,11 +20,11 @@ import * as MemoryChanges from "../memory/MemoryChanges.ts";
 import { authorise, fingerprint } from "../memory/sensitivity.ts";
 import * as People from "../people/KinPeople.ts";
 import * as Deals from "../work/deals.ts";
-import * as Docs from "../work/docs.ts";
+import * as Docs from "../docs/docs.ts";
 import { presetDefinition } from "../work/registers.ts";
 import * as Records from "../work/KinRecords.ts";
 import * as Clients from "../work/ownerClients.ts";
-import * as OwnerDocs from "../work/ownerDocs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
 import { money } from "../work/ownerMoney.ts";
 import {
   clientRows,

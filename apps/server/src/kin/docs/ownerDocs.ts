@@ -47,16 +47,24 @@ import { KinWorkspace } from "../gendocs/workspace.ts";
 import { changedSections, outlineOf, patchOf } from "./docBody.ts";
 import { docEmbeds } from "./docFiles.ts";
 import * as Docs from "./docs.ts";
-import { KinRecords } from "./KinRecords.ts";
-import { CodingAgentCall } from "./keyCall.ts";
-import * as Looks from "./looks.ts";
-import { fieldText, parseFields } from "./lists.ts";
+import {
+  docClientMoneySeen,
+  docInheritedSensitive,
+  docOwnMoneyDraft,
+  docPictureOrigin,
+  docSeenBy,
+} from "./access.ts";
+import { docLookedAt } from "./looks.ts";
+import { docKindWords } from "./search.ts";
+import { docLinkedFromOf, docLinksOf, docSeq, docsSeq, selectDocs, updateDoc } from "./store.ts";
+import { CodingAgentCall } from "../work/keyCall.ts";
+import { fieldText, parseFields } from "../work/lists.ts";
 import {
   OFFERINGS_ORIGIN,
   offeringsWithAnswer,
   startOfferings,
   withOfferings,
-} from "./offerings.ts";
+} from "../work/offerings.ts";
 import {
   asViewer,
   inList,
@@ -68,38 +76,30 @@ import {
   theOwner,
   viewerOf,
   writerOf,
-} from "./ownerWork.ts";
+} from "../work/ownerWork.ts";
 import {
   chatLinksFor,
-  inheritedSensitive,
   iso,
   principalId,
-  recordSeq,
   type RecordRow,
-  selectRecords,
   unavailable,
   workFailure,
-} from "./recordRows.ts";
+} from "../work/recordRows.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 import { holds } from "../people/handoverRows.ts";
-import { EVERY_RECORD_KIND, search as runSearch } from "./search.ts";
-import { docKindWords, keysOfSearch, searchIndexed } from "./searchIndex.ts";
+import { EVERY_RECORD_KIND, search as runSearch } from "../work/search.ts";
+import { keysOfSearch, searchIndexed } from "../work/searchIndex.ts";
 import {
-  clientDocMoneySeen,
   KIN_OWNER_LEVEL,
   MONEY_DOC_KINDS,
-  pictureOrigin,
   stableBinding,
-  seenBy,
   keyedViewer,
   teamSeq,
-  linkedFromOf,
-  ownMoneyDraft,
   teamVisible,
   viewerOfPeople,
   type KinViewer,
-} from "./teamView.ts";
+} from "../work/teamView.ts";
 
 /**
  * What people's clients read and do in Docs: read, compare, restore and search. The owner and
@@ -238,11 +238,11 @@ const kindLabelOf = Effect.fn("KinDocs.kindLabel")(function* (
   if (row.sensitive !== 1 || row.markedBy !== null) return {};
   const sql = yield* SqlClient.SqlClient;
   const [reader] = yield* sql<{ personId: string; name: string }>`SELECT p.person_id AS "personId",
-      p.display_name AS name FROM kin_records r
+      p.display_name AS name FROM kin_docs r
     JOIN kin_people p ON p.org_id = r.org_id AND p.removed_at IS NULL
       AND p.person_id = json_extract(r.fields_json, '$.draftFor')
     WHERE r.org_id = ${orgId} AND r.record_id = ${row.recordId}
-      AND ${ownMoneyDraft(sql, sql`p.person_id`)}`;
+      AND ${docOwnMoneyDraft(sql, sql`p.person_id`)}`;
   return {
     kindLabel:
       reader === undefined
@@ -264,10 +264,10 @@ const draftsOf = Effect.fn("KinDocs.drafts")(function* (
   if (rows.length === 0) return new Map<string, string>();
   const sql = yield* SqlClient.SqlClient;
   const found = yield* sql<{ recordId: string; name: string }>`SELECT r.record_id AS "recordId",
-      p.display_name AS name FROM kin_records r
+      p.display_name AS name FROM kin_docs r
     JOIN kin_people p ON p.org_id = r.org_id AND p.removed_at IS NULL
       AND p.person_id = json_extract(r.fields_json, '$.draftFor')
-    WHERE r.org_id = ${orgId} AND r.register_id = 'docs'
+    WHERE r.org_id = ${orgId}
       AND r.record_id IN ${sql.in(rows.map((row) => row.recordId))}
       AND r.sensitive = 1 AND r.marked_by_person_id = p.person_id
       AND json_extract(r.fields_json, '$.home') IS NOT 'company'
@@ -279,10 +279,10 @@ const draftsOf = Effect.fn("KinDocs.drafts")(function* (
 /** The teammate a doc was drafted for, shown to owner-level readers. */
 const draftOfFor = Effect.fn("KinDocs.draftOf")(function* (orgId: KinOrgId, row: RecordRow) {
   const sql = yield* SqlClient.SqlClient;
-  const [teammate] = yield* sql<{ name: string }>`SELECT p.display_name AS name FROM kin_records r
+  const [teammate] = yield* sql<{ name: string }>`SELECT p.display_name AS name FROM kin_docs r
     JOIN kin_people p ON p.org_id = r.org_id AND p.removed_at IS NULL
       AND p.person_id = json_extract(r.fields_json, '$.draftFor')
-    WHERE r.org_id = ${orgId} AND r.record_id = ${row.recordId} AND r.register_id = 'docs'
+    WHERE r.org_id = ${orgId} AND r.record_id = ${row.recordId}
       AND NOT ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}
     ORDER BY p.person_id LIMIT 1`;
   return teammate === undefined ? {} : { draftOf: { name: teammate.name } };
@@ -316,12 +316,12 @@ const ownerLevelRecordInherited = Effect.fn("KinDocs.ownerLevelRecordInherited")
   recordId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [found] = yield* sql<{ inherited: number }>`SELECT (${inheritedSensitive(sql)} OR
+  const [found] = yield* sql<{ inherited: number }>`SELECT (${docInheritedSensitive(sql)} OR
       (r.party_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
         WHERE gx.org_id = r.org_id AND gx.record_id = r.party_id)) OR
       (r.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
         WHERE gx.org_id = r.org_id AND gx.record_id = r.project_id))) AS inherited
-    FROM kin_records r WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}`;
+    FROM kin_docs r WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}`;
   return found?.inherited !== 0;
 });
 
@@ -333,7 +333,6 @@ const detailOf = Effect.fn("KinDocs.detail")(function* (
   options: { readonly version?: number | undefined; readonly withLooks?: boolean } = {},
 ) {
   const { version, withLooks } = options;
-  const records = yield* KinRecords;
   const row = yield* Docs.docRow(orgId, ref, viewer);
   const latest = yield* Docs.versionOf(orgId, row.recordId);
   const found =
@@ -347,7 +346,8 @@ const detailOf = Effect.fn("KinDocs.detail")(function* (
       message: `${row.key} has no version ${version}; it is at ${latest.version}.`,
     });
   const now = yield* Clock.currentTimeMillis;
-  const detail = yield* chatLinksFor(orgId, readerId, yield* records.detail(row, 0));
+  const rawLinks = yield* docLinksOf(orgId, row.recordId);
+  const detail = yield* chatLinksFor(orgId, readerId, { links: rawLinks });
   const ids = detail.links.flatMap((link) =>
     link.kind === "record" && link.record !== undefined ? [link.record.recordId] : [],
   );
@@ -357,8 +357,7 @@ const detailOf = Effect.fn("KinDocs.detail")(function* (
       const seen = yield* teamVisible(orgId, person, ids);
       linked = new Set([...(linked ?? seen)].filter((id) => seen.has(id)));
     }
-  const mark =
-    withLooks === true ? yield* Looks.lookedAt(orgId, readerId, row.recordId) : undefined;
+  const mark = withLooks === true ? yield* docLookedAt(orgId, readerId, row.recordId) : undefined;
   const sinceLooked =
     mark == null
       ? undefined
@@ -394,8 +393,8 @@ const detailOf = Effect.fn("KinDocs.detail")(function* (
               link.kind !== "record" ||
               (link.record !== undefined && linked.has(link.record.recordId)),
           ),
-    ...(yield* linkedFromOf(orgId, row.recordId, viewer)),
-    seq: yield* recordSeq(orgId, row.recordId),
+    ...(yield* docLinkedFromOf(orgId, row.recordId, viewer)),
+    seq: yield* docSeq(orgId, row.recordId),
     embeds: yield* docEmbeds(orgId, row.recordId, shown.body),
     ...((yield* Docs.handRefusal(orgId, readerId, viewer._tag === "ownerLevel", row, latest)) ===
     undefined
@@ -425,14 +424,13 @@ const listWhere = Effect.fn("KinDocs.listWhere")(function* (
   const keys = keysOfSearch(text);
   return sql.and([
     sql`r.org_id = ${stableBinding(sql, input.orgId)}`,
-    sql`r.register_id = 'docs'`,
-    seenBy(sql, viewer),
+    docSeenBy(sql, viewer),
     input.archived === true ? sql`r.state = 'dropped'` : sql`r.state != 'dropped'`,
     ...(partyId === undefined ? [] : [sql`r.party_id = ${partyId}`]),
     // A client's money docs reach a teammate only with the Money switch, or as her own draft.
     ...(partyId === undefined || viewer._tag === "ownerLevel"
       ? []
-      : viewer.people.map((person) => clientDocMoneySeen(sql, person))),
+      : viewer.people.map((person) => docClientMoneySeen(sql, person))),
     ...(projectId === undefined ? [] : [sql`r.project_id = ${projectId}`]),
     ...(input.owner === undefined
       ? []
@@ -458,7 +456,7 @@ const listWhere = Effect.fn("KinDocs.listWhere")(function* (
               WHERE f.org_id = r.org_id AND f.record_id = r.record_id AND f.body_kind = 'file'
                 AND (CASE WHEN json_valid(f.file_json) THEN json_extract(f.file_json, '$.source.kind') END)
                   IS NOT 'mail')
-            OR ${pictureOrigin(sql)})`,
+            OR ${docPictureOrigin(sql)})`,
         ]),
     ...(text === ""
       ? []
@@ -489,7 +487,6 @@ export const list = Effect.fn("KinDocs.list")(
     const personId = team ?? (yield* viewerOf(people, input.orgId)).person.personId;
     const sourceViewer: Docs.SourceViewer = { detailed: team === undefined, reader: personId };
     const sql = yield* SqlClient.SqlClient;
-    const records = yield* KinRecords;
     const offset = yield* offsetOf(input.cursor);
     const base = team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople([team]);
     const viewer = options.keyed === true ? keyedViewer(base) : base;
@@ -497,10 +494,8 @@ export const list = Effect.fn("KinDocs.list")(
     const limit = input.limit ?? 50;
     const [count] = yield* sql<{
       total: number;
-    }>`SELECT COUNT(*) AS total FROM kin_records r WHERE ${where}`;
-    const rows = yield* sql<
-      Parameters<typeof Docs.toDocRow>[0]
-    >`${selectRecords(sql)} WHERE ${where}
+    }>`SELECT COUNT(*) AS total FROM kin_docs r WHERE ${where}`;
+    const rows = yield* sql<Parameters<typeof Docs.toDocRow>[0]>`${selectDocs(sql)} WHERE ${where}
     ORDER BY r.updated_at DESC, r.key LIMIT ${stableBinding(sql, limit)} OFFSET ${offset}`;
     const latest = yield* Docs.latestOf(
       input.orgId,
@@ -528,7 +523,7 @@ export const list = Effect.fn("KinDocs.list")(
       }),
       total: count?.total ?? 0,
       nextCursor: next < (count?.total ?? 0) ? `o:${next}` : null,
-      seq: team === undefined ? yield* records.seq(input.orgId) : yield* teamSeq(input.orgId, team),
+      seq: team === undefined ? yield* docsSeq(input.orgId) : yield* teamSeq(input.orgId, team),
       asOf: iso(now),
     };
   },
@@ -599,7 +594,7 @@ export const history = Effect.fn("KinDocs.history")(
         rows.length === limit && last !== undefined && last.version > 1
           ? `v:${last.version}`
           : null,
-      seq: yield* recordSeq(input.orgId, row.recordId),
+      seq: yield* docSeq(input.orgId, row.recordId),
     };
   },
   Effect.catchTags({ SqlError: () => unavailable }),
@@ -981,52 +976,45 @@ const onlyWriterMakesDraft = new KinChatError({
   message: "Only the person writing this doc can make it a draft again.",
 });
 
-export const setReaders = Effect.fn("KinDocs.setReaders")(
-  function* (people: ReadonlyArray<PersonIdentity>, input: KinDocReadersInput) {
-    const { orgId, key, to, rev } = input;
-    if (!people.some((one) => one.orgId === orgId)) return yield* Docs.docNotFound(key);
-    const sql = yield* SqlClient.SqlClient;
-    return yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const { viewer } = yield* placeRefusals(people, orgId);
-        const { person, teammate } = viewer;
-        const view = teammate ? viewerOfPeople([person.personId]) : KIN_OWNER_LEVEL;
-        const ref = { key };
-        const row = yield* Docs.docRow(orgId, ref, view).pipe(
-          Effect.catchTags({
-            KinChatError: (error) => (error.reason === "not_found" ? Docs.docNotFound(key) : error),
-          }),
-        );
-        const draftFor = readersWriterOf(row);
-        if (draftFor === null || (teammate && draftFor !== person.personId))
-          return yield* notDraftWriter;
-        if (to === "draft" && !teammate) return yield* onlyWriterMakesDraft;
+export const setReaders = Effect.fn("KinDocs.setReaders")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  input: KinDocReadersInput,
+) {
+  const { orgId, key, to, rev } = input;
+  if (!people.some((one) => one.orgId === orgId)) return yield* Docs.docNotFound(key);
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const { viewer } = yield* placeRefusals(people, orgId);
+      const { person, teammate } = viewer;
+      const view = teammate ? viewerOfPeople([person.personId]) : KIN_OWNER_LEVEL;
+      const ref = { key };
+      const row = yield* Docs.docRow(orgId, ref, view).pipe(
+        Effect.catchTags({
+          KinChatError: (error) => (error.reason === "not_found" ? Docs.docNotFound(key) : error),
+        }),
+      );
+      const draftFor = readersWriterOf(row);
+      if (draftFor === null || (teammate && draftFor !== person.personId))
+        return yield* notDraftWriter;
+      if (to === "draft" && !teammate) return yield* onlyWriterMakesDraft;
 
-        const team = to === "team";
-        const sensitive = to === "draft";
-        const sameLabel = sensitive
-          ? row.sensitive === 1 && row.markedBy === draftFor
-          : row.sensitive === 0;
-        if (!sameLabel || team !== (row.teamShared === 1)) {
-          // Only this transaction may bypass the generic teammate label/share restriction.
-          const writer = ownerWriter(person);
-          const moved = yield* Docs.move(orgId, writer, ref, { sensitive }, rev);
-          const records = yield* KinRecords;
-          // A move that changed the label already checked the caller's revision.
-          yield* records.update(
-            orgId,
-            writer,
-            key,
-            { team },
-            moved.row.rev === row.rev ? rev : undefined,
-          );
-        }
-        return yield* detailOf(orgId, ref, view, person.personId);
-      }),
-    );
-  },
-  Effect.catchTags({ SqlError: () => unavailable }),
-);
+      const team = to === "team";
+      const sensitive = to === "draft";
+      const sameLabel = sensitive
+        ? row.sensitive === 1 && row.markedBy === draftFor
+        : row.sensitive === 0;
+      if (!sameLabel || team !== (row.teamShared === 1)) {
+        // Only this transaction may bypass the generic teammate label/share restriction.
+        const writer = ownerWriter(person);
+        const moved = yield* Docs.move(orgId, writer, ref, { sensitive }, rev);
+        // A move that changed the label already checked the caller's revision.
+        yield* updateDoc(orgId, writer, key, { team }, moved.row.rev === row.rev ? rev : undefined);
+      }
+      return yield* detailOf(orgId, ref, view, person.personId);
+    }),
+  );
+}, workFailure);
 
 /** Raising or lowering a doc's label: owner level, or a Files holder on a doc they can see. */
 export const label = Effect.fn("KinDocs.label")(

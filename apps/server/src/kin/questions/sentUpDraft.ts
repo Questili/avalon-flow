@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { storedStamp } from "../lead/OutsideContent.ts";
 import * as Reach from "../lead/Reach.ts";
-import * as Docs from "../work/docs.ts";
+import * as Docs from "../docs/docs.ts";
 import type { Writer } from "../work/KinRecords.ts";
 import { personSees } from "../work/teamView.ts";
 import {

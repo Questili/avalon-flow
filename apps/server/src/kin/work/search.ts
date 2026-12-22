@@ -10,7 +10,8 @@ import {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { sectionsOf } from "./docBody.ts";
+import { docSearchIndexed, searchDocs } from "../docs/search.ts";
+import { sectionsOf } from "../docs/docBody.ts";
 import { listOf, TEAM_LIST_RESERVED } from "./lists.ts";
 import { definedLists } from "./registers.ts";
 import {
@@ -182,8 +183,10 @@ export const search = Effect.fn("KinSearch.search")(function* (
       ? yield* findBankList(orgId)
       : undefined;
   const bankId = bank !== undefined && (bank.archivedAt === null || input.closed) ? bank.id : null;
+  const wantsDocs = kinds.includes("docs");
+  const recordKinds = kinds.filter((kind) => kind !== "docs");
   const registers = [
-    ...(deals ? [...kinds, "deals"] : kinds).filter((kind) => {
+    ...(deals ? [...recordKinds, "deals"] : recordKinds).filter((kind) => {
       const section = sectionOfList(kind);
       return section === null || KinShell.sectionOn(shell, section);
     }),
@@ -192,6 +195,29 @@ export const search = Effect.fn("KinSearch.search")(function* (
   const wordRegisters = bankId === null ? registers : [...registers, bankId];
   const keyRegisters = bank === undefined ? registers : [...registers, bank.id];
   const allKeys = input.allKeys ?? (input.kinds === undefined || input.kinds.length === 0);
+  const docsResult =
+    wantsDocs || (allKeys && keys.length > 0)
+      ? yield* searchDocs(orgId, {
+          text: input.text,
+          closed: input.closed,
+          limit: input.limit,
+          viewer: input.viewer,
+          scope: input.scope,
+          widen: input.widen,
+        })
+      : { hits: [], indexed: yield* docSearchIndexed(), widened: false };
+  const docHits: ReadonlyArray<Hit> = docsResult.hits
+    .filter((hit) => wantsDocs || hit.keyed)
+    .map(({ keyed: _keyed, ...hit }) => hit);
+  const docKeyedCount = docsResult.hits.filter((hit) => hit.keyed).length;
+  if (wordRegisters.length === 0 && (!allKeys || keys.length === 0)) {
+    return {
+      hits: docHits.slice(0, input.limit),
+      indexed: indexed && docsResult.indexed,
+      widened: docsResult.widened && docHits.length > 0,
+      keyedCount: Math.min(docKeyedCount, docHits.length),
+    };
+  }
   const onTeamList = shared.length === 0 ? sql`0 = 1` : sql`r.register_id IN ${sql.in(shared)}`;
   // Like Work.get, a teammate needs a decodable custom list as well as row access.
   // Apply this before ranking and limits, for both exact keys and ordinary text.
@@ -360,11 +386,25 @@ export const search = Effect.fn("KinSearch.search")(function* (
       updatedAt: row.updatedAt,
     };
   });
+  const keyedRecordHits = hits.slice(0, Math.min(keyed.length, hits.length));
+  const restRecordHits = hits.slice(Math.min(keyed.length, hits.length));
+  const keyedDocHits = docHits.slice(0, docKeyedCount);
+  const restDocHits = docHits.slice(docKeyedCount);
+  const mergedRest =
+    restDocHits.length === 0
+      ? restRecordHits
+      : restRecordHits.length === 0
+        ? restDocHits
+        : [...restRecordHits, ...restDocHits].toSorted(
+            (a, b) => b.updatedAt - a.updatedAt || (a.recordId < b.recordId ? -1 : 1),
+          );
+  const mergedHits = [...keyedRecordHits, ...keyedDocHits, ...mergedRest].slice(0, input.limit);
+  const totalKeyed = Math.min(keyedRecordHits.length + keyedDocHits.length, mergedHits.length);
   return {
-    hits,
-    indexed,
-    widened: widened && hits.length > 0,
-    keyedCount: Math.min(keyed.length, hits.length),
+    hits: mergedHits,
+    indexed: indexed && docsResult.indexed,
+    widened: (widened || docsResult.widened) && mergedHits.length > 0,
+    keyedCount: totalKeyed,
   };
 });
 

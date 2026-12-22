@@ -75,53 +75,59 @@ const assertEqualSet = Effect.fn("K320_KinDocs.assertEqualSet")(function* (
 export const verifyKinDocsMigration = Effect.fn("K320_KinDocs.verify")(function* (
   sql: SqlClient.SqlClient,
 ) {
-  yield* assertEqualSet(
-    sql,
-    "kin_docs",
-    `SELECT ${DOC_COLUMNS} FROM kin_records WHERE register_id = 'docs'`,
-    `SELECT ${DOC_COLUMNS} FROM kin_docs`,
-  );
-  yield* assertEqualSet(
-    sql,
-    "kin_doc_links",
-    `SELECT ${LINK_COLUMNS} FROM kin_record_links l
-      WHERE EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = l.org_id
-        AND r.record_id = l.record_id AND r.register_id = 'docs')`,
-    `SELECT ${LINK_COLUMNS} FROM kin_doc_links`,
-  );
-  yield* assertEqualSet(
-    sql,
-    "kin_doc_changes",
-    `SELECT ${CHANGE_COLUMNS} FROM kin_record_changes c
-      WHERE EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = c.org_id
-        AND r.record_id = c.record_id AND r.register_id = 'docs')`,
-    `SELECT ${CHANGE_COLUMNS} FROM kin_doc_changes`,
-  );
-  yield* assertEqualSet(
-    sql,
-    "kin_doc_comments",
-    `SELECT ${COMMENT_COLUMNS} FROM kin_record_comments c
-      WHERE EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = c.org_id
-        AND r.record_id = c.record_id AND r.register_id = 'docs')`,
-    `SELECT ${COMMENT_COLUMNS} FROM kin_doc_comments`,
-  );
-  yield* assertEqualSet(
-    sql,
-    "kin_doc_comment_files",
-    `SELECT ${COMMENT_FILE_COLUMNS} FROM kin_record_comment_files f
-      WHERE EXISTS (SELECT 1 FROM kin_record_comments c
-        JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-        WHERE c.org_id = f.org_id AND c.comment_id = f.comment_id AND r.register_id = 'docs')`,
-    `SELECT ${COMMENT_FILE_COLUMNS} FROM kin_doc_comment_files`,
-  );
-  yield* assertEqualSet(
-    sql,
-    "kin_doc_looks",
-    `SELECT ${LOOK_COLUMNS} FROM kin_looks l
-      WHERE EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = l.org_id
-        AND r.record_id = l.record_id AND r.register_id = 'docs')`,
-    `SELECT ${LOOK_COLUMNS} FROM kin_doc_looks`,
-  );
+  const [state] = yield* sql<{ legacyCount: number; docCount: number }>`SELECT
+    (SELECT COUNT(*) FROM kin_records WHERE register_id = 'docs') AS "legacyCount",
+    (SELECT COUNT(*) FROM kin_docs) AS "docCount"`;
+  // On a second run after legacy doc rows were already cleared, skip legacy-vs-new equality.
+  if ((state?.legacyCount ?? 0) > 0 || (state?.docCount ?? 0) === 0) {
+    yield* assertEqualSet(
+      sql,
+      "kin_docs",
+      `SELECT ${DOC_COLUMNS} FROM kin_records WHERE register_id = 'docs'`,
+      `SELECT ${DOC_COLUMNS} FROM kin_docs`,
+    );
+    yield* assertEqualSet(
+      sql,
+      "kin_doc_links",
+      `SELECT ${LINK_COLUMNS} FROM kin_record_links l
+        WHERE EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = l.org_id
+          AND r.record_id = l.record_id AND r.register_id = 'docs')`,
+      `SELECT ${LINK_COLUMNS} FROM kin_doc_links`,
+    );
+    yield* assertEqualSet(
+      sql,
+      "kin_doc_changes",
+      `SELECT ${CHANGE_COLUMNS} FROM kin_record_changes c
+        WHERE EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = c.org_id
+          AND r.record_id = c.record_id AND r.register_id = 'docs')`,
+      `SELECT ${CHANGE_COLUMNS} FROM kin_doc_changes`,
+    );
+    yield* assertEqualSet(
+      sql,
+      "kin_doc_comments",
+      `SELECT ${COMMENT_COLUMNS} FROM kin_record_comments c
+        WHERE EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = c.org_id
+          AND r.record_id = c.record_id AND r.register_id = 'docs')`,
+      `SELECT ${COMMENT_COLUMNS} FROM kin_doc_comments`,
+    );
+    yield* assertEqualSet(
+      sql,
+      "kin_doc_comment_files",
+      `SELECT ${COMMENT_FILE_COLUMNS} FROM kin_record_comment_files f
+        WHERE EXISTS (SELECT 1 FROM kin_record_comments c
+          JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
+          WHERE c.org_id = f.org_id AND c.comment_id = f.comment_id AND r.register_id = 'docs')`,
+      `SELECT ${COMMENT_FILE_COLUMNS} FROM kin_doc_comment_files`,
+    );
+    yield* assertEqualSet(
+      sql,
+      "kin_doc_looks",
+      `SELECT ${LOOK_COLUMNS} FROM kin_looks l
+        WHERE EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = l.org_id
+          AND r.record_id = l.record_id AND r.register_id = 'docs')`,
+      `SELECT ${LOOK_COLUMNS} FROM kin_doc_looks`,
+    );
+  }
   const [seqGap] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM (
     SELECT org_id, next_number FROM kin_registers WHERE register_id = 'docs'
   ) reg
@@ -323,7 +329,8 @@ export default Effect.gen(function* () {
 
   // 1. Copy every doc row from kin_records into kin_docs.
   yield* sql`INSERT INTO kin_docs (${sql.literal(DOC_COLUMNS)})
-    SELECT ${sql.literal(DOC_COLUMNS)} FROM kin_records WHERE register_id = 'docs'`;
+    SELECT ${sql.literal(DOC_COLUMNS)} FROM kin_records WHERE register_id = 'docs'
+    ON CONFLICT DO NOTHING`;
 
   // 2. Seed per-org doc numbering sequences from kin_registers and existing keys.
   yield* sql`INSERT INTO kin_doc_sequences (org_id, next_number)
@@ -333,80 +340,92 @@ export default Effect.gen(function* () {
       SELECT org_id,
         MAX(CASE WHEN key GLOB 'D-[0-9]*' THEN CAST(substr(key, 3) AS INTEGER) ELSE 0 END) + 1 AS n
       FROM kin_docs GROUP BY org_id
-    ) GROUP BY org_id`;
+    ) GROUP BY org_id
+    ON CONFLICT (org_id) DO UPDATE SET next_number = MAX(kin_doc_sequences.next_number, excluded.next_number)`;
 
-  // 3. Rebuild kin_doc_versions so its FK points to kin_docs instead of kin_records.
-  yield* sql`CREATE TABLE kin_doc_versions_v2 (
-    org_id TEXT NOT NULL,
-    record_id TEXT NOT NULL,
-    version INTEGER NOT NULL CHECK (version >= 1),
-    body_kind TEXT NOT NULL DEFAULT 'markdown' CHECK (body_kind IN ('markdown', 'file')),
-    body TEXT NOT NULL DEFAULT '',
-    file_json TEXT,
-    title TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('created', 'edited', 'rewritten', 'restored')),
-    summary TEXT NOT NULL,
-    operations_json TEXT NOT NULL,
-    base_version INTEGER,
-    restored_from INTEGER,
-    actor_kind TEXT NOT NULL CHECK (actor_kind IN ('person', 'agent', 'system')),
-    actor_id TEXT,
-    via TEXT NOT NULL,
-    wakeup_id TEXT,
-    chat_id TEXT,
-    answered_message_id TEXT,
-    answered_author_kind TEXT CHECK (answered_author_kind IN ('person', 'agent')),
-    answered_author_id TEXT,
-    audience TEXT CHECK (audience IN ('owner_only', 'shared')),
-    worker_id TEXT,
-    origin_key TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    file_attachment_id TEXT,
-    outside_source TEXT,
-    PRIMARY KEY (org_id, record_id, version),
-    UNIQUE (org_id, origin_key),
-    FOREIGN KEY (org_id, record_id) REFERENCES kin_docs(org_id, record_id)
-  )`;
-  yield* sql`INSERT INTO kin_doc_versions_v2 (${sql.literal(VERSION_COLUMNS)})
-    SELECT ${sql.literal(VERSION_COLUMNS)} FROM kin_doc_versions`;
-  yield* assertEqualSet(
-    sql,
-    "kin_doc_versions",
-    `SELECT ${VERSION_COLUMNS} FROM kin_doc_versions`,
-    `SELECT ${VERSION_COLUMNS} FROM kin_doc_versions_v2`,
-  );
-  yield* sql`DROP TABLE kin_doc_versions`;
-  yield* sql`ALTER TABLE kin_doc_versions_v2 RENAME TO kin_doc_versions`;
-  yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_doc_versions_file
-    ON kin_doc_versions (file_attachment_id) WHERE file_attachment_id IS NOT NULL`;
+  // 3. Rebuild kin_doc_versions if its FK still points to kin_records instead of kin_docs.
+  const [versionsTable] = yield* sql<{ sql: string | null }>`SELECT sql FROM sqlite_master
+    WHERE type = 'table' AND name = 'kin_doc_versions'`;
+  if (versionsTable?.sql?.includes("kin_records") === true) {
+    yield* sql`CREATE TABLE kin_doc_versions_v2 (
+      org_id TEXT NOT NULL,
+      record_id TEXT NOT NULL,
+      version INTEGER NOT NULL CHECK (version >= 1),
+      body_kind TEXT NOT NULL DEFAULT 'markdown' CHECK (body_kind IN ('markdown', 'file')),
+      body TEXT NOT NULL DEFAULT '',
+      file_json TEXT,
+      title TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('created', 'edited', 'rewritten', 'restored')),
+      summary TEXT NOT NULL,
+      operations_json TEXT NOT NULL,
+      base_version INTEGER,
+      restored_from INTEGER,
+      actor_kind TEXT NOT NULL CHECK (actor_kind IN ('person', 'agent', 'system')),
+      actor_id TEXT,
+      via TEXT NOT NULL,
+      wakeup_id TEXT,
+      chat_id TEXT,
+      answered_message_id TEXT,
+      answered_author_kind TEXT CHECK (answered_author_kind IN ('person', 'agent')),
+      answered_author_id TEXT,
+      audience TEXT CHECK (audience IN ('owner_only', 'shared')),
+      worker_id TEXT,
+      origin_key TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      file_attachment_id TEXT,
+      outside_source TEXT,
+      PRIMARY KEY (org_id, record_id, version),
+      UNIQUE (org_id, origin_key),
+      FOREIGN KEY (org_id, record_id) REFERENCES kin_docs(org_id, record_id)
+    )`;
+    yield* sql`INSERT INTO kin_doc_versions_v2 (${sql.literal(VERSION_COLUMNS)})
+      SELECT ${sql.literal(VERSION_COLUMNS)} FROM kin_doc_versions`;
+    yield* assertEqualSet(
+      sql,
+      "kin_doc_versions",
+      `SELECT ${VERSION_COLUMNS} FROM kin_doc_versions`,
+      `SELECT ${VERSION_COLUMNS} FROM kin_doc_versions_v2`,
+    );
+    yield* sql`DROP TABLE kin_doc_versions`;
+    yield* sql`ALTER TABLE kin_doc_versions_v2 RENAME TO kin_doc_versions`;
+    yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_doc_versions_file
+      ON kin_doc_versions (file_attachment_id) WHERE file_attachment_id IS NOT NULL`;
+  }
 
   // 4. Copy doc links, change history, comments, comment files, and looks.
   yield* sql`INSERT INTO kin_doc_links (${sql.literal(LINK_COLUMNS)})
     SELECT ${sql.literal(LINK_COLUMNS)} FROM kin_record_links l
-    WHERE EXISTS (SELECT 1 FROM kin_docs d WHERE d.org_id = l.org_id AND d.record_id = l.record_id)`;
+    WHERE EXISTS (SELECT 1 FROM kin_docs d WHERE d.org_id = l.org_id AND d.record_id = l.record_id)
+    ON CONFLICT DO NOTHING`;
 
   yield* sql`INSERT INTO kin_doc_changes (${sql.literal(CHANGE_COLUMNS)})
     SELECT ${sql.literal(CHANGE_COLUMNS)} FROM kin_record_changes c
-    WHERE EXISTS (SELECT 1 FROM kin_docs d WHERE d.org_id = c.org_id AND d.record_id = c.record_id)`;
+    WHERE EXISTS (SELECT 1 FROM kin_docs d WHERE d.org_id = c.org_id AND d.record_id = c.record_id)
+    ON CONFLICT DO NOTHING`;
 
   yield* sql`INSERT INTO kin_doc_comments (${sql.literal(COMMENT_COLUMNS)})
     SELECT ${sql.literal(COMMENT_COLUMNS)} FROM kin_record_comments c
-    WHERE EXISTS (SELECT 1 FROM kin_docs d WHERE d.org_id = c.org_id AND d.record_id = c.record_id)`;
+    WHERE EXISTS (SELECT 1 FROM kin_docs d WHERE d.org_id = c.org_id AND d.record_id = c.record_id)
+    ON CONFLICT DO NOTHING`;
 
   yield* sql`INSERT INTO kin_doc_comment_files (${sql.literal(COMMENT_FILE_COLUMNS)})
     SELECT ${sql.literal(COMMENT_FILE_COLUMNS)} FROM kin_record_comment_files f
-    WHERE EXISTS (SELECT 1 FROM kin_doc_comments c WHERE c.org_id = f.org_id AND c.comment_id = f.comment_id)`;
+    WHERE EXISTS (SELECT 1 FROM kin_doc_comments c WHERE c.org_id = f.org_id AND c.comment_id = f.comment_id)
+    ON CONFLICT DO NOTHING`;
 
   yield* sql`INSERT INTO kin_doc_looks (${sql.literal(LOOK_COLUMNS)})
     SELECT ${sql.literal(LOOK_COLUMNS)} FROM kin_looks l
-    WHERE EXISTS (SELECT 1 FROM kin_docs d WHERE d.org_id = l.org_id AND d.record_id = l.record_id)`;
+    WHERE EXISTS (SELECT 1 FROM kin_docs d WHERE d.org_id = l.org_id AND d.record_id = l.record_id)
+    ON CONFLICT DO NOTHING`;
 
   // 5. Populate kin_doc_search for every migrated doc.
   const hasDocFts =
     yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kin_doc_search'`;
   if (hasDocFts.length > 0) {
+    yield* sql`DELETE FROM kin_doc_search`;
     yield* sql`INSERT INTO kin_doc_search_rows (org_id, record_id)
-      SELECT org_id, record_id FROM kin_docs ORDER BY org_id, record_id`;
+      SELECT org_id, record_id FROM kin_docs ORDER BY org_id, record_id
+      ON CONFLICT DO NOTHING`;
     yield* sql`INSERT INTO kin_doc_search (rowid, title, body, kind)
       SELECT m.id, d.title,
         COALESCE((SELECT v.body FROM kin_doc_versions v

@@ -44,7 +44,7 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinRecords from "./KinRecords.ts";
 import { formatMoney, formatMoneyPlain } from "./money.ts";
 import * as PulsePeople from "../pulse/people.ts";
-import * as OwnerDocs from "./ownerDocs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
 import * as OwnerMoney from "./ownerMoney.ts";
 import * as OwnerClients from "./ownerClients.ts";
 import * as OwnerWork from "./ownerWork.ts";

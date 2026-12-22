@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 
 import { isOrgPaused } from "../lead/orgState.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
-import { shown } from "../work/leadDocs.ts";
+import { shown } from "../docs/leadDocs.ts";
 import { proposeMoney } from "../work/leadMoney.ts";
 import { proposeIssue } from "../work/moneyPropose.ts";
 import { followsCodingAgent, outsideRead } from "../lead/OutsideContent.ts";

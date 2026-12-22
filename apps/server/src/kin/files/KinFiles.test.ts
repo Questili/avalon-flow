@@ -657,12 +657,19 @@ describe("KinFiles", () => {
         title: string,
         extra: Record<string, unknown> = {},
       ) =>
-        sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
-            created_by_kind, origin_key, created_at, updated_at, state, team_shared, party_id,
-            fields_json)
-          VALUES (${orgId}, ${id}, ${extra["register"] ?? "docs"}, ${key}, ${title}, 'person', ${rhea},
-            'person', ${extra["origin"] ?? `seed:${id}`}, 1, 1, ${extra["state"] ?? "open"},
-            ${extra["shared"] ?? 0}, ${extra["party"] ?? null}, ${extra["fields"] ?? "{}"})`;
+        (extra["register"] ?? "docs") === "docs"
+          ? sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id,
+              created_by_kind, origin_key, created_at, updated_at, state, team_shared, party_id,
+              fields_json)
+            VALUES (${orgId}, ${id}, ${key}, ${title}, 'person', ${rhea},
+              'person', ${extra["origin"] ?? `seed:${id}`}, 1, 1, ${extra["state"] ?? "open"},
+              ${extra["shared"] ?? 0}, ${extra["party"] ?? null}, ${extra["fields"] ?? "{}"})`
+          : sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
+              created_by_kind, origin_key, created_at, updated_at, state, team_shared, party_id,
+              fields_json)
+            VALUES (${orgId}, ${id}, ${extra["register"] ?? "docs"}, ${key}, ${title}, 'person', ${rhea},
+              'person', ${extra["origin"] ?? `seed:${id}`}, 1, 1, ${extra["state"] ?? "open"},
+              ${extra["shared"] ?? 0}, ${extra["party"] ?? null}, ${extra["fields"] ?? "{}"})`;
       const version = (id: string, n: number, body: string, file: unknown = null) =>
         sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, body, title, kind,
             summary, operations_json, actor_kind, actor_id, via, wakeup_id, origin_key, created_at,
@@ -744,7 +751,7 @@ describe("KinFiles", () => {
       yield* files.syncDocs(orgId);
       assert.deepStrictEqual(yield* sql`SELECT COUNT(*) AS n FROM kin_file_changes`, before);
       // A new version and a new title: the file is rewritten and renamed, by who wrote it.
-      yield* sql`UPDATE kin_records SET title = 'Go-live plan' WHERE record_id = 'd1'`;
+      yield* sql`UPDATE kin_docs SET title = 'Go-live plan' WHERE record_id = 'd1'`;
       yield* version("d1", 2, "# Go live");
       yield* files.syncDoc(orgId, "d1");
       assert.isUndefined(yield* textAt("Company/Launch plan.md"));
@@ -776,7 +783,7 @@ describe("KinFiles", () => {
         [shared.item.parentId, undefined],
       );
       // Deleted in Docs: into Trash, then gone after 30 days, and not filed again while deleted.
-      yield* sql`UPDATE kin_records SET state = 'dropped' WHERE record_id = 'd1'`;
+      yield* sql`UPDATE kin_docs SET state = 'dropped' WHERE record_id = 'd1'`;
       yield* files.syncDocs(orgId);
       assert.isUndefined(yield* textAt("Company/Go-live plan.md"));
       yield* TestClock.adjust(31 * DAY);
@@ -788,7 +795,7 @@ describe("KinFiles", () => {
       yield* files.syncDocs(orgId);
       assert.lengthOf(yield* sql`SELECT 1 FROM kin_files WHERE record_id = 'd1'`, 0);
       // Brought back in Docs: filed again, as it is now.
-      yield* sql`UPDATE kin_records SET state = 'open' WHERE record_id = 'd1'`;
+      yield* sql`UPDATE kin_docs SET state = 'open' WHERE record_id = 'd1'`;
       yield* files.syncDocs(orgId);
       assert.strictEqual(yield* textAt("Company/Go-live plan.md"), "# Go live");
     }));

@@ -21,7 +21,7 @@ import {
   type CardPlan,
   type CharacterPlan,
 } from "../widgets/cardPlans.ts";
-import * as Docs from "../work/docs.ts";
+import * as Docs from "../docs/docs.ts";
 import { instructionsOf, writeInstructions } from "./agentInstructions.ts";
 import { renderSource } from "./OutsideContent.ts";
 

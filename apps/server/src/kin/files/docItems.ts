@@ -8,7 +8,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Docs from "../work/docs.ts";
+import * as Docs from "../docs/docs.ts";
 import { DOC_UNDOABLE } from "./core.ts";
 import { filedByCaller } from "./docFiling.ts";
 import { KinFiles } from "./KinFiles.ts";
@@ -214,7 +214,7 @@ const placeDoc = Effect.fn("KinFiles.docs.move")(function* (
       (r.project_id IS NULL AND EXISTS (SELECT 1 FROM kin_doc_versions ov
         WHERE ov.org_id = r.org_id AND ov.record_id = r.record_id
           AND ov.audience = 'owner_only')) AS ownerTurn
-    FROM kin_records r WHERE r.org_id = ${orgId} AND r.record_id = ${doc.recordId}
+    FROM kin_docs r WHERE r.org_id = ${orgId} AND r.record_id = ${doc.recordId}
       AND r.team_shared = 0 AND json_extract(r.fields_json, '$.home') IS NOT 'company'`;
   const keep =
     turn !== undefined &&

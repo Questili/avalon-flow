@@ -40,7 +40,7 @@ import * as CountryAsk from "./countryAsk.ts";
 import * as Goals from "./goals.ts";
 import * as Clients from "./ownerClients.ts";
 import * as Deals from "./deals.ts";
-import * as Docs from "./ownerDocs.ts";
+import * as Docs from "../docs/ownerDocs.ts";
 import * as DraftCards from "./draftCards.ts";
 import * as ImportFile from "./importFile.ts";
 import * as Export from "./exportBundle.ts";

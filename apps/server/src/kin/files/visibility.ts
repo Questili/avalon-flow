@@ -14,7 +14,8 @@ import type * as Statement from "effect/sql/Statement";
 
 import { DAY_MS } from "../durations.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
-import { docOwnSeen, fileOpen, gateRecordSeen } from "../work/teamView.ts";
+import { docOwnSeen } from "../docs/docRules.ts";
+import { fileOpen, gateRecordSeen } from "../work/teamView.ts";
 import { OFFERINGS_ORIGIN } from "../work/offerings.ts";
 import { MAX_CHAIN, MAX_DEPTH } from "./names.ts";
 
@@ -88,8 +89,8 @@ export type Row = {
 const ROW = `f.file_id AS "fileId", f.serial, f.kind, f.parent_id AS "parentId", f.name,
   f.disk_name AS "diskName", f.trashed_reach_json AS "trashedReach",
   f.audience, f.owners_only AS "ownersOnly", f.role, f.record_id AS "recordId",
-  (SELECT d.key FROM kin_records d WHERE d.org_id = f.org_id AND d.record_id = f.record_id) AS "docKey",
-  EXISTS (SELECT 1 FROM kin_records d WHERE d.org_id = f.org_id AND d.record_id = f.record_id
+  (SELECT d.key FROM kin_docs d WHERE d.org_id = f.org_id AND d.record_id = f.record_id) AS "docKey",
+  EXISTS (SELECT 1 FROM kin_docs d WHERE d.org_id = f.org_id AND d.record_id = f.record_id
     AND d.origin_key = '${OFFERINGS_ORIGIN}') AS "whatWeSell",
   f.source_key AS "sourceKey", f.doc_version AS "docVersion", f.sha256, f.bytes, f.mime_type AS "mimeType", f.untrusted,
   f.changed_at AS "changedAt", f.changed_by_kind AS "changedByKind", f.changed_by_id AS "changedById",
@@ -357,11 +358,11 @@ const docsSeen = Effect.fn("KinFiles.docsSeen")(function* (
   if (recordIds.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ recordId: string; version: number }>`SELECT r.record_id AS "recordId",
-      pv.version FROM kin_records r
+      pv.version FROM kin_docs r
     JOIN kin_doc_versions pv ON pv.org_id = r.org_id AND pv.record_id = r.record_id
       AND pv.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
         WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
-    WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND r.record_id IN ${sql.in(recordIds)}
+    WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in(recordIds)}
       AND ${docOwnSeen(sql, personId)}`;
   return rows.map((row) => `${row.recordId}@${row.version}`);
 });

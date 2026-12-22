@@ -155,7 +155,7 @@ export const searchDocs = Effect.fn("KinDocSearch.search")(function* (
     readonly limit: number;
     readonly viewer: "owner" | "team";
     readonly scope: KinViewer;
-    readonly widen?: boolean;
+    readonly widen?: boolean | undefined;
   },
 ) {
   const sql = yield* SqlClient.SqlClient;

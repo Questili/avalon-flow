@@ -43,7 +43,7 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Deals from "../work/deals.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as LeadClients from "../work/leadClients.ts";
-import * as LeadDocs from "../work/leadDocs.ts";
+import * as LeadDocs from "../docs/leadDocs.ts";
 import * as LeadWork from "../work/leadWork.ts";
 import { dayIn, formatMoney } from "../work/money.ts";
 import * as Clients from "../work/ownerClients.ts";

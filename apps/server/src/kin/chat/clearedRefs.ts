@@ -23,6 +23,7 @@ export const CARD_POINTERS = [
 /** Nullable columns outside a chat's own rows that name one of its messages; a clear empties them. */
 export const MESSAGE_POINTERS = [
   { table: "kin_records", column: "source_message_id" },
+  { table: "kin_docs", column: "source_message_id" },
   { table: "kin_doc_versions", column: "answered_message_id" },
   { table: "kin_doc_jobs", column: "answered_message_id" },
   { table: "kin_key_pushes", column: "message_id" },

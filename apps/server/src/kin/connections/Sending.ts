@@ -358,9 +358,14 @@ export const attachmentOf = Effect.fn("KinSending.attachment")(function* (
   key: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [found] = yield* sql<{ recordId: string; registerId: string }>`SELECT record_id AS
-      "recordId", register_id AS "registerId" FROM kin_records
-    WHERE org_id = ${orgId} AND key = ${key} ORDER BY record_id LIMIT 1`;
+  const [foundDoc] = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId"
+    FROM kin_docs WHERE org_id = ${orgId} AND key = ${key} ORDER BY record_id LIMIT 1`;
+  const found =
+    foundDoc !== undefined
+      ? { recordId: foundDoc.recordId, registerId: "docs" }
+      : (yield* sql<{ recordId: string; registerId: string }>`SELECT record_id AS
+          "recordId", register_id AS "registerId" FROM kin_records
+        WHERE org_id = ${orgId} AND key = ${key} ORDER BY record_id LIMIT 1`)[0];
   if (found === undefined)
     return yield* refused(`Avalon Flow has no file or entry ${key.slice(0, 40)}.`);
   const docId =
@@ -381,7 +386,7 @@ export const attachmentOf = Effect.fn("KinSending.attachment")(function* (
   }>`SELECT d.key, v.version, v.file_json AS "fileJson",
       (SELECT j.entry_record_id FROM kin_doc_jobs j
         WHERE j.org_id = v.org_id AND j.worker_id = v.worker_id) AS "entryId"
-    FROM kin_doc_versions v JOIN kin_records d ON d.org_id = v.org_id AND d.record_id = v.record_id
+    FROM kin_doc_versions v JOIN kin_docs d ON d.org_id = v.org_id AND d.record_id = v.record_id
     WHERE v.org_id = ${orgId} AND v.record_id = ${docId}
     ORDER BY v.version DESC LIMIT 1`;
   const file =
@@ -733,9 +738,14 @@ export const subjectClosed = Effect.fn("KinSending.subjectClosed")(function* (
   if (ids.size === 0) return null;
   const sql = yield* SqlClient.SqlClient;
   const [closed] = yield* sql<{ key: string; registerId: string; state: string }>`SELECT key,
-      register_id AS "registerId", state FROM kin_records
-    WHERE org_id = ${orgId} AND record_id IN ${sql.in([...ids])} AND state = 'dropped'
-    ORDER BY register_id = 'docs', record_id LIMIT 1`;
+      registerId, state FROM (
+      SELECT key, register_id AS registerId, state, 0 AS is_doc, record_id FROM kin_records
+      WHERE org_id = ${orgId} AND record_id IN ${sql.in([...ids])} AND state = 'dropped'
+      UNION ALL
+      SELECT key, 'docs' AS registerId, state, 1 AS is_doc, record_id FROM kin_docs
+      WHERE org_id = ${orgId} AND record_id IN ${sql.in([...ids])} AND state = 'dropped'
+    )
+    ORDER BY is_doc, record_id LIMIT 1`;
   if (closed === undefined) return null;
   const def = yield* listDef(orgId, closed.registerId);
   const noun = def?.noun ?? "entry";

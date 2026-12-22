@@ -89,10 +89,10 @@ import { encodeLeadModel } from "../lead/leadModels.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import * as AskPerson from "./askPerson.ts";
 import * as DraftCards from "../work/draftCards.ts";
-import * as LeadDocs from "../work/leadDocs.ts";
-import * as OwnerDocs from "../work/ownerDocs.ts";
+import * as LeadDocs from "../docs/leadDocs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
 import * as OwnerWork from "../work/ownerWork.ts";
-import { sectionsOf } from "../work/docBody.ts";
+import { sectionsOf } from "../docs/docBody.ts";
 import { DRAFT_OWN_CHAT_ONLY } from "../work/teamView.ts";
 import * as Questions from "./openQuestions.ts";
 import {

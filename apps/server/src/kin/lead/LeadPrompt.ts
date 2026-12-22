@@ -60,7 +60,8 @@ import {
   turnPeople,
   type TurnAudience,
 } from "./Audience.ts";
-import { sectionsOf } from "../work/docBody.ts";
+import { docSensitiveNow } from "../docs/docRules.ts";
+import { sectionsOf } from "../docs/docBody.ts";
 import { choiceOutcomeText, withChoiceOutcome } from "../widgets/choiceCard.ts";
 import { countryChosenLine } from "../work/companyProfile.ts";
 import * as KinShell from "../shell/KinShell.ts";
@@ -70,7 +71,7 @@ import { cardTapText, DRAFT_NOTHING_NOW, draftWakeText, isDraftWake } from "../p
 import { inheritPrivacy, privateTo } from "../connections/privateTurn.ts";
 import { inheritCarried, readablePrivately } from "../connections/privateCarry.ts";
 import { isEveningCheckIn, isMorningCheckIn, wantsWeekly } from "../pulse/weekly.ts";
-import { issuedNumber, sensitiveNow } from "../work/recordRows.ts";
+import { issuedNumber } from "../work/recordRows.ts";
 import { billTurn } from "../work/billTurn.ts";
 import {
   entriesShown,
@@ -443,11 +444,11 @@ export class KinLeadPrompt extends Context.Service<
             outsideSource: string | null;
             sensitive: number;
           }>`SELECT r.record_id AS "recordId", v.body, v.outside_source AS "outsideSource",
-            ${sensitiveNow(sql)} AS sensitive
-          FROM kin_records r
+            ${docSensitiveNow(sql)} AS sensitive
+          FROM kin_docs r
           JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
             AND v.version = ${ref.version}
-          WHERE r.org_id = ${orgId} AND r.key = ${ref.key} AND r.register_id = 'docs'
+          WHERE r.org_id = ${orgId} AND r.key = ${ref.key}
           ORDER BY r.record_id`.pipe(
             Effect.catch(readFailed("Kin referenced document unavailable")),
           );

@@ -23,6 +23,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import type * as Statement from "effect/sql/Statement";
 
 import { targetless } from "../numbers/numberRows.ts";
+import { docInheritedSensitive, docPictureOrigin } from "../docs/docRules.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import {
   bankRow,
@@ -58,6 +59,7 @@ export type KinScopeActor =
 const ENTITY_KEYS = {
   kin_chats: "chat_id",
   kin_records: "record_id",
+  kin_docs: "record_id",
   kin_files: "file_id",
 } as const;
 export type KinScopedTable = keyof typeof ENTITY_KEYS;
@@ -609,6 +611,118 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
     }
   });
 
+  /** One page of docs past `after` in `kin_docs`, each with the scope it has by what it is now. */
+  const docFactsPage = Effect.fn("KinScopes.docFactsPage")(function* (
+    orgId: KinOrgId,
+    which: Statement.Fragment,
+    after: string,
+  ) {
+    const mail = sql`json_valid(fv.file_json)
+      AND json_extract(fv.file_json, '$.source.kind') = 'mail'`;
+    const versions = sql`FROM kin_doc_versions fv
+      WHERE fv.org_id = r.org_id AND fv.record_id = r.record_id`;
+    const home = sql`json_extract(r.fields_json, '$.home')`;
+    // oxlint-disable-next-line t3code/kin-file-reads -- each doc's own labels and whether its file is gone, read to name its scope; shown to no one.
+    const rows = yield* sql<{
+      recordId: KinRecordId;
+      stored: string | null;
+      privateTo: string | null;
+      mailboxes: number;
+      companyMail: number;
+      ownerTurn: number;
+      nonMailOwnerTurn: number;
+      labelled: number;
+      draft: number;
+      money: number;
+      teamShared: number;
+      companyHome: number;
+      hasProject: number;
+      projectId: KinRecordId | null;
+      hasParty: number;
+      hasClient: number;
+      purged: number;
+      picture: number;
+      pictureOpen: number;
+    }>`SELECT r.record_id AS "recordId", r.scope_id AS stored,
+        (SELECT json_extract(fv.file_json, '$.source.privateTo') ${versions} AND ${mail}
+          AND json_extract(fv.file_json, '$.source.privateTo') IS NOT NULL
+          ORDER BY fv.version DESC LIMIT 1) AS "privateTo",
+        (SELECT COUNT(DISTINCT json_extract(fv.file_json, '$.source.privateTo')) ${versions}
+          AND ${mail}) AS mailboxes,
+        EXISTS (SELECT 1 ${versions} AND fv.body_kind = 'file'
+          AND (fv.file_json IS NULL OR NOT json_valid(fv.file_json)
+          OR (json_extract(fv.file_json, '$.source.kind') = 'mail'
+            AND json_extract(fv.file_json, '$.source.privateTo') IS NULL))) AS "companyMail",
+        (r.team_shared = 0 AND r.project_id IS NULL
+          AND ${home} IS NOT 'company'
+          AND EXISTS (SELECT 1 ${versions} AND fv.audience = 'owner_only')) AS "ownerTurn",
+        (r.team_shared = 0 AND r.project_id IS NULL
+          AND ${home} IS NOT 'company'
+          AND EXISTS (SELECT 1 ${versions} AND fv.audience = 'owner_only'
+            AND NOT (${mail} AND json_extract(fv.file_json, '$.source.privateTo') IS NOT NULL))) AS "nonMailOwnerTurn",
+        COALESCE(${docInheritedSensitive(sql)} OR r.sensitive = 1, 1) AS labelled,
+        (json_extract(r.fields_json, '$.draftFor') IS NOT NULL
+          AND r.team_shared = 0 AND ${home} IS NOT 'company') AS draft,
+        (COALESCE(r.category IN ${sql.in(MONEY_DOC_KINDS)}, 0)
+          OR EXISTS (SELECT 1 ${versions} AND fv.body_kind = 'file'
+            AND json_valid(fv.file_json) AND json_extract(fv.file_json, '$.number') IS NOT NULL)
+          OR EXISTS (SELECT 1 FROM kin_doc_versions mv
+            JOIN kin_doc_jobs mj ON mj.org_id = mv.org_id AND mj.worker_id = mv.worker_id
+            JOIN kin_records me ON me.org_id = mj.org_id AND me.record_id = mj.entry_record_id
+            WHERE mv.org_id = r.org_id AND mv.record_id = r.record_id
+              AND me.register_id NOT IN ${sql.in(NOT_COMPANY_LISTS)})) AS money,
+        r.team_shared AS "teamShared",
+        COALESCE(${home} = 'company', 0) AS "companyHome",
+        r.project_id IS NOT NULL AS "hasProject",
+        (SELECT p.record_id FROM kin_records p WHERE p.org_id = r.org_id
+          AND p.record_id = r.project_id AND p.register_id = 'projects') AS "projectId",
+        r.party_id IS NOT NULL AS "hasParty",
+        EXISTS (SELECT 1 FROM kin_records hc WHERE hc.org_id = r.org_id
+          AND hc.record_id = r.party_id) AS "hasClient",
+        (NOT EXISTS (SELECT 1 FROM kin_files s WHERE s.org_id = r.org_id
+            AND s.record_id = r.record_id)
+          AND EXISTS (SELECT 1 FROM kin_file_changes fh WHERE fh.org_id = r.org_id
+            AND fh.source_key = 'doc:' || r.record_id)) AS purged,
+        ${docPictureOrigin(sql)} AS picture,
+        COALESCE((SELECT fv.audience = 'shared' ${versions}
+          ORDER BY fv.version DESC LIMIT 1), 0) AS "pictureOpen"
+      FROM kin_docs r WHERE r.org_id = ${orgId} AND ${which}
+        AND r.record_id > ${after}
+      ORDER BY r.record_id LIMIT ${PAGE}`;
+    const decided = new Map<string, KinScopeId>();
+    const stored = new Map<string, string | null>();
+    for (const row of rows) {
+      stored.set(row.recordId, row.stored);
+      const person = row.privateTo === null ? undefined : decodePerson(row.privateTo);
+      const cancelPrivate =
+        row.companyMail === 1 ||
+        row.mailboxes > 1 ||
+        row.nonMailOwnerTurn === 1 ||
+        (person !== undefined && person._tag === "None");
+      const ownersDoc = cancelPrivate || row.ownerTurn === 1;
+      const facts: RecordScopeFacts = {
+        registerId: "docs",
+        privateTo: !cancelPrivate && person?._tag === "Some" ? person.value : null,
+        bank: false,
+        labelled: row.labelled === 1,
+        ownersDoc,
+        draft: row.draft === 1,
+        closedList: false,
+        purged: row.purged === 1,
+        computedGoal: false,
+        picture: row.picture === 1 ? (row.pictureOpen === 1 ? "open" : "kept") : null,
+        money: row.money === 1,
+        teamList: false,
+        teamShared: row.teamShared === 1,
+        companyHome: row.companyHome === 1,
+        project: row.projectId !== null ? row.projectId : row.hasProject === 1 ? "gone" : null,
+        client: row.hasClient === 1 ? "here" : row.hasParty === 1 ? "gone" : null,
+      };
+      decided.set(row.recordId, recordScope(row.recordId, facts));
+    }
+    return { decided, stored, last: rows.at(-1)?.recordId, full: rows.length === PAGE };
+  });
+
   const backfillRecords = Effect.fn("KinScopes.backfillRecords")(function* (
     orgId: KinOrgId,
     seen: Set<KinScopeId>,
@@ -629,6 +743,19 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
       yield* assign(orgId, "kin_records", page.decided);
       total += page.decided.size;
     }
+    after = "";
+    more = true;
+    while (more) {
+      const page = yield* docFactsPage(orgId, sql`r.scope_id IS NULL`, after);
+      more = page.full;
+      after = page.last ?? after;
+      for (const [recordId, scope] of page.decided) {
+        backfilled.add(recordId);
+        seen.add(scope);
+      }
+      yield* assign(orgId, "kin_docs", page.decided);
+      total += page.decided.size;
+    }
     return total;
   });
 
@@ -640,6 +767,8 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
     for (const chunk of chunksOf([...new Set(recordIds)])) {
       const page = yield* recordFactsPage(orgId, sql`r.record_id IN ${sql.in(chunk)}`, "");
       for (const [recordId, scope] of page.decided) scopes.set(recordId, scope);
+      const docPage = yield* docFactsPage(orgId, sql`r.record_id IN ${sql.in(chunk)}`, "");
+      for (const [recordId, scope] of docPage.decided) scopes.set(recordId, scope);
     }
     return scopes;
   });
@@ -672,16 +801,30 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
   ) {
     const named = new Map<string, KinScopeId>();
     const moved = new Map<string, KinScopeId>();
+    const docNamed = new Map<string, KinScopeId>();
+    const docMoved = new Map<string, KinScopeId>();
     for (const chunk of chunksOf([...new Set(recordIds)])) {
       const page = yield* recordFactsPage(orgId, sql`r.record_id IN ${sql.in(chunk)}`, "");
       for (const [recordId, scope] of page.decided) {
         const stored = page.stored.get(recordId) ?? null;
         if (stored !== scope) (stored === null ? named : moved).set(recordId, scope);
       }
+      const docPage = yield* docFactsPage(orgId, sql`r.record_id IN ${sql.in(chunk)}`, "");
+      for (const [recordId, scope] of docPage.decided) {
+        const stored = docPage.stored.get(recordId) ?? null;
+        if (stored !== scope) (stored === null ? docNamed : docMoved).set(recordId, scope);
+      }
     }
     yield* assign(orgId, "kin_records", named);
     yield* assign(orgId, "kin_records", moved, "narrowed");
-    yield* ensurePrivateScopes(orgId, [...named.values(), ...moved.values()]);
+    yield* assign(orgId, "kin_docs", docNamed);
+    yield* assign(orgId, "kin_docs", docMoved, "narrowed");
+    yield* ensurePrivateScopes(orgId, [
+      ...named.values(),
+      ...moved.values(),
+      ...docNamed.values(),
+      ...docMoved.values(),
+    ]);
     // A task's discussion is read by whoever reads the task: its chat goes where the task does.
     // An entry named for the first time is new, and has none yet.
     const byScope = new Map<KinScopeId, Array<string>>();
@@ -709,6 +852,21 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
           orgId,
           rows.map((row) => row.recordId),
         );
+      }
+      if (lists === undefined || lists.includes("docs")) {
+        let docAfter = "";
+        let docMore = true;
+        while (docMore) {
+          const rows = yield* sql<{ recordId: string }>`SELECT r.record_id AS "recordId"
+            FROM kin_docs r WHERE r.org_id = ${orgId} AND r.record_id > ${docAfter}
+            ORDER BY r.record_id LIMIT ${PAGE}`;
+          docMore = rows.length === PAGE;
+          docAfter = rows.at(-1)?.recordId ?? docAfter;
+          yield* followRecordFacts(
+            orgId,
+            rows.map((row) => row.recordId),
+          );
+        }
       }
     },
     (effect) => sql.withTransaction(effect),
@@ -741,7 +899,7 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
       >`SELECT f.file_id AS "fileId", f.chain_json AS "chainJson", f.audience,
           f.owners_only AS "ownersOnly", f.role, f.trashed_at IS NOT NULL AS trashed,
           f.untrusted, f.record_id AS "recordId", f.serial,
-          (SELECT d.scope_id FROM kin_records d WHERE d.org_id = f.org_id
+          (SELECT d.scope_id FROM kin_docs d WHERE d.org_id = f.org_id
             AND d.record_id = f.record_id) AS "docScope",
           (f.record_id IS NOT NULL AND COALESCE(f.doc_version = (SELECT MAX(lv.version)
             FROM kin_doc_versions lv WHERE lv.org_id = f.org_id

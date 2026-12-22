@@ -39,7 +39,7 @@ import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { KinPulseToolkit } from "../pulse/mcp.ts";
 import { CreateInput, sourceOf, UpdateInput } from "../work/leadWork.ts";
-import { KinDocsToolkit } from "../work/mcp/docTools.ts";
+import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
 import { KinBillToolkit } from "../work/mcp/billTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";

@@ -31,6 +31,7 @@ import BankSendersMigration from "./migrations/K229_BankSenders.ts";
 import BillCropsMigration from "./migrations/K236_BillCrops.ts";
 import { billPhotoPreviewId } from "../work/billPhotoForModel.ts";
 import CardTapDeliveries from "./migrations/K237_CardTapDeliveries.ts";
+import { verifyKinDocsMigration } from "./migrations/K320_KinDocs.ts";
 
 import { assert, describe, it } from "@effect/vitest";
 import { KinAgentId, KinOrgId } from "@t3tools/contracts";
@@ -6483,4 +6484,101 @@ it.effect(
       assert.isTrue(columns.some(({ name }) => name === "made_by_teammate_id"));
       assert.deepStrictEqual(yield* runKinMigrations(), []);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "K320 moves every doc with versions, links, history, comments, looks and search into kin_docs and fails on mismatch",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* migrateThrough(319);
+      yield* sql`INSERT INTO kin_orgs VALUES ('org', 'Invented Co', '2026-12-01T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('owner', 'org', 'owner', 'Owner', '2026-12-01T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, next_number, created_at)
+        VALUES ('org', 'docs', 'Docs', 'D', 1, 5, 100), ('org', 'work', 'Work', 'W', 1, 2, 100)`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+          owner_kind, owner_id, category, sensitive, team_shared, fields_json, rev,
+          created_by_kind, created_by_id, origin_key, created_at, updated_at)
+        VALUES
+          ('org', 'doc-1', 'docs', 'D-4', 'Launch plan', 'open', 'person', 'owner', 'prd', 1, 0,
+            '{"home":"company"}', 2, 'person', 'owner', 'doc:launch', 100, 200),
+          ('org', 'task-1', 'work', 'W-1', 'Ship launch', 'open', 'person', 'owner', 'task', 0, 0,
+            '{}', 1, 'person', 'owner', 'task:ship', 100, 100)`;
+      yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, body, title,
+          kind, summary, operations_json, actor_kind, actor_id, via, origin_key, created_at)
+        VALUES ('org', 'doc-1', 1, 'markdown', '## Scope\n\nShip kin_docs', 'Launch plan',
+          'created', 'Created', '[{"op":"create"}]', 'person', 'owner', 'owner', 'v1:doc-1', 100)`;
+      yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, created_at)
+        VALUES ('org', 'doc-1', 'record', 'task-1', 'relates', 150),
+               ('org', 'task-1', 'record', 'doc-1', 'relates', 150)`;
+      yield* sql`INSERT INTO kin_record_changes (seq, org_id, record_id, rev, at, actor_kind,
+          actor_id, via, kind, fields_json)
+        VALUES (10, 'org', 'doc-1', 1, 100, 'person', 'owner', 'owner', 'created', '[]'),
+               (11, 'org', 'task-1', 1, 100, 'person', 'owner', 'owner', 'created', '[]')`;
+      yield* sql`INSERT INTO kin_record_comments (org_id, comment_id, record_id, seq, author_kind,
+          author_id, body, request_hash, created_at)
+        VALUES ('org', 'com-1', 'doc-1', 1, 'person', 'owner', 'Looks right', 'hash-1', 180)`;
+      yield* sql`INSERT INTO kin_record_comment_files (org_id, attachment_id, comment_id)
+        VALUES ('org', 'att-1', 'com-1')`;
+      yield* sql`INSERT INTO kin_looks (org_id, person_id, record_id, looked_at)
+        VALUES ('org', 'owner', 'doc-1', 190), ('org', 'owner', 'task-1', 190)`;
+
+      // Run K320 and prove everything moved accurately.
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(320));
+      assert.deepStrictEqual(
+        yield* sql`SELECT record_id, key, title, category, sensitive, rev FROM kin_docs`,
+        [
+          {
+            record_id: "doc-1",
+            key: "D-4",
+            title: "Launch plan",
+            category: "prd",
+            sensitive: 1,
+            rev: 2,
+          },
+        ],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT record_id, register_id FROM kin_records ORDER BY record_id`,
+        [{ record_id: "task-1", register_id: "work" }],
+      );
+      assert.deepStrictEqual(yield* sql`SELECT org_id, next_number FROM kin_doc_sequences`, [
+        { org_id: "org", next_number: 5 },
+      ]);
+      assert.deepStrictEqual(yield* sql`SELECT record_id, target, relation FROM kin_doc_links`, [
+        { record_id: "doc-1", target: "task-1", relation: "relates" },
+      ]);
+      assert.deepStrictEqual(yield* sql`SELECT seq, record_id, rev FROM kin_doc_changes`, [
+        { seq: 10, record_id: "doc-1", rev: 1 },
+      ]);
+      assert.deepStrictEqual(yield* sql`SELECT comment_id, body FROM kin_doc_comments`, [
+        { comment_id: "com-1", body: "Looks right" },
+      ]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT attachment_id, comment_id FROM kin_doc_comment_files`,
+        [{ attachment_id: "att-1", comment_id: "com-1" }],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT person_id, record_id, looked_at FROM kin_doc_looks`,
+        [{ person_id: "owner", record_id: "doc-1", looked_at: 190 }],
+      );
+      const [verSchema] = yield* sql<{ sql: string }>`SELECT sql FROM sqlite_master
+        WHERE type = 'table' AND name = 'kin_doc_versions'`;
+      assert.include(verSchema!.sql, "REFERENCES kin_docs");
+      assert.notInclude(verSchema!.sql, "REFERENCES kin_records");
+
+      // Re-running K320 is safe.
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 320`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(320));
+
+      // Deliberately inject a mismatch between kin_records and kin_docs: verifier must fail.
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+          owner_kind, owner_id, category, sensitive, team_shared, fields_json, rev,
+          created_by_kind, created_by_id, origin_key, created_at, updated_at)
+        VALUES ('org', 'doc-1', 'docs', 'D-4', 'TAMPERED TITLE', 'open', 'person', 'owner', 'prd', 1, 0,
+          '{"home":"company"}', 2, 'person', 'owner', 'doc:launch', 100, 200)`;
+      const mismatch = yield* Effect.exit(verifyKinDocsMigration(sql));
+      assert.isTrue(Exit.isFailure(mismatch));
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
 );

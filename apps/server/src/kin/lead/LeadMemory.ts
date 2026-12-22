@@ -88,7 +88,7 @@ import { withRuns } from "../triggers/deferralRuns.ts";
 import { scheduledTaskTriggerId } from "../widgets/scheduledTaskCard.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { feedOf, isFeedSchedule } from "../numbers/numberRows.ts";
-import { slug } from "../work/docBody.ts";
+import { slug } from "../docs/docBody.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import { TurnEvent } from "./eventIds.ts";
 import {

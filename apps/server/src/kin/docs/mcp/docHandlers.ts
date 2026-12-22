@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import * as Docs from "../leadDocs.ts";
-import { liftMarks } from "../pageMarks.ts";
+import { liftMarks } from "../../work/pageMarks.ts";
 import { KinDocsToolkit } from "./docTools.ts";
 
 const isKinChatError = Schema.is(KinChatError);

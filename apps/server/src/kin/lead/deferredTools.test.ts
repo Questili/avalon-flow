@@ -14,7 +14,7 @@ import { KinSalesToolkit } from "../sales/mcp.ts";
 import { KinBillToolkit } from "../work/mcp/billTools.ts";
 import { KinFilesReadToolkit } from "../files/mcp/readTools.ts";
 import { KinFilesSaveToolkit } from "../files/mcp/saveTool.ts";
-import { KinDocsToolkit } from "../work/mcp/docTools.ts";
+import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
 import { KIN_CORE, kinExposure, summarizeToolDescription } from "./toolCatalog.ts";

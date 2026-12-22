@@ -16,8 +16,9 @@ import { KinToolText } from "./leadSchemas.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { projectPage } from "./crm.ts";
-import { sectionsOf } from "./docBody.ts";
-import { versionOf } from "./docs.ts";
+import { docSeenBy } from "../docs/access.ts";
+import { sectionsOf } from "../docs/docBody.ts";
+import { versionOf } from "../docs/docs.ts";
 import { type FieldValue, fieldList, fieldText, isMoney, parseFields } from "./lists.ts";
 import { dayIn, dayWords, formatMoney, parseAmount } from "./money.ts";
 import { principalOfText, principalText, specChangesOf } from "./projectSpine.ts";
@@ -144,8 +145,8 @@ const anchorOf = Effect.fn("KinLeadSpine.anchor")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [doc] = yield* sql<{ recordId: string; key: string }>`SELECT r.record_id AS "recordId",
-      r.key FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'docs'
-      AND r.key = ${from.doc.toUpperCase()} AND ${seenBy(sql, viewer)} ORDER BY r.key LIMIT 1`;
+      r.key FROM kin_docs r WHERE r.org_id = ${orgId}
+      AND r.key = ${from.doc.toUpperCase()} AND ${docSeenBy(sql, viewer)} ORDER BY r.key LIMIT 1`;
   if (doc === undefined)
     return yield* new KinChatError({ reason: "not_found", message: `No doc ${from.doc}.` });
   const version = yield* versionOf(orgId, doc.recordId);
@@ -372,9 +373,9 @@ export const projectRead = Effect.fn("KinLeadSpine.projectRead")(function* (
     (yield* specChangesOf(row.orgId as KinOrgId, open, viewer)).map((one) => one.record.key),
   );
   const docs = yield* sql<{ key: string; title: string; kind: string | null }>`SELECT r.key,
-      r.title, r.category AS kind FROM kin_records r
-    WHERE r.org_id = ${row.orgId} AND r.register_id = 'docs' AND r.project_id = ${row.recordId}
-      AND r.state = 'open' AND ${seenBy(sql, viewer)} ORDER BY r.category, r.key LIMIT 50`;
+      r.title, r.category AS kind FROM kin_docs r
+    WHERE r.org_id = ${row.orgId} AND r.project_id = ${row.recordId}
+      AND r.state = 'open' AND ${docSeenBy(sql, viewer)} ORDER BY r.category, r.key LIMIT 50`;
   // An all-day due is stored as the end of the company's day: its day is read in that zone.
   const zone = yield* ownerZone(row.orgId as KinOrgId);
   const day = (at: string | null, allDay: boolean) =>
