@@ -51,8 +51,14 @@ const value = (c: C, s: State, id: string, name: string, me = "rhea") => {
   );
 };
 
-describe("the four work Spaces as one company", () => {
-  const { c, problems } = compileSources(["clients", "projects", "tasks", "deals"].map(starter));
+const starters = NodeFS.readdirSync(`${HERE}/starters`)
+  .filter((f) => f.endsWith(".yaml"))
+  .map((f) => f.slice(0, -".yaml".length));
+describe("the shipped Spaces as one company", () => {
+  const { c, problems } = compileSources(starters.map(starter));
+  it("includes the four that run the work", () => {
+    expect(starters).toEqual(expect.arrayContaining(["clients", "deals", "projects", "tasks"]));
+  });
   it("compiles and plays every story", () => {
     expect(problems.map((p) => `${p.place}: ${p.message}`)).toEqual([]);
     expect(playExamples(c)).toEqual([]);

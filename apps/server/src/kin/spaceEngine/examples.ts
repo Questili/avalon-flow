@@ -9,6 +9,8 @@ import {
   find,
   homeOf,
   isDone,
+  addDate,
+  nextMonth,
   kindOfId,
   run,
   type Answer,
@@ -29,6 +31,21 @@ export function major(ty: T, v: Cell, currency: string): Cell {
   if (!only) return 0;
   return amounts.length === 1 ? only[1] / unit(only[0]) : v;
 }
+
+/** Several currencies as a story writes them: "47200 + 200 USD", home first. */
+const written = (v: Cell, home: string): string =>
+  Object.entries((v ?? {}) as Bag)
+    .filter(([, n]) => n !== 0)
+    .sort(([a], [b]) => Number(b === home) - Number(a === home) || a.localeCompare(b))
+    .map(([code, n]) => `${n / unit(code)}${code === home ? "" : ` ${code}`}`)
+    .join(" + ");
+/** Undefined for anything that isn't a day, a month or a year. */
+const period = (text: string) => {
+  if (/^\d{4}$/.test(text)) return { from: `${text}-01-01`, to: `${Number(text) + 1}-01-01` };
+  if (/^\d{4}-\d\d$/.test(text)) return { from: `${text}-01`, to: `${nextMonth(text)}-01` };
+  if (/^\d{4}-\d\d-\d\d$/.test(text)) return { from: text, to: addDate(text, 1, "days")! };
+  return undefined;
+};
 
 type Given = Record<string, unknown>;
 type Step = {
@@ -96,12 +113,20 @@ function playOne(c: C, ex: Example, story: number): string[] {
     });
   };
   const answer = (st: Step): Answer => decide(c, s, who, request(st.together ?? [st]));
-  const read = (name: string): Cell | undefined => {
-    const [first = "", field] = name.split(".");
+  const read = (name: string, want: unknown): Cell | undefined => {
+    const told = (ty: T, v: Cell, currency: string) =>
+      typeof want === "string" && ty.t === "money" && v !== null
+        ? written(ty.cur === "each" ? v : { [currency]: v as number }, home)
+        : major(ty, v, currency);
+    const [label = "", when] = name.split(" in ");
+    const [first = "", field] = label.split(".");
     const x = cx(c, s, who.id);
     if (!field) {
-      const node = c.figures[first]?.node;
-      return node && major(node.ty, run(x, node), home);
+      const figure = c.figures[first];
+      if (!figure) return undefined;
+      const span = when === undefined ? {} : period(when);
+      if (!span || (when !== undefined && !figure.dated)) return undefined;
+      return told(figure.node.ty, run({ ...x, ...span }, figure.node), home);
     }
     const r = find(s, ids[first]);
     if (!r) return undefined;
@@ -113,7 +138,7 @@ function playOne(c: C, ex: Example, story: number): string[] {
     if (!ty) return undefined;
     const currency = ty.t === "money" && ty.cur !== "each" ? curAt(s, r, ty.cur) : null;
     const cents = ty.t === "money" && ty.cur === "home" ? home : (currency ?? home);
-    return major(ty, node ? run(x, node, r) : (r.f[field] ?? null), cents);
+    return told(ty, node ? run(x, node, r) : (r.f[field] ?? null), cents);
   };
 
   for (const [i, raw] of ex.steps.entries()) {
@@ -122,7 +147,7 @@ function playOne(c: C, ex: Example, story: number): string[] {
     try {
       if (st.expect) {
         for (const [name, want] of Object.entries(st.expect)) {
-          const got = read(name);
+          const got = read(name, want);
           if (JSON.stringify(got) !== JSON.stringify(want))
             wrong.push(
               `${at}: ${name} is ${JSON.stringify(got)}, the story says ${JSON.stringify(want)}`,
