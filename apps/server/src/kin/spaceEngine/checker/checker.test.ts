@@ -220,6 +220,25 @@ examples:
     expect(undrawn([{ space: "kit", version: 1, body }], [def])).toEqual([]);
   });
 
+  it("tries a record that has to be linked to any other", () => {
+    const { worlds } = check({
+      space: "kit",
+      name: "Kit",
+      kinds: {
+        notes: {
+          title: "name",
+          fields: {
+            name: { type: "text", need: true },
+            about: { type: "link", to: "any record", need: true },
+          },
+        },
+        things: { title: "name", fields: { name: { type: "text", need: true } } },
+      },
+    } as unknown as Def);
+    // Nothing, a thing, and a note about it.
+    expect(worlds.map((one) => one.states)).toContain(3);
+  });
+
   it("says a value stands on every record when what it is worked out from does", () => {
     const said = (inFull: string[]) =>
       check({

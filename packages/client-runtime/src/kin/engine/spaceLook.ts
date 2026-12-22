@@ -776,8 +776,14 @@ function recordLook(
 function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["head"] {
   const { about } = page;
   if (about === undefined) return null;
-  const { row, facts } = about;
-  const columns = page.blocks.flatMap((one) => (one._tag === "record" ? one.columns : []));
+  const { facts } = about;
+  const own = page.blocks.filter((one) => one._tag === "record");
+  const columns = own.flatMap((one) => one.columns);
+  // What the page says of the record holds only its facts; its fields stand in its own block.
+  const row: KinEngineRow = {
+    ...about.row,
+    cells: Object.assign({}, ...own.map((one) => one.row.cells), about.row.cells),
+  };
   const { isLate } = lateness(columns, row);
   const stages = page.space.kinds.find((one) => one.kind === row.kind)?.stages ?? [];
   const key = page.blocks.flatMap((block) => {
