@@ -121,7 +121,7 @@ kinds:
       repeat_every: { words: Repeats every, type: choice, of: [month, quarter, year] }
     stages:
       {
-        upcoming: { words: Upcoming },
+        upcoming: { words: Not started },
         in_progress: { words: In progress },
         with_accountant: { words: With accountant },
         filed: { words: Filed },

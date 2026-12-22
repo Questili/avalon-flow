@@ -267,7 +267,7 @@ screens:
       {
         words: Invoices,
         list: invoices,
-        show: [number, what, status, due_on, owed],
+        show: [number, what, status, due_on, total, owed],
         sort: due,
         total: owed,
       }
