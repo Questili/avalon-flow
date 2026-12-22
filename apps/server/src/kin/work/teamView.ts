@@ -18,6 +18,7 @@ import {
 } from "@t3tools/contracts";
 import { governedTransition } from "../spaces/workSources.ts";
 import { spacedName } from "./nameMatch.ts";
+import { hiddenInText } from "../spaceEngine/service/chatRefs.ts";
 import { get as shellOf, sectionName, sectionOn, sectionOnFor } from "../shell/KinShell.ts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -2587,6 +2588,11 @@ export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
       ORDER BY r.key LIMIT 1`;
     if (rows[0] !== undefined) return `${rows[0].key} is something they can't see`;
   }
+  const inSpaces = yield* hiddenInText(orgId, personId, text, {
+    figures,
+    ...(askers === undefined ? {} : { askedBy: askers }),
+  });
+  if (inSpaces !== undefined) return inSpaces;
   const folded = spacedName(text);
   // Labelled entries they can't see, and every client's terms, by their words.
   // A doc Kin wrote from their own approved send-up is one they asked for and were told of.

@@ -10,6 +10,7 @@ import { movedRecord } from "../movein/keep.ts";
 import { hasKeysTable, normalizeKey } from "../search/keys.ts";
 import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
 import type { Company, ListAsk, Raw, RawRow, Who } from "../types.ts";
+import { rightsOf } from "./rights.ts";
 import { spaceStore } from "./SpaceRecords.ts";
 import { kindWords } from "./words.ts";
 
@@ -373,27 +374,84 @@ export const movesForEvent = (
   return matched;
 };
 
+const MONEY_FACTORS = [1, 100, 1000];
+
 /**
- * Checks whether `text` names any live Space record (by `<kind>:<n>` id or serial value) that
- * `personId` may not open. Returns the offending token when one is hidden, else `undefined`.
+ * What in `text` tells this person of a record they can't open, or undefined: its id, key or
+ * number, its title when they can open others of its kind, or a figure that is one of its amounts.
+ * Words that came from `askedBy` meet only records all of them can open, so no answer depends on
+ * one they can't.
  */
-export const unreadableRecordInText = Effect.fn("SpaceChatRefs.unreadableInText")(function* (
+export const hiddenInText = Effect.fn("SpaceChatRefs.hiddenInText")(function* (
   orgId: KinOrgId,
   personId: KinPersonId | string,
   text: string,
+  {
+    figures = [],
+    askedBy = [],
+  }: { readonly figures?: ReadonlyArray<number>; readonly askedBy?: ReadonlyArray<string> } = {},
 ) {
-  const tokens = [...new Set([...extractSpaceRecordIds(text), ...extractSerialTokens(text)])];
-  if (tokens.length === 0) return undefined;
   const store = yield* spaceStore();
   const company = yield* store.company(orgId);
-  if (Object.keys(company.c.kinds).length === 0) return undefined;
+  const { c } = company;
+  if (Object.keys(c.kinds).length === 0) return undefined;
   const who = yield* whoFor(orgId, personId);
   if (who.owner) return undefined;
-  for (const token of tokens) {
+  const askers = yield* Effect.forEach(askedBy, (id) => whoFor(orgId, id));
+  const counts = Effect.fnUntraced(function* (id: string) {
+    for (const asker of askers)
+      if ((yield* store.record(orgId, asker, id)) === undefined) return false;
+    return true;
+  });
+
+  for (const token of [...extractSpaceRecordIds(text), ...extractSerialTokens(text)]) {
     const ref = yield* resolveRecordRef(orgId, token, company);
     if (ref === undefined) continue;
     const seen = yield* store.record(orgId, who, ref.id);
-    if (seen === undefined) return token;
+    const said =
+      seen !== undefined &&
+      ((yield* currentRecordId(orgId, token)) !== undefined ||
+        Object.values(seen.cells).some(
+          (cell) => typeof cell === "string" && cell.toLowerCase() === token.toLowerCase(),
+        ));
+    if (!said && (yield* counts(ref.id))) return `${token} is something they can't see`;
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+  const catalog = yield* readCatalog(orgId);
+  const opens = rightsOf(c, who).opens;
+  const folded = text.toLowerCase().replace(/\s+/g, " ");
+  const amounts = [...new Set(figures.flatMap((n) => MONEY_FACTORS.map((by) => n * by)))];
+  for (const cKind of Object.values(c.kinds)) {
+    const table = catalog.get(cKind.name);
+    if (table === undefined) continue;
+    const from = `FROM ${tableOf(table.kind)} t JOIN kin_engine_ids i ON i.rid = t.rid
+      WHERE i.org_id = ? AND t.gone_at IS NULL`;
+    const titled = cKind.d.title === undefined ? undefined : table.live.get(cKind.d.title);
+    if (titled?.holds === "text" && opens(cKind.name)) {
+      const title = `t.${columnOf(titled.field)}`;
+      const named = yield* sql.unsafe<{ id: string }>(
+        `SELECT i.id ${from} AND length(${title}) >= 6 AND instr(?, lower(${title})) > 0`,
+        [orgId, folded],
+      );
+      for (const { id } of named)
+        if ((yield* store.record(orgId, who, id)) === undefined && (yield* counts(id)))
+          return "it names a private record they can't see";
+    }
+    if (amounts.length === 0) continue;
+    for (const field of Object.values(cKind.fields)) {
+      const column = field.ty.t === "money" ? table.live.get(field.name) : undefined;
+      if (column === undefined) continue;
+      const same = yield* sql.unsafe<{ id: string }>(
+        `SELECT i.id ${from} AND t.${columnOf(column.field)} IN (${amounts.map(() => "?").join(", ")})`,
+        [orgId, ...amounts.map((n) => n * 10 ** column.places)],
+      );
+      for (const { id } of same) {
+        const seen = yield* store.record(orgId, who, id);
+        if (seen?.cells[field.name] == null && (yield* counts(id)))
+          return "it carries a figure that is a sum they may not see";
+      }
+    }
   }
   return undefined;
 });

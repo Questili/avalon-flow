@@ -37,13 +37,14 @@ import { deliverHeld } from "../../triggers/heldDelivery.ts";
 import { recordReferences } from "../../triggers/startAgain.ts";
 import { githubClosed } from "../../work/githubEntries.ts";
 import { discussSpaceRecord, pruneTaskChatsForLostAccess } from "../../work/taskDiscuss.ts";
+import { unreadableBy } from "../../work/teamView.ts";
 import {
   canPersonSeeRecord,
   emailsForRecord,
   isRecordDone,
   resolveRecordForViewer,
   systemWho,
-  unreadableRecordInText,
+  hiddenInText,
   whoFor,
 } from "./chatRefs.ts";
 import { ensureKeptTables, rememberMoved } from "../movein/keep.ts";
@@ -52,6 +53,7 @@ import type { Who } from "../types.ts";
 import * as SpaceRecords from "./SpaceRecords.ts";
 
 const orgId = KinOrgId.make("org-repoint");
+const dev = KinPersonId.make("dev");
 const TODAY = "2026-12-22";
 const NOW_MS = Date.parse(`${TODAY}T10:00:00.000Z`);
 const AT_ISO = `${TODAY}T10:00:00.000Z`;
@@ -444,10 +446,10 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
 
         // Hidden record detection: `bill` is private, so dev cannot read text naming it; rhea can.
         assert.strictEqual(
-          yield* unreadableRecordInText(orgId, "dev", `Please check ${billId}`),
-          billId,
+          yield* hiddenInText(orgId, "dev", `Please check ${billId}`),
+          `${billId} is something they can't see`,
         );
-        assert.isUndefined(yield* unreadableRecordInText(orgId, "rhea", `Please check ${billId}`));
+        assert.isUndefined(yield* hiddenInText(orgId, "rhea", `Please check ${billId}`));
 
         // Agent finishes `rep` during wakeup w-1, then asks a card about it -> reopenAsked moves it back to open.
         const moved = yield* store.act(orgId, systemWho("rhea"), {
@@ -967,8 +969,8 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
       for (const said of ["rec_9f8e7d", "P-2"]) {
         assert.isUndefined(yield* resolveRecordForViewer(orgId, dev, said));
         assert.strictEqual(
-          yield* unreadableRecordInText(orgId, "dev", `Did ${said} sign the terms?`),
-          said,
+          yield* hiddenInText(orgId, "dev", `Did ${said} sign the terms?`),
+          `${said} is something they can't see`,
         );
       }
 
@@ -1008,6 +1010,37 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         now: NOW_MS,
       }).pipe(Effect.flip);
       assert.include(again.message, "Already asked by");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a private record's title and amount count as hidden words, an open one's don't", () =>
+    Effect.gen(function* () {
+      yield* seedCompany;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const added = yield* store.act(orgId, systemWho("rhea"), {
+        requestId: "seed-words",
+        via: "test",
+        commands: [
+          { do: "add", kind: "accounts", as: "acc", with: { name: "Orbit" } },
+          { do: "add", kind: "people_there", with: { name: "Asha Verma", account: "$acc" } },
+          {
+            do: "add",
+            kind: "people_there",
+            with: { name: "Kabir Anand", account: "$acc", private: "yes" },
+          },
+          { do: "add", kind: "bills", with: { account: "$acc", amount: 730000 } },
+          { do: "add", kind: "bills", with: { account: "$acc", amount: 910000, private: "yes" } },
+        ],
+      });
+      if (!("ok" in added)) throw new Error(JSON.stringify(added));
+      assert.isUndefined(yield* unreadableBy(orgId, dev, "Did Asha Verma reply about 7,300?"));
+      assert.include(
+        (yield* unreadableBy(orgId, dev, "Did kabir anand reply?")) ?? "",
+        "a private record",
+      );
+      assert.include((yield* unreadableBy(orgId, dev, "Is it 9,100 now?")) ?? "", "a sum");
+      // Her own words never tell the asker that a record hidden from her exists.
+      assert.isUndefined(yield* unreadableBy(orgId, dev, "Did Kabir Anand reply?", dev));
     }).pipe(Effect.provide(testLayer)),
   );
 

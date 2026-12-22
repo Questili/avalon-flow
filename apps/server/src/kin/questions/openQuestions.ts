@@ -58,6 +58,7 @@ import { choiceCardState } from "../widgets/choiceCard.ts";
 import type { KinRecords } from "../work/KinRecords.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { readableBy } from "../chat/sharing.ts";
+import { unreadableBy } from "../work/teamView.ts";
 import { leadNamer } from "../work/toolNames.ts";
 import {
   currentNames,
@@ -66,7 +67,6 @@ import {
   resolveRecordForViewer,
   resolveRecordRef,
   systemWho,
-  unreadableRecordInText,
 } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import {
@@ -613,52 +613,24 @@ const approvedTooLate = Effect.fn("KinQuestions.approvedTooLate")(function* (
   if (row?.draft == null || !(yield* draftMoved(input.orgId, row.draft))) return undefined;
   yield* sql`UPDATE kin_questions SET state = 'withdrawn', closed_at = ${input.now}
     WHERE org_id = ${input.orgId} AND question_id = ${row.questionId} AND state = 'open'`;
-  // Sent again, it goes up as the doc is now: its title and linked record too.
-  let docNow:
-    | {
-        readonly title: string;
-        readonly client:
-          | {
-              readonly recordId: KinRecordId;
-              readonly key: KinRecordKey;
-              readonly title: string;
-            }
-          | undefined;
-      }
-    | undefined;
-  if (row.draft.doc !== undefined) {
-    const store = yield* spaceStore();
-    const company = yield* store.company(input.orgId);
-    const viewed = yield* resolveRecordForViewer(
-      input.orgId,
-      systemWho(),
-      row.draft.doc.recordId,
-      company,
-    );
-    if (viewed !== undefined) {
-      let linked:
-        | { readonly recordId: KinRecordId; readonly key: KinRecordKey; readonly title: string }
-        | undefined;
-      for (const field of Object.values(viewed.cKind.fields)) {
-        if (field.ty.t !== "link") continue;
-        const val = viewed.row.cells[field.name];
-        if (typeof val !== "string") continue;
-        const target = yield* resolveRecordForViewer(input.orgId, systemWho(), val, company);
-        if (target !== undefined) {
-          linked = {
-            recordId: KinRecordId.make(target.id),
-            key: KinRecordKey.make(target.id),
-            title: recordTitle(target.cKind, target.row),
-          };
-          break;
-        }
-      }
-      docNow = {
-        title: recordTitle(viewed.cKind, viewed.row),
-        client: linked,
-      };
-    }
-  }
+  // Sent again, it goes up as the doc is now: its title and who it is for too (`draftCards.sendUp`).
+  const [doc] =
+    row.draft.doc === undefined
+      ? []
+      : yield* sql<{ title: string; partyId: string | null }>`SELECT title, party_id AS "partyId"
+        FROM kin_records WHERE org_id = ${input.orgId} AND record_id = ${row.draft.doc.recordId}`;
+  const party =
+    doc?.partyId == null
+      ? undefined
+      : yield* resolveRecordForViewer(input.orgId, systemWho(), doc.partyId);
+  const docNow = doc && {
+    title: doc.title,
+    client: party && {
+      recordId: KinRecordId.make(party.id),
+      key: KinRecordKey.make(party.id),
+      title: recordTitle(party.cKind, party.row),
+    },
+  };
   if (row.forChatId !== null)
     for (const { widgetId } of yield* draftCardsAbout(
       input.orgId,
@@ -2230,7 +2202,7 @@ const lapseAsked = Effect.fn("KinQuestions.lapseAsked")(function* (
   const reads =
     asker !== undefined &&
     (row.forPersonId === null ? askerLevel : asker === row.forPersonId) &&
-    (askerLevel || (yield* unreadableRecordInText(orgId, asker, row.question)) === undefined);
+    (askerLevel || (yield* unreadableBy(orgId, asker, row.question)) === undefined);
   const zone = asker === undefined ? clock.zone : (yield* personClock(orgId, asker)).zone;
   yield* deps.chat
     .notice({

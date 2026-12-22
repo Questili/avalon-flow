@@ -32,12 +32,11 @@ import {
   extractSpaceRecordIds,
   isRecordDone,
   resolveRecordRef,
-  unreadableRecordInText,
 } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { KIN_OWNER_LEVEL, viewerOfPeople, type KinViewer } from "../work/teamView.ts";
+import { KIN_OWNER_LEVEL, unreadableBy, viewerOfPeople, type KinViewer } from "../work/teamView.ts";
 import { askerOf } from "./deferralOrigin.ts";
 import {
   confirmText,
@@ -173,7 +172,7 @@ const startAgainAccess = Effect.fn("KinStartAgain.access")(function* (
       ? (yield* readableSources(orgId, reader.personId, [head.source])).has(head.source)
       : run.cardReadable === 1 && card?.title === head.title) &&
       (yield* titleMayName(orgId, reader, refs)) &&
-      (yield* unreadableRecordInText(orgId, reader.personId, head.title)) === undefined);
+      (yield* unreadableBy(orgId, reader.personId, head.title)) === undefined);
   const visible = owner || askedBy?.personId === reader.personId || canShowTitle;
   const chat = run.cardChatId ?? head.chat ?? chatFromSource(head.source);
   const [inChat] =
