@@ -252,9 +252,18 @@ export const KinEngineListInput = Schema.Struct({
 });
 export type KinEngineListInput = typeof KinEngineListInput.Type;
 
-/** What an app sends for a field: text, number, yes/no, ids, or an amount in minor units. */
+/**
+ * What an app sends for a field: text, number, yes/no, or several texts or ids. An amount goes with
+ * the currency the person saw, and is refused if the record keeps another.
+ */
 const Sent = Schema.NullOr(
-  Schema.Union([Schema.String, Schema.Number, Schema.Boolean, Schema.Array(Schema.String)]),
+  Schema.Union([
+    Schema.String,
+    Schema.Number,
+    Schema.Boolean,
+    Schema.Array(Schema.String),
+    Schema.Struct({ minor: Schema.Int, currency: Schema.String }),
+  ]),
 );
 const SentFields = Schema.Record(Schema.String, Sent);
 export const KinEngineCommand = Schema.Union([
@@ -350,15 +359,36 @@ export const KinEngineDraftView = Schema.Struct({
   over: Schema.NullOr(NonNegativeInt),
   problems: Schema.Array(KinEngineProblemLine),
   card: Schema.NullOr(KinEnginePublishCard),
+  /** Every Space it brings with it: "Clients, Projects and Tasks". */
+  name: Schema.optional(Words),
+  /** It is exactly what is live now, so there is nothing to publish. */
+  live: Schema.optional(Schema.Boolean),
+  /** A check of it is running; `kin.engine.check` joins that one. */
+  checking: Schema.optional(Schema.Boolean),
+  /** What the last check said, while it still holds for this draft. */
+  report: Schema.optional(KinEngineCheckReport),
 });
 export type KinEngineDraftView = typeof KinEngineDraftView.Type;
+
+/** A Space being built, for whoever may publish it. */
+export const KinEngineDraftCard = Schema.Struct({
+  draftId: Schema.String,
+  name: Words,
+  /** Someone is already using this Space, and the draft would change it. */
+  changes: Schema.Boolean,
+});
+export type KinEngineDraftCard = typeof KinEngineDraftCard.Type;
 
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 const Draft = Schema.Struct({ orgId: KinOrgId, draftId: Schema.String });
 export const KinEngineRpcs = [
   Rpc.make("kin.engine.spaces", {
     payload: Schema.Struct({ orgId: KinOrgId }),
-    success: Schema.Struct({ spaces: Schema.Array(KinEngineCard) }),
+    success: Schema.Struct({
+      spaces: Schema.Array(KinEngineCard),
+      /** Only for an owner, and only when there are any. */
+      drafts: Schema.optional(Schema.Array(KinEngineDraftCard)),
+    }),
     error,
   }),
   Rpc.make("kin.engine.page", { payload: KinEnginePageInput, success: KinEnginePageView, error }),

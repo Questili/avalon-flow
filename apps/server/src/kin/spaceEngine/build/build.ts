@@ -3,6 +3,7 @@ import {
   KinChatError,
   type KinEngineCheckProgress,
   type KinEngineCheckReport,
+  type KinEngineDraftCard,
   type KinEngineDraftView,
   type KinEnginePublishCard,
 } from "@t3tools/contracts";
@@ -16,7 +17,8 @@ import type { C, Def } from "../lang.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawPage, drawSpaces } from "../service/pageBuilder.ts";
 import type { CheckAsk, Company, Source, SpaceStore, Who } from "../types.ts";
-import { patchBody, problem, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
+import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
+import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { cardLines, questionOf, type NeedsLook, type Side } from "./card.ts";
 import type { DraftCheck, DraftStore, SpaceDraft } from "./drafts.ts";
 import { playInto } from "./played.ts";
@@ -40,6 +42,8 @@ export type BuildDeps = {
   readonly check: (ask: CheckAsk) => Stream.Stream<KinEngineCheckProgress>;
   /** Changes whenever the engine or the checker does. */
   readonly engine: string;
+  /** Hears a check of this draft that is already running, or starts it. */
+  readonly checks?: ReturnType<typeof makeJoinedChecks>;
 };
 
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
@@ -163,10 +167,25 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       ? asked
       : undefined;
   };
+  const isLive = (company: Company, draft: SpaceDraft) =>
+    company.sources.some((one) => one.space === draft.space && one.body === draft.body);
+  const nameOf = (draft: SpaceDraft) =>
+    readBody(draft.space, draft.body).def?.name ?? capital(draft.space.replace(/_/g, " "));
+  const checkKey = ({ draft, company, beside }: DraftState) =>
+    JSON.stringify([
+      draft.orgId,
+      company.definition,
+      `${draft.space}@${draft.rev}`,
+      ...revsOf(beside),
+    ]);
   const view = (state: DraftState): KinEngineDraftView => {
     const asked = askedNow(state);
     const { draft, company } = state;
     return {
+      name: listed([draft, ...state.beside].map(nameOf)),
+      ...(isLive(company, draft) ? { live: true } : {}),
+      ...(deps.checks?.isRunning(checkKey(state)) ? { checking: true } : {}),
+      ...(current(state, draft.check) ? { report: draft.check.report } : {}),
       draftId: draft.space,
       space: draft.space,
       body: draft.body,
@@ -303,7 +322,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               checkId: had.checkId,
               report: had.report,
             });
-          return deps
+          const asking = deps
             .check({
               sources: state.sources,
               before: state.company.sources,
@@ -316,6 +335,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
                   : Effect.void,
               ),
             );
+          return deps.checks === undefined ? asking : deps.checks.join(checkKey(state), asking);
         }),
       ),
     );
@@ -519,6 +539,21 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
 
   return {
     store,
+    /** Drafts that aren't live yet, for an owner to open. */
+    draftCards: (asker: Asker) =>
+      kept(
+        Effect.gen(function* () {
+          if (!asker.owner) return [];
+          const company = yield* store.company(asker.orgId);
+          return (yield* drafts.all(asker.orgId))
+            .filter((draft) => !isLive(company, draft))
+            .map((draft): KinEngineDraftCard => ({
+              draftId: draft.space,
+              name: nameOf(draft),
+              changes: company.sources.some((one) => one.space === draft.space),
+            }));
+        }),
+      ),
     /** Every draft being worked on, for the map. */
     drafts: (asker: Asker) =>
       kept(asker.owner ? drafts.all(asker.orgId) : Effect.succeed<ReadonlyArray<SpaceDraft>>([])),

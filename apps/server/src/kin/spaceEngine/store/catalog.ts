@@ -28,8 +28,12 @@ export type Catalog = ReadonlyMap<string, KindTable>;
 
 const LARGEST = Number.MAX_SAFE_INTEGER;
 /** A number too large to be kept exactly at its decimal places. */
-export const tooLarge = (value: unknown, places: number) =>
-  typeof value === "number" && !(Math.abs(value) * 10 ** places <= LARGEST);
+export const tooLarge = (value: unknown, places: number): boolean =>
+  typeof value === "number"
+    ? !(Math.abs(value) * 10 ** places <= LARGEST)
+    : typeof value === "object" && value !== null && "minor" in value
+      ? tooLarge(value.minor, places)
+      : false;
 
 const whole = (n: number) => {
   if (!Number.isSafeInteger(n) || n < 1) throw new Error("A table is named by a whole number.");
