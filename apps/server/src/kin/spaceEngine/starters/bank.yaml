@@ -27,7 +27,7 @@ kinds:
       }
     values:
       balance: "opening + sum(statements.moved where stage = 'confirmed')"
-      waiting: "count(statements where stage = 'to check')"
+      waiting: "count(statements where stage = 'to_check')"
     prints: []
   statements:
     title: ends
@@ -43,12 +43,12 @@ kinds:
       looks_after: { words: Checked by, type: person, start: "me" }
     stages:
       {
-        to check: { words: To check },
+        to_check: { words: To check },
         confirmed: { words: Confirmed, locks: true },
         undone: { words: Undone },
       }
     moves:
-      confirm: { words: Confirm, from: [to check, undone], to: confirmed, tap: true }
+      confirm: { words: Confirm, from: [to_check, undone], to: confirmed, tap: true }
       undo: { words: Undo, from: [confirmed], to: undone, tap: true }
     values:
       moved: "sum(bank_lines.net)"
@@ -60,7 +60,7 @@ kinds:
           is: "stage != 'confirmed' or off_by = 0",
         }
       right_way_round: { say: "A statement ends after it starts.", is: "ends >= starts" }
-    done: "stage != 'to check'"
+    done: "stage != 'to_check'"
     waits: { on: looks_after }
   bank_lines:
     posted: true
@@ -117,7 +117,7 @@ figures:
   in_the_bank: "sum(accounts.balance where type = 'account')"
   on_cards: "sum(accounts.balance where type = 'card')"
   lines_to_explain: "count(bank_lines where answer = 'unexplained' and kept = 'yes')"
-  statements_waiting: "count(statements where stage = 'to check')"
+  statements_waiting: "count(statements where stage = 'to_check')"
 roles: {}
 screens:
   home:
@@ -127,7 +127,7 @@ screens:
     waiting:
       {
         list: statements,
-        where: "stage = 'to check'",
+        where: "stage = 'to_check'",
         show: [account, starts, ends, closing, off_by],
       }
     lines:
