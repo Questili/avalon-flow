@@ -1221,8 +1221,8 @@ export const closeTaskChatsOf = Effect.fn("KinTaskDiscuss.closeForRemoved")(func
 /** SQL predicate matching KinChatRepository's unread count (excluding closed status cards/notices). */
 const notStatusLineSql = (sql: SqlClient.SqlClient) =>
   sql`NOT (kin_messages.body = '' AND EXISTS (SELECT 1 FROM kin_widgets w
-    WHERE w.org_id = kin_messages.org_id AND w.message_id = kin_messages.message_id
-      AND w.closed_at IS NOT NULL))
+    WHERE w.org_id = kin_messages.org_id AND w.chat_id = kin_messages.chat_id
+      AND w.message_id = kin_messages.message_id AND w.closed_at IS NOT NULL))
     AND NOT (kin_messages.author_kind = 'system' AND EXISTS (SELECT 1 FROM kin_waiting n
       WHERE n.org_id = kin_messages.org_id AND n.message_id = kin_messages.message_id
         AND n.widget_id IS NULL AND n.resolved_at IS NOT NULL))`;
@@ -1238,11 +1238,12 @@ export const unreadTaskChats = Effect.fn("KinTaskDiscuss.unreadTaskChats")(funct
 ) {
   if (recordIds.length === 0) return new Set<string>();
   const sql = yield* SqlClient.SqlClient;
+  // CROSS JOIN keeps this order: with many tasks SQLite otherwise reads every company message first.
   const rows = yield* sql<{ recordId: string }>`SELECT DISTINCT c.task_record_id AS "recordId"
     FROM kin_chats c
-    JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+    CROSS JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
       AND m.principal_kind = 'person' AND m.person_id = ${personId} AND m.left_at IS NULL
-    JOIN kin_messages ON kin_messages.org_id = c.org_id AND kin_messages.chat_id = c.chat_id
+    CROSS JOIN kin_messages ON kin_messages.org_id = c.org_id AND kin_messages.chat_id = c.chat_id
       AND kin_messages.status = 'posted' AND kin_messages.silent = 0
       AND ${notStatusLineSql(sql)}
       AND (kin_messages.author_member_id IS NULL OR kin_messages.author_member_id != m.member_id)
@@ -1265,8 +1266,8 @@ export const lastHolderMessageByTask = Effect.fn("KinTaskDiscuss.lastHolderMessa
     const rows = yield* sql<{ recordId: string; body: string }>`SELECT
         c.task_record_id AS "recordId", m.body
       FROM kin_chats c
-      JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.task_record_id
-      JOIN kin_messages m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+      CROSS JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.task_record_id
+      CROSS JOIN kin_messages m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
       WHERE c.org_id = ${orgId} AND c.task_record_id IN ${sql.in(recordIds)}
         AND c.archived_at IS NULL
         AND m.status = 'posted' AND m.kind = 'text' AND m.body <> ''

@@ -22,6 +22,7 @@ import { laneFor } from "../reply/replyLane.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as Work from "../work/ownerWork.ts";
+import { lastHolderMessageByTask, unreadTaskChats } from "../work/taskDiscuss.ts";
 import * as Touches from "../work/touches.ts";
 import * as KinPersistence from "./KinPersistence.ts";
 
@@ -79,6 +80,8 @@ interface HotQuery {
   readonly index: string;
 }
 
+const TASKS = Array.from({ length: 200 }, (_, index) => `task-${index}`);
+
 /** Add a hot query here, one line each, once its index is in a migration. */
 const HOT_QUERIES: ReadonlyArray<HotQuery> = [
   {
@@ -126,6 +129,20 @@ const HOT_QUERIES: ReadonlyArray<HotQuery> = [
     match: /json_array_length\(s\.chain_json\)/,
     alias: "n",
     index: String.raw`sqlite_autoindex_kin_files_1 \(org_id=\? AND file_id`,
+  },
+  {
+    name: "The Open list's unread task chats: from the listed tasks, never every message",
+    run: unreadTaskChats(orgId, memberId, TASKS),
+    match: /SELECT DISTINCT c\.task_record_id/,
+    alias: "kin_messages",
+    index: String.raw`\w+ \(chat_id=\? AND seq`,
+  },
+  {
+    name: "Tasks' last word from their holder: from the listed tasks",
+    run: lastHolderMessageByTask(orgId, memberId, TASKS),
+    match: /JOIN kin_messages m ON/,
+    alias: "m",
+    index: String.raw`\w+ \(org_id=\? AND chat_id`,
   },
   {
     name: "A turn's reply lane, from its own events",
