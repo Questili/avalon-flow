@@ -56,8 +56,6 @@ import { webPage } from "../../sales/read.ts";
 import { KinWebPages } from "../../sales/webPage.ts";
 import { KinBillToolkit } from "../../bills/mcp/billTools.ts";
 import { handlers as billHandlers } from "../../bills/mcp/billHandlers.ts";
-import { handlers as workHandlers } from "../../work/mcp/handlers.ts";
-import { KinWorkToolkit } from "../../work/mcp/tools.ts";
 import * as Handoff from "../Handoff.ts";
 import { LeadMemory } from "../LeadMemory.ts";
 import { snapshotSource } from "../OutsideContent.ts";
@@ -132,10 +130,6 @@ const registrations = Layer.mergeAll(
     leadHandlers,
   ),
   selected(Toolkit.make(KinBillToolkit.tools.bills_add), billHandlers),
-  selected(
-    Toolkit.make(KinWorkToolkit.tools.money_propose, KinWorkToolkit.tools.records_query),
-    workHandlers,
-  ),
   selected(
     Toolkit.make(
       OrchestratorToolkit.tools.delegate_task,

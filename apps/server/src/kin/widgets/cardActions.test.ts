@@ -67,8 +67,8 @@ import * as KinOpen from "../open/KinOpen.ts";
 import { tellTaken } from "../questions/defaultTaken.ts";
 import * as Questions from "../questions/openQuestions.ts";
 import { KinRecords } from "../work/KinRecords.ts";
-import { handlers as workHandlers } from "../work/mcp/handlers.ts";
-import { KinWorkToolkit } from "../work/mcp/tools.ts";
+import { handlers as companyHandlers } from "../lead/mcp/companyTools.ts";
+import { KinCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import { handlers as documentHandlers, KinDocumentToolkit } from "../gendocs/mcp.ts";
 import {
   defineList,
@@ -148,7 +148,7 @@ const devMail = Layer.mergeAll(
 const layerOver = (dev: boolean) =>
   Layer.mergeAll(
     McpHttpServer.toolkitRegistration(KinLeadToolkit, leadHandlers),
-    McpHttpServer.toolkitRegistration(KinWorkToolkit, workHandlers),
+    McpHttpServer.toolkitRegistration(KinCompanyToolkit, companyHandlers),
     McpHttpServer.toolkitRegistration(KinDocumentToolkit, documentHandlers),
     KinToolGate.layer,
   ).pipe(

@@ -30,7 +30,7 @@ import { KinWebPageToolkit } from "./mcp/webPageTool.ts";
 import { KinPulseToolkit } from "../pulse/mcp.ts";
 import { KinDocumentToolkit } from "../gendocs/mcp.ts";
 import { KinToolchain } from "../gendocs/toolchain.ts";
-import { KinWorkToolkit } from "../work/mcp/tools.ts";
+import { KinCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
@@ -190,7 +190,7 @@ it.effect("starts configured Kin with the real prompt and the runner's pinned me
       );
       for (const toolkit of [
         KinLeadToolkit,
-        KinWorkToolkit,
+        KinCompanyToolkit,
         KinDocsToolkit,
         KinStatementToolkit,
         KinDocumentToolkit,

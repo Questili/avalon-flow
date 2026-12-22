@@ -48,7 +48,6 @@ import {
 } from "../questions/KinAsks.testkit.ts";
 import { defineList, listDef, presetDefinition, proposalFor, propose } from "../work/registers.ts";
 import { drawPayment } from "../work/statements/creditPayment.ts";
-import { approveFixtureAlertSender } from "../work/statements/bankAlerts.testkit.ts";
 import { ensureBankList } from "../work/statements/bankList.ts";
 import { recordOwedExpense } from "../work/owedExpense.ts";
 import {
@@ -245,7 +244,12 @@ const hostCtx: PrepareCtx = { by: "host", orgId };
 const bankAlert = (kind: "bank_alert_record" | "bank_alert_dismiss") =>
   Effect.fn("test.bankAlert")(function* (env: Env) {
     const alertId = kind;
-    if (kind === "bank_alert_record") yield* approveFixtureAlertSender(orgId, rhea.personId);
+    if (kind === "bank_alert_record")
+      yield* env.sql`INSERT INTO kin_bank_senders
+        (org_id, address, bank_key, bank_name, accounts_json, state, matched_from,
+          decided_by_person_id, decided_at, created_at)
+        VALUES (${orgId}, 'alerts@harborbank.example', 'harborbank', 'Harbor Bank', '["4821"]',
+          'approved', 'settings', ${rhea.personId}, ${started}, ${started})`;
     const input = {
       plan:
         kind === "bank_alert_dismiss"

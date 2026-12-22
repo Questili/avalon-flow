@@ -16,7 +16,7 @@ import { KinFilesReadToolkit } from "../files/mcp/readTools.ts";
 import { KinFilesSaveToolkit } from "../files/mcp/saveTool.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
-import { KinWorkToolkit } from "../work/mcp/tools.ts";
+import { KinCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import { KIN_CORE, kinExposure, summarizeToolDescription } from "./toolCatalog.ts";
 import {
   LEAD_SUMMARY_OVERRIDES,
@@ -31,7 +31,7 @@ import { KinLeadToolkit } from "./mcp/tools.ts";
 const kinTools = [
   KinChatToolkit,
   KinLeadToolkit,
-  KinWorkToolkit,
+  KinCompanyToolkit,
   KinPlaceToolkit,
   KinStatementToolkit,
   KinBillToolkit,
