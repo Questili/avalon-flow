@@ -444,7 +444,7 @@ export function spans(c: C): number[] {
     let waits = false;
     const numbers: number[] = [];
     walk(node, (n) => {
-      if (n.op === "days" || n.op === "today") waits = true;
+      if (n.op === "days" || n.op === "today" || n.op === "now") waits = true;
       if (n.op === "lit" && typeof n.v === "number") numbers.push(n.v);
     });
     if (waits)

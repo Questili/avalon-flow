@@ -29,6 +29,7 @@ const FIELD: Shape = {
     type: "text",
     words: WORDS,
     need: "flag",
+    need_at: "names",
     start: "formula",
     of: "options",
     to: "text",
@@ -140,6 +141,8 @@ const DEF: Shape = {
           keys: {
             see: "formula",
             show: { either: ["text", "names"], say: "`all`, or a list of names" },
+            in_full: "names",
+            read_only: "names",
             do: "names",
           },
           need: ["see"],

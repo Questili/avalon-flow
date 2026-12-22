@@ -10,6 +10,7 @@ export function print(n: Node): string {
     case "lit":
       return typeof n.v === "string" ? `'${n.v}'` : String(n.v);
     case "today":
+    case "now":
     case "me":
     case "stage":
       return n.op;

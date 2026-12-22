@@ -25,6 +25,7 @@ export type T =
 export type Node = { ty: T } & (
   | { op: "lit"; v: string | number }
   | { op: "today" }
+  | { op: "now" }
   | { op: "me" }
   | { op: "stage"; kind: string }
   | { op: "fact"; kind: string; name: FactName }
@@ -68,6 +69,8 @@ export type FieldDef = {
   /** Decimals a number keeps. */
   places?: number;
   need?: boolean;
+  /** Steps a record can't be at while this is empty. */
+  need_at?: string[];
   start?: string;
   of?: string[];
   to?: string;
@@ -114,7 +117,15 @@ export type KindDef = {
   repeats?: string;
   prints?: string[];
 };
-export type Grant = { see: string; show?: string | string[]; do?: string[] };
+export type Grant = {
+  see: string;
+  show?: string | string[];
+  /** Values worked out over every record, not only those this role opens. Shown too. */
+  in_full?: string[];
+  /** Fields shown and never changed through this role. */
+  read_only?: string[];
+  do?: string[];
+};
 /** One block of a screen: a list, some figures, some buttons or a record's own fields. */
 export type Block = {
   figures?: string[];
@@ -187,7 +198,13 @@ export type CKind = {
   stages: string[];
   cur: string;
 };
-export type CGrant = { see?: Node | undefined; show?: Set<string> | undefined; do: Set<string> };
+export type CGrant = {
+  see?: Node | undefined;
+  show?: Set<string> | undefined;
+  full: Set<string>;
+  fixed: Set<string>;
+  do: Set<string>;
+};
 export type CList = {
   id: string;
   kind: string;
@@ -465,6 +482,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             `"${r.parts.join(".")}" takes two steps. Add a value on the record in between.`,
           );
         if (!b && a === "today") return { op: "today", ty: { t: "date", time: false } };
+        if (!b && a === "now") return { op: "now", ty: { t: "date", time: true } };
         if (!b && a === "me") return { op: "me", ty: { t: "person" } };
         if (!s.kind)
           throw new Problem(
@@ -946,6 +964,16 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         checkWords(x.words, p + ".words");
         once(x.only_if, m, p + ".only_if");
       });
+    for (const f of Object.values(ck.fields))
+      for (const stage of f.d.need_at ?? [])
+        if (!ck.stages.includes(stage))
+          problems.push(
+            new Problem(
+              `${at}.fields.${f.name}.need_at`,
+              `There is no stage "${stage}".`,
+              near(stage, ck.stages),
+            ),
+          );
     if (d.title && !names(k).includes(d.title))
       problems.push(
         new Problem(`${at}.title`, `${k} has no "${d.title}".`, near(d.title, names(k))),
@@ -1000,13 +1028,31 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           for (const x of g.show)
             if (!names(k).includes(x))
               throw new Problem(p + ".show", `${k} has no "${x}".`, near(x, names(k)));
+        const full = g.in_full ?? [];
+        const fixed = g.read_only ?? [];
+        for (const x of full)
+          if (!ck.values[x])
+            throw new Problem(
+              p + ".in_full",
+              `${k} has no worked-out value "${x}".`,
+              near(x, Object.keys(ck.values)),
+            );
+        for (const x of fixed)
+          if (!ck.fields[x])
+            throw new Problem(
+              p + ".read_only",
+              `${k} has no field "${x}".`,
+              near(x, Object.keys(ck.fields)),
+            );
         if (ck.part) throw new Problem(p, `${k} are part of ${ck.part.to} and follow them.`);
         roles[r]![k] = {
           see:
             g.see === "all"
               ? undefined
               : want(formula(g.see, p + ".see", k), "bool", { place: p, stack: [] }, "`see`"),
-          show: Array.isArray(g.show) ? new Set(g.show) : undefined,
+          show: Array.isArray(g.show) ? new Set([...g.show, ...full, ...fixed]) : undefined,
+          full: new Set(full),
+          fixed: new Set(fixed),
           do: new Set(g.do ?? []),
         };
       });
@@ -1122,7 +1168,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           problems.push(
             new Problem(
               `kinds.${ck.name}.${name}`,
-              "A rule can't read today: it would break at midnight with nobody doing anything. Ask it once with `only_if` on the add or the move.",
+              "A rule can't read today or now: it would break with nobody doing anything. Ask it once with `only_if` on the add or the move.",
               ["only_if"],
             ),
           );
@@ -1184,7 +1230,15 @@ function onlyPosted(kinds: Record<string, CKind>, n: Node): boolean {
   return false;
 }
 /** Everything a formula depends on, with the way there. This is how the records a write affects are found. */
-export function reads(c: C, n: Node, kind: string, steps: Step[] = [], out: Read[] = []): Read[] {
+export function reads(
+  c: C,
+  n: Node,
+  kind: string,
+  steps: Step[] = [],
+  out: Read[] = [],
+  /** Whether to go on into the values it names, or stop at their names. */
+  into = true,
+): Read[] {
   switch (n.op) {
     case "field":
       out.push({ steps, kind: n.kind, name: n.name });
@@ -1196,23 +1250,25 @@ export function reads(c: C, n: Node, kind: string, steps: Step[] = [], out: Read
       out.push({ steps, kind: n.kind, name: n.name });
       break;
     case "today":
+    case "now":
       out.push({ steps, kind: "", name: "today" });
       break;
     case "value":
-      reads(c, c.kinds[n.kind]!.values[n.name]!.node, n.kind, steps, out);
+      if (into) reads(c, c.kinds[n.kind]!.values[n.name]!.node, n.kind, steps, out);
+      else out.push({ steps, kind: n.kind, name: n.name });
       break;
     case "via":
       out.push({ steps, kind, name: n.link });
-      reads(c, n.x, n.to, [...steps, { up: n.link, to: n.to }], out);
+      reads(c, n.x, n.to, [...steps, { up: n.link, to: n.to }], out, into);
       break;
     case "agg": {
       const s: Step[] = [...steps, n.link ? { down: n.kind, link: n.link } : { all: n.kind }];
       out.push({ steps: s, kind: n.kind, name: n.link ?? "#" });
-      for (const x of [n.item, n.on, n.where]) if (x) reads(c, x, n.kind, s, out);
+      for (const x of [n.item, n.on, n.where]) if (x) reads(c, x, n.kind, s, out, into);
       break;
     }
     default:
-      for (const m of inside(n)) reads(c, m, kind, steps, out);
+      for (const m of inside(n)) reads(c, m, kind, steps, out, into);
   }
   return out;
 }

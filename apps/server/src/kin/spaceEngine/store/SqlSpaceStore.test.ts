@@ -8,18 +8,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
-import {
-  allReads,
-  curAt,
-  decide,
-  empty,
-  eyes,
-  find,
-  run,
-  view,
-  type Rec,
-  type State,
-} from "../engine.ts";
+import { curAt, decide, empty, eyes, find, run, view, type Rec, type State } from "../engine.ts";
 import { ANY, type C, type T } from "../lang.ts";
 import type { Cmd, Outcome, Raw, RawRow, Source, SpaceStore, Who } from "../types.ts";
 import { makeSqlSpaceStore } from "./SqlSpaceStore.ts";
@@ -278,7 +267,7 @@ const sameAnswers = Effect.fn(function* (
   for (const [name, figure] of Object.entries(c.figures)) {
     const got = yield* store.figure(org, who, { name });
     assert.deepStrictEqual(plain(got?.value), plain(want.figures[name]), `${at}: ${name}`);
-    const mine = e.mine(allReads(c, figure.node, ""));
+    const mine = e.mine(figure.node, "");
     if (!figure.dated || !mine) continue;
     const { "": _, ...months } = want.months[name]!;
     const split = yield* store.figure(org, who, { name, by: "month" });

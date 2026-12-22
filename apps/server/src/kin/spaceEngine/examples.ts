@@ -18,6 +18,7 @@ import {
   type Cell,
   type Cmd,
   type Rec,
+  type State,
   type Who,
 } from "./engine.ts";
 
@@ -66,7 +67,11 @@ type Example = NonNullable<Def["examples"]>[number];
 
 function playOne(c: C, ex: Example, story: number): string[] {
   const wrong: string[] = [];
-  let s = empty(c, ex.today);
+  // `today` is a day, or a moment when the hour matters.
+  let s: State = {
+    ...empty(c, ex.today.slice(0, 10)),
+    ...(ex.today.length > 10 ? { now: ex.today } : {}),
+  };
   const home = homeOf(s);
   const ids: Record<string, string> = {};
   const who: Who = { id: ex.me ?? "owner", owner: true, roles: [] };
