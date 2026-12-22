@@ -254,7 +254,7 @@ fence_version() {
 
 # Empty when the running build is healthy; otherwise one line saying what isn't.
 health() {
-  local build="$1" problem restarts url want got
+  local build="$1" problem url want got
   # A build that crashes on boot still reads "active" right after restart; Restart=always hides it.
   sleep 15
   problem="$(service_problem)"
@@ -270,8 +270,8 @@ health() {
     echo "the database is at migrations ${got% *}/K${got#* }, the build expects ${want% *}/K${want#* }"
     return
   fi
-  restarts="$(systemctl --user show -P NRestarts kin-server)"
-  [ "$restarts" = 0 ] || echo "it restarted while starting (NRestarts=$restarts)"
+  # One that crashed since it answered waits RestartSec for its next start, not yet counted as one.
+  service_problem
 }
 
 switch_to() {
