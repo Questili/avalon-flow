@@ -1,6 +1,7 @@
 // wayOut.ts: every unfinished record needs a way to a finished step that nothing in the company can block.
 // It is looked for in the rules themselves, for any company at all, so no company has to be built to find it.
 import type { C, CKind, Field, Node, T } from "../lang.ts";
+import { isKept as goesOn } from "../engine.ts";
 import { withFilled } from "./always.ts";
 import {
   Company,
@@ -26,7 +27,8 @@ type Fill = string | Solved;
 /** An amount found for "solve", in terms of what `from` knows. */
 type Solved = { readonly lin: Lin; readonly from: Company };
 type Act = {
-  readonly do: "edit" | "empty" | "move" | "add" | "wait";
+  /** "each" changes every record that names "r" in the field `by`. */
+  readonly do: "edit" | "each" | "move" | "add" | "wait";
   /** "r" is the record to finish; any other name is one added on the way. */
   readonly of: string;
   readonly kind: string;
@@ -58,25 +60,28 @@ export type Trap = {
 export type WaysOut = {
   /** Steps with no way to finish that works whatever the other records say. */
   readonly traps: ReadonlyArray<Trap>;
-  /** Steps it ran out of time for. They may be right or wrong, so they don't pass either. */
+  /** Steps it ran out of time for, or that may have to wait for another record to move on. They don't pass. */
   readonly unknown: ReadonlyArray<Trap>;
   readonly tried: number;
 };
-/** Why each move to an end can be refused, and whether time ran out before all was tried. */
+/** Why each move to an end can be refused, and whether there may be a way out all the same. */
 type Failed = { readonly by: ReadonlyMap<string, string>; readonly isCut: boolean };
 
 const MOST_PLANS = 90;
 const MOST_ACTS = 5;
 const MOST_PATHS = 12;
+const MOST_IDLE = 1;
 /** Most ways out are plain, so every step is asked about briefly before any is asked about at length. */
 const FUEL = [3_000, 60_000] as const;
+/** For the whole call: some fifteen seconds. What is still open then comes back as unknown. */
+const MOST_WORK = 600_000;
 const NONE: ReadonlySet<string> = new Set();
 
 export function waysOut(now: C, live?: C): WaysOut {
   // What a move asked for is still there at a step that locks it.
   const c = withFilled(now, false);
   const before = live && withFilled(live, false);
-  const spent = { tried: 0 };
+  const spent = { tried: 0, work: 0 };
   /** Kinds that something was kept from because it would undo what was agreed. */
   const limited = new Set<string>();
   const known: Given["known"] = new Map();
@@ -86,7 +91,7 @@ export function waysOut(now: C, live?: C): WaysOut {
     before,
     settled,
     known,
-    fuel: { left: fuel },
+    fuel: { left: Math.min(fuel, MOST_WORK - spent.work) },
   });
   const ends = new Map<string, boolean>();
   const canEnd = (kind: string, stage: string) => {
@@ -115,6 +120,7 @@ export function waysOut(now: C, live?: C): WaysOut {
     const up = k.part && p.read(id, k.part.field, v);
     return !!up && isSym(up) && isLocked(p, p.rep(up.sym), v);
   };
+  const isAmount = (f: Field) => f.ty.t === "num" || f.ty.t === "money";
   const isOpen = (f: Field) => f.d.type !== "serial" && !f.d.auto;
   /** An amount or a day that was agreed: nobody should have to write over it to finish. */
   const isAgreed = (f: Field) =>
@@ -127,9 +133,11 @@ export function waysOut(now: C, live?: C): WaysOut {
     settled: ReadonlySet<string>,
     good: ReadonlySet<string>,
     isOnward: boolean,
+    mayComeAgain: boolean,
   ) {
     let won: Plan[] = [];
-    let reasons = new Map<string, string>();
+    let reasons = new Map<string, Reason>();
+    let isShort = false;
     const slotKind = (plan: Plan, of: string) =>
       of === "r" ? k.name : plan.find((a) => a.do === "add" && a.of === of)!.kind;
 
@@ -318,11 +326,13 @@ export function waysOut(now: C, live?: C): WaysOut {
         }
         return undefined;
       };
+      const nexts = new Set<number>();
       const isPast = { say: "the past would have to be rewritten" };
       const add = (
         kind: CKind,
         of: string,
         given: ReadonlyMap<string, Val>,
+        isByApp = false,
       ): Reason | undefined => {
         const id = p.newborn(kind.name);
         ids.set(of, id);
@@ -344,7 +354,7 @@ export function waysOut(now: C, live?: C): WaysOut {
         const up = kind.part && p.read(id, kind.part.field, p.writes.length);
         const held = up && isSym(up) ? unlocked(p.rep(up.sym)) : undefined;
         if (held) return held;
-        for (const f of isOnward ? Object.values(kind.fields) : []) {
+        for (const f of isOnward && !isByApp ? Object.values(kind.fields) : []) {
           const val = given.get(f.name);
           if (f.ty.t !== "date" || !val || !isNum(val)) continue;
           const v = p.writes.length;
@@ -387,7 +397,7 @@ export function waysOut(now: C, live?: C): WaysOut {
           if (no) return no;
           continue;
         }
-        const id = act.do === "empty" ? "r" : ids.get(act.of)!;
+        const id = ids.get(act.of)!;
         const touched = (names: Iterable<string>) =>
           new Set([...names].map((name) => `${kind.name}.${name}`));
         if (act.do === "edit") {
@@ -405,12 +415,12 @@ export function waysOut(now: C, live?: C): WaysOut {
             set: given,
             touch: touched([...given.keys(), "changed_at"]),
           });
-          const wrong = saved(v0) ?? comesAgain(kind, id, v0);
+          const wrong = comesAgain(kind, id, v0) ?? saved(v0);
           if (wrong) return wrong;
           continue;
         }
-        if (act.do === "empty") {
-          const by = kind.part!.field;
+        if (act.do === "each") {
+          const by = act.by!;
           const no = must(
             (q) => {
               const part = q.record(kind.name);
@@ -450,7 +460,7 @@ export function waysOut(now: C, live?: C): WaysOut {
         }
         const making = makes(kind, act, id);
         if (making) return making;
-        const wrong = saved(v0) ?? comesAgain(kind, id, v0);
+        const wrong = comesAgain(kind, id, v0) ?? saved(v0);
         if (wrong) return wrong;
       }
       /** A move that makes another record is refused when that one would be. */
@@ -478,25 +488,31 @@ export function waysOut(now: C, live?: C): WaysOut {
         if (mk.link) given.set(mk.link, { sym: id });
         return add(target, `made ${i}`, given);
       }
-      /** Making the next one in a row of them isn't followed, so a way out may not need it. */
+      /** The next one in a row of them. It begins as this one did, and has a way out of its own. */
       function comesAgain(kind: CKind, id: string, v0: number): Reason | undefined {
         const { every, on, when } = kind.repeat ?? {};
-        if (!every || !when) return undefined;
+        if (!every || !on || !when) return undefined;
         const v = p.writes.length;
-        const foot = new Set([...footOf(c, when, kind.name).all, `${kind.name}.${every}`]);
-        return must(
-          (q) =>
-            q.ev(when, id, v) !== true ||
-            q.ev(when, id, v0) === true ||
-            q.read(id, every, v) === null ||
-            q.read(id, on!, v) === null,
-          { say: "the next one is made then", foot },
-        );
+        if (p.ev(when, id, v) !== true || p.ev(when, id, v0) === true) return undefined;
+        const day = p.read(id, on, v);
+        if (day === null || !isNum(day) || p.read(id, every, v) === null) return undefined;
+        // It may have come already, and a number of days may be one that never comes.
+        if (p.truth(`${p.rep(id)} came again`)) return undefined;
+        if (!mayComeAgain) {
+          const foot = new Set([...footOf(c, when, kind.name).all, `${kind.name}.${every}`]);
+          return must(() => false, { say: "the next one is made then", foot });
+        }
+        const next = { ...day, lin: p.amount(`next@${p.nextWrite()}`, 0, false) };
+        p.learn(plus(plus(next.lin, day.lin, -1), count(1).lin, -1));
+        const kept = Object.values(kind.fields).filter((f) => goesOn(kind, f));
+        const given = new Map<string, Val>(kept.map((f) => [f.name, p.read(id, f.name, v)]));
+        nexts.add(p.writes.length);
+        return add(kind, `next ${i}`, given.set(on, next), true);
       }
       const v = p.writes.length;
       rank = 0;
-      for (const w of p.writes)
-        if (w.born && (settled.has(w.kind) || w.kind === k.name)) {
+      for (const [n, w] of p.writes.entries())
+        if (w.born && !nexts.has(n) && (settled.has(w.kind) || w.kind === k.name)) {
           const other = c.kinds[w.kind]!;
           if (!other.done) continue;
           const foot = footOf(c, other.done, w.kind).all;
@@ -580,7 +596,6 @@ export function waysOut(now: C, live?: C): WaysOut {
       const splits: Array<readonly [string, string[]]> = [];
       const open = Object.values(kind.fields).filter(isOpen);
       const isRead = (f: Field) => foot.has(`${kind.name}.${f.name}`);
-      const isAmount = (f: Field) => f.ty.t === "num" || f.ty.t === "money";
       const amounts = open.filter((f) => isAmount(f) && isRead(f));
       const hole = amounts.findLast((f) => f.d.need) ?? amounts.at(-1);
       for (const f of open) {
@@ -630,7 +645,7 @@ export function waysOut(now: C, live?: C): WaysOut {
       return { do: "move", of, kind: kind.name, by, fills };
     };
     /** The same plan with one thing done differently, or one thing done first. */
-    function repairs(plan: Plan, { at, foot, needs }: Reason): Plan[] {
+    function repairs(plan: Plan, { at, foot: read, needs }: Reason): Plan[] {
       const out: Plan[] = [];
       const here = stageBefore(plan, at);
       const change = (i: number, name: string, fill: Fill) => {
@@ -649,8 +664,10 @@ export function waysOut(now: C, live?: C): WaysOut {
         if (had?.do !== "edit") out.push([...plan.slice(0, open), act, ...unsolved(plan.slice(open))]);
         else if (!(name in had.fills)) change(open - 1, name, fill);
       };
-      if (needs) {
-        const act = plan[at]!;
+      const [act, field] = [plan[at], needs?.field];
+      const worked = act?.by && c.kinds[act.kind]!.sets[act.by]?.find(({ name }) => name === field);
+      const foot = worked ? footOf(c, worked.node, act.kind).all : read;
+      if (act && needs && !worked) {
         const kind = c.kinds[act.kind]!;
         const f = kind.fields[needs.field]!;
         const isHere = act.do === "add" || !!kind.d.moves?.[act.by ?? ""]?.asks?.includes(f.name);
@@ -672,30 +689,47 @@ export function waysOut(now: C, live?: C): WaysOut {
           if (!foot.has(`${kind.name}.${name}`) || f.d.part) continue;
           if (act.do !== "move" && !isOpen(f)) continue;
           if (act.do === "edit" && !(name in act.fills)) continue;
-          if (act.do === "empty") continue;
+          if (act.do === "each") continue;
           for (const fill of answers(f, kind, plan.slice(0, i)))
             if (act.fills[name] !== fill) change(i, name, fill);
         }
       }
       if (plan.length >= MOST_ACTS) return out;
       if (canEdit)
-        for (const f of Object.values(k.fields))
-          if (isOpen(f) && !f.d.part && foot.has(`${k.name}.${f.name}`))
-            for (const fill of answers(f, k)) edit(f.name, fill);
-      for (const kind of Object.values(c.kinds)) {
-        if (kind.part?.to !== k.name || kind.d.posted || kind.repeat) continue;
-        if (!canEdit || plan.some((a) => a.do === "empty" && a.kind === kind.name)) continue;
-        for (const f of Object.values(kind.fields)) {
-          const name = `${kind.name}.${f.name}`;
-          if (!isOpen(f) || !foot.has(name)) continue;
-          if (f.ty.t !== "num" && f.ty.t !== "money") continue;
-          if (kind.done && footOf(c, kind.done, kind.name).all.has(name)) continue;
-          if (isOnward && isAgreed(f)) limited.add(k.name);
-          else {
-            const act: Act = { do: "empty", of: "", kind: kind.name, fills: { [f.name]: "#0" } };
-            out.push([...plan.slice(0, open), act, ...unsolved(plan.slice(open))]);
-          }
+        for (const f of Object.values(k.fields)) {
+          if (!isOpen(f) || f.d.part || !foot.has(`${k.name}.${f.name}`)) continue;
+          for (const fill of answers(f, k)) edit(f.name, fill);
+          if (f.ty.t !== "link" || plan.some((a) => f.name in a.fills)) continue;
+          const of = `n${plan.length}`;
+          for (const acts of additions(c.kinds[f.ty.to]!, foot, of, plan.slice(0, open)))
+            out.push([
+              ...plan.slice(0, open),
+              ...acts,
+              { do: "edit", of: "r", kind: k.name, fills: { [f.name]: `@${of}` } },
+              ...unsolved(plan.slice(open)),
+            ]);
         }
+      for (const kind of Object.values(c.kinds)) {
+        if (kind === k || kind.d.posted || kind.repeat || !foot.has(`${kind.name}.*`)) continue;
+        const isPart = kind.part?.to === k.name;
+        if ((isPart && !canEdit) || plan.some((a) => a.do === "each" && a.kind === kind.name)) continue;
+        const to = isPart ? open : at;
+        const isTo = (f: Field) => f.ty.t === "link" && f.ty.to === k.name;
+        for (const by of Object.values(kind.fields).filter(isTo))
+          for (const f of Object.values(kind.fields)) {
+            const name = `${kind.name}.${f.name}`;
+            if (f === by || !isOpen(f) || !foot.has(name)) continue;
+            // One finished before has to stay finished.
+            if (kind.done && footOf(c, kind.done, kind.name).all.has(name)) continue;
+            if (isOnward && isAgreed(f)) limited.add(k.name);
+            else
+              for (const fill of isAmount(f) ? ["#0"] : answers(f, kind)) {
+                const fills = { [f.name]: fill };
+                const act: Act = { do: "each", of: "r", kind: kind.name, by: by.name, fills };
+                if (fill !== "solve")
+                  out.push([...plan.slice(0, to), act, ...unsolved(plan.slice(to))]);
+              }
+          }
       }
       for (const by of Object.keys(k.d.moves ?? {})) {
         const move = k.d.moves![by]!;
@@ -788,20 +822,32 @@ export function waysOut(now: C, live?: C): WaysOut {
         .slice(0, MOST_PATHS)
         .map((path) => path.map((by) => asking(k, by, "r"))),
     ];
-    type Next = { readonly plan: Plan; readonly left: number; readonly rank: number };
+    /** Changing other records takes long to look into, so it comes after what this one can do by itself. */
+    const isAcross = (act: Act) => act.do === "each" && c.kinds[act.kind]!.part?.to !== k.name;
+    type Next = {
+      readonly plan: Plan;
+      readonly left: number;
+      readonly rank: number;
+      /** How many changes in a row got it no further. */
+      readonly idle?: number;
+    };
     const lastOf = (plan: Plan) => plan.findLast((a) => a.do === "move" && a.of === "r")?.by ?? "";
     /** Goes on with `queue` until something works in every company like `p`, one part of them after another. */
     const isSolved = (p: Company, queue: Next[], seen: Set<string>, isFirst = false): boolean => {
-      const offer = (plan: Plan, left: number, rank: number) => {
+      const offer = (plan: Plan, left: number, rank: number, idle = 0) => {
         const key = keyOfPlan(plan);
-        if (!seen.has(key)) queue.push({ plan, left, rank });
+        if (!seen.has(key)) queue.push({ plan, left, rank, idle });
         seen.add(key);
       };
-      const tried = new Map<string, string>();
-      const repair = (plan: Plan, no: Reason) => {
+      const tried = new Map<string, Reason>();
+      const repair = (plan: Plan, no: Reason, was: Next) => {
         const last = lastOf(plan);
-        if (!tried.has(last)) tried.set(last, no.say);
-        for (const next of repairs(plan, no)) offer(next, plan.length - no.at + 1, no.rank);
+        if (!tried.has(last)) tried.set(last, no);
+        const left = plan.length - no.at + 1;
+        const isFurther = left < was.left || (left === was.left && no.rank > was.rank);
+        const idle = isFurther ? 0 : (was.idle ?? 0) + 1;
+        if (idle > MOST_IDLE) return;
+        for (const next of repairs(plan, no)) offer(next, left, no.rank, idle);
       };
       p.writes = [];
       for (const plan of won) {
@@ -819,10 +865,11 @@ export function waysOut(now: C, live?: C): WaysOut {
       }
       // Ranks say nothing between two ways to end, so those take turns.
       const turns = new Map<string, number>();
+      const costOf = ({ plan, left }: Next) => left + 2 * plan.filter(isAcross).length;
       const turnOf = (x: Next) => turns.get(lastOf(x.plan)) ?? 0;
       for (let n = 0; queue.length && n < MOST_PLANS; n++) {
         const isBefore = (x: Next, y: Next) =>
-          turnOf(x) - turnOf(y) || x.left - y.left || y.rank - x.rank;
+          turnOf(x) - turnOf(y) || costOf(x) - costOf(y) || y.rank - x.rank;
         // Of two as good, the one that goes on from the last and the one that waited longest take turns.
         const next = queue.reduce((best, x) => (isBefore(x, best) < n % 2 ? x : best));
         queue.splice(queue.indexOf(next), 1);
@@ -831,7 +878,7 @@ export function waysOut(now: C, live?: C): WaysOut {
         const { plan: filled, no, except } = first.get(plan) ?? run(p, plan);
         reasons = tried;
         if (no) {
-          repair(filled, no);
+          repair(filled, no, next);
           continue;
         }
         const key = keyOfPlan(unsolved(plan));
@@ -853,23 +900,42 @@ export function waysOut(now: C, live?: C): WaysOut {
           try {
             is = isSaved(x);
           } finally {
-            if (!is && !x.no.needs) reasons = new Map([...reasons, [lastOf(plan), x.no.say]]);
+            if (!is && !x.no.needs) reasons = new Map([...reasons, [lastOf(plan), x.no]]);
           }
           return is;
         });
       }
-      return p.isRuledOut();
+      const is = p.isRuledOut();
+      isShort ||= !is && queue.length > 0;
+      return is;
     };
+    /** Whether it depends on how far another record has come. Moving that one on may be a way out no plan here takes. */
+    const isElsewhere = ({ foot }: Reason) =>
+      Object.values(c.kinds).some(
+        (kind) =>
+          kind !== k &&
+          !settled.has(kind.name) &&
+          !!foot?.has(`${kind.name}.stage`) &&
+          !!Object.keys(kind.d.moves ?? {}).length,
+      );
+    const failure = (isCut: boolean): Failed => ({
+      by: new Map([...reasons].map(([by, no]) => [by, no.say])),
+      isCut: isCut || isShort || [...reasons.values()].some(isElsewhere),
+    });
     return (): Failed | undefined => {
+      const start = at(k.name, stage, settled);
+      const { left } = start.given.fuel;
       try {
         const queue = starts.map((plan) => ({ plan, left: plan.length - 1, rank: 0 }));
         const seen = new Set(starts.map(keyOfPlan));
-        return isSolved(at(k.name, stage, settled), queue, seen, true)
+        return isSolved(start, queue, seen, true)
           ? undefined
-          : { by: reasons, isCut: false };
+          : failure(false);
       } catch (e) {
         if (e !== TOO_MUCH) throw e;
-        return { by: reasons, isCut: true };
+        return failure(true);
+      } finally {
+        spent.work += left - start.given.fuel.left;
       }
     };
   }
@@ -880,6 +946,8 @@ export function waysOut(now: C, live?: C): WaysOut {
   const good = { finish: new Map<string, Set<string>>(), forward: new Map<string, Set<string>>() };
   const why = new Map<string, Failed>();
   const failed = new Set<string>();
+  /** Kinds where finishing one may take making the next, so there may always be one open. */
+  const unending = new Set<string>();
   const stagesOf = (k: CKind) => {
     if (!k.stages.length) return [""];
     if (before) return k.stages;
@@ -902,11 +970,15 @@ export function waysOut(now: C, live?: C): WaysOut {
       again = false;
       for (const stage of stagesOf(k).toReversed()) {
         if (has.has(stage)) continue;
-        for (const first of settled.size ? [NONE, settled] : [NONE]) {
+        const ways = [false, ...(k.repeat?.every ? [true] : [])].flatMap((mayComeAgain) =>
+          (settled.size ? [NONE, settled] : [NONE]).map((first) => ({ first, mayComeAgain })),
+        );
+        for (const { first, mayComeAgain } of ways) {
           const others = new Set([...first].filter((kind) => kind !== k.name));
           const key = [
             law,
             fuel,
+            mayComeAgain,
             k.name,
             stage,
             ...[...others].sort(),
@@ -914,11 +986,12 @@ export function waysOut(now: C, live?: C): WaysOut {
             ...[...has].sort(),
           ].join();
           if (failed.has(key)) continue;
-          const no = prover(k, stage, others, has, law === "forward")();
+          const no = prover(k, stage, others, has, law === "forward", mayComeAgain)();
           if (no) failed.add(key);
           if (no) why.set(`${law} ${k.name}.${stage}`, no);
           else {
             has.add(stage);
+            if (mayComeAgain) unending.add(k.name);
             again = isFurther = true;
             break;
           }
@@ -935,7 +1008,7 @@ export function waysOut(now: C, live?: C): WaysOut {
     for (const k of kinds) {
       if (settled.has(k.name) || (isAll(k, "forward") && !isLocal(k))) continue;
       if (look(k, "forward")) again = true;
-      if (isAll(k, "forward") && isLocal(k)) {
+      if (isAll(k, "forward") && isLocal(k) && !unending.has(k.name)) {
         settled.add(k.name);
         again = true;
       }
@@ -1040,9 +1113,9 @@ function inWords(
   });
   const because = each.length ? each.join(" ") : "No move leads on from there.";
   if (law === "forward")
-    return `${isCut ? "It took too long to tell whether" : "Sometimes"} ${one} can be finished${isCut ? " without" : " only by"} writing over what was agreed, dating something back or reopening it. ${because}`;
+    return `${isCut ? "It isn't sure that" : "Sometimes"} ${one} can be finished${isCut ? " without" : " only by"} writing over what was agreed, dating something back or reopening it. ${because}`;
   const start = isCut
-    ? `It took too long to tell whether ${one} can always be finished.`
+    ? `It isn't sure that ${one} can always be finished.`
     : `Nothing is sure to finish ${one}.`;
   return `${start} ${because} Add a step such as cancelled that nothing can block, or say in the rule when it may still finish.`;
 }

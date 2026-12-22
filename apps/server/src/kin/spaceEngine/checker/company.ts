@@ -451,12 +451,11 @@ export class Company {
     return j;
   }
   /** An answer nothing is known of, except that it is the same one until something it reads changes. */
-  private unknown(n: Node, o: string, v: number, env: string, isUnsigned = false): Val {
+  private unknown(n: Node, o: string, v: number, env: string, isThere = n.op === "fact"): Val {
     const j = this.lastOf(footOf(this.given.c, n, this.records.get(this.rep(o)) ?? "").all, v);
     const when = j ? `@${this.writes[j - 1]!.id}` : "";
     const key = `${nameOf(n)}[${this.rep(o)}|${env}]${when}`;
-    const isFact = n.op === "fact";
-    return !isFact && this.truth(`${key}?`) ? null : this.typed(key, n.ty, isUnsigned);
+    return !isThere && this.truth(`${key}?`) ? null : this.typed(key, n.ty, false);
   }
   ev(n: Node, o: string, v: number, env = ""): Val {
     switch (n.op) {
@@ -663,11 +662,19 @@ export class Company {
       .some(({ p, r }) => !(r && !r.t.size && !r.c) && !p.isRuledOut());
     return !out.below;
   }
+  /** Whether one of the records added since is among those the earliest or the latest is taken of. */
+  private isAnyNew(n: Agg, o: string, v: number): boolean {
+    if (n.by || (n.fn !== "earliest" && n.fn !== "latest")) return false;
+    return this.writes.slice(0, v).some((w) => {
+      const it = w.born && w.kind === n.kind ? this.brings(n, w.obj, o, v) : NOTHING;
+      return it !== null && it !== NOTHING;
+    });
+  }
   private sum(n: Agg, o: string, v: number, env: string): Val {
     const c = this.given.c;
     const isNested = !!n.from && (readsThis(n.from) || readsThis(n.to!));
     if (n.by || isNested || isBag(n.ty) || (n.fn !== "sum" && n.fn !== "count"))
-      return this.unknown(n, o, v, env);
+      return this.unknown(n, o, v, env, this.isAnyNew(n, o, v));
     const id = this.rep(o);
     const foot = footOf(c, n, this.records.get(id) ?? "");
     const j = this.lastOf(foot.all, v);
