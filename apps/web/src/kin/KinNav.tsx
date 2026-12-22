@@ -29,7 +29,6 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Separator } from "../components/ui/separator";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
-import { toastManager } from "../components/ui/toast";
 import { cn } from "../lib/utils";
 import {
   SidebarGroup,
@@ -51,13 +50,14 @@ import {
   type KinNavSpace,
 } from "./kinNavSpaces";
 import { EngineArchivedSpaces } from "./engine/EngineArchived";
+import { NewSpaceDialog } from "./engine/build/NewSpaceDialog";
 import { kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { KinNavBarMenu, KinNavPinMenu, useKinNavPins } from "./KinNavPins";
 import { kinSpaceLucide } from "./kinSpaceIcon";
 import { useKinTasksNeedsYou } from "./useKinSidebarAttention";
 import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
-import { useKinSeesClients } from "./useKinOwnerLevel";
+import { useKinOwnerLevel, useKinSeesClients } from "./useKinOwnerLevel";
 import { useKinDestinations } from "./useKinDestinations";
 import { useKinShell } from "./useKinShell";
 import type { KinScreenTarget as KinWorkTarget } from "@t3tools/client-runtime/kin/kinScreenReads";
@@ -468,37 +468,38 @@ function KinNavLink(props: { readonly row: KinNavRow; readonly onClick: () => vo
   );
 }
 
-/** Spaces' +: asks the person's Chief of staff for a new Space. Nothing is made here. */
+/** Spaces' +: opens the New Space dialog (describe what to track or start from a ready-made Space). */
 function KinNewSpaceButton(props: KinWorkTarget & { readonly onOpen: () => void }) {
   const gt = useGT();
   const ask = useKinNewSpaceAsk(props);
-  const [busy, setBusy] = useState(false);
-  if (ask === null) return null;
-  const label = gt`Ask your Chief of staff for a new Space`;
-  const open = async () => {
-    setBusy(true);
-    const problem = await ask();
-    setBusy(false);
-    if (problem === null) props.onOpen();
-    else toastManager.add({ type: "error", title: problem });
-  };
+  const owner = useKinOwnerLevel(props.environmentId);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  if (!owner && ask === null) return null;
+  const label = gt`New Space`;
   return (
-    <SharedTooltipTrigger
-      label={label}
-      side="right"
-      render={
-        <Button
-          variant="ghost-muted"
-          size="icon-xs"
-          aria-label={label}
-          data-kin-new-space=""
-          disabled={busy}
-          onClick={() => void open()}
-        />
-      }
-    >
-      <PlusIcon />
-    </SharedTooltipTrigger>
+    <>
+      <SharedTooltipTrigger
+        label={label}
+        side="right"
+        render={
+          <Button
+            variant="ghost-muted"
+            size="icon-xs"
+            aria-label={label}
+            data-kin-new-space=""
+            onClick={() => setDialogOpen(true)}
+          />
+        }
+      >
+        <PlusIcon />
+      </SharedTooltipTrigger>
+      <NewSpaceDialog
+        target={props}
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        onDone={props.onOpen}
+      />
+    </>
   );
 }
 

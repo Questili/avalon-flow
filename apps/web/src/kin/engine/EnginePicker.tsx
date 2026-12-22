@@ -4,7 +4,7 @@ import type { SpaceOption } from "@t3tools/client-runtime/kin/kinSpaceFields";
 import { KIN_PICKER_COPY } from "@t3tools/client-runtime/kin/kinWorkList";
 import { useGT, useMessages } from "gt-react";
 import { XIcon } from "lucide-react";
-import { useState } from "react";
+import { use, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import {
@@ -18,6 +18,8 @@ import {
 } from "../../components/ui/combobox";
 import type { KinWorkTarget } from "../useKinWork";
 import { PersonValue } from "../space/values";
+import { DraftPickerContext, type DraftPickerScope } from "./build/draftPickerContext";
+import { useKinEngineDraftTryOptions } from "./build/kinEngineBuildHooks";
 import { useKinEngineOptions } from "./kinEngineHooks";
 
 interface Picks {
@@ -27,12 +29,39 @@ interface Picks {
   readonly control: React.ComponentProps<typeof ComboboxInput>;
 }
 
-/** Records a link may point at, found on the host by name. */
+/** Records a link may point at, found on the host by name (or in the draft sandbox). */
 export function RecordPicker(
+  props: Picks & { readonly target: KinWorkTarget; readonly space: string; readonly kind: string },
+) {
+  const scope = use(DraftPickerContext);
+  if (scope !== null) return <DraftRecordPicker {...props} scope={scope} />;
+  return <LiveRecordPicker {...props} />;
+}
+
+function LiveRecordPicker(
   props: Picks & { readonly target: KinWorkTarget; readonly space: string; readonly kind: string },
 ) {
   const { target, space, kind, ...picks } = props;
   return <Picker {...picks} {...useKinEngineOptions(target, space, kind)} />;
+}
+
+function DraftRecordPicker(
+  props: Picks & {
+    readonly target: KinWorkTarget;
+    readonly space: string;
+    readonly kind: string;
+    readonly scope: DraftPickerScope;
+  },
+) {
+  const { target, space, kind, scope, ...picks } = props;
+  const found = useKinEngineDraftTryOptions(target, {
+    draftId: scope.draftId,
+    space,
+    kind,
+    role: scope.role,
+    version: scope.version,
+  });
+  return <Picker {...picks} {...found} />;
 }
 
 export function PeoplePicker(props: Picks & { readonly people: ReadonlyArray<SpaceOption> }) {

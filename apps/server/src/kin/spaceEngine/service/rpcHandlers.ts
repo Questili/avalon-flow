@@ -1,4 +1,4 @@
-import { KinChatError, KinEngineRpcs, type KinOrgId } from "@t3tools/contracts";
+import { KinChatError, KinEngineBuildRpcs, KinEngineRpcs, type KinOrgId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -10,7 +10,7 @@ import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
 import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
 
-const group = RpcGroup.make(...KinEngineRpcs);
+const group = RpcGroup.make(...KinEngineRpcs, ...KinEngineBuildRpcs);
 const disabled = new KinChatError({
   reason: "disabled",
   message: "Avalon Flow is not running on this host.",
@@ -119,5 +119,43 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
       const { build, asker } = yield* building(input.orgId);
       return yield* build.bringBack(asker, input);
     }),
+    "kin.engine.build.starters": Effect.fn("SpaceEngine.rpc.build.starters")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.starters(asker);
+    }),
+    "kin.engine.build.starterPage": Effect.fn("SpaceEngine.rpc.build.starterPage")(
+      function* (input) {
+        const { build, asker } = yield* building(input.orgId);
+        return yield* build.starterPage(asker, input);
+      },
+    ),
+    "kin.engine.build.starterUse": Effect.fn("SpaceEngine.rpc.build.starterUse")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.starterUse(asker, input);
+    }),
+    "kin.engine.build.studio": Effect.fn("SpaceEngine.rpc.build.studio")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.studio(asker, input);
+    }),
+    "kin.engine.build.tryPage": Effect.fn("SpaceEngine.rpc.build.tryPage")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.tryPage(asker, input);
+    }),
+    "kin.engine.build.tryList": Effect.fn("SpaceEngine.rpc.build.tryList")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.tryList(asker, input);
+    }),
+    "kin.engine.build.tryAct": Effect.fn("SpaceEngine.rpc.build.tryAct")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.tryAct(asker, input);
+    }),
+    "kin.engine.build.tryReset": Effect.fn("SpaceEngine.rpc.build.tryReset")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.tryReset(asker, input);
+    }),
+    "kin.engine.build.watch": (input) =>
+      Stream.unwrap(
+        Effect.map(building(input.orgId), ({ build, asker }) => build.watch(asker, input)),
+      ),
   });
 });

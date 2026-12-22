@@ -883,6 +883,17 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.engine.archived": "stays in the app: an owner reads the spaces put away",
   "kin.engine.archive": "stays in the app: an owner puts a space away",
   "kin.engine.bringBack": "stays in the app: an owner brings a space back",
+  "kin.engine.build.starters": "stays in the app: an owner browses ready-made spaces",
+  "kin.engine.build.starterPage": "stays in the app: an owner previews a ready-made space",
+  "kin.engine.build.starterUse":
+    "stays in the app: an owner starts a draft from a ready-made space",
+  "kin.engine.build.studio":
+    "stays in the app: an owner inspects a draft's roles, changes and viewers",
+  "kin.engine.build.tryPage": "stays in the app: an owner tries a draft page with sample records",
+  "kin.engine.build.tryList": "stays in the app: an owner narrows a draft's sample list",
+  "kin.engine.build.tryAct": "stays in the app: an owner tries an action on sample records",
+  "kin.engine.build.tryReset": "stays in the app: an owner resets a draft's sample records",
+  "kin.engine.build.watch": "stays in the app: an owner follows live updates to a draft",
   "kin.spaces.setBar": "stays in the app: a phone navigation preference, like pinning a chat",
   "kin.spaces.list": "not a person action (screens only: the spaces in the dock)",
   "kin.spaces.subscribe": "not a person action (screens only: live space stream)",
