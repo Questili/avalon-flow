@@ -20,11 +20,13 @@ import { homeCurrency } from "../../work/companyProfile.ts";
 import { kindOfId } from "../engine.ts";
 import type { C, CKind } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
+import { rightsOf } from "../service/rights.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { labelOf as wordLabel, optionLabel, readable } from "../service/words.ts";
 import type { Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { treeOf } from "./body.ts";
 import { SpaceBuildHost } from "./build.ts";
+import { stampWritten } from "./outside.ts";
 import { currencyOf } from "./records.ts";
 import { capital, listed, manyOf, moveWord, oneOf, typeOf } from "./words.ts";
 
@@ -444,6 +446,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
         { name, cur: ty.cur },
         { currency: one.after.currency, fields: cells },
         made,
+        c,
         one.before,
       );
       if (unit !== undefined) cells[name] = { [unit]: value };
@@ -560,7 +563,10 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     [...partKinds].every((kind) => c.kinds[kind]!.part !== undefined);
   const [partKind] = partKinds;
   let button = `Make ${groups.length} changes`;
-  let question = `Make ${groups.length} changes in ${listed(spaces.map((one) => one.name))}?`;
+  // Not every sealed Space: one they can't open may have a rule on these records.
+  const written = new Set(groups.map((one) => c.kinds[one.kind]!.space));
+  const names = spaces.filter((one) => written.has(one.space)).map((one) => one.name);
+  let question = `Make ${groups.length} changes in ${listed(names)}?`;
   if (first !== undefined && (others.length === 0 || addsParts)) {
     button = cutText(`${first.verbs} ${addsParts || !first.title ? first.noun : first.title}`, 40);
     const count = parts.length === 1 ? oneOf(c.def, partKind!) : manyOf(c.def, partKind ?? "");
@@ -657,22 +663,30 @@ export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
 
   // 2. Every Space these records live under is as it was, and running.
   const outlines = new Map(outlinesFor(company).map((one) => [one.space, one] as const));
+  const rights = rightsOf(company.c, who);
+  const nameOf = (one: { readonly space: string; readonly name: string }) =>
+    tap.owner || outlines.get(one.space)?.kinds.some(rights.opens)
+      ? one.name
+      : "A Space these records depend on";
   const updated = "Ask again to confirm with the updated Space.";
   for (const sealed of plan.spaces) {
     const live = outlines.get(sealed.space);
-    if (live === undefined) return offered(`${sealed.name} is no longer live`);
+    if (live === undefined) return offered(`${nameOf(sealed)} is no longer live`);
     if (company.paused.has(sealed.space))
-      return offered(`${sealed.name} is paused`, "Resume it and ask again.");
+      return offered(
+        `${nameOf(sealed)} is paused`,
+        tap.owner ? "Resume it and ask again." : "Ask again once an owner resumes it.",
+      );
     if (live.version !== sealed.version)
       return offered(
-        `${sealed.name} changed from version ${sealed.version} to version ${live.version}`,
+        `${nameOf(sealed)} changed from version ${sealed.version} to version ${live.version}`,
         updated,
       );
   }
   if (company.definition !== plan.definition)
     for (const current of sealedSpacesFor(company, kindsOf(plan)))
       if (!plan.spaces.some((one) => one.space === current.space))
-        return offered(`${current.name} was added since this card was made`, updated);
+        return offered(`${nameOf(current)} was added since this card was made`, updated);
 
   // 3. Every sealed record says what it said.
   const details = "Ask again to confirm with the updated details.";
@@ -735,6 +749,7 @@ export const runActPlan = Effect.fn("SpaceActCard.run")(function* (
     commands: plan.commands,
   });
   if ("ok" in outcome) {
+    yield* stampWritten(tap.orgId, plan.draw.wakeupId, outcome);
     const count = outcome.wrote.length;
     return {
       stale: false as const,

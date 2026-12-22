@@ -30,11 +30,13 @@ import {
   KinEventQueueUnknownEvent,
 } from "../../lead/KinEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
+import { outsideSource, stampEvent, stampNotice, stampReads } from "../../lead/OutsideContent.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { shortHash } from "../../shortHash.ts";
 import { quoteLine } from "../../text.ts";
 import { directChatWith } from "../../triggers/deferralOrigin.ts";
-import { shownRows } from "../build/records.ts";
+import { outsideIn } from "../build/outside.ts";
+import { namedIn, shownRows } from "../build/records.ts";
 import type { Company, FigureAsk, SpaceStore } from "../types.ts";
 import {
   figureNumber,
@@ -352,6 +354,20 @@ const seenBy = Effect.fn("SpaceTriggers.seenBy")(function* (
   } satisfies Seen;
 });
 
+/** Where words from outside the company in this record came from, read as its maker. */
+const outsideBehind = Effect.fn("SpaceTriggers.outsideBehind")(function* (
+  store: SpaceStore,
+  orgId: KinOrgId,
+  maker: KinPersonId,
+  company: Company,
+  fact: Fact,
+) {
+  if (fact._tag === "figure") return [];
+  const who = yield* store.who(orgId, { id: maker, owner: yield* ownerLevel(orgId, maker) });
+  const row = yield* store.record(orgId, who, fact.recordId);
+  return row === undefined ? [] : yield* outsideIn(store, orgId, who, namedIn(company.c, [row]));
+});
+
 /** Only what every one of them reads, in the same words. */
 const inCommon = ([first, ...others]: ReadonlyArray<Seen>): Seen => ({
   title: others.every((one) => one.title === first?.title) ? first?.title : undefined,
@@ -482,12 +498,14 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
   if (!(yield* underHourlyCap(orgId, trigger, now))) return "limit" as const;
 
   const ctx = contextOf(company, candidate, inCommon(seen));
+  const outside = yield* outsideBehind(deps.store, orgId, trigger.madeBy, company, fact);
   const tell = Effect.gen(function* () {
     const messageId = KinMessageId.make(
       `space-trig:${shortHash(`${orgId}\0${triggerId}\0${fireKey}`, 32)}`,
     );
     const body = formatNoticeBody(ctx, action.say);
     yield* postSystemNotice(deps, orgId, to.chatId, messageId, body, now);
+    yield* stampNotice(orgId, messageId, outside);
     yield* note("ran", ctx.headline, { messageId });
   });
   const wake = Effect.fnUntraced(function* (agentId: KinAgentId, say: string) {
@@ -515,6 +533,16 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
       },
     });
     yield* deps.eventQueue.value.enqueue(event);
+    // The turn it starts holds other people's words, and is held to what such a turn may do.
+    if (ctx.record !== undefined)
+      yield* stampEvent(
+        orgId,
+        eventId,
+        outsideSource("space", [
+          { k: "space", name: candidate.spaceName },
+          ...outside.flatMap(stampReads),
+        ]),
+      );
     yield* note("ran", `Woke agent: ${ctx.headline}`, { eventId });
   });
   const send =

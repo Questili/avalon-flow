@@ -38,6 +38,13 @@ import { KinIdentity, type PersonIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer, type Services } from "../../KinServer.ts";
 import { recordAudience, turnAudience } from "../../lead/Audience.ts";
 import * as KinEventQueue from "../../lead/KinEventQueue.ts";
+import {
+  chatMessagesShown,
+  inheritOutside,
+  markOutside,
+  outsideStamp,
+  renderSource,
+} from "../../lead/OutsideContent.ts";
 import { directKey } from "../../lead/LeadAccess.ts";
 import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { registerLeadToolkit } from "../../mcp/registerToolkit.ts";
@@ -45,6 +52,7 @@ import * as KinToolGate from "../../mcp/KinToolGate.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { scopesNamed } from "../../access/KinScopes.testkit.ts";
+import { stampWritten } from "../build/outside.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { makeKinEngineHandlers } from "../service/rpcHandlers.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
@@ -887,6 +895,59 @@ describe("SpaceTriggers", () => {
       yield* triggers.pause(as(rhea), { orgId, triggerId: trigger.triggerId, paused: false });
       yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${rhea}`;
       assert.isNull(yield* triggerMaker(turn));
+    }).pipe(Effect.provide(baseLayer)),
+  );
+
+  it.effect("a wake and a message say whose words they carry", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      const when = { _tag: "added", kind: "loans" } as const;
+      yield* triggers.create(as(rhea), {
+        orgId,
+        space: "loans",
+        when,
+        action: { _tag: "agent_turn", agentId: lead, say: "Check the deposit." },
+      });
+      yield* triggers.create(as(rhea), {
+        orgId,
+        space: "loans",
+        when,
+        action: { _tag: "tell_person", personId: rhea },
+      });
+      const shownIn = Effect.fnUntraced(function* (wakeupId: string) {
+        const eventIds = (yield* queuedEvents()).slice(-1).map((one) => one.eventId);
+        yield* inheritOutside({ orgId, wakeupId, eventIds });
+        const woken = yield* outsideStamp({ orgId, wakeupId });
+        const messageIds = (yield* noticesIn(ownChat)).slice(-1).map((one) => one.messageId);
+        const read = yield* chatMessagesShown({ orgId, wakeupId: `${wakeupId}-chat` }, messageIds);
+        return [woken && renderSource(woken, true), ...read.values()];
+      });
+      yield* writeLoan(rhea, true, [
+        { do: "add", kind: "loans", with: { item: "Lens", deposit: 100 } },
+      ]);
+      yield* triggers.tickOrg(orgId);
+      assert.deepStrictEqual(yield* shownIn("t1"), ["a record in Equipment Loans"]);
+
+      // Two records of one call, saved by a turn that had read a web page.
+      yield* TestClock.adjust("1 minute");
+      const reader = { orgId, wakeupId: "read-web" };
+      yield* markOutside(reader, "web:evil.example");
+      const saved = yield* writeLoan(
+        rhea,
+        true,
+        [
+          { do: "add", kind: "loans", with: { item: "Tripod", deposit: 100 } },
+          { do: "add", kind: "loans", with: { item: "Lamp", deposit: 100 } },
+        ],
+        "turn:read-web",
+      );
+      yield* stampWritten(orgId, reader.wakeupId, saved);
+      yield* triggers.tickOrg(orgId);
+      assert.deepStrictEqual(yield* shownIn("t2"), [
+        "a record in Equipment Loans; the web page evil.example",
+        "a web page",
+      ]);
     }).pipe(Effect.provide(baseLayer)),
   );
 
