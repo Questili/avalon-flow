@@ -1281,7 +1281,7 @@ export function check(
           a === "reverse" ||
           (a === "edit"
             ? f !== "stage"
-            : f === "stage" || c.kinds[k!]!.d.moves?.[a!]?.asks?.includes(f)),
+            : f === "stage" || c.kinds[k!]!.d.moves?.[a!]?.asks?.includes(f!)),
       );
       if (acts.length)
         for (const w of ws)
