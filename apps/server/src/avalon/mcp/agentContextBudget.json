@@ -5,7 +5,7 @@
     "owner": 11950,
     "confined": 11939
   },
-  "avalonSharedInstructionsHash": "7a891d3ec98fd75db76ef50eb76f5767d7c5c1edcb4e7032929c1ebaebd34640",
+  "avalonSharedInstructionsHash": "2de9dfa7b0bfd9b653da23734f824ea8ab24b968f7f1a61c6bf6f808dae3a7ee",
   "avalonLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "avalonLeadToolBytes": {
     "agent_update": {
@@ -458,7 +458,7 @@
     "reminder": 3635,
     "groupReply": 3108
   },
-  "avalonToolIndexBytes": 8723,
+  "avalonToolIndexBytes": 8840,
   "avalonTurnStartBytes": {
     "claudeAgent": 38459,
     "codex": 38321,

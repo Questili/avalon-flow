@@ -94,8 +94,8 @@ DB="$HOME/.t3/userdata/statev2.sqlite"
 sqlite3 "$DB" "CREATE TABLE avalon_sql_migrations (migration_id INTEGER); INSERT INTO avalon_sql_migrations VALUES (1);"
 STATUS="$HOME/.t3/userdata/avalon-backup-status.json"
 export BACKUP_DEVICE=/dev/backup
-mkdir "$HOME/.t3/userdata/outside-media-cache" "$HOME/.t3/userdata/avalon"
-touch "$HOME/.t3/userdata/outside-media-cache/clip" "$DB.failed-abc" "$DB.failed-abc-wal" "$HOME/.t3/userdata/avalon/kept"
+mkdir "$HOME/.t3/userdata/outside-media-cache" "$HOME/.t3/userdata/kin"
+touch "$HOME/.t3/userdata/outside-media-cache/clip" "$DB.failed-abc" "$DB.failed-abc-wal" "$HOME/.t3/userdata/kin/kept"
 backup() { bash "$SCRIPT" --dest "$HOME/backup" --user "$(id -un)" --i-know-dest-is-encrypted >/dev/null; echo "status $?"; }
 for days in 3 20; do mkdir "$HOME/backup/avalon-$(date -d "-$days days" +%F)"; done
 backup
@@ -117,7 +117,7 @@ sed 's/[0-9]\{13\}/<ms>/g; s|"error":".*"|"error":<said>|' "$STATUS"`);
       expect(out, said).toEqual([
         "status 0",
         "kept 3",
-        "avalon",
+        "kin",
         "statev2.sqlite",
         '{"ranAt":<ms>,"ok":true,"lastGoodAt":<ms>,"bytes":<n>,"error":""}',
         "not in the backup",

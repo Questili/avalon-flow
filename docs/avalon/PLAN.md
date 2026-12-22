@@ -50,7 +50,7 @@ W7-2 is done when:
 ## Deferred or retired
 
 - W1-2, phone approvals: retired. Saved cards are read-only ([compatibility](specs/approvals.md)).
-- W4-3, workspace projects (a documents repo per non-engineering lead), W7-1, delegations and the low-risk merge gate, W7-4, first outside action, and W7-5, next of avalon: deferred. Any of them needs its own person-controlled, scoped authority; code merges remain in GitHub.
+- W4-3, workspace projects (a documents repo per non-engineering lead), W7-1, delegations and the low-risk merge gate, W7-4, first outside action, and W7-5, next of kin: deferred. Any of them needs its own person-controlled, scoped authority; code merges remain in GitHub.
 
 ## Done
 

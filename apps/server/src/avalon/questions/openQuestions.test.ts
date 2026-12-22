@@ -5811,7 +5811,7 @@ it.effect("a co-owner sees what waits on the owner, read-only, and answers none 
       assert.isUndefined(meeraSees.find((item) => item.widgetId === mail.widgetId)?.excerpt);
       // Nor the words of a message in Rhea's own chat; Rhea's rows carry both.
       const approval = (items: typeof meeraSees) =>
-        items.find((item) => item.widgetId === "kin-approval:act-1");
+        items.find((item) => item.widgetId === `${STORED_ID.approval}act-1`);
       assert.isUndefined(approval(meeraSees)?.question);
       const rheaSees = yield* read("rhea");
       assert.strictEqual(approval(rheaSees)?.question, "Approval needed.");

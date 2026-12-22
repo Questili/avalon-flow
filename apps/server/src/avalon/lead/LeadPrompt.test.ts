@@ -3192,7 +3192,7 @@ it.effect("hands the turn the files on its messages and only names an older mess
         ...attachment(name),
         type: "file" as const,
         mimeType,
-        id: `kin-chat-00000000-0000-4000-8000-10000000000${index}`,
+        id: `${STORED_ID.attachmentDash}00000000-0000-4000-8000-10000000000${index}`,
       };
       yield* say(id, "Summarise this", [file]);
       const turn = { ...input, wakeupId: AvalonWakeupId.make(id), events: [event(id)] };

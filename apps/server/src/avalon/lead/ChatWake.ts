@@ -6,7 +6,6 @@ import {
   TrimmedNonEmptyString,
   type AvalonMessage,
   type AvalonPersonId,
-  STORED_ID,
 } from "@t3tools/contracts";
 
 import * as Cause from "effect/Cause";

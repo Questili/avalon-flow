@@ -303,7 +303,7 @@ K008 stores floor runs, grants and notice accounting. K009 created `avalon_judge
 
 ### RPC surface
 
-Method names live in `AVALON_CHAT_WS_METHODS` in `avalonChat.ts`, and every one needs the `avalon:chat` scope. The main ones are below. `avalonChat.ts` must not import `rpc.ts`, since `rpc.ts` imports it.
+Method names live in `AVALON_CHAT_WS_METHODS` in `avalonChat.ts`, and every one needs the `kin:chat` scope. The main ones are below. `avalonChat.ts` must not import `rpc.ts`, since `rpc.ts` imports it.
 
 | Method                                                                                                       | Payload                                                    | Success                                            |
 | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- | -------------------------------------------------- |

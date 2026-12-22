@@ -4992,7 +4992,7 @@ describe("files the agent makes", () => {
         const workspace = yield* Workspace.AvalonWorkspace;
         yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
         const attach = Effect.fnUntraced(function* (n: number, name: string) {
-          const id = `kin-chat-00000000-0000-4000-8000-0000000000b${n}-pdf`;
+          const id = `${STORED_ID.attachmentDash}00000000-0000-4000-8000-0000000000b${n}-pdf`;
           yield* fs.writeFileString(
             `${config.attachmentsDir}/${id}.pdf`,
             `%PDF-1.7\n% ${n}\n%%EOF\n`,

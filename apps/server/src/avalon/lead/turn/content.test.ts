@@ -80,10 +80,20 @@ it.effect(
     Effect.gen(function* () {
       const pcm = new Uint8Array([0, 1, 2, 3]);
       const wav = encodeSpeechWav({ s16le: pcm });
-      const voice = file("kin-chat-voice-wav", "Voice.wav", "audio/wav", wav.length);
-      const busy = file("kin-chat-busy-wav", "Busy.wav", "audio/wav", 46);
-      const bad = file("kin-chat-bad-wav", "Bad.wav", "audio/wav", wav.length);
-      const large = file("kin-chat-large-wav", "Large.wav", "audio/wav", 20_000_000);
+      const voice = file(
+        `${STORED_ID.attachmentDash}voice-wav`,
+        "Voice.wav",
+        "audio/wav",
+        wav.length,
+      );
+      const busy = file(`${STORED_ID.attachmentDash}busy-wav`, "Busy.wav", "audio/wav", 46);
+      const bad = file(`${STORED_ID.attachmentDash}bad-wav`, "Bad.wav", "audio/wav", wav.length);
+      const large = file(
+        `${STORED_ID.attachmentDash}large-wav`,
+        "Large.wav",
+        "audio/wav",
+        20_000_000,
+      );
       const dir = yield* stored([
         [voice, wav],
         [busy, encodeSpeechWav({ s16le: new Uint8Array([9, 9]) })],
@@ -135,7 +145,12 @@ it.effect(
 it.effect("keeps a voice note available when speech is not configured", () =>
   Effect.gen(function* () {
     const wav = encodeSpeechWav(new Float32Array([0.25]));
-    const voice = file("kin-chat-voice-wav", "Voice.wav", "audio/wav", wav.length);
+    const voice = file(
+      `${STORED_ID.attachmentDash}voice-wav`,
+      "Voice.wav",
+      "audio/wav",
+      wav.length,
+    );
     yield* stored([[voice, wav]]);
     const prepared = yield* (yield* AvalonTurnContent).prepare({
       text: "Listen",
