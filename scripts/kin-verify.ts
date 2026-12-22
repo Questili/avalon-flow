@@ -90,6 +90,7 @@ const HELP = `kin-verify [--instance <name>] <command>
                                           kept for that person's later commands until changed;
                                           at --touch, click is a touch tap
   as <person> rpc <method> ['<json>']     a client RPC as that person (orgId is filled in)
+     [--until <text>] [--timeout <s>]     reads a stream until an item holds that text
   as <person> wire <method> ['<json>'] --watch a,b,c [--settle <s>] [--find "<text>"]
                                           the RPC as that person; prints what each watcher's open
                                           page received over its socket meanwhile, one JSON line each
@@ -508,7 +509,17 @@ async function rpc(instance: Instance, person: string, args: Args) {
   const payload = { orgId: ORG, ...(json === undefined ? {} : (JSON.parse(json) as object)) };
   const connection = await rpcAs(instance, person);
   try {
-    const result = await connection.call(method, payload);
+    const until = flag(args, "until");
+    const result = await connection.call(
+      method,
+      payload,
+      until === undefined
+        ? {}
+        : {
+            until: (values) => JSON.stringify(values).includes(until),
+            timeoutMs: Number(flag(args, "timeout") ?? "300") * 1000,
+          },
+    );
     console.log(JSON.stringify(Array.isArray(result) && result.length === 1 ? result[0] : result));
   } finally {
     connection.close();
