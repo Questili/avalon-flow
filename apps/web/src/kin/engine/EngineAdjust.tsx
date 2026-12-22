@@ -40,7 +40,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/toolt
 import { KinConfirm } from "../KinConfirm";
 import { kinHookApp } from "../kinHookApp";
 import { useKinAskChief } from "../kinNavSpaces";
-import { SpaceHeading, SpaceSurface } from "../space/surfaces";
+import { SPACE_VARS, SpaceHeading, SpaceSurface } from "../space/surfaces";
 import { EngineDraftFrame } from "./EngineDraft";
 import type { EngineManagePartProps } from "./engineHost";
 import { intoView, ManageGap, ManageNotice } from "./engineManageParts";
@@ -540,7 +540,7 @@ export function EngineAdjustEditor(props: {
   };
 
   return (
-    <div className="flex flex-col gap-5" data-engine-adjust>
+    <div className="flex flex-col gap-5" style={SPACE_VARS} data-engine-adjust>
       <ManageNotice online={online} may={may} problem={problem} />
 
       {lastUndo !== null && lastUndo.version === view.version ? (
@@ -629,8 +629,8 @@ export function EngineAdjustEditor(props: {
       ) : null}
 
       {patch !== null ? (
-        <SpaceSurface
-          className="sticky bottom-0 flex flex-col gap-3 border-t px-4 py-3.5"
+        <div
+          className="sticky -bottom-8 z-10 -mx-6 -mb-8 flex flex-col gap-2.5 border-t border-border bg-card px-6 py-3.5 shadow-lg"
           data-engine-adjust-review
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -646,19 +646,19 @@ export function EngineAdjustEditor(props: {
 
           {preview !== null && preview.summary.length > 0 ? (
             <ul className="flex list-disc flex-col gap-1 ps-4 text-xs text-muted-foreground">
-              {preview.summary.slice(0, 6).map((line) => (
+              {preview.summary.slice(0, 3).map((line) => (
                 <li key={line} className="wrap-anywhere">
                   {line}
                 </li>
               ))}
-              {preview.summary.length > 6 ? (
-                <li>{gt`${{ count: preview.summary.length - 6 }} more`}</li>
+              {preview.summary.length > 3 ? (
+                <li>{gt`${{ count: preview.summary.length - 3 }} more`}</li>
               ) : null}
             </ul>
           ) : null}
 
           {preview !== null && preview.impact.length > 0 ? (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-1.5">
               {preview.impact.map((item) => (
                 <Alert
                   key={`${item.kind}:${item.say}`}
@@ -703,7 +703,7 @@ export function EngineAdjustEditor(props: {
               {preview?.kind === "looks" ? gt`Save now` : gt`Make draft & check`}
             </Button>
           </div>
-        </SpaceSurface>
+        </div>
       ) : null}
 
       <KinConfirm
@@ -1006,7 +1006,7 @@ function KindSection(props: {
                 data-engine-stage-move={removed.id}
               >
                 <p className="text-xs text-foreground">
-                  {gt`${{ count: removed.records }} ${{ what: removed.records === 1 ? kind.one : kind.many }} at “${{ step: removed.label }}”. Move to:`}
+                  {gt`${{ count: removed.records }} ${{ what: (removed.records === 1 ? kind.one : kind.many).toLowerCase() }} at “${{ step: removed.label }}”. Move to:`}
                 </p>
                 <Select
                   value={chosen}
@@ -1186,7 +1186,7 @@ function KindSection(props: {
                   className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-3"
                 >
                   <p className="text-xs text-foreground">
-                    {gt`${{ count: removed.records }} ${{ what: removed.records === 1 ? kind.one : kind.many }} have “${{ choice: removed.id }}”. Change to:`}
+                    {gt`${{ count: removed.records }} ${{ what: (removed.records === 1 ? kind.one : kind.many).toLowerCase() }} have “${{ choice: removed.id }}”. Change to:`}
                   </p>
                   <Select
                     value={selectValue}

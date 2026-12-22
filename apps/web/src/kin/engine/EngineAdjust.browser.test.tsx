@@ -9,6 +9,14 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
+import {
+  Sheet,
+  SheetDescription,
+  SheetHeader,
+  SheetPopup,
+  SheetTitle,
+} from "../../components/ui/sheet";
+import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { EngineAdjustEditor } from "./EngineAdjust";
 
 const SAMPLE_VIEW: KinEngineAdjustView = {
@@ -162,37 +170,51 @@ function Harness(props: {
   } | null>(null);
 
   return (
-    <div className="mx-auto max-w-md bg-background p-4 text-foreground">
-      <EngineAdjustEditor
-        key={view.version}
-        view={view}
-        online
-        may
-        busy={false}
-        problem={null}
-        lastUndo={lastUndo}
-        onClearUndo={() => setLastUndo(null)}
-        onUndo={async (version, backTo) => {
-          await props.onUndo?.(version, backTo);
-          setView((prev) => ({ ...prev, name: SAMPLE_VIEW.name, version: prev.version + 1 }));
-          setLastUndo(null);
-        }}
-        onPreview={props.onPreview}
-        onApply={async (version, patch, overDraft) => {
-          const ok = await props.onApply(version, patch, overDraft);
-          if (ok && patch.name) {
-            const nextVersion = version + 1;
-            setView((prev) => ({ ...prev, name: patch.name!, version: nextVersion }));
-            setLastUndo({
-              version: nextVersion,
-              backTo: version,
-              summary: [`Renames the Space to “${patch.name}”.`],
-            });
-          }
-          return ok;
-        }}
-      />
-    </div>
+    <Sheet open>
+      <SheetPopup side="right">
+        <SheetHeader>
+          <SheetTitle className="me-8 wrap-anywhere">Manage Deals</SheetTitle>
+          <SheetDescription>Only owners see this.</SheetDescription>
+          <ToggleGroup variant="segmented" className="mt-2" value={["settings"]}>
+            <Toggle value="people">People</Toggle>
+            <Toggle value="settings">Settings</Toggle>
+            <Toggle value="versions">Versions</Toggle>
+            <Toggle value="status">Status</Toggle>
+          </ToggleGroup>
+        </SheetHeader>
+        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-8">
+          <EngineAdjustEditor
+            key={view.version}
+            view={view}
+            online
+            may
+            busy={false}
+            problem={null}
+            lastUndo={lastUndo}
+            onClearUndo={() => setLastUndo(null)}
+            onUndo={async (version, backTo) => {
+              await props.onUndo?.(version, backTo);
+              setView((prev) => ({ ...prev, name: SAMPLE_VIEW.name, version: prev.version + 1 }));
+              setLastUndo(null);
+            }}
+            onPreview={props.onPreview}
+            onApply={async (version, patch, overDraft) => {
+              const ok = await props.onApply(version, patch, overDraft);
+              if (ok && patch.name) {
+                const nextVersion = version + 1;
+                setView((prev) => ({ ...prev, name: patch.name!, version: nextVersion }));
+                setLastUndo({
+                  version: nextVersion,
+                  backTo: version,
+                  summary: [`Renames the Space to “${patch.name}”.`],
+                });
+              }
+              return ok;
+            }}
+          />
+        </div>
+      </SheetPopup>
+    </Sheet>
   );
 }
 
@@ -243,30 +265,34 @@ describe("EngineAdjustEditor", () => {
       />,
     );
 
+    await page.viewport(1440, 900);
+    document.documentElement.classList.remove("dark");
+
     // 1. Looks-only rename -> Save now -> Undo!
-    const nameInput = screen.getByRole("textbox", { name: "Space name" });
+    const nameInput = page.getByRole("textbox", { name: "Space name" });
     await userEvent.clear(nameInput);
     await userEvent.type(nameInput, "Sales Deals");
 
-    await expect.element(screen.getByText("Display only: updates now")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Save now" }));
+    await expect.element(page.getByText("Display only: updates now")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Save now" }));
 
-    await expect.element(screen.getByText("Updated right away")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await expect.element(page.getByText("Updated right away")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Undo" }));
     expect(undone).toBe(true);
-    await expect.element(screen.getByRole("textbox", { name: "Space name" })).toHaveValue("Deals");
+    await expect.element(page.getByRole("textbox", { name: "Space name" })).toHaveValue("Deals");
 
     // 2. Remove Proposal (2 deals) -> shows destination picker & meaning preview -> Make draft & check!
-    await userEvent.click(screen.getByRole("button", { name: "Remove Proposal" }));
-    await expect.element(screen.getByText(/2 Deals at “Proposal”\. Move to:/)).toBeVisible();
-    await expect.element(screen.getByText("Rules or steps: checks first")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Remove Proposal" }));
+    await expect.element(page.getByText(/2 deals at “Proposal”\. Move to:/)).toBeVisible();
+    await expect.element(page.getByText("Rules or steps: checks first")).toBeVisible();
 
-    await userEvent.click(screen.getByRole("button", { name: "Make draft & check" }));
+    await userEvent.click(page.getByRole("button", { name: "Make draft & check" }));
     expect(applied.at(-1)?.kinds?.[0]?.stageMoves?.[0]?.from).toBe("proposal");
 
     // 3. Verify narrow 390px layout doesn't horizontally overflow the sheet container.
     await page.viewport(390, 844);
     const overflow = document.documentElement.scrollWidth > document.documentElement.clientWidth;
     expect(overflow).toBe(false);
+    expect(screen.container).toBeTruthy();
   });
 });
