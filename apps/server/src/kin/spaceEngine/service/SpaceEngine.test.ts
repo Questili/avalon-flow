@@ -160,7 +160,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       const linked = whole.blocks.filter((block) => block._tag === "list" && block.from);
       assert.sameMembers(
         linked.map((block) => (block._tag === "list" ? block.from : "")),
-        ["Projects", "Tasks", "Deals"],
+        ["Invoices", "Projects", "Tasks", "Deals"],
       );
 
       const tags = ["Pune, west", "Retainer"];

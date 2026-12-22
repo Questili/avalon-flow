@@ -46,7 +46,7 @@ kinds:
       bought: { words: Bought on, type: date }
       due: { words: Due, type: date }
       paid_with:
-        { words: Paid with, type: choice, of: [bank transfer, upi, card, cash, cheque, other] }
+        { words: Paid with, type: choice, of: [bank transfer, UPI, card, cash, cheque, other] }
       paid_by: { words: Paid by, type: person }
       funded_by: { words: Funded by, type: person }
       payback: { words: Reimbursement, type: choice, of: [owed, not reimbursable] }
@@ -61,7 +61,7 @@ kinds:
       restore: { words: Undo void, from: [void], to: open }
     values:
       hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(supplier), 'no', supplier.private)))"
-      on_it: "project.on_it"
+      theirs: "project.theirs"
       paid: "sum(money_out.amount)"
       to_pay: "if(stage = 'open' and blank(funded_by) and not blank(amount), amount - paid, 0)"
       owed_back: "if(stage = 'open' and not blank(funded_by) and not blank(amount) and payback = 'owed', amount - paid, 0)"
@@ -139,7 +139,7 @@ kinds:
     same: [expense, how, amount, paid_on]
     values:
       hidden: "expense.hidden"
-      on_it: "expense.on_it"
+      theirs: "expense.theirs"
       category: "expense.category"
       project: "expense.project"
     rules:
@@ -166,7 +166,7 @@ kinds:
         { words: Billed, type: choice, of: [weekly, monthly, quarterly, every 6 months, yearly] }
       renews: { words: Renews, type: date }
       paid_with:
-        { words: Paid with, type: choice, of: [bank transfer, upi, card, cash, cheque, other] }
+        { words: Paid with, type: choice, of: [bank transfer, UPI, card, cash, cheque, other] }
       notes: { words: Notes, type: text, long: true }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
     stages: { active: { words: Active }, cancelled: { words: Cancelled } }
@@ -226,7 +226,7 @@ roles:
   money_reader:
     expenses:
       {
-        see: "hidden = 'no' and on_it = 'yes'",
+        see: "hidden = 'no' and theirs = 'yes'",
         show:
           [
             what,
@@ -246,7 +246,7 @@ roles:
             late,
           ],
       }
-    money_out: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
+    money_out: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
 screens:
   home:
     now: { figures: [to_pay, due_soon, "spent in this_month", owed_to_partners] }

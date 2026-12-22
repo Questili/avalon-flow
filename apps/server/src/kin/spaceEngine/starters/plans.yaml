@@ -106,7 +106,7 @@ kinds:
     fields:
       what: { words: What, type: text, need: true }
       sort:
-        { words: Kind, type: choice, of: [gst, tds, income tax, company, payroll, renewal, other] }
+        { words: Kind, type: choice, of: [GST, TDS, income tax, company, payroll, renewal, other] }
       form: { words: Form, type: text }
       period: { words: Period, type: text }
       due: { words: Due, type: date, need: true }
@@ -450,7 +450,7 @@ examples:
       - {
           add: dates,
           as: gst,
-          with: { what: "GST return, December", sort: gst, due: 2027-01-20, amount: 18000 },
+          with: { what: "GST return, December", sort: GST, due: 2027-01-20, amount: 18000 },
         }
       - { add: dates, as: later, with: { what: Income tax, due: 2027-03-15, amount: 90000 } }
       - {
@@ -1003,12 +1003,12 @@ examples:
       - {
           add: dates,
           as: gst,
-          with: { what: "GST return, November", sort: gst, due: 2026-12-20, amount: 18000 },
+          with: { what: "GST return, November", sort: GST, due: 2026-12-20, amount: 18000 },
         }
       - {
           add: dates,
           as: tds,
-          with: { what: TDS return, sort: tds, due: 2026-12-20, amount: 5000 },
+          with: { what: TDS return, sort: TDS, due: 2026-12-20, amount: 5000 },
         }
       - { move: tds, by: skip }
       - { expect: { tds.late: "no", tds.still_due: 0, dates_ahead: 1, going_out: 18000 } }

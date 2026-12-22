@@ -404,9 +404,8 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
             supplier: filed.client,
             project: filed.project,
             paid_with:
-              fieldText(fields, "paidWith") === "bank"
-                ? "bank transfer"
-                : fieldText(fields, "paidWith"),
+              { bank: "bank transfer", upi: "UPI" }[fieldText(fields, "paidWith") ?? ""] ??
+              fieldText(fields, "paidWith"),
             paid_by: fieldText(fields, "paidBy")?.replace("person:", ""),
             tax:
               fields.tax !== undefined && isMoney(fields.tax)
@@ -440,8 +439,8 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
         looks_after: nameOf(one.owner),
         active: yes(one.active),
         source: one.campaign?.key ?? one.source,
-        we_owe: one.weOwe,
-        they_owe: one.theyOwe,
+        tasks_we_owe: one.weOwe,
+        tasks_they_owe: one.theyOwe,
         late: one.late,
         they_late: one.overdue,
         ...(row === undefined || detail === undefined
@@ -621,7 +620,7 @@ const engineFor = (
         case "clients":
           return {
             ...plain("name", "nickname", "prospect", "looks_after"),
-            ...plain("we_owe", "they_owe", "late", "they_late"),
+            ...plain("tasks_we_owe", "tasks_they_owe", "late", "they_late"),
             kind: value("type"),
             active: rec.stage === "active" ? "yes" : "no",
             source: keyOf(rec.f.campaign) ?? value("source"),
@@ -953,8 +952,8 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
 });
 /** Counts that change with who reads them. */
 const COUNTS = new Set([
-  "we_owe",
-  "they_owe",
+  "tasks_we_owe",
+  "tasks_they_owe",
   "late",
   "they_late",
   "open_tasks",

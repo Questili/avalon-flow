@@ -128,7 +128,7 @@ type Touch = {
 const CREDIT_NOTE = "credit_note:";
 const FROM_RECEIPT = "receipt:";
 const FOR_PAYMENT = "receipt:payment:";
-const PAID_WITH = ["bank transfer", "upi", "card", "cash", "cheque", "other"];
+const PAID_WITH = ["bank transfer", "UPI", "card", "cash", "cheque", "other"];
 const EXPENSE_CATEGORIES = [
   "travel",
   "software",
@@ -710,6 +710,20 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
     return rate;
   });
 
+  const paidWithOf = (row: RecordRow, fields: FieldValues, name: "paidWith" | "mode") => {
+    const said = fieldText(fields, name);
+    if (said === null) return null;
+    const plain = said.toLowerCase() === "bank" ? "bank transfer" : said.toLowerCase();
+    const choice = PAID_WITH.find((one) => one.toLowerCase() === plain);
+    if (choice !== undefined) return choice;
+    aside(
+      row,
+      `Paid with "${said}"`,
+      "Not one of the starter Space's choices.",
+      `Paid with: ${said}`,
+    );
+    return null;
+  };
   /** It stops repeating, so the owner agrees to it; the note says what it was. */
   const everyFewDays = (row: RecordRow, why: string) => {
     leave("Repeats every few days", why, row.key);
@@ -750,7 +764,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
                 : null,
           paid_on: paid?.paidOn ?? day(row.dateAt ?? row.createdAt),
           towards: fieldText(fields, "towards"),
-          mode: fieldText(fields, "mode"),
+          mode: paidWithOf(row, fields, "mode"),
           reference: fieldText(fields, "reference"),
           proof: null,
         },
@@ -760,18 +774,6 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
     if (row.partyId === null)
       leave("Advances with no client", "Brought in, but an advance here names a client.", row.key);
   }
-  const paidWithOf = (row: RecordRow, fields: FieldValues) => {
-    const said = fieldText(fields, "paidWith");
-    const plain = said?.toLowerCase() === "bank" ? "bank transfer" : (said?.toLowerCase() ?? null);
-    if (plain === null || PAID_WITH.includes(plain)) return plain;
-    aside(
-      row,
-      `Paid with "${said}"`,
-      "Not one of the starter Space's choices.",
-      `Paid with: ${said}`,
-    );
-    return null;
-  };
   const clientDays = (row: RecordRow) =>
     termsDays(fieldText(parseFields(byRecord.get(row.partyId ?? "")?.fieldsJson ?? "{}"), "terms"));
   const paymentId = new Map<string, string>();
@@ -1256,7 +1258,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
         const funding = fundingOf(fields);
         const partner =
           funding.by === "company" ? null : (funding.personId ?? funding.unmatched ?? "unknown");
-        const paidWith = paidWithOf(row, fields);
+        const paidWith = paidWithOf(row, fields, "paidWith");
         const imported = fieldText(fields, "paidPersonallyBy");
         if (row.category !== null && !EXPENSE_CATEGORIES.includes(row.category))
           leave(
@@ -1396,7 +1398,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
             "Not one of the starter's choices.",
             `Billed: ${fieldText(fields, "billingCycle")}`,
           );
-        const subscriptionPaidWith = paidWithOf(row, fields);
+        const subscriptionPaidWith = paidWithOf(row, fields, "paidWith");
         add(
           row,
           row.state === "dropped" || row.state === "done" ? "cancelled" : "active",
