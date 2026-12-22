@@ -79,7 +79,10 @@ export type RawRow = {
   readonly rev: number;
   readonly stage: string | null;
   readonly currency: string | null;
+  /** Every field and value the asker may read, shown on a list or not. One they may not read is absent. */
   readonly cells: Readonly<Record<string, Raw>>;
+  /** The asker's roles that show them this record, so the page offers only what those roles may do. Absent for an owner. */
+  readonly through?: ReadonlyArray<string>;
 };
 export type ListAsk = {
   readonly kind: string;
@@ -145,6 +148,8 @@ export type Company = {
   /** Goes up by one at each publish, pause or archive. */
   readonly definition: number;
   readonly paused: ReadonlySet<string>;
+  /** The newest change in this company, so a page can say what it has seen. */
+  readonly seq?: number;
 };
 type Io<A> = Effect.Effect<A, SqlError>;
 

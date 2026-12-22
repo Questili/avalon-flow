@@ -1,0 +1,428 @@
+import * as Effect from "effect/Effect";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
+
+import {
+  allReads,
+  byMonth,
+  curAt,
+  decide,
+  empty,
+  eyes,
+  fieldFor,
+  find,
+  grantsOf,
+  HOME,
+  listOpen,
+  namedFor,
+  run,
+  topKind,
+  type Eyes,
+  type Rec,
+  type State,
+} from "../engine.ts";
+import { compileSources } from "../company.ts";
+import type { C } from "../lang.ts";
+import type {
+  Change,
+  Company,
+  ListAnswer,
+  ListAsk,
+  Outcome,
+  Raw,
+  RawRow,
+  Source,
+  SpaceStore,
+  Who,
+  Written,
+} from "../types.ts";
+
+type Moved = {
+  readonly seq: number;
+  readonly kinds: ReadonlyArray<string>;
+  readonly definition: boolean;
+};
+type Room = {
+  company: Company;
+  state: State;
+  seq: number;
+  readonly paused: Set<string>;
+  readonly roles: Map<string, Map<string, ReadonlyArray<string>>>;
+  readonly log: Array<Change>;
+  readonly answered: Map<string, Outcome>;
+  readonly moved: PubSub.PubSub<Moved>;
+};
+type Bag = Readonly<Record<string, number>>;
+
+const PAGE = 50;
+const isBag = (value: Raw): value is Bag =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const namesOf = (c: C, kind: string) => [
+  ...(c.kinds[kind]!.stages.length > 0 ? ["stage"] : []),
+  ...Object.keys(c.kinds[kind]!.fields),
+  ...Object.keys(c.kinds[kind]!.values),
+  ...Object.keys(c.kinds[kind]!.facts),
+];
+const typeOf = (c: C, kind: string, name: string) =>
+  c.kinds[kind]!.values[name]?.node.ty ?? c.kinds[kind]!.fields[name]?.ty;
+
+const cellIn = (at: Eyes, state: State, record: Rec, name: string): Raw | undefined => {
+  const value = fieldFor(at, record, name);
+  const type = typeOf(at.c, record.kind, name);
+  if (type?.t !== "money" || typeof value !== "number") return value;
+  if (type.cur === "home" || type.cur === "@") return value;
+  return { [curAt(state, record, type.cur) ?? HOME]: value };
+};
+const opens = (at: Eyes, record: Rec) => !record.undone && (at.see === undefined || at.see(record));
+
+const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
+  const { c } = room.company;
+  const cells: Record<string, Raw> = {};
+  for (const name of namesOf(c, record.kind)) {
+    const value = cellIn(at, room.state, record, name);
+    if (value !== undefined) cells[name] = value;
+  }
+  const grants = at.through(record);
+  const top = topKind(c, record.kind);
+  return {
+    id: record.id,
+    kind: record.kind,
+    rev: record.rev,
+    stage: "stage" in cells ? record.stage || null : null,
+    currency: c.kinds[record.kind]!.cur === "home" ? null : record.cur,
+    cells,
+    ...(at.who.owner
+      ? {}
+      : {
+          through: at.who.roles.filter((role) => {
+            const grant = c.roles[role]?.[top];
+            return grant !== undefined && grants.includes(grant);
+          }),
+        }),
+  };
+};
+
+const compared = (a: Raw | undefined, b: Raw | undefined) => {
+  if (a === b) return 0;
+  if (a == null) return -1;
+  if (b == null) return 1;
+  return a < b ? -1 : 1;
+};
+
+const totalOf = (c: C, kind: string, name: string, rows: ReadonlyArray<RawRow>): Raw => {
+  const type = typeOf(c, kind, name);
+  const own = type?.t === "money" && type.cur !== "home";
+  const bag: Record<string, number> = {};
+  let sum = 0;
+  for (const row of rows) {
+    const value = row.cells[name];
+    if (value === null || value === undefined) return null;
+    if (typeof value === "number" && !own) sum += value;
+    const parts = isBag(value) ? value : { [row.currency ?? HOME]: Number(value) };
+    for (const [currency, amount] of Object.entries(parts))
+      bag[currency] = (bag[currency] ?? 0) + amount;
+  }
+  return own ? bag : sum;
+};
+
+const fitsFilter = (row: RawRow, filter: NonNullable<ListAsk["filters"]>[number]) => {
+  const value = row.cells[filter.name];
+  if (value === undefined) return false;
+  if ("is" in filter)
+    return filter.is.some((want) =>
+      Array.isArray(value) ? value.includes(want as string) : value === want,
+    );
+  if (typeof value !== "string") return false;
+  const day = value.slice(0, 10);
+  return (
+    (filter.from === undefined || day >= filter.from) &&
+    (filter.before === undefined || day < filter.before)
+  );
+};
+
+const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined => {
+  const { c } = room.company;
+  const at = eyes(c, room.state, who);
+  const list = ask.list === undefined ? undefined : c.lists.find((one) => one.id === ask.list);
+  if (c.kinds[ask.kind] === undefined || (ask.list !== undefined && list === undefined)) return;
+  if (list !== undefined && !listOpen(c, who, list)) return;
+  if (!who.owner && grantsOf(c, who, ask.kind).length === 0) return;
+  const where = list?.where;
+  const mine = where && at.mine(allReads(c, where, ask.kind));
+  const card = where && !mine ? namedFor(c, who, ask.kind, where) : [];
+  const kept = (record: Rec) => {
+    if (!opens(at, record)) return false;
+    if (ask.linked && !linksTo(record.f[ask.linked.field] ?? null, ask.linked.to)) return false;
+    if (where === undefined) return true;
+    if (mine) return (!mine.see || mine.see(record)) && run(mine, where, record) === true;
+    return (
+      at.through(record).some((grant) => card.includes(grant)) &&
+      run(at.open, where, record) === true
+    );
+  };
+  const search = ask.search?.trim().toLowerCase();
+  let rows = room.state.by[ask.kind]!.filter(kept).map((record) => rowOf(room, at, record));
+  if (ask.linked) rows = rows.filter((row) => row.cells[ask.linked!.field] !== undefined);
+  if (search)
+    rows = rows.filter((row) =>
+      Object.entries(row.cells).some(
+        ([name, value]) =>
+          typeOf(c, ask.kind, name)?.t === "text" &&
+          typeof value === "string" &&
+          value.toLowerCase().includes(search),
+      ),
+    );
+  for (const filter of ask.filters ?? []) rows = rows.filter((row) => fitsFilter(row, filter));
+  const sort = ask.sort ?? (list?.sort === undefined ? undefined : { name: list.sort });
+  if (sort) {
+    const way = "down" in sort && sort.down ? -1 : 1;
+    rows = rows.toSorted((a, b) => way * compared(a.cells[sort.name], b.cells[sort.name]));
+  }
+  const total = list?.total;
+  const totals = (some: ReadonlyArray<RawRow>) =>
+    total !== undefined && some.every((row) => row.cells[total] !== undefined)
+      ? { total: totalOf(c, ask.kind, total, some) }
+      : {};
+  const start = ask.cursor === undefined ? 0 : Number(ask.cursor);
+  const size = ask.size ?? PAGE;
+  const groups =
+    ask.group === undefined ? undefined : Map.groupBy(rows, (row) => row.cells[ask.group!] ?? null);
+  return {
+    rows: rows.slice(start, start + size),
+    count: rows.length,
+    ...totals(rows),
+    ...(groups
+      ? {
+          groups: [...groups].map(([value, some]) => ({
+            value,
+            count: some.length,
+            ...totals(some),
+          })),
+        }
+      : {}),
+    ...(rows.length > start + size ? { next: String(start + size) } : {}),
+  };
+};
+const linksTo = (value: Raw, id: string) =>
+  Array.isArray(value) ? value.includes(id) : value === id;
+
+const opOf = (was: Rec | undefined, now: Rec): Change["op"] => {
+  if (was === undefined) return "add";
+  if (now.undone) return "reverse";
+  return was.stage === now.stage ? "edit" : "move";
+};
+const diff = (was: Rec | undefined, now: Rec) => {
+  const before: Record<string, Raw> = {};
+  const after: Record<string, Raw> = {};
+  const all = { ...was?.f, ...now.f };
+  for (const name of Object.keys(all)) {
+    const a = (was?.f[name] ?? null) as Raw;
+    const b = (now.f[name] ?? null) as Raw;
+    if (JSON.stringify(a) === JSON.stringify(b)) continue;
+    before[name] = a;
+    after[name] = b;
+  }
+  if (now.stage !== "" && was?.stage !== now.stage) {
+    before.stage = was?.stage ?? null;
+    after.stage = now.stage;
+  }
+  return { was: before, became: after };
+};
+
+/** `SpaceStore` over the engine's own `decide` and reader. Draws drafts and stands in for tables in tests. */
+export const makeMemoryStore = (options: {
+  readonly sources: ReadonlyArray<Source>;
+  readonly today: () => string;
+  readonly now?: () => number;
+}): SpaceStore => {
+  const rooms = new Map<string, Room>();
+  const roomOf = (org: string): Room => {
+    let room = rooms.get(org);
+    if (room === undefined) {
+      const { c } = compileSources(options.sources);
+      const paused = new Set<string>();
+      room = {
+        company: { c, sources: options.sources, definition: 0, paused },
+        state: empty(c, options.today()),
+        seq: 0,
+        paused,
+        roles: new Map(),
+        log: [],
+        answered: new Map(),
+        moved: Effect.runSync(PubSub.unbounded<Moved>()),
+      };
+      rooms.set(org, room);
+    }
+    room.state = { ...room.state, today: options.today() };
+    return room;
+  };
+  const opened = (room: Room, who: Who, id: string) => {
+    const record = find(room.state, id);
+    const at = eyes(room.company.c, room.state, who);
+    return record && opens(at, record) ? { record, at } : undefined;
+  };
+  const definitionMoved = (room: Room, company: Partial<Company>) => {
+    room.company = { ...room.company, ...company, definition: room.company.definition + 1 };
+    room.seq += 1;
+    return PubSub.publish(room.moved, { seq: room.seq, kinds: [], definition: true });
+  };
+
+  return {
+    company: (org) =>
+      Effect.sync(() => {
+        const room = roomOf(org);
+        return { ...room.company, seq: room.seq };
+      }),
+    who: (org, person) =>
+      Effect.sync(() => ({
+        ...person,
+        roles: [...new Set([...(roomOf(org).roles.get(person.id)?.values() ?? [])].flat())],
+      })),
+    setRoles: (org, input) =>
+      Effect.suspend(() => {
+        const room = roomOf(org);
+        const held = room.roles.get(input.person) ?? new Map();
+        room.roles.set(input.person, held.set(input.space, input.roles));
+        return definitionMoved(room, {});
+      }),
+    record: (org, who, id) =>
+      Effect.sync(() => {
+        const room = roomOf(org);
+        const found = opened(room, who, id);
+        return found && rowOf(room, found.at, found.record);
+      }),
+    list: (org, who, ask) => Effect.sync(() => listRows(roomOf(org), who, ask)),
+    figure: (org, who, ask) =>
+      Effect.sync(() => {
+        const room = roomOf(org);
+        const { c } = room.company;
+        const figure = c.figures[ask.name];
+        if (figure === undefined) return;
+        const mine = eyes(c, room.state, who).mine(allReads(c, figure.node, ""));
+        if (mine === undefined) return;
+        const period =
+          ask.from === undefined && ask.before === undefined
+            ? mine
+            : { ...mine, from: ask.from ?? "0000-01-01", to: ask.before ?? "9999-12-31" };
+        if (ask.by === undefined) return { value: run(period, figure.node) };
+        const months = byMonth(period, figure.node);
+        return {
+          value: run(period, figure.node),
+          parts: Object.entries(months)
+            .filter(([key]) => key !== "")
+            .map(([key, held]) => ({ key, value: held })),
+        };
+      }),
+    titles: (org, who, ids) =>
+      Effect.sync(() => {
+        const room = roomOf(org);
+        const { c } = room.company;
+        const at = eyes(c, room.state, who);
+        const titles = new Map<string, string>();
+        for (const id of new Set(ids)) {
+          const record = find(room.state, id);
+          if (!record || !opens(at, record)) continue;
+          const title = c.kinds[record.kind]!.d.title;
+          const words = title === undefined ? undefined : cellIn(at, room.state, record, title);
+          titles.set(id, typeof words === "string" ? words : "");
+        }
+        return titles;
+      }),
+    act: (org, who, ask) =>
+      Effect.suspend(() => {
+        const room = roomOf(org);
+        const key = `${who.id}/${ask.requestId}`;
+        const held = room.answered.get(key);
+        if (held && "ok" in held) return Effect.succeed({ ...held, repeat: true });
+        const answer = decide(room.company.c, room.state, who, ask.commands);
+        if (!("ok" in answer)) {
+          const { at: _, ...said } = { at: undefined, ...answer };
+          return Effect.succeed(said as Outcome);
+        }
+        const names = new Map(Object.entries(answer.names).map(([as, id]) => [id, as]));
+        const wrote: Array<Written> = answer.wrote.map(({ id, kind, rev }) => {
+          const as = names.get(id);
+          return { id, kind, rev, ...(as === undefined ? {} : { as }) };
+        });
+        const outcome: Outcome = { ok: true, seq: room.seq + 1, wrote, repeat: false };
+        if (ask.dry) return Effect.succeed(outcome);
+        const before = room.state;
+        room.state = answer.state;
+        room.seq += 1;
+        for (const now of answer.wrote) {
+          const was = find(before, now.id);
+          room.log.push({
+            seq: room.seq,
+            id: now.id,
+            at: options.now?.() ?? 0,
+            by: who.id,
+            via: ask.via,
+            op: opOf(was, now),
+            ...diff(was, now),
+          });
+        }
+        room.answered.set(key, outcome);
+        const kinds = [...new Set(wrote.map((one) => one.kind))];
+        return Effect.as(
+          PubSub.publish(room.moved, { seq: room.seq, kinds, definition: false }),
+          outcome,
+        );
+      }),
+    history: (org, who, id) =>
+      Effect.sync(() => {
+        const room = roomOf(org);
+        const found = opened(room, who, id);
+        if (found === undefined) return;
+        const readable = rowOf(room, found.at, found.record).cells;
+        const only = (values: Readonly<Record<string, Raw>>) =>
+          Object.fromEntries(Object.entries(values).filter(([name]) => name in readable));
+        return room.log
+          .filter((change) => change.id === id)
+          .map((change) => ({ ...change, was: only(change.was), became: only(change.became) }));
+      }),
+    publish: Effect.fn("MemoryStore.publish")(function* (org, ask) {
+      const room = roomOf(org);
+      const no = (say: string) => ({ ok: false as const, say });
+      if (ask.over !== room.company.definition)
+        return no("Something else was published first. Check this again.");
+      const { c, problems } = compileSources(ask.sources);
+      if (problems.length > 0) return no(problems[0]!.message);
+      const by = { ...empty(c, room.state.today).by, ...room.state.by };
+      room.state = { ...room.state, by };
+      yield* definitionMoved(room, { c, sources: ask.sources });
+      return { ok: true as const, definition: room.company.definition };
+    }),
+    pause: (org, space, paused) =>
+      Effect.suspend(() => {
+        const room = roomOf(org);
+        if (paused) room.paused.add(space);
+        else room.paused.delete(space);
+        return Effect.asVoid(definitionMoved(room, {}));
+      }),
+    changes: (org, after) =>
+      Stream.unwrap(
+        Effect.sync(() => {
+          const room = roomOf(org);
+          const missed: ReadonlyArray<Moved> =
+            room.seq > after
+              ? [
+                  {
+                    seq: room.seq,
+                    kinds: [
+                      ...new Set(
+                        room.log
+                          .filter((change) => change.seq > after)
+                          .map((change) => find(room.state, change.id)?.kind ?? "")
+                          .filter((kind) => kind !== ""),
+                      ),
+                    ],
+                    definition: true,
+                  },
+                ]
+              : [];
+          return Stream.concat(Stream.fromIterable(missed), Stream.fromPubSub(room.moved));
+        }),
+      ),
+  };
+};

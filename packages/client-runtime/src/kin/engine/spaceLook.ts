@@ -1,0 +1,720 @@
+import type {
+  KinEngineBlockView,
+  KinEngineColumn,
+  KinEngineDoable,
+  KinEngineFacts,
+  KinEngineFigure,
+  KinEngineListBlock,
+  KinEnginePageView,
+  KinEngineRow,
+} from "@t3tools/contracts";
+import { mSource } from "gt-i18n";
+
+import { kinMonthLabel } from "../kinLists.ts";
+import {
+  kinAmountTexts,
+  kinCellLook,
+  kinCellText,
+  kinDaysFrom,
+  kinEngineDay,
+  kinEngineTime,
+  kinEngineToday,
+} from "./cells.ts";
+import { KIN_ENGINE_COPY as COPY } from "./copy.ts";
+import type {
+  KinActionsLook,
+  KinBarsLook,
+  KinBlockLook,
+  KinCellLook,
+  KinCellRole,
+  KinFigureLook,
+  KinLaneLook,
+  KinListLook,
+  KinListView,
+  KinLookContext,
+  KinLookLeadKind,
+  KinPageLook,
+  KinRowLead,
+  KinRowLook,
+} from "./lookTypes.ts";
+
+export type * from "./lookTypes.ts";
+
+const STAGE = "stage";
+const TABLE_COLUMNS = 4;
+const SECOND_LINE = 3;
+const MOST_DOTS = 12;
+const NO_LEAD: KinRowLead = { _tag: "none" };
+
+/** The order things take on a row's second line; what isn't here waits on the record. */
+const SECOND: Partial<Record<KinCellRole, number>> = {
+  person: 0,
+  date: 1,
+  time: 1,
+  link: 2,
+  choice: 3,
+  yesno: 4,
+  number: 4,
+  text: 4,
+  phone: 4,
+  email: 4,
+  address: 4,
+  web: 4,
+  amount: 5,
+};
+
+const resolver = (context: KinLookContext) => context.m ?? mSource;
+const same = (one: KinEngineDoable, other: KinEngineDoable) =>
+  one.id === other.id && one.kind === other.kind;
+const distinct = (all: ReadonlyArray<KinEngineDoable>) =>
+  all.filter((one, at) => all.findIndex((other) => same(one, other)) === at);
+
+/** What a list's rows start with: first match wins, and only the definition decides. */
+export function kinListLead(
+  block: Pick<KinEngineListBlock, "views" | "on" | "columns" | "facts">,
+): KinLookLeadKind {
+  const { facts, columns } = block;
+  const on = columns.find((one) => one.name === block.on);
+  if (facts?.posted) return "entry";
+  if (block.views[0] === "calendar" && on?.type._tag === "date" && on.type.time) return "time";
+  if (facts?.tick !== undefined) return "tick";
+  if (facts?.level !== undefined) return "level";
+  if (columns.some((one) => one.name === STAGE && one.type._tag === "choice")) return "stage";
+  if (columns.some((one) => one.type._tag === "person")) return "picture";
+  if (columns.some((one) => one.type._tag === "file")) return "file";
+  return "name";
+}
+
+const single = (cell: KinEngineRow["cells"][string] | undefined) => {
+  if (typeof cell === "number") return { size: cell, currency: null };
+  if (cell === null || typeof cell !== "object" || cell._tag !== "money") return null;
+  const [only, another] = cell.amounts;
+  return only === undefined || another !== undefined
+    ? null
+    : { size: only.minor, currency: only.currency };
+};
+
+function levelLead(
+  row: KinEngineRow,
+  level: NonNullable<KinEngineFacts["level"]>,
+  columns: ReadonlyArray<KinEngineColumn>,
+  context: KinLookContext,
+): KinRowLead {
+  const left = single(row.cells[level.left]);
+  const whole = single(row.cells[level.of]);
+  if (left === null || whole === null || left.currency !== whole.currency) return NO_LEAD;
+  // An amount with nothing left that isn't finished hasn't begun: a full bar would read as paid.
+  if (left.currency !== null && left.size === 0 && !row.done) return NO_LEAD;
+  const m = resolver(context);
+  const type =
+    columns.find((one) => one.name === level.left)?.type ??
+    (left.currency === null ? ({ _tag: "number" } as const) : ({ _tag: "money" } as const));
+  const plain =
+    type._tag === "number"
+      ? { _tag: "number" as const, ...(type.places === undefined ? {} : { places: type.places }) }
+      : type;
+  const leftCell = row.cells[level.left];
+  const above = left.size > whole.size;
+  const text = above
+    ? m(COPY.left(kinCellText(type, leftCell, context) ?? ""))
+    : m(
+        COPY.leftOf(
+          kinCellText(plain, leftCell, context) ?? "",
+          kinCellText(type, row.cells[level.of], context) ?? "",
+        ),
+      );
+  const used = Math.min(Math.max(whole.size - left.size, 0), Math.max(whole.size, 0));
+  const countable =
+    left.currency === null &&
+    Number.isInteger(whole.size) &&
+    Number.isInteger(left.size) &&
+    whole.size >= 1 &&
+    whole.size <= MOST_DOTS;
+  const near = left.currency === null && left.size <= 1 && whole.size > 1;
+  return {
+    _tag: "level",
+    share: whole.size <= 0 ? 0 : used / whole.size,
+    dots: countable ? { on: used, of: whole.size } : null,
+    text,
+    tone: row.done ? "done" : near ? "near" : "active",
+  };
+}
+
+function stageLead(
+  row: KinEngineRow,
+  column: KinEngineColumn | undefined,
+  context: KinLookContext,
+): KinRowLead {
+  if (column?.type._tag !== "choice") return NO_LEAD;
+  const text = kinCellText(column.type, row.cells[column.name], context);
+  if (text === null) return NO_LEAD;
+  const at = column.type.of.findIndex((one) => one.id === row.cells[column.name]);
+  return {
+    _tag: "stage",
+    text,
+    step: at + 1,
+    of: column.type.of.length,
+    tone: row.done ? "done" : at > 0 ? "active" : "plain",
+  };
+}
+
+const doablesOf = (row: KinEngineRow, can: ReadonlyArray<KinEngineDoable>) =>
+  can.filter((one) => one.kind === row.kind && one.id !== "add" && row.can.includes(one.id));
+const oneTap = (doable: KinEngineDoable) => !doable.confirm && doable.asks.length === 0;
+
+function tickLead(
+  row: KinEngineRow,
+  tick: string,
+  can: ReadonlyArray<KinEngineDoable>,
+): KinRowLead {
+  const moves = doablesOf(row, can).filter((one) => one.to !== undefined);
+  const [back, another] = moves;
+  const run = row.done
+    ? another === undefined
+      ? back
+      : undefined
+    : moves.find((one) => one.id === tick);
+  return { _tag: "tick", on: row.done === true, run: run && oneTap(run) ? run : null };
+}
+
+interface ListPlan {
+  readonly block: KinEngineListBlock;
+  readonly context: KinLookContext;
+  readonly lead: KinLookLeadKind;
+  /** What the lead draws, so nothing says it twice. */
+  readonly leadColumn: KinEngineColumn | undefined;
+  readonly titleColumn: KinEngineColumn | null;
+  /** The row's own title only repeats the page or the lead. */
+  readonly retitled: boolean;
+  readonly trailing: KinEngineColumn | undefined;
+  readonly columns: ReadonlyArray<KinEngineColumn>;
+  readonly group: string | undefined;
+}
+
+function leadColumnOf(block: KinEngineListBlock, lead: KinLookLeadKind) {
+  const { columns } = block;
+  if (lead === "entry") return columns.find((one) => one.type._tag === "date");
+  if (lead === "time") return columns.find((one) => one.name === block.on);
+  if (lead === "stage") return columns.find((one) => one.name === STAGE);
+  if (lead === "picture") return columns.find((one) => one.type._tag === "person");
+  if (lead === "file") return columns.find((one) => one.type._tag === "file");
+  return undefined;
+}
+
+function rowLead(plan: ListPlan, row: KinEngineRow): KinRowLead {
+  const { block, context, lead, leadColumn } = plan;
+  const cell = leadColumn === undefined ? undefined : row.cells[leadColumn.name];
+  switch (lead) {
+    case "entry":
+      return typeof cell === "string"
+        ? { _tag: "date", text: kinEngineDay(cell, context) }
+        : NO_LEAD;
+    case "time": {
+      const text = typeof cell === "string" ? kinEngineTime(cell, context) : null;
+      const lasts = block.lasts === undefined ? undefined : row.cells[block.lasts];
+      return text === null
+        ? NO_LEAD
+        : { _tag: "time", text, minutes: typeof lasts === "number" ? lasts : null };
+    }
+    case "tick":
+      return tickLead(row, block.facts?.tick ?? "", block.can);
+    case "level":
+      return block.facts?.level === undefined
+        ? NO_LEAD
+        : levelLead(row, block.facts.level, block.columns, context);
+    case "stage":
+      return stageLead(row, leadColumn, context);
+    case "picture":
+    case "file": {
+      if (leadColumn === undefined) return NO_LEAD;
+      const { parts } = kinCellLook(leadColumn, cell, context);
+      if (parts.length === 0) return NO_LEAD;
+      return lead === "picture"
+        ? { _tag: "picture", people: parts }
+        : { _tag: "file", files: parts };
+    }
+    case "name":
+      return NO_LEAD;
+  }
+}
+
+function leadSpoken(lead: KinRowLead, context: KinLookContext): string | null {
+  const m = resolver(context);
+  switch (lead._tag) {
+    case "date":
+    case "level":
+    case "stage":
+      return lead.text;
+    case "time":
+      return lead.minutes === null ? lead.text : `${lead.text}, ${m(COPY.minutes(lead.minutes))}`;
+    case "tick":
+      return m(lead.on ? COPY.done : COPY.notDone);
+    default:
+      return null;
+  }
+}
+
+/** A bare number says nothing by itself: "Quantity 300". */
+const bare = (cell: KinCellLook) =>
+  cell.role === "amount" ||
+  (cell.column.type._tag === "number" && cell.column.type.unit === undefined);
+/** A definition writes yes or no as a choice of the two. */
+const isYesNo = (cell: KinCellLook) =>
+  cell.role === "yesno" ||
+  (cell.column.type._tag === "choice" &&
+    cell.column.type.of.length === 2 &&
+    cell.column.type.of.every((one) => one.id === "yes" || one.id === "no"));
+const labelled = (cell: KinCellLook) =>
+  bare(cell) ? `${cell.label} ${cell.text}` : (cell.text ?? "");
+
+function rowTitle(plan: ListPlan, row: KinEngineRow, cells: ReadonlyArray<KinCellLook>): string {
+  const m = resolver(plan.context);
+  const { titleColumn } = plan;
+  if (!plan.retitled) {
+    const shown =
+      titleColumn === null
+        ? null
+        : kinCellText(titleColumn.type, row.cells[titleColumn.name], plan.context);
+    return shown ?? (row.title.trim() || m(COPY.untitled));
+  }
+  const own =
+    titleColumn === null
+      ? null
+      : kinCellText(titleColumn.type, row.cells[titleColumn.name], plan.context);
+  return own ?? cells.find((one) => one.text !== null)?.text ?? m(COPY.untitled);
+}
+
+function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
+  const { block, context } = plan;
+  const m = resolver(context);
+  const lead = rowLead(plan, row);
+  const due = block.facts?.due;
+  const dueShown = plan.columns.some((one) => one.name === due) || plan.leadColumn?.name === due;
+  const late = row.late === true && row.done !== true;
+  const cells = plan.columns.map((column) =>
+    kinCellLook(
+      column,
+      row.cells[column.name],
+      context,
+      late && (dueShown ? column.name === due : column.type._tag === "choice") ? "late" : "plain",
+    ),
+  );
+  const title = rowTitle(plan, row, cells);
+  const trailing = cells.find((one) => one.name === plan.trailing?.name && one.text !== null);
+  const led = lead._tag === "none" ? undefined : plan.leadColumn?.name;
+  const level = lead._tag === "level" ? block.facts?.level?.left : undefined;
+  const rank = (one: KinCellLook) => (one.name === level ? -1 : SECOND[one.role]!);
+  // "Urgent" says it; "No" says nothing.
+  const saysNo = (one: KinCellLook) => {
+    const value = row.cells[one.name];
+    return isYesNo(one) && (value === "no" || value === false);
+  };
+  const second = cells
+    .filter(
+      (one) =>
+        one.text !== null &&
+        !saysNo(one) &&
+        one.text !== title &&
+        one !== trailing &&
+        one.name !== led &&
+        one.name !== plan.group &&
+        SECOND[one.role] !== undefined,
+    )
+    .sort((a, b) => rank(a) - rank(b))
+    .slice(0, SECOND_LINE)
+    .map((one) => ({
+      ...one,
+      text:
+        one.name === level && lead._tag === "level"
+          ? lead.text
+          : isYesNo(one)
+            ? one.label
+            : labelled(one),
+    }));
+  const spoken = [
+    leadSpoken(lead, context),
+    title,
+    ...second.filter((one) => one.name !== level).map((one) => one.text),
+    trailing === undefined || trailing.name === level ? null : labelled(trailing),
+    late ? m(COPY.late) : null,
+  ].filter((one) => one !== null);
+  return {
+    id: row.id,
+    row,
+    lead,
+    title,
+    second,
+    trailing: trailing ?? null,
+    tone: row.done ? "done" : late ? "late" : "plain",
+    cells,
+    can: doablesOf(row, block.can),
+    spoken: spoken.join(", "),
+  };
+}
+
+/** What a row ends with: its last amount, else its last number that says what it counts. */
+const trailingOf = (columns: ReadonlyArray<KinEngineColumn>) =>
+  columns.findLast((one) => one.type._tag === "money") ??
+  columns.findLast((one) => one.type._tag === "number" && one.type.unit !== undefined);
+
+/** The column a row's title is written from: the same text in every row that has it filled. */
+function titleColumnOf(block: KinEngineListBlock, context: KinLookContext) {
+  if (block.rows.length === 0) return block.columns.find((one) => one.type._tag === "text") ?? null;
+  const says = (column: KinEngineColumn, row: KinEngineRow) => {
+    const cell = row.cells[column.name];
+    if (cell === null || cell === undefined) return null;
+    return cell === row.title || kinCellText(column.type, cell, context) === row.title;
+  };
+  return (
+    block.columns.find((column) => {
+      const answers = block.rows.map((row) => says(column, row));
+      return answers.includes(true) && !answers.includes(false);
+    }) ?? null
+  );
+}
+
+const linksTo = (row: KinEngineRow, name: string, id: string) => {
+  const cell = row.cells[name];
+  return (
+    cell !== null &&
+    typeof cell === "object" &&
+    cell._tag === "links" &&
+    cell.to.length === 1 &&
+    cell.to[0]?.id === id
+  );
+};
+
+export interface KinListLookOptions {
+  /** The record whose page this list is on. */
+  readonly about?: KinEngineRow | undefined;
+  /** The field the reader grouped by, when it isn't the list's own `by`. */
+  readonly group?: string | undefined;
+  /** The view the reader picked, when it isn't the first. */
+  readonly view?: KinListView | undefined;
+}
+
+function lanesOf(
+  plan: ListPlan,
+  block: KinEngineListBlock,
+  group: string,
+): ReadonlyArray<KinLaneLook> {
+  const { context } = plan;
+  const m = resolver(context);
+  const column = block.columns.find((one) => one.name === group);
+  const keyOf = (row: KinEngineRow): string => {
+    const cell = row.cells[group];
+    if (cell === null || cell === undefined) return "";
+    if (typeof cell !== "object") return String(cell);
+    if (cell._tag === "people") return cell.who.map((one) => one.id).join(",");
+    if (cell._tag === "links") return cell.to.map((one) => one.id ?? one.title).join(",");
+    return "";
+  };
+  const labelOf = (row: KinEngineRow) =>
+    (column === undefined ? null : kinCellText(column.type, row.cells[group], context)) ??
+    m(COPY.none);
+  const held = new Map<string, Array<KinEngineRow>>();
+  for (const row of block.rows) held.set(keyOf(row), [...(held.get(keyOf(row)) ?? []), row]);
+
+  const choices = column?.type._tag === "choice" ? column.type.of : [];
+  const known: ReadonlyArray<{
+    readonly value: string;
+    readonly label: string;
+    readonly count?: number;
+    readonly total?: KinEngineRow["cells"][string] | undefined;
+  }> =
+    block.groups ??
+    (choices.length > 0 ? choices.map((one) => ({ value: one.id, label: one.label })) : []);
+  const others = [...held]
+    .filter(([value]) => !known.some((one) => one.value === value))
+    .map(([value, rows]) => ({ value, label: labelOf(rows[0]!), count: rows.length }));
+  const finish = block.can.find((one) => one.id === block.facts?.tick)?.to;
+  const finishAt = known.findIndex((one) => one.value === finish);
+  const grouped: ListPlan = { ...plan, group };
+  return [...known, ...others].map((one, at) => ({
+    value: one.value === "" ? null : one.value,
+    label: one.label,
+    count: one.count ?? held.get(one.value)?.length ?? 0,
+    total: "total" in one ? kinCellText({ _tag: "money" }, one.total, context) : null,
+    rows: (held.get(one.value) ?? []).map((row) => rowLook(grouped, row)),
+    folded: group === STAGE && finishAt >= 0 && at > finishAt && at < known.length,
+  }));
+}
+
+export function kinListLook(
+  block: KinEngineListBlock,
+  context: KinLookContext,
+  options: KinListLookOptions = {},
+): KinListLook {
+  const { rows } = block;
+  const { about } = options;
+  const lead = kinListLead(block);
+  const leadColumn = leadColumnOf(block, lead);
+  const written = titleColumnOf(block, context);
+  const repeats =
+    rows.length > 0 &&
+    ((about !== undefined && rows.every((one) => one.title === about.title)) ||
+      (written !== null &&
+        written === leadColumn &&
+        (lead === "entry" || lead === "time" || lead === "stage")));
+  const trailing = trailingOf(block.columns);
+  const titleColumn = repeats
+    ? (block.columns.find(
+        (one) =>
+          one !== written &&
+          one !== leadColumn &&
+          one !== trailing &&
+          one.type._tag !== "file" &&
+          rows.some((row) => kinCellText(one.type, row.cells[one.name], context) !== null),
+      ) ?? null)
+    : written;
+  const group = options.group ?? block.by;
+
+  const whole = rows.length === block.count;
+  const spare = block.columns.filter((one) => one !== titleColumn && !(repeats && one === written));
+  const shared = spare.flatMap((column) => {
+    const [first, ...rest] = rows;
+    if (first === undefined || column === leadColumn || column === trailing) return [];
+    if (about !== undefined && rows.every((row) => linksTo(row, column.name, about.id)))
+      return [{ column, say: null }];
+    if (!whole || rest.length === 0 || column.name === group) return [];
+    if (column.name === block.facts?.due && rows.some((row) => row.late)) return [];
+    const look = kinCellLook(column, first.cells[column.name], context);
+    const alike = rest.every(
+      (row) => kinCellText(column.type, row.cells[column.name], context) === look.text,
+    );
+    return alike ? [{ column, say: look.tone === "quiet" ? null : look }] : [];
+  });
+  const columns = spare.filter((one) => !shared.some((other) => other.column === one));
+
+  const plan: ListPlan = {
+    block,
+    context,
+    lead,
+    leadColumn,
+    titleColumn,
+    retitled: repeats,
+    trailing,
+    columns,
+    group: undefined,
+  };
+  const views = block.views.filter(
+    (one) =>
+      one === "rows" ||
+      (one === "board" && block.by !== undefined) ||
+      (one === "calendar" && block.on !== undefined),
+  );
+  const open = views[0] ?? "rows";
+  const picked = options.view;
+  return {
+    _tag: "list",
+    id: block.id,
+    label: block.label,
+    block,
+    from: block.from ?? null,
+    lead,
+    view: picked !== undefined && views.includes(picked) ? picked : open,
+    views: views.length === 0 ? ["rows"] : views,
+    table: columns.length + 1 >= TABLE_COLUMNS,
+    titleColumn,
+    columns,
+    same: shared.flatMap((one) => (one.say === null ? [] : [one.say])),
+    rows: rows.map((row) => rowLook(plan, row)),
+    lanes: group === undefined ? [] : lanesOf(plan, block, group),
+    add: block.can.find((one) => one.id === "add" && one.kind === block.kind) ?? null,
+    count: block.count,
+    total: kinCellText({ _tag: "money" }, block.total, context),
+    empty: block.empty,
+    next: block.next ?? null,
+  };
+}
+
+export function kinFigureLook(figure: KinEngineFigure, context: KinLookContext): KinFigureLook {
+  // The label already says what is counted, and one word can't agree with every number.
+  const type =
+    figure.type._tag === "number" && figure.type.unit !== "%"
+      ? { ...figure.type, unit: undefined }
+      : figure.type;
+  const text = kinCellText(type, figure.value, context);
+  const amounts = kinAmountTexts(figure.value, context);
+  return {
+    name: figure.name,
+    label: figure.label,
+    text,
+    each: amounts.length > 0 ? amounts : text === null ? [] : [text],
+    period: figure.period ?? null,
+    from: figure.from ?? null,
+    spoken: [figure.from, figure.label, figure.period, text ?? resolver(context)(COPY.none)]
+      .filter((one) => one !== undefined)
+      .join(", "),
+  };
+}
+
+const MONTH = /^\d{4}-\d\d$/;
+function barsLook(
+  block: Extract<KinEngineBlockView, { readonly _tag: "bars" }>,
+  context: KinLookContext,
+): KinBarsLook {
+  const series = block.series.flatMap((figure) => {
+    const parts = figure.parts ?? [];
+    const currencies = new Set(
+      parts.flatMap(({ value }) =>
+        value !== null && typeof value === "object" && value._tag === "money"
+          ? value.amounts.map((one) => one.currency)
+          : [],
+      ),
+    );
+    const scales: ReadonlyArray<string | null> = currencies.size === 0 ? [null] : [...currencies];
+    return scales.map((currency) => {
+      const sizes = parts.map(({ key, value }) => {
+        const size =
+          value !== null && typeof value === "object" && value._tag === "money"
+            ? (value.amounts.find((one) => one.currency === currency)?.minor ?? 0)
+            : typeof value === "number"
+              ? value
+              : 0;
+        const cell =
+          currency === null
+            ? size
+            : { _tag: "money" as const, amounts: [{ minor: size, currency }] };
+        return { key, size, text: kinCellText(figure.type, cell, context) ?? "" };
+      });
+      const most = Math.max(...sizes.map((one) => Math.abs(one.size)), 0);
+      return {
+        name: currency === null ? figure.name : `${figure.name}:${currency}`,
+        label:
+          scales.length > 1 && currency !== null ? `${figure.label}, ${currency}` : figure.label,
+        total: kinCellText(figure.type, figure.value, context),
+        bars: sizes.map((one) => {
+          const label = MONTH.test(one.key) ? kinMonthLabel(one.key, true) : one.key;
+          return {
+            key: one.key,
+            label,
+            text: one.text,
+            share: most === 0 ? 0 : one.size / most,
+            spoken: `${label}, ${one.text}`,
+          };
+        }),
+      };
+    });
+  });
+  return { _tag: "bars", id: block.id, label: block.label, series };
+}
+
+/**
+ * One button stands out. A change of fields never does, nor does an act that asks first and ends
+ * the record, such as cancelling it.
+ */
+function pageActions(page: KinEnginePageView): KinActionsLook {
+  const buttons = page.blocks.flatMap((one) => (one._tag === "buttons" ? one.can : []));
+  const adds = page.blocks.flatMap((one) =>
+    one._tag === "list" && one.from === undefined ? one.can.filter((can) => can.id === "add") : [],
+  );
+  const all = distinct([...buttons, ...(page.about?.can ?? adds)]);
+  const ends = (one: KinEngineDoable) => {
+    const last = page.space.kinds.find((kind) => kind.kind === one.kind)?.stages.at(-1);
+    return one.confirm && one.to !== undefined && one.to === last?.id;
+  };
+  const main = all.find((one) => one.id !== "edit" && one.id !== "reverse" && !ends(one)) ?? null;
+  return { main, more: all.filter((one) => one !== main) };
+}
+
+function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["head"] {
+  const { about } = page;
+  if (about === undefined) return null;
+  const { row, facts } = about;
+  const columns = page.blocks.flatMap((one) => (one._tag === "record" ? one.columns : []));
+  const stages = page.space.kinds.find((one) => one.kind === row.kind)?.stages ?? [];
+  const levelled =
+    facts?.level === undefined ? NO_LEAD : levelLead(row, facts.level, columns, context);
+  const lead =
+    levelled._tag !== "none" || about.stage === undefined || stages.length === 0
+      ? levelled
+      : stageLead(
+          { ...row, cells: { ...row.cells, [STAGE]: about.stage } },
+          {
+            name: STAGE,
+            label: STAGE,
+            type: { _tag: "choice", of: stages },
+            worked: false,
+            editable: false,
+          },
+          context,
+        );
+  const due = facts?.due === undefined ? null : row.cells[facts.due];
+  const days =
+    row.late === true && row.done !== true && typeof due === "string"
+      ? kinDaysFrom(due, kinEngineToday(context))
+      : 0;
+  const m = resolver(context);
+  if (lead._tag === "none" && row.late !== true) return null;
+  return {
+    lead,
+    text: lead._tag === "level" || lead._tag === "stage" ? lead.text : null,
+    late: row.late !== true || row.done ? null : days > 0 ? m(COPY.daysLate(days)) : m(COPY.late),
+  };
+}
+
+/** Figures, then ledgers and lists, then what other Spaces link here, then fields and charts. */
+function place(block: KinBlockLook, record: boolean): number {
+  if (block._tag === "figures") return 0;
+  if (block._tag === "list") {
+    if (block.from !== null) return 3;
+    return record && block.lead === "entry" ? 1 : 2;
+  }
+  return block._tag === "record" ? 4 : 5;
+}
+
+/** From a page to how it is drawn. One function for every app; it never names a colour or a size. */
+export function spaceLook(page: KinEnginePageView, context: KinLookContext): KinPageLook {
+  const about = page.about?.row;
+  const blocks = page.blocks.flatMap((block): ReadonlyArray<KinBlockLook> => {
+    switch (block._tag) {
+      case "figures":
+        return block.items.length === 0
+          ? []
+          : [
+              {
+                _tag: "figures",
+                id: block.id,
+                items: block.items.map((one) => kinFigureLook(one, context)),
+              },
+            ];
+      case "bars":
+        return [barsLook(block, context)];
+      case "buttons":
+        return [];
+      case "record":
+        return [
+          {
+            _tag: "record",
+            id: block.id,
+            row: block.row,
+            fields: block.columns
+              .map((column) =>
+                kinCellLook(
+                  column,
+                  block.row.cells[column.name],
+                  context,
+                  block.row.late && column.name === page.about?.facts?.due ? "late" : "plain",
+                ),
+              )
+              .filter((one) => one.text !== null || one.column.editable),
+          },
+        ];
+      case "list":
+        return [kinListLook(block, context, { about })];
+    }
+  });
+  return {
+    title: page.screen.title.trim() || page.space.name,
+    head: headOf(page, context),
+    can: pageActions(page),
+    blocks: blocks
+      .map((block, at) => ({ block, at }))
+      .sort(
+        (a, b) =>
+          place(a.block, about !== undefined) - place(b.block, about !== undefined) || a.at - b.at,
+      )
+      .map((one) => one.block),
+  };
+}

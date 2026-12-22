@@ -14,6 +14,7 @@ type ExpectedKinSubscriptionRpcTag =
   | "kin.ui.subscribe"
   | "kin.files.subscribe"
   | "kin.spaces.subscribe"
+  | "kin.engine.changes"
   | "kin.push.watch"
   | "kin.push.desktopNotices";
 
