@@ -268,6 +268,8 @@ export interface SpaceStore {
     ask: {
       readonly requestId: string;
       readonly via: string;
+      /** The stamp of where its words came from, when that is outside and `via` can't say so. */
+      readonly outside?: string;
       readonly commands: ReadonlyArray<Cmd>;
       readonly dry?: boolean;
     },

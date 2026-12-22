@@ -51,7 +51,7 @@ import { canText } from "./can.ts";
 import { postActCard, postCards, postManageCard } from "./chatCard.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
-import { markShown, stampWritten } from "./outside.ts";
+import { markShown } from "./outside.ts";
 import {
   commandsOf,
   figureText,
@@ -960,11 +960,24 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
         }`,
       );
     }
+  const typeOf = (name: string) => held.values[name]?.node.ty ?? held.fields[name]?.ty;
+  const isLink = (name: string) => ["link", "links"].includes(typeOf(name)?.t ?? "");
+  // The order of linked ids would show which records share one this person can't open.
+  if (sort !== undefined && isLink(sort))
+    return yield* invalid(
+      `${kind} can't be sorted by "${sort}". Sort by a field that isn't a link.`,
+    );
   const filters: Array<NonNullable<ListAsk["filters"]>[number]> = [];
   if (input.is !== undefined)
     for (const [name, value] of Object.entries(input.is)) {
-      const ty = held.values[name]?.node.ty ?? held.fields[name]?.ty;
+      const ty = typeOf(name);
       const values = yield* filterValuesOf(orgId, who, ty, Array.isArray(value) ? value : [value]);
+      if (isLink(name)) {
+        const ids = values.map(String);
+        const open = yield* store.titles(orgId, who, ids);
+        const shut = ids.find((id) => !open.has(id));
+        if (shut !== undefined) return yield* invalid(`There is no record "${shut}" you can open.`);
+      }
       filters.push({ name, is: values });
     }
   if (input.from !== undefined || input.before !== undefined) {
@@ -1022,7 +1035,7 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
     ) => Effect.Effect<Extract<typeof SpaceDoResult.Type, { readonly ok: false }>, E, R>;
   },
 ) {
-  const { build, orgId, asker, wakeupId, woken } = turn;
+  const { build, orgId, asker, woken } = turn;
   const { store } = build;
   const company = yield* store.company(orgId);
   const { c } = company;
@@ -1109,16 +1122,7 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
     return yield* call.onTap(tap, commands);
   }
 
-  const sql = yield* SqlClient.SqlClient;
-  const done = yield* sql.withTransaction(
-    store
-      .act(orgId, who, { requestId, via: call.via, commands })
-      .pipe(
-        Effect.tap((saved) =>
-          "ok" in saved && wakeupId !== null ? stampWritten(orgId, wakeupId, saved) : Effect.void,
-        ),
-      ),
-  );
+  const done = yield* store.act(orgId, who, { requestId, via: call.via, commands });
   if ("ok" in done)
     return {
       ok: true as const,

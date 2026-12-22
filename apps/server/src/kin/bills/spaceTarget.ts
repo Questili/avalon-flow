@@ -328,6 +328,8 @@ export const createBillRecord = Effect.fn("KinBills.createBillRecord")(function*
   input: {
     readonly requestId: string;
     readonly via: string;
+    /** Where the bill's words came from, when nobody here typed them. */
+    readonly outside?: string | undefined;
     readonly title: string;
     readonly vendor: string;
     readonly day: string;
@@ -378,7 +380,12 @@ export const createBillRecord = Effect.fn("KinBills.createBillRecord")(function*
     ...(input.different === "all" ? {} : { notSameAs: input.different }),
   };
   const add = (requestId: string, one: Cmd) =>
-    store.act(orgId, who, { requestId, via: input.via, commands: [one] });
+    store.act(orgId, who, {
+      requestId,
+      via: input.via,
+      ...(input.outside === undefined ? {} : { outside: input.outside }),
+      commands: [one],
+    });
   let outcome = yield* add(input.requestId, command);
   if ("ask" in outcome && input.different === "all")
     outcome = yield* add(`${input.requestId}:different`, { ...command, notSameAs: outcome.ask });

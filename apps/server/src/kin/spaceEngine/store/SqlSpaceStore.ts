@@ -1,3 +1,4 @@
+import { KinOrgId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -10,6 +11,7 @@ import * as Stream from "effect/Stream";
 import { parse } from "yaml";
 
 import { sha256Hex } from "../../shortHash.ts";
+import { sealWords } from "../build/outside.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import { decide, empty, kindOfId, topAggs, topKind, type Rec, type State } from "../engine.ts";
 import { compile, type C, type Def } from "../lang.ts";
@@ -519,7 +521,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     before: State,
     after: { readonly state: State; readonly wrote: ReadonlyArray<Rec> },
     who: Who,
-    via: string,
+    { via, outside }: { readonly via: string; readonly outside?: string | undefined },
   ) {
     const at = yield* Clock.currentTimeMillis;
     for (const [name, n] of Object.entries(after.state.n))
@@ -542,6 +544,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       rids.set(now.id, made!.rid);
     }
     let seq = 0;
+    const wrote: Array<{ readonly rec: Rec; readonly seq: number; readonly became: string }> = [];
     for (const now of after.wrote) {
       const was = were.get(now.id);
       const saved = yield* save(org, live, was, now, rids);
@@ -552,7 +555,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           ${who.id}, ${via}, ${op}, ${live.definition}, ${saved.was}, ${saved.became})
         RETURNING seq`;
       seq = row!.seq;
+      wrote.push({ rec: now, seq, became: saved.became });
     }
+    const { c, catalog } = live;
+    const orgId = KinOrgId.make(org);
+    yield* provide(sealWords({ orgId, via, outside, c, catalog, read: loader.recs, wrote }));
     const kinds = [...new Set(after.wrote.map((one) => one.kind))];
     yield* announce(org, { seq, kinds, definition: false });
     return { seq, at };
@@ -644,7 +651,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             return { ok: true, seq: last!.seq, wrote, repeat: false, would } satisfies Outcome;
           }
 
-          const { seq, at } = yield* write(org, live, loader, state, answer, who, ask.via);
+          const { seq, at } = yield* write(org, live, loader, state, answer, who, ask);
           yield* sql`INSERT INTO kin_engine_requests (org_id, request_id, asked, seq, wrote, at)
           VALUES (${org}, ${key}, ${asked}, ${seq}, ${asJson(wrote)}, ${at})`;
           return { ok: true, seq, wrote, repeat: false } satisfies Outcome;
@@ -666,7 +673,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         yield* Effect.gen(() => loader.load(ids.map((id) => ({ do: "reverse", id }))));
         const state = yield* loadedState(org, live.c, loader);
         const answer = takenBack(live.c, state, who, ask.records);
-        if (answer.wrote.length > 0) yield* write(org, live, loader, state, answer, who, ask.via);
+        if (answer.wrote.length > 0) yield* write(org, live, loader, state, answer, who, ask);
         return {
           gone: answer.wrote.map((rec) => rec.id),
           stayed: answer.stayed,

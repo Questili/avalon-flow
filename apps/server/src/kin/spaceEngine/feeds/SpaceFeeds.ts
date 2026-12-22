@@ -37,14 +37,13 @@ import { KinConnections } from "../../connections/ConnectionsService.ts";
 import type { MailMessage } from "../../connections/MailProvider.ts";
 import { billingSenderOf, normalizeAddress } from "../../connections/MailSignals.ts";
 import { cappedBackoffMs, HOUR_MS, MINUTE_MS } from "../../durations.ts";
-import { outsideSource, stampEvent } from "../../lead/OutsideContent.ts";
+import { outsideSource } from "../../lead/OutsideContent.ts";
 import { shortHash } from "../../shortHash.ts";
 import { capText } from "../../text.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { fold } from "../../work/nameMatch.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
-import { changeKey } from "../build/outside.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
@@ -694,10 +693,14 @@ const make = Effect.gen(function* () {
     // The record and the note that it was made are one: a stop in between makes neither.
     yield* sql.withTransaction(
       Effect.gen(function* () {
+        const outside = outsideSource(row.connectionId, [
+          { k: "mail", id: row.connectionId, from: plan.address, subject: message.subject },
+        ]);
         const act = (notSameAs: ReadonlyArray<string>) =>
           asker.store.act(asker.org, asker.who, {
             requestId: `feed:${feed.feedId}:${row.itemId}`,
             via: `feed:${feed.feedId}`,
+            outside,
             commands: weighed.commands.map((command) =>
               command.do === "add" && notSameAs.length > 0 ? { ...command, notSameAs } : command,
             ),
@@ -709,11 +712,6 @@ const make = Effect.gen(function* () {
         if ("no" in outcome) return yield* finish({ state: "held", why: outcome.no });
         const made = outcome.wrote.find((written) => written.kind === plan.kind);
         if (made === undefined) return yield* Effect.die("A feed's record was not written");
-        const stamp = outsideSource(row.connectionId, [
-          { k: "mail", id: row.connectionId, from: plan.address, subject: message.subject },
-        ]);
-        for (const { id } of outcome.wrote)
-          yield* stampEvent(orgId, changeKey(id, outcome.seq), stamp);
         yield* finish({ state: "made", record: made.id });
       }),
     );

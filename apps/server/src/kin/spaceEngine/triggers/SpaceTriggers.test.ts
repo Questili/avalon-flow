@@ -53,7 +53,6 @@ import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { scopesNamed } from "../../access/KinScopes.testkit.ts";
 import { actCardVia } from "../build/actCard.ts";
-import { stampWritten } from "../build/outside.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { makeKinEngineHandlers } from "../service/rpcHandlers.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
@@ -946,7 +945,7 @@ describe("SpaceTriggers", () => {
       yield* TestClock.adjust("1 minute");
       const reader = { orgId, wakeupId: "read-web" };
       yield* markOutside(reader, "web:evil.example");
-      const saved = yield* writeLoan(
+      yield* writeLoan(
         rhea,
         true,
         [
@@ -955,7 +954,6 @@ describe("SpaceTriggers", () => {
         ],
         "turn:read-web",
       );
-      yield* stampWritten(orgId, reader.wakeupId, saved);
       yield* triggers.tickOrg(orgId);
       assert.deepStrictEqual(yield* shownIn("t2"), [
         "a record in Equipment Loans; the web page evil.example",

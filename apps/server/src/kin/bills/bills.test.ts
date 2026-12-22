@@ -94,6 +94,7 @@ import { setProfile } from "../work/companyProfile.ts";
 import { billTurn } from "./billTurn.ts";
 import { billPhotoPreviewId, billPhotoPreviewPath } from "./billPhotoForModel.ts";
 import { homeCurrency, newCompanyProfileJson } from "../work/companyProfile.ts";
+import { outsideIn } from "../spaceEngine/build/outside.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import { starterSources } from "../spaceEngine/starters/starters.ts";
 
@@ -5438,6 +5439,8 @@ roles:
         const history = yield* store.history(orgId, yield* ownerWho, recordId);
         assert.strictEqual(history?.[0]?.by, rhea);
         assert.strictEqual(history?.[0]?.via, "rpc:kin.bills.keepRead");
+        // What a bill says was written by whoever sent it.
+        assert.lengthOf(yield* outsideIn(store, orgId, yield* ownerWho, [recordId]), 1);
       }).pipe(Effect.provide(layer)),
   );
 

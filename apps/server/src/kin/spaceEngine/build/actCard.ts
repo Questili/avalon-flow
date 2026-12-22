@@ -26,7 +26,6 @@ import { labelOf as wordLabel, optionLabel, readable } from "../service/words.ts
 import type { Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { treeOf } from "./body.ts";
 import { SpaceBuildHost } from "./build.ts";
-import { stampWritten } from "./outside.ts";
 import { currencyOf } from "./records.ts";
 import { capital, listed, manyOf, moveWord, oneOf, typeOf } from "./words.ts";
 
@@ -749,7 +748,6 @@ export const runActPlan = Effect.fn("SpaceActCard.run")(function* (
     commands: plan.commands,
   });
   if ("ok" in outcome) {
-    yield* stampWritten(tap.orgId, plan.draw.wakeupId, outcome);
     const count = outcome.wrote.length;
     return {
       stale: false as const,

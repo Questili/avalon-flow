@@ -23,6 +23,7 @@ import { kinClaimText } from "@t3tools/shared/kinShownText";
 import { capText, oneLine } from "../text.ts";
 import { chatReaders, keysIn, numbersIn } from "../chat/messageLinks.ts";
 import { readStoredFile } from "../gendocs/brand.ts";
+import { outsideStamp } from "../lead/OutsideContent.ts";
 import { kindOfId } from "../spaceEngine/engine.ts";
 import type { CKind } from "../spaceEngine/lang.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
@@ -1726,6 +1727,8 @@ export const OWN_MAIL_TOUCH = "Mail sent";
 export const sentToClient = Effect.fn("KinSending.sentToClient")(function* (sent: {
   readonly orgId: KinOrgId;
   readonly askId: string;
+  /** The turn that wrote it. */
+  readonly wakeupId: string;
   readonly personId: string;
   readonly to: ReadonlyArray<string>;
   readonly subject: string;
@@ -1764,6 +1767,7 @@ export const sentToClient = Effect.fn("KinSending.sentToClient")(function* (sent
   if (holders.size === 0) return;
 
   const at = timeIn(sent.now, yield* ownerZone(orgId)).slice(0, 16);
+  const outside = yield* outsideStamp(sent);
   for (const { kind, slots } of logs) {
     const linkTo = (slot: string | undefined) => {
       const ty = slot === undefined ? undefined : kind.fields[slot]?.ty;
@@ -1791,6 +1795,7 @@ export const sentToClient = Effect.fn("KinSending.sentToClient")(function* (sent
       const done = yield* store.act(orgId, who, {
         requestId: `mail-touch:${sent.askId}:${kind.name}:${id}`,
         via: "mail",
+        ...(outside === undefined ? {} : { outside }),
         commands: [{ do: "add", kind: kind.name, with: Object.fromEntries(given) }],
       });
       if (!("ok" in done))
