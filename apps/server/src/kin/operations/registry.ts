@@ -1,4 +1,4 @@
-import { kinHandoverAccess, kinRpcAccess, type KinRpcAccess } from "@t3tools/contracts";
+import { kinRpcAccess, type KinRpcAccess } from "@t3tools/contracts";
 
 export type OperationMark =
   | "read"
