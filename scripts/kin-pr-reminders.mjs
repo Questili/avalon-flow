@@ -629,7 +629,15 @@ const ancestor = (from, to) =>
   NodeChildProcess.spawnSync("git", ["merge-base", "--is-ancestor", from, to]).status === 0;
 const split = (text) => (text === "" ? [] : text.slice(0, -1).split("\0"));
 const diff = (...args) => git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", ...args);
-const readConfig = (ref) => JSON.parse(git("show", `${ref}:${configPath}`));
+const renamedConfigPath = "scripts/avalon-t3-footprint.json";
+/** The rename pull request carries the settings under the new name. Goes when it lands. */
+const readConfig = (ref) => {
+  const isRenamed = git("ls-tree", "--name-only", ref, "--", renamedConfigPath).trim() !== "";
+  const { avalonOwned, ...config } = JSON.parse(
+    git("show", `${ref}:${isRenamed ? renamedConfigPath : configPath}`),
+  );
+  return avalonOwned === undefined ? config : { ...config, kinOwned: avalonOwned };
+};
 const fullCommit = (ref) =>
   git("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`).trim();
 
