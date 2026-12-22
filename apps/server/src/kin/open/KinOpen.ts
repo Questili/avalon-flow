@@ -283,6 +283,7 @@ export const sources = Effect.fn("KinOpen.sources")(function* (input: {
     orgId,
     who,
     moment: timeIn(at, zone).slice(0, 16),
+    holds,
   });
   // What waits on them has a row of its own, so the pulse's fact about it is not a second one.
   const listed = new Set(
