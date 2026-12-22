@@ -9,9 +9,9 @@ import { useSpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import { cn } from "../../lib/utils";
 import { BlockHeader } from "./BlockHeader";
 import { FigureBlock } from "./FigureBlock";
+import { FigureStrip } from "./FigureTile";
 import type { Kit } from "./kit";
 import { spaceBlockShows, useSpaceAddsOn } from "./SpaceAdds";
-import { SPACE_HAIRLINE, SPACE_RAISED } from "./surfaces";
 
 /** Columns for a row of n parts: they share the width evenly, two to a line on a phone. */
 const COLUMNS = [
@@ -60,39 +60,20 @@ export function ContainerBlock(props: {
     <section className="flex min-w-0 flex-col gap-3" data-kin-block={block.id}>
       {block.title === undefined ? null : <BlockHeader block={block} kit={kit} />}
       {shown.length === 0 ? null : strip ? (
-        <div
-          className={cn(
-            "overflow-hidden rounded-xl",
-            SPACE_RAISED,
-            chips &&
-              "max-sm:overflow-x-auto max-sm:[scrollbar-width:none] max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent dark:max-sm:bg-transparent max-sm:shadow-none",
+        <FigureStrip
+          chips={chips}
+          items={shown.flatMap((child) =>
+            child.type === "figure"
+              ? [
+                  {
+                    id: child.id,
+                    broken: child.groupBy !== undefined,
+                    tile: <FigureBlock block={child} kit={kit} framed={false} compact={chips} />,
+                  },
+                ]
+              : [],
           )}
-        >
-          {/* Tiles wrap as the width allows; each draws its top and start hairline, and the
-              outer ones are pulled under the frame's edge. */}
-          <div
-            className={cn(
-              "-ms-px -mt-px flex flex-wrap",
-              chips && "max-sm:m-0 max-sm:flex-nowrap max-sm:gap-3",
-            )}
-          >
-            {shown.map((child) =>
-              child.type === "figure" ? (
-                <div
-                  key={child.id}
-                  className={cn(
-                    "min-w-0 border-s border-t",
-                    SPACE_HAIRLINE,
-                    chips && "max-sm:min-w-11 max-sm:grow max-sm:basis-auto max-sm:border-0",
-                    child.groupBy === undefined ? "grow basis-40" : "grow-4 basis-88",
-                  )}
-                >
-                  <FigureBlock block={child} kit={kit} framed={false} compact={chips} />
-                </div>
-              ) : null,
-            )}
-          </div>
-        </div>
+        />
       ) : commands ? (
         // A row of commands is one toolbar; a command that opens in place takes the whole line.
         <div className="flex min-w-0 flex-wrap items-center gap-2">

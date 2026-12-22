@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Skeleton } from "../../components/ui/skeleton";
 import { cn } from "../../lib/utils";
+import { KIN_TASK_LEAD_TONE } from "../KinTaskRowParts";
 import { groupName } from "./kit";
 import {
   fetchSpaceRowsWindow,
@@ -283,6 +284,7 @@ export function ListBoard(props: Drawn) {
                   !(group === "state" && row.can.states?.length === 0);
                 const open = props.opener(row);
                 const total = rowTotal(props, row);
+                const said = props.slots?.said?.(row) ?? null;
                 const personValue =
                   person === undefined ? null : (
                     <FieldValue
@@ -354,6 +356,14 @@ export function ListBoard(props: Drawn) {
                           row={row}
                           className="line-clamp-2 text-sm leading-snug font-medium text-foreground"
                         />
+                        {said === null ? null : (
+                          <span
+                            className={cn("text-xs font-medium", KIN_TASK_LEAD_TONE[said.tone])}
+                          >
+                            {said.text}
+                          </span>
+                        )}
+                        {props.slots?.under?.(row)}
                         {lines.map((name) => (
                           <span key={name} className="flex min-w-0 text-xs text-muted-foreground">
                             <FieldValue

@@ -7,7 +7,7 @@ import { kinSpaceLinkBlock, kinSpaceRowOpen } from "@t3tools/client-runtime/kin/
 import { KIN_PICKER_COPY } from "@t3tools/client-runtime/kin/kinWorkList";
 import type { KinSpaceField, KinSpaceValue } from "@t3tools/contracts";
 import { ExternalLinkIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useState, type ComponentType } from "react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { kinRecordPlace } from "../kinPlaces";
@@ -55,6 +55,7 @@ export function SpaceLink({
   );
 }
 
+export type SpacePickerProps = Props;
 type Props = {
   kit: FieldKit;
   field: KinSpaceField;
@@ -62,10 +63,13 @@ type Props = {
   disabled: boolean;
   linked?: KinSpaceValue | undefined;
   onChange: (options: readonly SpaceOption[]) => void;
+  /** Where the choices come from, when it isn't this Space's own lists. */
+  Choices?: ComponentType<Props>;
 };
 export function SpacePicker(props: Props) {
   const { kit, field, held, disabled, onChange } = props;
   const [open, setOpen] = useState(false);
+  const Choices = props.Choices ?? Options;
   return (
     <div className="flex w-full min-w-0 flex-col items-start gap-1">
       {held.map((one) => (
@@ -103,7 +107,7 @@ export function SpacePicker(props: Props) {
         </Button>
       )}
       {open && !disabled && (
-        <Options
+        <Choices
           {...props}
           onChange={(next) => {
             setOpen(false);
@@ -114,8 +118,23 @@ export function SpacePicker(props: Props) {
     </div>
   );
 }
-function Options({ kit, field, held, onChange }: Props) {
-  const result = useKinSpaceOptions(kit.target, kit.view, field);
+function Options(props: Props) {
+  return (
+    <OptionList
+      {...props}
+      result={useKinSpaceOptions(props.kit.target, props.kit.view, props.field)}
+    />
+  );
+}
+
+/** The search box and what it finds. */
+export function OptionList({
+  kit,
+  field,
+  held,
+  onChange,
+  result,
+}: Props & { readonly result: ReturnType<typeof useKinSpaceOptions> }) {
   const choices = result.options?.filter((option) => !held.some((one) => one.id === option.id));
   return (
     <div className="flex w-full min-w-0 flex-col gap-1">
