@@ -274,6 +274,8 @@ restore_main() (
   trap restore_cleanup EXIT
 
   local avalon_user=avalon source_dir="" replace_existing=0 different_company=0 restore_service_env=1 start_after=1
+  # A host set up before the rename keeps its `kin` account.
+  if [ "$(id -un)" = kin ]; then avalon_user=kin; fi
   while [ $# -gt 0 ]; do
     case "$1" in
       --replace-existing) replace_existing=1 ;;
@@ -409,6 +411,9 @@ restore_main() (
     if [ -f "$service_env" ]; then env_state="kept"; fi
   elif [ -f "$source_dir/service.env" ]; then
     install -m 600 "$source_dir/service.env" "$RESTORE_WORK/stage/service.env"
+    # A backup from before the rename names its settings KIN_*, which the server no longer reads.
+    (source "$RESTORE_CHECKOUT/ops/avalon/host/adopt-kin-host.sh" && add_names "$RESTORE_WORK/stage/service.env") ||
+      restore_die "couldn't rename the settings in the backup's service.env."
     restore_warn_service_env "$RESTORE_WORK/stage/service.env"
     env_state="restored"
   elif [ -f "$service_env" ]; then

@@ -2,12 +2,12 @@
 [Unit]
 Description=Clear old Avalon Flow temporary files
 # Nothing to run before the first build.
-ConditionPathExists=%h/avalon-current/ops/avalon/host/clean-temp.sh
+ConditionPathExists=%h/avalon-current
 
 [Service]
 Type=oneshot
-# PATH, AVALON_CHECKOUT and TMPDIR (Avalon's temp folder), written by setup.sh and update.sh.
+# PATH, AVALON_REPO and TMPDIR (Avalon's temp folder), written by setup.sh and update.sh.
 EnvironmentFile=%h/.config/avalon/avalon-server.env
-ExecStart=/usr/bin/env bash ${AVALON_CHECKOUT}/ops/avalon/host/clean-temp.sh
+ExecStart=/usr/bin/env bash ${AVALON_REPO}/ops/avalon/host/clean-temp.sh
 Nice=10
 IOSchedulingClass=idle

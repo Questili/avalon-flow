@@ -5,17 +5,29 @@
 #   sudo /root/avalon-ops/ops/avalon/host/adopt-kin-host.sh            moves it
 #   sudo /root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --finish   days after the update, cleans up
 #
-# Stops the server, moves the files update.sh and the units look for, renames the `kin` account to
-# `avalon`, then runs setup.sh, which starts the same build again under avalon-server. Keeps the
-# account's home folder where it is, ~/.t3 and the build that runs now. Safe to run again after a
-# failure. The old settings, builds and agent sandbox stay for going back, until --finish.
+# Stops the server, moves the files update.sh and the units look for, then runs setup.sh, which
+# starts the same build again under avalon-server. Keeps the `kin` account, ~/.t3 and the build that
+# runs now. Safe to run again after a failure. The old settings, builds and agent sandbox stay for
+# going back, until --finish.
 set -euo pipefail
 
-OLD_ACCOUNT=kin
+ACCOUNT=kin
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 say() { echo "adopt-kin-host.sh: $*" >&2; }
 die() { say "$*"; exit 1; }
+
+# Adds AVALON_X beside each KIN_X in an environment file. The old build still reads KIN_X.
+add_names() {
+  local lines line
+  [ -f "$1" ] || return 0
+  lines="$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}KIN_\([A-Za-z0-9_]*=.*\)$/AVALON_\2/p' "$1")"
+  [ -n "$lines" ] || return 0
+  if [ -n "$(tail -c1 "$1")" ]; then echo >>"$1"; fi
+  while IFS= read -r line; do
+    grep -Eq "^[[:space:]]*(export[[:space:]]+)?${line%%=*}=" "$1" || printf '%s\n' "$line" >>"$1"
+  done <<<"$lines"
+}
 
 # What the account does in its own home, so root never follows a link it planted. $1: the release.
 adopt_home() {
@@ -26,17 +38,6 @@ adopt_home() {
     if [ -e "$2" ] || [ -L "$2" ]; then die "both ~/$1 and ~/$2 exist; remove the wrong one, then run this again."; fi
     mkdir -p "$(dirname "$2")"
     mv -T "$1" "$2"
-  }
-  # Adds AVALON_X beside each KIN_X in an environment file. The old build still reads KIN_X.
-  add_names() {
-    local lines line
-    [ -f "$1" ] || return 0
-    lines="$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}KIN_\([A-Za-z0-9_]*=.*\)$/AVALON_\2/p' "$1")"
-    [ -n "$lines" ] || return 0
-    if [ -n "$(tail -c1 "$1")" ]; then echo >>"$1"; fi
-    while IFS= read -r line; do
-      grep -Eq "^[[:space:]]*(export[[:space:]]+)?${line%%=*}=" "$1" || printf '%s\n' "$line" >>"$1"
-    done <<<"$lines"
   }
 
   if [ -e .t3/.kin-state.lock ]; then
@@ -93,34 +94,6 @@ adopt_home() {
   systemctl --user daemon-reload
 }
 
-# Gives the account its new name. Its uid, files and home folder stay: saved chats, agent sessions
-# and builds hold paths in that folder. /home/avalon leads there, and marks a rename under way.
-rename_account() {
-  local uid="$1" home="$2" file
-  if [ ! -e /home/avalon ]; then ln -sT "$home" /home/avalon; fi
-  if id -u "$OLD_ACCOUNT" >/dev/null 2>&1; then
-    loginctl disable-linger "$OLD_ACCOUNT"
-    systemctl stop "user@$uid.service"
-    if ! usermod -l avalon "$OLD_ACCOUNT"; then
-      loginctl enable-linger "$OLD_ACCOUNT"
-      die "couldn't rename the $OLD_ACCOUNT account, so the server is stopped. Someone may be signed in as it: 'ps -u $OLD_ACCOUNT' lists what runs. End that, then run this again."
-    fi
-  fi
-  if getent group "$OLD_ACCOUNT" >/dev/null; then groupmod -n avalon "$OLD_ACCOUNT"; fi
-  for file in /etc/subuid /etc/subgid; do
-    if [ -f "$file" ]; then sed -i "s/^$OLD_ACCOUNT:/avalon:/" "$file"; fi
-  done
-  file=/var/spool/cron/crontabs
-  if [ -f "$file/$OLD_ACCOUNT" ] && [ ! -e "$file/avalon" ]; then mv -T "$file/$OLD_ACCOUNT" "$file/avalon"; fi
-  file=/etc/systemd/system/kin-agent.socket
-  if [ -f "$file" ]; then
-    sed -i "s/^\(SocketUser\|SocketGroup\)=$OLD_ACCOUNT\$/\1=avalon/" "$file"
-    systemctl daemon-reload
-  fi
-  file="$(grep -rlw "$OLD_ACCOUNT" /etc/ssh/sshd_config /etc/ssh/sshd_config.d /etc/sudoers.d 2>/dev/null | tr '\n' ' ')" || true
-  if [ -n "$file" ]; then say "these still name the $OLD_ACCOUNT account; look at them before you sign out: $file"; fi
-}
-
 # Runs one of this script's functions as an account, in its own session and environment.
 in_home() {
   local account="$1" uid home
@@ -131,7 +104,7 @@ in_home() {
   setsid -w runuser -u "$account" -- env -i HOME="$home" USER="$account" LOGNAME="$account" \
     PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$uid" \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-    bash -c 'set -euo pipefail; eval "$1"; shift; "$@"' _ "$(declare -f say die adopt_home finish_home)" "$@" </dev/null
+    bash -c 'set -euo pipefail; eval "$1"; shift; "$@"' _ "$(declare -f say die add_names adopt_home finish_home)" "$@" </dev/null
 }
 
 # What only the old build used, in the account's own home.
@@ -153,23 +126,23 @@ finish_home() {
 }
 
 finish() {
-  id -u avalon >/dev/null 2>&1 || die "there is no avalon account; run this without --finish first."
+  [ -L "$(getent passwd "$ACCOUNT" | cut -d: -f6)/avalon-current" ] || die "this host hasn't moved; run this without --finish first."
   # The clone this runs from may still be the old one, and then nothing else could run setup.sh.
   if [ -e /root/kin-ops ] && { [ ! -d /root/avalon-ops ] || [[ "$SCRIPT_DIR/" == /root/kin-ops/* ]]; }; then
     die "clone this repository to /root/avalon-ops and run it from there (README.md, \"A host from before the rename\")."
   fi
-  in_home avalon finish_home
+  in_home "$ACCOUNT" finish_home
   if [ -f /etc/systemd/system/kin-agent.socket ]; then systemctl disable --now kin-agent.socket; fi
   rm -f /etc/systemd/system/kin-agent.{slice,socket} /etc/systemd/system/kin-agent@.service \
     /etc/apparmor.d/kin-agent-bwrap
   systemctl daemon-reload
   if id -u kin-agent >/dev/null 2>&1; then userdel kin-agent; fi
   rm -rf /var/lib/kin-agent /opt/kin-agent /etc/kin-agent /root/kin-ops
-  say "done: this host has nothing left from before the rename but the values saved in its data."
+  say "done: this host has nothing left from before the rename but its account's name and the values saved in its data."
 }
 
 main() {
-  local home uid release file
+  local release file
   [ "$(id -u)" -eq 0 ] || die "run it as root (sudo)."
   case "${1:-}" in
     --finish) finish; return ;;
@@ -177,24 +150,16 @@ main() {
     *) die "unknown argument '$1'; the only one is --finish." ;;
   esac
   release="$(git -C "$SCRIPT_DIR" rev-parse HEAD)"
-  if id -u "$OLD_ACCOUNT" >/dev/null 2>&1; then
-    ! id -u avalon >/dev/null 2>&1 || die "this host also has an avalon account; move it by hand."
-    ! getent group avalon >/dev/null || die "this host already has an avalon group; move it by hand."
-    in_home "$OLD_ACCOUNT" adopt_home "$release"
-    uid="$(id -u "$OLD_ACCOUNT")"
-    home="$(getent passwd "$OLD_ACCOUNT" | cut -d: -f6)"
-  else
-    [ -L /home/avalon ] || die "there is no $OLD_ACCOUNT account here, so nothing to move."
-    uid="$(id -u avalon)"
-    home="$(readlink -f /home/avalon)"
-  fi
-  rename_account "$uid" "$home"
+  id -u "$ACCOUNT" >/dev/null 2>&1 || die "there is no $ACCOUNT account here, so nothing to move."
+  # The other scripts look for avalon first.
+  ! id -u avalon >/dev/null 2>&1 || die "this host also has an avalon account; move it by hand."
+  in_home "$ACCOUNT" adopt_home "$release"
 
   if [ -d /etc/kin-litestream ] && [ ! -e /etc/avalon-litestream ]; then
-    mv -T /etc/kin-litestream /etc/avalon-litestream
-    for file in /etc/avalon-litestream/litestream.{yml,env}; do
+    for file in /etc/kin-litestream/litestream.{yml,env}; do
       if [ -f "$file" ]; then sed -i 's/KIN_LITESTREAM_/AVALON_LITESTREAM_/g' "$file"; fi
     done
+    mv -T /etc/kin-litestream /etc/avalon-litestream
   fi
   if [ -L /root/kin-runner-node ] && [ ! -e /root/avalon-runner-node ]; then
     ln -sT "$(readlink -f /root/kin-runner-node)" /root/avalon-runner-node
@@ -202,11 +167,22 @@ main() {
   if [ -f /etc/nginx/sites-enabled/kin ] && [ ! -e /etc/nginx/sites-enabled/avalon ]; then
     mv -T /etc/nginx/sites-enabled/kin /etc/nginx/sites-enabled/avalon
   fi
+  # The link stays: nginx, until public-address.sh runs again, and every certificate renewal use it.
+  if [ -d /var/www/kin-acme ] && [ ! -e /var/www/avalon-acme ]; then mv -T /var/www/kin-acme /var/www/avalon-acme; fi
+  if [ -d /var/www/avalon-acme ] && [ ! -e /var/www/kin-acme ]; then ln -sT avalon-acme /var/www/kin-acme; fi
 
-  say "files moved and the account is now avalon; setup.sh starts the server again."
+  say "files moved; setup.sh starts the server again."
   "$SCRIPT_DIR/setup.sh" ||
     say "setup.sh reported problems above; fix them and run it again: $SCRIPT_DIR/setup.sh"
-  say "now update, as avalon: ~/t3code/ops/avalon/host/update.sh $release"
+  # The sandboxed agents' own files, which no backup has. A resumed one looks in the new folder.
+  if [ -d /var/lib/kin-agent/work ] && [ -d /var/lib/avalon-agent/work ] && [ -z "$(ls -A /var/lib/avalon-agent/work)" ]; then
+    rm -rf /var/lib/avalon-agent/work.moving
+    cp -a /var/lib/kin-agent/work /var/lib/avalon-agent/work.moving
+    chown -Rh avalon-agent:avalon-agent /var/lib/avalon-agent/work.moving
+    rmdir /var/lib/avalon-agent/work
+    mv -T /var/lib/avalon-agent/work.moving /var/lib/avalon-agent/work
+  fi
+  say "now update, as $ACCOUNT: ~/t3code/ops/avalon/host/update.sh $release"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

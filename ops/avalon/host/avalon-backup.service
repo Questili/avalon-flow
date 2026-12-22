@@ -8,6 +8,7 @@ ConditionPathExists=%h/.config/avalon/backup.env
 [Service]
 Type=oneshot
 EnvironmentFile=%h/.config/avalon/backup.env
-# Read last: PATH and AVALON_CHECKOUT (~/avalon-current), written by setup.sh and update.sh.
+# Read last: PATH and AVALON_REPO, written by setup.sh and update.sh. The script comes from the clone:
+# the running build may be older than the script's name.
 EnvironmentFile=%h/.config/avalon/avalon-server.env
-ExecStart=/usr/bin/env bash ${AVALON_CHECKOUT}/ops/avalon/host/backup.sh --dest ${AVALON_BACKUP_DEST} $AVALON_BACKUP_FLAGS
+ExecStart=/usr/bin/env bash ${AVALON_REPO}/ops/avalon/host/backup.sh --dest ${AVALON_BACKUP_DEST} $AVALON_BACKUP_FLAGS

@@ -293,14 +293,17 @@ To roll back: `ln -sfn ~/avalon-builds/<previous-sha> ~/avalon-current.new && mv
 
 ### A host from before the rename
 
-Until it is moved, such a host refuses every renamed release: its `update.sh` says that origin/main doesn't contain the updater, and changes nothing. The move happens once and nothing keeps answering to the old names afterwards. Pick a quiet moment, and sign out of the `kin` account first, because the move renames it.
+Until it is moved, such a host refuses every renamed release, urgent fixes included: its `update.sh` says that origin/main doesn't contain the updater, and changes nothing. The move happens once. Do steps 1 to 4 in one sitting at a quiet moment, because the server is down for part of it. Send or dismiss open mail cards first: a card left open must be made again after the update.
+
+The host keeps its `kin` account. Every script here accepts it, so where these pages say to sign in or run something as `avalon`, use `kin` on that host.
 
 1. As root, make the clone: `git clone --branch main https://github.com/Questili/avalon-flow /root/avalon-ops`, then `git -C /root/avalon-ops checkout -B main <commit>` with the commit the release check passed.
-2. As root: `/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh`. It stops the server, moves the files, adds the `AVALON_*` settings, renames the `kin` account to `avalon` (its home folder stays `/home/kin`, and `/home/avalon` leads there), runs `setup.sh`, which starts the build you had, and prints the next command. From now on, sign in as `avalon`.
-3. As `avalon`, run the command it printed. When the new build first starts it converts the database once: table names, settings, key bindings, and the figures, playbook blocks and app links inside saved chats and docs. If it isn't healthy, `update.sh` goes back to the old build and the database from before. Charts saved in chats then stay blank until the next update works, because their pages are already converted.
+2. As root: `/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh`. It stops the server, moves the files, adds the `AVALON_*` settings, runs `setup.sh`, which starts the build you had, and prints the next command. If it stops half way, run it again.
+3. As `kin`, run the command it printed. When the new build first starts it converts the names of the database's tables, of Avalon's settings and of its key binding, once. It changes nothing people or agents wrote. If it isn't healthy, `update.sh` goes back to the old build, with the database, settings and key bindings from before.
 4. If the host has a public address, run `public-address.sh <name>` again as root, so nginx limits the new addresses.
-5. Tell people what stopped working: their bookmarks and links to `/kin/…` pages, invites not used yet (send new ones), and coding agents set up with the `/kin/you/mcp` address (add them again from Settings). Avalon Flow moves the webhook of a GitHub App it set up by itself. For an App you made by hand, change `/kin/github/hook` to `/avalon/github/hook` on GitHub. Scripts that call the `kin` command need `avalon`.
-6. Once the new build has run well for a few days, as root: `/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --finish`. It deletes the old builds, the old agent sandbox and the `KIN_*` settings, and restarts the server. You can't go back to an old build after this.
+5. Check a backup: `systemctl --user start avalon-backup`, then the newest `avalon-<date>` folder.
+6. Release the phone app that asks for level 5 or higher right after the update: the older one can only say that it needs an update. Links and unused invites with `/kin/` in them still open. Avalon Flow moves the webhook of a GitHub App it set up by itself, and the old address also works. Scripts that call the `kin` command need `avalon`.
+7. Once the new build has run well for a few days, as root: `/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --finish`. It deletes the old builds, the old agent sandbox and the `KIN_*` settings, and restarts the server. You can't go back to an old build after this.
 
 The data folder `~/.t3/userdata/kin` stays: the server keeps using that name.
 

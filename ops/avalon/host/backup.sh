@@ -13,6 +13,8 @@
 set -euo pipefail
 
 AVALON_USER=avalon
+# A host set up before the rename keeps its `kin` account.
+if [ "$(id -un)" = kin ]; then AVALON_USER=kin; fi
 DEST=""
 ASSUME_ENCRYPTED=0
 KEEP_DAYS=14
@@ -102,13 +104,19 @@ if [ "$ASSUME_ENCRYPTED" -eq 0 ] && ! on_encrypted_volume "$DEST"; then
 Use an encrypted destination, or pass --i-know-dest-is-encrypted if it is encrypted another way."
 fi
 
+# Until a host from before the rename starts its first renamed build, the table is still kin_*.
+is_avalon() {
+  [ "$(sqlite3 -readonly "$1" 'SELECT 1 FROM avalon_sql_migrations LIMIT 1;' 2>/dev/null ||
+    sqlite3 -readonly "$1" 'SELECT 1 FROM kin_sql_migrations LIMIT 1;' 2>/dev/null)" = 1 ]
+}
+
 # good_copy <copy>: true when its database opens, is Avalon Flow's and is intact.
 good_copy() {
   # Immutable: a finished copy has no write-ahead log, and reading it must not add one.
   local db='file:statev2.sqlite?immutable=1'
   (
     cd "$1/userdata" 2>/dev/null && [ -s statev2.sqlite ] &&
-      [ "$(sqlite3 -readonly "$db" 'SELECT 1 FROM avalon_sql_migrations LIMIT 1;' 2>/dev/null)" = 1 ] &&
+      is_avalon "$db" &&
       [ "$(sqlite3 -readonly "$db" 'PRAGMA quick_check;' 2>/dev/null)" = ok ]
   )
 }
@@ -152,7 +160,7 @@ snapshot="$STAGE/$NAME/userdata/statev2.sqlite"
 sqlite3 -readonly "$DB" "VACUUM INTO '$snapshot'"
 # VACUUM INTO leaves its file in memory for the system to write; the old copy goes only after this.
 sync "$snapshot"
-[ "$(sqlite3 -readonly "$snapshot" 'SELECT 1 FROM avalon_sql_migrations LIMIT 1;')" = 1 ] ||
+is_avalon "$snapshot" ||
   die "backup does not contain an Avalon Flow database."
 [ "$(sqlite3 -readonly "$snapshot" 'PRAGMA quick_check;')" = ok ] ||
   die "backup failed its integrity check."

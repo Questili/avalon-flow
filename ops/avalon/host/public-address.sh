@@ -2,6 +2,8 @@
 # Run from /root/avalon-ops on a dedicated Ubuntu 24.04 host after install.sh.
 PROC_DIR=/proc
 AVALON_USER=avalon
+# A host set up before the rename keeps its `kin` account.
+id -u avalon >/dev/null 2>&1 || ! id -u kin >/dev/null 2>&1 || AVALON_USER=kin
 SITE=/etc/nginx/sites-enabled/avalon
 LIVE=/etc/letsencrypt/live
 WEBROOT=/var/www/avalon-acme

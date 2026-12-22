@@ -243,6 +243,33 @@ sqlite3 "$DB" "DELETE FROM notes;"
 restore_db bbbb >/dev/null && sqlite3 "$DB" 'SELECT body FROM notes;'`);
     expect(out, said).toEqual(["80 148", "1", "backed up", "before the update"]);
   });
+
+  it("a first renamed build that fails gives the tables and settings back, with no migration added", () => {
+    const { out, said } = onFakeHost(String.raw`
+sqlite3 "$DB" "ALTER TABLE avalon_sql_migrations RENAME TO kin_sql_migrations;"
+echo '{"kinBackgroundModelSelection":"chosen"}' >"$HOME/.t3/userdata/settings.json"
+NEW="$(build new 148)"
+SERVER_ANSWERS=0
+eval "$(declare -f systemctl | sed '1s/systemctl/base_systemctl/')"
+systemctl() {
+  if [ "$*" = "--user restart avalon-server" ] && [ "$(readlink "$CURRENT")" = "$NEW" ]; then
+    sqlite3 "$DB" "ALTER TABLE kin_sql_migrations RENAME TO avalon_sql_migrations;"
+    echo '{"avalonBackgroundModelSelection":"chosen"}' >"$HOME/.t3/userdata/settings.json"
+  fi
+  base_systemctl "$@"
+}
+SERVER_MIGRATES=0
+${deploy}
+echo "current $(basename "$(readlink "$CURRENT")")"
+sqlite3 "$DB" "SELECT name FROM sqlite_schema WHERE name LIKE '%n_sql_migrations';"
+cat "$HOME/.t3/userdata/settings.json"`);
+    expect(out, said).toEqual([
+      "status 1",
+      "current old",
+      "kin_sql_migrations",
+      '{"kinBackgroundModelSelection":"chosen"}',
+    ]);
+  });
 });
 
 describe("avalon public-address.sh", () => {

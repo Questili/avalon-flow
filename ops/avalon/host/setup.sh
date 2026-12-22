@@ -15,6 +15,8 @@
 set -euo pipefail
 
 AVALON_USER=avalon
+# A host set up before the rename keeps its `kin` account.
+id -u avalon >/dev/null 2>&1 || ! id -u kin >/dev/null 2>&1 || AVALON_USER=kin
 AGENT_USER=avalon-agent
 AGENT_HOME=/var/lib/avalon-agent
 AGENT_OPT_DIR=/opt/avalon-agent

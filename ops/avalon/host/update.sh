@@ -119,6 +119,12 @@ db_heads() {
   echo "${t3:-0} ${avalon:-0}"
 }
 
+# The heads, and whether Avalon's tables still have their names from before the rename: the first
+# renamed build renames them without adding a migration.
+db_state() {
+  echo "$(db_heads) $(sqlite3 -readonly "$DB" "SELECT count(*) FROM sqlite_schema WHERE name = 'kin_sql_migrations';" 2>/dev/null || true)"
+}
+
 # How many agent turns (wake-ups) and dreams the database shows running; 0 before Avalon's tables exist.
 running_work() {
   local n=""
@@ -146,9 +152,19 @@ wait_for_turns() {
   say "no agent turn or dream is running now (waited ${waited}s)."
 }
 
-# A consistent copy of the database before the new build migrates it. Sets BACKUP.
+# Files beside the database that a new build may rewrite as it starts.
+SETTINGS_FILES=(settings.json keybindings.json)
+
+# A consistent copy of the database and the settings before the new build migrates them. Sets BACKUP.
 backup_db() {
+  local file
   BACKUP=""
+  rm -rf "$BACKUP_DIR/.settings"
+  (umask 077 && mkdir -p "$BACKUP_DIR/.settings") || return 1
+  for file in "${SETTINGS_FILES[@]}"; do
+    [ ! -f "$(dirname "$DB")/$file" ] || cp -p "$(dirname "$DB")/$file" "$BACKUP_DIR/.settings/" ||
+      { say "couldn't back up $file."; return 1; }
+  done
   [ -f "$DB" ] || return 0
   local stamp
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -246,8 +262,11 @@ service_problem() {
   fi
 }
 
+# A build from before the rename has the file under ops/kin.
 fence_version() {
-  sed -n 's/^FENCE_VERSION=\([1-9][0-9]*\)$/\1/p' "$1" 2>/dev/null || true
+  local file="$1"
+  [ -f "$file" ] || file="${file/ops\/avalon/ops/kin}"
+  sed -n 's/^FENCE_VERSION=\([1-9][0-9]*\)$/\1/p' "$file" 2>/dev/null || true
 }
 
 # Empty when the running build is healthy; otherwise one line saying what isn't.
@@ -503,9 +522,14 @@ restart_litestream_if_needed() {
   fi
 }
 
-# Back to the previous build's env file, units and link after a failure. Returns 1 if any step fails.
+# Back to the previous build's settings, env file, units and link after a failure. Returns 1 if any step fails.
 restore_previous() {
-  local previous="$1" ok=0
+  local previous="$1" ok=0 file
+  for file in "${SETTINGS_FILES[@]}"; do
+    [ -f "$BACKUP_DIR/.settings/$file" ] || continue
+    { cp -p "$BACKUP_DIR/.settings/$file" "$(dirname "$DB")/$file.restoring" &&
+      mv -f "$(dirname "$DB")/$file.restoring" "$(dirname "$DB")/$file"; } || ok=1
+  done
   if [ -f "$ENV_FILE.prev" ]; then mv -f "$ENV_FILE.prev" "$ENV_FILE" || ok=1; fi
   install_units "$previous" || ok=1
   switch_to "$previous" || ok=1
@@ -532,7 +556,7 @@ deploy() {
     say "another update or restore is already running ($STATE_LOCK). Nothing changed; the server still runs ${previous:-nothing}."
     return 1
   fi
-  before="$(db_heads)"
+  before="$(db_state)"
   problem="$(space_short)"
   if [ -n "$problem" ]; then
     say "not enough disk space: $problem. Nothing changed; the server still runs ${previous:-nothing}."
@@ -599,7 +623,7 @@ deploy() {
     return 1
   fi
   # The previous build goes back with its own Node version, and its own schema when this one migrated.
-  if [ "$(db_heads)" != "$before" ] && [ -n "$BACKUP" ]; then
+  if [ "$(db_state)" != "$before" ] && [ -n "$BACKUP" ]; then
     MIGRATED="$DB"
     if ! stop_litestream_if_active || ! restore_db "$sha"; then
       # Down with its data intact beats up and empty: never start on a database we couldn't restore.
@@ -632,7 +656,7 @@ main() {
     exit 1
   fi
   case "$(id -un)" in
-    avalon) ;;
+    avalon | kin) ;; # kin: a host from before the rename keeps its account.
     *) say "run this as avalon, not $(id -un)."; exit 1 ;;
   esac
   if [ "${1:-}" = "--sync-tools" ]; then

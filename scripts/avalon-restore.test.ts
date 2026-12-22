@@ -251,12 +251,13 @@ set -e
       const { out, stdout, said, status } = onFakeHost(String.raw`
 rm -rf "$HOME/.t3/userdata" "$HOME/.t3/service.env"
 cp -a "$BACKUP_DIR_PATH" "$HOME/loader-backup"
-printf 'LD_PRELOAD=/tmp/invented.so\nNODE_OPTIONS=--inspect\n' >>"$HOME/loader-backup/service.env"
+printf 'LD_PRELOAD=/tmp/invented.so\nNODE_OPTIONS=--inspect\nKIN_AGENT_FENCE=on\n' >>"$HOME/loader-backup/service.env"
 HEALTH_EXIT=1
 set +e
 (restore_main "$HOME/loader-backup")
 echo "unhealthy_status=$?"
 set -e
+tail -n1 "$HOME/.t3/service.env"
 
 # --no-service-env keeps existing service.env; --no-start skips starting and health check
 printf 'T3CODE_PORT=3773\nHOST_OWN_ENV=kept\n' >"$HOME/.t3/service.env"
@@ -272,6 +273,8 @@ echo "enables_after_nostart=$(grep -c ' enable ' "$HOME/calls" || true)"
 `);
       expect(status, said).toBe(0);
       expect(out, said).toContain("unhealthy_status=3");
+      // A backup from before the rename keeps the agents' sandbox on.
+      expect(out, said).toContain("AVALON_AGENT_FENCE=on");
       expect(stdout).toContain("Restore succeeded. Health says: FAIL backup:");
       expect(said).toMatch(/warning:.*service\.env.*LD_PRELOAD/);
       expect(said).toMatch(/warning:.*service\.env.*NODE_OPTIONS/);

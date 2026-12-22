@@ -15,7 +15,7 @@ drill_main() (
     echo "Usage: restore-drill.sh [--max-days N]" >&2
     exit 2
   fi
-  [ "$(id -un)" = avalon ] || fail_drill "run as avalon"
+  [[ "$(id -un)" =~ ^(avalon|kin)$ ]] || fail_drill "run as avalon"
   export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
   if [ -f "$config" ]; then
     # Read only the destination, never execute a systemd environment file.

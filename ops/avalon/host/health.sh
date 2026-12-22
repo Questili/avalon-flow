@@ -69,7 +69,7 @@ health_main() {
     esac
     shift
   done
-  [ "$(id -un)" = avalon ] || { echo "Run health.sh as avalon." >&2; return 2; }
+  [[ "$(id -un)" =~ ^(avalon|kin)$ ]] || { echo "Run health.sh as avalon." >&2; return 2; }
   export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
   user_bus
   if [ -n "$(service_problem 2>/dev/null)" ]; then
