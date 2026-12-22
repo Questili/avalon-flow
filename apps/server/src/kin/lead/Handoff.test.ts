@@ -3262,6 +3262,99 @@ it.effect("a request passed on to a teammate is answered by that teammate's repl
   ),
 );
 
+it.effect("a teammate's message closes only the passed-on request it answers", () =>
+  run(({ ctx, handoff }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, owner, chats, services } = ctx;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}), ('meera', ${orgId}, 'meera', 'Meera', ${at}),
+          ('arjun', ${orgId}, 'arjun', 'Arjun', ${at}), ('kabir', ${orgId}, 'kabir', 'Kabir', ${at})`;
+      yield* sql`INSERT INTO kin_team_agents (org_id, agent_id, set_by, set_at)
+        VALUES (${orgId}, ${tech}, ${owner.personId}, 0)`;
+      const direct = Effect.fn(function* (id: string) {
+        const person = { _tag: "person" as const, orgId, personId: KinPersonId.make(id) };
+        const { chatId } = yield* chats.createDirect(person, { orgId, agentId: tech });
+        return { person, chatId };
+      });
+      const zoya = yield* direct("zoya");
+      const meera = yield* direct("meera");
+      const arjun = yield* direct("arjun");
+      const kabir = yield* direct("kabir");
+      const passOn = Effect.fn(function* (from: typeof zoya, to: typeof zoya, id: string) {
+        const { message } = yield* chats.notice({
+          orgId,
+          chatId: to.chatId,
+          audience: "chat",
+          messageId: KinMessageId.make(id),
+          waitingFor: to.person.personId,
+          body: `Passed on: ${id}`,
+          from: tech,
+          relay: { kind: "sent_by", agentId: tech, personId: from.person.personId },
+        });
+        return message.messageId;
+      });
+      const open = sql<{ id: string }>`SELECT message_id AS id FROM kin_waiting
+        WHERE org_id = ${orgId} AND reason = 'question' AND resolved_at IS NULL
+        ORDER BY message_id`.pipe(Effect.map((rows) => rows.map((row) => row.id)));
+
+      yield* passOn(zoya, arjun, "a-zoya-1");
+      yield* passOn(zoya, arjun, "b-zoya-2");
+      const fromMeera = yield* passOn(meera, arjun, "c-meera");
+      yield* passOn(zoya, kabir, "d-kabir");
+      yield* chats.send(arjun.person, {
+        chatId: arjun.chatId,
+        clientMessageId: "unsaid-which",
+        body: "Give me ten minutes.",
+      });
+      assert.deepStrictEqual(yield* open, ["a-zoya-1", "b-zoya-2", "c-meera", "d-kabir"]);
+      const reply = yield* chats.send(arjun.person, {
+        chatId: arjun.chatId,
+        clientMessageId: "to-meera",
+        body: "Yes, Friday works.",
+        replyTo: fromMeera,
+      });
+      assert.deepStrictEqual(yield* open, ["a-zoya-1", "b-zoya-2", "d-kabir"]);
+
+      const passBack = Effect.fn(function* (id: string, messageId: KinMessageId) {
+        const wakeupId = `tech-${id}`;
+        yield* sql`UPDATE kin_wakeups SET status = 'completed'
+          WHERE org_id = ${orgId} AND agent_id = ${tech}`;
+        yield* stopEndedRuns(orgId);
+        const run = yield* startWakeupRun(ThreadId.make(`${tech}-thread`), wakeupId);
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, run_id, model, started_at, status, event_ids)
+          VALUES (${wakeupId}, ${orgId}, ${tech}, ${`${tech}-thread`}, ${run.id}, 'test', 0, 'running', '[]')`;
+        yield* ctx.claim(id, tech, {
+          chatId: arjun.chatId,
+          messageId,
+          provenance: reply.author,
+        });
+        yield* sql`UPDATE kin_events SET wakeup_id = ${wakeupId}
+          WHERE org_id = ${orgId} AND event_id = ${id}`;
+        const turn = { orgId, agentId: tech, wakeupId };
+        yield* recordAudience(turn, yield* turnAudience(turn));
+        yield* handoff.relay(
+          scopeFor(tech),
+          { to: "Zoya", text: `Arjun answered: ${id}`, sourceEventId: id },
+          Context.get(services, KinLevelGate).postTo,
+        );
+      });
+      // Word of a reply to Meera's request says nothing of what Zoya asked.
+      yield* passBack("meera-answer", reply.messageId);
+      assert.includeMembers(yield* open, ["a-zoya-1", "b-zoya-2", "d-kabir"]);
+      const words = yield* chats.send(arjun.person, {
+        chatId: arjun.chatId,
+        clientMessageId: "to-zoya",
+        body: "Tell Zoya the first one is done.",
+      });
+      assert.includeMembers(yield* open, ["a-zoya-1", "b-zoya-2", "d-kabir"]);
+      yield* passBack("zoya-answer", words.messageId);
+      const left = yield* open;
+      assert.notInclude(left, "a-zoya-1");
+      assert.includeMembers(left, ["b-zoya-2", "d-kabir"]);
+    }),
+  ),
+);
+
 const passedOnRequest = (mode: "words" | "held" | "tap" | "reply") =>
   run(({ ctx, handoff }) =>
     Effect.gen(function* () {
