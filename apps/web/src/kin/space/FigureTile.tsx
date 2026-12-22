@@ -99,7 +99,15 @@ export function FigureTile(props: {
         ))}
       </div>
       {props.note === undefined ? null : (
-        <p className="mt-0.5 text-xs text-muted-foreground">{props.note}</p>
+        <p
+          className={cn(
+            "mt-0.5 text-xs text-muted-foreground",
+            // The tile is upside down on a phone: first is under the title.
+            props.compact && "max-sm:order-first max-sm:mt-0",
+          )}
+        >
+          {props.note}
+        </p>
       )}
       {parts.length === 0 ? null : (
         <div className="mt-3 flex flex-col gap-2.5">

@@ -163,14 +163,6 @@ export function ListTable(
                             !props.inline && cellFold(name, index),
                           )}
                         >
-                          {index === 0 && props.slots?.control ? (
-                            <span
-                              className="float-start -ms-2 me-1"
-                              onClick={(event) => event.stopPropagation()}
-                            >
-                              {props.slots.control(row)}
-                            </span>
-                          ) : null}
                           {index === 0 ? (
                             open === undefined ? (
                               <span className="line-clamp-2 font-medium">{nameOf(props, row)}</span>

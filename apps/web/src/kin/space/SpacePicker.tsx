@@ -7,7 +7,7 @@ import { kinSpaceLinkBlock, kinSpaceRowOpen } from "@t3tools/client-runtime/kin/
 import { KIN_PICKER_COPY } from "@t3tools/client-runtime/kin/kinWorkList";
 import type { KinSpaceField, KinSpaceValue } from "@t3tools/contracts";
 import { ExternalLinkIcon, XIcon } from "lucide-react";
-import { useState, type ComponentType } from "react";
+import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { kinRecordPlace } from "../kinPlaces";
@@ -26,6 +26,21 @@ export function SpaceLink({
 }) {
   const navigate = useNavigate();
   const clients = useKinOpensClients(kit.target.environmentId);
+  const { openLink } = kit;
+  if (openLink && value && typeof value === "object" && "key" in value && value.key !== "")
+    return (
+      <Button
+        variant="link"
+        size="sm-multiline"
+        className="min-w-0 max-w-full shrink"
+        onClick={(event) => {
+          event.stopPropagation();
+          openLink(value.key);
+        }}
+      >
+        <span className="text-start whitespace-normal wrap-anywhere">{value.title}</span>
+      </Button>
+    );
   if (!value || typeof value !== "object" || !("key" in value) || !field.to)
     return <span className="wrap-anywhere">{kit.text(field, value)}</span>;
   const to = kinSpaceRowOpen(
@@ -55,7 +70,6 @@ export function SpaceLink({
   );
 }
 
-export type SpacePickerProps = Props;
 type Props = {
   kit: FieldKit;
   field: KinSpaceField;
@@ -63,13 +77,14 @@ type Props = {
   disabled: boolean;
   linked?: KinSpaceValue | undefined;
   onChange: (options: readonly SpaceOption[]) => void;
-  /** Where the choices come from, when it isn't this Space's own lists. */
-  Choices?: ComponentType<Props>;
+  /** The choices, when they aren't read from today's lists; `many` keeps what is held. */
+  options?: readonly SpaceOption[];
+  many?: boolean;
 };
 export function SpacePicker(props: Props) {
   const { kit, field, held, disabled, onChange } = props;
   const [open, setOpen] = useState(false);
-  const Choices = props.Choices ?? Options;
+  const Choices = props.options === undefined ? Options : GivenOptions;
   return (
     <div className="flex w-full min-w-0 flex-col items-start gap-1">
       {held.map((one) => (
@@ -127,8 +142,26 @@ function Options(props: Props) {
   );
 }
 
+function GivenOptions(props: Props) {
+  const [text, setText] = useState("");
+  const words = text.trim().toLocaleLowerCase();
+  return (
+    <OptionList
+      {...props}
+      onChange={(next) => props.onChange(props.many ? [...props.held, ...next] : next)}
+      result={{
+        text,
+        setText,
+        options: (props.options ?? []).filter((one) => one.name.toLocaleLowerCase().includes(words)),
+        more: false,
+        retry: () => undefined,
+      }}
+    />
+  );
+}
+
 /** The search box and what it finds. */
-export function OptionList({
+function OptionList({
   kit,
   field,
   held,

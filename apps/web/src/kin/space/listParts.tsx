@@ -33,7 +33,7 @@ export type DrawnKit = Pick<
   | "openKey"
   | "listTools"
 > &
-  Partial<Pick<Kit, "open">>;
+  Partial<Pick<Kit, "open" | "openLink">>;
 
 /** What a list may add to each of its records, beyond the record's own fields. */
 export interface RowSlots {
@@ -49,6 +49,8 @@ export interface RowSlots {
   readonly under?: (row: KinSpaceRow) => React.ReactNode;
   /** What this reader may do to it, after the record. */
   readonly end?: (row: KinSpaceRow) => React.ReactNode;
+  /** Said at the end of a board lane's header, such as the finished lanes folded into it. */
+  readonly lane?: (value: string | null) => React.ReactNode;
   /** Finished, good or bad: the name steps back. */
   readonly quiet?: (row: KinSpaceRow) => boolean;
 }

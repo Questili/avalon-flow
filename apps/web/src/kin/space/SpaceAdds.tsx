@@ -358,15 +358,25 @@ export function SpaceAddButton(props: {
   /** Another main action already leads the header (Money's Add): this one is outlined. */
   readonly primary: boolean;
 }) {
-  const gt = useGT();
   const { adds, anchor } = props.value;
   const entries = useSyncExternalStore(adds.subscribe, adds.read, adds.read);
+  return <AddButton entries={entries} primary={props.primary} anchor={anchor} />;
+}
+
+/** A page's adds: the first as the button, the rest in its menu; one round button on a phone. */
+export function AddButton(props: {
+  readonly entries: ReadonlyArray<Pick<Entry, "key" | "label" | "run" | "icon" | "disabled">>;
+  readonly primary: boolean;
+  readonly anchor?: SpaceAddsValue["anchor"];
+}) {
+  const gt = useGT();
+  const { entries, anchor = null } = props;
   const first = entries[0];
   if (first === undefined) return <div ref={anchor} className="contents" />;
   const rest = entries.slice(1);
   const variant = props.primary ? "default" : "outline";
   const more = gt`More ways to add`;
-  const items = (list: ReadonlyArray<Entry>) =>
+  const items = (list: typeof entries) =>
     list.map((entry) => {
       const Icon = entry.icon ?? PlusIcon;
       return (

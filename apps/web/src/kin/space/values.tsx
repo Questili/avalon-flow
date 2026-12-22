@@ -104,6 +104,50 @@ export function NoValue(props: { readonly label: string; readonly large?: boolea
   );
 }
 
+/** How far along something is, from 0 to 1. The words beside it say the same. */
+export function ShareBar(props: {
+  readonly share: number;
+  readonly near?: boolean;
+  readonly className?: string;
+}) {
+  const share = Math.max(0, Math.min(1, props.share));
+  return (
+    <span
+      aria-hidden
+      className={cn("h-1 overflow-hidden rounded-full bg-muted", props.className ?? "w-full")}
+    >
+      <span
+        className={cn(
+          "block h-full rounded-full",
+          props.near === true ? "bg-warning" : "bg-primary",
+        )}
+        style={{ width: `${Math.round(share * 100)}%` }}
+      />
+    </span>
+  );
+}
+
+/** The same for a few whole things: one dot each, the used ones filled. */
+export function ShareDots(props: {
+  readonly on: number;
+  readonly of: number;
+  readonly near?: boolean;
+}) {
+  return (
+    <span aria-hidden className="flex shrink-0 items-center gap-1">
+      {Array.from({ length: props.of }, (_, at) => (
+        <span
+          key={at}
+          className={cn(
+            "size-1.5 rounded-full",
+            at >= props.on ? "bg-muted" : props.near === true ? "bg-warning" : "bg-primary",
+          )}
+        />
+      ))}
+    </span>
+  );
+}
+
 /** A person as their initials, on the colour their id picks everywhere, and name. */
 export function PersonValue(props: {
   readonly id: string;

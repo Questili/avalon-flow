@@ -1,3 +1,4 @@
+import { ShareBar } from "./space/values";
 import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -350,12 +351,7 @@ function ProjectPage(
                 <span className="shrink-0 text-sm text-foreground tabular-nums">
                   {view.progress.line}
                 </span>
-                <span aria-hidden className="h-1 w-40 overflow-hidden rounded-full bg-muted">
-                  <span
-                    className="block h-full rounded-full bg-primary"
-                    style={{ width: `${Math.round(view.progress.share * 100)}%` }}
-                  />
-                </span>
+                <ShareBar share={view.progress.share} className="w-40" />
               </div>
             )}
             {view.why.length === 0 ? null : (
@@ -635,15 +631,7 @@ function ProjectPage(
                                 </span>
                               )}
                             </span>
-                            <span
-                              aria-hidden
-                              className="h-1 w-full overflow-hidden rounded-full bg-muted"
-                            >
-                              <span
-                                className="block h-full rounded-full bg-primary"
-                                style={{ width: `${Math.round(row.progress * 100)}%` }}
-                              />
-                            </span>
+                            <ShareBar share={row.progress} />
                             <span className="text-xs text-muted-foreground tabular-nums">
                               {row.line}
                             </span>

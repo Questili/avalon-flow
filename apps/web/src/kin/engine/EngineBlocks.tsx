@@ -1,0 +1,185 @@
+import { kinChartView } from "@t3tools/client-runtime/kin/kinChart";
+import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+import type { KinFiguresLook, KinPageLook } from "@t3tools/client-runtime/kin/engine/lookTypes";
+import {
+  kinChartProblem,
+  type KinChartSpec,
+  type KinEngineBlockView,
+  type KinEngineDoable,
+  type KinEngineRow,
+} from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react";
+import { EllipsisIcon } from "lucide-react";
+
+import { Button } from "../../components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
+import { KinChart } from "../KinChart";
+import { KIN_TASK_LEAD_TONE } from "../KinTaskRowParts";
+import { FigureStrip, FigureTile } from "../space/FigureTile";
+import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
+import { choiceTone, ToneDot } from "../space/values";
+import { Badge } from "../../components/ui/badge";
+import { Level } from "./engineDrawn";
+
+/** The page's numbers as one strip; the first three on a phone, where the rest scroll. */
+export function EngineFigures(props: { readonly look: KinFiguresLook }) {
+  const m = useMessages();
+  const { items } = props.look;
+  const chips = items.length <= 4;
+  return (
+    <section data-kin-block={props.look.id}>
+      <FigureStrip
+        chips={chips}
+        items={items.map((one) => ({
+          id: one.name,
+          broken: false,
+          tile: (
+            <FigureTile
+              id={one.name}
+              title={one.from === null ? one.label : `${one.from}: ${one.label}`}
+              none={m(KIN_SPACE_COPY.none)}
+              numbers={one.each.length === 0 ? null : one.each}
+              note={one.period ?? undefined}
+              framed={false}
+              compact={chips}
+            />
+          ),
+        }))}
+      />
+    </section>
+  );
+}
+
+const MONTH = /^\d{4}-\d\d$/;
+const DAY = /^\d{4}-\d\d-\d\d$/;
+
+/** Figures by month, or by whatever splits them, as the app's own chart: one for each currency. */
+export function EngineBars(props: {
+  readonly block: Extract<KinEngineBlockView, { readonly _tag: "bars" }>;
+}) {
+  const m = useMessages();
+  const { block } = props;
+  const keys = [...new Set(block.series.flatMap((one) => (one.parts ?? []).map(({ key }) => key)))];
+  const currencies = new Set<string | null>();
+  for (const { value } of block.series.flatMap((one) => one.parts ?? []))
+    if (typeof value === "number") currencies.add(null);
+    else if (value !== null && typeof value === "object" && value._tag === "money")
+      for (const one of value.amounts) currencies.add(one.currency);
+  const charts = [...currencies].flatMap((currency) => {
+    const spec: KinChartSpec = {
+      chart: "bar",
+      title: currencies.size > 1 && currency !== null ? `${block.label}, ${currency}` : block.label,
+      caption: block.series[0]?.period ?? null,
+      unit: currency === null ? { kind: "count" } : { kind: "money", currency },
+      labelType: keys.every((key) => MONTH.test(key))
+        ? "month"
+        : keys.every((key) => DAY.test(key))
+          ? "day"
+          : "category",
+      labels: keys,
+      series: block.series.map((one) => ({
+        name: one.label,
+        values: keys.map((key) => {
+          const value = one.parts?.find((part) => part.key === key)?.value ?? null;
+          if (typeof value === "number") return currency === null ? value : null;
+          return value !== null && typeof value === "object" && value._tag === "money"
+            ? (value.amounts.find((each) => each.currency === currency)?.minor ?? 0)
+            : null;
+        }),
+      })),
+      comparison: null,
+      valueLabels: true,
+    };
+    return kinChartProblem(spec) === null ? [{ currency, view: kinChartView(spec) }] : [];
+  });
+  return (
+    <section className="flex min-w-0 flex-col gap-3" data-kin-block={block.id}>
+      {charts.length === 0 ? (
+        <>
+          <SpaceHeading title={block.label} />
+          <SpaceNote>{m(KIN_SPACE_COPY.nothing)}</SpaceNote>
+        </>
+      ) : (
+        charts.map(({ currency, view }) => (
+          <SpaceSurface key={currency ?? ""} className="min-w-0 px-4 py-3.5 sm:px-5">
+            <KinChart view={view} />
+          </SpaceSurface>
+        ))
+      )}
+    </section>
+  );
+}
+
+/** Where a record stands: its step or how much is left, and how late it is. */
+export function EngineHead(props: {
+  readonly head: NonNullable<KinPageLook["head"]>;
+  readonly stages: ReadonlyArray<{ readonly id: string; readonly label: string }>;
+}) {
+  const { lead, late } = props.head;
+  const tone =
+    lead._tag === "stage"
+      ? choiceTone(
+          {
+            name: "stage",
+            label: "",
+            kind: "choice",
+            writes: false,
+            options: props.stages.map((one) => ({ id: one.id, name: one.label })),
+          },
+          props.stages[lead.step - 1]?.id,
+        )
+      : null;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+      {lead._tag === "stage" ? (
+        <Badge
+          variant="label"
+          style={tone === null ? undefined : ({ "--label": tone.light } as React.CSSProperties)}
+        >
+          <ToneDot tone={tone} />
+          {lead.text}
+        </Badge>
+      ) : null}
+      <Level row={{ lead }} />
+      {late === null ? null : (
+        <span className={`text-sm font-medium ${KIN_TASK_LEAD_TONE.late}`}>{late}</span>
+      )}
+    </div>
+  );
+}
+
+/** What else a person may do to one record, in a quiet menu after it. */
+export function EngineMore(props: {
+  readonly title: string;
+  readonly can: ReadonlyArray<KinEngineDoable>;
+  readonly row: KinEngineRow | null;
+  readonly disabled: boolean;
+  readonly size?: "icon-xs" | "icon-sm";
+  readonly onRun: (can: KinEngineDoable) => void;
+}) {
+  const gt = useGT();
+  if (props.can.length === 0) return null;
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            size={props.size ?? "icon-xs"}
+            variant="ghost-muted"
+            disabled={props.disabled}
+            aria-label={gt`More for ${props.title}`}
+          >
+            <EllipsisIcon />
+          </Button>
+        }
+      />
+      <MenuPopup align="end">
+        {props.can.map((one) => (
+          <MenuItem key={`${one.kind}:${one.id}`} onClick={() => props.onRun(one)}>
+            {one.label}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
+  );
+}

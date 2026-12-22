@@ -263,6 +263,7 @@ export function ListBoard(props: Drawn) {
                 quiet={count === 0}
                 className={cn("ms-auto text-xs", count > 0 && "font-semibold text-foreground")}
               />
+              {props.slots?.lane?.(column.value)}
             </h3>
             <ul className="flex flex-1 flex-col gap-1.5">
               {/* An empty lane is a quiet slot: its header already says 0; a non-empty lane waiting on its first page draws a loading slot instead of looking empty. */}
@@ -354,7 +355,12 @@ export function ListBoard(props: Drawn) {
                         <RowName
                           drawn={props}
                           row={row}
-                          className="line-clamp-2 text-sm leading-snug font-medium text-foreground"
+                          className={cn(
+                            "line-clamp-2 text-sm leading-snug font-medium",
+                            props.slots?.quiet?.(row) === true
+                              ? "text-muted-foreground"
+                              : "text-foreground",
+                          )}
                         />
                         {said === null ? null : (
                           <span

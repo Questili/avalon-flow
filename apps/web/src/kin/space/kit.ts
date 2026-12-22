@@ -69,6 +69,8 @@ export interface Kit {
   readonly form?: "new" | "invoice" | "expense" | undefined;
   readonly canReadWork?: boolean;
   readonly openPage?: string | undefined;
+  /** Opens a linked record by its id, for a page whose links aren't today's lists. */
+  readonly openLink?: (id: string) => void;
   readonly openKey: KinRecordKey | null;
   readonly open: (page: string, key: KinRecordKey) => void;
   /** Closes the open record's page, where the kit draws one. */
@@ -93,7 +95,7 @@ export type FieldKit = Pick<
   Kit,
   "view" | "m" | "text" | "edit" | "target" | "currency" | "amount" | "send" | "mayChange"
 > &
-  Partial<Pick<Kit, "open">>;
+  Partial<Pick<Kit, "open" | "openLink">>;
 
 export function useFieldKit(
   view: KinSpaceView,
