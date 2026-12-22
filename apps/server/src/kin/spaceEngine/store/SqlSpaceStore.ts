@@ -599,5 +599,3 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     changes,
   } satisfies SpaceStore;
 });
-
-export { tallied };
