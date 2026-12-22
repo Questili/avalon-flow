@@ -50,8 +50,8 @@ export const whenSays = (c: C, space: string, when: KinEngineTriggerWhen, home: 
       ? `when ${one} is ${daysText(days)} late`
       : `when ${of} is ${daysText(days)} past`;
   if (days === 1) return of === undefined ? `when ${one} is late` : `when ${of} is past`;
-  if (days === 0) return `on the day ${of ?? one} is due`;
-  return `${daysText(-days)} before ${of ?? one} is due`;
+  if (days === 0) return of === undefined ? `on the day ${one} is due` : `on the day in ${of}`;
+  return `${daysText(-days)} before ${of ?? `${one} is due`}`;
 };
 
 /** Whom a definition tells, with `me` as whoever reads or runs it. */
