@@ -29,12 +29,17 @@ import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { prepareActCard } from "../spaceEngine/build/actCard.ts";
+import { systemWho } from "../spaceEngine/service/chatRefs.ts";
+import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import { run } from "../widgets/cardActions.ts";
+import type { CardDraw } from "../widgets/cardPlans.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { KinAsks } from "./KinAsks.ts";
 
 export const started = Date.parse("2026-11-27T12:00:00.000Z");
-export const layer = Chat.layerWithWork.pipe(
+export const layer = SpaceRecords.layer.pipe(
+  Layer.provideMerge(Chat.layerWithWork),
   Layer.provideMerge(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()))),
   Layer.provideMerge(environment),
   withFixtureClock(started),
@@ -51,6 +56,33 @@ export const rhea = person("Rhea");
 export const meera = person("Meera");
 export const zoya = person("Zoya");
 export const arjun = person("Arjun");
+
+/** Drawn by a turn of the agent's that acted for this person. */
+export const drawnFor = (who = rhea): CardDraw => ({
+  agentId,
+  wakeupId: "fixture-wake",
+  ceiling: "owner",
+  people: [who.personId],
+  askers: [who.personId],
+});
+/** A card's "Mark done" for a task, as an agent offers it. */
+export const markDone = Effect.fn("test.markDone")(function* (id: string, who = rhea) {
+  const { plan, button, line } = yield* prepareActCard({
+    orgId,
+    askerId: who.personId,
+    owner: true,
+    draw: drawnFor(who),
+    commands: [{ do: "move", id, by: "finish" }],
+  });
+  return { plan, label: button, line };
+});
+export const taskStage = (id: string) =>
+  Effect.flatMap(SpaceRecords.spaceStore(), (store) => store.record(orgId, systemWho(), id)).pipe(
+    Effect.map((row) => row?.stage),
+  );
+type HostAsk = Extract<Parameters<KinAsks["Service"]["open"]>[0], { source: "host" }>;
+
+type CardContent = ReturnType<NonNullable<HostAsk["render"]>>;
 
 export const seed = Effect.fn("test.seedAsks")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -137,12 +169,6 @@ export const seed = Effect.fn("test.seedAsks")(function* () {
           Effect.provide(services),
         ),
   );
-  yield* records.attachClosing({
-    subject: () => Effect.void,
-    savedFacts: () => Effect.void,
-    mootAsks: ({ key, state }) =>
-      chat.mootAsks({ orgId, reason: { kind: "record", key, state } }).pipe(Effect.asVoid),
-  });
   const open = Effect.fn("test.openAsk")(function* (
     opts: Partial<Extract<Parameters<typeof asks.open>[0], { source: "agent" }>> = {},
   ) {
@@ -163,10 +189,32 @@ export const seed = Effect.fn("test.seedAsks")(function* () {
       ...opts,
     });
   });
+  /** The same card, made by the host for the agent. */
+  const hosted = ({
+    askerChatId = groupId,
+    to = zoya.personId,
+    about = [],
+    clientId = "request-1",
+    ...card
+  }: Partial<Omit<HostAsk, "source" | "render" | keyof CardContent> & CardContent> = {}) =>
+    asks.open({
+      source: "host",
+      orgId,
+      agentId,
+      askerChatId,
+      to,
+      about,
+      clientId,
+      render: () => ({
+        question: "Which shipment should we move?",
+        options: [{ label: "Juniper" }, { label: "Neither" }],
+        ...card,
+      }),
+    });
   const events = sql<{ key: string; agent: string }>`SELECT dedupe_key AS key, agent_id AS agent
     FROM kin_events WHERE org_id = ${orgId} AND dedupe_key LIKE 'ask:%'
       AND dedupe_key NOT LIKE '%:receipt' ORDER BY rowid`;
-  return { sql, repo, chat, asks, open, events, queue, direct, records };
+  return { sql, repo, chat, asks, open, hosted, events, queue, direct, records };
 });
 
 export const askTurn = Effect.fn("test.askTurn")(function* (

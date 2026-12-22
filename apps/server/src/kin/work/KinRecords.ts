@@ -47,7 +47,6 @@ import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinRefreshObserver, KinWorkRefresh } from "../chat/KinRefreshHub.ts";
 import { sha256Hex, shortHash } from "../shortHash.ts";
-import type { ClosedSubject } from "../open/closeSubject.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { teammatesLimited } from "../lead/KinBudget.ts";
@@ -63,7 +62,6 @@ import {
   ownsAgent,
   refuseKinOwn,
 } from "../people/KinAccess.ts";
-import { approvedClient, approvedFor, DRAFT_LIST, recordMade } from "../questions/approval.ts";
 import {
   changeStampKey,
   codingAgentSource,
@@ -297,6 +295,15 @@ export const isHelperRefusal = (error: unknown) => error instanceof KinHelperRef
 export const helperRefusal = (holder: string, key: string) =>
   `${holder} holds ${key}: put it to them as a comment or a card.`;
 
+type ClosedSubject = {
+  readonly orgId: KinOrgId;
+  readonly recordId: string;
+  readonly key: string;
+  readonly registerId: string;
+  readonly state: string;
+  readonly sparing: ReadonlyArray<string>;
+  readonly now: number;
+};
 type Closing = {
   readonly subject: (subject: ClosedSubject) => Effect.Effect<void, { readonly _tag: string }>;
   readonly mootAsks?: (subject: ClosedSubject) => Effect.Effect<void, { readonly _tag: string }>;
@@ -2224,33 +2231,6 @@ const make = Effect.gen(function* () {
     return yield* mayKeep(orgId, writer);
   });
 
-  /**
-   * An entry made under the owner's Approve of a sent-up quote or invoice (`approval.ts`): it
-   * starts kept, as his Draft, only on the approved kind's list, for the approved party when the
-   * draft named one, and only as the first entry made under that approval. Undefined when the
-   * writer's wake runs for no approval; then the entry starts as on any other turn.
-   */
-  const approvalKeeps = Effect.fn("KinRecords.approvalKeeps")(function* (
-    orgId: KinOrgId,
-    writer: Writer,
-    list: string,
-    partyId: string | null,
-  ) {
-    if (writer.actor._tag !== "agent" || writer.wakeupId === undefined) return undefined;
-    const approval = yield* approvedFor({
-      orgId,
-      agentId: writer.actor.agentId,
-      wakeupId: writer.wakeupId,
-    }).pipe(provideSql);
-    if (approval === undefined) return undefined;
-    const { draft } = approval;
-    const approved = approval.made === null && DRAFT_LIST[draft.kind] === list;
-    // The approved entry is for the card's client: another, or none, is refused before it is written.
-    if (approved && draft.for !== null && draft.for.partyId !== partyId)
-      return yield* invalid(approvedClient(draft.for.title));
-    return { questionId: approval.questionId, keeps: approved };
-  });
-
   type InsertOptions = {
     readonly wake: boolean;
     readonly repeat?: StoredRepeat;
@@ -2381,22 +2361,16 @@ const make = Effect.gen(function* () {
     const next = batch ?? (yield* reserveKeys(orgId, def, now, 1));
     const key = `${next.prefix}-${next.next}`;
     const saveOnCreate = alwaysKept(list);
-    const approved =
-      options.kept === undefined && !saveOnCreate
-        ? yield* approvalKeeps(orgId, writer, list, partyId)
-        : undefined;
     const startsConfirmed =
       options.kept ??
       (!unaskedFunding &&
-        (approved === undefined ? yield* startsKept(orgId, writer, list, input) : approved.keeps) &&
+        (yield* startsKept(orgId, writer, list, input)) &&
         (saveOnCreate || !(yield* followsUnasked(orgId, writer))));
     // Nobody issued, sent or was paid for what nobody kept: it waits as a draft on its own day.
     // Only Issue makes an invoice owed, with its number; an agent sets none, so it starts a draft.
-    // An approval's entry is the owner's Draft whatever state it was given.
     const state =
       (!startsConfirmed && ISSUED_LISTS.has(list)) ||
-      (writer.actor._tag === "agent" && list === "invoices") ||
-      approved?.keeps === true
+      (writer.actor._tag === "agent" && list === "invoices")
         ? "open"
         : (input.state ??
           startState(def, {
@@ -2525,7 +2499,7 @@ const make = Effect.gen(function* () {
         to: shownField(value),
       })),
     ];
-    return { values, changes, now, approved, givenAway, assignedBy, kept, state, fields };
+    return { values, changes, now, givenAway, assignedBy, kept, state, fields };
   });
 
   /**
@@ -2621,17 +2595,19 @@ const make = Effect.gen(function* () {
         });
       return { row: existing, created: false };
     }
-    const { values, changes, now, approved, givenAway, assignedBy, kept, state, fields } =
-      yield* prepareNew(orgId, writer, input, recordId, guarded, options);
+    const { values, changes, now, givenAway, assignedBy, kept, state, fields } = yield* prepareNew(
+      orgId,
+      writer,
+      input,
+      recordId,
+      guarded,
+      options,
+    );
     const { key, register_id: list } = values;
     yield* sql`INSERT INTO kin_records ${sql.insert(values)}`;
     // A project is a scope of its own: its lead and the people on it are in it as it is made.
     // The entry itself is named with its first change (`logChange`), just below.
     if (list === "projects") yield* scopes.syncMemberships(orgId);
-    if (approved?.keeps === true)
-      yield* recordMade(orgId, approved.questionId, { kind: "entry", recordId, key, list }).pipe(
-        provideSql,
-      );
     // Its links go in first: one to a labelled deal keeps it to the owners, and `logChange`
     // names its scope from what is stored.
     if (input.source !== undefined)

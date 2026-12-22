@@ -419,7 +419,7 @@ describe("SpaceLive (E4, E13, E14)", () => {
         const last = events.at(-1)!;
         assert.strictEqual(last._tag, "changed");
         const bytes = wireBytes(KinEngineLiveEvent, last);
-        assert.isAtMost(bytes, budget["rows.member.assign.bytes"]);
+        assert.isAtMost(bytes, budget["engine.change.bytes"]);
         totalFanoutBytes += bytes;
       }
       // All 25 fan-out events combined stay tiny (< 4 KB total across 25 open screens).

@@ -5,7 +5,6 @@ import * as NodePath from "node:path";
 import { assert, it } from "@effect/vitest";
 import {
   KIN_ASK_BLOCKS_VERSION,
-  KIN_CHOICE_UNDO_ACTION,
   decodeKinAskBlocks,
   KinChoiceCardState,
   KinChatError,
@@ -31,7 +30,6 @@ import * as Bills from "../bills/bills.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { DAY_MS } from "../durations.ts";
-import { recordReceipt } from "../gendocs/receipts.ts";
 import {
   arjun,
   at,
@@ -46,10 +44,7 @@ import {
   started,
   zoya,
 } from "../questions/KinAsks.testkit.ts";
-import { defineList, listDef, presetDefinition, proposalFor, propose } from "../work/registers.ts";
-import { drawPayment } from "../work/statements/creditPayment.ts";
-import { ensureBankList } from "../work/statements/bankList.ts";
-import { recordOwedExpense } from "../work/owedExpense.ts";
+import { presetDefinition } from "../work/registers.ts";
 import {
   CATALOGUE,
   type PrepareCtx,
@@ -59,13 +54,11 @@ import {
   prepare,
   runTap,
 } from "./actionCatalogue.ts";
-import { askQuestion, askRecipient, inAskTurn } from "../questions/askTool.ts";
 import {
   ASK_ACTIONS,
   type ActionName,
   type CardPlan,
   KIN_CARD_ACTIONS,
-  type OwedExpensePlan,
   planFor,
 } from "./cardPlans.ts";
 
@@ -102,7 +95,6 @@ const writer = {
   askedBy: rhea.personId,
   via: "owner",
 } as const;
-const system = { actor: { _tag: "system" }, via: "import" } as const;
 const owner = { _tag: "person", personId: rhea.personId } as const;
 const INR = (rupees: number) => ({ minor: rupees * 100, currency: "INR" });
 
@@ -136,107 +128,11 @@ const agentCtx = (env: Env) =>
 const notes = (env: Env, key: string, text: string) =>
   env.records.update(orgId, writer, key, { notes: text }).pipe(Effect.asVoid);
 
-const invoicesList = Effect.gen(function* () {
-  if ((yield* listDef(orgId, "invoices")) === undefined)
-    yield* defineList(orgId, yield* proposalFor(orgId, { template: "invoices" }), started);
-});
-
-const CLIENTS: Record<string, string> = {
-  "INV/26-27/031": "Juniper Cold Chain",
-  "INV/26-27/032": "Meridian Reefers",
-  "INV/26-27/033": "Harbor Ice Works",
-  "INV/26-27/034": "Saltmarsh Foods",
-};
-
-/** A client with an issued invoice of `rupees`, numbered as printed. */
-const issuedInvoice = Effect.fn("test.issuedInvoice")(function* (
-  env: Env,
-  number: string,
-  rupees: number,
-) {
-  const { row: client } = yield* env.records.create(orgId, writer, {
-    list: "clients",
-    title: CLIENTS[number] ?? `Client ${number}`,
-    owner,
-    originKey: `client-${number}`,
-  });
-  const { row } = yield* env.records.create(orgId, writer, {
-    list: "invoices",
-    title: `Cold storage ${number}`,
-    owner,
-    partyId: client.recordId,
-    amount: INR(rupees),
-    originKey: `invoice-${number}`,
-  });
-  yield* env.sql`UPDATE kin_records SET state = 'waiting', date_at = ${started - 10 * DAY_MS},
-    fields_json = json_set(fields_json, '$.number', ${number})
-    WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
-  return { client, invoice: (yield* env.records.get(orgId, row.key))! };
-});
-
 const expensesList = (env: Env) =>
   env.sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
       created_at, definition_json)
     VALUES (${orgId}, 'expenses', 'Expenses', 'EXP', 0, 0, ${JSON.stringify(presetDefinition("expenses", "INR"))})
     ON CONFLICT DO NOTHING`;
-
-const debit = Effect.fn("test.debit")(function* (
-  env: Env,
-  title: string,
-  rupees: number,
-  reference: string,
-) {
-  const bank = yield* ensureBankList(orgId, started);
-  const { row } = yield* env.records.create(orgId, system, {
-    list: bank.id,
-    title,
-    owner,
-    amount: INR(rupees),
-    dateAt: started - DAY_MS,
-    fields: { direction: "debit", reference, account: "Invented Bank 0001" },
-    originKey: reference,
-  });
-  return row;
-});
-
-/** Zoya paid `rupees` from her own card; a debit of the same repays her. */
-const repayment = Effect.fn("test.repayment")(function* (env: Env, rupees: number, tag: string) {
-  yield* expensesList(env);
-  const { row: expense } = yield* env.records.create(orgId, writer, {
-    list: "expenses",
-    title: `Pallet hire ${tag}`,
-    owner,
-    amount: INR(rupees),
-    dateAt: started - 7 * DAY_MS,
-    fields: { fundedBy: "person:zoya" },
-    originKey: `expense-${tag}`,
-  });
-  yield* env.sql`UPDATE kin_records SET state = 'done'
-    WHERE org_id = ${orgId} AND record_id = ${expense.recordId}`;
-  const bank = yield* debit(env, "UPI/Zoya/reimb", rupees, `reimb-${tag}`);
-  return { expense, bank };
-});
-
-const target = (input: string) => ({ target: input });
-const stateOf = (env: Env, key: string) =>
-  env.records.get(orgId, key).pipe(Effect.map((row) => [row?.state, row?.confirmed]));
-
-const task = (kind: "done" | "drop") =>
-  Effect.fn("test.task")(function* (env: Env) {
-    const { row } = yield* env.records.create(orgId, writer, {
-      list: "work",
-      title: `Book the reefer truck (${kind})`,
-      owner,
-      originKey: `task-${kind}`,
-    });
-    const ctx = yield* agentCtx(env);
-    return {
-      ready: { input: target(row.key), ctx },
-      change: notes(env, row.key, "Asked the depot."),
-      again: notes(env, row.key, "").pipe(Effect.as({ input: target(row.key), ctx })),
-      witness: stateOf(env, row.key),
-    };
-  });
 
 /** The host seals Kin's own cards' plans: it hands each one in whole. */
 const hostCtx: PrepareCtx = { by: "host", orgId };
@@ -244,12 +140,6 @@ const hostCtx: PrepareCtx = { by: "host", orgId };
 const bankAlert = (kind: "bank_alert_record" | "bank_alert_dismiss") =>
   Effect.fn("test.bankAlert")(function* (env: Env) {
     const alertId = kind;
-    if (kind === "bank_alert_record")
-      yield* env.sql`INSERT INTO kin_bank_senders
-        (org_id, address, bank_key, bank_name, accounts_json, state, matched_from,
-          decided_by_person_id, decided_at, created_at)
-        VALUES (${orgId}, 'alerts@harborbank.example', 'harborbank', 'Harbor Bank', '["4821"]',
-          'approved', 'settings', ${rhea.personId}, ${started}, ${started})`;
     const input = {
       plan:
         kind === "bank_alert_dismiss"
@@ -511,284 +401,6 @@ const connectionsStub = Layer.unwrap(
 
 const FIXTURES = {
   ...KIN_CARD_FIXTURES,
-  "task.done": task("done"),
-  "task.drop": task("drop"),
-  "list.create": Effect.fn("test.list")(function* (env: Env) {
-    const proposal = yield* proposalFor(orgId, {
-      name: "Reefer checks",
-      noun: "check",
-      prefix: "RFC",
-      fields: [{ label: "Truck", type: "text" }],
-    });
-    const proposalId = yield* propose({
-      orgId,
-      agentId: env.lead.agentId,
-      wakeupId: env.lead.wakeupId,
-      chatId: env.direct.chatId,
-      proposal,
-      now: started,
-    });
-    const ctx = yield* agentCtx(env);
-    const defined = (at: number | null) =>
-      env.sql`UPDATE kin_list_proposals SET defined_at = ${at}
-        WHERE org_id = ${orgId} AND proposal_id = ${proposalId}`.pipe(Effect.asVoid);
-    return {
-      ready: { input: target(proposalId), ctx },
-      change: defined(started),
-      again: defined(null).pipe(Effect.as({ input: target(proposalId), ctx })),
-      witness: env.sql`SELECT register_id FROM kin_registers
-        WHERE org_id = ${orgId} AND name = 'Reefer checks'`,
-    };
-  }),
-  "money.record_payment": Effect.fn("test.recordPayment")(function* (env: Env) {
-    yield* invoicesList;
-    const { invoice } = yield* issuedInvoice(env, "INV/26-27/031", 400);
-    const bank = yield* ensureBankList(orgId, started);
-    const { row: credit } = yield* env.records.create(orgId, system, {
-      list: bank.id,
-      title: "CR JUNIPER COLD CHAIN INV/26-27/031",
-      owner,
-      amount: INR(400),
-      dateAt: started - DAY_MS,
-      fields: { direction: "credit", reference: "INVENTED-00031", account: "Invented Bank 0001" },
-      originKey: "credit-031",
-    });
-    const ctx = yield* agentCtx(env);
-    return {
-      ready: { input: target(credit.key), ctx },
-      change: notes(env, credit.key, "Seen on the statement."),
-      again: notes(env, credit.key, "").pipe(Effect.as({ input: target(credit.key), ctx })),
-      witness: env.records.get(orgId, invoice.key).pipe(Effect.map((row) => row?.paid)),
-    };
-  }),
-  "money.apply_credit": Effect.fn("test.applyCredit")(function* (env: Env) {
-    yield* invoicesList;
-    const { client, invoice } = yield* issuedInvoice(env, "INV/26-27/032", 400);
-    const advance = yield* recordReceipt({
-      orgId,
-      writer,
-      advance: {
-        client: client.key,
-        amount: INR(150),
-        receivedOn: "2026-11-20",
-        originKey: "advance-032",
-      },
-      extras: {},
-    });
-    const input = target(`${advance.key} ${invoice.key}`);
-    const ctx = yield* agentCtx(env);
-    return {
-      ready: { input, ctx },
-      change: notes(env, invoice.key, "Client asked for a copy."),
-      again: notes(env, invoice.key, "").pipe(Effect.as({ input, ctx })),
-      witness: env.records.get(orgId, advance.key).pipe(Effect.map((row) => row?.fieldsJson)),
-    };
-  }),
-  "money.mark_repaid": Effect.fn("test.markRepaid")(function* (env: Env) {
-    const { expense, bank } = yield* repayment(env, 4_200, "mark");
-    const ctx = yield* agentCtx(env);
-    return {
-      ready: { input: target(bank.key), ctx },
-      change: notes(env, expense.key, "Receipt filed."),
-      again: notes(env, expense.key, "").pipe(Effect.as({ input: target(bank.key), ctx })),
-      witness: env.records.get(orgId, expense.key).pipe(Effect.map((row) => row?.fieldsJson)),
-    };
-  }),
-  "money.undo_repaid": Effect.fn("test.undoRepaid")(function* (env: Env) {
-    const entry = CATALOGUE.get("money.mark_repaid")!;
-    const ctx = yield* agentCtx(env);
-    /** A repayment marked on its own card, and the Undo that tap sealed there. */
-    const marked = Effect.fn("test.marked")(function* (rupees: number, tag: string) {
-      const { expense, bank } = yield* repayment(env, rupees, tag);
-      const { plan } = yield* prepare("money.mark_repaid", target(bank.key), ctx);
-      const widget = widgetIn(env, `undo-${tag}`);
-      yield* entry.run(plan, tapCtx(env, widget, plan));
-      const sealed = yield* planFor({
-        orgId,
-        chatId: env.direct.chatId,
-        widgetId: widget.widgetId,
-        optionId: KIN_CHOICE_UNDO_ACTION,
-      });
-      const host: PrepareCtx = { by: "host", orgId };
-      return { expense, ready: { input: { undo: sealed!.plan }, ctx: host } };
-    });
-    const first = yield* marked(3_100, "first");
-    const second = yield* marked(2_700, "second");
-    return {
-      ready: first.ready,
-      change: notes(env, first.expense.key, "Checked with Zoya."),
-      again: Effect.succeed(second.ready),
-      witness: env.records
-        .get(orgId, second.expense.key)
-        .pipe(Effect.map((row) => row?.fieldsJson)),
-    };
-  }),
-  "money.record_bill": Effect.fn("test.recordBill")(function* (env: Env) {
-    yield* expensesList(env);
-    const { row: bill } = yield* env.records.create(orgId, writer, {
-      list: "expenses",
-      title: "Cold room rent",
-      state: "open",
-      owner,
-      amount: INR(450),
-      dueAt: started + 5 * DAY_MS,
-      fields: { vendor: "Cold room rent" },
-      originKey: "suggested-bill",
-      confirmed: false,
-    });
-    const ctx = yield* agentCtx(env);
-    return {
-      ready: { input: target(bill.key), ctx },
-      change: notes(env, bill.key, "Renewal checked."),
-      again: notes(env, bill.key, "").pipe(Effect.as({ input: target(bill.key), ctx })),
-      witness: stateOf(env, bill.key),
-    };
-  }),
-  "money.mark_bill_paid": Effect.fn("test.markBillPaid")(function* (env: Env) {
-    yield* expensesList(env);
-    const { row: bill } = yield* env.records.create(orgId, writer, {
-      list: "expenses",
-      title: "Office rent",
-      state: "open",
-      owner,
-      amount: INR(450),
-      dueAt: started + DAY_MS,
-      fields: { vendor: "Office rent" },
-      originKey: "office-rent",
-    });
-    const bank = yield* debit(env, "Office rent", 450, "office-rent-debit");
-    const ctx = yield* agentCtx(env);
-    return {
-      ready: { input: target(bank.key), ctx },
-      change: notes(env, bank.key, "Checked against the bank."),
-      again: notes(env, bank.key, "").pipe(Effect.as({ input: target(bank.key), ctx })),
-      witness: stateOf(env, bill.key),
-    };
-  }),
-  "money.correct_payment": Effect.fn("test.correctPayment")(function* (env: Env) {
-    yield* invoicesList;
-    const { invoice } = yield* issuedInvoice(env, "INV/26-27/033", 400);
-    const paid = yield* env.records.pay(orgId, writer, invoice.key, {
-      amount: INR(350),
-      paidOn: "2026-11-20",
-      originKey: "manual-033",
-    });
-    const extra = { paymentId: "" };
-    const ctx = yield* agentCtx(env);
-    const corrected = (amount: string) => ({
-      input: { target: `${invoice.key} ${paid.paymentId}`, amount },
-      ctx,
-    });
-    return {
-      ready: corrected("300"),
-      change: env.records
-        .pay(orgId, writer, invoice.key, {
-          amount: INR(20),
-          paidOn: "2026-11-21",
-          originKey: "manual-033-more",
-        })
-        .pipe(
-          Effect.map((more) => {
-            extra.paymentId = more.paymentId;
-          }),
-        ),
-      again: Effect.suspend(() =>
-        env.records.voidPayment(orgId, writer, invoice.key, extra.paymentId),
-      ).pipe(Effect.as(corrected("250"))),
-      witness: env.sql`SELECT amount_minor AS minor FROM kin_record_payments
-        WHERE org_id = ${orgId} AND record_id = ${invoice.recordId} AND voided_at IS NULL
-        ORDER BY amount_minor`,
-    };
-  }),
-  "money.invoice_amount": Effect.fn("test.invoiceAmount")(function* (env: Env) {
-    yield* invoicesList;
-    const { invoice } = yield* issuedInvoice(env, "INV/26-27/034", 400);
-    const ctx = yield* agentCtx(env);
-    const input = { target: invoice.key, amount: "450" };
-    const payment = { id: "" };
-    return {
-      ready: { input, ctx },
-      change: env.records
-        .pay(orgId, writer, invoice.key, {
-          amount: INR(100),
-          paidOn: "2026-11-22",
-          originKey: "part-034",
-        })
-        .pipe(
-          Effect.map((paid) => {
-            payment.id = paid.paymentId;
-          }),
-        ),
-      again: Effect.suspend(() =>
-        env.records.voidPayment(orgId, writer, invoice.key, payment.id),
-      ).pipe(Effect.as({ input, ctx })),
-      witness: env.records.get(orgId, invoice.key).pipe(Effect.map((row) => row?.amountMinor)),
-    };
-  }),
-  "money.owed_expense": Effect.fn("test.owedExpense")(function* (env: Env) {
-    yield* expensesList(env);
-    const drawn = yield* drawOf(env.lead);
-    // Meera, who taps every fixture, is the one who paid: only the payer confirms.
-    const ctx: PrepareCtx = {
-      by: "agent",
-      lead: env.lead,
-      turn: {
-        drawn: { ...drawn, askers: [meera.personId], people: [meera.personId] },
-        teammates: [],
-      },
-      live: env.lead,
-    };
-    const input = { target: "Linear", amount: "800", day: "2026-11-03", person: "me" };
-    return {
-      ready: { input, ctx },
-      change: prepare("money.owed_expense", input, ctx).pipe(
-        Effect.flatMap(({ plan }) =>
-          recordOwedExpense(orgId, plan as OwedExpensePlan, writer, env.records),
-        ),
-      ),
-      again: Effect.succeed({ input: { ...input, day: "2026-11-04" }, ctx }),
-      witness: env.sql`SELECT key, amount_minor AS minor,
-          json_extract(fields_json, '$.fundedBy') AS funder,
-          json_extract(fields_json, '$.reimbursement') AS owed
-        FROM kin_records WHERE org_id = ${orgId} AND register_id = 'expenses' ORDER BY key`,
-    };
-  }),
-  "money.repay_partner": Effect.fn("test.repayPartner")(function* (env: Env) {
-    const { expense } = yield* repayment(env, 1_500, "repay");
-    const ctx = yield* agentCtx(env);
-    return {
-      ready: { input: target("Zoya"), ctx },
-      change: notes(env, expense.key, "Receipt filed."),
-      again: notes(env, expense.key, "").pipe(Effect.as({ input: target("Zoya"), ctx })),
-      witness: env.records.get(orgId, expense.key).pipe(Effect.map((row) => row?.fieldsJson)),
-    };
-  }),
-  "money.issue": Effect.fn("test.issue")(function* (env: Env) {
-    yield* invoicesList;
-    const { row: client } = yield* env.records.create(orgId, writer, {
-      list: "clients",
-      title: "Client draft 035",
-      owner,
-      originKey: "client-draft-035",
-    });
-    const { row: draft } = yield* env.records.create(orgId, writer, {
-      list: "invoices",
-      title: "Cold storage draft 035",
-      owner,
-      partyId: client.recordId,
-      amount: INR(500),
-      originKey: "invoice-draft-035",
-    });
-    const ctx = yield* agentCtx(env);
-    const input = { target: draft.key };
-    return {
-      ready: { input, ctx },
-      change: env.records.update(orgId, writer, draft.key, { notes: "Checked the figures." }),
-      again: Effect.succeed({ input, ctx }),
-      witness: env.sql`SELECT number FROM kin_issued_numbers
-        WHERE org_id = ${orgId} AND record_id = ${draft.recordId}`,
-    };
-  }),
   "mail.read": (env: Env) => mailFixture(env, "mail.read"),
   "mail.send": (env: Env) => mailFixture(env, "mail.send"),
   "mail.cancel": (env: Env) => mailFixture(env, "mail.cancel"),
@@ -878,105 +490,6 @@ it.effect.each(["direct", "group"])(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "one payment raised by a teammate waits for the books holders and only a live holder can tap",
-  () =>
-    Effect.gen(function* () {
-      const env = yield* seed();
-      const { asks, chat, sql } = env;
-      const home = yield* chat.createDirect(arjun, { orgId, agentId });
-      const lead = yield* askTurn("Ask about this payment", home.chatId, arjun);
-      yield* giveBooks(zoya);
-      const { ready } = yield* FIXTURES["money.record_payment"]({ ...env, lead });
-      const plan = yield* drawPayment(orgId, ready.input.target, yield* drawOf(lead));
-      const { target } = yield* askRecipient(lead, home.chatId, undefined, true);
-      const result = yield* asks.open({
-        source: "agent",
-        orgId,
-        agentId,
-        clientId: "books-card",
-        question: "Record the payment?",
-        options: [{ label: "Record" }, { label: "Cancel" }],
-        about: [],
-        wakeupId: lead.wakeupId,
-        askerChatId: home.chatId,
-        to: target,
-        plans: [{ plan, label: "Record payment", line: "Record this receipt" }],
-      });
-      for (const person of [rhea, meera, zoya])
-        assert.include(
-          (yield* asks.waiting(person)).map((row) => row.askId),
-          result.askId,
-        );
-      assert.isEmpty(yield* asks.waiting(arjun));
-      const { widget } = yield* chat.readAsk([zoya], result.askId);
-      const card = decodeCard(widget.state);
-      assert.deepStrictEqual(card.addressedTo, { kind: "person", personId: zoya.personId });
-      assert.isUndefined(decodeKinAskBlocks(card.blocks)!.buttons[0]!.protected);
-      assert.propertyVal(
-        yield* Effect.flip(
-          chat.history([zoya], { chatId: widget.chatId, beforeSeq: 99, limit: 10 }),
-        ),
-        "reason",
-        "not_found",
-      );
-      assert.propertyVal(
-        yield* Effect.flip(
-          asks.answer({
-            orgId,
-            agentId,
-            askId: result.askId,
-            personId: zoya.personId,
-            button: "option-1",
-            via: "words",
-            wakeupId: lead.wakeupId,
-            words: "Record payment",
-          }),
-        ),
-        "reason",
-        "not_allowed",
-      );
-      const tap = {
-        widgetId: widget.widgetId,
-        revision: widget.revision,
-        actionId: "choose",
-        value: "option-1",
-        clientActionId: "confirm",
-      };
-      assert.propertyVal(yield* Effect.flip(chat.act([arjun], tap)), "reason", "not_found");
-      yield* sql`DELETE FROM kin_handovers WHERE person_id = ${zoya.personId}`;
-      assert.isEmpty(yield* asks.waiting(zoya));
-      assert.propertyVal(yield* Effect.flip(chat.act([zoya], tap)), "reason", "not_found");
-      yield* giveBooks(zoya);
-      // A protected card also needs a live holder to decline. Confirm is exercised at the catalogue below.
-      yield* chat.act([zoya], { ...tap, value: "option-2" });
-      assert.isEmpty(yield* asks.waiting(rhea));
-    }).pipe(tidewater, Effect.provide(withConnections)),
-);
-
-it.effect("a books holder can confirm a sealed payment at the catalogue", () =>
-  Effect.gen(function* () {
-    const seeded = yield* seed();
-    const lead = yield* askTurn("Record the payment", seeded.direct.chatId, rhea);
-    const env = { ...seeded, lead };
-    const { ready, witness } = yield* FIXTURES["money.record_payment"](env);
-    const entry = CATALOGUE.get("money.record_payment")!;
-    const { plan } = yield* prepare(entry.name, ready.input, ready.ctx);
-    const ctx = tapCtx(env, widgetIn(env, "payment"), plan);
-    const tap = runTap(entry, plan, {
-      ...ctx,
-      owner: false,
-      draws: ctx.draws.map((draw) => ({ ...draw, people: [zoya.personId] })),
-      tap: { ...ctx.tap, personId: zoya.personId },
-    });
-    assert.propertyVal(yield* Effect.flip(tap), "reason", "not_allowed");
-    yield* giveBooks(zoya);
-    const before = yield* witness;
-    yield* env.sql.withTransaction(tap);
-    assert.notDeepEqual(yield* witness, before);
-  }).pipe(tidewater, Effect.provide(withConnections)),
-);
-
 it.effect("every catalogue entry prepares a card, refuses a stale record, and runs once", () =>
   Effect.gen(function* () {
     const seeded = yield* seed();
@@ -1045,29 +558,21 @@ it.effect("every catalogue entry prepares a card, refuses a stale record, and ru
   ),
 );
 
-// Kin's own cards' actions are the host's alone: no agent turn seals one, through the catalogue,
-// through kin_ask's tool handler, or by carrying the host's own plan on an agent's ask.
-it.effect("no agent turn or kin_ask input reaches an action of Kin's own cards", () =>
+// Kin's own cards' actions are the host's alone: no agent turn seals one, through the catalogue
+// or by carrying the host's own plan on an agent's ask.
+it.effect("no agent turn reaches an action of Kin's own cards", () =>
   Effect.gen(function* () {
     const seeded = yield* seed();
     const lead = yield* askTurn("Sort out the cards", seeded.direct.chatId, rhea);
     const env: Env = { ...seeded, lead };
     const asks = env.sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_asks`;
-    for (const [name, kind] of Object.entries(KIN_CARD_ACTIONS)) {
+    for (const name of Object.keys(KIN_CARD_ACTIONS)) {
       const { ready } = yield* fixtureOf(name as ActionName)!(env);
       const refused = yield* prepare(name as ActionName, ready.input, yield* agentCtx(env)).pipe(
         Effect.flip,
       );
       assert.strictEqual(refused.message, "This action can't be offered from here.", name);
       const before = yield* asks;
-      const input = {
-        question: "Go ahead?",
-        answers: [{ label: "Yes", run: kind }, { label: "No" }],
-        about: ["P-12"],
-      };
-      yield* inAskTurn(lead, "kin_ask", input, (turn, here) =>
-        askQuestion(turn, here, input as never),
-      ).pipe(Effect.flip);
       const sealed = yield* prepare(name as ActionName, ready.input, ready.ctx);
       const carried = yield* env.asks
         .open({
@@ -1091,7 +596,7 @@ it.effect("no agent turn or kin_ask input reaches an action of Kin's own cards",
 );
 
 it("an entry without check can't be defined", () => {
-  const entry = CATALOGUE.get("task.done")!;
+  const entry = CATALOGUE.get("relay.send")!;
   assert.throws(
     () =>
       // @ts-expect-error: an entry needs its check, so the type refuses it too.
@@ -1125,20 +630,6 @@ it("each action names its handover, owner level or the turn’s people", () => {
       // Giving or taking back a handover is never itself handed over.
       "people.handover": ["owner_level", true],
       "relay.send": ["turn_people", false],
-      "task.done": ["turn_people", false],
-      "task.drop": ["turn_people", false],
-      "list.create": ["turn_people", false],
-      "money.record_payment": ["books", true],
-      "money.apply_credit": ["books", true],
-      "money.mark_repaid": ["books", true],
-      "money.undo_repaid": ["books", true],
-      "money.record_bill": ["books", true],
-      "money.mark_bill_paid": ["books", true],
-      "money.correct_payment": ["books", true],
-      "money.invoice_amount": ["books", true],
-      "money.owed_expense": ["turn_people", true],
-      "money.repay_partner": ["books", true],
-      "money.issue": ["owner_level", true],
       "mail.read": ["turn_people", false],
       "mail.send": ["owner_level", true],
       "mail.cancel": ["owner_level", true],
@@ -1146,49 +637,6 @@ it("each action names its handover, owner level or the turn’s people", () => {
     },
   );
 });
-
-it.effect("a stale list card says whether the list was made or the proposal changed", () =>
-  Effect.gen(function* () {
-    const seeded = yield* seed();
-    const lead = yield* askTurn("Track the reefer checks", seeded.direct.chatId);
-    const env: Env = { ...seeded, lead };
-    const ctx = yield* agentCtx(env);
-    const entry = CATALOGUE.get("list.create")!;
-    const proposed = Effect.fn("test.proposed")(function* (name: string, prefix: string) {
-      const proposalId = yield* propose({
-        orgId,
-        agentId: lead.agentId,
-        wakeupId: lead.wakeupId,
-        chatId: seeded.direct.chatId,
-        proposal: yield* proposalFor(orgId, {
-          name,
-          noun: "check",
-          prefix,
-          fields: [{ label: "Truck", type: "text" }],
-        }),
-        now: started,
-      });
-      const { plan } = yield* prepare("list.create", target(proposalId), ctx);
-      return { proposalId, plan };
-    });
-    const made = yield* proposed("Reefer checks", "RFC");
-    yield* seeded.sql`UPDATE kin_list_proposals SET defined_at = ${started}
-      WHERE org_id = ${orgId} AND proposal_id = ${made.proposalId}`;
-    const changed = yield* proposed("Dock checks", "DCK");
-    yield* seeded.sql`UPDATE kin_list_proposals SET definition_json = '{}'
-      WHERE org_id = ${orgId} AND proposal_id = ${changed.proposalId}`;
-    const tap = (plan: CardPlan, id: string) =>
-      runTap(entry, plan, tapCtx(env, widgetIn(env, id), plan));
-    assert.strictEqual(
-      (yield* tap(made.plan, "made")).text,
-      "The list was already made, so nothing was done.",
-    );
-    assert.strictEqual(
-      (yield* tap(changed.plan, "changed")).text,
-      "The proposal changed, so nothing was done.",
-    );
-  }).pipe(Effect.provide(withConnections)),
-);
 
 const billEnv = Effect.gen(function* () {
   const seeded = yield* seed();

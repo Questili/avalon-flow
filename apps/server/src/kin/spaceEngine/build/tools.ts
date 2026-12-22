@@ -57,6 +57,7 @@ import { postActCard, postCards, postManageCard } from "./chatCard.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
 import { markShown } from "./outside.ts";
+import { approvedFor, madeUnderApproval } from "../../questions/approval.ts";
 import {
   commandsOf,
   figureText,
@@ -1032,7 +1033,12 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
  * Runs the commands as this person, all or none. What needs a person's own tap is tried first,
  * then left to `onTap`: only the caller knows whether there is a chat to put a card in.
  */
-export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E, R>(
+export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
+  E,
+  R,
+  E2 = never,
+  R2 = never,
+>(
   turn: SpaceTurn,
   input: typeof SpaceDoInput.Type,
   call: {
@@ -1048,6 +1054,10 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
       commands: ReadonlyArray<Cmd>,
       files: ReadonlyArray<SpaceActFile>,
     ) => Effect.Effect<Extract<typeof SpaceDoResult.Type, { readonly ok: false }>, E, R>;
+    /** An owner's tap already allowed exactly this. */
+    readonly tapped?: boolean;
+    /** In the write's own transaction, with the ids it wrote: failing undoes the write. */
+    readonly onSaved?: (ids: ReadonlyArray<string>) => Effect.Effect<void, E2, R2>;
   },
 ) {
   const { build, orgId, asker, woken } = turn;
@@ -1135,7 +1145,7 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
     };
   });
 
-  if (waits.length > 0) {
+  if (waits.length > 0 && call.tapped !== true) {
     const check = yield* store.act(orgId, who, {
       requestId,
       via: call.via,
@@ -1165,10 +1175,10 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
     }
   });
   const { lead } = call;
-  const done =
+  const writing =
     lead === null || files.length === 0
-      ? yield* once((saving) => store.act(orgId, who, saving))
-      : yield* Effect.flatMap(resolveSpaceFiles, ({ agentAct }) =>
+      ? once((saving) => store.act(orgId, who, saving))
+      : Effect.flatMap(resolveSpaceFiles, ({ agentAct }) =>
           once((ask) =>
             agentAct({
               ...ask,
@@ -1176,8 +1186,19 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
               who,
               turn: { agentId: lead.agentId, wakeupId: lead.wakeupId },
               files: fromChat(files),
-              tapped: false,
+              tapped: call.tapped === true,
             }),
+          ),
+        );
+  const { onSaved } = call;
+  const done =
+    onSaved === undefined
+      ? yield* writing
+      : yield* (yield* SqlClient.SqlClient).withTransaction(
+          Effect.tap(writing, (saved) =>
+            "ok" in saved && !saved.repeat
+              ? onSaved(saved.wrote.map((one) => one.id))
+              : Effect.void,
           ),
         );
   if ("ok" in done)
@@ -1210,6 +1231,11 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
     via: `turn:${lead.wakeupId}`,
     wordsOnly: true,
     lead,
+    // The owner's Approve was the tap: the gate let through only its one record (`approvedDraft`).
+    tapped: (yield* approvedFor(lead)) !== undefined,
+    onSaved: Effect.fnUntraced(function* ([recordId]) {
+      if (recordId !== undefined) yield* madeUnderApproval(lead, { kind: "entry", recordId });
+    }),
     onTap: Effect.fnUntraced(function* (why, commands, files) {
       if ((yield* turnChat(lead)) === undefined)
         return {

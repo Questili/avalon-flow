@@ -279,7 +279,8 @@ import {
 import { clean, resultShownTexts, resultSource, resultText, threadSubjects } from "./ResultText.ts";
 import { holds, holdsSql } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
-import { unreadableBy, viewVisible } from "../work/teamView.ts";
+import { unreadableBy } from "../work/teamView.ts";
+import { openToAll } from "../docs/homes.ts";
 import {
   attachmentOf,
   chatWhos,
@@ -1049,7 +1050,7 @@ const filesReadable = Effect.fnUntraced(function* (
       : one.entryRecordId === null
         ? [one.recordId]
         : [one.recordId, one.entryRecordId])
-      if (!(yield* viewVisible(orgId, [KinPersonId.make(personId)], recordId))) return false;
+      if (!(yield* openToAll(orgId, [KinPersonId.make(personId)], recordId))) return false;
   return true;
 });
 export const UNREADABLE_FILE =

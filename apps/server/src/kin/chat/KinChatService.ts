@@ -19,7 +19,6 @@ import {
   KIN_MESSAGE_BODY_MAX_LENGTH,
   KIN_CHOICE_DISMISS_ACTION,
   KIN_CHOICE_UNDISMISS_ACTION,
-  KIN_CHOICE_UNDO_ACTION,
   KIN_FIGURE_SCHEME,
   type KinUiProgram,
   KIN_PEOPLE_CHAT_TEAM_PREFIX,
@@ -2089,14 +2088,20 @@ const make = Effect.gen(function* () {
             widgetId: widget.widgetId,
             optionId: choice.option.optionId,
           }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(cardTapError));
-    if (sealed !== undefined && (reaction !== null || sealed.plan === undefined))
+    if (sealed !== undefined && reaction === null && sealed.plan === undefined)
+      return yield* new KinChatError({
+        reason: "invalid_state",
+        message:
+          "This button's action is no longer offered, so nothing was done. Dismiss the card.",
+      });
+    if (sealed !== undefined && reaction !== null)
       return yield* new KinChatError({
         reason: "not_allowed",
         message: "This option runs only from a tap on it.",
       });
     // A question asked for another chat answers there: its tap starts no turn here.
     const runs =
-      (sealed?.plan !== undefined && CardPlans.runsItself(sealed.plan)) ||
+      sealed?.plan !== undefined ||
       (choice !== null &&
         (yield* askedForCard(identity.orgId, widget.widgetId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
@@ -2426,64 +2431,6 @@ const make = Effect.gen(function* () {
     }
     return message;
   });
-  const undoChoice = Effect.fn("KinChatService.undoChoice")(function* (
-    identity: PersonIdentity,
-    member: KinChatMember | undefined,
-    widget: KinWidget,
-    request: KinWidgetsActInput,
-  ) {
-    const card = yield* decodeChoiceCard(widget.state).pipe(Effect.mapError(() => invalidState));
-    if (card.outcome?.undone !== undefined)
-      return yield* invalid("This action was already undone.");
-    if (card.answer === null || card.outcome?.undo === undefined)
-      return yield* invalid("This card has no action to undo.");
-    if (widget.revision !== request.revision)
-      return yield* new KinChatError({
-        reason: "widget_changed",
-        message: REFUSAL_WORDS.cardChanged,
-      });
-    const sealed = yield* CardPlans.planFor({
-      orgId: identity.orgId,
-      chatId: widget.chatId,
-      widgetId: widget.widgetId,
-      optionId: KIN_CHOICE_UNDO_ACTION,
-    }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(cardTapError));
-    if (onChoice === undefined || sealed?.plan?.kind !== "undo_repaid")
-      return yield* new KinChatError({
-        reason: "unavailable",
-        message: "Avalon Flow is unavailable.",
-      });
-    const outcome = yield* onChoice({
-      orgId: identity.orgId,
-      widget,
-      personId: identity.personId,
-      memberId: member?.memberId,
-      option: card.outcome.undo,
-      plan: sealed.plan,
-      via: "tap",
-      now: yield* Clock.currentTimeMillis,
-    }).pipe(Effect.mapError(dismissError));
-    if (outcome === undefined) return yield* invalidState;
-    const at = yield* now;
-    const name = (yield* requireRecord(repo.getPerson(identity))).displayName;
-    const undone = yield* repo.updateWidget({
-      ...widget,
-      audience: "chat",
-      state: {
-        ...card,
-        outcome: {
-          ...outcome,
-          undone: { personId: identity.personId, name: capText(name, 200), at },
-        },
-      },
-      expectedRevision: widget.revision,
-      updatedAt: at,
-    });
-    yield* sql.afterCommit(
-      hub.publish({ type: "widget.updated", orgId: identity.orgId, widget: undone }),
-    );
-    return yield* requireRecord(repo.getMessage(widget));
-  });
   const actOnMailRule = Effect.fn("KinChatService.actOnMailRule")(function* (
     identity: PersonIdentity,
     member: KinChatMember,
@@ -2563,8 +2510,6 @@ const make = Effect.gen(function* () {
     const inHome =
       !companyAsk || Option.isSome(yield* repo.activeMember({ ...widget, principal: identity }));
     const member = inHome ? (yield* tapTarget(identity, widget.widgetId)).member : undefined;
-    if (request.actionId === KIN_CHOICE_UNDO_ACTION)
-      return yield* undoChoice(identity, member, widget, request);
     const input =
       request.actionId === KIN_CHOICE_DISMISS_ACTION
         ? { button: KIN_CHOICE_DISMISS_ACTION, dismiss: true as const }
@@ -2713,8 +2658,6 @@ const make = Effect.gen(function* () {
         request.actionId === KIN_CHOICE_UNDISMISS_ACTION)
     )
       return yield* dismissOn(identity, widget, request);
-    if (widget.type === "choice" && request.actionId === KIN_CHOICE_UNDO_ACTION)
-      return yield* undoChoice(identity, member, widget, request);
     if (widget.type === "approval")
       return yield* new KinChatError({
         reason: "use_approvals",

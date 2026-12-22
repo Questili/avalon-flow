@@ -56,8 +56,7 @@ import { requireRefreshObserver } from "./chat/KinRefreshHub.ts";
 import { KinIdentity, KinNewCompanyCountryUnset } from "./chat/KinIdentity.ts";
 import { seedPlaybooks } from "./work/playbookSeeds.ts";
 import { seedCharacters, splitCharacters } from "./lead/characters.ts";
-import { closeSubject } from "./open/closeSubject.ts";
-import { closeSavedFacts } from "./work/unconfirmedFacts.ts";
+import { followDone } from "./open/followDone.ts";
 
 import { KinServer, type Services } from "./KinServer.ts";
 export { KinServer } from "./KinServer.ts";
@@ -128,13 +127,6 @@ const enabled = Layer.effect(
     const services = yield* Effect.context<Services | KinSessionContext | KinCacheSessions>();
     yield* requireRefreshObserver(services);
     const chat = yield* KinChatService;
-    yield* (yield* KinRecords.KinRecords).attachClosing({
-      subject: (subject) => closeSubject(subject, chat).pipe(Effect.provide(services)),
-      mootAsks: ({ orgId, key, state }) =>
-        chat.mootAsks({ orgId, reason: { kind: "record", key, state } }).pipe(Effect.asVoid),
-      savedFacts: (orgId, recordId, fields) =>
-        closeSavedFacts(orgId, recordId, fields).pipe(Effect.provide(services)),
-    });
     const { owner } = yield* KinIdentity;
     yield* HostPolicy.check();
     yield* checkPublicUrl();
@@ -150,6 +142,13 @@ const enabled = Layer.effect(
       Effect.provide(services),
       Effect.catchCause((cause) =>
         Effect.logWarning("Kin stopped following who opens records", Cause.pretty(cause)),
+      ),
+      Effect.forkIn(yield* Effect.scope),
+    );
+    yield* followDone(owner.orgId, chat).pipe(
+      Effect.provide(services),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin stopped closing cards about finished records", Cause.pretty(cause)),
       ),
       Effect.forkIn(yield* Effect.scope),
     );

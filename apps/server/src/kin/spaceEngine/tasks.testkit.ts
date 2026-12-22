@@ -88,3 +88,31 @@ export const addTask = Effect.fn("tasksTestkit.add")(function* (
   ]);
   return id!;
 });
+
+/** Clients by name, `clients:1` first. `seenBy` see them all; the first of them looks after them. */
+export const addClients = Effect.fn("tasksTestkit.clients")(function* (
+  orgId: KinOrgId,
+  by: KinPersonId,
+  names: ReadonlyArray<string>,
+  seenBy: ReadonlyArray<string> = [],
+) {
+  const store = yield* spaceStore();
+  if ((yield* store.company(orgId)).c.kinds.clients === undefined)
+    yield* publishStarters(orgId, by);
+  for (const person of seenBy)
+    yield* store.setRoles(orgId, {
+      space: "clients",
+      person: KinPersonId.make(person),
+      roles: ["sales", "client_keeper"],
+      by,
+    });
+  return yield* writeAs(
+    orgId,
+    by,
+    names.map((name) => ({
+      do: "add",
+      kind: "clients",
+      with: { name, looks_after: seenBy[0] ?? by },
+    })),
+  );
+});

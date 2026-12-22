@@ -24,7 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { liveScopes } from "../access/liveScopes.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { changeStampKey, outsideStamp, stampEvent } from "../lead/OutsideContent.ts";
-import { closeSubject } from "../open/closeSubject.ts";
+import { closeDocCards } from "../open/closeDocCards.ts";
 import { accessSql } from "../people/KinAccess.ts";
 import { recordIdFor, type Writer } from "../work/KinRecords.ts";
 import { CodingAgentTap, markedKey } from "../work/keyCall.ts";
@@ -568,13 +568,11 @@ export const updateDoc = Effect.fn("KinDocsStore.update")(function* (
       if (state === "dropped" && row.state !== "dropped") {
         const chat = yield* Effect.serviceOption(KinChatService);
         if (Option.isSome(chat)) {
-          yield* closeSubject(
+          yield* closeDocCards(
             {
               orgId,
               recordId: row.recordId,
               key: row.key,
-              registerId: "docs",
-              state,
               sparing: writer.answering ?? [],
               now,
             },

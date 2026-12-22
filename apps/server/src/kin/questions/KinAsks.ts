@@ -44,7 +44,6 @@ import {
   canChatAudienceReadWidget,
   canPersonReadCard,
   canPersonReadChoiceWidget,
-  ownExpenseWidget,
   sendAskLine,
 } from "../chat/privateCards.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
@@ -66,7 +65,6 @@ import {
 import { hashedEventId } from "../lead/eventIds.ts";
 import { mayReadChat } from "../lead/Audience.ts";
 import { OUTSIDE_ASK, outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
-import { retell } from "../pulse/retell.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { answerFromWords } from "./answerFromWords.ts";
 import { isOwnerLevelSql, ownerLevel, ownsAgent } from "../people/KinAccess.ts";
@@ -77,13 +75,10 @@ import {
   ASK_ACTIONS,
   cardHandover,
   plansOf,
-  isCompanyAskPlan,
   isMailAskPlan,
   isMailPlan,
   isMoneyAskPlan,
   isStalePlan,
-  ownExpenseCard,
-  staleRetell,
   planFor,
   sealPlans,
   CardPlan,
@@ -91,6 +86,7 @@ import {
 import { choiceCardState, type AskInput } from "../widgets/choiceCard.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { turnThreadFor } from "../lead/turnThread.ts";
+import { currentRecordId } from "../spaceEngine/service/chatRefs.ts";
 import { personClock, personOfChat } from "./openQuestions.ts";
 
 export type Recipient =
@@ -197,6 +193,8 @@ export type MootInput = {
         readonly key: string;
         readonly state: string;
         readonly text?: string;
+        /** Only what was asked by then. */
+        readonly before?: number;
       }
     | { readonly kind: "person_removed"; readonly personId: KinPersonId }
     | { readonly kind: "agent_retired"; readonly agentId: KinAgentId }
@@ -359,6 +357,9 @@ const plainOutcomeWord = (button: string) => {
 /** The action catalogue imports much of Kin, so it is read at the call: at load it is a cycle. */
 const catalogue = Effect.promise(() => import("../widgets/actionCatalogue.ts"));
 type EntryFor = Effect.Success<typeof catalogue>["entryFor"];
+/** What an ask says it is about, as stored: a record's id, or any other key in capitals. */
+const aboutName = (orgId: KinOrgId, said: string) =>
+  Effect.map(currentRecordId(orgId, said), (id) => id ?? said.trim().toUpperCase());
 const askStampKey = (askId: KinAskId) => `ask-source:${askId}`;
 type Request = Pick<Open, "orgId" | "agentId" | "to" | "clientId"> & {
   readonly askerChatId: KinChatId;
@@ -407,8 +408,6 @@ const mayAnswerRole = Effect.fn("KinAsks.mayAnswerRole")(function* (
     );
   }
   if (ask.recipient !== "person") return false;
-  // Below the owner level, a card for a cost its own person paid (`owedExpense.ts`).
-  if (yield* ownExpenseWidget(ask.orgId, personId, ask.widgetId)) return true;
   const thing = cardHandover([...(yield* plansOf(ask.orgId, ask.widgetId)).values()]);
   return thing !== undefined && (yield* holds(ask.orgId, personId, thing));
 });
@@ -1026,11 +1025,7 @@ const make = Effect.gen(function* () {
     (card.plans ?? []).some((one) => {
       if (one === undefined) return false;
       const entry = entryFor(one.plan);
-      return (
-        isCompanyAskPlan(one.plan) ||
-        entry?.protected === true ||
-        (entry !== undefined && entry.tapper !== "turn_people")
-      );
+      return entry?.protected === true || (entry !== undefined && entry.tapper !== "turn_people");
     });
   /** A connection's Confirm card: only its host-sealed send plan carries what it sends. */
   const sendsMail = (card: CardContent) =>
@@ -1050,10 +1045,7 @@ const make = Effect.gen(function* () {
         one !== undefined &&
         (i >= card.options.length ||
           (by === "agent"
-            ? !(
-                isCompanyAskPlan(one.plan) ||
-                Object.values(ASK_ACTIONS).some((kind) => kind === one.plan.kind)
-              ) ||
+            ? !Object.values(ASK_ACTIONS).some((kind) => kind === one.plan.kind) ||
               !("draw" in one.plan) ||
               one.plan.draw.agentId !== agentId
             : entryFor(one.plan) === undefined ||
@@ -1077,9 +1069,14 @@ const make = Effect.gen(function* () {
         ? yield* agentSource(input)
         : { outside: input.outside, privatePerson: null };
     const card = input.source === "agent" ? input : input.render();
-    const keys = (list: ReadonlyArray<string>) =>
-      list.map((key) => key.trim().toUpperCase()).filter(Boolean);
-    const about = [...new Set([...keys(input.about), ...keys(input.taskKeys ?? [])])];
+    const about = [
+      ...new Set(
+        yield* Effect.forEach(
+          [...input.about, ...(input.taskKeys ?? [])].filter((one) => one.trim() !== ""),
+          (one) => aboutName(orgId, one),
+        ),
+      ),
+    ];
     const plans = card.plans ?? [];
     const { key: requestKey, row: previous } = yield* findRequest(input, card, about);
     if (previous !== undefined) return { ...(yield* opened(previous)), retry: true as const };
@@ -1117,14 +1114,8 @@ const make = Effect.gen(function* () {
     const protectedAsk = protects(card, owner, entryFor);
     if (
       !plansFit(card, agentId, input.source, entryFor) ||
-      // Only the host asks the owners without a company plan (a draft review, Kin's own card).
-      (owner &&
-        input.source === "agent" &&
-        handover === undefined &&
-        !plans.some(
-          (one) =>
-            one !== undefined && (isCompanyAskPlan(one.plan) || one.plan.kind === "issue_invoice"),
-        )) ||
+      // Only the host asks the owners as a whole (a draft review, Kin's own card).
+      (owner && input.source === "agent" && handover === undefined) ||
       (card.extras?.send !== undefined && !(input.source === "host" && sendsMail(card)))
     )
       return yield* invalid("This action can't run from an ask.");
@@ -1132,13 +1123,6 @@ const make = Effect.gen(function* () {
     if (
       protectedAsk &&
       !isOwner &&
-      !(
-        !owner &&
-        ownExpenseCard(
-          plans.map((one) => one?.plan),
-          personId,
-        )
-      ) &&
       (thing === undefined || !(yield* holds(orgId, personId, thing)))
     )
       return yield* notAllowed;
@@ -1780,8 +1764,7 @@ const make = Effect.gen(function* () {
         values = Object.fromEntries(fields.map(({ id, value }) => [id, value!]));
       }
     }
-    // Hide this ask from a plan's own record-close moot hook. Roll back that reservation if stale,
-    // keeping only the fact the card came from to tell again with the moot close.
+    // Hide this ask from a plan's own record-close moot hook. Roll back that reservation if stale.
     const plan = sealed?.plan;
     if (!readable) {
       return yield* notAllowed;
@@ -1798,33 +1781,28 @@ const make = Effect.gen(function* () {
                     0,
                     600,
                   );
-                  const fact = staleRetell(outcome);
-                  return yield* Effect.fail({ _tag: "StaleAskAction" as const, text, fact });
+                  return yield* Effect.fail({ _tag: "StaleAskAction" as const, text });
                 }
                 return outcome;
               }),
             )
             .pipe(
               Effect.catchTags({
-                StaleAskAction: ({ text, fact }) =>
+                StaleAskAction: ({ text }) =>
                   Effect.succeed({
                     _tag: "Stale" as const,
                     error: new KinChatError({ reason: "widget_changed", message: text }),
-                    fact,
                   }),
               }),
             )
         : undefined;
     if (ran !== undefined && "_tag" in ran) {
-      if (ran.fact !== undefined) yield* retell(row.orgId, ran.fact);
       // Distinct from a moot: the card was asked, and its tap found its record changed.
-      yield* end(
-        row,
-        "stale",
-        now,
-        { title: "Nothing was done", text: ran.error.message, refused: true },
-        ran.fact === undefined ? undefined : { passive: true },
-      );
+      yield* end(row, "stale", now, {
+        title: "Nothing was done",
+        text: ran.error.message,
+        refused: true,
+      });
       return ran.error;
     }
     if (ran === undefined) yield* beginEnding(row, "answered");
@@ -1891,7 +1869,7 @@ const make = Effect.gen(function* () {
       input.by === "id"
         ? sql`ask_id = ${input.value.toUpperCase()}`
         : input.by === "about"
-          ? sql`EXISTS (SELECT 1 FROM json_each(about_json) WHERE value = ${input.value.toUpperCase()})`
+          ? sql`EXISTS (SELECT 1 FROM json_each(about_json) WHERE value = ${yield* aboutName(input.orgId, input.value)})`
           : sql`question = ${input.value}`;
     const rows = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM kin_asks
       WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ${sql.literal(madeByAgent)}
@@ -1915,7 +1893,7 @@ const make = Effect.gen(function* () {
     const selector =
       "askId" in input
         ? sql`ask_id = ${input.askId}`
-        : sql`EXISTS (SELECT 1 FROM json_each(about_json) WHERE value = ${input.about.trim().toUpperCase()})`;
+        : sql`EXISTS (SELECT 1 FROM json_each(about_json) WHERE value = ${yield* aboutName(input.orgId, input.about)})`;
     const rows = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM kin_asks
       WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ${sql.literal(madeByAgent)}
         AND ending IS NULL AND ${selector} ORDER BY serial`;
@@ -1955,7 +1933,9 @@ const make = Effect.gen(function* () {
     const reason = input.reason;
     const match =
       reason.kind === "record"
-        ? sql`EXISTS (SELECT 1 FROM json_each(about_json) WHERE value = ${reason.key.toUpperCase()})`
+        ? sql`EXISTS (SELECT 1 FROM json_each(about_json)
+            WHERE value = ${yield* aboutName(input.orgId, reason.key)})
+            ${reason.before === undefined ? sql`` : sql`AND asked_at <= ${reason.before}`}`
         : reason.kind === "person_removed"
           ? sql`recipient = 'person' AND person_id = ${reason.personId}`
           : reason.kind === "agent_retired"

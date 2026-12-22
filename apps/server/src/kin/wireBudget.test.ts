@@ -24,6 +24,7 @@ import {
   kinPulseApply,
   ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -70,7 +71,6 @@ import {
   as,
   coOwnerId,
   created,
-  day,
   layer,
   memberId,
   NOW,
@@ -88,9 +88,10 @@ import { docLook } from "./docs/looks.ts";
 import { KIN_OWNER_LEVEL } from "./work/teamView.ts";
 
 // What Kin's hot reads send each kind of person on an invented company, at or under each byte pin
-// in kinWireBudget.json, so growth shows as that file's diff. At a real company's size, with a
-// time ceiling per read, it runs nightly, and by hand from the repo root:
-//   KIN_WIRE_ENTRIES=20000 node apps/server/scripts/kin-wire-scaled.ts
+// in kinWireBudget.json, so growth shows as that file's diff.
+
+const day = (offset: number) =>
+  DateTime.formatIsoDateUtc(DateTime.makeUnsafe(NOW + offset * 86_400_000));
 
 /**
  * A reconnect with nothing changed: each viewer's refresh revisions heard again. A topic that
@@ -431,12 +432,12 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
     Effect.gen(function* () {
       yield* seed();
       const measured: Record<string, number> = {};
-      Object.assign(measured, yield* attentionReads());
-      Object.assign(measured, yield* attentionMove());
       Object.assign(measured, yield* reconnect());
       Object.assign(measured, chatList());
       Object.assign(measured, yield* accessBytes().pipe(Effect.provide(KinShell.layer)));
       Object.assign(measured, yield* looksBytes());
+      Object.assign(measured, yield* attentionReads());
+      Object.assign(measured, yield* attentionMove());
       measured["notification.sixComments.bytes"] = wireBytes(
         KinDesktopNotice,
         KinDesktopNotice.make({

@@ -117,7 +117,6 @@ import * as KinRecords from "../work/KinRecords.ts";
 import { docOpen } from "../docs/access.ts";
 import * as BankAlertReader from "../work/statements/BankAlertReader.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
-import { moneyPropose } from "../work/moneyPropose.ts";
 import { presetDefinition } from "../work/registers.ts";
 import { waitingCards } from "../work/recordComments.ts";
 import * as ConnectionSecrets from "./ConnectionSecrets.ts";
@@ -14233,56 +14232,34 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
       ),
   );
 
-  it.effect.each(["money", "plain"] as const)(
-    "a %s card's answered notice carries no server record line and keeps the pre-change quote shape",
-    (kind) =>
+  it.effect(
+    "an answered card's notice carries no server record line and keeps the pre-change quote shape",
+    () =>
       withTaps((_fake, { chat, turn, press }) =>
         Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
           const asks = yield* KinAsks;
-          const records = yield* KinRecords.KinRecords;
-          let expectedSnippet: string;
-          let askId: Parameters<typeof chat.readAsk>[1];
-          if (kind === "money") {
-            yield* sql`UPDATE kin_registers SET definition_json = ${JSON.stringify(presetDefinition("invoices", "INR"))}
-              WHERE org_id = ${orgId} AND register_id = 'invoices'`;
-            yield* sql`UPDATE kin_records SET state = 'waiting', date_at = ${NOW - 10 * DAY_MS},
-              fields_json = json_set(fields_json, '$.number', 'INV/26-27/001')
-              WHERE org_id = ${orgId} AND record_id = 'rec_inv'`;
-            yield* turn;
-            const opened = yield* moneyPropose(scope, {
-              kind: "invoice_amount",
-              target: "INV-1",
-              amount: "61000",
-            });
-            askId = opened.askId;
-            expectedSnippet = "INV/26-27/001";
-          } else {
-            yield* turn;
-            const opened = yield* asks.open({
-              source: "agent",
-              wakeupId: KinWakeupId.make(`wake-${wakes}`),
-              orgId,
-              agentId: lead,
-              askerChatId: KinChatId.make("cos-owner"),
-              to: owner,
-              clientId: "plain-question-notice",
-              question: "Should we move the Thursday delivery to Friday?",
-              options: [{ label: "Move to Friday" }, { label: "Keep Thursday" }],
-              about: [],
-            });
-            askId = opened.askId;
-            expectedSnippet = String.raw`\"Should we move the Thursday delivery to Friday?\": Move to Friday.`;
-          }
+          yield* turn;
+          const { askId } = yield* asks.open({
+            source: "agent",
+            wakeupId: KinWakeupId.make(`wake-${wakes}`),
+            orgId,
+            agentId: lead,
+            askerChatId: KinChatId.make("cos-owner"),
+            to: owner,
+            clientId: "plain-question-notice",
+            question: "Should we move the Thursday delivery to Friday?",
+            options: [{ label: "Move to Friday" }, { label: "Keep Thursday" }],
+            about: [],
+          });
           const { widget } = yield* chat.readAsk(people(owner), askId);
-          yield* press(owner, widget, `rhea-${kind}`, "option-1");
-          if (kind === "money") {
-            assert.strictEqual((yield* records.get(orgId, "INV-1"))?.amountMinor, 6_100_000);
-          }
+          yield* press(owner, widget, "rhea-plain", "option-1");
           const prompt = yield* tapNoticePrompt;
           assert.notInclude(prompt, "Avalon Flow's own record");
           assert.isTrue(eventsOf(prompt).startsWith("# Events\n\n> BEGIN QUOTE: event data"));
-          assert.include(eventsOf(prompt), expectedSnippet);
+          assert.include(
+            eventsOf(prompt),
+            String.raw`\"Should we move the Thursday delivery to Friday?\": Move to Friday.`,
+          );
         }),
       ),
   );

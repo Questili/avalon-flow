@@ -2,9 +2,7 @@ import { sha256Hex } from "../shortHash.ts";
 import { capText } from "../text.ts";
 import {
   type KinAgentId,
-  type KinChatId,
   KinChatError,
-  KinMessageId,
   type KinOrgId,
   type KinPersonId,
   KinWorkerId,
@@ -16,8 +14,6 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-
-import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import * as Docs from "../docs/docs.ts";
 import { KinRecords, type Writer } from "../work/KinRecords.ts";
 import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
@@ -597,27 +593,4 @@ export const remakeForEntry = Effect.fn("KinDocMaker.remake")(function* (input: 
     }
   }
   return { documents, written, problems };
-});
-
-/**
- * After an Issue card's tap commits: its documents made again with the number, and the card's
- * chat told of any that couldn't be, with the retry (`kin_issue` again makes only those).
- */
-export const remakeAfterIssueTap = Effect.fn("KinDocMaker.remakeAfterIssueTap")(function* (
-  input: Parameters<typeof remakeForEntry>[0] & { readonly chatId: KinChatId },
-) {
-  const { chatId, ...remake } = input;
-  const problems = yield* remakeForEntry(remake).pipe(
-    Effect.map((remade) => remade.problems),
-    Effect.catchTags({ KinChatError: (error) => Effect.succeed([error.message]) }),
-  );
-  if (problems.length === 0) return;
-  const key = input.entryKey;
-  yield* (yield* KinChatService).notice({
-    orgId: input.orgId,
-    chatId,
-    messageId: KinMessageId.make(`kin-issue-remake:${input.orgId}:${key}`),
-    audience: "owner",
-    body: `${key} is issued, but its documents weren't all made again with its number (${problems.join("; ")}). Ask the agent to issue ${key} again to make them.`,
-  });
 });
