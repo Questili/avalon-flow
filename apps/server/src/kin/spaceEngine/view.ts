@@ -11,7 +11,7 @@ import {
   type Rec,
   type State,
 } from "./reader.ts";
-import { allReads, eyes, fieldFor, grantsOf, listOpen, namedFor } from "./sight.ts";
+import { allReads, canHave, eyes, fieldFor, grantsOf, listOpen, namedFor } from "./sight.ts";
 import type { Who } from "./types.ts";
 
 export const month = (d: string) => d.slice(0, 7);
@@ -119,7 +119,7 @@ export function view(
       count: rows.length,
       rows: rows.slice(0, page).map((r) => cells(r, l.show)),
     };
-    if (l.total) {
+    if (l.total && canHave(c, who, l.kind, l.total)) {
       const vs = rows.map((r) => [r, fieldFor(e, r, l.total!)] as [Rec, Cell]);
       if (!vs.some(([, v]) => v === undefined)) list.total = totalOf(c, s, l.kind, l.total, vs);
     }
