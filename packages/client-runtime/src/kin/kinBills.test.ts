@@ -99,7 +99,7 @@ describe("a bill on the review list", () => {
         ["byHand", "readAgain", "dismiss"],
       ],
       ["Finance: The photo is blurred.", null, ["byHand", "readAgain", "dismiss"]],
-      ["The amount is far above the rest of Expenses: check it.", "amount", ["byHand", "dismiss"]],
+      ["The amount is far above your other bills: check it.", "amount", ["byHand", "dismiss"]],
       ["The date is after today: check it.", "date", ["byHand", "dismiss"]],
       ["The date is more than ten years back: check it.", "date", ["byHand", "dismiss"]],
     ];
@@ -145,7 +145,7 @@ describe("a bill on the review list", () => {
       ],
       [
         {
-          problem: "The amount is far above the rest of Expenses: check it.",
+          problem: "The amount is far above your other bills: check it.",
           readClean: true,
           check: "amount",
           read: { vendor: "Harbor Cafe", amount: "120000", currency: "INR", date: "2026-11-06" },

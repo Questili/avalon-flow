@@ -1,12 +1,14 @@
-import { KinChatError, type KinOrgId, KinPersonId, type KinSignedMoney } from "@t3tools/contracts";
+import { KinChatError, type KinOrgId, type KinSignedMoney } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { parse } from "yaml";
 
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
-import { ownerLevel } from "../people/KinAccess.ts";
+import { addDays } from "../dayText.ts";
 import type { C, CKind } from "../spaceEngine/lang.ts";
+import { everyRow, whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { outlinesFor } from "../spaceEngine/service/compose.ts";
+import { rightsOf } from "../spaceEngine/service/rights.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
-import type { Cmd, RawRow, Source, Who } from "../spaceEngine/types.ts";
+import type { Cmd, Company, RawRow, Who } from "../spaceEngine/types.ts";
 import { fold } from "../work/nameMatch.ts";
 
 /**
@@ -19,6 +21,8 @@ export type BillTarget = {
   readonly kind: string;
   readonly cur: string;
   readonly amountField: string;
+  /** Whether the amount is in the currency `cur` says, which `checkBillCurrency` has judged. */
+  readonly amountInCur: boolean;
   readonly dayField: string;
   readonly fromField: string;
   readonly titleField: string | undefined;
@@ -65,19 +69,7 @@ const notAllowed = (message: string) => new KinChatError({ reason: "not_allowed"
 export const pausedMessage = (spaceName: string) =>
   `${spaceName} is paused, so bills can't be added until an owner turns it back on.`;
 
-const spaceNameOf = (sources: ReadonlyArray<Source>, space: string): string => {
-  const source = sources.find((one) => one.space === space);
-  if (source === undefined) return space;
-  try {
-    const parsed = parse(source.body) as { readonly name?: unknown } | null;
-    if (typeof parsed?.name === "string" && parsed.name.trim() !== "") return parsed.name.trim();
-  } catch {
-    // Fall back to space id if YAML header cannot be parsed.
-  }
-  return space;
-};
-
-const targetFromKind = (kind: CKind, sources: ReadonlyArray<Source>): BillTarget | undefined => {
+const targetFromKind = (kind: CKind, company: Company): BillTarget | undefined => {
   const map = kind.d.takes?.bills;
   if (!map) return undefined;
   const field = (slot: string) => {
@@ -113,7 +105,8 @@ const targetFromKind = (kind: CKind, sources: ReadonlyArray<Source>): BillTarget
     payback?.ty.t === "choice" && payback.ty.of.length > 0
       ? {
           name: payback.name,
-          owed: payback.ty.of.includes("owed") ? "owed" : payback.ty.of[0]!,
+          // The first choice a Space lists is what someone who paid a bill is given.
+          owed: payback.ty.of[0]!,
         }
       : undefined;
   const notes = field("notes");
@@ -122,19 +115,17 @@ const targetFromKind = (kind: CKind, sources: ReadonlyArray<Source>): BillTarget
   const ownerField = owner?.ty.t === "person" ? owner.name : undefined;
 
   const moves = kind.d.moves ?? {};
-  const declaredVoid = map.void_move;
   const voidMove =
-    declaredVoid !== undefined && declaredVoid in moves
-      ? declaredVoid
-      : Object.entries(moves).find(([, move]) => move.to === "void")?.[0];
-  const voidStage = voidMove !== undefined ? moves[voidMove]?.to : undefined;
+    map.void_move !== undefined && map.void_move in moves ? map.void_move : undefined;
+  const voidStage = voidMove === undefined ? undefined : moves[voidMove]!.to;
 
   return {
     space: kind.space,
-    spaceName: spaceNameOf(sources, kind.space),
+    spaceName: outlinesFor(company).find((one) => one.space === kind.space)?.name ?? kind.space,
     kind: kind.name,
     cur: kind.cur,
     amountField: amount.name,
+    amountInCur: amount.ty.cur === kind.cur && ["@", "home"].includes(kind.cur),
     dayField: day.name,
     fromField: from.name,
     titleField,
@@ -159,7 +150,7 @@ export const findBillTarget = Effect.fn("KinBills.findBillTarget")(function* (or
   );
   let pausedName: string | undefined;
   for (const kind of kinds) {
-    const target = targetFromKind(kind, company.sources);
+    const target = targetFromKind(kind, company);
     if (target === undefined) continue;
     if (company.paused.has(kind.space)) {
       pausedName ??= target.spaceName;
@@ -181,16 +172,8 @@ export const requireBillTarget = Effect.fn("KinBills.requireBillTarget")(functio
   return found.target;
 });
 
-export const whoFor = Effect.fn("KinBills.whoFor")(function* (orgId: KinOrgId, personId: string) {
-  const store = yield* spaceStore();
-  const owner = yield* ownerLevel(orgId, KinPersonId.make(personId));
-  return yield* store.who(orgId, { id: personId, owner });
-});
-
-export const canAddToKind = (c: C, who: Who, kind: string): boolean => {
-  if (who.owner) return true;
-  return who.roles.some((role) => c.roles[role]?.[kind]?.do.has("add") === true);
-};
+export const canAddToKind = (c: C, who: Who, kind: string): boolean =>
+  rightsOf(c, who).may(kind, "add");
 
 export const requireBillPerson = Effect.fn("KinBills.requireBillPerson")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -198,11 +181,9 @@ export const requireBillPerson = Effect.fn("KinBills.requireBillPerson")(functio
 ) {
   const person = people.find((candidate) => candidate.orgId === orgId);
   if (person === undefined) return yield* notAllowed("You can't add bills here.");
-  const store = yield* spaceStore();
-  const owner = yield* ownerLevel(orgId, person.personId);
-  const who = yield* store.who(orgId, { id: person.personId, owner });
-  if (owner) return { person, who };
-  const company = yield* store.company(orgId);
+  const who = yield* whoFor(orgId, person.personId);
+  if (who.owner) return { person, who };
+  const company = yield* (yield* spaceStore()).company(orgId);
   const found = yield* findBillTarget(orgId);
   if (found._tag === "ready" && canAddToKind(company.c, who, found.target.kind))
     return { person, who };
@@ -293,8 +274,7 @@ export const largestInBillTarget = Effect.fn("KinBills.largestInBillTarget")(fun
 ) {
   const store = yield* spaceStore();
   let cursor: string | undefined;
-  let pages = 0;
-  while (pages < 5) {
+  do {
     const answer = yield* store.list(orgId, who, {
       kind: target.kind,
       sort: { name: target.amountField, down: true },
@@ -308,10 +288,8 @@ export const largestInBillTarget = Effect.fn("KinBills.largestInBillTarget")(fun
       if (brief.minor > 0) return BigInt(brief.minor);
       return 0n;
     }
-    if (answer.next === undefined) return 0n;
     cursor = answer.next;
-    pages++;
-  }
+  } while (cursor !== undefined);
   return 0n;
 });
 
@@ -325,33 +303,27 @@ export const sameInSpace = Effect.fn("KinBills.sameInSpace")(function* (
 ) {
   const payee = fold(vendor);
   if (payee === "") return [] as ReadonlyArray<BillRecordBrief>;
-  const store = yield* spaceStore();
-  const matches: Array<BillRecordBrief> = [];
-  let cursor: string | undefined;
-  let pages = 0;
-  while (pages < 10) {
-    const answer = yield* store.list(orgId, who, {
-      kind: target.kind,
-      filters: [{ name: target.amountField, is: [money.minor] }],
-      size: 200,
-      ...(cursor === undefined ? {} : { cursor }),
-    });
-    if (answer === undefined) break;
-    for (const row of answer.rows) {
-      const brief = toBrief(row, target);
-      if (brief.voided) continue;
-      if (brief.currency !== money.currency) continue;
-      if (brief.day !== day) continue;
-      const candidatePayee = brief.vendor !== null ? fold(brief.vendor) : fold(brief.title);
-      if (candidatePayee === payee) matches.push(brief);
-    }
-    if (answer.next === undefined) break;
-    cursor = answer.next;
-    pages++;
-  }
-  return matches;
+  const rows = yield* everyRow(orgId, who, {
+    kind: target.kind,
+    filters: [
+      { name: target.amountField, is: [money.minor] },
+      { name: target.dayField, from: day, before: addDays(day, 1) },
+    ],
+  });
+  return rows
+    .map((row) => toBrief(row, target))
+    .filter(
+      (brief) =>
+        !brief.voided &&
+        brief.currency === money.currency &&
+        fold(brief.vendor ?? brief.title) === payee,
+    );
 });
 
+/**
+ * Adds one bill, or answers with the records its Space says it looks like. Only a person who has
+ * said they are different (`different: "all"`) gets past that.
+ */
 export const createBillRecord = Effect.fn("KinBills.createBillRecord")(function* (
   orgId: KinOrgId,
   who: Who,
@@ -370,13 +342,16 @@ export const createBillRecord = Effect.fn("KinBills.createBillRecord")(function*
     readonly paidBy?: string | undefined;
     readonly notes?: string | undefined;
     readonly ownerId?: string | undefined;
-    readonly notSameAs?: ReadonlyArray<string> | undefined;
+    readonly different: "all" | ReadonlyArray<string>;
   },
 ) {
   const store = yield* spaceStore();
   const fields: Record<string, unknown> = {
     ...(target.cur === "@" ? { currency: input.money.currency } : {}),
-    [target.amountField]: { minor: input.money.minor, currency: input.money.currency },
+    // A bare number: the store's look for the same record misses an amount said with its currency.
+    [target.amountField]: target.amountInCur
+      ? input.money.minor
+      : { minor: input.money.minor, currency: input.money.currency },
     [target.dayField]: input.day,
     [target.fromField]: input.vendor,
   };
@@ -406,31 +381,15 @@ export const createBillRecord = Effect.fn("KinBills.createBillRecord")(function*
     do: "add",
     kind: target.kind,
     with: fields,
-    ...(input.notSameAs === undefined ? {} : { notSameAs: input.notSameAs }),
+    ...(input.different === "all" ? {} : { notSameAs: input.different }),
   };
-  const outcome = yield* store.act(orgId, who, {
-    requestId: input.requestId,
-    via: input.via,
-    commands: [command],
-  });
-  if ("ok" in outcome) {
-    const wrote = outcome.wrote[0]!;
-    return { recordId: wrote.id, rev: wrote.rev };
-  }
-  if ("ask" in outcome) {
-    // Caller already handles duplicates; if the kind also has `same`, retry once bypassing `same`.
-    const forced = yield* store.act(orgId, who, {
-      requestId: `${input.requestId}:confirmed`,
-      via: input.via,
-      commands: [{ ...command, notSameAs: outcome.ask }],
-    });
-    if ("ok" in forced) {
-      const wrote = forced.wrote[0]!;
-      return { recordId: wrote.id, rev: wrote.rev };
-    }
-    if ("no" in forced) return yield* mapRefusal(target, forced);
-    return yield* invalid("This bill looks like one already recorded.");
-  }
+  const add = (requestId: string, one: Cmd) =>
+    store.act(orgId, who, { requestId, via: input.via, commands: [one] });
+  let outcome = yield* add(input.requestId, command);
+  if ("ask" in outcome && input.different === "all")
+    outcome = yield* add(`${input.requestId}:different`, { ...command, notSameAs: outcome.ask });
+  if ("ok" in outcome) return { made: outcome.wrote[0]!.id };
+  if ("ask" in outcome) return { like: outcome.ask[0]! };
   return yield* mapRefusal(target, outcome);
 });
 

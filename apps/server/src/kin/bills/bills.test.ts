@@ -3002,7 +3002,7 @@ describe("bills in bulk", () => {
         assert.deepStrictEqual(
           (yield* billRows).map(({ name, state, problem }) => [name, state, problem]),
           [
-            ["slip.png", "unreadable", "The amount is far above the rest of Expenses: check it."],
+            ["slip.png", "unreadable", "The amount is far above your other bills: check it."],
             ["old.png", "unreadable", "The date is more than ten years back: check it."],
             ["ahead.png", "unreadable", "The date is after today: check it."],
             ["backlog.png", "read", null],
@@ -3028,7 +3028,7 @@ describe("bills in bulk", () => {
         const checked = yield* card(added.batchId);
         assert.strictEqual(checked.text, "5 bills from 5 photos: 2 read cleanly, 3 need you.");
         assert.deepStrictEqual(checked.needs, [
-          { name: "Photo 1", reason: "the amount is far above the rest of Expenses: check it." },
+          { name: "Photo 1", reason: "the amount is far above your other bills: check it." },
           { name: "Photo 2", reason: "the date is more than ten years back: check it." },
           { name: "Photo 3", reason: "the date is after today: check it." },
         ]);
@@ -3228,7 +3228,7 @@ describe("bills in bulk", () => {
               "invalid_state",
               "That message has no bills from a person.",
             ]),
-            ["not_allowed", "Only an owner adds bills to Expenses."],
+            ["not_allowed", "You can't add bills to Spending."],
           ],
         );
         yield* sql`UPDATE kin_messages SET status = 'posted' WHERE message_id = 'rhea-notes'`;
@@ -3851,7 +3851,10 @@ describe("bills in bulk", () => {
     [{ tax: "-1" }, "The tax isn't a valid amount."],
     [{ tax: "12.01" }, "The tax isn't a valid amount."],
     [{ tax: "unclear" }, "The tax isn't a valid amount."],
-    [{ category: "retired" }, "Pick a category from Expenses."],
+    [
+      { category: "retired" },
+      "Pick a category from Spending: travel, software, hardware, office, meals, contractors, rent, fees, taxes, salaries, other.",
+    ],
     [{ amount: "-12" }, "Enter the amount."],
     [{ amount: "0" }, "Enter the amount."],
   ] as const)("refuses entered bill figures without writing: %j", ([change, message]) =>
@@ -5438,6 +5441,158 @@ roles:
       }).pipe(Effect.provide(layer)),
   );
 
+  // Bills here are posted: once kept they can only be reversed.
+  const postedYaml = `space: clinic_costs
+name: Clinic Costs
+kinds:
+  supplier_bills:
+    posted: true
+    title: heading
+    currency: own
+    fields:
+      heading: { type: text, need: true }
+      payee: { type: text, need: true }
+      total: { type: money, need: true }
+      bill_date: { type: date, need: true }
+    same: [payee, total]
+    rules:
+      stopped: { say: "We no longer buy from Slate Labs.", is: "payee != 'Slate Labs'" }
+    takes: { bills: { title: heading, amount: total, day: bill_date, from: payee } }
+`;
+  const seedPosted = Effect.gen(function* () {
+    yield* seedBaseOnly("INR");
+    const store = yield* SpaceRecords.SpaceRecords;
+    const published = yield* store.publish(orgId, {
+      sources: [{ space: "clinic_costs", version: 1, body: postedYaml }],
+      over: 0,
+      checkId: "clinic-posted",
+      by: rhea,
+    });
+    assert.isTrue(published.ok, published.ok ? "" : published.say);
+  });
+  const clinicBill = Effect.fn("BillsTest.clinicBill")(function* (
+    n: number,
+    date: string,
+    readable = true,
+  ) {
+    const added = yield* Bills.add(
+      as(rhea),
+      {
+        orgId,
+        attachments: [yield* upload(`lab-${n}.png`, `lab-${n}`)],
+        clientRequestId: `lab-${n}`,
+      },
+      TEST_UPLOAD_OWNER,
+    );
+    const { wakeupId } = yield* claimTurn(n);
+    const figures = { vendor: "Apex Diagnostics", date, amount: "450", currency: "INR" };
+    yield* read({ bill: "B1", readable, ...(readable ? figures : { vendor: figures.vendor }) });
+    yield* endTurn(wakeupId);
+    const keep = Bills.keepRead(as(rhea), {
+      orgId,
+      batchId: added.batchId,
+      clientRequestId: `keep-${n}`,
+    });
+    const shown = Bills.list(as(rhea), { orgId, batchId: added.batchId }).pipe(
+      Effect.map(({ bills }) => bills[0]!),
+    );
+    return { keep, shown, figures };
+  });
+
+  it.effect("what a Space calls the same bill is kept twice only when a person says so", () =>
+    Effect.gen(function* () {
+      yield* seedPosted;
+      const first = yield* clinicBill(1, "2026-11-17");
+      const recorded = (yield* first.keep).kept[0]!;
+
+      const second = yield* clinicBill(2, "2026-11-18");
+      assert.strictEqual((yield* second.shown).state, "read");
+      const answer = yield* second.keep;
+      assert.deepStrictEqual(answer.kept, []);
+      assert.strictEqual(answer.skipped[0]?.why, "It looks like an expense already recorded.");
+      const shown = yield* second.shown;
+      assert.strictEqual(shown.state, "duplicate");
+      assert.strictEqual(shown.duplicateOf?.key, recorded);
+
+      const typed = yield* clinicBill(3, "2026-11-19", false);
+      const entered = yield* Bills.keepEntered(as(rhea), {
+        orgId,
+        sha256: (yield* typed.shown).sha256,
+        clientRequestId: "typed",
+        entered: typed.figures,
+      });
+      assert.deepStrictEqual(entered, { duplicateOf: recorded });
+      assert.lengthOf(yield* spaceExpenses("supplier_bills"), 1);
+
+      yield* Bills.addAnyway(as(rhea), {
+        orgId,
+        sha256: shown.sha256,
+        clientRequestId: "different",
+      });
+      assert.lengthOf(yield* spaceExpenses("supplier_bills"), 2);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a Space's rule holds back only the bill it is about, and says why", () =>
+    Effect.gen(function* () {
+      yield* seedPosted;
+      const added = yield* Bills.add(
+        as(rhea),
+        {
+          orgId,
+          attachments: [yield* upload("slate.png", "slate"), yield* upload("apex.png", "apex")],
+          clientRequestId: "two",
+        },
+        TEST_UPLOAD_OWNER,
+      );
+      const { wakeupId } = yield* claimTurn(1);
+      const bill = { date: "2026-11-18", amount: "450", currency: "INR" };
+      yield* read({ bill: "B1", ...bill, vendor: "Slate Labs" });
+      yield* read({ bill: "B2", ...bill, vendor: "Apex Diagnostics" });
+      yield* endTurn(wakeupId);
+      const answer = yield* Bills.keepRead(as(rhea), {
+        orgId,
+        batchId: added.batchId,
+        clientRequestId: "keep-two",
+      });
+      assert.lengthOf(answer.kept, 1);
+      assert.deepStrictEqual(
+        answer.skipped.map(({ why }) => why),
+        ["We no longer buy from Slate Labs."],
+      );
+      assert.lengthOf(yield* spaceExpenses("supplier_bills"), 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a bill recorded by hand after it was read isn't kept a second time", () =>
+    Effect.gen(function* () {
+      yield* seedPosted;
+      const bill = yield* clinicBill(1, "2026-11-18");
+      const store = yield* SpaceRecords.SpaceRecords;
+      const byHand = yield* store.act(orgId, yield* ownerWho, {
+        requestId: "by-hand",
+        via: "test",
+        commands: [
+          {
+            do: "add",
+            kind: "supplier_bills",
+            with: {
+              currency: "INR",
+              heading: "Lab work",
+              payee: "APEX diagnostics",
+              total: { minor: 45000, currency: "INR" },
+              bill_date: "2026-11-18",
+            },
+          },
+        ],
+      });
+      assert.isTrue("ok" in byHand);
+      assert.deepStrictEqual((yield* bill.keep).kept, []);
+      assert.strictEqual((yield* bill.shown).state, "duplicate");
+      assert.lengthOf(yield* spaceExpenses("supplier_bills"), 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("gives plain answers when no Space takes bills or the Space is paused", () =>
     Effect.gen(function* () {
       yield* seedBaseOnly("INR");
@@ -5510,7 +5665,7 @@ roles:
   );
 
   it.effect(
-    "enforces Space role permissions: refuses non-adders and lets a role with add write as themselves",
+    "a teammate hands bills over only with a role that adds them, and an owner keeps them",
     () =>
       Effect.gen(function* () {
         yield* seedBaseOnly("INR");
@@ -5546,7 +5701,7 @@ roles:
         assert.strictEqual(viewOnly.reason, "not_allowed");
         assert.strictEqual(viewOnly.message, "You can't add bills to Clinic Costs.");
 
-        // Member with clerk role (do: [add]) can add and keep bills as herself.
+        // Member with clerk role (do: [add]) hands bills over; an owner keeps them.
         yield* store.setRoles(orgId, {
           space: "clinic_costs",
           person: zoya,
@@ -5568,14 +5723,18 @@ roles:
         });
         yield* endTurn(wakeupId);
 
-        const kept = yield* Bills.keepRead(as(zoya), {
-          orgId,
-          batchId: added.batchId,
-          clientRequestId: "z-keep",
-        });
+        const handed = yield* card(added.batchId);
+        assert.isNull(handed.closed);
+        assert.deepStrictEqual(handed.awaiting, []);
+
+        const keep = { orgId, batchId: added.batchId, clientRequestId: "z-keep" };
+        const refused = yield* Bills.keepRead(as(zoya), keep).pipe(Effect.flip);
+        assert.strictEqual(refused.message, "Only an owner can do that.");
+        assert.deepStrictEqual(yield* spaceExpenses("supplier_bills"), []);
+        const kept = yield* Bills.keepRead(as(rhea), keep);
         assert.lengthOf(kept.kept, 1);
         const history = yield* store.history(orgId, yield* ownerWho, kept.kept[0]!);
-        assert.strictEqual(history?.[0]?.by, zoya);
+        assert.strictEqual(history?.[0]?.by, rhea);
       }).pipe(Effect.provide(layer)),
   );
 

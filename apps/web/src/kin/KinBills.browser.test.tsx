@@ -115,7 +115,7 @@ function setup() {
     bill(4, {
       state: "unreadable",
       read: { vendor: "Tidewater Freight", date: "2026-11-03", amount: "1180000", currency: "CAD" },
-      problem: "The amount is far above the rest of Expenses: check it.",
+      problem: "The amount is far above your other bills: check it.",
       readClean: true,
     }),
   ];

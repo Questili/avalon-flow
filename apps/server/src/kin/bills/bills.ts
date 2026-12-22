@@ -97,6 +97,7 @@ import { countryFirst, homeCurrency } from "../work/companyProfile.ts";
 import { billReader } from "./billReader.ts";
 import { currencyDigits, dayIn, farAbove } from "../work/money.ts";
 import { fold } from "../work/nameMatch.ts";
+import { whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { TapHandover } from "../work/tapHandover.ts";
 import { payloadHashOf } from "../operations/ActionGateway.ts";
 import * as Operations from "../operations/Operations.ts";
@@ -120,7 +121,6 @@ import {
   requireBillTarget,
   sameInSpace,
   voidBillRecord,
-  whoFor,
   type BillRecordBrief,
   type BillTarget,
 } from "./spaceTarget.ts";
@@ -139,7 +139,7 @@ const COULD_NOT_READ = "Avalon Flow could not read this one";
 const LEGACY_UNSHOWN_PHOTO = "Kin can't read this kind of photo: add it as a JPEG or PNG.";
 /** A clean read whose amount or date is the owner's to check: reading it again reads the same. */
 const CHECK_IT = {
-  farAbove: "The amount is far above the rest of Expenses: check it.",
+  farAbove: "The amount is far above your other bills: check it.",
   ahead: "The date is after today: check it.",
   old: "The date is more than ten years back: check it.",
 } as const;
@@ -952,6 +952,7 @@ const missingFields = ["date", "amount", "who was paid", "currency", "tax"];
 const listWords = (words: ReadonlyArray<string>) =>
   words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 
+const ALREADY_RECORDED = "It looks like an expense already recorded.";
 const SUPERSEDED_BY_CONFIRMED = "Replaced by a confirmed bill for the same expense.";
 const UNCONFIRMED_KEEP_REASON =
   "sender not confirmed by the mail server: keep it in Review only if you expected it.";
@@ -982,7 +983,7 @@ const needReason = (row: Row, records: ReadonlyMap<string, BillRecordBrief>) => 
     case UNCLEAR_CURRENCY:
       return "the currency isn't clear.";
     case CHECK_IT.farAbove:
-      return "the amount is far above the rest of Expenses: check it.";
+      return "the amount is far above your other bills: check it.";
     case CHECK_IT.ahead:
       return "the date is after today: check it.";
     case CHECK_IT.old:
@@ -1195,9 +1196,11 @@ const refreshCard = Effect.fn("KinBills.refreshCard")(function* (
     const shown = shownState(row, records.get(row.recordId ?? ""));
     return shown === "read" || shown === "duplicate" || shown === "unreadable";
   });
+  // Only an owner keeps bills, so a card never waits on a teammate who handed some over.
+  const byOwner = yield* ownerLevel(orgId, stored.addedBy);
   const awaiting = progressOnly
     ? found.value.awaiting
-    : open && (stored.from === "mail" || status === "done")
+    : byOwner && open && (stored.from === "mail" || status === "done")
       ? [stored.addedBy]
       : [];
   const closed = progressOnly ? found.value.closedAt !== null : status === "done" && !open;
@@ -1209,9 +1212,7 @@ const refreshCard = Effect.fn("KinBills.refreshCard")(function* (
   )
     return rowName;
   const at = iso(yield* Clock.currentTimeMillis);
-  const audience = (yield* ownerLevel(orgId, stored.addedBy))
-    ? ("owner" as const)
-    : ("chat" as const);
+  const audience = byOwner ? ("owner" as const) : ("chat" as const);
   const widget = yield* repo.updateWidget({
     ...found.value,
     audience,
@@ -2750,6 +2751,7 @@ const sameExpenses = Effect.fn("KinBills.sameExpenses")(function* (
   const unkept = yield* sql<Row>`SELECT ${sql.literal(COLUMNS)} FROM kin_bill_reads b
     WHERE b.org_id = ${orgId} AND b.state = 'read' AND b.record_id IS NULL
       AND b.dismissed_at IS NULL AND ${sql.literal(NOT_CUT)} AND b.sha256 <> ${hash}
+      AND (${who.owner ? 1 : 0} = 1 OR b.added_by_person_id = ${who.id})
     ORDER BY b.added_at, b.sha256`;
   if (unkept.length > 0) {
     const home = yield* homeCurrency(orgId);
@@ -2812,6 +2814,8 @@ const writeBillToSpace = Effect.fn("KinBills.writeBillToSpace")(function* (
   how: {
     readonly requestId: string;
     readonly via: string;
+    /** Records a person said this bill is not, or all of them. */
+    readonly different: "all" | ReadonlyArray<string>;
     readonly by?: {
       readonly name: string;
       readonly category: string | undefined;
@@ -2845,9 +2849,10 @@ const writeBillToSpace = Effect.fn("KinBills.writeBillToSpace")(function* (
       : fromMail
         ? `Read by Avalon Flow from a mail from ${row.mailFrom}, received ${formatKinWhen(row.mailAt, "date", { zone, locale: KIN_TEXT_LOCALE })}.${row.mailUnconfirmed === 1 ? " Sender not confirmed by the mail server." : ""}`
         : `Read by Avalon Flow from a photo ${adder?.name ?? "someone"} added.`;
-  const made = yield* createBillRecord(orgId, who, target, {
+  return yield* createBillRecord(orgId, who, target, {
     requestId: how.requestId,
     via: how.via,
+    different: how.different,
     title,
     vendor,
     day,
@@ -2860,7 +2865,17 @@ const writeBillToSpace = Effect.fn("KinBills.writeBillToSpace")(function* (
     notes,
     ownerId: row.addedBy,
   });
-  return made.recordId;
+});
+
+/** The records people already said a bill is not: ones kept as well as it. */
+const saidDifferent = Effect.fn("KinBills.saidDifferent")(function* (
+  orgId: KinOrgId,
+  hash: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ id: string }>`SELECT record_id AS id FROM kin_bill_reads
+    WHERE org_id = ${orgId} AND duplicate_of = ${`bill:${hash}`} AND record_id IS NOT NULL`;
+  return rows.map(({ id }) => id);
 });
 
 /** `bill_read`'s answer: one short line on what Kin made of the bill. */
@@ -3709,30 +3724,63 @@ export const keepRead = Effect.fn("KinBills.keepRead")(
                 skipped.push({ sha256: row.sha256, why: "It wasn't read cleanly." });
                 continue;
               }
-              const made = yield* writeBillToSpace(
+              // Someone may have recorded it by hand since it was read.
+              const different = yield* saidDifferent(input.orgId, ready.sha256);
+              const twin = (yield* sameInSpace(
                 input.orgId,
                 who,
                 target,
-                ready,
-                {
-                  vendor: eff.vendor,
-                  date: eff.date,
-                  amount: eff.amount,
-                  currency: eff.money.currency,
-                  ...(eff.taxText === undefined ? {} : { tax: eff.taxText }),
-                  category: eff.category,
-                  number: eff.number,
-                },
+                eff.vendor,
+                eff.date,
                 eff.money,
-                zone,
-                {
-                  requestId: `keepRead:${person.personId}:${input.clientRequestId}:${ready.sha256}`,
-                  via: "rpc:kin.bills.keepRead",
-                },
-              );
-              yield* sql`UPDATE kin_bill_reads SET record_id = ${made}
+              )).find((one) => !different.includes(one.recordId));
+              const saved =
+                twin !== undefined
+                  ? { like: twin.recordId }
+                  : yield* writeBillToSpace(
+                      input.orgId,
+                      who,
+                      target,
+                      ready,
+                      {
+                        vendor: eff.vendor,
+                        date: eff.date,
+                        amount: eff.amount,
+                        currency: eff.money.currency,
+                        ...(eff.taxText === undefined ? {} : { tax: eff.taxText }),
+                        category: eff.category,
+                        number: eff.number,
+                      },
+                      eff.money,
+                      zone,
+                      {
+                        requestId: `keepRead:${person.personId}:${input.clientRequestId}:${ready.sha256}`,
+                        via: "rpc:kin.bills.keepRead",
+                        different,
+                      },
+                    ).pipe(
+                      // A rule of the Space holds back the bill it is about, never the rest.
+                      Effect.catchIf(
+                        (error) =>
+                          error._tag === "KinChatError" && error.reason === "invalid_state",
+                        (error) => Effect.succeed({ no: error.message }),
+                      ),
+                    );
+              if ("no" in saved) {
+                skipped.push({ sha256: row.sha256, why: saved.no });
+                continue;
+              }
+              if ("like" in saved) {
+                yield* sql`UPDATE kin_bill_reads SET state = 'duplicate',
+                    duplicate_of = ${saved.like}
+                  WHERE org_id = ${input.orgId} AND sha256 = ${ready.sha256}`;
+                yield* offerDuplicate(input.orgId, ready.sha256);
+                skipped.push({ sha256: row.sha256, why: ALREADY_RECORDED });
+                continue;
+              }
+              yield* sql`UPDATE kin_bill_reads SET record_id = ${saved.made}
                 WHERE org_id = ${input.orgId} AND sha256 = ${ready.sha256}`;
-              kept.push(made);
+              kept.push(saved.made);
               continue;
             }
             const why =
@@ -3743,7 +3791,7 @@ export const keepRead = Effect.fn("KinBills.keepRead")(
                   : shown === "duplicate"
                     ? row.problem === SUPERSEDED_BY_CONFIRMED
                       ? SUPERSEDED_BY_CONFIRMED
-                      : "It looks like an expense already recorded."
+                      : ALREADY_RECORDED
                     : shown === "unreadable"
                       ? READ_CLEAN.get(row.problem ?? "") === "amount"
                         ? "Its amount needs a check."
@@ -3881,11 +3929,11 @@ export const addAnyway = Effect.fn("KinBills.addAnyway")(function* (
       const target = yield* requireBillTarget(orgId);
       const { enteredBy, ...read } = duplicateFigures(row);
       const requestId = `addAnyway:${personId}:${clientRequestId}`;
-      let made: string;
+      let saved: { readonly made: string } | { readonly like: string };
       if (enteredBy === undefined) {
         const money = printedMoney(read.amount, read.currency);
         if (money === undefined) return yield* invalid("Its amount is unread.");
-        made = yield* writeBillToSpace(
+        saved = yield* writeBillToSpace(
           orgId,
           who,
           target,
@@ -3896,13 +3944,14 @@ export const addAnyway = Effect.fn("KinBills.addAnyway")(function* (
           {
             requestId,
             via: "rpc:kin.bills.addAnyway",
+            different: "all",
           },
         );
       } else {
         const figures = enteredFigures(read);
         if (typeof figures === "string") return yield* invalid(figures);
         const category = yield* enteredCategory(target, figures.read.category);
-        made = yield* writeBillToSpace(
+        saved = yield* writeBillToSpace(
           orgId,
           who,
           target,
@@ -3913,6 +3962,7 @@ export const addAnyway = Effect.fn("KinBills.addAnyway")(function* (
           {
             requestId,
             via: "rpc:kin.bills.addAnyway",
+            different: "all",
             by: {
               name: yield* entryAuthorName(orgId, enteredBy),
               category,
@@ -3921,9 +3971,10 @@ export const addAnyway = Effect.fn("KinBills.addAnyway")(function* (
           },
         );
       }
-      yield* sql`UPDATE kin_bill_reads SET state = 'read', record_id = ${made}, problem = NULL
+      if ("like" in saved) return yield* invalid(ALREADY_RECORDED);
+      yield* sql`UPDATE kin_bill_reads SET state = 'read', record_id = ${saved.made}, problem = NULL
         WHERE org_id = ${orgId} AND sha256 = ${hash}`;
-      const result = { expense: made };
+      const result = { expense: saved.made };
       yield* keepAnswer(orgId, personId, "addAnyway", clientRequestId, inputHash, result);
       yield* closeDuplicate(orgId, hash, "The new bill was added in Review.");
       yield* refreshCard(orgId, row.batchId);
@@ -3983,25 +4034,29 @@ export const keepEntered = Effect.fn("KinBills.keepEntered")(function* (
         return yield* invalid(CHECK_IT.old);
       const category = yield* enteredCategory(target, read.category);
       const twin = yield* sameExpense(orgId, who, target, hash, read.vendor, read.date, money);
+      const saved =
+        twin !== undefined
+          ? { like: twin }
+          : yield* writeBillToSpace(orgId, who, target, row, read, money, zone, {
+              requestId: `keepEntered:${personId}:${clientRequestId}`,
+              via: "rpc:kin.bills.keepEntered",
+              different: [],
+              by: { name: yield* entryAuthorName(orgId, personId), category, tax },
+            });
       let result: KinBillsKeepEnteredResult;
-      if (twin !== undefined) {
+      if ("like" in saved) {
         const json = yield* encodeRead({ ...read, enteredBy: personId }).pipe(Effect.orDie);
         yield* sql`UPDATE kin_bill_reads SET state = 'duplicate', read_json = ${json},
-            duplicate_of = ${twin}, problem = NULL, read_at = ${now}
+            duplicate_of = ${saved.like}, problem = NULL, read_at = ${now}
           WHERE org_id = ${orgId} AND sha256 = ${hash}`;
         yield* offerDuplicate(orgId, hash);
-        result = { duplicateOf: twin };
+        result = { duplicateOf: saved.like };
       } else {
-        const made = yield* writeBillToSpace(orgId, who, target, row, read, money, zone, {
-          requestId: `keepEntered:${personId}:${clientRequestId}`,
-          via: "rpc:kin.bills.keepEntered",
-          by: { name: yield* entryAuthorName(orgId, personId), category, tax },
-        });
         const json = yield* encodeRead(read).pipe(Effect.orDie);
-        yield* sql`UPDATE kin_bill_reads SET state = 'read', record_id = ${made}, read_json = ${json},
-            problem = NULL
+        yield* sql`UPDATE kin_bill_reads SET state = 'read', record_id = ${saved.made},
+            read_json = ${json}, problem = NULL
           WHERE org_id = ${orgId} AND sha256 = ${hash}`;
-        result = { expense: made };
+        result = { expense: saved.made };
       }
       yield* keepAnswer(orgId, personId, "addAnyway", clientRequestId, inputHash, result);
       yield* refreshCard(orgId, row.batchId);
@@ -4327,7 +4382,7 @@ export const answerDuplicate = Effect.fn("KinBills.answerDuplicate")(function* (
     const zone = yield* ownerZone(orgId);
     const eff = effectiveRead(prior, home);
     if (eff.money !== undefined && eff.vendor !== undefined && eff.date !== undefined) {
-      const made = yield* writeBillToSpace(
+      const saved = yield* writeBillToSpace(
         orgId,
         who,
         target,
@@ -4346,10 +4401,12 @@ export const answerDuplicate = Effect.fn("KinBills.answerDuplicate")(function* (
         {
           requestId: `dup-keep-existing:${plan.signature}`,
           via: "bill:duplicate",
+          different: "all",
         },
       );
+      if ("like" in saved) return yield* invalid(ALREADY_RECORDED);
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE kin_bill_reads SET record_id = ${made}
+      yield* sql`UPDATE kin_bill_reads SET record_id = ${saved.made}
         WHERE org_id = ${orgId} AND sha256 = ${prior.sha256}`;
       yield* refreshCard(orgId, prior.batchId);
     }
