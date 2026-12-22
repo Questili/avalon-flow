@@ -34,6 +34,16 @@ export const toRow = (
   };
 };
 
+/** A list's own rows in order, and apart from them its counts and totals. */
+export const pageAndSums = (
+  rows: ReadonlyArray<Row>,
+): readonly [ReadonlyArray<Row>, ReadonlyArray<Row>] => [
+  rows
+    .filter((row) => row.place !== null)
+    .toSorted((a, b) => (a.place as number) - (b.place as number)),
+  rows.filter((row) => row.place === null),
+];
+
 /** Counts and totals over every match, put together from one row for each group and currency. */
 export const tallied = (rows: ReadonlyArray<Row>, ty: T | undefined) => {
   const sum = (name: string) => rows.reduce((all, row) => all + (row[name] as number), 0);

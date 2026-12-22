@@ -6,7 +6,7 @@ import { placesOf, view, type Rec, type State, type Who } from "./engine.ts";
 import type { C } from "./lang.ts";
 import { fromSql, Query, type Bound, type Names, type Statement } from "./sql.ts";
 import { columnOf, holdsOf, tableOf } from "./store/catalog.ts";
-import { tallied } from "./store/answers.ts";
+import { pageAndSums, tallied } from "./store/answers.ts";
 import type { Raw } from "./types.ts";
 
 type Row = Record<string, unknown>;
@@ -162,10 +162,11 @@ function fromDatabase(
       );
   }
   for (const { id, plan } of asked.lists) {
-    const sums: { count: number; total?: Raw } = tallied(all(plan.sums), plan.total?.ty);
+    const [page, counted] = pageAndSums(all(plan.asked));
+    const sums: { count: number; total?: Raw } = tallied(counted, plan.total?.ty);
     out[`screens.${id} count`] = sums.count;
     out[`screens.${id} total`] = plain(sums.total);
-    out[`screens.${id} rows`] = all(plan.page).map((r) => idOf(r.rid as number));
+    out[`screens.${id} rows`] = page.map((r) => idOf(r.rid as number));
   }
   for (const { kind, asked: q } of asked.kinds)
     for (const row of all(q)) {
