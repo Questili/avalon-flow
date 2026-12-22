@@ -95,7 +95,7 @@ export const KIN_BLOCK_DETAIL_CODES = {
   "tool.section": ["lookup_failed", ...sections],
   "tool.no_turn": [...KIN_BLOCK_NO_TURN_GATES, "worker"],
   "tool.shared": ["shared", "money_in_check"],
-  "tool.outside": ["connected_text", "schedule", "own_message"],
+  "tool.outside": ["connected_text", "attached_file", "schedule", "own_message"],
   "tool.private": ["put_to_owner", "mailbox_memory", "privacy_check_failed", "delegated_mailbox"],
   "tool.private_repo": ["this_chat", "named_person"],
   "tool.outside_work": [

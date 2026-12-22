@@ -5,6 +5,7 @@ import { AuthSessionId, KinPersonId, type KinTasksKey } from "@t3tools/contracts
 
 import { formatKinTime } from "./kinScreenState.ts";
 import {
+  KIN_TASKS_KEYS_COPY,
   KIN_TASKS_KEY_STAND_IN,
   kinTasksKeyGuide,
   kinTasksKeyLabelCheck,
@@ -79,12 +80,14 @@ describe("kinTasksKeyLabelCheck", () => {
 });
 
 describe("kinTasksKeyRemoveCopy", () => {
-  it("says what stops working, for your key and a teammate's", () => {
+  it("uses Coding agent keys as the unified label and says what stops working", () => {
+    expect(KIN_TASKS_KEYS_COPY.title).toBe("Coding agent keys");
+    expect(KIN_TASKS_KEYS_COPY.foldedTitle).toBe("Coding agent keys");
     expect(kinTasksKeyRemoveCopy("Work laptop", null).detail).toBe(
-      "The connected AI app using this MCP key stops reaching your tasks on its next call. A removed key can't be brought back; make a new one to connect again.",
+      "The connected AI app using this coding agent key stops reaching your tasks on its next call. A removed key can't be brought back; make a new one to connect again.",
     );
     expect(kinTasksKeyRemoveCopy("Work laptop", "Dev").detail).toBe(
-      "The connected AI app using this MCP key stops reaching Dev's tasks on its next call. A removed key can't be brought back; Dev can make a new one to connect again.",
+      "The connected AI app using this coding agent key stops reaching Dev's tasks on its next call. A removed key can't be brought back; Dev can make a new one to connect again.",
     );
   });
 });

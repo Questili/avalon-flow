@@ -16,7 +16,7 @@ import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import { KinChatHub } from "../chat/KinChatHub.ts";
+import { KinChatHub, type KinChatHubEvent } from "../chat/KinChatHub.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshHub } from "../chat/KinRefreshHub.ts";
 import { coalesced, hashedLive, viewHash } from "../hashedLive.ts";
@@ -35,7 +35,11 @@ import { HOUR_MS } from "../durations.ts";
 export const KIN_OPEN_SETTLE = Duration.millis(50);
 
 /** Chat events that can move what waits on someone; their data is never forwarded. */
-const WAITING_EVENTS = new Set(["waiting.updated", "widget.updated", "member.removed"]);
+const WAITING_EVENTS = new Set([
+  "waiting.updated",
+  "widget.updated",
+  "member.removed",
+] as const satisfies ReadonlyArray<KinChatHubEvent["type"]>);
 
 const unavailable = (cause: unknown) =>
   Effect.logWarning("Kin open list read failed", { cause }).pipe(
@@ -184,8 +188,9 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
       const chats = yield* KinChatHub;
       const sql = yield* SqlClient.SqlClient;
       // Behind or failed, it builds once and listens again: the build reads what it missed.
-      const waiting: Stream.Stream<number> = Stream.unwrap(chats.subscribeForViewer(person)).pipe(
-        Stream.filter((event) => WAITING_EVENTS.has(event.type)),
+      const waiting: Stream.Stream<number> = Stream.unwrap(
+        chats.subscribeForViewer(person, undefined, { types: WAITING_EVENTS }),
+      ).pipe(
         Stream.map(() => WAITING_MOVED),
         Stream.catch(() =>
           Stream.make(WAITING_MOVED).pipe(Stream.concat(Stream.suspend(() => waiting))),

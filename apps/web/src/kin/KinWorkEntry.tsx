@@ -11,7 +11,7 @@ import { useKinOpensClients } from "./useKinOwnerLevel";
 import { KIN_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { kinHasNotesHistory } from "@t3tools/client-runtime/kin/kinTemplates";
-import { kinAskRecordDraft } from "@t3tools/client-runtime/kin/kinAskRecord";
+import { kinAskRecordRef } from "@t3tools/client-runtime/kin/kinAskRecord";
 import {
   KIN_FIELD_FILES_MAX,
   KIN_YES_NO,
@@ -54,7 +54,13 @@ import {
   kinPaymentStart,
   KIN_INVOICE_PAGE,
 } from "@t3tools/client-runtime/kin/kinInvoices";
-import type { KinFieldValue, KinFileRef, KinRecordDetail, KinRecordKey } from "@t3tools/contracts";
+import type {
+  KinFieldValue,
+  KinFileRef,
+  KinMoney,
+  KinRecordDetail,
+  KinRecordKey,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import {
@@ -67,7 +73,7 @@ import {
   RepeatIcon,
   XIcon,
 } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { type ComponentProps, useId, useRef, useState } from "react";
 
 import { useAssetUrls } from "../assets/assetUrls";
 import {
@@ -129,6 +135,7 @@ import {
   kinListsOf,
   useKinAskAgent,
   useKinEntryChanges,
+  useKinPaymentOwed,
   useKinListContext,
   useKinLists,
   useKinMoneyActions,
@@ -296,19 +303,29 @@ function PaymentForm(props: {
   readonly entry: KinListEntryView;
   readonly today: string;
   readonly busy: boolean;
-  readonly onSave: (draft: KinPaymentDraft) => Promise<boolean>;
+  readonly onSave: (
+    draft: KinPaymentDraft,
+    form: { readonly owed: KinMoney | undefined; readonly clientRequestId: string },
+  ) => Promise<{ readonly ok: boolean; readonly moved: boolean }>;
   readonly onCancel: () => void;
 }) {
   const left = props.entry.balance?.left ?? null;
-  // It starts at what is still owed; a part payment is typed over it.
-  const [draft, setDraft] = useState<KinPaymentDraft>(() =>
-    left === null
-      ? { amount: "", paidOn: props.today, note: "", tds: "" }
-      : kinPaymentStart(left, props.today),
-  );
+  const { owed, tell } = useKinPaymentOwed(left);
+  const [clientRequestId] = useState(randomUUID);
+  const [typed, setDraft] = useState<KinPaymentDraft>({
+    amount: "",
+    paidOn: props.today,
+    note: "",
+    tds: "",
+  });
+  // Until an amount is typed, it is what is still owed; a part payment is typed over it.
+  const [amountTyped, setAmountTyped] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const ids = { amount: useId(), day: useId(), note: useId(), tds: useId() };
   if (left === null) return null;
+  const draft = amountTyped
+    ? typed
+    : { ...typed, amount: kinPaymentStart(left, props.today).amount };
   return (
     <form
       className="flex flex-col gap-3 rounded-lg border border-border p-3"
@@ -317,8 +334,9 @@ function PaymentForm(props: {
         const checked = kinPaymentCheck(draft, left, props.entry.balance?.owed);
         if (!checked.ok) return setProblem(checked.problem);
         setProblem(null);
-        void props.onSave(draft).then((saved) => {
-          if (saved) props.onCancel();
+        void props.onSave(draft, { owed, clientRequestId }).then((saved) => {
+          if (saved.ok) props.onCancel();
+          else if (saved.moved) tell();
         });
       }}
     >
@@ -332,7 +350,10 @@ function PaymentForm(props: {
             autoFocus
             value={draft.amount}
             onFocus={(event) => event.currentTarget.select()}
-            onChange={(event) => setDraft({ ...draft, amount: event.target.value })}
+            onChange={(event) => {
+              setAmountTyped(true);
+              setDraft({ ...draft, amount: event.target.value });
+            }}
           />
           <span className="text-xs text-muted-foreground">{KIN_INVOICE_PAGE.payNoteFull}</span>
         </div>
@@ -633,19 +654,22 @@ export function KinListEntry(
   const today = kinWorkDayOf(props.now);
   const previewKey = `kin-entry:${environmentId}:${item.key}`;
   const { busy } = changes;
-  const pay = (draft: KinPaymentDraft) => {
+  const pay: ComponentProps<typeof PaymentForm>["onSave"] = (draft, form) => {
     const checked =
       entry.balance === null
         ? null
         : kinPaymentCheck(draft, entry.balance.left, entry.balance.owed);
-    if (checked === null || !checked.ok) return Promise.resolve(false);
-    return changes.pay({
-      amount: checked.amount,
-      ...(checked.tds === undefined ? {} : { tds: checked.tds }),
-      paidOn: draft.paidOn,
-      ...(draft.note.trim() === "" ? {} : { note: draft.note.trim() }),
-      clientRequestId: randomUUID(),
-    });
+    if (checked === null || !checked.ok) return Promise.resolve({ ok: false, moved: false });
+    return changes.pay(
+      {
+        amount: checked.amount,
+        ...(checked.tds === undefined ? {} : { tds: checked.tds }),
+        paidOn: draft.paidOn,
+        ...(draft.note.trim() === "" ? {} : { note: draft.note.trim() }),
+        ...form,
+      },
+      m,
+    );
   };
   const draftNote = kinInvoiceDraftNote(item, invoice, def);
   // A draft invoice takes no payment: it says what Issue does, under its amount. Any invoice is
@@ -1188,11 +1212,15 @@ export function KinListEntry(
                   onClick={() =>
                     void (finish.pays === null
                       ? changes.update(item.rev, { state: "done" })
-                      : changes.pay({
-                          amount: finish.pays,
-                          paidOn: today,
-                          clientRequestId: randomUUID(),
-                        }))
+                      : changes.pay(
+                          {
+                            amount: finish.pays,
+                            paidOn: today,
+                            owed: finish.pays,
+                            clientRequestId: randomUUID(),
+                          },
+                          m,
+                        ))
                   }
                 >
                   <CheckIcon />
@@ -1210,7 +1238,12 @@ export function KinListEntry(
           {canChange && kinSuggestion(item) ? (
             <KinSuggestionKeep {...props} item={item} def={def} />
           ) : null}
-          <KinMoneyActionNotice actions={money} onOpenDoc={props.onOpenDoc} />
+          <KinMoneyActionNotice
+            actions={money}
+            environmentId={props.environmentId}
+            orgId={props.orgId}
+            onOpenDoc={props.onOpenDoc}
+          />
           {paying ? (
             <PaymentForm
               entry={entry}
@@ -1270,7 +1303,12 @@ export function KinListEntry(
               {entry.otherFiles.length === 0 ? null : (
                 <EntryFiles {...props} files={entry.otherFiles} previewKey={previewKey} />
               )}
-              <KinInvoiceDocuments invoice={invoice} onOpenDoc={props.onOpenDoc} />
+              <KinInvoiceDocuments
+                environmentId={props.environmentId}
+                orgId={props.orgId}
+                invoice={invoice}
+                onOpenDoc={props.onOpenDoc}
+              />
             </div>
           </Section>
         )}
@@ -1388,7 +1426,7 @@ export function KinListEntry(
               variant="outline"
               onClick={() =>
                 agent.ask(
-                  kinAskRecordDraft({
+                  kinAskRecordRef({
                     key: item.key,
                     title: item.title,
                     number: item.fields?.number,

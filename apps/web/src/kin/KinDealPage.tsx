@@ -19,6 +19,7 @@ import {
   kinDealWhen,
   kinDealChangeWhen,
 } from "@t3tools/client-runtime/kin/kinDeals";
+import { KIN_INVOICES } from "@t3tools/client-runtime/kin/kinInvoices";
 import { kinSectionOffLine } from "@t3tools/client-runtime/kin/kinShell";
 import { kinMoneyText } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_PROMISES, kinDealPromises } from "@t3tools/client-runtime/kin/kinPromises";
@@ -175,7 +176,8 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
   const named = useKinSectionNamed(props.environmentId);
   const now = new Date(useNowMinuteMs());
   const send = useKinDealSend(props);
-  const invoice = useKinInvoiceFromQuote(props);
+  const m = useMessages();
+  const invoice = useKinInvoiceFromQuote(props, m);
   const canInvoice = useAtomValue(
     kinClient.workInvoiceFromQuote.permissionAtom(props.environmentId),
   );
@@ -188,7 +190,7 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
   const [becameClient, setBecameClient] = useState(false);
   const [requestId] = useState(randomUUID);
 
-  const winQuestion = kinDealWinQuestion(deal, named("client"), useMessages());
+  const winQuestion = kinDealWinQuestion(deal, named("client"), m);
   const move = (to: KinDealMove) => {
     if (to._tag === "won" && winQuestion !== null) return setWinning(true);
     return commitMove(to);
@@ -221,7 +223,9 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
           <Badge variant={PILL[deal.state]}>{kinDealPill(deal, stages)}</Badge>
-          <span className="text-xs text-muted-foreground">{deal.key}</span>
+          {deal.title.trim() === "" ? (
+            <span className="text-xs text-muted-foreground">{deal.key}</span>
+          ) : null}
           {deal.sensitive ? <KinWorkPrivateMark /> : null}
         </div>
         <h2 className="text-lg font-medium text-foreground">{deal.title}</h2>
@@ -392,7 +396,7 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
                 variant="ghost"
                 onClick={() => invoice.invoice !== null && props.onOpenTask(invoice.invoice)}
               >
-                Open {invoice.invoice}
+                {m(KIN_INVOICES.openDraftInvoice)}
               </Button>
             </div>
           )}
@@ -759,13 +763,14 @@ function DealEdit(
   const read = kinDealValueRead(draft.value, deal.value?.currency ?? home, useMessages());
   const quotes = kinDealQuoteChoices(props.page, draft.quote);
   const set = (change: Partial<typeof draft>) => setDraft((held) => ({ ...held, ...change }));
-  const save = async () => {
+  const save = async (leave: () => void) => {
     if (!request.ok) return;
     setBusy(true);
     setProblem(null);
     const outcome = await send.update(request.input);
     setBusy(false);
     if (!outcome.ok) return setProblem(outcome.problem);
+    leave();
     props.onClose();
   };
   return (
@@ -776,7 +781,7 @@ function DealEdit(
       canSave={request.ok}
       problem={problem === null ? null : { kind: "invalid", text: problem }}
       onOpenExisting={() => {}}
-      onSave={() => void save()}
+      onSave={(leave) => void save(leave)}
       onClose={props.onClose}
       typed={kinFormTyped(opened, draft)}
     >

@@ -54,6 +54,7 @@ import {
   projectSpecChanges,
 } from "./projectSpine.ts";
 import {
+  allSeeClients,
   allSeeMoney,
   clientsPlaceSeenBy,
   crmSeenBy,
@@ -141,7 +142,8 @@ const healthOf = (
       : because.late > 0 ||
           because.waitingOverAWeek > 0 ||
           (because.overdueInvoices ?? 0) > 0 ||
-          because.noContact !== undefined
+          // Nothing logged at all is a gap in the notes, not a client gone quiet.
+          (because.noContact?.lastContactAt ?? null) !== null
         ? "at_risk"
         : "on_track";
 
@@ -469,6 +471,10 @@ type ProjectRowSql = {
   readonly quiet: number;
 };
 
+/** Being on a project shows its work, not whose it is: the client's name takes the Clients switch. */
+const namesClients = (orgId: KinOrgId, viewer: KinViewer) =>
+  viewer._tag === "ownerLevel" ? Effect.succeed(true) : allSeeClients(orgId, viewer.people);
+
 /**
  * Projects with their open and late counts, overdue invoices linked to them, their client's last
  * contact, and the health those give, ranked and paged in one read.
@@ -486,6 +492,7 @@ const projectRowsWhere = Effect.fn("KinCrm.projectRows")(function* (
   const sql = yield* SqlClient.SqlClient;
   // With Invoices and quotes off, an overdue invoice is no reason a project is at risk.
   const invoicesOn = yield* KinShell.sectionOnFor(orgId, "invoices");
+  const naming = yield* namesClients(orgId, viewer);
   const filter = sql.and([sql`p.org_id = ${orgId}`, sql`p.register_id = 'projects'`, ...where]);
   const checkIn = yield* playbookClientValues(orgId, "client_checkin_days");
   const ownDays = Object.entries(checkIn.byClient);
@@ -531,7 +538,7 @@ const projectRowsWhere = Effect.fn("KinCrm.projectRows")(function* (
         key: row.key,
         name: titled(row.title),
         party:
-          row.partyId === null || row.partyKey === null || row.partyTitle === null
+          !naming || row.partyId === null || row.partyKey === null || row.partyTitle === null
             ? null
             : {
                 ...ref(row.partyId, row.partyKey, row.partyTitle),
@@ -1523,17 +1530,23 @@ export const projectPage = Effect.fn("KinCrm.projectPage")(function* (
   const milestones = yield* milestonesOf(orgId, { projectId: row.recordId }, now, viewer);
   const showMoney = viewer._tag === "ownerLevel" || (yield* allSeeMoney(orgId, viewer.people));
   const money = yield* moneyOf(orgId, row.recordId, viewer);
+  const naming = yield* namesClients(orgId, viewer);
+  const shown = (record: KinRecord): KinRecord => {
+    if (naming) return record;
+    const { party: _party, ...rest } = record;
+    return rest;
+  };
   return {
     project: yield* projectDetail(row, now, viewer),
     counts,
     blocked: waiting.map(({ entry, since: at }) => {
-      const record = toRecord(entry, now, showMoney);
+      const record = shown(toRecord(entry, now, showMoney));
       const on: KinBlockedOn | null =
         record.waitingOn ??
         (record.party === undefined ? null : { _tag: "party" as const, ...record.party });
       return { record, on, since: iso(at) };
     }),
-    nextDue: next === undefined ? null : toRecord(next, now, showMoney),
+    nextDue: next === undefined ? null : shown(toRecord(next, now, showMoney)),
     pullRequests,
     changedThisWeek: { items: week.items, total: week.total ?? week.items.length },
     ...(sinceLooked?.total
@@ -1541,7 +1554,7 @@ export const projectPage = Effect.fn("KinCrm.projectPage")(function* (
       : {}),
     milestones,
     people: yield* peopleOf(row, now, viewer),
-    meetings: yield* meetingsOf(orgId, row.recordId, now, viewer, showMoney),
+    meetings: (yield* meetingsOf(orgId, row.recordId, now, viewer, showMoney)).map(shown),
     specChanged: yield* projectSpecChanges(orgId, row.recordId, viewer),
     money,
     hourlyEstimate: viewer._tag === "ownerLevel" ? hourlyEstimate(row, money) : undefined,

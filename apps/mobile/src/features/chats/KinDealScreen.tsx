@@ -19,6 +19,7 @@ import {
   kinDealWhen,
   kinDealChangeWhen,
 } from "@t3tools/client-runtime/kin/kinDeals";
+import { KIN_INVOICES } from "@t3tools/client-runtime/kin/kinInvoices";
 import { kinMoneyText } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_PROMISES, kinDealPromises } from "@t3tools/client-runtime/kin/kinPromises";
 import { kinSectionOffLine } from "@t3tools/client-runtime/kin/kinShell";
@@ -164,7 +165,7 @@ function KinDealStates(props: DealTarget) {
 
 const PILL_TONE = {
   open: "text-primary-text",
-  won: "text-success-foreground",
+  won: "text-adaptive-emerald-700-300",
   lost: "text-danger-foreground",
 } as const;
 
@@ -191,10 +192,10 @@ function KinDealBody(
   const offLine = kinSectionOffLine(useKinShell(environmentId), "deals", ownerLevel);
   const canProject = useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId));
   const canInvoice = useAtomValue(kinClient.workInvoiceFromQuote.permissionAtom(environmentId));
-  const invoice = useKinInvoiceFromQuote(target);
+  const m = useMessages();
+  const invoice = useKinInvoiceFromQuote(target, m);
   const canAddTask = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
   const promises = kinDealPromises(page, names, now);
-  const m = useMessages();
   const gt = useGT();
   const form = useKinAgreement(target, deal, names, now);
   const [busy, setBusy] = useState(false);
@@ -255,8 +256,9 @@ function KinDealBody(
   const next = kinDealNext(deal, names, now);
   const steps = kinDealSteps(page);
   const lastStage = kinDealStageName(stages, deal.stage);
+  // As on web: invoicing follows the host's permission; starting a project stays owner-level.
   const offersProject = ownerLevel && canProject;
-  const offersInvoice = ownerLevel && canInvoice && deal.quote !== undefined;
+  const offersInvoice = canInvoice && deal.quote !== undefined;
   const moveMenu: AppBarMenu = {
     title: KIN_DEALS.moveTo,
     icon: "ellipsis",
@@ -284,9 +286,6 @@ function KinDealBody(
               {kinDealPill(deal, stages)}
             </Text>
           </View>
-          <Text textRole="footnote" className="text-foreground-muted">
-            {deal.key}
-          </Text>
           {deal.sensitive ? <KinWorkPrivateMark /> : null}
         </View>
         {props.inline ? (
@@ -453,8 +452,8 @@ function KinDealBody(
           </View>
           {invoice.invoice === null ? null : (
             <ListRow
-              label={invoice.notice ?? invoice.invoice}
-              detail={invoice.invoice}
+              label={m(KIN_INVOICES.openDraftInvoice)}
+              {...(invoice.notice === null ? {} : { description: invoice.notice })}
               onPress={() => {
                 if (invoice.invoice !== null) openTask(invoice.invoice);
               }}

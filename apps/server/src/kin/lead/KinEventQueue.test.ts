@@ -1575,6 +1575,84 @@ describe("KinEventQueue", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "sets unreadable events aside, runs the rest and names them until someone is told",
+    () =>
+      Effect.gen(function* () {
+        yield* seed();
+        const queue = yield* KinEventQueue.KinEventQueue;
+        const sql = yield* SqlClient.SqlClient;
+        const { orgId, agentId } = input("first");
+        const ids = (events: ReadonlyArray<{ readonly eventId: string }>) =>
+          events.map((entry) => entry.eventId);
+        const damage = (id: string) =>
+          sql`UPDATE kin_events SET json = json_remove(json, '$.receivedAt') WHERE event_id = ${id}`;
+        const untold = Effect.map(queue.unreadable(orgId), (rows) =>
+          rows.flatMap((row) => ids(row.events)),
+        );
+
+        yield* queue.enqueue(yield* event("bad-push"));
+        yield* queue.enqueue(yield* event("push"));
+        yield* damage("bad-push");
+        yield* TestClock.adjust("20 seconds");
+        assert.deepStrictEqual(ids(yield* Effect.scoped(queue.claim(input("first")))), ["push"]);
+        assert.deepStrictEqual(yield* untold, ["bad-push"]);
+
+        yield* sql`UPDATE kin_wakeups SET run_id = 'run' WHERE wakeup_id = 'first'`;
+        for (const id of ["bad-ask", "ask"]) {
+          yield* stored(id, "chat-lead-a");
+          yield* queue.enqueue(yield* event(id, "chat.message"));
+        }
+        yield* damage("bad-ask");
+        // A steer joins only a turn someone asked for.
+        yield* sql`UPDATE kin_events SET tag = 'chat.message',
+          json = json_set(json, '$.messageId', 'ask', '$.chatId', 'chat-lead-a') WHERE event_id = 'push'`;
+        assert.deepStrictEqual(ids(yield* queue.steer(input("first"))), ["ask"]);
+        assert.deepStrictEqual(yield* sql`SELECT event_ids FROM kin_wakeups`, [
+          { event_ids: '["push","ask"]' },
+        ]);
+        yield* sql`UPDATE kin_events SET tag = 'github' WHERE event_id = 'push'`;
+
+        // A restart gives back what the turn held, never what it set aside.
+        yield* queue.requeueUnfinished(orgId, KinWakeupId.make("first"));
+        assert.deepStrictEqual(yield* untold, ["bad-ask", "bad-push"]);
+        yield* TestClock.adjust("20 seconds");
+        assert.deepStrictEqual(ids(yield* Effect.scoped(queue.claim(input("again")))), [
+          "ask",
+          "push",
+        ]);
+        yield* finish("again");
+
+        // Nothing readable: no turn starts, and the same claim takes the next work.
+        yield* queue.enqueue(yield* event("alone"));
+        yield* sql`UPDATE kin_events SET json = 'not json' WHERE event_id = 'alone'`;
+        assert.deepStrictEqual(yield* queue.readyLeads(orgId), []);
+        yield* queue.enqueue(yield* event("alone-too"));
+        yield* damage("alone-too");
+        yield* TestClock.adjust("20 seconds");
+        const waiting = yield* Effect.scoped(queue.claim(input("last"))).pipe(Effect.forkChild);
+        yield* TestClock.adjust("1 second");
+        assert.deepStrictEqual(yield* sql`SELECT 1 FROM kin_wakeups WHERE wakeup_id = 'last'`, []);
+        yield* queue.enqueue(yield* event("next"));
+        yield* TestClock.adjust("20 seconds");
+        assert.deepStrictEqual(ids(yield* Fiber.join(waiting)), ["next"]);
+        assert.deepStrictEqual(yield* untold, ["alone", "alone-too", "bad-ask", "bad-push"]);
+
+        // Told once, then tried once more when someone asks, and let go.
+        yield* queue.hold(orgId, agentId, "trouble", [KinEventId.make("bad-push")]);
+        assert.deepStrictEqual(yield* untold, ["alone", "alone-too", "bad-ask"]);
+        yield* finish("last");
+        yield* queue.wake(orgId, [KinEventId.make("bad-push")]);
+        yield* queue.enqueue(yield* event("after"));
+        yield* TestClock.adjust("20 seconds");
+        assert.deepStrictEqual(ids(yield* Effect.scoped(queue.claim(input("after")))), ["after"]);
+        assert.deepStrictEqual(
+          yield* sql`SELECT state FROM kin_events WHERE event_id = 'bad-push'`,
+          [{ state: "expired" }],
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("bills to read run alone, and no message is steered into their turn", () =>
     Effect.gen(function* () {
       yield* seed();

@@ -125,7 +125,7 @@ export const KIN_CONNECTIONS_COPY = {
   defaultAddress: msg("default"),
   toolsTitle: msg("Tools"),
   toolsDetail: msg(
-    "Off: agents can't use it. Allowed: agents use it when they need to; events with another guest, on a shared calendar, or when sharing can't be read still ask you (your main calendar skips the sharing check). Ask me first: nothing happens until you tap Confirm on a card showing exactly what it will do.",
+    "Off: agents can't use it. Allowed: agents use it when they need to; events with another guest, on a shared calendar, or when sharing can't be read still ask you (your main calendar skips the sharing check). Ask me first: nothing happens until you say yes on a card showing exactly what it will do.",
   ),
   modeOff: msg("Off"),
   modeAllowed: msg("Allowed"),
@@ -144,7 +144,7 @@ export const KIN_CONNECTIONS_COPY = {
     "Teammates use shared tools through the company's agents. Any payment, outgoing mail, access change, permanent deletion or unclear action waits for an owner to confirm.",
   ),
   toolsDetailHeld: msg(
-    "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
+    "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you say yes on a card showing exactly what it will do.",
   ),
   alwaysAsk: msg("Sends from your account: always asks you"),
   holdNotJudged: msg("Not looked at yet."),

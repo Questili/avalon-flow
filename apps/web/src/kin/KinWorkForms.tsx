@@ -34,7 +34,9 @@ import {
   kinContactDetailRemove,
   kinContactDetailSet,
   kinContactDraftCheck,
+  kinContactDetailWrong,
   kinContactDraftOf,
+  kinContactProblemField,
   kinContactUpdateInput,
   KIN_PROJECT_BILLING_LABELS,
   kinProjectBillingFields,
@@ -88,7 +90,7 @@ import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinCountryFirstField } from "./KinCountryFirst";
-import { useKinFormDiscard } from "./KinFormDiscard";
+import { useKinRoutedFormDiscard } from "./KinFormDiscard";
 import { useKinCompanyCountry, useKinHomeCurrency } from "./useKinMoney.ts";
 import { KinProjectPeoplePicker } from "./KinProjectPeople";
 import { KinWorkPrivateMark, KinWorkProblem } from "./KinWorkParts";
@@ -119,7 +121,8 @@ export function FormShell(props: {
   readonly canSave: boolean;
   readonly problem: KinWorkFormProblem | null;
   readonly onOpenExisting: (key: KinRecordKey) => void;
-  readonly onSave: () => void;
+  /** Call `leave` once it saved, so moving on doesn't ask about what is no longer unsaved. */
+  readonly onSave: (leave: () => void) => void;
   readonly onClose: () => void;
   /** Something else the form can do, on the far side from Save. */
   readonly aside?: React.ReactNode;
@@ -129,7 +132,7 @@ export function FormShell(props: {
   readonly typed: boolean;
   readonly children: React.ReactNode;
 }) {
-  const { close, ask } = useKinFormDiscard(props.typed, props.onClose);
+  const { close, ask, release } = useKinRoutedFormDiscard(props.typed, props.onClose);
   return (
     <Dialog
       open
@@ -142,7 +145,7 @@ export function FormShell(props: {
           className="contents"
           onSubmit={(event) => {
             event.preventDefault();
-            props.onSave();
+            props.onSave(release);
           }}
         >
           <DialogHeader>
@@ -287,9 +290,13 @@ function ContactDetails(props: {
   readonly kind: "email" | "phone";
   readonly values: ReadonlyArray<string>;
   readonly moved?: ReadonlyArray<string> | undefined;
+  /** What the form refused, said here when it is about these. */
+  readonly problem: KinWorkFormProblem | null;
   readonly onChange: (next: ReadonlyArray<string>) => void;
 }) {
   const { values, onChange } = props;
+  const refused = kinContactProblemField(props.problem) === props.kind ? props.problem : null;
+  const wrong = (value: string) => refused !== null && kinContactDetailWrong(props.kind, value);
   const email = props.kind === "email";
   const label = email ? COPY.contact.email : COPY.contact.phone;
   return (
@@ -306,6 +313,8 @@ function ContactDetails(props: {
                 ? { type: "text", inputMode: "email", autoCapitalize: "none", spellCheck: false }
                 : { type: "tel" })}
               value={value}
+              aria-invalid={wrong(value) || undefined}
+              aria-describedby={wrong(value) ? `${props.id}-problem` : undefined}
               maxLength={KIN_WORK_FORM_LIMITS.short}
               autoComplete="off"
               autoFocus={at > 0 && value === "" && at === values.length - 1}
@@ -325,6 +334,16 @@ function ContactDetails(props: {
           )}
         </div>
       ))}
+      {refused === null ? null : (
+        <p
+          id={`${props.id}-problem`}
+          role="alert"
+          ref={bringIntoView}
+          className="text-xs text-destructive-foreground"
+        >
+          {refused.text}
+        </p>
+      )}
       {kinContactDetailCanAdd(values) ? (
         <div>
           <Button
@@ -487,11 +506,12 @@ export function KinClientDialog(
   const nameMissing = state.problem?.text === COPY.party.contactNameMissing;
   const gstinNote = kinClientGstinNote(draft);
   const place = draft.abroad ? ABROAD : draft.placeOfSupply || NO_PLACE;
-  const save = async () => {
+  const save = async (leave: () => void) => {
     const outcome = await form.save();
     if (!outcome.saved) return;
     appAtomRegistry.refresh(kinWorkChoicesAtom(props));
     const saved = outcome.value?.key ?? key;
+    leave();
     if (saved !== null) {
       appAtomRegistry.refresh(
         kinClient.workClient({ environmentId, input: { orgId, key: saved } }),
@@ -514,12 +534,14 @@ export function KinClientDialog(
       saving={state.saving}
       canSave={draft.name.trim() !== "" && namesake?.confirmed !== false}
       problem={
-        nameMissing || (namesake !== null && state.problem?.kind === "duplicate")
+        nameMissing ||
+        kinContactProblemField(state.problem) !== null ||
+        (namesake !== null && state.problem?.kind === "duplicate")
           ? null
           : state.problem
       }
       onOpenExisting={props.onOpenExisting}
-      onSave={() => void save()}
+      onSave={(leave) => void save(leave)}
       onClose={props.onClose}
       typed={kinFormTyped(state.from, draft)}
     >
@@ -608,12 +630,14 @@ export function KinClientDialog(
             <ContactDetails
               id={ids.contactEmail}
               kind="email"
+              problem={state.problem}
               values={draft.contactEmails}
               onChange={(contactEmails) => form.edit({ contactEmails })}
             />
             <ContactDetails
               id={ids.contactPhone}
               kind="phone"
+              problem={state.problem}
               values={draft.contactPhones}
               onChange={(contactPhones) => form.edit({ contactPhones })}
             />
@@ -888,8 +912,10 @@ export function KinContactDialog(
     phone: useId(),
     notes: useId(),
   };
-  const save = async () => {
-    if ((await form.save()).saved) props.onSaved();
+  const save = async (leave: () => void) => {
+    if (!(await form.save()).saved) return;
+    leave();
+    props.onSaved();
   };
   // Someone who has moved on stays in the history; they just stop being someone to reach.
   const setActive = async (contact: KinContact, active: boolean) => {
@@ -914,7 +940,9 @@ export function KinContactDialog(
       submit={editing === null ? COPY.contact.add : COPY.save}
       saving={state.saving || aside.busy}
       canSave={draft.name.trim() !== ""}
-      problem={state.problem ?? aside.problem}
+      problem={
+        kinContactProblemField(state.problem) === null ? (state.problem ?? aside.problem) : null
+      }
       // Two people at one client can't share a name; the one there is on this same page.
       onOpenExisting={props.onClose}
       typed={kinFormTyped(state.from, draft)}
@@ -932,7 +960,7 @@ export function KinContactDialog(
               </Button>
             ),
           })}
-      onSave={() => void save()}
+      onSave={(leave) => void save(leave)}
       onClose={props.onClose}
     >
       <Field id={ids.name} label={COPY.contact.name} moved={moved.name}>
@@ -958,6 +986,7 @@ export function KinContactDialog(
         <ContactDetails
           id={ids.email}
           kind="email"
+          problem={state.problem}
           values={draft.emails}
           moved={moved.emails}
           onChange={(emails) => form.edit({ emails })}
@@ -965,6 +994,7 @@ export function KinContactDialog(
         <ContactDetails
           id={ids.phone}
           kind="phone"
+          problem={state.problem}
           values={draft.phones}
           moved={moved.phones}
           onChange={(phones) => form.edit({ phones })}
@@ -1084,11 +1114,12 @@ export function KinProjectDialog(
     renewsOn: useId(),
     noticeDays: useId(),
   };
-  const save = async () => {
+  const save = async (leave: () => void) => {
     const outcome = await form.save();
     if (!outcome.saved) return;
     appAtomRegistry.refresh(kinWorkChoicesAtom(props));
     const saved = outcome.value?.key ?? key;
+    leave();
     if (saved !== null) props.onSaved(saved);
   };
   return (
@@ -1099,7 +1130,7 @@ export function KinProjectDialog(
       canSave={draft.name.trim() !== ""}
       problem={state.problem}
       onOpenExisting={props.onOpenExisting}
-      onSave={() => void save()}
+      onSave={(leave) => void save(leave)}
       onClose={props.onClose}
       typed={kinFormTyped(state.from, draft) || members.length > 0}
     >
@@ -1333,7 +1364,7 @@ export function KinMilestoneDialog(
   const ids = { name: useId(), due: useId() };
   const gt = useGT();
   const nameHint = name.trim() === "" ? gt`Give it a name to add it.` : undefined;
-  const save = async () => {
+  const save = async (leave: () => void) => {
     if (saving || name.trim() === "") return;
     setSaving(true);
     setProblem(null);
@@ -1356,8 +1387,9 @@ export function KinMilestoneDialog(
       own: null,
     });
     setSaving(false);
-    if (outcome.ok) props.onSaved(outcome.value.key);
-    else setProblem(outcome.problem);
+    if (!outcome.ok) return setProblem(outcome.problem);
+    leave();
+    props.onSaved(outcome.value.key);
   };
   return (
     <FormShell
@@ -1368,7 +1400,7 @@ export function KinMilestoneDialog(
       problem={problem}
       waitsOn={nameHint === undefined ? undefined : ids.name}
       onOpenExisting={props.onOpenExisting}
-      onSave={() => void save()}
+      onSave={(leave) => void save(leave)}
       onClose={props.onClose}
       typed={name.trim() !== "" || due !== ""}
     >

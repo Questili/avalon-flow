@@ -69,6 +69,7 @@ export const HOLD_MS: Readonly<Partial<Record<KinTroubleCause, number>>> = {
   model: 15 * 60_000,
   program: 15 * 60_000,
   usage_limit: 15 * 60_000,
+  unreachable: 15 * 60_000,
   memory: KinEventQueue.FIRST_RETRY_MS,
 };
 /** Causes any stopped agent's next good turn proves gone; the rest clear agent by agent. */
@@ -84,7 +85,7 @@ const hostAction = "Ask whoever looks after Avalon Flow's computer to check it."
 const spaceAction = "Free up space in Settings › Avalon Flow's computer or on the computer itself.";
 const troubleActions: Partial<Record<KinTroubleCause, string>> = {
   space: spaceAction,
-  signin: "Sign in again in Settings › This computer › AI accounts.",
+  signin: "Sign in again in Settings → Team & agents → AI accounts.",
   access: "Change the account or model in Settings › Agents.",
   model: "Choose an available model in Settings › Agents.",
   program: hostAction,
@@ -313,6 +314,11 @@ const unavailable = new KinChatError({
 // Only finish's partway branch leaves a failed event attached to its wake-up.
 const strandedEvent = (sql: SqlClient.SqlClient) =>
   sql`e.state = 'failed' AND e.wakeup_id IS NOT NULL`;
+const unreadableEvent = (sql: SqlClient.SqlClient) =>
+  sql`e.state = 'failed' AND ${sql.literal(KinEventQueue.unreadableEvent("e"))}`;
+/** Runs again only when a person asks: another turn's success proves nothing about it. */
+const manualEvent = (sql: SqlClient.SqlClient) =>
+  sql`((${strandedEvent(sql)}) OR (${unreadableEvent(sql)}))`;
 
 /** In the retirement transaction, close troubles with no other agent still stopped. */
 export const closeRetiredTroubles = Effect.fn("KinHostCare.closeRetiredTroubles")(function* (
@@ -329,7 +335,7 @@ export const closeRetiredTroubles = Effect.fn("KinHostCare.closeRetiredTroubles"
         ON l.org_id = a.org_id AND l.agent_id = a.agent_id AND l.retired_at IS NULL
         WHERE a.org_id = t.org_id AND a.trouble_id = t.trouble_id AND a.worked_at IS NULL)
       AND NOT EXISTS (SELECT 1 FROM kin_events e
-        WHERE e.org_id = t.org_id AND e.held_by = t.trouble_id AND ${strandedEvent(sql)})`;
+        WHERE e.org_id = t.org_id AND e.held_by = t.trouble_id AND ${manualEvent(sql)})`;
 });
 
 const make = Effect.gen(function* () {
@@ -530,11 +536,13 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => rows[0]),
     );
   const stranded = strandedEvent(sql);
+  const unreadable = unreadableEvent(sql);
+  const manual = manualEvent(sql);
   const heldIds = (orgId: KinOrgId, troubleId: string, automatic: boolean, agentId?: KinAgentId) =>
     sql<{ eventId: string }>`SELECT event_id AS "eventId" FROM kin_events e
       WHERE org_id = ${orgId} AND held_by = ${troubleId} AND state IN ('queued', 'failed')
         AND (${agentId ?? null} IS NULL OR agent_id = ${agentId ?? null})
-        AND (NOT ${automatic} OR NOT (${stranded}))
+        AND (NOT ${automatic} OR NOT ${manual})
       ORDER BY event_id`.pipe(
       Effect.map((rows) => rows.map((row) => KinEventId.make(row.eventId))),
     );
@@ -597,9 +605,11 @@ const make = Effect.gen(function* () {
       expiring: number | null;
       stopped: number | null;
       stranded: number | null;
+      unreadable: number | null;
     }>`SELECT
         SUM(CASE WHEN e.state = 'queued' THEN 1 ELSE 0 END) AS held,
-        SUM(CASE WHEN e.state = 'failed' THEN 1 ELSE 0 END) AS stopped,
+        SUM(CASE WHEN e.state = 'failed' AND NOT (${unreadable}) THEN 1 ELSE 0 END) AS stopped,
+        SUM(CASE WHEN ${unreadable} THEN 1 ELSE 0 END) AS unreadable,
         SUM(CASE WHEN ${stranded} THEN 1 ELSE 0 END) AS stranded,
         SUM(CASE WHEN e.state = 'done' THEN 1 ELSE 0 END) AS done,
         SUM(CASE WHEN e.state = 'queued' AND EXISTS (SELECT 1 FROM kin_lead_deliveries d
@@ -644,6 +654,9 @@ const make = Effect.gen(function* () {
         : {}),
       ...((counts?.stranded ?? 0) > 0 && trouble.closedAt === null
         ? { stranded: counts!.stranded! }
+        : {}),
+      ...((counts?.unreadable ?? 0) > 0 && trouble.closedAt === null
+        ? { unreadable: counts!.unreadable! }
         : {}),
       closed:
         trouble.closedAt === null ? null : { at: iso(trouble.closedAt), ran: counts?.done ?? 0 },
@@ -1035,9 +1048,9 @@ const make = Effect.gen(function* () {
     const [open] = yield* sql`SELECT 1 FROM kin_troubles
       WHERE org_id = ${orgId} AND trouble_id = ${troubleId} AND closed_at IS NULL`;
     if (open === undefined) return false;
-    const [manual] = yield* sql`SELECT 1 FROM kin_events e
-      WHERE org_id = ${orgId} AND held_by = ${troubleId} AND ${stranded} LIMIT 1`;
-    if (manual === undefined)
+    const [waiting] = yield* sql`SELECT 1 FROM kin_events e
+      WHERE org_id = ${orgId} AND held_by = ${troubleId} AND ${manual} LIMIT 1`;
+    if (waiting === undefined)
       yield* sql`UPDATE kin_troubles SET closed_at = ${now}
         WHERE org_id = ${orgId} AND trouble_id = ${troubleId} AND closed_at IS NULL`;
     else
@@ -1344,6 +1357,7 @@ const make = Effect.gen(function* () {
     NodeSqliteClient.readOnly,
   );
 
+  const setUpBackups = "Ask whoever looks after Avalon Flow's computer to set up nightly backups.";
   const statusList = Effect.fn("KinHostCare.statusList")(
     function* (orgId: KinOrgId) {
       const since = yield* sql<Trouble>`SELECT ${troubleColumns} FROM kin_troubles
@@ -1365,12 +1379,6 @@ const make = Effect.gen(function* () {
           action: spaceAction,
           sinceAt: storageSince,
         });
-      if (!host)
-        live.push({
-          area: "backup",
-          ...Status.ok("This computer does not report managed backups."),
-          sinceAt: startedAt,
-        });
       for (const trouble of since) {
         const area =
           trouble.cause === "space"
@@ -1389,7 +1397,7 @@ const make = Effect.gen(function* () {
         const backupAction =
           trouble.backupConfigured === 1
             ? "Open Settings › Avalon Flow's computer and choose Back up now."
-            : "Ask whoever looks after Avalon Flow's computer to set up nightly backups.";
+            : setUpBackups;
         const mailbox = Option.getOrUndefined(decodeMailboxDetail(trouble.detail))?.connection;
         const sentence =
           trouble.cause === "connection" && mailbox?.name !== undefined
@@ -1406,9 +1414,17 @@ const make = Effect.gen(function* () {
           sinceAt: mailbox?.since === undefined ? trouble.openedAt : Date.parse(mailbox.since),
         });
       }
-      if (host && !live.some((row) => row.area === "backup" && row.state === "failing")) {
+      if (!live.some((row) => row.area === "backup" && row.state === "failing")) {
         const backup = yield* backupStatus;
-        if (backup.failed !== null)
+        if (!host || (!backup.configured && backup.lastGoodAt === null))
+          live.push({
+            area: "backup",
+            state: "needs_attention",
+            sentence: "Not set up. If this computer's disk fails, the company's data is lost.",
+            action: setUpBackups,
+            sinceAt: startedAt,
+          });
+        else if (backup.failed !== null)
           live.push({
             area: "backup",
             state: "needs_attention",

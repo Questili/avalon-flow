@@ -30,9 +30,15 @@ Order a second volume for backups at the same time. `backup.sh` refuses a destin
 
 ### Install
 
-Follow [Install](../../ops/kin/host/README.md#install): copy that release's `install.sh` to `/root/install.sh` (root-owned, mode 0700), then run `sudo /root/install.sh <commit>`.
+Follow [Install](../../ops/kin/host/README.md#install): fetch that approved release commit's `install.sh` to `/root/install.sh` as a root-owned mode `0700` file (or copy it over SSH from your verified local checkout at `<commit>`), then run it:
 
-**You should see** steps 0 to 4, then `Host ready.` On a new host you will instead see `Host checks failed; follow the steps above and rerun health.sh.`, with `FAIL backup` and `FAIL account` lines from `health.sh` and a `✗ backup destination set` line from `setup.sh`. That is expected until the next two steps are done.
+```bash
+sudo curl -fsSL "https://raw.githubusercontent.com/Questili/avalon-flow/<commit>/ops/kin/host/install.sh" -o /root/install.sh
+sudo chown root:root /root/install.sh && sudo chmod 0700 /root/install.sh
+sudo /root/install.sh <commit>
+```
+
+**You should see** steps 0 to 4, `setup.sh`'s checklist (deferring only `✗ backup destination set (~/.config/kin/backup.env)` on a brand-new host), then `health.sh --bootstrap` printing `OK` for `service`, `port`, `commit`, `migrations`, `sandbox`, and `disk`, `SETUP backup` (nightly backups off), `SETUP account` (AI account not signed in yet), and `OK readiness: ready_to_pair: ...`, exiting `0`. If `install.sh` prints `Host checks failed; follow the steps above and rerun health.sh.` and exits nonzero, treat it as a real failure and fix the failing check before continuing.
 
 **If not:** rerun the same command; it is safe to repeat and skips what is already done. `Run as root on Ubuntu 24.04.` means the wrong OS or user. `Expected a clean Avalon Flow main clone in /root/kin-ops.` means someone changed that clone.
 
@@ -40,7 +46,20 @@ Follow [Install](../../ops/kin/host/README.md#install): copy that release's `ins
 
 The nightly backup is skipped while `~kin/.config/kin/backup.env` is missing. Nothing else stops working, so a host can run for days without one. Set it up before the owner gets access.
 
-1. Attach and mount the encrypted backup volume so `kin` can write to it.
+1. Attach, format, and mount the encrypted backup volume so `kin` can write to it. Check the attached device name (for example `/dev/sdb` or `/dev/nvme1n1`) with `lsblk`, then as root:
+
+   ```bash
+   sudo apt-get update && sudo apt-get install -y cryptsetup
+   sudo cryptsetup luksFormat /dev/<backup-disk>
+   sudo cryptsetup open /dev/<backup-disk> kin-backup
+   sudo mkfs.ext4 /dev/mapper/kin-backup
+   sudo mkdir -p /mnt/backup
+   sudo mount /dev/mapper/kin-backup /mnt/backup
+   sudo install -d -m 0700 -o kin -g kin /mnt/backup/kin
+   ```
+
+   **After a reboot:** a LUKS volume stays locked and unmounted until you run `sudo cryptsetup open /dev/<backup-disk> kin-backup && sudo mount /dev/mapper/kin-backup /mnt/backup` again (unless you configure automatic unlock). If it stays unmounted, nightly backups fail safely because `/mnt/backup/kin` does not exist until the volume is unlocked and mounted.
+
 2. As kin, write `~/.config/kin/backup.env` as in [Backups](../../ops/kin/host/README.md#backups).
 3. Run the first backup and read its result:
 
@@ -92,7 +111,7 @@ Look for `Issued client pairing token <id>.`, then `Token:`, **`Pair URL: https:
 
 ### The owner signs in to an AI account
 
-In the app: **Settings → This computer → AI accounts** on the web, or **Settings → Agents & automation → Providers** on the phone, then sign in. For Claude, the host runs Claude's own `claude auth login` and the owner pastes the whole one-time code from claude.ai into the app, including the part after `#`; no terminal is needed. Codex is listed, and signs in the same way, once the owner has turned on **Let agents use OpenAI** (under **Settings → Agents & automation → Agents** on the web, or **Providers** or **Agents** on the phone).
+In the app: **Settings → Team & agents → AI accounts**, then sign in. For Claude, the host runs Claude's own `claude auth login` and the owner pastes the whole one-time code from claude.ai into the app, including the part after `#`; no terminal is needed. Codex is listed, and signs in the same way, once the owner has turned on **Let agents use OpenAI** (under **Settings → Team & agents → Agents** on the web, or **AI accounts** or **Agents** on the phone).
 
 **You should see** `OK account: signed in` from `health.sh`.
 
@@ -103,7 +122,7 @@ If the owner later turns on the agent fence (`KIN_AGENT_FENCE=on`), fenced agent
 - Phone notifications: set up the keys as in [Phone notifications](../../ops/kin/host/README.md#phone-notifications).
 - Run `health.sh` once more. Exit 0, every line `OK`.
 - Add the host to your hosts file. Its line in `fleet-health.sh` ends in `OK`.
-- Support contact: `install.sh` writes `KIN_SUPPORT_EMAIL=support@avalonflow.com` into `~kin/.t3/service.env`, so **Settings → Get help** shows how to reach us. It is the address the privacy policy and terms give for support, privacy and deletion requests. Pass `--support-email <address>` to `install.sh` (or set `KIN_SUPPORT_EMAIL` for it) to use another. A rerun or an update never changes a `KIN_SUPPORT_EMAIL` line already there, even an empty one. To change the address or add `KIN_SUPPORT_URL` (an `https://` page), edit `service.env` and restart `kin-server`; unset or malformed values show nothing. Neither `update.sh` nor `setup.sh` writes `service.env`, so a host installed before `install.sh` did this has no address until you add the line by hand.
+- Support contact: `install.sh` writes `KIN_SUPPORT_EMAIL=support@avalonflow.com` into `~kin/.t3/service.env`, so **Settings → Help & guides → Support & diagnostics** shows how to reach us. It is the address the privacy policy and terms give for support, privacy and deletion requests. Pass `--support-email <address>` to `install.sh` (or set `KIN_SUPPORT_EMAIL` for it) to use another. A rerun or an update never changes a `KIN_SUPPORT_EMAIL` line already there, even an empty one. To change the address or add `KIN_SUPPORT_URL` (an `https://` page), edit `service.env` and restart `kin-server`; unset or malformed values show nothing. Neither `update.sh` nor `setup.sh` writes `service.env`, so a host installed before `install.sh` did this has no address until you add the line by hand.
 
 ## 2. Routine
 
@@ -144,7 +163,7 @@ One line per host: `name reachable commit=<sha> behind=<n> migrations=<t3>/K<kin
 | `unreachable FAIL: SSH failed`      | Check SSH, the host key and that the host is up.                       |
 | `FAIL: nightly backups are off`     | `backup.env` is missing. Set backups up as on day one.                 |
 | `FAIL: check the nightly backup`    | No backup succeeded in 36 hours. Run `health.sh` there.                |
-| `FAIL: AI sign-in needed`           | The owner signs in again under Settings → This computer → AI accounts. |
+| `FAIL: AI sign-in needed`           | The owner signs in again under Settings → Team & agents → AI accounts. |
 | `FAIL: service is not stable`, etc. | Run `health.sh` on the host; its line for that check says what to do.  |
 
 ### Monthly restore drill
@@ -236,7 +255,7 @@ The AI sign-ins live on the host, not on the device, so they keep working.
 
 ### Give them their data
 
-The owner or a co-owner downloads **Settings → Company details → Download everything**. Its `README.txt` says what it holds. In short: clients, contacts, projects and who is on them, lists, entries, payments, comments, docs and their files, the team, company memory in full, the standing rules, social posts, who each task is with and how it repeats, entry history, earlier doc versions, the last number in each numbering series, company settings, connected services (company connections, teammates' mailbox accounts, and teammates' own services by label and host, without tokens or keys), company-mailbox mail rules and trusted billing/bank senders (with four-digit account endings), the downloader's own chat promises, Spaces with workflows and layout history, Files undo history, and the chats, files and folders the person downloading can open. `avalon-flow.jsonl` can be imported into another Avalon Flow with `kin import`.
+The owner or a co-owner downloads **Settings → Company details → Download everything**. Its `README.txt` says what it holds. In short: clients, contacts, projects and who is on them, lists, entries, payments, comments, docs and their files, the team, company memory in full, the standing rules, social posts, who each task is with and how it repeats, entry history, earlier doc versions, the last number in each numbering series, company settings, connected services (company connections, teammates' mailbox accounts, and teammates' own services by label and host, without tokens or keys), company-mailbox mail rules and trusted billing/bank senders (with four-digit account endings), the downloader's own chat promises, Spaces with layout history, Files undo history, and the chats, files and folders the person downloading can open. `avalon-flow.jsonl` can be imported into another Avalon Flow with `kin import`.
 
 It is not a full backup. It leaves out credentials, sessions and full bank account details from company profile (four-digit bank alert endings appear in `mail-rules.*`); personal-mailbox mail rules, even the downloader's own; archived chats; private chats, private memory, private mail docs and other people's chat promises; personal mailbox contents; other people's Space layouts, personal bar pins and personal workflow summaries; the Files Bin; chat pins and background watches; and operational logs, queues, caches and usage counters.
 
@@ -256,7 +275,7 @@ The legal pages promise one full backup, once, with our notification keys taken 
 Do not wipe the host until the owner has exported their data (**Download everything** above) and confirmed they opened the ZIP.
 
 1. **Owner disconnects external accounts** (the host cannot end these):
-   - **AI accounts:** sign out under **Settings → This computer → AI accounts**, and revoke any provider token stored in `~/.t3/service.env`.
+   - **AI accounts:** sign out under **Settings → Team & agents → AI accounts**, and revoke any provider token stored in `~/.t3/service.env`.
    - **GitHub:** **Disconnect** under **Settings → Connections → GitHub**, revoke GitHub CLI in GitHub's Settings → Applications, and delete/uninstall any GitHub App Avalon Flow created.
    - **Mail:** remove Avalon Flow's access in each Google or Microsoft account (and delete any sign-in client created only for Avalon Flow).
 
@@ -310,8 +329,8 @@ In a kin shell:
    - `... is not on a LUKS/dm-crypt volume.`: encrypt it, or set the flag if it is encrypted another way.
    - `destination ... does not exist.`: mount it or fix `KIN_BACKUP_DEST`.
    - `A file or memory blob in the backup is missing or damaged.`: the earlier backups are kept. Check the live store and run the backup again, as the message says.
-2. **`FAIL account: owner: sign in under Settings → This computer → AI accounts (phone: Settings → Agents & automation → Providers)`.** No AI account is signed in on the host. The owner signs in again.
-3. **`update.sh: not enough disk space: <mount> has <n> free, and the update needs <n> there (...)`.** Nothing changed. **Free up space now** under **Settings → Activity & host → Avalon Flow's computer** removes old builds and update backups; see [Storage](../../ops/kin/host/README.md#storage).
+2. **`FAIL account: owner: sign in under Settings → Team & agents → AI accounts`.** No AI account is signed in on the host. The owner signs in again.
+3. **`update.sh: not enough disk space: <mount> has <n> free, and the update needs <n> there (...)`.** Nothing changed. **Free up space now** under **Settings → Avalon Flow's computer** removes old builds and update backups; see [Storage](../../ops/kin/host/README.md#storage).
 4. **`update.sh: <sha> is not healthy: ...`**, then `rolled back to <previous>`. The host runs the old build again. The reason is one of `it didn't stay up`, `it didn't answer on <url>`, or `the database is at migrations ...`. Read the server journal from that start. The failed build stays in `~/kin-builds/<sha>` until the next good update.
 5. **`sandbox version changed`** (exit 42) or **`FAIL sandbox: version or port mismatch; rerun setup.sh as root`.** Run the root step in [Update](../../ops/kin/host/README.md#update).
 
@@ -321,5 +340,5 @@ If `update.sh` ends with `ROLLBACK STOPPED`, the server is down on purpose, to k
 
 Nightly CI (`.github/workflows/kin.yml`, job `wire-scaled`) enforces two server budgets on one host:
 
-- **25-person company** (`node apps/server/scripts/kin-company-scale.ts`): 25 people (2 owners, 23 teammates), 40 chats (25 direct, 15 groups), 2,000 messages, 300 tasks, and 60 clients. Per-person app-open reads stay at or under 50 ms (75 ms for Needs you) and 16–64 KiB on the wire; a 25-person simultaneous message burst stays at or under 50 ms per person, 300 ms wall time, and 2 KiB per message.
+- **25-person company** (`node apps/server/scripts/kin-company-scale.ts`): 25 people (2 owners, 23 teammates), 40 chats (25 direct, 15 groups), 2,000 messages, 300 tasks, and 60 clients. Per-person app-open reads stay at or under 50 ms (75 ms for Needs you) and 16–64 KiB on the wire; a 25-person simultaneous message burst stays at or under 50 ms per person, 300 ms wall time, and 2 KiB per message. With 10,000 tasks and all 25 people in one room, a 5 KB message holds up an unrelated write for at most 250 ms.
 - **20,000 register entries** (`KIN_WIRE_ENTRIES=20000 node apps/server/scripts/kin-wire-scaled.ts`): 17,600 tasks, 800 invoices, 1,600 expenses, 2,000 clients, 160 projects, and 800 docs. Hot reads across owner, co-owner, and member stay at or under 32 KiB unpaged / 64 KiB paged and 50–1,000 ms server time.

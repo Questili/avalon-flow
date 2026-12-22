@@ -1,10 +1,11 @@
+import { kinDeferralReceipt } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { memo, useRef, useState } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
@@ -12,6 +13,7 @@ import { cn } from "../../../lib/cn";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { uuidv4 } from "../../../lib/uuid";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { KinReceiptLine } from "../components/KinReceiptLine";
 import { kinHaptics } from "../kinHaptics";
 import { kinClient } from "../state/kinClient";
 import {
@@ -50,9 +52,6 @@ export const KinDeferralCard = memo(function KinDeferralCard(props: {
   const [pending, setPending] = useState<KinDeferralActionId | null>(null);
   const [lastStatus, setLastStatus] = useState<KinCardStatus | null>(null);
   const status = visibleKinCardStatus(lastStatus, deferral.revision);
-  // Larger text wraps into more lines; the cap keeps the same words, not the same line count.
-  const { fontScale } = useWindowDimensions();
-  const titleLines = (lines: number) => Math.ceil(lines * Math.max(1, fontScale));
 
   const press = async (actionId: KinDeferralActionId) => {
     if (pending !== null) return;
@@ -78,74 +77,58 @@ export const KinDeferralCard = memo(function KinDeferralCard(props: {
     setLastStatus(kinCardStatusAfter(outcome, actionId, revision, deferral.agent));
   };
 
-  // A settled card has nothing left to press, so it shrinks to what it was and how it ended.
-  if (deferral.phase === "closed" || deferral.summary !== undefined) {
+  // A settled card shrinks to one receipt line instead of a leftover card box.
+  const receipt = kinDeferralReceipt(deferral);
+  if (receipt !== null) {
+    const hasDetails = deferral.summary !== undefined && deferral.lines.length > 0;
     return (
-      <View
-        accessible
+      <KinReceiptLine
+        {...receipt}
+        summary={deferral.summary === undefined ? kinFoldedTitle(deferral.title) : receipt.summary}
         accessibilityLabel={deferral.accessibilityLabel}
-        className="gap-0.5 rounded-[20px] border border-border bg-card-alt px-3.5 py-2.5"
+        action={
+          deferral.actions.length === 0 || !canAct
+            ? null
+            : deferral.actions.map((action) => (
+                <Button
+                  key={action.id}
+                  label={action.label}
+                  accessibilityLabel={action.accessibilityLabel}
+                  tone="outline"
+                  size="compact"
+                  loading={pending === action.id}
+                  disabled={status?.holding === true || (pending !== null && pending !== action.id)}
+                  onPress={() => {
+                    kinHaptics.selection();
+                    void press(action.id);
+                  }}
+                />
+              ))
+        }
+        notice={
+          // A refused tap is told even when the card closed before its answer came.
+          status?.notice == null ? null : (
+            <Text
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+              textRole="footnote"
+              className={cn("font-t3-medium", NOTICE_CLASSES[status.notice.kind])}
+            >
+              {status.notice.text}
+            </Text>
+          )
+        }
       >
-        {deferral.summary === undefined ? (
-          <>
-            <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-              {`${deferral.eyebrow} · ${deferral.lines.join(" ").replace(/\.$/, "")}`}
-            </Text>
-            <Text
-              textRole="footnote"
-              numberOfLines={titleLines(3)}
-              className="text-foreground-muted"
-            >
-              {kinFoldedTitle(deferral.title)}
-            </Text>
-          </>
-        ) : (
-          <>
-            <Text
-              textRole="footnote"
-              numberOfLines={titleLines(4)}
-              className="font-t3-medium text-foreground-muted"
-            >
-              {deferral.summary}
-            </Text>
+        {hasDetails ? (
+          <View className="gap-0.5 pl-3">
             {deferral.lines.map((line) => (
               <Text key={line} textRole="caption" className="text-foreground-muted">
                 {line}
               </Text>
             ))}
-          </>
-        )}
-        {/* A refused tap is told even when the card closed before its answer came. */}
-        {status?.notice == null ? null : (
-          <Text
-            accessibilityRole="alert"
-            accessibilityLiveRegion="polite"
-            textRole="footnote"
-            className={cn("font-t3-medium", NOTICE_CLASSES[status.notice.kind])}
-          >
-            {status.notice.text}
-          </Text>
-        )}
-        {deferral.actions.length === 0 || !canAct ? null : (
-          <View className="flex-row flex-wrap gap-2 pt-1.5">
-            {deferral.actions.map((action) => (
-              <Button
-                key={action.id}
-                label={action.label}
-                accessibilityLabel={action.accessibilityLabel}
-                tone="outline"
-                size="compact"
-                loading={pending === action.id}
-                disabled={status?.holding === true || (pending !== null && pending !== action.id)}
-                onPress={() => {
-                  kinHaptics.selection();
-                  void press(action.id);
-                }}
-              />
-            ))}
           </View>
-        )}
-      </View>
+        ) : null}
+      </KinReceiptLine>
     );
   }
 

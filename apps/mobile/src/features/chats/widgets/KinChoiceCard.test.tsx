@@ -720,6 +720,31 @@ it("a fill ask's amount field opens the number pad and submits the typed value",
   ]);
 });
 
+it("an ask keeps what was typed when its row scrolls away, until the answer is taken", async () => {
+  using screen = setup();
+  const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  const box = () => screen.container.querySelector<HTMLInputElement>("input");
+  const ask = card(
+    oneAsk(somethingElse, { addressedTo: { kind: "person", personId: "rhea" } }),
+    "rhea",
+  );
+  screen.render(ask);
+  act(() => screen.button("Something else").click());
+  act(() => {
+    typed.call(box()!, "Hold until Friday");
+    box()!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  screen.render(null);
+  screen.render(ask);
+  expect(box()?.value).toBe("Hold until Friday");
+
+  await act(async () => screen.button("Send").click());
+  expect(harness.posted).toMatchObject([{ value: { button: "else", words: "Hold until Friday" } }]);
+  screen.render(null);
+  screen.render(ask);
+  expect(box()).toBeNull();
+});
+
 const proof = {
   v: 1,
   show: [],
@@ -913,7 +938,7 @@ it("a typed answer on its way spins only the box's Send, not Something else too"
   ]);
 });
 
-it("an edited mail morphs Confirm to Confirm edits and keeps its fields above the button while it sends", async () => {
+it("an edited mail morphs Confirm to Send with edits and keeps its fields above the button while it sends", async () => {
   using screen = setup();
   const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   const mail = oneAsk(undefined, {
@@ -935,9 +960,15 @@ it("an edited mail morphs Confirm to Confirm edits and keeps its fields above th
       outcome: null,
     },
   });
-  screen.render(card(mail, "rhea", true));
+  const reveal = vi.fn();
+  screen.render(<KinFeedReveal value={reveal}>{card(mail, "rhea", true)}</KinFeedReveal>);
   const field = (name: string) =>
     screen.container.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
+  // Each field asks the feed to scroll it clear of the keyboard, so nobody types into a hidden box.
+  for (const name of ["Mail message", "To"]) {
+    act(() => field(name).focus());
+    expect(reveal).toHaveBeenLastCalledWith(field(name).parentElement);
+  }
   act(() => {
     typed.call(field("To"), "billing@orbitdental.example");
     field("To").dispatchEvent(new Event("input", { bubbles: true }));
@@ -945,16 +976,16 @@ it("an edited mail morphs Confirm to Confirm edits and keeps its fields above th
   let release: () => void = () => {};
   harness.hold = new Promise((resolve) => (release = resolve));
   try {
-    await act(async () => screen.button("Confirm edits").click());
+    await act(async () => screen.button("Send with edits").click());
     expect(field("To").value).toBe("billing@orbitdental.example");
     expect(field("Subject").value).toBe("Invoice");
     expect(screen.container.textContent?.replaceAll("\u200b", "")).toContain(
       "From rhea@ambermill.example",
     );
-    // The mail on its way goes to the address typed, and the inline fields stay above Confirm edits while it sends.
+    // The mail on its way goes to the address typed, and the inline fields stay above Send with edits while it sends.
     expect(JSON.stringify(harness.posted)).toContain("billing@orbitdental.example");
-    expect(before(field("To"), screen.button("Confirm edits"))).toBe(true);
-    expect(before(screen.button("Confirm edits"), screen.button("Discard edits"))).toBe(true);
+    expect(before(field("To"), screen.button("Send with edits"))).toBe(true);
+    expect(before(screen.button("Send with edits"), screen.button("Discard edits"))).toBe(true);
   } finally {
     harness.hold = null;
     await act(async () => release());
@@ -1570,8 +1601,8 @@ it("an owner reading a teammate's email-approval card sees the email details wit
     question: "Send reply to client@invented.example?",
     addressedTo: { kind: "person", personId: "zoya" },
     options: [
-      { optionId: "confirm", label: "Confirm", kind: "yes" },
-      { optionId: "cancel", label: "Cancel", kind: "no" },
+      { optionId: "confirm", label: "Send", kind: "yes" },
+      { optionId: "cancel", label: "Don't send", kind: "no" },
     ],
     send: {
       service: "Gmail",
@@ -1586,37 +1617,37 @@ it("an owner reading a teammate's email-approval card sees the email details wit
       outcome: null,
     },
   });
-  // Rhea (owner) reads Zoya's mail card: sees To/Subject, no Confirm/Cancel/Edit buttons, one plain line.
+  // Rhea (owner) reads Zoya's mail card: sees To/Subject, no Send/Edit buttons, one plain line.
   screen.render(card(zoyaMail, "rhea", true));
   const ownerText = (screen.container.textContent ?? "").replaceAll("\u200b", "");
   expect(ownerText).toContain("client@invented.example");
   expect(ownerText).toContain("Shipment ETA");
   expect(ownerText).toContain("Only Zoya Iyer can confirm this.");
-  expect(screen.buttons().map((b) => b.textContent)).not.toContain("Confirm");
-  expect(screen.buttons().map((b) => b.textContent)).not.toContain("Cancel");
+  expect(screen.buttons().map((b) => b.textContent)).not.toContain("Send");
+  expect(screen.buttons().map((b) => b.textContent)).not.toContain("Don't send");
   expect(screen.buttons().map((b) => b.textContent)).not.toContain("Edit");
 
-  // Zoya (whose mail it is) sees Confirm and Decline buttons without the owner-only notice.
+  // Zoya (whose mail it is) sees Send and Don't send without the owner-only notice.
   screen.render(card(zoyaMail, "zoya", false));
-  expect(screen.buttons().map((b) => b.textContent)).toContain("Confirm");
-  expect(screen.buttons().map((b) => b.textContent)).toContain("Decline");
+  expect(screen.buttons().map((b) => b.textContent)).toContain("Send");
+  expect(screen.buttons().map((b) => b.textContent)).toContain("Don't send");
   expect(screen.container.textContent).not.toContain("Only Zoya Iyer can confirm this.");
 });
 
-it("a send card's Confirm is its main button beside Decline without a separate legend", () => {
+it("a mail card's Send is its main button beside Don't send without a separate legend", () => {
   using screen = setup();
   const mail = oneAsk(undefined, {
     question: "Send this email from Outlook?",
     options: [
       {
         optionId: "confirm",
-        label: "Confirm",
+        label: "Send",
         kind: "yes",
         action: { line: "Sends what this card shows, as it shows it." },
       },
       {
         optionId: "cancel",
-        label: "Cancel",
+        label: "Don't send",
         kind: "no",
         action: { line: "Drops it, and nothing is sent." },
       },
@@ -1635,9 +1666,9 @@ it("a send card's Confirm is its main button beside Decline without a separate l
     },
   });
   screen.render(card(mail, "rhea", true));
-  expect(screen.button("Confirm").dataset.tone).toBe("primary");
-  expect(screen.button("Decline").dataset.tone).toBe("outline");
-  expect(before(screen.button("Confirm"), screen.button("Decline"))).toBe(true);
+  expect(screen.button("Send").dataset.tone).toBe("primary");
+  expect(screen.button("Don't send").dataset.tone).toBe("outline");
+  expect(before(screen.button("Send"), screen.button("Don't send"))).toBe(true);
 });
 
 async function setupUi() {

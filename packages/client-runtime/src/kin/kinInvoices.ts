@@ -19,6 +19,7 @@ import {
 } from "@t3tools/contracts";
 
 import { kinBilledName } from "./kinBillTo.ts";
+import { kinFileSize } from "./kinFiles.ts";
 import { kinSectionNamed } from "./kinShell.ts";
 import { kinWorkDayOfTime, kinWorkDueLabel, type KinWorkNames } from "./kinWork.ts";
 import {
@@ -63,6 +64,7 @@ const TEMPLATE_DOCUMENT: Readonly<Record<string, string>> = {
 
 export const KIN_INVOICES = {
   loadFailed: "Couldn't load invoices",
+  openDraftInvoice: msg("Open draft invoice"),
   number: "Invoice number",
   sentTo: (to: string, day: string) =>
     `Sent to ${to} ${/^(today|yesterday)$/.test(day) ? day : `on ${day}`}`,
@@ -130,7 +132,9 @@ export const KIN_INVOICES = {
   issuedProblems: "The number stands, but Avalon Flow couldn't make its PDF again:",
   voidAction: "Void",
   voidTitle: "Void this invoice?",
-  voidDetail: "It stays in the list with its number and stops counting as owed. You can undo this.",
+  voidDetail: msg(
+    "It stays in the list with its number and stops counting as owed. If money was received on it, take that payment back first, or make a credit note instead. You can undo this.",
+  ),
   unvoid: "Undo void",
   payments: "Payments",
   noPayments: "No payments yet.",
@@ -1052,7 +1056,7 @@ export function kinBase64Bytes(base64: string): Uint8Array {
   return bytes;
 }
 
-/** A made file's one line: "PDF · 2 pages · QST/2026-27/008", or "Draft" before its number. */
+/** A made file's one line: "PDF · 2 pages · 142 KB · QST/2026-27/008", or "Draft" before its number. */
 export function kinDocFileLine(file: KinDocFile): string {
   const kind =
     file.mimeType === "application/pdf"
@@ -1061,6 +1065,7 @@ export function kinDocFileLine(file: KinDocFile): string {
   return [
     kind,
     file.pages === null ? null : file.pages === 1 ? "1 page" : `${file.pages} pages`,
+    kinFileSize(file.bytes),
     file.draft ? "Draft" : file.number,
   ]
     .filter((part) => part !== null)

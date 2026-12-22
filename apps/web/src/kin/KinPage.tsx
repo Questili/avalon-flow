@@ -15,6 +15,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinDesktopAlerts } from "./KinDesktopAlerts";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinPhoneBar } from "./KinPhoneBar";
+import { KIN_MAIN_ID } from "./KinSidebar";
 import { KinChatList } from "./KinChatList";
 import { useKinSignedOutHost } from "./kinSignedOutHostState";
 import { KinNewLeadButton, kinNewLeadTarget } from "./KinNewLeadButton";
@@ -26,6 +27,7 @@ import { KinFilePreviewHost } from "./KinFilePreview";
 import { kinPeoplePickAtom } from "./kinPeoplePickerState";
 import { KinProfileSheetGate } from "./KinProfileSheetGate";
 import { KinAlertNotice, KinMessageAlerts } from "./KinNotifications";
+import { KinOnboardingCard } from "./KinOnboardingCard";
 import { KinTodayDueSection, useKinTodayDue } from "./KinToday";
 import { KinUpdatedLine } from "./KinUpdatedLine";
 import { KinWaitingBody } from "./KinWaitingPage";
@@ -133,6 +135,7 @@ export function KinPage() {
   kinWaitingWatcher.start();
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+      <span id={KIN_MAIN_ID} tabIndex={-1} className="outline-none" />
       <KinUpdatedLine otherwise={<KinAlertNotice />} />
       <Outlet />
       <KinPhoneBar />
@@ -162,24 +165,15 @@ const wideOnlyNoChat = <div className="contents max-md:hidden">{noChat}</div>;
 function KinHomeLanding(props: KinWorkTarget) {
   const gt = useGT();
   const due = useKinTodayDue(props);
-  const hasDue = due.tasks.length > 0;
   return (
     <KinWaitingBody
       {...props}
       showHeading
       hideEmptyOnNarrow
+      above={<KinOnboardingCard {...props} />}
       emptyDescription={gt`Nothing waiting on you right now. Pick a chat or Space from the sidebar.`}
-      hasBelowItems={hasDue}
-      below={
-        hasDue ? (
-          <KinTodayDueSection
-            environmentId={props.environmentId}
-            orgId={props.orgId}
-            tasks={due.tasks}
-            names={due.names}
-          />
-        ) : null
-      }
+      hasBelowItems={due.shows}
+      below={<KinTodayDueSection {...props} due={due} />}
     />
   );
 }

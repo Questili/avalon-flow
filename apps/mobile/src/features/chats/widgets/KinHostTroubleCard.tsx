@@ -8,6 +8,7 @@ import {
   kinHostWhen,
   kinRetryLine,
 } from "@t3tools/client-runtime/kin/kinHostCare";
+import { kinHostTroubleReceipt } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, KinTroubleAction, KinWidget } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
@@ -20,6 +21,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { KinReceiptLine } from "../components/KinReceiptLine";
 import { kinClient, refreshKinHost } from "../state/kinClient";
 
 // The phone runs Kin's fixed operations and opens the agent or the connection; AI accounts and
@@ -106,7 +108,7 @@ export const KinHostTroubleCard = memo(function KinHostTroubleCard(props: {
       : [{ action: "copy_details" as const, label: KIN_HOST_COPY.copyDetails }]),
   ];
 
-  return (
+  const body = (
     <View
       accessibilityLabel={view.accessibilityLabel}
       className="gap-2 rounded-[20px] border border-border bg-card-alt px-4 py-3"
@@ -162,5 +164,14 @@ export const KinHostTroubleCard = memo(function KinHostTroubleCard(props: {
         </View>
       )}
     </View>
+  );
+  // Settings drops a trouble once fixed; in a chat it folds to its line, how it ended inside.
+  const receipt = onDone === undefined ? kinHostTroubleReceipt(view) : null;
+  return receipt === null ? (
+    body
+  ) : (
+    <KinReceiptLine {...receipt} accessibilityLabel={view.accessibilityLabel}>
+      {body}
+    </KinReceiptLine>
   );
 });

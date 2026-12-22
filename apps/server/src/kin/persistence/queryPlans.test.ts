@@ -15,12 +15,14 @@ import { makeMigratedSqliteLayer } from "./migratedSqlite.testkit.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
 import { rowsFor } from "../arrivals/ArrivalStore.ts";
+import { visible } from "../files/visibility.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { loads } from "../lead/peopleRead.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as Work from "../work/ownerWork.ts";
+import { lastHolderMessageByTask, unreadTaskChats } from "../work/taskDiscuss.ts";
 import * as Touches from "../work/touches.ts";
 import * as KinPersistence from "./KinPersistence.ts";
 
@@ -61,6 +63,9 @@ const seed = Effect.gen(function* () {
   yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
     VALUES (${ownerId}, ${orgId}, 'rhea', 'Rhea', ${created}, 'owner'),
       (${memberId}, ${orgId}, 'zoya', 'Zoya', ${created}, 'member')`;
+  yield* sql`INSERT INTO kin_files (org_id, file_id, serial, kind, name, name_key, disk_name, disk_key,
+      created_at, changed_at, changed_by_kind)
+    VALUES (${orgId}, 'root', 1, 'folder', '', '', '', '', 0, 0, 'system')`;
 });
 
 /**
@@ -74,6 +79,8 @@ interface HotQuery {
   readonly alias: string;
   readonly index: string;
 }
+
+const TASKS = Array.from({ length: 200 }, (_, index) => `task-${index}`);
 
 /** Add a hot query here, one line each, once its index is in a migration. */
 const HOT_QUERIES: ReadonlyArray<HotQuery> = [
@@ -111,6 +118,31 @@ const HOT_QUERIES: ReadonlyArray<HotQuery> = [
     match: /AS shown/,
     alias: "r",
     index: "idx_kin_records_register",
+  },
+  {
+    name: "Who may see a file: its own folders, never every file in the company",
+    run: visible(
+      orgId,
+      { all: false, people: [{ personId: memberId, owner: false, money: false }] },
+      ["root"],
+    ),
+    match: /json_array_length\(s\.chain_json\)/,
+    alias: "n",
+    index: String.raw`sqlite_autoindex_kin_files_1 \(org_id=\? AND file_id`,
+  },
+  {
+    name: "The Open list's unread task chats: from the listed tasks, never every message",
+    run: unreadTaskChats(orgId, memberId, TASKS),
+    match: /SELECT DISTINCT c\.task_record_id/,
+    alias: "kin_messages",
+    index: String.raw`\w+ \(chat_id=\? AND seq`,
+  },
+  {
+    name: "Tasks' last word from their holder: from the listed tasks",
+    run: lastHolderMessageByTask(orgId, memberId, TASKS),
+    match: /JOIN kin_messages m ON/,
+    alias: "m",
+    index: String.raw`\w+ \(org_id=\? AND chat_id`,
   },
   {
     name: "A turn's reply lane, from its own events",

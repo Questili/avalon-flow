@@ -93,6 +93,19 @@ export function kinPeopleChatWith(
   return null;
 }
 
+/** Whether this is a direct chat with that agent, still in it. */
+export const kinIsDirectChatWith = (
+  chat: Pick<KinChatSummary, "kind" | "members">,
+  agentId: KinAgentId,
+): boolean =>
+  chat.kind === "direct" &&
+  chat.members.some(
+    (member) =>
+      member.leftAt === null &&
+      member.principal._tag === "agent" &&
+      member.principal.agentId === agentId,
+  );
+
 /** Why an agent's chat didn't open, in Kin's words for each kind of failure. */
 export const kinAgentChatProblem = (error: unknown) =>
   kinFailureText(error, "Couldn't open that chat.", {

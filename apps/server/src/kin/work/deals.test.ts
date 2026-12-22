@@ -24,6 +24,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
@@ -587,6 +588,28 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+// Record updates have individual ticks. The final announcement shares one sequence across all
+// affected lists. A whole-view tick marks the end so a missing key fails instead of hanging.
+const finalAnnouncement = Effect.fn("test.dealAnnouncement")(function* () {
+  const records = yield* KinRecords.KinRecords;
+  const pull = yield* Stream.toPull(records.changes(orgId));
+  yield* pull;
+  return Effect.gen(function* () {
+    yield* records.announce(orgId);
+    const keys: string[] = [];
+    let seq: number | undefined;
+    for (let step = 0; step < 32; step += 1) {
+      for (const tick of yield* pull) {
+        if (tick.key === undefined) return keys;
+        if (seq !== tick.seq) keys.length = 0;
+        seq = tick.seq;
+        keys.push(tick.key);
+      }
+    }
+    return yield* Effect.die("expected whole-view announcement tick");
+  });
+});
+
 it.effect(
   "a deal's next steps its keeper held go with it to the new keeper, logged on the deal; anyone else's stay",
   () =>
@@ -619,12 +642,14 @@ it.effect(
       });
       const finished = yield* step("Invented: first call", person(ownerId));
       yield* records.update(orgId, OwnerWork.ownerWriter(owner), finished, { state: "done" });
+      const announced = yield* finalAnnouncement();
       const given = yield* Deals.update([owner], {
         orgId,
         key: deal.key,
         rev: deal.rev,
         owner: asZoya,
       });
+      assert.sameMembers(yield* announced, [deal.key, theirs]);
       const holders = Object.fromEntries(
         yield* Effect.forEach([theirs, devs, agents, kept, finished], (key) =>
           records
@@ -884,6 +909,7 @@ it.effect(
       const { brightwater } = yield* seed;
       const deal = (yield* Deals.create([owner], newDeal(brightwater, "Invented pilot"))).deal;
       assert.isTrue(deal.party.prospect);
+      const announced = yield* finalAnnouncement();
       const won = yield* Deals.move([owner], {
         orgId,
         key: deal.key,
@@ -891,6 +917,7 @@ it.effect(
         to: { _tag: "won" },
       });
       assert.isTrue(won.becameClient);
+      assert.sameMembers(yield* announced, [deal.key, brightwater]);
       assert.strictEqual(won.deal.state, "won");
       assert.isUndefined(won.deal.party.prospect);
       const page = yield* Clients.party([owner], { orgId, key: brightwater });

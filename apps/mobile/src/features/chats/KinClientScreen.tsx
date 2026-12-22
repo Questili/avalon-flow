@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
@@ -41,11 +41,12 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Chip } from "../../components/ui/Chip";
 import { AppText as Text } from "../../components/ui/AppText";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -238,6 +239,7 @@ function KinClientBody(
 ) {
   const headingInBar = useKinSpaceHeading(props.page.party.key);
   const m = useMessages();
+  const gt = useGT();
   const navigation = useNavigation();
   const openRecord = useKinWorkLink();
   const { environmentId, orgId, page } = props;
@@ -935,29 +937,47 @@ function KinClientBody(
             }
             {...(view.touches.length === 0 ? { onOpen: logContact } : {})}
           >
-            {view.touches.map((touch) =>
-              touch.removable ? (
-                <ListRow
-                  key={touch.id}
-                  label={touch.title}
-                  {...(touch.note === null ? {} : { description: touch.note })}
-                  detail={touch.when}
-                  onPress={() => askRemoveTouch(touch)}
-                />
-              ) : (
-                <ListRowLayout
-                  key={touch.id}
-                  label={touch.title}
-                  {...(touch.note === null ? {} : { description: touch.note })}
-                  detail={touch.when}
-                  disabled
-                />
-              ),
-            )}
+            {view.touches.map((touch) => (
+              <ListRowLayout
+                key={touch.id}
+                label={touch.title}
+                {...(touch.note === null ? {} : { description: touch.note })}
+                detail={touch.when}
+                // Taking a contact back is its own small control, so reading the log never asks.
+                {...(full && !view.closed && touch.removable
+                  ? {
+                      accessory: (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`${KIN_CLIENTS.touchRemove}: ${touch.title}, ${touch.when}`}
+                          hitSlop={10}
+                          onPress={() => askRemoveTouch(touch)}
+                          className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60"
+                        >
+                          <SymbolView
+                            name="xmark.circle"
+                            size={20}
+                            tintColorClassName="accent-icon-muted"
+                            type="monochrome"
+                          />
+                        </Pressable>
+                      ),
+                    }
+                  : {})}
+              />
+            ))}
             {page.touchesTotal === undefined ? null : (
               <ListRowLayout
                 label={KIN_CLIENT_PAGE.newestOf(view.touches.length, page.touchesTotal)}
                 disabled
+              />
+            )}
+            {view.touches.length === 0 || view.closed ? null : (
+              <ListActionRow
+                icon="square.and.pencil"
+                tone="accent"
+                label={KIN_CLIENTS.logContact}
+                onPress={logContact}
               />
             )}
           </KinFoldSection>
@@ -1083,11 +1103,11 @@ function KinClientBody(
           <KinFoldSection title={KIN_CLIENTS.history} summary={null}>
             <View className="gap-2 bg-grouped-card px-4 py-3">
               {history.state.loading ? (
-                <KinWorkLoading label="Loading history" />
+                <KinWorkLoading label={gt`Loading history`} />
               ) : history.state.failed !== null ? (
                 <View className="items-start gap-2">
                   <Text textRole="footnote" className="text-foreground-muted">
-                    Couldn't load the history.
+                    {gt`Couldn't load the history.`}
                   </Text>
                   <Button
                     tone="secondary"

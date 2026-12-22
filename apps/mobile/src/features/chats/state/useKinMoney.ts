@@ -24,6 +24,7 @@ export const {
   useKinDates,
   useKinCalendar,
   useKinEntryChanges,
+  useKinPaymentOwed,
   useKinInlinePay,
   useKinWorkFiles,
   useKinListChanges,

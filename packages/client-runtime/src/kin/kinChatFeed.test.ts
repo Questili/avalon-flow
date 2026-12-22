@@ -7,6 +7,8 @@ import type {
   KinWidget,
 } from "@t3tools/contracts";
 import {
+  AuthOrchestrationReadScope,
+  EnvironmentAuthorizationError,
   KinChatError,
   KinMemberId,
   KinWakeupId,
@@ -612,6 +614,16 @@ describe("rows", () => {
       { key: "P-2", kind: "project", label: "Open project" },
       { key: "W-7", kind: "task", label: "Open task" },
       null,
+    ]);
+    // It reads by the task's name; the key only opens it.
+    expect(
+      systemRows([
+        handed(10, "A teammate gave you W-7 Sample logo files, due Fri 20 Nov."),
+        handed(11, "A teammate gave you 2 tasks:\n• W-8 Sample a\n• W-9 Sample b"),
+      ]).map((row) => (row.type === "system" ? row.text : undefined)),
+    ).toEqual([
+      "A teammate gave you Sample logo files, due Fri 20 Nov.",
+      "A teammate gave you 2 tasks:\n• Sample a\n• Sample b",
     ]);
     // The no-agent notice leads with its heading and offers the way to Agents.
     const noAgent = {
@@ -1639,6 +1651,21 @@ describe("kinChatScreenState", () => {
     });
     expect(kinChatScreenState(host(false), failed)).toMatchObject({ _tag: "ready", error: null });
     expect(kinChatScreenState(host(true), synced(feed([])))).toMatchObject({ error: null });
+  });
+
+  it("never tells a phone that must update that its access ended", () => {
+    const refusal = {
+      message: "This app is too old. Update this app, then open it again.",
+      requiredScope: AuthOrchestrationReadScope,
+    };
+    const state = (error: EnvironmentAuthorizationError) =>
+      kinChatScreenState(host(true), AsyncResult.failure(Cause.fail(error)));
+    expect(state(new EnvironmentAuthorizationError(refusal))._tag).toBe("unauthorized");
+    expect(state(new EnvironmentAuthorizationError({ ...refusal, appTooOld: true }))).toEqual({
+      _tag: "error",
+      message: refusal.message,
+      retry: "chat",
+    });
   });
 
   it("ends a chat the host no longer finds for the reader as gone, never an error to retry", () => {

@@ -86,7 +86,7 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
     <>
       <RowPressable
         accessibilityRole="button"
-        accessibilityLabel={`${row.label}, ${row.chatTitle}. ${row.text ?? ""}`}
+        accessibilityLabel={`${row.label}, ${row.chatTitle}. ${[row.text, row.excerpt].filter(Boolean).join(" ")}`}
         accessibilityHint={KIN_ASK_PHONE_COPY.openHint}
         onPress={() => {
           kinHaptics.selection();

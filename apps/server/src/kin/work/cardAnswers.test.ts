@@ -173,7 +173,7 @@ it.layer(layer)((it) => {
       );
       assert.deepStrictEqual(outcome, {
         title: "Not sent",
-        text: "You cancelled it, so nothing was sent.",
+        text: "Nothing was sent.",
       });
       // `KinRecords.announce` takes the next number once the cancel commits.
       assert.strictEqual(yield* taken, before + 1);

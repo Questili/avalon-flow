@@ -15,14 +15,14 @@ import {
   type KinWaitingReason,
   kinWhenFormat,
 } from "@t3tools/contracts";
-import { msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import type { AsyncResult } from "effect/reactivity";
 
 import type { SupervisorConnectionState } from "../connection/model.ts";
 import { kinRetiredAgentIds } from "./kinAgentRetire.ts";
-import { KIN_RETRY } from "./kinAnswers.ts";
+import { KIN_CHECK_CONNECTION, KIN_RETRY, kinFailure, kinPersonWords } from "./kinAnswers.ts";
 import type { KinSynced } from "./kinStreams.ts";
 import { kinHostLink, type KinHost, type KinRouteHost } from "./kinHost.ts";
 import { kinMessageGistMarkdown } from "./kinMessagePage.ts";
@@ -35,20 +35,28 @@ import {
 } from "./kinInboxModel.ts";
 import { kinWaitingAskHeld } from "./kinLive.ts";
 
-const CONNECT_A_SERVER = msg("Connect a server");
+const ENTER_PAIRING_CODE = msg("Enter pairing code");
 
-/** No server with Kin on this device, and where the link to connect one comes from. */
+/** No workspace with Avalon Flow on this device, and the three ways to join or recover one. */
 export const KIN_NO_HOST = {
-  title: msg("No server with Avalon Flow"),
-  detail: msg("Connect to a server that runs Avalon Flow to see your chats."),
-  action: CONNECT_A_SERVER,
+  title: msg("Connect to your team"),
+  detail: msg(
+    "Join your team's Avalon Flow workspace with an invite link, a pairing code, or a recovery code.",
+  ),
+  action: ENTER_PAIRING_CODE,
+  joinAction: msg("Join a team"),
+  joinField: msg("Invite link"),
+  joinSubmit: msg("Join"),
+  joinInvalid: msg("Paste the invite link your team sent you."),
+  joinBack: msg("Back"),
+  joinFailed: msg("Couldn't join that team. Check the link or ask for a new one."),
   linkFrom: msg(
-    "Ask whoever runs your team's Avalon Flow to make a join link in Settings → Team → Add teammate → Make link, then paste it into Host and leave the code blank.",
+    "Ask whoever runs your team's Avalon Flow for an invite link in Settings → Team → Add teammate → Make link.",
   ),
   linkFromBrowser: msg(
-    "Ask whoever runs your team's Avalon Flow to make a join link in Settings → Team → Add teammate → Make link, then open it in your browser.",
+    "Ask whoever runs your team's Avalon Flow for an invite link in Settings → Team → Add teammate → Make link, then open it in your browser.",
   ),
-  /** A host that refused this device's session: back in through a new link. */
+  /** A workspace that refused this device's session: back in through a new link. */
   signInAgain: msg("Sign in again"),
 };
 
@@ -68,16 +76,16 @@ export const KIN_DEAD_END: Record<
 > = {
   noHost: KIN_NO_HOST,
   unpaired: {
-    title: msg("Not connected to this chat's server"),
-    detail: msg("Connect to the server this chat is on to open it."),
-    action: CONNECT_A_SERVER,
+    title: msg("Not connected to this chat's workspace"),
+    detail: msg("Enter a pairing code or open an invite link to open this chat."),
+    action: ENTER_PAIRING_CODE,
   },
   unauthorized: {
     title: msg("Signed out of Avalon Flow here"),
-    detail: msg("Connect again to the server that runs Avalon Flow."),
+    detail: msg("Sign in again to your team's Avalon Flow workspace."),
   },
   noIdentity: {
-    title: msg("You're not in Avalon Flow on this server yet"),
+    title: msg("You're not in Avalon Flow on this workspace yet"),
     detail: msg("Ask whoever runs it to add you, then come back."),
   },
 };
@@ -109,11 +117,22 @@ export type KinInboxScreenState =
 
 const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
 
+const RAW_ERROR_INTERNALS =
+  /\b(?:ECONN\w+|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|SQLITE\w*|HTTP\s*5\d\d|fetch failed|network error|socket hang up)\b|^\s*at\s+\S+\s*\(|^\s*\{/i;
+
+function plainScreenError(raw: string, fallback: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || !kinPersonWords(trimmed) || RAW_ERROR_INTERNALS.test(trimmed))
+    return fallback;
+  return trimmed;
+}
+
 function causeMessage(cause: Cause.Cause<unknown>): string {
-  const error = Cause.squash(cause);
-  return error instanceof Error && error.message.length > 0
-    ? error.message
-    : "Avalon Flow didn't answer.";
+  const failure = kinFailure(cause, "Couldn't load your chats.");
+  return plainScreenError(
+    failure.text,
+    `Couldn't load your chats. ${mSource(KIN_CHECK_CONNECTION)}`,
+  );
 }
 
 /** `inbox` is null until a host is known. */
@@ -127,7 +146,14 @@ export function kinInboxScreenState(
   if (host.probe._tag === "unauthorized") return { _tag: "unauthorized" };
   if (host.probe._tag === "noIdentity") return { _tag: "noIdentity" };
   if (host.probe._tag === "error" && !host.probe.transient) {
-    return { _tag: "error", message: host.probe.message, retry: "orgs" };
+    return {
+      _tag: "error",
+      message: plainScreenError(
+        host.probe.message,
+        `Couldn't reach Avalon Flow. ${mSource(KIN_CHECK_CONNECTION)}`,
+      ),
+      retry: "orgs",
+    };
   }
   // A transient probe failure says nothing about Kin, so a live or cached inbox still shows.
   if (host.probe._tag === "error" && inbox?._tag !== "Success") {
@@ -661,9 +687,13 @@ const WAITING_KIND_LABELS: Record<KinWaitingKind, string> = {
 };
 
 export interface KinWaitingRowView {
+  /** The row's bold line: what is asked, else the way to it. */
+  readonly title: string;
+  /** The quiet line: what kind of item it is and whose chat it is in. */
+  readonly about: string;
   readonly label: string;
   readonly chatTitle: string;
-  /** The message that asks, when the inbox carries it; items have no text of their own. */
+  /** What is asked; an older host sends it only while its message is the chat's last. */
   readonly text: string | null;
   readonly asking: string | null;
   /** The first lines of what it asks about, such as a draft; null without them. */
@@ -683,16 +713,19 @@ export function kinWaitingRowView(
   const chat = kinWaitingChat(item, chats);
   const last = chat?.lastMessage ?? null;
   const message = last !== null && last.messageId === item.messageId ? last : null;
+  const label = WAITING_KIND_LABELS[kinWaitingKind(item)];
+  // Someone else's chat isn't in the viewer's list: the agent that asks names it.
+  const chatTitle =
+    chat === undefined ? (item.ask?.agent ?? "Direct chat") : kinChatTitle(chat, agentNames);
+  const text =
+    item.question ??
+    (message === null || message.status === "deleted" || message.body === "" ? null : message.body);
   return {
-    label: WAITING_KIND_LABELS[kinWaitingKind(item)],
-    // Someone else's chat isn't in the viewer's list: the agent that asks names it.
-    chatTitle:
-      chat === undefined ? (item.ask?.agent ?? "Direct chat") : kinChatTitle(chat, agentNames),
-    text:
-      item.question ??
-      (message === null || message.status === "deleted" || message.body === ""
-        ? null
-        : message.body),
+    title: text ?? (chat === undefined ? label : `Open the chat with ${chatTitle}`),
+    about: text === null && chat === undefined ? chatTitle : `${label} · ${chatTitle}`,
+    label,
+    chatTitle,
+    text,
     asking: kinWaitingAskHeld(item, chat?.activeWakeups) ? "Asking now…" : null,
     excerpt: item.excerpt ?? null,
     waitsFor: item.waitsFor === undefined ? null : KIN_WAITS_FOR_COPY.row(item.waitsFor.name),

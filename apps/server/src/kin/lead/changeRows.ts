@@ -76,7 +76,9 @@ export const reversal = (change: {
   readonly fields: ReadonlyArray<FieldChange>;
 }): Patch | undefined => {
   if (change.kind === "created")
-    return change.registerId === "work" && isState(change.state) && !isClosed(change.state)
+    return ["work", "clients", "projects"].includes(change.registerId) &&
+      isState(change.state) &&
+      !isClosed(change.state)
       ? { state: "dropped" }
       : undefined;
   if (change.kind !== "updated") return undefined;
@@ -186,6 +188,22 @@ export const putBack = (
   );
 };
 
+// Creating a child doesn't edit its parent. Check incoming references even when this viewer
+// can't see the child, returning only a blocker, never its identity (as in importUndo.usersOf).
+const creationBlocked = (
+  sql: SqlClient.SqlClient,
+) => sql`CASE WHEN c.kind = 'created' AND r.register_id IN ('clients','projects') THEN
+    r.rev <> c.rev
+    OR EXISTS (SELECT 1 FROM kin_records child WHERE child.org_id = r.org_id AND child.party_id = r.record_id)
+    OR EXISTS (SELECT 1 FROM kin_records child WHERE child.org_id = r.org_id AND child.project_id = r.record_id)
+    OR EXISTS (SELECT 1 FROM kin_record_links k WHERE k.org_id = r.org_id AND k.kind = 'record' AND k.target = r.record_id)
+    OR EXISTS (SELECT 1 FROM kin_doc_jobs d WHERE d.org_id = r.org_id AND d.entry_record_id = r.record_id)
+    OR EXISTS (SELECT 1 FROM kin_client_touches t WHERE t.org_id = r.org_id AND t.party_id = r.record_id)
+    OR EXISTS (SELECT 1 FROM kin_records child, json_each(child.fields_json) field
+      WHERE child.org_id = r.org_id AND child.record_id <> r.record_id AND instr(child.fields_json, r.record_id)
+        AND field.type = 'text' AND field.value = r.record_id)
+    ELSE 0 END`;
+
 /** What every listed change reads, `c` with its entry `r`, as this viewer may see it. */
 export const changeSql = (sql: SqlClient.SqlClient, viewer: KinViewer) => {
   // What stands in the way of undoing `c`: for an add, any later change; for an update, a later
@@ -209,7 +227,7 @@ export const changeSql = (sql: SqlClient.SqlClient, viewer: KinViewer) => {
   return {
     columns: sql`c.seq, c.record_id AS "recordId", c.at, r.key, r.title, r.register_id AS "registerId",
         r.state, c.kind, ${fields} AS "fieldsJson", c.wakeup_id AS "wakeupId",
-        c.kind <> 'linked' AND EXISTS (SELECT 1 ${later(inTheWay)}) AS since,
+        c.kind <> 'linked' AND (EXISTS (SELECT 1 ${later(inTheWay)}) OR ${creationBlocked(sql)}) AS since,
         EXISTS (SELECT 1 ${later(sql`l.kind <> 'linked'`)}) AS "sinceOther",
         (SELECT l.fields_json ${later(inTheWay)} ORDER BY l.seq LIMIT 1) AS "nextJson",
         c.kind = 'linked' AND EXISTS (SELECT 1 FROM kin_record_links k WHERE k.org_id = c.org_id

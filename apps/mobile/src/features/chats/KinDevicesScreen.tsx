@@ -13,14 +13,18 @@ import {
   kinDeviceLinkProblem,
   kinDeviceRemovable,
   kinLetBackInTitle,
+  kinLinkLifetimeMinutes,
+  kinOwnerDeviceJustPaired,
   kinOwnerPairLink,
   kinRemoveDeviceCopy,
   kinRemoveDeviceProblem,
 } from "@t3tools/client-runtime/kin/kinDevices";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
+import { kinNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import { kinShareLink } from "@t3tools/client-runtime/kin/kinTeam";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  AuthAccessWriteScope,
   AuthStandardClientScopes,
   EnvironmentId,
   KinOrgId,
@@ -31,7 +35,7 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, Share, View } from "react-native";
 
@@ -49,7 +53,7 @@ import { KinScrollView } from "./components/KinScrollView";
 import { useNowMinuteMs } from "../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { environmentSession } from "../../state/session";
+import { environmentSession, useEnvironmentScope } from "../../state/session";
 import { KinLoadFailedRow } from "./components/KinLoadFailed";
 import { KinQrCode } from "./components/KinQrCode";
 import { useChatOnlyEnvironments, useKinOwnerMayLink, useKinPublicUrl } from "./state/kinChatOnly";
@@ -67,6 +71,11 @@ interface KinDeviceLinkMade {
   readonly linkId: string;
   readonly secret: string;
   readonly expiresAt: string;
+  /**
+   * The owner's pairing link: its lifetime on the host's clock, and the sessions signed in when it
+   * was made. Owner devices carry no link id, so a new session is how a pairing shows.
+   */
+  readonly owner?: { readonly lifetimeMinutes: number; readonly known: ReadonlySet<string> };
 }
 
 interface KinDevicesTarget {
@@ -104,6 +113,9 @@ export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>)
   const teammateIds = useChatOnlyEnvironments();
   const owner = environmentId !== null && !teammateIds.includes(environmentId);
   const mayLink = useKinOwnerMayLink(environmentId);
+  // The owner's devices are the host's pairings: only a session that manages access removes them.
+  const managesAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const readOnly = owner && !managesAccess;
   // Held here and nowhere else; leaving the page drops it.
   const [made, setMade] = useState<KinDeviceLinkMade | null>(null);
   const [linking, setLinking] = useState(false);
@@ -120,13 +132,28 @@ export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>)
     if (owner) {
       const paired = await makeOwnerPairingLink(target.environmentId);
       setLinking(false);
-      if (AsyncResult.isSuccess(paired))
+      if (AsyncResult.isSuccess(paired)) {
+        const expiresAt = DateTime.formatIso(paired.value.expiresAt);
+        const listed = Option.getOrNull(
+          AsyncResult.value(
+            appAtomRegistry.get(
+              kinClient.devices({
+                environmentId: target.environmentId,
+                input: { orgId: target.orgId, personId: target.personId },
+              }),
+            ),
+          ),
+        );
         setMade({
           linkId: paired.value.id,
           secret: paired.value.credential,
-          expiresAt: DateTime.formatIso(paired.value.expiresAt),
+          expiresAt,
+          owner: {
+            lifetimeMinutes: kinLinkLifetimeMinutes(expiresAt, kinNowMs()),
+            known: new Set((listed?.devices ?? []).map((device) => device.sessionId)),
+          },
         });
-      else setProblem(kinDeviceLinkProblem(squashAtomCommandFailure(paired)));
+      } else setProblem(kinDeviceLinkProblem(squashAtomCommandFailure(paired)));
       return;
     }
     const outcome = await runAtomCommand(
@@ -182,7 +209,7 @@ export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>)
                   />
                 </ListSection>
               )}
-              <KinDeviceList target={target} self owner={owner} />
+              <KinDeviceList target={target} self owner={owner} readOnly={readOnly} />
               <KinRecoveryCodeSection environmentId={target.environmentId} orgId={target.orgId} />
             </>
           )}
@@ -201,9 +228,13 @@ export function KinDeviceList(props: {
   readonly self: boolean;
   /** The owner's own list, which also holds their devices kept out. */
   readonly owner?: boolean;
+  /** The owner on a session that doesn't manage access: the host refuses every removal there. */
+  readonly readOnly?: boolean;
 }) {
   const m = useMessages();
+  const gt = useGT();
   const { environmentId, orgId, personId } = props.target;
+  const readOnly = props.readOnly === true;
   const atom = kinClient.devices({ environmentId, input: { orgId, personId } });
   const result = useAtomValue(atom);
   const refresh = useAtomRefresh(atom);
@@ -245,7 +276,13 @@ export function KinDeviceList(props: {
       {problem === null ? null : <ErrorBanner message={problem} />}
       <ListSection
         title={props.self ? undefined : "Devices"}
-        footer={props.self ? KIN_DEVICES_COPY.footer : KIN_DEVICES_COPY.ownerFooter}
+        footer={
+          readOnly
+            ? `${KIN_DEVICES_COPY.footer} ${gt`To remove one, use a device that can manage access.`}`
+            : props.self
+              ? KIN_DEVICES_COPY.footer
+              : KIN_DEVICES_COPY.ownerFooter
+        }
       >
         {devices === null ? (
           AsyncResult.isFailure(result) ? (
@@ -285,7 +322,7 @@ export function KinDeviceList(props: {
                     : kinDeviceLine(device, new Date(nowMs), m)}
                 </Text>
               </View>
-              {kinDeviceRemovable(device) ? (
+              {!readOnly && kinDeviceRemovable(device) ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`${KIN_DEVICES_COPY.remove} ${kinDeviceLabel(device)}`}
@@ -455,11 +492,14 @@ function KinDeviceLinkView(props: {
   const { link, note } = props.owner
     ? kinOwnerPairLink(address, made.secret)
     : kinShareLink(address, made.secret);
-  const left = kinDeviceLinkLeft(made.expiresAt, nowMs);
+  const left = kinDeviceLinkLeft(made.expiresAt, nowMs, made.owner?.lifetimeMinutes);
+  const active = listed === null ? null : kinActiveDevices(listed.devices, nowMs);
   const joined =
-    listed === null
+    active === null
       ? null
-      : kinDeviceJustLinked(kinActiveDevices(listed.devices, nowMs), made.linkId);
+      : made.owner === undefined
+        ? kinDeviceJustLinked(active, made.linkId)
+        : kinOwnerDeviceJustPaired(active, made.owner.known);
   if (joined !== null)
     return (
       <EmptyState

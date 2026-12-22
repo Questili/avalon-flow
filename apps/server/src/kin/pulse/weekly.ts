@@ -15,22 +15,28 @@ import * as KinShell from "../shell/KinShell.ts";
 import { sectionOfList } from "../shell/sections.ts";
 import { weeklyPipelineOf } from "../work/dealStages.ts";
 import { mondayCounts } from "../work/deals.ts";
+import { arrived } from "../work/moneyAnswers.ts";
+import { chargedAtBank } from "../work/moneyViews.ts";
 import { aboutTotal, addUp, dayIn, formatMoney, formatMoneyPlain } from "../work/money.ts";
 import { playbookThreshold } from "../work/playbooks.ts";
 import { companyCashOut, partnerRepaidDay } from "../work/reimbursement.ts";
 import {
   countedEntry,
   countedPayment,
+  endOfDay,
   moneyDay,
   keptEntry,
   overdueFor,
   owedInvoices,
   ownerZone,
   recordName,
+  startOfDay,
 } from "../work/recordRows.ts";
 import * as KinPulse from "./KinPulse.ts";
+import { addDays } from "../dayText.ts";
 import { DAY_MS, WEEK_MS } from "../durations.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
+import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
 import { lastCompleteWeek, weekMeasure } from "./weekMeasure.ts";
 
 export const WEEKLY_RULE =
@@ -76,6 +82,10 @@ const weekRows = Effect.fn("KinWeekly.rows")(function* (input: {
   const home = yield* homeCurrency(orgId);
   const totals = (amounts: ReadonlyArray<KinMoney>) => addUp(amounts, home).map(formatMoney);
   const weekAgo = now - WEEK_MS;
+  // Money's seven whole days, yesterday the last: today isn't over, so it is in the next report.
+  const today = dayIn(now, zone);
+  const moneyFrom = addDays(today, -7);
+  const moneyTo = addDays(today, -1);
   const when = (ms: number) => formatKinWhen(ms, "dayTime", { zone, locale: KIN_TEXT_LOCALE });
   const goals = (yield* goalsNow(orgId, now, { money: true })).goals.filter(
     (goal) => goal.state === "open",
@@ -156,28 +166,41 @@ const weekRows = Effect.fn("KinWeekly.rows")(function* (input: {
   const moneyLists = invoicesOn ? ["invoices", "receipts"] : ["receipts"];
   const received = !moneyOn
     ? []
-    : yield* sql<KinMoney>`SELECT p.amount_minor AS minor, p.currency
+    : yield* sql<KinMoney>`SELECT ${arrived(sql)}
     FROM kin_record_payments p
     JOIN kin_records r ON r.org_id = p.org_id AND r.record_id = p.record_id
     WHERE p.org_id = ${orgId} AND ${countedPayment(sql)} AND p.withheld = 0
-      AND r.register_id IN ${sql.in(moneyLists)} AND p.paid_on >= ${dayIn(weekAgo, zone)}
-      AND p.paid_on <= ${dayIn(now, zone)}
+      AND r.register_id IN ${sql.in(moneyLists)} AND p.paid_on >= ${moneyFrom}
+      AND p.paid_on <= ${moneyTo}
     ORDER BY p.paid_on, p.payment_id`;
   // Cash out, as runway counts it: a partner's expense on the day it was paid back.
   const repaid = partnerRepaidDay(sql);
-  const spent = !moneyOn
+  const paidOut = !moneyOn
     ? []
-    : yield* sql<KinMoney>`SELECT r.amount_minor AS minor, r.currency
+    : yield* sql<
+        KinMoney & { id: string }
+      >`SELECT r.record_id AS id, r.amount_minor AS minor, r.currency
     FROM kin_records r
     WHERE r.org_id = ${orgId} AND r.register_id = 'expenses' AND ${countedEntry(sql)}
       AND r.state = 'done' AND r.amount_minor IS NOT NULL AND ${companyCashOut(sql)}
-      AND CASE WHEN ${repaid} IS NULL THEN ${moneyDay(sql)} >= ${weekAgo} AND ${moneyDay(sql)} <= ${now}
-        ELSE ${repaid} >= ${dayIn(weekAgo, zone)} AND ${repaid} <= ${dayIn(now, zone)} END
+      AND CASE WHEN ${repaid} IS NULL THEN ${moneyDay(sql)} >= ${startOfDay(moneyFrom, zone)}
+          AND ${moneyDay(sql)} <= ${endOfDay(moneyTo, zone)}
+        ELSE ${repaid} >= ${moneyFrom} AND ${repaid} <= ${moneyTo} END
     ORDER BY r.key`;
-  const owed = invoicesOn ? (yield* owedInvoices({ orgId, now })).slice(0, CAP) : [];
-  const isOverdue = (one: (typeof owed)[number]) => one.overdue;
+  const charged = yield* chargedAtBank(
+    orgId,
+    paidOut.filter((one) => one.currency !== home).map((one) => one.id),
+    home,
+    KIN_OWNER_LEVEL,
+  );
+  const spent = paidOut.map(({ id, minor, currency }): KinMoney => {
+    const bank = charged.get(id);
+    return bank === undefined ? { minor, currency } : { minor: bank, currency: home };
+  });
+  const owed = invoicesOn ? yield* owedInvoices({ orgId, now }) : [];
+  const overdue = owed.filter((one) => one.overdue);
   // What went out about an overdue invoice, and what waits on a Confirm, as recorded now.
-  const recent = owed.some(isOverdue) ? yield* sentMail({ orgId, limit: 50 }) : [];
+  const recent = overdue.length > 0 ? yield* sentMail({ orgId, limit: 50 }) : [];
   const mailState = Effect.fnUntraced(function* (one: (typeof owed)[number]) {
     const mails = yield* sentMail({ orgId, recordIds: [one.recordId], limit: 50 });
     const first = mails.at(-1);
@@ -221,7 +244,7 @@ const weekRows = Effect.fn("KinWeekly.rows")(function* (input: {
     ].join(", ");
   });
   const overdueMail = new Map<string, string>();
-  for (const one of owed.filter(isOverdue)) overdueMail.set(one.recordId, yield* mailState(one));
+  for (const one of overdue.slice(0, CAP)) overdueMail.set(one.recordId, yield* mailState(one));
 
   const quotes = !invoicesOn
     ? []
@@ -328,13 +351,17 @@ const weekRows = Effect.fn("KinWeekly.rows")(function* (input: {
     return `${recordName(one.key, one.number)}${name === undefined ? "" : ` ${name}`}: ${formatMoney(one.balance)} ${
       one.dueAt === null
         ? "unpaid, no due date"
-        : isOverdue(one)
+        : one.overdue
           ? `unpaid, overdue ${overdueFor(one.dueAt, one.daysOverdue, now, zone)}; ${overdueMail.get(one.recordId)}`
           : `due ${dayIn(one.dueAt, zone)}`
     }`;
   };
+  const unpaidLines = (invoices: typeof owed) => [
+    ...invoices.slice(0, CAP).map(unpaidLine),
+    ...(invoices.length > CAP ? [`and ${invoices.length - CAP} more`] : []),
+  ];
   const section = {
-    week: `${dayIn(weekAgo, zone)} to ${dayIn(now, zone)}`,
+    week: `${moneyFrom} to ${moneyTo}`,
     goals: goals.map(goalLine),
     projects: clientsOn
       ? Object.fromEntries(Object.entries(byStatus).filter(([, rows]) => rows.length > 0))
@@ -343,7 +370,6 @@ const weekRows = Effect.fn("KinWeekly.rows")(function* (input: {
       inThisWeek: totals(received),
       outThisWeek: totals(spent),
       unpaidTotal: totals(owed.map((one) => one.balance)),
-      unpaid: owed.map(unpaidLine),
       openQuotes: quotes.map((one) => {
         const name =
           one.client ??
@@ -383,8 +409,8 @@ const weekRows = Effect.fn("KinWeekly.rows")(function* (input: {
   return {
     section,
     shell,
-    overdue: owed.filter(isOverdue).map(unpaidLine),
-    notYetDue: owed.filter((one) => !isOverdue(one)).map(unpaidLine),
+    overdue: unpaidLines(overdue),
+    notYetDue: unpaidLines(owed.filter((one) => !one.overdue)),
   };
 });
 

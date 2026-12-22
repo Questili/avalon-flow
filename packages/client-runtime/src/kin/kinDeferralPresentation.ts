@@ -201,11 +201,16 @@ const DEFERRAL_ACTIONS: ReadonlySet<string> = new Set(KIN_DEFERRAL_CARD_ACTIONS)
 function hostActions(
   card: KinDeferralCard,
   ownerLevel: boolean | undefined,
+  viewer: KinPersonId | null,
 ): ReadonlyArray<KinDeferralAction> {
   const ids = card.actions ?? (card.phase === undefined ? ["undo"] : []);
+  const canUndo =
+    ownerLevel !== false ||
+    card.askedBy === undefined ||
+    (viewer !== null && card.askedBy.personId === viewer);
   return ids
     .filter((id): id is KinDeferralCardAction => DEFERRAL_ACTIONS.has(id))
-    .filter((id) => id === "undo" || ownerLevel !== false)
+    .filter((id) => (id === "undo" ? canUndo : ownerLevel !== false))
     .map((id) => KIN_DEFERRAL_ACTIONS[id]);
 }
 
@@ -343,8 +348,9 @@ function cardBody(
   card: KinDeferralCard,
   timeZone: string | undefined,
   ownerLevel: boolean | undefined,
+  viewer: KinPersonId | null,
 ): CardBody {
-  const actions = hostActions(card, ownerLevel);
+  const actions = hostActions(card, ownerLevel, viewer);
   const dueMs = Date.parse(card.dueAt);
   // The host writes `text` in the owner's zone; show it only when it adds to the local lines.
   const text = clamp(card.text, 280);
@@ -435,7 +441,7 @@ export function kinDeferralCardView(
   const closed = card.closed ?? (card.phase === "started" ? "started" : undefined);
   const shown: CardBody =
     widget.closedAt === null
-      ? cardBody(card, timeZone, ownerLevel)
+      ? cardBody(card, timeZone, ownerLevel, viewer)
       : {
           phase: "closed",
           lines: [],

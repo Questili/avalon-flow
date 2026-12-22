@@ -180,7 +180,7 @@ import * as McpGateway from "./McpGateway.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 
 // An invented company with two mail accounts on a local fake; nothing leaves the process.
-const buttons = "Confirm, Edit, Cancel";
+const buttons = "Send, Edit, Don't send";
 const withButtons = (note: string) => `${note} Its buttons are ${buttons}.`;
 
 const orgId = KinOrgId.make("org");
@@ -861,8 +861,8 @@ const stored = (card: Card) =>
       question: card.question,
       detail: card.detail ?? null,
       options: [
-        { optionId: "option-1", label: "Confirm", kind: "yes" },
-        { optionId: "option-2", label: "Cancel", kind: "no" },
+        { optionId: "option-1", label: "Send", kind: "yes" },
+        { optionId: "option-2", label: "Don't send", kind: "no" },
       ],
       send: card.send,
       answer: null,
@@ -908,8 +908,8 @@ const editCards = (cards: Array<Card>, taps: Array<{ widgetId: string; askId?: s
               question: card.question,
               detail: card.detail,
               options: [
-                { optionId: "option-1", label: "Confirm", kind: "yes" },
-                { optionId: "option-2", label: "Cancel", kind: "no" },
+                { optionId: "option-1", label: "Send", kind: "yes" },
+                { optionId: "option-2", label: "Don't send", kind: "no" },
               ],
               send: card.send,
               answer: null,
@@ -3890,9 +3890,9 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             assert.strictEqual(
               second.note,
               // An ask's card is named with no time.
-              "That card is already up, unchanged: in Chief of staff. Its buttons are Confirm, Edit, Cancel. Tell them where it is in one line; don't draw another.",
+              "That card is already up, unchanged: in Chief of staff. Its buttons are Send, Edit, Don't send. Tell them where it is in one line; don't draw another.",
             );
-            assert.include(first.note, "Its buttons are Confirm, Edit, Cancel.");
+            assert.include(first.note, "Its buttons are Send, Edit, Don't send.");
           }),
       ),
   );
@@ -4039,7 +4039,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.include(answer, { optionId: "option-2", personId: owner, via: "tap" });
           assert.deepStrictEqual(outcome, {
             title: "Not sent",
-            text: "You cancelled it, so nothing was sent.",
+            text: "Nothing was sent.",
           });
           assert.deepStrictEqual(yield* waiting, [
             { personId: owner, resolvedAt: closed.closedAt },
@@ -8462,7 +8462,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           attachments: ["INV-1"],
         });
         assert.deepStrictEqual(cards.at(-1)?.send?.to, ["asha@example.com"]);
-        assert.match(draft.note ?? "", /Nothing was sent.*tap on Confirm/);
+        assert.match(draft.note ?? "", /Nothing was sent.*tap on it sends it/);
         assert.lengthOf(fake.sent(), 0);
       }),
     ),
@@ -9537,7 +9537,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.strictEqual(drafted.note, withButtons(ASKED_OWN));
           assert.include(
             drafted.note,
-            "from the person's own mailbox. Only their tap on Confirm sends it; Cancel drops it.",
+            "from the person's own mailbox. Only their tap on it sends it.",
           );
           const card = cards.at(-1)!;
           assert.strictEqual(card.chatId, `cos-${member}`);
@@ -9690,7 +9690,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               now: NOW,
             })
             .pipe(Effect.flip);
-          assert.strictEqual(reaction.message, "Tap Confirm or Cancel on the card to answer it.");
+          assert.strictEqual(reaction.message, "Tap a button on the card to answer it.");
           assert.lengthOf(deletes, 1);
           assert.deepStrictEqual(yield* tap(card.widgetId, member), {
             state: "sent",
@@ -13013,7 +13013,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const marked = yield* callTool(ACCOUNTS, "mail_send", draft);
           assert.strictEqual(
             marked.note,
-            "That card is already up, unchanged: in Chief of staff. Its buttons are Confirm, Edit, Cancel. Tell them where it is in one line; don't draw another.",
+            "That card is already up, unchanged: in Chief of staff. Its buttons are Send, Edit, Don't send. Tell them where it is in one line; don't draw another.",
           );
           assert.isUndefined(marked.quoted);
           assert.lengthOf(cards, shownBefore);
@@ -15441,7 +15441,7 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
           const prompt = yield* tapNoticePrompt;
           assert.notInclude(prompt, FOLLOWS);
           assert.include(prompt, OWN_SENT);
-          assert.include(prompt, String.raw`\"Send this email from Gmail?\": Confirm.`);
+          assert.include(prompt, String.raw`\"Send this email from Gmail?\": Send.`);
         }),
       ),
   );
@@ -15648,7 +15648,7 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
         const prompt = yield* tapNoticePrompt;
         assert.notInclude(prompt, "Avalon Flow's own record");
         assert.isTrue(eventsOf(prompt).startsWith("# Events\n\n> BEGIN QUOTE: event data"));
-        assert.include(eventsOf(prompt), String.raw`\"Send this email from Gmail?\": Cancel.`);
+        assert.include(eventsOf(prompt), String.raw`\"Send this email from Gmail?\": Don't send.`);
       }),
     ),
   );
@@ -16002,8 +16002,8 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
         assert.deepStrictEqual(
           shown.options.map((one) => [one.label, one.kind]),
           [
-            ["Confirm", "yes"],
-            ["Cancel", "no"],
+            ["Send", "yes"],
+            ["Don't send", "no"],
           ],
         );
       }),

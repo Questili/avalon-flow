@@ -1,8 +1,11 @@
+import { kinMoneyInReceipt } from "@t3tools/client-runtime/kin/kinCardPresentation";
+import { useMessages } from "gt-react-native";
 import { memo, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { KinReceiptLine } from "../components/KinReceiptLine";
 import {
   KIN_MONEY_IN_COPY,
   kinMoneyInShown,
@@ -14,10 +17,11 @@ export const KinMoneyInCheckCard = memo(function KinMoneyInCheckCard(props: {
   readonly check: KinMoneyInCheckView;
 }) {
   const { check } = props;
+  const m = useMessages();
   const [open, setOpen] = useState(false);
   const shown = kinMoneyInShown(check, open);
   const tone = check.superseded ? "text-foreground-muted" : "text-foreground";
-  return (
+  const body = (
     <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
       {check.superseded ? (
         <Text textRole="caption" className="font-t3-medium text-foreground-muted">
@@ -50,5 +54,13 @@ export const KinMoneyInCheckCard = memo(function KinMoneyInCheckCard(props: {
         </View>
       )}
     </View>
+  );
+  const receipt = kinMoneyInReceipt(check, m);
+  return receipt === null ? (
+    body
+  ) : (
+    <KinReceiptLine {...receipt} accessibilityLabel={check.accessibilityLabel}>
+      {body}
+    </KinReceiptLine>
   );
 });

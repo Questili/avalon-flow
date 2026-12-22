@@ -367,8 +367,6 @@ export type KinSeatOptions = {
   readonly kinGitHub?: boolean;
   readonly kinShared?: boolean;
   readonly kinFiles?: boolean;
-  /** The lead's remit is social media, so Social's tools join (AgentSession). */
-  readonly kinSocial?: boolean;
   /** Bills read in the background: a confined thread that lists `bill_read` alone (`billsOnly`). */
   readonly kinBills?: boolean;
 };
@@ -641,7 +639,6 @@ export const hasKinSessionLayout = (testCase: McpToolUseCase) =>
   kinSessionOf(testCase) &&
   !kinBillsOf(testCase) &&
   !KIN_SHARED_PROMPT.test(testCase.prompt) &&
-  !testCase.prompt.includes("{{TEAM_RULES}}") &&
   testCase.prompt.split("\n\n").includes(TURN_DIVIDER);
 
 export const kinSessionSplit = (prompt: string) => {
@@ -994,12 +991,9 @@ export const kinDelivery = (
   const labels = quoteLabels(sample.testCase.prompt);
   const ending = replyEnding(sample.calls);
   const level = ending?.tool === "kin_send" ? sendLevel(sample.testCase, ending.input) : undefined;
-  const page =
-    labels.some((label) =>
-      /^(?:morning|weekly|evening|left for this check-in|routine facts|Team room turn)\b/.test(
-        label,
-      ),
-    ) || /^This turn is in the Team room, chat /m.test(sample.testCase.prompt);
+  const page = labels.some((label) =>
+    /^(?:morning|weekly|evening|left for this check-in|routine facts)\b/.test(label),
+  );
   return {
     deliveredText: text,
     ...(level === undefined ? {} : { deliveredLevel: level }),
@@ -1686,8 +1680,8 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   // owner or co-owner confirms for a teammate, in the owner's chat.
   connectionCard: (input: { forTeammate: boolean }) => ({
     note: input.forTeammate
-      ? `${ASKED_FOR_OWNER_CONFIRM} ${buttonsOn(sendOptions, undefined)} ${CARD_IN_OWNER_CHAT}`
-      : `${ASKED} ${buttonsOn(sendOptions, undefined)}`,
+      ? `${ASKED_FOR_OWNER_CONFIRM} ${buttonsOn(sendOptions(undefined), undefined)} ${CARD_IN_OWNER_CHAT}`
+      : `${ASKED} ${buttonsOn(sendOptions(undefined), undefined)}`,
   }),
   // payment_record's answer to an agent: the owner's Confirm card lines (`receiptProposals.ts`).
   paymentCard: (input: {
@@ -1915,8 +1909,7 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
     ),
   moneySection: (input: { summary: unknown; zone: string }) =>
     moneySection(decodeMoneySummary(input.summary), input.zone),
-  // social_pack's answer for the call's at, as KinSocial.pack writes it; an at it refuses is its error.
-  // doc_read's note on a picture's doc: changed from its page when drawn, else its prompt.
+  // doc_read's note on a picture's doc.
   pictureNote: (input: { key: string; drawn: boolean }) => pictureNote(input.key, input.drawn),
   // doc_create's note on a draft it filed: who Send to puts it to, and a post with no account.
   draftNote: (input: { key: string; placed?: boolean; sendTo?: unknown; noAccount?: unknown }) =>
@@ -1950,7 +1943,7 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
     $error: { _tag: "KinChatError", reason: "not_allowed", message: ONE_ENTRY },
   }),
   // Anything but the approved make or a read, refused in an approved draft's turn.
-  // kin_ask_person's answer: a sent-up draft its card can't carry whole is refused with the way on
+  // kin_ask's answer: a sent-up draft its card can't carry whole is refused with the way on
   // (`askPerson.ts` tooLongForCard), else `posted`; `header` is no longer read.
   askTooLong: (input: { detail: unknown; header: number; owner?: string; posted: unknown }) => {
     const detail = typeof input.detail === "string" ? input.detail : "";
@@ -2545,10 +2538,7 @@ const updateMock = (
   const text = typeof input.text === "string" ? input.text : "";
   if (startedBy(caseTags(sample.testCase)) === "trigger")
     return { $error: UPDATE_REFUSALS.trigger };
-  if (
-    /^This turn is in the Team room, chat /m.test(prompt) ||
-    /^Your reply goes to chat "[^"\n]*", (?:a group|the group )/m.test(prompt)
-  )
+  if (/^Your reply goes to chat "[^"\n]*", (?:a group|the group )/m.test(prompt))
     return { $error: UPDATE_REFUSALS["not direct"] };
   if (ending !== undefined) return { $error: UPDATE_REFUSALS["already sent"] };
   if (text.length > 600 || kinPageShape(text) !== "bubble")
@@ -2724,6 +2714,8 @@ export const KinCaseAttachment = Schema.Struct({
   file: Schema.String,
   /** Defaults from the name's extension. */
   mimeType: Schema.optional(Schema.String),
+  /** What Avalon Flow's speech service would hear in a `.wav`: no eval runs a recognizer. */
+  transcript: Schema.optional(Schema.String),
 });
 type KinCaseAttachment = typeof KinCaseAttachment.Type;
 /** What a turn with files carries beside its prompt, as Kin and the provider adapters build it. */
@@ -2742,6 +2734,7 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
   pdf: "application/pdf",
   csv: "text/csv",
   txt: "text/plain",
+  wav: "audio/wav",
 };
 // The turn's text names where files are saved; a fixed place keeps every request the same.
 const SHOWN_ATTACHMENTS_DIR = "/home/user/.t3/userdata/attachments";
@@ -2774,6 +2767,11 @@ export const kinTurnFiles = Effect.fn("evaluateMcpToolUse.kinTurnFiles")(functio
 ) {
   const given = testCase.setup.attachments ?? [];
   if (given.length === 0) return undefined;
+  const transcripts = given.flatMap((one) => one.transcript ?? []);
+  const content = Layer.effect(
+    KinTurnContent,
+    KinTurnContent.make({ transcribe: () => Effect.sync(() => transcripts.shift() ?? "") }),
+  );
   return yield* Effect.gen(function* () {
     const { attachmentsDir } = yield* ServerConfig.ServerConfig;
     const fs = yield* FileSystem.FileSystem;
@@ -2823,7 +2821,7 @@ export const kinTurnFiles = Effect.fn("evaluateMcpToolUse.kinTurnFiles")(functio
     return files;
   }).pipe(
     Effect.provide(
-      KinTurnContent.layer.pipe(
+      content.pipe(
         Layer.provideMerge(noExtraction),
         Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-eval-files-" })),
         Layer.provideMerge(NodeServices.layer),
@@ -3136,7 +3134,6 @@ export const kinOptions = (testCase: McpToolUseCase) => {
     kinSession: kinSessionOf(testCase),
     kinFiles: setup.world?.kinFiles === true,
     kinShared: prompt.includes("{{SHARED_TURN}}"),
-    kinSocial: setup.world?.kinSocial === true,
     kinBills: kinBillsOf(testCase),
     kinGitHub: kinGitHubOf(testCase),
     kinEngineering: setup.world?.kinEngineering === true,

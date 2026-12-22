@@ -71,6 +71,7 @@ import { cn } from "../lib/utils";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { kinClient, retryKinAccess } from "./kinClient";
 import { toastKinDone, toastKinUndo } from "./kinUndoToast";
+import { KinAskRecordMenuItems, useKinAskSpace } from "./KinAskRecord";
 import { KinLoadFailed, KinWorkNotice } from "./KinWorkParts";
 import { shapeProblem, UNDO_FOR, useKit, type Send, type SpaceNativeFilter } from "./space/kit";
 import {
@@ -599,6 +600,7 @@ function ReadySpace(
             <SpaceLayoutMenu
               target={props}
               view={props.view}
+              spaceName={spaceName}
               send={props.send}
               choices={layout.choices}
             />
@@ -825,11 +827,16 @@ function BackToStarter(props: { readonly send: Send; readonly then?: () => void 
 function SpaceLayoutMenu(props: {
   readonly target: KinWorkTarget;
   readonly view: KinSpaceView;
+  readonly spaceName: string;
   readonly choices: ReturnType<typeof kinSpaceHome>["choices"];
   readonly send: Send;
 }) {
   const m = useMessages();
   const { view, send } = props;
+  const askSpace = useKinAskSpace({
+    ...props.target,
+    space: { space: view.space, title: props.spaceName },
+  });
   useAgentReceipt(view, send);
   const [team, setTeam] = useState(false);
   const { choices } = props;
@@ -909,6 +916,12 @@ function SpaceLayoutMenu(props: {
             {m(view.space.startsWith("mine-") ? KIN_SPACE_COPY.clearLayout : KIN_SPACE_COPY.reset)}
           </MenuItem>
           {manageLabel && <MenuItem onClick={() => setTeam(true)}>{m(manageLabel)}</MenuItem>}
+          {askSpace.agents.length > 0 && (
+            <>
+              <MenuSeparator />
+              <KinAskRecordMenuItems agents={askSpace.agents} onAsk={askSpace.ask} />
+            </>
+          )}
           {view.from === "mine" && (
             <>
               <MenuSeparator />

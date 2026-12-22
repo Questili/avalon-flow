@@ -1,3 +1,4 @@
+import { kinPendingRefAtom, kinPendingRefKey } from "@t3tools/client-runtime/kin/kinPendingRef";
 import { EnvironmentId, KinChatId, KinOrgId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -48,8 +49,14 @@ const orgId = KinOrgId.make("ambermill");
 const taskPath = "/kin/env-1/ambermill/tasks?task=W-5";
 
 describe("Ask an agent about a task", () => {
-  it("makes the chat with an agent never messaged, lands in it with the draft, and Back returns to the task", async () => {
+  it("makes the chat with an agent never messaged, attaches a structured context pill while preserving any draft, and Back returns to the task", async () => {
     made.agents = [];
+    const financeChatId = KinChatId.make("arjun-finance");
+    const financeDraft = kinDraftAtom(kinDraftKey(environmentId, orgId, financeChatId));
+    const financePending = kinPendingRefAtom(kinPendingRefKey(environmentId, financeChatId));
+    appAtomRegistry.set(financeDraft, "Keep my existing note");
+    appAtomRegistry.set(financePending, null);
+
     await using screen = await render(
       <AppAtomRegistryProvider>
         <KinAskRecord
@@ -71,11 +78,16 @@ describe("Ask an agent about a task", () => {
       expect(history.location.pathname).toBe("/kin/env-1/ambermill/arjun-finance"),
     );
     expect(made.agents).toEqual(["finance"]);
-    expect(
-      appAtomRegistry.get(
-        kinDraftAtom(kinDraftKey(environmentId, orgId, KinChatId.make("arjun-finance"))),
-      ),
-    ).toBe("About W-5 (SMS reminder integration): ");
+    expect(appAtomRegistry.get(financeDraft)).toBe("Keep my existing note");
+    expect(appAtomRegistry.get(financePending)).toEqual({
+      ref: {
+        _tag: "record",
+        key: "W-5",
+        title: "SMS reminder integration",
+        kind: "task",
+      },
+      intent: "ask",
+    });
 
     history.back();
     await vi.waitFor(() =>

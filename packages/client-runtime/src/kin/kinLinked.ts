@@ -47,8 +47,9 @@ export type KinLinkedKind = RecordKind | "contact" | "message";
 export interface KinLinkedItem {
   readonly kind: KinLinkedKind;
   readonly key: string;
-  /** What the row calls it: an entry's issued number, else its key. */
-  readonly name: string;
+  /** An entry's issued number, shown beside a title that doesn't already say it. */
+  readonly number: string | null;
+  /** Never blank for a record: an untitled one falls back to its number, then its key. */
   readonly title: string | null;
   /** Null for a chat this reader may not open: the row is told, not tapped. */
   readonly open: KinNotificationDestination | null;
@@ -96,12 +97,14 @@ const recordItem = (
   deleted?: true,
 ): KinLinkedItem => {
   const kind = kinLinkedKindOf(ref.key);
+  const issued = number?.trim() || null;
+  const title = ref.title.trim() || kinRecordName(ref.key, issued);
   return {
     ...(deleted === true ? { deleted } : {}),
     kind,
     key: ref.key,
-    name: kinRecordName(ref.key, number),
-    title: ref.title,
+    number: issued !== null && title.includes(issued) ? null : issued,
+    title,
     // A contact has no screen of its own; chat's key links open it as an entry too.
     open: { _tag: "record", chatId: null, key: ref.key, kind: kind === "contact" ? "entry" : kind },
   };
@@ -110,7 +113,7 @@ const recordItem = (
 const messageItem = (link: KinRecordLink, chatId: KinChatId): KinLinkedItem => ({
   kind: "message",
   key: link.target,
-  name: link.target,
+  number: null,
   title: link.label,
   open: { _tag: "chat", chatId, messageId: KinMessageId.make(link.target) },
 });
@@ -152,7 +155,7 @@ export function kinLinked(
       add({
         kind: "message",
         key: link.target,
-        name: link.target,
+        number: null,
         title: KIN_LINKED.closedChat(link.closedChat.agent),
         open: null,
       });

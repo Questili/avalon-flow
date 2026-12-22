@@ -895,6 +895,8 @@ type MarkedRepayment = {
   readonly name: string;
   readonly day: string;
   readonly marks: ReadonlyArray<RepaidMark>;
+  /** The line names them whole; half a name may be a vendor's, so it is only offered. */
+  readonly sure: boolean;
 };
 
 const alreadyMarkedWhy = ({ name, day }: MarkedRepayment) =>
@@ -912,7 +914,7 @@ const payeeForMark = (row: StatementRow, payees: ReadonlyArray<PayeeCandidate>) 
   const [payee, ...more] =
     whole.length > 0 ? whole : payees.filter((one) => personIn(one.name, row.description) >= 0.5);
   if (payee !== undefined && more.every((one) => (one.id ?? one.name) === (payee.id ?? payee.name)))
-    return payee;
+    return { payee, sure: whole.length > 0 };
 };
 
 const REPAID_WINDOW_DAYS = 10;
@@ -963,7 +965,7 @@ export const assignRepaidMarks = (
     recordId?: string,
   ) => {
     if (row.direction !== "debit" || row.amountMinor <= 0) return;
-    const payee = payeeForMark(row, payees);
+    const { payee, sure = false } = payeeForMark(row, payees) ?? {};
     if (payee === undefined || payee.repaid.length === 0) return;
     if (suggest(row, { ownAccounts: accounts, known: [], bank: null }).action === "transfer")
       return;
@@ -993,7 +995,12 @@ export const assignRepaidMarks = (
       if (single !== -1) {
         if (singles === undefined) claimed.set(day, new Set([single]));
         else singles.add(single);
-        assigned.set(row, { name: payee.name, day: day.day, marks: [day.marks[single]!] });
+        assigned.set(row, {
+          name: payee.name,
+          day: day.day,
+          marks: [day.marks[single]!],
+          sure,
+        });
       } else {
         if (singles !== undefined) continue;
         const tiedElsewhere = (mark: RepaidMark) =>
@@ -1018,6 +1025,7 @@ export const assignRepaidMarks = (
           name: payee.name,
           day: day.day,
           marks: day.marks.filter((mark) => mark.bankRecordId === null),
+          sure,
         });
       }
       return;
@@ -1080,8 +1088,8 @@ export const matchRows = (
       : input.expenses.map((expense) => expenseCandidate(row, expense, input.currency))
     ).filter((one): one is Candidate => one !== undefined && one.score >= PROPOSED),
   );
-  const named = (row: StatementRow) => (one: Pick<PartnerCandidate, "name" | "ids">) =>
-    identifies(one, row.description) || personIn(one.name, row.description) >= 0.5;
+  const names = (row: StatementRow) => (one: Pick<PartnerCandidate, "name" | "ids">) =>
+    identifies(one, row.description);
   const bankDebits = input.bankDebits ?? [];
   const bankById = new Map(bankDebits.map((debit) => [debit.recordId, debit]));
   const payees = input.payees ?? [];
@@ -1099,7 +1107,7 @@ export const matchRows = (
   );
   const markedFor = (row: StatementRow): MarkedRepayment | undefined => {
     if (row.direction === "credit") {
-      const payee = payeeForMark(row, payees);
+      const { payee, sure = false } = payeeForMark(row, payees) ?? {};
       // Credits retain the signed-total check; they neither use nor take an individual mark.
       const total = payee?.repaid.find(
         (day) =>
@@ -1108,7 +1116,7 @@ export const matchRows = (
       );
       return total === undefined || payee === undefined
         ? undefined
-        : { name: payee.name, day: total.day, marks: [] };
+        : { name: payee.name, day: total.day, marks: [], sure };
     }
     const bank = input.bankRows?.get(row.index);
     const debit = bank === undefined ? row : bankById.get(bank.recordId)?.row;
@@ -1127,6 +1135,10 @@ export const matchRows = (
     (index) => others[index]!,
     (index) => skipped[index]!,
   );
+  const ranked = (candidates: ReadonlyArray<Candidate>) =>
+    candidates
+      .toSorted((left, right) => right.score - left.score || left.key.localeCompare(right.key))
+      .slice(0, 5);
   const results = rows.map((row, index) => {
     const repayment = marked.get(row);
     const first = repayment?.marks[0];
@@ -1150,7 +1162,7 @@ export const matchRows = (
         key: first.key,
         title: repayment.name,
         fit: "exact",
-        score: CONFIDENT,
+        score: repayment.sure ? CONFIDENT : CONFIDENT - 1,
         why: [alreadyMarkedWhy(repayment)],
         repays: repayment.marks.map(({ recordId, key, rev, amountMinor, day }) => ({
           recordId,
@@ -1161,11 +1173,12 @@ export const matchRows = (
         })),
         alreadyRepaid: true,
       };
-      return { row, candidates: [candidate] };
+      return {
+        row,
+        candidates: repayment.sure ? [candidate] : ranked([candidate, ...others[index]!]),
+      };
     }
-    const candidates = [...(repaying.get(index) ?? []), ...others[index]!]
-      .toSorted((left, right) => right.score - left.score || left.key.localeCompare(right.key))
-      .slice(0, 5);
+    const candidates = ranked([...(repaying.get(index) ?? []), ...others[index]!]);
     return {
       row,
       candidates: candidates.length > 0 ? candidates : openInvoices(row, input),
@@ -1182,7 +1195,7 @@ export const matchRows = (
     const plain = suggestions[index]!;
     if (plain.action === "transfer") return plain;
     if (input.canRepay === false) {
-      const payee = payees.find(named(row));
+      const payee = payees.find(names(row));
       if (payee !== undefined)
         return {
           action: "later",
@@ -1190,13 +1203,13 @@ export const matchRows = (
         };
     }
     const repayment = marked.get(row);
-    if (repayment !== undefined)
+    if (repayment?.sure)
       return {
         action: "later",
         why: alreadyMarkedWhy(repayment),
       };
     const partner = (input.partners ?? []).find(
-      (one) => one.currency === input.currency && one.owed.length > 0 && named(row)(one),
+      (one) => one.currency === input.currency && one.owed.length > 0 && names(row)(one),
     );
     if (partner !== undefined) {
       // Part repayments aren't tracked: marking them repaid would settle more than was paid.
@@ -1206,7 +1219,25 @@ export const matchRows = (
         why: `This doesn't match what ${partner.name} is owed (${formatMinor(owed, partner.currency)}). Avalon Flow settles a repayment only when it matches.`,
       };
     }
-    const payee = [...(input.partners ?? []), ...(input.payees ?? [])].find(named(row));
+    // Part of a name, for no more than they are owed, may be a part repayment: as an expense it would count twice.
+    const maybe =
+      row.direction === "debit"
+        ? (input.partners ?? []).find(
+            (one) =>
+              one.currency === input.currency &&
+              personIn(one.name, row.description) >= 0.5 &&
+              one.owed.reduce((sum, each) => sum + BigInt(each.amountMinor), 0n) >=
+                BigInt(row.amountMinor),
+          )
+        : undefined;
+    if (maybe !== undefined) {
+      const owed = maybe.owed.reduce((sum, one) => sum + BigInt(one.amountMinor), 0n);
+      return {
+        action: "later",
+        why: `It may pay back part of what ${maybe.name} is owed (${formatMinor(owed, maybe.currency)}). Avalon Flow settles a repayment only when it matches.`,
+      };
+    }
+    const payee = [...(input.partners ?? []), ...(input.payees ?? [])].find(names(row));
     if (payee === undefined) return plain;
     return {
       action: "later",

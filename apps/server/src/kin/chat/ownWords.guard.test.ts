@@ -24,6 +24,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/chat/inboxGroupRows.ts": [1, 0, 0, SHOWN],
   "kin/chat/messageSearch.ts": [4, 0, 0, SHOWN],
   "kin/chat/messageView.ts": [1, 0, 0, SHOWN],
+  "kin/chat/privateDocs.ts": [1, 0, 0, AUDIENCE],
   "kin/chat/systemNotice.ts": [1, 2, 0, SHOWN],
   "kin/connections/Sending.ts": [1, 0, 0, SHOWN],
   "kin/connections/privateTurn.ts": [0, 2, 0, OWN_WORD],
@@ -33,7 +34,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/host/runningSpend.ts": [0, 2, 0, SHOWN],
   "kin/lead/Audience.ts": [1, 4, 0, AUDIENCE],
   "kin/lead/ChatSharing.ts": [2, 2, 0, AUDIENCE],
-  "kin/lead/ChatWake.ts": [4, 0, 0, WAKES],
+  "kin/lead/ChatWake.ts": [3, 0, 0, WAKES],
   // `fromOwnerAlone` reads the wake's events: the owner's own group words, copied, are still his.
   "kin/lead/Handoff.ts": [2, 4, 0, OWN_WORD],
   "kin/lead/KinBudget.ts": [0, 5, 0, SHOWN],
@@ -43,7 +44,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/lead/LeadAccess.ts": [0, 1, 0, SHOWN],
   // Grades key-sent words "external", below a copy's "member": both are not typed.
   "kin/lead/LeadMemory.ts": [0, 0, 1, OWN_WORD],
-  "kin/lead/LeadPrompt.ts": [7, 5, 0, SHOWN],
+  "kin/lead/LeadPrompt.ts": [8, 5, 0, SHOWN],
   "kin/lead/OwnerNotices.restart.ts": [0, 2, 0, ROUTINE],
   "kin/lead/OutsideContent.ts": [0, 1, 0, OWN_WORD],
   "kin/lead/Retirement.ts": [1, 0, 0, SHOWN],

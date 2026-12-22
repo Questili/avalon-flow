@@ -67,6 +67,7 @@ import {
 import { spacesFor, schedulesFor } from "./exportSpaces.ts";
 import { numbersFor, budgetsFor, linksFor, statementsFor } from "./exportFigures.ts";
 import { agentsFor, companyFor, projectMembersFor } from "./exportCompany.ts";
+import { socialPostsFor } from "./exportSocial.ts";
 import { assignmentsFor, entryHistoryFor, numberSeriesFor } from "./exportHistory.ts";
 import {
   connectionsFor,
@@ -112,6 +113,8 @@ export const EXPORT_READS = [
   "kin_space_shapes",
   "kin_schedules",
   "kin_scheduled_memory",
+  "kin_social_groups",
+  "kin_social_posts",
   "kin_number_series",
   "kin_record_changes",
   "kin_trigger_settings",
@@ -519,10 +522,20 @@ const make = Effect.fn("KinExport.make")(function* (
               currency: string;
               paidOn: string;
               note: string;
-            }>`SELECT payment_id AS "paymentId", record_id AS "recordId",
-                amount_minor AS "amountMinor", currency, paid_on AS "paidOn", note
-              FROM kin_record_payments WHERE org_id = ${orgId} AND voided_at IS NULL
-                AND record_id IN ${sql.in(ids)} ORDER BY paid_on, payment_id`;
+              withheld: number;
+              receivedMinor: number | null;
+              receivedCurrency: string | null;
+              rate: string | null;
+              creditNote: string | null;
+            }>`SELECT p.payment_id AS "paymentId", p.record_id AS "recordId",
+                p.amount_minor AS "amountMinor", p.currency, p.paid_on AS "paidOn", p.note,
+                p.withheld, p.received_minor AS "receivedMinor",
+                p.received_currency AS "receivedCurrency", p.rate, cn.key AS "creditNote"
+              FROM kin_record_payments p
+              LEFT JOIN kin_records cn ON cn.org_id = p.org_id
+                AND cn.register_id = 'credit_notes' AND p.origin_key = 'credit_note:' || cn.record_id
+              WHERE p.org_id = ${orgId} AND p.voided_at IS NULL
+                AND p.record_id IN ${sql.in(ids)} ORDER BY p.paid_on, p.payment_id`;
       const numbers =
         ids.length === 0
           ? []
@@ -567,6 +580,17 @@ const make = Effect.fn("KinExport.make")(function* (
                   currency: one.currency,
                   paidOn: one.paidOn,
                   ...some("note", one.note),
+                  ...(one.withheld === 1 ? { withheld: true } : {}),
+                  ...(one.receivedMinor === null || one.receivedCurrency === null
+                    ? {}
+                    : {
+                        received: {
+                          amount: decimal(one.receivedMinor, one.receivedCurrency),
+                          currency: one.receivedCurrency,
+                        },
+                      }),
+                  ...some("rate", one.rate),
+                  ...some("creditNote", one.creditNote),
                 })),
               }),
         };
@@ -1181,15 +1205,15 @@ const make = Effect.fn("KinExport.make")(function* (
     "statements.txt and statements.jsonl  Statement review cards and rows you can see. Recorded transactions are in the entries.",
     "agents.txt and agents.jsonl  Agents and their current characters as shown on their pages. Character docs are here instead of in docs/.",
     "company.txt and company.jsonl  Company details without bank information. The current logo is in company/ if you can open it.",
-    "social-posts.txt and social-posts.jsonl  Social posts, drafts and scheduled ones too: what each says, its state, the account and when.",
+    "social-posts.txt and social-posts.jsonl  Posts from when agents could run social accounts: what each said, its state then, the account and when.",
     "project-members.txt and project-members.jsonl  Who leads each project and who is on it.",
     "assignments.txt and assignments.jsonl  Who holds each entry, who gave it and who else is on it, and how repeating tasks repeat.",
     "number-series.txt and number-series.jsonl  The last number given in each numbering series. kin import also starts each series after the highest number it brings in.",
     "entry-history.txt and entry-history.jsonl  Every change to every entry, oldest first: who, when and each field's before and after.",
     "Entry history holds earlier values of notes and fields; values that look like passwords or keys are left out.",
     "docs/history/  Each doc's earlier versions as its History shows them. Earlier versions of file docs are not included.",
-    "settings.txt and settings.jsonl  Company settings: time zone, quiet hours, warning/run settings, bar and dock sections, team bar pins and your own bar pins, daily work limits, picture settings, agent defaults, your own agent instructions, allowed visual hosts, doc recipe defaults and reach limits.",
-    "connections.txt and connections.jsonl  Connected services (company connections and tool modes, teammates' connected mailbox accounts, teammates' own services by label and host, social profiles and GitHub watch/repo settings), with no tokens, keys, auth headers or mailbox contents.",
+    "settings.txt and settings.jsonl  Company settings: time zone, quiet hours, warning/run settings, bar and dock sections, team bar pins and your own bar pins, daily work limits, agent defaults, your own agent instructions, allowed visual hosts, doc recipe defaults and reach limits.",
+    "connections.txt and connections.jsonl  Connected services (company connections and tool modes, teammates' connected mailbox accounts, teammates' own services by label and host, and GitHub watch/repo settings), with no tokens, keys, auth headers or mailbox contents.",
     "mail-rules.txt and mail-rules.jsonl  Active and paused company-mailbox mail rules (rules on personal mailboxes, including your own, are left out), plus approved, waiting and declined billing and bank alert senders (with four-digit account endings).",
     "promises.txt and promises.jsonl  Your own chat promises from chats you can read. Company obligation entries are in avalon-flow.jsonl.",
     "file-history.txt and file-history.jsonl  Files Activity and undo history for files you can open.",
@@ -1326,6 +1350,7 @@ const make = Effect.fn("KinExport.make")(function* (
       Stream.concat(section("statements", statementsFor(viewer))),
       Stream.concat(section("agents", agentsFor(viewer))),
       Stream.concat(section("company", Stream.make(company))),
+      Stream.concat(section("social-posts", socialPostsFor(orgId))),
       Stream.concat(
         section("project-members", projectMembersFor(orgId)).pipe(
           Stream.concat(section("assignments", assignmentsFor(orgId))),

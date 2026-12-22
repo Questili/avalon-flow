@@ -36,6 +36,7 @@ import type {
   EnvironmentId,
   KinDocFile,
   KinListDefinition,
+  KinOrgId,
   KinRecipe,
   KinPartyRef,
   KinRecordDetail,
@@ -86,7 +87,7 @@ import {
 import { Spinner } from "../components/ui/spinner";
 import { cn, randomUUID } from "../lib/utils";
 import { KinConfirm } from "./KinConfirm";
-import { kinDocPreviewFile, useKinOpenHere } from "./KinFilePreview";
+import { kinDocPreviewFile, openKinDoc, useKinOpenHere } from "./KinFilePreview";
 import { LazyAttachmentFilePreview } from "./KinLazyFilePreview";
 import { useKinOpenChat } from "./useKinOpenChat";
 import { useKinInvoicePdf } from "./useKinInvoicePdf";
@@ -108,19 +109,31 @@ type MoneyActions = ReturnType<typeof useKinMoneyActions>;
 /** What an invoice's actions said: the number it got, what couldn't be made, or why not. */
 export function KinMoneyActionNotice(props: {
   readonly actions: MoneyActions;
+  readonly environmentId?: EnvironmentId;
+  readonly orgId?: KinOrgId;
   /** Opens the document an action filed, named in its notice. */
   readonly onOpenDoc?: (key: KinRecordKey) => void;
 }) {
+  const gt = useGT();
+  const here = useKinOpenHere();
   const { problem, notice, filed } = props.actions;
-  const { onOpenDoc } = props;
+  const { onOpenDoc, environmentId, orgId } = props;
   if (problem === null && notice === null) return null;
+  const openFiled = () => {
+    if (filed === null || onOpenDoc === undefined) return;
+    if (environmentId !== undefined && orgId !== undefined) {
+      void openKinDoc({ environmentId, orgId }, filed, () => onOpenDoc(filed), here.file);
+      return;
+    }
+    onOpenDoc(filed);
+  };
   return (
     <Alert variant={problem === null ? "info" : "error"} controlAlignment="first-line">
       <AlertDescription>{problem ?? notice}</AlertDescription>
       {problem !== null || filed === null || onOpenDoc === undefined ? null : (
         <AlertAction>
-          <Button size="xs" variant="link" onClick={() => onOpenDoc(filed)}>
-            {filed}
+          <Button size="xs" variant="link" onClick={openFiled}>
+            {gt({ context: "verb, opens a filed PDF" })`Open PDF`}
           </Button>
         </AlertAction>
       )}
@@ -268,7 +281,7 @@ export function KinInvoiceActions(
                 <span className="block">{invoice.issueTotal}</span>
               ) : null}
               {asking === "void"
-                ? KIN_INVOICES.voidDetail
+                ? m(KIN_INVOICES.voidDetail)
                 : next !== null && next !== "reading" && next.number !== null
                   ? KIN_INVOICES.issueNumber(next.number)
                   : KIN_INVOICES.issueDetail(invoice.prefix)}
@@ -323,8 +336,9 @@ export function KinQuoteActions(
     issue: useAtomValue(kinClient.workIssue.permissionAtom(environmentId)),
     invoice: useAtomValue(kinClient.workInvoiceFromQuote.permissionAtom(environmentId)),
   };
-  const invoicing = useKinInvoiceFromQuote(props);
   const m = useMessages();
+  const invoicing = useKinInvoiceFromQuote(props, m);
+  const gt = useGT();
   const invoiced = kinQuoteInvoice(item.links, invoicing.invoice);
   const openLabel = invoiced?.number == null ? m(KIN_QUOTES.openDraft) : KIN_QUOTES.openInvoice;
   const can = kinQuoteActions(
@@ -333,7 +347,7 @@ export function KinQuoteActions(
     invoiced !== null,
     useKinShell(environmentId),
   );
-  const [sending, setSending] = useState(false);
+  const [asking, setAsking] = useState<"send" | "decline" | null>(null);
   const [requestId] = useState(randomUUID);
   const busy = props.busy || actions.busy || invoicing.busy;
   const numbered = quote.number !== item.key;
@@ -343,7 +357,9 @@ export function KinQuoteActions(
       <div className="flex flex-wrap items-center gap-2">
         {invoiced === null || invoicing.invoice !== null ? null : (
           <>
-            <span className="text-sm text-muted-foreground">{invoiced.number ?? invoiced.key}</span>
+            {invoiced.number === null ? null : (
+              <span className="text-sm text-muted-foreground">{invoiced.number}</span>
+            )}
             <Button size="sm" variant="outline" onClick={() => props.onOpenKey(invoiced.key)}>
               <FileTextIcon />
               {openLabel}
@@ -362,7 +378,7 @@ export function KinQuoteActions(
           </Button>
         ) : null}
         {can.send && allowed.issue ? (
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setSending(true)}>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setAsking("send")}>
             <StampIcon />
             {KIN_QUOTES.send}
           </Button>
@@ -374,12 +390,7 @@ export function KinQuoteActions(
           </Button>
         ) : null}
         {can.decline && allowed.issue ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => void actions.void(item.key)}
-          >
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsking("decline")}>
             <BanIcon />
             {KIN_QUOTES.decline}
           </Button>
@@ -432,13 +443,26 @@ export function KinQuoteActions(
           )}
         </Alert>
       )}
-      <AlertDialog open={sending} onOpenChange={setSending}>
+      <AlertDialog
+        open={asking !== null}
+        onOpenChange={(next) => {
+          if (!next) setAsking(null);
+        }}
+      >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>{KIN_QUOTES.sendTitle}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {asking === "decline" ? gt`Decline this quote?` : KIN_QUOTES.sendTitle}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {sendTotal === null ? null : <span className="block">{sendTotal}</span>}
-              {KIN_QUOTES.sendDetail}
+              {asking === "decline" ? (
+                gt`This marks the quote as declined. You can restore it later if things change.`
+              ) : (
+                <>
+                  {sendTotal === null ? null : <span className="block">{sendTotal}</span>}
+                  {KIN_QUOTES.sendDetail}
+                </>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -446,12 +470,15 @@ export function KinQuoteActions(
               {KIN_WORK_COPY.cancel}
             </AlertDialogClose>
             <Button
+              variant={asking === "decline" ? "destructive" : "default"}
               onClick={() => {
-                setSending(false);
-                void actions.issue(item.key);
+                const doing = asking;
+                setAsking(null);
+                if (doing === "decline") void actions.void(item.key);
+                if (doing === "send") void actions.issue(item.key);
               }}
             >
-              {KIN_QUOTES.send}
+              {asking === "decline" ? KIN_QUOTES.decline : KIN_QUOTES.send}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -823,6 +850,8 @@ export function KinInvoicePayments(
   },
 ) {
   const { invoice, actions } = props;
+  const gt = useGT();
+  const here = useKinOpenHere();
   const canReceipt = useAtomValue(kinClient.makeReceipt.permissionAtom(props.environmentId));
   const canUnapply = useAtomValue(kinClient.unapplyCredit.permissionAtom(props.environmentId));
   const canUndoSplit = useAtomValue(
@@ -899,14 +928,31 @@ export function KinInvoicePayments(
                 </span>
                 <span className="flex shrink-0 flex-wrap justify-end gap-1">
                   {receipt?._tag === "ready" ? (
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      aria-label={`${KIN_INVOICES.openPdf}: ${number ?? payment.amount}`}
-                      onClick={() => props.onOpenDoc(receipt.document)}
-                    >
-                      {KIN_INVOICES.openPdf}
-                    </Button>
+                    <>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        aria-label={`${KIN_INVOICES.openPdf}: ${number ?? payment.amount}`}
+                        onClick={() =>
+                          void openKinDoc(
+                            props,
+                            receipt.document,
+                            () => props.onOpenDoc(receipt.document),
+                            here.file,
+                          )
+                        }
+                      >
+                        {KIN_INVOICES.openPdf}
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        aria-label={gt`Open document details: ${{ label: number ?? payment.amount }}`}
+                        onClick={() => props.onOpenDoc(receipt.document)}
+                      >
+                        {gt({ context: "opens a document's details page" })`Details`}
+                      </Button>
+                    </>
                   ) : receipt === null || !canReceipt ? null : (
                     <Button
                       size="xs"
@@ -1008,11 +1054,23 @@ export function KinInvoicePayments(
   );
 }
 
-/** The PDFs made for it, newest first, each opened on its doc's page. */
+/** The PDFs made for it, newest first; clicking opens the PDF directly, with Details to open the doc page. */
 export function KinInvoiceDocuments(props: {
   readonly invoice: KinInvoiceView;
+  readonly environmentId?: EnvironmentId;
+  readonly orgId?: KinOrgId;
   readonly onOpenDoc: (key: KinRecordKey) => void;
 }) {
+  const gt = useGT();
+  const here = useKinOpenHere();
+  const { environmentId, orgId } = props;
+  const openPdf = (key: KinRecordKey) => {
+    if (environmentId !== undefined && orgId !== undefined) {
+      void openKinDoc({ environmentId, orgId }, key, () => props.onOpenDoc(key), here.file);
+      return;
+    }
+    props.onOpenDoc(key);
+  };
   return (
     <Section title={KIN_INVOICES.documents}>
       {props.invoice.documents.length === 0 ? (
@@ -1020,16 +1078,26 @@ export function KinInvoiceDocuments(props: {
       ) : (
         <ul className="flex flex-col">
           {props.invoice.documents.map((doc) => (
-            <li key={doc.key}>
+            <li key={doc.key} className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => props.onOpenDoc(doc.key)}
-                className="flex min-h-9 w-full items-center gap-3 rounded-md px-1 py-1.5 text-start text-sm outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+                onClick={() => openPdf(doc.key)}
+                className="flex min-h-9 min-w-0 flex-1 items-center gap-3 rounded-md px-1 py-1.5 text-start text-sm outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
               >
                 <FileTextIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate text-foreground">{doc.title}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{doc.key}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {gt({ context: "verb, opens an invoice PDF" })`Open PDF`}
+                </span>
               </button>
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-label={gt`Open document details: ${{ title: doc.title }}`}
+                onClick={() => props.onOpenDoc(doc.key)}
+              >
+                {gt({ context: "opens a document's details page" })`Details`}
+              </Button>
             </li>
           ))}
         </ul>

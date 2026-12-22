@@ -62,6 +62,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinScreenState";
 import { kinDocAskPlaceholder, kinPendingRefKey } from "@t3tools/client-runtime/kin/kinDocs";
 import {
+  AuthOrchestrationOperateScope,
   KinChatId,
   kinComputerNoticeId,
   kinNoticesOnlyChat,
@@ -215,7 +216,14 @@ import {
   type KinReplyTarget,
 } from "@t3tools/client-runtime/kin/react/useKinComposerState";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings";
+import {
+  SpeechTextField,
+  TextFieldDictationCover,
+  TextFieldSpeechControls,
+  type TextFieldSpeech,
+} from "../speech/useTextFieldSpeech";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { useEnvironmentScope } from "../state/session";
 import { kinPickPhotosAtom } from "@t3tools/client-runtime/kin/kinDraft";
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import { KIN_CHAT_PHOTO_MAX_EDGE } from "@t3tools/client-runtime/kin/kinPhotoFit";
@@ -1345,6 +1353,11 @@ function KinChatFeed(props: {
             {notice}
           </p>
         )}
+        {feed.landMissing ? (
+          <p role="status" className="pb-2 text-center text-xs text-muted-foreground">
+            {lineWords(KIN_CHAT_COPY.landMissing)}
+          </p>
+        ) : null}
         {session.groupNotice === null ? null : (
           <p role="status" className="pb-2 text-center text-xs text-muted-foreground">
             {session.groupNotice}
@@ -1365,7 +1378,7 @@ function KinChatFeed(props: {
           <>
             {paused === null ? null : <KinPausedLine environmentId={environmentId} {...paused} />}
             {connected && chat.live && trail.steps.length > 0 ? (
-              <ComposerSurface.Shell className="pb-2">
+              <ComposerSurface.Shell className="mb-2">
                 <KinWorkTrail
                   environmentId={environmentId}
                   trail={trail}
@@ -1388,6 +1401,7 @@ function KinChatFeed(props: {
               pendingRefKey={kinPendingRefKey(environmentId, props.chatId)}
               recipient={props.title}
               textareaRef={composerRef}
+              startsTyping={!covered && props.landOn === null}
               onSend={sendMessage}
               mentionable={session.mentionable}
               onlyWhenNamed={props.onlyWhenNamed}
@@ -1622,6 +1636,16 @@ interface KinComposerMessage {
   readonly replyTo?: KinMessageId | null;
 }
 
+/** A mouse or trackpad is in use, and nobody is typing elsewhere or in a dialog. A phone's keyboard stays down. */
+const cursorIsFree = () => {
+  const held = document.activeElement;
+  return (
+    window.matchMedia("(pointer: fine)").matches &&
+    !(held instanceof HTMLElement && held.matches("input, textarea, select, [contenteditable]")) &&
+    document.querySelector('[role="dialog"], [role="alertdialog"]') === null
+  );
+};
+
 /** How the feed writes into the composer. */
 interface KinComposerHandle {
   /** Puts a message in the reply line over the box, and the caret in the box. */
@@ -1639,6 +1663,8 @@ function KinComposer(props: {
   readonly environmentId: EnvironmentId;
   readonly recipient: string;
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
+  /** The chat was opened to write in, not on one of its messages: the box takes the cursor. */
+  readonly startsTyping: boolean;
   /** False when the outbox didn't keep it, and the words go back in the box. */
   readonly onSend: (message: KinComposerMessage) => Promise<boolean>;
   /** Where a doc section pointed at for this chat waits until it is sent. */
@@ -1661,6 +1687,7 @@ function KinComposer(props: {
   const typing = useKinTypingSender(props.typing);
   const m = useMessages();
   const gt = useGT();
+  const canOperateSpeech = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const waitShortcut = { context: { composerFocus: true, turnRunning: true } };
   const atom = kinDraftAtom(draftKey);
@@ -1707,6 +1734,11 @@ function KinComposer(props: {
     },
   }));
   const pending = composer.context.pendingRef;
+  const [startsTyping] = useState(props.startsTyping);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- once, as the chat opens: only the page as drawn says whether the cursor is free
+  useEffect(() => {
+    if (startsTyping && cursorIsFree()) textareaRef.current?.focus();
+  }, [startsTyping, textareaRef]);
   const pickPhotos = useAtomValue(kinPickPhotosAtom(draftKey));
   const pickedOnArrival = () => appAtomRegistry.set(kinPickPhotosAtom(draftKey), false);
   const [dragOver, setDragOver] = useState(false);
@@ -1771,8 +1803,13 @@ function KinComposer(props: {
     else for (const wakeupId of wakeupIds) props.stop.onStop(wakeupId);
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>, speech?: TextFieldSpeech) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape" && speech && speech.state.phase !== "idle") {
+      event.preventDefault();
+      speech.cancel();
+      return;
+    }
     if (mention !== null) {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -1806,7 +1843,8 @@ function KinComposer(props: {
       resolveShortcutCommand(event, keybindings, waitShortcut) === "composer.sendAlternate"
     ) {
       event.preventDefault();
-      if (canSend) void send(KIN_WAITING_DEFAULT === "now" ? "wait" : "now");
+      if (canSend && !speech?.freezesEditor)
+        void send(KIN_WAITING_DEFAULT === "now" ? "wait" : "now");
       return;
     }
     // The coding thread's Stop shortcut, where people set one: one agent, or all at once.
@@ -1821,10 +1859,10 @@ function KinComposer(props: {
     }
     if (event.key !== "Enter" || event.shiftKey) return;
     event.preventDefault();
-    if (canSend) void send();
+    if (canSend && !speech?.freezesEditor) void send();
   };
 
-  return (
+  const renderComposer = (speech?: TextFieldSpeech) => (
     <div className="flex flex-col gap-1">
       <KinComposerNotice notice={composer.notice} />
       {mention === null ? null : (
@@ -1883,7 +1921,7 @@ function KinComposer(props: {
               {...(hasContent || sending ? { [KIN_UNSENT_ATTRIBUTE]: "" } : {})}
               onSubmit={(event) => {
                 event.preventDefault();
-                if (canSend) void send();
+                if (canSend && !speech?.freezesEditor) void send();
               }}
               onDragOver={(event) => {
                 if (!dropsFiles(event)) return;
@@ -1909,39 +1947,42 @@ function KinComposer(props: {
               />
               {/* The thread composer's editor box, so both composers are one size. */}
               <div className="px-4 pt-3.5 pb-2 sm:pt-4">
-                <textarea
-                  className="-m-1 block field-sizing-content max-h-52 min-h-[calc(2lh+--spacing(2))] w-[calc(100%+--spacing(2))] resize-none overflow-y-auto bg-transparent p-1 text-sm leading-relaxed wrap-break-word pointer-coarse:text-(length:--font-size-prompt-touch) text-foreground outline-none placeholder:text-placeholder"
-                  ref={textareaRef}
-                  // Arriving from a doc with a section in hand, the next thing is to type.
-                  autoFocus={pending !== null}
-                  value={text}
-                  aria-label={`Message ${recipient}`}
-                  {...{ [KIN_COMPOSER_ATTRIBUTE]: "" }}
-                  {...(mention === null
-                    ? {}
-                    : {
-                        "aria-controls": mentionListId,
-                        "aria-activedescendant": `${mentionListId}-${activeMention}`,
-                        "aria-autocomplete": "list" as const,
-                      })}
-                  placeholder={
-                    pending !== null
-                      ? kinDocAskPlaceholder(pending)
-                      : props.onlyWhenNamed
-                        ? m(KIN_CHAT_COPY.nameAgent)
-                        : `Message ${recipient}`
-                  }
-                  onChange={(event) => {
-                    composer.setText(event.target.value, event.target.selectionStart);
-                    typing.typed(event.target.value);
-                  }}
-                  onBlur={typing.stopped}
-                  onSelect={(event) =>
-                    composer.mention.setCaret(event.currentTarget.selectionStart)
-                  }
-                  onKeyDown={onKeyDown}
-                  onPaste={onPaste}
-                />
+                <TextFieldDictationCover speech={speech} inset="flush">
+                  <textarea
+                    className="-m-1 block field-sizing-content max-h-52 min-h-[calc(2lh+--spacing(2))] w-[calc(100%+--spacing(2))] resize-none overflow-y-auto bg-transparent p-1 text-sm leading-relaxed wrap-break-word pointer-coarse:text-(length:--font-size-prompt-touch) text-foreground outline-none placeholder:text-placeholder"
+                    ref={textareaRef}
+                    // Arriving from a doc with a section in hand, the next thing is to type.
+                    autoFocus={pending !== null}
+                    readOnly={speech?.freezesEditor}
+                    value={text}
+                    aria-label={`Message ${recipient}`}
+                    {...{ [KIN_COMPOSER_ATTRIBUTE]: "" }}
+                    {...(mention === null
+                      ? {}
+                      : {
+                          "aria-controls": mentionListId,
+                          "aria-activedescendant": `${mentionListId}-${activeMention}`,
+                          "aria-autocomplete": "list" as const,
+                        })}
+                    placeholder={
+                      pending !== null
+                        ? kinDocAskPlaceholder(pending)
+                        : props.onlyWhenNamed
+                          ? m(KIN_CHAT_COPY.nameAgent)
+                          : `Message ${recipient}`
+                    }
+                    onChange={(event) => {
+                      composer.setText(event.target.value, event.target.selectionStart);
+                      typing.typed(event.target.value);
+                    }}
+                    onBlur={typing.stopped}
+                    onSelect={(event) =>
+                      composer.mention.setCaret(event.currentTarget.selectionStart)
+                    }
+                    onKeyDown={(event) => onKeyDown(event, speech)}
+                    onPaste={onPaste}
+                  />
+                </TextFieldDictationCover>
               </div>
               <div className="flex items-center justify-between px-2 pb-2">
                 <div className="flex items-center">
@@ -1959,6 +2000,8 @@ function KinComposer(props: {
                   ) : null}
                 </div>
                 <div className="flex items-center gap-1">
+                  {/* Speech dictation inserts into the draft only, and is hidden without operate scope. */}
+                  {speech ? <TextFieldSpeechControls speech={speech} disabled={sending} /> : null}
                   {/* Beside Send, never in its place: typing never hides it, and Send never moves. */}
                   {stop === null || props.stop === null ? null : (
                     <KinComposerStop
@@ -1979,7 +2022,7 @@ function KinComposer(props: {
                   )}
                   {!composer.canQueue || !hasContent ? null : (
                     <KinSendChoiceMenu
-                      disabled={!canSend}
+                      disabled={!canSend || speech?.freezesEditor === true}
                       shortcut={shortcutLabelForCommand(
                         keybindings,
                         "composer.sendAlternate",
@@ -1994,7 +2037,7 @@ function KinComposer(props: {
                     pendingAction={null}
                     isRunning={false}
                     canInterrupt={false}
-                    isSendBusy={sending}
+                    isSendBusy={sending || speech?.freezesEditor === true}
                     sendDisabledReason={composer.hint}
                     isEnvironmentUnavailable={false}
                     isPreparingWorktree={false}
@@ -2008,7 +2051,8 @@ function KinComposer(props: {
                             // As in a coding thread: a modifier-click does the other.
                             if (!event.metaKey && !event.ctrlKey) return;
                             event.preventDefault();
-                            if (canSend) void send(KIN_WAITING_DEFAULT === "now" ? "wait" : "now");
+                            if (canSend && !speech?.freezesEditor)
+                              void send(KIN_WAITING_DEFAULT === "now" ? "wait" : "now");
                           },
                         })}
                   />
@@ -2047,6 +2091,25 @@ function KinComposer(props: {
         />
       )}
     </div>
+  );
+
+  return canOperateSpeech ? (
+    <SpeechTextField
+      environmentId={environmentId}
+      ownerKey={`kin:${draftKey}`}
+      label={recipient}
+      text={text}
+      textareaRef={textareaRef}
+      onTextChange={(next) => {
+        composer.setText(next);
+        typing.typed(next);
+      }}
+      disabled={sending}
+    >
+      {renderComposer}
+    </SpeechTextField>
+  ) : (
+    renderComposer()
   );
 }
 

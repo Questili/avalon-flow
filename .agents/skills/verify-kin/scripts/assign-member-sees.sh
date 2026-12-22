@@ -4,6 +4,7 @@ source "$(dirname "$0")/lib.sh"
 TITLE="Proof $RUN: check the clinic logo files"
 kv as owner web open tasks >/dev/null
 kv as owner web click --name "New task" >/dev/null
+kv as owner web wait "What needs doing" >/dev/null
 kv as owner web type --name "What needs doing" "$TITLE" >/dev/null
 kv as owner web click --name "Give it to" >/dev/null
 kv as owner web click --name "Zoya Sheikh" --role option >/dev/null
@@ -13,10 +14,10 @@ kv as zoya web wait "$TITLE" >/dev/null || fail "Zoya's Tasks never showed the t
 kv as zoya web open chat:chief >/dev/null
 kv as zoya web wait "gave you" >/dev/null || fail "Zoya's chat has no 'gave you' line"
 expect_in "$(kv as zoya web snapshot)" "$TITLE" "Zoya's chat doesn't name the task"
-# Tasks opens on Mine; anything of Zoya's he could see would be under Team, next to his own task.
+# Tasks opens on Mine; anything of Zoya's he could see would be under Team (excluding his own).
 kv as arjun web open tasks >/dev/null
 kv as arjun web wait "Mine" >/dev/null
 kv as arjun web click --name "Team" --within "Whose list" >/dev/null
-kv as arjun web wait "SMS reminder integration" >/dev/null || fail "Arjun's Team list never loaded"
+kv as arjun web wait "Set up the appointments API" >/dev/null || fail "Arjun's Team list never loaded"
 expect_not_in "$(kv as arjun web snapshot --full)" "$TITLE" "Arjun sees Zoya's new task"
 pass "Zoya sees the task in Tasks and in her chat; Arjun doesn't"

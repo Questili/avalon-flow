@@ -126,8 +126,8 @@ it.effect("a gated phone is refused everything but finding its host and the requ
     ).pipe(Effect.flip);
     for (const refusal of [subscribed, acted]) {
       assert.deepStrictEqual(
-        [refusal._tag, refusal.message],
-        ["EnvironmentAuthorizationError", TOO_OLD],
+        [refusal._tag, refusal.message, refusal.appTooOld],
+        ["EnvironmentAuthorizationError", TOO_OLD, true],
       );
     }
     assert.strictEqual(
@@ -169,13 +169,13 @@ it.effect("an invalid minimum falls back to the level this host needs, and logs 
     });
     assert.lengthOf(logs, 1);
     assert.include(JSON.stringify(logs), "KIN_MIN_PHONE_LEVEL");
-    // A level-2 phone can't read a send card past its old bounds: it is told to update.
+    // A level-3 phone can't decode record/space refs on KinMessage.refs: it is told to update.
     assert.strictEqual(
-      gateFor({ client: { surface: "mobile", kinLevel: 2 }, requirement }),
+      gateFor({ client: { surface: "mobile", kinLevel: 3 }, requirement }),
       "tooOld",
     );
     assert.strictEqual(
-      gateFor({ client: { surface: "mobile", kinLevel: 3 }, requirement }),
+      gateFor({ client: { surface: "mobile", kinLevel: 4 }, requirement }),
       "open",
     );
     assert.strictEqual(gateFor({ client: { surface: "web" }, requirement }), "open");

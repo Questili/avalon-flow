@@ -82,69 +82,80 @@ const rereadReplies = Effect.fn("KinAgentChanges.rereadReplies")(
  * like any edit; whoever holds a task it moves is told. Refused once the entry changed since. A
  * default Kin took is put back as its note's Undo does (`undoTaken`).
  */
-export const ownerLevelUndoAgentChange = Effect.fn("KinAgentChanges.undo")(function* (input: {
-  readonly orgId: KinOrgId;
-  readonly agentId: KinAgentId;
-  readonly seq: number;
-  readonly by: KinPersonId;
-}) {
-  const [row] = yield* rowsOf(KIN_OWNER_LEVEL, input.orgId, input.agentId, input.seq);
-  if (row === undefined)
-    return yield* new KinChatError({ reason: "not_found", message: "That change isn't there." });
-  if (changeOf(row).since)
-    return yield* new KinChatError({
-      reason: "invalid_state",
-      message: `${row.key} changed since, so Avalon Flow won't put this back over it. Open it to change it yourself.`,
-    });
-  const writer = {
-    actor: { _tag: "person", personId: input.by },
-    via: "owner",
-    askedBy: input.by,
-  } as const;
-  const records = yield* KinRecords;
-  const made = linkOf({ ...row, fields: parseChanges(row.fieldsJson) });
-  if (made !== undefined) {
-    if (yield* records.unlink(input.orgId, writer, row.recordId, made)) {
-      if (row.wakeupId !== null) yield* rereadReplies(input.orgId, row.wakeupId);
-      return;
+export const ownerLevelUndoAgentChange = Effect.fn("KinAgentChanges.undo")(
+  function* (input: {
+    readonly orgId: KinOrgId;
+    readonly agentId: KinAgentId;
+    readonly seq: number;
+    readonly by: KinPersonId;
+  }) {
+    const [row] = yield* rowsOf(KIN_OWNER_LEVEL, input.orgId, input.agentId, input.seq);
+    if (row === undefined)
+      return yield* new KinChatError({ reason: "not_found", message: "That change isn't there." });
+    const change = changeOf(row);
+    if (change.since)
+      return yield* new KinChatError({
+        reason: "invalid_state",
+        message: change.linkedSince
+          ? `Another entry now depends on ${row.key}. Open it to review the links.`
+          : `${row.key} changed since, so Avalon Flow won't put this back over it. Open it to change it yourself.`,
+      });
+    const writer = {
+      actor: { _tag: "person", personId: input.by },
+      via: "owner",
+      askedBy: input.by,
+    } as const;
+    const records = yield* KinRecords;
+    const made = linkOf({ ...row, fields: parseChanges(row.fieldsJson) });
+    if (made !== undefined) {
+      if (yield* records.unlink(input.orgId, writer, row.recordId, made)) return row.wakeupId;
+      return yield* new KinChatError({
+        reason: "invalid_state",
+        message: `That link on ${row.key} is already gone.`,
+      });
     }
-    return yield* new KinChatError({
-      reason: "invalid_state",
-      message: `That link on ${row.key} is already gone.`,
-    });
-  }
-  const fields = parseChanges(row.fieldsJson);
-  const patch = reversal({ ...row, fields });
-  if (patch === undefined)
-    return yield* new KinChatError({
-      reason: "invalid_state",
-      message: `Avalon Flow can't put this change to ${row.key} back on its own. Open it to change it yourself.`,
-    });
-  const questionId = takenBy(fields);
-  if (questionId !== undefined)
-    return yield* undoTaken(
-      {
-        orgId: input.orgId,
-        questionId,
-        agentId: input.agentId,
-        writer,
-        by: input.by,
-        key: row.key,
-        patch,
-        name: row.key,
-      },
-      {
-        records,
-        chat: Option.getOrUndefined(yield* Effect.serviceOption(KinChatService)),
-      },
+    const fields = parseChanges(row.fieldsJson);
+    const patch = reversal({ ...row, fields });
+    if (patch === undefined)
+      return yield* new KinChatError({
+        reason: "invalid_state",
+        message: `Avalon Flow can't put this change to ${row.key} back on its own. Open it to change it yourself.`,
+      });
+    const questionId = takenBy(fields);
+    if (questionId !== undefined) {
+      yield* undoTaken(
+        {
+          orgId: input.orgId,
+          questionId,
+          agentId: input.agentId,
+          writer,
+          by: input.by,
+          key: row.key,
+          patch,
+          name: row.key,
+        },
+        {
+          records,
+          chat: Option.getOrUndefined(yield* Effect.serviceOption(KinChatService)),
+        },
+      );
+      return null;
+    }
+    const before = yield* records.get(input.orgId, row.key);
+    // Only this verified inverse, never an ordinary edit, may undo a one-way move.
+    yield* records.update(input.orgId, { ...writer, reversal: true }, row.key, patch);
+    yield* tellMoved(
+      { _tag: "person", orgId: input.orgId, personId: input.by },
+      before,
+      yield* records.get(input.orgId, row.key),
     );
-  const before = yield* records.get(input.orgId, row.key);
-  // Only this verified inverse, never an ordinary edit, may undo a one-way move.
-  yield* records.update(input.orgId, { ...writer, reversal: true }, row.key, patch);
-  yield* tellMoved(
-    { _tag: "person", orgId: input.orgId, personId: input.by },
-    before,
-    yield* records.get(input.orgId, row.key),
-  );
-  if (row.wakeupId !== null) yield* rereadReplies(input.orgId, row.wakeupId);
-});
+    return row.wakeupId;
+  },
+  (effect, input) =>
+    // No child may be filed between checking the creation and closing it; publish receipts after commit.
+    Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(effect)).pipe(
+      Effect.flatMap((wakeupId) =>
+        wakeupId === null ? Effect.void : rereadReplies(input.orgId, wakeupId),
+      ),
+    ),
+);

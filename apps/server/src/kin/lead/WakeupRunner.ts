@@ -400,11 +400,18 @@ const make = Effect.gen(function* () {
       quiet = true;
     }
     const resetAt = providerResetAt(failure);
+    // Most provider failures pass within seconds, so the quick tries come before the wait.
+    const [tried] =
+      cause === "unreachable"
+        ? yield* sql<{ attempts: number | null }>`SELECT MAX(attempts) AS attempts FROM kin_events
+            WHERE org_id = ${row.orgId} AND wakeup_id = ${row.wakeupId} AND state = 'claimed'`
+        : [];
     if (
       holdUntil === undefined &&
       Option.isSome(care) &&
       cause !== undefined &&
-      HELD_CAUSES.has(cause)
+      HELD_CAUSES.has(cause) &&
+      (cause !== "unreachable" || (tried?.attempts ?? 0) >= KinEventQueue.QUICK_TRIES)
     )
       holdUntil =
         cause === "usage_limit" && resetAt !== undefined
@@ -1633,7 +1640,7 @@ const make = Effect.gen(function* () {
               events,
               first,
             }),
-            attachments: yield* prompt.attachments({ orgId, events }),
+            attachments: yield* prompt.attachments({ orgId, wakeupId, events }),
             billPhotos: billPhotoMode(events),
             offersBillsAdd: yield* offersBillsAdd(
               row,
@@ -2897,6 +2904,7 @@ const make = Effect.gen(function* () {
               return;
             }
             const { built, full } = rendered;
+            const files = yield* prompt.attachments({ orgId, wakeupId, events });
             const outsideAtBuild = yield* outsideRead(row).pipe(provideSql);
             const forkWanted =
               canFork &&
@@ -2915,7 +2923,6 @@ const make = Effect.gen(function* () {
             // The prompt recorded who reads this turn; a shared one runs without file tools.
             const shared =
               (yield* recordedAudience({ orgId, wakeupId }).pipe(provideSql)) === "shared";
-            const files = yield* prompt.attachments({ orgId, events });
             const billPhotos = billPhotoMode(events);
             const canAddBills = yield* offersBillsAdd(row, shared);
             const legacyContent =
@@ -3977,6 +3984,18 @@ const make = Effect.gen(function* () {
         }),
     ),
   );
+  /** Tells of events the queue set aside, here so a stop before it could is made up for. */
+  const tellUnreadable = Effect.fn("WakeupRunner.tellUnreadable")(function* (orgId: KinOrgId) {
+    if (Option.isNone(care)) return;
+    for (const { agentId, events } of yield* queue.unreadable(orgId))
+      yield* care.value.failed({
+        orgId,
+        agentId,
+        cause: "unknown",
+        eventIds: events.map((event) => event.eventId),
+        detail: `Unreadable saved work: ${events.map((event) => `${event.tag} ${event.eventId}`).join(", ")}`,
+      });
+  });
   const start = Effect.gen(function* () {
     const organizations = new Set<KinOrgId>();
     const discover = Effect.gen(function* () {
@@ -4013,6 +4032,7 @@ const make = Effect.gen(function* () {
               WHERE l.org_id = ${orgId} AND a.retired_at IS NOT NULL ORDER BY l.agent_id`;
           for (const row of rows) yield* retire(yield* lead(orgId, KinAgentId.make(row.agentId)));
           const ready = (yield* paused(orgId)) ? [] : yield* queue.readyLeads(orgId);
+          yield* tellUnreadable(orgId);
           const now = yield* Clock.currentTimeMillis;
           for (const candidate of ready) {
             if (candidate.readyAt > now || !belowWakeupLimit(active, candidate.agentId, maxActive))

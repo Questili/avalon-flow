@@ -8,7 +8,7 @@ type Area = KinHostStatusRow["area"];
 type State = KinHostStatusRow["state"];
 type Observation = Pick<KinHostStatusRow, "state" | "sentence" | "action">;
 
-export const ok = (sentence: string) => ({ state: "ok", sentence, action: null }) as const;
+const ok = (sentence: string) => ({ state: "ok", sentence, action: null }) as const;
 
 const healthy = {
   memory_online: ok("No problem has been reported with the online copy of memory."),

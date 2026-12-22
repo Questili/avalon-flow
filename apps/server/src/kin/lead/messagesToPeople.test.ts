@@ -532,7 +532,8 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
             ORDER BY seq DESC LIMIT 1`;
           assert.isDefined(row, "Arjun can read the post immediately");
           yield* dispatched((n) => n._tag === "message" && n.messageId === row!.messageId);
-          return row!.body;
+          // The chat line keeps the key it opens by; what rings names the task alone.
+          return row!.body.replace(/\bW-\d+ /, "");
         });
 
         if (checkPush === "relay") {

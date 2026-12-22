@@ -420,11 +420,5 @@ export const checkInIndex = Effect.fn("KinLeadPrompt.checkIns")(function* (
     }
   }
 
-  const posts = yield* sql<{ postId: string; at: number }>`SELECT post_id AS "postId", at_ms AS at
-    FROM kin_social_posts WHERE org_id = ${orgId} AND agent_id = ${agentId}
-      AND kind = 'post' AND state IN ('scheduling', 'scheduled') AND at_ms >= ${now}
-    ORDER BY at_ms, post_id`;
-  for (const post of posts)
-    lines.push(`${cappedText(post.postId)}: social post at ${timeIn(post.at, zone)}`);
   return lines;
 });

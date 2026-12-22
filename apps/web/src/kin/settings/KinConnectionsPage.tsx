@@ -6,6 +6,7 @@ import { useMessages } from "gt-react";
 import { useState } from "react";
 
 import { KinConnectionsSettings } from "../KinConnections";
+import { KinGuideLink } from "../KinGuideLink";
 import { KinMailRulePage, KinMailRulesBlock } from "./KinMailRules";
 import { kinClient } from "../kinClient";
 import { KinMyMailbox } from "../KinMyMailbox";
@@ -50,7 +51,7 @@ function ConnectionsFor(props: {
       </KinSettingsSubpage>
     );
   return (
-    <KinSettingsPage>
+    <KinSettingsPage purpose={<KinGuideLink context="connections" />}>
       <KinMyMailbox environmentId={props.environmentId} orgId={props.orgId} />
       <KinMailRulesBlock
         environmentId={props.environmentId}

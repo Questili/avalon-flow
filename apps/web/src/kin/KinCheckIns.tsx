@@ -11,7 +11,7 @@ import {
   kinCheckInName,
   kinCheckInsNameAgents,
   kinCoveredLine,
-  kinCheckInTime,
+  kinCheckInTimeHelp,
   kinCheckInProblem,
   type KinCheckInDraft,
 } from "@t3tools/client-runtime/kin/kinCheckIns";
@@ -39,6 +39,7 @@ import { Textarea } from "../components/ui/textarea";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinConfirm } from "./KinConfirm";
+import { KinGuideLink } from "./KinGuideLink";
 import { kinClient, refreshKinBriefs } from "./kinClient";
 import {
   KinSettingsField,
@@ -119,9 +120,12 @@ export function KinCheckInsPage(props: KinWorkTarget) {
   return (
     <KinSettingsPage
       purpose={
-        value === null
-          ? KIN_CHECK_INS.detail
-          : `${KIN_CHECK_INS.detail} ${KIN_CHECK_INS.zone(value.zone)}`
+        <>
+          {value === null
+            ? KIN_CHECK_INS.detail
+            : `${KIN_CHECK_INS.detail} ${KIN_CHECK_INS.zone(value.zone)}`}{" "}
+          <KinGuideLink context="check-ins" />
+        </>
       }
       action={
         canAdd ? (
@@ -355,9 +359,13 @@ export function CheckInDialog(props: {
         <div className="flex flex-wrap items-start gap-4">
           <KinSettingsField
             label={KIN_CHECK_INS.time}
-            help={
-              checkIn === null || checkIn.around ? kinCheckInTime(draft.at, true, m) : undefined
-            }
+            help={kinCheckInTimeHelp(
+              { ...draft, around: checkIn === null || checkIn.around },
+              checkIn === null ? null : checkIn.on ? checkIn.at : draft.at,
+              result.zone,
+              undefined,
+              m,
+            )}
           >
             {(ids) => (
               <Input

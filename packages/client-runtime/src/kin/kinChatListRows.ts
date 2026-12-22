@@ -1,7 +1,9 @@
 import {
   KIN_CHATS_SETTLE_AFTER_DEFAULT_HOURS,
   KIN_COMPANY_CHAT_TEAM_ID,
+  kinInvoiceChatRecordId,
   kinIsPeopleChat,
+  kinNoticeWords,
   type KinAgentId,
   type KinChatId,
   type KinChatMembersResult,
@@ -22,7 +24,12 @@ import {
   type KinInboxView,
   type KinThreadStatus,
 } from "./kinInboxModel.ts";
-import { kinMessageableAgents, kinPeopleChatWith, type KinNewChatAgent } from "./kinPeopleChat.ts";
+import {
+  kinIsDirectChatWith,
+  kinMessageableAgents,
+  kinPeopleChatWith,
+  type KinNewChatAgent,
+} from "./kinPeopleChat.ts";
 import {
   kinChatRowLabel,
   kinChatRowView,
@@ -88,7 +95,7 @@ function previewOf(
   }
   if (last.body.trim() === "" && last.attachments !== undefined)
     return kinAttachmentSummary(last.attachments);
-  return view.preview;
+  return kinNoticeWords(last.messageId, view.preview);
 }
 
 function pausedDirect(chat: KinChatSummary, paused: KinPausedAgents | null): boolean {
@@ -226,6 +233,28 @@ export const kinChatsSettleAfterHours = (
 ): KinChatsSettleAfterHours =>
   profile?.chatsSettleAfterHours ?? KIN_CHATS_SETTLE_AFTER_DEFAULT_HOURS;
 
+/** Whether a row is the viewer's direct chat with the company's main (Chief of staff) agent. */
+function kinIsMainDeskChat(row: KinChatListRow, mainAgentId: KinAgentId | null): boolean {
+  return (
+    !row.company &&
+    !row.retired &&
+    mainAgentId !== null &&
+    kinIsDirectChatWith(row.chat, mainAgentId)
+  );
+}
+
+/**
+ * Whether a row is a record-linked Discuss breakout (task, invoice, or record thread).
+ * Company chat and plain human directs/groups are never classified as breakouts.
+ */
+function kinIsBreakoutChat(row: KinChatListRow): boolean {
+  if (row.company) return false;
+  const { chat } = row;
+  return (
+    chat.task != null || chat.recordRef != null || kinInvoiceChatRecordId(chat.teamId) !== null
+  );
+}
+
 /**
  * The few chats on top and the rest settled. A chat stays up while unread, waiting, working,
  * younger than `settleAfterHours`, or in `keptUp` (so nothing moves under a finger); an open
@@ -246,18 +275,9 @@ export function kinChatListFold(
   const { mainAgentId, now } = options;
   const settleWindowMs =
     (options.settleAfterHours ?? KIN_CHATS_SETTLE_AFTER_DEFAULT_HOURS) * HOUR_MS;
-  const main = (row: KinChatListRow) =>
-    mainAgentId !== null &&
-    row.chat.kind === "direct" &&
-    row.chat.members.some(
-      (member) =>
-        member.leftAt === null &&
-        member.principal._tag === "agent" &&
-        member.principal.agentId === mainAgentId,
-    );
   const fixed = [
     ...rows.filter((row) => row.company),
-    ...rows.filter((row) => !row.company && main(row)),
+    ...rows.filter((row) => kinIsMainDeskChat(row, mainAgentId)),
   ];
   const fixedIds = new Set(fixed.map((row) => row.chat.chatId));
   const rest = rows.filter((row) => !fixedIds.has(row.chat.chatId));
@@ -302,6 +322,47 @@ export function kinChatListFold(
       }
     : { up, settled, fixed: fixedIds };
 }
+
+export interface KinChatListSections {
+  /** Viewer's Chief of staff DM (main desk). */
+  readonly mainDesk: ReadonlyArray<KinChatListRow>;
+  /** Active record-linked Discuss chats (tasks, invoices, records). */
+  readonly activeBreakouts: ReadonlyArray<KinChatListRow>;
+  /** Remaining active directs, groups, and company chat. */
+  readonly teamChats: ReadonlyArray<KinChatListRow>;
+  /** Existing folded/settled chats. */
+  readonly settled: ReadonlyArray<KinChatListRow>;
+}
+
+/**
+ * Splits a folded chat list into Main desk, Active breakouts, Team & chats, and Settled
+ * while preserving fixed/pinned ordering and recency within each section.
+ */
+export function kinChatListSections(
+  fold: KinChatListFold,
+  mainAgentId: KinAgentId | null,
+): KinChatListSections {
+  const orderedUp = kinChatListRowsByRecency(fold.up, fold.fixed);
+  const settled = kinChatListRowsByRecency(fold.settled, fold.fixed);
+  const mainDesk: Array<KinChatListRow> = [];
+  const activeBreakouts: Array<KinChatListRow> = [];
+  const teamChats: Array<KinChatListRow> = [];
+  for (const row of orderedUp) {
+    if (kinIsMainDeskChat(row, mainAgentId)) mainDesk.push(row);
+    else if (kinIsBreakoutChat(row)) activeBreakouts.push(row);
+    else teamChats.push(row);
+  }
+  return { mainDesk, activeBreakouts, teamChats, settled };
+}
+
+/** Subtle section headers and Quick drop shortcut copy shared by web and phone chat lists. */
+export const KIN_CHATS_SECTIONS = {
+  mainDesk: msg("Main desk"),
+  activeBreakouts: msg("Active breakouts"),
+  teamChats: msg("Team & chats"),
+  quickDrop: msg("Quick drop"),
+  quickDropLabel: msg("Open Chief of staff to drop a note or file"),
+} as const;
 
 const rowActivityAt = (row: KinChatListRow) => row.chat.lastMessageAt ?? row.chat.createdAt;
 

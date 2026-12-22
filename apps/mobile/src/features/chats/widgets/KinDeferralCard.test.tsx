@@ -23,6 +23,11 @@ vi.mock("expo-haptics", () => ({
 
 vi.mock("react-native", () => ({
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: phone.fontScale }),
+  Pressable: ({ children, onPress, className }: Props) => (
+    <div role="button" className={className as string | undefined} onClick={onPress as () => void}>
+      {children}
+    </div>
+  ),
   View: ({ children, className }: Props) => (
     <div className={className as string | undefined}>{children}</div>
   ),
@@ -269,4 +274,32 @@ it("triggers confirm haptic on primary deferral action and selection haptic on s
     expect(phone.selectionAsync).toHaveBeenCalledTimes(1);
     expect(phone.impactAsync).not.toHaveBeenCalled();
   }
+});
+
+it("a cancelled follow-up reads as turned down, with a cross and never the done tick", () => {
+  using screen = render(
+    <KinDeferralCard deferral={closedFollowUp([])} environmentId={"env-1" as EnvironmentId} />,
+  );
+  const marks = [...screen.container.querySelectorAll("p")].map((one) => one.textContent);
+  expect(marks).toContain("✕");
+  expect(marks).not.toContain("✓");
+  expect(screen.container.textContent).toContain("Cancelled");
+});
+
+it("a settled line wraps to two lines at a larger text size instead of cutting to one", () => {
+  const lines = () => {
+    using screen = render(
+      <KinDeferralCard
+        deferral={reminder({ status: "done" })}
+        environmentId={"env-1" as EnvironmentId}
+      />,
+    );
+    return [...screen.container.querySelectorAll("p")]
+      .find((one) => one.textContent?.startsWith("Reminder · Done"))
+      ?.getAttribute("data-lines");
+  };
+  expect(lines()).toBe("1");
+  phone.fontScale = 1.3;
+  expect(lines()).toBe("2");
+  phone.fontScale = 1;
 });

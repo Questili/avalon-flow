@@ -36,7 +36,7 @@ export const {
   useKinSearch,
 } = makeKinDocsHooks(kinHookApp, { useKinOpenChat, useKinPagedList, files: kinFiles });
 
-/** The work items and docs matching what is typed in the command palette; none without a host. */
+/** What matches the words typed in the command palette, chat messages too; none without a host. */
 export function useKinPaletteHits(target: KinWorkTarget | null, text: string) {
   const [state, setState] = useState<KinSearchState>(KIN_SEARCH_INITIAL);
   const environmentId = target?.environmentId ?? null;
@@ -58,7 +58,7 @@ export function useKinPaletteHits(target: KinWorkTarget | null, text: string) {
               read: ({ text: asked, closed, limit }) =>
                 runKinCommand(appAtomRegistry, kinClient.search, {
                   environmentId,
-                  input: { orgId, text: asked, closed, limit, everything: true },
+                  input: { orgId, text: asked, closed, limit, everything: true, messages: true },
                 }),
             }),
     });
@@ -69,7 +69,9 @@ export function useKinPaletteHits(target: KinWorkTarget | null, text: string) {
   useEffect(() => {
     search?.setText(text);
   }, [search, text]);
-  return search === null || state.answered !== text.trim() ? [] : (state.hits ?? []);
+  const { hits, messages } =
+    search === null || state.answered !== text.trim() ? KIN_SEARCH_INITIAL : state;
+  return { hits: hits ?? [], messages };
 }
 
 /**

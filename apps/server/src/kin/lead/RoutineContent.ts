@@ -332,14 +332,18 @@ const make = Effect.gen(function* () {
       };
     };
 
-    const waitingRows = yield* sql<{ reason: string; createdAt: string; body: string | null }>`
-      SELECT w.reason, w.created_at AS "createdAt", m.body
+    const waitingRows = yield* sql<{ reason: string; createdAt: string; body: string }>`
+      SELECT w.reason, w.created_at AS "createdAt",
+        COALESCE(NULLIF(trim(json_extract(g.state_json, '$.question')), ''),
+          NULLIF(trim(m.body), ''), NULLIF(trim(json_extract(g.state_json, '$.title')), ''),
+          w.reason) AS body
       FROM kin_waiting w
       LEFT JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
+      LEFT JOIN kin_widgets g ON g.org_id = w.org_id AND g.widget_id = COALESCE(w.widget_id, m.widget_id)
       WHERE w.org_id = ${orgId} AND w.person_id = ${owner.personId} AND w.resolved_at IS NULL
       ORDER BY w.created_at, w.waiting_id`;
     const waiting = waitingRows.map((waitingRow): RoutineRow => {
-      const body = waitingRow.body ?? waitingRow.reason;
+      const { body } = waitingRow;
       const created = Date.parse(waitingRow.createdAt);
       const note = `${waitingRow.reason}, since ${dayLabel(created)}`;
       if (!withLiveState) return { title: body, note };

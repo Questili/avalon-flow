@@ -345,6 +345,7 @@ describe("kinNotificationRoute", () => {
         value: "item-7",
         clientActionId: "push:note-1:monday",
       },
+      chatId: "chat-1",
     });
   });
 
@@ -375,6 +376,7 @@ describe("kinNotificationRoute", () => {
           optionId,
           `push:note-1:${action}`,
         ),
+        chatId: "chat-1",
       });
     // On Android the app draws the banner from FCM's data: the same answer, under FCM's id.
     expect(

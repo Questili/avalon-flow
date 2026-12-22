@@ -11,6 +11,8 @@ import {
   type KinTaskDiscussion,
   type KinWorkUpdateInput,
 } from "@t3tools/contracts";
+import { kinAskRecordRef } from "@t3tools/client-runtime/kin/kinAskRecord";
+import { kinPendingRefAtom, kinPendingRefKey } from "@t3tools/client-runtime/kin/kinPendingRef";
 import { kinWorkRow } from "@t3tools/client-runtime/kin/kinWork";
 import { Atom } from "effect/reactivity";
 import { Profiler } from "react";
@@ -313,7 +315,11 @@ describe("a task's Discuss card", () => {
     await userEvent.click(page.getByRole("option", { name: /Priya/ }));
     await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-priya"));
     expect(host.calls).toEqual([{ orgId, key, direct: { personId: priya } }]);
-    expect(appAtomRegistry.get(kinDraftAtom(draftKey))).toBe(`About ${key} (${title}): `);
+    expect(appAtomRegistry.get(kinDraftAtom(draftKey))).toBe("");
+    expect(appAtomRegistry.get(kinPendingRefAtom(kinPendingRefKey(env, direct)))?.ref).toEqual(
+      kinAskRecordRef({ key, title, kind: "task" }),
+    );
+    appAtomRegistry.set(kinPendingRefAtom(kinPendingRefKey(env, direct)), null);
     clearKinDraft(draftKey);
   });
 
@@ -351,7 +357,15 @@ describe("a task's Discuss card", () => {
     await userEvent.click(page.getByRole("button", { name: "Open a direct chat with Milo" }));
     await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-agent"));
     const draftKey = kinDraftKey(env, orgId, "chat-agent");
-    expect(appAtomRegistry.get(kinDraftAtom(draftKey))).toContain(key);
+    expect(appAtomRegistry.get(kinDraftAtom(draftKey))).toBe("");
+    expect(
+      appAtomRegistry.get(kinPendingRefAtom(kinPendingRefKey(env, KinChatId.make("chat-agent"))))
+        ?.ref,
+    ).toEqual(kinAskRecordRef({ key, title, kind: "task" }));
+    appAtomRegistry.set(
+      kinPendingRefAtom(kinPendingRefKey(env, KinChatId.make("chat-agent"))),
+      null,
+    );
     clearKinDraft(draftKey);
   });
 

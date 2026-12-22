@@ -8,10 +8,11 @@ import {
   kinMyMailboxLine,
   kinOwnMailboxReads,
 } from "@t3tools/client-runtime/kin/kinConnections";
+import { KIN_SETTINGS_PAGE_TITLES } from "@t3tools/client-runtime/kin/kinNavigation";
 import type { KinConnectionId, KinConnectionPreset, KinOwnMailbox } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -22,6 +23,7 @@ import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
+import { KinGuideLink } from "../components/KinGuideLink";
 import { KinFoldSection } from "../components/KinWorkPieces";
 import { KinScrollView } from "../components/KinScrollView";
 import { connectionAtomRuntime } from "../../../connection/runtime";
@@ -29,6 +31,7 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
 import { kinConnectionBrandKind } from "@t3tools/client-runtime/kin/kinConnectionBrand";
 import { KinConnectionIcon } from "./KinConnectionIcon";
+import { KinMailRulesSettingsRow } from "./KinMailRules";
 import { kinSignInInApp, kinSignInReturn } from "./kinConnectionSignIn";
 import { KinOwnConnectionsSection } from "./KinOwnConnections";
 import {
@@ -46,7 +49,7 @@ export function KinMyMailboxScreen({ route }: StaticScreenProps<KinConnectionsPa
   const m = useMessages();
   const target = decodeConnectionsTarget(route.params);
   return target === null ? (
-    <KinConnectionsMissing title={m(COPY.title)} />
+    <KinConnectionsMissing title={m(KIN_SETTINGS_PAGE_TITLES.connections)} />
   ) : (
     <MyMailbox params={route.params} target={target} />
   );
@@ -58,6 +61,7 @@ function MyMailbox(props: {
 }) {
   const navigation = useNavigation();
   const m = useMessages();
+  const gt = useGT();
   const { environmentId, orgId } = props.target;
   const atom = kinClient.myMailbox({ environmentId, input: { orgId } });
   const result = useAtomValue(atom);
@@ -114,6 +118,16 @@ function MyMailbox(props: {
       setProblem(kinFailureText(done, "disconnect your mailbox", undefined, m));
     else reload();
   };
+  const confirmDisconnect = (mailbox: KinOwnMailbox) => {
+    const address = mailbox.account ?? m(COPY.title);
+    Dialog.confirm({
+      title: gt`Disconnect ${{ address }}?`,
+      message: gt`Avalon Flow stops reading it and can't draft or send from it. You can connect it again later.`,
+      confirmText: m(COPY.disconnect),
+      destructive: true,
+      onConfirm: () => void disconnect(mailbox.connectionId),
+    });
+  };
 
   const line = view === null ? null : kinMyMailboxLine(view, m);
   const confirmGive = (connected: KinOwnMailbox) => {
@@ -135,6 +149,7 @@ function MyMailbox(props: {
               setBusy(false);
               if (!AsyncResult.isSuccess(done))
                 setProblem(kinFailureText(done, m(COPY.moving), undefined, m));
+              else reload();
             });
           },
         },
@@ -166,13 +181,14 @@ function MyMailbox(props: {
   });
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar title={m(COPY.title)} onBack={() => navigation.goBack()} />
+      <AppBar title={m(KIN_SETTINGS_PAGE_TITLES.connections)} onBack={() => navigation.goBack()} />
       <ScreenContent surface="screen">
         <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
+          <KinGuideLink context="connections" environmentId={environmentId} orgId={orgId} />
           {problem === null ? null : <Notice tone="danger" message={problem} />}
           {view === null || line === null ? (
             AsyncResult.isFailure(result) ? (
@@ -217,7 +233,7 @@ function MyMailbox(props: {
                     label={m(COPY.disconnect)}
                     tone="danger"
                     loading={busy}
-                    onPress={() => void disconnect(mailbox.connectionId)}
+                    onPress={() => confirmDisconnect(mailbox)}
                   />
                 </ListSection>
               ))}
@@ -230,6 +246,7 @@ function MyMailbox(props: {
               )}
             </>
           )}
+          <KinMailRulesSettingsRow environmentId={environmentId} orgId={orgId} sectionTitle="" />
           {view === null ? null : (
             <KinOwnConnectionsSection
               params={props.params}

@@ -11,7 +11,7 @@ import type {
 } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import type { KinSpaceListBlock, KinSpaceView, KinSpaceWhere } from "@t3tools/contracts";
 
-import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
+import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { kinSpaceFilterChoices, kinSpaceSameWhere } from "./kinSpaceRowLook";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
 
@@ -134,4 +134,57 @@ export function kinSpaceReaderMenu(input: {
         title: kinSpaceBlockTitle(block),
         items,
       }));
+}
+
+/**
+ * A Space's one overflow. Layout changes stay under their own name, so what isn't one (the list
+ * tools, asking an agent, removing the record) never hides behind it.
+ */
+export function kinSpaceOverflowItems(input: {
+  readonly tools: ReadonlyArray<AppBarMenuItem>;
+  readonly layout: { readonly title: string; readonly items: ReadonlyArray<AppBarMenuItem> };
+  readonly rest: ReadonlyArray<AppBarMenuItem>;
+}): ReadonlyArray<AppBarMenuItem> {
+  const { tools, layout, rest } = input;
+  return [
+    ...tools,
+    ...(layout.items.length === 0
+      ? []
+      : [{ id: "space-layout", title: layout.title, items: layout.items }]),
+    ...rest,
+  ];
+}
+
+/** Tasks' menus with its Space's folded in, so the bar keeps one More holding both. */
+export function kinTasksBarMenus(input: {
+  readonly filterMenu: AppBarMenu;
+  readonly taskMenus: ReadonlyArray<AppBarMenu>;
+  readonly withinMenus?: ReadonlyArray<AppBarMenu> | undefined;
+  readonly inWithin: boolean;
+  readonly spaceMenus?: ReadonlyArray<AppBarMenu> | undefined;
+}): ReadonlyArray<AppBarMenu> {
+  if (input.inWithin) return [input.filterMenu, ...(input.withinMenus ?? [])];
+  const spaceMenus = (input.spaceMenus ?? []).filter((menu) => menu.items.length > 0);
+  if (input.taskMenus.length === 0) return [input.filterMenu, ...spaceMenus];
+  const spaceOverflow = spaceMenus.find((menu) => menu.icon === "ellipsis");
+  const extraSpaceMenus = spaceMenus.filter((menu) => menu !== spaceOverflow);
+  return [
+    ...input.taskMenus.map((menu, index) => ({
+      ...menu,
+      items: [
+        {
+          id: "filter",
+          title: input.filterMenu.title,
+          icon:
+            typeof input.filterMenu.icon === "string"
+              ? input.filterMenu.icon
+              : input.filterMenu.icon.ios,
+          items: input.filterMenu.items,
+        },
+        ...menu.items,
+        ...(index === 0 ? (spaceOverflow?.items ?? []) : []),
+      ],
+    })),
+    ...extraSpaceMenus,
+  ];
 }

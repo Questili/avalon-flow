@@ -78,8 +78,9 @@ node -e '
 ' "$zoya_after" || fail "Zoya unread did not clear after markRead"
 
 # 6. Coding agent key posts an update with a file via /kin/you/mcp; comment_on_task is absent.
-SERVER_ORIGIN="$(kv doctor | sed -n 's/.*server \(http[^ ]*\).*/\1/p')"
-[[ -n "$SERVER_ORIGIN" ]] || fail "could not determine server origin from kv doctor"
+doctor="$(kv doctor 2>&1 || true)"
+SERVER_ORIGIN="$(sed -n 's/.*server \(http[^ ]*\).*/\1/p' <<<"$doctor")"
+[[ -n "$SERVER_ORIGIN" ]] || fail "could not determine server origin from kv doctor: $doctor"
 issued="$(kv as owner rpc kin.tasksKeys.issue '{"reach":"tasks","label":"Verify key"}')"
 KEY_SECRET="$(node -e 'const d = JSON.parse(process.argv[1]); if (!d.secret) process.exit(1); console.log(d.secret);' "$issued")" \
   || fail "could not issue coding agent key: $issued"

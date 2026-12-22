@@ -1,7 +1,8 @@
 import { kinDocRefLabel } from "@t3tools/client-runtime/kin/kinDocs";
+import { kinPendingRefAbout, kinPendingRefRemove } from "@t3tools/client-runtime/kin/kinPendingRef";
 import { KIN_WAITING_COPY, type KinWaitingQueueRow } from "@t3tools/client-runtime/kin/kinWaiting";
 import type { KinComposerContext } from "@t3tools/client-runtime/kin/react/useKinComposerState";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
 import { SymbolView, type AppSymbolName } from "../../../components/ui/AppSymbol";
@@ -30,9 +31,11 @@ export function KinComposerContextStrip(props: {
   readonly queue: KinComposerQueueActions;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { context, queue } = props;
   if (context.empty) return null;
   const ours = context.queued.filter((row) => row.canAct).length;
+  const pendingLabel = context.pendingRef === null ? null : kinDocRefLabel(context.pendingRef.ref);
   return (
     <View
       className="mx-1 mb-1 overflow-hidden rounded-2xl border border-separator bg-subtle"
@@ -55,25 +58,27 @@ export function KinComposerContextStrip(props: {
           <StripButton icon="xmark" label={gt`Cancel reply`} onPress={props.onClearReply} />
         </View>
       )}
-      {context.pendingRef === null ? null : (
+      {context.pendingRef === null || pendingLabel === null ? null : (
         <View
           className={cn(
-            "min-h-11 flex-row items-center gap-2 pl-3",
+            "min-h-11 flex-row items-center gap-2 pl-2.5",
             context.replyTo !== null && "border-t border-separator",
           )}
         >
-          <SymbolView
-            name="doc.text"
-            size={12}
-            tintColorClassName="accent-icon-muted"
-            type="monochrome"
-          />
-          <Text textRole="footnote" numberOfLines={1} className="min-w-0 flex-1 text-foreground">
-            {kinDocRefLabel(context.pendingRef.ref)}
-          </Text>
+          <View className="min-w-0 flex-1 flex-row items-center gap-1.5 self-center rounded-full border border-separator bg-grouped-card px-2.5 py-1">
+            <SymbolView
+              name={context.pendingRef.ref._tag === "space" ? "square.grid.2x2" : "doc.text"}
+              size={12}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+            />
+            <Text textRole="footnote" numberOfLines={1} className="min-w-0 flex-1 text-foreground">
+              {m(kinPendingRefAbout(pendingLabel))}
+            </Text>
+          </View>
           <StripButton
             icon="xmark"
-            label={gt`Remove ${{ label: kinDocRefLabel(context.pendingRef.ref) }}`}
+            label={m(kinPendingRefRemove(pendingLabel))}
             onPress={props.onClearRef}
           />
         </View>

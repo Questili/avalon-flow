@@ -120,6 +120,7 @@ import {
   teamCan,
   taskClients,
   teamClients,
+  teamGuard,
   teamDetail,
   teamRecord,
   teamRecordIn,
@@ -134,6 +135,7 @@ import {
   teamSeq,
   teamVisible,
 } from "./teamView.ts";
+import { MONEY_LISTS } from "./keyGuard.ts";
 import { WEEK_MS } from "../durations.ts";
 import { dealValueSeen, dealValuesSeen } from "./dealValues.ts";
 
@@ -1007,10 +1009,14 @@ export const shownRecords = Effect.fn("KinWork.shownRecords")(function* (
       if (viewer.teammate && plainTask(row, onProjects))
         return teamRecordIn(record, projects, clients);
       if (viewer.teammate && row.registerId === "work") return withClient(record, named);
+      const own =
+        viewer.teammate && !MONEY_LISTS.includes(row.registerId)
+          ? withClient(record, named)
+          : record;
       const fields = isBuiltIn(row.registerId) ? {} : parseFields(row.fieldsJson);
       const view = views.get(row.registerId);
       const entry = listEntryFor(
-        Object.keys(fields).length === 0 ? record : { ...record, fields },
+        Object.keys(fields).length === 0 ? own : { ...own, fields },
         row.registerId,
         view?.def,
         row.listMoneyVisible !== 0,
@@ -1027,7 +1033,10 @@ const OWNERS_CLIENT_FIELDS: ReadonlySet<string> = new Set([
   "accountsForTax",
 ]);
 
-/** A task read whole, naming its client only while this person may see it (`taskClients`). */
+/**
+ * An entry read whole, naming its client only while this person may see it (`taskClients`). Money's
+ * own lists always say whose they are.
+ */
 const withClient = <A extends { readonly party?: { readonly recordId: string } | undefined }>(
   record: A,
   named: ReadonlySet<string>,
@@ -1037,7 +1046,7 @@ const withClient = <A extends { readonly party?: { readonly recordId: string } |
   return rest;
 };
 
-/** A task's sheet read whole: its client, now and in its changes, only where `taskClients` names it. */
+/** An entry's sheet read whole: its client, now and in its changes, only where `taskClients` names it. */
 const clientShown = Effect.fn("KinWork.clientShown")(function* (
   detail: KinRecordDetail,
   personId: KinPersonId,
@@ -1370,7 +1379,9 @@ const shownTo = Effect.fn("KinWork.shownTo")(function* (
           yield* clientShown(shown, personId),
           viewerOfPeople([personId]),
         ).pipe(workFailure)
-      : shown,
+      : whole && !MONEY_LISTS.includes(row.registerId)
+        ? yield* clientShown(shown, personId)
+        : shown,
     personId,
     number,
     whole,
@@ -1615,9 +1626,7 @@ export const assign = Effect.fn("KinWork.assign")(function* (
   const viewer = yield* viewerOf(people, input.orgId);
   const { person } = viewer;
   const to: KinWorkPrincipal = input.to ?? { _tag: "person", personId: person.personId };
-  // A teammate's task is read only inside the write (`teamGuard`), after the agent's chat is open.
-  if (viewer.teammate) yield* teamAgent(person, to);
-  else yield* inList(input.orgId, input.key, "work");
+  if (!viewer.teammate) yield* inList(input.orgId, input.key, "work");
   const records = yield* KinRecords;
   // Read only to word the notices once the write is through; it decides nothing.
   const before = yield* records.get(input.orgId, input.key);
@@ -1720,7 +1729,6 @@ export const handOver = Effect.fn("KinWork.handOver")(function* (
       reason: "invalid_state",
       message: "Choose someone else to give them to.",
     });
-  if (viewer.teammate) yield* teamAgent(person, input.to);
   const records = yield* KinRecords;
   const moved: Array<string> = [];
   const notices: Array<AssignNotice> = [];
@@ -1886,7 +1894,6 @@ export const updateAndGive = Effect.fn("KinWork.updateAndGive")(function* (
   connection: CodingAgentConnection,
 ) {
   const viewer = yield* viewerOf(people, input.orgId);
-  if (viewer.teammate && to !== undefined) yield* teamAgent(viewer.person, to);
   const patch = yield* patchOf(viewer, input);
   const records = yield* KinRecords;
   const sql = yield* SqlClient.SqlClient;
@@ -2183,6 +2190,16 @@ const change = Effect.fn("KinWork.change")(function* (
             reason: "conflict",
             message: "This task’s milestone changed. Check it before moving the task.",
           });
+      }
+      if (viewer.teammate && patch.owner?._tag === "agent") {
+        if (before === undefined) return yield* notFound(key);
+        // Opening a chat is a write too. The repository rechecks the assignment before saving.
+        yield* teamGuard(orgId, viewer.person.personId, {
+          row: before,
+          changes: true,
+          input: patch,
+        }).pipe(workFailure);
+        yield* teamAgent(viewer.person, patch.owner);
       }
       const writer = writerOf(viewer);
       const row = yield* records.update(

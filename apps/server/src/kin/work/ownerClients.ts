@@ -1406,16 +1406,20 @@ export const logTouch = Effect.fn("KinWork.logTouch")(function* (
       const party = viewer.teammate
         ? yield* memberParty(person.personId, input.orgId, { key: input.party }, false)
         : yield* inList(input.orgId, input.party, "clients");
-      const logged = yield* Touches.logTouch(input.orgId, {
-        partyId: party.recordId,
-        kind: input.kind,
-        at,
-        note: input.note ?? "",
-        personId: person.personId,
-        by: { kind: "person", id: person.personId },
-        originKey: `${origin}:${input.clientRequestId}`,
-        now,
-      });
+      const logged = yield* Touches.logTouch(
+        input.orgId,
+        {
+          partyId: party.recordId,
+          kind: input.kind,
+          at,
+          note: input.note ?? "",
+          personId: person.personId,
+          by: { kind: "person", id: person.personId },
+          originKey: `${origin}:${input.clientRequestId}`,
+          now,
+        },
+        viewer.teammate ? viewerOfPeople([person.personId]) : KIN_OWNER_LEVEL,
+      );
       const { next } = input;
       if (next !== undefined)
         yield* records.create(input.orgId, writerOf(viewer), {

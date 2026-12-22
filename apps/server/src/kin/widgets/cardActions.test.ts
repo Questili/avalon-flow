@@ -91,6 +91,7 @@ import { plansOf, takesAsDefault } from "./cardPlans.ts";
 import { payloadHashOf } from "../operations/ActionGateway.ts";
 import { FEWER_THAN_TWO, NOTHING_TIMED } from "./choiceCard.ts";
 import { dayIn } from "../work/money.ts";
+import { drawRepaid, repaidLabel, repaidLine } from "../work/statements/repaidCard.ts";
 import { ensureBankList } from "../work/statements/bankList.ts";
 import { drawBill, recordBill } from "../work/statements/billCard.ts";
 import { parseFields } from "../work/lists.ts";
@@ -5496,6 +5497,7 @@ it.effect.each([
   "deleted",
   "repaid again",
   "debit edited",
+  "co-owner answering from Waiting",
   "co-owner",
   "teammate",
   "a co-owner since demoted",
@@ -5560,7 +5562,53 @@ it.effect.each([
           leftAt: null,
           mutedUntil: null,
         });
-      yield* kin.turn("finance", chatId, "Does the debit repay Zoya Rao?");
+      const wakeupId = yield* kin.turn("finance", chatId, "Does the debit repay Zoya Rao?");
+      if (change === "co-owner answering from Waiting") {
+        const agentId = KinAgentId.make("finance");
+        const plan = yield* drawRepaid(orgId, debit.key, {
+          agentId,
+          wakeupId,
+          ceiling: "owner",
+          people: [owner.personId],
+          askers: [owner.personId],
+        });
+        const label = repaidLabel(plan);
+        const { widgetId, askId } = yield* kin.chats.openHostAsk({
+          source: "host",
+          orgId,
+          agentId,
+          to: { level: "owner" },
+          about: [debit.key],
+          clientId: "repayment-waiting",
+          render: () => ({
+            question: "Is this Zoya Rao's repayment?",
+            options: [{ label }, { label: "Not yet" }],
+            plans: [{ plan, label, line: repaidLine(plan) }],
+          }),
+        });
+        const meera = kin.person("meera");
+        const { widget } = yield* kin.chats.readAsk([meera], askId);
+        assert.isTrue(Option.isNone(yield* kin.repo.activeMember({ ...widget, principal: meera })));
+        yield* kin.tap(meera, widgetId, "option-1", "repay-from-waiting");
+        assert.strictEqual((yield* records.get(orgId, debit.key))!.state, "done");
+        const undo = {
+          widgetId,
+          revision: (yield* kin.widget(widgetId)).revision,
+          actionId: "undo",
+          clientActionId: "undo-from-waiting",
+        };
+        assert.propertyVal(
+          yield* Effect.flip(kin.chats.act(kin.person("dev"), undo)),
+          "reason",
+          "not_found",
+        );
+        yield* kin.chats.act(meera, undo);
+        assert.strictEqual((yield* records.get(orgId, debit.key))!.state, "open");
+        assert.include(card(yield* kin.widget(widgetId)).outcome?.undone, {
+          personId: meera.personId,
+        });
+        return;
+      }
       const ask = (key: string, question: string) =>
         callAs("finance", "legacy_ask", {
           question,
@@ -5815,9 +5863,9 @@ it.effect("a Confirm refused for its sent-mail tick redraws that card once, with
         subject: "Invoice",
         to: ["ravi@lumen.example"],
       };
-      // A company mailbox's card is an ask: its Confirm runs a sealed plan, so it has no yes.
+      // A company mailbox's card is an ask: its Send runs a sealed plan, so it has no yes.
       const confirmOf = (widget: { readonly state: unknown }) =>
-        card(widget).options.find((option) => option.label === "Confirm")!.optionId;
+        card(widget).options.find((option) => option.label === "Send")!.optionId;
       const press = (
         who: { readonly _tag: "person"; readonly personId: KinPersonId },
         widgetId: string,

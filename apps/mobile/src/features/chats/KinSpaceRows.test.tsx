@@ -20,7 +20,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
-import { kinSpaceReaderMenu } from "./kinSpacePageMenu";
+import { kinSpaceOverflowItems, kinSpaceReaderMenu, kinTasksBarMenus } from "./kinSpacePageMenu";
 import { KinSpaceRows } from "./KinSpaceRows";
 import type { KinSpaceRowLook } from "./kinSpaceRowLook";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
@@ -594,4 +594,35 @@ it("puts a lone list's tools in the bar's one menu, with no heading, and a live 
   } finally {
     await close();
   }
+});
+
+it("offers asking about the Space beside Your layout in Tasks' More actions, not inside it", () => {
+  const item = (id: string, title: string) => ({ id, title, onPress: () => {} });
+  const layout = [item("undo", "Undo last change"), item("team-layout", "Team layout")];
+  const menus = kinTasksBarMenus({
+    filterMenu: {
+      title: "Filter",
+      icon: "line.3.horizontal.decrease",
+      items: [item("open", "Open")],
+    },
+    taskMenus: [
+      { title: "More actions", icon: "ellipsis", items: [item("scheduled", "Scheduled")] },
+    ],
+    inWithin: false,
+    spaceMenus: [
+      {
+        title: "More actions",
+        icon: "ellipsis",
+        items: kinSpaceOverflowItems({
+          tools: [],
+          layout: { title: "Your layout", items: layout },
+          rest: [item("ask-space", "Ask about this Space")],
+        }),
+      },
+    ],
+  });
+  expect(menus.map((menu) => [menu.title, menu.items.map((one) => one.title)])).toEqual([
+    ["More actions", ["Filter", "Scheduled", "Your layout", "Ask about this Space"]],
+  ]);
+  expect(menus[0]!.items[2]).toMatchObject({ id: "space-layout", items: layout });
 });

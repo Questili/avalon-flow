@@ -100,7 +100,7 @@ import { aboutTotal, addUp, dayIn, financialYearOf, formatMinor, parseAmount } f
 import { aboutInHome, type RecordedRate } from "./recordedRate.ts";
 import { budgetFlags, budgetsAnswer, budgetsView } from "./budgets.ts";
 import { cashAnswer, cashPosition, outlook, outlookAnswer } from "./moneyAnswers.ts";
-import { markFileRead, markOutside } from "../lead/OutsideContent.ts";
+import { markChatAttachments, markFileRead, markOutside } from "../lead/OutsideContent.ts";
 import { MATCH_MOVED, partnersOwed } from "./partnersOwed.ts";
 import {
   dates as datesView,
@@ -126,6 +126,7 @@ import * as OwnerMoneyAnswers from "./ownerMoneyAnswers.ts";
 import * as OwnerWork from "./ownerWork.ts";
 import * as LeadDocuments from "../gendocs/leadDocuments.ts";
 import * as Quotes from "../gendocs/quotes.ts";
+import { backed, setAgainst } from "../gendocs/receipts.ts";
 import { endOfDay } from "./recordRows.ts";
 import { moneyOf } from "./projectSpine.ts";
 import { agentPaid, agentPaymentTap, agentTook } from "./agentPayment.testkit.ts";
@@ -164,6 +165,13 @@ const pngChunk = (type: string, data: Uint8Array) => {
   return out;
 };
 /** A real, blank RGBA PNG of this size. */
+const photo: KinAttachment = {
+  type: "image",
+  id: "invented-photo",
+  name: "photo.png",
+  mimeType: "image/png",
+  sizeBytes: 1,
+};
 const pngOf = (width: number, height: number) => {
   const header = new Uint8Array(13);
   const view = new DataView(header.buffer);
@@ -464,6 +472,20 @@ const seenOf = (address: string | null, saying: boolean) =>
   );
 
 const cardOf = (clientMessageId: string) => `choice:card-${clientMessageId}`;
+/** Takes back every live payment on `key`, as the owner does on its page. */
+const takeBackAll = (key: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const live = yield* sql<{ id: string }>`SELECT p.payment_id AS id FROM kin_record_payments p
+      JOIN kin_records r ON r.org_id = p.org_id AND r.record_id = p.record_id
+      WHERE r.org_id = ${orgId} AND r.key = ${key} AND p.voided_at IS NULL`;
+    for (const { id } of live)
+      yield* OwnerMoney.voidPayment(people, {
+        orgId,
+        key: KinRecordKey.make(key),
+        paymentId: id,
+      });
+  });
 /** The owner issues them: an invoice an agent made is a draft until then. */
 const issueAll = (...keys: ReadonlyArray<string>) =>
   Effect.forEach(keys, (key) => OwnerMoney.issue(people, { orgId, key: KinRecordKey.make(key) }), {
@@ -2566,7 +2588,7 @@ describe("repeating entries", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("start a numbered entry's next one with no number of its own", () =>
+  it.effect("start an entry's next one with no number and nothing paid back yet", () =>
     Effect.gen(function* () {
       yield* seed;
       const records = yield* KinRecords.KinRecords;
@@ -2597,6 +2619,23 @@ describe("repeating entries", () => {
           ["open", null],
         ],
       );
+      yield* defined(3, { template: "expenses" });
+      const { row: rent } = yield* records.create(orgId, writer, {
+        list: "expenses",
+        title: "Invented desk",
+        owner,
+        originKey: "desk",
+        fields: { fundedBy: `person:${ownerId}`, reimbursement: "repaid", repaidOn: "2026-10-01" },
+        amount: { minor: 90_000, currency: "INR" },
+        dueAt: Date.parse("2027-01-31T18:29:59.999Z"),
+        dueAllDay: true,
+        repeat: { every: "month" },
+      });
+      yield* records.update(orgId, writer, rent.key, { state: "done" });
+      const [next] = yield* sql<{ fields: string }>`SELECT fields_json AS fields FROM kin_records
+        WHERE org_id = ${orgId} AND title = 'Invented desk' AND state <> 'done'`;
+      assert.deepInclude(JSON.parse(next!.fields), { reimbursement: "owed" });
+      assert.notProperty(JSON.parse(next!.fields), "repaidOn");
     }).pipe(Effect.provide(layer)),
   );
 });
@@ -3904,6 +3943,11 @@ describe("invoices", () => {
           ),
           { reason: "not_allowed" },
         );
+        // Money received on it is never dropped with it: the payment is taken back first.
+        const partPaid = yield* Effect.flip(OwnerMoney.voidEntry(people, { orgId, key: "INV-1" }));
+        assert.include(partPaid, { reason: "invalid_state" });
+        assert.match(partPaid.message, /take the payment back first, or make a credit note/i);
+        yield* takeBackAll("INV-1");
         // Voided, it keeps its number, and the next one is never that number again.
         const voided = yield* OwnerMoney.voidEntry(people, { orgId, key: "INV-1" });
         assert.deepStrictEqual([voided.state, voided.number], ["dropped", first.number]);
@@ -3917,7 +3961,12 @@ describe("invoices", () => {
           paidOn: "2026-11-12",
           clientRequestId: "paid-2",
         });
-        yield* OwnerMoney.voidEntry(people, { orgId, key: "INV-2" });
+        const settled = yield* Effect.flip(OwnerMoney.voidEntry(people, { orgId, key: "INV-2" }));
+        assert.match(settled.message, /take the payment back first/i);
+        assert.notInclude(settled.message, "credit note");
+        // One an earlier release voided with its payment still comes back paid.
+        yield* sql`UPDATE kin_records SET state = 'dropped' WHERE org_id = ${orgId}
+          AND key = 'INV-2'`;
         const paid = yield* OwnerMoney.unvoidEntry(people, { orgId, key: "INV-2" });
         assert.deepStrictEqual([paid.state, paid.number], ["done", "INV/26-27/002"]);
         yield* OwnerMoney.voidEntry(people, { orgId, key: "INV-1" });
@@ -4165,10 +4214,40 @@ describe("invoices", () => {
           [(yield* records.get(orgId, deposit!))?.projectId, invoiced.projectId, next?.projectId],
           [site.recordId, site.recordId, retainer.recordId],
         );
-        // A receipt is Draft until numbered, yet its money arrived, so it counts.
-        assert.deepStrictEqual((yield* moneyOf(orgId, site.recordId, KIN_OWNER_LEVEL)).received, [
-          { minor: 3_000_000, currency: "INR" },
-        ]);
+        // Received is money recorded as received, as Money counts it: a part payment on the
+        // project's invoice, never tax withheld, nor the paper receipt nobody recorded money on.
+        const receivedOnSite = Effect.map(
+          moneyOf(orgId, site.recordId, KIN_OWNER_LEVEL),
+          (money) => money.received,
+        );
+        assert.deepStrictEqual(yield* receivedOnSite, []);
+        for (const [originKey, minor, withheld] of [
+          ["part", 40_000, false],
+          ["tds", 300_000, true],
+        ] as const)
+          yield* records.pay(orgId, owner, deposit!, {
+            amount: { minor, currency: "INR" },
+            paidOn: "2026-11-11",
+            withheld,
+            originKey,
+          });
+        assert.deepStrictEqual(yield* receivedOnSite, [{ minor: 40_000, currency: "INR" }]);
+        // An advance on the project counts until it is set against its invoice, then there, once.
+        const { row: advance } = yield* records.create(orgId, owner, {
+          list: "receipts",
+          title: "Invented site advance",
+          owner: { _tag: "person", personId: ownerId },
+          partyId: site.partyId,
+          projectId: site.recordId,
+          amount: { minor: 100_000, currency: "INR" },
+          dateAt: endOfDay("2026-11-11", "Asia/Kolkata"),
+          originKey: "advance",
+        });
+        yield* backed(orgId, owner, advance.key, false);
+        const withAdvance = [{ minor: 140_000, currency: "INR" }];
+        assert.deepStrictEqual(yield* receivedOnSite, withAdvance);
+        yield* setAgainst(orgId, owner, advance.key, deposit!, false);
+        assert.deepStrictEqual(yield* receivedOnSite, withAdvance);
         // The quote's invoice is a draft until issued, so only the deposit counts so far.
         assert.deepStrictEqual(
           [
@@ -5304,7 +5383,7 @@ describe("the owner's taps", () => {
         for (const attempt of voidedBy)
           assert.strictEqual(
             (yield* attempt).message,
-            "Nothing was changed: INV-1 has payments recorded on it, so the owner voids or restores it on the invoice in Money.",
+            "Nothing was changed: INV-1 has money received on it, so it can't be voided while that payment stands. The owner takes the payment back first, or makes a credit note for what is still owed, on the invoice in Money.",
           );
         assert.strictEqual(yield* state(), "waiting");
         yield* OwnerMoney.recordPayment(people, {
@@ -5332,9 +5411,13 @@ describe("the owner's taps", () => {
         );
         assert.strictEqual(drafted.message, refusal);
         assert.strictEqual(yield* state(), "done");
-        // The owner's own void stands; the agent can't bring it back either.
+        // Nor does the owner's status menu; one an earlier release voided, no agent brings back.
         const row = yield* records.get(orgId, "INV-1");
-        yield* OwnerWork.update(people, { orgId, key: "INV-1", rev: row!.rev, state: "dropped" });
+        const byOwner = yield* Effect.flip(
+          OwnerWork.update(people, { orgId, key: "INV-1", rev: row!.rev, state: "dropped" }),
+        );
+        assert.match(byOwner.message, /take the payment back first/i);
+        yield* sql`UPDATE kin_records SET state = 'dropped' WHERE record_id = ${row!.recordId}`;
         const back = yield* afterOwner(yield* turn(7, "Unvoid INV-1"));
         const restored = yield* Effect.flip(
           LeadDocuments.issue(scope, { sourceEventId: back, entry: "INV-1", unvoid: true }),
@@ -5703,7 +5786,27 @@ describe("the owner's taps", () => {
       yield* bill("Invented partner-funded bill", "open", "INR", 600_00, "2026-11-14", true, {
         fundedBy: "person:meera",
       });
-      yield* bill("Invented late bill", "open", "INR", 250_00, "2026-11-11", true);
+      const { row: late } = yield* bill(
+        "Invented late bill",
+        "open",
+        "INR",
+        1_000_00,
+        "2026-11-11",
+        true,
+      );
+      yield* OwnerMoney.updateList(people, {
+        orgId,
+        list: "expenses",
+        rev: (yield* listDef(orgId, "expenses"))!.rev,
+        payments: true,
+      });
+      yield* OwnerMoney.recordPayment(people, {
+        orgId,
+        key: late.key,
+        amount: { minor: 750_00, currency: "INR" },
+        paidOn: "2026-11-11",
+        clientRequestId: "part of the late bill",
+      });
       yield* bill("Invented future bill", "open", "USD", 200_00, "2026-11-19", true);
       yield* bill("Invented suggested bill", "open", "INR", 750_00, "2026-11-14", false);
       yield* bill("Invented paid bill", "done", "INR", 200_00, "2026-11-11", true);
@@ -5715,6 +5818,24 @@ describe("the owner's taps", () => {
         dueSoonBills: 2,
         lateBills: 1,
       });
+      // The outlook counts the same bills, and Meera's once: as owed to her, never as a bill too.
+      const ahead = yield* outlook(orgId, NOW);
+      assert.deepStrictEqual(
+        [...ahead.overdueOut, ...ahead.dueOut].map((one) => [one.title, one.money.minor]),
+        [
+          ["Invented late bill", 250_00],
+          ["Acme Hosting", 450_00],
+          ["Invented future bill", 200_00],
+        ],
+      );
+      assert.deepStrictEqual(
+        ahead.partners.map((one) => [one.name, one.owed]),
+        [["Meera", inr(600_00)]],
+      );
+      assert.deepStrictEqual(ahead.windows[0]!.expectedOut, [
+        ...inr(850_00),
+        { currency: "USD", minor: 650_00 },
+      ]);
       const scoped = yield* moneySummary(orgId, NOW, viewerOfPeople([teammate]));
       assert.deepStrictEqual(scoped.toPay, {
         total: [{ currency: "USD", minor: 450_00 }],
@@ -6649,7 +6770,10 @@ it.effect.each([
     const [payment] = yield* sql<{ id: string }>`SELECT payment_id AS id FROM kin_record_payments
       WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
     const profile = yield* readProfile(orgId);
-    if (save === "unvoid entry") yield* OwnerMoney.voidEntry(people, { orgId, key: row.key });
+    if (save === "unvoid entry") {
+      yield* takeBackAll(row.key);
+      yield* OwnerMoney.voidEntry(people, { orgId, key: row.key });
+    }
     if (save === "budget") yield* defined(3, { template: "expenses" });
     const write = {
       profile: OwnerMoney.setCompanyProfile(co, {
@@ -8640,15 +8764,17 @@ describe("the company profile", () => {
         );
       }
       assert.strictEqual((yield* OwnerMoney.companyProfile(people, { orgId })).rev, 0);
-      // A photo, such as a logo sent in the chat, still lets their own ask apply at once.
+      // A photo sent with the ask keeps the card too; their next ask, without one, applies at once.
       yield* turn(6, "Here is our shopfront; we moved to 6 Invented Road", ["shopfront.jpg"]);
-      yield* markFileRead({ orgId, wakeupId: "wake-6" }, "photo");
-      assert.deepStrictEqual((yield* asked(6)).changed, ["Address: none → 6 Invented Road"]);
+      yield* markChatAttachments({ orgId, wakeupId: "wake-6" }, [photo]);
+      assert.deepStrictEqual((yield* asked(6)).proposed, ["Address: none → 6 Invented Road"]);
+      yield* turn(7, "We moved to 7 Invented Road");
+      assert.deepStrictEqual((yield* asked(7)).changed, ["Address: none → 7 Invented Road"]);
     }).pipe(Effect.provide(layer)),
   );
 
   it.effect(
-    "takes a logo the owner sent in this chat, after outside text only through the card, as Kin's own copy",
+    "takes a logo the owner sent with their ask only through the card, as Kin's own copy",
     () =>
       Effect.gen(function* () {
         yield* seed;
@@ -8665,7 +8791,7 @@ describe("the company profile", () => {
           "cut.jpg",
           "cut.svg",
         ]);
-        yield* markOutside({ orgId, wakeupId: "wake-1" }, "mail:invented");
+        yield* markChatAttachments({ orgId, wakeupId: "wake-1" }, [photo]);
         yield* fs.writeFile(`${attachmentsDir}/att-1-0.png`, png);
         // Files cut short in sending: their headers read, their images don't.
         yield* fs.writeFile(`${attachmentsDir}/att-1-3.png`, png.subarray(0, 60));
@@ -8939,6 +9065,7 @@ describe("the company profile", () => {
 
 describe("money answers", () => {
   const inr = (rupees: number) => ({ minor: rupees * 100, currency: "INR" });
+  const usd = (dollars: number) => ({ minor: dollars * 100, currency: "USD" });
   const owner = { _tag: "person" as const, personId: ownerId };
   /** Midday UTC: the same calendar day in India. */
   const on = (day: string) => Date.parse(`${day}T12:00:00.000Z`);
@@ -9972,8 +10099,8 @@ describe("money answers", () => {
         (cash.figures ?? []).flatMap((one) => one.values.map((money) => money.currency)),
         ["INR", "INR", "INR"],
       );
-      // The old estimate counts as it always did.
-      assert.deepStrictEqual(cash.byCurrency[0]?.estimate, inr(100_000));
+      // An older client reads its estimate from here: the same rupees.
+      assert.deepStrictEqual(cash.byCurrency[0]?.estimate, inr(109_300));
       assert.deepStrictEqual(
         cash.recent?.map((one) => [one.key, one.money, one.day]),
         [[invoice.key, inr(9_300), "2026-11-06"]],
@@ -10800,6 +10927,97 @@ describe("money answers", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("keep Funded by only beside the fields that say it was paid back", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('meera', ${orgId}, 'meera', 'Meera', ${at})`;
+      yield* scopesNamed(orgId);
+      yield* defined(1, { template: "expenses" });
+      const records = yield* KinRecords.KinRecords;
+      const { row: domain } = yield* records.create(orgId, system, {
+        owner,
+        originKey: "domain",
+        list: "expenses",
+        title: "Invented domain",
+        state: "done",
+        amount: inr(3_000),
+        dateAt: on("2026-11-10"),
+        fields: { fundedBy: "person:meera" },
+      });
+      const change = (input: { retireFields?: string[]; restoreFields?: string[] }) =>
+        Effect.gen(function* () {
+          const def = (yield* listDef(orgId, "expenses"))!;
+          return yield* OwnerMoney.updateList(people, {
+            orgId,
+            list: "expenses",
+            rev: def.rev,
+            ...input,
+          });
+        });
+      const refused = (input: Parameters<typeof change>[0]) =>
+        Effect.map(Effect.flip(change(input)), (error) => error.message);
+
+      for (const field of ["reimbursement", "repaidOn"])
+        assert.match(yield* refused({ retireFields: [field] }), /Stop using Funded by first/);
+      // Without Funded by, what is already owed still needs them.
+      yield* change({ retireFields: ["fundedBy"] });
+      assert.match(yield* refused({ retireFields: ["repaidOn"] }), /Mark those paid back/);
+      yield* records.update(orgId, system, domain.key, {
+        fields: { reimbursement: "repaid", repaidOn: "2026-11-11" },
+      });
+      yield* change({ retireFields: ["reimbursement", "repaidOn"] });
+      assert.match(yield* refused({ restoreFields: ["fundedBy"] }), /keep all three/);
+      const back = yield* change({ restoreFields: ["fundedBy", "reimbursement", "repaidOn"] });
+      assert.isFalse(back.fields.some((field) => field.retired));
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("record one payment two people both saw once, and two real part payments both", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* defined(1, { template: "invoices" });
+      const asked = yield* turn(3, "Invoice");
+      yield* LeadWork.create(scope, {
+        sourceEventId: asked,
+        records: [
+          { list: "invoices", title: "Invented retainer", amount: "1,000", date: "2026-11-01" },
+        ],
+      });
+      yield* issueAll("INV-1");
+      const pay = (clientRequestId: string, rupees: number, owed?: number, tds?: number) =>
+        OwnerMoney.recordPayment(people, {
+          orgId,
+          key: "INV-1",
+          amount: inr(rupees),
+          paidOn: "2026-11-05",
+          clientRequestId,
+          ...(tds === undefined ? {} : { tds: inr(tds) }),
+          ...(owed === undefined ? {} : { owed: inr(owed) }),
+        });
+      const left = Effect.map(
+        (yield* KinRecords.KinRecords).get(orgId, "INV-1"),
+        (row) => row!.amountMinor! - row!.paid,
+      );
+      yield* pay("phone", 400, 1_000);
+      const twice = yield* Effect.flip(pay("laptop", 400, 1_000));
+      assert.include(twice, { reason: "conflict" });
+      assert.match(twice.message, /Someone just recorded a payment/);
+      assert.strictEqual(yield* left, 600_00);
+      // The phone never heard back and sends the same tap again: it is the payment already there.
+      yield* pay("phone", 400, 1_000);
+      assert.strictEqual(yield* left, 600_00);
+      // Another real part payment, from the balance as it is now, with its tax; its retry too.
+      yield* pay("laptop", 300, 600, 100);
+      yield* pay("laptop", 300, 600, 100);
+      assert.strictEqual(yield* left, 200_00);
+      // An older app says nothing of what it showed.
+      yield* pay("old phone", 50);
+      assert.strictEqual(yield* left, 150_00);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect(
     "let an agent say who funded an expense only as the owner asked in person, before reading anything outside, and never over a person's word",
     () =>
@@ -10998,6 +11216,168 @@ describe("money answers", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("runway counts the money that reached and left the bank, in its currency", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* defined(1, { template: "invoices" });
+      yield* defined(3, { template: "expenses" });
+      const records = yield* KinRecords.KinRecords;
+      for (const month of ["2026-08", "2026-09", "2026-10"]) {
+        const { row: invoice } = yield* records.create(orgId, system, {
+          list: "invoices",
+          title: `Invented export ${month}`,
+          owner,
+          amount: usd(2_000),
+          dateAt: on(`${month}-01`),
+          originKey: `inv-${month}`,
+        });
+        yield* records.pay(orgId, system, invoice.key, {
+          amount: usd(2_000),
+          received: inr(166_000),
+          rate: "83",
+          paidOn: `${month}-01`,
+          originKey: `pay-${month}`,
+        });
+        yield* records.create(orgId, system, {
+          list: "expenses",
+          title: "Invented payroll",
+          owner,
+          state: "done",
+          amount: inr(100_000),
+          dateAt: on(`${month}-10`),
+          originKey: `payroll-${month}`,
+        });
+      }
+      yield* statement("st", {
+        account: "1234",
+        currency: "INR",
+        to: "2026-11-08",
+        closing: 500_000_00,
+      });
+      const now = yield* Clock.currentTimeMillis;
+      const runway = Effect.map(outlook(orgId, now), (view) =>
+        outlookAnswer(view).runway.map((one) => [
+          one.currency,
+          one.lastThreeMonths.map((month) => month.net),
+          one.averageMonthlyNet,
+          one.runwayMonths,
+        ]),
+      );
+      assert.deepStrictEqual(yield* runway, [
+        ["INR", ["₹66,000.00", "₹66,000.00", "₹66,000.00"], "₹66,000.00", null],
+      ]);
+
+      // A dollar subscription the card statement charged in rupees left as rupees.
+      yield* ensureBankList(orgId, now);
+      const made = Effect.fnUntraced(function* (list: string, amount: ReturnType<typeof usd>) {
+        return (yield* records.create(orgId, system, {
+          list,
+          title: "Invented hosting",
+          owner,
+          ...(list === "expenses" ? { state: "done" as const } : {}),
+          amount,
+          dateAt: on("2026-10-20"),
+          originKey: `hosting-${list}`,
+        })).row;
+      });
+      const hosting = yield* made("expenses", usd(1_000));
+      const charge = yield* made("bank_transactions", inr(84_000));
+      yield* statement("st_card", {
+        kind: "card",
+        account: "4321",
+        currency: "INR",
+        to: "2026-10-31",
+        closing: 84_000_00,
+        readRows: [
+          {
+            index: 0,
+            date: "2026-10-20",
+            amountMinor: 84_000_00,
+            direction: "debit",
+            description: "INVENTED HOSTING USD 1,000.00",
+            reference: null,
+            balanceMinor: null,
+            foreign: { currency: "USD", amountMinor: 1_000_00 },
+          },
+        ],
+      });
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_bank_statement_entries (org_id, statement_id, seq, row_index,
+          bank_record_id, action, target_record_id)
+        VALUES (${orgId}, 'st_card', 1, 0, ${charge.recordId}, 'expense_linked', ${hosting.recordId})`;
+      yield* records.link(orgId, system, hosting.recordId, {
+        kind: "record",
+        target: charge.recordId,
+        relation: "evidence",
+      });
+      assert.deepStrictEqual(yield* runway, [
+        ["INR", ["₹66,000.00", "₹66,000.00", "-₹18,000.00"], "₹38,000.00", null],
+      ]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("the weekly report totals every unpaid invoice and counts a payment in one week", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* defined(1, { template: "invoices" });
+      yield* defined(3, { template: "expenses" });
+      const records = yield* KinRecords.KinRecords;
+      for (let n = 1; n <= 25; n += 1)
+        yield* records.create(orgId, system, {
+          list: "invoices",
+          title: `Invented work ${n}`,
+          owner,
+          amount: inr(1_000),
+          state: "waiting",
+          dueAt: dueOn("2026-11-30"),
+          dueAllDay: true,
+          originKey: `work-${n}`,
+        });
+      yield* records.pay(orgId, system, "INV-1", {
+        amount: inr(400),
+        paidOn: "2026-11-12",
+        originKey: "part",
+      });
+      // Billed in dollars, and it reached the bank in rupees: the week counts what arrived.
+      const abroad = yield* records.create(orgId, system, {
+        list: "invoices",
+        title: "Invented work abroad",
+        owner,
+        amount: usd(1_000),
+        state: "waiting",
+        originKey: "abroad",
+      });
+      yield* records.pay(orgId, system, abroad.row.key, {
+        amount: usd(1_000),
+        received: inr(83_000),
+        rate: "83.000000",
+        paidOn: "2026-11-12",
+        originKey: "wire",
+      });
+      yield* records.create(orgId, system, {
+        list: "expenses",
+        title: "Invented rent",
+        owner,
+        state: "done",
+        amount: inr(300),
+        dateAt: dueOn("2026-11-12"),
+        dateAllDay: true,
+        originKey: "rent",
+      });
+      const thisWeek = yield* weeklyFigures({ orgId, now: NOW });
+      const nextWeek = yield* weeklyFigures({ orgId, now: NOW + 7 * 86_400_000 });
+      assert.include(thisWeek, "Still to come in: ₹24,600.00");
+      assert.strictEqual(thisWeek.match(/^- INV-\d+: /gm)?.length, 20);
+      assert.match(thisWeek, /^- and 5 more$/m);
+      assert.include(thisWeek, "2026-11-05 to 2026-11-11");
+      // Both were on the report's own day, which isn't over when it is written.
+      for (const line of ["In this week: ₹83,400.00", "Out this week: ₹300.00"]) {
+        assert.notInclude(thisWeek, line);
+        assert.include(nextWeek, line);
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect(
     "expect issued invoices in and what we owe out, never overdue or void invoices, with runway",
     () =>
@@ -11113,7 +11493,9 @@ describe("money answers", () => {
             originKey,
             withheld,
           });
-        yield* records.update(orgId, system, voided.key, { state: "dropped" });
+        // Voided before that was refused for a paid invoice.
+        yield* (yield* SqlClient.SqlClient)`UPDATE kin_records SET state = 'dropped'
+          WHERE org_id = ${orgId} AND key = ${voided.key}`;
         yield* create("usd-july", {
           list: "expenses",
           title: "Invented export fee",

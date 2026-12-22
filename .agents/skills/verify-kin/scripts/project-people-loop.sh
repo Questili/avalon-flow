@@ -2,18 +2,13 @@
 # The owner puts Zoya on P-2 from its page: she is told once, with a way to it, and sees its tasks; taken off, they leave her open Tasks at once. Arjun, not on it, never sees them; Zoya can't put herself on a project.
 source "$(dirname "$0")/lib.sh"
 TITLE="Visit plan $RUN"
-# Project work held by someone else belongs to Team, not Mine. A list that never loaded hides
-# everything, so each waits for a P-1 task the person holds.
+# Project work held by someone else belongs to Team, not Mine. Team excludes the reader's own tasks,
+# so each waits for Dev's seeded P-1 task to confirm the Team list loaded.
 team_tasks() {
-  local own
-  case "$1" in
-    zoya) own="Design the booking flow screens" ;;
-    arjun) own="SMS reminder integration" ;;
-  esac
   kv as "$1" web open tasks >/dev/null
   kv as "$1" web click --name Team --role button >/dev/null
   expect_in "$(kv as "$1" web snapshot)" 'Team,' "no Team list"
-  kv as "$1" web wait "$own" >/dev/null || fail "$1's Team list never loaded"
+  kv as "$1" web wait "Set up the appointments API" >/dev/null || fail "$1's Team list never loaded"
 }
 ZOYA="$(kv people | awk -F'\t' '$1=="zoya"{print $3}')"
 # Noon on Zoya's clock, so her notice isn't held for quiet hours whenever the run starts.

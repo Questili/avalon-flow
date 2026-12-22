@@ -13,7 +13,8 @@
 # less than LOW_SPACE_PERCENT left, or after a turn failed for space; an entry holding a git checkout
 # up to two levels down always gets the full MAX_AGE_MINUTES) and that no process of the user is in,
 # holds open or listens on, looked at again right before it goes.
-# Never touches another user's files, never follows a symlink, never leaves ROOTS.
+# Never touches another user's files, never follows a symlink, never leaves ROOTS, but for the
+# databases rolled-back updates left beside Kin's own: only the newest of those stays.
 #
 # Sourcing this file defines its functions and runs nothing (scripts/kin-clean-temp.test.ts).
 
@@ -33,6 +34,8 @@ CURRENT="$HOME/kin-current"
 UPDATE_BACKUPS="${KIN_UPDATE_BACKUPS:-$HOME/kin-update-backups}"
 REPO="${KIN_REPO:-$HOME/t3code}"
 KEEP_UPDATE_BACKUPS=3
+# A rollback keeps the database the failed build migrated as $DB.failed-<sha> (update.sh).
+DB="$HOME/.t3/userdata/statev2.sqlite"
 
 # Waits for any other clean to finish; held until this script exits. No flock (macOS): no lock.
 take_lock() {
@@ -120,6 +123,7 @@ free_kin_files() {
     if [ "$removed_builds" -gt 0 ] && [ -d "$REPO/.git" ]; then git -C "$REPO" worktree prune 2>/dev/null; fi
   fi
   if [ -d "$UPDATE_BACKUPS" ] && [ ! -L "$UPDATE_BACKUPS" ]; then
+    # shellcheck disable=SC2012 # update.sh names these files, so ls reads them safely.
     while IFS= read -r name; do
       kb="$(du -sk "$UPDATE_BACKUPS/$name" 2>/dev/null | awk '{ print $1 }')"
       if rm -f "$UPDATE_BACKUPS/$name" 2>/dev/null; then
@@ -129,6 +133,20 @@ free_kin_files() {
     done < <(ls -1 "$UPDATE_BACKUPS" | { grep -E '^statev2-[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\.sqlite$' || true; } |
       sort -r | tail -n +$((KEEP_UPDATE_BACKUPS + 1)))
   fi
+}
+
+# Removes every database a rolled-back update left but the newest; adds to removed_backups and freed.
+free_failed_databases() {
+  local file kb
+  # shellcheck disable=SC2012 # update.sh names these files, so ls reads them safely.
+  while IFS= read -r file; do
+    if in_use "$(cd -P "$(dirname "$file")" && pwd)/$(basename "$file")" "$(held_paths)"; then continue; fi
+    kb="$(du -ck "$file" "$file-wal" "$file-shm" 2>/dev/null | awk 'END { print $1 }')"
+    if rm -f "$file" "$file-wal" "$file-shm" 2>/dev/null; then
+      removed_backups=$((removed_backups + 1))
+      freed=$((freed + ${kb:-0}))
+    fi
+  done < <(ls -1t "$DB".failed-* 2>/dev/null | sed -n '/\.failed-[0-9a-f]*$/p' | tail -n +2)
 }
 
 human() {
@@ -153,6 +171,7 @@ main() {
         CURRENT="$(dirname "${ROOTS[0]}")/kin-dev-host/kin-current"
         UPDATE_BACKUPS="$(dirname "${ROOTS[0]}")/kin-dev-host/kin-update-backups"
         REPO="$(dirname "${ROOTS[0]}")/kin-dev-host/no-repo"
+        DB="$(dirname "${ROOTS[0]}")/kin-dev-host/no-database"
         ;;
       *) echo "clean-temp.sh: unknown option $arg" >&2; return 2 ;;
     esac
@@ -193,6 +212,7 @@ main() {
     done < <(find "$root/" -mindepth 1 -maxdepth 1 -user "$(id -u)" -print0 2>/dev/null)
   done
   kept_freed="$freed"
+  free_failed_databases
   if [ -n "$asked" ]; then free_kin_files; fi
   if [ "$removed" -eq 0 ]; then
     printf 'Nothing old to clear from the temporary folders.'

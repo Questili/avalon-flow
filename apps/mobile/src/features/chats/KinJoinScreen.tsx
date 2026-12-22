@@ -163,6 +163,7 @@ function KinJoinForm(props: { readonly openedLink: string; readonly signingOut: 
       />
       <ScreenContent surface="screen">
         <KinScrollView
+          automaticallyAdjustKeyboardInsets
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"

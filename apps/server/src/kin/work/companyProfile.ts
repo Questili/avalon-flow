@@ -358,11 +358,15 @@ export const COUNTRY_NEEDED =
 
 /**
  * The profile as an agent reads it: `shown` drops what only Kin's default says (a currency, a year,
- * a tax) while a new company's country waits, and `countryNeeded` says so instead.
+ * a tax) while a new company's country waits, and `countryNeeded` says so instead. The day's
+ * reference rates, about thirty, come only when asked for.
  */
-export const agentProfile = Effect.fn("KinCompanyProfile.agentRead")(function* (orgId: KinOrgId) {
+export const agentProfile = Effect.fn("KinCompanyProfile.agentRead")(function* (
+  orgId: KinOrgId,
+  withRates = false,
+) {
   const stored = yield* storedProfile(orgId);
-  const profile = yield* withReference(stored);
+  const profile: KinCompanyProfile = withRates ? yield* withReference(stored) : profileOf(stored);
   // The switch is a person's own setting, which no card proposes; an agent reads only its effect.
   const { autoRates: _autoRates, ...read } = profile;
   if (!stored.pending) return { profile, shown: read, countryNeeded: undefined };

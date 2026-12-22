@@ -59,7 +59,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
 import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
-import { KinInvoiceActions, KinMoneyActionNotice } from "./KinInvoice";
+import { KinInvoiceActions, KinMoneyActionNotice, KinQuoteActions } from "./KinInvoice";
 import { useKinMoneyActions } from "./useKinMoney";
 
 // Ambermill, invented: a draft invoice to an invented client.
@@ -149,5 +149,91 @@ describe("issuing an invoice", () => {
     await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Issue" }));
     await expect.element(page.getByText("Only the owner can issue invoices here.")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Issue invoice" })).toBeEnabled();
+  });
+
+  it("asks before declining a quote and labels filed PDF notices Open PDF", async () => {
+    setup(null);
+    const quoteKey = KinRecordKey.make("Q-4");
+    const quoteDef = {
+      list: KinListId.make("quotes"),
+      states: ["open", "waiting", "done", "dropped"],
+      numbering: { prefix: "QT", series: "running", width: 4 },
+    } as unknown as KinListDefinition;
+    const quoteItem = {
+      recordId: KinRecordId.make("rec-q4"),
+      orgId: target.orgId,
+      key: quoteKey,
+      title: "Website redesign",
+      state: "waiting",
+      confirmed: true,
+      list: quoteDef.list,
+      fields: {},
+      links: [],
+      payments: [],
+      changes: [],
+      notes: "",
+    } as unknown as KinRecordDetail;
+    const opened: Array<KinRecordKey> = [];
+    function QuoteHarness() {
+      const actions = useKinMoneyActions(target);
+      return (
+        <>
+          <KinQuoteActions
+            {...target}
+            item={quoteItem}
+            quote={
+              {
+                key: quoteKey,
+                number: "QT-0004",
+                state: "sent",
+              } as never
+            }
+            def={quoteDef}
+            actions={actions}
+            busy={false}
+            canChange
+            onState={() => {}}
+            onOpenKey={() => {}}
+            onMakePdf={() => {}}
+          />
+          <KinMoneyActionNotice
+            actions={{
+              ...actions,
+              problem: null,
+              notice: "PDF filed.",
+              filed: KinRecordKey.make("D-38"),
+            }}
+            onOpenDoc={(docKey) => opened.push(docKey)}
+          />
+        </>
+      );
+    }
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <QuoteHarness />
+      </AppAtomRegistryProvider>,
+    );
+
+    const openPdf = page.getByRole("button", { name: "Open PDF" });
+    await expect.element(openPdf).toBeVisible();
+    await userEvent.click(openPdf);
+    expect(opened).toEqual([KinRecordKey.make("D-38")]);
+
+    await userEvent.click(page.getByRole("button", { name: "Mark declined" }));
+    const confirm = page.getByRole("alertdialog");
+    await expect.element(confirm.getByText("Decline this quote?")).toBeVisible();
+    await userEvent.click(confirm.getByRole("button", { name: "Cancel" }));
+    await expect.element(confirm).not.toBeInTheDocument();
+    expect(host.sent.filter((one) => one.command === "workVoid")).toEqual([]);
+
+    await userEvent.click(page.getByRole("button", { name: "Mark declined" }));
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Mark declined" }),
+    );
+    await vi.waitFor(() =>
+      expect(host.sent.filter((one) => one.command === "workVoid")).toEqual([
+        { command: "workVoid", input: { orgId: target.orgId, key: quoteKey } },
+      ]),
+    );
   });
 });

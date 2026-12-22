@@ -70,6 +70,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type ComponentPropsWithRef,
@@ -144,6 +145,7 @@ import type { KinFace } from "./components/KinAgentFace";
 import { KinChatTitle } from "./components/KinChatTitle";
 import {
   kinDeadEnd,
+  KinMessageMissing,
   KinOfflineState,
   KinStaleNoticeView,
   KinStandInLine,
@@ -237,6 +239,7 @@ import { useKinReconnect } from "./state/useKinReconnect";
 import { useKinPauseNow } from "./state/useKinStop";
 import { kinChatStateWhilePaused, kinPausedLineAgent } from "./state/kinPausedPresence";
 import { kinChatFeedShown } from "./state/kinChatEnded";
+import { KinAnswerWaiting } from "./components/KinAnswerWaiting";
 import { KinPausedLine } from "./components/KinPausedLine";
 import type { KinMentionTarget } from "@t3tools/client-runtime/kin/kinGroups";
 import { kinViewerMemberId } from "@t3tools/client-runtime/kin/kinReactions";
@@ -1075,6 +1078,9 @@ function KinChatStateView(props: {
       contentContainerClassName="grow justify-center p-4"
     >
       {body}
+      {environmentId === null ? null : (
+        <KinAnswerWaiting environmentId={environmentId} chatId={props.chatId} />
+      )}
     </ScreenScrollView>
   );
 }
@@ -1216,29 +1222,6 @@ function KinChatFeed(props: {
   );
   const [listHeight, setListHeight] = useState(0);
   const overlayRef = useRef<ComponentRef<typeof View>>(null);
-  // A box opened in a card mid-feed: once the keyboard is up, scroll its bottom clear of the composer.
-  const reveal = (target: ComponentRef<typeof View>) => {
-    const scroll = () =>
-      overlayRef.current?.measureInWindow((_x, overlayTop) =>
-        target.measureInWindow((_tx, top, _w, height) => {
-          const list = listRef.current;
-          const overshoot = top + height + 12 - overlayTop;
-          if (list === null || overshoot <= 0) return;
-          void list.scrollToOffset({
-            offset: list.getState().scroll + overshoot,
-            animated: !reduceMotion,
-          });
-        }),
-      );
-    if (KeyboardController.isVisible()) {
-      scroll();
-      return;
-    }
-    const shown = KeyboardEvents.addListener("keyboardDidShow", () => {
-      shown.remove();
-      scroll();
-    });
-  };
   const onComposerLayout = (event: LayoutChangeEvent) => {
     contentInsetEndAdjustment.set(event.nativeEvent.layout.height);
     setComposerHeight(event.nativeEvent.layout.height);
@@ -1266,6 +1249,25 @@ function KinChatFeed(props: {
   // The keyboard scroll view carries the list's end with the keyboard; it must not be re-pinned
   // meanwhile. When it began, or null: a lost finished event expires (`kinKeyboardMoving`).
   const keyboardSince = useRef<number | null>(null);
+  // The field being typed in, in a card mid-feed: its bottom is scrolled clear of the composer.
+  // The keyboard scroll view puts the offset back whenever the keyboard rises or changes height,
+  // so this runs after each of those, not only on focus.
+  const revealed = useRef<ComponentRef<typeof View>>(null);
+  const showRevealed = () => {
+    const target = revealed.current;
+    overlayRef.current?.measureInWindow((_x, overlayTop) =>
+      target?.measureInWindow((_tx, top, _w, height) => {
+        const list = listRef.current;
+        const overshoot = top + height + 12 - overlayTop;
+        if (list === null || overshoot <= 0) return;
+        void list.scrollToOffset({
+          offset: list.getState().scroll + overshoot,
+          animated: !reduceMotion,
+        });
+      }),
+    );
+  };
+  const keyboardShown = useEffectEvent(showRevealed);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the native keyboard's moves, and the app's return, so the feed's re-pin waits for them
   useEffect(() => {
     const began = () => {
@@ -1277,7 +1279,10 @@ function KinChatFeed(props: {
     const subscriptions = [
       KeyboardEvents.addListener("keyboardWillShow", began),
       KeyboardEvents.addListener("keyboardWillHide", began),
-      KeyboardEvents.addListener("keyboardDidShow", settled),
+      KeyboardEvents.addListener("keyboardDidShow", () => {
+        settled();
+        keyboardShown();
+      }),
       KeyboardEvents.addListener("keyboardDidHide", settled),
       AppState.addEventListener("change", (state) => {
         if (state === "active") settled();
@@ -1286,6 +1291,10 @@ function KinChatFeed(props: {
     return () => subscriptions.forEach((subscription) => subscription.remove());
   }, []);
   const keyboardMoving = () => kinKeyboardMoving(keyboardSince.current, Date.now());
+  const reveal = (target: ComponentRef<typeof View>) => {
+    revealed.current = target;
+    if (KeyboardController.isVisible() && !keyboardMoving()) showRevealed();
+  };
   // iOS sends no will-hide until the finger lets go of an interactive close; read at the drag's end.
   const keyboardDragged = useSharedValue(false);
   useKeyboardHandler(
@@ -1299,7 +1308,9 @@ function KinChatFeed(props: {
   );
   const onComposerFocus = (focused: boolean) => {
     composerFocused.current = focused;
-    if (focused) setKeyboardSuspect(false);
+    if (!focused) return;
+    setKeyboardSuspect(false);
+    revealed.current = null;
   };
   const openLink = useOpenPullRequest();
   const [heldPaging, setPaging] = useState<KinPaging>(initialKinPaging);
@@ -2083,6 +2094,13 @@ function KinChatFeed(props: {
       </View>
     );
 
+  const missingBar =
+    !feed.landMissing || jumpBannerDismissed === landOn ? null : (
+      <View className="px-4 pb-3">
+        <KinMessageMissing onDismiss={() => setJumpBannerDismissed(landOn)} />
+      </View>
+    );
+
   // Inside the list, so the first send keeps the same tree and the composer keeps the keyboard.
   const retiredEmpty = props.retired === null ? null : kinRetiredEmptyChat(props.retired.name);
   const empty = feed.empty ? (
@@ -2301,7 +2319,7 @@ function KinChatFeed(props: {
                   accessibilityRole="button"
                   accessibilityLabel={reactorWords(msg("Viewing earlier message · Back to latest"))}
                   onPress={jumpToEnd}
-                  className="min-h-10 flex-row items-center gap-1.5 py-1.5 pr-2 active:opacity-70"
+                  className="min-h-11 flex-row items-center gap-1.5 py-1.5 pr-2 active:opacity-70"
                 >
                   <AppText textRole="caption" className="font-t3-medium text-foreground-muted">
                     {reactorWords(msg("Viewing earlier message"))}
@@ -2321,12 +2339,11 @@ function KinChatFeed(props: {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={reactorWords(msg("Dismiss"))}
-                  hitSlop={8}
                   onPress={() => {
                     setJumpBannerDismissed(activeJump);
                     setJumpedMessageId(null);
                   }}
-                  className="h-9 w-9 items-center justify-center rounded-full active:opacity-70"
+                  className="h-11 w-11 items-center justify-center rounded-full active:opacity-70"
                 >
                   <SymbolView name="xmark" size={12} tintColorClassName="accent-icon-muted" />
                 </Pressable>
@@ -2334,6 +2351,8 @@ function KinChatFeed(props: {
             </View>
           ) : null}
           {noticeBar}
+          {missingBar}
+          <KinAnswerWaiting environmentId={props.environmentId} chatId={props.chatId} />
           {props.groupNotice === null ? null : (
             <View className="px-6 pb-2">
               <AppText textRole="caption" className="text-center text-foreground-muted">

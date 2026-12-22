@@ -3,6 +3,7 @@ import {
   kinDocChangeItem,
   kinDocChangeLine,
   kinDocExport,
+  kinDocIsGeneratedFile,
   kinDocPieceKey,
   kinDocPieces,
   kinDocPrevious,
@@ -227,7 +228,7 @@ export function KinDocReader(
     readonly onCopyText: (markdown: string) => void;
     /** Opens a section to change by hand; null where this reader may not. */
     readonly onEdit: ((section: string) => void) | null;
-    readonly onSeeChanges: (to: number) => void;
+    readonly onSeeChanges: ((to: number) => void) | null;
     readonly sinceLooked?: KinSinceLookedView | null;
     readonly onOpenSinceLooked?: () => void;
     readonly onOpenLatest: () => void;
@@ -269,6 +270,7 @@ export function KinDocReader(
   );
   const m = useMessages();
   const gt = useGT();
+  const isGeneratedFile = kinDocIsGeneratedFile(doc);
   const old = doc.version.version !== doc.latest.version;
   const previous = kinDocPrevious(doc.version);
   const shell = useKinShell(props.environmentId);
@@ -385,7 +387,7 @@ export function KinDocReader(
                       {label.action.label}
                     </MenuItem>
                   )}
-                  {props.onExportPdf === null ? (
+                  {isGeneratedFile ? null : props.onExportPdf === null ? (
                     <MenuItem onClick={exportMarkdown}>
                       <ShareIcon />
                       {KIN_DOCS.export}
@@ -429,12 +431,12 @@ export function KinDocReader(
             <p className="text-sm text-muted-foreground">
               {line.lead}
               {line.summary === null ? null : ` · ${line.summary}`}
-              {previous === null ? null : (
+              {previous === null || isGeneratedFile || props.onSeeChanges === null ? null : (
                 <>
                   {" · "}
                   <button
                     type="button"
-                    onClick={() => props.onSeeChanges(doc.version.version)}
+                    onClick={() => props.onSeeChanges?.(doc.version.version)}
                     className="rounded-sm font-medium text-foreground underline-offset-2 outline-none ring-ring hover:underline focus-visible:ring-2 focus-visible:ring-inset"
                   >
                     {KIN_DOCS.changes}
@@ -479,7 +481,7 @@ export function KinDocReader(
                   <Button size="xs" variant="outline" onClick={props.onOpenLatest}>
                     {KIN_DOCS.openLatest}
                   </Button>
-                  {props.onRestore === null ? null : (
+                  {props.onRestore === null || isGeneratedFile ? null : (
                     <Button
                       size="xs"
                       variant="outline"

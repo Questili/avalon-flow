@@ -1,8 +1,10 @@
 import type { KinAgentId, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { Fragment } from "effect/sql/Statement";
 
 import { typedBy } from "../chat/keySent.ts";
+import { ownerLevelSql } from "../people/KinAccess.ts";
 import { heldWork } from "./KinBudget.ts";
 import { markLabelledRecordsShown, standingTitle } from "./OutsideContent.ts";
 import { DAY_MS } from "../durations.ts";
@@ -54,9 +56,30 @@ const relayRows = (
       ${personId === undefined ? sql`` : sql`AND json_extract(m.relay_json, '$.personId') = ${personId}`}
       AND (w.resolved_at IS NULL OR w.resolved_at >= ${iso(input.now - DAY_MS)})`;
 
+const relayState = (row: {
+  readonly resolvedAt: string | null;
+  readonly resolution: string | null;
+  readonly reply: string | null;
+  readonly lastTyped: string | null;
+  readonly toOwner: number;
+}) => {
+  if (row.resolvedAt !== null && row.resolution !== "answered") return row.resolution ?? "closed";
+  if (row.reply !== null) return `answered: ${cut(row.reply)}`;
+  if (row.resolvedAt === null)
+    return row.lastTyped === null
+      ? "open"
+      : "open; they have written there since, which may or may not be about this";
+  const last =
+    row.lastTyped === null ? "" : `; the last they wrote before that: ${cut(row.lastTyped)}`;
+  // An owner's relay closes when their answer is passed on; anyone else's can also close when they write there.
+  return row.toOwner === 1
+    ? `answered${last}`
+    : `closed after they wrote there, which may not have been an answer${last}`;
+};
+
 /**
  * Tracked relays (`kin_waiting`) this agent sent, newest first, with whether each is still open
- * or answered: the newest `RELAYS_SHOWN` in full, the rest counted per person in `more`.
+ * or answered (`relayState`): the newest `RELAYS_SHOWN` in full, the rest counted per person in `more`.
  * Passing `personId` scopes the list to relays that person themselves asked for.
  */
 export const relaysFor = Effect.fn("KinLeadPrompt.relays")(function* (input: {
@@ -67,14 +90,14 @@ export const relaysFor = Effect.fn("KinLeadPrompt.relays")(function* (input: {
 }) {
   const sql = yield* SqlClient.SqlClient;
   const { personId } = input;
-  // The asker never gets the other person's words from here: nothing ties what they typed next
-  // in their own chat to this ask.
-  const reply =
+  // The asker never gets the other person's words from here. A person's own turn quotes a reply to
+  // the relay itself as its answer; anything else they typed there may be about something else.
+  const typedAfter = (only: Fragment) =>
     personId === undefined
       ? sql`(SELECT r.body FROM kin_messages r
           WHERE r.org_id = w.org_id AND ${typedBy(sql, "r", sql`w.person_id`, sql`w.chat_id`)}
-            AND r.status = 'posted' AND r.kind = 'text' AND r.seq > m.seq
-            AND (w.resolved_at IS NULL OR r.created_at <= w.resolved_at)
+            AND r.status = 'posted' AND r.kind = 'text' AND trim(r.body) <> '' AND r.seq > m.seq
+            AND (w.resolved_at IS NULL OR r.created_at <= w.resolved_at) AND ${only}
           ORDER BY r.seq DESC LIMIT 1)`
       : sql`NULL`;
   const rows = yield* sql<{
@@ -84,10 +107,14 @@ export const relaysFor = Effect.fn("KinLeadPrompt.relays")(function* (input: {
     resolvedAt: string | null;
     resolution: string | null;
     reply: string | null;
+    lastTyped: string | null;
+    toOwner: number;
     afterOutside: number;
   }>`SELECT COALESCE(p.display_name, w.person_id) AS "toName", m.body,
       w.created_at AS "createdAt", w.resolved_at AS "resolvedAt", w.resolution,
-      ${reply} AS reply,
+      ${typedAfter(sql`r.reply_to = m.message_id`)} AS reply,
+      ${typedAfter(sql`1`)} AS "lastTyped",
+      ${sql.literal(ownerLevelSql("w.org_id", "w.person_id"))} AS "toOwner",
       (json_extract(m.relay_json, '$.afterReading') IS NOT NULL OR EXISTS (
         SELECT 1 FROM kin_wakeup_outside_reads o WHERE o.org_id = m.org_id
           AND o.wakeup_id IN (m.source_wakeup_id, m.posting_wakeup_id))) AS "afterOutside"
@@ -107,14 +134,7 @@ export const relaysFor = Effect.fn("KinLeadPrompt.relays")(function* (input: {
     to: row.toName,
     asked: standingTitle(cut(row.body), row.afterOutside === 1),
     at: row.createdAt,
-    state:
-      row.resolvedAt !== null && row.resolution !== "answered"
-        ? (row.resolution ?? "closed")
-        : row.reply !== null
-          ? `answered: ${cut(row.reply)}`
-          : row.resolvedAt === null
-            ? "open"
-            : "answered",
+    state: relayState(row),
   }));
   const more = rest.map((group) =>
     personId === undefined

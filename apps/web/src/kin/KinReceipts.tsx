@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -51,6 +51,7 @@ import {
 import { Skeleton } from "../components/ui/skeleton";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { openKinDoc, useKinOpenHere } from "./KinFilePreview";
 import { KinMoneyActionNotice } from "./KinInvoice";
 import { KinWorkSection, KinLoadFailed } from "./KinWorkParts";
 import { kinClient } from "./kinClient";
@@ -77,6 +78,8 @@ export function KinReceiptsSection(
   },
 ) {
   const { environmentId } = props;
+  const gt = useGT();
+  const here = useKinOpenHere();
   const named = useKinSectionNamed(environmentId);
   const canRead = useAtomValue(kinClient.receiptsRead.permissionAtom(environmentId));
   const canMake = useAtomValue(kinClient.makeReceipt.permissionAtom(environmentId));
@@ -187,16 +190,34 @@ export function KinReceiptsSection(
                         </Button>
                       ) : null}
                       {receipt.document === null ? null : (
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          aria-label={`Open PDF: ${receipt.heading}`}
-                          onClick={() =>
-                            receipt.document !== null && props.onOpenDoc(receipt.document)
-                          }
-                        >
-                          Open PDF
-                        </Button>
+                        <>
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            aria-label={`Open PDF: ${receipt.heading}`}
+                            onClick={() =>
+                              receipt.document !== null &&
+                              void openKinDoc(
+                                props,
+                                receipt.document,
+                                () => props.onOpenDoc(receipt.document!),
+                                here.file,
+                              )
+                            }
+                          >
+                            Open PDF
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            aria-label={gt`Open document details: ${{ heading: receipt.heading }}`}
+                            onClick={() =>
+                              receipt.document !== null && props.onOpenDoc(receipt.document)
+                            }
+                          >
+                            {gt({ context: "opens a document's details page" })`Details`}
+                          </Button>
+                        </>
                       )}
                     </span>
                   ) : null}

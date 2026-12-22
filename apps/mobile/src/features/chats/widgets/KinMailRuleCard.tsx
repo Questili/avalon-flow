@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { kinMailRuleReceipt } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import {
   visibleKinCardStatus,
@@ -14,6 +15,7 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, KinPersonId, KinWidget } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { memo, useRef, useState } from "react";
 import { View } from "react-native";
 
@@ -24,6 +26,7 @@ import { useNowMinuteMs } from "../../../lib/clock";
 import { uuidv4 } from "../../../lib/uuid";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { KinReceiptLine } from "../components/KinReceiptLine";
 import { kinPhoneBreakable } from "../connections/kinMailRuleText";
 import { kinClient } from "../state/kinClient";
 
@@ -41,6 +44,7 @@ export const KinMailRuleCard = memo(function KinMailRuleCard(props: {
   readonly readOnly: boolean;
 }) {
   const { environmentId } = props;
+  const m = useMessages();
   const nowMs = useNowMinuteMs();
   const canAct = useAtomValue(kinClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(kinClient.widgetAction, { reportFailure: false });
@@ -80,7 +84,18 @@ export const KinMailRuleCard = memo(function KinMailRuleCard(props: {
     setLastStatus(next);
   };
 
-  return (
+  const notice =
+    status?.notice == null ? null : (
+      <Text
+        accessibilityRole={status.notice.kind === "sent" ? undefined : "alert"}
+        accessibilityLiveRegion="polite"
+        textRole="footnote"
+        className={cn("font-t3-medium", NOTICE_CLASSES[status.notice.kind])}
+      >
+        {status.notice.text}
+      </Text>
+    );
+  const body = (
     <View className="gap-2 rounded-[20px] border border-border bg-card-alt p-4">
       <Text
         textRole="caption"
@@ -109,16 +124,7 @@ export const KinMailRuleCard = memo(function KinMailRuleCard(props: {
           {card.status}
         </Text>
       </View>
-      {status?.notice == null ? null : (
-        <Text
-          accessibilityRole={status.notice.kind === "sent" ? undefined : "alert"}
-          accessibilityLiveRegion="polite"
-          textRole="footnote"
-          className={cn("font-t3-medium", NOTICE_CLASSES[status.notice.kind])}
-        >
-          {status.notice.text}
-        </Text>
-      )}
+      {notice}
       {card.actions.length === 0 ? null : !canAct ? (
         <Text textRole="footnote" className="text-foreground-muted">
           {KIN_DEVICE_COPY.cantAct("phone", "answer")}
@@ -139,5 +145,14 @@ export const KinMailRuleCard = memo(function KinMailRuleCard(props: {
         </View>
       )}
     </View>
+  );
+  // Folds once decided or past its time; a reader who may not answer still sees it whole.
+  const receipt = kinMailRuleReceipt(props.widget, card.title, nowMs, m);
+  return receipt === null ? (
+    body
+  ) : (
+    <KinReceiptLine {...receipt} accessibilityLabel={card.accessibilityLabel} notice={notice}>
+      {body}
+    </KinReceiptLine>
   );
 });

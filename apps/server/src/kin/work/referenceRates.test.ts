@@ -21,7 +21,7 @@ import * as EgressGuard from "../connections/EgressGuard.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { budgetsAnswer, budgetsView } from "./budgets.ts";
-import { readProfile, setProfile } from "./companyProfile.ts";
+import { agentProfile, readProfile, setProfile } from "./companyProfile.ts";
 import { goalLine } from "./goals.ts";
 import { KinWorkToolkit } from "./mcp/tools.ts";
 import { moneySection, moneySummary } from "./moneyViews.ts";
@@ -361,6 +361,11 @@ describe("reference rates", () => {
         total: "₹17,500",
         rates: "rates the owner typed",
       });
+      // An agent reading the profile gets the day's thirty rates only when it asks for them.
+      const { shown } = yield* agentProfile(orgId);
+      assert.notProperty(shown, "referenceRates");
+      assert.notProperty(shown, "rateFetch");
+      assert.isNotEmpty((yield* agentProfile(orgId, true)).profile.referenceRates);
       const tool = KinWorkToolkit.tools.money_summary.description ?? "";
       assert.notInclude(tool, "the owner's rates");
       assert.include(tool, "its rates says whose rates and of what day");

@@ -9,6 +9,7 @@ import {
   kinDeviceRegion,
   type KinCountryCardView,
 } from "@t3tools/client-runtime/kin/kinCompanyProfile";
+import { kinCountryReceipt } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, KinAnswerCountryCardInput } from "@t3tools/contracts";
@@ -20,6 +21,7 @@ import { Label } from "../components/ui/label";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinCountryCombobox } from "./KinCountryCombobox";
 import { CardFrame } from "./KinCards";
+import { KinReceiptLine } from "./KinReceiptLine";
 import { kinClient } from "./kinClient";
 
 /** Asks an owner which country the company is in; the first answer closes every copy. */
@@ -53,6 +55,9 @@ export function KinCountryCard(props: {
       );
   };
 
+  const receipt = kinCountryReceipt(country, m);
+  if (receipt !== null)
+    return <KinReceiptLine {...receipt} accessibilityLabel={country.accessibilityLabel} />;
   return (
     <CardFrame label={country.accessibilityLabel}>
       <p className="font-medium text-foreground">{country.question}</p>

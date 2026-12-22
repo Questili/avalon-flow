@@ -1813,7 +1813,7 @@ it.effect("creates agents over RPC for owners and current Agents holders", () =>
     assert.include(missing, { reason: "no_models" });
     assert.notInclude(missing.message, "--");
     assert.include(missing.message, "Choose a model");
-    assert.include(missing.message, "Settings → Providers");
+    assert.include(missing.message, "Settings → Team & agents → AI accounts");
     const growth = yield* client["kin.lead.create"](input);
     assert.include(growth, {
       outcome: "created",

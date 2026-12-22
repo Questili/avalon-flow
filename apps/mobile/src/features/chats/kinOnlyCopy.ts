@@ -1,21 +1,21 @@
 import { msg } from "gt-react-native";
 
-export const CONNECT_TO_TEAM = msg("Connect my computer");
-export const KIN_JOIN_TEAM = msg("Join a team");
+export const CONNECT_TO_TEAM = msg("Enter pairing code");
+export const KIN_JOIN_TEAM = msg("Join with link or QR");
 
 /** What the owner reads at a dead end in a Kin-only app, where there are no environments to manage. */
 export const KIN_ONLY_NO_HOST = {
-  title: "Avalon Flow isn't on that computer",
+  title: "Avalon Flow isn't running at that address",
   detail:
-    "This phone is connected to a computer that doesn't run Avalon Flow. Connect it to the one that does.",
+    "This phone is connected to an address that doesn't run Avalon Flow. Enter a pairing code for your workspace.",
   actionLabel: CONNECT_TO_TEAM,
 } as const;
 
-/** Computers are saved on this phone but none answers, as after signing out of the one that does. */
+/** Workspaces are saved on this phone but none answers, as after signing out of the live one. */
 export const KIN_ONLY_UNREACHABLE = {
   title: "Can't reach your Avalon Flow",
   detail:
-    "No computer this phone knows is answering. If you signed out, connect to your Avalon Flow again.",
+    "None of the workspaces saved on this phone are answering. If you signed out, connect again with a pairing code.",
   actionLabel: CONNECT_TO_TEAM,
 } as const;
 
@@ -27,21 +27,21 @@ export const KIN_TEAMMATE_UNREACHABLE = {
   actionLabel: "Join with a new link",
 } as const;
 
-/** A teammate's phone connected to a computer that doesn't run Kin. */
+/** A teammate's phone connected to an address that doesn't run Kin. */
 export const KIN_TEAMMATE_NO_HOST = {
-  title: "Avalon Flow isn't on that computer",
+  title: "Avalon Flow isn't running at that address",
   detail: "Ask your team whether your Avalon Flow moved, and for a new join link if it did.",
 } as const;
 
 export const KIN_ONLY_UNPAIRED = {
   title: "This phone isn't connected to that Avalon Flow",
-  detail: "Connect it to your Avalon Flow to open this chat.",
+  detail: "Enter a pairing code or open a join link to open this chat.",
   actionLabel: CONNECT_TO_TEAM,
 } as const;
 
 export const KIN_ONLY_UNAUTHORIZED = {
   title: "This phone can't read your chats",
-  detail: "Connect it again from the computer that runs your Avalon Flow.",
+  detail: "Sign in again with a fresh pairing code from your Avalon Flow workspace.",
 } as const;
 
 /**

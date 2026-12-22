@@ -65,5 +65,7 @@ row_shown zoya && fail "$KEY stayed in Zoya's Tasks after it left her"
 for one in dev arjun; do
   [[ $(row "$back" "$one" | jq .found) -eq 0 ]] || fail "$one's page was told of a task they never saw"
 done
+row_shown owner && fail "$KEY stayed in the owner's Team list after he took it back"
+kv as owner web click --name "Mine" --within "Whose list" >/dev/null || fail "the owner's Tasks has no Mine list"
 row_shown owner || fail "the owner lost the task he took back"
 pass "five pages got $KEY itself or nothing, only the pages it reached read Work, once at most, and showed it come and go"

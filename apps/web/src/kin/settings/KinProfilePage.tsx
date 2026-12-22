@@ -4,7 +4,7 @@ import { KIN_PROFILE_COPY } from "@t3tools/client-runtime/kin/kinProfiles";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import { isElectron } from "../../env";
+import { hasDesktopWindowChrome } from "../kinDesktopWindow";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { isChatOnlySession, signOutThisBrowser } from "../kinChatOnlySession";
 import { KinOwnerSignOut } from "../KinDevices";
@@ -30,8 +30,8 @@ import type { KinSettingsTarget } from "./kinSettingsTarget";
  */
 export function KinProfilePage(props: KinSettingsTarget) {
   const me = useKinMe(props.environmentId, props.orgId);
-  // "This browser" is the session this page was served with; the desktop app has no sign-out.
-  const here = usePrimaryEnvironmentId() === props.environmentId && !isElectron;
+  // "This browser" is the session this page was served with; the desktop app owns sign-out in its menu.
+  const here = usePrimaryEnvironmentId() === props.environmentId && !hasDesktopWindowChrome;
   return (
     <KinSettingsPage purpose={KIN_PROFILE_COPY.purpose}>
       {me === null ? (
@@ -41,8 +41,8 @@ export function KinProfilePage(props: KinSettingsTarget) {
       ) : (
         <KinProfileBody {...props} personId={me} afterProfile={<KinBriefsSetting {...props} />} />
       )}
-      {/* A teammate's browser is a chat-only session; the owner's never is. */}
-      {isChatOnlySession() ? (
+      {/* A teammate's browser is a chat-only session; the desktop app signs out via its own menu. */}
+      {!hasDesktopWindowChrome && isChatOnlySession() ? (
         <KinLeaveTeam environmentId={props.environmentId} personId={me} />
       ) : me !== null && here ? (
         <KinOwnerSignOut

@@ -247,18 +247,18 @@ describe("kin_place", () => {
         "Settings › Company details › Download everything",
         owner ? "yes" : "owner",
       ],
-      ["remove an MCP key", "coding-agent-keys", "Profile › MCP keys", "yes"],
-      ["remove a coding agent key", "coding-agent-keys", "Profile › MCP keys", "yes"],
+      ["remove an MCP key", "coding-agent-keys", "Profile › Coding agent keys", "yes"],
+      ["remove a coding agent key", "coding-agent-keys", "Profile › Coding agent keys", "yes"],
       [
         "remove a teammate's MCP key",
         "teammate-coding-agent-keys",
-        "Profile › MCP keys",
+        "Profile › Coding agent keys",
         owner ? "yes" : "owner",
       ],
       [
         "remove a teammate's coding agent key",
         "teammate-coding-agent-keys",
-        "Profile › MCP keys",
+        "Profile › Coding agent keys",
         owner ? "yes" : "owner",
       ],
     ])("finds the right action and object for %s, with no extra rows", (ask, id, say, reach) => {
@@ -550,7 +550,7 @@ describe("kin_place", () => {
       "check-ins",
       "Settings › Check-ins. Open the check-in to edit it; its switch is Turn off.",
     ],
-    ["remove my coding agent keys", "coding-agent-keys", "Profile › MCP keys"],
+    ["remove my coding agent keys", "coding-agent-keys", "Profile › Coding agent keys"],
     ["daily limit set", "daily-limit", "Settings › Company details › Daily limit"],
     [
       "turn github reviews on please",

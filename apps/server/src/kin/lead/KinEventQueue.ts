@@ -307,6 +307,17 @@ export class KinEventQueue extends Context.Service<
       readonly wakeupId: KinWakeupId;
     }) => Effect.Effect<boolean, PersistenceSqlError>;
     readonly nudge: (orgId: KinOrgId) => Effect.Effect<void>;
+    /**
+     * Failed events whose stored form no claim or steer could read, by agent, until `hold` ties
+     * them to the trouble that tells someone. Stored, so a restart in between loses none.
+     */
+    readonly unreadable: (orgId: KinOrgId) => Effect.Effect<
+      ReadonlyArray<{
+        readonly agentId: KinAgentId;
+        readonly events: ReadonlyArray<{ readonly eventId: KinEventId; readonly tag: string }>;
+      }>,
+      PersistenceSqlError
+    >;
     readonly changes: (orgId: KinOrgId) => Effect.Effect<Effect.Effect<void>>;
     /** Ends when work is queued for an org no one awaits `changes` of yet: a brand-new company. */
     readonly unwatched: Effect.Effect<Effect.Effect<void>>;
@@ -489,6 +500,14 @@ export const FIRST_RETRY_MS = 15_000;
 const LATER_RETRY_MS = 60_000;
 export const LAST_RETRY_MS = 900_000;
 const RUN_ATTEMPTS = 4;
+/** Failed starts retried within a minute or so; the next waits `LAST_RETRY_MS`. */
+export const QUICK_TRIES = 2;
+
+/** `held_by` of an unreadable event no trouble holds yet. */
+const UNTOLD = "unreadable";
+/** Event `alias` was once set aside because its stored form couldn't be read. */
+export const unreadableEvent = (alias: string) => `(CASE WHEN json_valid(${alias}.json)
+  THEN json_extract(${alias}.json, '$._unreadable') END IS NOT NULL)`;
 
 /**
  * Every passed route to this agent whose wake-up expired, for any reason, settles as stale, and
@@ -617,6 +636,45 @@ const make = Effect.gen(function* () {
           AND m.seq < COALESCE(${historyFloor(sql, sql`e.org_id`, sql`m.chat_id`)}, 0)
       )
     )`;
+  /**
+   * Fails events whose stored form can't be read, so one never holds up the rest. One that is
+   * still unreadable after someone asked to try it again is let go.
+   */
+  const setAside = Effect.fn("KinEventQueue.setAside")(function* (
+    orgId: KinOrgId,
+    eventIds: ReadonlyArray<string>,
+  ) {
+    if (eventIds.length === 0) return;
+    const again = sql.literal(unreadableEvent("e"));
+    yield* sql`UPDATE kin_events AS e SET attempts = attempts + 1, wakeup_id = NULL,
+        state = CASE WHEN ${again} THEN 'expired' ELSE 'failed' END,
+        held_by = CASE WHEN ${again} THEN held_by ELSE ${UNTOLD} END,
+        json = CASE WHEN json_valid(json) THEN json_set(json, '$._unreadable', 1)
+          ELSE json_object('_unreadable', json) END
+      WHERE org_id = ${orgId} AND event_id IN ${sql.in(eventIds)}`;
+    yield* settled(orgId, eventIds);
+    yield* Effect.logError("Kin set aside events it can't read", { orgId, eventIds });
+    yield* sql.afterCommit(notify(orgId));
+  });
+  /** The rows a claim or steer just took, decoded one by one; the unreadable are set aside. */
+  const readRows = Effect.fn("KinEventQueue.readRows")(function* (
+    orgId: KinOrgId,
+    rows: ReadonlyArray<{
+      readonly json: string;
+      readonly priority: "P0" | "P1" | "P2" | "P3";
+      readonly event_id: string;
+    }>,
+  ) {
+    const events: Array<KinEvent & { readonly priority: "P0" | "P1" | "P2" | "P3" }> = [];
+    const bad: Array<string> = [];
+    for (const row of rows) {
+      const event = yield* decodeEvent(row.json).pipe(Effect.option);
+      if (Option.isSome(event)) events.push({ ...event.value, priority: row.priority });
+      else bad.push(row.event_id);
+    }
+    yield* setAside(orgId, bad);
+    return events;
+  });
   const expireStaleHolds = (orgId: KinOrgId, agentId: KinAgentId) =>
     sql`UPDATE kin_events AS e SET state = 'expired'
       WHERE e.org_id = ${orgId} AND e.agent_id = ${agentId}
@@ -1175,11 +1233,12 @@ const make = Effect.gen(function* () {
                         a.received_at - b.received_at ||
                         compare(a.event_id, b.event_id),
                     );
-                    const events = yield* Effect.forEach(ordered, (row) =>
-                      decodeEvent(row.json).pipe(
-                        Effect.map((event) => ({ ...event, priority: row.priority })),
-                      ),
-                    );
+                    const events = yield* readRows(input.orgId, ordered);
+                    if (events.length === 0) {
+                      yield* sql`DELETE FROM kin_wakeups
+                        WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId}`;
+                      return undefined;
+                    }
                     const eventIds = yield* encodeEventIds(events.map((event) => event.eventId));
                     const enqueuedAt = Math.min(...rows.map((row) => row.queued_at));
                     yield* sql`UPDATE kin_wakeups SET event_ids = ${eventIds}, enqueued_at = ${enqueuedAt}
@@ -1310,11 +1369,8 @@ const make = Effect.gen(function* () {
           const ordered = rows.toSorted(
             (a, b) => a.received_at - b.received_at || (a.event_id < b.event_id ? -1 : 1),
           );
-          const events = yield* Effect.forEach(ordered, (row) =>
-            decodeEvent(row.json).pipe(
-              Effect.map((event) => ({ ...event, priority: row.priority })),
-            ),
-          );
+          const events = yield* readRows(input.orgId, ordered);
+          if (events.length === 0) return [];
           const added = yield* encodeEventIds(events.map((event) => event.eventId));
           yield* sql`UPDATE kin_wakeups SET event_ids = (
               SELECT json_group_array(value) FROM (
@@ -1588,6 +1644,18 @@ const make = Effect.gen(function* () {
   const readyLeads = Effect.fn("KinEventQueue.readyLeads")(
     function* (orgId: KinOrgId) {
       const now = yield* Clock.currentTimeMillis;
+      // SQLite refuses every query that looks inside text that isn't JSON, for the whole company.
+      const broken = yield* sql<{ eventId: string }>`SELECT e.event_id AS "eventId"
+        FROM kin_agents a CROSS JOIN kin_events e ON e.org_id = a.org_id AND e.agent_id = a.agent_id
+        WHERE a.org_id = ${orgId} AND e.state = 'queued' AND NOT json_valid(e.json)
+        ORDER BY e.event_id`;
+      if (broken.length > 0)
+        yield* sql.withTransaction(
+          setAside(
+            orgId,
+            broken.map((row) => row.eventId),
+          ),
+        );
       const rows = yield* sql<{ agent_id: string }>`SELECT e.agent_id
         FROM kin_events e JOIN kin_agents a ON a.org_id = e.org_id AND a.agent_id = e.agent_id
         WHERE e.org_id = ${orgId} AND e.state = 'queued' AND a.retired_at IS NULL
@@ -1613,6 +1681,23 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(toQueuePersistenceError("KinEventQueue.readyLeads")),
   );
+  const unreadable = Effect.fn("KinEventQueue.unreadable")(
+    function* (orgId: KinOrgId) {
+      const rows = yield* sql<{
+        agentId: string;
+        eventId: string;
+        tag: string;
+      }>`SELECT agent_id AS "agentId", event_id AS "eventId", tag FROM kin_events
+        WHERE org_id = ${orgId} AND held_by = ${UNTOLD} AND state = 'failed'
+        ORDER BY agent_id, event_id`;
+      return [...Map.groupBy(rows, (row) => row.agentId)].map(([agentId, events]) => ({
+        agentId: KinAgentId.make(agentId),
+        events: events.map((row) => ({ eventId: KinEventId.make(row.eventId), tag: row.tag })),
+      }));
+    },
+    Effect.mapError(toPersistenceSqlError("KinEventQueue.unreadable")),
+  );
+
   const hold = Effect.fn("KinEventQueue.hold")(
     function* (
       orgId: KinOrgId,
@@ -1686,6 +1771,7 @@ const make = Effect.gen(function* () {
   );
 
   return KinEventQueue.of({
+    unreadable,
     hold,
     wake,
     dropHeld,

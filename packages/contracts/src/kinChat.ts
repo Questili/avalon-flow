@@ -60,24 +60,55 @@ const isPlainLine = Schema.makeFilter((value: string) => !/\p{Cc}/u.test(value),
 /** A name or label shown to clients and in agents' prompts: one line, no control characters. */
 export const KinLabelText = KinTrimmedText.check(isPlainLine);
 
+/** The sheet an entry opens in. */
+const KinRecordLinkKind = Schema.Literals(["task", "client", "project", "doc", "entry"]);
 /** A doc section's id: its heading as a slug, unique in the doc; `top` is the text before any. */
 export const KinDocSectionId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,63}$/));
 export type KinDocSectionId = typeof KinDocSectionId.Type;
-// Docs' keys, such as `D-12`; `KinRecordKey` lives in kinWork, which imports this file.
+// Docs' and records' keys, such as `D-12` or `INV-16`; `KinRecordKey` lives in kinWork, which imports this file.
 const KinRefKey = Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}$/));
-/** What a person points at from the composer: a doc, or one section of it, at a version. */
-export const KinMessageRefInput = Schema.TaggedStruct("doc", {
+const KinSpaceRefId = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
+/** What a person points at from the composer: a doc section, a record, or a Space. */
+export const KinDocMessageRefInput = Schema.TaggedStruct("doc", {
   key: KinRefKey,
   version: PositiveInt,
   section: Schema.NullOr(KinDocSectionId),
 });
+export const KinRecordMessageRefInput = Schema.TaggedStruct("record", {
+  key: KinRefKey,
+});
+export const KinSpaceMessageRefInput = Schema.TaggedStruct("space", {
+  space: KinSpaceRefId,
+  page: Schema.optional(KinSpaceRefId),
+});
+export const KinMessageRefInput = Schema.Union([
+  KinDocMessageRefInput,
+  KinRecordMessageRefInput,
+  KinSpaceMessageRefInput,
+]);
 export type KinMessageRefInput = typeof KinMessageRefInput.Type;
-/** A stored reference, with the titles the host read when it was sent, for the quote chip. */
-export const KinMessageRef = Schema.TaggedStruct("doc", {
-  ...KinMessageRefInput.fields,
+/** A stored reference, with server-resolved display labels for the quote chip. */
+export const KinDocMessageRef = Schema.TaggedStruct("doc", {
+  ...KinDocMessageRefInput.fields,
   title: KinTrimmedText,
   sectionTitle: Schema.NullOr(KinText),
 });
+export const KinRecordMessageRef = Schema.TaggedStruct("record", {
+  key: KinRefKey,
+  title: KinTrimmedText,
+  kind: KinRecordLinkKind,
+  number: Schema.optional(TrimmedNonEmptyString),
+});
+export const KinSpaceMessageRef = Schema.TaggedStruct("space", {
+  space: KinSpaceRefId,
+  page: Schema.optional(KinSpaceRefId),
+  title: KinTrimmedText,
+});
+export const KinMessageRef = Schema.Union([
+  KinDocMessageRef,
+  KinRecordMessageRef,
+  KinSpaceMessageRef,
+]);
 export type KinMessageRef = typeof KinMessageRef.Type;
 export const KIN_MESSAGE_REFS_CAP = 5;
 
@@ -112,8 +143,6 @@ export const KinMessageFileChip = Schema.Union([
 ]);
 export type KinMessageFileChip = typeof KinMessageFileChip.Type;
 
-/** The sheet an entry opens in. */
-const KinRecordLinkKind = Schema.Literals(["task", "client", "project", "doc", "entry"]);
 /** Where a name in a message goes: a chat, a teammate's profile, an entry by its key, or Settings. */
 export const KinMessageLinkTarget = Schema.Union([
   Schema.TaggedStruct("chat", { chatId: TrimmedNonEmptyString }),
@@ -1093,6 +1122,12 @@ export const KinWaitingItem = Schema.Struct({
   ),
 });
 export type KinWaitingItem = typeof KinWaitingItem.Type;
+/** The host's notices of a task or project that came to someone or changed (`assignNotices.ts`). */
+export const kinIsMoveNotice = (messageId: string) =>
+  messageId.startsWith("kin-assign-") || messageId.startsWith("kin-task-move-");
+/** Such a notice as people read it: each entry by its name. Its key stays in the body to open it by. */
+export const kinNoticeWords = (messageId: string, body: string) =>
+  kinIsMoveNotice(messageId) ? body.replace(/^(.*?)\b[A-Z]{1,4}-\d{1,6} (?=\S)/gm, "$1") : body;
 /** A page's line for a chat row, sent with `acceptPreview` instead of the page's whole body. */
 export const KinChatPreview = Schema.Struct({
   /** `kinPageGist` of the whole body. */

@@ -11,7 +11,6 @@ import type {
   KinMailAddress,
   KinOrgId,
   KinPersonId,
-  KinWidgetId,
   ThreadId,
 } from "@t3tools/contracts";
 import { KIN_CHOICE_CARD_TTL_MS, KinChatError } from "@t3tools/contracts";
@@ -30,7 +29,7 @@ import { holders, holds } from "../people/handoverRows.ts";
 import { shortHash } from "../shortHash.ts";
 import { cutText } from "../text.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
-import { sealPlans, type ConnectionNotePlan } from "../widgets/cardPlans.ts";
+import { openHeldCards, sealPlans, type ConnectionNotePlan } from "../widgets/cardPlans.ts";
 import {
   activeOwnerAudience,
   requiresOwnerLevelTool,
@@ -559,17 +558,6 @@ export const connectionNoteShown = (plan: ConnectionNotePlan) =>
       }
     : { label: "Keep as it is", line: `${plan.label}'s note stays as it is` };
 
-const openNoteCards = (orgId: KinOrgId, connectionId: string) =>
-  Effect.flatMap(
-    SqlClient.SqlClient,
-    (sql) => sql<{ widgetId: KinWidgetId }>`SELECT w.widget_id AS "widgetId" FROM kin_widgets w
-      JOIN kin_card_plans p ON p.org_id = w.org_id AND p.widget_id = w.widget_id
-        AND p.chat_id = w.chat_id AND p.option_id = 'option-1'
-      WHERE w.org_id = ${orgId} AND w.closed_at IS NULL
-        AND json_extract(p.plan_json, '$.kind') = 'connection_note_apply'
-        AND json_extract(p.plan_json, '$.connectionId') = ${connectionId} ORDER BY w.widget_id`,
-  );
-
 /** Posts one Apply card for a connection note change after outside text to an owner or Connections holder. */
 export const holdConnectionNoteCard = Effect.fn("KinConnectionRows.holdNoteCard")(function* (
   lead: {
@@ -596,24 +584,29 @@ export const holdConnectionNoteCard = Effect.fn("KinConnectionRows.holdNoteCard"
   const lines = `${input.note === null ? "New note: clear it" : `New note: "${input.note}"`}\nNow: ${input.before === null ? "none" : `"${input.before}"`}`;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      for (const { widgetId } of yield* openNoteCards(orgId, input.connectionId))
+      const chats = yield* Effect.forEach(recipients, (personId) =>
+        chat
+          .createDirect({ _tag: "person", orgId, personId }, { orgId, agentId })
+          .pipe(Effect.map(({ chatId }) => ({ personId, chatId }))),
+      );
+      const open = yield* openHeldCards(orgId, plans[0]!);
+      for (const one of open) {
+        if (one.same && chats.some(({ chatId }) => chatId === one.chatId)) continue;
         yield* chat.closeReplaced({
           orgId,
-          widgetId,
+          widgetId: one.widgetId,
           outcome: {
             title: "Replaced",
             text: `A newer note change for ${input.label} came after it.`,
           },
         });
-      for (const personId of recipients) {
+      }
+      for (const { personId, chatId } of chats) {
+        if (open.some((one) => one.same && one.chatId === chatId)) continue;
         const read =
           after === null
             ? "someone's private mail"
             : renderSource(after, yield* ownerLevel(orgId, personId), personId);
-        const { chatId } = yield* chat.createDirect(
-          { _tag: "person", orgId, personId },
-          { orgId, agentId },
-        );
         const card = yield* chat.ask(
           {
             _tag: "agent",
@@ -625,7 +618,7 @@ export const holdConnectionNoteCard = Effect.fn("KinConnectionRows.holdNoteCard"
           },
           {
             chatId,
-            clientMessageId: `kin-connection-note:${input.connectionId}:${input.baseUpdatedAt}:${shortHash(input.note ?? "", 16)}`,
+            clientMessageId: `kin-connection-note:${lead.wakeupId}:${input.connectionId}:${input.baseUpdatedAt}:${shortHash(input.note ?? "", 16)}`,
             question:
               input.note === null
                 ? `Clear the note on ${input.label}?`
@@ -663,7 +656,7 @@ export const runConnectionNoteCard = Effect.fn("KinConnectionRows.runNoteCard")(
     });
   const chat = yield* Effect.serviceOption(KinChatService);
   if (Option.isSome(chat))
-    for (const { widgetId } of yield* openNoteCards(tap.orgId, plan.connectionId))
+    for (const { widgetId } of yield* openHeldCards(tap.orgId, plan))
       if (widgetId !== tap.widget.widgetId)
         yield* chat.value.closeReplaced({
           orgId: tap.orgId,

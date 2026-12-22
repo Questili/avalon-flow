@@ -161,6 +161,13 @@ export const ImportPayment = Schema.Struct({
   currency: Schema.optional(KinCurrency),
   paidOn: KinDay,
   note: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
+  /** Tax the client held back: it settles the entry, and no money came in. */
+  withheld: Schema.optional(Schema.Boolean),
+  /** What reached the bank for a payment in another currency, and the rate it came at. */
+  received: Schema.optional(Schema.Struct({ amount: Amount, currency: KinCurrency })),
+  rate: Schema.optional(Schema.String.check(Schema.isPattern(/^\d{1,9}(?:\.\d{1,6})?$/))),
+  /** The credit note, by its source, that settled this much: no money came in for it either. */
+  creditNote: Schema.optional(SourceId),
 });
 export type ImportPayment = typeof ImportPayment.Type;
 

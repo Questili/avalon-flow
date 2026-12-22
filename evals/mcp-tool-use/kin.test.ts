@@ -1727,7 +1727,7 @@ it.effect("gives a Kin rubric's judge each call whole up to its bound, and says 
       text: "Sent up to Rhea.",
       stopReason: "end_turn",
       calls: [
-        { step: 0, tool: "kin_ask_person", input: { question: "Price this?", detail } },
+        { step: 0, tool: "kin_ask", input: { question: "Price this?", detail } },
         { step: 1, tool: "doc_create", input: { body: huge } },
       ],
     };

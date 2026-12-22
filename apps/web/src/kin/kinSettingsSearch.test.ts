@@ -63,6 +63,12 @@ describe("Settings search for a check-in by any of its old names", () => {
   );
 });
 
+describe("Settings search for Coding agent keys", () => {
+  it.each(["coding agent keys", "mcp"])("%s finds Coding agent keys", (query) => {
+    expect(firstFound(query)).toBe("Coding agent keys");
+  });
+});
+
 describe("Kin's Settings pages found by name", () => {
   it.each([
     ["memory", "Memory", "memory"],

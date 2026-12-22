@@ -29,6 +29,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { CodingAgentCall } from "../work/keyCall.ts";
+import { KIN_SPACE_PRESETS } from "../spaces/presets.ts";
 import { captureChatCursor } from "../lead/sessionChanges.ts";
 import * as Tracer from "effect/Tracer";
 import * as Repository from "./KinChatRepository.ts";
@@ -169,6 +171,43 @@ const seed = Effect.gen(function* () {
 });
 
 describe("KinChatRepository", () => {
+  it.effect(
+    "only the person in a direct chat can point at their own Space, not a coding key or another person",
+    () =>
+      Effect.gen(function* () {
+        const repo = yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const body = JSON.stringify({ ...KIN_SPACE_PRESETS.tasks, name: "My launch" });
+        yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+        VALUES (${orgId}, 'mine-launch', ${personId}, 1, ${body}, ${personId}, 'rpc', 0)`;
+        const send = (id: string) =>
+          repo.insertMessage({ ...message(id), refs: [{ _tag: "space", space: "mine-launch" }] });
+        assert.deepStrictEqual((yield* send("owner-view")).refs, [
+          { _tag: "space", space: "mine-launch", title: "My launch" },
+        ]);
+        assert.include(
+          yield* Effect.flip(send("key-view").pipe(Effect.provideService(CodingAgentCall, "key"))),
+          { reason: "not_allowed" },
+        );
+        const other = decodePersonId("other");
+        yield* repo.insertPerson({
+          orgId,
+          personId: other,
+          handle: "other",
+          displayName: "Other",
+          githubLogin: null,
+          createdAt: timestamp,
+        });
+        yield* repo.addMember({
+          ...owner,
+          memberId: decodeMemberId("other-member"),
+          principal: { _tag: "person", personId: other },
+          role: "member",
+        });
+        assert.include(yield* Effect.flip(send("shared-view")), { reason: "not_found" });
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect.each(["current", "foreign"] as const)(
     "places only the turn's own figures (%s), named first and the rest at its end",
     (lane) =>

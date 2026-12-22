@@ -86,7 +86,7 @@ import {
   KIN_WORK_FORM_COPY,
   type KinClientDraftKind,
 } from "@t3tools/client-runtime/kin/kinWorkForms";
-import { useKinOwnerLevel, useKinSeesClients, useKinSeesClientsKnown } from "./useKinOwnerLevel";
+import { useKinOwnerLevel, useKinSeesClientsKnown } from "./useKinOwnerLevel";
 import { KinWorkNotice, KinWorkRowSkeletons, KinLoadFailed } from "./KinWorkParts";
 import { KinWorkTaskList } from "./KinWorkTasks";
 import { kinClient, retryKinAccess } from "./kinClient";
@@ -611,7 +611,8 @@ export function KinPlaceView({
   const canAdd = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
   const hostLinked = kinHostLink(useKinHostAt(environmentId)) === "connected";
   // The host takes a new client from the owner level, and a prospect from a teammate with Clients on.
-  const canAddClient = useKinSeesClients(environmentId);
+  const seesClients = useKinSeesClientsKnown(environmentId);
+  const canAddClient = seesClients === true;
   // Deals are for someone with Clients on, while the company runs deals; a deals address
   // without them shows Clients.
   const dealsOn = useKinSectionOn(environmentId, "deals");
@@ -732,7 +733,12 @@ export function KinPlaceView({
   const addLabel = named(ownerLevel ? KIN_CLIENTS.add : KIN_CLIENTS.addProspect);
   const addProject =
     ready && pickers && canAddProject ? () => setAdding({ type: "project" }) : null;
-  const title = named(KIN_WORK_HOME.places[place]);
+  // A project opens under Clients' address, even for someone kept from Clients.
+  const title = named(
+    seesClients === false && record !== null && "project" in record
+      ? KIN_PROJECTS.title
+      : KIN_WORK_HOME.places[place],
+  );
   // The company turned this place's section off: it says so, for everyone, and records still open.
   const sectionOff =
     place === "clients" || place === "money" ? kinSectionOffNotice(shell, place, ownerLevel) : null;

@@ -16,43 +16,42 @@ In one line: Avalon Flow is a messaging app, built on [T3 Code](https://github.c
 
 All Avalon Flow work is on branch `main` of `Questili/avalon-flow`, a public fork. `upstream/main` is T3 Code's branch. [KIN.md](../../KIN.md) has the branch, sync and branding rules.
 
-| Where                                  | What                                                                                                                                                              |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/server/src/kin/work/`            | Work: tasks, clients and prospects, deals, projects and campaigns, money, statements, docs, tags and lists, import and export, the live Work and Money streams    |
-| `apps/server/src/kin/pulse/`           | The pulse: what is open, late or quiet, read at tick time and told once (`kin_pulse_told`); check-ins and the morning brief                                       |
-| `apps/server/src/kin/open/`            | Everything open for one person, built at read time from the sources' own reads                                                                                    |
-| `apps/server/src/kin/chat/`            | Chats, messages, members, identity, the live hub, task cards, chat RPCs                                                                                           |
-| `apps/server/src/kin/floor/`           | Who may speak: `FloorManager` (pure rules) and `KinFloor` (runs and grants in SQLite)                                                                             |
-| `apps/server/src/kin/lead/`            | Agent turns: the event queue, wake-up runner, instructions, sessions per provider, budget, stop switch, workers                                                   |
-| `apps/server/src/kin/reply/`           | The reply bridge (lead text → chat messages) and presence ("thinking", "working")                                                                                 |
-| `apps/server/src/kin/people/`          | People, roles and who may do what (`KinAccess`), profiles, a leaver's hand-over                                                                                   |
-| `apps/server/src/kin/questions/`       | An agent's open questions to a person, and the default it takes                                                                                                   |
-| `apps/server/src/kin/sales/`           | The sales seat: its instructions, pipeline reads and policies                                                                                                     |
-| `apps/server/src/kin/social/`          | Social posts through a provider, their cards and previews                                                                                                         |
-| `apps/server/src/kin/connections/`     | Mail, Google and GitHub sign-ins, inbound mail, the outbound guard                                                                                                |
-| `apps/server/src/kin/gendocs/`         | Documents an agent makes: quotes, invoices, receipts and their numbering                                                                                          |
-| `apps/server/src/kin/memory/`          | Memory reads, scoped writes, change cards and legacy import                                                                                                       |
-| `apps/server/src/kin/dreaming/`        | The nightly dream                                                                                                                                                 |
-| `apps/server/src/kin/triggers/`        | Time triggers, deferrals, routines, watchdogs, pings, GitHub readers, the trigger inbox                                                                           |
-| `apps/server/src/kin/levels/`          | Gated reads and lowering of stored agent levels and chat caps                                                                                                     |
-| `apps/server/src/kin/github/`          | The owner's GitHub watch, its triggers, signed replies and `kin_github_*` tools                                                                                   |
-| `apps/server/src/kin/widgets/`         | Chat cards: tasks, choices, charts, reminders and their actions                                                                                                   |
-| `apps/server/src/kin/tasksKey/, you/`  | Keys for a person's own coding agent, and what that agent is told                                                                                                 |
-| `apps/server/src/kin/auth/`            | Avalon Flow's hooks into T3's sign-in and sessions                                                                                                                |
-| `apps/server/src/kin/push/`            | Avalon Flow's own APNs sender                                                                                                                                     |
-| `apps/server/src/kin/cli/`             | The `kin` commands on the host (`lead`, `import`, `people`, `pulse`, `blocks`, `statement`)                                                                       |
-| `apps/server/src/kin/persistence/`     | Avalon Flow's migration track (`kin_sql_migrations`, K001 onward)                                                                                                 |
-| `apps/server/src/kin/mcp/`             | The `/kin/mcp` endpoint that only registered agent threads get                                                                                                    |
-| `apps/server/src/kin/featureMap/`      | Every feature, where it is on web and phone, for which roles, and its proof                                                                                       |
-| `apps/server/src/kin/fence/`           | The agent fence (`AgentFence`): runs agent processes in a separate runner (Linux) or sandbox (macOS). Built, not switched on yet: no agent launch goes through it |
-| `apps/server/src/kin/operations/`      | Every action as one audited operation with its risk mark (`registry.ts`); held actions settle here                                                                |
-| `apps/server/src/kin/agentReasons/`    | Why something happened or didn't: a turn's writes, held items, trigger and push decisions                                                                         |
-| `packages/contracts/src/kin*.ts`       | Schemas shared by server and clients                                                                                                                              |
-| `packages/client-runtime/src/kin/`     | Client logic and words shared by web and mobile                                                                                                                   |
-| `apps/mobile/src/features/chats/`      | The mobile app's Avalon Flow screens                                                                                                                              |
-| `apps/web/src/kin/`                    | The web and desktop Avalon Flow screens                                                                                                                           |
-| `ops/kin/host/`                        | Host install, update, backup and restore                                                                                                                          |
-| `evals/mcp-tool-use/cases/kin*.ndjson` | Avalon Flow's agent evals and their gate (`evals/README.md`)                                                                                                      |
+| Where                                  | What                                                                                                                                                                                                 |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server/src/kin/work/`            | Work: tasks, clients and prospects, deals, projects and campaigns, money, statements, docs, tags and lists, import and export, the live Work and Money streams                                       |
+| `apps/server/src/kin/pulse/`           | The pulse: what is open, late or quiet, read at tick time and told once (`kin_pulse_told`); check-ins and the morning brief                                                                          |
+| `apps/server/src/kin/open/`            | Everything open for one person, built at read time from the sources' own reads                                                                                                                       |
+| `apps/server/src/kin/chat/`            | Chats, messages, members, identity, the live hub, task cards, chat RPCs                                                                                                                              |
+| `apps/server/src/kin/floor/`           | Who may speak: `FloorManager` (pure rules) and `KinFloor` (runs and grants in SQLite)                                                                                                                |
+| `apps/server/src/kin/lead/`            | Agent turns: the event queue, wake-up runner, instructions, sessions per provider, budget, stop switch, workers                                                                                      |
+| `apps/server/src/kin/reply/`           | The reply bridge (lead text → chat messages) and presence ("thinking", "working")                                                                                                                    |
+| `apps/server/src/kin/people/`          | People, roles and who may do what (`KinAccess`), profiles, a leaver's hand-over                                                                                                                      |
+| `apps/server/src/kin/questions/`       | An agent's open questions to a person                                                                                                                                                                |
+| `apps/server/src/kin/sales/`           | The sales seat: its instructions, pipeline reads and policies                                                                                                                                        |
+| `apps/server/src/kin/connections/`     | Mail, Google and GitHub sign-ins, inbound mail, the outbound guard                                                                                                                                   |
+| `apps/server/src/kin/gendocs/`         | Documents an agent makes: quotes, invoices, receipts and their numbering                                                                                                                             |
+| `apps/server/src/kin/memory/`          | Memory reads, scoped writes, change cards and legacy import                                                                                                                                          |
+| `apps/server/src/kin/dreaming/`        | The nightly dream                                                                                                                                                                                    |
+| `apps/server/src/kin/triggers/`        | Time triggers, deferrals, routines, watchdogs, pings, GitHub readers, the trigger inbox                                                                                                              |
+| `apps/server/src/kin/levels/`          | Gated reads and lowering of stored agent levels and chat caps                                                                                                                                        |
+| `apps/server/src/kin/github/`          | The owner's GitHub watch, its triggers, signed replies and `kin_github_*` tools                                                                                                                      |
+| `apps/server/src/kin/widgets/`         | Chat cards: tasks, choices, charts, reminders and their actions                                                                                                                                      |
+| `apps/server/src/kin/tasksKey/, you/`  | Keys for a person's own coding agent, and what that agent is told                                                                                                                                    |
+| `apps/server/src/kin/auth/`            | Avalon Flow's hooks into T3's sign-in and sessions                                                                                                                                                   |
+| `apps/server/src/kin/push/`            | Avalon Flow's own APNs sender                                                                                                                                                                        |
+| `apps/server/src/kin/cli/`             | The `kin` commands on the host (`lead`, `import`, `people`, `pulse`, `blocks`, `statement`)                                                                                                          |
+| `apps/server/src/kin/persistence/`     | Avalon Flow's migration track (`kin_sql_migrations`, K001 onward)                                                                                                                                    |
+| `apps/server/src/kin/mcp/`             | The `/kin/mcp` endpoint that only registered agent threads get                                                                                                                                       |
+| `apps/server/src/kin/featureMap/`      | Every feature, where it is on web and phone, for which roles, and its proof                                                                                                                          |
+| `apps/server/src/kin/fence/`           | The agent fence (`AgentFence`): runs agent processes in a separate runner (Linux) or sandbox (macOS). Off unless the host sets `KIN_AGENT_FENCE=on`; [what runs in it](../../ops/kin/host/README.md) |
+| `apps/server/src/kin/operations/`      | Every action as one audited operation with its risk mark (`registry.ts`); held actions settle here                                                                                                   |
+| `apps/server/src/kin/agentReasons/`    | Why something happened or didn't: a turn's writes, held items, trigger and push decisions                                                                                                            |
+| `packages/contracts/src/kin*.ts`       | Schemas shared by server and clients                                                                                                                                                                 |
+| `packages/client-runtime/src/kin/`     | Client logic and words shared by web and mobile                                                                                                                                                      |
+| `apps/mobile/src/features/chats/`      | The mobile app's Avalon Flow screens                                                                                                                                                                 |
+| `apps/web/src/kin/`                    | The web and desktop Avalon Flow screens                                                                                                                                                              |
+| `ops/kin/host/`                        | Host install, update, backup and restore                                                                                                                                                             |
+| `evals/mcp-tool-use/cases/kin*.ndjson` | Avalon Flow's agent evals and their gate (`evals/README.md`)                                                                                                                                         |
 
 Avalon Flow code lives in its own files. Upstream files get a hook of a line or two at most, so upstream merges stay easy.
 
@@ -84,7 +83,7 @@ Everything that wakes a lead without a chat message goes through one inbox (`kin
 Authority never passes through a model. Phone-signed approvals are retired; the old RPC names
 remain for [compatibility](specs/approvals.md). A person still uses the control for each protected
 operation. Avalon Flow never merges code: a lead can say a PR is ready, and the owner merges it in GitHub.
-The [level read and lowering gate](specs/lead.md#permissions-design-10) remains. Owners and co-owners can read and verify the audit.
+The [level read and lowering gate](specs/lead.md#permissions-design-10) remains. Governed actions are recorded in `kin_operations`.
 
 ## Running Avalon Flow locally
 

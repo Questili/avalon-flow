@@ -12,6 +12,7 @@ import type {
   KinRecordKey,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { mSource, type M } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -112,7 +113,7 @@ export function makeKinMoneyAnswersHooks<R, ER>(
   }
 
   /** "Create draft invoice" on a quote: the draft invoice from it, and what Kin said. */
-  function useKinInvoiceFromQuote(target: KinScreenTarget) {
+  function useKinInvoiceFromQuote(target: KinScreenTarget, resolve: M = mSource) {
     const send = useAtomCommand(kinClient.workInvoiceFromQuote, { reportFailure: false });
     const [busy, setBusy] = useState(false);
     const [said, setSaid] = useState<{
@@ -138,12 +139,13 @@ export function makeKinMoneyAnswersHooks<R, ER>(
         registry.refresh(outlookAtom(target));
         if (!outcome.ok) return setSaid({ problem: outcome.problem, notice: null, invoice: null });
         const { invoice, problems } = outcome.value;
+        const made = resolve(KIN_QUOTES.invoiceMade);
         setSaid({
           problem: null,
           notice:
             problems.length === 0
-              ? KIN_QUOTES.invoiceMade(invoice)
-              : `${KIN_QUOTES.invoiceMade(invoice)} ${KIN_QUOTES.invoiceProblems} ${problems.join(" ")}`,
+              ? made
+              : `${made} ${KIN_QUOTES.invoiceProblems} ${problems.join(" ")}`,
           invoice,
         });
       },

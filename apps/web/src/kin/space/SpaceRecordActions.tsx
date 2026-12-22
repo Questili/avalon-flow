@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinInMoney, type KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
 import { kinSpaceBoundAction } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
@@ -21,7 +22,13 @@ import { openKinDoc } from "../KinFilePreview";
 import { KinLazy } from "../KinLazy";
 import { KinLoadingLine } from "../KinPageLine";
 import { KinDealNewDialog, KinWorkNewDialog } from "../kinPlacePanels";
-import { KIN_PLACE_PATH, KIN_SPACE_PATH, kinRecordPlace } from "../kinPlaces";
+import {
+  KIN_PLACE_PATH,
+  KIN_PROSPECTS_SPACE,
+  KIN_SPACE_DEAL_PAGE,
+  KIN_SPACE_PATH,
+  kinRecordPlace,
+} from "../kinPlaces";
 import { KinWorkClientPage } from "../KinWorkClients";
 import { KinWorkItemSheet } from "../KinWorkItemSheet";
 import { KinWorkProjectPage } from "../KinWorkProjects";
@@ -49,10 +56,20 @@ function useRecordGo(target: KinWorkTarget) {
     });
   const narrowed = (space: "tasks" | "projects", state: Record<string, unknown>) =>
     void navigate({ to: KIN_SPACE_PATH, params: { ...params, space }, state });
+  const deal = (key: KinRecordKey) =>
+    void navigate({
+      to: KIN_SPACE_PATH,
+      params: { ...params, space: KIN_PROSPECTS_SPACE },
+      search: { page: KIN_SPACE_DEAL_PAGE, open: key },
+      state: { kinRecordPushed: true },
+    });
   return {
     // A task or any list's entry opens where its kind lives, as a link to it does.
     task: (key: KinRecordKey) =>
-      record(kinWorkEntryKind(key).place === "Money" ? "entry" : "task", key),
+      kinIsDealKey(key)
+        ? deal(key)
+        : record(kinWorkEntryKind(key).place === "Money" ? "entry" : "task", key),
+    deal,
     party: (key: KinRecordKey) => record("client", key),
     project: (key: KinRecordKey) => record("project", key),
     doc: (key: KinRecordKey) =>
@@ -226,7 +243,7 @@ function RecordPanel(props: {
             directory={directory}
             onAdded={(deal) => {
               setAdding(null);
-              go.task(deal);
+              go.deal(deal);
             }}
             onClose={() => setAdding(null)}
           />

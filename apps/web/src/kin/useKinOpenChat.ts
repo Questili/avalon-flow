@@ -1,19 +1,20 @@
+import { kinAskPendingRef, kinAskRecordRef } from "@t3tools/client-runtime/kin/kinAskRecord";
+import { type KinTaskChatContext } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
+import { kinAskDraft, kinReadiedDraftAtom } from "@t3tools/client-runtime/kin/kinDraft";
 import {
-  kinTaskDirectDraft,
-  type KinTaskChatContext,
-} from "@t3tools/client-runtime/kin/kinTaskDiscuss";
-import { useMessages } from "gt-react";
-import { toastManager } from "../components/ui/toast";
-import { useComposerDraftStore } from "../composerDraftStore";
-import {
-  kinAskDraft,
-  kinComposerDraftKey,
-  kinReadiedDraftAtom,
-} from "@t3tools/client-runtime/kin/kinDraft";
-import { kinPendingRefAtom, kinPendingRefKey } from "@t3tools/client-runtime/kin/kinPendingRef";
+  kinPendingRefAtom,
+  kinPendingRefKey,
+  type KinPendingRef,
+} from "@t3tools/client-runtime/kin/kinPendingRef";
 import { kinAgentChatProblem } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, KinAgentId, KinChatId, KinOrgId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  KinAgentId,
+  KinChatId,
+  KinMessageRef,
+  KinOrgId,
+} from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -21,36 +22,32 @@ import { kinClient } from "./kinClient";
 import { kinDraftAtom, kinDraftKey } from "./kinDraft";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 
-/** Opens a Kin chat, with `draft` ready in its box when given: an Ask of its own (`kinAskDraft`). */
+type KinOpenChatDraft = string | KinTaskChatContext | KinPendingRef | KinMessageRef;
+
+/** Opens a Kin chat, attaching a structured context ref or readying a draft when given. */
 export function useKinOpenChat() {
-  const m = useMessages();
   const navigate = useNavigate();
   return (
     environmentId: EnvironmentId,
     orgId: KinOrgId,
     chatId: KinChatId,
-    draft?: string | KinTaskChatContext,
+    draft?: KinOpenChatDraft,
   ) => {
     if (typeof draft === "object") {
-      const key = kinDraftKey(environmentId, orgId, chatId);
-      const held = useComposerDraftStore.getState().draftsByThreadKey[kinComposerDraftKey(key)];
-      const ready = kinTaskDirectDraft(
-        draft,
-        {
-          text: held?.prompt ?? "",
-          attachments: held === undefined ? 0 : held.images.length + held.files.length,
-          hasReference:
-            appAtomRegistry.get(kinPendingRefAtom(kinPendingRefKey(environmentId, chatId))) !==
-            null,
-        },
-        m,
-      );
-      if (ready.draft === null) toastManager.add({ type: "info", title: ready.notice });
-      else {
-        appAtomRegistry.set(kinDraftAtom(key), ready.draft);
-        appAtomRegistry.set(kinReadiedDraftAtom(key), ready.draft);
+      if ("ref" in draft && "intent" in draft) {
+        appAtomRegistry.set(kinPendingRefAtom(kinPendingRefKey(environmentId, chatId)), draft);
+      } else if ("_tag" in draft) {
+        appAtomRegistry.set(
+          kinPendingRefAtom(kinPendingRefKey(environmentId, chatId)),
+          kinAskPendingRef(draft),
+        );
+      } else {
+        appAtomRegistry.set(
+          kinPendingRefAtom(kinPendingRefKey(environmentId, chatId)),
+          kinAskPendingRef(kinAskRecordRef({ ...draft, kind: "task" })),
+        );
       }
-    } else if (draft !== undefined) {
+    } else if (draft !== undefined && draft !== "") {
       const key = kinDraftKey(environmentId, orgId, chatId);
       const atom = kinDraftAtom(key);
       const readied = kinReadiedDraftAtom(key);
@@ -77,7 +74,7 @@ export function useKinOpenAgentChat() {
     environmentId: EnvironmentId,
     orgId: KinOrgId,
     agentId: KinAgentId,
-    draft?: string | KinTaskChatContext,
+    draft?: KinOpenChatDraft,
     /** Readies the chat's box further before it opens. */
     ready?: (chatId: KinChatId) => void,
   ) => {

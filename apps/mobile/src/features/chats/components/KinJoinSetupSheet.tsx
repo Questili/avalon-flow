@@ -90,6 +90,7 @@ export function KinJoinSetupSheet(props: {
   return (
     <Sheet title={m(KIN_JOIN_SETUP.title)} onClose={props.onDone} dismissDisabled={busy !== null}>
       <KinScrollView
+        automaticallyAdjustKeyboardInsets
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{

@@ -55,6 +55,13 @@ import { sha256Hex } from "../shortHash.ts";
 import { newCompanyProfileJson } from "./companyProfile.ts";
 import * as KinImport from "./KinImport.ts";
 import * as KinRecords from "./KinRecords.ts";
+import * as CreditNotes from "../gendocs/creditNotes.ts";
+import * as Numbering from "../gendocs/numbering.ts";
+import * as Receipts from "../gendocs/receipts.ts";
+import { outlook } from "./moneyAnswers.ts";
+import { moneySummary } from "./moneyViews.ts";
+import { presetList } from "./registers.ts";
+import { KIN_OWNER_LEVEL } from "./teamView.ts";
 
 // Invented companies, people, amounts and secrets only.
 const from = KinOrgId.make("kin-default");
@@ -976,6 +983,96 @@ describe("Download everything", () => {
       }
     }).pipe(Effect.provide(layer)),
   );
+  it.effect("exports social posts with their state and account, without the service's ids", () =>
+    Effect.gen(function* () {
+      yield* org(from, "Invented Studio", owner);
+      yield* org(into, "Another company", ownerInto);
+      const sql = yield* SqlClient.SqlClient;
+      const accounts = JSON.stringify([
+        {
+          accountId: `acct-${CANARY}`,
+          platform: "instagram",
+          name: "Studio",
+          handle: "@studio",
+          problem: null,
+        },
+      ]);
+      yield* sql`INSERT INTO kin_social_groups (org_id, group_id, party_id, service, profile_id,
+          profile_name, accounts_json, created_at)
+        VALUES (${from}, 'g1', NULL, 'social', ${`profile-${CANARY}`}, 'Studio', ${accounts}, ${NOW})`;
+      // A client's own accounts, labelled with the client's name.
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES (${from}, 'clients', 'Clients', 'C', 1, ${NOW}) ON CONFLICT DO NOTHING`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${from}, 'client1', 'clients', 'C-1', 'Invented Bakery', 'person', ${owner}, 'person',
+          'test:client1', ${NOW}, ${NOW})`;
+      yield* sql`INSERT INTO kin_social_groups (org_id, group_id, party_id, service, profile_id,
+          profile_name, accounts_json, created_at)
+        VALUES (${from}, 'g2', 'client1', 'social', 'profile-bakery', 'Bakery', '[]', ${NOW})`;
+      const post = (
+        id: string,
+        company: KinOrgId,
+        state: string,
+        caption: string,
+        atMs: number,
+        group = "g1",
+      ) =>
+        sql`INSERT INTO kin_social_posts (org_id, post_id, kind, group_id, account_id, where_text,
+            caption, at_ms, state, card_id, digest, service_post_id, url, agent_id, created_at, updated_at)
+          VALUES (${company}, ${id}, 'post', ${group}, ${`acct-${CANARY}`}, 'Instagram @studio', ${caption},
+            ${atMs}, ${state}, ${`card-${CANARY}`}, ${`digest-${CANARY}`}, ${`svc-${CANARY}`},
+            ${state === "posted" ? "https://social.invented.example/p/1" : null}, 'agent-1', ${NOW}, ${NOW})`;
+      yield* post("p1", from, "posted", "Spring sale is on.", NOW - 1000);
+      yield* post("p2", from, "scheduled", "New prints on Friday.", NOW + 1000);
+      yield* post("p3", from, "draft", "Behind the scenes.", NOW + 2000);
+      yield* post("p4", into, "posted", "Other company", NOW);
+      yield* post("p5", from, "draft", "Fresh bread daily.", NOW + 3000, "g2");
+      // A key in a caption drops that post from both files.
+      yield* post("p6", from, "draft", "login ghp_INVENTED" + "X".repeat(28), NOW + 4000);
+      const zip = yield* unzip(
+        Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+      );
+      const rows = zip
+        .get("social-posts.jsonl")!
+        .toString()
+        .trimEnd()
+        .split("\n")
+        .map((row) => JSON.parse(row));
+      assert.deepStrictEqual(
+        rows.map(({ state, caption, account, where }) => [state, caption, account, where]),
+        [
+          ["posted", "Spring sale is on.", "Our own", "Instagram @studio"],
+          ["scheduled", "New prints on Friday.", "Our own", "Instagram @studio"],
+          ["draft", "Behind the scenes.", "Our own", "Instagram @studio"],
+          ["draft", "Fresh bread daily.", "Invented Bakery", "Instagram @studio"],
+        ],
+      );
+      assert.include(zip.get("social-posts.txt")!.toString(), "Fresh bread daily.");
+      assert.include(zip.get("MISSING.txt")!.toString(), "social-posts");
+      assert.strictEqual(rows[0].url, "https://social.invented.example/p/1");
+      for (const row of rows)
+        assert.sameMembers(Object.keys(row), [
+          "kind",
+          "state",
+          "account",
+          "where",
+          "at",
+          "caption",
+          "media",
+          "confirmedAt",
+          "url",
+          "reason",
+          "createdAt",
+        ]);
+      assert.include(zip.get("social-posts.txt")!.toString(), "Spring sale is on.");
+      for (const [, body] of zip) {
+        assert.notInclude(body.toString(), CANARY);
+        assert.notInclude(body.toString(), "Other company");
+        assert.notInclude(body.toString(), "ghp_");
+      }
+    }).pipe(Effect.provide(layer)),
+  );
   it.effect(
     "includes current readable memory without private scopes, credentials or other companies",
     () =>
@@ -1400,6 +1497,8 @@ ${body}`;
           "agents.txt",
           "company.jsonl",
           "company.txt",
+          "social-posts.jsonl",
+          "social-posts.txt",
           "project-members.jsonl",
           "project-members.txt",
           "assignments.jsonl",
@@ -1499,6 +1598,7 @@ ${body}`;
       );
       for (const [file, said] of [
         ["memory.jsonl", "company memory"],
+        ["social-posts.jsonl", "social posts"],
         ["project-members.jsonl", "who is on each project"],
       ] as const) {
         assert.include(zip.get("README.txt")!.toString(), file);
@@ -1539,6 +1639,8 @@ ${body}`;
         "kin_space_shapes",
         "kin_schedules",
         "kin_scheduled_memory",
+        "kin_social_groups",
+        "kin_social_posts",
         "kin_number_series",
         "kin_record_changes",
         "kin_trigger_settings",
@@ -1680,7 +1782,7 @@ ${body}`;
             (${from}, 'chief', ${coOwner}, ${`Meera private instruction ${CANARY}`}, ${NOW})`;
 
         // 1. Company settings: clock/quiet hours, company settings, shell sections, bar pins,
-        //    budget limits, picture settings, agent defaults, visual hosts, doc defaults, reach limits.
+        //    budget limits, agent defaults, visual hosts, doc defaults, reach limits.
         yield* sql`UPDATE kin_trigger_settings
           SET time_zone = 'Europe/Berlin', quiet_hours_json = '{"from":"21:30","to":"07:30"}'
           WHERE org_id = ${from}`;
@@ -1709,7 +1811,7 @@ ${body}`;
         yield* sql`INSERT INTO kin_reach_limits (limit_id, org_id, one_kind, one_id, other_kind, other_id, set_by_person_id, set_at)
           VALUES ('rl1', ${from}, 'agent', 'chief', 'person', ${member}, ${owner}, ${NOW})`;
 
-        // 2. Connections (without secrets): company MCP/mail, teammate mailbox metadata, social, GitHub.
+        // 2. Connections (without secrets): company MCP/mail, teammate mailbox metadata, GitHub.
         yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url, url_host,
             auth, auth_header, reach, state, account_label, note, send_as_json, instructions_text,
             created_at, updated_at, last_ok_at)
@@ -2013,7 +2115,6 @@ ${body}`;
             "INVENTED-models-extra",
             "INVENTED-sendas-extra",
             "INVENTED-tool-default",
-            "INVENTED-social-extra",
             "INVENTED-repo-extra",
             "INVENTED-match-extra",
             "INVENTED-host-query",
@@ -2451,6 +2552,135 @@ ${body}`;
           0,
         );
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("brings every payment back as it was: cash, tax withheld, rate and credit note", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      yield* org(from, "Invented Studio", owner);
+      yield* org(into, "Invented Studio Again", ownerInto);
+      const sql = yield* SqlClient.SqlClient;
+      const imports = yield* KinImport.KinImport;
+      const records = yield* KinRecords.KinRecords;
+      const notes = yield* CreditNotes.CreditNotes;
+      const writer = { actor: { _tag: "person" as const, personId: owner }, via: "owner" as const };
+      const inr = (rupees: number) => ({ minor: rupees * 100, currency: "INR" });
+      const usd = (dollars: number) => ({ minor: dollars * 100, currency: "USD" });
+
+      const { row: client } = yield* records.create(from, writer, {
+        list: "clients",
+        title: "Invented Acme",
+        owner: writer.actor,
+        originKey: "acme",
+      });
+      yield* presetList(from, "invoices", NOW);
+      const invoice = Effect.fnUntraced(function* (key: string, amount: ReturnType<typeof inr>) {
+        const { row } = yield* records.create(from, writer, {
+          list: "invoices",
+          title: `Invented ${key}`,
+          owner: writer.actor,
+          partyId: client.recordId,
+          amount,
+          originKey: key,
+        });
+        yield* Numbering.issue(from, writer, row.key);
+        return row.key;
+      });
+      const taxed = yield* invoice("taxed", inr(100_000));
+      const abroad = yield* invoice("abroad", usd(2_000));
+      const credited = yield* invoice("credited", inr(50_000));
+      const pay = (key: string, originKey: string, payment: Partial<KinRecords.PaymentInput>) =>
+        records.pay(from, writer, key, {
+          amount: inr(0),
+          paidOn: "2026-11-05",
+          originKey,
+          ...payment,
+        });
+      yield* pay(taxed, "cash", { amount: inr(90_000) });
+      yield* pay(taxed, "tds", { amount: inr(10_000), withheld: true });
+      yield* pay(abroad, "wire", { amount: usd(1_000), received: inr(83_000), rate: "83.000000" });
+      const { row: note } = yield* notes.draft(from, writer, {
+        invoice: credited,
+        amount: inr(20_000),
+        reason: "Scope reduced",
+        originKey: "scope",
+      });
+      yield* notes.issue(from, writer, note.key);
+      const advance = (originKey: string, rupees: number, against?: string) =>
+        Receipts.recordReceipt({
+          orgId: from,
+          writer,
+          advance: {
+            client: client.key,
+            amount: inr(rupees),
+            receivedOn: "2026-11-06",
+            originKey,
+          },
+          against,
+          extras: {},
+        });
+      yield* advance("kept", 5_000);
+      yield* advance("used", 4_000, credited);
+
+      const figures = Effect.fnUntraced(function* (orgId: KinOrgId) {
+        const { owed, received, receivedThisFinancialYear, about, series, ...rest } =
+          yield* moneySummary(orgId, NOW, KIN_OWNER_LEVEL);
+        const { tdsDeducted, tdsDeductedThisFinancialYear, spent } = rest;
+        return {
+          owed: owed.total,
+          received,
+          receivedThisFinancialYear,
+          tdsDeducted,
+          tdsDeductedThisFinancialYear,
+          spent,
+          about,
+          series,
+          runway: (yield* outlook(orgId, NOW)).runway,
+        };
+      });
+      const before = yield* figures(from);
+      assert.deepInclude(before, {
+        owed: [inr(26_000), usd(1_000)],
+        receivedThisFinancialYear: [inr(99_000), usd(1_000)],
+        tdsDeductedThisFinancialYear: [inr(10_000)],
+      });
+      const zip = yield* unzip(
+        Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+      );
+      const lines = zip.get("avalon-flow.jsonl")!.toString().trimEnd().split("\n");
+      const load = Effect.suspend(() => imports.apply(into, ownerInto, Stream.fromIterable(lines)));
+      assert.deepStrictEqual((yield* load).problems, []);
+      assert.deepStrictEqual(yield* figures(into), before);
+      // What a receipt or credit note stands on is named by the keys it has there.
+      const stands = (orgId: KinOrgId) => sql`SELECT r.title, i.title AS invoice,
+          n.number, json_extract(r.fields_json, '$.number') AS shown, e.title AS paid
+        FROM kin_records r
+        LEFT JOIN kin_records i ON i.org_id = r.org_id
+          AND i.key = json_extract(r.fields_json, '$.invoice')
+        LEFT JOIN kin_issued_numbers n ON n.org_id = r.org_id AND n.record_id = r.record_id
+        LEFT JOIN kin_record_payments p ON p.org_id = r.org_id
+          AND p.payment_id = json_extract(r.fields_json, '$.payment')
+        LEFT JOIN kin_records e ON e.org_id = p.org_id AND e.record_id = p.record_id
+        WHERE r.org_id = ${orgId} AND r.register_id IN ('receipts', 'credit_notes')
+        ORDER BY n.number`;
+      assert.lengthOf(yield* stands(from), 3);
+      assert.deepStrictEqual(yield* stands(into), yield* stands(from));
+      const again = yield* load;
+      assert.deepStrictEqual([again.problems, again.payments.create], [[], 0]);
+      assert.deepStrictEqual(yield* figures(into), before);
+
+      // The credit is still the note's: voiding the note there gives the invoice its balance back.
+      const [there] = yield* sql<{ key: string }>`SELECT key FROM kin_records
+        WHERE org_id = ${into} AND register_id = 'credit_notes'`;
+      const undone = { apply: false, includeChanged: false };
+      assert.deepStrictEqual((yield* imports.undo(into, ownerInto, "kin-export", undone)).kept, []);
+      yield* notes.voidEntry(
+        into,
+        { actor: { _tag: "person", personId: ownerInto }, via: "owner" },
+        there!.key,
+      );
+      assert.deepStrictEqual((yield* figures(into)).owed, [inr(46_000), usd(1_000)]);
+    }).pipe(Effect.provide(CreditNotes.layer.pipe(Layer.provideMerge(layer)))),
   );
 
   it.effect(

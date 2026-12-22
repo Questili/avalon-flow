@@ -49,6 +49,8 @@ import {
   kinDocVersionView,
   kinWhatWeSellAgent,
   type KinSearchState,
+  kinDocFileFacts,
+  kinDocNewerVersion,
 } from "./kinDocs.ts";
 import type { KinWorkNames } from "./kinWork.ts";
 
@@ -501,6 +503,24 @@ describe("kinDocRef", () => {
     // A section that is no longer in the doc points at the doc, not at nothing.
     expect(kinDocRefLabel(kinDocRef(doc, "gone"))).toBe("Launch plan");
   });
+
+  it("names a hidden reference by what it is, not always as a document", () => {
+    const title = "a private document";
+    expect(kinDocRefLabel({ _tag: "record", key: "INV-1", kind: "entry", title })).toBe(
+      "a private record",
+    );
+    expect(kinDocRefLabel({ _tag: "space", space: "mine-1", title })).toBe("a private Space");
+    expect(
+      kinDocRefLabel({
+        _tag: "doc",
+        key: "D-1",
+        version: 1,
+        section: null,
+        title,
+        sectionTitle: null,
+      }),
+    ).toBe(title);
+  });
 });
 
 describe("kinDocChangeItem", () => {
@@ -824,6 +844,10 @@ describe("createKinSearch", () => {
     expect(
       kinSearchMessageRow({ ...said, mine: true }).meta.startsWith("You · Chief of staff · "),
     ).toBe(true);
+    // A direct chat carries its agent's name: once is enough.
+    expect(
+      kinSearchMessageRow({ ...said, author: said.chat }).meta.match(/Chief of staff/g),
+    ).toHaveLength(1);
   });
 
   it("asks for a set number of hits and, when the answer fills it, says to narrow", async () => {
@@ -920,5 +944,48 @@ describe("createKinSearch", () => {
       ["money", "Money", 1],
       ["messages", "Messages", 1],
     ]);
+  });
+});
+
+describe("a made file on its chat card", () => {
+  const file = {
+    bytes: 145_408,
+    pages: 2 as number | null,
+    number: null as string | null,
+    draft: true,
+  };
+
+  it("says its pages and size, and is Issued only once it has a number and isn't a draft", () => {
+    expect(kinDocFileFacts(file, 1)).toEqual({ facts: "2 pages · 142 KB", badge: "Draft · v1" });
+    // A draft may already carry the number it will get: still a draft.
+    expect(kinDocFileFacts({ ...file, number: "QST/26-27/014" }, 1).badge).toBe("Draft · v1");
+    expect(kinDocFileFacts({ ...file, draft: false, number: "QST/26-27/014" }, 3)).toEqual({
+      facts: "2 pages · 142 KB",
+      badge: "Issued · QST/26-27/014",
+    });
+    expect(kinDocFileFacts({ ...file, draft: false, pages: 1, bytes: 1_468_006 }, 2)).toEqual({
+      facts: "1 page · 1.4 MB",
+      badge: "v2",
+    });
+    expect(kinDocFileFacts({ ...file, pages: null }, 1).facts).toBe("142 KB");
+  });
+
+  it("offers a newer version only when the reader's doc read is past the card's", () => {
+    const version = (n: number, withFile: boolean) =>
+      ({
+        version: n,
+        ...(withFile ? { file: { attachmentId: `att-${n}` } } : {}),
+      }) as unknown as KinDocVersion;
+    const read = (latest: number, withFile = true) => ({
+      latest: version(latest, withFile),
+      version: version(latest, withFile),
+    });
+    expect(kinDocNewerVersion({ version: 2 }, read(2))).toBeNull();
+    expect(kinDocNewerVersion({ version: 2 }, read(1))).toBeNull();
+    expect(kinDocNewerVersion({ version: 2 }, read(3))).toEqual({
+      version: 3,
+      file: { attachmentId: "att-3" },
+    });
+    expect(kinDocNewerVersion({ version: 2 }, read(3, false))).toEqual({ version: 3, file: null });
   });
 });

@@ -9,7 +9,15 @@ BACKUP_ENV="$HOME/.config/kin/backup.env"
 
 report() {
   local label=OK
-  if [ "$2" = false ]; then label=FAIL; failed=1; fi
+  if [ "$2" = false ]; then
+    if [ "${5:-}" = setup ]; then
+      pending=1
+      if [ "$bootstrap" = yes ]; then label=SETUP; else label=FAIL; fi
+    else
+      label=FAIL
+      failed=1
+    fi
+  fi
   if [ "$json" = yes ]; then
     printf '%s"%s":{"ok":%s,"detail":"%s"' "$separator" "$1" "$2" "$3"
     if [ -n "${4:-}" ]; then printf ',"value":"%s"' "$4"; fi
@@ -30,11 +38,37 @@ running_commit() {
   echo "$sha"
 }
 
+# Match KinIdentity.resolve: a paired client with AuthStandardClientScopes, not a team
+# invite, a narrow pairing (even one with access:write) or a locally issued CLI token.
+owner_paired() {
+  sqlite3 -readonly "$DB" "SELECT EXISTS (
+    SELECT 1 FROM kin_auth_paired_sessions p JOIN auth_sessions s USING (session_id)
+    WHERE s.revoked_at IS NULL AND julianday(s.expires_at) > julianday('now')
+      AND s.subject NOT IN ('kin-member','mcp-client')
+      AND NOT EXISTS (VALUES
+        ('orchestration:read'), ('orchestration:operate'), ('settings:write'),
+        ('providers:manage'), ('environment:maintain'), ('preview:operate'),
+        ('diagnostics:read'), ('terminal:read'), ('terminal:operate'),
+        ('source-control:write'), ('filesystem:read'), ('filesystem:write'),
+        ('relay:read'), ('access:read'), ('access:write'),
+        ('relay:write')
+        EXCEPT SELECT value FROM json_each(s.scopes))
+      AND 'kin:chat' NOT IN (SELECT value FROM json_each(s.scopes))
+  );" 2>/dev/null
+}
+
 health_main() {
   set -uo pipefail
   local json=no separator='{' failed=0 url sha want got version good age newest file modified free
-  if [ "${1:-}" = --json ]; then json=yes; shift; fi
-  [ "$#" -eq 0 ] || { echo "Usage: health.sh [--json]" >&2; return 2; }
+  local bootstrap=no pending=0 paired signed_in=no
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --bootstrap) bootstrap=yes ;;
+      --json) json=yes ;;
+      *) echo "Usage: health.sh [--bootstrap] [--json]" >&2; return 2 ;;
+    esac
+    shift
+  done
   [ "$(id -un)" = kin ] || { echo "Run health.sh as kin." >&2; return 2; }
   export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
   user_bus
@@ -83,10 +117,10 @@ health_main() {
   fi
   version="$(fence_version "$FENCE_MARKER")"
   if [ ! -e "$FENCE_MARKER" ] && [ ! -d "$AGENT_OPT_DIR" ]; then
-    report sandbox true "not installed"
+    report sandbox true "absent" absent
   elif [[ "$version" =~ ^[1-9][0-9]*$ ]] && [ "$version" = "$(fence_version "$CURRENT/ops/kin/host/fence-version")" ] &&
     grep -qx "FENCE_MCP_PORT=${url##*:}" "$FENCE_MARKER"; then
-    report sandbox true "version $version"
+    report sandbox true "verified (version $version)" verified
   else
     report sandbox false "version or port mismatch; rerun setup.sh as root"
   fi
@@ -102,7 +136,7 @@ health_main() {
   age="no backup"
   if [ "$newest" -gt 0 ]; then age="$(( ($(date +%s) - newest) / 60 )) min old"; fi
   if [ ! -f "$BACKUP_ENV" ]; then
-    report backup false "nightly backups are OFF: ~/.config/kin/backup.env is missing" off
+    report backup false "nightly backups are OFF: ~/.config/kin/backup.env is missing" off setup
   elif ! systemctl --user is-enabled --quiet kin-backup.timer 2>/dev/null; then
     report backup false "$age; nightly backups won't run: systemctl --user enable --now kin-backup.timer" "$age"
   elif [[ "$good" =~ ^[1-9][0-9]{12}$ ]] && [ "$newest" -le "$(date +%s)" ] && [ "$(backups_to_keep)" = "$KEEP_BACKUPS_BACKED_UP" ]; then
@@ -123,10 +157,48 @@ health_main() {
   if timeout 10 codex login status >/dev/null 2>&1 ||
     timeout 10 claude auth status --json 2>/dev/null |
       node -e "process.exit(JSON.parse(require('fs').readFileSync(0)).loggedIn === true ? 0 : 1)" >/dev/null 2>&1; then
+    signed_in=yes
     report account true "signed in"
   else
-    report account false "owner: sign in under Settings → This computer → AI accounts (phone: Settings → Agents & automation → Providers)"
+    report account false "owner: sign in under Settings → Team & agents → AI accounts" "" setup
   fi
+  if [ "$failed" = 1 ]; then
+    report readiness false "unhealthy: resolve the failed host checks" unhealthy
+  elif ! paired="$(owner_paired)" || ! [[ "$paired" =~ ^[01]$ ]]; then
+    # An older database without pairing history can still be diagnosed, never bootstrapped.
+    if [ "$bootstrap" = no ] && [ "$(sqlite3 -readonly "$DB" "
+      SELECT NOT EXISTS (SELECT 1 FROM kin_sql_migrations WHERE migration_id = 27)
+        AND NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name IN ('auth_sessions','kin_auth_paired_sessions'));" 2>/dev/null)" = 1 ]; then
+      report readiness true "pairing not tracked by this database" unknown
+    else
+      report readiness false "unhealthy: cannot verify pairing; check the database and migration history" unhealthy
+    fi
+  elif [ "$paired" = 0 ]; then
+    if [ -n "$public" ] && [[ "$public" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]]; then
+      if [ ! -f "$BACKUP_ENV" ]; then
+        report readiness true "ready_to_pair: 1. configure nightly backups in ~/.config/kin/backup.env before giving the owner access; 2. as kin run ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs auth pairing create --base-url ${public%/} --ttl 30m --base-dir ~/.t3 and give the link privately to the owner; 3. owner signs in under Settings → Team & agents → AI accounts" ready_to_pair
+      else
+        report readiness true "ready_to_pair: 1. as kin run ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs auth pairing create --base-url ${public%/} --ttl 30m --base-dir ~/.t3 and give the link privately to the owner; 2. owner signs in under Settings → Team & agents → AI accounts" ready_to_pair
+      fi
+    else
+      if [ ! -f "$BACKUP_ENV" ]; then
+        report readiness true "ready_to_pair: 1. as root run sudo /root/kin-ops/ops/kin/host/public-address.sh <dns-name>; 2. configure nightly backups in ~/.config/kin/backup.env before giving the owner access; 3. as kin run ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs auth pairing create --base-url https://<dns-name> --ttl 30m --base-dir ~/.t3 and give the link privately to the owner; 4. owner signs in under Settings → Team & agents → AI accounts" ready_to_pair
+      else
+        report readiness true "ready_to_pair: 1. as root run sudo /root/kin-ops/ops/kin/host/public-address.sh <dns-name>; 2. as kin run ~/.local/share/mise/shims/node ~/kin-current/apps/server/dist/bin.mjs auth pairing create --base-url https://<dns-name> --ttl 30m --base-dir ~/.t3 and give the link privately to the owner; 3. owner signs in under Settings → Team & agents → AI accounts" ready_to_pair
+      fi
+    fi
+  elif [ "$signed_in" = no ]; then
+    report readiness true "owner_setup_required: sign in under Settings → Team & agents → AI accounts" owner_setup_required
+  elif [ "$pending" = 1 ]; then
+    if [ "$bootstrap" = yes ]; then
+      report readiness true "backups_pending: configure nightly backups in ~/.config/kin/backup.env before team use" backups_pending
+    else
+      report readiness false "unhealthy: configure nightly backups before team use" unhealthy
+    fi
+  else
+    report readiness true "operational" operational
+  fi
+  if [ "$pending" = 1 ] && [ "$bootstrap" = no ]; then failed=1; fi
   if [ "$json" = yes ]; then echo '}'; fi
   return "$failed"
 }

@@ -4,7 +4,7 @@ import { msg } from "gt-react-native";
 import { kinPromiseOf } from "@t3tools/client-runtime/kin/kinPromises";
 import { KIN_DOCS } from "@t3tools/client-runtime/kin/kinDocs";
 import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useKinIsOwnerLevel, useKinOpensClients } from "./state/kinChatOnly";
 import { KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -343,6 +343,7 @@ function KinWorkItemGate(props: ItemTarget) {
 function KinWorkItemBody(props: ItemTarget) {
   const headingInBar = useKinSpaceHeading(props.itemKey);
   const m = useMessages();
+  const gt = useGT();
   const titleField = useRef<ComponentRef<typeof TextInput>>(null);
   const briefField = useRef<ComponentRef<typeof TextInput>>(null);
   const navigation = useNavigation();
@@ -402,6 +403,8 @@ function KinWorkItemBody(props: ItemTarget) {
   const readOlder = useAtomCommand(kinClient.workGet, { reportFailure: false });
   const addLink = useAtomCommand(kinClient.workLinkAdd, { reportFailure: false });
   const removeLink = useAtomCommand(kinClient.workLinkRemove, { reportFailure: false });
+  const confirmEntry = useAtomCommand(kinClient.workConfirm, { reportFailure: false });
+  const [keeping, setKeeping] = useState(false);
   const canLink = useAtomValue(kinClient.workLinkAdd.permissionAtom(environmentId));
   const place = useKinWorkPlace(environmentId);
   const work = useKinWork(props);
@@ -603,6 +606,20 @@ function KinWorkItemBody(props: ItemTarget) {
     );
   if (item.list !== undefined) {
     const read = kinWorkItemView(item, names, now, KIN_RECORD_CHANGES_CAP, place);
+    // An agent's unkept entry: the host says whether this viewer keeps it (`can.confirm`).
+    const keepEntry =
+      item.can?.confirm === true
+        ? () => {
+            setKeeping(true);
+            void confirmEntry({
+              environmentId,
+              input: { orgId, key: item.key, rev: item.rev },
+            }).then((outcome) => {
+              setKeeping(false);
+              if (!linkFailed(outcome, gt`Couldn't keep it.`)) appAtomRegistry.refresh(itemAtom);
+            });
+          }
+        : null;
     // A record of a section that is off, opened by its link, says so.
     const section = kinListSectionOf(item.list, kinListsOf(lists));
     const offLine = section === null ? null : kinSectionOffLine(shell, section, ownerLevel);
@@ -612,6 +629,21 @@ function KinWorkItemBody(props: ItemTarget) {
           <Text textRole="footnote" className="px-2 text-foreground-muted">
             {offLine}
           </Text>
+        )}
+        {keepEntry === null ? null : (
+          <View className="flex-row items-center gap-3 px-2">
+            <Text textRole="footnote" className="flex-1 text-foreground-muted">
+              {gt`Suggested, not kept yet.`}
+            </Text>
+            <Button
+              tone="primary"
+              size="compact"
+              label={gt({ context: "verb, keeps a suggested entry" })`Keep`}
+              accessibilityLabel={gt`Keep ${{ title: item.title }}`}
+              disabled={keeping}
+              onPress={keepEntry}
+            />
+          </View>
         )}
         <KinListEntryBody
           environmentId={environmentId}
@@ -2013,9 +2045,9 @@ export function KinLinkedSection(props: {
             const { open } = item;
             const row = (
               <View className="min-w-0 flex-row gap-2 px-4 py-3">
-                {item.kind === "message" ? null : (
+                {item.number === null ? null : (
                   <Text textRole="body" className="text-foreground-muted">
-                    {item.name}
+                    {item.number}
                   </Text>
                 )}
                 <Text
@@ -2040,11 +2072,13 @@ export function KinLinkedSection(props: {
               <RowPressable
                 key={item.key}
                 accessibilityRole="button"
-                accessibilityLabel={
-                  item.kind === "message"
-                    ? title
-                    : `${item.name}, ${title}${item.deleted === true ? `, ${KIN_DOCS.archived}` : ""}`
-                }
+                accessibilityLabel={[
+                  item.number,
+                  title,
+                  item.deleted === true ? KIN_DOCS.archived : null,
+                ]
+                  .filter((part) => part !== null)
+                  .join(", ")}
                 onPress={() => props.onOpen(open)}
                 className="bg-grouped-card"
               >

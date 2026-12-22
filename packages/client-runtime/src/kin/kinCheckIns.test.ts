@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { KinBrief, KinCheckIn } from "@t3tools/contracts";
@@ -10,6 +11,7 @@ import {
   kinBriefTurnsOff,
   kinCheckInDays,
   kinCheckInName,
+  kinCheckInTimeHelp,
   kinBriefSheetFields,
   kinClockChoices,
   kinWeeklyBrief,
@@ -24,6 +26,35 @@ describe("kinCheckInDays", () => {
     [[0, 3, 1], "Mon, Wed, Sun"],
   ])("%j reads %s", (days, label) => {
     expect(kinCheckInDays(days)).toBe(label);
+  });
+});
+
+describe("a moved check-in's time", () => {
+  // Friday 20 Nov 2026, 9:12 AM in Kolkata.
+  const now = DateTime.toDateUtc(DateTime.makeUnsafe("2026-11-20T03:42:00.000Z"));
+  const help = (at: string, change: { days?: number[]; around?: boolean; was?: string } = {}) =>
+    kinCheckInTimeHelp(
+      { at, days: change.days ?? [0, 1, 2, 3, 4, 5, 6], around: change.around },
+      change.was === undefined ? "09:30" : change.was,
+      "Asia/Kolkata",
+      now,
+    );
+
+  it("says when it starts once today's time has passed, and nothing extra otherwise", () => {
+    expect(help("08:15")).toBe("That time has passed today, so it starts tomorrow.");
+    expect(help("08:15", { around: true })).toBe(
+      "Around 8:15 AM. That time has passed today, so it starts tomorrow.",
+    );
+    expect(help("08:15", { days: [1, 2, 3, 4, 5] })).toBe(
+      "That time has passed today, so it starts on Monday.",
+    );
+    // An "around" time opens five minutes early, so today's run is already gone by then.
+    expect(help("09:15", { around: true })).toMatch(/starts tomorrow/);
+    expect(help("09:15")).toBeUndefined();
+    // Not moved, or not due today: nothing to explain.
+    expect(help("08:15", { was: "08:15" })).toBeUndefined();
+    expect(help("08:15", { days: [1] })).toBeUndefined();
+    expect(help("")).toBeUndefined();
   });
 });
 

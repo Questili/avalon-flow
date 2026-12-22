@@ -85,7 +85,7 @@ export const cash = Effect.fn("KinMoneyAnswers.rpc.cash")(function* (
   const figures = [
     ...(yield* Effect.forEach(bankFiguresShown(view, bankList?.id, locale), setAside)),
     ...partnerFiguresShown(
-      yield* partnersOwed(input.orgId, yield* homeCurrency(input.orgId)),
+      yield* partnersOwed(input.orgId, yield* homeCurrency(input.orgId), { openBills: true }),
       view.asOf,
       view.timeZone,
       locale,

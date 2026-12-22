@@ -1,6 +1,7 @@
 import { useMessages } from "gt-react";
 import { KIN_SECTIONS_PAGE } from "@t3tools/client-runtime/kin/kinShell";
 
+import { KinGuideLink } from "../KinGuideLink";
 import { kinNewLeadTarget } from "../KinNewLeadButton";
 import { useKinHost } from "../useKinHost";
 import { KinSectionsSettings } from "./KinSectionSwitch";
@@ -16,7 +17,13 @@ export function KinSectionsPage(props: { readonly target?: KinSettingsTarget }) 
   const connected = kinNewLeadTarget(useKinHost());
   const target = props.target ?? connected;
   return target === null ? null : (
-    <KinSettingsPage purpose={m(KIN_SECTIONS_PAGE.intro)}>
+    <KinSettingsPage
+      purpose={
+        <>
+          <span>{m(KIN_SECTIONS_PAGE.intro)}</span> <KinGuideLink context="spaces" />
+        </>
+      }
+    >
       <KinSectionsSettings {...target} />
     </KinSettingsPage>
   );

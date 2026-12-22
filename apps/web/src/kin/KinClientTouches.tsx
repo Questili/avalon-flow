@@ -76,7 +76,6 @@ export function KinClientContact(
         environmentId: props.environmentId,
         input: { orgId: props.orgId, touchId: id },
       });
-      // A teammate removes only what they logged; the host says so for anyone else's.
       if (result._tag !== "Success")
         setRefused(
           kinFailureText(squashAtomCommandFailure(result), KIN_CLIENTS.touchFailed, undefined, m),

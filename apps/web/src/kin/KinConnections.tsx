@@ -77,6 +77,7 @@ import { KinConnectionIcon } from "./KinConnectionIcon";
 import { KinConnectionPage } from "./KinConnectionPage";
 import { OwnerClientSetup, openSignInWindow, SignInWaiting } from "./KinConnectionSignIn";
 import { KinGitHubConnect, KinGitHubPage } from "./KinGitHubConnect";
+import { KinGuideLink } from "./KinGuideLink";
 import { KinMyMailbox, KinPeopleMailboxes } from "./KinMyMailbox";
 import { KinOwnConnections, KinTeammatesConnections } from "./KinOwnConnections";
 import { kinNewLeadTarget } from "./KinNewLeadButton";
@@ -395,7 +396,13 @@ function ConnectionsBody(
           </ToggleGroup>
         </div>
       </div>
-      <KinSettingsPage purpose={m(COPY.purpose)}>
+      <KinSettingsPage
+        purpose={
+          <>
+            {m(COPY.purpose)} <KinGuideLink context="connections" />
+          </>
+        }
+      >
         {activeTab === "company" ? (
           <>
             {props.staleSince === null ? null : (

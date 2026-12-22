@@ -1,8 +1,14 @@
+import { kinJoinReadProblem } from "@t3tools/client-runtime/kin/kinJoin";
 import { KIN_NO_HOST } from "@t3tools/client-runtime/kin/kinScreenState";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { inspectKinJoinLink } from "@t3tools/shared/kinJoinLink";
+import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { useGT, useMessages } from "gt-react";
 
 import { AddEnvironmentDialog } from "../components/settings/AddEnvironmentDialog";
+import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import {
   Empty,
@@ -11,26 +17,31 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "../components/ui/empty";
+import { Input } from "../components/ui/input";
+import { connectPairing as connectPairingAtom } from "../connection/onboarding";
 import { isHostedStaticApp } from "../hostedPairing";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { useEnvironments } from "../state/environments";
+import { useAtomCommand } from "../state/use-atom-command";
 import { useKinSignedOutHost } from "./kinSignedOutHostState";
 import { KinRecoveryAddressEntry } from "./KinRecoveryCode";
 import { kinWebAcceptsPastedJoinLinks } from "./kinWebOnly";
-import { useEnvironments } from "../state/environments";
+import { chooseKinHost } from "./useKinHost";
 
 export { useKinSignedOutHost };
 
 const COPY = KIN_NO_HOST;
 
 /**
- * No server with Kin here, and the way to add one: the dialog Settings → Environments uses. Once
- * one is added the Kin host finds it and this gives way to the chats. `inList`: the chat list,
- * which on a wide window sits beside the page that says the rest, so it keeps only the first lines.
+ * No workspace connected here: offers the three clean ways in (Join a team link, Enter pairing
+ * code, and Use a recovery code on the hosted app). `inList`: the chat list, which on a wide
+ * window sits beside the page that shows the actions, so it keeps only the first lines.
  */
 export function KinConnectServer(props: { readonly inList?: boolean }) {
   const m = useMessages();
   const wide = useMediaQuery("md");
   const full = props.inList !== true || !wide;
+  const [joining, setJoining] = useState(false);
   return (
     <Empty size="compact">
       <EmptyHeader>
@@ -43,17 +54,110 @@ export function KinConnectServer(props: { readonly inList?: boolean }) {
         ) : null}
       </EmptyHeader>
       {full ? (
-        <EmptyContent>
-          <KinConnectServerButton />
-        </EmptyContent>
+        joining ? (
+          <EmptyContent>
+            <KinJoinTeamForm onBack={() => setJoining(false)} />
+          </EmptyContent>
+        ) : (
+          <EmptyContent>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button size="sm" onClick={() => setJoining(true)}>
+                {m(COPY.joinAction)}
+              </Button>
+              <KinConnectServerButton variant="outline" />
+            </div>
+          </EmptyContent>
+        )
       ) : null}
-      {/* The host's own web app offers it on its sign-in page instead. */}
-      {full && isHostedStaticApp() ? <KinRecoveryAddressEntry /> : null}
+      {/* The host's own web app offers it on its sign-in page instead (`KinRecoveryEntry`). */}
+      {full && !joining && isHostedStaticApp() ? <KinRecoveryAddressEntry /> : null}
     </Empty>
   );
 }
 
-/** A host that signed this browser out: one line, and the two ways back in. */
+function KinJoinTeamForm(props: { readonly onBack: () => void }) {
+  const m = useMessages();
+  const router = useRouter();
+  const connectPairing = useAtomCommand(connectPairingAtom, { reportFailure: false });
+  const [link, setLink] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const submit = async (event: React.SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (busy) return;
+    const read = inspectKinJoinLink(link);
+    if (read._tag === "NotALink") {
+      setProblem(m(COPY.joinInvalid));
+      return;
+    }
+    if (read._tag !== "Link") {
+      setProblem(m(kinJoinReadProblem(read._tag)));
+      return;
+    }
+    if (!kinWebAcceptsPastedJoinLinks()) {
+      window.location.assign(read.url);
+      return;
+    }
+    setBusy(true);
+    setProblem(null);
+    const result = await connectPairing({
+      host: read.url,
+      pairingCode: "",
+      pairingUrl: read.url,
+      newEnvironmentOnly: true,
+    });
+    setBusy(false);
+    if (result._tag === "Success") {
+      chooseKinHost(result.value);
+      void router.navigate({ to: "/kin" });
+      return;
+    }
+    const detail = errorDisplayMessage(squashAtomCommandFailure(result), m);
+    setProblem(detail ?? m(COPY.joinFailed));
+  };
+
+  return (
+    <form className="w-full max-w-sm space-y-3 text-left" onSubmit={(event) => void submit(event)}>
+      <div className="space-y-1.5">
+        <label className="text-sm font-medium" htmlFor="kin-join-link">
+          {m(COPY.joinField)}
+        </label>
+        <Input
+          id="kin-join-link"
+          autoCapitalize="none"
+          autoComplete="url"
+          autoCorrect="off"
+          disabled={busy}
+          inputMode="url"
+          nativeInput
+          placeholder="https://"
+          spellCheck={false}
+          value={link}
+          onChange={(event) => {
+            setLink(event.currentTarget.value);
+            setProblem(null);
+          }}
+        />
+      </div>
+      {problem === null ? null : (
+        <Alert variant="error">
+          <AlertDescription>{problem}</AlertDescription>
+        </Alert>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" type="submit" disabled={busy || link.trim() === ""} aria-busy={busy}>
+          {m(COPY.joinSubmit)}
+        </Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={props.onBack}>
+          {m(COPY.joinBack)}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** A workspace that signed this browser out: one line, and the two ways back in. */
 export function KinSignedOutHost(props: {
   readonly host: NonNullable<ReturnType<typeof useKinSignedOutHost>>;
   readonly inList?: boolean;
@@ -80,8 +184,11 @@ export function KinSignedOutHost(props: {
   );
 }
 
-/** "Connect a server", opening the add-environment dialog. */
-export function KinConnectServerButton(props: { readonly label?: string }) {
+/** "Enter pairing code", opening the pairing dialog. */
+export function KinConnectServerButton(props: {
+  readonly label?: string;
+  readonly variant?: "default" | "outline";
+}) {
   const m = useMessages();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -94,7 +201,11 @@ export function KinConnectServerButton(props: { readonly label?: string }) {
       routeTarget={null}
       error={error}
       savedEnvironments={savedEnvironments}
-      trigger={<Button size="sm">{props.label ?? m(COPY.action)}</Button>}
+      trigger={
+        <Button size="sm" variant={props.variant ?? "default"}>
+          {props.label ?? m(COPY.action)}
+        </Button>
+      }
       onOpenChange={(next) => {
         setOpen(next);
         if (!next) setError(null);

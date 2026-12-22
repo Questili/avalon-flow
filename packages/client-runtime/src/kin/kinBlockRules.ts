@@ -509,6 +509,9 @@ export const KIN_BLOCK_DETAILS = {
   },
   "tool.outside": {
     connected_text: says(outsideWords),
+    attached_file: says(
+      "This message came with a file, which can hold someone else's words, so this waits for the same ask in a message without the file.",
+    ),
     schedule: says(noSchedule),
     own_message: says(keepMessage),
   },

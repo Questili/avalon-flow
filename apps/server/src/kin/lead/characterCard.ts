@@ -1,9 +1,9 @@
 import {
+  KIN_TEXT_LOCALE,
   KinChatError,
   type KinAgentId,
   type KinPersonId,
   type KinOrgId,
-  type KinWidgetId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -14,9 +14,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { holders, holds } from "../people/handoverRows.ts";
 import { shortHash } from "../shortHash.ts";
-import { cutText } from "../text.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
-import { sealPlans, type CardPlan, type CharacterPlan } from "../widgets/cardPlans.ts";
+import {
+  openHeldCards,
+  sealPlans,
+  type CardPlan,
+  type CharacterPlan,
+} from "../widgets/cardPlans.ts";
 import * as Docs from "../work/docs.ts";
 import { instructionsOf, writeInstructions } from "./agentInstructions.ts";
 import { renderSource } from "./OutsideContent.ts";
@@ -40,36 +44,48 @@ export const characterShown = (plan: CharacterPlan) =>
       ? { label: "Apply", line: `${plan.name}'s character takes the new words` }
       : { label: "Keep as it is", line: `${plan.name}'s character stays as it is` };
 
-/** The change in a person's terms: the lines it adds and the lines it takes out. */
-const characterChange = (before: string, after: string) => {
+/**
+ * The whole change in a person's terms: the lines it adds, the lines it takes out, and the lines
+ * that moved. One the card can't hold whole is refused, since a tap applies all of it.
+ */
+const characterChange = Effect.fnUntraced(function* (before: string, after: string) {
   const lines = (text: string) =>
     text
       .split("\n")
-      .map((line) => line.trim())
+      .map((line) => line.trimEnd())
       .filter((line) => line !== "");
-  const old = new Set(lines(before));
-  const now = new Set(lines(after));
-  const adds = [...now].filter((line) => !old.has(line));
-  const drops = [...old].filter((line) => !now.has(line));
+  const [old, now] = [lines(before), lines(after)];
+  /** `from` split into the lines `other` has too, copy for copy, and the rest. */
+  const against = (from: ReadonlyArray<string>, other: ReadonlyArray<string>) => {
+    const left = new Map<string, number>();
+    for (const line of other) left.set(line, (left.get(line) ?? 0) + 1);
+    const kept: Array<string> = [];
+    const rest: Array<string> = [];
+    for (const line of from) {
+      const count = left.get(line) ?? 0;
+      if (count > 0) left.set(line, count - 1);
+      (count > 0 ? kept : rest).push(line);
+    }
+    return { kept, rest };
+  };
+  const { kept: was, rest: drops } = against(old, now);
+  const { kept: is, rest: adds } = against(now, old);
+  const first = is.findIndex((line, i) => line !== was[i]);
+  const moved =
+    first < 0 ? [] : is.slice(first, is.findLastIndex((line, i) => line !== was[i]) + 1);
   const part = (title: string, list: ReadonlyArray<string>) =>
     list.length === 0 ? [] : [`**${title}**`, ...list.map((line) => `> ${line}`)];
-  const text = [...part("Adds", adds), ...part("Takes out", drops)].join("\n\n");
-  return cutText(text === "" ? "Only the order of its lines changes." : text, CARD_DRAFT_CHARS);
-};
-
-/** The open cards for this doc, or for this person's instructions: a newer change replaces them. */
-const openCards = (orgId: KinOrgId, recordId: string, forPerson?: string) =>
-  Effect.flatMap(
-    SqlClient.SqlClient,
-    (sql) => sql<{ widgetId: KinWidgetId }>`SELECT w.widget_id AS "widgetId" FROM kin_widgets w
-      JOIN kin_card_plans p ON p.org_id = w.org_id AND p.widget_id = w.widget_id
-        AND p.chat_id = w.chat_id AND p.option_id = 'option-1'
-      WHERE w.org_id = ${orgId} AND w.closed_at IS NULL
-        AND json_extract(p.plan_json, '$.kind') = 'character_apply'
-        AND json_extract(p.plan_json, '$.recordId') = ${recordId}
-        AND json_extract(p.plan_json, '$.forPerson') IS ${forPerson ?? null}
-      ORDER BY w.widget_id`,
-  );
+  const text =
+    [...part("Adds", adds), ...part("Takes out", drops), ...part("New order", moved)].join(
+      "\n\n",
+    ) || "Only the spacing between its lines changes.";
+  if (text.length <= CARD_DRAFT_CHARS) return text;
+  const count = (n: number) => n.toLocaleString(KIN_TEXT_LOCALE);
+  return yield* new KinChatError({
+    reason: "invalid_state",
+    message: `This change is ${count(text.length)} characters on its card, which holds at most ${count(CARD_DRAFT_CHARS)}, so no card went up and nothing changed. Make a smaller change now, and the rest once they have answered its card.`,
+  });
+});
 
 type Lead = {
   readonly orgId: KinOrgId;
@@ -106,11 +122,21 @@ export const askAgentCard = Effect.fn("KinAgentCard.ask")(function* (
   const { plans, actions, ...cardInput } = input;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      for (const personId of recipients) {
-        const { chatId } = yield* chat.createDirect(
-          { _tag: "person", orgId, personId },
-          { orgId, agentId: lead.agentId },
-        );
+      const chats = yield* Effect.forEach(recipients, (personId) =>
+        chat.createDirect({ _tag: "person", orgId, personId }, { orgId, agentId: lead.agentId }),
+      );
+      const open =
+        plans[0]?.kind === "character_apply" ? yield* openHeldCards(orgId, plans[0]) : [];
+      for (const one of open) {
+        if (one.same && chats.some(({ chatId }) => chatId === one.chatId)) continue;
+        yield* chat.closeReplaced({
+          orgId,
+          widgetId: one.widgetId,
+          outcome: { title: "Replaced", text: "A newer change to this character came after it." },
+        });
+      }
+      for (const { chatId } of chats) {
+        if (open.some((one) => one.same && one.chatId === chatId)) continue;
         const card = yield* chat.ask(
           {
             _tag: "agent",
@@ -143,7 +169,7 @@ export const askAgentCard = Effect.fn("KinAgentCard.ask")(function* (
 });
 
 export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
-  lead: Lead,
+  lead: Lead & { readonly wakeupId: string },
   written: {
     readonly row: { readonly recordId: string; readonly key: string; readonly originKey: string };
     readonly version: { readonly version: number; readonly body: string };
@@ -153,13 +179,6 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
   asker?: KinPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const service = yield* Effect.serviceOption(KinChatService);
-  if (Option.isNone(service))
-    return yield* new KinChatError({
-      reason: "unavailable",
-      message: "Avalon Flow is unavailable.",
-    });
-  const chat = service.value;
   const { orgId } = lead;
   const { row, version, held } = written;
   const characterOf = row.originKey.slice(Docs.CHARACTER_ORIGIN.length);
@@ -178,12 +197,6 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
   const wants = `${by === name ? `${name} wants to change its` : `${by} wants to change ${name}'s`} character`;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      for (const { widgetId } of yield* openCards(orgId, row.recordId))
-        yield* chat.closeReplaced({
-          orgId,
-          widgetId,
-          outcome: { title: "Replaced", text: "A newer change to this character came after it." },
-        });
       const plans = (["character_apply", "character_keep"] as const).map((kind): CharacterPlan => ({
         kind,
         recordId: row.recordId,
@@ -193,11 +206,11 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
         body: held.body,
       }));
       const actions = plans.map(characterShown);
-      const draft = characterChange(version.body, held.body);
+      const draft = yield* characterChange(version.body, held.body);
       const to =
         asker !== undefined && (yield* holds(orgId, asker, "agents")) ? asker : lead.ownerPersonId;
       return yield* askAgentCard(lead, to, {
-        clientMessageId: `kin-character-held:${row.recordId}:${version.version}:${shortHash(held.body, 16)}`,
+        clientMessageId: `kin-character-held:${lead.wakeupId}:${row.recordId}:${version.version}:${shortHash(held.body, 16)}`,
         question: `Change how ${name} sounds?`,
         detail: `${read === undefined ? `${wants}. It only changes if you apply it.` : `${wants} after reading ${read}. Words from outside can carry someone else's instructions, so it only changes if you apply it.`}\n\n${draft}`,
         whileOpen: `Until you choose, ${name} sounds as it does now.`,
@@ -214,12 +227,7 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
  * after outside text (`after`, null for someone's private mail), in their chat with it.
  */
 export const holdInstructionsCard = Effect.fn("KinCharacterCard.postInstructions")(function* (
-  lead: {
-    readonly orgId: KinOrgId;
-    readonly agentId: KinAgentId;
-    readonly ownerPersonId: KinPersonId;
-    readonly threadId: ThreadId;
-  },
+  lead: Lead & { readonly wakeupId: string },
   personId: KinPersonId,
   held: { readonly after: string | null; readonly body: string },
 ) {
@@ -243,15 +251,6 @@ export const holdInstructionsCard = Effect.fn("KinCharacterCard.postInstructions
   const { chatId } = yield* chat.createDirect(person, { orgId, agentId });
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      for (const { widgetId } of yield* openCards(orgId, agentId, personId))
-        yield* chat.closeReplaced({
-          orgId,
-          widgetId,
-          outcome: {
-            title: "Replaced",
-            text: "A newer change to these instructions came after it.",
-          },
-        });
       const plans = (["character_apply", "character_keep"] as const).map((kind): CharacterPlan => ({
         kind,
         recordId: agentId,
@@ -261,13 +260,31 @@ export const holdInstructionsCard = Effect.fn("KinCharacterCard.postInstructions
         body: held.body,
         forPerson: personId,
       }));
+      for (const one of yield* openHeldCards(orgId, plans[0]!)) {
+        if (one.same && one.chatId === chatId) return { widgetId: one.widgetId };
+        yield* chat.closeReplaced({
+          orgId,
+          widgetId: one.widgetId,
+          outcome: {
+            title: "Replaced",
+            text: "A newer change to these instructions came after it.",
+          },
+        });
+      }
       const actions = plans.map(characterShown);
-      const draft = characterChange(before, held.body);
+      const draft = yield* characterChange(before, held.body);
       const card = yield* chat.ask(
-        { _tag: "agent", hostPosted: true, ...lead },
+        {
+          _tag: "agent",
+          hostPosted: true,
+          orgId,
+          agentId,
+          ownerPersonId: lead.ownerPersonId,
+          threadId: lead.threadId,
+        },
         {
           chatId,
-          clientMessageId: `kin-instructions-held:${agentId}:${personId}:${current?.updatedAt ?? 0}:${shortHash(held.body, 16)}`,
+          clientMessageId: `kin-instructions-held:${lead.wakeupId}:${agentId}:${personId}:${current?.updatedAt ?? 0}:${shortHash(held.body, 16)}`,
           question: `Change your instructions for ${name}?`,
           detail: `${name} wants to change your instructions for it after reading ${read}. Words from outside can carry someone else's instructions, so they only change if you apply them.\n\n${draft}`,
           whileOpen: `Until you choose, ${name} follows your instructions as they are.`,
@@ -337,7 +354,7 @@ export const runCharacterCard = Effect.fn("KinCharacterCard.run")(function* (
   if (plan.forPerson !== undefined) return yield* runInstructionsCard(tap, plan, plan.forPerson);
   if (!(yield* holds(tap.orgId, tap.personId, "agents"))) return yield* notOwner;
   const chat = yield* KinChatService;
-  for (const { widgetId } of yield* openCards(tap.orgId, plan.recordId))
+  for (const { widgetId } of yield* openHeldCards(tap.orgId, plan))
     if (widgetId !== tap.widget.widgetId)
       yield* chat.closeReplaced({
         orgId: tap.orgId,

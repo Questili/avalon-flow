@@ -59,6 +59,7 @@ import {
   type KinMessage,
   type KinMessageRef,
   KinPersonId,
+  KinRecordKey,
   type KinReactionEmoji,
   type KinWidget,
   kinWhenFormat,
@@ -85,7 +86,7 @@ import { kinClient } from "./kinClient";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinMessageAttachments } from "./KinMessageAttachments";
 import { KinLinkedMarkdown, KinMessagePage } from "./KinMessagePage";
-import { kinRecordPlace } from "./kinPlaces";
+import { KIN_PLACE_PATH, KIN_SPACE_PATH, kinRecordPlace } from "./kinPlaces";
 import { useKinChatOpen } from "./KinSidePanel";
 import { KinTurnReceipt } from "./KinTurnReceipt";
 
@@ -186,24 +187,61 @@ export function KinDocRefMark(props: { readonly label: string }) {
   );
 }
 
-/** The doc sections a message points at; each opens the doc there, in place in Files. */
+/** The doc sections, records or Spaces a message points at; each opens on its own page. */
 function KinDocRefs(props: {
   readonly refs: ReadonlyArray<KinMessageRef>;
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
 }) {
+  const gt = useGT();
+  const m = useMessages();
+  const params = { environmentId: props.environmentId, orgId: props.orgId };
+  const link =
+    "min-w-0 rounded-md outline-none ring-ring hover:opacity-80 focus-visible:ring-2 focus-visible:ring-inset";
   return (
     <div className="flex max-w-[85%] flex-wrap gap-1">
       {props.refs.map((ref) => {
-        const label = kinDocRefLabel(ref);
+        const label = kinDocRefLabel(ref, m);
+        const openLabel = gt`Open ${{ label }}`;
+        // Files is a place of its own, not a Space.
+        if (ref._tag === "space" && ref.space !== "files")
+          return (
+            <Link
+              key={`space:${ref.space}:${ref.page ?? ""}`}
+              to={KIN_SPACE_PATH}
+              params={{ ...params, space: ref.space }}
+              aria-label={openLabel}
+              className={link}
+            >
+              <KinDocRefMark label={label} />
+            </Link>
+          );
+        const [key, place] =
+          ref._tag === "space"
+            ? [`space:${ref.space}:${ref.page ?? ""}`, { to: KIN_PLACE_PATH.files, search: {} }]
+            : ref._tag === "record"
+              ? [
+                  `record:${ref.key}`,
+                  kinRecordPlace({ kind: ref.kind, key: KinRecordKey.make(ref.key) }),
+                ]
+              : [
+                  `${ref.key}:${ref.section ?? ""}`,
+                  {
+                    to: KIN_PLACE_PATH.files,
+                    search: {
+                      doc: ref.key,
+                      ...(ref.section === null ? {} : { section: ref.section }),
+                    },
+                  },
+                ];
         return (
           <Link
-            key={`${ref.key}:${ref.section ?? ""}`}
-            to="/kin/$environmentId/$orgId/files"
-            params={{ environmentId: props.environmentId, orgId: props.orgId }}
-            search={{ doc: ref.key, ...(ref.section === null ? {} : { section: ref.section }) }}
-            aria-label={`Open ${label}`}
-            className="min-w-0 rounded-md outline-none ring-ring hover:opacity-80 focus-visible:ring-2 focus-visible:ring-inset"
+            key={key}
+            to={place.to}
+            params={params}
+            search={place.search}
+            aria-label={openLabel}
+            className={link}
           >
             <KinDocRefMark label={label} />
           </Link>

@@ -22,12 +22,14 @@ import { Link, Navigate, useLocation, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
   BellIcon,
+  BookOpenIcon,
   Building2Icon,
   EyeIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CircleUserIcon,
   HardDriveIcon,
+  KeyRoundIcon,
   PlugIcon,
   TrendingUpIcon,
   BrainIcon,
@@ -72,7 +74,8 @@ import { KinAppearancePage } from "./settings/KinAppearancePage";
 import { KinCompanyPage } from "./settings/KinCompanyPage";
 import { KinConnectionsPage } from "./settings/KinConnectionsPage";
 import { KinDealsPage } from "./settings/KinDealsPage";
-import { KinGetHelp } from "./settings/KinGetHelp";
+import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
+import { KinGuidesPage } from "./settings/KinGuidesPage";
 import { KinSectionsPage } from "./settings/KinSectionsPage";
 import { KinHostPage } from "./settings/KinHostPage";
 import { KinMemoryPage } from "./settings/KinMemoryPage";
@@ -126,7 +129,6 @@ function kinSettingsMenu(groups: ReadonlyArray<KinSettingsGroup>): ReadonlyArray
 }
 
 const THIS_COMPUTER = [
-  { to: "/settings/providers", label: "AI accounts" },
   { to: "/settings/access", label: "Sharing & access" },
   { to: "/settings/maintenance", label: "Maintenance" },
   { to: "/settings/about", label: "About" },
@@ -342,12 +344,14 @@ function KinSettingsMenu(props: {
   const menu = kinSettingsMenu(props.groups);
   const computer = props.groups.some((group) => group.id === "computer");
   const advancedTitle = gt`Advanced`;
+  const aiAccountsAllowed =
+    computer && kinSettingsShown([{ to: "/settings/providers", label: "AI accounts" }]).length > 0;
   return (
     // The sidebar's muted text at 80% reads 3.2:1 on light; Settings' labels need 4.5:1.
     <div className="flex flex-col gap-4 [--contrast-sidebar-muted-foreground:color-mix(in_oklab,var(--contrast-sidebar-foreground)_75%,var(--sidebar))]">
       {KIN_SETTINGS_SECTIONS.map((section) => {
         const entries = menu.filter((entry) => entry.section === section);
-        if (entries.length === 0) return null;
+        if (entries.length === 0 && !(section === "teamAgents" && aiAccountsAllowed)) return null;
         const title = m(KIN_SETTINGS_SECTION_TITLES[section]);
         return (
           <section key={section} aria-label={title} className="flex flex-col gap-1">
@@ -381,25 +385,48 @@ function KinSettingsMenu(props: {
                   </SidebarMenuItem>
                 );
               })}
+              {section === "teamAgents" && aiAccountsAllowed ? (
+                <SidebarMenuItem>
+                  <SidebarMenuButton render={<Link to="/settings/providers" />}>
+                    <KeyRoundIcon />
+                    <span className="truncate">{m(KIN_GUIDE_COPY.aiAccounts)}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ) : null}
             </SidebarMenu>
           </section>
         );
       })}
-      <section aria-label={advancedTitle} className="flex flex-col gap-1">
+      <section aria-label={m(KIN_GUIDE_COPY.helpAndGuides)} className="flex flex-col gap-1">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
-              aria-expanded={advancedOpen}
-              onClick={() => setAdvancedOpen(!advancedOpen)}
+              isActive={props.active === "guides"}
+              aria-current={props.active === "guides" ? "page" : undefined}
+              data-kin-settings-section="guides"
+              onClick={() => props.onOpen("guides")}
             >
-              {advancedOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
-              <span className="truncate">{advancedTitle}</span>
+              <BookOpenIcon />
+              <span className="truncate">{m(KIN_GUIDE_COPY.helpAndGuides)}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
-        {advancedOpen ? (
-          <div className="flex flex-col gap-1 ps-2">
-            {computer ? (
+      </section>
+      {computer ? (
+        <section aria-label={advancedTitle} className="flex flex-col gap-1">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                aria-expanded={advancedOpen}
+                onClick={() => setAdvancedOpen(!advancedOpen)}
+              >
+                {advancedOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
+                <span className="truncate">{advancedTitle}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+          {advancedOpen ? (
+            <div className="flex flex-col gap-1 ps-2">
               <div className="flex flex-col gap-1">
                 <h3 className="px-2 pt-1 text-xs font-medium text-sidebar-muted-foreground/80">
                   {props.groups.find((group) => group.id === "computer")?.title}
@@ -414,11 +441,10 @@ function KinSettingsMenu(props: {
                   ))}
                 </SidebarMenu>
               </div>
-            ) : null}
-            <KinGetHelp target={target} />
-          </div>
-        ) : null}
-      </section>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
     </div>
   );
 }
@@ -488,5 +514,7 @@ function KinSettingsPageBody(props: {
       return <KinCompanyPage />;
     case "host":
       return <KinHostPage {...target} />;
+    case "guides":
+      return <KinGuidesPage {...target} />;
   }
 }

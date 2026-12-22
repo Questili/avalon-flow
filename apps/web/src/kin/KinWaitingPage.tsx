@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_HOST_OFFLINE, KIN_READ_COPY, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
-import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import {
   KIN_THREAD_GROUP_COPY,
@@ -319,14 +318,10 @@ function KinWaitingContent(props: {
                   row.asking === null && item.ask !== undefined && item.widgetId !== null;
                 const body = (
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="text-sm font-medium text-foreground">
-                      {row.label} · {row.chatTitle}
+                    <span className="line-clamp-3 text-sm font-medium text-foreground">
+                      {row.title}
                     </span>
-                    {row.text === null && !row.opensChat ? null : (
-                      <span className="line-clamp-3 text-sm text-muted-foreground">
-                        {row.text ?? KIN_CHAT_COPY.openChatWith(row.chatTitle)}
-                      </span>
-                    )}
+                    <span className="text-xs text-muted-foreground">{row.about}</span>
                     {row.excerpt === null ? null : (
                       <span className="line-clamp-4 whitespace-pre-line text-sm text-foreground">
                         {row.excerpt}
@@ -468,6 +463,7 @@ export function KinWaitingBody(
     readonly showHeading?: boolean;
     readonly hideEmptyOnNarrow?: boolean;
     readonly emptyDescription?: string;
+    readonly above?: React.ReactNode;
     readonly below?: React.ReactNode;
     readonly hasBelowItems?: boolean;
   },
@@ -482,13 +478,14 @@ export function KinWaitingBody(
     view.waiting.length === 0 &&
     view.orderedWaitsFor.length === 0 &&
     props.hasBelowItems !== true;
+  // Narrow, the chat list follows, so a caught-up page takes only the room `above` needs.
+  const wideOnly = caughtUp && props.hideEmptyOnNarrow === true;
   return (
     <>
       <div
         className={cn(
           "flex w-full flex-col md:min-h-full",
-          caughtUp && "flex-1",
-          caughtUp && props.hideEmptyOnNarrow === true && "max-md:hidden",
+          caughtUp && (wideOnly ? "md:flex-1" : "flex-1"),
           SPACE_CANVAS,
         )}
         style={SPACE_VARS}
@@ -499,17 +496,21 @@ export function KinWaitingBody(
           className={cn(
             "mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 outline-none sm:px-6",
             caughtUp && "flex-1",
+            wideOnly && "max-md:py-0",
           )}
         >
-          <KinWaitingContent
-            environmentId={props.environmentId}
-            view={view}
-            doneRef={doneRef}
-            {...(props.showHeading === undefined ? {} : { showHeading: props.showHeading })}
-            emptyDescription={props.emptyDescription ?? gt`Nothing is waiting on you right now.`}
-            below={props.below}
-            {...(props.hasBelowItems === undefined ? {} : { hasBelowItems: props.hasBelowItems })}
-          />
+          <div className={cn("empty:hidden", wideOnly && "max-md:py-4")}>{props.above}</div>
+          <div className={cn("contents", wideOnly && "max-md:hidden")}>
+            <KinWaitingContent
+              environmentId={props.environmentId}
+              view={view}
+              doneRef={doneRef}
+              {...(props.showHeading === undefined ? {} : { showHeading: props.showHeading })}
+              emptyDescription={props.emptyDescription ?? gt`Nothing is waiting on you right now.`}
+              below={props.below}
+              {...(props.hasBelowItems === undefined ? {} : { hasBelowItems: props.hasBelowItems })}
+            />
+          </div>
         </div>
       </div>
       <KinWaitingDialogs environmentId={props.environmentId} view={view} />

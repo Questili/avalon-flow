@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { KinRates } from "@t3tools/client-runtime/kin/kinCurrency";
@@ -298,7 +298,7 @@ export function KinPartnersToName(
         </Menu>
       ))}
       {matching.problem === null ? null : (
-        <Text textRole="footnote" className="bg-grouped-card px-4 py-1 text-destructive">
+        <Text textRole="footnote" className="bg-grouped-card px-4 py-1 text-danger-foreground">
           {matching.problem}
         </Text>
       )}
@@ -770,14 +770,15 @@ export function KinQuoteActions(
 ) {
   const { environmentId, item, quote } = props;
   const actions = useKinMoneyActions(props);
-  const invoicing = useKinInvoiceFromQuote(props);
+  const m = useMessages();
+  const invoicing = useKinInvoiceFromQuote(props, m);
   const open = useOpenEntry(props);
   const allowed = {
     render: useAtomValue(kinClient.docRender.permissionAtom(environmentId)),
     issue: useAtomValue(kinClient.workIssue.permissionAtom(environmentId)),
     invoice: useAtomValue(kinClient.workInvoiceFromQuote.permissionAtom(environmentId)),
   };
-  const m = useMessages();
+  const gt = useGT();
   const invoiced = kinQuoteInvoice(item.links, invoicing.invoice);
   const openLabel = invoiced?.number == null ? m(KIN_QUOTES.openDraft) : KIN_QUOTES.openInvoice;
   const can = kinQuoteActions(
@@ -809,7 +810,7 @@ export function KinQuoteActions(
           <ListRow
             icon="doc.text"
             label={openLabel}
-            detail={invoiced.number ?? invoiced.key}
+            detail={invoiced.number ?? undefined}
             onPress={() => open(invoiced.key)}
           />
         </ListSection>
@@ -884,7 +885,15 @@ export function KinQuoteActions(
           fullWidth
           label={KIN_QUOTES.decline}
           disabled={busy}
-          onPress={() => void actions.void(item.key)}
+          onPress={() =>
+            Dialog.confirm({
+              title: gt`Mark this quote declined?`,
+              message: gt`It stays in the list and stops counting as open. You can undo this.`,
+              confirmText: KIN_QUOTES.decline,
+              destructive: true,
+              onConfirm: () => void actions.void(item.key),
+            })
+          }
         />
       ) : null}
       {said === null ? null : (

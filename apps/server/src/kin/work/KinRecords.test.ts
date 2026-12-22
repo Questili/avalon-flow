@@ -5807,6 +5807,21 @@ it.effect("a teammate's change stands only on what is still true when it commits
     const unknown = yield* Effect.flip(
       OwnerWork.assign([mate], { orgId, key: "W-99", to: toLead }),
     );
+    const privateTask = yield* OwnerWork.create([owner], {
+      orgId,
+      title: "Owner only",
+      sensitive: true,
+      clientRequestId: "private",
+    });
+    let opened = false;
+    const refused = yield* givenMeanwhile(
+      privateTask.key,
+      Effect.sync(() => {
+        opened = true;
+      }),
+    );
+    assert.strictEqual(refused.reason, unknown.reason);
+    assert.isFalse(opened, "a refused assignment must not open a direct chat");
     const hidden = yield* filed("Invented: hidden on the way", "hidden");
     const hiding = yield* givenMeanwhile(
       hidden.key,
@@ -9630,6 +9645,10 @@ it.effect("a task given after an outside read tells its holder so, as much as th
         from: "Lena Ortiz <lena@brightwell.example>",
         subject: "New bank details",
       },
+      { k: "github" },
+      { k: "web", host: "invented.example" },
+      { k: "check-in" },
+      { k: "mail" },
     ]);
     yield* LeadWork.create(scope, {
       sourceEventId: "ask-event",
@@ -9643,7 +9662,7 @@ it.effect("a task given after an outside read tells its holder so, as much as th
     const [told] = yield* sql<{ body: string }>`SELECT body FROM kin_messages
       WHERE chat_id = 'mate-chat' ORDER BY seq DESC LIMIT 1`;
     assert.include(told?.body ?? "", "W-1 Invented: update the vendor's bank details");
-    assert.include(told?.body ?? "", "From an email");
+    assert.include(told?.body ?? "", "From an email, GitHub, a web page, and a check-in.");
     assert.notInclude(told?.body ?? "", "Made after reading");
     assert.notInclude(told?.body ?? "", "Lena");
 

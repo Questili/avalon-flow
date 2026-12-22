@@ -58,24 +58,6 @@ export const discoverKinCaseFiles = () =>
       return { name, fullPath, cases: countNdjsonLines(fullPath) };
     });
 
-const wiredInPackageJson = (scriptName: string): ReadonlySet<string> => {
-  const pkgPath = NodePath.join(EVALS_DIR, "package.json");
-  const pkg = JSON.parse(NodeFS.readFileSync(pkgPath, "utf8")) as {
-    readonly scripts?: Readonly<Record<string, string>>;
-  };
-  const script = pkg.scripts?.[scriptName] ?? "";
-  const matches = script.match(/kin[\w-]*\.ndjson/g) ?? [];
-  return new Set(matches);
-};
-
-const wiredScriptsInPackageJson = (): string => {
-  const pkgPath = NodePath.join(EVALS_DIR, "package.json");
-  const pkg = JSON.parse(NodeFS.readFileSync(pkgPath, "utf8")) as {
-    readonly scripts?: Readonly<Record<string, string>>;
-  };
-  return Object.values(pkg.scripts ?? {}).join("\n");
-};
-
 const runNode = (args: ReadonlyArray<string>, label: string): number => {
   console.log(`\n==> ${label}`);
   const result = NodeChildProcess.spawnSync(process.execPath, [...args], {
@@ -183,53 +165,6 @@ const cmdDry = (extraArgs: ReadonlyArray<string>): number => {
   return 0;
 };
 
-const cmdOrphans = (extraArgs: ReadonlyArray<string>): number => {
-  const caseFiles = discoverKinCaseFiles();
-  const inBaseline = wiredInPackageJson("kin:baseline");
-  const inDry = wiredInPackageJson("kin:dry");
-  const allPkgScripts = wiredScriptsInPackageJson();
-
-  const baselineOrphans = caseFiles.filter((file) => !inBaseline.has(file.name));
-  const dryOrphans = caseFiles.filter((file) => !inDry.has(file.name));
-  const standaloneOrphans = SMALL_MODEL_SUITES.filter(
-    (suite) => !allPkgScripts.includes(`${suite.id}.ts`),
-  );
-
-  const baselineOrphanCount = baselineOrphans.reduce((sum, f) => sum + f.cases, 0);
-  const standaloneOrphanCount = standaloneOrphans.reduce(
-    (sum, s) => sum + countNdjsonLines(s.casesFile),
-    0,
-  );
-  const dryOrphanCount = dryOrphans.reduce((sum, f) => sum + f.cases, 0);
-
-  console.log(
-    `Not wired in evals/package.json kin:baseline (${baselineOrphans.length} files, ${baselineOrphanCount} cases):`,
-  );
-  for (const file of baselineOrphans) {
-    const alsoMissingDry = !inDry.has(file.name) ? " [also missing from kin:dry]" : "";
-    console.log(`  - ${file.name}: ${file.cases} cases${alsoMissingDry}`);
-  }
-  console.log(
-    `Standalone small-model suites missing from evals/package.json (${standaloneOrphans.length} suites, ${standaloneOrphanCount} cases):`,
-  );
-  for (const suite of standaloneOrphans) {
-    console.log(`  - ${suite.id}.ts: ${countNdjsonLines(suite.casesFile)} cases`);
-  }
-  console.log(
-    `Total orphaned cases now auto-wired by kin-eval.ts: ${baselineOrphanCount + standaloneOrphanCount} (${dryOrphanCount} NDJSON cases were also missing from kin:dry).`,
-  );
-
-  const shouldRun = extraArgs.includes("--run") || extraArgs.includes("--dry-run");
-  if (!shouldRun) return 0;
-
-  const forwarded = stripFlag(extraArgs, "--run", false);
-  return runCaseFiles(
-    baselineOrphans,
-    forwarded,
-    `Run ${baselineOrphanCount} orphaned kin*.ndjson cases`,
-  );
-};
-
 const cmdDayInTheLife = (extraArgs: ReadonlyArray<string>): number => {
   const hasMode = extraArgs.includes("--live") || extraArgs.includes("--dry-run");
   const args = hasMode ? extraArgs : ["--dry-run", ...extraArgs];
@@ -300,7 +235,6 @@ const printUsage = () => {
       "",
       "Subcommands:",
       "  dry              Validate every kin*.ndjson case (legacy + session + Gemini) + standalone + day-in-the-life dry runs",
-      "  orphans          Report all kin*.ndjson & standalone suites missing from evals/package.json (pass --run to execute)",
       "  day-in-the-life  Run the 7-scenario real-DB multi-turn Day-in-the-Life suite (--dry-run | --live --model gemini-4-neon)",
       "  all              Run every auto-discovered kin*.ndjson file (Gemini by default, or --model claude-*/gpt-*)",
       "  small-models     Run all 3 standalone small-model suites (kin-first-reader, kin-mail-digest, kin-bank-alert)",
@@ -315,9 +249,6 @@ if (import.meta.main) {
   switch (subcommand) {
     case "dry":
       exitCode = cmdDry(rest);
-      break;
-    case "orphans":
-      exitCode = cmdOrphans(rest);
       break;
     case "day-in-the-life":
       exitCode = cmdDayInTheLife(rest);

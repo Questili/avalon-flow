@@ -348,9 +348,11 @@ const CLICKABLE = [
   "combobox",
 ] as const;
 
-/** The little of the DOM `reachable` touches; these scripts don't compile against the DOM lib. */
+/** The little of the DOM `reachable` and `waitFor` touch; these scripts don't compile against the DOM lib. */
 interface DomElement {
   readonly offsetParent: unknown;
+  readonly type?: string;
+  readonly value?: string;
   closest(selector: string): DomElement | null;
   setAttribute(name: string, value: string): void;
   removeAttribute(name: string): void;
@@ -514,7 +516,7 @@ export async function type(
   await settle(page);
 }
 
-/** Waits until the screen's text has (or, with `gone`, no longer has) this text. */
+/** Waits until the screen's text (including visible form fields) has (or, with `gone`, no longer has) this text. */
 export async function waitFor(
   session: WebSession,
   text: string,
@@ -523,7 +525,22 @@ export async function waitFor(
   const deadline = Date.now() + options.timeoutMs;
   while (Date.now() < deadline) {
     const body = await session.page.locator("body").innerText();
-    if (body.includes(text) !== options.gone) return;
+    const fieldValues = await session.page.evaluate(() => {
+      const document = (
+        globalThis as unknown as {
+          document: { querySelectorAll(selector: string): Iterable<DomElement> };
+        }
+      ).document;
+      const values: Array<string> = [];
+      for (const field of document.querySelectorAll("input, textarea")) {
+        if (field.offsetParent === null) continue;
+        if (field.type === "hidden" || field.type === "password") continue;
+        if (typeof field.value === "string" && field.value.length > 0) values.push(field.value);
+      }
+      return values.join("\n");
+    });
+    const visible = fieldValues.length > 0 ? `${body}\n${fieldValues}` : body;
+    if (visible.includes(text) !== options.gone) return;
     await sleep(300);
   }
   throw new VerifyError(
