@@ -578,25 +578,6 @@ const KNOWN: ReadonlyArray<{
   readonly is: (one: Difference, key: (title: string) => string) => boolean;
 }> = [
   {
-    fault: "engine",
-    cause: "A formula knows today but not the time, so a task due earlier today is late tomorrow.",
-    is: (one, key) =>
-      one.what === "late" && [key("Call the clinic"), key("Orbit Dental")].includes(one.of),
-  },
-  {
-    fault: "engine",
-    cause: "A count named on a role's card is the whole company's, not what that person may see.",
-    is: (one, key) =>
-      one.reader === "zoya" &&
-      one.of === key("Kaveri Foods") &&
-      ["we_owe", "they_owe", "they_late"].includes(one.what),
-  },
-  {
-    fault: "engine",
-    cause: "A person gets a figure only with every record under it, so the credit note opens too.",
-    is: (one) => one.reader === "dev" && one.check === "credit_notes: who can open them",
-  },
-  {
     fault: "today's app",
     cause: "An invoice can be marked Paid with no payment recorded. It comes back as owed.",
     is: (one, key) =>

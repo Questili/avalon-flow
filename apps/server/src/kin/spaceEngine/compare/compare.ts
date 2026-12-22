@@ -31,7 +31,7 @@ import {
 } from "../../work/teamView.ts";
 import type { C } from "../lang.ts";
 import { type Cell, cx, empty, type Rec, run, type State } from "../reader.ts";
-import { allReads, eyes, fieldFor } from "../sight.ts";
+import { eyes, fieldFor } from "../sight.ts";
 import { type Brought, type BroughtOver, momentIn } from "./bringOver.ts";
 
 /**
@@ -746,7 +746,7 @@ const engineFor = (
     s.by[kind]!.filter((r) => r.undone === undefined && (see === undefined || see(r)));
   const figure = (name: string, period?: { readonly from: string; readonly to: string }) => {
     const { node } = c.figures[name]!;
-    const x = sight.mine(allReads(c, node, ""));
+    const x = sight.mine(node, "");
     if (x === undefined) return NOT_SHOWN;
     const value = run(period === undefined ? x : { ...x, ...period, memo: new Map() }, node);
     if (typeof value !== "number") return bag(value);

@@ -50,6 +50,7 @@ import {
   useKinNewSpaceAsk,
   type KinNavSpace,
 } from "./kinNavSpaces";
+import { kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { KinNavBarMenu, KinNavPinMenu, useKinNavPins } from "./KinNavPins";
 import { kinSpaceLucide } from "./kinSpaceIcon";
 import { useKinTasksNeedsYou } from "./useKinSidebarAttention";
@@ -75,6 +76,8 @@ interface KinNavRow {
   readonly link: ReactElement;
   readonly data: Readonly<Record<`data-${string}`, string | undefined>>;
   readonly badge?: { readonly text: string; readonly label: string; readonly urgent: boolean };
+  /** Tells it from a row of the same name. */
+  readonly mark?: string;
   readonly team?: boolean;
   readonly quiet?: boolean;
   readonly menu?: ReactElement;
@@ -216,7 +219,42 @@ function KinNavList(props: KinWorkTarget) {
     : undefined;
   const pins = useKinNavPins(props, { destinations, shell, seesClients, spaces, bar });
   const rowOf = (tab: string) => kinNavRowOf(tab, clientsAs);
-  const rows = [...primary, ...others];
+  const engine = useAtomValue(kinEngineShownAtom(props));
+  const engineAt = /^\/kin\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
+  const todays = new Set([...primary, ...others].map((row) => row.name));
+  const built = engine.spaces.map((space): KinNavRow => ({
+    id: `engine:${space.space}`,
+    icon: kinSpaceLucide(space.space),
+    name: space.name,
+    active: engineAt?.[1] === space.space && engineAt[2] === undefined,
+    link: (
+      <Link
+        activeOptions={ONLY_HERE}
+        to="/kin/$environmentId/$orgId/engine/$space"
+        params={{ ...props, space: space.space }}
+      />
+    ),
+    data: { "data-kin-engine-space": space.space },
+    ...(todays.has(space.name)
+      ? { mark: gt({ context: "beside a Space that will replace the one of the same name" })`New` }
+      : {}),
+  }));
+  const drafts = engine.drafts.map((draft): KinNavRow => ({
+    id: `draft:${draft.draftId}`,
+    icon: kinSpaceLucide(draft.draftId),
+    name: draft.name,
+    active: engineAt?.[1] === draft.draftId && engineAt[2] !== undefined,
+    link: (
+      <Link
+        activeOptions={ONLY_HERE}
+        to="/kin/$environmentId/$orgId/engine/$space/draft"
+        params={{ ...props, space: draft.draftId }}
+      />
+    ),
+    data: { "data-kin-engine-draft": draft.draftId },
+    quiet: true,
+  }));
+  const rows = [...primary, ...others, ...built];
   const titleOf = (tab: string) =>
     rows.find((row) => row.id === rowOf(tab))?.name ??
     pins.choices.find((choice) => choice.id === tab)?.title ??
@@ -267,7 +305,7 @@ function KinNavList(props: KinWorkTarget) {
             <KinNavLink key={row.id} row={row} onClick={close} />
           ))}
         </SidebarMenu>
-        {rows.length === 0 && archived.length === 0 ? null : (
+        {rows.length === 0 && archived.length === 0 && drafts.length === 0 ? null : (
           <div role="group" aria-labelledby={spacesHeading} className="flex flex-col gap-1">
             <div className="flex h-7 items-center gap-1 ps-2 pe-0.5">
               <h2
@@ -294,6 +332,13 @@ function KinNavList(props: KinWorkTarget) {
                   onClick={close}
                 />
               )}
+              <KinNavFold
+                name={gt({ context: "sidebar, Spaces being built that nobody uses yet" })`Drafts`}
+                kind="drafts"
+                rows={drafts}
+                start={false}
+                onClick={close}
+              />
               <KinNavFold
                 name={m(KIN_NAV_ARCHIVED_LABEL)}
                 kind="archived"
@@ -325,7 +370,7 @@ function KinNavList(props: KinWorkTarget) {
  */
 function KinNavFold(props: {
   readonly name: string;
-  readonly kind: "more" | "archived";
+  readonly kind: "more" | "drafts" | "archived";
   readonly rows: ReadonlyArray<KinNavRow>;
   readonly start: boolean | null;
   readonly onClick: () => void;
@@ -379,6 +424,13 @@ function KinNavLink(props: { readonly row: KinNavRow; readonly onClick: () => vo
         <span className={cn("min-w-0 flex-1 truncate", row.quiet && "font-normal")}>
           {row.name}
         </span>
+        {row.mark === undefined ? null : (
+          <span className="flex shrink-0">
+            <Badge size="sm" variant="outline">
+              {row.mark}
+            </Badge>
+          </span>
+        )}
         {row.team ? (
           <span className="flex shrink-0 opacity-70">
             <UsersIcon aria-hidden className="size-3" />

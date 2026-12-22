@@ -135,11 +135,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   // Remembered only from a read, where the definition is certainly committed.
   const committed = (org: string) => Effect.flatMap(liveOf(org), (live) => remember(org, live));
   const asking = Effect.fn("SpaceStore.asking")(function* (org: string, live: Live, who: Who) {
-    const today = (yield* options.moment(org)).slice(0, 10);
+    const moment = yield* options.moment(org);
     const used = yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
       WHERE org_id = ${org} ORDER BY code`;
     const codes = used.map((one) => one.code);
-    return () => new Query(live.c, live.names, who, today, codes);
+    return () => new Query(live.c, live.names, who, moment, codes);
   });
   const opens = (live: Live, who: Who, kind: string) =>
     live.c.kinds[kind] !== undefined &&

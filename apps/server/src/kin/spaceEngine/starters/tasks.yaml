@@ -54,7 +54,7 @@ kinds:
       reopen: { words: Reopen, from: [done, dropped, mistake], to: open }
     values:
       finished: "if(stage in ('done', 'dropped', 'mistake'), 'yes', 'no')"
-      late: "if(finished = 'yes' or blank(due), 'no', if(due < today, 'yes', 'no'))"
+      late: "if(finished = 'yes' or blank(due), 'no', if(due < now, 'yes', 'no'))"
       steps_left: "count(steps where ticked = 'no')"
       steps_total: "count(steps)"
       hidden: "if(private = 'yes', 'yes', if(type = 'promise' and not blank(deal), deal.hidden, 'no'))"
@@ -111,9 +111,13 @@ roles:
             attending,
             with,
             milestone,
+            suggested,
+            finished,
+            late,
             private,
             stage,
           ],
+        read_only: [suggested],
         do: [edit, not_started, start, wait, finish, drop, reopen],
       }
 screens:

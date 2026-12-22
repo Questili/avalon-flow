@@ -61,7 +61,7 @@ kinds:
         }
       right_way_round: { say: "A statement ends after it starts.", is: "ends >= starts" }
     done: "stage != 'to_check'"
-    waits: { on: looks_after }
+    waits: { on: "if(blank(looks_after), added_by, looks_after)" }
   bank_lines:
     posted: true
     title: what

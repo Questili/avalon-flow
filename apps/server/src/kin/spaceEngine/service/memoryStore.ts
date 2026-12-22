@@ -3,7 +3,6 @@ import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
 import {
-  allReads,
   byMonth,
   curAt,
   decide,
@@ -14,7 +13,6 @@ import {
   grantsOf,
   homeOf,
   listOpen,
-  namedFor,
   run,
   topKind,
   type Eyes,
@@ -149,17 +147,12 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
   if (list !== undefined && !listOpen(c, who, list)) return;
   if (!who.owner && grantsOf(c, who, ask.kind).length === 0) return;
   const where = list?.where;
-  const mine = where && at.mine(allReads(c, where, ask.kind));
-  const card = where && !mine ? namedFor(c, who, ask.kind, where) : [];
+  const mine = where && at.mine(where, ask.kind);
   const kept = (record: Rec) => {
     if (!opens(at, record)) return false;
     if (ask.linked && !linksTo(record.f[ask.linked.field] ?? null, ask.linked.to)) return false;
     if (where === undefined) return true;
-    if (mine) return (!mine.see || mine.see(record)) && run(mine, where, record) === true;
-    return (
-      at.through(record).some((grant) => card.includes(grant)) &&
-      run(at.open, where, record) === true
-    );
+    return !!mine && (!mine.see || mine.see(record)) && run(mine, where, record) === true;
   };
   const search = ask.search?.trim().toLowerCase();
   let rows = room.state.by[ask.kind]!.filter(kept).map((record) => rowOf(room, at, record));
@@ -308,7 +301,7 @@ export const makeMemoryStore = (options: {
         const { c } = room.company;
         const figure = c.figures[ask.name];
         if (figure === undefined) return;
-        const mine = eyes(c, room.state, who).mine(allReads(c, figure.node, ""));
+        const mine = eyes(c, room.state, who).mine(figure.node, "");
         if (mine === undefined) return;
         const period =
           ask.from === undefined && ask.before === undefined

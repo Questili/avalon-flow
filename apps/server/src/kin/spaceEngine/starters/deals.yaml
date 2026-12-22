@@ -23,7 +23,7 @@ kinds:
       source: { words: Came from, type: text, start: "client.source" }
       campaign: { words: Campaign, type: link, to: projects, start: "client.campaign" }
       notes: { words: Notes, type: text, long: true }
-      closed_on: { words: Closed on, type: date }
+      closed_on: { words: Closed on, type: date, need_at: [won, lost] }
       lost_reason: { words: Why it was lost, type: text }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
     stages:
@@ -73,7 +73,7 @@ kinds:
     fields:
       deal: { words: Deal, type: link, to: deals, need: true, part: true }
       about: { words: Concern, type: text, need: true }
-      heard: { words: Heard on, type: date, start: "today" }
+      heard: { words: Heard on, type: date, need: true, start: "today" }
 figures:
   open_value: "sum(deals.value where result = 'open' and not blank(value))"
   open: "count(deals where result = 'open')"

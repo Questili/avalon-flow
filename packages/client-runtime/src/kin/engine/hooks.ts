@@ -1,18 +1,25 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type {
   KinEngineCard,
+  KinEngineCheckProgress,
   KinEngineCommand,
+  KinEngineDraftCard,
+  KinEngineDraftView,
   KinEngineListBlock,
   KinEnginePageInput,
   KinEnginePageView,
+  KinEnginePublishCard,
   KinEngineRow,
 } from "@t3tools/contracts";
-import { type AsyncResult, Atom } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useMemo, useState } from "react";
 
 import { makeKinLiveHooks, type KinHookApp } from "../react/kinHookApp.ts";
 import { kinSchedule } from "../react/kinWorkHooks.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
+import { squashAtomCommandFailure } from "../../state/runtime.ts";
+import { kinFailure } from "../kinAnswers.ts";
 import { kinListSend } from "../kinLists.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
@@ -45,18 +52,42 @@ interface HeldRows {
   readonly key: string;
   readonly rows: ReadonlyArray<KinEngineRow>;
 }
+export interface KinEngineShown {
+  readonly spaces: ReadonlyArray<KinEngineCard>;
+  readonly drafts: ReadonlyArray<KinEngineDraftCard>;
+}
 type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
+const KIN_CHECK_STOPPED = "The check stopped before it finished. Try it again.";
 const NONE: ReadonlySet<string> = new Set();
 /** What a read holds now, without keeping it going. */
 const heldAtom = Atom.family(<A>(source: Atom.Atom<A>) =>
   Atom.make((get) => get.once(source)).pipe(Atom.setIdleTTL(0)),
 );
+const waitingAtom: Read<never> = Atom.make(AsyncResult.initial<never, unknown>());
 const TYPING_MS = 250;
 
 /** The engine's Spaces on one app's client. Call once per app, as `makeKinSpaceHooks`. */
 export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
   const client = makeKinEngineClient(app.runtime);
   const { useKinLiveScope } = makeKinLiveHooks(app);
+
+  const nothing: KinEngineShown = { spaces: [], drafts: [] };
+  const shownAtom = Atom.family((key: string) => {
+    const [environmentId, orgId] = JSON.parse(key) as [
+      KinScreenTarget["environmentId"],
+      KinScreenTarget["orgId"],
+    ];
+    return Atom.make((get): KinEngineShown => {
+      const { viewer } = get(app.kinClient.liveViewer({ environmentId, orgId }));
+      if (viewer === null) return nothing;
+      const read = get(client.engineSpaces({ environmentId, input: { orgId, viewer } }));
+      const held = Option.getOrNull(AsyncResult.value(read));
+      return held === null ? nothing : { spaces: held.spaces, drafts: held.drafts ?? [] };
+    });
+  });
+  /** The Spaces this person may open and, for an owner, the drafts; none until the host answers. */
+  const kinEngineShownAtom = ({ environmentId, orgId }: KinScreenTarget) =>
+    shownAtom(JSON.stringify([environmentId, orgId]));
 
   /** Every Space a definition describes that this person may open. */
   function useKinEngineSpaces(target: KinScreenTarget) {
@@ -243,5 +274,107 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     return { may, busy, answer, act, clear: () => setAnswer(null) };
   }
 
-  return { useKinEngineSpaces, useKinEnginePage, useKinEngineList, useKinEngineAct };
+  /**
+   * A Space being built: where it stands, its page over made-up records, its check and going live.
+   * A check that is already running is heard again by whoever comes back.
+   */
+  function useKinEngineDraft(
+    target: KinScreenTarget,
+    ask: {
+      readonly draftId: string;
+      readonly screen?: string | undefined;
+      readonly record: string | null;
+    },
+  ) {
+    const { environmentId, orgId } = target;
+    const { draftId, screen, record } = ask;
+    const scope = useKinLiveScope(target);
+    const [asked, setAsked] = useState<{ readonly rev: number; readonly ask: number } | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    const { viewer } = scope;
+    const draftAtom: Read<KinEngineDraftView> =
+      viewer === null
+        ? scope.atom
+        : client.engineDraft({ environmentId, input: { orgId, draftId, viewer } });
+    const draft = kinWorkReadState(useAtomValue(draftAtom));
+    const refresh = useAtomRefresh(draftAtom);
+    const view = draft._tag === "ready" ? draft.value : null;
+    const pageAtom = (more: { readonly screen?: string; readonly record?: string }) =>
+      viewer === null || view === null || view.problems.length > 0
+        ? (waitingAtom as Read<KinEnginePageView>)
+        : client.engineDraftPage({
+            environmentId,
+            input: { orgId, draftId, viewer, rev: view.rev, ...more },
+          });
+    const homeAtom = pageAtom(screen === undefined ? {} : { screen });
+    const recordAtom = record === null ? homeAtom : pageAtom({ record });
+    const home = kinWorkReadState(useAtomValue(homeAtom));
+    const opened = kinWorkReadState(useAtomValue(recordAtom));
+    const wanted = asked !== null && asked.rev === view?.rev ? asked.ask : 0;
+    const listens = viewer !== null && view !== null && (wanted > 0 || view.checking === true);
+    const heard = useAtomValue(
+      listens
+        ? client.engineCheck({ environmentId, input: { orgId, draftId, viewer, ask: wanted } })
+        : (waitingAtom as Read<KinEngineCheckProgress>),
+    );
+    const progress = Option.getOrNull(AsyncResult.value(heard));
+    const failure =
+      listens && progress?._tag !== "finished" && AsyncResult.isFailure(heard)
+        ? kinFailure(squashAtomCommandFailure(heard), KIN_CHECK_STOPPED).text
+        : null;
+    const failed = failure !== null;
+    const checkId = progress?._tag === "finished" ? progress.checkId : null;
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host writes the card when a check it streams to us ends
+    useEffect(() => {
+      if (checkId !== null) refresh();
+    }, [checkId, refresh]);
+    return {
+      draft,
+      refresh,
+      home,
+      opened,
+      refreshPage: useAtomRefresh(record === null ? homeAtom : recordAtom),
+      /** Null when no check is running and none was asked for here. */
+      progress: failed ? null : progress,
+      checking: listens && !failed && progress?._tag !== "finished",
+      busy,
+      problem: problem ?? failure,
+      check: () => {
+        setProblem(null);
+        setAsked({ rev: view?.rev ?? 0, ask: (asked?.ask ?? 0) + 1 });
+      },
+      publish: async (card: KinEnginePublishCard, answer: string | undefined) => {
+        setBusy(true);
+        setProblem(null);
+        const result = await kinListSend({
+          online: () => app.kinHostConnected(environmentId),
+          send: () =>
+            runKinCommand(app.registry, client.enginePublish, {
+              environmentId,
+              input: {
+                orgId,
+                draftId: card.draftId,
+                checkId: card.checkId,
+                ...(answer === undefined ? {} : { answer }),
+              },
+            }),
+        });
+        setBusy(false);
+        if (!result.ok) setProblem(result.problem);
+        setAsked(null);
+        refresh();
+        return result.ok;
+      },
+    };
+  }
+
+  return {
+    kinEngineShownAtom,
+    useKinEngineDraft,
+    useKinEngineSpaces,
+    useKinEnginePage,
+    useKinEngineList,
+    useKinEngineAct,
+  };
 }

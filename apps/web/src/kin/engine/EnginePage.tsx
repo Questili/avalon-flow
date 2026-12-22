@@ -37,6 +37,8 @@ export type EnginePageState =
   | { readonly _tag: "failed"; readonly cause: unknown; readonly retry: () => void }
   /** Not there, or not this reader's to see: the same words for both. */
   | { readonly _tag: "gone" }
+  /** A draft with mistakes in it has no page to draw yet. */
+  | { readonly _tag: "blank"; readonly name: string }
   | {
       readonly _tag: "ready";
       readonly page: KinEnginePageView;
@@ -64,9 +66,15 @@ export function EnginePage(props: {
     >
       {home === null ? (
         <>
-          <EngineHeader name={null} loading={state._tag === "loading"} />
-          {props.notice}
-          <PageGap state={state} />
+          <EngineHeader
+            name={state._tag === "blank" ? state.name : null}
+            loading={state._tag === "loading"}
+          />
+          {state._tag === "blank" ? (
+            <SpaceCanvas>{props.notice}</SpaceCanvas>
+          ) : (
+            <PageGap state={state} />
+          )}
         </>
       ) : (
         <ReadyPage
@@ -233,7 +241,7 @@ function ReadyPage(props: {
   const { page, host } = props;
   const { look, acts, draw } = useEngineScreen(page, host, props.openId);
   const entries = [look.can.main, ...look.can.more].flatMap((one) =>
-    one === null
+    one === null || host.made === true
       ? []
       : [
           {
@@ -330,7 +338,7 @@ function EngineRecordPage(props: {
           <CloseRecord onClose={() => host.open(null)} />
         </div>
         {look.head === null ? null : <EngineHead head={look.head} stages={stages} />}
-        {main === null && more.length === 0 ? null : (
+        {host.made === true || (main === null && more.length === 0) ? null : (
           <div className="flex flex-wrap items-center gap-2">
             {main === null ? null : (
               <Button size="sm" disabled={disabled} onClick={() => run(main)}>

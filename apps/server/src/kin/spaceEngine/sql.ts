@@ -26,8 +26,11 @@ type Agg = Extract<Node, { op: "agg" }>;
 type Value = Extract<Node, { op: "value" }>;
 type Period = { readonly from?: string; readonly before?: string };
 type Grants = ReadonlyArray<CGrant>;
-/** What a formula is worked out over: absent, everything; else what these grants show of each kind. */
-type Lens = { readonly id: string; readonly only: Sight.Lens };
+/**
+ * What a formula is worked out over. Absent, everything. Else the records this person may open, seen
+ * through these grants for each kind; `named` is over all of those, for a value a role's card names.
+ */
+type Lens = { readonly id: string; readonly only: Sight.Lens; readonly named?: true };
 type How = {
   readonly lens?: Lens | undefined;
   /** The one currency being worked out, as SQL, while an amount in several is taken apart. */
@@ -43,13 +46,21 @@ type Place = {
   readonly ready: ReadonlyMap<string, string>;
 };
 type Want = { readonly name: string; readonly lens: Lens | undefined };
-/** One way to be given an answer: on records seen through `grants`, worked out over `lens`. */
+/** One way to be given a value: on records seen through `grants`, worked out over `lens`. */
 type Way = { readonly grants: Grants | undefined; readonly lens: Lens | undefined };
-type Col = { readonly node: Node; readonly ways: ReadonlyArray<Way>; readonly all: boolean };
+/** A column, given on records seen through `grants`; `all` when that is every record they can open. */
+type Col = {
+  readonly node: Node;
+  readonly grants: Grants;
+  readonly lens: Lens | undefined;
+  readonly all: boolean;
+};
 export type After = { readonly v: Bound; readonly rid: number };
 
 const LISTS: ReadonlySet<string> = new Set(["people", "texts", "links", "files"]);
 const ALL: Sight.Lens = new Map();
+const SHOWN: Lens = { id: "shown", only: ALL };
+const NAMED: Lens = { id: "named", only: ALL, named: true };
 const NOWHERE: Place = { a: "", kind: "", ready: new Map() };
 /** Past this a whole number is no longer exact in JavaScript, so the answer is blank. */
 const EXACT = Number.MAX_SAFE_INTEGER;
@@ -129,6 +140,7 @@ export class Query {
   readonly names: Names;
   readonly who: Who;
   readonly today: string;
+  readonly now: string;
   /** Every currency this company has a record in; an amount in several is worked out for each. */
   readonly currencies: ReadonlyArray<string>;
 
@@ -136,14 +148,16 @@ export class Query {
     c: C,
     names: Names,
     who: Who,
-    today: string,
+    /** The moment it is, or just the day: then it is the start of it. */
+    moment: string,
     currencies: ReadonlyArray<string> = Object.keys(DECIMALS),
   ) {
     this.currencies = currencies;
     this.c = c;
     this.names = names;
     this.who = who;
-    this.today = today;
+    this.today = moment.slice(0, 10);
+    this.now = moment.length > 10 ? moment : `${moment}T00:00`;
   }
 
   bind(value: string | number | null): string {
@@ -187,12 +201,12 @@ export class Query {
 
   /** Everything this asker may open; undefined for an owner. */
   get #mine(): Lens | undefined {
-    return this.who.owner ? undefined : { id: "mine", only: ALL };
+    return this.who.owner ? undefined : SHOWN;
   }
   /** What a formula over these reads may stand on, or nothing if some of it is closed to them. */
   #lensFor(node: Node, kind: string): { readonly lens: Lens | undefined } | undefined {
     if (this.who.owner) return { lens: undefined };
-    const only = Sight.lensOf(this.c, this.who, Sight.allReads(this.c, node, kind));
+    const only = Sight.lensOf(this.c, this.who, node, kind);
     if (!only) return undefined;
     const narrowed = [...only].flatMap(([top, grants]) => {
       const every = Sight.grantsOf(this.c, this.who, top);
@@ -201,6 +215,29 @@ export class Query {
         : [];
     });
     return { lens: narrowed.length === 0 ? this.#mine : { id: narrowed.join(";"), only } };
+  }
+  /**
+   * Where a value is worked out when a formula over `lens` reads it: what the record itself would show
+   * this person. The first way whose grants open the record is the one, and the last needs no asking.
+   */
+  #ways(lens: Lens | undefined, kind: string, name: string): ReadonlyArray<Way> {
+    if (lens === undefined) return [{ grants: undefined, lens: undefined }];
+    const every = Sight.grantsOf(this.c, this.who, kind);
+    const by = (way: Sight.Way) =>
+      every.filter((g) => Sight.wayOf(this.c, this.who, g, kind, name) === way);
+    const full = by("full");
+    const asked: Array<Way> = full.length > 0 ? [{ grants: full, lens: undefined }] : [];
+    if (lens.named) asked.push({ grants: every, lens });
+    else {
+      const named = by("named");
+      if (named.length > 0) asked.push({ grants: named, lens: NAMED });
+      const worked = by("worked");
+      const own = worked.length > 0 && this.#lensFor(this.c.kinds[kind]!.values[name]!.node, kind);
+      if (own) asked.push({ grants: worked, lens: own.lens });
+    }
+    const opened = lens.only.get(Sight.topKind(this.c, kind)) ?? every;
+    const enough = asked.findIndex((way) => opened.every((g) => way.grants!.includes(g)));
+    return enough < 0 ? asked : asked.slice(0, enough + 1);
   }
   /** Whether a record is seen through any of these grants; undefined when it always is. */
   #through(grants: Grants, kind: string, a: string): string | undefined {
@@ -274,17 +311,20 @@ export class Query {
     const values = this.c.kinds[kind]!.values;
     const layerOf = new Map<string, number>();
     const layers: Array<Array<Want>> = [];
+    const wanted = (nodes: ReadonlyArray<Node>, lens: Lens | undefined) =>
+      valuesIn(nodes).flatMap(({ name }) =>
+        this.#ways(lens, kind, name).map((way): Want => ({ name, lens: way.lens })),
+      );
     const visit = (want: Want): number => {
       const known = layerOf.get(key(want));
       if (known !== undefined) return known;
-      const below = valuesIn([values[want.name]!.node]);
-      const layer = Math.max(-1, ...below.map((v) => visit({ name: v.name, lens: want.lens }))) + 1;
+      const below = wanted([values[want.name]!.node], want.lens);
+      const layer = Math.max(-1, ...below.map(visit)) + 1;
       layerOf.set(key(want), layer);
       (layers[layer] ??= []).push(want);
       return layer;
     };
-    for (const need of needs)
-      for (const v of valuesIn([need.node])) visit({ name: v.name, lens: need.lens });
+    for (const need of needs) for (const want of wanted([need.node], need.lens)) visit(want);
     const conditions = joined(where(base));
     const once = layers
       .flat()
@@ -345,7 +385,11 @@ export class Query {
   answer(n: Node, at: Place, how: How): string {
     if (isNumber(n.ty) && !isBag(n.ty)) {
       const text = this.expr(n, at, how);
-      const made = n.op === "value" && at.ready.has(key({ name: n.name, lens: how.lens }));
+      const made =
+        n.op === "value" &&
+        this.#ways(how.lens, n.kind, n.name).every((way) =>
+          at.ready.has(key({ name: n.name, lens: way.lens })),
+        );
       if (made || n.op === "field" || n.op === "lit") return text;
       return once({ v: text }, ({ v }) => exactly(v!));
     }
@@ -376,6 +420,8 @@ export class Query {
         return this.bind(typeof n.v === "number" ? Math.round(n.v * 10 ** placesOf(n.ty)) : n.v);
       case "today":
         return this.bind(this.today);
+      case "now":
+        return this.bind(this.now);
       case "me":
         return this.bind(this.who.id);
       case "stage":
@@ -388,16 +434,15 @@ export class Query {
         return rescaled(column, this.names.places(n.kind, n.name), placesOf(n.ty));
       }
       case "value": {
-        const ready = at.ready.get(key({ name: n.name, lens: how.lens }));
-        const cur = how.cur ? { cur: how.cur } : {};
-        if (ready === undefined)
-          return this.expr(this.c.kinds[n.kind]!.values[n.name]!.node, at, {
-            lens: how.lens,
-            ...cur,
-          });
-        if (isNumber(n.ty) && !isBag(n.ty)) return exactly(`${at.a}.${ready}`);
-        if (!how.cur || !isBag(n.ty)) return `${at.a}.${ready}`;
-        return `(CASE WHEN ${at.a}.${ready} IS NOT NULL THEN COALESCE((SELECT value FROM json_each(${at.a}.${ready}) WHERE key = ${how.cur}), 0) END)`;
+        const ways = this.#ways(how.lens, n.kind, n.name);
+        const last = ways.at(-1);
+        if (!last) return "NULL";
+        const cases = ways.slice(0, -1).map((way) => {
+          const seen = this.#through(way.grants!, n.kind, at.a) ?? "1";
+          return `WHEN ${seen} THEN ${this.#worth(n, at, how, way.lens)}`;
+        });
+        const rest = this.#worth(n, at, how, last.lens);
+        return cases.length === 0 ? rest : `(CASE ${cases.join(" ")} ELSE ${rest} END)`;
       }
       case "via": {
         const src = this.from(
@@ -453,13 +498,31 @@ export class Query {
           if (n.day) return `substr(${go(m)}, 1, 10)`;
           return isNumber(m.ty) ? this.#scaled(m, at, how, places) : go(m);
         };
-        return `(${side(n.a)} ${COMPARE[n.o]} ${side(n.b)})`;
+        if (n.day || n.a.ty.t !== "date" || n.b.ty.t !== "date")
+          return `(${side(n.a)} ${COMPARE[n.o]} ${side(n.b)})`;
+        // A day with no time lasts until it is over, so against a moment only the days count.
+        return once({ p: go(n.a), q: go(n.b) }, ({ p, q }) => {
+          const days = `substr(${p}, 1, 10) ${COMPARE[n.o]} substr(${q}, 1, 10)`;
+          return `(CASE WHEN length(${p}) = 10 OR length(${q}) = 10 THEN ${days} ELSE ${p} ${COMPARE[n.o]} ${q} END)`;
+        });
       }
       case "bin":
         return this.#arithmetic(n, at, how);
       case "agg":
         return this.#aggregate(n, at, how);
     }
+  }
+  /** A value worked out over one lens: already there on the row, or written out in place. */
+  #worth(n: Value, at: Place, how: How, lens: Lens | undefined): string {
+    const ready = at.ready.get(key({ name: n.name, lens }));
+    if (ready === undefined)
+      return this.expr(this.c.kinds[n.kind]!.values[n.name]!.node, at, {
+        lens,
+        ...(how.cur ? { cur: how.cur } : {}),
+      });
+    if (isNumber(n.ty) && !isBag(n.ty)) return exactly(`${at.a}.${ready}`);
+    if (!how.cur || !isBag(n.ty)) return `${at.a}.${ready}`;
+    return `(CASE WHEN ${at.a}.${ready} IS NOT NULL THEN COALESCE((SELECT value FROM json_each(${at.a}.${ready}) WHERE key = ${how.cur}), 0) END)`;
   }
   #arithmetic(n: Extract<Node, { op: "bin" }>, at: Place, how: How): string {
     if (n.ty.t === "date") {
@@ -586,7 +649,7 @@ export class Query {
     if (value) return { op: "value", kind, name, ty: value.node.ty };
     return { op: "field", kind, name, ty: k.fields[name]!.ty };
   }
-  /** A column this asker may be given; several `ways` when their roles show it on different records. */
+  /** A column this asker may be given, and on which records. */
   #column(kind: string, name: string): Col | undefined {
     const k = this.c.kinds[kind]!;
     const known =
@@ -596,43 +659,27 @@ export class Query {
       (name === "stage" && k.stages.length > 0);
     if (!known) return undefined;
     const node = this.node(kind, name);
-    if (this.who.owner) return { node, ways: [{ grants: undefined, lens: undefined }], all: true };
+    if (this.who.owner) return { node, grants: [], lens: undefined, all: true };
     const every = Sight.grantsOf(this.c, this.who, kind);
-    const gives = every.filter((g) => !g.show || !!k.part || g.show.has(name));
-    if (gives.length === 0) return undefined;
-    const ways: Array<Way> = [];
-    if (!k.values[name]) ways.push({ grants: gives, lens: undefined });
-    else {
-      // What the owner named for a role is given in full; the rest stands on what the asker may read.
-      const named = k.part ? [] : gives.filter((g) => g.show);
-      if (named.length > 0) ways.push({ grants: named, lens: undefined });
-      const have =
-        named.length < gives.length ? this.#lensFor(k.values[name].node, kind) : undefined;
-      if (have) ways.push({ grants: gives, lens: have.lens });
-    }
-    if (ways.length === 0) return undefined;
-    const given = new Set(ways.flatMap((way) => way.grants ?? []));
-    return { node, ways, all: every.every((g) => given.has(g)) };
+    const grants = every.filter(
+      (g) =>
+        Sight.shows(this.c, g, kind, name) &&
+        (!k.values[name] || Sight.wayOf(this.c, this.who, g, kind, name) !== undefined),
+    );
+    if (grants.length === 0) return undefined;
+    return { node, grants, lens: SHOWN, all: grants.length === every.length };
   }
   #needs(cols: ReadonlyArray<Col | undefined>) {
-    return cols.flatMap((col) =>
-      col ? col.ways.map((way) => ({ node: col.node, lens: way.lens })) : [],
-    );
+    return cols.flatMap((col) => (col ? [{ node: col.node, lens: col.lens }] : []));
   }
   #given(col: Col, at: Place): string {
-    const [first] = col.ways;
-    if (col.all && col.ways.length === 1) return this.output(col.node, at, { lens: first!.lens });
-    const cases = col.ways.map((way) => {
-      const seen = way.grants && this.#through(way.grants, at.kind, at.a);
-      return `WHEN ${seen ?? "1"} THEN ${this.output(col.node, at, { lens: way.lens })}`;
-    });
-    return `(CASE ${cases.join(" ")} END)`;
+    const text = this.output(col.node, at, { lens: col.lens });
+    const open = this.#open(col, at);
+    return open === undefined ? text : `(CASE WHEN ${open} THEN ${text} END)`;
   }
   /** Whether a row's cell is open at all; undefined when it is on every row the asker can see. */
   #open(col: Col, at: Place): string | undefined {
-    if (col.all) return undefined;
-    const grants = [...new Set(col.ways.flatMap((way) => way.grants ?? []))];
-    return this.#through(grants, at.kind, at.a);
+    return col.all ? undefined : this.#through(col.grants, at.kind, at.a);
   }
   /** Records as this asker may see them. For column n, `g<n>` says if it is open and `k<n>` its currency. */
   records(
@@ -735,21 +782,14 @@ export class Query {
         ...this.#search(kind, a, ask.search),
       ],
       [
-        ...(def?.where && listed
-          ? listed.map((way) => ({ node: def.where!, lens: way.lens }))
-          : []),
+        ...(def?.where && listed ? [{ node: def.where, lens: listed.lens }] : []),
         ...this.#needs([sort, group, total, ...filters.map((f) => f.col)]),
       ],
     );
     const at = src.place;
-    const inList = listed?.map((way) =>
-      joined([
-        way.grants && this.#through(way.grants, kind, at.a),
-        def?.where && `COALESCE(${this.expr(def.where, at, { lens: way.lens })}, 0)`,
-      ]),
-    );
     const conditions = joined([
-      inList && `(${inList.map((way) => `(${way})`).join(" OR ")})`,
+      listed?.grants && this.#through(listed.grants, kind, at.a),
+      listed && def?.where && `COALESCE(${this.expr(def.where, at, { lens: listed.lens })}, 0)`,
       ...filters.map((f) => this.#filter(f.filter, f.col!, at)),
     ]);
     const rows = (columns: ReadonlyArray<string>) =>
@@ -781,17 +821,12 @@ export class Query {
       total: total && { ty: total.node.ty },
     };
   }
-  /** The ways a list is open to this asker: over what they may read, or as the owner named it. */
-  #listed(def: CList): ReadonlyArray<Way> | undefined {
-    if (this.who.owner) return [{ grants: undefined, lens: undefined }];
+  /** What a list's test stands on for this asker, and the grants that open its records to it. */
+  #listed(def: CList): Way | undefined {
     if (!Sight.listOpen(this.c, this.who, def)) return undefined;
-    if (!def.where) return [{ grants: undefined, lens: undefined }];
-    const have = this.#lensFor(def.where, def.kind);
-    if (have) {
-      const top = Sight.topKind(this.c, def.kind);
-      return [{ grants: have.lens?.only.get(top), lens: have.lens }];
-    }
-    return [{ grants: Sight.namedFor(this.c, this.who, def.kind, def.where), lens: undefined }];
+    const have = def.where && this.#lensFor(def.where, def.kind);
+    const top = Sight.topKind(this.c, def.kind);
+    return { grants: have?.lens?.only.get(top), lens: have?.lens };
   }
   // Blanks come first going up and last going down, as the in-memory reader sorts them.
   #after(after: After | undefined, down: boolean): string {

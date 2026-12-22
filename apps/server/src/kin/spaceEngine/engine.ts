@@ -9,6 +9,7 @@ import {
   DECIMALS,
   homeOf,
   kindOfId,
+  momentOf,
   run,
   type Cell,
   type Cx,
@@ -16,7 +17,7 @@ import {
   type State,
 } from "./reader.ts";
 import { explain, type Check, type Sent } from "./refuse.ts";
-import { eyes, topKind, type Eyes } from "./sight.ts";
+import { eyes, maySet, topKind, type Eyes } from "./sight.ts";
 import type { Cmd, Refusal, Who } from "./types.ts";
 
 export * from "./reader.ts";
@@ -266,7 +267,6 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
   }
 };
 
-const moment = (s: State) => s.now ?? `${s.today}T00:00`;
 /** The record that makes this one read-only: itself, or one it is part of. */
 const lockedBy = (c: C, s: State, r: Rec | undefined): Rec | undefined => {
   if (!r) return undefined;
@@ -323,9 +323,9 @@ function allowed(
   if (k.part) return undefined;
   const asks = cmd.do === "move" ? (k.d.moves?.[cmd.by]?.asks ?? []) : [];
   const names = Object.keys(sent).filter((f) => f !== "currency" && !asks.includes(f));
-  const open = fit.some((g) => names.every((f) => !g.show || g.show.has(f)));
+  const open = fit.some((g) => names.every((f) => maySet(c, g, kind, f)));
   if (open) return undefined;
-  const field = names.find((f) => !fit.some((g) => !g.show || g.show.has(f)));
+  const field = names.find((f) => !fit.some((g) => maySet(c, g, kind, f)));
   return { no: "You can't change that here.", rule: "role", ...(field ? { field } : {}) };
 }
 /** The write a command asks for, before any rule has looked at it. `made` holds what this request added so far. */
@@ -364,7 +364,7 @@ export function draft(
     const answer = no("This is locked.", "locked");
     return by.id !== r!.id && may(by) ? { ...answer, fix: [by.id] } : answer;
   };
-  const stamp = moment(s);
+  const stamp = momentOf(s);
   let s1 = s;
   let now: Rec;
   if (cmd.do === "add") {
@@ -420,7 +420,10 @@ export function draft(
   }
   for (const f of Object.values(k.fields)) {
     const v = now.f[f.name];
-    if (f.d.need && (v == null || (Array.isArray(v) && !v.length)))
+    if (
+      (f.d.need || f.d.need_at?.includes(now.stage)) &&
+      (v == null || (Array.isArray(v) && !v.length))
+    )
       return no(`Fill in ${f.name} first.`, "needs", f.name);
   }
   return { s1, was, now, see: e.see, act: cmd.do === "move" ? cmd.by : cmd.do } as Drafted;

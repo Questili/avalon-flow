@@ -119,7 +119,8 @@ kinds:
           is: "count(payments where how = 'from advance' and blank(advance.amount)) = 0",
         }
     done: "stage = 'void' or (stage = 'issued' and owed = 0)"
-    waits: { on: looks_after, by: due, while: "stage = 'issued'" }
+    waits:
+      { on: "if(blank(looks_after), added_by, looks_after)", by: due_on, while: "stage = 'issued'" }
     repeats: due
     prints: [invoice]
   lines:
@@ -324,7 +325,12 @@ kinds:
       invoiced: "count(invoices where stage != 'void')"
       left_to_invoice: "if(stage = 'accepted' and invoiced = 0, 'yes', 'no')"
     done: "stage in ('accepted', 'void')"
-    waits: { on: looks_after, by: valid_until, while: "stage = 'sent'" }
+    waits:
+      {
+        on: "if(blank(looks_after), added_by, looks_after)",
+        by: valid_until,
+        while: "stage = 'sent'",
+      }
     prints: [quotation]
   quote_lines:
     title: what
@@ -388,11 +394,11 @@ roles:
             overdue,
             private,
           ],
+        in_full: [credited],
         do: [add, edit],
       }
     payments: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
     advances: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
-    credit_notes: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
     receipts: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
     quotes:
       {
