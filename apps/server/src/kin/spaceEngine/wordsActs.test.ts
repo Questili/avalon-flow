@@ -529,6 +529,20 @@ kinds:
       area: "areas:1",
       due: "2027-01-22",
     });
+    // A next one no calendar here reaches is refused in words.
+    for (const every of [3_000_000, 99_999_999, 9_000_000_000]) {
+      const far = did(s, OWNER, {
+        do: "add",
+        kind: "rounds",
+        with: { name: "Far", due: "2027-01-15", every },
+      });
+      expect(decide(c, far, OWNER, [{ do: "move", id: "rounds:3", by: "finish" }])).toEqual({
+        step: 0,
+        no: "The next one would come after the year 9999. Make it come sooner.",
+        rule: "type",
+        field: "every",
+      });
+    }
   });
 
   it.effect("persists anchor_day and repeated across SqlSpaceStore transactions", () =>

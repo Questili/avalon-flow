@@ -11,7 +11,9 @@ import { ENGINE_ID } from "../checker/engineId.ts";
 import { checkSpaces } from "../checker/process.ts";
 import { SpaceBuilding, type SpaceAsker } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
+import { makersOf } from "../triggers/makers.ts";
 import { readNeeds } from "../triggers/needs.ts";
+import { ensureTriggerTables } from "../triggers/schema.ts";
 import { makeSpaceBuild, SpaceBuildHost, type Asker } from "./build.ts";
 import { makeBuildStudio } from "./buildStudio.ts";
 import { sqlDrafts } from "./drafts.ts";
@@ -56,8 +58,12 @@ export const layer = Layer.effectContext(
       },
       Effect.provideService(SqlClient.SqlClient, sql),
     );
+    yield* ensureTriggerTables();
+    const makers = (orgId: string, spaces: ReadonlyArray<string>) =>
+      makersOf(orgId, spaces).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     const build = makeSpaceBuild({
       people,
+      makers,
       powers,
       store,
       drafts,
