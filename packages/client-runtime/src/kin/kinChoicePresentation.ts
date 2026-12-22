@@ -78,6 +78,8 @@ export interface KinChoiceCardView {
   }>;
   /** A picture of what is asked about, such as a new logo: a file in the card's chat. */
   readonly image: { readonly attachmentId: string; readonly mimeType: string } | null;
+  /** The Space draft an answer would publish. */
+  readonly spaceDraft: string | null;
   readonly answer: {
     readonly optionId: string;
     readonly label: string;
@@ -867,6 +869,7 @@ export function kinChoiceCardView(
     ),
     options,
     image: card.image === undefined ? null : card.image,
+    spaceDraft: card.spaceDraft ?? null,
     send,
     addressedTo: card.addressedTo ?? null,
     answer:

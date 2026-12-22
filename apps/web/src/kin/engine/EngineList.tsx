@@ -20,8 +20,8 @@ import { useState } from "react";
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
+import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { cn } from "../../lib/utils";
 import { KinTaskTick } from "../KinTaskRowParts";
 import { KinFilter, type KinFilterGroup } from "../KinWorkParts";
 import { BlockHeader } from "../space/BlockHeader";
@@ -40,6 +40,17 @@ import type { EngineActs } from "./useEngineActs";
 const GLANCE = 8;
 const ANY = "\u0000any";
 
+/** The lists this one shares its place with. */
+export interface EngineTabs {
+  readonly lists: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly count: number;
+  }>;
+  readonly current: string;
+  readonly pick: (id: string, ask: KinListQuery) => void;
+}
+
 /** Records of one kind, as rows, a table, a board or a calendar, under the app's own list header. */
 export function EngineList(props: {
   readonly state: EngineListRead;
@@ -52,8 +63,9 @@ export function EngineList(props: {
   readonly narrow: boolean;
   /** The page's own button already adds one of these. */
   readonly addShown: boolean;
+  readonly tabs?: EngineTabs | undefined;
 }) {
-  const { state, host, acts } = props;
+  const { state, host, acts, tabs } = props;
   const gt = useGT();
   const m = useMessages();
   const wide = useMediaQuery("(width >= 56rem)");
@@ -68,7 +80,13 @@ export function EngineList(props: {
     view: picked,
   });
   const shape: EngineShape =
-    look.view === "rows" && look.table && wide && !props.narrow && look.lead !== "entry"
+    // A list whose records are ticked off keeps its ticks, which a table has no place for.
+    look.view === "rows" &&
+    look.table &&
+    wide &&
+    !props.narrow &&
+    look.lead !== "entry" &&
+    look.lead !== "tick"
       ? "table"
       : look.view;
   const folded = look.lanes.filter((lane) => lane.folded && lane.count > 0);
@@ -82,7 +100,7 @@ export function EngineList(props: {
         <KinTaskTick
           state={lead.on ? "done" : "open"}
           tick={lead.run === null || !host.online || !host.may ? null : lead.on ? "reopen" : "done"}
-          title={row.title}
+          title={row.title || row.row.title}
           saving={acts.busy === row.id}
           onTick={() => lead.run !== null && void acts.run(lead.run, row.row)}
         />
@@ -95,7 +113,7 @@ export function EngineList(props: {
     const can = row.can.filter((one) => one !== tick && one.id !== "edit");
     return can.length === 0 || host.made === true ? null : (
       <EngineMore
-        title={row.title}
+        title={row.title || row.row.title}
         can={can}
         row={row.row}
         disabled={blocked}
@@ -132,16 +150,28 @@ export function EngineList(props: {
   // A few records on a record's page are read at a glance: narrowing them is only noise.
   const narrows =
     state.still !== true &&
-    (props.about === undefined || searching || state.narrowed || state.block.count > GLANCE);
+    (searching ||
+      state.narrowed ||
+      state.block.count > (props.about === undefined ? (tabs === undefined ? 1 : 0) : GLANCE));
+  const total = shape === "table" ? null : look.total;
+  const empty = look.rows.length === 0 && !state.narrowed && state.failed === null;
+  // On a record's page an empty list is one line, so the record's own fields stay in sight.
+  const quiet = empty && props.about !== undefined && tabs === undefined;
+  const nothing = empty && (tabs?.lists.every((one) => one.count === 0) ?? true);
+  const search = (
+    <Input
+      autoFocus={tabs === undefined}
+      type="search"
+      {...(tabs === undefined ? { size: "sm" as const } : {})}
+      aria-label={gt`Search ${look.label}`}
+      placeholder={gt`Search`}
+      value={ask.search ?? ""}
+      onChange={(event) => state.setQuery({ ...ask, search: event.currentTarget.value })}
+    />
+  );
   const tools = (
-    <div
-      className={cn(
-        "flex min-w-0 flex-wrap items-center gap-2",
-        (narrows || look.views.length > 1) && "basis-full @2xl/block:basis-auto",
-      )}
-    >
-      <span className="flex-1" />
-      {!narrows || (state.block.count === 0 && !searching) ? null : (
+    <>
+      {!narrows || tabs !== undefined ? null : (
         <Button
           size="icon-sm"
           variant="ghost"
@@ -158,16 +188,18 @@ export function EngineList(props: {
         </Button>
       )}
       {narrows ? <EngineFilter state={state} onNarrow={state.setQuery} host={host} /> : null}
-      <ViewSwitch
-        block={drawn.block}
-        kit={{ m }}
-        view={{
-          views: look.views,
-          shown: look.view,
-          pick: (view) => setPicked(view === "table" ? "rows" : view),
-        }}
-      />
-      {look.add === null || props.addShown || host.made === true ? null : (
+      {empty ? null : (
+        <ViewSwitch
+          block={drawn.block}
+          kit={{ m }}
+          view={{
+            views: look.views,
+            shown: look.view,
+            pick: (view) => setPicked(view === "table" ? "rows" : view),
+          }}
+        />
+      )}
+      {look.add === null || props.addShown || (empty && !quiet) || host.made === true ? null : (
         <Button
           size="sm"
           variant="outline"
@@ -178,7 +210,7 @@ export function EngineList(props: {
           {look.add.label}
         </Button>
       )}
-    </div>
+    </>
   );
   return (
     <section
@@ -188,23 +220,50 @@ export function EngineList(props: {
       aria-busy={state.loading || undefined}
       onPointerDown={state.hold}
     >
-      <BlockHeader
-        block={drawn.block}
-        count={count}
-        total={shape === "table" ? null : look.total}
-        tools={tools}
-      />
-      {searching ? (
-        <Input
-          autoFocus
-          type="search"
-          size="sm"
-          aria-label={gt`Search ${look.label}`}
-          placeholder={gt`Search`}
-          value={ask.search ?? ""}
-          onChange={(event) => state.setQuery({ ...ask, search: event.currentTarget.value })}
-        />
-      ) : null}
+      {tabs === undefined ? (
+        <>
+          <BlockHeader
+            block={drawn.block}
+            count={count}
+            total={total}
+            tools={<div className="flex min-w-0 flex-wrap items-center gap-2">{tools}</div>}
+          />
+          {searching ? search : null}
+        </>
+      ) : (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="max-w-full min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
+            <ToggleGroup
+              aria-label={gt`Lists`}
+              value={[tabs.current]}
+              onValueChange={(value) => {
+                const [next] = value;
+                if (next !== undefined) tabs.pick(next, ask);
+              }}
+            >
+              {tabs.lists.map((one) => {
+                const held = one.id === tabs.current ? count : one.count;
+                return (
+                  <Toggle key={one.id} value={one.id} aria-label={`${one.label}, ${held}`}>
+                    {one.label}
+                    <span className="text-muted-foreground tabular-nums">{held}</span>
+                  </Toggle>
+                );
+              })}
+            </ToggleGroup>
+          </div>
+          {/* They go to the next line together, or not at all. */}
+          <div className="flex min-w-0 flex-1 basis-80 items-center gap-2">
+            <div className="min-w-24 flex-1">
+              {state.still === true || (nothing && ask.search === undefined) ? null : search}
+            </div>
+            {total === null ? null : (
+              <Amount text={total} className="text-sm font-semibold text-foreground" />
+            )}
+            {tools}
+          </div>
+        </div>
+      )}
       {look.same.length === 0 ? null : (
         <p className="flex min-w-0 flex-wrap gap-x-4 text-xs text-muted-foreground">
           {look.same.map((cell) => (
@@ -232,7 +291,7 @@ export function EngineList(props: {
             </Button>
           ) : null}
         </div>
-      ) : look.rows.length === 0 ? (
+      ) : quiet ? null : look.rows.length === 0 ? (
         <SpaceNote className="flex-col gap-3">
           {state.narrowed ? gt`Nothing matches.` : look.empty}
           {state.narrowed ? (

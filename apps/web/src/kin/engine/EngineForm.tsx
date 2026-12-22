@@ -1,7 +1,7 @@
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import type { KinDraftValue } from "@t3tools/client-runtime/kin/engine/forms";
 import type { SpaceOption } from "@t3tools/client-runtime/kin/kinSpaceFields";
-import type { KinEngineFormField, KinEngineListBlock } from "@t3tools/contracts";
+import type { KinEngineFormField } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { useId } from "react";
 
@@ -18,23 +18,8 @@ import { Textarea } from "../../components/ui/textarea";
 import type { DrawnKit } from "../space/listParts";
 import { SpacePicker } from "../space/SpacePicker";
 import { PersonValue } from "../space/values";
-
-/** Records a link may point at: the ones already on this page. */
-export const linkOptions = (
-  lists: ReadonlyArray<KinEngineListBlock>,
-  kind: string,
-): ReadonlyArray<SpaceOption> => {
-  const found = new Map<string, string>();
-  for (const list of lists)
-    for (const row of list.rows) {
-      if (row.kind === kind) found.set(row.id, row.title);
-      for (const cell of Object.values(row.cells))
-        if (cell !== null && typeof cell === "object" && cell._tag === "links")
-          for (const one of cell.to)
-            if (one.id !== null && one.id.startsWith(`${kind}:`)) found.set(one.id, one.title);
-    }
-  return [...found].map(([id, name]) => ({ id, name }));
-};
+import type { KinWorkTarget } from "../useKinWork";
+import { PeoplePicker, RecordPicker } from "./EnginePicker";
 
 const INPUT_TYPE = { phone: "tel", email: "email", web: "url", address: "text" } as const;
 
@@ -48,7 +33,10 @@ export function EngineField(props: {
   readonly busy: boolean;
   readonly first: boolean;
   readonly kit: DrawnKit;
-  readonly options: ReadonlyArray<SpaceOption>;
+  readonly people: ReadonlyArray<SpaceOption>;
+  readonly target: KinWorkTarget;
+  /** The Space the form belongs to. */
+  readonly space: string;
   readonly onChange: (draft: KinDraftValue) => void;
 }) {
   const { field, kit, problem: said, onChange } = props;
@@ -74,14 +62,12 @@ export function EngineField(props: {
     "aria-required": field.need || undefined,
     "aria-describedby": said === null && !several ? undefined : why,
   };
-  const picks =
-    type._tag === "link" || type._tag === "file" || (type._tag === "person" && type.many);
   let input: React.ReactNode;
   if (type._tag === "yesno")
     input = (
       <Switch {...control} checked={props.draft === true} onCheckedChange={(on) => onChange(on)} />
     );
-  else if (picks)
+  else if (type._tag === "file")
     input = (
       <SpacePicker
         kit={kit}
@@ -90,20 +76,34 @@ export function EngineField(props: {
           label: field.label,
           kind: "link",
           writes: true,
-          ...(type._tag === "file" ? { attachment: true as const } : {}),
+          attachment: true,
         }}
         held={held}
         disabled={props.busy}
         onChange={(next) => hold(type.many ? next : next.slice(-1))}
-        many={type.many}
-        {...(type._tag === "file" ? {} : { options: props.options })}
       />
+    );
+  else if (type._tag === "link")
+    input = (
+      <RecordPicker
+        target={props.target}
+        space={props.space}
+        kind={type.kind}
+        held={held}
+        many={type.many}
+        control={control}
+        onChange={hold}
+      />
+    );
+  else if (type._tag === "person" && type.many)
+    input = (
+      <PeoplePicker people={props.people} held={held} many control={control} onChange={hold} />
     );
   else if (type._tag === "choice" || type._tag === "person") {
     const items =
       type._tag === "choice"
         ? type.of.map((one) => ({ value: one.id, label: one.label }))
-        : props.options.map((one) => ({ value: one.id, label: one.name }));
+        : props.people.map((one) => ({ value: one.id, label: one.name }));
     const value = type._tag === "choice" ? text : (held[0]?.id ?? "");
     const picked =
       items.find((one) => one.value === value) ??
@@ -139,6 +139,27 @@ export function EngineField(props: {
         </SelectPopup>
       </Select>
     );
+  } else if (type._tag === "date" && type.time) {
+    const [day = "", time = ""] = text.split("T");
+    const set = (nextDay: string, nextTime: string) =>
+      onChange(nextTime === "" ? nextDay : `${nextDay}T${nextTime}`);
+    input = (
+      <div className="flex gap-2">
+        <Input
+          {...control}
+          type="date"
+          value={day}
+          onChange={(event) => set(event.target.value, time)}
+        />
+        <Input
+          type="time"
+          aria-label={gt`${field.label}, time if it matters`}
+          disabled={props.busy}
+          value={time}
+          onChange={(event) => set(day, event.target.value)}
+        />
+      </div>
+    );
   } else if (type._tag === "text" && type.long === true)
     input = (
       <Textarea {...control} value={text} onChange={(event) => onChange(event.target.value)} />
@@ -151,9 +172,7 @@ export function EngineField(props: {
         value={text}
         type={
           type._tag === "date"
-            ? type.time
-              ? "datetime-local"
-              : "date"
+            ? "date"
             : type._tag === "text" && type.as !== undefined && !several
               ? INPUT_TYPE[type.as]
               : "text"
@@ -171,7 +190,10 @@ export function EngineField(props: {
   const unit = measure === undefined ? "" : ` (${measure})`;
   return (
     <div className="flex flex-col items-start gap-1.5" data-engine-field={field.name}>
-      <label htmlFor={picks ? undefined : id} className="text-xs font-medium text-muted-foreground">
+      <label
+        htmlFor={type._tag === "file" ? undefined : id}
+        className="text-xs font-medium text-muted-foreground"
+      >
         {field.label}
         {unit}
       </label>

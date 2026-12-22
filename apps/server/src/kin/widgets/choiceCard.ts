@@ -92,6 +92,7 @@ export const LeadAskInput = Schema.Struct({
  */
 export type AskInput = typeof AskInput.Type & {
   readonly image?: { readonly attachmentId: string; readonly mimeType: string };
+  readonly spaceDraft?: string;
   readonly send?: KinSendCard;
   readonly addressedTo?: KinChoiceCardState["addressedTo"];
   /** Asked for someone else: the card's first line (`askedBy` in `openQuestions.ts`). */
@@ -174,6 +175,7 @@ export const choiceCardState = (input: AskInput): KinChoiceCardState => {
     ...(input.whileOpen === undefined ? {} : { whileOpen: input.whileOpen }),
     ...(input.draft === undefined ? {} : { draft: input.draft }),
     ...(input.draftDoc === undefined ? {} : { draftDoc: input.draftDoc }),
+    ...(input.spaceDraft === undefined ? {} : { spaceDraft: input.spaceDraft }),
     ...(input.untilAnswered === true ? { untilAnswered: true as const } : {}),
     answer: null,
   };

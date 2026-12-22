@@ -94,6 +94,8 @@ export const KinEngineDoable = Schema.Struct({
   confirm: Schema.Boolean,
   /** Where a move leaves the record. */
   to: Schema.optional(Name),
+  /** By the stage it left, the move this person can take it back with at once. */
+  back: Schema.optional(Schema.Record(Schema.String, Name)),
 });
 export type KinEngineDoable = typeof KinEngineDoable.Type;
 
@@ -105,6 +107,8 @@ export const KinEngineRow = Schema.Struct({
   cells: Schema.Record(Schema.String, KinEngineCell),
   /** Ids from the block's `can` that fit this record now. */
   can: Schema.Array(Name),
+  /** Where it stands, when this person may know and `cells` doesn't already say. */
+  stage: Schema.optional(Name),
   /** Nothing is left to do on it, as its kind's `done` says. */
   done: Schema.optional(Schema.Boolean),
   /** The day it was waited for has passed and it isn't done. */
@@ -149,7 +153,7 @@ export const KinEngineListBlock = Schema.TaggedStruct("list", {
   /** The first is how it opens. */
   views: Schema.Array(Schema.Literals(["rows", "board", "calendar"])),
   columns: Schema.Array(KinEngineColumn),
-  /** What a board groups by; only a stage or a field this person may set. */
+  /** What a board groups by; only a stage or a field this person may set. Always a column too. */
   by: Schema.optional(Name),
   /** What a calendar places records on, and what sizes them. */
   on: Schema.optional(Name),
@@ -225,6 +229,8 @@ export const KinEnginePageView = Schema.Struct({
     }),
   ),
   blocks: Schema.Array(KinEngineBlockView),
+  /** This Space's own page, while it holds no record this person may see. */
+  unused: Schema.optional(Schema.Boolean),
 });
 export type KinEnginePageView = typeof KinEnginePageView.Type;
 
@@ -357,6 +363,8 @@ export const KinEnginePublishCard = Schema.Struct({
   /** Access first, at most five lines. */
   lines: Schema.Array(Words).check(Schema.isMaxLength(5)),
   question: Schema.optional(Schema.Struct({ ask: Words, answers: Schema.Array(Words) })),
+  /** When there is more than fits one card: a tap on any but the last only says it was read. */
+  part: Schema.optional(Schema.Struct({ at: NonNegativeInt, of: NonNegativeInt })),
 });
 export type KinEnginePublishCard = typeof KinEnginePublishCard.Type;
 export const KinEngineDraftView = Schema.Struct({

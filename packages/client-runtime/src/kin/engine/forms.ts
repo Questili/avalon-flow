@@ -17,7 +17,7 @@ import type { KinCellPart, KinLaneLook, KinListLook, KinRowLook } from "./lookTy
 
 /**
  * What a person has put in a field: typed text for text, numbers, amounts, days ("2026-12-22"),
- * times ("2026-12-22T11:00") and a choice's id; the picked people, records or files; or yes and no.
+ * times ("2026-12-22T11:00", or the day alone) and a choice's id; the picked people, records or files; or yes and no.
  * Several texts are typed as one, with commas between them.
  */
 export type KinDraftValue = string | boolean | ReadonlyArray<KinCellPart>;
@@ -115,6 +115,54 @@ export const kinFormMissing = (
 ): ReadonlyArray<string> =>
   doable.asks.filter((field) => field.need && blank(draft[field.name])).map((field) => field.name);
 
+/** The word on a form's button: its title already says what is being done. */
+export const kinFormSave = (doable: KinEngineDoable, m: M = mSource): string =>
+  doable.confirm || doable.asks.length === 0
+    ? doable.label
+    : m(doable.id === "add" ? COPY.add : COPY.save);
+
+export interface KinFormParts {
+  /** What the form opens with. */
+  readonly first: ReadonlyArray<KinEngineFormField>;
+  /** Behind "More details". */
+  readonly later: ReadonlyArray<KinEngineFormField>;
+  /** It is for the record whose page it was opened from. */
+  readonly settled: boolean;
+}
+const startsAt = (field: KinEngineFormField, id: string) => {
+  const start = field.start ?? null;
+  return (
+    start !== null &&
+    typeof start === "object" &&
+    start._tag === "links" &&
+    start.to.length === 1 &&
+    start.to[0]?.id === id
+  );
+};
+
+/**
+ * What the host puts under More waits there, unless a change would hide what the record holds. A
+ * new record's link to the one whose page it is added from is settled, so it isn't asked.
+ */
+export function kinFormParts(
+  doable: KinEngineDoable,
+  start: KinEngineDraft,
+  about?: KinEngineRow,
+): KinFormParts {
+  const settled =
+    doable.id === "add" && about !== undefined
+      ? doable.asks.find((field) => startsAt(field, about.id))
+      : undefined;
+  const asks = doable.asks.filter((field) => field !== settled);
+  const waits = (field: KinEngineFormField) =>
+    field.more === true && !(doable.id === "edit" && !blank(start[field.name]));
+  return {
+    first: asks.filter((field) => !waits(field)),
+    later: asks.filter(waits),
+    settled: settled !== undefined,
+  };
+}
+
 type Read =
   | { readonly ok: true; readonly value: SentValue }
   | { readonly ok: false; readonly problem: string };
@@ -161,10 +209,10 @@ export function kinFieldSent(
       return { ok: true, value: { minor: minus ? -minor : minor, currency: typed } };
     }
     case "date":
-      if (field.type.time)
-        return TIME.test(text) && isCalendarDay(text.slice(0, 10))
-          ? { ok: true, value: text }
-          : problem(COPY.badTime);
+      if (field.type.time && text.includes("T")) {
+        if (!isCalendarDay(text.slice(0, text.indexOf("T")))) return problem(COPY.badDate);
+        return TIME.test(text) ? { ok: true, value: text } : problem(COPY.badTime);
+      }
       return isCalendarDay(text) ? { ok: true, value: text } : problem(COPY.badDate);
     case "text": {
       if (field.type.many !== true) return { ok: true, value: text };
@@ -303,6 +351,46 @@ export function kinLaneDrop(
     _tag: "send",
     command: { do: "edit", id: row.id, rev: row.row.rev, with: { [by]: lane.value } },
   };
+}
+
+/** How a saved move or change is taken back, or null when this person has no way to. */
+export function kinUndo(input: {
+  readonly command: KinEngineCommand;
+  /** The record as it was before. */
+  readonly row: KinEngineRow;
+  /** What the save left it at. */
+  readonly rev: number | undefined;
+  /** The move that was made. */
+  readonly move: KinEngineDoable | undefined;
+  /** What this person may put back, with what it held where the row doesn't say. */
+  readonly fields: ReadonlyArray<
+    Pick<KinEngineColumn, "name" | "type"> & { readonly start?: KinEngineCell }
+  >;
+}): ReadonlyArray<KinEngineCommand> | null {
+  const { command, row, rev } = input;
+  if (command.do !== "move" && command.do !== "edit") return null;
+  const was: Record<string, SentValue> = {};
+  let whole = true;
+  for (const name of Object.keys(command.with ?? {})) {
+    const field = input.fields.find((one) => one.name === name);
+    const cell = field?.start === undefined ? row.cells[name] : field.start;
+    const read =
+      field === undefined || cell === undefined
+        ? null
+        : kinFieldSent({ name, type: field.type, start: cell }, kinDraftValue(cell));
+    if (read?.ok === true) was[name] = read.value;
+    else whole = false;
+  }
+  const revised = rev === undefined ? {} : { rev };
+  if (command.do === "edit")
+    return whole ? [{ do: "edit", id: row.id, ...revised, with: was }] : null;
+  const stage = row.stage ?? row.cells.stage;
+  const back = typeof stage === "string" ? input.move?.back?.[stage] : undefined;
+  if (back === undefined) return null;
+  return [
+    { do: "move", id: row.id, ...revised, by: back },
+    ...(Object.keys(was).length === 0 ? [] : [{ do: "edit" as const, id: row.id, with: was }]),
+  ];
 }
 
 export interface KinSameChoices {

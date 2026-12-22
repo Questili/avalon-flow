@@ -77,14 +77,10 @@ type Props = {
   disabled: boolean;
   linked?: KinSpaceValue | undefined;
   onChange: (options: readonly SpaceOption[]) => void;
-  /** The choices, when they aren't read from today's lists; `many` keeps what is held. */
-  options?: readonly SpaceOption[];
-  many?: boolean;
 };
 export function SpacePicker(props: Props) {
   const { kit, field, held, disabled, onChange } = props;
   const [open, setOpen] = useState(false);
-  const Choices = props.options === undefined ? Options : GivenOptions;
   return (
     <div className="flex w-full min-w-0 flex-col items-start gap-1">
       {held.map((one) => (
@@ -122,7 +118,7 @@ export function SpacePicker(props: Props) {
         </Button>
       )}
       {open && !disabled && (
-        <Choices
+        <Options
           {...props}
           onChange={(next) => {
             setOpen(false);
@@ -138,26 +134,6 @@ function Options(props: Props) {
     <OptionList
       {...props}
       result={useKinSpaceOptions(props.kit.target, props.kit.view, props.field)}
-    />
-  );
-}
-
-function GivenOptions(props: Props) {
-  const [text, setText] = useState("");
-  const words = text.trim().toLocaleLowerCase();
-  return (
-    <OptionList
-      {...props}
-      onChange={(next) => props.onChange(props.many ? [...props.held, ...next] : next)}
-      result={{
-        text,
-        setText,
-        options: (props.options ?? []).filter((one) =>
-          one.name.toLocaleLowerCase().includes(words),
-        ),
-        more: false,
-        retry: () => undefined,
-      }}
     />
   );
 }

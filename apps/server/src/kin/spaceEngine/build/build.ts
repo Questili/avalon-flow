@@ -508,6 +508,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         ]),
         ...(back === undefined ? {} : { backTo: back }),
         lines: [...lines],
+        ...(groups.length === 1 ? {} : { part: { at: at + 1, of: groups.length } }),
         ...(question !== undefined && at === groups.length - 1
           ? { question: { ask: question.ask, answers: question.answers } }
           : {}),

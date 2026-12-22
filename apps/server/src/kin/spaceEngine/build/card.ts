@@ -235,17 +235,56 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
         lost.push(`${roleWord(role)} will no longer see ${many}.`);
         continue;
       }
+      const sees = visible(after, role, kind);
+      const unseen = [...visible(before!, role, kind)].filter(
+        (name) => !sees.has(name) && exists(after, kind, name),
+      );
+      if (unseen.length)
+        lost.push(
+          `${roleWord(role)} will no longer see ${listed(unseen.map((name) => fieldWord(before!.def, kind, name)))} on ${many}.`,
+        );
       const acts = [...was.do].filter((act) => !now.do.has(act));
       if (acts.length)
         lost.push(
           `${roleWord(role)} can no longer ${listed(acts.map((act) => actWord(before!.def, kind, act)))}.`,
         );
     }
-  for (const kind of Object.keys(after.def.kinds)) {
-    const had = new Set((before ? rulesOf(before.def, kind) : []).map(([key]) => key));
-    for (const [key, say] of rulesOf(after.def, kind)) if (!had.has(key)) rules.push(say);
+  const dropped: string[] = [];
+  const reworked: string[] = [];
+  for (const kind of new Set([
+    ...Object.keys(after.def.kinds),
+    ...Object.keys(before?.def.kinds ?? {}),
+  ])) {
+    const had = before ? rulesOf(before.def, kind) : [];
+    const has = rulesOf(after.def, kind);
+    const fresh = has.filter(([key]) => !had.some(([was]) => was === key));
+    const gone = had.filter(([key]) => !has.some(([now]) => now === key));
+    const same = ([key]: readonly [string, string], [other]: readonly [string, string]) =>
+      key.slice(0, key.indexOf(":")) === other.slice(0, other.indexOf(":")) &&
+      !key.startsWith("only_if:");
+    for (const one of fresh)
+      (gone.some((was) => was[1] === one[1] || same(was, one)) ? reworked : rules).push(one[1]);
+    for (const one of gone)
+      if (!fresh.some((now) => now[1] === one[1] || same(now, one))) dropped.push(one[1]);
   }
+  const quoted = (says: ReadonlyArray<string>) => says.map((say) => `“${say}”`).join(" ");
   return [
+    ...(dropped.length
+      ? [
+          {
+            long: `No longer stopped: ${quoted(dropped)}`,
+            short: `Drops ${plural(dropped.length, "rule")}.`,
+          },
+        ]
+      : []),
+    ...(reworked.length
+      ? [
+          {
+            long: `Stops different things: ${quoted(reworked)}`,
+            short: `Changes ${plural(reworked.length, "rule")}.`,
+          },
+        ]
+      : []),
     ...(gone.length
       ? [
           {
@@ -258,7 +297,7 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
     ...(rules.length
       ? [
           {
-            long: `${rules.length === 1 ? "New rule" : "New rules"}: ${rules.map((say) => `“${say}”`).join(" ")}`,
+            long: `${rules.length === 1 ? "New rule" : "New rules"}: ${quoted(rules)}`,
             short: `Adds ${plural(rules.length, "rule")}.`,
           },
         ]
@@ -289,6 +328,76 @@ function addsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   if (!added.length) return [];
   return [{ long: `Adds ${listed(added)}.`, short: `Adds ${plural(added.length, "part")}.` }];
 }
+
+const WORDS_ONLY = new Set(["words", "say", "name", "title", "as", "asks"]);
+/** A definition's part as what it does: without its labels, and with its keys in one order. */
+const doing = (value: unknown, own: ReadonlySet<string> = WORDS_ONLY): string =>
+  JSON.stringify(value ?? null, (_key, one: unknown) =>
+    typeof one === "object" && one !== null && !Array.isArray(one)
+      ? Object.fromEntries(
+          Object.entries(one)
+            .filter(([key]) => !own.has(key))
+            .sort(([a], [b]) => a.localeCompare(b)),
+        )
+      : one,
+  );
+
+/** What works differently on records people already keep: how a field is filled, or what a step does. */
+function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
+  if (before === undefined) return [];
+  const out: Say[] = [];
+  const say = (long: string, short = long) => out.push({ long, short });
+  for (const [kind, was] of Object.entries(before.def.kinds)) {
+    const now = after.def.kinds[kind];
+    if (now === undefined) continue;
+    const many = manyOf(after.def, kind);
+    const untapped = Object.entries(was.moves ?? {})
+      .filter(([move, one]) => one.tap && now.moves?.[move] && !now.moves[move].tap)
+      .map(([move]) => moveWord(after.def, kind, move));
+    if (untapped.length) say(`An agent may now do this without a person: ${listed(untapped)}.`);
+    const steps = [...new Set([...Object.keys(was.moves ?? {}), ...Object.keys(now.moves ?? {})])]
+      .filter((move) => {
+        const [had, has] = [was.moves?.[move], now.moves?.[move]];
+        const bare = (one: typeof had) =>
+          one && { ...one, only_if: undefined, tap: undefined, asks: undefined, asked: one.asks };
+        return doing(bare(had)) !== doing(bare(has));
+      })
+      .map((move) => moveWord(now.moves?.[move] ? after.def : before.def, kind, move));
+    if (steps.length)
+      say(`Changes how ${many} move: ${listed(steps)}.`, `Changes how ${many} move.`);
+    const fields = Object.entries(was.fields)
+      .filter(([name, field]) => now.fields[name] && doing(field) !== doing(now.fields[name]))
+      .map(([name]) => fieldWord(after.def, kind, name));
+    if (fields.length)
+      say(
+        `Changes how ${listed(fields)} ${fields.length === 1 ? "is" : "are"} filled in on ${many}.`,
+        `Changes ${plural(fields.length, "field")} on ${many}.`,
+      );
+    const values = Object.keys(before.c.kinds[kind]?.values ?? {})
+      .filter((name) => {
+        const [had, has] = [before.c.kinds[kind]!.values[name], after.c.kinds[kind]?.values[name]];
+        return had && has && meaningOf(before.c, had.node) !== meaningOf(after.c, has.node);
+      })
+      .map((name) => fieldWord(after.def, kind, name));
+    if (values.length)
+      say(
+        `Works out ${listed(values)} on ${many} differently.`,
+        `Works out ${plural(values.length, "value")} on ${many} differently.`,
+      );
+    if (was.done !== now.done) say(`Changes when ${many} are finished.`);
+    if (was.waits !== undefined && now.waits === undefined)
+      say(`No longer reminds people about ${many}.`);
+    const rest = ({ currency, follows, posted, prints, repeats, same, stages }: typeof was) =>
+      doing({ currency, follows, posted, prints, repeats, same, locks: stages });
+    if (rest(was) !== rest(now) && !Object.keys(now.stages ?? {}).some((one) => !was.stages?.[one]))
+      say(`Changes how ${many} are kept.`);
+  }
+  return out;
+}
+
+/** The definition without its labels, pages and stories: two that match here work the same. */
+const workings = ({ def }: Side) =>
+  doing({ ...def, screens: undefined, examples: undefined }, new Set([...WORDS_ONLY].slice(0, -1)));
 
 function sendsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   const kinds: string[] = [];
@@ -416,7 +525,7 @@ export function cardLines(input: {
     access: accessOf(input.before, input.after),
     adds: addsOf(input.before, input.after),
     people: input.people ?? [],
-    stops: stopsOf(input.before, input.after),
+    stops: [...stopsOf(input.before, input.after), ...worksOf(input.before, input.after)],
     sends: sendsOf(input.before, input.after),
     totals: totalsOf(input.before, input.after),
     look: lookOf(input.after, input.look),
@@ -426,7 +535,14 @@ export function cardLines(input: {
   );
   const opens = [...said.access, ...said.people];
   const groups = [opens, ...others].filter((says) => says.length);
-  if (!groups.length) return [["Changes only words or how pages are laid out."]];
+  if (!groups.length)
+    return [
+      [
+        input.before !== undefined && workings(input.before) !== workings(input.after)
+          ? "Changes how this works in a way this card can't name. Look at it first."
+          : "Changes only words or how pages are laid out.",
+      ],
+    ];
   const whole = groups.map((says) => oneLine(says, "long"));
   if (fits(whole)) return [whole];
   const who = opens.length ? [accessCard(said.access, said.people)] : [];

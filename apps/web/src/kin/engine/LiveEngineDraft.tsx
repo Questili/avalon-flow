@@ -46,6 +46,7 @@ export function LiveEngineDraft(
     may: false,
     made: true,
     ListRead: StillListRead,
+    saves: 0,
     act: async () => ({ _tag: "unsent", say: "", retry: false }),
     open: (row) => props.onOpen(row?.id ?? null),
   };

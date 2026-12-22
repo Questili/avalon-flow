@@ -600,3 +600,49 @@ it("a card says what a removed step takes away, and that a list no longer follow
     "2 visits need a look: Waiting is going away.",
   ]);
 });
+
+it("a card never calls a change in what a Space does a change of words", () => {
+  const live = `space: jobs
+name: Jobs
+kinds:
+  jobs:
+    title: what
+    fields:
+      what: {type: text, need: true}
+      seats: {type: number, start: "8"}
+    stages: {open: {}, handed_back: {locks: true}}
+    moves:
+      hand_back: {from: [open], to: handed_back, tap: true}
+    rules:
+      some: {say: "Add a seat.", is: "seats > 0"}
+    done: "stage = 'handed_back'"
+roles:
+  desk:
+    jobs: {see: all, show: [what, seats]}
+`;
+  const side = (body: string) => {
+    const { c } = readWhole([], { space: "jobs", body });
+    return { c: c!, def: c!.def };
+  };
+  const said = (from: string, to: string) => {
+    assert.include(live, from);
+    return cardLines({ before: side(live), after: side(live.replace(from, to)), look: [] });
+  };
+  const rule = `    rules:\n      some: {say: "Add a seat.", is: "seats > 0"}\n`;
+  assert.deepStrictEqual(said(rule, ""), [["No longer stopped: “Add a seat.”"]]);
+  assert.deepStrictEqual(said("seats > 0", "seats > -9"), [
+    ["Stops different things: “Add a seat.”"],
+  ]);
+  assert.deepStrictEqual(said('start: "8"', 'start: "10"'), [
+    ["Changes how seats is filled in on jobs."],
+  ]);
+  assert.deepStrictEqual(said(", tap: true", ""), [
+    ["An agent may now do this without a person: hand back."],
+  ]);
+  assert.deepStrictEqual(said("[what, seats]", "[what]"), [
+    ["Desk will no longer see seats on jobs."],
+  ]);
+  assert.deepStrictEqual(said("name: Jobs", "name: Work"), [
+    ["Changes only words or how pages are laid out."],
+  ]);
+});

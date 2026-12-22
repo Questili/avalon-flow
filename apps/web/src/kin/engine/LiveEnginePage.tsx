@@ -1,6 +1,7 @@
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { useKinLiveViewer } from "@t3tools/client-runtime/kin/react/kinHookApp";
 import type { KinChatOpensIn } from "@t3tools/contracts";
+import { useState } from "react";
 
 import { retryKinAccess } from "../kinClient";
 import { kinHookApp } from "../kinHookApp";
@@ -34,6 +35,7 @@ function ViewerPage(props: KinWorkTarget & Opening) {
   const opened = useKinEnginePage(target, record === null ? ask : { space, record });
   const { names } = useKinWorkDirectory(target, true);
   const { may, act } = useKinEngineAct(target);
+  const [saves, setSaves] = useState(0);
   const host: EngineHost = {
     target,
     me: names.me ?? "",
@@ -44,7 +46,12 @@ function ViewerPage(props: KinWorkTarget & Opening) {
     online: kinHostLink(useKinHostAt(environmentId)) === "connected",
     may,
     ListRead: LiveListRead,
-    act,
+    act: async (commands) => {
+      const answer = await act(commands);
+      if (answer._tag === "done") setSaves((count) => count + 1);
+      return answer;
+    },
+    saves,
     open: (row) => onOpen(row?.id ?? null),
   };
   const stateOf = (read: ReturnType<typeof useKinEnginePage>): EnginePageState => {
