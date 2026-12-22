@@ -287,7 +287,7 @@ export function KinInvoiceActions(
             } else if (event === MORE.void)
               Dialog.confirm({
                 title: KIN_INVOICES.voidTitle,
-                message: KIN_INVOICES.voidDetail,
+                message: m(KIN_INVOICES.voidDetail),
                 confirmText: KIN_INVOICES.voidAction,
                 destructive: true,
                 onConfirm: () => void actions.void(itemKey),

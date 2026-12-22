@@ -1005,6 +1005,7 @@ export const outlook = Effect.fn("KinMoneyAnswers.outlook")(function* (
     WHERE r.org_id = ${orgId} AND r.amount_minor IS NOT NULL AND ${countedEntry(sql)}
       AND r.state <> 'done' AND COALESCE(r.side, 'ours') <> 'theirs'
       AND r.register_id NOT IN ${sql.in(notOutgoing)}
+      AND (r.register_id <> 'expenses' OR ${companyCashOut(sql)})
       AND COALESCE(r.due_at, r.date_at) IS NOT NULL AND COALESCE(r.due_at, r.date_at) <= ${last}
     ORDER BY at, r.key`;
   const outgoing: Array<Expected> = owed
@@ -1089,7 +1090,7 @@ export const outlook = Effect.fn("KinMoneyAnswers.outlook")(function* (
 
   // What the company owes partners back is due now, in every window. Each partner's balance
   // stands alone: one owed back goes out, one holding refunds returns them, never netted.
-  const partners = yield* partnersOwed(orgId, home);
+  const partners = yield* partnersOwed(orgId, home, { openBills: true });
   const balances = partners.flatMap((one) => one.owed);
   const toPartners = balances.filter((money) => money.minor > 0);
   const fromPartners = balances

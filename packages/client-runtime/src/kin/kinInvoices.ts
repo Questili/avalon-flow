@@ -132,7 +132,9 @@ export const KIN_INVOICES = {
   issuedProblems: "The number stands, but Avalon Flow couldn't make its PDF again:",
   voidAction: "Void",
   voidTitle: "Void this invoice?",
-  voidDetail: "It stays in the list with its number and stops counting as owed. You can undo this.",
+  voidDetail: msg(
+    "It stays in the list with its number and stops counting as owed. If money was received on it, take that payment back first, or make a credit note instead. You can undo this.",
+  ),
   unvoid: "Undo void",
   payments: "Payments",
   noPayments: "No payments yet.",

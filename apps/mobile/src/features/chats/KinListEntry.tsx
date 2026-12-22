@@ -128,6 +128,7 @@ import {
   kinListsOf,
   useKinAskAgent,
   useKinEntryChanges,
+  useKinPaymentOwed,
   useKinListChanges,
   useKinListContext,
   useKinLists,
@@ -915,7 +916,15 @@ export function KinListEntryBody(
               onPress={() =>
                 void (finish.pays === null
                   ? changes.update(item.rev, { state: "done" })
-                  : changes.pay({ amount: finish.pays, paidOn: today, clientRequestId: uuidv4() }))
+                  : changes.pay(
+                      {
+                        amount: finish.pays,
+                        paidOn: today,
+                        owed: finish.pays,
+                        clientRequestId: uuidv4(),
+                      },
+                      m,
+                    ))
               }
             />
           )}
@@ -1148,6 +1157,7 @@ function KinPaymentForm(props: KinWorkTarget & { readonly itemKey: KinRecordKey 
   const directory = useKinWorkDirectory(props, allowed);
   const lists = useKinLists(props, { enabled: allowed, archived: true });
   const context = useKinListContext(props, directory, allowed);
+  const m = useMessages();
   const changes = useKinEntryChanges(props, itemKey);
   const now = new Date(useNowMinuteMs());
   const today = kinWorkDayOf(now);
@@ -1162,6 +1172,10 @@ function KinPaymentForm(props: KinWorkTarget & { readonly itemKey: KinRecordKey 
   const [problem, setProblem] = useState<string | null>(null);
   const [requestId] = useState(uuidv4);
   const [month, setMonth] = useState<string | null>(null);
+  const def = kinListsOf(lists).find((one) => one.list === item?.list) ?? null;
+  const entry = item === null ? null : kinListEntryView(item, def, context);
+  const left = entry?.balance?.left ?? null;
+  const { owed, tell } = useKinPaymentOwed(left);
   const leave = useKinAskBeforeDiscard(
     [draft.amount, draft.note, draft.tds ?? ""].some((typed) => typed.trim() !== ""),
   );
@@ -1174,7 +1188,7 @@ function KinPaymentForm(props: KinWorkTarget & { readonly itemKey: KinRecordKey 
       </KinWorkFrame>
     );
   }
-  if (item === null) {
+  if (item === null || entry === null) {
     return (
       <KinWorkFrame title={title} onClose={close}>
         {state._tag === "loading" ? (
@@ -1185,9 +1199,6 @@ function KinPaymentForm(props: KinWorkTarget & { readonly itemKey: KinRecordKey 
       </KinWorkFrame>
     );
   }
-  const def = kinListsOf(lists).find((one) => one.list === item.list) ?? null;
-  const entry = kinListEntryView(item, def, context);
-  const left = entry.balance?.left ?? null;
   if (left === null || entry.balance === null) {
     return (
       <KinWorkFrame title={title} onClose={close}>
@@ -1207,14 +1218,19 @@ function KinPaymentForm(props: KinWorkTarget & { readonly itemKey: KinRecordKey 
     const checked = kinPaymentCheck(paying, left, entry.balance?.owed);
     if (!checked.ok) return setProblem(checked.problem);
     setProblem(null);
-    const saved = await changes.pay({
-      amount: checked.amount,
-      ...(checked.tds === undefined ? {} : { tds: checked.tds }),
-      paidOn: draft.paidOn,
-      ...(draft.note.trim() === "" ? {} : { note: draft.note.trim() }),
-      clientRequestId: requestId,
-    });
-    if (!saved) return;
+    const saved = await changes.pay(
+      {
+        amount: checked.amount,
+        ...(checked.tds === undefined ? {} : { tds: checked.tds }),
+        paidOn: draft.paidOn,
+        ...(draft.note.trim() === "" ? {} : { note: draft.note.trim() }),
+        owed,
+        clientRequestId: requestId,
+      },
+      m,
+    );
+    if (saved.moved) tell();
+    if (!saved.ok) return;
     leave();
     close();
   };

@@ -26,9 +26,9 @@ import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { withFixtureClock } from "../../fixtureClock.testkit.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import * as KinRecords from "../KinRecords.ts";
-import * as OwnerMoney from "../ownerMoney.ts";
+import { retireExpensesField } from "../ownerWork.testkit.ts";
 import { REIMBURSEMENT, REPAID_ON } from "../reimbursement.ts";
-import { defineList, listDef, PRESETS, presetDefinition } from "../registers.ts";
+import { defineList, PRESETS, presetDefinition } from "../registers.ts";
 import { takeAlerts } from "./bankAlerts.ts";
 import * as BankAlertReader from "./BankAlertReader.ts";
 import {
@@ -1068,15 +1068,8 @@ it.layer(layer.pipe(withFixtureClock(NOW)))((it) => {
         const personId = KinPersonId.make(`${org}-rhea`);
         const actor = { _tag: "person" as const, orgId: org, personId };
         const owner = { actor, via: "owner" as const };
-        const retire = Effect.gen(function* () {
-          const def = (yield* listDef(org, "expenses"))!;
-          yield* OwnerMoney.updateList([actor], {
-            orgId: org,
-            list: "expenses",
-            rev: def.rev,
-            retireFields: [when === "undo" ? REIMBURSEMENT : REPAID_ON],
-          }).pipe(Effect.updateService(KinIdentity, (identity) => ({ ...identity, owner: actor })));
-        });
+        // List settings refuse this now; a list left so by an earlier release still settles nothing.
+        const retire = retireExpensesField(org, when === "undo" ? REIMBURSEMENT : REPAID_ON);
         yield* kin.expense("EXP-4", 5_000, "2026-10-01", { [REIMBURSEMENT]: "owed" });
         yield* kin.debit("BNK-9", 5_000, "2026-11-20");
         if (when === "draw") {

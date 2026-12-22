@@ -281,7 +281,7 @@ export function KinInvoiceActions(
                 <span className="block">{invoice.issueTotal}</span>
               ) : null}
               {asking === "void"
-                ? KIN_INVOICES.voidDetail
+                ? m(KIN_INVOICES.voidDetail)
                 : next !== null && next !== "reading" && next.number !== null
                   ? KIN_INVOICES.issueNumber(next.number)
                   : KIN_INVOICES.issueDetail(invoice.prefix)}
