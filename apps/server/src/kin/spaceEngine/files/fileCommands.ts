@@ -58,7 +58,11 @@ export const withFiles = <T extends FileCmd>(
     const put = (value: unknown) => (typeof value === "string" ? (ids.get(value) ?? value) : value);
     const next = Object.entries(given).map(([field, value]) => [
       field,
-      !isFile(c, kind, field) ? value : Array.isArray(value) ? value.map(put) : put(value),
+      !isFile(c, kind, field)
+        ? value
+        : Array.isArray(value)
+          ? [...new Set(value.map(put))]
+          : put(value),
     ]);
     return { ...command, with: Object.fromEntries(next) };
   });

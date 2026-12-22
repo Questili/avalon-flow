@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe } from "@effect/vitest";
 import {
+  KinAgentId,
   type KinAttachment,
   type KinEngineActResult,
   type KinEngineCommand,
@@ -11,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinAttachmentStore } from "../../chat/KinAttachmentStore.ts";
@@ -26,7 +28,15 @@ import {
   rhea,
   setup,
 } from "../../files/files.testkit.ts";
+import { save } from "../../files/agentSave.ts";
+import { seedFilesTurn } from "../../files/agentTurn.testkit.ts";
 import { type FilesActor, KinFiles } from "../../files/KinFiles.ts";
+import { KinDocRenderer } from "../../gendocs/render.ts";
+import { markOutside } from "../../lead/OutsideContent.ts";
+import { checkActPlan, prepareActCard, runActPlan } from "../build/actCard.ts";
+import { filesGiven, fromChat } from "../build/agentFiles.ts";
+import { makeSpaceBuild, SpaceBuildHost } from "../build/build.ts";
+import { memoryDrafts } from "../build/drafts.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import * as SpaceFiles from "./SpaceFiles.ts";
@@ -66,6 +76,13 @@ roles:
   own:
     papers: {see: holder = me, show: all}
 `;
+
+const renderer = KinDocRenderer.of({
+  render: () => Effect.succeed({ _tag: "failed", reason: "unused" }),
+  drawable: () => Effect.undefined,
+  store: () => Effect.succeed("unused"),
+  sheet: () => Effect.succeed({ _tag: "failed", reason: "unused" }),
+});
 
 const start = Effect.gen(function* () {
   const kit = yield* setup;
@@ -128,7 +145,7 @@ const start = Effect.gen(function* () {
     );
     return { id: id!, file: yield* cell(id!, field) };
   });
-  return { ...kit, store, engine, act, ids, cell, opens, paper, role, publish };
+  return { ...kit, store, engine, spaceFiles, act, ids, cell, opens, paper, role, publish };
 });
 
 describe("files on records", () => {
@@ -327,5 +344,113 @@ describe("files on records", () => {
       assert.isFalse(yield* opens(member, scan.file));
       yield* publish(PAPERS, 1);
       assert.isTrue(yield* opens(member, scan.file), "back with its field");
+    }));
+
+  test("an agent puts a chat's file, one from Files and one it wrote on a record, with their marks", () =>
+    Effect.gen(function* () {
+      const kit = yield* start;
+      const { files, sql, store, spaceFiles, stateDir, role, act, ids, cell, opens, upload } = kit;
+      const turn = yield* seedFilesTurn(false);
+      yield* role(meera, "reader");
+      const [id] = ids(yield* act(rhea, [{ do: "add", kind: "papers", with: { name: "Lease" } }]));
+      const sent = "kin-chat-00000000-0000-4000-8000-0000000000aa-txt";
+      NodeFS.mkdirSync(`${stateDir}/attachments`, { recursive: true });
+      NodeFS.writeFileSync(`${stateDir}/attachments/${sent}.txt`, "signed");
+      yield* sql`UPDATE kin_messages SET attachments_json =
+        json_array(json_object('id', ${sent}, 'name', 'Signed.txt', 'mimeType', 'text/plain'))`;
+      yield* sql`INSERT OR IGNORE INTO kin_message_attachments (org_id, message_id, chat_id, attachment_id)
+        SELECT org_id, message_id, chat_id, ${sent} FROM kin_messages`;
+      const build = makeSpaceBuild({
+        store,
+        drafts: memoryDrafts(),
+        engine: "test",
+        people: () => Effect.succeed([]),
+        check: () => Stream.empty,
+      });
+      const layer = Layer.mergeAll(
+        turn.identity,
+        Layer.succeed(KinFiles, files),
+        Layer.succeed(SpaceFiles.SpaceFiles, spaceFiles),
+        Layer.succeed(SpaceBuildHost, build),
+        Layer.succeed(KinDocRenderer, renderer),
+      );
+      const lead = {
+        orgId,
+        agentId: KinAgentId.make("finance"),
+        wakeupId: "files-test-wakeup",
+      };
+      const { c } = yield* store.company(orgId);
+      const who = yield* store.who(orgId, { id: rhea, owner: true });
+      const give = Effect.fnUntraced(function* (file: string, field = "scan") {
+        const given = yield* filesGiven(orgId, lead, store, who, c, [
+          { do: "edit", id: id!, with: { [field]: file } },
+        ]);
+        const request = {
+          orgId,
+          who,
+          turn: lead,
+          commands: given.commands,
+          files: fromChat(given.files),
+          requestId: `do-${file}-${field}`,
+          via: "turn:files-test-wakeup",
+          tapped: false,
+        };
+        const done = yield* spaceFiles.agentAct(request);
+        assert.deepInclude(done, { ok: true });
+        return { ...given, request };
+      });
+
+      // Sent in the chat: filed with the Space's files, and open to who reads the field.
+      const { request, tap } = yield* give("signed.TXT");
+      assert.deepStrictEqual(tap, []);
+      const scan = yield* cell(id!, "scan");
+      assert.strictEqual((yield* files.get(orgId, owner, { id: scan })).item.name, "Signed.txt");
+      assert.isTrue(yield* opens(member, scan));
+      assert.deepInclude(yield* spaceFiles.agentAct(request), { ok: true, repeat: true });
+
+      // One of the owners' own files opens to more people there, so it waits for a tap.
+      const pay = yield* upload(owner, yield* kit.roleOf("money"), "Pay.txt", "pay");
+      const ask = (file: string, field: string) =>
+        filesGiven(orgId, lead, store, who, c, [{ do: "edit", id: id!, with: { [field]: file } }]);
+      assert.lengthOf((yield* ask(pay.id, "scan")).tap, 1);
+      assert.lengthOf((yield* ask(pay.id, "secret")).tap, 0, "nobody else reads this field");
+      const none = yield* failure(ask("Nothing.txt", "scan"));
+      assert.include(none.message, "in this chat");
+
+      // On a card, the file is named to the person and filed only by their tap.
+      const posted = yield* filesGiven(orgId, lead, store, who, c, [
+        { do: "add", kind: "receipts", with: { name: "Rent", proof: "Signed.txt" } },
+      ]);
+      const card = yield* prepareActCard({
+        orgId,
+        askerId: rhea,
+        owner: true,
+        draw: { ...lead, ceiling: "owner", people: [rhea], askers: [rhea] },
+        ...posted,
+      }).pipe(Effect.provide(layer));
+      assert.include(card.detail, "Signed.txt");
+      const tapping = { orgId, personId: rhea, owner: true, widgetId: "w" };
+      const tapped = yield* sql
+        .withTransaction(
+          Effect.andThen(checkActPlan(tapping, card.plan), runActPlan(tapping, card.plan)),
+        )
+        .pipe(Effect.provide(layer));
+      assert.isFalse(tapped.stale, tapped.outcome.text);
+      const proof = yield* cell("receipts:1", "proof");
+      assert.match(proof, /^F-/);
+      assert.strictEqual(proof, scan, "one turn files one chat file once");
+
+      // Written by the agent after it read something from outside: the file keeps that mark.
+      const write = (field: string, name: string) =>
+        save(turn.scope, { target: { record: id!, field, name }, text: "What they said" }).pipe(
+          Effect.provide(layer),
+        );
+      yield* markOutside(lead, "files-read", [{ k: "service", label: "an outside file" }]);
+      const wrote = yield* write("pages", "Notes.txt");
+      assert.deepStrictEqual(yield* cell(id!, "pages"), [wrote.id] as never);
+      const item = (yield* files.get(orgId, owner, { id: wrote.id })).item;
+      assert.deepInclude(item, { name: "Notes.txt", untrusted: true });
+      assert.deepStrictEqual(yield* write("pages", "Notes.txt"), wrote, "the same call again");
+      assert.include((yield* failure(write("name", "Notes.txt"))).message, "no file field");
     }));
 });
