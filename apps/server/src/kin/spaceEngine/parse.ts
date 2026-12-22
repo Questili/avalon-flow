@@ -50,6 +50,8 @@ export type Plain =
     }
   | { op: "call"; fn: string; args: Plain[] };
 export function parse(src: string, place: string): Plain {
+  if (src.length > 2000)
+    throw new Problem(place, "This formula is too long. Split it into values.");
   const toks: { k: string; v: string }[] = [];
   const re =
     /\s*(?:('(?:[^'])*')|(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z_0-9]*)|(<=|>=|!=|[=<>+\-*/(),.]))/y;
@@ -103,7 +105,7 @@ export function parse(src: string, place: string): Plain {
   const not = (): Plain => {
     if (is("not")) {
       i++;
-      return { op: "not", a: not() };
+      return { op: "not", a: deeper(not) };
     }
     return cmp();
   };
@@ -152,7 +154,16 @@ export function parse(src: string, place: string): Plain {
     }
     return a;
   };
-  const prim = (): Plain => {
+  let depth = 0;
+  const deeper = (inner: () => Plain): Plain => {
+    if (++depth > 40)
+      throw new Problem(place, "This formula is nested too deep. Split it into values.");
+    const x = inner();
+    depth--;
+    return x;
+  };
+  const prim = (): Plain => deeper(primary);
+  const primary = (): Plain => {
     const t = toks[i];
     if (!t) throw new Problem(place, `The formula ends too soon: ${src}`);
     if (is("(")) {

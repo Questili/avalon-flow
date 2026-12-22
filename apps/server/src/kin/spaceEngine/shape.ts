@@ -8,6 +8,7 @@ type Shape =
   | "number"
   | "formula"
   | "names"
+  | "options"
   | { map: Shape }
   | { list: Shape }
   | { keys: Record<string, Shape>; need?: string[] }
@@ -29,7 +30,7 @@ const FIELD: Shape = {
     words: WORDS,
     need: "flag",
     start: "formula",
-    of: "names",
+    of: "options",
     to: "text",
     part: "flag",
     many: "flag",
@@ -130,7 +131,7 @@ const DEF: Shape = {
   keys: {
     space: "text",
     name: "text",
-    uses: { map: { keys: { fields: { map: FIELD }, values: { map: "formula" } } } },
+    uses: { map: KIND }, // What it may not add is refused by name in company.ts.
     kinds: { map: KIND },
     figures: { map: "formula" },
     roles: {
@@ -161,13 +162,16 @@ const SAYS: Record<string, string> = {
   number: "This needs a number.",
   formula: "This needs a formula.",
   names: "This needs a list, such as [a, b].",
+  options: "This needs a list, such as [a, b].",
 };
 const fits = (x: unknown, shape: string) => {
   if (shape === "text") return typeof x === "string" && !!x;
   if (shape === "flag") return typeof x === "boolean";
   if (shape === "number") return typeof x === "number";
   if (shape === "formula") return isPlain(x) && x !== "";
-  return Array.isArray(x) && x.every(isPlain);
+  return (
+    Array.isArray(x) && x.every((v) => (shape === "names" ? typeof v === "string" : isPlain(v)))
+  );
 };
 
 function look(x: unknown, shape: Shape, place: string, out: Problem[]): void {
