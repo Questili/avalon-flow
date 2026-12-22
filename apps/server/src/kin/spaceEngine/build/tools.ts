@@ -20,6 +20,7 @@ import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagem
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
 import { chatAsker } from "../../lead/Audience.ts";
+import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { shortHash } from "../../shortHash.ts";
 import { chiefRequest } from "../../spaces/chief.ts";
@@ -29,6 +30,7 @@ import { rightsOf, type Rights } from "../service/rights.ts";
 import type { Cmd, Company, FigureAsk, ListAsk } from "../types.ts";
 import { treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
+import { postCards } from "./chatCard.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
 import { commandsOf, figureText, shownRows } from "./records.ts";
 import { defsOf } from "./whole.ts";
@@ -428,12 +430,13 @@ const runPublishAsk = Effect.fnUntraced(function* (
   lead: Lead,
   input: typeof SpacePublishAskInput.Type,
 ) {
-  const { build, asker } = yield* builderOf(lead, "space_publish_ask", input);
+  const { build, orgId, asker } = yield* builderOf(lead, "space_publish_ask", input);
   const { cards } = yield* build.askToPublish(asker, input.space);
+  yield* postCards(lead, orgId, cards);
   return {
     asked: true as const,
     cards: cards.map((card) => card.lines),
-    next: `The card is on the draft in Spaces, for an owner to tap. Nothing is live until then. ${
+    next: `${cards.length > 1 ? "The cards are" : "The card is"} in this chat, for an owner to tap. Nothing is live until then. ${
       cards.some((card) => card.question !== undefined)
         ? "It asks them one question; don't tell them the answer. "
         : ""
@@ -585,6 +588,7 @@ const shared = {
     McpInvocationContext,
     ThreadManagementService,
     KinIdentity,
+    KinLevelGate,
     SqlClient.SqlClient,
   ],
 };

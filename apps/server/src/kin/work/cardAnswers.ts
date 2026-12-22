@@ -55,6 +55,7 @@ import {
   isBankAlertPlan,
   isStalePlan,
 } from "../widgets/cardPlans.ts";
+import { publishFromCard } from "../spaceEngine/build/chatCard.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { answerUnconfirmed } from "./unconfirmedFacts.ts";
 import { iso } from "../dayText.ts";
@@ -99,6 +100,14 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
   const sql = yield* SqlClient.SqlClient;
   if (input.plan?.kind === "filing") return yield* runFilingChoice({ ...input, plan: input.plan });
   if (input.plan?.kind === "agent_create") return yield* runAgentCreation(input, input.plan);
+  if (input.plan?.kind === "space_publish") {
+    if (input.via !== "tap")
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: "Publish a Space from its card's own buttons.",
+      });
+    return yield* publishFromCard(input, input.plan);
+  }
   if (input.plan?.kind === "space_archive") {
     const shown = input.plan;
     if (input.via !== "tap" || input.personId !== shown.personId)
