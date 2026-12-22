@@ -110,7 +110,7 @@ export function useEngineKit(
       amount: (amount, currency) => kinSpaceAmount(amount, currency, locale),
       text: (field, value) => {
         // A row whose day and amount say it all has no name; its id is never shown for one.
-        if (field?.name === "title" && value === "") return "";
+        if (value === "" && (field?.name === "title" || field?.kind === "money")) return "";
         if (value === null || value === undefined || value === "") return null;
         if (typeof value === "object")
           return "title" in value
@@ -216,6 +216,8 @@ export function engineDrawn(input: {
       values[stageColumn.name] = row.row.cells[stageColumn.name] as string;
     for (const cell of cells)
       if (cell.name !== "title") values[cell.name] = drawnValue(cell, row.row.cells[cell.name]);
+    // A row that ends with no amount says nothing there, not a dash.
+    if (total !== undefined && shape === "rows") values[total] ??= "";
     if (on !== undefined) {
       const raw = row.row.cells[on];
       values[on] = typeof raw === "string" ? raw : null;

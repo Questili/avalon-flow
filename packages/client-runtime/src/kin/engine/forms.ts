@@ -362,19 +362,22 @@ export function kinUndo(input: {
   readonly rev: number | undefined;
   /** The move that was made. */
   readonly move: KinEngineDoable | undefined;
-  readonly columns: ReadonlyArray<KinEngineColumn>;
+  /** What this person may put back, with what it held where the row doesn't say. */
+  readonly fields: ReadonlyArray<
+    Pick<KinEngineColumn, "name" | "type"> & { readonly start?: KinEngineCell }
+  >;
 }): ReadonlyArray<KinEngineCommand> | null {
   const { command, row, rev } = input;
   if (command.do !== "move" && command.do !== "edit") return null;
   const was: Record<string, SentValue> = {};
   let whole = true;
   for (const name of Object.keys(command.with ?? {})) {
-    const column = input.columns.find((one) => one.name === name && one.editable);
-    const cell = row.cells[name];
+    const field = input.fields.find((one) => one.name === name);
+    const cell = field?.start === undefined ? row.cells[name] : field.start;
     const read =
-      column === undefined || cell === undefined
+      field === undefined || cell === undefined
         ? null
-        : kinFieldSent({ name, type: column.type, start: cell }, kinDraftValue(cell));
+        : kinFieldSent({ name, type: field.type, start: cell }, kinDraftValue(cell));
     if (read?.ok === true) was[name] = read.value;
     else whole = false;
   }

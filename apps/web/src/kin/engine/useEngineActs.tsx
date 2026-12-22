@@ -89,12 +89,17 @@ export function useEngineActs(input: {
       command.do === "move"
         ? can.find((one) => one.kind === row.kind && one.id === command.by)
         : undefined;
+    // A record's own page keeps what it holds on its edit form, not in its row.
+    const form =
+      page.about?.row.id === row.id ? page.about.can.find((one) => one.id === "edit") : undefined;
     const undo = kinUndo({
       command,
       row,
       rev: answer.wrote.find((one) => one.id === row.id)?.rev,
       move,
-      columns: input.columns(row.kind),
+      fields:
+        form?.asks.map((one) => ({ ...one, start: one.start ?? null })) ??
+        input.columns(row.kind).filter((one) => one.editable),
     });
     const stage = page.space.kinds
       .find((one) => one.kind === row.kind)
