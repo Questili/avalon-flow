@@ -7,7 +7,7 @@ import type {
   KinPageLook,
   KinRowLook,
 } from "@t3tools/client-runtime/kin/engine/lookTypes";
-import { kinListLook, spaceLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
+import { kinListLook, kinUnused, spaceLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
 import {
   kinWhenParts,
   type KinEngineDoable,
@@ -131,6 +131,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   };
   const clock = kinWhenParts(now, zone ?? "UTC");
   const two = (value: number) => String(value).padStart(2, "0");
+  const unused = draft === undefined ? kinUnused(page, context) : null;
   const items = enginePageItems(
     look,
     { day: (day) => kinEngineDay(day, context), undated: gt`No date` },
@@ -239,7 +240,10 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
       : []),
   ];
   const searches =
-    about === null && props.place !== null && page.blocks.some((block) => block._tag === "list");
+    unused === null &&
+    about === null &&
+    props.place !== null &&
+    page.blocks.some((block) => block._tag === "list");
   const bar = useEngineSearch(page.space.name, typed, search);
   const { screens } = page.space;
 
@@ -437,7 +441,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingTop: 12, paddingBottom: 24 + bottomInset }}
-          data={items}
+          data={unused === null ? items : NOTHING_YET}
           keyExtractor={(item) => item.id}
           getItemType={(item) => item.kind}
           extraData={{ page, busy: acts.busy, views, tabs, locale }}
@@ -449,6 +453,27 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           }}
           onEndReachedThreshold={0.5}
           onScrollBeginDrag={hold}
+          ListEmptyComponent={
+            unused === null ? null : (
+              <View className="px-4">
+                <EmptyState
+                  variant="plain"
+                  title={unused.title}
+                  detail={unused.detail}
+                  action={
+                    unused.add === null || fixed ? undefined : (
+                      <Button
+                        tone="primary"
+                        icon="plus"
+                        label={unused.add.label}
+                        onPress={() => act(unused.add!, null)}
+                      />
+                    )
+                  }
+                />
+              </View>
+            )
+          }
           ListHeaderComponent={
             <View className="gap-3 px-4 pb-1">
               {about === null && screens.length > 1 ? (
@@ -518,6 +543,8 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     </View>
   );
 }
+
+const NOTHING_YET: ReadonlyArray<EngineItem> = [];
 
 /** A board runs edge to edge; a row touches the one above it; everything else keeps the page's margin. */
 const SPACING: Record<EngineItem["kind"], string> = {

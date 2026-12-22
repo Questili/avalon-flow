@@ -11,7 +11,7 @@ import type { KinLookContext } from "@t3tools/client-runtime/kin/engine/lookType
 import type { KinEngineDoable, KinEngineFormField, KinEngineRow } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
-import { type ScrollView, View } from "react-native";
+import { type ScrollViewInstance, View } from "react-native";
 
 import { FitSheet } from "../../../components/ui/FitSheet";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
@@ -107,7 +107,7 @@ export function EngineForm(props: EngineFormProps) {
           stage: props.stage,
           typeOf: (name) => doable.asks.find((field) => field.name === name)?.type,
         };
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
   /** The sheet's bar lies over the top of the form. */
   const overlap = useBarOverlap();
   const content = useRef<ComponentRef<typeof View>>(null);
