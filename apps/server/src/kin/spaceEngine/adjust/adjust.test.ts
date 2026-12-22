@@ -1,17 +1,22 @@
 import { assert, it } from "@effect/vitest";
+import type { KinEngineAdjustKindPatch } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { makeSpaceBuild, type Asker } from "../build/build.ts";
 import { memoryDrafts, sqlDrafts } from "../build/drafts.ts";
+import { compileSources } from "../company.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
 import { fullCheck } from "../checker/full.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { readBody } from "../build/body.ts";
+import type { Def } from "../lang.ts";
+import { readable } from "../service/words.ts";
 import { starterSources } from "../starters/starters.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
-import { isLooksOnly } from "./rewrite.ts";
+import type { CheckAsk, SpaceStore } from "../types.ts";
+import { isLooksOnly, rewriteSpaceBody } from "./rewrite.ts";
 
 const ORG = "org_adjust";
 const OWNER: Asker = { orgId: ORG, personId: "rhea", owner: true };
@@ -693,3 +698,304 @@ it.effect("persists looks+undo and stage migration end-to-end on real SQLite tab
     assert.strictEqual(rows?.rows[0]?.stage, "deciding");
   }).pipe(Effect.provide(makeMigratedSqliteLayer())),
 );
+
+const PAPERS = `space: papers
+name: Papers
+kinds:
+  papers:
+    title: name
+    words: { one: { en: Paper, hi: Kagaz }, many: { en: Papers, hi: Kagazat }, add: New paper }
+    fields:
+      name: { words: { hi: Naam, en: Name }, type: text, need: true }
+      topic: { type: choice, of: [north, south, east] }
+      open_to_all: { type: choice, of: ["yes", "no"], start: "'no'" }
+      number: { type: serial, pattern: "P-{000}", at: approve }
+    stages:
+      draft: { words: { en: Draft, hi: Masauda } }
+      review: { words: Review }
+      approved: { words: Approved, locks: true }
+    moves:
+      submit: { words: Submit, from: [draft], to: review }
+      approve: { words: Approve, from: [review], to: approved }
+    done: "stage = 'approved'"
+roles:
+  writer: { papers: { see: all, do: [add, edit, submit] } }
+  approver: { papers: { see: all, do: [approve] } }
+screens:
+  home: { all: { list: papers, show: [name, topic, stage, number, open_to_all] } }
+examples:
+  - say: A paper is written, reviewed and approved.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: papers, as: a, with: { name: Rivers, topic: east } }
+      - { expect: { a.done: false, a.topic: east, a.open_to_all: "no" } }
+      - { move: a, by: submit }
+      - { expect: { a.done: false } }
+      - { move: a, by: approve }
+      - { expect: { a.done: true, a.number: P-001 } }
+`;
+
+const sqlHarness = Effect.fn("adjust.sqlHarness")(function* (
+  source: { readonly space: string; readonly body: string },
+  over: (store: SpaceStore) => SpaceStore = (store) => store,
+) {
+  const store = yield* makeSqlSpaceStore({ moment: () => Effect.succeed("2026-12-22T10:05") });
+  const seeded = yield* store.publish(ORG, {
+    sources: [{ ...source, version: 1 }],
+    over: 0,
+    checkId: "seed",
+    by: "rhea",
+  });
+  assert.isTrue(seeded.ok);
+  const asks: Array<CheckAsk> = [];
+  const build = makeSpaceBuild({
+    store: over(store),
+    drafts: yield* sqlDrafts,
+    people: () => Effect.succeed([{ id: "rhea", name: "Rhea", owner: true, here: true }]),
+    check: (ask) =>
+      Stream.suspend(() => {
+        asks.push(ask);
+        return Stream.make({
+          _tag: "finished" as const,
+          checkId: `chk_${asks.length}`,
+          report: fullCheck(ask),
+        });
+      }),
+    engine: ENGINE_ID,
+  });
+  const checked = Effect.map(Stream.runCollect(build.check(OWNER, source.space)), (steps) => {
+    const last = steps.at(-1);
+    return last?._tag === "finished" ? last.report : undefined;
+  });
+  return { store, build, asks, checked };
+});
+const actsOf = (def: Def, role: string) => def.roles?.[role]?.papers?.do ?? [];
+const WITHOUT_PROPOSAL = ["new", "in_talks", "deciding", "won", "lost"].map((id) => ({
+  id,
+  label: readable(id),
+}));
+
+it.effect(
+  "keeps every record where it was when the new version is refused at the last moment",
+  () =>
+    Effect.gen(function* () {
+      let race = true;
+      const { store, build, checked, asks } = yield* sqlHarness(
+        { space: "pipeline", body: PIPELINE },
+        (store) => ({
+          ...store,
+          publish: (org, ask) =>
+            Effect.gen(function* () {
+              if (race) {
+                yield* store.act(ORG, OWNER_WHO, {
+                  requestId: "late",
+                  via: "test",
+                  commands: [
+                    { do: "add", kind: "deals", as: "late", with: { name: "Late" } },
+                    { do: "move", id: "$late", by: "to_proposal" },
+                  ],
+                });
+                race = false;
+              }
+              return yield* store.publish(org, ask);
+            }),
+        }),
+      );
+      yield* store.act(ORG, OWNER_WHO, {
+        requestId: "seed-1",
+        via: "test",
+        commands: [
+          { do: "add", kind: "deals", as: "d", with: { name: "Kaveri" } },
+          { do: "move", id: "$d", by: "to_proposal" },
+        ],
+      });
+      yield* build.adjustApply(OWNER, {
+        space: "pipeline",
+        version: 1,
+        patch: {
+          kinds: [
+            {
+              kind: "deals",
+              stages: WITHOUT_PROPOSAL,
+              stageMoves: [{ from: "proposal", to: "deciding" }],
+            },
+          ],
+        },
+      });
+      assert.strictEqual((yield* checked)?.result, "passed");
+      // The rest of the live Space is still what the new one is compared with.
+      const before = asks.at(-1)?.before?.find((one) => one.space === "pipeline");
+      assert.isDefined(before);
+      assert.isUndefined(readBody("pipeline", before!.body).def?.kinds.deals?.stages?.proposal);
+
+      const { cards, draft } = yield* build.askToPublish(OWNER, "pipeline");
+      const card = cards.at(-1)!;
+      const tap = build.publish(OWNER, {
+        draftId: card.draftId,
+        checkId: card.checkId,
+        ...(card.question ? { answer: draft.asked?.answer } : {}),
+      });
+      const refused = yield* Effect.flip(tap);
+      assert.include(refused.message, "Late");
+      const still = yield* store.record(ORG, OWNER_WHO, "deals:1");
+      assert.strictEqual(still?.stage, "proposal");
+      assert.strictEqual((yield* store.company(ORG)).sources[0]?.version, 1);
+
+      // The card is still good, and now takes both along.
+      yield* tap;
+      const rows = yield* store.list(ORG, OWNER_WHO, { kind: "deals" });
+      assert.deepStrictEqual(
+        rows?.rows.map((row) => row.stage),
+        ["deciding", "deciding"],
+      );
+      assert.strictEqual((yield* store.company(ORG)).sources[0]?.version, 2);
+    }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+);
+
+it.effect("a tighter number waits until the records that break it are put right", () =>
+  Effect.gen(function* () {
+    const { store, build } = yield* sqlHarness({ space: "pipeline", body: PIPELINE });
+    yield* store.act(ORG, OWNER_WHO, {
+      requestId: "seed-1",
+      via: "test",
+      commands: [
+        { do: "add", kind: "deals", with: { name: "Kaveri", seats: 20, category: "design" } },
+      ],
+    });
+    const numbers = [{ id: "rule:max_seats:0", value: 10, say: "At most 10 seats per deal." }];
+    const ask = { space: "pipeline", version: 1 };
+    const alone = yield* build.adjustPreview(OWNER, {
+      ...ask,
+      patch: { kinds: [{ kind: "deals", numbers }] },
+    });
+    assert.isFalse(alone.canApply);
+    assert.include(alone.problems[0]?.say, "Kaveri");
+    const together = yield* build.adjustPreview(OWNER, {
+      ...ask,
+      patch: {
+        kinds: [
+          {
+            kind: "deals",
+            numbers,
+            choices: [{ field: "category", options: ["build", "support"] }],
+            choiceMoves: [{ field: "category", from: "design", to: "build" }],
+          },
+        ],
+      },
+    });
+    assert.isFalse(together.canApply);
+  }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+);
+
+it.effect("a new step never lets a record skip one, and says who may use it", () =>
+  Effect.gen(function* () {
+    const draftOf = Effect.fn("adjust.draftOf")(function* (
+      stages: ReadonlyArray<{ readonly id?: string; readonly label: string }>,
+    ) {
+      const { build, checked } = yield* sqlHarness({ space: "papers", body: PAPERS });
+      const made = yield* build.adjustApply(OWNER, {
+        space: "papers",
+        version: 1,
+        patch: { kinds: [{ kind: "papers", stages: [...stages] }] },
+      });
+      assert.strictEqual(made._tag, "draft");
+      const report = yield* checked;
+      assert.strictEqual(report?.result, "passed", JSON.stringify(report));
+      const def = readBody("papers", made._tag === "draft" ? made.draft.body : "").def!;
+      return { def, moves: def.kinds.papers!.moves!, said: made.summary.join(" ") };
+    }, Effect.provide(makeMigratedSqliteLayer()));
+    const [draft, review, approved] = [
+      { id: "draft", label: "Draft" },
+      { id: "review", label: "Review" },
+      { id: "approved", label: "Approved" },
+    ];
+
+    const between = yield* draftOf([draft!, { label: "Intake" }, review!, approved!]);
+    assert.deepStrictEqual(between.moves.approve?.from, ["review"]);
+    assert.deepStrictEqual(between.moves.submit?.from, ["draft", "intake"]);
+    assert.deepStrictEqual(between.moves.to_intake?.from, ["draft"]);
+    assert.include(actsOf(between.def, "writer"), "to_intake");
+    assert.notInclude(actsOf(between.def, "approver"), "to_intake");
+    assert.include(between.said, "Writer can move papers to “Intake”.");
+
+    const first = yield* draftOf([{ label: "Intake" }, draft!, review!, approved!]);
+    assert.deepStrictEqual(first.moves.approve?.from, ["review"]);
+    assert.deepStrictEqual(first.moves.to_draft?.from, ["intake"]);
+    assert.isUndefined(first.moves.to_intake);
+  }),
+);
+
+it.effect("records don't pass a numbered or locked step on their way out of a removed one", () =>
+  Effect.gen(function* () {
+    const body = PAPERS.replace(
+      "    done:",
+      "      publish: { words: Publish, from: [approved], to: out }\n    done:",
+    )
+      .replace("locks: true }", "locks: true }\n      out: { words: Out }")
+      .replace("stage = 'approved'", "stage in ('approved', 'out')");
+    const { store, build } = yield* sqlHarness({ space: "papers", body });
+    yield* store.act(ORG, OWNER_WHO, {
+      requestId: "seed-1",
+      via: "test",
+      commands: [
+        { do: "add", kind: "papers", as: "p", with: { name: "Rivers" } },
+        { do: "move", id: "$p", by: "submit" },
+      ],
+    });
+    const preview = yield* build.adjustPreview(OWNER, {
+      space: "papers",
+      version: 1,
+      patch: {
+        kinds: [
+          {
+            kind: "papers",
+            stages: [
+              { id: "draft", label: "Draft" },
+              { id: "approved", label: "Approved" },
+              { id: "out", label: "Out" },
+            ],
+            stageMoves: [{ from: "review", to: "out" }],
+          },
+        ],
+      },
+    });
+    assert.isFalse(preview.canApply);
+    assert.include(preview.impact[0]?.say, "can't move by itself");
+  }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+);
+
+it("changes one language's words, keeps what a story expects, and leaves fixed choices alone", () => {
+  const sources = [{ space: "papers", version: 1, body: PAPERS }];
+  const rewrite = (kind: Omit<KinEngineAdjustKindPatch, "kind">) =>
+    rewriteSpaceBody({
+      sources,
+      companyC: compileSources(sources).c,
+      space: "papers",
+      body: PAPERS,
+      patch: { kinds: [{ kind: "papers", ...kind }] },
+    });
+  const renamed = rewrite({
+    many: "Documents",
+    fieldLabels: { name: "Title" },
+    stages: [
+      { id: "draft", label: "Started" },
+      { id: "review", label: "Review" },
+      { id: "approved", label: "Approved" },
+    ],
+  });
+  assert.strictEqual(renamed.kind, "looks");
+  const kind = renamed.def?.kinds.papers;
+  assert.deepStrictEqual(kind?.words?.many, { en: "Documents", hi: "Kagazat" });
+  assert.deepStrictEqual(kind?.fields.name?.words, { hi: "Naam", en: "Title" });
+  assert.include(renamed.body, "draft: { words: { en: Started, hi: Masauda } }");
+
+  const cleared = rewrite({
+    choices: [{ field: "topic", options: ["north", "south"] }],
+    choiceMoves: [{ field: "topic", from: "east", to: null }],
+  });
+  assert.include(JSON.stringify(cleared.def?.examples), '"a.topic":null');
+
+  const fixed = rewrite({ choices: [{ field: "open_to_all", options: ["yes"] }] });
+  assert.include(fixed.problems[0]?.say, "yes/no option");
+});

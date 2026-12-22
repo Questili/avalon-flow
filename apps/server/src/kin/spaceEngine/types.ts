@@ -37,6 +37,13 @@ export type Cmd =
     }
   | { readonly do: "reverse"; readonly id: string };
 
+/** Changes to live records that a new version needs, made under the rules of the one before it. */
+export type Moving = {
+  readonly who: Who;
+  readonly via: string;
+  readonly commands: ReadonlyArray<Exclude<Cmd, { readonly do: "add" }>>;
+};
+
 export type Refusal = {
   readonly no: string;
   readonly rule: string;
@@ -270,13 +277,19 @@ export interface SpaceStore {
       readonly holds?: boolean;
       /** Spaces that come back paused, as they were put away. */
       readonly paused?: ReadonlyArray<string>;
+      /** Records that change with it: both are saved, or neither. */
+      readonly moving?: Moving;
     },
   ) => Io<
     | { readonly ok: true; readonly definition: number }
     | { readonly ok: false; readonly say: string }
   >;
-  /** What `publish` with `holds` would refuse. Saves nothing. */
-  readonly misfits: (org: string, sources: ReadonlyArray<Source>) => Io<ReadonlyArray<Misfit>>;
+  /** What `publish` with `holds` would refuse, once `moving` has happened. Saves nothing. */
+  readonly misfits: (
+    org: string,
+    sources: ReadonlyArray<Source>,
+    moving?: Moving,
+  ) => Io<ReadonlyArray<Misfit>>;
   readonly kept: (org: string) => Io<ReadonlyArray<KeptSpace>>;
   /** Newest first. */
   readonly versions: (org: string, space: string) => Io<ReadonlyArray<SpaceVersion>>;
