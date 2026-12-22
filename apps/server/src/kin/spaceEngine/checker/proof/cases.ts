@@ -896,6 +896,11 @@ kinds:
     ],
     bounds: { most: { shelves: 2, jars: 1 } },
     faults: [],
+    gap: {
+      is: "false alarm",
+      because:
+        "Looking for a way to finish, it never adds a second record of a kind that links to nothing. Letting it do so lost two planted mistakes in rental.",
+    },
   },
   {
     name: "rowing_boat",
