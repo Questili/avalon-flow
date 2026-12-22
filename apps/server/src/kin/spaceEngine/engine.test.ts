@@ -690,6 +690,38 @@ figures: { owed: "sum(people.owed)" }
     expect(addOne({ mail: "ana@orbit" })).toBe("This needs an email address.");
     expect(addOne({ mail: "ana@orbit.co, bo@orbit.co" })).toBe("This needs an email address.");
   });
+  it("never names the currency of a record they can't open", () => {
+    const c = company(`space: books
+name: Books
+kinds:
+  deals:
+    title: name
+    currency: own
+    fields: { name: { type: text, need: true } }
+  notes:
+    title: name
+    currency: deal
+    fields: { name: { type: text, need: true }, deal: { type: link, to: deals, need: true }, amount: { type: money } }
+roles:
+  clerk:
+    notes: { see: all, show: [name, amount], do: [edit] }
+  seller:
+    deals: { see: all, show: all, do: [] }
+    notes: { see: all, show: all, do: [edit] }
+`);
+    const made = decide(c, empty(c, "2026-12-22"), { id: "rhea", owner: true, roles: [] }, [
+      { do: "add", kind: "deals", as: "d", with: { name: "Shop", currency: "USD" } },
+      { do: "add", kind: "notes", with: { name: "First", deal: "$d", amount: 100 } },
+    ]);
+    if (!("ok" in made)) throw new Error(JSON.stringify(made));
+    const edit = (role: string) =>
+      decide(c, made.state, { id: "ana", owner: false, roles: [role] }, [
+        { do: "edit", id: "notes:1", with: { amount: { minor: 200, currency: "EUR" } } },
+      ]);
+    expect(edit("seller")).toMatchObject({ no: "This is kept in USD.", rule: "currency" });
+    expect(edit("clerk")).toMatchObject({ rule: "hidden" });
+    expect(JSON.stringify(edit("clerk"))).not.toContain("USD");
+  });
   it("takes no currency there isn't", () => {
     for (const currency of ["constructor", "__proto__", "toString", "XXX"])
       expect(addOne({ currency })).toContain("three letters");

@@ -1927,8 +1927,9 @@ export function reads(
       out.push({ steps, kind: n.kind, name: "stage" });
       break;
     case "currency": {
-      if (n.cur === "home") break;
+      // Even the company's own currency is blank when the record it is asked of isn't there.
       out.push({ steps, kind: n.kind, name: "#" });
+      if (n.cur === "home") break;
       let atKind = n.kind;
       const curSteps: Step[] = [...steps];
       for (const link of n.cur.startsWith("@") ? n.cur.slice(1).split(".").filter(Boolean) : []) {

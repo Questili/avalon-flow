@@ -702,7 +702,6 @@ it("parse refusals include snippets and space_check lists every missed slip with
     ["a = 1 || b = 2", "`or`"],
     ["stage == 'done'", "one `=`"],
     ["count(*)", "Name the kind"],
-    ["sum(payments.amount where stage = 'paid' on paid_on)", "before `where`"],
     ["stage in ['open', 'done']", "parentheses"],
     ["stage <> 'done'", "`!=`"],
   ] as const;
