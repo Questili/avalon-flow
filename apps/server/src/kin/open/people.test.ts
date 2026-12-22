@@ -1,7 +1,9 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
-import { assert, it, vi } from "@effect/vitest";
+import { assert, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import {
+  KIN_PULSE_LATER_SENSES,
   KinChatError,
   KinChatId,
   KinOrgId,
@@ -11,7 +13,6 @@ import {
   type KinOpenEvent,
   type KinOpenRead,
   kinOpenApply,
-  KIN_PULSE_LATER_SENSES,
   type KinPulseEvent,
   kinPulseApply,
 } from "@t3tools/contracts";
@@ -37,6 +38,7 @@ import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import * as Pulse from "../pulse/people.ts";
+import { addJob, editJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import * as Open from "./people.ts";
 
 // Invented company, people and tasks only: Ambermill.
@@ -110,15 +112,6 @@ const changeOf = Effect.fn("test.change")(function* (events: Queue.Queue<KinOpen
   const change = yield* Queue.take(events);
   if (change._tag !== "changed") return yield* Effect.die(new Error("No change."));
   return change;
-});
-/** Lets a burst of Space changes reach the streams and gather into one read. */
-const settled = Effect.gen(function* () {
-  const turn = Effect.callback<void>((resume) => {
-    setImmediate(() => resume(Effect.void));
-  });
-  for (let i = 0; i < 40; i++) yield* turn;
-  yield* TestClock.adjust(Open.KIN_OPEN_SETTLE);
-  for (let i = 0; i < 40; i++) yield* turn;
 });
 const mentions = (read: KinOpenRead, key: string) => JSON.stringify(read.rows).includes(key);
 
@@ -353,6 +346,88 @@ it.effect("an owner's list the pulse moves shows its tick's facts, never an olde
   ).pipe(Effect.provide(layer)),
 );
 
+/** Lets the streams run as far as they can without the clock. */
+const flush = Effect.gen(function* () {
+  for (let i = 0; i < 40; i++)
+    yield* Effect.callback<void>((resume) => {
+      setImmediate(() => resume(Effect.void));
+    });
+});
+const settle = flush.pipe(
+  Effect.andThen(TestClock.adjust(Open.KIN_OPEN_SETTLE)),
+  Effect.andThen(flush),
+);
+
+it.effect("one edit is sensed once for every screen, and a role taken away takes its record", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* seed;
+      yield* publishJobs(orgId, rhea, { [meera]: "crew" });
+      const id = yield* addJob(orgId, rhea, {
+        what: "Paint the hall",
+        holder: rhea,
+        due: "2026-11-17",
+      });
+      const input = { orgId, acceptSenses: KIN_PULSE_LATER_SENSES };
+      const screens = yield* Effect.forEach([rhea, meera], (who) =>
+        Effect.gen(function* () {
+          const open = yield* Queue.unbounded<KinOpenEvent>();
+          const pulse = yield* Queue.unbounded<KinPulseEvent>();
+          yield* Open.subscribe(as(who), input).pipe(
+            Stream.runForEach((event) => Queue.offer(open, event)),
+            Effect.forkScoped,
+          );
+          yield* Pulse.subscribe(as(who), { ...input, includeHandled: true }).pipe(
+            Stream.runForEach((event) => Queue.offer(pulse, event)),
+            Effect.forkScoped,
+          );
+          const list = yield* Queue.take(open);
+          const page = yield* Queue.take(pulse);
+          if (list._tag !== "snapshot" || page._tag !== "snapshot")
+            return yield* Effect.die(new Error("No first page."));
+          return { open, pulse, list: list.read, page: page.read };
+        }),
+      );
+      const shown = Effect.forEach(screens, (screen) =>
+        Effect.gen(function* () {
+          while ((yield* Queue.size(screen.open)) > 0) {
+            const event = yield* Queue.take(screen.open);
+            if (event._tag === "changed") screen.list = kinOpenApply(screen.list, event);
+          }
+          while ((yield* Queue.size(screen.pulse)) > 0) {
+            const event = yield* Queue.take(screen.pulse);
+            if (event._tag === "changed") screen.page = kinPulseApply(screen.page, event);
+          }
+          return [JSON.stringify(screen.list), JSON.stringify(screen.page)];
+        }),
+      ).pipe(Effect.map((all) => all.flat()));
+      yield* settle;
+      for (const text of yield* shown) assert.include(text, "Paint the hall");
+
+      const sense = vi.spyOn(KinPulse, "sense");
+      yield* Effect.addFinalizer(() => Effect.sync(() => sense.mockRestore()));
+      yield* TestClock.adjust("3 seconds");
+      yield* editJob(orgId, rhea, id, { what: "Paint the hall blue" });
+      yield* settle;
+      for (const text of yield* shown) assert.include(text, "Paint the hall blue");
+      assert.strictEqual(sense.mock.calls.length, 1);
+
+      // A second later, while that read is still shared.
+      yield* TestClock.adjust("1 second");
+      yield* (yield* SpaceRecords.SpaceRecords).setRoles(orgId, {
+        space: "jobs",
+        person: meera,
+        roles: [],
+        by: rhea,
+      });
+      yield* settle;
+      const [ownList, ownPage, herList, herPage] = yield* shown;
+      for (const text of [ownList, ownPage]) assert.include(text, "Paint the hall blue");
+      for (const text of [herList, herPage]) assert.notInclude(text, "Paint the hall");
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 it.effect("four quick edits of a record are one change, with its last title", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -363,68 +438,11 @@ it.effect("four quick edits of a record are one change, with its last title", ()
         yield* writeAs(orgId, rhea, [
           { do: "edit", id: "tasks:2", with: { what: `Call the venue v${no}` } },
         ]);
-      yield* settled;
+      yield* settle;
       const changed = kinOpenApply(held, yield* changeOf(events));
       assert.isTrue(mentions(changed, "Call the venue v4"));
-      yield* settled;
+      yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
       assert.strictEqual(yield* Queue.size(events), 0);
-    }),
-  ).pipe(Effect.provide(layer)),
-);
-
-it.effect("someone losing a role in a Space stops seeing its record on both open screens", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      yield* seed;
-      const events = yield* follow(as(meera));
-      const open = yield* snapshotOf(events);
-      const page = { orgId, includeHandled: true, acceptSenses: KIN_PULSE_LATER_SENSES };
-      const pulses = yield* Queue.unbounded<KinPulseEvent>();
-      yield* Pulse.subscribe(as(meera), page).pipe(
-        Stream.runForEach((event) => Queue.offer(pulses, event)),
-        Effect.forkScoped,
-      );
-      const first = yield* Queue.take(pulses);
-      if (first._tag !== "snapshot") return yield* Effect.die(new Error("No first page."));
-      assert.include(JSON.stringify(first.read), "Call the venue");
-      yield* (yield* SpaceRecords.SpaceRecords).setRoles(orgId, {
-        space: "tasks",
-        person: meera,
-        roles: [],
-        by: rhea,
-      });
-      yield* settled;
-      const moved = yield* Queue.take(pulses);
-      if (moved._tag !== "changed") return yield* Effect.die(new Error("No change."));
-      assert.notInclude(JSON.stringify(kinPulseApply(first.read, moved)), "Call the venue");
-      assert.isFalse(mentions(kinOpenApply(open, yield* changeOf(events)), "Call the venue"));
-    }),
-  ).pipe(Effect.provide(layer)),
-);
-
-it.effect("one edit is sensed once for every open screen, and the next one anew", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      yield* seed;
-      const page = { orgId, includeHandled: true, acceptSenses: KIN_PULSE_LATER_SENSES };
-      for (const who of [rhea, meera]) {
-        const pulses = yield* Queue.unbounded<KinPulseEvent>();
-        yield* Pulse.subscribe(as(who), page).pipe(
-          Stream.runForEach((event) => Queue.offer(pulses, event)),
-          Effect.forkScoped,
-        );
-        yield* Queue.take(pulses);
-        yield* snapshotOf(yield* follow(as(who)));
-      }
-      const sense = vi.spyOn(KinPulse, "sense");
-      yield* Effect.addFinalizer(() => Effect.sync(() => sense.mockRestore()));
-      for (const no of [1, 2]) {
-        yield* writeAs(orgId, rhea, [
-          { do: "edit", id: "tasks:2", with: { what: `Call the venue v${no}` } },
-        ]);
-        yield* settled;
-        assert.strictEqual(sense.mock.calls.length, no);
-      }
     }),
   ).pipe(Effect.provide(layer)),
 );

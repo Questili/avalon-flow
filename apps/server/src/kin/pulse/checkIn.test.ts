@@ -1878,7 +1878,7 @@ describe("pulse check-ins", () => {
   it.effect("wakes once for a matching calendar change", () =>
     Effect.gen(function* () {
       yield* seed;
-      const id = yield* addJob(orgId, owner, { what: "Tidewater Freight", holder: owner });
+      yield* record({ key: "C-1", list: "clients", title: "Tidewater Freight" });
       const calendar: KinPulseOutsideLine = {
         source: "calendar",
         connection: "Google",
@@ -1900,7 +1900,7 @@ describe("pulse check-ins", () => {
       const [event] = yield* pulseEvents;
       assert.strictEqual(event?.agent, chief);
       assert.deepStrictEqual(JSON.parse(event!.json).outside, [
-        { ...calendar, matched: `${id} Tidewater Freight` },
+        { ...calendar, matched: "client C-1 Tidewater Freight" },
       ]);
     }).pipe(Effect.provide(layer)),
   );

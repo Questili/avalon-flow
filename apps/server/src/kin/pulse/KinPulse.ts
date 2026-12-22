@@ -280,7 +280,7 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
   readonly excludeOverflow?: boolean | undefined;
   readonly withAside?: boolean | undefined;
   readonly personId?: string | null | undefined;
-  readonly limit?: number | undefined;
+  readonly limit?: number | "all" | undefined;
   readonly factKeys?: ReadonlySet<string> | undefined;
   readonly sensed?: ReadonlyArray<SensedFact> | undefined;
   readonly ownerLevel?: ReadonlySet<string> | undefined;
@@ -359,7 +359,10 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
   return {
     asOf: iso(at),
     total: facts.length,
-    facts: facts.slice(0, Math.max(1, Math.min(input.limit ?? READ_CAP, 200))),
+    facts:
+      input.limit === "all"
+        ? facts
+        : facts.slice(0, Math.max(1, Math.min(input.limit ?? READ_CAP, 200))),
     ...((input.includeHandled === true || input.withAside === true) && shownHolds.length > 0
       ? { setAside: shownHolds.map((hold) => asideView(hold, input.viewer, personId)) }
       : {}),

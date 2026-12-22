@@ -69,7 +69,7 @@ export interface SharedPulseBasis {
     readonly ownerLevel: boolean;
     readonly includeHandled: boolean;
     readonly excludeOverflow: boolean;
-    readonly limit: number;
+    readonly limit: number | "all";
     readonly reusedTick?:
       | { readonly at: number; readonly facts: ReadonlyArray<SensedFact> }
       | undefined;

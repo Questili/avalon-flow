@@ -1175,9 +1175,9 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     }
   });
   const { lead } = call;
-  const writing =
+  const saving =
     lead === null || files.length === 0
-      ? once((saving) => store.act(orgId, who, saving))
+      ? once((ask) => store.act(orgId, who, ask))
       : Effect.flatMap(resolveSpaceFiles, ({ agentAct }) =>
           once((ask) =>
             agentAct({
@@ -1191,11 +1191,12 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
           ),
         );
   const { onSaved } = call;
+  const sql = yield* SqlClient.SqlClient;
   const done =
     onSaved === undefined
-      ? yield* writing
-      : yield* (yield* SqlClient.SqlClient).withTransaction(
-          Effect.tap(writing, (saved) =>
+      ? yield* saving
+      : yield* sql.withTransaction(
+          Effect.tap(saving, (saved) =>
             "ok" in saved && !saved.repeat
               ? onSaved(saved.wrote.map((one) => one.id))
               : Effect.void,
@@ -1232,10 +1233,14 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
     wordsOnly: true,
     lead,
     // The owner's Approve was the tap: the gate let through only its one record (`approvedDraft`).
-    tapped: (yield* approvedFor(lead)) !== undefined,
-    onSaved: Effect.fnUntraced(function* ([recordId]) {
-      if (recordId !== undefined) yield* madeUnderApproval(lead, { kind: "entry", recordId });
-    }),
+    ...((yield* approvedFor(lead)) === undefined
+      ? {}
+      : {
+          tapped: true,
+          onSaved: Effect.fnUntraced(function* ([recordId]: ReadonlyArray<string>) {
+            if (recordId !== undefined) yield* madeUnderApproval(lead, { kind: "entry", recordId });
+          }),
+        }),
     onTap: Effect.fnUntraced(function* (why, commands, files) {
       if ((yield* turnChat(lead)) === undefined)
         return {

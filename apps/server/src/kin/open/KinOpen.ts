@@ -32,7 +32,6 @@ import { readMySpaceWaits } from "../spaceEngine/waits/query.ts";
  */
 
 const ROW_CAP = 200;
-const FACT_CAP = 200;
 const CHUNK = 500;
 
 export type OpenViewer = {
@@ -167,7 +166,7 @@ export const sources = Effect.fn("KinOpen.sources")(function* (input: {
             : { _tag: "people", people: [viewer.personId] },
           includeHandled: true,
           excludeOverflow: !input.acceptSenses?.includes("sense_overflow"),
-          limit: FACT_CAP,
+          limit: "all",
         });
   const facts = screenFacts(pulse.facts, input.acceptSenses);
   const waiting = yield* waitingWithSettled(orgId, viewer.personId, at);
@@ -283,7 +282,7 @@ export const compute = Effect.fn("KinOpen.compute")(function* (input: {
             ownerLevel: input.viewer.ownerLevel,
             includeHandled: true,
             excludeOverflow: !input.acceptSenses?.includes("sense_overflow"),
-            limit: FACT_CAP,
+            limit: "all",
             reusedTick,
           }),
         };

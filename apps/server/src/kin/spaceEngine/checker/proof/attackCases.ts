@@ -1035,11 +1035,6 @@ roles:
       values: { "bins.due": ["2026-12-22"], "bins.every": [7] },
     },
     faults: [],
-    gap: {
-      is: "unfinished",
-      because:
-        "check.ts follows a repeating record one step past its limit and then says it left something out.",
-    },
   },
   {
     name: "role_makes_copies_hidden_field",
