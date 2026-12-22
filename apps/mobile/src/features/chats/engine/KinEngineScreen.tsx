@@ -314,6 +314,7 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
       problem={held.problem}
       onCheck={held.check}
       onPublish={(card, answer) => void held.publish(card, answer)}
+      onConnect={() => navigation.navigate("KinConnections", { ...target })}
       onOpenLive={() =>
         navigation.dispatch(StackActions.replace("KinEngine", { ...target, space: value.space }))
       }

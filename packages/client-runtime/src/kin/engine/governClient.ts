@@ -4,6 +4,7 @@ import { Atom } from "effect/reactivity";
 import type * as EnvironmentRegistry from "../../connection/registry.ts";
 import { createKinQueryAtomFamily, createKinRpcCommand } from "../kinAccess.ts";
 import { kinGuardedRead } from "../kinClient.ts";
+import { createKinRefreshTriggers } from "../kinRefresh.ts";
 import type { KinEngineHears } from "./live.ts";
 
 /** Another owner's change is heard, so these only guard against reading twice in a row. */
@@ -26,6 +27,7 @@ export function makeKinEngineGovernClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
   { engineDefinitions }: KinEngineHears,
 ) {
+  const connectionsMoved = createKinRefreshTriggers(runtime)("connections");
   const refreshTrigger = (target: {
     readonly environmentId: EnvironmentId;
     readonly input: KinEngineOrgAsk;
@@ -43,7 +45,36 @@ export function makeKinEngineGovernClient<R, ER>(
   const readNotes = kinGuardedRead(
     createKinRpcCommand(runtime, { label: "kin:engine:notes:read", tag: "kin.engine.notes" }),
   );
+  const readTriggers = kinGuardedRead(
+    createKinRpcCommand(runtime, {
+      label: "kin:engine:automations:read",
+      tag: "kin.engine.triggers",
+    }),
+  );
   return {
+    /** What a Space does by itself: what its definition brings, and what an owner added by hand. */
+    engineAutomations: createKinQueryAtomFamily(runtime, {
+      label: "kin:engine:automations",
+      execute: ({ orgId, space }: KinEngineSpaceAsk) => readTriggers({ orgId, space }),
+      staleTimeMs: FRESH_MS,
+      // One that waits for a connected app starts when the app is there.
+      refreshTrigger: (target: {
+        readonly environmentId: EnvironmentId;
+        readonly input: KinEngineSpaceAsk;
+      }) => Atom.make((get) => `${get(refreshTrigger(target))}:${get(connectionsMoved(target))}`),
+    }),
+    engineAutomationPause: createKinRpcCommand(runtime, {
+      label: "kin:engine:automations:pause",
+      tag: "kin.engine.triggerPause",
+    }),
+    engineAutomationRemove: createKinRpcCommand(runtime, {
+      label: "kin:engine:automations:remove",
+      tag: "kin.engine.triggerRemove",
+    }),
+    engineAutomationRuns: createKinRpcCommand(runtime, {
+      label: "kin:engine:automations:runs",
+      tag: "kin.engine.triggerRuns",
+    }),
     enginePeople: createKinQueryAtomFamily(runtime, {
       label: "kin:engine:people",
       execute: ({ orgId, space }: KinEngineSpaceAsk) => readPeople({ orgId, space }),
