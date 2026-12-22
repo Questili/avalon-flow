@@ -1,4 +1,9 @@
-import { KinChatError, KinEngineRpcs, type KinOrgId } from "@t3tools/contracts";
+import {
+  KinChatError,
+  KinEngineRpcs,
+  KinEngineSearchRpcs,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -8,9 +13,10 @@ import * as Stream from "effect/Stream";
 import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
+import { SpaceSearch } from "../search/SpaceSearch.ts";
 import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
 
-const group = RpcGroup.make(...KinEngineRpcs);
+const group = RpcGroup.make(...KinEngineRpcs, ...KinEngineSearchRpcs);
 const disabled = new KinChatError({
   reason: "disabled",
   message: "Avalon Flow is not running on this host.",
@@ -118,6 +124,18 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     "kin.engine.bringBack": Effect.fn("SpaceEngine.rpc.bringBack")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
       return yield* build.bringBack(asker, input);
+    }),
+    "kin.engine.search": Effect.fn("SpaceEngine.rpc.search")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceSearch).search(people, input);
+    }),
+    "kin.engine.quickAdd": Effect.fn("SpaceEngine.rpc.quickAdd")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceSearch).quickAdd(people, input);
+    }),
+    "kin.engine.resolveKey": Effect.fn("SpaceEngine.rpc.resolveKey")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceSearch).resolveKey(people, input);
     }),
   });
 });

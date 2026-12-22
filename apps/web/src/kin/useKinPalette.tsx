@@ -33,6 +33,7 @@ import {
   type CommandPaletteSubmenuItem,
   ITEM_ICON_CLASS,
 } from "../components/CommandPalette.logic";
+import { useKinEnginePalette } from "./engine/useEnginePalette";
 import { useOpenKinAgentPage, useKinPaletteAgents } from "./kinAgentPageLink";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinClient } from "./kinClient";
@@ -144,6 +145,12 @@ export function useKinPalette(input: {
     canOpenKinWork ? kinNewLead : null,
     kinPaletteQuery(input.query),
   );
+  const kinEnginePalette = useKinEnginePalette({
+    target: canOpenKinWork ? kinNewLead : null,
+    pathname: input.pathname,
+    query: kinPaletteQuery(input.query),
+    enabled: kinNewLead !== null,
+  });
 
   const actionItems: PaletteItem[] = [...kinPlaceRows];
 
@@ -177,7 +184,7 @@ export function useKinPalette(input: {
     });
   }
 
-  actionItems.push(...kinCreateRows, ...kinChatRows);
+  actionItems.push(...kinCreateRows, ...kinEnginePalette.addItems, ...kinChatRows);
   if (kinNewLead !== null) {
     for (const agent of kinAgents) {
       actionItems.push({
@@ -326,6 +333,7 @@ export function useKinPalette(input: {
   // Kin's hits come ranked by the server, so they sit in their own groups after the palette's.
   const kinGroups = (inView: boolean): CommandPaletteGroup[] =>
     [
+      ...(inView || kinEnginePalette.searchGroup === null ? [] : [kinEnginePalette.searchGroup]),
       {
         value: "kin-search",
         label: kinNarrow ? gt`Work and docs · ${{ kinNarrow }}` : gt`Work and docs`,

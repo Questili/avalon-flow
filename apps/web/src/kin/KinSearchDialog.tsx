@@ -21,6 +21,9 @@ import {
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Switch } from "../components/ui/switch";
+import type { KinEngineSearchHit } from "@t3tools/contracts";
+import { EngineSearchHits } from "./engine/EngineSearchHits";
+import { useKinEngineSearch } from "./engine/useEngineSearch";
 import { kinGroupFormAtom } from "./kinGroupForm";
 import { kinLeadFormAtom } from "./kinLeadForm";
 import { KinSearchHits } from "./KinSearchHits";
@@ -41,6 +44,7 @@ export function KinSearchDialog(
   const groupForm = useAtomValue(kinGroupFormAtom);
   const leadForm = useAtomValue(kinLeadFormAtom);
   const { state, search } = useKinSearch(props, null);
+  const engine = useKinEngineSearch(props, state.text, state.closed);
   const [initialText] = useState(() => props.initialText?.trim() ?? "");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host once for the words the box was opened with
   useEffect(() => {
@@ -66,20 +70,31 @@ export function KinSearchDialog(
       search: { message: row.messageId },
     });
   };
+  const openEngine = (hit: KinEngineSearchHit) => {
+    props.onClose();
+    void navigate({
+      to: "/kin/$environmentId/$orgId/engine/$space",
+      params: { environmentId: props.environmentId, orgId: props.orgId, space: hit.space },
+      search: { record: hit.id },
+    });
+  };
   // Enter in the box opens the first result; the arrows move focus through the result buttons,
   // where Enter is the button's own click.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
     const fromBox = event.target === inputRef.current;
     const first = state.hits?.[0];
+    const engineFirst =
+      engine.state.answered === state.text.trim() ? engine.state.hits?.[0] : undefined;
     const said = state.messages[0];
     const text = state.text.trim();
     if (event.key === "Enter" && fromBox && text !== "") {
       event.preventDefault();
       // Results still on screen from the words before these are not what Enter was pressed on.
-      if (state.answered !== text) return;
-      if (first !== undefined) props.onOpen(kinSearchHit(first, shell));
-      else if (said !== undefined) openMessage(said);
+      if (state.answered !== text && engine.state.answered !== text) return;
+      if (first !== undefined && state.answered === text) props.onOpen(kinSearchHit(first, shell));
+      else if (engineFirst !== undefined) openEngine(engineFirst);
+      else if (said !== undefined && state.answered === text) openMessage(said);
       return;
     }
     const rows = Array.from(
@@ -132,14 +147,22 @@ export function KinSearchDialog(
               <KinWorkNotice {...kinSearchHint(scope, shell, seesMoney)} />
             ) : (
               <div ref={resultsRef} className="contents">
-                <KinSearchHits
-                  state={state}
-                  scope={scope}
-                  shell={shell}
-                  onRetry={search.retry}
-                  onOpen={props.onOpen}
-                  onOpenMessage={openMessage}
-                />
+                <EngineSearchHits state={engine.state} onOpen={openEngine} />
+                {(engine.state.hits?.length ?? 0) > 0 &&
+                state.hits?.length === 0 &&
+                state.messages.length === 0 ? null : (
+                  <KinSearchHits
+                    state={state}
+                    scope={scope}
+                    shell={shell}
+                    onRetry={() => {
+                      search.retry();
+                      engine.retry();
+                    }}
+                    onOpen={props.onOpen}
+                    onOpenMessage={openMessage}
+                  />
+                )}
               </div>
             )}
           </div>
