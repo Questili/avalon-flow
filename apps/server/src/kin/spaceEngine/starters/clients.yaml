@@ -119,6 +119,10 @@ kinds:
       note: { words: Note, type: text }
       by: { words: Logged by, type: person, auto: true, start: "me" }
     same: [client, contact, how, at]
+    takes:
+      {
+        sent_mail: { about: client, contact: contact, how: how, how_is: email, at: at, what: note },
+      }
     only_if:
       not_ahead: { say: "Log contact after it happens.", is: "at <= now" }
     rules:
