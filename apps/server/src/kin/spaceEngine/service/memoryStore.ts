@@ -324,7 +324,11 @@ export const makeMemoryStore = (options: {
   };
 
   return {
-    company: (org) => Effect.sync(() => roomOf(org).company),
+    company: (org) =>
+      Effect.sync(() => {
+        const room = roomOf(org);
+        return { ...room.company, seq: room.seq };
+      }),
     who: (org, person) =>
       Effect.sync(() => ({
         ...person,
