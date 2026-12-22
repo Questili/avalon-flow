@@ -933,6 +933,7 @@ describe("streaming replies", () => {
         items: [
           {
             key: "D-12",
+            kind: "doc",
             title: "Tidewater Freight draft",
             what: "updated",
             change: { agentId: KIN_FIXTURE_AGENT, seq: 1 },

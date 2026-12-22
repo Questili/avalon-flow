@@ -49,6 +49,7 @@ import {
 } from "../spaceEngine/build/actCard.ts";
 import { filesGiven } from "../spaceEngine/build/agentFiles.ts";
 import { commandsOf } from "../spaceEngine/build/records.ts";
+import { runWhich, whichWaits } from "../spaceEngine/feeds/which.ts";
 import {
   ASK_ACTIONS,
   CARD_HANDOVERS,
@@ -64,6 +65,7 @@ import {
   type RelayPlan,
   type MailPlan,
   type SpaceActPlan,
+  type SpaceWhichPlan,
   markStalePlan,
 } from "./cardPlans.ts";
 
@@ -556,6 +558,27 @@ const filingEntry = define({
   }),
 });
 
+const spaceWhichShown = ({ title, line }: SpaceWhichPlan) => ({ button: title, line });
+const spaceWhichEntry = define({
+  name: "space.which",
+  kind: "space_which",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: spaceWhichShown,
+  prepare: Effect.fn("KinActionCatalogue.prepareWhich")(function* ({ plan }) {
+    if (plan.kind !== "space_which") return yield* notTheKind();
+    return { plan, ...spaceWhichShown(plan) };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkWhich")(function* (plan: SpaceWhichPlan, ctx: TapCtx) {
+    if (!ctx.owner) return yield* notAllowed("Only an owner can answer this.");
+    const why = yield* whichWaits({ ...ctx.tap, owner: ctx.owner }, plan);
+    if (why !== undefined) return yield* stale(why);
+  }),
+  run: (plan: SpaceWhichPlan, ctx: TapCtx) => runWhich({ ...ctx.tap, owner: ctx.owner }, plan),
+});
+
 const KIN_CARD_ENTRIES = [
   bankAlertEntry("money.bank_alert_record", "bank_alert_record"),
   bankAlertEntry("money.bank_alert_dismiss", "bank_alert_dismiss"),
@@ -565,6 +588,7 @@ const KIN_CARD_ENTRIES = [
   filingEntry,
   handoverEntry,
   relayEntry,
+  spaceWhichEntry,
 ] as const;
 
 /** A connection's Confirm card: the tap sends or drops the one proposal its plan names. */

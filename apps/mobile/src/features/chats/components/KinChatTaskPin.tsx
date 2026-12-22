@@ -19,9 +19,7 @@ import { useNowMinuteMs } from "../../../lib/clock";
 import { cn } from "../../../lib/cn";
 import { kinClient } from "../state/kinClient";
 import { useKinPinZones } from "../state/useKinPins";
-import { useKinTaskPinToggle } from "../state/useKinWork";
 import { useKinTaskDiscussWords } from "./kinTaskDiscussWords";
-import { KinTasksUndoToast } from "./KinTasksUndoToast";
 import { KinWorkStateSymbol } from "./KinWorkStateSymbol";
 import { kinLines, useKinTextGrows } from "./kinTextGrows";
 
@@ -34,9 +32,6 @@ export function KinChatTaskPin(props: {
   readonly task: KinChatTaskRef;
   readonly zones: KinPinZones;
   readonly onOpen: () => void;
-  readonly onToggle?: (() => void) | undefined;
-  readonly toggleLabel?: string | undefined;
-  readonly toggleDisabled?: boolean | undefined;
 }) {
   const resolve = useMessages();
   const words = useKinTaskDiscussWords();
@@ -92,75 +87,17 @@ export function KinChatTaskPin(props: {
       />
     </>
   );
-  if (props.onToggle === undefined) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityHint={words.openTask}
-        onPress={props.onOpen}
-        className="min-h-11 flex-row items-center gap-3 border-b border-border-subtle px-4 py-1.5 active:opacity-70"
-      >
-        <KinWorkStateSymbol state={view.state} late={view.late} size={16} />
-        {content}
-      </Pressable>
-    );
-  }
   return (
-    <View className="min-h-11 flex-row items-center border-b border-border-subtle pr-4">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={props.toggleLabel ?? view.title}
-        disabled={props.toggleDisabled}
-        onPress={props.onToggle}
-        className="h-11 w-11 items-center justify-center pl-1 active:opacity-60"
-      >
-        <KinWorkStateSymbol state={view.state} late={view.late} size={16} />
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityHint={words.openTask}
-        onPress={props.onOpen}
-        className="min-h-11 min-w-0 flex-1 flex-row items-center gap-3 py-1.5 active:opacity-70"
-      >
-        {content}
-      </Pressable>
-    </View>
-  );
-}
-
-function KinChatTaskPinLiveRow(props: {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: KinOrgId;
-  readonly task: KinChatTaskRef;
-  readonly zones: KinPinZones;
-  readonly onOpen: () => void;
-}) {
-  const pinToggle = useKinTaskPinToggle(
-    { environmentId: props.environmentId, orgId: props.orgId },
-    props.task,
-  );
-  return (
-    <>
-      <KinChatTaskPin
-        task={props.task}
-        zones={props.zones}
-        onOpen={props.onOpen}
-        onToggle={pinToggle.allowed ? pinToggle.toggle : undefined}
-        toggleLabel={`${pinToggle.label}: ${props.task.title}`}
-        toggleDisabled={pinToggle.busy}
-      />
-      {pinToggle.notice === null ? null : (
-        <KinTasksUndoToast
-          key={pinToggle.notice.id}
-          text={pinToggle.notice.text}
-          bottom={null}
-          onUndo={pinToggle.notice.undo}
-          onDismiss={pinToggle.dismiss}
-        />
-      )}
-    </>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={words.openTask}
+      onPress={props.onOpen}
+      className="min-h-11 flex-row items-center gap-3 border-b border-border-subtle px-4 py-1.5 active:opacity-70"
+    >
+      <KinWorkStateSymbol state={view.state} late={view.late} size={16} />
+      {content}
+    </Pressable>
   );
 }
 
@@ -187,18 +124,17 @@ export function KinChatTaskPinLive(props: {
   const zones = useKinPinZones({ environmentId, orgId }, props.personId, task !== null);
   if (task === null) return null;
   return (
-    <KinChatTaskPinLiveRow
+    <KinChatTaskPin
       key={task.key}
-      environmentId={environmentId}
-      orgId={orgId}
       task={task}
       zones={zones}
       onOpen={() =>
         navigation.dispatch(
-          StackActions.push("KinWorkItem", {
+          StackActions.push("KinEngineRecord", {
             environmentId: String(environmentId),
             orgId: props.orgId,
-            task: task.key,
+            space: task.space,
+            record: task.key,
           }),
         )
       }

@@ -84,6 +84,8 @@ import * as Identity from "./KinIdentity.ts";
 import * as Service from "./KinChatService.ts";
 import archiveTeamRoom from "../persistence/migrations/K317_ArchiveTeamRoom.ts";
 import { visibleChatsForPerson } from "./memberAccess.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { addTask, publishStarters, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { withLinks } from "./messageLinks.ts";
 import * as VisualHosts from "./KinVisualHosts.ts";
 import * as VisualOutside from "./visualOutside.ts";
@@ -578,6 +580,8 @@ it.effect("opens large chat lists with a fixed number of statements", () =>
         );
       });
     const counts = [];
+    // The company's Spaces are read once and kept.
+    yield* open(person, true);
     for (const [first, size] of [
       [1, 50],
       [50, 300],
@@ -3812,11 +3816,9 @@ describe("KinChatService", () => {
       });
       // Per chat: the chat, the viewer's member row, the last messages and their cards.
       assert.isAtMost(many.count - few.count, 6 * 4);
-      // What a row may link to (every client, project and deal the viewer sees) is read once a list.
+      // What the rows may link to is looked for once a list.
       assert.strictEqual(
-        statements.filter((query) =>
-          query.includes("register_id IN ('clients', 'projects', 'deals')"),
-        ).length,
+        statements.filter((query) => query.includes("instr(?, lower(trim(r.title)))")).length,
         1,
       );
     }).pipe(Effect.provide(layer)),
@@ -4432,23 +4434,7 @@ describe("KinChatService", () => {
           'person', ${zoya.personId}, 'member', ${timestamp})`;
         yield* sql`UPDATE kin_chats SET shared_at = ${timestamp}, shared_from_seq = 1
           WHERE org_id = ${orgId} AND chat_id = ${chat.chatId}`;
-        yield* sql`INSERT INTO kin_registers
-          (org_id, register_id, name, key_prefix, built_in, created_at, definition_json) VALUES
-          (${orgId}, 'work', 'Work', 'W', 1, 0, '{}'),
-          (${orgId}, 'projects', 'Projects', 'P', 1, 0, '{}'),
-          (${orgId}, 'clients', 'Clients', 'C', 1, 0, '{}'),
-          (${orgId}, 'docs', 'Docs', 'D', 1, 0, '{}'),
-          (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0, '{}'),
-          (${orgId}, 'orders', 'Orders', 'ORD', 0, 0, '{"fields":[{"key":"number","sensitive":true}]}')`;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json, project_id, party_id, team_shared)
-        VALUES (${orgId}, 'project', 'projects', 'P-1', 'Stage', 'person', ${rhea.personId}, 'person',
-            'project', 0, 0, '{}', NULL, 'client', 0),
-          (${orgId}, 'client', 'clients', 'C-1', 'Ambermill', 'person', ${rhea.personId}, 'person',
-            'client', 0, 0, '{}', NULL, NULL, 0),
-          (${orgId}, 'work', 'work', 'W-1', 'Draw the stage', 'person', ${rhea.personId}, 'person',
-            'work', 0, 0, '{}', 'project', NULL, 0),
-          (${orgId}, 'order', 'orders', 'ORD-1', 'Stage order', 'person', ${rhea.personId}, 'person',
-            'order', 0, 0, '{"number":"ORD/26/001"}', NULL, NULL, 1)`;
+        yield* publishStarters(orgId, rhea.personId);
         yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json, project_id, party_id, team_shared)
         VALUES (${orgId}, 'project-doc', 'D-1', 'The stage plan', 'person', ${rhea.personId}, 'person', 'project-doc', 0, 0, '{}', 'project', NULL, 0),
           (${orgId}, 'company-doc', 'D-2', 'Company calendar', 'person', ${rhea.personId}, 'person', 'company-doc', 0, 0, '{"home":"company"}', NULL, NULL, 0),
@@ -4479,49 +4465,34 @@ describe("KinChatService", () => {
           service.subscribe(rhea, { chatId: chat.chatId, afterSeq: 1 }),
         ).pipe(Effect.map(Option.getOrThrow), Effect.map(stampOf));
         const ownerBefore = yield* ownerStamp;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, created_by_kind, origin_key, created_at, updated_at)
-          VALUES (${orgId}, 'invoice-40', 'invoices', 'INV-40', 'Tidewater Freight', 'person',
-            ${rhea.personId}, 'person', 'invoice-40', 0, 0)`;
-        assert.strictEqual(yield* ownerStamp, ownerBefore, "creating INV-40");
-        assert.strictEqual(yield* stamp, original, "creating INV-40");
-
-        yield* sql`UPDATE kin_records SET title = 'Tidewater Freight November', state = 'dropped'
-          WHERE org_id = ${orgId} AND record_id = 'invoice-40'`;
-        assert.strictEqual(yield* ownerStamp, ownerBefore, "editing INV-40");
-        assert.strictEqual(yield* stamp, original, "editing INV-40");
+        const task = yield* addTask(orgId, rhea.personId, { title: "Draw the stage" });
+        assert.strictEqual(yield* ownerStamp, ownerBefore, "adding a task");
+        assert.strictEqual(yield* stamp, original, "adding a task");
+        yield* writeAs(orgId, rhea.personId, [
+          { do: "edit", id: task, with: { what: "Draw the big stage" } },
+        ]);
+        assert.strictEqual(yield* ownerStamp, ownerBefore, "editing a task");
+        assert.strictEqual(yield* stamp, original, "editing a task");
 
         const personAccess = (personId: KinPersonId, access: "member" | "co_owner") =>
           sql`UPDATE kin_people SET access = ${access}
             WHERE org_id = ${orgId} AND person_id = ${personId}`;
-        const recordFields = (recordId: string, fields: object) =>
-          sql`UPDATE kin_records SET fields_json = ${JSON.stringify(fields)}
-            WHERE org_id = ${orgId} AND record_id = ${recordId}`;
-        const recordOwner = (recordId: string, ownerId: KinPersonId) =>
-          sql`UPDATE kin_records SET owner_id = ${ownerId}
-            WHERE org_id = ${orgId} AND record_id = ${recordId}`;
         const places = (clients: number, docs: number, money: number) =>
           sql`UPDATE kin_people SET sees_clients = ${clients}, sees_docs = ${docs}, sees_money = ${money}
             WHERE org_id = ${orgId} AND person_id = ${zoya.personId}`;
-        const teamList = (team: boolean, sensitiveNumber: boolean, teamSince = 0) => {
-          const definition = {
-            team,
-            teamSince,
-            sensitive: false,
-            payments: true,
-            fields: [{ key: "number", sensitive: sensitiveNumber }],
-          };
-          return sql`UPDATE kin_registers SET definition_json = ${JSON.stringify(definition)}
-            WHERE org_id = ${orgId} AND register_id = 'orders'`;
-        };
+        const spaceRoles = (roles: ReadonlyArray<string>) =>
+          Effect.flatMap(spaceStore(), (store) =>
+            store.setRoles(orgId, {
+              space: "tasks",
+              person: zoya.personId,
+              roles,
+              by: rhea.personId,
+            }),
+          );
         const sectionSwitch = (id: "clients" | "deals" | "money", on: boolean) =>
           sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_at)
             VALUES (${orgId}, ${JSON.stringify([{ id, on }])}, 1, 0)
             ON CONFLICT (org_id) DO UPDATE SET shell_json = excluded.shell_json`;
-        const listDefaultLabel = (sensitive: boolean) =>
-          sql`UPDATE kin_registers SET definition_json = json_set(definition_json,
-            '$.sensitive', json(${JSON.stringify(sensitive)}))
-            WHERE org_id = ${orgId} AND register_id = 'orders'`;
         const docLabel = (sensitive: number) =>
           sql`UPDATE kin_docs SET sensitive = ${sensitive}
             WHERE org_id = ${orgId} AND record_id = 'company-doc'`;
@@ -4541,30 +4512,8 @@ describe("KinChatService", () => {
           [places(0, 0, 1), places(0, 0, 0), "Money"],
           [sectionSwitch("clients", false), sectionSwitch("clients", true), "Clients section"],
           [sectionSwitch("deals", false), sectionSwitch("deals", true), "Deals section"],
-          [listDefaultLabel(true), listDefaultLabel(false), "list default privacy"],
-          [
-            recordFields("project", { members: ["person:zoya"] }),
-            recordFields("project", {}),
-            "project membership",
-          ],
-          [
-            recordOwner("project", zoya.personId),
-            recordOwner("project", rhea.personId),
-            "project lead",
-          ],
-          [recordOwner("work", zoya.personId), recordOwner("work", rhea.personId), "task holder"],
-          [
-            recordFields("work", { alsoOn: ["person:zoya"] }),
-            recordFields("work", {}),
-            "task teammate",
-          ],
-          [
-            recordFields("work", { attendees: ["person:zoya"] }),
-            recordFields("work", {}),
-            "task attendee",
-          ],
+          [spaceRoles(["team"]), spaceRoles([]), "Space roles"],
           [draftFor(zoya.personId), draftFor(null), "document draft"],
-          [teamList(true, true), teamList(false, true), "team list"],
           [chatAgentRetirement(timestamp), chatAgentRetirement(null), "direct agent chat"],
         ] as const) {
           yield* grant;
@@ -4580,21 +4529,10 @@ describe("KinChatService", () => {
         assert.strictEqual(yield* stamp, docs);
         yield* places(0, 0, 0);
 
-        yield* teamList(true, true);
-        const shared = yield* stamp;
-        yield* teamList(true, true, 1);
-        assert.notStrictEqual(yield* stamp, shared, "team list cutoff");
-        yield* teamList(true, true);
-        assert.strictEqual(yield* stamp, shared);
-        yield* teamList(true, false);
-        assert.notStrictEqual(yield* stamp, shared, "printed number");
-        yield* teamList(true, true);
-        assert.strictEqual(yield* stamp, shared);
         yield* sectionSwitch("money", false);
-        assert.notStrictEqual(yield* stamp, shared, "Money section");
+        assert.notStrictEqual(yield* stamp, original, "Money section");
         yield* sectionSwitch("money", true);
-        assert.strictEqual(yield* stamp, shared);
-        yield* teamList(false, true);
+        assert.strictEqual(yield* stamp, original);
 
         yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, last_seq, created_at)
           VALUES (${orgId}, 'stage-group', 'project_group', 0, ${timestamp})`;

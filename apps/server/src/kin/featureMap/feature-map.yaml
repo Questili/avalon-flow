@@ -705,7 +705,8 @@ features:
       Discuss opens a direct chat for two, a task discussion for a group. Existing groups keep
       their history. Picking someone never grants task access.
     proof:
-      - apps/server/src/kin/work/taskDiscuss.test.ts
+      - apps/server/src/kin/mcp/taskChatTools.test.ts
+      - apps/server/src/kin/spaceEngine/service/chatRefs.test.ts
       - packages/client-runtime/src/kin/kinChatListRows.test.ts
       - .agents/skills/verify-kin/scripts/task-discuss.sh
       - apps/web/src/kin/KinTaskDiscuss.browser.test.tsx

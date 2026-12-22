@@ -1,5 +1,6 @@
 import { KinChatError, KinOrgId, type KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
@@ -190,6 +191,25 @@ export const canPersonSeeRecord = Effect.fn("SpaceChatRefs.canPersonSee")(functi
   const who = yield* whoFor(orgId, personId);
   const viewed = yield* resolveRecordForViewer(orgId, who, refOrId);
   return viewed !== undefined;
+});
+
+/** Of these ids, now or from before Spaces, the ones this person may open: owners, every one. */
+export const openAmong = Effect.fn("SpaceChatRefs.openAmong")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId | string,
+  ids: ReadonlyArray<string>,
+) {
+  if (ids.length === 0) return new Set<string>();
+  const sql = yield* SqlClient.SqlClient;
+  const here = yield* sql`SELECT 1 FROM kin_people WHERE org_id = ${orgId}
+    AND person_id = ${personId} AND removed_at IS NULL`;
+  if (here.length === 0) return new Set<string>();
+  const who = yield* whoFor(orgId, personId);
+  if (who.owner) return new Set(ids);
+  const now = new Map<string, string>();
+  for (const id of new Set(ids)) now.set(id, (yield* currentRecordId(orgId, id)) ?? id);
+  const open = yield* (yield* spaceStore()).titles(orgId, who, [...now.values()]);
+  return new Set([...now].flatMap(([id, current]) => (open.has(current) ? [id] : [])));
 });
 
 /** The record's human title from its definition's `title` field, falling back to its id. */
@@ -585,6 +605,185 @@ export const findSpaceRecordsWithUrl = Effect.fn("SpaceChatRefs.findWithUrl")(fu
     if (held) matched.push({ space: cKind.space, kind, id, cKind, row });
   }
   return matched;
+});
+
+/** A record under one of its names, as everyone it is read for sees it. */
+export type NamedRecord = SpaceRecordRef & {
+  /** What one of its kind is called: "Task". */
+  readonly one: string;
+  readonly title: string | null;
+  /** The number it is printed with. */
+  readonly number: string | null;
+};
+
+const encodeStrings = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+
+/**
+ * What each of `names` (an id, a key kept from before Spaces, a printed number) is to people who
+ * can all open it. One that somebody can't open is left out just like one nobody has, and so is a
+ * name two records share.
+ */
+export const recordsNamed = Effect.fn("SpaceChatRefs.recordsNamed")(function* (
+  orgId: KinOrgId,
+  readers: ReadonlyArray<Who>,
+  names: ReadonlyArray<string>,
+) {
+  const out = new Map<string, NamedRecord>();
+  if (names.length === 0 || readers.length === 0) return out;
+  const store = yield* spaceStore();
+  const { c } = yield* store.company(orgId);
+  if (Object.keys(c.kinds).length === 0) return out;
+  const sql = yield* SqlClient.SqlClient;
+  const catalog = yield* readCatalog(orgId);
+  const written = encodeStrings([...new Set(names.map((name) => name.toLowerCase()))]);
+  const printed: Array<{ readonly name: string; readonly id: string; readonly field: string }> = [];
+  for (const cKind of Object.values(c.kinds)) {
+    const table = catalog.get(cKind.name);
+    if (table === undefined) continue;
+    for (const field of Object.values(cKind.fields)) {
+      const col = field.d.type === "serial" ? table.live.get(field.name) : undefined;
+      if (col === undefined) continue;
+      const rows = yield* sql.unsafe<{ id: string; name: string }>(
+        `SELECT i.id, lower(t.${columnOf(col.field)}) AS name FROM ${tableOf(table.kind)} t
+         JOIN kin_engine_ids i ON i.rid = t.rid
+         WHERE i.org_id = ? AND t.gone_at IS NULL
+           AND lower(t.${columnOf(col.field)}) IN (SELECT value FROM json_each(?))`,
+        [orgId, written],
+      );
+      printed.push(...rows.map((row) => ({ ...row, field: field.name })));
+    }
+  }
+  const read = new Map<string, ReadonlyArray<RawRow> | undefined>();
+  const openToAll = Effect.fnUntraced(function* (id: string) {
+    if (read.has(id)) return read.get(id);
+    const rows: Array<RawRow> = [];
+    for (const who of readers) {
+      const row = yield* store.record(orgId, who, id);
+      if (row === undefined) break;
+      rows.push(row);
+    }
+    const all = rows.length === readers.length ? rows : undefined;
+    read.set(id, all);
+    return all;
+  });
+  for (const name of new Set(names)) {
+    const found = new Map<string, ReadonlyArray<RawRow>>();
+    const kept = yield* currentRecordId(orgId, name);
+    const rows = kept === undefined ? undefined : yield* openToAll(kept);
+    if (kept !== undefined && rows !== undefined) found.set(kept, rows);
+    for (const one of printed.filter((each) => each.name === name.toLowerCase())) {
+      const seen = yield* openToAll(one.id);
+      if (seen?.every((row) => row.cells[one.field] != null)) found.set(one.id, seen);
+    }
+    const [only, other] = found;
+    if (only === undefined || other !== undefined) continue;
+    const [id, [row, ...others]] = only;
+    const cKind = c.kinds[row!.kind];
+    if (cKind === undefined) continue;
+    const said = (field: string | undefined) => {
+      const value = field === undefined ? undefined : row!.cells[field];
+      return typeof value === "string" &&
+        value.trim() !== "" &&
+        others.every((each) => each.cells[field!] === value)
+        ? value.trim()
+        : null;
+    };
+    out.set(name, {
+      space: cKind.space,
+      kind: cKind.name,
+      id,
+      one: kindWords(cKind.name, cKind.d).one,
+      title: said(cKind.d.title),
+      number: said(Object.values(cKind.fields).find((one) => one.d.type === "serial")?.name),
+    });
+  }
+  return out;
+});
+
+/** A record whose title a text writes, whoever may see it. */
+export type TitledRecord = {
+  readonly id: string;
+  /** In a stage that ends it. */
+  readonly finished: boolean;
+  /** How many other kinds are filed under its own, as invoices and tasks are under a client. */
+  readonly under: number;
+};
+
+/**
+ * The records whose titles this text writes, in any case. A title of one word counts only where
+ * other kinds are filed under it, or every task called "Logo" would be a link. Never shown as it
+ * is: `titlesFor` says which of them a reader may open.
+ */
+export const recordsTitledIn = Effect.fn("SpaceChatRefs.recordsTitledIn")(function* (
+  orgId: KinOrgId,
+  text: string,
+) {
+  const store = yield* spaceStore();
+  const { c } = yield* store.company(orgId);
+  const kinds = Object.values(c.kinds);
+  const found: Array<TitledRecord> = [];
+  if (kinds.length === 0 || text.trim() === "") return found;
+  const sql = yield* SqlClient.SqlClient;
+  const catalog = yield* readCatalog(orgId);
+  const filed = (to: string) =>
+    kinds.filter(
+      (kind) =>
+        kind.name !== to &&
+        kind.part === undefined &&
+        Object.values(kind.fields).some(
+          ({ ty }) => (ty.t === "link" || ty.t === "links") && ty.to === to,
+        ),
+    ).length;
+  // SQLite lowers only plain letters, so the text must be lowered the same way.
+  const folded = text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+  for (const kind of kinds) {
+    const table = catalog.get(kind.name);
+    const title = kind.d.title === undefined ? undefined : table?.live.get(kind.d.title);
+    if (table === undefined || title?.holds !== "text") continue;
+    const words = `trim(t.${columnOf(title.field)})`;
+    const under = filed(kind.name);
+    const rows = yield* sql.unsafe<{ id: string; stage: string | null }>(
+      `SELECT i.id, t.stage FROM ${tableOf(table.kind)} t JOIN kin_engine_ids i ON i.rid = t.rid
+       WHERE i.org_id = ? AND t.gone_at IS NULL AND length(${words}) > 2
+         ${under > 0 ? "" : `AND instr(${words}, ' ') > 0`} AND instr(?, lower(${words})) > 0
+       ORDER BY t.rid`,
+      [orgId, folded],
+    );
+    for (const { id, stage } of rows)
+      found.push({ id, under, finished: stage !== null && stageFinishes(kind, stage) });
+  }
+  return found;
+});
+
+/** Of those, the ones this reader may open, by a title that is one record's to them. */
+export const titlesFor = Effect.fn("SpaceChatRefs.titlesFor")(function* (
+  orgId: KinOrgId,
+  who: Who,
+  records: ReadonlyArray<TitledRecord>,
+) {
+  if (records.length === 0) return [];
+  const store = yield* spaceStore();
+  const { c } = yield* store.company(orgId);
+  const titles = yield* store.titles(
+    orgId,
+    who,
+    records.map((one) => one.id),
+  );
+  const seen = records.filter((one) => (titles.get(one.id) ?? "").trim() !== "");
+  const byTitle = Map.groupBy(seen, (one) => titles.get(one.id)!.trim().toLowerCase());
+  return [...byTitle.values()].flatMap((same) => {
+    // Among records of one title, the one still going, then the one most is filed under.
+    const going = same.some((one) => !one.finished) ? same.filter((one) => !one.finished) : same;
+    const most = Math.max(...going.map((one) => one.under));
+    const best = going.filter((one) => one.under === most);
+    const kind = c.kinds[kindOfId(best[0]!.id)];
+    if (best.length > 1 || kind === undefined) return [];
+    const title = titles.get(best[0]!.id)!.trim();
+    const one = kindWords(kind.name, kind.d).one;
+    return [
+      { space: kind.space, kind: kind.name, id: best[0]!.id, one, title, number: null },
+    ] satisfies ReadonlyArray<NamedRecord>;
+  });
 });
 
 /** Plain label for a kind in counts: `3 tasks`, `1 booking`, using the definition's `words`. */

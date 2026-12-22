@@ -280,7 +280,8 @@ describe("kinTaskRowDiscussion", () => {
 });
 
 const ref = (over: Partial<KinChatTaskRef> = {}): KinChatTaskRef => ({
-  key: "W-12" as KinChatTaskRef["key"],
+  key: "tasks:12",
+  space: "tasks",
   title: "Finalize the picker screens",
   state: "doing",
   dueAt: null,

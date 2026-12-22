@@ -65,9 +65,10 @@ const docItem = (row: Row, undoable: boolean): KinTurnChange => {
 };
 
 /** Nobody undoes a record's change here: its own history does, by the rules of its Space. */
-const spaceItem = ({ entry }: RecentChange, agentId: string): KinTurnChange => ({
+const spaceItem = ({ entry, space }: RecentChange, agentId: string): KinTurnChange => ({
   key: entry.record.id,
-  kind: "entry",
+  kind: "record",
+  space,
   title: entry.record.title,
   what:
     entry.op === "add"

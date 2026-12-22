@@ -59,7 +59,6 @@ import {
   type KinMessage,
   type KinMessageRef,
   KinPersonId,
-  KinRecordKey,
   type KinReactionEmoji,
   type KinWidget,
   kinWhenFormat,
@@ -86,7 +85,7 @@ import { kinClient } from "./kinClient";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinMessageAttachments } from "./KinMessageAttachments";
 import { KinLinkedMarkdown, KinMessagePage } from "./KinMessagePage";
-import { KIN_PLACE_PATH, KIN_SPACE_PATH, kinRecordPlace } from "./kinPlaces";
+import { KIN_PLACE_PATH, KIN_SPACE_PATH, kinChatRecordPlace, kinRecordPlace } from "./kinPlaces";
 import { useKinChatOpen } from "./KinSidePanel";
 import { KinTurnReceipt } from "./KinTurnReceipt";
 
@@ -218,27 +217,29 @@ function KinDocRefs(props: {
           );
         const [key, place] =
           ref._tag === "space"
-            ? [`space:${ref.space}:${ref.page ?? ""}`, { to: KIN_PLACE_PATH.files, search: {} }]
+            ? [
+                `space:${ref.space}:${ref.page ?? ""}`,
+                { to: KIN_PLACE_PATH.files, params: {}, search: {} },
+              ]
             : ref._tag === "record"
-              ? [
-                  `record:${ref.key}`,
-                  kinRecordPlace({ kind: ref.kind, key: KinRecordKey.make(ref.key) }),
-                ]
+              ? [`record:${ref.key}`, kinChatRecordPlace(ref)]
               : [
                   `${ref.key}:${ref.section ?? ""}`,
                   {
                     to: KIN_PLACE_PATH.files,
+                    params: {},
                     search: {
                       doc: ref.key,
                       ...(ref.section === null ? {} : { section: ref.section }),
                     },
                   },
                 ];
+        if (place === null) return <KinDocRefMark key={key} label={label} />;
         return (
           <Link
             key={key}
             to={place.to}
-            params={params}
+            params={{ ...params, ...place.params }}
             search={place.search}
             aria-label={openLabel}
             className={link}

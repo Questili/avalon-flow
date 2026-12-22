@@ -37,6 +37,7 @@ export const KIN_CARD_ACTIONS = {
   "people.handover": "handover",
   "relay.send": "relay_send",
   "files.filing": "filing",
+  "space.which": "space_which",
 } as const;
 
 /**
@@ -460,6 +461,37 @@ export const SpaceActPlan = Schema.Struct({
 });
 export type SpaceActPlan = typeof SpaceActPlan.Type;
 
+const SpaceWhichAdd = Schema.Struct({
+  do: Schema.Literal("add"),
+  kind: Schema.String,
+  with: Schema.Record(
+    Schema.String,
+    Schema.Union([
+      // An amount as the mail gave it: the Space refuses it on a record in another currency.
+      Schema.Struct({ minor: Schema.Number, currency: Schema.String }),
+      ...SpaceActRaw.members,
+    ]),
+  ),
+});
+export type SpaceWhichAdd = typeof SpaceWhichAdd.Type;
+export const sealWhichAdd = Schema.decodeUnknownOption(SpaceWhichAdd);
+/**
+ * Kin's own card on a mail that says everything about its new record but which one it belongs to
+ * (`spaceEngine/feeds/which.ts`): add it to this one, or, with no command, to none of those shown.
+ */
+const SpaceWhichPlan = Schema.Struct({
+  kind: Schema.Literal("space_which"),
+  feedId: Schema.String,
+  itemId: Schema.String,
+  spaceName: Schema.String,
+  title: Schema.String,
+  line: Schema.String,
+  command: Schema.NullOr(SpaceWhichAdd),
+  /** Where the mail's words came from, kept with the record as the feed would have. */
+  outside: Schema.String,
+});
+export type SpaceWhichPlan = typeof SpaceWhichPlan.Type;
+
 export const CardPlan = Schema.Union([
   RuleHeldPlan,
   BankAlertPlan,
@@ -506,6 +538,7 @@ export const CardPlan = Schema.Union([
     archived: Schema.Boolean,
   }),
   SpaceActPlan,
+  SpaceWhichPlan,
   RoutePlan,
   MailRulePlan,
   BillSenderPlan,

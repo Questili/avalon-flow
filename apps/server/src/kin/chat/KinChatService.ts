@@ -144,6 +144,7 @@ import { answerShellChange } from "../shell/changes.ts";
 import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
+import { chatRefsFor, recordRefOf } from "./recordChat.ts";
 import { holds } from "../people/handoverRows.ts";
 import {
   booksReceiptCard,
@@ -3005,20 +3006,10 @@ const make = Effect.gen(function* () {
     if (entries.length === 0) return [];
     const { orgId, personId } = identity;
     const recordIds = entries.flatMap(({ chat }) => discussionRecordId(chat.teamId) ?? []);
-    const refs = new Map<string, NonNullable<KinChat["recordRef"]>>();
-    if (recordIds.length) {
-      const records = yield* sql<{
-        recordId: string;
-        registerId: string;
-        key: string;
-        title: string;
-      }>`
-        SELECT record_id AS "recordId", register_id AS "registerId", key, title
-        FROM kin_records WHERE org_id = ${orgId} AND record_id IN ${sql.in(recordIds)}`.pipe(
-        Effect.mapError(toPersistenceSqlError("KinChatService.recordRefs")),
-      );
-      for (const { recordId, ...ref } of records) refs.set(recordId, ref);
-    }
+    const refs = yield* chatRefsFor(orgId, recordIds).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(toPersistenceSqlError("KinChatService.recordRefs")),
+    );
     const history = yield* repo.previewCandidates({
       orgId,
       personId,
@@ -3140,7 +3131,7 @@ const make = Effect.gen(function* () {
         .map(({ agentId, wakeupId }) => ({ agentId, wakeupId }));
       return {
         ...chat,
-        ...(recordRef && { recordRef }),
+        ...(recordRef && { recordRef: recordRefOf(recordRef) }),
         lastMessageAt: corrected === undefined ? chat.lastMessageAt : corrected.at,
         ...(otherName === undefined ? {} : { title: otherName }),
         // A group carries only the viewer's membership; a pair also says who it is with.

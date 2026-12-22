@@ -8,7 +8,6 @@ import {
   KinChatError,
   KinChatId,
   type KinChat,
-  type KinChatTaskRef,
   KinMemberId,
   type KinOrgId,
   KinPersonId,
@@ -40,6 +39,7 @@ import {
   RECORD_CHAT_PREFIX,
   taskChatRoleFor,
 } from "../chat/memberAccess.ts";
+import { chatRefOf } from "../chat/recordChat.ts";
 import { readableFrom, taskViewerFloor, visibleToPeople } from "../chat/sharing.ts";
 import { KinStop } from "../lead/KinStop.ts";
 import { CHIEF_OF_STAFF_DOMAIN } from "../lead/orgLeads.ts";
@@ -50,7 +50,6 @@ import { shortHash } from "../shortHash.ts";
 import {
   activePersonIn,
   canPersonSeeRecord,
-  isRowDone,
   primaryHolder,
   recordParticipantIds,
   recordTitle,
@@ -61,8 +60,6 @@ import {
   type ViewedRecord,
 } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
-import { timeIn } from "./money.ts";
-import { ownerZone } from "./recordRows.ts";
 import { migrateTaskCommentsForRecord } from "./taskCommentCarryOver.ts";
 
 const isKinChatError = Schema.is(KinChatError);
@@ -89,67 +86,6 @@ const recordMemberIdFor = (orgId: KinOrgId, chatId: KinChatId, personId: KinPers
   KinMemberId.make(`tcm-${shortHash(`${orgId}:${chatId}:p:${personId}`, 24)}`);
 
 const chatTitleOf = (rec: ViewedRecord) => recordTitle(rec.cKind, rec.row).slice(0, 120) || rec.id;
-
-/** Builds the chat banner ref from any live Space record without knowing any kind name. */
-const chatRefOf = Effect.fn("KinRecordDiscuss.chatRef")(function* (
-  orgId: KinOrgId,
-  rec: ViewedRecord,
-  nowMs: number,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const done = isRowDone(rec.cKind, rec.row);
-  const stage = rec.row.stage;
-  const state: KinChatTaskRef["state"] = done
-    ? "done"
-    : stage === "doing" || stage === "waiting" || stage === "dropped"
-      ? stage
-      : "open";
-  const waitBy = rec.cKind.waits[0]?.by;
-  const byValue = waitBy === undefined ? undefined : rec.row.cells[waitBy];
-  const dueText = typeof byValue === "string" && byValue.trim() !== "" ? byValue.trim() : null;
-  const dueAllDay = dueText !== null && dueText.length <= 10;
-  const zone = yield* ownerZone(orgId);
-  const dueIso =
-    dueText === null
-      ? null
-      : dueAllDay
-        ? `${dueText}T00:00:00.000Z`
-        : Option.match(DateTime.makeZoned(dueText, { timeZone: zone, adjustForTimeZone: true }), {
-            onNone: () => null,
-            onSome: DateTime.formatIso,
-          });
-  // Its own clock's words compare as text: due today is not late, nor is due later this hour.
-  const late = !done && dueText !== null && dueText < timeIn(nowMs, zone).slice(0, dueText.length);
-  const holderId = primaryHolder(rec.cKind, rec.row);
-  let holder: KinChatTaskRef["holder"];
-  let holderName: string | undefined;
-  if (holderId !== null) {
-    const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
-      WHERE org_id = ${orgId} AND person_id = ${holderId} LIMIT 1`.pipe(workFailure);
-    if (person !== undefined) {
-      holder = { _tag: "person", personId: KinPersonId.make(holderId) };
-      holderName = person.name;
-    } else {
-      const [agent] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_agents
-        WHERE org_id = ${orgId} AND agent_id = ${holderId} LIMIT 1`.pipe(workFailure);
-      if (agent !== undefined) {
-        holder = { _tag: "agent", agentId: KinAgentId.make(holderId) };
-        holderName = agent.name;
-      }
-    }
-  }
-  return {
-    key: rec.id as KinChatTaskRef["key"],
-    title: recordTitle(rec.cKind, rec.row),
-    state,
-    dueAt: dueIso,
-    dueAllDay,
-    late,
-    closedAt: null,
-    ...(holder === undefined ? {} : { holder }),
-    ...(holderName === undefined ? {} : { holderName }),
-  } satisfies KinChatTaskRef;
-});
 
 /** Active people who belong to a Space record (named in any person/people field or creator) and can open it. */
 const recordPeopleIds = Effect.fn("KinRecordDiscuss.peopleIds")(function* (
@@ -781,7 +717,7 @@ export const ensureTaskChatForKey = Effect.fn("KinTaskDiscuss.ensureForKey")(fun
  */
 export const planTaskChatForAgent = Effect.fn("KinTaskDiscuss.planForAgent")(function* (
   agent: AgentIdentity,
-  key: KinWorkDiscussInput["key"] | SpaceRecordRef,
+  key: string | SpaceRecordRef,
   mode: "read" | "post",
   options?: { readonly actingFor?: ReadonlyArray<KinPersonId> },
 ) {
@@ -873,7 +809,7 @@ export const planTaskChatForAgent = Effect.fn("KinTaskDiscuss.planForAgent")(fun
 
 export const resolveTaskChatForAgent = Effect.fn("KinTaskDiscuss.resolveForAgent")(function* (
   agent: AgentIdentity,
-  key: KinWorkDiscussInput["key"] | SpaceRecordRef,
+  key: string | SpaceRecordRef,
   mode: "read" | "post",
   options?: { readonly actingFor?: ReadonlyArray<KinPersonId> },
 ) {

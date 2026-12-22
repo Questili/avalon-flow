@@ -3,6 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { KinAgentId, KinChatId, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -10,6 +11,7 @@ import { ServerConfig } from "../../../config.ts";
 import * as KinChatHub from "../../chat/KinChatHub.ts";
 import * as KinChatRepository from "../../chat/KinChatRepository.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
+import { personCanReadChat, visibleChatsForPerson } from "../../chat/memberAccess.ts";
 import * as KinEventQueue from "../../lead/KinEventQueue.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
@@ -539,8 +541,18 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
           ),
         );
 
-        // Revoke dev's role in workshop and prune -> dev is removed from the record chat.
+        // Dev can open the record, so dev reads its chat, which names it as it is now.
+        const reader = { _tag: "person" as const, orgId, personId: dev };
+        const { chatId } = opened.chat;
+        assert.isTrue(yield* personCanReadChat(orgId, dev, chatId));
+        assert.isTrue((yield* visibleChatsForPerson(reader, [chatId])).has(chatId));
+        const about = Option.getOrThrow(yield* repo.getChat({ orgId, chatId })).task;
+        assert.deepInclude(about, { key: repairId, space: "workshop", state: "open" });
+
+        // Revoke dev's role in workshop and prune -> dev reads it no more, and is removed from the record chat.
         yield* store.setRoles(orgId, { space: "workshop", person: "dev", roles: [], by: "rhea" });
+        assert.isFalse(yield* personCanReadChat(orgId, dev, chatId));
+        assert.isFalse((yield* visibleChatsForPerson(reader, [chatId])).has(chatId));
         assert.isFalse(yield* canPersonSeeRecord(orgId, "dev", repairId));
         yield* pruneTaskChatsForLostAccess(orgId, [KinPersonId.make("dev")]);
         const afterMembers = (yield* repo.listMembers({

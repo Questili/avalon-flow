@@ -6,7 +6,6 @@ import {
   kinTurnReceiptOpen,
   KIN_TURN_RECEIPT_LABEL,
   kinTurnReceiptRows,
-  kinTurnReceiptTarget,
   type KinTurnReceiptRow,
 } from "@t3tools/client-runtime/kin/kinTurnReceipt";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -24,7 +23,7 @@ import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
 import { useAtomCommand } from "../state/use-atom-command";
 import { kinClient } from "./kinClient";
-import { kinRecordPlace } from "./kinPlaces";
+import { kinChatRecordPlace } from "./kinPlaces";
 import { KIN_TOUCH_HIT } from "./kinTouchHit";
 
 /** "Changed W-25 and W-26" under an agent's reply; a click lists each change with its Undo. */
@@ -99,20 +98,27 @@ function KinTurnReceiptList(props: {
   return (
     <ul aria-label={KIN_TURN_RECEIPT_LABEL} className="flex flex-col">
       {rows.map((row) => {
-        const place = kinRecordPlace(kinTurnReceiptTarget(row, props.links));
+        const place = kinChatRecordPlace(row);
+        const name = (
+          <span className="truncate text-foreground">{row.title.trim() || row.key}</span>
+        );
         const undone = row.undo === "undone";
         return (
           <li key={row.id} className="flex items-start gap-2 py-1.5">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <Link
-                to={place.to}
-                params={{ environmentId, orgId: props.orgId }}
-                search={place.search}
-                onClick={props.onOpenEntry}
-                className="flex min-w-0 items-baseline gap-1.5 rounded-sm text-sm outline-none ring-ring hover:underline focus-visible:ring-2 focus-visible:ring-inset"
-              >
-                <span className="truncate text-foreground">{row.title.trim() || row.key}</span>
-              </Link>
+              {place === null ? (
+                name
+              ) : (
+                <Link
+                  to={place.to}
+                  params={{ environmentId, orgId: props.orgId, ...place.params }}
+                  search={place.search}
+                  onClick={props.onOpenEntry}
+                  className="flex min-w-0 items-baseline gap-1.5 rounded-sm text-sm outline-none ring-ring hover:underline focus-visible:ring-2 focus-visible:ring-inset"
+                >
+                  {name}
+                </Link>
+              )}
               <span className="text-xs text-muted-foreground">
                 {undone ? `${row.what} · ${KIN_AGENT_CHANGES.undone}` : row.what}
               </span>
@@ -129,7 +135,7 @@ function KinTurnReceiptList(props: {
                   variant="outline"
                   disabled={busy !== null || !props.connected}
                   aria-busy={busy === row.id}
-                  aria-label={`${KIN_AGENT_CHANGES.undo} ${row.key}: ${row.what}`}
+                  aria-label={`${KIN_AGENT_CHANGES.undo} ${row.title.trim() || row.key}: ${row.what}`}
                   onClick={() => void run(row)}
                 >
                   {busy === row.id ? KIN_AGENT_CHANGES.undoing : KIN_AGENT_CHANGES.undo}
