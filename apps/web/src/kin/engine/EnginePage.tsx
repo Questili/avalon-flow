@@ -16,7 +16,7 @@ import {
   type KinEnginePageView,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
-import { PlusIcon, XIcon } from "lucide-react";
+import { PencilIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../../components/WorkspaceBreadcrumb";
@@ -185,7 +185,6 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
     host,
     kit: kit([]),
     space: page.space.space,
-    lists: own,
     about: page.about?.row,
     columns: (kind) => {
       const record = page.blocks.find((one) => one._tag === "record" && one.row.kind === kind);
@@ -193,7 +192,10 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
       return own.find((one) => one.kind === kind)?.columns ?? [];
     },
   });
-  const buttons = [look.can.main, ...look.can.more].filter((one) => one !== null);
+  // A record's first button stands in sight; its others wait in a menu, so lists keep their own.
+  const buttons = (
+    page.about === undefined ? [look.can.main, ...look.can.more] : [look.can.main]
+  ).filter((one) => one !== null);
   const list = (
     block: KinListLook,
     narrow: boolean,
@@ -379,12 +381,15 @@ function EngineRecordPage(props: {
   readonly main: boolean;
 }) {
   const { page, host } = props;
+  const gt = useGT();
   const row = page.about?.row;
   const { look, acts, draw } = useEngineScreen(page, host, null);
   const { title } = look;
   const stages = page.space.kinds.find((one) => one.kind === row?.kind)?.stages ?? [];
   const run = (one: KinEngineDoable) => void acts.run(one, one.id === "add" ? undefined : row);
-  const { main, more } = look.can;
+  const { main } = look.can;
+  const edit = host.made === true ? undefined : look.can.more.find((one) => one.id === "edit");
+  const more = look.can.more.filter((one) => one.id !== "edit");
   const disabled = !host.online || !host.may || acts.busy !== null || page.space.paused;
   return (
     <div
@@ -399,6 +404,18 @@ function EngineRecordPage(props: {
           <h2 className="min-w-0 flex-1 text-xl font-semibold tracking-tight text-foreground wrap-anywhere">
             {title}
           </h2>
+          {edit === undefined ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={disabled}
+              aria-label={edit.label}
+              onClick={() => run(edit)}
+            >
+              <PencilIcon />
+              {gt`Edit`}
+            </Button>
+          )}
           <CloseRecord onClose={() => host.open(null)} />
         </div>
         {look.head === null ? null : <EngineHead head={look.head} stages={stages} />}

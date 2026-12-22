@@ -19,7 +19,6 @@ import type {
 import { useLocale, useMessages } from "gt-react";
 import { PaperclipIcon } from "lucide-react";
 
-import { KinInitials } from "../KinAvatar";
 import type { Send } from "../space/kit";
 import type { Drawn, DrawnKit, RowSlots } from "../space/listParts";
 import { Amount, ShareBar, ShareDots } from "../space/values";
@@ -159,13 +158,21 @@ export function engineDrawn(input: {
   const grouped = !calendar && by !== undefined && look.lanes.length > 0;
   const byName = !grouped ? undefined : board ? LANE_FIELD : by.name;
   const byId = new Map(look.rows.map((row) => [row.id, row] as const));
+  // Someone's face before a record's name reads as the record's own, so they are named under it.
+  const personOf = (row: KinRowLook) =>
+    row.lead._tag === "picture"
+      ? row.cells.filter((cell) => cell.role === "person" && cell.text !== null).slice(0, 1)
+      : [];
   const cellsOf = (row: KinRowLook) =>
     shape === "table"
       ? row.cells
-      : row.second.filter(
-          (cell) =>
-            !loudCell(row, cell) && !(row.lead._tag === "level" && row.lead.text === cell.text),
-        );
+      : [
+          ...personOf(row).filter((cell) => !row.second.includes(cell)),
+          ...row.second.filter(
+            (cell) =>
+              !loudCell(row, cell) && !(row.lead._tag === "level" && row.lead.text === cell.text),
+          ),
+        ];
   // The word that stands out is said once, before the line, never again inside it.
   function loudCell(row: KinRowLook, cell: KinCellLook) {
     return shape !== "table" && loud(row)?.text === cell.text;
@@ -248,7 +255,7 @@ export function engineDrawn(input: {
     ...(on === undefined ? {} : { dateField: on }),
   } as KinSpaceListBlock;
   const cells = look.rows.flatMap((row) =>
-    [...row.cells, ...row.second, ...(row.trailing === null ? [] : [row.trailing])].map(
+    [...row.cells, ...cellsOf(row), ...(row.trailing === null ? [] : [row.trailing])].map(
       (cell) => [cell, row.row.cells[cell.name]] as const,
     ),
   );
@@ -302,16 +309,6 @@ function Before(props: { readonly row: KinRowLook; readonly calendar: boolean })
     return (
       <span className="min-w-18 shrink-0 text-sm tabular-nums text-muted-foreground">
         {lead.text}
-      </span>
-    );
-  if (lead._tag === "picture" && lead.people[0] !== undefined)
-    return (
-      <span aria-hidden className="shrink-0">
-        <KinInitials
-          seed={lead.people[0].id ?? lead.people[0].text}
-          name={lead.people[0].text}
-          size={24}
-        />
       </span>
     );
   if (lead._tag === "file")

@@ -155,6 +155,10 @@ export function EngineList(props: {
       state.narrowed ||
       state.block.count > (props.about === undefined ? (tabs === undefined ? 1 : 0) : GLANCE));
   const total = shape === "table" ? null : look.total;
+  const empty = look.rows.length === 0 && !state.narrowed && state.failed === null;
+  // On a record's page an empty list is one line, so the record's own fields stay in sight.
+  const quiet = empty && props.about !== undefined && tabs === undefined;
+  const nothing = empty && (tabs?.lists.every((one) => one.count === 0) ?? true);
   const search = (
     <Input
       autoFocus={tabs === undefined}
@@ -185,16 +189,18 @@ export function EngineList(props: {
         </Button>
       )}
       {narrows ? <EngineFilter state={state} onNarrow={state.setQuery} host={host} /> : null}
-      <ViewSwitch
-        block={drawn.block}
-        kit={{ m }}
-        view={{
-          views: look.views,
-          shown: look.view,
-          pick: (view) => setPicked(view === "table" ? "rows" : view),
-        }}
-      />
-      {look.add === null || props.addShown || host.made === true ? null : (
+      {empty ? null : (
+        <ViewSwitch
+          block={drawn.block}
+          kit={{ m }}
+          view={{
+            views: look.views,
+            shown: look.view,
+            pick: (view) => setPicked(view === "table" ? "rows" : view),
+          }}
+        />
+      )}
+      {look.add === null || props.addShown || (empty && !quiet) || host.made === true ? null : (
         <Button
           size="sm"
           variant="outline"
@@ -225,7 +231,8 @@ export function EngineList(props: {
               <div
                 className={cn(
                   "flex min-w-0 flex-wrap items-center gap-2",
-                  (narrows || look.views.length > 1) && "basis-full @2xl/block:basis-auto",
+                  (narrows || (look.views.length > 1 && !empty)) &&
+                    "basis-full @2xl/block:basis-auto",
                 )}
               >
                 <span className="flex-1" />
@@ -257,7 +264,9 @@ export function EngineList(props: {
               })}
             </ToggleGroup>
           </div>
-          <div className="min-w-40 flex-1">{state.still === true ? null : search}</div>
+          <div className="min-w-40 flex-1">
+            {state.still === true || (nothing && ask.search === undefined) ? null : search}
+          </div>
           {total === null ? null : (
             <Amount text={total} className="text-sm font-semibold text-foreground" />
           )}
@@ -291,7 +300,7 @@ export function EngineList(props: {
             </Button>
           ) : null}
         </div>
-      ) : look.rows.length === 0 ? (
+      ) : quiet ? null : look.rows.length === 0 ? (
         <SpaceNote className="flex-col gap-3">
           {state.narrowed ? gt`Nothing matches.` : look.empty}
           {state.narrowed ? (

@@ -148,7 +148,7 @@ export function ListRows(props: Drawn) {
                     className={
                       control === null && end === null
                         ? undefined
-                        : "relative flex items-center gap-1"
+                        : "relative flex items-center gap-1 has-aria-[current=true]:bg-primary/[0.07] dark:has-aria-[current=true]:bg-primary/[0.16]"
                     }
                   >
                     {control === null ? null : <span className="ps-2">{control}</span>}
@@ -160,7 +160,13 @@ export function ListRows(props: Drawn) {
                         data-kin-row={row.key}
                         aria-current={kit.openKey === row.key ? true : undefined}
                         onClick={open}
-                        className={cn(look, "group/row focus-visible:rounded-xl", SPACE_ROW_STATES)}
+                        className={cn(
+                          look,
+                          "group/row focus-visible:rounded-xl",
+                          SPACE_ROW_STATES,
+                          (control !== null || end !== null) &&
+                            "aria-[current=true]:bg-transparent dark:aria-[current=true]:bg-transparent",
+                        )}
                       >
                         {inner}
                       </button>

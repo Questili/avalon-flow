@@ -222,11 +222,23 @@ const formField = (
 /** What an add form asks, in its order: what the kind says to ask first, then what it needs. */
 const askedFirst = (kind: CKind) => {
   const asks = kind.d.asks ?? [];
+  const start = kind.stages[0] ?? "";
   const place = (field: CKind["fields"][string]) => {
     const at = asks.indexOf(field.name);
     return at >= 0 ? at : field.d.need ? asks.length : asks.length + 1;
   };
   return {
+    /** The move out of the first stage asks for it then, so an add form doesn't. */
+    later: (field: CKind["fields"][string]) =>
+      asks.length > 0 &&
+      !asks.includes(field.name) &&
+      !field.d.need &&
+      Object.values(kind.d.moves ?? {}).some(
+        (move) =>
+          move.from.includes(start) &&
+          move.to !== start &&
+          move.asks?.includes(field.name) === true,
+      ),
     byPlace: (a: CKind["fields"][string], b: CKind["fields"][string]) => place(a) - place(b),
     waits: (field: CKind["fields"][string]) =>
       asks.length > 0 && !asks.includes(field.name) && !(field.d.need && !field.start),
@@ -247,6 +259,7 @@ export const addDoable = (
     .filter(
       (field) =>
         field.d.type !== "serial" &&
+        !first.later(field) &&
         (!field.d.need_at || field.d.need_at.includes(kind.stages[0] ?? "")) &&
         rights.fills(kindName, "add", field.name),
     )

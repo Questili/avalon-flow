@@ -16,7 +16,6 @@ import type {
   KinEngineColumn,
   KinEngineCommand,
   KinEngineDoable,
-  KinEngineListBlock,
   KinEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
@@ -47,7 +46,6 @@ export function useEngineActs(input: {
   readonly host: EngineHost;
   readonly kit: DrawnKit;
   readonly space: string;
-  readonly lists: ReadonlyArray<KinEngineListBlock>;
   readonly columns: (kind: string) => ReadonlyArray<KinEngineColumn>;
   /** The record this page is about, whose currency a new record's amounts are read in. */
   readonly about: KinEngineRow | undefined;
