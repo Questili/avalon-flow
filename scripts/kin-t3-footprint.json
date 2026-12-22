@@ -69,7 +69,11 @@
     "evals/mcp-tool-use/rubric.ts",
     "apps/desktop/src/kin/**",
     "apps/mobile/src/components/ui/headerFit.ts",
-    "apps/mobile/src/components/ui/segmentFit.ts"
+    "apps/mobile/src/components/ui/segmentFit.ts",
+    "apps/mobile/src/components/ui/BoardLanes*",
+    "apps/mobile/src/components/ui/LevelMark.tsx",
+    "apps/mobile/src/components/ui/RecordRow.tsx",
+    "apps/mobile/src/components/ui/TimeField.tsx"
   ],
   "neutralReminders": {
     "neutralCodeExempt": [
