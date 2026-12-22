@@ -483,12 +483,17 @@ export function cutTo(c: C, cone: Cone, wanted: Wanted): Cut {
     }
     const unique = k.unique && isIn("unique", k.unique.reads) ? k.unique : undefined;
     const apart = k.apart && isIn("apart", k.apart.reads) ? k.apart : undefined;
+    const sameKeep =
+      k.same && (wanted.alike?.has(name) || isIn("same", k.same.reads)) && within(k.same.reads)
+        ? k.same
+        : undefined;
     const done = cone.done.has(name) ? k.done : undefined;
     const waits = wanted.waits?.has(name) ? k.waits : [];
     for (const r of [...rules, ...Object.values(only).flat()])
       roots.push({ kind: name, node: r.node });
     if (done) roots.push({ kind: name, node: done });
     if (unique?.where) roots.push({ kind: name, node: unique.where });
+    if (sameKeep?.where) roots.push({ kind: name, node: sameKeep.where });
     if (apart) {
       for (const n of [apart.from, apart.to, apart.where])
         if (n) roots.push({ kind: name, node: n });
@@ -560,7 +565,7 @@ export function cutTo(c: C, cone: Cone, wanted: Wanted): Cut {
       facts: Object.fromEntries(Object.entries(k.facts).filter(([f]) => has.has(f))),
       ...(unique ? { unique } : {}),
       ...(apart ? { apart } : {}),
-      ...(k.same && wanted.alike?.has(name) ? { same: k.same } : {}),
+      ...(sameKeep ? { same: sameKeep } : {}),
       ...(repeat ? { repeat } : {}),
       ...(done ? { done } : {}),
     };
@@ -617,7 +622,11 @@ function sameOnes(
     for (const name of names) {
       const f = k.fields[name];
       if (f?.ty.t !== "choice" || apart.has(`${kind}.${name}`)) continue;
-      if (k.unique?.fields.includes(name) || k.same?.includes(name) || k.apart?.by.includes(name))
+      if (
+        k.unique?.fields.includes(name) ||
+        k.same?.fields.includes(name) ||
+        k.apart?.by.includes(name)
+      )
         continue;
       const first = f.start?.op === "lit" ? String(f.start.v) : undefined;
       const of = [...f.ty.of].sort((a, b) => Number(b === first) - Number(a === first));

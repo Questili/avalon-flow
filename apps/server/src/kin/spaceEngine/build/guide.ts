@@ -73,7 +73,7 @@ posted: true: facts that are added or reversed, never edited, such as a payment 
 values: a formula for each record. figures: a formula for the whole Space, given a date with "on" to split by period, as in "sum(payments.amount on paid_on)".
 rules: {name: {say, is}}. True after every save; say is what people read when it isn't. A rule can't read today or now. What must stay true is a rule, even if it is about one stage: "stage != 'handed_back' or owed <= 0" also stops a later refund. An only_if on the move would not.
 only_if: {say, is}, or several named ones, on a kind or on a move. Asked once, when adding or making that move, so it may read today or now.
-unique: [fields] refuses a second one. same: [fields] on a posted kind asks if it is the one already there.
+unique: [fields] refuses a second one. same: [fields] (or {fields, where, say}) asks if it is the one already there, on posted or ordinary kinds.
 done: when nothing more is needed. waits: {on: person field, by: date field, while: test, say: words} reminds that person until it is done, so it needs done. For several, name each: waits: {approve: {on: checker}, pay: {on: payer, by: due}}. repeats: {on: date field, every: period or days field, when: test} makes the next record when the test becomes true, keeping the original day of the month (so Jan 31 -> Feb 28 -> Mar 31).
 follows: a link, or a list of them. Whoever can't open the linked record can't open this one.
 uses: name another Space's kind here before you link to it or read it: uses: {clients: {}}. uses: {clients: {fields: {...}, values: {...}}} adds to it, never needed ones. Only its own Space sets its roles, rules and stages.

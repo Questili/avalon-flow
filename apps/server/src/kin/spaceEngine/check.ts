@@ -298,6 +298,7 @@ function checkIn(
       scanCompany(r.node, companyInRules);
     scanCompany(k.done, companyInRules);
     scanCompany(k.unique?.where, companyInRules);
+    scanCompany(k.same?.where, companyInRules);
     scanCompany(k.apart?.where, companyInRules);
     for (const v of Object.values(k.values)) scanCompany(v.node, companyInValues);
     for (const f of Object.values(k.fields)) scanCompany(f.start, companyInValues);
@@ -780,14 +781,20 @@ function checkIn(
             .filter((f) => f.ty.t === "choice")
             .map((f) => a.wrote[0]!.f[f.name])
             .join()}`;
-          if (posting && !alikeTried.has(probe)) {
+          const sameRule = c.kinds[kind]!.same;
+          const asksSame =
+            posting ||
+            (!!sameRule && (!sameRule.where || run(xa, sameRule.where, a.wrote[0]!) === true));
+          if (asksSame && !alikeTried.has(probe)) {
             const twin: Cmd = cmd,
               b = decide(a.state, OWNER, twin);
             if ("ok" in b)
               report(
                 "alike",
                 `kinds.${kind}.same`,
-                "A second one just like it is taken without a question, so one real event entered by two people counts twice.",
+                posting
+                  ? "A second one just like it is taken without a question, so one real event entered by two people counts twice."
+                  : "A second one just like it is taken without a question.",
                 label,
               );
             else if ("no" in b && b.rule === "unique" && onePerThing(kind)) {

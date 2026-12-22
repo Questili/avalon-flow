@@ -197,7 +197,7 @@ const postedTriggers = (kind: number, columns: ReadonlyArray<Column>) => {
 const comparedFields = (k: CKind) => [
   ...(k.unique ? [k.unique.fields] : []),
   ...(k.apart ? [k.apart.by] : []),
-  ...(k.same ? [k.same] : []),
+  ...(k.same ? [k.same.fields] : []),
 ];
 
 /**

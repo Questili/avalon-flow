@@ -58,12 +58,14 @@ type Step = {
   as?: string;
   by?: string;
   with?: Given;
+  notSameAs?: string[];
   /** The story goes on from this later day, or moment. */
   day?: string;
   /** Several steps saved as one request. */
   together?: Step[];
   expect?: Record<string, unknown>;
   refuse?: Step;
+  ask?: Step;
   because?: string;
 };
 type Example = NonNullable<Def["examples"]>[number];
@@ -115,7 +117,13 @@ function playOne(c: C, ex: Example, story: number, onRefused?: OnRefused): strin
       if (st.add) {
         const made = values(st.add, st.with);
         if (st.as) now.set(st.as, { kind: st.add, given: st.with ?? {} });
-        return { do: "add", kind: st.add, with: made, ...(st.as ? { as: st.as } : {}) };
+        return {
+          do: "add",
+          kind: st.add,
+          with: made,
+          ...(st.as ? { as: st.as } : {}),
+          ...(st.notSameAs ? { notSameAs: st.notSameAs.map(ref) } : {}),
+        };
       }
       const { id, kind, rec } = known(st.edit ?? st.move ?? st.reverse ?? "");
       if (st.edit) return { do: "edit", id, with: values(kind, st.with, rec) };
@@ -191,6 +199,14 @@ function playOne(c: C, ex: Example, story: number, onRefused?: OnRefused): strin
               `${at}: ${name} is ${JSON.stringify(got)}, the story says ${JSON.stringify(want)}`,
             );
         }
+        continue;
+      }
+      if (st.ask) {
+        const a = answer(st.ask);
+        if (!("ask" in a))
+          wrong.push(
+            `${at}: expected to ask if it is the same one, but got ${"ok" in a ? "allowed" : `refused (${a.rule})`}`,
+          );
         continue;
       }
       const a = answer(st.refuse ?? st);

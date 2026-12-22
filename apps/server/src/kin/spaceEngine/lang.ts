@@ -133,7 +133,7 @@ export type KindDef = {
   values?: Record<string, string>;
   rules?: Record<string, { say: string; is: string }>;
   unique?: string[] | { fields: string[]; where?: string; say?: string };
-  same?: string[];
+  same?: string[] | { fields: string[]; where?: string; say?: string };
   apart?: { by: string[]; from: string; to: string; where?: string; say?: string };
   done?: string;
   waits?: WaitDef | Record<string, WaitDef>;
@@ -233,7 +233,7 @@ export type CKind = {
   rules: Rule[];
   unique?: Uniq | undefined;
   apart?: Apart;
-  same?: string[];
+  same?: Uniq | undefined;
   repeat?: Repeat | undefined;
   done?: Node;
   waits: Wait[];
@@ -994,12 +994,22 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           reads: [],
         };
       });
-    if (d.same)
+    if (d.same) {
+      const sameDef = d.same;
       guard(() => {
-        if (!d.posted)
-          throw new Problem(`${at}.same`, "`same` belongs on a posted kind. Use `unique`.");
-        ck.same = needs(d.same!, `${at}.same`);
+        const u = Array.isArray(sameDef) ? { fields: sameDef } : sameDef,
+          p = `${at}.same`;
+        ck.same = {
+          fields: needs(u.fields, p),
+          where:
+            "where" in u && u.where
+              ? want(formula(u.where, p, k), "bool", { place: p, stack: [] }, "`where`")
+              : undefined,
+          say: ("say" in u && u.say) || "This looks like one that is already here.",
+          reads: [],
+        };
       });
+    }
     if (d.done)
       guard(() => {
         ck.done = want(
@@ -1400,7 +1410,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     for (const ck of Object.values(kinds)) {
       for (const r of [...ck.rules, ...Object.values(ck.only).flat()])
         r.reads = reads(c, r.node, ck.name);
-      for (const u of [ck.unique, ck.apart])
+      for (const u of [ck.unique, ck.apart, ck.same])
         if (u)
           u.reads = [
             ...("fields" in u ? u.fields : u.by).map((name) => ({
@@ -1416,6 +1426,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         ...ck.rules.map((r) => [`rules.${r.name}`, r.reads] as const),
         ["unique", ck.unique?.reads ?? []] as const,
         [ck.d.apart ? "apart" : "unique", ck.apart?.reads ?? []] as const,
+        ["same", ck.same?.reads ?? []] as const,
         ...(ck.repeat?.when ? ([["repeats", reads(c, ck.repeat.when, ck.name)]] as const) : []),
       ];
       for (const [name, rs] of always)

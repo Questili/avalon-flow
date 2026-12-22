@@ -526,14 +526,19 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
         return refusal(step, { no: `This is kept in ${kept}.`, rule: "currency", field });
     }
     if (cmd.do === "add" && k.same) {
-      const like = s.by[now.kind]!.filter(
-        (r) =>
-          !r.undone &&
-          !made.has(r.id) &&
-          (!see || see(r)) &&
-          k.same!.every((f) => !differs(r.f[f], now.f[f])) &&
-          !cmd.notSameAs?.includes(r.id),
-      );
+      const sx = cx(c, s, who.id);
+      const applies = !k.same.where || run(sx, k.same.where, now) === true;
+      const like = applies
+        ? s.by[now.kind]!.filter(
+            (r) =>
+              !r.undone &&
+              !made.has(r.id) &&
+              (!see || see(r)) &&
+              (!k.same!.where || run(sx, k.same!.where, r) === true) &&
+              k.same!.fields.every((f) => !differs(r.f[f], now.f[f])) &&
+              !cmd.notSameAs?.includes(r.id),
+          )
+        : [];
       if (like.length) return { ask: like.map((r) => r.id), step };
     }
     const sBeforeStep = s;

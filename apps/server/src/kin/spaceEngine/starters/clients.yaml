@@ -36,7 +36,7 @@ kinds:
     moves:
       close: { words: Close client, from: [active], to: closed }
       reopen: { words: Reopen, from: [closed], to: active }
-    unique:
+    same:
       {
         fields: [name],
         where: "stage = 'active'",
@@ -224,13 +224,14 @@ examples:
       - { move: old, by: lose, with: { closed_on: 2026-12-01, lost_reason: No budget } }
       - { move: old2, by: lose, with: { closed_on: 2026-12-01, lost_reason: No budget } }
       - { expect: { orbit.they_owe: 3, orbit.we_owe: 0, orbit.they_late: 1, orbit.open_deals: 1 } }
-  - say: A second Orbit Dental, a second billing contact and a call logged for tomorrow are all refused.
+  - say: A second Orbit Dental asks instead of refusing, while a second billing contact and a call logged for tomorrow are refused.
     today: 2026-12-22
     me: rhea
     steps:
       - { add: clients, as: orbit, with: { name: Orbit Dental } }
       - { add: clients, as: lumen, with: { name: Lumen Grove } }
-      - { refuse: { add: clients, with: { name: Orbit Dental } }, because: unique }
+      - { ask: { add: clients, with: { name: Orbit Dental } } }
+      - { add: clients, as: orbit2, with: { name: Orbit Dental }, notSameAs: [orbit] }
       - { add: contacts, as: ana, with: { name: Ana, client: orbit, billing: "yes" } }
       - {
           refuse: { add: contacts, with: { name: Ben, client: orbit, billing: "yes" } },

@@ -103,7 +103,13 @@ const KIND: Shape = {
       keys: { by: "names", from: "formula", to: "formula", where: "formula", say: "text" },
       need: ["by", "from", "to"],
     },
-    same: "names",
+    same: {
+      either: [
+        "names",
+        { keys: { fields: "names", where: "formula", say: "text" }, need: ["fields"] },
+      ],
+      say: "a list of fields, or `fields`, `where` and `say`",
+    },
     done: "formula",
     waits: { either: [WAIT, { map: WAIT }], say: "`on` and `by`, or named ones" },
     repeats: {
@@ -144,6 +150,7 @@ const STEP_KEYS: Record<string, Shape> = {
   as: "text",
   by: "text",
   with: { keys: {} },
+  notSameAs: "names",
   expect: { keys: {} },
   because: "text",
 };
@@ -155,6 +162,7 @@ const STEP: Shape = {
     day: "text",
     together: TOGETHER,
     refuse: { keys: { ...STEP_KEYS, together: TOGETHER } },
+    ask: { keys: { ...STEP_KEYS, together: TOGETHER } },
   },
 };
 const DEF: Shape = {

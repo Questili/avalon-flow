@@ -538,3 +538,102 @@ describe("G5: repeats keeping the original day of the month", () => {
     }).pipe(Effect.provide(makeMigratedSqliteLayer())),
   );
 });
+
+const ORDINARY_SAME_SPACE = `space: dir
+name: Directory
+kinds:
+  orgs:
+    title: name
+    words: { one: Org, many: Orgs }
+    fields:
+      name: { type: text, need: true }
+      private: { type: choice, of: ["yes", "no"], start: "'no'" }
+    stages: { active: {}, closed: {} }
+    moves:
+      close: { from: [active], to: closed }
+    same: { fields: [name], where: "stage = 'active'", say: "There is already an active org with this name." }
+    done: "stage = 'closed'"
+roles:
+  staff:
+    orgs: { see: "private = 'no'", show: [name, stage], do: [add] }
+screens:
+  home:
+    all: { list: orgs, show: [name, stage] }
+examples:
+  - say: A duplicate active org asks instead of refusing, confirming adds it, and a closed one doesn't ask.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: orgs, as: a, with: { name: Orbit } }
+      - { ask: { add: orgs, with: { name: Orbit } } }
+      - { add: orgs, as: b, with: { name: Orbit }, notSameAs: [a] }
+      - { move: a, by: close }
+      - { move: b, by: close }
+      - { add: orgs, as: c, with: { name: Orbit } }
+`;
+
+describe("G6: same asks instead of refusing on ordinary kinds", () => {
+  it("asks on visible duplicate, skips hidden records, passes parity and checker", () => {
+    const { c, problems } = compileSources([{ space: "dir", body: ORDINARY_SAME_SPACE }]);
+    expect(problems).toEqual([]);
+    expect(playExamples(c)).toEqual([]);
+
+    const s0 = empty(c, TODAY);
+    const a1 = decide(c, s0, OWNER, [
+      { do: "add", kind: "orgs", as: "secret", with: { name: "Vault", private: "yes" } },
+      { do: "add", kind: "orgs", as: "pub", with: { name: "Orbit" } },
+    ]);
+    if (!("ok" in a1)) throw new Error(JSON.stringify(a1));
+    const staff: Who = { id: "zoya", owner: false, roles: ["staff"] };
+    // Duplicate of hidden org never asks (never leaks hidden record).
+    const hiddenTry = decide(c, a1.state, staff, [
+      { do: "add", kind: "orgs", with: { name: "Vault" } },
+    ]);
+    expect("ok" in hiddenTry).toBe(true);
+    // Duplicate of visible org asks, then confirming with notSameAs succeeds.
+    const dup = decide(c, a1.state, staff, [{ do: "add", kind: "orgs", with: { name: "Orbit" } }]);
+    if (!("ask" in dup)) throw new Error(JSON.stringify(dup));
+    expect(dup.ask).toEqual([a1.names.pub]);
+    const confirmed = decide(c, a1.state, staff, [
+      { do: "add", kind: "orgs", with: { name: "Orbit" }, notSameAs: dup.ask },
+    ]);
+    expect("ok" in confirmed).toBe(true);
+    expect(parity(c, [a1.state]).differ).toBeUndefined();
+    const report = check(c.def);
+    expect(report.found).toEqual([]);
+    expect(report.exercised.alike).toBeGreaterThan(0);
+  });
+
+  it.effect("asks and accepts notSameAs in SqlSpaceStore", () =>
+    Effect.gen(function* () {
+      const store = yield* makeSqlSpaceStore({ moment: () => Effect.succeed("2026-12-22T10:00") });
+      const pub = yield* store.publish("org", {
+        sources: [{ space: "dir", version: 1, body: ORDINARY_SAME_SPACE }],
+        over: 0,
+        checkId: "c1",
+        by: "rhea",
+      });
+      assert.isTrue(pub.ok);
+      const r1 = yield* store.act("org", OWNER, {
+        requestId: "g6-1",
+        via: "test",
+        commands: [{ do: "add", kind: "orgs", with: { name: "Orbit" } }],
+      });
+      if (!("ok" in r1)) return assert.fail(JSON.stringify(r1));
+      const id = r1.wrote[0]!.id;
+      const r2 = yield* store.act("org", OWNER, {
+        requestId: "g6-2",
+        via: "test",
+        commands: [{ do: "add", kind: "orgs", with: { name: "Orbit" } }],
+      });
+      if (!("ask" in r2)) return assert.fail(JSON.stringify(r2));
+      assert.deepStrictEqual(r2.ask, [id]);
+      const r3 = yield* store.act("org", OWNER, {
+        requestId: "g6-3",
+        via: "test",
+        commands: [{ do: "add", kind: "orgs", with: { name: "Orbit" }, notSameAs: [id] }],
+      });
+      assert.isTrue("ok" in r3);
+    }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+  );
+});

@@ -440,7 +440,11 @@ export class Loader {
         if (k.unique || k.apart) yield* this.#all(k.name);
       }
       if (cmd.do === "add" && k.same) {
-        yield* this.#alike(self, k.name, k.same);
+        yield* this.#alike(self, k.name, k.same.fields);
+        if (k.same.where) {
+          yield* this.#follow(self, k.same.reads);
+          yield* this.#follow(this.#of(k.name), k.same.reads);
+        }
         yield* this.#sight(this.#of(k.name));
       }
     }
