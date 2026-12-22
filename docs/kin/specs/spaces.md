@@ -10,17 +10,17 @@ client or a task is. If one ever has to, the design has failed.
 
 ## Words
 
-| Word            | Means                                                                                                                                                         |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Definition      | The YAML text that describes a Space. Every published version is kept for ever.                                                                               |
-| Kind            | A sort of record, such as an appointment. It has one home Space; other Spaces can link to it.                                                                 |
-| Field, value    | What someone enters; what a formula works out. Values are never stored.                                                                                       |
-| Stage, move     | Where a record can be, and the only ways between.                                                                                                             |
-| Posted          | Can be added and reversed, never edited. For things that happened: money, stock, attendance.                                                                  |
-| Rule, `only_if` | A rule must hold after every save, on every record the save touches; `only_if` is asked once when adding or making a move.                                    |
-| `waits`         | Who a record is waiting on, until when, and while what holds. Ranked first on pages and checked so nothing waits on nobody (notifications are not wired yet). |
-| Role            | What its holders see, are shown and may do. Nothing listed means nothing seen.                                                                                |
-| Example         | A short story with the answers the owner expects.                                                                                                             |
+| Word            | Means                                                                                                                                                    |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Definition      | The YAML text that describes a Space. Every published version is kept for ever.                                                                          |
+| Kind            | A sort of record, such as an appointment. It has one home Space; other Spaces can link to it.                                                            |
+| Field, value    | What someone enters; what a formula works out. Values are never stored.                                                                                  |
+| Stage, move     | Where a record can be, and the only ways between.                                                                                                        |
+| Posted          | Can be added and reversed, never edited. For things that happened: money, stock, attendance.                                                             |
+| Rule, `only_if` | A rule holds after every save on every record touched; `only_if` is asked once when adding or making a move.                                             |
+| `waits`         | Who a record waits on, until when, and while what holds. Ranked first on pages and checked so nothing waits on nobody (notifications are not wired yet). |
+| Role            | What its holders see, are shown and may do. Nothing listed means nothing seen.                                                                           |
+| Example         | A short story with the answers the owner expects.                                                                                                        |
 
 ## Decisions, and why
 
@@ -75,8 +75,8 @@ components it already has, so a Space looks like the rest of the app on iPhone, 
 ## Before a Space goes live
 
 All checking happens while a Space is being built or changed. The live version carries on untouched,
-and nobody using it waits. The checker runs in its own worker process, one check at a time, with
-time and memory caps, streaming progress as it goes.
+and nobody using it waits. The checker runs in its own worker process (`checker/process.ts`), one
+check at a time, with time and memory caps, streaming progress as it goes.
 
 | Step                          | Catches                                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -88,48 +88,50 @@ time and memory caps, streaming progress as it goes.
 | Breaking it on purpose        | Examples too weak to notice a small mistake in a formula, rule or stage's `done`                                                                                                                                                                                                                                                                                  |
 | SQL against the second reader | A figure, count or field from SQL that differs from the in-memory reader                                                                                                                                                                                                                                                                                          |
 
-When updating a live company, the checker narrows its scope to the kinds, figures, lists and roles
-that changed (`touchedBy`): unchanged kinds are tried only where they interact with what changed,
-and planted mistakes are asked only of touched places.
+When updating a live company, `touchedBy` (`checker/touched.ts`) narrows the check to the kinds,
+figures, lists and roles that changed: unchanged kinds are tried only where they interact with what
+changed, and planted mistakes are asked only of touched places.
 
 ### Role proof
 
-Every read goes through `eyes`, which leaves hidden records out. Taking hidden records away can only
-change a role's view or answers through: visibility rules (`see`) that read across kinds the role
-doesn't open in full, fields auto-filled (`start` or move `sets`) from hidden records into fields
-the role sees, rules the role runs into that depend on hidden records, or values explicitly marked
-`in_full`.
+Every read goes through `eyes` (`sight.ts`), which leaves hidden records out. Taking hidden records
+away can therefore change a role's view or answers only through visibility rules (`see`) that read
+across kinds the role doesn't open in full, fields auto-filled (`start` or move `sets`) from hidden
+records into fields the role sees, rules the role runs into that rest on hidden records, or values
+explicitly marked `in_full`.
 
-Before searching a role's worlds, `proveRole` checks those paths directly on the formulas:
+Before searching a role's worlds, `proveRole` (`checker/roleProof.ts`) checks those paths directly
+on the formulas:
 
 - **No holes found:** the formulas alone show that hidden records cannot change what the role sees
-  or what is filled in for it. Any access or refusal dependencies are surfaced as notices for the
-  publish card. The checker still runs a small sanity sample of states (up to 400 per role world) to
-  catch engine bugs, without marking the role unfinished when larger worlds are not exhausted.
+  or what is filled in for it. Any access or refusal dependencies are reported as notices for the
+  publish card. The checker still runs a small sanity sample of states per role world to catch
+  engine bugs, without marking the role unfinished when larger worlds are not exhausted.
 - **Holes found:** the checker explores the role's worlds and compares `view` and `decide` against
-  the same state with hidden records removed (`withoutHidden`, keeping only hidden records that hold
-  up visible ones). Any unfollowed combinations or unexamined states make the check `unfinished`.
+  the same state with hidden records removed (`withoutHidden` in `checker/roleEyes.ts`, keeping only
+  hidden records that hold up visible ones). Any unfollowed combinations or unexamined states make
+  the check `unfinished`.
 
 ### What "passed" means
 
-The checker produces one of three verdicts: `passed`, `failed` or `unfinished`. Limits count
-situations, never wall-clock seconds, so the same draft gets the same answer on any machine; the
-worker's time and memory caps are only hard stops against a hang or runaway memory, and tripping
-either returns `unfinished`.
+A check (`checker/full.ts`) ends as `passed`, `failed` or `unfinished`. Limits count situations,
+never wall-clock seconds, so the same draft gets the same verdict on any machine; the worker's time
+and memory caps are only hard stops against a hang or runaway memory, and tripping either returns
+`unfinished`.
 
 **`passed` requires a full check with zero problems and nothing structural left out:**
 
 - Every combination of records, stages, choices and blanks (`outlines`) in each world was followed
   to the end.
 - No structural limit left a governing interaction untried (such as a count threshold higher than
-  the world holds, two interacting kinds never tried together, more than 512 combinations on one
-  add/move/edit, more than 4 significant dates, an exhausted `finish`/`forward` search budget, or a
-  role with holes whose states were cut short).
+  the world holds, two interacting kinds never tried together, an add/move/edit with too many field
+  combinations to try all of them, too many significant dates to advance past, an exhausted
+  finishing search budget, or a role with holes whose states were cut short).
 - Kinds whose finishing depends on rules in other kinds outside their slice are checked in focused
-  cuts (`finishCone` / `cutTo`) and any apparent failure is replayed in the whole company to confirm
-  or expand the cut; an unresolved suspect makes the check `unfinished`.
-- Every example passed, every reachable planted mistake was caught by the examples (including `done`
-  tested at every stage), and SQL matched the in-memory reader on every checked state.
+  cuts (`finishCone` and `cutTo` in `checker/cone.ts`), with any apparent failure replayed in the
+  whole company to confirm or expand the cut; an unresolved suspect makes the check `unfinished`.
+- Every example passed, every reachable planted mistake was caught (including `done` tested at every
+  stage), and SQL matched the in-memory reader on every checked state.
 
 **`unfinished` is never `passed`, and cannot be published.** Everything left out is listed under
 `unchecked`. A quick check always returns `unfinished`. A new engine fingerprint (`ENGINE_ID`) makes
@@ -137,25 +139,25 @@ earlier checks stale.
 
 ### What is sampled
 
-Even when a check returns `passed`, continuous values and huge state counts are bounded and
-sampled, and the report says so explicitly under `unchecked`:
+Even when a check returns `passed`, continuous domains and large state counts are bounded and
+sampled, and the report discloses this under `unchecked` (`checker/full.ts`, `check.ts`,
+`world.ts`):
 
 - **Amounts, days and words** are tried only at the edges formulas name (comparison boundaries and
-  just past them, half-amounts for money, zero when a rule reads the field, blank, month boundaries,
-  today, and date spans written in formulas), not every possible number or date.
-- **World size and days passing** are bounded (up to the small number of records of a kind each
-  world needs—typically 1 to 3, up to 5 when a rule counts higher—and up to 4 date advances). When
-  several of every kind at once would overflow, the checker splits into worlds with several of one
-  kind at a time and one of each other; if rules tell apart several of two kinds at once, that split
-  is reported and counts as `unfinished`.
+  just past them, half-amounts for money, zero when ruled, blank, month boundaries, today, and date
+  spans written in formulas).
+- **World size and date advances** are bounded to the small number of records each kind's rules
+  require together and a small number of date advances. When several of every kind at once would
+  overflow, the checker splits into worlds with several of one kind at a time and one of each other;
+  if rules tell apart several of two kinds at once (`tellsApart`), that split is reported and counts
+  as `unfinished`.
 - **Look-alike states** that agree on every comparison (differing only in amounts, days or words)
-  are collapsed by `likeness`; skipped look-alike states are counted and reported.
-- **Repeated finishing searches** on the same outline are trusted after 12 states of that outline
-  are shown finishable; the trusted count is reported.
-- **Secondary checks sample reached states:** paging samples up to 120 states per world; planted
-  mistakes check reachability across the first 1,500 reached states plus a sample of 2,000 later
-  ones; SQL parity checks a sample of up to 600 reached states across the owner, each role alone and
-  all roles together; proven-safe roles sanity-check up to 400 states per role world.
+  are collapsed by `likeness`; skipped look-alikes are counted and reported.
+- **Repeated finishing searches** on the same outline are trusted once a fixed number of states of
+  that outline are shown finishable; the trusted count is reported.
+- **Secondary checks sample reached states:** paging, planted-mistake reachability, SQL parity
+  (across the owner, each role alone and all roles combined), and proven-safe role sanity checks
+  each run on a bounded sample of reached states rather than every state explored.
 
 No check can know whether a formula matches the owner's business intent (such as whether a tax rate
 should be 5% or 18%, or a rule nobody mentioned). Two safeguards narrow that gap: every new money
@@ -165,14 +167,14 @@ figure must be pinned by an example, and the publish card asks the owner one exa
 ## Publishing and managing
 
 An agent can draft, check and ask. Only an owner can publish, give or take roles, pause, resume,
-archive or bring a Space back. The publish card is written by the host from the definition and the
-check, never by the model: who can newly see what, what it adds or stops, what it reminds people of,
-which totals change, and which live records need a look. Five lines at most; when access widens
-and there is more to say, access comes first on its own card.
+archive or bring a Space back. The publish card (`build/card.ts`) is written by the host from the
+definition and the check, never by the model: who can newly see what, what it adds or stops, what it
+reminds people of, which totals change, and which live records need a look. Five lines at most; when
+there is more to say, who sees it comes first on its own card.
 
 The tap publishes only the exact draft rev that passed, by the engine that checked it, over the live
 company definition it was compared with. Going back to an earlier version drafts that version,
-checks live records against it (`misfits`), runs the check, and publishes it as a new version
+checks live records against it (`store/fits.ts`), runs the check, and publishes it as a new version
 number. Archiving is blocked while another live Space uses its kinds; bringing an archived Space
 back goes straight live only if the engine and every Space beside it are unchanged, otherwise it
 opens as a draft to check first.
@@ -180,9 +182,9 @@ opens as a draft to check first.
 ## While it is used
 
 Each save is one transaction that checks the definition's rules on the records it touches. Sending
-the same request twice (`requestId`) changes nothing. A refusal shows the records or field that
-would fix it, or, if that rests on records hidden from the person, says only that a rule doesn't
-allow it.
+the same request twice (`requestId`) changes nothing. A refusal (`refuse.ts`) shows the records or
+field that would fix it, or, if that rests on records hidden from the person, says only that a rule
+doesn't allow it.
 
 ## Replacing today's screens
 
