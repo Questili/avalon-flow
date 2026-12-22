@@ -153,13 +153,12 @@ const T3_INSTRUCTIONS =
 const withInstructions = (
   prompt: ReadonlyArray<AcpSchema.ContentBlock>,
   instructions: string,
-  antigravity: boolean,
 ): ReadonlyArray<AcpSchema.ContentBlock> =>
   prompt.map((block, index) => {
     if (block.type !== "text") return block;
     if (T3_INSTRUCTIONS.test(block.text))
       return { ...block, text: block.text.replace(T3_INSTRUCTIONS, () => instructions) };
-    if (antigravity && index === prompt.length - 1 && block.text.startsWith("<runtime_info>"))
+    if (index === prompt.length - 1 && block.text.startsWith("<runtime_info>"))
       return { ...block, text: block.text.replace(`\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`, "") };
     return block;
   });
@@ -388,7 +387,7 @@ const shaped = (
             : promptInstructions.pipe(
                 Effect.flatMap((text) =>
                   runtime.prompt(
-                    { ...payload, prompt: withInstructions(payload.prompt, text, antigravity) },
+                    { ...payload, prompt: withInstructions(payload.prompt, text) },
                     options,
                   ),
                 ),

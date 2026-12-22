@@ -152,21 +152,18 @@ export const makeAcpFake = (
           antigravitySessionMeta(initialize, configuredAppend) !== undefined
             ? configuredAppend
             : undefined;
-        const runtimeInfo = "<runtime_info>Antigravity</runtime_info>";
+        const runtimeInfo = `<runtime_info>${driver}</runtime_info>`;
         yield* runtime
           .prompt({
             prompt: [
               { type: "text", text: `${T3_PREAMBLE}\n\n<user_request>\nhi\n</user_request>` },
-              ...(driver === "antigravity"
-                ? [
-                    {
-                      type: "text" as const,
-                      text: appendAdvertised
-                        ? runtimeInfo
-                        : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`,
-                    },
-                  ]
-                : []),
+              {
+                type: "text",
+                text:
+                  driver === "antigravity" && appendAdvertised
+                    ? runtimeInfo
+                    : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`,
+              },
             ],
           })
           .pipe(Effect.orDie);
