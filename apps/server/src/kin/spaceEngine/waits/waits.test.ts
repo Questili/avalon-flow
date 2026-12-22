@@ -900,6 +900,11 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           const events = yield* Stream.toQueue(OpenPeople.subscribe(as(dev), { orgId }), {
             capacity: "unbounded",
           });
+          // The change reaches the stream before its settle wait runs out.
+          const settle = Effect.forEach(
+            Array.from({ length: 16 }),
+            () => KinPulse.yieldToLoop,
+          ).pipe(Effect.andThen(TestClock.adjust(OpenPeople.KIN_OPEN_SETTLE)));
           const first = yield* Queue.take(events);
           assert.strictEqual(first._tag, "snapshot");
           if (first._tag !== "snapshot") return;
@@ -914,6 +919,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
             },
           ]);
           const liveId = made.wrote.find((w) => w.as === "live")!.id;
+          yield* settle;
           const added = yield* Queue.take(events);
           assert.strictEqual(added._tag, "changed");
           if (added._tag !== "changed") return;
@@ -925,6 +931,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           );
 
           yield* actAs(dev, [{ do: "move", id: liveId, by: "finish" }]);
+          yield* settle;
           const done = yield* Queue.take(events);
           assert.strictEqual(done._tag, "changed");
           if (done._tag !== "changed") return;

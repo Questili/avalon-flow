@@ -394,7 +394,6 @@
   "src/kin/pulse/facts.property.test.ts": 15.18,
   "src/kin/pulse/nowState.test.ts": 4.25,
   "src/kin/pulse/people.test.ts": 6.18,
-  "src/kin/pulse/promises.test.ts": 8.01,
   "src/kin/pulse/senses/capped.test.ts": 4.92,
   "src/kin/pulse/told.test.ts": 4.48,
   "src/kin/pulse/weekMeasure.test.ts": 4.25,

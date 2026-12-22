@@ -93,6 +93,8 @@ export const addJobs = Effect.fn("test.addJobs")(function* (
 
 export const finishJob = (orgId: KinOrgId, by: string, id: string) =>
   act(orgId, by, [{ do: "move", id, by: "finish" }]);
+export const reopenJob = (orgId: KinOrgId, by: string, id: string) =>
+  act(orgId, by, [{ do: "move", id, by: "reopen" }]);
 export const editJob = (
   orgId: KinOrgId,
   by: string,
