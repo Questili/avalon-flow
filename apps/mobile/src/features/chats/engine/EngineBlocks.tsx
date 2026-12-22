@@ -25,6 +25,8 @@ import { KinListPickRow } from "../components/KinListPickRow";
 import { KinStatusChip } from "../components/KinStatusChip";
 import { KinFigureTile } from "../KinSpaceFigures";
 import { KinChart } from "../widgets/KinChart";
+import type { KinWorkTarget } from "../state/useKinWork";
+import { EngineFileRow } from "./EngineFileField";
 import { engineCharts } from "./enginePage";
 
 const ACROSS = 3;
@@ -119,6 +121,8 @@ const LINKS: Partial<Record<KinCellLook["role"], (text: string) => string>> = {
 export const FITS_BESIDE = 18;
 
 export interface EngineFieldActs {
+  /** The company its files are read from; null while its records are made up. */
+  readonly target: KinWorkTarget | null;
   readonly busy: boolean;
   /** Null while this person can't change the record. */
   readonly onSet: ((name: string, value: string | boolean | null) => void) | null;
@@ -173,9 +177,6 @@ function Field(props: {
       ? [{ id: part.id, text: part.text, kind: type.kind }]
       : [],
   );
-  const files = cell.parts.flatMap((part) =>
-    type._tag === "file" && part.id !== null ? [{ id: part.id, text: part.text }] : [],
-  );
   return (
     <>
       {url !== undefined ? (
@@ -193,30 +194,22 @@ function Field(props: {
             onPress={() => acts.onOpen(one.id, one.kind)}
           />
         ))
-      ) : files.length > 0 ? (
+      ) : type._tag === "file" && cell.parts.length > 0 ? (
         <>
-          {files.map((one, index) => (
-            <ListRow
-              key={one.id}
-              icon="doc"
-              label={index === 0 ? cell.label : one.text}
-              {...(index > 0
-                ? {}
-                : one.text.length <= limit
-                  ? { detail: one.text }
-                  : { description: one.text })}
-              onPress={() => acts.onOpenFile(one.id, one.text)}
+          {cell.parts.map((part) => (
+            <EngineFileRow
+              key={part.id ?? part.text}
+              target={acts.target}
+              part={part}
+              label={cell.label}
+              onOpen={acts.onOpenFile}
             />
           ))}
           {edit === null ? null : (
             <ListActionRow
               icon="plus"
               tone="accent"
-              label={
-                type._tag === "file" && type.many
-                  ? gt`Add file`
-                  : gt`Change ${{ field: cell.label }}`
-              }
+              label={type.many ? gt`Add file` : gt`Change ${{ field: cell.label }}`}
               disabled={acts.busy}
               onPress={() => edit(cell.name)}
             />

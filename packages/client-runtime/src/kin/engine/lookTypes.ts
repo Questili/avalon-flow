@@ -1,6 +1,8 @@
 import type {
+  KinAttachment,
   KinEngineColumn,
   KinEngineDoable,
+  KinEngineFile,
   KinEngineListBlock,
   KinEngineRow,
 } from "@t3tools/contracts";
@@ -47,6 +49,10 @@ export type KinCellRole =
 export interface KinCellPart {
   readonly id: string | null;
   readonly text: string;
+  /** What Files says of it, when this is a file. */
+  readonly file?: KinEngineFile;
+  /** Sent from this device and not on the record yet. */
+  readonly upload?: KinAttachment;
 }
 /** One value of a record, as text and as what it is. */
 export interface KinCellLook {

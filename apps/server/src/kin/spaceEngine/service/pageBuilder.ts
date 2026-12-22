@@ -473,7 +473,12 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
   if (answer === undefined) return;
   const type = figure.node.ty;
   const cell = (value: Raw) =>
-    cellOf(type, value, null, { titles: new Map(), people: new Map(), home: room.home });
+    cellOf(type, value, null, {
+      titles: new Map(),
+      people: new Map(),
+      files: new Map(),
+      home: room.home,
+    });
   const source =
     fromSpace === space
       ? undefined
@@ -497,7 +502,7 @@ const readLookup = Effect.fnUntraced(function* (
   rows: ReadonlyArray<RawRow>,
   grouped: ReadonlyArray<Grouped | undefined> = [],
 ) {
-  const { records, people } = mentioned(room.c, rows);
+  const { records, people, files } = mentioned(room.c, rows);
   for (const one of grouped)
     for (const value of one?.values ?? []) {
       if (typeof value !== "string") continue;
@@ -508,6 +513,7 @@ const readLookup = Effect.fnUntraced(function* (
   return {
     titles: yield* room.store.titles(room.org, room.who, [...records]),
     people: yield* room.people([...people]),
+    files: yield* room.store.files(room.org, [...files]),
     home: room.home,
   };
 });

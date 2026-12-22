@@ -192,6 +192,35 @@ const postedTriggers = (kind: number, columns: ReadonlyArray<Column>) => {
   ];
 };
 
+const HOLDS_FILES = { file: true, files: true } as Readonly<Record<string, boolean | undefined>>;
+/** Keeps `kin_engine_files` true whoever writes the column. */
+const fileTriggers = (kind: number, column: Column) => {
+  const table = tableOf(kind);
+  const at = columnOf(column.field);
+  const put = (from: string, given: string) => `INSERT INTO kin_engine_files
+      (org_id, rid, field, file_id, held)
+    SELECT i.org_id, i.rid, ${numbered(column.field)}, v.value, 1 FROM ${from},
+      json_each(${column.holds === "list" ? given : `json_array(${given})`}) v
+    WHERE v.value IS NOT NULL`;
+  const again = "ON CONFLICT (rid, field, file_id) DO UPDATE SET held = 1";
+  const here = "kin_engine_ids i";
+  const names = [`${table}_${at}_files_0`, `${table}_${at}_files_1`] as const;
+  return {
+    names,
+    make: [
+      `CREATE TRIGGER ${names[0]} AFTER INSERT ON ${table} WHEN NEW.${at} IS NOT NULL
+        BEGIN ${put(here, `NEW.${at}`)} AND i.rid = NEW.rid ${again}; END`,
+      `CREATE TRIGGER ${names[1]} AFTER UPDATE OF ${at} ON ${table} WHEN NEW.${at} IS NOT OLD.${at}
+        BEGIN
+          UPDATE kin_engine_files SET held = 0
+            WHERE rid = NEW.rid AND field = ${numbered(column.field)};
+          ${put(here, `NEW.${at}`)} AND i.rid = NEW.rid ${again};
+        END`,
+      `${put(`${table} t JOIN ${here} ON i.rid = t.rid`, `t.${at}`)} ${again}`,
+    ],
+  };
+};
+
 /** Fields whose equal values are looked up on every write, so each needs an index. */
 const comparedFields = (k: CKind) => [
   ...(k.unique ? [k.unique.fields] : []),
@@ -371,6 +400,23 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: strin
   }
 
   const catalog = yield* readCatalog(org);
+  for (const k of kinds) {
+    const table = catalog.get(k.name)!;
+    for (const column of table.live.values()) {
+      if (column.holds !== "text" && column.holds !== "list") continue;
+      const { names, make } = fileTriggers(table.kind, column);
+      const [had] = yield* sql`SELECT 1 FROM sqlite_schema
+        WHERE type = 'trigger' AND name = ${names[0]}`;
+      const wanted = HOLDS_FILES[k.fields[column.name]!.ty.t] === true;
+      if (wanted === (had !== undefined)) continue;
+      if (wanted) for (const statement of make) yield* sql.unsafe(statement);
+      else {
+        for (const name of names) yield* sql.unsafe(`DROP TRIGGER ${name}`);
+        yield* sql`DELETE FROM kin_engine_files WHERE field = ${column.field}
+          AND rid IN (SELECT rid FROM kin_engine_ids WHERE kind = ${table.kind})`;
+      }
+    }
+  }
   yield* ensureIndexes(c, catalog);
   return catalog;
 });

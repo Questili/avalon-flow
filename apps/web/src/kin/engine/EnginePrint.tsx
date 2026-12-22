@@ -1,3 +1,4 @@
+import { KIN_ENGINE_FILES } from "@t3tools/client-runtime/kin/engine/files";
 import {
   kinParseAddresses,
   kinPrintBytes,
@@ -252,6 +253,11 @@ function PrintDialogBody(props: {
                   {gt`Send card ready in chat with ${mailSent.fileName} attached. Review it there and tap Send when you're ready.`}
                 </AlertDescription>
               </Alert>
+            )}
+            {state.result.saved === undefined ? null : (
+              <p role="status" className="text-xs text-muted-foreground">
+                {m(state.result.saved ? KIN_ENGINE_FILES.saved : KIN_ENGINE_FILES.notSaved)}
+              </p>
             )}
             {shareNote === null ? null : (
               <Alert variant="info">

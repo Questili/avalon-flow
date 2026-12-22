@@ -103,6 +103,8 @@ export type FieldDef = {
   currency?: string;
   pattern?: string;
   at?: string;
+  /** The print of this record this file keeps, saved each time it is printed. */
+  print?: string;
 };
 export type MakesDef = {
   kind: string;
@@ -1599,6 +1601,21 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             near(f.d.at, Object.keys(d.moves ?? {})),
           ),
         );
+    const printed = new Set<string>();
+    for (const f of Object.values(ck.fields))
+      guard(() => {
+        const { print } = f.d;
+        if (print === undefined) return;
+        const p = `${at}.fields.${f.name}.print`;
+        const prints = d.prints ?? [k];
+        if (f.ty.t !== "file") throw new Problem(p, "Only a field for one file can keep a print.");
+        if (d.posted)
+          throw new Problem(p, "A posted record never changes, so it can't keep its print.");
+        if (!prints.includes(print))
+          throw new Problem(p, `${k} has no print called "${print}".`, near(print, prints));
+        if (printed.has(print)) throw new Problem(p, `Another field already keeps "${print}".`);
+        printed.add(print);
+      });
   }
   const figures: C["figures"] = named();
   for (const [f, src] of Object.entries(def.figures ?? {}))

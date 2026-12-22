@@ -282,16 +282,15 @@ export const KIN_FILES_MAX_BYTES = PROVIDER_SEND_TURN_MAX_FILE_BYTES;
 
 export type KinFileIcon = "folder" | "doc" | "pdf" | "image" | "file";
 
-function kinFileIcon(item: Pick<KinFileItem, "kind" | "doc" | "mimeType" | "name">) {
-  if (item.kind === "folder") return "folder" satisfies KinFileIcon;
-  if (item.doc !== undefined) return "doc" satisfies KinFileIcon;
+function kinFileIcon(item: Pick<KinFileItem, "kind" | "doc" | "mimeType" | "name">): KinFileIcon {
+  if (item.kind === "folder") return "folder";
+  if (item.doc !== undefined) return "doc";
   const type = item.mimeType?.toLowerCase() ?? "";
-  if (type === "application/pdf" || /\.pdf$/i.test(item.name)) return "pdf" satisfies KinFileIcon;
-  if (type.startsWith("image/")) return "image" satisfies KinFileIcon;
+  if (type === "application/pdf" || /\.pdf$/i.test(item.name)) return "pdf";
+  if (type.startsWith("image/")) return "image";
   // An uploaded Markdown file reads as the written docs beside it do.
-  if (type === "text/markdown" || /\.(md|markdown)$/i.test(item.name))
-    return "doc" satisfies KinFileIcon;
-  return "file" satisfies KinFileIcon;
+  if (type === "text/markdown" || /\.(md|markdown)$/i.test(item.name)) return "doc";
+  return "file";
 }
 
 const KIND_WORDS = {
@@ -381,20 +380,31 @@ export interface KinFileRowView {
   readonly accessibilityLabel: string;
 }
 
+/** What a file is and how big, for a row on any screen. */
+export function kinFileLook(
+  item: Pick<KinFileItem, "kind" | "doc" | "mimeType" | "name" | "bytes">,
+  resolve: M = mSource,
+) {
+  const icon = kinFileIcon(item);
+  return {
+    icon,
+    kind: resolve(KIND_WORDS[icon]),
+    size: item.kind === "folder" ? "" : kinFileSize(item.bytes, resolve),
+  };
+}
+
 export function kinFileRow(
   item: KinFileItem,
   names: KinWhoNames,
   now: Date,
   resolve: M = mSource,
 ): KinFileRowView {
-  const icon = kinFileIcon(item);
-  const kind = resolve(KIND_WORDS[icon]);
+  const { icon, kind, size } = kinFileLook(item, resolve);
   const who = kinFileByName(item.changedBy, names, resolve);
   const when = kinFileWhen(item.changedAt, now, resolve);
   const changed = when === "" ? who : resolve(msg`${{ who }} · ${{ when }}`);
   const trashed =
     item.trashed === undefined ? null : kinFileTrashLine(item.trashed, names, resolve);
-  const size = item.kind === "folder" ? "" : kinFileSize(item.bytes, resolve);
   return {
     id: item.id,
     name: item.name,
@@ -418,6 +428,8 @@ function kinFileTrashLine(
   resolve: M = mSource,
 ) {
   const who = kinFileByName(trashed.by, names, resolve);
+  if (trashed.onRecord === true)
+    return resolve(msg`Moved to Trash by ${{ who }} · kept while a record uses it`);
   const days = trashed.daysLeft;
   if (days === undefined) return resolve(msg`Moved to Trash by ${{ who }} · kept until deleted`);
   return resolve(
@@ -485,12 +497,12 @@ export type KinFileAction = "open" | "rename" | "move" | "copy" | "trash" | "res
  * in Files like any file, but never copied: its versions and history belong to the one doc.
  */
 export function kinFileActions(
-  item: Pick<KinFileItem, "doc" | "trashed" | "parentId" | "canTrash">,
+  item: Pick<KinFileItem, "doc" | "trashed" | "parentId" | "canTrash" | "bySpace">,
 ): ReadonlyArray<{ readonly action: KinFileAction; readonly off: string | null }> {
   const can = item.doc?.can;
   if (item.trashed !== undefined)
     return can?.trash === false ? [] : [{ action: "restore", off: null }];
-  if (item.parentId === null) return [{ action: "open", off: null }];
+  if (item.parentId === null || item.bySpace === true) return [{ action: "open", off: null }];
   return [
     { action: "open", off: null },
     ...(can?.rename === false ? [] : [{ action: "rename" as const, off: null }]),
@@ -511,11 +523,19 @@ export function kinFileActions(
 export function kinFileOwnersOnlySwitch(
   item: Pick<
     KinFileItem,
-    "doc" | "trashed" | "parentId" | "audience" | "narrower" | "ownersFixed" | "role" | "untrusted"
+    | "doc"
+    | "trashed"
+    | "parentId"
+    | "audience"
+    | "narrower"
+    | "ownersFixed"
+    | "role"
+    | "untrusted"
+    | "bySpace"
   >,
   resolve: M = mSource,
 ): { readonly checked: boolean; readonly off: string | null } | null {
-  if (item.trashed !== undefined || item.parentId === null) return null;
+  if (item.trashed !== undefined || item.parentId === null || item.bySpace === true) return null;
   if (item.doc !== undefined && item.narrower !== true) return null;
   // The host refuses to lift its own mark: no switch there, as with Kin's own folders.
   const kinMark =

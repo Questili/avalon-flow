@@ -150,7 +150,7 @@ export const fileScope = (facts: FileScopeFacts): KinScopeId => {
   if (
     facts.stale ||
     facts.chain.some((node) => node.trashed || node.audience === "owners") ||
-    roles.some((role) => role === "mail" || role === "found")
+    roles.some((role) => role === "mail" || role === "found" || role.startsWith("space:"))
   )
     return facts.docScope === undefined
       ? KIN_SCOPE_OWNERS

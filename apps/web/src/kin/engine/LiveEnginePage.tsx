@@ -73,8 +73,8 @@ function ViewerPage(props: KinWorkTarget & Opening) {
     online: kinHostLink(useKinHostAt(environmentId)) === "connected",
     may,
     ListRead: LiveListRead,
-    act: async (commands) => {
-      const answer = await act(commands);
+    act: async (commands, uploads) => {
+      const answer = await act(commands, uploads);
       if (answer._tag === "done") setSaves((count) => count + 1);
       return answer;
     },

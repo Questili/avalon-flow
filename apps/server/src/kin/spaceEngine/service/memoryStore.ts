@@ -24,6 +24,7 @@ import {
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import type { C } from "../lang.ts";
+import { keepPrint } from "../keepPrint.ts";
 import { takeBack } from "../takeBack.ts";
 import { requestKey } from "../store/requestKey.ts";
 import { heldIn, withHeldRoles } from "../roles.ts";
@@ -403,6 +404,7 @@ export const makeMemoryStore = (options: {
             .map(([key, held]) => ({ key, value: held })),
         };
       }),
+    files: () => Effect.succeed(new Map()),
     titles: (org, who, ids) =>
       Effect.sync(() => {
         const room = roomOf(org);
@@ -470,6 +472,15 @@ export const makeMemoryStore = (options: {
         stayed: answer.stayed,
         hidden: answer.hidden,
       };
+    }),
+    keepPrint: Effect.fn("MemoryStore.keepPrint")(function* (org, who, { via, ...ask }) {
+      const room = roomOf(org);
+      const { c } = room.company;
+      if (room.paused.has(c.kinds[kindOfId(ask.id)]?.space ?? "")) return false;
+      const answer = keepPrint(c, room.state, who, ask);
+      if (answer === undefined) return false;
+      if (answer.wrote.length > 0) yield* write(room, answer, who, via);
+      return true;
     }),
     history: (org, who, id) =>
       Effect.sync(() => {

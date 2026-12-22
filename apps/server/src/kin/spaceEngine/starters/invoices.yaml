@@ -48,7 +48,7 @@ kinds:
       typed_tax: { words: Tax, type: money }
       tax_percent: { words: Tax rate, type: number, unit: "%", start: "0" }
       looks_after: { words: Looked after by, type: person, start: "me" }
-      file: { words: PDF, type: file }
+      file: { words: PDF, type: file, print: invoice }
       notes: { words: Notes, type: text, long: true }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
       repeat_every: { words: Repeats every, type: choice, of: [month, quarter, year] }
@@ -193,7 +193,7 @@ kinds:
       amount: { words: Amount, type: money, need: true }
       reason: { words: Reason, type: text }
       issued: { words: Issued on, type: date }
-      file: { words: PDF, type: file }
+      file: { words: PDF, type: file, print: credit note }
     stages:
       {
         draft: { words: Draft },
@@ -249,7 +249,7 @@ kinds:
       payment: { words: Payment, type: link, to: payments }
       advance: { words: Advance, type: link, to: advances }
       dated: { words: Dated, type: date, start: "today" }
-      file: { words: PDF, type: file }
+      file: { words: PDF, type: file, print: receipt }
     stages:
       {
         draft: { words: Draft },
@@ -308,7 +308,7 @@ kinds:
       typed_tax: { words: Tax, type: money }
       tax_percent: { words: Tax rate, type: number, unit: "%", start: "0" }
       looks_after: { words: Looked after by, type: person, start: "me" }
-      file: { words: PDF, type: file }
+      file: { words: PDF, type: file, print: quotation }
       notes: { words: Notes, type: text, long: true }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
     stages:

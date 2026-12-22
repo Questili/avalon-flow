@@ -64,18 +64,19 @@ export const drawQuickAdd = Effect.fn("SpaceSearch.drawQuickAdd")(function* (
   }
 
   const viewer = yield* openViewer(drawing, company);
-  const { records, people: named } = mentioned(c, about === undefined ? [] : [about]);
-  const [openTitles, people] = yield* Effect.all([
+  const { records, people: named, files: held } = mentioned(c, about === undefined ? [] : [about]);
+  const [openTitles, people, files] = yield* Effect.all([
     viewer.titles([...lookupIds, ...records]),
     drawing.people([...named, drawing.who.id]),
+    drawing.store.files(drawing.org, [...held]),
   ]);
 
   const home = drawing.home ?? KIN_DEFAULT_HOME_CURRENCY;
-  const baseLookup: Lookup = { titles: openTitles, people, home };
+  const baseLookup: Lookup = { titles: openTitles, people, files, home };
   const aboutTitle = about === undefined ? undefined : titleOf(c, about, baseLookup);
   const titles = new Map<string, string>(openTitles);
   if (about !== undefined && aboutTitle !== undefined) titles.set(about.id, aboutTitle);
-  const lookup: Lookup = { titles, people, home };
+  const lookup: Lookup = { titles, people, files, home };
 
   // Drop any parent link whose target this viewer cannot open.
   for (const [kind, id] of contextByKind) if (!titles.has(id)) contextByKind.delete(kind);
