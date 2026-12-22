@@ -1,13 +1,20 @@
 import {
-  KIN_CURRENCY_CODES,
-  type KinEngineCard,
-  type KinEngineFeed,
-  type KinEngineFeedPart,
-  type KinEngineFeedPlan,
-  type KinEngineFeedRead,
-  type KinEngineFeedSample,
-  type KinEngineFeedTry,
-  type KinEngineTransferField,
+  KIN_MAIL_CURRENCIES,
+  KIN_MAIL_HOWS,
+  KIN_MAIL_PARTS,
+  KIN_MAIL_WORDS_MOST,
+  kinMailReadOf,
+  useKinMailPlan,
+  type KinMailActs,
+  type KinMailField,
+  type KinMailHow,
+} from "@t3tools/client-runtime/kin/engine/mailPlan";
+import type {
+  KinEngineCard,
+  KinEngineFeed,
+  KinEngineFeedPart,
+  KinEngineFeedRead,
+  KinEngineFeedSample,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon, PlusIcon, TriangleAlertIcon, XIcon } from "lucide-react";
@@ -27,38 +34,6 @@ import { Spinner } from "../../components/ui/spinner";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { KinConfirm } from "../KinConfirm";
 import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
-import type { useKinEngineFeeds } from "./kinEngineGovernHooks";
-
-export type MailActs = Omit<ReturnType<typeof useKinEngineFeeds>, "feeds" | "refresh">;
-type Field = KinEngineTransferField;
-type How = "none" | KinEngineFeedRead["_tag"];
-
-const PARTS = ["text", "subject", "sender", "address", "received"] as const;
-const CURRENCIES = [...KIN_CURRENCY_CODES];
-/** Same as the contract takes. */
-const MOST_WORDS = 20;
-
-/** Only what is filled in: a half-written line reads nothing. */
-const finished = (read: KinEngineFeedRead): KinEngineFeedRead | null => {
-  if (read._tag === "always") {
-    const value = read.value.trim();
-    return value === "" ? null : { _tag: "always", value };
-  }
-  if (read._tag === "words") {
-    const pick = read.pick.flatMap(({ has, means }) =>
-      has.trim() === "" || means.trim() === "" ? [] : [{ has: has.trim(), means: means.trim() }],
-    );
-    return pick.length === 0 ? null : { ...read, pick };
-  }
-  const after = read.after?.trim();
-  const before = read.before?.trim();
-  return {
-    _tag: "from",
-    part: read.part,
-    ...(after ? { after } : {}),
-    ...(before ? { before } : {}),
-  };
-};
 
 /**
  * How mail from one sender is read into a record. The owner tries it on that sender's newest mail
@@ -69,73 +44,18 @@ export function EngineMailPlan(props: {
   readonly feed: KinEngineFeed | null;
   readonly senders: ReadonlyArray<string>;
   readonly online: boolean;
-  readonly acts: MailActs;
+  readonly acts: KinMailActs;
   readonly onDone: () => void;
 }) {
   const { space, feed, acts } = props;
   const gt = useGT();
   const id = useId();
-  const start = feed?.plan;
-  const [address, setAddress] = useState(start?.address ?? "");
-  const [subject, setSubject] = useState(start?.subject ?? "");
-  const [kind, setKind] = useState(start?.kind ?? space.kinds[0]?.kind ?? "");
-  const [reads, setReads] = useState<Readonly<Record<string, KinEngineFeedRead>>>(
-    Object.fromEntries((start?.fields ?? []).map(({ field, read }) => [field, read])),
-  );
-  const [currency, setCurrency] = useState(start?.currency);
-  const [decimalMark, setDecimalMark] = useState(start?.decimalMark);
-  const [dateFormat, setDateFormat] = useState(start?.dateFormat);
-  const [tried, setTried] = useState<{
-    readonly plan: string;
-    readonly kind: string;
-    readonly result: KinEngineFeedTry;
-  } | null>(null);
+  const mail = useKinMailPlan({ ...space, feed, acts, onDone: props.onDone });
+  const { plan, address, subject, kind, reads, written, shown, current, fields, gone, ready } =
+    mail;
   const [asking, setAsking] = useState(false);
-
-  const plan: KinEngineFeedPlan = {
-    space: space.space,
-    kind,
-    address: address.trim(),
-    ...(subject.trim() === "" ? {} : { subject: subject.trim() }),
-    fields: Object.entries(reads).flatMap(([field, one]) => {
-      const read = finished(one);
-      return read === null ? [] : [{ field, read }];
-    }),
-    ...(currency === undefined ? {} : { currency }),
-    ...(decimalMark === undefined ? {} : { decimalMark }),
-    ...(dateFormat === undefined ? {} : { dateFormat }),
-  };
-  const written = JSON.stringify(plan);
-  const shown = tried?.kind === kind ? tried.result : null;
-  const current = tried?.plan === written;
   const blocked = acts.busy || !props.online || !acts.may;
-  const fields = shown?.fields ?? [];
   const one = space.kinds.find((each) => each.kind === kind)?.one ?? kind;
-  const uses = (type: Field["kind"]) =>
-    fields.some((field) => field.kind === type && reads[field.name] !== undefined);
-  const gone = plan.fields.filter(
-    ({ field }) => shown !== null && !fields.some((known) => known.name === field),
-  );
-  const ready = current && shown !== null && plan.fields.length > 0 && shown.problems.length === 0;
-
-  const look = async () => {
-    const result = await acts.tryOut(plan);
-    if (result !== null) setTried({ plan: written, kind, result });
-  };
-  const read = (field: string, next: KinEngineFeedRead | null) =>
-    setReads((was) => {
-      const { [field]: _old, ...rest } = was;
-      return next === null ? rest : { ...rest, [field]: next };
-    });
-  const keep = async (on: boolean) => {
-    const saved = await acts.save(plan, feed?.feedId);
-    if (saved === null || shown === null) return;
-    if (on) {
-      const turned = await acts.turn({ feedId: saved.feedId, to: "on", mark: shown.mark });
-      if (turned === null) return;
-    }
-    props.onDone();
-  };
 
   return (
     <div className="flex flex-col gap-5" data-engine-mail-plan>
@@ -155,7 +75,7 @@ export function EngineMailPlan(props: {
             maxLength={254}
             value={address}
             disabled={feed !== null}
-            onChange={(event) => setAddress(event.target.value)}
+            onChange={(event) => mail.setAddress(event.target.value)}
           />
           <datalist id={`${id}-senders`}>
             {props.senders.map((sender) => (
@@ -172,16 +92,14 @@ export function EngineMailPlan(props: {
             id={`${id}-subject`}
             maxLength={120}
             value={subject}
-            onChange={(event) => setSubject(event.target.value)}
+            onChange={(event) => mail.setSubject(event.target.value)}
           />
         </Labelled>
         <Labelled id={`${id}-kind`} label={gt`Each one becomes`}>
           <Select
             value={kind}
             onValueChange={(next) => {
-              if (typeof next !== "string" || next === kind) return;
-              setKind(next);
-              setReads({});
+              if (typeof next === "string") mail.setKind(next);
             }}
           >
             <SelectTrigger id={`${id}-kind`} size="sm">
@@ -202,7 +120,7 @@ export function EngineMailPlan(props: {
             className="self-start"
             disabled={blocked || plan.address === "" || kind === ""}
             aria-busy={acts.busy}
-            onClick={() => void look()}
+            onClick={() => void mail.look()}
           >
             {acts.busy ? <Spinner /> : null}
             {gt`Show its mail`}
@@ -220,7 +138,7 @@ export function EngineMailPlan(props: {
                   key={field.name}
                   field={field}
                   read={reads[field.name] ?? null}
-                  onRead={(next) => read(field.name, next)}
+                  onRead={(next) => mail.read(field.name, next)}
                 />
               ))}
               {gone.map(({ field }) => (
@@ -228,25 +146,26 @@ export function EngineMailPlan(props: {
                   <span className="min-w-0 flex-1 text-sm text-foreground wrap-anywhere">
                     {gt`“${{ field }}” is no longer in this Space.`}
                   </span>
-                  <Button size="xs" variant="outline" onClick={() => read(field, null)}>
+                  <Button size="xs" variant="outline" onClick={() => mail.read(field, null)}>
                     {gt`Remove it`}
                   </Button>
                 </li>
               ))}
             </ul>
-            {uses("money") ? (
+            {mail.asks.currency ? (
               <Labelled id={`${id}-currency`} label={gt`Currency of amounts written without one`}>
                 <Select
-                  value={currency ?? ""}
+                  value={written.currency ?? ""}
                   onValueChange={(next) => {
-                    if (typeof next === "string" && next !== "") setCurrency(next);
+                    if (typeof next === "string" && next !== "")
+                      mail.setWritten({ currency: next });
                   }}
                 >
                   <SelectTrigger id={`${id}-currency`} size="sm">
-                    <SelectValue>{currency ?? gt`Pick currency`}</SelectValue>
+                    <SelectValue>{written.currency ?? gt`Pick currency`}</SelectValue>
                   </SelectTrigger>
                   <SelectPopup alignItemWithTrigger={false}>
-                    {CURRENCIES.map((code) => (
+                    {KIN_MAIL_CURRENCIES.map((code) => (
                       <SelectItem key={code} value={code}>
                         {code}
                       </SelectItem>
@@ -255,26 +174,30 @@ export function EngineMailPlan(props: {
                 </Select>
               </Labelled>
             ) : null}
-            {uses("money") || uses("number") ? (
+            {mail.asks.decimalMark ? (
               <ToggleGroup
                 variant="segmented"
                 aria-label={gt`Decimal mark`}
-                value={decimalMark === undefined ? [] : [decimalMark]}
+                value={written.decimalMark === undefined ? [] : [written.decimalMark]}
                 onValueChange={(values) =>
-                  setDecimalMark(values[0] === "." || values[0] === "," ? values[0] : undefined)
+                  mail.setWritten({
+                    decimalMark: values[0] === "." || values[0] === "," ? values[0] : undefined,
+                  })
                 }
               >
                 <Toggle value=".">{gt`Dot (1,234.50)`}</Toggle>
                 <Toggle value=",">{gt`Comma (1.234,50)`}</Toggle>
               </ToggleGroup>
             ) : null}
-            {uses("date") || uses("datetime") ? (
+            {mail.asks.dateFormat ? (
               <ToggleGroup
                 variant="segmented"
                 aria-label={gt`Date format`}
-                value={dateFormat === undefined ? [] : [dateFormat]}
+                value={written.dateFormat === undefined ? [] : [written.dateFormat]}
                 onValueChange={(values) =>
-                  setDateFormat(values[0] === "dmy" || values[0] === "mdy" ? values[0] : undefined)
+                  mail.setWritten({
+                    dateFormat: values[0] === "dmy" || values[0] === "mdy" ? values[0] : undefined,
+                  })
                 }
               >
                 <Toggle value="dmy">{gt`Day first (DD/MM)`}</Toggle>
@@ -285,9 +208,9 @@ export function EngineMailPlan(props: {
               size="sm"
               variant={current ? "outline" : "default"}
               className="self-start"
-              disabled={blocked || plan.fields.length === 0}
+              disabled={blocked || !mail.reading}
               aria-busy={acts.busy}
-              onClick={() => void look()}
+              onClick={() => void mail.look()}
             >
               {acts.busy ? <Spinner /> : null}
               {gt`Try it on its mail`}
@@ -296,12 +219,12 @@ export function EngineMailPlan(props: {
 
           <section className="flex flex-col gap-2" data-engine-mail-tried={current}>
             <SpaceHeading title={gt`Its newest mail, as read`} />
-            {current || plan.fields.length === 0 ? null : (
+            {current || !mail.reading ? null : (
               <p className="text-sm text-muted-foreground">
                 {gt`You changed something. Try it again to see how it reads now.`}
               </p>
             )}
-            {current && plan.fields.length > 0
+            {current && mail.reading
               ? shown.problems.map((problem) => <Problem key={problem.say} say={problem.say} />)
               : null}
             {shown.samples.length === 0 ? (
@@ -315,7 +238,7 @@ export function EngineMailPlan(props: {
                   key={at}
                   sample={sample}
                   fields={fields}
-                  read={current && plan.fields.length > 0}
+                  read={current && mail.reading}
                 />
               ))
             )}
@@ -330,7 +253,7 @@ export function EngineMailPlan(props: {
                 size="sm"
                 variant="outline"
                 disabled={blocked || !ready}
-                onClick={() => void keep(false)}
+                onClick={() => void mail.keep(false)}
               >
                 {gt`Save for later`}
               </Button>
@@ -357,7 +280,7 @@ export function EngineMailPlan(props: {
               }
             : null
         }
-        onConfirm={() => void keep(true)}
+        onConfirm={() => void mail.keep(true)}
         onClose={() => setAsking(false)}
       />
     </div>
@@ -394,15 +317,15 @@ function Problem(props: { readonly say: string }) {
 
 /** One field: left empty, always the same, a part of the mail, or a value picked by its words. */
 function FieldRead(props: {
-  readonly field: Field;
+  readonly field: KinMailField;
   readonly read: KinEngineFeedRead | null;
   readonly onRead: (read: KinEngineFeedRead | null) => void;
 }) {
   const { field, read, onRead } = props;
   const gt = useGT();
   const { label } = field;
-  const how: How = read?._tag ?? "none";
-  const hows: Record<How, string> = {
+  const how: KinMailHow = read?._tag ?? "none";
+  const hows: Record<KinMailHow, string> = {
     none: gt`Leave empty`,
     from: gt`Read from the mail`,
     words: gt`Choose by words in the mail`,
@@ -419,7 +342,7 @@ function FieldRead(props: {
     <Select
       value={now}
       onValueChange={(next) => {
-        const found = PARTS.find((one) => one === next);
+        const found = KIN_MAIL_PARTS.find((one) => one === next);
         if (found !== undefined) set(found);
       }}
     >
@@ -427,7 +350,7 @@ function FieldRead(props: {
         <SelectValue>{parts[now]}</SelectValue>
       </SelectTrigger>
       <SelectPopup alignItemWithTrigger={false}>
-        {PARTS.map((one) => (
+        {KIN_MAIL_PARTS.map((one) => (
           <SelectItem key={one} value={one}>
             {parts[one]}
           </SelectItem>
@@ -444,11 +367,8 @@ function FieldRead(props: {
         <Select
           value={how}
           onValueChange={(next) => {
-            if (next === "none") onRead(null);
-            else if (next === "always") onRead({ _tag: "always", value: "" });
-            else if (next === "from") onRead({ _tag: "from", part: "text" });
-            else if (next === "words")
-              onRead({ _tag: "words", part: "text", pick: [{ has: "", means: "" }] });
+            const found = KIN_MAIL_HOWS.find((one) => one === next);
+            if (found !== undefined) onRead(kinMailReadOf(found));
           }}
         >
           <SelectTrigger
@@ -459,7 +379,7 @@ function FieldRead(props: {
             <SelectValue>{hows[how]}</SelectValue>
           </SelectTrigger>
           <SelectPopup alignItemWithTrigger={false}>
-            {(["none", "from", "words", "always"] as const).map((one) => (
+            {KIN_MAIL_HOWS.map((one) => (
               <SelectItem key={one} value={one}>
                 {hows[one]}
               </SelectItem>
@@ -542,7 +462,7 @@ function FieldRead(props: {
             size="xs"
             variant="outline"
             className="self-start"
-            disabled={read.pick.length >= MOST_WORDS}
+            disabled={read.pick.length >= KIN_MAIL_WORDS_MOST}
             onClick={() => onRead({ ...read, pick: [...read.pick, { has: "", means: "" }] })}
           >
             <PlusIcon />
@@ -556,7 +476,7 @@ function FieldRead(props: {
 
 /** A value written by hand, or picked when the field only takes some. */
 function Meaning(props: {
-  readonly field: Field;
+  readonly field: KinMailField;
   readonly name: string;
   readonly value: string;
   readonly onValue: (value: string) => void;
@@ -598,7 +518,7 @@ function Meaning(props: {
 /** One real mail beside what it would become, or why it would wait. */
 function Sample(props: {
   readonly sample: KinEngineFeedSample;
-  readonly fields: ReadonlyArray<Field>;
+  readonly fields: ReadonlyArray<KinMailField>;
   readonly read: boolean;
 }) {
   const { sample, fields } = props;

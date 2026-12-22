@@ -1,0 +1,98 @@
+import type { KinEngineAdjustView } from "@t3tools/contracts";
+import { expect, it } from "vite-plus/test";
+
+import {
+  kinAddStep,
+  kinAdjustEdits,
+  kinAdjustPatch,
+  kinRemoveStep,
+  kinSetNumber,
+  type KinAdjustKindEdits,
+} from "./adjustEdit.ts";
+
+const step = (id: string, label: string, records: number, done = false) => ({
+  id,
+  label,
+  locks: false,
+  records,
+  pinned: done,
+  done,
+  canReceive: !done,
+});
+const view: KinEngineAdjustView = {
+  space: "plants",
+  name: "Plants",
+  version: 1,
+  draftWaits: false,
+  kinds: [
+    {
+      kind: "plants",
+      one: "Plant",
+      many: "Plants",
+      add: "New plant",
+      posted: false,
+      records: 3,
+      stages: [step("seed", "Seed", 2), step("potted", "Potted", 1), step("sold", "Sold", 0, true)],
+      fields: [],
+      moves: [],
+      numbers: [
+        {
+          id: "rule:tall:0",
+          where: "rule",
+          name: "tall",
+          label: "At most 1.5 m tall.",
+          say: "At most 1.5 m tall.",
+          value: 1.5,
+          formula: "height <= 1.5",
+        },
+      ],
+    },
+  ],
+  screens: [],
+};
+const [kind] = view.kinds;
+
+function patched(edit: (was: KinAdjustKindEdits) => KinAdjustKindEdits) {
+  const edits = kinAdjustEdits(view);
+  return kinAdjustPatch(view, { ...edits, kinds: { plants: edit(edits.kinds.plants!) } });
+}
+
+it("takes a blank line as no change, never as a step to remove or a zero", () => {
+  expect(patched((was) => was)).toBeNull();
+  expect(
+    patched((was) => ({
+      ...kinSetNumber(kind!.numbers[0]!, was, ""),
+      one: " ",
+      stages: was.stages.map((one) => (one.id === "potted" ? { ...one, label: "" } : one)),
+    })),
+  ).toBeNull();
+});
+
+it("adds a step before the ones that finish, and sends a removed step's records on", () => {
+  expect(
+    patched((was) => kinRemoveStep(kind!, kinAddStep(kind!, was, " Shelf "), "id:seed")),
+  ).toEqual({
+    kinds: [
+      {
+        kind: "plants",
+        stages: [
+          { id: "potted", label: "Potted" },
+          { label: "Shelf" },
+          { id: "sold", label: "Sold" },
+        ],
+        stageMoves: [{ from: "seed", to: "potted" }],
+      },
+    ],
+  });
+});
+
+it("says a rule's new number in its message, through every key typed, until that is rewritten", () => {
+  const [number] = kind!.numbers;
+  const typed = ["", "2", "2.", "2.7"].reduce(
+    (was, value) => kinSetNumber(number!, was, value),
+    kinAdjustEdits(view).kinds.plants!,
+  );
+  expect(typed.numbers[number!.id]).toEqual({ value: "2.7", say: "At most 2.7 m tall." });
+  const mine = { ...typed, numbers: { [number!.id]: { value: "2.7", say: "Too tall." } } };
+  expect(kinSetNumber(number!, mine, "3").numbers[number!.id]?.say).toBe("Too tall.");
+});

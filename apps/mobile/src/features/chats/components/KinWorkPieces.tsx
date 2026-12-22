@@ -1210,10 +1210,10 @@ export function KinWorkStaleNotice(props: {
 }
 
 /**
- * A secondary block as one row, its title and a summary, that unfolds the block's rows under it in
- * the same group; with `onOpen` the row opens a screen instead.
+ * One row, its title and a summary, that unfolds more rows under it in the same group; with
+ * `onOpen` it opens a screen instead.
  */
-export function KinFoldSection(props: {
+export function KinFoldRow(props: {
   readonly title: string;
   readonly summary: string | null;
   readonly onOpen?: () => void;
@@ -1226,7 +1226,7 @@ export function KinFoldSection(props: {
   const setOpen = props.onOpenChange ?? setLocalOpen;
   const { onOpen } = props;
   return (
-    <ListSection>
+    <>
       <RowPressable
         accessibilityRole="button"
         accessibilityLabel={[props.title, props.summary].filter((part) => part !== null).join(". ")}
@@ -1248,9 +1248,16 @@ export function KinFoldSection(props: {
         />
       </RowPressable>
       {open && onOpen === undefined ? props.children : null}
-    </ListSection>
+    </>
   );
 }
+
+/** A secondary block of a page: one `KinFoldRow` in a group of its own. */
+export const KinFoldSection = (props: React.ComponentProps<typeof KinFoldRow>) => (
+  <ListSection>
+    <KinFoldRow {...props} />
+  </ListSection>
+);
 
 /** A gate whose read of what this person may open failed, with a Retry of that read. */
 function KinGateFailed() {
