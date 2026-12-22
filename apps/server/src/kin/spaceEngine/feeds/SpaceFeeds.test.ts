@@ -18,9 +18,11 @@ import { arrivalIdOf, mailKeyOf } from "../../arrivals/ArrivalStore.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import { KinConnections } from "../../connections/ConnectionsService.ts";
 import type { MailMessage } from "../../connections/MailProvider.ts";
+import { stampReads } from "../../lead/OutsideContent.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import type { Statement } from "../../work/statements/statementTable.ts";
+import { outsideIn } from "../build/outside.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import * as SpaceTransfer from "../transfer/SpaceTransfer.ts";
@@ -303,6 +305,12 @@ describe("SpaceFeeds", () => {
           state: "made",
           record: made[0]!.id,
         });
+        // Whoever wrote the mail chose these words, so an agent reading the record is told so.
+        const { store, who } = yield* (yield* SpaceEngine.SpaceEngine).asker(as("meera"), orgId);
+        assert.deepStrictEqual(
+          (yield* outsideIn(store, orgId, who, [made[0]!.id])).flatMap(stampReads),
+          [{ id: "box-1", k: "mail", from: PLAN.address, subject: "Your parcel moved" }],
+        );
       }).pipe(Effect.provide(testLayer)),
   );
 
