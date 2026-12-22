@@ -100,8 +100,6 @@ import { handlers as leadHandlers } from "../lead/mcp/handlers.ts";
 import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import { handlers as docHandlers } from "../docs/mcp/docHandlers.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
-import { handlers as workHandlers } from "../work/mcp/handlers.ts";
-import { KinWorkToolkit } from "../work/mcp/tools.ts";
 import { acpFake } from "../lead/turn/providers/acp.testkit.ts";
 import { KinSessions } from "../lead/turn/session.ts";
 import { started } from "../questions/KinAsks.testkit.ts";
@@ -187,7 +185,6 @@ const registrations = Layer.mergeAll(
     ),
     leadHandlers,
   ),
-  selected(Toolkit.make(KinWorkToolkit.tools.project_note), workHandlers),
   selected(
     Toolkit.make(KinDocsToolkit.tools.doc_create, KinDocsToolkit.tools.doc_read),
     docHandlers,

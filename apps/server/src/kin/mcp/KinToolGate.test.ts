@@ -38,11 +38,12 @@ import { TURN_EVENT_TOOLS } from "../lead/eventIds.ts";
 import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { KinPulseToolkit } from "../pulse/mcp.ts";
-import { CreateInput, sourceOf, UpdateInput } from "../work/leadWork.ts";
+import { TurnEvent } from "../lead/eventIds.ts";
+import { sourceOf } from "../work/leadWork.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
 import { KinBillToolkit } from "../bills/mcp/billTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
-import { KinWorkToolkit } from "../work/mcp/tools.ts";
+import { KinCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import * as KinToolGate from "./KinToolGate.ts";
 import { registerToolkit } from "./registerToolkit.ts";
 import { McpProvidersOffered } from "./toolPolicy.ts";
@@ -50,7 +51,7 @@ import { McpProvidersOffered } from "./toolPolicy.ts";
 it("fills and hides the event of every Kin tool that takes one, and of no other", () => {
   const tools = [
     KinLeadToolkit,
-    KinWorkToolkit,
+    KinCompanyToolkit,
     KinDocsToolkit,
     KinStatementToolkit,
     KinBillToolkit,
@@ -121,21 +122,15 @@ it.effect(
     const ownerPersonId = KinPersonId.make("person_rhea");
     const wakeupId = "wake_record_source";
     const agent = { _tag: "agent" as const, orgId, agentId, ownerPersonId, threadId };
-    const recordTool = <Name extends "record_create" | "record_update">(
-      name: Name,
-      parameters: Name extends "record_create" ? typeof CreateInput : typeof UpdateInput,
-    ) =>
+    const recordTool = <Name extends "record_create" | "record_update">(name: Name) =>
       Tool.make(name, {
-        parameters,
+        parameters: Schema.Struct({ sourceEventId: TurnEvent }),
         success: Schema.Struct({ sourceEventId: Schema.String }),
         failure: KinChatError,
         failureMode: "return",
         dependencies: [SqlClient.SqlClient],
-      }).annotateMerge(KinWorkToolkit.tools[name].annotations);
-    const Records = Toolkit.make(
-      recordTool("record_create", CreateInput),
-      recordTool("record_update", UpdateInput),
-    );
+      }).annotateMerge(KinCompanyToolkit.tools.company_profile.annotations);
+    const Records = Toolkit.make(recordTool("record_create"), recordTool("record_update"));
     const filled = ({ sourceEventId }: { readonly sourceEventId: string }) =>
       sourceOf({ ...agent, wakeupId, startedAt: 0 }, sourceEventId).pipe(
         Effect.catchTags({ SqlError: Effect.die }),
@@ -178,12 +173,8 @@ it.effect(
           ${receivedAt}, ${receivedAt}, 'claimed', ${wakeupId})`;
       }
 
-      const rows = {
-        record_create: { records: [{ title: "Check the Juniper Cold Chain delivery" }] },
-        record_update: { key: "W-12", title: "Check the Juniper Cold Chain delivery" },
-      };
-      const call = (name: keyof typeof rows, args: { sourceEventId?: string }) =>
-        server.callTool({ name, arguments: { ...args, ...rows[name] } }).pipe(
+      const call = (name: "record_create" | "record_update", args: { sourceEventId?: string }) =>
+        server.callTool({ name, arguments: args }).pipe(
           Effect.provideService(McpSchema.McpServerClient, client),
           Effect.provideService(McpInvocationContext, caller),
           Effect.provideService(KinServer, {

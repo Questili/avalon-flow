@@ -56,7 +56,6 @@ import { githubTriggerText } from "../github/eventPrompt.ts";
 import { effectiveAudience, recordAudience, turnAudience, type TurnAudience } from "./Audience.ts";
 import { docSensitiveNow } from "../docs/docRules.ts";
 import { sectionsOf } from "../docs/docBody.ts";
-import { choiceOutcomeText, withChoiceOutcome } from "../widgets/choiceCard.ts";
 import { countryChosenLine } from "../work/companyProfile.ts";
 import { outsideText } from "../pulse/prompt.ts";
 import { inheritPrivacy, privateTo } from "../connections/privateTurn.ts";
@@ -86,7 +85,6 @@ import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { buildSeat } from "./seat.ts";
 import {
   answeredTurnText,
-  dueTurnText,
   lapsedTurnText,
   OPEN_QUESTION_HEADINGS,
   openQuestionsHeading,
@@ -818,7 +816,7 @@ export class KinLeadPrompt extends Context.Service<
               event.subject.undone === true
             ) {
               fromOwner = false;
-              const undone = yield* undoneTurnText(orgId, event.subject).pipe(
+              const undone = yield* undoneTurnText(orgId, event.subject.questionId).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.catch((cause) =>
                   Effect.logWarning("Kin open question unreadable", cause).pipe(
@@ -963,32 +961,8 @@ export class KinLeadPrompt extends Context.Service<
             }
             if (event._tag === "deferral.due" && event.subject.type === "question") {
               fromOwner = false;
-              const due = yield* dueTurnText(
-                orgId,
-                event.subject.questionId,
-                yield* Clock.currentTimeMillis,
-              ).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
-                Effect.catch((cause) =>
-                  Effect.logWarning("Kin open question unreadable", cause).pipe(Effect.as(null)),
-                ),
-              );
-              const eventQuote = quote(QUOTE_LABELS.eventData, { event: event.eventId });
-              if (due === null) {
-                skip(
-                  `${eventQuote}\n\nAvalon Flow couldn't read that question just now. End with kin_skip.`,
-                );
-                continue;
-              }
-              if (due === undefined) {
-                skip(
-                  `${eventQuote}\n\nThat question was answered or withdrawn before its day. End with kin_skip.`,
-                );
-                continue;
-              }
-              replyDue = true;
-              events.push(
-                `${eventQuote}\n\n${due.text}\n\n${quote(QUOTE_LABELS.openQuestion, due.data, true)}`,
+              skip(
+                `${quote(QUOTE_LABELS.eventData, { event: event.eventId })}\n\nThat question was answered or withdrawn before its day. End with kin_skip.`,
               );
               continue;
             }
@@ -1957,55 +1931,10 @@ export class KinLeadPrompt extends Context.Service<
                 ...(reactions.get(reaction.messageId) ?? []),
                 `${roles.get(reaction.memberId) ?? "member"} ${reaction.emoji}`,
               ]);
-            const visibleMessageIds = new Set(
-              page.messages.filter((message) => message.seq >= from).map((m) => m.messageId),
-            );
-            const tapMessageIds = messages
-              .filter((message) => message.kind === "widget_action" && message.widgetId !== null)
-              .map((message) => message.messageId);
-            const executedPlanKinds =
-              tapMessageIds.length === 0
-                ? new Map<string, string>()
-                : new Map(
-                    (yield* sql<{
-                      messageId: string;
-                      widgetId: string;
-                      kind: string | null;
-                    }>`SELECT ran_message_id AS "messageId", widget_id AS "widgetId",
-                      json_extract(plan_json, '$.kind') AS kind
-                      FROM kin_card_plans
-                      WHERE org_id = ${orgId} AND chat_id = ${chatId}
-                        AND ran_message_id IN ${sql.in(tapMessageIds)}`).flatMap((row) =>
-                      row.kind === null
-                        ? []
-                        : [[`${row.messageId}\0${row.widgetId}`, row.kind] as const],
-                    ),
-                  );
-            const choiceWidgets = new Map<string, (typeof page.widgets)[number]>();
-            for (const widget of page.widgets) {
-              if (widget.type !== "choice") continue;
-              // In a shared turn, never attach an outcome from a card posted below the history floor.
-              if (!ownerOnly && !visibleMessageIds.has(widget.messageId)) continue;
-              choiceWidgets.set(widget.widgetId, widget);
-            }
-            return messages.map((message) => {
-              const widget =
-                message.kind === "widget_action" && message.widgetId !== null
-                  ? choiceWidgets.get(message.widgetId)
-                  : undefined;
-              const outcome =
-                widget === undefined
-                  ? undefined
-                  : choiceOutcomeText(
-                      widget,
-                      executedPlanKinds.get(`${message.messageId}\0${widget.widgetId}`),
-                    );
-              return {
-                message,
-                reactions: reactions.get(message.messageId)?.toSorted() ?? [],
-                ...(outcome === undefined ? {} : { outcome }),
-              };
-            });
+            return messages.map((message) => ({
+              message,
+              reactions: reactions.get(message.messageId)?.toSorted() ?? [],
+            }));
           });
           const laneChat =
             input.lane === undefined
@@ -2923,15 +2852,12 @@ const decodeTapText = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ text: Schema.String })),
 );
 /** A choice tap reads as the words it stands for (`Chose "Yes" on "…"`), not its JSON. */
-const spoken = (message: KinMessage, outcome?: string) =>
+const spoken = (message: KinMessage) =>
   message.kind === "widget_action"
-    ? withChoiceOutcome(
-        Option.match(decodeTapText(message.body), {
-          onNone: () => message.body,
-          onSome: (tap) => tap.text,
-        }),
-        outcome,
-      )
+    ? Option.match(decodeTapText(message.body), {
+        onNone: () => message.body,
+        onSome: (tap) => tap.text,
+      })
     : message.body;
 
 const ATTACHED_NAME_LIMIT = 80;
@@ -3109,7 +3035,6 @@ function boundedRecent(
   messages: ReadonlyArray<{
     readonly message: KinMessage;
     readonly reactions: ReadonlyArray<string>;
-    readonly outcome?: string | undefined;
   }>,
   self: KinAgentId,
   options: {
@@ -3129,7 +3054,7 @@ function boundedRecent(
   let chars = 0;
   let newer: number | undefined;
   let ownSeen = false;
-  for (const { message, reactions, outcome } of messages.toReversed()) {
+  for (const { message, reactions } of messages.toReversed()) {
     const at = Date.parse(message.createdAt);
     if (lines.length >= window.messages) break;
     if (newer !== undefined && lines.length >= 2 && newer - at > RECENT_GAP_MS) break;
@@ -3155,7 +3080,7 @@ function boundedRecent(
     const line = `${from} ${chatClock(at, options.now, options.timeZone)}: ${encoded(
       message.author._tag === "system"
         ? clipQuoted(message.body, limit)
-        : clip(spoken(message, outcome), limit),
+        : clip(spoken(message), limit),
     )}${
       attached === undefined ? "" : ` [attached, not shown: ${encoded(attached.join(", "))}]`
     }${reactions.length === 0 ? "" : ` [${reactions.join(", ")}]`}`;

@@ -53,8 +53,8 @@ import { MemoryWriter } from "../memory/MemoryWriter.ts";
 import * as ReplyBridge from "../reply/KinReplyBridge.ts";
 import { agentServices } from "../mcp/KinChatToolkit.ts";
 import { handlers as pulseHandlers, KinPulseToolkit } from "../pulse/mcp.ts";
-import { handlers as workHandlers } from "../work/mcp/handlers.ts";
-import { KinWorkToolkit } from "../work/mcp/tools.ts";
+import { handlers as companyHandlers } from "../lead/mcp/companyTools.ts";
+import { KinCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import * as KinToolGate from "../mcp/KinToolGate.ts";
 import * as Handoff from "./Handoff.ts";
 import { LeadMemory } from "./LeadMemory.ts";
@@ -151,7 +151,7 @@ const makeLayer = (journal: string[] = []) =>
   Layer.mergeAll(
     McpHttpServer.toolkitRegistration(KinLeadToolkit, leadHandlers),
     McpHttpServer.toolkitRegistration(KinPulseToolkit, pulseHandlers),
-    McpHttpServer.toolkitRegistration(KinWorkToolkit, workHandlers),
+    McpHttpServer.toolkitRegistration(KinCompanyToolkit, companyHandlers),
     KinToolGate.layer,
   ).pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),

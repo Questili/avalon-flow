@@ -75,10 +75,9 @@ import * as ChatHub from "../chat/KinChatHub.ts";
 import * as ChatService from "../chat/KinChatService.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { readProfile } from "../work/companyProfile.ts";
-import { presetDefinition } from "../work/registers.ts";
 import * as ConnectionSecrets from "./ConnectionSecrets.ts";
 import { ALWAYS_ASK, ASKED, KinConnections, SHARED_CONNECTIONS } from "./ConnectionsService.ts";
-import { closeSubject } from "../open/closeSubject.ts";
+import { closeDocCards } from "../open/closeDocCards.ts";
 import * as Connections from "./ConnectionsService.ts";
 import { SOMEONE_ELSES_MAILBOX } from "./turnMailbox.ts";
 import { KinDecisionModel } from "./marking.ts";
@@ -4326,116 +4325,6 @@ describe("KinConnections sending", () => {
       ),
   );
 
-  it.effect("voiding the entry before Confirm: the ask goes stale and nothing is sent", () =>
-    withGoogle((vendor, cards) =>
-      Effect.gen(function* () {
-        const connections = yield* KinConnections;
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE kin_registers
-          SET definition_json = ${JSON.stringify(presetDefinition("invoices", "INR"))}
-          WHERE org_id = ${orgId} AND register_id = 'invoices'`;
-        yield* connectGoogle(vendor);
-        const mail = { to: ["ana@client.example"], subject: "Invoice", attachments: ["INV-1"] };
-        yield* sendCall("mail_send", { ...mail, body: "Attached." });
-        yield* sql`UPDATE kin_records SET state = 'dropped'
-          WHERE org_id = ${orgId} AND record_id = 'rec_inv'`;
-        const stale = yield* answer(cards[0]!.widgetId, ownerId, true);
-        assert.deepInclude(stale, {
-          _tag: "stale",
-          reason: "Invoice INV-1 is void now, so nothing was sent.",
-          fresh: undefined,
-        });
-        assert.lengthOf(yield* connections.interruptedSends(orgId, 10), 0);
-        assert.lengthOf(vendor.vendor.sent, 0);
-
-        // Voided through its state move: the ask goes stale and its card closes saying why, in
-        // the move's transaction, and a Confirm afterwards sends nothing.
-        yield* sql`UPDATE kin_records SET state = 'open'
-          WHERE org_id = ${orgId} AND record_id = 'rec_inv'`;
-        yield* sendCall("mail_send", { ...mail, body: "Attached, as promised." });
-        const voided = cards.at(-1)!.widgetId;
-        // Money set against it waits on a card too; one set against another invoice stays open.
-        // So does a payment put to the owner on its card.
-        for (const [id, request] of [
-          ["rp-voided", { paymentId: "pay-1", against: "INV-1" }],
-          ["rp-other", { paymentId: "pay-1", against: "INV-9" }],
-          ["rp-paid", { received: { key: "INV-1", paidOn: "2026-11-05" } }],
-        ] as const)
-          yield* sql`INSERT INTO kin_receipt_proposals (org_id, proposal_id, agent_id, wakeup_id,
-              chat_id, request_json, snapshot_json, widget_id, proposed_at)
-            VALUES (${orgId}, ${id}, ${lead}, 'wake', 'lead-chat',
-              ${JSON.stringify(request)}, '{}', ${`w-${id}`}, 1)`;
-        const closed: Array<{ readonly widgetId: string; readonly text: string | undefined }> = [];
-        yield* sql.withTransaction(
-          Effect.andThen(
-            sql`UPDATE kin_records SET state = 'dropped'
-              WHERE org_id = ${orgId} AND record_id = 'rec_inv'`,
-            closeSubject(
-              {
-                orgId,
-                recordId: "rec_inv",
-                key: "INV-1",
-                registerId: "invoices",
-                state: "dropped",
-                sparing: [],
-                now: 2,
-              },
-              {
-                dismissArrival: () => Effect.die("No arrival note"),
-                closeReplaced: (input) =>
-                  Effect.sync(
-                    () => void closed.push({ widgetId: input.widgetId, text: input.outcome?.text }),
-                  ),
-              },
-            ),
-          ),
-        );
-        assert.deepStrictEqual(closed, [
-          { widgetId: voided, text: "Closed: INV-1 is void now." },
-          { widgetId: "w-rp-paid", text: "Closed: INV-1 is void now." },
-          { widgetId: "w-rp-voided", text: "Closed: INV-1 is void now." },
-        ]);
-        assert.deepStrictEqual(
-          yield* sql`SELECT state, reason FROM kin_connection_asks WHERE widget_id = ${voided}`,
-          [{ state: "stale", reason: "INV-1 is void now, so nothing was sent." }],
-        );
-        assert.include(yield* answer(voided, ownerId, true).pipe(Effect.flip), {
-          reason: "widget_changed",
-        });
-        assert.lengthOf(vendor.vendor.sent, 0);
-        // Reopened, the same call is told why its card closed, not that a newer card replaced it.
-        yield* sql`UPDATE kin_records SET state = 'open'
-          WHERE org_id = ${orgId} AND record_id = 'rec_inv'`;
-        assert.deepInclude(
-          yield* sendCall("mail_send", { ...mail, body: "Attached, as promised." }),
-          {
-            note: "The card for this exact action was closed: INV-1 is void now, so nothing was sent.",
-          },
-        );
-
-        // Paid is not closed for sending: a copy of a paid invoice still goes.
-        yield* sql`UPDATE kin_records SET state = 'done'
-          WHERE org_id = ${orgId} AND record_id = 'rec_inv'`;
-        yield* sendCall("mail_send", { ...mail, body: "A copy, for your records." });
-        const paid = yield* answer(cards.at(-1)!.widgetId, ownerId, true);
-        assert.strictEqual(paid?._tag, "send");
-        yield* connections.sendAsk(orgId, paid!.askId);
-        assert.lengthOf(vendor.vendor.sent, 1);
-
-        // Voided between the Confirm and the send: the send checks again and nothing goes.
-        yield* sendCall("mail_send", { ...mail, body: "Once more." });
-        const late = yield* answer(cards.at(-1)!.widgetId, ownerId, true);
-        yield* sql`UPDATE kin_records SET state = 'dropped'
-          WHERE org_id = ${orgId} AND record_id = 'rec_inv'`;
-        assert.deepStrictEqual(yield* connections.sendAsk(orgId, late!.askId), {
-          state: "failed",
-          reason: "Invoice INV-1 is void now, so nothing was sent.",
-        });
-        assert.lengthOf(vendor.vendor.sent, 1);
-      }),
-    ),
-  );
-
   it.effect(
     "deleting a doc closes the open send card carrying it: it can't be confirmed, and bringing the doc back doesn't reopen it",
     () =>
@@ -4455,13 +4344,11 @@ describe("KinConnections sending", () => {
             Effect.andThen(
               sql`UPDATE kin_records SET state = 'dropped'
                 WHERE org_id = ${orgId} AND record_id = 'rec_doc'`,
-              closeSubject(
+              closeDocCards(
                 {
                   orgId,
                   recordId: "rec_doc",
                   key: "DOC-1",
-                  registerId: "docs",
-                  state: "dropped",
                   sparing: [],
                   now: 2,
                 },

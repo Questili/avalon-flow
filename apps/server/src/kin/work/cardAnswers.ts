@@ -38,7 +38,6 @@ import { answerCard } from "../questions/openQuestions.ts";
 import { dismissQuestion, undismissQuestion } from "../questions/dismissed.ts";
 import { answerReceiptCard } from "../gendocs/receiptProposals.ts";
 import { receiptDocument } from "../gendocs/receipts.ts";
-import { remakeAfterIssueTap } from "../gendocs/make.ts";
 import { answerCurrencyCard } from "./statements/statementReview.ts";
 import { setAlertDismissed } from "./statements/bankAlertCard.ts";
 import * as CardActions from "../widgets/cardActions.ts";
@@ -216,7 +215,6 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     input.plan?.kind === "let_talk" ||
     input.plan?.kind === "bill_sender" ||
     input.plan?.kind === "leaver" ||
-    input.plan?.kind === "undo_repaid" ||
     (input.plan !== undefined &&
       (isQuiet(input.plan) ||
         isRuleHeld(input.plan) ||
@@ -316,24 +314,6 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
           key: made.key,
           number: made.number,
           requester: { _tag: "owner", personId: made.personId as KinPersonId, writer: made.writer },
-          admit: Effect.void,
-        }),
-        scope,
-      ),
-    );
-  // An Issue tap's documents are made again with the number once it commits, as Issue on screen does.
-  if (input.plan?.kind === "issue_invoice" && ran !== undefined && !isStalePlan(ran))
-    yield* sql.afterCommit(
-      afterTap(
-        remakeAfterIssueTap({
-          orgId: input.orgId,
-          chatId: input.widget.chatId,
-          entryKey: input.plan.key,
-          requester: {
-            _tag: "owner",
-            personId: input.personId,
-            writer: { actor: { _tag: "person", personId: input.personId }, via: "owner" },
-          },
           admit: Effect.void,
         }),
         scope,

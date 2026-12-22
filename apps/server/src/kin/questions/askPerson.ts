@@ -22,7 +22,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { oneLine as flat } from "../text.ts";
 import { storedClientId } from "../chat/KinChatRepository.ts";
-import { keysIn } from "../chat/messageLinks.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import type { AgentIdentity } from "../chat/KinIdentity.ts";
 import {
@@ -47,7 +46,7 @@ import { laneFor } from "../reply/replyLane.ts";
 import { AskDraftInput, choiceCardState } from "../widgets/choiceCard.ts";
 import { DOC_BODY_MAX } from "../docs/docBody.ts";
 import { DRAFT_TEXT_MAX, draftOpening, OPENING_MAX } from "../work/draftOpening.ts";
-import { personSees, unreadableBy, viewVisible } from "../work/teamView.ts";
+import { unreadableBy, viewVisible } from "../work/teamView.ts";
 import { declinedAsked } from "../work/unconfirmedFacts.ts";
 import {
   answeredEventId,
@@ -80,7 +79,15 @@ import {
 } from "./openQuestions.ts";
 import { defaultDue, namedDue, normaliseAbout, normaliseIntent, raiseAt } from "./rules.ts";
 import { typedBy } from "../chat/keySent.ts";
-import { currentNames } from "../spaceEngine/service/chatRefs.ts";
+import {
+  currentNames,
+  extractSpaceRecordIds,
+  recordTitle,
+  resolveRecordForViewer,
+  systemWho,
+  whoFor,
+} from "../spaceEngine/service/chatRefs.ts";
+import type { Who } from "../spaceEngine/types.ts";
 
 /** What an agent asks someone outside the chat: `kin_ask`'s card, with no default or actions. */
 export const AskPersonInput = Schema.Struct({
@@ -182,9 +189,25 @@ export const askDraft = Effect.fn("KinQuestions.askDraft")(function* (
   return yield* askPerson(lead, { ...input, intent: `draft ${input.draft.kind}` }, deps);
 });
 
+/** The records a draft says it is for, as `who` sees them: "Tidewater Freight (clients:7)". */
+const namedIn = Effect.fn("KinQuestions.namedIn")(function* (
+  orgId: KinOrgId,
+  who: Who,
+  said: string | undefined,
+) {
+  if (said === undefined) return [];
+  const ids = extractSpaceRecordIds(said);
+  const found = yield* Effect.forEach(ids.length === 0 ? [said] : ids, (one) =>
+    resolveRecordForViewer(orgId, who, one),
+  );
+  return found.flatMap((one) =>
+    one === undefined ? [] : [{ recordId: one.id, title: recordTitle(one.cKind, one.row) }],
+  );
+});
+
 /**
  * A draft put to the agent's owner in her own turn that is her redraft of one waiting on her
- * Changes first (`redoOf`): the same kind, for the client or deal it names, or for any when it
+ * Changes first (`redoOf`): the same kind, for the record it names, or for any when it
  * names none, since a draft put to her is never anything but a redraft.
  */
 const sentBack = Effect.fn("KinQuestions.sentBack")(function* (
@@ -199,20 +222,12 @@ const sentBack = Effect.fn("KinQuestions.sentBack")(function* (
   const found = yield* personNamed(lead.orgId, to);
   if (agent === undefined || found._tag !== "found" || found.item.id !== agent.owner)
     return undefined;
-  const named = draft.for === undefined ? [] : keysIn(draft.for);
-  const parties =
-    named.length === 0
-      ? []
-      : yield* sql<{ partyId: string | null }>`SELECT
-            CASE WHEN r.register_id = 'clients' THEN r.record_id ELSE r.party_id END AS "partyId"
-          FROM kin_records r
-          WHERE r.org_id = ${lead.orgId} AND r.key IN ${sql.in(named)}
-            AND r.register_id IN ('clients', 'deals')
-          ORDER BY r.key`;
-  if (named.length > 0 && parties.length !== 1) return undefined;
+  const subjects = yield* namedIn(lead.orgId, systemWho(), draft.for);
+  // Naming the teammate there names no record: it is still hers.
+  if (subjects.length !== 1 && extractSpaceRecordIds(draft.for ?? "").length > 0) return undefined;
   return yield* redoOf(
     { orgId: lead.orgId, agentId: lead.agentId, wakeupId: lead.wakeupId },
-    named.length === 0 ? { kind: draft.kind } : { kind: draft.kind, partyId: parties[0]!.partyId },
+    { kind: draft.kind, recordId: subjects[0]?.recordId ?? null },
   );
 });
 
@@ -325,7 +340,7 @@ export const redo = Effect.fn("KinQuestions.redo")(function* (
       detail: text,
       draft: {
         kind: of.draft.kind,
-        ...(of.draft.for === null ? {} : { for: of.draft.for.key }),
+        ...(of.draft.for === null ? {} : { for: of.draft.for.recordId }),
       },
       ...(of.about.length === 0 ? {} : { about: of.about }),
       ...(of.intent === "" ? {} : { intent: of.intent }),
@@ -370,13 +385,13 @@ export const redraftWaits = Effect.fn("KinQuestions.redraftWaits")(function* (tu
 
 /**
  * In the owner's turn on her words, the one teammate's draft waiting on her redraft that this is
- * (same kind and client, or either names none, or an edit of its doc); else the one whose card
+ * (same kind and record, or either names none, or an edit of its doc); else the one whose card
  * still waits on her, closed as her Changes first in words. `seen`: records the teammate must see.
  */
 export const redoOf = Effect.fn("KinQuestions.redoOf")(function* (
   turn: { readonly orgId: KinOrgId; readonly agentId: KinAgentId; readonly wakeupId: KinWakeupId },
   redraft:
-    | { readonly kind: StoredDraft["kind"]; readonly partyId?: string | null }
+    | { readonly kind: StoredDraft["kind"]; readonly recordId?: string | null }
     | { readonly docKey: string },
   seen: ReadonlyArray<string> = [],
 ) {
@@ -388,13 +403,13 @@ export const redoOf = Effect.fn("KinQuestions.redoOf")(function* (
     readonly forPersonId: KinPersonId;
     readonly draft: StoredDraft;
   };
-  // A draft or a redraft naming no client is either client's; two naming two are two drafts.
+  // A draft or a redraft naming no record is either's; two naming two are two drafts.
   const isIt = (row: Row) => {
     if ("docKey" in redraft) return row.about.includes(redraft.docKey);
-    const its = row.draft.for?.partyId ?? null;
+    const its = row.draft.for?.recordId ?? null;
     return (
       row.draft.kind === redraft.kind &&
-      (redraft.partyId == null || its === null || its === redraft.partyId)
+      (redraft.recordId == null || its === null || its === redraft.recordId)
     );
   };
   // Someone removed since reads nothing by scope: their draft is still theirs here, so raising
@@ -584,41 +599,22 @@ const ask = Effect.fn("KinQuestions.ask")(function* (
         }
         if (input.detail === undefined || input.detail.trim() === "")
           return yield* refuse("Put the draft itself in detail.");
-        // Who it is for, as one client or deal key the text holds: "Tidewater Freight (C-7)" is C-7.
-        const named = input.draft.for === undefined ? [] : keysIn(input.draft.for);
-        const parties =
-          named.length === 0
-            ? []
-            : yield* sql<{
-                key: string;
-                title: string;
-                recordId: string;
-                list: "clients" | "deals";
-                partyId: string | null;
-              }>`SELECT r.key, r.title, r.record_id AS "recordId", r.register_id AS list,
-                  CASE WHEN r.register_id = 'clients' THEN r.record_id ELSE r.party_id END
-                    AS "partyId"
-                FROM kin_records r
-                WHERE r.org_id = ${orgId} AND r.key IN ${sql.in(named)}
-                  AND r.register_id IN ('clients', 'deals') AND ${personSees(sql, asker)}
-                ORDER BY r.key`;
-        if (input.draft.for !== undefined && parties.length !== 1)
+        const subjects = yield* namedIn(orgId, yield* whoFor(orgId, asker), input.draft.for);
+        if (input.draft.for !== undefined && subjects.length !== 1)
           return yield* refuse(
-            parties.length > 1
-              ? `draft.for is one client or deal; “${input.draft.for}” names ${parties.map((one) => one.key).join(" and ")}. Send the key of the one it is for.`
-              : named.length === 0
-                ? `draft.for is the key of the client or deal it is for, such as C-4; “${input.draft.for}” holds none.`
-                : `No client or deal ${named.join(" or ")} that ${askerName ?? "they"} sees.`,
+            subjects.length > 1
+              ? `draft.for is one record; “${input.draft.for}” names ${subjects.map((one) => one.recordId).join(" and ")}. Send the id of the one it is for.`
+              : `draft.for is the id of the record it is for, as space_find gives it; “${input.draft.for}” is none ${askerName ?? "they"} can see.`,
           );
-        const [party] = parties;
+        const [subject] = subjects;
         const [owner] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
           WHERE org_id = ${orgId} AND person_id = ${self.owner}`;
         const on = press?.on ?? redone?.draft.on;
         sentUp = {
           kind: input.draft.kind,
-          for: party ?? null,
+          for: subject ?? null,
           text: input.detail,
-          line: draftLine(input.draft.kind, on, party?.title),
+          line: draftLine(input.draft.kind, on, subject?.title),
           ...(on === undefined ? {} : { on }),
           ...(redone === null ? {} : { redo: true as const }),
           names: {

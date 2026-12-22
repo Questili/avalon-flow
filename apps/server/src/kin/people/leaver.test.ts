@@ -58,7 +58,6 @@ import { KinRecords } from "../work/KinRecords.ts";
 import * as Clients from "../work/ownerClients.ts";
 import { partnersOwed } from "../work/partnersOwed.ts";
 import { presetList } from "../work/registers.ts";
-import * as BankSenders from "../work/statements/bankSenders.ts";
 import { scopesOver } from "../access/KinScopes.ts";
 import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import { addRecord, openStudio } from "../access/studio.testkit.ts";
@@ -1171,30 +1170,6 @@ it.effect("a leaver's pins stay in their chats and their own looks stay theirs",
       assert.lengthOf(before, 1);
       yield* ctx.people.removeAccess(ownerSession, { orgId, personId: meeraId });
       assert.deepStrictEqual(yield* held, before);
-    }),
-  ),
-);
-
-it.effect("a co-owner's bank sender decision stays company history after access is removed", () =>
-  run((ctx) =>
-    Effect.gen(function* () {
-      const { orgId } = ctx;
-      const sender = {
-        address: "notices@harborbank.example",
-        bankName: "Harbor Bank",
-        accounts: ["4821"],
-      };
-      yield* BankSenders.add(orgId, meeraId, sender);
-      yield* ctx.people.removeAccess(ownerSession, { orgId, personId: meeraId });
-      const [row] = yield* BankSenders.list(orgId);
-      assert.include(row, {
-        address: sender.address,
-        state: "approved",
-        decidedByPersonId: meeraId,
-      });
-      assert.include(yield* Effect.flip(BankSenders.remove(orgId, meeraId, sender.address)), {
-        reason: "not_allowed",
-      });
     }),
   ),
 );

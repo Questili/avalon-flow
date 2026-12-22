@@ -75,10 +75,9 @@ import { readableSources } from "../memory/quoteAccess.ts";
 import * as OwnerWork from "./ownerWork.ts";
 import { dealLink } from "./promises.ts";
 import { KinImport } from "./KinImport.ts";
-import { KinRecords, type Tick } from "./KinRecords.ts";
+import { KinRecords } from "./KinRecords.ts";
 import { discuss, resolveTaskChatForAgent } from "./taskDiscuss.ts";
 import { presetDefinition } from "./registers.ts";
-import { makeWorkStream } from "./workStream.ts";
 
 const NOW = Date.parse("2026-11-18T12:00:00.000Z");
 const ISO = "2026-11-18T12:00:00.000Z";
@@ -1993,98 +1992,6 @@ it.effect("R2-6 (Fix 4b): chat list snapshot batches task-chat visibility for 10
       );
     }),
   ),
-);
-
-it.effect(
-  "R2-7 (Fix 4a): task-chat send/markRead ticks target only affected people and leave bystanders untouched",
-  () =>
-    run((ctx) =>
-      Effect.gen(function* () {
-        const task = yield* OwnerWork.create([ctx.rhea], {
-          orgId: ctx.orgId,
-          title: "Invented: narrow work ticks",
-          owner: { _tag: "person", personId: zoyaId },
-          clientRequestId: "r2-7",
-        });
-        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
-        if (opened._tag !== "chat") return assert.fail("expected chat");
-        const chatId = opened.chat.chatId;
-
-        const rheaStream = yield* makeWorkStream([ctx.rhea], { orgId: ctx.orgId });
-        const meeraStream = yield* makeWorkStream([ctx.meera], { orgId: ctx.orgId });
-        const zoyaStream = yield* makeWorkStream([ctx.zoya], { orgId: ctx.orgId });
-        const seq0 = yield* ctx.records.seq(ctx.orgId);
-        yield* rheaStream.start(seq0);
-        yield* meeraStream.start(seq0);
-        yield* zoyaStream.start(seq0);
-
-        const tickQueue = yield* Queue.unbounded<Tick>();
-        yield* ctx.records.changes(ctx.orgId).pipe(
-          Stream.drop(1),
-          Stream.runForEach((tick) => Queue.offer(tickQueue, tick)),
-          Effect.forkScoped,
-        );
-        yield* Effect.yieldNow;
-
-        // 1. Zoya sends a message -> only Rhea (other chat member) gets a tick; bystander Meera & sender Zoya do not.
-        const msg1 = yield* ctx.chats.send(ctx.zoya, {
-          chatId,
-          body: "Invented: ping Rhea",
-          clientMessageId: "r2-7-m1",
-        });
-        const sendTick = yield* Queue.take(tickQueue);
-        assert.strictEqual(sendTick.key, task.key);
-        assert.lengthOf(rheaStream.pendingOf(sendTick), 1);
-        assert.lengthOf(meeraStream.pendingOf(sendTick), 0);
-        assert.lengthOf(zoyaStream.pendingOf(sendTick), 0);
-
-        // 2. Rhea calls markRead -> only Rhea gets a tick; Zoya and Meera do not.
-        yield* ctx.chats.markRead(ctx.rhea, { chatId, seq: msg1.seq });
-        const readTick = yield* Queue.take(tickQueue);
-        assert.strictEqual(readTick.key, task.key);
-        assert.lengthOf(rheaStream.pendingOf(readTick), 1);
-        assert.lengthOf(meeraStream.pendingOf(readTick), 0);
-        assert.lengthOf(zoyaStream.pendingOf(readTick), 0);
-
-        // 3. Rhea replies -> only Zoya gets a tick (no sqlite_sequence bump); Rhea and Meera do not.
-        const msg2 = yield* ctx.chats.send(ctx.rhea, {
-          chatId,
-          body: "Invented: reply to Zoya",
-          clientMessageId: "r2-7-m2",
-        });
-        const replyTick = yield* Queue.take(tickQueue);
-        assert.strictEqual(replyTick.key, task.key);
-        assert.lengthOf(zoyaStream.pendingOf(replyTick), 1);
-        assert.lengthOf(rheaStream.pendingOf(replyTick), 0);
-        assert.lengthOf(meeraStream.pendingOf(replyTick), 0);
-
-        // 4. Zoya calls markRead -> only Zoya gets a tick; repeating markRead at same seq emits nothing.
-        yield* ctx.chats.markRead(ctx.zoya, { chatId, seq: msg2.seq });
-        const zoyaReadTick = yield* Queue.take(tickQueue);
-        assert.lengthOf(zoyaStream.pendingOf(zoyaReadTick), 1);
-        assert.lengthOf(rheaStream.pendingOf(zoyaReadTick), 0);
-        assert.lengthOf(meeraStream.pendingOf(zoyaReadTick), 0);
-
-        yield* ctx.chats.markRead(ctx.zoya, { chatId, seq: msg2.seq });
-        yield* Effect.yieldNow;
-        assert.strictEqual(yield* Queue.size(tickQueue), 0, "no-op markRead must not emit a tick");
-
-        // 5. Next real task update reaches bystander Meera cleanly with no gap/restart.
-        yield* OwnerWork.update([ctx.rhea], {
-          orgId: ctx.orgId,
-          key: task.key,
-          rev: task.rev,
-          title: "Invented: narrow work ticks (updated)",
-        });
-        const editTick = yield* Queue.take(tickQueue);
-        const meeraOut = yield* meeraStream.batch(meeraStream.pendingOf(editTick));
-        assert.isFalse(
-          meeraOut.some((ev) => ev._tag === "snapshot-required"),
-          "skipping targeted ticks must not open a sequence gap for bystander owners",
-        );
-        assert.isTrue(meeraOut.some((ev) => ev._tag === "upsert" && ev.record.key === task.key));
-      }),
-    ),
 );
 
 it.effect(

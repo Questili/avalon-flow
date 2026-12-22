@@ -1,6 +1,6 @@
-import { handlers as workHandlers } from "../work/mcp/handlers.ts";
+import { handlers as companyHandlers } from "../lead/mcp/companyTools.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
-import { KinWorkToolkit } from "../work/mcp/tools.ts";
+import { KinCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "./layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
@@ -128,7 +128,7 @@ const kinServices = Layer.unwrap(
 );
 const layer = Layer.mergeAll(
   McpHttpServer.toolkitRegistration(KinLeadToolkit, leadHandlers),
-  McpHttpServer.toolkitRegistration(KinWorkToolkit, workHandlers),
+  McpHttpServer.toolkitRegistration(KinCompanyToolkit, companyHandlers),
   ConnectionsMcp.registration,
   McpHttpServer.toolkitRegistration(KinChatToolkit, chatHandlers),
   KinToolGate.layer,

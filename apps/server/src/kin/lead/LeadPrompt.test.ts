@@ -64,7 +64,6 @@ import { postedResult } from "../github/GitHubWatch.ts";
 import { billTurnText } from "../bills/billTurn.ts";
 import { feedTurnText } from "../numbers/words.ts";
 import { isEveningCheckIn, isMorningCheckIn, WEEKLY_RULE, wantsWeekly } from "../pulse/weekly.ts";
-import { MONEY_RULE, WITHDRAWN_WORK, WORK_RULE } from "../work/workPrompt.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as ClaudeAdapter from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { cachedOpeningPrompt } from "./turn/providers/claudeOpeningBlock.ts";
@@ -1237,19 +1236,6 @@ it("a day change doesn't re-list earlier chat lines", () => {
   expect(renderSessionDelta(current, prior).delta).toBe(
     [CARRIED_TURN_NOTE, current.sections.header].join("\n\n"),
   );
-});
-
-it("an unchanged Work section isn't re-sent when only its time moved", () => {
-  const snapshot = (asOf: string, open: number) => ({
-    index: "",
-    chatSeq: 0,
-    sections: {
-      work: `${PROMPT_HEADINGS.work}\n\n${WORK_RULE}\n\n> BEGIN QUOTE: work\n> ${JSON.stringify({ asOf, open })}\n> END QUOTE`,
-    },
-  });
-  const prior = snapshot("14:05", 2);
-  expect(renderSessionDelta(snapshot("14:06", 2), prior).delta).toBe(CARRIED_TURN_NOTE);
-  expect(renderSessionDelta(snapshot("14:06", 3), prior).delta).toContain('"open":3');
 });
 
 it.effect(
@@ -5189,29 +5175,9 @@ it.effect(
         ],
       ])
         expect(repeatedGuidance(owners, [(yield* turn(events, "notice")).text])).toEqual([]);
-      // Taken back, given, taken back: each intro stays with its own quote, only a run repeats.
-      const work = (n: number, reason: "withdrawn" | "assigned") =>
-        decodeEvent({
-          _tag: "record.changed",
-          orgId,
-          agentId,
-          eventId: `work-${n}`,
-          receivedAt: timestamp,
-          dedupeKey: `record-${reason}:rec-${n}:2`,
-          provenance: { _tag: "human", personId, memberId },
-          recordId: `rec-${n}`,
-          key: `W-${n}`,
-          seq: 2,
-          reason,
-        });
-      const mixed = (yield* turn(
-        [work(3, "withdrawn"), work(5, "assigned"), work(7, "withdrawn"), work(9, "withdrawn")],
-        "notice",
-      )).text;
-      expect(mixed.split(WITHDRAWN_WORK).length - 1).toBe(2);
       // The sections' own rules, which ride only on turns their facts reach.
       expect(
-        repeatedGuidance(owners, [`${PULSE_RULE} ${CHECK_IN_PULSE_RULE}`, MONEY_RULE, WEEKLY_RULE]),
+        repeatedGuidance(owners, [`${PULSE_RULE} ${CHECK_IN_PULSE_RULE}`, WEEKLY_RULE]),
       ).toEqual([]);
       // A group a teammate reads.
       yield* repo.insertPerson({
@@ -5420,7 +5386,6 @@ it.each([
   ["a GitHub review trigger", githubTriggerText("tidewater/portal", reviewTrigger)],
   ["bills", billTurnText([{ id: "B1", image: true, name: "receipt.png" }], ["Travel"])],
   ["a number feed", feedTurnText([{ key: "G-1", name: "DAU" }], "PostHog", "2026-11-20")],
-  ["withdrawn work", WITHDRAWN_WORK],
 ])("%s that may end quietly is told to end with kin_skip", (_seat, text) => {
   expect(text).toContain("kin_skip");
   expect(text).not.toContain("NO_REPLY");

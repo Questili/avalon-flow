@@ -39,7 +39,6 @@ import { remakeForEntry, WriteTransactionRenderKind } from "../gendocs/make.ts";
 import { issueEntry } from "../gendocs/amounts.ts";
 import * as Numbers from "../gendocs/numbering.ts";
 import * as CreditNotes from "../gendocs/creditNotes.ts";
-import { undo } from "./statements/creditPayment.ts";
 import { listReceipts, makeReceipt as makeReceiptFor, unsetAgainst } from "../gendocs/receipts.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { dates as datesView, moneySummary } from "./moneyViews.ts";
@@ -857,7 +856,11 @@ export const undoCreditPayment = Effect.fn("KinMoney.undoCreditPayment")(functio
   input: KinIssueInput,
 ) {
   const person = yield* theOwner(people, input.orgId);
-  const result = yield* undo(input.orgId, ownerWriter(person), input.key);
+  const result = yield* (yield* KinRecords).undoCreditPayment(
+    input.orgId,
+    ownerWriter(person),
+    input.key,
+  );
   return { key: KinRecordKey.make(result.key) };
 }, workFailure);
 

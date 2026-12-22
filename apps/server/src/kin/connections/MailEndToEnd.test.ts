@@ -36,7 +36,6 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -73,7 +72,7 @@ import {
   KinMailDigestUnavailable,
 } from "../arrivals/mailDigest.ts";
 import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
-import { catchUpMailGap, mailGapCatchUpOf } from "../arrivals/mailGapCatchUp.ts";
+import { mailGapCatchUpOf } from "../arrivals/mailGapCatchUp.ts";
 import * as MailRules from "../arrivals/KinMailRules.ts";
 import { checkRuleWake } from "../arrivals/ruleWake.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
@@ -117,18 +116,10 @@ import { askTurnText, KinAsks } from "../questions/KinAsks.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { docOpen } from "../docs/access.ts";
-import { alertsOnMail } from "../work/statements/alertMail.ts";
 import * as BankAlertReader from "../work/statements/BankAlertReader.ts";
-import { takeAlerts, UNREAD_ALERT_MARKER } from "../work/statements/bankAlerts.ts";
-import {
-  approveFixtureAlertSender,
-  fixtureBankAlertReader,
-} from "../work/statements/bankAlerts.testkit.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
-import { moneyPropose } from "../work/moneyPropose.ts";
 import { presetDefinition } from "../work/registers.ts";
 import { waitingCards } from "../work/recordComments.ts";
-import { dmarcPassedFor } from "./MailText.ts";
 import * as ConnectionSecrets from "./ConnectionSecrets.ts";
 import { DRAFT_NOTICES, LEFT_DRAFT, MAYBE_DRAFT, UNSEEN_DRAFT } from "./MailProvider.ts";
 import {
@@ -145,8 +136,6 @@ import {
   ASKED_OWN,
   type CloseCards,
   MAILBOX_GONE,
-  MAILBOX_MOVED,
-  MOVE_ADDRESS_TWICE,
   MOVE_PAUSED,
   NO_OWN_MAILBOX,
   OWN_CONFIRM_ONLY,
@@ -287,7 +276,6 @@ type Gates = {
     | ((url: URL, method: string | undefined) => void | Response | Promise<void | Response>)
     | undefined;
   fakeNow?: () => number;
-  alertRead?: Effect.Effect<void>;
   /** Where a look in Sent holds, before its list request reaches the mailbox. */
   sentRead?: () => Promise<void>;
   mailResponse?: (request: URL, method: string | undefined, response: Response) => Response;
@@ -370,10 +358,7 @@ const keptAsks = (cards: Array<Card>) =>
 const layerFor = <R>(fake: FakeMail, gates: Gates, gate: GateLayer<R>, cards: Array<Card> = []) =>
   ArrivalFeed.layer.pipe(
     Layer.provideMerge(
-      Layer.succeed(BankAlertReader.BankAlertReader, {
-        read: (mail) =>
-          (gates.alertRead ?? Effect.void).pipe(Effect.andThen(fixtureBankAlertReader.read(mail))),
-      }),
+      Layer.succeed(BankAlertReader.BankAlertReader, BankAlertReader.unavailableReader),
     ),
     Layer.provideMerge(Layer.mergeAll(Connections.layer, KinRecords.layer, SpaceRecords.layer)),
     Layer.provideMerge(gate),
@@ -2437,224 +2422,6 @@ it.effect(
     ),
 );
 
-const giveBooks = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
-    VALUES (${orgId}, ${member}, 'books', ${owner}, ${NOW})`;
-});
-const decodeAlertCard = Schema.decodeUnknownEffect(KinChoiceCardState);
-const keeperWaiting = ChatService.waitingFor(people(member)[0]!, { others: true });
-
-const bankNotice = {
-  fromAddress: "alerts@harborbank.example",
-  subject: "Movement notice",
-  date: "Mon, 16 Nov 2026 10:00:00 +0530",
-  authResults: ["mx.google.com; dmarc=pass (p=REJECT) header.from=harborbank.example"],
-  text: "Rs.1,250.00 has been debited from account **4821 on 16-11-26. Your UPI transaction reference number is 632211110020.",
-};
-const unsureReader = BankAlertReader.BankAlertReader.of({ read: () => Effect.succeed("unsure") });
-
-it.effect.each(["new", "held"] as const)(
-  "a reader outage leaves a %s bank alert for the next pass without a card",
-  (kind) =>
-    setUpWithGate(served, (fake) =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const connectionId = yield* connect(fake, "google", ACCOUNTS);
-        const input = {
-          connectionId,
-          threadId: "outage",
-          now: NOW,
-          messages: [{ ...bankNotice, messageId: "<outage@harborbank.example>" }],
-        };
-        yield* approveFixtureAlertSender(orgId, owner);
-        const row = sql`SELECT outcome, reference FROM kin_bank_alerts`;
-        if (kind === "held") {
-          yield* takeAlerts(orgId, {
-            ...input,
-            senders: new Map(),
-            candidate: {
-              address: bankNotice.fromAddress,
-              hint: {
-                bankName: "Harbor Bank",
-                matchedFrom: "company_details",
-                accounts: new Set(["4821"]),
-              },
-            },
-          });
-          assert.deepStrictEqual(yield* row, [{ outcome: "held", reference: '["4821"]' }]);
-        }
-        const retry = { ...input, retryOnly: true, recheckedThread: true };
-        const pass = (reader: BankAlertReader.BankAlertReader["Service"], first = false) =>
-          takeAlerts(orgId, first ? input : retry).pipe(
-            Effect.provideService(BankAlertReader.BankAlertReader, reader),
-          );
-        yield* pass(BankAlertReader.unavailableReader, true);
-        yield* pass(BankAlertReader.unavailableReader);
-        assert.isEmpty(yield* sql`SELECT 1 FROM kin_card_plans`);
-        if (kind === "held") {
-          assert.deepStrictEqual(yield* row, [{ outcome: "held", reference: '["4821"]' }]);
-        } else {
-          assert.deepStrictEqual(yield* row, [
-            { outcome: "unparsed", reference: UNREAD_ALERT_MARKER },
-          ]);
-        }
-        assert.strictEqual((yield* pass(fixtureBankAlertReader)).recorded, 1);
-        assert.strictEqual((yield* pass(fixtureBankAlertReader)).recorded, 0);
-        assert.deepStrictEqual(yield* row, [{ outcome: "recorded", reference: "632211110020" }]);
-      }),
-    ),
-);
-
-it.effect(
-  "unsure bank alerts share the five cards and one private Dismiss with the books keeper",
-  () =>
-    setUpWithGate(served, (fake) =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const chat = yield* ChatService.KinChatService;
-        const connectionId = yield* connect(fake, "google", ACCOUNTS);
-        yield* approveFixtureAlertSender(orgId, owner);
-        const message = { ...bankNotice, text: "Account **4821. Private body." };
-        const pass = (i: number, seen = false) =>
-          takeAlerts(orgId, {
-            connectionId,
-            threadId: `alert-${i}`,
-            now: NOW,
-            recheckedThread: seen,
-            retryOnly: seen,
-            messages: [
-              {
-                ...message,
-                ...(i === 5
-                  ? { authResults: ["mx.google.com; dmarc=fail header.from=harborbank.example"] }
-                  : {}),
-                messageId: `<notice-${i}@harborbank.example>`,
-              },
-            ],
-          }).pipe(
-            Effect.provideService(
-              BankAlertReader.BankAlertReader,
-              seen ? { read: () => Effect.die("reread an unsure alert") } : unsureReader,
-            ),
-          );
-        for (let i = 0; i < 7; i++) yield* pass(i);
-        assert.deepStrictEqual(
-          yield* sql`SELECT outcome FROM kin_bank_alerts WHERE thread_id = 'alert-5'`,
-          [{ outcome: "unverified" }],
-        );
-        yield* pass(5, true);
-        yield* pass(6, true);
-        assert.isEmpty(yield* keeperWaiting);
-        yield* giveBooks;
-        const cards = yield* keeperWaiting;
-        assert.lengthOf(cards, 5);
-        const item = cards[0]!;
-        const { widget } = yield* chat.readAsk(people(member), item.askId!);
-        assert.strictEqual(widget.chatId, "fin-owner");
-        assert.strictEqual(
-          (yield* chat.readAsk(people(owner), item.askId!)).widget.widgetId,
-          widget.widgetId,
-        );
-        const state = yield* decodeAlertCard(widget.state);
-        assert.strictEqual(state.question, "Couldn't read this bank alert.");
-        assert.include(state.detail!, message.subject);
-        assert.include(state.detail!, message.date);
-        assert.include(state.detail!, message.fromAddress);
-        assert.notInclude(JSON.stringify(state), "Private body");
-        assert.deepStrictEqual(
-          decodeKinAskBlocks(state.blocks)!.buttons.map((b) => b.label),
-          ["Dismiss"],
-        );
-        yield* sql`DELETE FROM kin_handovers WHERE person_id = ${member}`;
-        assert.include(yield* tapFirstAnswer(widget, member).pipe(Effect.flip), {
-          reason: "not_found",
-        });
-        yield* giveBooks;
-        yield* tapFirstAnswer(widget, member);
-        for (let i = 0; i < 5; i++) assert.strictEqual((yield* pass(i, true)).rejected, 0);
-        assert.lengthOf(yield* keeperWaiting, 4);
-        yield* pass(5, true);
-        assert.lengthOf(yield* keeperWaiting, 5);
-        assert.deepStrictEqual(
-          yield* sql`SELECT question FROM kin_asks WHERE question LIKE 'Sender check failed.%'`,
-          [{ question: "Sender check failed. Couldn't read this bank alert." }],
-        );
-        yield* pass(5, true);
-        const second = (yield* chat.readAsk(people(owner), cards[1]!.askId!)).widget;
-        yield* chat.act(people(owner), {
-          widgetId: second.widgetId,
-          revision: second.revision,
-          actionId: KIN_CHOICE_DISMISS_ACTION,
-          clientActionId: "dismiss-bank-alert",
-        });
-        yield* pass(6, true);
-        assert.lengthOf(yield* keeperWaiting, 5);
-        assert.isEmpty(
-          yield* sql`SELECT 1 FROM kin_card_plans WHERE json_extract(plan_json, '$.kind') = 'bank_alert_record'`,
-        );
-        assert.isEmpty(
-          yield* sql`SELECT 1 FROM kin_records WHERE register_id = 'bank_transactions'`,
-        );
-      }),
-    ),
-);
-
-it.effect(
-  "a bank alert the mail server didn't confirm waits on a card; Record writes it once",
-  () =>
-    setUpWithGate(served, (fake) =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const box = yield* connect(fake, "google", ACCOUNTS);
-        yield* approveFixtureAlertSender(orgId, owner);
-        const taken = yield* takeAlerts(orgId, {
-          connectionId: box,
-          threadId: "harbor-upi",
-          messages: [
-            {
-              messageId: "<upi-1@harborbank.example>",
-              fromAddress: "alerts@harborbank.example",
-              subject: "UPI debit",
-              date: "Mon, 16 Nov 2026 10:00:00 +0530",
-              authResults: [],
-              text: "Rs.1,250.00 has been debited from account **4821 on 16-11-26. Your UPI transaction reference number is 632211110019.",
-            },
-          ],
-          now: NOW,
-        });
-        assert.deepInclude(taken, { recorded: 0, rejected: 1 });
-        // Marked handled only now its card is up; without one it is read again next pass.
-        assert.deepStrictEqual(yield* sql`SELECT reference FROM kin_bank_alerts`, [
-          { reference: "check:0002" },
-        ]);
-        const entries = sql`SELECT amount_minor AS "amountMinor" FROM kin_records
-        WHERE org_id = ${orgId} AND register_id = 'bank_transactions'`;
-        assert.deepStrictEqual(yield* entries, []);
-        const [card] = yield* sql<{ widgetId: string; revision: number; question: string }>`
-        SELECT w.widget_id AS "widgetId", w.revision,
-          json_extract(w.state_json, '$.question') AS question FROM kin_widgets w
-        JOIN kin_card_plans p ON p.org_id = w.org_id AND p.widget_id = w.widget_id
-        WHERE w.org_id = ${orgId} AND w.chat_id = 'fin-owner' AND p.option_id = 'option-1'
-          AND json_extract(p.plan_json, '$.kind') = 'bank_alert_record'`;
-        assert.strictEqual(
-          card?.question,
-          "Sender couldn't be checked. An alert that says it is from Harbor Bank: ₹1,250.00 out of the account ending 4821 on 2026-11-16. Record it?",
-        );
-        yield* giveBooks;
-        assert.deepStrictEqual(
-          (yield* keeperWaiting).map((item) => item.widgetId),
-          [KinWidgetId.make(card!.widgetId)],
-        );
-        yield* tapFirstAnswer(card!);
-        assert.deepStrictEqual(yield* entries, [{ amountMinor: 125_000 }]);
-        assert.deepStrictEqual(yield* sql`SELECT outcome FROM kin_bank_alerts`, [
-          { outcome: "recorded" },
-        ]);
-      }),
-    ),
-);
-
 it.effect.each([
   "demoted setter",
   "departed setter",
@@ -4451,209 +4218,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
       ),
   );
 
-  it.effect.each([
-    { name: "approved sender with Money off", state: "approved", money: false, wakes: false },
-    { name: "candidate sender with Money off", state: "candidate", money: false, wakes: false },
-    { name: "approved sender with Money on", state: "approved", money: true, wakes: true },
-    { name: "declined sender with Money off", state: "declined", money: false, wakes: true },
-    {
-      name: "approved sender and Zoya in the same read with Money off",
-      state: "approved",
-      money: false,
-      wakes: false,
-      mixed: true,
-    },
-  ])("records bank mail and checks watch wakes for $name", ({ state, money, wakes, mixed }) =>
-    setUp((fake) =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const hello = yield* connect(fake, "microsoft", HELLO);
-        yield* readMail(hello);
-        yield* TestClock.adjust("2 minutes");
-        if (!money)
-          yield* sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_by, set_at)
-            VALUES (${orgId}, '[{"id":"money","on":false}]', 1, ${owner}, ${NOW})`;
-        yield* approveFixtureAlertSender(orgId, owner);
-        yield* sql`UPDATE kin_bank_senders SET state = ${state} WHERE org_id = ${orgId}
-          AND address = 'alerts@harborbank.example'`;
-
-        const bankFrom = mixed
-          ? "Harbor Bank <Alerts@HarborBank.example>"
-          : "alerts@harborbank.example";
-        const zoyaFrom = "zoya@ambermill-leads.example";
-        const deliver = (from: string, at: number) =>
-          fake.deliver({
-            to: HELLO,
-            from,
-            subject: "A question about the schedule",
-            body: "Friday afternoon is open for the call.",
-            headers: { "Auto-Submitted": "no" },
-            at,
-          });
-        const bank = deliver(bankFrom, NOW + 60_000);
-        const zoya = mixed ? deliver(zoyaFrom, NOW + 61_000) : undefined;
-
-        assert.lengthOf((yield* readMail(hello)).recorded, mixed ? 2 : 1);
-        const arrivals = yield* arrivalRows;
-        assert.deepStrictEqual(
-          arrivals.map((row) => row.messageId),
-          zoya === undefined ? [bank.id] : [bank.id, zoya.id],
-        );
-        assert.deepInclude(arrivals[0], {
-          class: "unknown_person",
-          reason: "someone Avalon Flow doesn't know yet",
-        });
-        yield* failedDigests;
-        assert.deepInclude((yield* arrivalRows)[0], { messageId: bank.id, state: "settled" });
-        const woken = yield* sql<{ who: string }>`SELECT
-          json_extract(json, '$.outside[0].who') AS who FROM kin_events
-          WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY who`;
-        assert.deepStrictEqual(
-          woken.map((one) => one.who),
-          mixed ? [zoyaFrom] : wakes ? [bankFrom] : [],
-        );
-      }),
-    ),
-  );
-
-  it.effect.each([
-    {
-      name: "a Gmail sender spelled in capitals behind a display name is quiet",
-      service: "google" as const,
-      from: "Harbor Bank <ALERTS@HarborBank.example>",
-      wakes: 0,
-    },
-    {
-      name: "a plus-address of the bank sender still wakes",
-      service: "google" as const,
-      from: "alerts+offers@harborbank.example",
-      wakes: 1,
-    },
-    {
-      name: "a display name naming the bank sender still wakes",
-      service: "google" as const,
-      from: '"alerts@harborbank.example" <zoya@ambermill-leads.example>',
-      wakes: 1,
-    },
-    {
-      name: "a bank sender that is also a client contact is quiet",
-      service: "microsoft" as const,
-      from: CLIENT,
-      sender: "ravi@lumen.example",
-      wakes: 0,
-    },
-    {
-      name: "an approved billing sender has no queue row, reader turn or bills card",
-      billing: "approved",
-    },
-    {
-      name: "an undecided billing sender has no candidate, held mail or card",
-      billing: "undecided",
-    },
-    {
-      name: "a matching mail rule still runs on an approved billing sender's mail",
-      billing: "approved",
-      rule: true,
-    },
-  ] as const)("with Money off, $name", (test) => {
-    if ("billing" in test)
-      return setUp((fake) =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const mailbox = yield* connect(fake, "google", ACCOUNTS);
-          yield* readMail(mailbox);
-          yield* setMoney(false);
-          if (test.billing === "approved") yield* approved();
-          const rule = "rule" in test ? yield* turnOnRule(mailbox) : undefined;
-          yield* TestClock.adjust("1 minute");
-          const mail = fake.deliver({
-            ...pdfMail,
-            subject: "Inkspot Cloud invoice",
-            to: ACCOUNTS,
-          });
-          const tick = yield* arrivalTick();
-          yield* tick;
-          assert.deepInclude((yield* arrivalRows)[0], {
-            messageId: mail.id,
-            class: "automated_notice",
-          });
-          assert.deepStrictEqual(
-            (yield* storedRuleEvents).map(({ event }) =>
-              event._tag === "pulse" ? event.rule?.ruleId : undefined,
-            ),
-            rule === undefined ? [] : [rule.ruleId],
-          );
-          assert.deepStrictEqual(yield* sql`SELECT 1 FROM kin_bill_reads`, []);
-          assert.deepStrictEqual(yield* sql`SELECT 1 FROM kin_events WHERE tag = 'bills.read'`, []);
-          assert.deepStrictEqual(
-            yield* sql`SELECT 1 FROM kin_widgets WHERE type = 'bill_batch'`,
-            [],
-          );
-          assert.deepStrictEqual(
-            yield* sql`SELECT 1 FROM kin_bill_senders WHERE state = 'candidate'`,
-            [],
-          );
-          assert.deepStrictEqual(yield* sql`SELECT 1 FROM kin_bill_sender_mail`, []);
-          assert.deepStrictEqual(yield* billingCards, []);
-          assert.deepStrictEqual(yield* billLedger, []);
-        }),
-      );
-    const { service, from, wakes } = test;
-    const sender = "sender" in test ? test.sender : undefined;
-    return setUp((fake) =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const address = service === "google" ? ACCOUNTS : HELLO;
-        const mailbox = yield* connect(fake, service, address);
-        yield* readMail(mailbox);
-        yield* TestClock.adjust("2 minutes");
-        yield* sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_by, set_at)
-          VALUES (${orgId}, '[{"id":"money","on":false}]', 1, ${owner}, ${NOW})`;
-        yield* approveFixtureAlertSender(orgId, owner);
-        if (sender !== undefined)
-          yield* sql`UPDATE kin_bank_senders SET address = ${sender} WHERE org_id = ${orgId}`;
-        const sent = fake.deliver({
-          to: address,
-          from,
-          subject: "A question about the schedule",
-          body: "Friday afternoon is open for the call.",
-          headers: { "Auto-Submitted": "no" },
-          at: NOW + 60_000,
-        });
-        assert.lengthOf((yield* readMail(mailbox)).recorded, 1);
-        if (wakes === 0) {
-          const code = fake.deliver({
-            to: address,
-            from,
-            subject: `Your Harbor Bank sign-in code is ${SIGN_IN_CODE}`,
-            body: "Sign in to continue.",
-            at: NOW + 61_000,
-          });
-          yield* readMail(mailbox);
-          assert.deepInclude(
-            (yield* arrivalRows).find((row) => row.messageId === code.id),
-            {
-              class: "sign_in",
-              state: "settled",
-            },
-          );
-        }
-        yield* failedDigests;
-        const woken = yield* sql`SELECT 1 FROM kin_events
-          WHERE org_id = ${orgId} AND tag = 'pulse'`;
-        assert.lengthOf(woken, wakes);
-        // An agent's own look in the mailbox leaves the quiet sender out too.
-        yield* wake({ person: owner });
-        const listed = yield* callTool(address, "mail_list_threads", {});
-        const read = yield* Effect.result(
-          callTool(address, "mail_read_thread", { threadId: sent.threadId }),
-        );
-        assert.strictEqual((listed.quoted ?? "").includes("about the schedule"), wakes === 1);
-        assert.strictEqual(read._tag === "Success", wakes === 1);
-      }),
-    );
-  });
-
   it.effect.each([true, false])(
     "wakes once for an automated notice with the same outside mark as an unknown sender (limits = %s)",
     (limited) =>
@@ -5495,54 +5059,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
     ),
   );
 
-  it.effect("reads new mail in both mailboxes while a bank gap read is still running", () =>
-    setUp((fake, _cards, gates) =>
-      Effect.gen(function* () {
-        const google = yield* connect(fake, "google", ACCOUNTS);
-        const microsoft = yield* connect(fake, "microsoft", HELLO);
-        yield* approveFixtureAlertSender(orgId, owner);
-        yield* readMail(google);
-        yield* TestClock.adjust("8 days");
-        yield* readMail(microsoft);
-        fake.deliver({
-          to: ACCOUNTS,
-          from: "Harbor Bank alerts <alerts@harborbank.example>",
-          subject: "UPI debit",
-          body: "Rs.19.00 has been debited from account **4821 on 16-11-26. Your UPI transaction reference number is 632211110019.",
-          at: NOW + 60_000,
-          authResults: ["mx.google.com; dmarc=pass (p=REJECT) header.from=harborbank.example"],
-        });
-        yield* readMail(google);
-
-        const entered = yield* Deferred.make<void>();
-        const release = yield* Deferred.make<void>();
-        gates.alertRead = Deferred.succeed(entered, undefined).pipe(
-          Effect.andThen(Deferred.await(release)),
-        );
-        const sources = yield* arrivalSources();
-        const arrivals = sources.get("kin-arrivals")!;
-        const running = yield* Effect.forkChild(sources.get("kin-mail-gaps")!);
-        yield* Effect.raceFirst(Deferred.await(entered), Fiber.join(running));
-        assert.isTrue(yield* Deferred.isDone(entered));
-
-        const now = yield* Clock.currentTimeMillis;
-        const fresh = [ACCOUNTS, HELLO].map((to) =>
-          fake.deliver({ ...pdfMail, to, at: now + 1, authResults: billAuth(to) }),
-        );
-        yield* TestClock.adjust("1 minute");
-        yield* arrivals;
-        const seen = (yield* arrivalRows).map(({ messageId }) => messageId);
-        assert.includeMembers(
-          seen,
-          fresh.map(({ id }) => id),
-        );
-        assert.isFalse(yield* Deferred.isDone(release));
-        yield* Deferred.succeed(release, undefined);
-        yield* Fiber.join(running);
-      }),
-    ),
-  );
-
   describe.each([
     ["google", ACCOUNTS],
     ["microsoft", HELLO],
@@ -5948,106 +5464,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
       },
     );
 
-    it.effect(
-      "finishes a mailbox gap with skips when a bank sender's second page keeps failing",
-      () => {
-        const bank = "alerts@harborbank.example";
-        const bankPages: boolean[] = [];
-        const logs: unknown[] = [];
-        let bankFetches = 0;
-        return setUp(
-          (fake) =>
-            Effect.gen(function* () {
-              const sql = yield* SqlClient.SqlClient;
-              const box = yield* connect(fake, vendor, to);
-              yield* approved();
-              yield* approveFixtureAlertSender(orgId, owner);
-              yield* readMail(box);
-              yield* TestClock.adjust("8 days");
-              const restart = yield* Clock.currentTimeMillis;
-              const bankAuth =
-                vendor === "google"
-                  ? ["mx.google.com; dmarc=pass (p=REJECT) header.from=harborbank.example"]
-                  : [outlookDmarc("harborbank.example")];
-              for (let i = 0; i < 76; i++) {
-                fake.deliver({
-                  to,
-                  from: bank,
-                  subject: "UPI debit",
-                  body: `Rs.19.00 has been debited from account **4821 on 16-11-26. Your UPI transaction reference number is ${632211110019 + i}.`,
-                  at: NOW + 60_000 + i,
-                  authResults: bankAuth,
-                });
-              }
-              const bill = fake.deliver({
-                ...pdfMail,
-                to,
-                at: NOW + 120_000,
-                authResults: billAuth(to),
-              });
-              yield* createAndReadGap();
-              for (const minutes of [1, 2, 1, 4, 1, 8, 1, 16, 1, 30]) {
-                yield* TestClock.adjust(`${minutes} minutes`);
-                yield* yield* gapTick();
-              }
-              const earlyBills = yield* caughtIds;
-              const readGap = sql`SELECT retry_at AS retry,
-              json_extract(refs_json, '$.finishedAt') AS finished,
-              json_extract(refs_json, '$.gaveUpAt') AS abandoned,
-              json_extract(refs_json, '$.skipped') AS skipped
-              FROM kin_arrivals WHERE class = 'gap'`;
-              const earlyGap = yield* readGap;
-              const finished = yield* Clock.currentTimeMillis;
-
-              yield* TestClock.setTime(restart + 14 * DAY_MS);
-              yield* yield* gapTick();
-              assert.deepStrictEqual([earlyBills, yield* caughtIds], [[bill.id], [bill.id]]);
-              assert.deepStrictEqual(earlyGap, [
-                {
-                  retry: null,
-                  finished,
-                  abandoned: null,
-                  skipped: JSON.stringify([{ sender: bank, errorKind: "unavailable" }]),
-                },
-              ]);
-              assert.deepStrictEqual(yield* readGap, earlyGap);
-              assert.lengthOf(
-                bankPages.filter((later) => later),
-                5,
-              );
-              assert.lengthOf(bankPages, 10);
-              assert.strictEqual(bankFetches, 375);
-              assert.deepStrictEqual(logs.at(-1), [
-                "Kin couldn't catch up a mailbox gap",
-                { skipped: "unavailable" },
-              ]);
-            }),
-          {
-            mailRead: (url) => {
-              if (fullRead(url)) bankFetches++;
-              if (
-                !searchList(url) ||
-                !(url.searchParams.get("q") ?? url.searchParams.get("$search"))?.includes(bank)
-              )
-                return;
-              const later = laterPage(url);
-              bankPages.push(later);
-              if (later) return new Response(null, { status: 400 });
-            },
-          },
-        ).pipe(
-          Effect.provide(
-            Logger.layer([
-              Logger.make(({ message }) => {
-                if (Array.isArray(message) && message[0] === "Kin couldn't catch up a mailbox gap")
-                  logs.push(message);
-              }),
-            ]),
-          ),
-        );
-      },
-    );
-
     it.effect("backs off a gap listing that times out", () => {
       const entered = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
@@ -6129,167 +5545,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         },
       );
     });
-
-    it.effect("hands unread gap bank alerts to the normal retry ledger without bank services", () =>
-      setUp((fake) =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const box = yield* connect(fake, vendor, to);
-          yield* approveFixtureAlertSender(orgId, owner);
-          yield* readMail(box);
-          yield* TestClock.adjust("8 days");
-          fake.deliver({
-            to,
-            from: "Harbor Bank alerts <alerts@harborbank.example>",
-            subject: "UPI debit",
-            body: "Rs.19.00 has been debited from account **4821 on 16-11-26. Your UPI transaction reference number is 632211110019.",
-            at: NOW + 60_000,
-            authResults:
-              vendor === "google"
-                ? ["mx.google.com; dmarc=pass (p=REJECT) header.from=harborbank.example"]
-                : [outlookDmarc("harborbank.example")],
-          });
-          yield* readMail(box);
-          yield* catchUpMailGap(orgId, box, yield* Clock.currentTimeMillis).pipe(
-            Effect.updateContext((context: Context.Context<KinConnections | SqlClient.SqlClient>) =>
-              Context.omit(KinRecords.KinRecords, BankAlertReader.BankAlertReader)(context),
-            ),
-          );
-          assert.deepStrictEqual(yield* sql`SELECT outcome FROM kin_bank_alerts`, [
-            { outcome: "unparsed" },
-          ]);
-          assert.deepStrictEqual(
-            yield* sql`SELECT retry_at FROM kin_arrivals WHERE class = 'gap'`,
-            [{ retry_at: null }],
-          );
-        }),
-      ),
-    );
-
-    it.effect("reads 90 days of gap bills but only 14 days of bank alerts", () =>
-      setUp((fake, _cards, gates) =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const box = yield* connect(fake, vendor, to);
-          yield* approved();
-          yield* approveFixtureAlertSender(orgId, owner);
-          yield* readMail(box);
-          yield* TestClock.adjust("105 days");
-          const end = yield* Clock.currentTimeMillis;
-          const deliver = (at: number) =>
-            fake.deliver({ ...pdfMail, to, at, authResults: billAuth(to) });
-          deliver(end - 100 * DAY_MS);
-          deliver(end - 90 * DAY_MS - 1);
-          const first = deliver(end - 90 * DAY_MS);
-          const older = deliver(end - 60 * DAY_MS);
-          const last = deliver(end);
-          deliver(end + 1);
-
-          const bank = (at: number) => {
-            const day = DateTime.formatIsoDate(DateTime.makeUnsafe(at))
-              .split("-")
-              .reverse()
-              .join("-");
-            fake.deliver({
-              to,
-              from: "Harbor Bank alerts <alerts@harborbank.example>",
-              subject: "UPI debit",
-              body: `Rs.19.00 has been debited from account **4821 on ${day}. Your UPI transaction reference number is 632211110019.`,
-              at,
-              authResults:
-                vendor === "google"
-                  ? ["mx.google.com; dmarc=pass (p=REJECT) header.from=harborbank.example"]
-                  : [outlookDmarc("harborbank.example")],
-            });
-          };
-          bank(end - 60 * DAY_MS);
-          bank(end - 14 * DAY_MS - 1);
-          bank(end - 14 * DAY_MS);
-          let bankReads = 0;
-          gates.alertRead = Effect.sync(() => {
-            bankReads++;
-          });
-          yield* readMail(box);
-          yield* TestClock.adjust("1 day");
-          yield* yield* gapTick();
-          yield* TestClock.adjust("1 minute");
-          yield* yield* gapTick();
-
-          assert.deepStrictEqual(yield* caughtIds, [last.id, older.id, first.id]);
-          assert.strictEqual(bankReads, 1);
-          assert.deepStrictEqual(yield* sql`SELECT outcome, sent_at FROM kin_bank_alerts`, [
-            { outcome: "recorded", sent_at: end - 14 * DAY_MS },
-          ]);
-          assert.deepStrictEqual(
-            yield* sql`SELECT
-              json_extract(refs_json, '$.billsFrom') AS bills,
-              json_extract(refs_json, '$.bankAlertsFrom') AS bank,
-              json_extract(refs_json, '$.finishedAt') AS finished,
-              json_extract(refs_json, '$.gaveUpAt') AS abandoned,
-              retry_at AS retry FROM kin_arrivals WHERE class = 'gap'`,
-            [
-              {
-                bills: end - 90 * DAY_MS,
-                bank: end - 14 * DAY_MS,
-                finished: yield* Clock.currentTimeMillis,
-                abandoned: null,
-                retry: null,
-              },
-            ],
-          );
-        }),
-      ),
-    );
-
-    it.effect(
-      "files each gap bank alert once even if it restarts before committing the page",
-      () => {
-        const searches: URL[] = [];
-        return setUp(
-          (fake) =>
-            Effect.gen(function* () {
-              const sql = yield* SqlClient.SqlClient;
-              const box = yield* connect(fake, vendor, to);
-              yield* approveFixtureAlertSender(orgId, owner);
-              yield* readMail(box);
-              yield* TestClock.adjust("8 days");
-              fake.deliver({
-                to,
-                from: "Harbor Bank alerts <alerts@harborbank.example>",
-                subject: "UPI debit",
-                body: "Rs.19.00 has been debited from account **4821 on 16-11-26. Your UPI transaction reference number is 632211110019.",
-                at: NOW + 60_000,
-                authResults:
-                  vendor === "google"
-                    ? ["mx.google.com; dmarc=pass (p=REJECT) header.from=harborbank.example"]
-                    : [outlookDmarc("harborbank.example")],
-              });
-              yield* readMail(box);
-              yield* sql`CREATE TEMP TRIGGER stop_gap_page BEFORE UPDATE OF retry_at ON kin_arrivals
-              WHEN OLD.class = 'gap' BEGIN SELECT RAISE(ABORT, 'interrupted page'); END`;
-              yield* yield* gapTick();
-              const alertRows = sql`SELECT outcome, record_id AS id FROM kin_bank_alerts`;
-              const filed = yield* alertRows;
-              assert.lengthOf(filed, 1);
-              assert.include(filed[0], { outcome: "recorded" });
-              assert.lengthOf(searches, 1);
-
-              yield* sql`DROP TRIGGER stop_gap_page`;
-              yield* yield* gapTick();
-              assert.deepStrictEqual(yield* alertRows, filed);
-              assert.lengthOf(searches, 2);
-              yield* yield* gapTick();
-              assert.lengthOf(searches, 2);
-              assert.deepStrictEqual(fake.sent(), []);
-            }),
-          {
-            mailRead: (url) => {
-              if (searchList(url)) searches.push(url);
-            },
-          },
-        );
-      },
-    );
 
     it.effect("queues and drains a catch-up once with metadata-only search", () => {
       const reads: Array<URL> = [];
@@ -10283,205 +9538,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
   );
 
   it.effect(
-    "the owner makes a company mailbox his own and back, on one sign-in, and nothing crosses",
-    () =>
-      setUp((fake, cards) =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const connections = yield* KinConnections;
-          const secrets = yield* ConnectionSecrets.KinConnectionSecrets;
-          const records = yield* KinRecords.KinRecords;
-          const accounts = yield* connect(fake, "google", ACCOUNTS);
-          yield* TestClock.adjust("1 minute");
-          // He already has a mailbox of his own: the move takes another beside it.
-          fake.addAccount({ provider: "google", address: ARJUN_OWN, name: "Arjun" });
-          const arjun = yield* connectOwn(fake, owner, ARJUN_OWN);
-          yield* TestClock.adjust("1 minute");
-          const arjunSignIn = Redacted.value(Option.getOrThrow(yield* secrets.getSignIn(arjun)));
-          yield* readMail(accounts);
-          const outside = fromConnections(connections, sql, yield* alertsOnMail(connections));
-          const alerts = sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_bank_alerts
-            WHERE org_id = ${orgId}`;
-          const sentOn = Effect.gen(function* () {
-            const row = yield* records.get(orgId, "INV-1");
-            return ((yield* records.detail(row!)).sent ?? []).map((one) => one.subject);
-          });
-          /** A client mail and a bank alert, each in the thread of `after`'s when given. */
-          const deliver = (
-            subject: string,
-            after?: { readonly mail: { threadId: string }; readonly alert: { threadId: string } },
-          ) =>
-            Effect.gen(function* () {
-              yield* TestClock.adjust("2 minutes");
-              const at = yield* Clock.currentTimeMillis;
-              const mail = fake.deliver({
-                to: ACCOUNTS,
-                from: CLIENT,
-                subject,
-                body: "Ravi",
-                at,
-                ...(after === undefined ? {} : { threadId: after.mail.threadId }),
-              });
-              const alert = fake.deliver({
-                to: ACCOUNTS,
-                ...(after === undefined ? {} : { threadId: after.alert.threadId }),
-                from: "Harbor Bank alerts <alerts@harborbank.example>",
-                subject: "You have done a UPI txn. Check details!",
-                body: `Rs.${at % 1000}.00 has been debited from account **4821 on 16-11-26. Your UPI transaction reference number is ${at}.`,
-                at,
-                authResults: [
-                  "mx.google.com; dmarc=pass (p=REJECT) header.from=harborbank.example",
-                ],
-              });
-              return { mail, alert };
-            });
-          yield* approveFixtureAlertSender(orgId, owner);
-          const closed: Array<string> = [];
-          const collect: CloseCards = (ids, text) =>
-            Effect.sync(() => closed.push(...ids.map((id) => `${id}: ${text}`)));
-          const mail = {
-            to: ["ravi@lumen.example"],
-            subject: "November",
-            body: "x",
-            attachments: ["DOC-1"],
-          };
-
-          // The company's: an invoice goes from it, and another card waits on it.
-          yield* wake({ person: owner });
-          yield* callTool(ACCOUNTS, "mail_send", mail);
-          yield* tap(cards.at(-1)!.widgetId, owner);
-          yield* callTool(ACCOUNTS, "mail_send", { ...mail, subject: "Waiting" });
-          const waiting = cards.at(-1)!;
-          const signIn = Redacted.value(Option.getOrThrow(yield* secrets.getSignIn(accounts)));
-
-          const moved = yield* connections.moveMailbox(
-            people(owner),
-            { orgId, connectionId: accounts, to: "mine" },
-            collect,
-          );
-          const own = moved.mailboxes!.find((one) => one.account === ACCOUNTS)!.connectionId;
-          // A move keeps when it was first connected, before his other one: the single field, as
-          // an older phone reads it, names it as the oldest.
-          assert.strictEqual(moved.mailbox?.connectionId, own);
-          assert.deepStrictEqual(
-            moved.mailboxes?.map((one) => one.connectionId),
-            [own, arjun],
-          );
-          // Its waiting card closed saying where the mailbox went, and sends nothing.
-          assert.deepStrictEqual(closed, [`${waiting.widgetId}: ${MAILBOX_MOVED.own}`]);
-          assert.strictEqual(
-            (yield* tap(waiting.widgetId, owner).pipe(Effect.flip)).reason,
-            "widget_changed",
-          );
-          assert.lengthOf(fake.sent(), 1);
-          // The same sign-in, now only under its new row; the same move again changes nothing.
-          assert.deepStrictEqual(
-            Redacted.value(Option.getOrThrow(yield* secrets.getSignIn(own))),
-            signIn,
-          );
-          assert.isTrue(Option.isNone(yield* secrets.getSignIn(accounts)));
-          for (const connectionId of [accounts, own])
-            assert.deepStrictEqual(
-              yield* connections.moveMailbox(people(owner), { orgId, connectionId, to: "mine" }),
-              moved,
-            );
-          // What the company made from it stays the company's.
-          assert.deepStrictEqual(yield* sentOn, ["November"]);
-          const listed = yield* connections.list(people(owner), { orgId });
-          assert.deepStrictEqual(listed.connections, []);
-          assert.deepStrictEqual(listed.mailboxes, [
-            { personId: owner, connectionId: own, account: ACCOUNTS, state: "active" },
-            { personId: owner, connectionId: arjun, account: ARJUN_OWN, state: "active" },
-          ]);
-
-          // A company turn is offered nothing on it; his own turn reads it with no new sign-in.
-          yield* wake({ person: coOwner });
-          assert.deepStrictEqual((yield* connections.tools(scope, {})).connections, []);
-          assert.strictEqual(
-            (yield* callTool(ACCOUNTS, "mail_search", { query: "November" }).pipe(Effect.flip))
-              .message,
-            SOMEONE_ELSES_MAILBOX("Arjun"),
-          );
-          yield* wake({ person: owner });
-          assert.deepStrictEqual(
-            (yield* connections.tools(scope, {})).connections?.map((one) => one.connection),
-            [own, arjun],
-          );
-          yield* callTool(ACCOUNTS, "mail_search", { query: "November" });
-
-          // Mail that comes while it is his: no notice, no bank transaction, no arrival.
-          const arrived = yield* arrivalRows;
-          const was = yield* deliver("While it was his");
-          const whileHis = yield* outside.read(orgId);
-          assert.deepStrictEqual([whileHis.lines, whileHis.seen], [[], []]);
-          yield* watchMail();
-          assert.isTrue(Exit.isFailure(yield* Effect.exit(readMail(own))));
-          assert.deepStrictEqual(yield* alerts, [{ count: 0 }]);
-          assert.deepStrictEqual(yield* arrivalRows, arrived);
-          assert.deepStrictEqual(yield* pulseEvents, []);
-
-          // His own send, and a card still waiting, when he gives it back.
-          yield* wake({ person: owner });
-          yield* callTool(ACCOUNTS, "mail_send", { ...mail, subject: "His alone" });
-          yield* tap(cards.at(-1)!.widgetId, owner);
-          yield* callTool(ACCOUNTS, "mail_send", { ...mail, subject: "Still waiting" });
-          const ownCard = cards.at(-1)!;
-          closed.length = 0;
-          const back = yield* connections.moveMailbox(
-            people(owner),
-            { orgId, connectionId: own, to: "company" },
-            collect,
-          );
-          // Only that one went: his other mailbox, its sign-in and its turn stay as they were.
-          assert.deepStrictEqual(
-            back.mailboxes?.map((one) => one.connectionId),
-            [arjun],
-          );
-          assert.deepStrictEqual(
-            Redacted.value(Option.getOrThrow(yield* secrets.getSignIn(arjun))),
-            arjunSignIn,
-          );
-          assert.deepStrictEqual(closed, [`${ownCard.widgetId}: ${MAILBOX_MOVED.company}`]);
-          const company = (yield* connections.list(people(owner), { orgId })).connections[0]!;
-          assert.strictEqual(company.createdAt, NOW);
-          assert.strictEqual(company.accountLabel, ACCOUNTS);
-          yield* wake({ person: owner });
-          yield* callTool(ARJUN_OWN, "mail_search", { query: "November" });
-          // His send stays his: not on the invoice, not in what a company turn hears was sent.
-          assert.deepStrictEqual(yield* sentOn, ["November"]);
-          yield* wake({ person: coOwner });
-          assert.deepStrictEqual(
-            (yield* connections.tools(scope, {})).recentlySent?.map((one) => one.subject),
-            ["November"],
-          );
-          const log = yield* connections.calls(people(coOwner), { orgId });
-          assert.isFalse(log.calls.some((one) => one.connectionId === own));
-
-          // Watched again from the move: what came while it was his is never read.
-          yield* readMail(company.connectionId);
-          const after = yield* outside.read(orgId);
-          assert.deepStrictEqual(after.lines, []);
-          yield* outside.seen(orgId, after.seen);
-          assert.lengthOf((yield* readMail(company.connectionId)).recorded, 0);
-          assert.deepStrictEqual(yield* alerts, [{ count: 0 }]);
-          // New mail in the threads of the mail from while it was his, which is put back in the
-          // Inbox too: only the new is noticed, and the line names the new mail, not the old.
-          fake.relabel(was.mail.id);
-          yield* deliver("After the move back", was);
-          const lines = JSON.stringify((yield* outside.read(orgId)).lines);
-          assert.include(lines, "After the move back");
-          assert.notInclude(lines, "While it was his");
-          assert.deepStrictEqual(yield* alerts, [{ count: 1 }]);
-          const recorded = yield* readMail(company.connectionId);
-          assert.lengthOf(recorded.recorded, 2);
-          const arrivals = (yield* arrivalRows).map((row) => row.messageId);
-          assert.notInclude(arrivals, was.mail.id);
-          assert.notInclude(arrivals, was.alert.id);
-        }),
-      ),
-  );
-
-  it.effect(
     "a member's three own mailboxes: each hers alone, and one goes without the others",
     () =>
       setUp((fake, cards) =>
@@ -10634,170 +9690,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.strictEqual(
             (yield* callTool(homes[1]!, "mail_search", { query: "x" }).pipe(Effect.flip)).message,
             OWN_MAILBOX_NOT_HERE("Meera"),
-          );
-        }),
-      ),
-  );
-
-  it.effect.each([
-    { service: "google", address: ACCOUNTS },
-    { service: "microsoft", address: HELLO },
-  ] as const)(
-    "a $service mailbox back with the company: the watch keeps by when it was received",
-    ({ service, address }) =>
-      setUp((fake) =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const connections = yield* KinConnections;
-          const outside = fromConnections(connections, sql, yield* alertsOnMail(connections));
-          const alerts = sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_bank_alerts
-              WHERE org_id = ${orgId}`;
-          const alertAt = (at: number, threadId?: string) =>
-            fake.deliver({
-              to: address,
-              ...(threadId === undefined ? {} : { threadId }),
-              from: "Harbor Bank alerts <alerts@harborbank.example>",
-              subject: "You have done a UPI txn. Check details!",
-              body: `Rs.${at % 1000}.00 has been debited from account **4821 on 16-11-26. Your UPI transaction reference number is ${at}.`,
-              at,
-              authResults: [
-                service === "google"
-                  ? "mx.google.com; dmarc=pass (p=REJECT) header.from=harborbank.example"
-                  : outlookDmarc("harborbank.example"),
-              ],
-            });
-          yield* approveFixtureAlertSender(orgId, owner);
-          const first = yield* connect(fake, service, address);
-          yield* readMail(first);
-          const moved = yield* connections.moveMailbox(people(owner), {
-            orgId,
-            connectionId: first,
-            to: "mine",
-          });
-          // While it is his: a client mail, and an alert.
-          yield* TestClock.adjust("2 minutes");
-          const stampedAt = yield* Clock.currentTimeMillis;
-          const his = fake.deliver({
-            to: address,
-            from: CLIENT,
-            subject: "While it was his",
-            body: "Ravi",
-            at: stampedAt,
-          });
-          const hisAlert = alertAt(stampedAt);
-          yield* TestClock.adjust("2 minutes");
-          const back = yield* connections.moveMailbox(people(owner), {
-            orgId,
-            connectionId: moved.mailbox!.connectionId,
-            to: "company",
-          });
-          assert.isNull(back.mailbox);
-          const company = (yield* connections.list(people(owner), { orgId })).connections[0]!;
-          yield* readMail(company.connectionId);
-          yield* TestClock.adjust("1 minute");
-          const at = yield* Clock.currentTimeMillis;
-          // Received after the move: one its sender stamped before it, one with a date header
-          // JavaScript can't read, and an alert in the thread of the one from while it was his.
-          const stamped = fake.deliver({
-            to: address,
-            from: CLIENT,
-            subject: "Stamped before",
-            body: "x",
-            at,
-            // NOW and two minutes, when the mail from while it was his came.
-            dateHeader: "Mon, 16 Nov 2026 09:02:00 GMT",
-          });
-          const odd = fake.deliver({
-            to: address,
-            from: CLIENT,
-            subject: "Odd date",
-            body: "x",
-            at,
-            dateHeader: "Tue, 24 Nov 2026 10:00:00 IST",
-          });
-          const after = alertAt(at, hisAlert.threadId);
-          // Its own-era mail put back in the Inbox (snoozed, or moved in by a rule).
-          fake.relabel(his.id);
-
-          const lines = JSON.stringify((yield* outside.read(orgId)).lines);
-          assert.include(lines, "Stamped before");
-          assert.include(lines, "Odd date");
-          assert.notInclude(lines, "While it was his");
-          assert.deepStrictEqual(yield* alerts, [{ count: 1 }]);
-          assert.deepStrictEqual(
-            yield* sql`SELECT outcome FROM kin_bank_alerts WHERE org_id = ${orgId}`,
-            [{ outcome: "unparsed" }],
-          );
-          yield* readMail(company.connectionId);
-          const arrived = (yield* arrivalRows).map((row) => row.messageId);
-          for (const id of [stamped.id, odd.id, after.id]) assert.include(arrived, id);
-          for (const id of [his.id, hisAlert.id]) assert.notInclude(arrived, id);
-        }),
-      ),
-  );
-
-  it.effect(
-    "an older unkeyed company row moves keyed: its address live once, and its floor held",
-    () =>
-      setUp((fake) =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const connections = yield* KinConnections;
-          const outside = fromConnections(connections, sql, yield* alertsOnMail(connections));
-          const alertAt = (at: number, threadId?: string) =>
-            fake.deliver({
-              to: ACCOUNTS,
-              ...(threadId === undefined ? {} : { threadId }),
-              from: "Harbor Bank alerts <alerts@harborbank.example>",
-              subject: "You have done a UPI txn. Check details!",
-              body: `Rs.${at % 1000}.00 has been debited from account **4821 on 16-11-26. Your UPI transaction reference number is ${at}.`,
-              at,
-              authResults: ["mx.google.com; dmarc=pass (p=REJECT) header.from=harborbank.example"],
-            });
-          yield* approveFixtureAlertSender(orgId, owner);
-          const accounts = yield* connect(fake, "google", ACCOUNTS);
-          yield* readMail(accounts);
-          // An older host's second, unkeyed row of the same address can't move beside the first.
-          yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url,
-            url_host, auth, reach, state, account_label, created_at, updated_at)
-          SELECT org_id, 'conn_000000000000000000000001', preset, label, kind, url, url_host,
-            auth, reach, state, account_label, created_at, updated_at
-          FROM kin_connections WHERE connection_id = ${accounts}`;
-          const twice = yield* connections
-            .moveMailbox(people(owner), {
-              orgId,
-              connectionId: "conn_000000000000000000000001" as never,
-              to: "mine",
-            })
-            .pipe(Effect.flip);
-          assert.strictEqual(twice.message, MOVE_ADDRESS_TWICE(ACCOUNTS));
-          yield* sql`DELETE FROM kin_connections WHERE connection_id = 'conn_000000000000000000000001'`;
-          // A row whose address Kin learned after its sign-in has no key either.
-          yield* sql`UPDATE kin_connections SET account_key = NULL WHERE connection_id = ${accounts}`;
-          const moved = yield* connections.moveMailbox(people(owner), {
-            orgId,
-            connectionId: accounts,
-            to: "mine",
-          });
-          const live = sql<{ key: string | null }>`SELECT account_key AS key FROM kin_connections
-          WHERE org_id = ${orgId} AND removed_at IS NULL ORDER BY connection_id`;
-          assert.deepStrictEqual(yield* live, [{ key: ACCOUNTS }]);
-          yield* TestClock.adjust("2 minutes");
-          const his = alertAt(yield* Clock.currentTimeMillis);
-          yield* TestClock.adjust("2 minutes");
-          yield* connections.moveMailbox(people(owner), {
-            orgId,
-            connectionId: moved.mailbox!.connectionId,
-            to: "company",
-          });
-          assert.deepStrictEqual(yield* live, [{ key: ACCOUNTS }]);
-          yield* TestClock.adjust("1 minute");
-          alertAt(yield* Clock.currentTimeMillis, his.threadId);
-          yield* outside.read(orgId);
-          // The alert from while it was his is not a Bank transaction; the new one is.
-          assert.deepStrictEqual(
-            yield* sql`SELECT COUNT(*) AS count FROM kin_bank_alerts WHERE org_id = ${orgId}`,
-            [{ count: 1 }],
           );
         }),
       ),
@@ -14022,94 +12914,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
       }),
     ),
   );
-  it.effect(
-    "records verified bank alerts on both services and holds each cursor when reading fails",
-    () =>
-      setUp((fake) =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const connections = yield* KinConnections;
-          const accounts = yield* connect(fake, "google", ACCOUNTS);
-          const hello = yield* connect(fake, "microsoft", HELLO);
-          yield* readMail(accounts);
-          yield* readMail(hello);
-          yield* TestClock.adjust("2 minutes");
-          const at = yield* Clock.currentTimeMillis;
-          yield* sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_by, set_at)
-            VALUES (${orgId}, '[{"id":"money","on":false}]', 1, ${owner}, ${at})`;
-          yield* approveFixtureAlertSender(orgId, owner);
-          // Invented alerts in the shape of a bank's alert, more of them than any one pass used to read.
-          for (const n of Array.from({ length: 25 }, (_, index) => index + 10))
-            for (const to of [ACCOUNTS, HELLO])
-              fake.deliver({
-                to,
-                from: "Harbor Bank alerts <alerts@harborbank.example>",
-                subject: "You have done a UPI txn. Check details!",
-                body: `Rs.${n}.00 has been debited from account **4821 on 16-11-26. Your UPI transaction reference number is 6322111100${n}.`,
-                at,
-                authResults:
-                  to === ACCOUNTS
-                    ? ["mx.google.com; dmarc=pass (p=REJECT) header.from=harborbank.example"]
-                    : outlookHeaders(
-                        "harborbank.example",
-                        n === 10 ? "extra first" : n === 11 ? "extra last" : "single",
-                      ),
-                files: [{ name: "receipt.pdf", mimeType: "application/pdf", data: "YQ==" }],
-              });
-          const outcomes = sql<{ outcome: string; count: number }>`SELECT outcome,
-            COUNT(*) AS count FROM kin_bank_alerts WHERE org_id = ${orgId}
-            GROUP BY outcome ORDER BY outcome`;
-          const transactions = sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_records
-            WHERE org_id = ${orgId} AND record_id IN (
-              SELECT record_id FROM kin_bank_alerts WHERE org_id = ${orgId}
-            )`;
-
-          // A pass whose alert reading failed moves neither mailbox on: the next reads it all.
-          const failing = fromConnections(connections, sql, (_orgId, activity) =>
-            Effect.sync(() => {
-              assert.lengthOf(activity.mail, 25);
-              assert.lengthOf(
-                activity.mail.filter((mail) =>
-                  dmarcPassedFor(mail.authResults ?? [], "harborbank.example"),
-                ),
-                activity.connectionId === accounts ? 25 : 23,
-              );
-              return false;
-            }),
-          );
-          assert.deepStrictEqual((yield* failing.read(orgId)).seen, []);
-
-          // Either reader can get there first, and neither reader consumes the other's cursor.
-          yield* readMail(accounts);
-          assert.lengthOf(yield* arrivalRows, 25);
-          assert.deepStrictEqual(yield* outcomes, []);
-          yield* watchMail();
-          const once = [
-            { outcome: "duplicate", count: 23 },
-            { outcome: "recorded", count: 25 },
-            { outcome: "unverified", count: 2 },
-          ];
-          assert.deepStrictEqual(yield* outcomes, once);
-          yield* readMail(hello);
-          const beforeReplay = yield* arrivalRows;
-          assert.lengthOf(beforeReplay, 50);
-          assert.isTrue(beforeReplay.every((row) => row.class === "automated_file"));
-          assert.deepStrictEqual(yield* pulseEvents, []);
-          yield* watchMail();
-          yield* readMail(accounts);
-          yield* readMail(hello);
-          assert.deepStrictEqual(yield* arrivalRows, beforeReplay);
-
-          const source = fromConnections(connections, sql, yield* alertsOnMail(connections));
-          const read = yield* source.read(orgId);
-          assert.lengthOf(read.seen, 2);
-          assert.deepStrictEqual(read.lines, []);
-          yield* source.seen(orgId, read.seen);
-          assert.deepStrictEqual(yield* outcomes, once);
-          assert.deepStrictEqual(yield* transactions, [{ count: 25 }]);
-        }),
-      ),
-  );
 });
 
 const isChatError = Schema.is(KinChatError);
@@ -15469,56 +14273,34 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
       ),
   );
 
-  it.effect.each(["money", "plain"] as const)(
-    "a %s card's answered notice carries no server record line and keeps the pre-change quote shape",
-    (kind) =>
+  it.effect(
+    "an answered card's notice carries no server record line and keeps the pre-change quote shape",
+    () =>
       withTaps((_fake, { chat, turn, press }) =>
         Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
           const asks = yield* KinAsks;
-          const records = yield* KinRecords.KinRecords;
-          let expectedSnippet: string;
-          let askId: Parameters<typeof chat.readAsk>[1];
-          if (kind === "money") {
-            yield* sql`UPDATE kin_registers SET definition_json = ${JSON.stringify(presetDefinition("invoices", "INR"))}
-              WHERE org_id = ${orgId} AND register_id = 'invoices'`;
-            yield* sql`UPDATE kin_records SET state = 'waiting', date_at = ${NOW - 10 * DAY_MS},
-              fields_json = json_set(fields_json, '$.number', 'INV/26-27/001')
-              WHERE org_id = ${orgId} AND record_id = 'rec_inv'`;
-            yield* turn;
-            const opened = yield* moneyPropose(scope, {
-              kind: "invoice_amount",
-              target: "INV-1",
-              amount: "61000",
-            });
-            askId = opened.askId;
-            expectedSnippet = "INV/26-27/001";
-          } else {
-            yield* turn;
-            const opened = yield* asks.open({
-              source: "agent",
-              wakeupId: KinWakeupId.make(`wake-${wakes}`),
-              orgId,
-              agentId: lead,
-              askerChatId: KinChatId.make("cos-owner"),
-              to: owner,
-              clientId: "plain-question-notice",
-              question: "Should we move the Thursday delivery to Friday?",
-              options: [{ label: "Move to Friday" }, { label: "Keep Thursday" }],
-              about: [],
-            });
-            askId = opened.askId;
-            expectedSnippet = String.raw`\"Should we move the Thursday delivery to Friday?\": Move to Friday.`;
-          }
+          yield* turn;
+          const { askId } = yield* asks.open({
+            source: "agent",
+            wakeupId: KinWakeupId.make(`wake-${wakes}`),
+            orgId,
+            agentId: lead,
+            askerChatId: KinChatId.make("cos-owner"),
+            to: owner,
+            clientId: "plain-question-notice",
+            question: "Should we move the Thursday delivery to Friday?",
+            options: [{ label: "Move to Friday" }, { label: "Keep Thursday" }],
+            about: [],
+          });
           const { widget } = yield* chat.readAsk(people(owner), askId);
-          yield* press(owner, widget, `rhea-${kind}`, "option-1");
-          if (kind === "money") {
-            assert.strictEqual((yield* records.get(orgId, "INV-1"))?.amountMinor, 6_100_000);
-          }
+          yield* press(owner, widget, "rhea-plain", "option-1");
           const prompt = yield* tapNoticePrompt;
           assert.notInclude(prompt, "Avalon Flow's own record");
           assert.isTrue(eventsOf(prompt).startsWith("# Events\n\n> BEGIN QUOTE: event data"));
-          assert.include(eventsOf(prompt), expectedSnippet);
+          assert.include(
+            eventsOf(prompt),
+            String.raw`\"Should we move the Thursday delivery to Friday?\": Move to Friday.`,
+          );
         }),
       ),
   );

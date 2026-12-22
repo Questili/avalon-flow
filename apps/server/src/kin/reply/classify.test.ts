@@ -29,7 +29,7 @@ import { KinWebPageToolkit } from "../lead/mcp/webPageTool.ts";
 import { KinBillToolkit } from "../bills/mcp/billTools.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
-import { KinWorkToolkit } from "../work/mcp/tools.ts";
+import { KinCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import {
   classifySegment,
   PHASE_LABELS,
@@ -53,7 +53,7 @@ it("gives every lead tool a status a person would say, never Kin's own vocabular
   // A tool the table forgot reads as the generic line: add its own words instead.
   expect(labels.filter(([, label]) => label === PHASE_LABELS.tool)).toEqual([]);
   const work = [
-    KinWorkToolkit,
+    KinCompanyToolkit,
     KinDocsToolkit,
     KinBillToolkit,
     KinStatementToolkit,

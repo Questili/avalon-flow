@@ -73,14 +73,11 @@ import { askedReviewMayStart } from "../github/reviewAsk.ts";
 import { reportRuleWordingChanged } from "../arrivals/ruleWake.ts";
 import { dropRuleWake, holdRuleWake } from "../arrivals/ruleRunStore.ts";
 import { askTurnText } from "../questions/KinAsks.ts";
-import { dueTurnText } from "../questions/openQuestions.ts";
 import { chatShared } from "../chat/sharing.ts";
 import { privateDirectChat } from "../scheduled/personal.ts";
 import { askerOf, directChatWith } from "../triggers/deferralOrigin.ts";
-import { writeQueuedApproval } from "../questions/sentUpDraft.ts";
 import { stillWanted, TRIGGER_WAKE } from "../spaceEngine/triggers/wake.ts";
 import * as Bills from "../bills/bills.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 import * as KinBudget from "./KinBudget.ts";
 import * as KinLeadRegistry from "./KinLeadRegistry.ts";
@@ -560,7 +557,6 @@ const make = Effect.gen(function* () {
   const writer = yield* Effect.serviceOption(Writer.MemoryWriter);
   const hooks = yield* Effect.serviceOption(KinWakeupHooks);
   const chat = yield* Effect.serviceOption(KinChatService);
-  const records = yield* Effect.serviceOption(KinRecords);
   const chatRepository = yield* Effect.serviceOption(Repository.KinChatRepository);
   const chatHub = yield* Effect.serviceOption(KinChatHub);
   /** A batch's card redrawn (`bills/bills.ts`); a card that can't be is no reason to stop a turn. */
@@ -942,17 +938,6 @@ const make = Effect.gen(function* () {
           .readItemQuietly(orgId, subject.itemId, "triggers")
           .pipe(Effect.as(false), Effect.catchTags({ MemoryNotFound: () => Effect.succeed(true) }));
       }
-      // A proposal or client terms approved before Kin wrote them itself: written now, no turn.
-      if (
-        subject.type === "question" &&
-        subject.approved === true &&
-        Option.isSome(records) &&
-        Option.isSome(chat)
-      )
-        return yield* writeQueuedApproval(
-          { orgId, agentId: event.agentId, wakeupId },
-          chat.value,
-        ).pipe(Effect.provideService(KinRecords, records.value));
       if (
         subject.type !== "question" ||
         subject.undone === true ||
@@ -960,10 +945,7 @@ const make = Effect.gen(function* () {
         subject.lapsed === true
       )
         return false;
-      return yield* dueTurnText(orgId, subject.questionId, yield* Clock.currentTimeMillis).pipe(
-        Effect.map((due) => due === undefined),
-        Effect.catchTags({ SqlError: () => Effect.succeed("retry_read" as const) }),
-      );
+      return true;
     },
     (effect) =>
       effect.pipe(
@@ -2492,17 +2474,7 @@ const make = Effect.gen(function* () {
                     provideSql,
                     Effect.provideService(KinGitHubApi, github),
                   );
-                const gone = yield* goneBeforeTurn(orgId, wakeupId, event);
-                if (gone !== "retry_read") return !gone;
-                yield* queue.release({
-                  orgId,
-                  wakeupId,
-                  eventIds: [event.eventId],
-                  countAttempt: true,
-                  attemptLimit: "read",
-                  notBefore: (yield* Clock.currentTimeMillis) + KinEventQueue.FIRST_RETRY_MS,
-                });
-                return false;
+                return !(yield* goneBeforeTurn(orgId, wakeupId, event));
               }),
             );
             if (

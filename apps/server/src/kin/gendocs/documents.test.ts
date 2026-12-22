@@ -15,7 +15,6 @@ import {
   type KinAttachment,
   KinDocCardState,
   KinChatError,
-  type KinChatId,
   KinMessageId,
   KinNewInvoiceInput,
   KinOrgId,
@@ -60,7 +59,7 @@ import {
 } from "../work/companyProfile.ts";
 import * as Docs from "../docs/docs.ts";
 import * as KinRecords from "../work/KinRecords.ts";
-import * as LeadMoney from "../work/leadMoney.ts";
+import { defineList, type PresetId, proposalFor } from "../work/registers.ts";
 import * as LeadWork from "../work/leadWork.ts";
 import { outlook } from "../work/moneyAnswers.ts";
 import { moneySection, moneySummary } from "../work/moneyViews.ts";
@@ -79,7 +78,7 @@ import { ensureBankList } from "../work/statements/bankList.ts";
 import { codingAgentSource, markChatAttachments } from "../lead/OutsideContent.ts";
 import * as LeadDocuments from "./leadDocuments.ts";
 import { answerReceiptCard } from "./receiptProposals.ts";
-import { remakeAfterIssueTap } from "./make.ts";
+
 import { createsMoney, makeReceipt, recordReceipt, unsetAgainst } from "./receipts.ts";
 import { assembleInputs, needsEntry, parseRecipe } from "./recipe.ts";
 import { labelChange } from "./recipeLabels.ts";
@@ -373,10 +372,14 @@ const company = Effect.gen(function* () {
     VALUES (${lead}, ${orgId}, 'Lead lead', 0, 'lead-thread', '{}', '[]', 'lead-chat')`;
 });
 
+const keepList = Effect.fn("test.keepList")(function* (template: PresetId) {
+  yield* defineList(orgId, yield* proposalFor(orgId, { template }), Date.parse(at));
+});
+
 const seed = Effect.gen(function* () {
   yield* company;
-  const asked = yield* turn(1, "Track invoices");
-  yield* LeadMoney.define(scope, { sourceEventId: asked, template: "invoices" });
+  yield* turn(1, "Track invoices");
+  yield* keepList("invoices");
   yield* turn(2, "Yes");
   yield* CompanyDetails.setCompanyProfile(people, {
     orgId,
@@ -463,7 +466,7 @@ it.effect.each([
       }
       if (action === "invoice from quote") {
         const event = yield* turn(4, "Quote Invented Acme");
-        yield* LeadMoney.define(scope, { sourceEventId: event, template: "quotes" });
+        yield* keepList("quotes");
         yield* LeadWork.create(scope, {
           sourceEventId: event,
           records: [
@@ -933,7 +936,6 @@ describe("recipe documents", () => {
         "The company is not registered for GST: its invoices charge no GST and never show a client's GSTIN. Don't ask for or collect clients' GSTINs for invoices.";
       const told = yield* LeadDocuments.onRecord(orgId, "INV-1");
       assert.deepStrictEqual([told?.missing, told?.taxNote], [undefined, note]);
-      assert.strictEqual((yield* LeadMoney.money(scope, {})).taxNote, note);
       assert.strictEqual((yield* LeadWork.get(scope, { key: "INV-1" })).taxNote, note);
       // Saying nothing with no GSTIN still prints no client's GSTIN, and no line either.
       yield* CompanyDetails.setCompanyProfile(people, {
@@ -1410,38 +1412,6 @@ describe("recipe documents", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("an Issue card's tap tells its chat which documents weren't made with the number", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      yield* LeadDocuments.make(scope, invoice({ inputs: { billTo: "9 Invented Road, Pune" } }));
-      const owner = { actor: { _tag: "person", personId: ownerId }, via: "owner" } as const;
-      // The card's tap issues the number; its documents are made again once that commits.
-      yield* Amounts.issueEntry(orgId, owner, "INV-1");
-      const [lead] = yield* sql<{ chatId: KinChatId }>`SELECT owner_chat_id AS "chatId"
-        FROM kin_leads WHERE org_id = ${orgId} LIMIT 1`;
-      const remake = remakeAfterIssueTap({
-        orgId,
-        chatId: lead!.chatId,
-        entryKey: "INV-1",
-        requester: { _tag: "owner", personId: ownerId, writer: owner },
-        admit: Effect.void,
-      });
-      failing.reason = "invoice.pdf: an invented render failure";
-      yield* remake;
-      assert.deepStrictEqual(notices, [
-        {
-          chatId: lead!.chatId,
-          body: "INV-1 is issued, but its documents weren't all made again with its number (Nothing was made. The invoice recipe didn't render because invoice.pdf: an invented render failure). Ask the agent to issue INV-1 again to make them.",
-        },
-      ]);
-      failing.reason = undefined;
-      yield* remake;
-      assert.lengthOf(notices, 1);
-      assert.strictEqual(latestData().number, "INV/26-27/001");
-    }).pipe(Effect.provide(layer)),
-  );
-
   it.effect("are made again in place when the entry is issued, carrying its number", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -1614,13 +1584,9 @@ describe("recipe documents", () => {
 
       // F51: expenses confirmed, undone and confirmed again: the file, the totals a chart is drawn
       // from and Money all count the live copy once.
-      const track = yield* turn(10, "Track expenses");
-      const proposed = yield* LeadMoney.define(scope, {
-        sourceEventId: track,
-        template: "expenses",
-      });
+      yield* turn(10, "Track expenses");
+      yield* keepList("expenses");
       const yes = yield* turn(11, "Yes, and the CloudNest bill");
-      yield* LeadMoney.define(scope, { sourceEventId: yes, proposal: proposed.proposal! });
       const spent = { list: "expenses", amount: "13,468.85", date: "2026-11-03" };
       yield* LeadWork.create(scope, {
         sourceEventId: yes,
@@ -2095,8 +2061,8 @@ describe("recipe documents", () => {
     Effect.gen(function* () {
       yield* seed;
       const records = yield* KinRecords.KinRecords;
-      const asked = yield* turn(10, "Track quotes");
-      yield* LeadMoney.define(scope, { sourceEventId: asked, template: "quotes" });
+      yield* turn(10, "Track quotes");
+      yield* keepList("quotes");
       const yes = yield* turn(11, "Yes. Quote Invented Acme for the design work, valid a month");
       yield* LeadWork.create(scope, {
         sourceEventId: yes,
@@ -2955,13 +2921,9 @@ describe("the accountant's pack", () => {
   it.effect("totals what Money totals for the month: paid apart from unpaid, void in neither", () =>
     Effect.gen(function* () {
       yield* seed;
-      const asked = yield* turn(4, "Track expenses");
-      const proposed = yield* LeadMoney.define(scope, {
-        sourceEventId: asked,
-        template: "expenses",
-      });
+      yield* turn(4, "Track expenses");
+      yield* keepList("expenses");
       const work = yield* turn(5, "Yes");
-      yield* LeadMoney.define(scope, { sourceEventId: work, proposal: proposed.proposal! });
       const records = yield* KinRecords.KinRecords;
       const system = { actor: { _tag: "system" as const }, via: "import" as const };
       const owner = { _tag: "person" as const, personId: ownerId };
@@ -3220,36 +3182,6 @@ describe("receipts", () => {
             { minor: 20_000, currency: "INR" },
           ],
         );
-      }).pipe(Effect.provide(layer)),
-  );
-
-  const paymentWarning =
-    "No bank statement or alert shows this money yet. This rests on what Avalon Flow was told.";
-  it.effect.each([paymentWarning, "The bank shows this payment."] as const)(
-    "keeps the payment warning separate from the note: %s",
-    (note) =>
-      Effect.gen(function* () {
-        const asked = yield* seed;
-        yield* issuedInvoice(asked, "INV-1");
-        const paid = yield* turn(4, "Invented Acme says it paid 500");
-        const claim = yield* LeadMoney.payment(scope, {
-          sourceEventId: paid,
-          key: "INV-1",
-          amount: "500",
-          paidOn: "2026-11-05",
-          note,
-        });
-        if (!("status" in claim) || claim.status !== "proposed")
-          return assert.fail("expected a card");
-        const sql = yield* SqlClient.SqlClient;
-        const [card] = yield* sql<{
-          detail: string;
-        }>`SELECT json_extract(state_json, '$.detail') AS detail
-          FROM kin_widgets WHERE widget_id = ${`choice:card-kin-receipt:${claim.proposal}`}`;
-        assert.deepStrictEqual(card?.detail.split("\n").slice(-2), [
-          paymentWarning,
-          `Agent's note: ${note}`,
-        ]);
       }).pipe(Effect.provide(layer)),
   );
 
