@@ -127,6 +127,8 @@ kinds:
       due: { words: Due, type: date }
       looks_after: { words: Looked after by, type: person, agents: true, start: "me" }
       notes: { words: Notes, type: text, long: true }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+      shared: { words: Shared with the team, type: choice, of: ["yes", "no"], start: "'no'" }
     stages: { open: { words: Open }, done: { words: Done }, dropped: { words: Dropped } }
     moves:
       finish: { words: Mark done, from: [open], to: done }
@@ -179,7 +181,6 @@ roles:
             lead,
             people,
             target,
-            notes,
             note_for_tasks,
             repos,
             private,
@@ -191,22 +192,26 @@ roles:
             done_tasks,
             done_this_week,
             starts,
+            renews,
+            notice_days,
+            audience,
+            campaign,
+            deal,
           ],
         do: [edit, finish, drop, reopen],
       }
     milestones:
       {
-        see: "project.hidden = 'no' and project.theirs = 'yes'",
+        see: "private = 'no' and project.hidden = 'no' and (project.theirs = 'yes' or shared = 'yes')",
         show: all,
         do: [add, edit, finish, drop, reopen],
       }
   sales:
     projects:
-      {
-        see: "lead = me and hidden = 'no'",
-        show: [name, client, target, repos, notes, people],
-        do: [add],
-      }
+      { see: "lead = me and hidden = 'no'", show: [name, client, target, repos, people], do: [add] }
+  # What a project is worth, and its notes, which often say it.
+  money_reader:
+    projects: { see: "hidden = 'no' and theirs = 'yes'", show: [name, notes, billing, value] }
 screens:
   home:
     now: { figures: [open, late, at_risk] }

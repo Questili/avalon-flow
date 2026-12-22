@@ -278,7 +278,9 @@ const formField = (
 };
 /** A link to records this person can't open would name them and offer nothing to pick. */
 const answerable = (rights: Rights, field: CKind["fields"][string]) =>
-  (field.ty.t !== "link" && field.ty.t !== "links") || rights.opens(field.ty.to);
+  (field.ty.t !== "link" && field.ty.t !== "links") ||
+  field.ty.to === ANY ||
+  rights.opens(field.ty.to);
 
 /** What an add form asks, in its order: what the kind says to ask first, then what it needs. */
 const askedFirst = (kind: CKind) => {

@@ -32,6 +32,7 @@ kinds:
       repo: { words: Repository, type: text }
       web_links: { words: Links, type: text, many: true, as: web }
       related: { words: Related tasks, type: link, to: tasks, many: true }
+      ends: { words: Ends, type: date, time: true }
       place: { words: Where, type: text }
       attending: { words: Who attends, type: person, many: true }
       repeat_every:
@@ -40,6 +41,8 @@ kinds:
       shared: { words: Shared with the team, type: choice, of: ["yes", "no"], start: "'no'" }
       private: { words: Private, type: choice, of: ["yes", "no"], start: "'no'" }
       marked_by: { words: Marked private by, type: person, auto: true }
+      handed_back_by: { words: Handed back by, type: person, agents: true, auto: true }
+      handed_back_on: { words: Handed back on, type: date, time: true, auto: true }
     stages:
       {
         open: { words: Not started },
@@ -115,6 +118,23 @@ kinds:
       task: { words: Task, type: link, to: tasks, need: true, part: true }
       what: { words: Step, type: text, need: true }
       ticked: { words: Done, type: choice, of: ["yes", "no"], start: "'no'" }
+  # What a task has to do with another record of any kind. Someone who can't open that record reads
+  # no name here, so nothing about it is ever written in words.
+  task_links:
+    title: how
+    words: { one: Link, many: Links, add: Add link }
+    asks: [task, how, record]
+    fields:
+      task: { words: Task, type: link, to: tasks, need: true, part: true }
+      how:
+        {
+          words: How,
+          type: choice,
+          of: [about, blocks, came from, proof],
+          need: true,
+          start: "'about'",
+        }
+      record: { words: Record, type: link, to: any record }
 figures:
   open: "count(tasks where finished = 'no' and suggested = 'no')"
   late: { is: "count(tasks where late = 'yes')", late: true }
@@ -123,10 +143,48 @@ automations:
   late: { when: { late: tasks, wait: due }, tell: asked_by }
 roles:
   team:
-    tasks:
-      {
+    tasks: {
         see: "owner = me or with has me or attending has me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me or shared = 'yes' or project.theirs = 'yes'))",
-        show: all,
+        # Every word but `promised_in`, which can quote a private talk with a client.
+        show:
+          [
+            what,
+            type,
+            side,
+            owner,
+            asked_by,
+            given_by,
+            with,
+            due,
+            urgent,
+            notes,
+            why,
+            promised_to,
+            size,
+            waiting_on,
+            repo,
+            web_links,
+            related,
+            ends,
+            place,
+            attending,
+            repeat_every,
+            suggested,
+            shared,
+            private,
+            marked_by,
+            handed_back_by,
+            handed_back_on,
+            client,
+            project,
+            milestone,
+            deal,
+            stage,
+            finished,
+            late,
+            steps_left,
+            steps_total,
+          ],
         do: [add],
       }
   task_worker:
@@ -245,11 +303,15 @@ screens:
             repo,
             notes,
             why,
+            ends,
+            handed_back_by,
+            handed_back_on,
           ],
         lead: [due],
       }
     do: { buttons: [keep, finish, start, wait, drop, reopen] }
     steps: { words: Steps, list: steps, show: [what, ticked] }
+    links: { words: Links, list: task_links, show: [how, record] }
 examples:
   - say: Rhea asks Zoya for the banner, due two days ago. It shows as late with one step left. Once Zoya finishes it, nothing is late.
     today: 2026-12-22

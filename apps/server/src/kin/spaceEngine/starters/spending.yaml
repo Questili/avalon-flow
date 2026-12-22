@@ -146,6 +146,8 @@ kinds:
       amount: { words: Amount, type: money, need: true, signed: true, suggest: "expense.to_settle" }
       left_bank: { words: Left the bank, type: money, currency: home, signed: true }
       paid_on: { words: Paid on, type: date, need: true, suggest: "today" }
+      rate_used: { words: Exchange rate, type: text }
+      note: { words: Note, type: text }
       proof: { words: Proof, type: file }
     same: [expense, how, amount, paid_on]
     values:
@@ -245,8 +247,17 @@ roles:
             category,
             project,
             amount,
+            tax,
+            supplier,
             bought,
             due,
+            paid_with,
+            paid_by,
+            receipt,
+            notes,
+            looks_after,
+            private,
+            repeat_every,
             stage,
             status,
             funded_by,
@@ -258,6 +269,7 @@ roles:
           ],
       }
     money_out: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
+    subscriptions: { see: "private = 'no' and project.theirs = 'yes'", do: [] }
 screens:
   home:
     now: { figures: [to_pay, due_soon, "spent in this_month", owed_to_partners] }
