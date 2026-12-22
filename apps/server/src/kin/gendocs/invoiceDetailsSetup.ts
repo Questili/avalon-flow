@@ -49,7 +49,7 @@ export const prepareInvoiceDetails = Effect.fn("KinInvoiceDetails.prepare")(func
       const chat = yield* turnChat(lead);
       const next = recovering
         ? "No draft yet. The company details from the earlier invoice are waiting for the owner's Confirm."
-        : "No draft yet. The owner can add the company address, payment details and footer in Settings, Company details, or choose to draft without them.";
+        : "No draft yet. The owner can add the company address, payment details and footer in Settings, Company details, on their computer, or choose to draft without them.";
       if (chat === undefined) return next;
       const prefix = `kin-invoice-details:${profile.rev}`;
       const clientMessageId = `${prefix}:${chat.chatId}:${lead.wakeupId}`;
@@ -93,7 +93,7 @@ export const prepareInvoiceDetails = Effect.fn("KinInvoiceDetails.prepare")(func
             : "Add details for your invoices?",
           detail: recovering
             ? [`From ${last.number}:`, ...lines].join("\n")
-            : "Add the company address, payment details and footer in Settings → Company details, or draft this invoice without them.",
+            : "Add the company address, payment details and footer on your computer, in Settings → Company details, or draft this invoice without them.",
           yes: recovering ? "Confirm" : "I’ll add them",
           no: "Draft without them",
         },

@@ -198,13 +198,7 @@ import {
 import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
-import {
-  ownerLevelPeople,
-  isOwnerLevelSql,
-  ownerLevel,
-  ownerLevelSql,
-  ownsAgent,
-} from "../people/KinAccess.ts";
+import { ownerLevelPeople, isOwnerLevelSql, ownerLevel, ownsAgent } from "../people/KinAccess.ts";
 import { isNotificationTimeNote } from "../push/personPost.ts";
 import { HELD_ID } from "../triggers/heldDelivery.ts";
 import { holdFor, relayWakeup } from "../triggers/quietHold.ts";
@@ -1656,7 +1650,12 @@ const make = Effect.gen(function* () {
             AND EXISTS (SELECT 1 FROM kin_widgets card WHERE card.org_id = m.org_id
               AND card.widget_id = m.widget_id AND card.chat_id = w.chat_id)))
       WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId} AND c.kind = 'direct'
-        AND w.chat_id <> c.chat_id AND ${sql.literal(ownerLevelSql("w.org_id", "w.person_id"))}
+        AND w.chat_id <> c.chat_id
+        AND (m.reply_to IS NULL OR m.reply_to = r.message_id
+          OR NOT EXISTS (SELECT 1 FROM kin_messages other WHERE other.org_id = m.org_id
+            AND other.message_id = m.reply_to
+            AND json_extract(other.relay_json, '$.kind') = 'sent_by'
+            AND json_extract(other.relay_json, '$.personId') IS NOT NULL))
         AND NOT EXISTS (SELECT 1 FROM kin_messages sent WHERE sent.org_id = c.org_id
           AND sent.chat_id = c.chat_id AND sent.author_agent_id = ${agentId}
           AND sent.seq < ${message.seq}
@@ -1946,6 +1945,7 @@ const make = Effect.gen(function* () {
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.mapError(toPersistenceSqlError("KinChatService.answerByReply")),
       );
+      const relays: Array<KinWaitingItem> = [];
       for (const item of yield* repo.listOpenWaiting(identity)) {
         if (
           item.chatId !== message.chatId ||
@@ -1969,16 +1969,26 @@ const make = Effect.gen(function* () {
         const question = yield* requireRecord(
           repo.getMessage({ orgId: identity.orgId, messageId: item.messageId }),
         );
-        if (
-          relayPerson(question) !== undefined &&
-          (message.kind !== "text" ||
-            (yield* ownerLevel(identity.orgId, identity.personId).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-            )))
-        )
-          continue;
-        if (question.seq < message.seq) yield* resolve(item, "answered");
+        if (question.seq >= message.seq) continue;
+        if (relayPerson(question) !== undefined) relays.push(item);
+        else yield* resolve(item, "answered");
       }
+      // Words that don't say which of several requests they answer close none: each closes once
+      // word goes back to whoever asked (`resolveRelayedRequest`), as an owner's always does.
+      const answered =
+        message.replyTo === null
+          ? relays.length === 1
+            ? relays
+            : []
+          : relays.filter((item) => item.messageId === message.replyTo);
+      if (
+        answered.length > 0 &&
+        message.kind === "text" &&
+        !(yield* ownerLevel(identity.orgId, identity.personId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
+      )
+        for (const item of answered) yield* resolve(item, "answered");
     }
     return stampedMessage;
   });
@@ -3874,16 +3884,16 @@ const make = Effect.gen(function* () {
         createdAt: yield* now,
         editedAt: null,
       });
-      if (
-        input.waitingFor === undefined &&
-        agent !== undefined &&
-        relayPerson(message) !== undefined &&
-        messageId.startsWith(HELD_ID)
-      ) {
-        const [hold] = yield* sql<{ kind: string }>`SELECT kind FROM kin_held_posts
-          WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND agent_id = ${input.from}
-            AND hold_id = ${messageId.slice(HELD_ID.length)} AND delivered_at IS NULL AND waits = 0
-          ORDER BY hold_id`.pipe(Effect.mapError(toPersistenceSqlError("KinChatService.notice")));
+      if (agent !== undefined && relayPerson(message) !== undefined) {
+        const [hold] = messageId.startsWith(HELD_ID)
+          ? yield* sql<{ kind: string }>`SELECT kind FROM kin_held_posts
+              WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}
+                AND agent_id = ${input.from} AND hold_id = ${messageId.slice(HELD_ID.length)}
+                AND delivered_at IS NULL
+              ORDER BY hold_id`.pipe(
+              Effect.mapError(toPersistenceSqlError("KinChatService.notice")),
+            )
+          : [{ kind: messageId }];
         if (hold !== undefined) yield* resolveRelayedRequest(message, hold.kind);
       }
       yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId: input.orgId, message }));

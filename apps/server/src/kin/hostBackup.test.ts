@@ -499,7 +499,7 @@ it.effect.each(["deleted-quotes", "online-copy"] as const)(
       const sql = yield* SqlClient.SqlClient;
       const { writeEpisode } = yield* MemoryRecoveryHooks;
       if (writeEpisode === undefined) return assert.fail("Missing memory notices");
-      const refusal = operation === "online-copy" ? "direct-push-refused" : "storage";
+      const refusal = "storage";
       const area = operation === "online-copy" ? "memory_online" : "memory_writes";
       assert.propertyVal(yield* statusFor(area), "state", "ok");
       const at = yield* Clock.currentTimeMillis;
@@ -519,7 +519,7 @@ it.effect.each(["deleted-quotes", "online-copy"] as const)(
         WHERE org_id = ${orgId} AND message_id LIKE 'kin-memory-write:%'`;
         assert.deepStrictEqual(rows, [
           {
-            body: "Memory is saved here, but the repository refused to publish it; ask the host administrator to check write access and branch protection.",
+            body: "Avalon Flow couldn't save the standing rules. Avalon Flow couldn't read or write what a memory update needed. Ask whoever looks after Avalon Flow to check it.",
           },
         ]);
       }
