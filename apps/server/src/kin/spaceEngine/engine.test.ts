@@ -127,7 +127,7 @@ kinds:
     values:
       net: "sum(items.amount)"
       total: "net + round(net * tax / 100)"
-      share: "net / 3"
+      share: "round(net / 3)"
       last_paid: "latest(payments.at)"
       first_paid: "earliest(payments.at)"
       quiet: "days(changed_at, today)"
@@ -175,7 +175,7 @@ describe("the language", () => {
     const s = world(c, [order, item, add("items", { order: "$o", qty: 0.5, each: 1 })]);
     expect(value(c, s, "orders:1", "net")).toBe(1151);
     expect(value(c, s, "orders:1", "total")).toBe(1151 + 29);
-    expect(value(c, s, "orders:1", "share")).toBe(383.6667);
+    expect(value(c, s, "orders:1", "share")).toBe(384);
     // 1.005 * 100 is 100.49999999999999 in floats.
     const { c: exact } = compile({
       space: "n",
@@ -1097,4 +1097,76 @@ roles:
     "hand will see boxes.filled counting only the things they can open, so an owner's may differ",
   ]);
   expect(told("in_full: [held], ")).toEqual([]);
+});
+
+it("refuses money worked out to less than its smallest coin", () => {
+  const priced = (each: string, start = "round(paid / qty)", mean = "round(sum(jobs.paid) / 3)") =>
+    said(`space: jobs
+name: Jobs
+kinds:
+  jobs:
+    fields:
+      paid: { type: money, need: true }
+      qty: { type: number, need: true }
+      kept: { type: money, start: "${start}" }
+    values:
+      each: "${each}"
+      dear: "if(paid / qty < paid, 'yes', 'no')"
+figures:
+  mean: "${mean}"
+`);
+  const told = "This can come to a part of the smallest coin. Put it in round(...).";
+  expect(priced("round(paid / qty)")).toBe("");
+  expect(priced("paid / qty")).toBe(`kinds.jobs.values.each: ${told}`);
+  expect(priced("paid * 1.5")).toBe(`kinds.jobs.values.each: ${told}`);
+  expect(priced("round(paid / qty)", "paid / qty")).toBe(`kinds.jobs.fields.kept.start: ${told}`);
+  expect(priced("round(paid / qty)", undefined, "sum(jobs.paid) / 3")).toBe(
+    `figures.jobs__mean: ${told}`,
+  );
+});
+
+it("counts a booking with no hour as the whole day when two may not overlap", () => {
+  const rooms = (fields: string, rule: string) =>
+    company(`space: rooms
+name: Rooms
+kinds:
+  stays:
+    fields:
+      room: { type: text, need: true }
+      ${fields}
+    ${rule}
+`);
+  const apart = rooms(
+    "from: { type: date, time: true, need: true }\n      to: { type: date, time: true, need: true }",
+    'apart: { by: [room], from: from, to: to, say: "That room is taken." }',
+  );
+  const both = (c: C, a: Record<string, string>, b: Record<string, string>) =>
+    "no" in
+    decide(c, empty(c, TODAY), owner, [
+      add("stays", { room: "Blue", ...a }),
+      add("stays", { room: "Blue", ...b }),
+    ]);
+  const day = { from: "2026-12-22", to: "2026-12-22" };
+  const next = { from: "2026-12-23", to: "2026-12-23" };
+  expect(both(apart, day, day)).toBe(true);
+  expect(both(apart, day, { from: "2026-12-22T10:00", to: "2026-12-22T11:00" })).toBe(true);
+  expect(both(apart, { from: "2026-12-20", to: "2026-12-22" }, day)).toBe(true);
+  expect(both(apart, day, next)).toBe(false);
+  expect(both(apart, next, { from: "2026-12-22T10:00", to: "2026-12-23T00:00" })).toBe(false);
+
+  for (const [unit, long, taken] of [
+    ["min", 60, false],
+    ["days", 1, false],
+    ["days", 2, true],
+  ] as const) {
+    const c = rooms(
+      `at: { type: date, time: true, need: true, lasts: long }
+      long: { type: number, unit: ${unit}, start: "${long}" }`,
+      "unique: [room, at]",
+    );
+    const on = `${long} ${unit}`;
+    expect(both(c, { at: "2026-12-22" }, { at: "2026-12-22" }), on).toBe(true);
+    expect(both(c, { at: "2026-12-22" }, { at: "2026-12-22T18:00" }), on).toBe(true);
+    expect(both(c, { at: "2026-12-22" }, { at: "2026-12-23" }), on).toBe(taken);
+  }
 });

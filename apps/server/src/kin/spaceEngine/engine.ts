@@ -95,6 +95,19 @@ function clashCheck(
     clash,
   };
 }
+const midnight = (at: string) => (at.length === 10 ? `${at}T00:00` : at);
+/**
+ * When something is over. A day with no hour is over at the next midnight, and minutes added to it
+ * change nothing; but a day reached by adding days is already the one after the last.
+ */
+function endOf(x: Cx, n: Node, r: Rec): string | null {
+  const at = run(x, n, r) as string | null;
+  if (at === null || at.length > 10) return at;
+  if (n.op === "value") return endOf(x, x.c.kinds[n.kind]!.values[n.name]!.node, r);
+  if (n.op === "if") return endOf(x, run(x, n.c, r) === true ? n.a : n.b, r);
+  if (n.op === "bin") return at === run(x, n.a, r) ? endOf(x, n.a, r) : at;
+  return addDate(at, 1, "days");
+}
 /** Every rule in the company, and which changes make each worth asking again. */
 export function checksOf(c: C) {
   const had = checks.get(c);
@@ -106,14 +119,20 @@ export function checksOf(c: C) {
     const a = k.apart;
     if (a) {
       const given = { ...a, fields: a.by };
+      const timed = [a.from, a.to].some((n) => n.ty.t === "date" && n.ty.time);
+      const span = (x: Cx, r: Rec) => {
+        const from = run(x, a.from, r) as string | null;
+        const to = timed ? endOf(x, a.to, r) : (run(x, a.to, r) as string | null);
+        return from === null || to === null
+          ? undefined
+          : { from: timed ? midnight(from) : from, to: timed ? midnight(to) : to };
+      };
       const check = clashCheck(k, "apart", given, (x, r) => {
-        const from = run(x, a.from, r);
-        const to = run(x, a.to, r);
-        if (from === null || to === null) return undefined;
+        const own = span(x, r);
+        if (!own) return undefined;
         return (o) => {
-          const start = run(x, a.from, o);
-          const end = run(x, a.to, o);
-          return start !== null && end !== null && from < end && start < to;
+          const its = span(x, o);
+          return its !== undefined && own.from < its.to && its.from < own.to;
         };
       });
       const own = a.reads.filter((r) => !r.steps.length && k.fields[r.name]).map((r) => r.name);

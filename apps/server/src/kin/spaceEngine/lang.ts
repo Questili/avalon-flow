@@ -396,6 +396,12 @@ const withPlaces = (t: T, places: number): T => {
   return places ? { ...rest, places } : rest;
 };
 
+/** Money that is shown or kept is in whole coins of the smallest kind; only a step on the way may be finer. */
+const wholeCoins = (t: T, place: string) => {
+  if (t.t === "money" && placesOf(t) > 0)
+    throw new Problem(place, "This can come to a part of the smallest coin. Put it in round(...).");
+};
+
 /** One Space, or several as one company. A name that clashes or is missing comes back as a problem. */
 export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Problem[] } {
   const alone = !Array.isArray(from);
@@ -590,8 +596,9 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
   };
   /** A formula's answer with the unit and the late answers its author gave it. */
   const marked = (node: Node, worked: Worked, place: string): { node: Node; late?: Late } => {
-    if (typeof worked !== "object") return { node };
     const { ty } = node;
+    wholeCoins(ty, place);
+    if (typeof worked !== "object") return { node };
     if (worked.unit !== undefined && ty.t !== "num")
       throw new Problem(`${place}.unit`, `Only a number has a unit. This is ${show(ty)}.`);
     const unit =
@@ -1280,6 +1287,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       )
         throw new Problem(p, `Starts with something that isn't one of its choices.`, f.ty.of);
       same(f.ty, n.ty, { place: p, stack: [] }, "start");
+      wholeCoins(n.ty, p);
       return n;
     };
     for (const f of Object.values(ck.fields)) {
