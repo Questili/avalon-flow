@@ -1763,18 +1763,23 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           ...[x.by, x.on, x.sort, x.total].flatMap((q) => q ?? []),
         ])
           if (!all.includes(n)) throw new Problem(p, `${x.list} has no "${n}".`, near(n, all));
-        const typeOf = (name: string): T =>
+        // A value that is wrong itself has no type, and is named at its own place.
+        const typeOf = (name: string): T | undefined =>
           name === "stage"
             ? { t: "choice", of: listed.stages }
-            : (listed.fields[name] ?? listed.values[name]?.node ?? listed.facts[name]!).ty;
+            : (listed.fields[name] ?? listed.values[name]?.node ?? listed.facts[name])?.ty;
         const isList = (ty: T) => ["people", "texts", "links", "files"].includes(ty.t);
         const fitting = (key: "sort" | "total" | "on", needs: string, fits: (ty: T) => boolean) => {
           const name = x[key];
-          if (name === undefined || fits(typeOf(name))) return;
+          const ty = name === undefined ? undefined : typeOf(name);
+          if (!ty || fits(ty)) return;
           throw new Problem(
             `${p}.${key}`,
-            `\`${key}\` needs ${needs}, but ${name} is ${show(typeOf(name))}.`,
-            all.filter((n) => fits(typeOf(n))),
+            `\`${key}\` needs ${needs}, but ${name} is ${show(ty)}.`,
+            all.filter((n) => {
+              const other = typeOf(n);
+              return !!other && fits(other);
+            }),
           );
         };
         fitting("total", "a number or money", (ty) => ty.t === "num" || ty.t === "money");
