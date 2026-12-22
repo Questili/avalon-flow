@@ -235,7 +235,7 @@ function Refusal(props: {
   return (
     <div className="flex flex-col gap-3" data-engine-refusal>
       <Alert variant="warning">
-        <AlertDescription role="alert">{props.answer.say}</AlertDescription>
+        <AlertDescription>{props.answer.say}</AlertDescription>
       </Alert>
       {props.answer.fix.length === 0 ? null : (
         <FixRows label={gt`Change one of these first`} rows={props.answer.fix.map((one) => one.row)}
@@ -254,7 +254,7 @@ function LooksTheSame(props: {
   return (
     <div className="flex flex-col gap-3" data-engine-same>
       <Alert variant="info">
-        <AlertDescription role="alert">
+        <AlertDescription>
           {gt`This looks like one that's already here. If it's the same, open that one instead.`}
         </AlertDescription>
       </Alert>

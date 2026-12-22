@@ -328,7 +328,9 @@ export function Level(props: { readonly row: Pick<KinRowLook, "lead"> }) {
       ) : (
         <ShareDots on={lead.dots.on} of={lead.dots.of} near={near} />
       )}
-      <Amount quiet text={lead.text} className="text-xs" />
+      <span dir="auto" className="min-w-0">
+        <Amount quiet text={lead.text} className="text-xs" />
+      </span>
     </span>
   );
 }

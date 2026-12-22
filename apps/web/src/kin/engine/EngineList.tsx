@@ -222,7 +222,7 @@ export function EngineList(props: {
       {state.failed !== null ? (
         <div className="flex flex-col items-start gap-3">
           <Alert variant="error">
-            <AlertDescription role="alert">{state.failed.problem}</AlertDescription>
+            <AlertDescription>{state.failed.problem}</AlertDescription>
           </Alert>
           {state.failed.retry ? (
             <Button size="sm" variant="outline" onClick={state.retry}>

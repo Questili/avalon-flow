@@ -403,6 +403,7 @@ function TextEditor(props: {
   ) : (
     <Input
       type={props.date ? "date" : "text"}
+      dir="auto"
       unstyled
       className="w-full"
       {...shared}
@@ -436,7 +437,7 @@ export function RecordProperties(props: {
         return (
           <div
             key={name}
-            className={cn("contents", field.kind === "link" && "max-sm:col-span-2 max-sm:block")}
+            className={cn("contents", editable && field.kind === "link" && "max-sm:col-span-2 max-sm:block")}
           >
             <dt className="flex min-h-9 items-center text-xs font-medium text-muted-foreground wrap-anywhere">
               <label htmlFor={editable ? id : undefined}>{field.label}</label>

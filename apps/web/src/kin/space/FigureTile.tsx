@@ -80,7 +80,11 @@ export function FigureTile(props: {
         />
       )}
       <div className="flex min-h-7 flex-col justify-center">
-        {props.numbers === null ? <NoValue label={props.none} large /> : null}
+        {props.numbers === null ? (
+          <span className="flex h-6 items-center">
+            <NoValue label={props.none} large />
+          </span>
+        ) : null}
         {props.numbers?.map((text) => (
           <Amount
             key={text}

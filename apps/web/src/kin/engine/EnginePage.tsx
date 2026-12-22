@@ -283,7 +283,7 @@ function PageNotes(props: {
     <>
       {host.online ? null : (
         <Alert variant="info">
-          <AlertDescription role="status">
+          <AlertDescription>
             {time === null
               ? gt`You're offline. You can read this page, and change it when you're back.`
               : gt`You're offline. This is how it was at ${time}.`}
@@ -292,7 +292,7 @@ function PageNotes(props: {
       )}
       {props.space.paused ? (
         <Alert variant="warning">
-          <AlertDescription role="status">
+          <AlertDescription>
             {gt`This Space is paused. You can read it, but nothing can be changed.`}
           </AlertDescription>
         </Alert>

@@ -31,7 +31,7 @@ export function EngineDraftFrame(props: {
   return (
     <div className="flex flex-col gap-3" data-engine-draft>
       <Alert variant="warning">
-        <AlertDescription role="status">
+        <AlertDescription>
           {draft.over === null
             ? gt`Draft. Try anything, nothing here is real.`
             : gt`Draft. Try anything, nothing here is real. Everyone still uses the live one.`}
@@ -64,7 +64,7 @@ export function EngineDraftFrame(props: {
       )}
       {report?.result === "unfinished" ? (
         <Alert variant="info">
-          <AlertDescription role="status">
+          <AlertDescription>
             {gt`The check ran out of time, so this can't go live yet. Try it again.`}
           </AlertDescription>
         </Alert>
@@ -140,7 +140,7 @@ export function EnginePublish(props: {
       )}
       {props.problem === null ? null : (
         <Alert variant="error">
-          <AlertDescription role="alert">{props.problem}</AlertDescription>
+          <AlertDescription>{props.problem}</AlertDescription>
         </Alert>
       )}
       <div className="flex flex-wrap items-center justify-end gap-3">

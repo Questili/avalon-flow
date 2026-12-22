@@ -1,0 +1,82 @@
+import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
+import { useKinLiveViewer } from "@t3tools/client-runtime/kin/react/kinHookApp";
+import type { KinChatOpensIn } from "@t3tools/contracts";
+
+import { retryKinAccess } from "../kinClient";
+import { kinHookApp } from "../kinHookApp";
+import { useNowMinuteMs } from "../useKinClock";
+import { useKinHostAt } from "../useKinHost";
+import { useKinHomeCurrency } from "../useKinMoney";
+import { useKinWorkDirectory, type KinWorkTarget } from "../useKinWork";
+import {
+  LiveListRead,
+  useKinEngineAct,
+  useKinEnginePage,
+  type EngineHost,
+} from "./engineHost";
+import { EnginePage, type EnginePageState } from "./EnginePage";
+
+interface Opening {
+  readonly space: string;
+  readonly screen: string | undefined;
+  readonly record: string | null;
+  readonly opensIn: KinChatOpensIn;
+  readonly onOpen: (record: string | null) => void;
+}
+
+/** A Space as its host has it. Another person signing in here starts it afresh. */
+export function LiveEnginePage(props: KinWorkTarget & Opening) {
+  const { viewer } = useKinLiveViewer(kinHookApp, props);
+  return <ViewerPage key={JSON.stringify([viewer, props.space, props.screen])} {...props} />;
+}
+
+function ViewerPage(props: KinWorkTarget & Opening) {
+  const { environmentId, orgId, space, screen, record, onOpen } = props;
+  const target = { environmentId, orgId };
+  const ask = { space, ...(screen === undefined ? {} : { screen }) };
+  const home = useKinEnginePage(target, ask);
+  // With no record open this is the page's own read again, so nothing more is asked.
+  const opened = useKinEnginePage(target, record === null ? ask : { space, record });
+  const { names } = useKinWorkDirectory(target, true);
+  const { may, act } = useKinEngineAct(target);
+  const host: EngineHost = {
+    target,
+    me: names.me ?? "",
+    people: [...names.people].map(([id, name]) => ({ id, name })),
+    zone: names.zone ?? undefined,
+    now: useNowMinuteMs(),
+    currency: useKinHomeCurrency(target),
+    online: kinHostLink(useKinHostAt(environmentId)) === "connected",
+    may,
+    ListRead: LiveListRead,
+    act,
+    open: (row) => onOpen(row?.id ?? null),
+  };
+  const stateOf = (read: ReturnType<typeof useKinEnginePage>): EnginePageState => {
+    switch (read._tag) {
+      case "ready":
+        return { _tag: "ready", page: read.value, readAt: null };
+      case "failed":
+        return {
+          _tag: "failed",
+          cause: read.cause,
+          retry: () => {
+            retryKinAccess(environmentId);
+            read.refresh();
+          },
+        };
+      case "loading":
+        return { _tag: "loading" };
+      default:
+        return { _tag: "gone" };
+    }
+  };
+  return (
+    <EnginePage
+      state={stateOf(home)}
+      record={record === null ? null : stateOf(opened)}
+      host={host}
+      main={props.opensIn === "main"}
+    />
+  );
+}
