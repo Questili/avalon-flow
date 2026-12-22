@@ -99,6 +99,7 @@ import * as KinNumbers from "./numbers/KinNumbers.ts";
 import * as SpaceBuild from "./spaceEngine/build/layer.ts";
 import * as SpaceEngine from "./spaceEngine/service/SpaceEngine.ts";
 import * as SpaceRecords from "./spaceEngine/service/SpaceRecords.ts";
+import * as SpaceViews from "./spaceEngine/views/SpaceViews.ts";
 import * as KinShell from "./shell/KinShell.ts";
 import * as KinFiles from "./files/KinFiles.ts";
 import * as KinScopes from "./access/KinScopes.ts";
@@ -295,7 +296,7 @@ const enabled = Layer.effect(
     ).pipe(
       Layer.merge(KinShell.layer),
       Layer.merge(
-        Layer.merge(SpaceEngine.layer, SpaceBuild.layer).pipe(
+        Layer.mergeAll(SpaceEngine.layer, SpaceBuild.layer, SpaceViews.layer).pipe(
           Layer.provideMerge(SpaceRecords.layer),
         ),
       ),

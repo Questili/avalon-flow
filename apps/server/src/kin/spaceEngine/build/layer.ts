@@ -10,6 +10,7 @@ import { checkSpaces } from "../checker/process.ts";
 import { SpaceBuilding, type SpaceAsker } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { makeSpaceBuild, SpaceBuildHost, type Asker } from "./build.ts";
+import { makeBuildStudio } from "./buildStudio.ts";
 import { sqlDrafts } from "./drafts.ts";
 import { makeJoinedChecks } from "./joinedChecks.ts";
 
@@ -35,14 +36,20 @@ type Input<Name extends keyof Building> = Parameters<Building[Name]>[1];
 export const layer = Layer.effectContext(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const store = yield* SpaceRecords;
+    const drafts = yield* sqlDrafts;
+    const checks = makeJoinedChecks(yield* Effect.scope);
+    const people = (orgId: string) =>
+      peopleIn(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     const build = makeSpaceBuild({
-      people: (orgId) => peopleIn(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-      store: yield* SpaceRecords,
-      drafts: yield* sqlDrafts,
+      people,
+      store,
+      drafts,
       check: checkSpaces,
       engine: ENGINE_ID,
-      checks: makeJoinedChecks(yield* Effect.scope),
+      checks,
     });
+    const studio = makeBuildStudio({ build, store, drafts, people, checks });
     /** In the app the card comes with the pass. An agent asks for it, to put it in its chat. */
     const askOnPass = Effect.fn("SpaceBuilding.askOnPass")(function* (
       asker: Asker,
@@ -53,7 +60,10 @@ export const layer = Layer.effectContext(
     });
     const building = SpaceBuilding.of({
       draftSave: Effect.fn("SpaceBuilding.draftSave")(
-        (asker: SpaceAsker, input: Input<"draftSave">) => build.draftSave(askerOf(asker), input),
+        (asker: SpaceAsker, input: Input<"draftSave">) =>
+          build
+            .draftSave(askerOf(asker), input)
+            .pipe(Effect.tap(() => studio.notify(asker.orgId, input.space))),
       ),
       draft: Effect.fn("SpaceBuilding.draft")((asker: SpaceAsker, input: Input<"draft">) =>
         build.draft(askerOf(asker), input.draftId),
@@ -75,7 +85,9 @@ export const layer = Layer.effectContext(
             ),
           ),
       publish: Effect.fn("SpaceBuilding.publish")((asker: SpaceAsker, input: Input<"publish">) =>
-        build.publish(askerOf(asker), input),
+        build
+          .publish(askerOf(asker), input)
+          .pipe(Effect.tap(() => studio.notify(asker.orgId, input.draftId))),
       ),
       people: Effect.fn("SpaceBuilding.people")((asker: SpaceAsker, input: Input<"people">) =>
         build.people(askerOf(asker), input.space),
@@ -101,6 +113,32 @@ export const layer = Layer.effectContext(
       bringBack: Effect.fn("SpaceBuilding.bringBack")(
         (asker: SpaceAsker, input: Input<"bringBack">) => build.bringBack(askerOf(asker), input),
       ),
+      starters: Effect.fn("SpaceBuilding.starters")((asker: SpaceAsker) =>
+        studio.starters(askerOf(asker)),
+      ),
+      starterPage: Effect.fn("SpaceBuilding.starterPage")(
+        (asker: SpaceAsker, input: Input<"starterPage">) =>
+          studio.starterPage(askerOf(asker), input),
+      ),
+      starterUse: Effect.fn("SpaceBuilding.starterUse")(
+        (asker: SpaceAsker, input: Input<"starterUse">) => studio.starterUse(askerOf(asker), input),
+      ),
+      studio: Effect.fn("SpaceBuilding.studio")((asker: SpaceAsker, input: Input<"studio">) =>
+        studio.studio(askerOf(asker), input),
+      ),
+      tryPage: Effect.fn("SpaceBuilding.tryPage")((asker: SpaceAsker, input: Input<"tryPage">) =>
+        studio.tryPage(askerOf(asker), input),
+      ),
+      tryList: Effect.fn("SpaceBuilding.tryList")((asker: SpaceAsker, input: Input<"tryList">) =>
+        studio.tryList(askerOf(asker), input),
+      ),
+      tryAct: Effect.fn("SpaceBuilding.tryAct")((asker: SpaceAsker, input: Input<"tryAct">) =>
+        studio.tryAct(askerOf(asker), input),
+      ),
+      tryReset: Effect.fn("SpaceBuilding.tryReset")((asker: SpaceAsker, input: Input<"tryReset">) =>
+        studio.tryReset(askerOf(asker), input),
+      ),
+      watch: (asker, input) => studio.watch(askerOf(asker), input),
     });
     return Context.make(SpaceBuilding, building).pipe(Context.add(SpaceBuildHost, build));
   }),

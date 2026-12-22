@@ -82,11 +82,10 @@ export function ListRows(props: Drawn) {
                         )}
                       />
                       {who.length === 0 && words.length === 0 && said === null ? null : (
-                        // Who never gives way: the rest of the line cuts off before it does.
-                        <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-                          {who.map((one, at) => (
+                        // Who and Late stay whole; trailing details wrap cleanly without a dangling dot.
+                        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                          {who.map((one) => (
                             <span key={one.id} className="flex min-w-0 shrink-0 items-center gap-1">
-                              {at === 0 ? null : <span aria-hidden>· </span>}
                               <span aria-hidden className="shrink-0">
                                 <KinInitials seed={one.id} name={one.name} size={16} />
                               </span>
@@ -96,20 +95,14 @@ export function ListRows(props: Drawn) {
                             </span>
                           ))}
                           {said === null ? null : (
-                            <span className="shrink-0">
-                              {who.length === 0 ? null : <span aria-hidden>· </span>}
-                              <span className={cn("font-medium", KIN_TASK_LEAD_TONE[said.tone])}>
-                                {said.text}
-                              </span>
+                            <span
+                              className={cn("shrink-0 font-medium", KIN_TASK_LEAD_TONE[said.tone])}
+                            >
+                              {said.text}
                             </span>
                           )}
                           {words.length === 0 ? null : (
-                            <span className="min-w-0 truncate">
-                              {who.length === 0 && said === null ? null : (
-                                <span aria-hidden>· </span>
-                              )}
-                              {words.join(" · ")}
-                            </span>
+                            <span className="min-w-0 truncate">{words.join(" · ")}</span>
                           )}
                         </span>
                       )}

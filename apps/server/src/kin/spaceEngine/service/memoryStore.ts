@@ -268,9 +268,12 @@ export const makeMemoryStore = (options: {
       };
       rooms.set(org, room);
     }
+    const day = options.today();
+    const { now: _was, ...rest } = room.state;
     room.state = {
-      ...room.state,
-      today: options.today(),
+      ...rest,
+      today: day.slice(0, 10),
+      ...(day.length > 10 ? { now: day } : {}),
       ...(options.home === undefined ? {} : { home: options.home }),
     };
     return room;

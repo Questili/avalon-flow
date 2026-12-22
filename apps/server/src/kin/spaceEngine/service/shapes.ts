@@ -304,6 +304,42 @@ export const addDoable = (
   return { id: "add", kind: kindName, label, asks, confirm: false };
 };
 
+/** Shortest sequence of one-tap moves this person may run from `start` back to each stage in `targets`. */
+const backPaths = (
+  asking: Asking,
+  kind: CKind,
+  start: string,
+  targets: ReadonlyArray<string>,
+): Readonly<Record<string, ReadonlyArray<string>>> => {
+  const wanted = new Set(targets.filter((stage) => stage !== start));
+  if (wanted.size === 0) return {};
+  const allowed = Object.entries(kind.d.moves ?? {}).filter(
+    ([id, one]) =>
+      asking.rights.may(kind.name, id) &&
+      one.tap !== true &&
+      (one.asks ?? []).length === 0 &&
+      one.to !== start,
+  );
+  const found: Record<string, ReadonlyArray<string>> = {};
+  const seen = new Set<string>([start]);
+  const queue: Array<{ readonly at: string; readonly path: ReadonlyArray<string> }> = [
+    { at: start, path: [] },
+  ];
+  for (const current of queue) {
+    if (current.path.length >= 4) continue;
+    for (const [id, one] of allowed) {
+      if (!one.from.includes(current.at) || seen.has(one.to)) continue;
+      // Never route an undo path through a finished stage such as void or dropped.
+      if (!wanted.has(one.to) && finishes(asking.c, kind, one.to)) continue;
+      const path = [...current.path, id];
+      seen.add(one.to);
+      if (wanted.has(one.to)) found[one.to] = path;
+      queue.push({ at: one.to, path });
+    }
+  }
+  return found;
+};
+
 const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | undefined => {
   const move = kind.d.moves?.[id];
   if (move === undefined || !asking.rights.may(kind.name, id)) return;
@@ -313,9 +349,11 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
       move.from.includes(one.to) &&
       asking.rights.may(kind.name, other),
   );
-  const atOnce = backs.filter(
-    ([, one]) => one.tap !== true && (one.asks ?? []).length === 0 && one.to !== move.to,
+  const paths = move.tap === true ? {} : backPaths(asking, kind, move.to, move.from);
+  const direct = Object.entries(paths).flatMap(([stage, path]) =>
+    path.length === 1 && path[0] !== undefined ? ([[stage, path[0]]] as const) : [],
   );
+  const multi = Object.entries(paths).filter(([, path]) => path.length > 1);
   return {
     id,
     kind: kind.name,
@@ -330,11 +368,10 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
         null,
       ),
     ),
-    confirm: move.tap === true || backs.length === 0,
+    confirm: move.tap === true || (backs.length === 0 && multi.length === 0),
     to: move.to,
-    ...(move.tap === true || atOnce.length === 0
-      ? {}
-      : { back: Object.fromEntries(atOnce.map(([other, one]) => [one.to, other])) }),
+    ...(direct.length === 0 ? {} : { back: Object.fromEntries(direct) }),
+    ...(multi.length === 0 ? {} : { backSteps: Object.fromEntries(multi) }),
   };
 };
 
@@ -415,15 +452,28 @@ export const fitting = (
       : [];
   });
 };
-/** Whether a move's own `only_if` already says no, as far as this record's own fields can tell. */
+/** Whether a move's own `only_if` or the kind's rules already say no, from visible fields alone. */
 const refusedNow = (c: C, kind: CKind, move: string, row: RawRow): boolean => {
   const asks = kind.d.moves![move]!.asks ?? [];
-  const told = (name: string) => name in row.cells && name in kind.fields && !asks.includes(name);
+  const sets = new Set((kind.sets[move] ?? []).map((one) => one.name));
+  const told = (name: string, after: boolean) =>
+    name === "stage" ||
+    (name in row.cells &&
+      name in kind.fields &&
+      !asks.includes(name) &&
+      (!after || !sets.has(name)));
   const rec = { ...plainRecord(row.id, kind.name, kind.d.moves![move]!.to), f: row.cells };
-  return (kind.only[move] ?? []).some(
-    ({ node }) =>
-      allReads(c, node, kind.name).every((read) => !read.steps.length && told(read.name)) &&
-      run(cx(c, empty(c, "2000-01-01")), node, rec) === false,
+  const blocked = (node: Node, after: boolean) => {
+    const reads = allReads(c, node, kind.name);
+    if (after && !reads.some((read) => read.name === "stage" && !read.steps.length)) return false;
+    return (
+      reads.every((read) => !read.steps.length && told(read.name, after)) &&
+      run(cx(c, empty(c, "2000-01-01")), node, rec) === false
+    );
+  };
+  return (
+    (kind.only[move] ?? []).some(({ node }) => blocked(node, false)) ||
+    kind.rules.some(({ node }) => blocked(node, true))
   );
 };
 

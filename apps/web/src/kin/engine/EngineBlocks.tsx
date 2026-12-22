@@ -167,7 +167,7 @@ export function EngineMore(props: {
             size={props.size ?? "icon-xs"}
             variant="ghost-muted"
             disabled={props.disabled}
-            aria-label={gt`More for ${props.title}`}
+            aria-label={props.title.trim() === "" ? gt`More` : gt`More for ${props.title}`}
           >
             <EllipsisIcon />
           </Button>

@@ -374,4 +374,27 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       assert.include(change?.kinds ?? [], "tasks");
     }).pipe(Effect.provide(layer)),
   );
+
+  it.effect(
+    "omits moves already ruled out by visible fields while keeping them where they fit",
+    () =>
+      Effect.gen(function* () {
+        const { api } = yield* seed;
+        const made = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "tasks",
+            as: "promise",
+            with: { what: "Send wireframes", owner: "rhea", type: "promise" },
+          },
+        ]);
+        const promise = idOf(made, "promise");
+        const plain = yield* page("rhea", "tasks", api);
+        const promised = yield* page("rhea", "tasks", promise);
+        assert.notInclude(plain.about?.row.can ?? [], "made_by_mistake");
+        assert.include(promised.about?.row.can ?? [], "made_by_mistake");
+        const finish = plain.about?.can.find((one) => one.id === "finish");
+        assert.deepEqual(finish?.backSteps?.doing, ["reopen", "start"]);
+      }).pipe(Effect.provide(layer)),
+  );
 });

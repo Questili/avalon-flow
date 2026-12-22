@@ -6,6 +6,9 @@ import {
   type KinEngineCard,
   type KinEngineCheckProgress,
   type KinEngineDraftCard,
+  type KinEngineDraftPulse,
+  type KinEngineDraftRole,
+  type KinEngineDraftStudio,
   type KinEngineDraftView,
   type KinEngineListBlock,
   type KinEngineListInput,
@@ -13,6 +16,7 @@ import {
   type KinEnginePageInput,
   type KinEnginePageView,
   type KinEnginePeople,
+  type KinEngineStarter,
   type KinEngineVersion,
   type KinOrgId,
 } from "@t3tools/contracts";
@@ -115,6 +119,53 @@ export class SpaceBuilding extends Context.Service<
       | { readonly _tag: "live"; readonly space: KinEngineCard }
       | { readonly _tag: "draft"; readonly draft: KinEngineDraftView }
     >;
+    readonly starters: (
+      asker: SpaceAsker,
+    ) => Answer<{ readonly starters: ReadonlyArray<KinEngineStarter> }>;
+    readonly starterPage: (
+      asker: SpaceAsker,
+      input: OneSpace & {
+        readonly screen?: string | undefined;
+        readonly record?: string | undefined;
+        readonly role?: string | undefined;
+      },
+    ) => Answer<{
+      readonly page: KinEnginePageView;
+      readonly roles: ReadonlyArray<KinEngineDraftRole>;
+    }>;
+    readonly starterUse: (
+      asker: SpaceAsker,
+      input: OneSpace,
+    ) => Answer<{ readonly draftId: string; readonly created: ReadonlyArray<string> }>;
+    readonly studio: (asker: SpaceAsker, input: Draft) => Answer<KinEngineDraftStudio>;
+    readonly tryPage: (
+      asker: SpaceAsker,
+      input: Draft & {
+        readonly role?: string | undefined;
+        readonly screen?: string | undefined;
+        readonly record?: string | undefined;
+      },
+    ) => Answer<KinEnginePageView>;
+    readonly tryList: (
+      asker: SpaceAsker,
+      input: KinEngineListInput & {
+        readonly draftId: string;
+        readonly role?: string | undefined;
+      },
+    ) => Answer<KinEngineListBlock>;
+    readonly tryAct: (
+      asker: SpaceAsker,
+      input: Draft & {
+        readonly role?: string | undefined;
+        readonly requestId: string;
+        readonly commands: ReadonlyArray<unknown>;
+      },
+    ) => Answer<KinEngineActResult>;
+    readonly tryReset: (asker: SpaceAsker, input: Draft) => Answer<{ readonly ok: true }>;
+    readonly watch: (
+      asker: SpaceAsker,
+      input: Draft,
+    ) => Stream.Stream<KinEngineDraftPulse, KinChatError>;
   }
 >()("t3/kin/spaceEngine/service/SpaceEngine/SpaceBuilding") {}
 

@@ -76,12 +76,14 @@ export function useEngineActs(input: {
     answer: KinEngineAnswer,
     commands: ReadonlyArray<KinEngineCommand>,
     row: KinEngineRow | undefined,
+    ran?: KinEngineDoable,
   ) => {
     const [command, another] = commands;
     if (answer._tag !== "done" || row === undefined) return;
     if (command === undefined || another !== undefined) return;
     if (command.do !== "move" && command.do !== "edit") return;
     const can = [
+      ...(ran === undefined ? [] : [ran]),
       ...(page.about?.can ?? []),
       ...page.blocks.flatMap((one) => (one._tag === "list" ? one.can : [])),
     ];
@@ -97,6 +99,7 @@ export function useEngineActs(input: {
       row,
       rev: answer.wrote.find((one) => one.id === row.id)?.rev,
       move,
+      can,
       fields:
         form?.asks.map((one) => ({ ...one, start: one.start ?? null })) ??
         input.columns(row.kind).filter((one) => one.editable),
@@ -117,11 +120,15 @@ export function useEngineActs(input: {
             },
     });
   };
-  const send = async (commands: ReadonlyArray<KinEngineCommand>, row: KinEngineRow) => {
+  const send = async (
+    commands: ReadonlyArray<KinEngineCommand>,
+    row: KinEngineRow,
+    ran?: KinEngineDoable,
+  ) => {
     setBusy(row.id);
     const answer = await host.act(commands);
     setBusy(null);
-    saved(answer, commands, row);
+    saved(answer, commands, row, ran);
     if (answer._tag === "refused")
       setRefused({ title: row.title, answer: kinRefusal(answer, undefined, m) });
     if (answer._tag === "unsent") toastKinDone("", answer.say);
@@ -139,7 +146,7 @@ export function useEngineActs(input: {
     }
     if (row !== undefined && !can.confirm && can.asks.length === 0 && can.id !== "add") {
       const made = kinFormCommand(can, {}, row);
-      if (made.ok && made.command !== null) return send([made.command], row);
+      if (made.ok && made.command !== null) return send([made.command], row, can);
     }
     setAsking({ can, row });
     return Promise.resolve(true);
@@ -155,7 +162,7 @@ export function useEngineActs(input: {
           space={input.space}
           about={input.about}
           currency={kinRowCurrency(asking.row ?? input.about) ?? host.currency}
-          onDone={(answer, commands) => saved(answer, commands, asking.row)}
+          onDone={(answer, commands) => saved(answer, commands, asking.row, asking.can)}
           onClose={() => setAsking(null)}
         />
       )}

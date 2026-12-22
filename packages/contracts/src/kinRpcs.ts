@@ -6,6 +6,12 @@ import {
 } from "./kinCompanySettings.ts";
 import { KinShellRpcs, KIN_SHELL_RPC_SCOPES } from "./kinShell.ts";
 import { KinEngineRpcs, KIN_ENGINE_RPC_SCOPES } from "./kinEngine.ts";
+import { KinEngineBuildRpcs, KIN_ENGINE_BUILD_RPC_SCOPES } from "./kinEngineBuild.ts";
+import {
+  KinEngineViewRpcs,
+  KIN_ENGINE_VIEW_RPC_ACCESS,
+  KIN_ENGINE_VIEW_RPC_SCOPES,
+} from "./kinEngineViews.ts";
 import { KinSpaceRpcs, KIN_SPACE_RPC_SCOPES } from "./kinSpace.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
@@ -316,6 +322,7 @@ export type KinSubscriptionRpcTag =
   | "kin.spaces.subscribe"
   | "kin.engine.changes"
   | "kin.engine.check"
+  | "kin.engine.build.watch"
   | "kin.open.subscribe"
   | "kin.ui.subscribe"
   | "kin.files.subscribe"
@@ -343,6 +350,8 @@ export const KinRpcs = [
   ...KinShellRpcs,
   ...KinSpaceRpcs,
   ...KinEngineRpcs,
+  ...KinEngineBuildRpcs,
+  ...KinEngineViewRpcs,
   ...KinTasksKeyRpcs,
   ...KinConnectionRpcs,
   ...KinMailRuleRpcs,
@@ -384,6 +393,8 @@ export const KIN_RPC_SCOPES = {
   ...KIN_SHELL_RPC_SCOPES,
   ...KIN_SPACE_RPC_SCOPES,
   ...KIN_ENGINE_RPC_SCOPES,
+  ...KIN_ENGINE_BUILD_RPC_SCOPES,
+  ...KIN_ENGINE_VIEW_RPC_SCOPES,
   ...KIN_TASKS_KEY_RPC_SCOPES,
   ...KIN_VISUAL_RPC_SCOPES,
   ...KIN_CONNECTION_RPC_SCOPES,
@@ -707,6 +718,16 @@ const KIN_RPC_ACCESS = {
   "kin.engine.archived": "owner_level",
   "kin.engine.archive": "owner_level",
   "kin.engine.bringBack": "owner_level",
+  "kin.engine.build.starters": "owner_level",
+  "kin.engine.build.starterPage": "owner_level",
+  "kin.engine.build.starterUse": "owner_level",
+  "kin.engine.build.studio": "owner_level",
+  "kin.engine.build.tryPage": "owner_level",
+  "kin.engine.build.tryList": "owner_level",
+  "kin.engine.build.tryAct": "owner_level",
+  "kin.engine.build.tryReset": "owner_level",
+  "kin.engine.build.watch": "owner_level",
+  ...KIN_ENGINE_VIEW_RPC_ACCESS,
   "kin.work.issue": "owner_level",
   "kin.work.nextNumber": "owner_level",
   "kin.work.void": "owner_level",
@@ -1146,6 +1167,15 @@ export const KIN_RPC_AGGREGATES = {
   "kin.engine.archived": "kin-spaces",
   "kin.engine.archive": "kin-spaces",
   "kin.engine.bringBack": "kin-spaces",
+  "kin.engine.build.starters": "kin-spaces",
+  "kin.engine.build.starterPage": "kin-spaces",
+  "kin.engine.build.starterUse": "kin-spaces",
+  "kin.engine.build.studio": "kin-spaces",
+  "kin.engine.build.tryPage": "kin-spaces",
+  "kin.engine.build.tryList": "kin-spaces",
+  "kin.engine.build.tryAct": "kin-spaces",
+  "kin.engine.build.tryReset": "kin-spaces",
+  "kin.engine.build.watch": "kin-spaces",
   "kin.work.issue": "kin-work",
   "kin.work.void": "kin-work",
   "kin.work.unvoid": "kin-work",

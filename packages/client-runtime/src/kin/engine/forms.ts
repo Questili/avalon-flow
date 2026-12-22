@@ -354,6 +354,48 @@ export function kinLaneDrop(
   };
 }
 
+/** Shortest sequence of one-tap moves back to the stage the record left, if this person has one. */
+function backPath(
+  move: KinEngineDoable | undefined,
+  fromStage: string,
+  can: ReadonlyArray<KinEngineDoable>,
+): ReadonlyArray<string> | null {
+  if (move === undefined) return null;
+  const direct = move.back?.[fromStage];
+  if (direct !== undefined) return [direct];
+  const multi = move.backSteps?.[fromStage];
+  if (multi !== undefined && multi.length > 0) return multi;
+  const backs = move.back;
+  if (backs === undefined) return null;
+  const steps = can.filter(
+    (one) =>
+      one.kind === move.kind &&
+      one.to !== undefined &&
+      !one.confirm &&
+      one.asks.length === 0 &&
+      one.back !== undefined,
+  );
+  const seen = new Set<string>(move.to === undefined ? [] : [move.to]);
+  const queue: Array<{ readonly at: string; readonly path: ReadonlyArray<string> }> = [];
+  for (const [mid, by] of Object.entries(backs)) {
+    if (seen.has(mid)) continue;
+    seen.add(mid);
+    queue.push({ at: mid, path: [by] });
+  }
+  for (const current of queue) {
+    if (current.path.length >= 4) continue;
+    for (const next of steps) {
+      if (next.to === undefined || next.back?.[current.at] === undefined || seen.has(next.to))
+        continue;
+      const path = [...current.path, next.id];
+      if (next.to === fromStage) return path;
+      seen.add(next.to);
+      queue.push({ at: next.to, path });
+    }
+  }
+  return null;
+}
+
 /** How a saved move or change is taken back, or null when this person has no way to. */
 export function kinUndo(input: {
   readonly command: KinEngineCommand;
@@ -363,6 +405,8 @@ export function kinUndo(input: {
   readonly rev: number | undefined;
   /** The move that was made. */
   readonly move: KinEngineDoable | undefined;
+  /** Other moves this person may make on this kind, for a multi-step way back. */
+  readonly can?: ReadonlyArray<KinEngineDoable> | undefined;
   /** What this person may put back, with what it held where the row doesn't say. */
   readonly fields: ReadonlyArray<
     Pick<KinEngineColumn, "name" | "type"> & { readonly start?: KinEngineCell }
@@ -386,10 +430,13 @@ export function kinUndo(input: {
   if (command.do === "edit")
     return whole ? [{ do: "edit", id: row.id, ...revised, with: was }] : null;
   const stage = row.stage ?? row.cells.stage;
-  const back = typeof stage === "string" ? input.move?.back?.[stage] : undefined;
-  if (back === undefined) return null;
+  const path = typeof stage === "string" ? backPath(input.move, stage, input.can ?? []) : null;
+  if (path === null) return null;
+  const [first, ...rest] = path;
+  if (first === undefined) return null;
   return [
-    { do: "move", id: row.id, ...revised, by: back },
+    { do: "move", id: row.id, ...revised, by: first },
+    ...rest.map((by) => ({ do: "move" as const, id: row.id, by })),
     ...(Object.keys(was).length === 0 ? [] : [{ do: "edit" as const, id: row.id, with: was }]),
   ];
 }
