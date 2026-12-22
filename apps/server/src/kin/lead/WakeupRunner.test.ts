@@ -9487,7 +9487,7 @@ describe("WakeupRunner", () => {
         yield* sql`UPDATE kin_events SET state = 'claimed',
         wakeup_id = (SELECT wakeup_id FROM kin_wakeups WHERE org_id = ${orgId}),
         replied_at = CASE WHEN event_id = 'answered' THEN 1 ELSE NULL END`;
-        yield* TestClock.adjust("3 days");
+        yield* TestClock.adjust("25 hours");
         const recovery = yield* WakeupRunner.WakeupRunner;
         yield* recovery.recover;
         yield* recovery.recover;
