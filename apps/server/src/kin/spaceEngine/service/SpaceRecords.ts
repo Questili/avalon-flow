@@ -11,6 +11,7 @@ import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import type { SpaceStore } from "../types.ts";
+import { companyFacts } from "./companyFacts.ts";
 
 /** Where every company's Space records live on this host. */
 export class SpaceRecords extends Context.Service<SpaceRecords, SpaceStore>()(
@@ -28,7 +29,9 @@ const make = Effect.gen(function* () {
   );
   const home = (org: string) =>
     homeCurrency(KinOrgId.make(org)).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-  const store = yield* makeSqlSpaceStore({ moment, home });
+  const company = (org: string) =>
+    companyFacts(org).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+  const store = yield* makeSqlSpaceStore({ moment, home, company });
   return SpaceRecords.of({
     ...store,
     // Read before anything else, so a page never claims to have seen more than it has.

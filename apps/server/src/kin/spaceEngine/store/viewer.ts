@@ -4,6 +4,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { kindOfId } from "../engine.ts";
+import { companyFacts } from "../service/companyFacts.ts";
 import type { Drawing } from "../service/pageBuilder.ts";
 import { rightsOf } from "../service/rights.ts";
 import { mentioned, titleOf } from "../service/shapes.ts";
@@ -32,11 +33,12 @@ export const openViewer = Effect.fn("SpaceStore.openViewer")(function* (
   const names = namesOf(catalog);
   const codes = (yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
     WHERE org_id = ${one.org} ORDER BY code`).map((row) => row.code);
+  const facts = yield* companyFacts(one.org);
   const now = one.now ?? `${one.today}T00:00`;
   const home = one.home ?? KIN_DEFAULT_HOME_CURRENCY;
   const rights = rightsOf(c, who);
 
-  const query = () => new Query(c, names, who, now, codes);
+  const query = () => new Query(c, names, who, now, codes, facts);
   const run = <A extends object>(asked: Statement) =>
     sql.unsafe<A>(asked.text, asked.values as ReadonlyArray<unknown>);
   const opens = (kind: string) =>
@@ -96,6 +98,22 @@ export const openViewer = Effect.fn("SpaceStore.openViewer")(function* (
     return out;
   });
 
-  return { c, who, catalog, names, rights, now, home, query, run, opens, seen, gate, rows, titles };
+  return {
+    c,
+    who,
+    catalog,
+    names,
+    facts,
+    rights,
+    now,
+    home,
+    query,
+    run,
+    opens,
+    seen,
+    gate,
+    rows,
+    titles,
+  };
 });
 export type Viewer = Effect.Success<ReturnType<typeof openViewer>>;

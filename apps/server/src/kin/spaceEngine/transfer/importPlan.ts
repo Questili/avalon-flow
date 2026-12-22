@@ -471,9 +471,9 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       else first.set(key, at.row);
     }
   }
-  if (kind.same !== undefined) {
-    const by = kind.same;
-    // What a blank starts as is the engine's to fill in, so it compares those itself.
+  // With a `where`, or a blank that starts filled in, the engine compares the rows itself.
+  if (kind.same !== undefined && !kind.same.where) {
+    const by = kind.same.fields;
     const rows = open().filter(
       (at) => !by.some((one) => blank(at.values[one]) && kind.fields[one]?.start),
     );

@@ -198,12 +198,12 @@ describe("SpaceSearch", () => {
       assert.strictEqual(exactClosed.hits[0]?.id, ids.finished);
       assert.strictEqual(exactClosed.hits[0]?.matchBy, "key");
 
-      // Search by serial number ("INV/2026/001"): owner finds invoice; dev sees nothing.
-      const ownerSerial = yield* search.search(as("rhea"), { orgId, text: "INV/2026/001" });
+      // Search by serial number ("INV/26-27/001"): owner finds invoice; dev sees nothing.
+      const ownerSerial = yield* search.search(as("rhea"), { orgId, text: "INV/26-27/001" });
       assert.strictEqual(ownerSerial.hits[0]?.id, ids.invoice);
-      assert.strictEqual(ownerSerial.hits[0]?.key, "INV/2026/001");
+      assert.strictEqual(ownerSerial.hits[0]?.key, "INV/26-27/001");
       assert.strictEqual(ownerSerial.hits[0]?.matchBy, "key");
-      const devSerial = yield* search.search(as("dev"), { orgId, text: "INV/2026/001" });
+      const devSerial = yield* search.search(as("dev"), { orgId, text: "INV/26-27/001" });
       assert.lengthOf(devSerial.hits, 0);
 
       // Search by person display name, handle, and combined person + word.
@@ -215,12 +215,12 @@ describe("SpaceSearch", () => {
       assert.strictEqual(combined.hits[0]?.id, ids.banner);
 
       // Resolve key (E17): serial and record id resolve for owner, null for hidden record.
-      const resolvedOwner = yield* search.resolveKey(as("rhea"), { orgId, key: "INV/2026/001" });
+      const resolvedOwner = yield* search.resolveKey(as("rhea"), { orgId, key: "INV/26-27/001" });
       yield* sendResolve(resolvedOwner);
       assert.strictEqual(resolvedOwner.found?.id, ids.invoice);
       assert.strictEqual(resolvedOwner.found?.space, "invoices");
 
-      const resolvedHidden = yield* search.resolveKey(as("dev"), { orgId, key: "INV/2026/001" });
+      const resolvedHidden = yield* search.resolveKey(as("dev"), { orgId, key: "INV/26-27/001" });
       assert.isNull(resolvedHidden.found);
       const resolvedPrivate = yield* search.resolveKey(as("dev"), { orgId, key: ids.secret });
       assert.isNull(resolvedPrivate.found);

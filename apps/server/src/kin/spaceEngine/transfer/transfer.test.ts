@@ -401,7 +401,7 @@ describe("SpaceTransfer", () => {
         });
         assert.strictEqual(applied.added, 2);
 
-        // 2. Look-alikes: close spelling ("Orbit Dentl") asks, unique exact match blocks, numbered ("Orbit 02") does not false-positive.
+        // 2. Look-alikes: close spelling ("Orbit Dentl") asks, an exact match asks too, numbered ("Orbit 02") does not false-positive.
         const csvLook = [
           "Name,Kind",
           "Orbit Dentl,client",
@@ -419,7 +419,7 @@ describe("SpaceTransfer", () => {
         const fuzzy = lookCheck.asks.lookAlikes.find((one) => one.row === 1)!;
         const exact = lookCheck.asks.lookAlikes.find((one) => one.row === 2)!;
         assert.isFalse(fuzzy.uniqueBlock);
-        assert.isTrue(exact.uniqueBlock);
+        assert.isFalse(exact.uniqueBlock);
 
         // Decide: add row 1 (keep both), skip row 2 (exact duplicate).
         const decided = yield* transfer.check(as("rhea"), {

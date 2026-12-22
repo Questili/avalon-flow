@@ -6,6 +6,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { DAY_MS } from "../../durations.ts";
 import { ANY, type C, type CKind, type Node, type Wait } from "../lang.ts";
+import { companyFacts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { PRIVATE } from "../service/shapes.ts";
 import { spaceRecordsHere } from "../service/SpaceRecords.ts";
@@ -57,6 +58,7 @@ const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: Sp
     catalog,
     names: namesOf(catalog),
     currencies: used.map((one) => one.code),
+    facts: yield* companyFacts(orgId),
   };
 });
 type Room = Effect.Success<ReturnType<typeof roomFor>>;
@@ -130,7 +132,7 @@ const over = (
     const have = node && lensFor(c, who, node, kind.name);
     if (node && have) lenses.set(node, have.lens);
   }
-  const q = new Query(c, names, who, moment, room.currencies);
+  const q = new Query(c, names, who, moment, room.currencies, room.facts);
   const src = q.from(
     kind.name,
     (a) => [
@@ -310,7 +312,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
           const title =
             titleField === undefined
               ? undefined
-              : new Query(room.c, room.names, who, moment, room.currencies).node(
+              : new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(
                   kind.name,
                   titleField,
                 );
@@ -533,7 +535,7 @@ export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
       const title =
         titleField === undefined
           ? undefined
-          : new Query(room.c, room.names, who, moment, room.currencies).node(
+          : new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(
               input.kind,
               titleField,
             );

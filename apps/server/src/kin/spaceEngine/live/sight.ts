@@ -10,9 +10,11 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { accessSql, isOwnerLevelSql } from "../../people/KinAccess.ts";
+import type { CompanyDetails } from "../companyDetails.ts";
 import { decide, empty, eyes, find, kindOfId, run, type Rec, type State } from "../engine.ts";
 import type { C, Node } from "../lang.ts";
 import { heldIn } from "../roles.ts";
+import { companyFacts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
@@ -98,6 +100,7 @@ export const peopleWhoSee = Effect.fn("SpaceLive.peopleWhoSee")(function* (
   const codes = (yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
     WHERE org_id = ${asker.org} ORDER BY code`).map((one) => one.code);
   const moment = asker.now ?? `${asker.today}T00:00`;
+  const facts = yield* companyFacts(asker.org);
   const kind = kindOfId(recordId);
   const top = topKind(c, kind);
   const seen: Array<ActivePerson> = [];
@@ -105,7 +108,11 @@ export const peopleWhoSee = Effect.fn("SpaceLive.peopleWhoSee")(function* (
     if (!person.owner) {
       if (!person.roles.some((role) => c.roles[role]?.[top] !== undefined)) continue;
       const who: Who = { id: person.id, owner: false, roles: person.roles };
-      const asked = new Query(c, names, who, moment, codes).records(kind, { ids: [recordId] }, []);
+      const asked = new Query(c, names, who, moment, codes, facts).records(
+        kind,
+        { ids: [recordId] },
+        [],
+      );
       const found = yield* sql.unsafe<{ rid: number }>(
         asked.text,
         asked.values as ReadonlyArray<unknown>,
@@ -148,18 +155,27 @@ export const loadSightRecords = Effect.fn("SpaceLive.loadSightRecords")(function
   return active;
 });
 
+/** An empty company at this moment, with what its profile says about it. */
+export const stateAt = (
+  c: C,
+  today: string,
+  now: string | undefined,
+  facts: CompanyDetails,
+): State => ({
+  ...empty(c, today),
+  ...(now === undefined ? {} : { now }),
+  ...(facts.home_currency === undefined ? {} : { home: facts.home_currency }),
+  company: facts,
+});
+
 export const stateFromLoader = (
   c: C,
   loader: Loader,
   today: string,
-  now?: string,
-  home?: string,
+  now: string | undefined,
+  facts: CompanyDetails,
 ): State => {
-  const state: State = {
-    ...empty(c, today),
-    ...(now === undefined ? {} : { now }),
-    ...(home === undefined ? {} : { home }),
-  };
+  const state = stateAt(c, today, now, facts);
   for (const { rec } of [...loader.recs.values()].toSorted((a, b) => a.rid - b.rid)) {
     state.by[rec.kind]?.push(rec);
   }
@@ -322,8 +338,9 @@ export const readRecordSight = Effect.fn("SpaceLive.recordSight")(function* (
   const visible = yield* asker.store.record(asker.org, asker.who, recordId);
   if (!visible) return yield* notTheirs;
   const catalog = yield* readCatalog(asker.org);
+  const facts = yield* companyFacts(asker.org);
   const loader = yield* loadSightRecords(asker.org, c, catalog, [recordId]);
-  const state = stateFromLoader(c, loader, asker.today, asker.now, asker.home);
+  const state = stateFromLoader(c, loader, asker.today, asker.now, facts);
   const rec = find(state, recordId);
   if (!rec || rec.undone) return yield* notTheirs;
   const seen = (yield* peopleWhoSee(asker, c, recordId)).map((person): KinEngineSightPerson => ({
@@ -394,8 +411,9 @@ export const previewSightChange = Effect.fn("SpaceLive.sightChange")(function* (
   }
   const counters = yield* sql<{ name: string; n: number }>`
     SELECT name, n FROM kin_engine_counters WHERE org_id = ${asker.org}`;
+  const facts = yield* companyFacts(asker.org);
   const beforeState: State = {
-    ...stateFromLoader(c, loader, asker.today, asker.now, asker.home),
+    ...stateFromLoader(c, loader, asker.today, asker.now, facts),
     n: Object.fromEntries(counters.map((one) => [one.name, one.n])),
   };
   const answer = decide(c, beforeState, asker.who, cmds);

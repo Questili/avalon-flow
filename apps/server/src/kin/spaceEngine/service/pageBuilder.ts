@@ -464,7 +464,7 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
   const answer = yield* room.store.figure(room.org, room.who, {
     name: key,
     ...span,
-    ...(how === "by" ? { by: "month" as const } : {}),
+    ...(how === "by" && period ? { by: period } : {}),
   });
   if (answer === undefined) return;
   const type = figure.node.ty;
