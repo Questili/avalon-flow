@@ -120,7 +120,7 @@ export function EngineHistoryView(props: EngineHistoryViewProps) {
   const [expiredSeq, setExpiredSeq] = useState<number | null>(null);
 
   const fold = kinEngineHistoryFold(props.entries, { open, older: props.older });
-  const rawUndo = kinEngineUndoActive(props.undoOffer, props.now);
+  const rawUndo = props.failed === null ? kinEngineUndoActive(props.undoOffer, props.now) : null;
   const activeUndo = rawUndo !== null && rawUndo.seq !== expiredSeq ? rawUndo : null;
   const canUndo = activeUndo !== null && activeUndo.allowed;
 

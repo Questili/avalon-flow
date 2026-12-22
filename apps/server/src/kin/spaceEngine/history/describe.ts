@@ -322,10 +322,12 @@ export const buildHistoryEntry = (input: {
         name: lookup.people.get(parsedVia.forPersonId) ?? "Someone",
       };
   } else if (parsedVia.kind === "coding_agent") {
+    // A person names their own keys, so a teammate reads only that a coding agent did it.
+    const mine = who.owner || change.by === who.id;
     via = {
       kind: "coding_agent",
-      id: parsedVia.sessionId,
-      name: lookup.keys.get(parsedVia.sessionId) ?? "Coding agent",
+      ...(mine ? { id: parsedVia.sessionId } : {}),
+      name: (mine ? lookup.keys.get(parsedVia.sessionId) : undefined) ?? "Coding agent",
     };
   } else if (parsedVia.kind === "undo") {
     via = { kind: "undo", name: "Undo" };
@@ -336,7 +338,8 @@ export const buildHistoryEntry = (input: {
         name: lookup.people.get(parsedVia.forPersonId) ?? "Someone",
       };
   } else if (parsedVia.kind === "other") {
-    via = { kind: "other", name: readable(parsedVia.raw) };
+    const what = parsedVia.raw.split(":")[0]!.replaceAll("-", "_");
+    via = { kind: "other", name: readable(what) || "Avalon Flow" };
   }
 
   const targetRef = title && title !== words.one ? `${oneLower} “${title}”` : oneLower;
@@ -399,12 +402,10 @@ export type UndoPlan =
       readonly until: number;
     };
 
-const hasVisibleKeys = (who: Who, row: RawRow, change: Change): boolean =>
-  Object.keys({ ...change.was, ...change.became }).some((name) => who.owner || name in row.cells);
-
 /**
  * Decides whether a person's own latest change on a record can be undone right now, and builds
- * the exact commands to send through `store.act` (or the plain-word reason why not).
+ * the exact commands to send through `store.act` (or the plain-word reason why not). `latest` is
+ * the newest change they can read: one they can't must not be told by a refusal.
  */
 export const planUndo = (input: {
   readonly c: C;
@@ -444,14 +445,12 @@ export const planUndo = (input: {
         seq: latest.seq,
         until,
       });
-    const visible = hasVisibleKeys(who, row, latest);
-    return none(
-      "superseded",
-      visible
-        ? "Someone else changed this after you, so it can't be undone."
-        : "This changed after your edit, so it can't be undone.",
-      { isMine: false, withinWindow, seq: latest.seq, until },
-    );
+    return none("superseded", "Someone else changed this after you, so it can't be undone.", {
+      isMine: false,
+      withinWindow,
+      seq: latest.seq,
+      until,
+    });
   }
 
   if (!isMine)
@@ -502,7 +501,7 @@ export const planUndo = (input: {
 
   if (latest.op === "add") {
     if (kind.d.posted) {
-      if (!who.owner && !rights.may(kind.name, "reverse"))
+      if (!rights.mayWith(row, "reverse"))
         return none("not_allowed", `You don't have permission to reverse this ${oneLower}.`, {
           isMine: true,
           withinWindow: true,
@@ -605,7 +604,14 @@ export const planUndo = (input: {
       until,
     });
 
-  const permitted = candidates.filter(([moveId]) => who.owner || rights.may(kind.name, moveId));
+  // A move that asks for something they can't fill isn't theirs, and naming what it asks would tell.
+  const permitted = candidates.filter(
+    ([moveId, move]) =>
+      rights.mayWith(row, moveId) &&
+      (move.asks ?? []).every(
+        (asked) => (who.owner || asked in row.cells) && rights.fills(kind.name, moveId, asked),
+      ),
+  );
   if (permitted.length === 0)
     return none("not_allowed", `You don't have permission to move this back to ${fromLabel}.`, {
       isMine: true,

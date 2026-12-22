@@ -16,7 +16,7 @@ import { runKinCommand } from "../kinRunCommand.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
 import { makeKinLiveHooks, type KinHookApp } from "../react/kinHookApp.ts";
-import type { KinEngineClient } from "./engineClient.ts";
+import type { KinEngineHears } from "./live.ts";
 
 const FRESH_MS = 5_000;
 
@@ -31,7 +31,7 @@ type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
 /** Hand-editing a Space's words, steps, choices, rule numbers, and fields shown (owners only). */
 export function makeKinEngineAdjustHooks<R, ER>(
   app: KinHookApp<R, ER>,
-  { engineDefinitions }: Pick<KinEngineClient, "engineDefinitions">,
+  { engineDefinitions }: KinEngineHears,
 ) {
   const { runtime } = app;
   const { useKinLiveScope } = makeKinLiveHooks(app);

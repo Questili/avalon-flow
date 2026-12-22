@@ -7,6 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { kinApplyMention, kinMentionQuery } from "../kinGroups.ts";
 import {
+  kinKeptRequest,
   kinNoteBodyMarkdown,
   kinNoteBodyRuns,
   kinNoteMentionTargets,
@@ -37,6 +38,15 @@ const note = (
 });
 
 describe("engine notes helpers", () => {
+  it("sends the same words again under the same request, and new words under a new one", () => {
+    let made = 0;
+    const newId = () => `r${(made += 1)}`;
+    const first = kinKeptRequest(null, "chief: hello", newId);
+    expect(kinKeptRequest(first, "chief: hello", newId)).toEqual(first);
+    expect(kinKeptRequest(first, "chief: hello again", newId).requestId).toBe("r2");
+    expect(kinKeptRequest(null, "chief: hello", newId).requestId).toBe("r3");
+  });
+
   it("merges older and newer comment pages in ascending order without duplicates", () => {
     const merged = kinRecordNotesJoined(
       [note(3, "third"), note(2, "updated second")],
