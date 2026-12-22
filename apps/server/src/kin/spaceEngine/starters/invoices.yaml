@@ -7,6 +7,7 @@
 #           Design A's `refund` keeps both dates true.
 space: invoices
 name: Invoices
+icon: document
 uses:
   clients:
     fields:
@@ -41,7 +42,7 @@ kinds:
       bill_to_tax_number: { words: Tax number, type: text }
       bill_to_place: { words: Place of supply, type: text }
       bill_to_email: { words: Billing email, type: text, as: email }
-      issued: { words: Issued on, type: date, need_at: [issued] }
+      issued: { words: Issued on, type: date, need_at: [issued], suggest: "today" }
       due: { words: Due, type: date }
       days_to_pay: { words: Days to pay, type: number, unit: days, start: "client.terms_days" }
       typed_total: { words: "Total, tax included", type: money }
@@ -153,12 +154,13 @@ kinds:
           type: choice,
           of: [money received, tax withheld, from advance, refund],
           need: true,
+          suggest: "'money received'",
         }
       advance: { words: Advance, type: link, to: advances }
-      amount: { words: Amount, type: money, need: true }
+      amount: { words: Amount, type: money, need: true, suggest: "invoice.owed" }
       arrived: { words: Reached the bank, type: money, currency: home }
       rate_used: { words: Exchange rate, type: text }
-      paid_on: { words: Paid on, type: date, need: true }
+      paid_on: { words: Paid on, type: date, need: true, suggest: "today" }
       note: { words: Note, type: text }
       proof: { words: Proof, type: file }
     same: [invoice, how, amount, paid_on]
@@ -198,7 +200,7 @@ kinds:
       invoice: { words: Invoice, type: link, to: invoices, need: true }
       amount: { words: Amount, type: money, need: true }
       reason: { words: Reason, type: text }
-      issued: { words: Issued on, type: date }
+      issued: { words: Issued on, type: date, suggest: "today" }
       file: { words: PDF, type: file, print: credit note }
     stages:
       {
@@ -232,7 +234,7 @@ kinds:
       project: { words: Project, type: link, to: projects }
       amount: { words: Amount, type: money, need: true }
       arrived: { words: Reached the bank, type: money, currency: home }
-      paid_on: { words: Paid on, type: date, need: true }
+      paid_on: { words: Paid on, type: date, need: true, suggest: "today" }
       towards: { words: Towards, type: text }
       mode: { words: Paid by, type: choice, of: [bank transfer, UPI, cheque, cash, card, other] }
       reference: { words: Reference, type: text }
@@ -254,7 +256,7 @@ kinds:
       number: { words: Number, type: serial, pattern: "RCT/{company_year}/{000}", at: issue }
       payment: { words: Payment, type: link, to: payments }
       advance: { words: Advance, type: link, to: advances }
-      dated: { words: Dated, type: date, start: "today" }
+      dated: { words: Dated, type: date, suggest: "today" }
       file: { words: PDF, type: file, print: receipt }
     stages:
       {
@@ -308,7 +310,7 @@ kinds:
       bill_to_tax_number: { words: Tax number, type: text }
       bill_to_place: { words: Place of supply, type: text }
       bill_to_email: { words: Billing email, type: text, as: email }
-      dated: { words: Dated, type: date }
+      dated: { words: Dated, type: date, suggest: "today" }
       valid_until: { words: Valid until, type: date }
       typed_total: { words: "Total, tax included", type: money }
       typed_tax: { words: Tax, type: money }

@@ -12,6 +12,7 @@ const MONTHS: Readonly<Record<Exclude<RepeatEvery, "week" | "2 weeks">, number>>
   year: 12,
 };
 
+const LAST_DAY = Date.UTC(9999, 11, 31);
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
 const daysInMonth = (year: number, month: number) =>
@@ -32,20 +33,22 @@ export const nextRepeatDate = (
   const day = Number.parseInt(date.slice(8, 10), 10);
   const time = date.length > 10 ? date.slice(10) : "";
   if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return null;
+  const laterBy = (days: number) => {
+    const next = DateTime.add(DateTime.makeUnsafe({ year, month, day }), { days });
+    return next.epochMilliseconds > LAST_DAY ? null : `${DateTime.formatIsoDateUtc(next)}${time}`;
+  };
   if (typeof every === "number") {
     if (!Number.isInteger(every) || every <= 0) return null;
-    const next = DateTime.add(DateTime.makeUnsafe({ year, month, day }), { days: every });
-    return `${DateTime.formatIsoDateUtc(next)}${time}`;
+    return laterBy(every);
   }
   if (every === "week" || every === "2 weeks") {
-    const days = every === "week" ? 7 : 14;
-    const next = DateTime.add(DateTime.makeUnsafe({ year, month, day }), { days });
-    return `${DateTime.formatIsoDateUtc(next)}${time}`;
+    return laterBy(every === "week" ? 7 : 14);
   }
   const addMonths = MONTHS[every as keyof typeof MONTHS];
   if (addMonths === undefined) return null;
   const idx = year * 12 + (month - 1) + addMonths;
   const nextYear = Math.floor(idx / 12);
+  if (nextYear > 9999) return null;
   const nextMonth = (idx % 12) + 1;
   const keepDay = anchorDay ?? day;
   const clamped = Math.min(keepDay, daysInMonth(nextYear, nextMonth));

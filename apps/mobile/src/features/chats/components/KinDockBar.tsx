@@ -1,9 +1,9 @@
-import type { KinSpaceIcon } from "@t3tools/contracts";
 import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { AppText } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
-import { kinDockShownBadges, kinDockSymbol } from "../kinBar";
+import { kinDockShownBadges, kinPhoneDockSymbol } from "../kinBar";
+import type { KinPhoneDockIcons } from "../kinPhoneDock";
 import type { KinAnyDockTab } from "./KinDock";
 import { kinDockNativeTab } from "./kinDockTitles";
 
@@ -27,7 +27,7 @@ export function KinDockBar<Tab extends string = KinAnyDockTab>(props: {
   /** Keyed by native tab, as `kinDockNativeTitles` gives them. */
   readonly titles: Readonly<Record<string, string>>;
   readonly badges?: Partial<Readonly<Record<Tab, string>>> | undefined;
-  readonly icons?: Readonly<Record<string, KinSpaceIcon>> | undefined;
+  readonly icons?: KinPhoneDockIcons | undefined;
   readonly colors: KinDockBarColors;
   readonly labelSize: number;
   readonly height: number;
@@ -71,7 +71,7 @@ export function KinDockBar<Tab extends string = KinAnyDockTab>(props: {
               }}
             >
               <SymbolView
-                name={kinDockSymbol(tab, props.icons)}
+                name={kinPhoneDockSymbol(tab, props.icons)}
                 size={24}
                 tintColor={tint}
                 type="monochrome"

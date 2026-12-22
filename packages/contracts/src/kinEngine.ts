@@ -5,6 +5,7 @@ import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
 import { KinEngineFile, KinEngineUploads } from "./kinEngineFiles.ts";
+import { KinDay } from "./kinMoney.ts";
 import { KIN_ENGINE_NOTES_RPC_SCOPES, KinEngineNotesRpcs } from "./kinEngineNotes.ts";
 import { KIN_ENGINE_HISTORY_RPC_SCOPES, KinEngineHistoryRpcs } from "./kinEngineHistory.ts";
 import {
@@ -13,9 +14,11 @@ import {
   KinEnginePrintRpcs,
 } from "./kinEnginePrints.ts";
 import { KIN_ENGINE_WAITS_RPC_SCOPES, KinEngineWaitsRpcs } from "./kinEngineWaits.ts";
+import { KinEngineIcon } from "./kinEngineIcon.ts";
 import { KinRequestId } from "./kinSchemas.ts";
 
 export * from "./kinEngineFiles.ts";
+export * from "./kinEngineIcon.ts";
 export * from "./kinEngineHistory.ts";
 import {
   KIN_ENGINE_TRIGGER_RPC_SCOPES,
@@ -30,7 +33,6 @@ import {
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
 const Words = KinTrimmedText;
 const RecordId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
-const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d\d-\d\d$/));
 
 export const KinEngineValueType = Schema.Union([
   Schema.TaggedStruct("number", {
@@ -227,6 +229,8 @@ export const KinEngineCard = Schema.Struct({
   space: Name,
   name: Words,
   version: NonNegativeInt,
+  /** Its picture. Absent when it names none and nothing fits its words. */
+  icon: Schema.optional(KinEngineIcon),
   screens: Schema.Array(Schema.Struct({ id: Name, label: Words })),
   kinds: Schema.Array(
     Schema.Struct({
@@ -240,7 +244,9 @@ export const KinEngineCard = Schema.Struct({
   ),
   paused: Schema.Boolean,
   /** The Space it is a part of now. Someone who can open only the part still reads this name. */
-  inside: Schema.optional(Schema.Struct({ space: Name, name: Words })),
+  inside: Schema.optional(
+    Schema.Struct({ space: Name, name: Words, icon: Schema.optional(KinEngineIcon) }),
+  ),
 });
 export type KinEngineCard = typeof KinEngineCard.Type;
 
@@ -285,8 +291,8 @@ export const KinEngineListInput = Schema.Struct({
       Schema.Struct({
         name: Name,
         is: Schema.optional(Schema.Array(Schema.NullOr(Schema.String))),
-        from: Schema.optional(Day),
-        before: Schema.optional(Day),
+        from: Schema.optional(KinDay),
+        before: Schema.optional(KinDay),
       }),
     ).check(Schema.isMaxLength(12)),
   ),
@@ -424,6 +430,7 @@ export const KinEngineDraftView = Schema.Struct({
   card: Schema.NullOr(KinEnginePublishCard),
   /** Every Space it brings with it: "Clients, Projects and Tasks". */
   name: Schema.optional(Words),
+  icon: Schema.optional(KinEngineIcon),
   /** It is exactly what is live now, so there is nothing to publish. */
   live: Schema.optional(Schema.Boolean),
   /** A check of it is running; `kin.engine.check` joins that one. */
@@ -437,6 +444,7 @@ export type KinEngineDraftView = typeof KinEngineDraftView.Type;
 export const KinEngineDraftCard = Schema.Struct({
   draftId: Schema.String,
   name: Words,
+  icon: Schema.optional(KinEngineIcon),
   /** Someone is already using this Space, and the draft would change it. */
   changes: Schema.Boolean,
 });
@@ -494,6 +502,7 @@ export type KinEngineNote = typeof KinEngineNote.Type;
 export const KinEngineArchived = Schema.Struct({
   space: Name,
   name: Words,
+  icon: Schema.optional(KinEngineIcon),
   version: NonNegativeInt,
   at: When,
   by: Someone,

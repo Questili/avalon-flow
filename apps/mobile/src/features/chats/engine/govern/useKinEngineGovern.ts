@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
+import { makeKinEngineAdjustHooks } from "@t3tools/client-runtime/kin/engine/adjustHooks";
 import { makeKinEngineGovernHooks } from "@t3tools/client-runtime/kin/engine/governHooks";
 import { kinPlacesFor, kinSpacePlaces } from "@t3tools/client-runtime/kin/engine/places";
 import type { EnvironmentId, KinEngineCard } from "@t3tools/contracts";
@@ -25,6 +26,8 @@ export const {
   useKinEnginePlace,
   useKinEngineAutomations,
 } = makeKinEngineGovernHooks(kinHookApp, { engineDefinitions });
+
+export const { useKinEngineAdjust } = makeKinEngineAdjustHooks(kinHookApp, { engineDefinitions });
 
 /** Whether the viewer runs this company (owner or co-owner), including on an offline owner phone. */
 export const useKinEngineOwner = (environmentId: EnvironmentId): boolean =>
@@ -126,6 +129,7 @@ export function useEngineManageMenuItems(
     people: gt`Who can open it`,
     automations: gt`What it does by itself`,
     versions: gt`Versions`,
+    icon: gt`Change the icon`,
     pause: gt`Pause or archive`,
     resume: gt`Turn on or archive`,
   };

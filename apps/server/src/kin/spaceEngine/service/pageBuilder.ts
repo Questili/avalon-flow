@@ -40,6 +40,7 @@ import {
 } from "./shapes.ts";
 import { kindWords, labelOf, readable } from "./words.ts";
 import { groupsOf } from "./groups.ts";
+import { pickNone } from "./pickNone.ts";
 
 export type Drawing = {
   readonly store: SpaceStore;
@@ -54,6 +55,13 @@ export type Drawing = {
   readonly people: (
     ids: ReadonlyArray<string>,
   ) => Effect.Effect<ReadonlyMap<string, string>, SqlError>;
+  /** Everyone in the company now, to say who can do what this person can't. A draft has only roles. */
+  readonly staff?:
+    | Effect.Effect<
+        ReadonlyArray<{ readonly id: string; readonly name: string; readonly owner: boolean }>,
+        SqlError
+      >
+    | undefined;
 };
 
 type BlockDef = {
@@ -170,6 +178,7 @@ const cardOf = (
     space: outline.space,
     name: outline.name,
     version: outline.version,
+    ...(outline.icon === undefined ? {} : { icon: outline.icon }),
     screens: screens.map(([id, screen]) => ({
       id,
       label: id === "home" && screen.words === undefined ? outline.name : labelOf(id, screen),
@@ -181,7 +190,15 @@ const cardOf = (
       return { kind, one, many, stages, ...(room.rights.may(kind, "add") ? { add: true } : {}) };
     }),
     paused: room.company.paused.has(outline.space),
-    ...(holder === undefined ? {} : { inside: { space: holder.space, name: holder.name } }),
+    ...(holder === undefined
+      ? {}
+      : {
+          inside: {
+            space: holder.space,
+            name: holder.name,
+            ...(holder.icon === undefined ? {} : { icon: holder.icon }),
+          },
+        }),
   };
 };
 
@@ -378,7 +395,7 @@ const readList = Effect.fnUntraced(function* (
     about.stage !== null &&
     c.kinds[about.kind]!.d.stages?.[about.stage]?.locks === true;
   const draw = (lookup: Lookup): KinEngineListBlock => {
-    const asking = { c, rights, me: room.who.id, today: room.today, lookup };
+    const asking = { c, rights, me: room.who.id, today: room.today, now: room.now, lookup };
     const add = spec.withAdd ? addDoable(asking, spec.kind, about) : undefined;
     const can: ReadonlyArray<KinEngineDoable> = [
       ...(add === undefined ? [] : [add]),
@@ -555,7 +572,7 @@ const openPage = Effect.fnUntraced(function* (room: Room, input: PageInput) {
 const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lookup: Lookup) => {
   const { c, rights } = room;
   const kind = c.kinds[about.kind]!;
-  const asking = { c, rights, me: room.who.id, today: room.today, lookup };
+  const asking = { c, rights, me: room.who.id, today: room.today, now: room.now, lookup };
   const adds = buttons
     .filter((button) => button.startsWith("add "))
     .flatMap((button) => addDoable(asking, button.slice(4), about) ?? []);
@@ -675,6 +692,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
           rights: room.rights,
           me: room.who.id,
           today: room.today,
+          now: room.now,
           lookup,
         };
         const adds = buttons
@@ -767,7 +785,12 @@ export const drawList = Effect.fn("SpacePages.drawList")(function* (
   if (spec === undefined) return;
   const read = yield* readList(room, spec.spec, spec.about, input);
   if (read === undefined) return;
-  return read.draw(yield* readLookup(room, read.rows, [read.grouped]));
+  const drawn = read.draw(yield* readLookup(room, read.rows, [read.grouped]));
+  if (!input.block.startsWith(PICK) || drawn?._tag !== "list") return drawn;
+  if (drawn.count > 0 || drawn.can.some((one) => one.id === "add")) return drawn;
+  const { kind } = spec.spec;
+  const stopped = paused(room, kind) ? homeOf(room, kind)?.name : undefined;
+  return { ...drawn, empty: yield* pickNone(drawing, room.company, kind, stopped, input.search) };
 });
 const listSpec = Effect.fnUntraced(function* (
   room: Room,

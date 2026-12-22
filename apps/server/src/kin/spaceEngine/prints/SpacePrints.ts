@@ -53,6 +53,7 @@ import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { mentioned } from "../service/shapes.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
+import { settledAs } from "../settled.ts";
 import type { RawRow, Who } from "../types.ts";
 import { buildPrintDocument, partSpecsOf, printOptionsOf, type PrintPartInput } from "./layout.ts";
 import { PRINT_TEMPLATE } from "./template.ts";
@@ -72,7 +73,6 @@ export class SpacePrints extends Context.Service<
 >()("t3/kin/spaceEngine/prints/SpacePrints") {}
 
 const asJson = (value: unknown) => JSON.stringify(value);
-const isChatError = Schema.is(KinChatError);
 const encodePrepared = Schema.encodeEffect(PreparedJson);
 const decodeSendAs = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -91,21 +91,11 @@ const ownersOnly = new KinChatError({
   reason: "not_allowed",
   message: "Only an owner can attach a printed record to an outgoing mail.",
 });
-const unavailable = new KinChatError({
-  reason: "unavailable",
-  message: "Avalon Flow couldn't prepare this PDF right now. Try again.",
-});
+const UNAVAILABLE = "Avalon Flow couldn't prepare this PDF right now. Try again.";
+const unavailable = new KinChatError({ reason: "unavailable", message: UNAVAILABLE });
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
-const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.tapError((error) =>
-      isChatError(error)
-        ? Effect.void
-        : Effect.logWarning("Space prints failed", { error: String(error) }),
-    ),
-    Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
-  );
+const settled = settledAs("Space prints failed", UNAVAILABLE);
 
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>.]+(?:\.[^\s@<>.]+)+$/;
 

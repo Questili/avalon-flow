@@ -25,7 +25,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -65,6 +64,7 @@ import {
   type StoredItem,
 } from "./schema.ts";
 import { readStatementTable } from "./statementTable.ts";
+import { isChatError, settledAs } from "../settled.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
@@ -78,7 +78,6 @@ const SAMPLES = 3;
 /** Mail read in one pass; the rest is taken on the next, seconds later. */
 const PASS = 20;
 
-const isChatError = Schema.is(KinChatError);
 const ownersOnly = new KinChatError({
   reason: "not_allowed",
   message: "Only an owner can choose what mail becomes.",
@@ -89,15 +88,7 @@ const unavailable = new KinChatError({
   reason: "unavailable",
   message: "This didn't finish. Try again.",
 });
-const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.tapError((error) =>
-      isChatError(error)
-        ? Effect.void
-        : Effect.logWarning("Space feed failed", { error: String(error) }),
-    ),
-    Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
-  );
+const settled = settledAs("Space feed failed");
 
 export class SpaceFeeds extends Context.Service<
   SpaceFeeds,

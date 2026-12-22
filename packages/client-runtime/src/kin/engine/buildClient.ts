@@ -29,6 +29,7 @@ import { subscribeKinDynamic } from "../kinSubscription.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
 import { makeKinLiveHooks, type KinHookApp } from "../react/kinHookApp.ts";
 import { kinSchedule } from "../react/kinWorkHooks.ts";
+import { useKinPicks } from "./pickHooks.ts";
 import { makeKinEngineTaps } from "./act.ts";
 import type { KinEngineListPlace } from "./hooks.ts";
 import {
@@ -454,69 +455,27 @@ export function makeKinEngineBuildHooks<R, ER>(app: KinHookApp<R, ER>) {
     },
   ) {
     const { environmentId, orgId } = target;
-    const [text, setText] = useState("");
-    const [attempt, setAttempt] = useState(0);
-    const [found, setFound] = useState<{
-      readonly options: ReadonlyArray<{ readonly id: string; readonly name: string }> | null;
-      readonly more: boolean;
-    } | null>(null);
-    const search = text.trim();
-    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- queries draft sandbox link choices as the person types
-    useEffect(() => {
-      let current = true;
-      const read = async () => {
-        const result = await kinListSend({
+    const { draftId, space, kind, role } = ask;
+    return useKinPicks(
+      (search) =>
+        kinListSend({
           online: () => app.kinHostConnected(environmentId),
           send: () =>
             runKinCommand(app.registry, client.tryList, {
               environmentId,
               input: {
                 orgId,
-                draftId: ask.draftId,
-                ...(ask.role === undefined ? {} : { role: ask.role }),
-                space: ask.space,
+                draftId,
+                ...(role === undefined ? {} : { role }),
+                space,
                 screen: "home",
-                block: `pick.${ask.kind}`,
+                block: `pick.${kind}`,
                 ...(search === "" ? {} : { search }),
               },
             }),
-        });
-        if (!current) return;
-        setFound(
-          result.ok
-            ? {
-                options: result.value.rows.map((row) => ({ id: row.id, name: row.title })),
-                more: result.value.next !== undefined,
-              }
-            : { options: null, more: false },
-        );
-      };
-      const cancel = kinSchedule(() => void read(), search === "" ? 0 : TYPING_MS);
-      return () => {
-        current = false;
-        cancel();
-      };
-    }, [
-      environmentId,
-      orgId,
-      ask.draftId,
-      ask.space,
-      ask.kind,
-      ask.role,
-      ask.version,
-      search,
-      attempt,
-    ]);
-    return {
-      text,
-      setText,
-      options: found === null ? undefined : found.options,
-      more: found?.more ?? false,
-      retry: () => {
-        setFound(null);
-        setAttempt((n) => n + 1);
-      },
-    };
+        }),
+      JSON.stringify([environmentId, orgId, draftId, space, kind, role, ask.version]),
+    );
   }
 
   function useKinEngineDraftTryAct(

@@ -168,7 +168,10 @@ import type { AndroidSymbol, SFSymbol, SymbolViewProps } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { withUniwind } from "uniwind";
 
+import { ENGINE_ANDROID_ICONS } from "../../features/chats/components/kinEngineAndroidIcons";
+
 const ANDROID_ICON_BY_SF_SYMBOL = {
+  ...ENGINE_ANDROID_ICONS,
   plusminus: IconPlusMinus,
   "git.pull-request.closed": IconGitPullRequestClosed,
   "git.pull-request.draft": IconGitPullRequestDraft,

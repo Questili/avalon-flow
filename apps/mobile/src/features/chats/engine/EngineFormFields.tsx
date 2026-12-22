@@ -2,6 +2,7 @@ import { kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import type { KinDraftValue } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinCellPart, KinLookContext } from "@t3tools/client-runtime/kin/engine/lookTypes";
+import { kinPickAddLabel, type KinPickAdd } from "@t3tools/client-runtime/kin/engine/picks";
 import { kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
 import type { KinEngineFormField } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -22,14 +23,22 @@ import { useDebouncedValue } from "../../../state/queries";
 import { KinDayField } from "../components/KinDayField";
 import { KinListPickRow } from "../components/KinListPickRow";
 import { KinWorkTextField } from "../components/KinWorkPieces";
+import type { EngineAdd } from "./engineAdds";
 import { FITS_BESIDE } from "./EngineBlocks";
 import { EngineFileField, type EngineFileChoices, type EngineFileUpload } from "./EngineFileField";
 
+export interface EngineFound {
+  readonly options: ReadonlyArray<KinCellPart>;
+  /** Set when one of these can be added from here. */
+  readonly add?: KinPickAdd | null;
+  /** What the host says when there is nothing to choose, with who can add one. */
+  readonly none?: string;
+}
 /** Records or people whose name matches; null when they couldn't be read. */
 export type EngineChoices = (
   field: KinEngineFormField,
   text: string,
-) => Promise<ReadonlyArray<KinCellPart> | null>;
+) => Promise<EngineFound | null>;
 
 /** A person or record, or several: the row says what's picked, and a tap unfolds search under it. */
 function PickField(props: {
@@ -37,34 +46,45 @@ function PickField(props: {
   readonly held: ReadonlyArray<KinCellPart>;
   readonly disabled: boolean;
   readonly choices: EngineChoices;
+  readonly onAdd: EngineAdd;
   readonly onChange: (held: ReadonlyArray<KinCellPart>) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const { fontScale } = useWindowDimensions();
-  const { field, held } = props;
+  const { field } = props;
   const many = "many" in field.type && field.type.many === true;
   const input = useRef<TextInputInstance>(null);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const asked = useDebouncedValue(text, 250);
-  const [found, setFound] = useState<ReadonlyArray<KinCellPart> | "reading" | "failed">("reading");
-  const read = useEffectEvent((words: string) => props.choices(field, words));
+  const [found, setFound] = useState<
+    (EngineFound & { readonly words: string }) | "reading" | "failed"
+  >("reading");
+  /** Goes up when one was added from here, so the list is read again with it in. */
+  const [added, setAdded] = useState(0);
+  const read = useEffectEvent(async (words: string) => {
+    const now = await props.choices(field, words);
+    return now === null ? ("failed" as const) : { ...now, words };
+  });
+  const listed = typeof found === "object" ? found : null;
+  // One added a moment ago may be named only once the host has listed it.
+  const held = props.held.map((one) => listed?.options.find((other) => other.id === one.id) ?? one);
   useHardwareBack(open, () => {
     setOpen(false);
     return true;
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host for matches while the picker is open, once typing pauses
   useEffect(() => {
-    if (!open) return;
+    if (!open && added === 0) return;
     let current = true;
-    void read(asked.trim()).then((options) => {
-      if (current) setFound(options ?? "failed");
+    void read(asked.trim()).then((now) => {
+      if (current) setFound(now);
     });
     return () => {
       current = false;
     };
-  }, [open, asked]);
+  }, [open, asked, added]);
   const picked = new Set(held.map((one) => one.id));
   const pick = (option: KinCellPart) => {
     if (many) {
@@ -75,6 +95,19 @@ function PickField(props: {
     }
     props.onChange(picked.has(option.id) && !field.need ? [] : [option]);
     setOpen(false);
+  };
+  // Only once the host has answered for these very words, so nobody adds what is already there.
+  const add = listed?.words === text.trim() ? (listed.add ?? null) : null;
+  const addLabel = kinPickAddLabel(
+    { options: (listed?.options ?? []).map((one) => ({ id: one.id ?? "", name: one.text })), add },
+    text,
+    m,
+  );
+  const take = (made: KinCellPart) => {
+    props.onChange(many ? [...held.filter((one) => one.id !== made.id), made] : [made]);
+    setText("");
+    setAdded((count) => count + 1);
+    setOpen(many);
   };
   const names = held.map((one) => one.text).join(", ");
   const limit = fontScale >= 1.3 ? 10 : FITS_BESIDE;
@@ -118,15 +151,15 @@ function PickField(props: {
               label={kinRetryText(gt`Couldn't load these.`, m)}
               onPress={() => {
                 setFound("reading");
-                void props.choices(field, text.trim()).then((options) => {
-                  setFound(options ?? "failed");
-                });
+                void read(text.trim()).then(setFound);
               }}
             />
-          ) : found.length === 0 ? (
-            <ListRowLayout label={gt`Nothing found`} disabled />
+          ) : found.options.length === 0 ? (
+            addLabel === null ? (
+              <ListRowLayout label={found.none ?? gt`Nothing found`} disabled />
+            ) : null
           ) : (
-            found.map((option) => (
+            found.options.map((option) => (
               <ListChoiceRow
                 key={option.id}
                 label={option.text}
@@ -135,6 +168,15 @@ function PickField(props: {
                 onPress={() => pick(option)}
               />
             ))
+          )}
+          {add === null || addLabel === null ? null : (
+            <ListActionRow
+              icon="plus"
+              tone="accent"
+              label={addLabel}
+              disabled={props.disabled}
+              onPress={() => props.onAdd(add, text, take)}
+            />
           )}
         </>
       ) : null}
@@ -161,6 +203,7 @@ export function EngineFormField(props: {
   readonly onUploading: (uploading: boolean) => void;
   /** The form asks nothing else. */
   readonly alone: boolean;
+  readonly onAdd: EngineAdd;
   readonly onChange: (value: KinDraftValue) => void;
 }) {
   const gt = useGT();
@@ -270,6 +313,7 @@ export function EngineFormField(props: {
             held={typeof value === "object" ? value : []}
             disabled={disabled}
             choices={props.choices}
+            onAdd={props.onAdd}
             onChange={onChange}
           />
         );

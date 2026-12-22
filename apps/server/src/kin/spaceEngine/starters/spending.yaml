@@ -6,6 +6,7 @@
 # A refund from a shop is an expense below zero, exactly as today.
 space: spending
 name: Spending
+icon: cart
 uses:
   clients: {}
   projects:
@@ -43,7 +44,7 @@ kinds:
       project: { words: Project, type: link, to: projects }
       amount: { words: Amount, type: money, need: true, signed: true }
       tax: { words: Tax paid, type: money, signed: true }
-      bought: { words: Bought on, type: date }
+      bought: { words: Bought on, type: date, suggest: "today" }
       due: { words: Due, type: date }
       paid_with:
         { words: Paid with, type: choice, of: [bank transfer, UPI, card, cash, cheque, other] }
@@ -64,6 +65,8 @@ kinds:
       theirs: "project.theirs"
       paid: "sum(money_out.amount)"
       to_pay: "if(stage = 'open' and blank(funded_by) and not blank(amount), amount - paid, 0)"
+      to_settle: "to_pay + owed_back"
+      settled_by: "if(blank(funded_by), 'company paid', 'paid back')"
       owed_back: "if(stage = 'open' and not blank(funded_by) and not blank(amount) and payback = 'owed', amount - paid, 0)"
       by_partner: "if(stage = 'open' and not blank(funded_by) and not blank(amount), amount, 0)"
       counted: "if(blank(funded_by), paid, by_partner)"
@@ -131,10 +134,17 @@ kinds:
     asks: [expense, how, amount, paid_on, left_bank]
     fields:
       expense: { words: Expense, type: link, to: expenses, need: true }
-      how: { words: Paid to, type: choice, of: [company paid, paid back], need: true }
-      amount: { words: Amount, type: money, need: true, signed: true }
+      how:
+        {
+          words: Paid to,
+          type: choice,
+          of: [company paid, paid back],
+          need: true,
+          suggest: "expense.settled_by",
+        }
+      amount: { words: Amount, type: money, need: true, signed: true, suggest: "expense.to_settle" }
       left_bank: { words: Left the bank, type: money, currency: home, signed: true }
-      paid_on: { words: Paid on, type: date, need: true }
+      paid_on: { words: Paid on, type: date, need: true, suggest: "today" }
       proof: { words: Proof, type: file }
     same: [expense, how, amount, paid_on]
     values:

@@ -203,8 +203,22 @@ export const columnOf = (c: C, rights: Rights, kindName: string, name: string): 
   };
 };
 
-const startsWith = (node: Node | undefined, me: string, today: string): Raw =>
-  node?.op === "lit" ? node.v : node?.op === "me" ? me : node?.op === "today" ? today : null;
+const startsWith = (node: Node | undefined, { me, today, now }: Asking): Raw => {
+  switch (node?.op) {
+    case "lit":
+      return node.v;
+    case "me":
+      return me;
+    case "today":
+      return today;
+    case "now":
+      return now ?? null;
+    default:
+      return null;
+  }
+};
+
+const begin = (field: CKind["fields"][string] | undefined) => field?.start ?? field?.suggest;
 
 /** What a form offers beside the company's own. All of them in every form would double a page. */
 const OFFERED = ["USD", "EUR", "GBP", "AED", "SGD", "AUD", "CAD", "JPY"];
@@ -214,6 +228,8 @@ type Asking = {
   readonly rights: Rights;
   readonly me: string;
   readonly today: string;
+  /** The minute it is, when whoever asks knows it. */
+  readonly now?: string | undefined;
   readonly lookup: Lookup;
 };
 const formField = (
@@ -269,7 +285,7 @@ const askedFirst = (kind: CKind) => {
 export const addDoable = (
   asking: Asking,
   kindName: string,
-  about?: { readonly id: string; readonly kind: string },
+  about?: Pick<RawRow, "id" | "kind"> & Partial<Pick<RawRow, "cells" | "currency">>,
 ): KinEngineDoable | undefined => {
   const { c, rights } = asking;
   const kind = c.kinds[kindName];
@@ -289,17 +305,25 @@ export const addDoable = (
   // Someone who can't fill what it needs can't add one, so the button isn't offered.
   const needed = Object.values(kind.fields).filter((field) => field.d.need && !field.start);
   if (needed.some((field) => !fields.includes(field))) return;
-  let linked = false;
+  const link = fields.find((field) => field.ty.t === "link" && field.ty.to === about?.kind);
+  /** What the record it is added to already says, such as the amount still owed. */
+  const told = (node: Node | undefined): Raw => {
+    if (node?.op !== "via" || node.link !== link?.name) return null;
+    const { x } = node;
+    const value = x.op === "field" || x.op === "value" ? about?.cells?.[x.name] : undefined;
+    return value === undefined || (node.ty.t === "money" && !(Number(value) > 0)) ? null : value;
+  };
   const asks = fields.map((field) => {
-    const here = !linked && field.ty.t === "link" && field.ty.to === about?.kind;
-    if (here) linked = true;
+    const here = field === link;
+    const begins = here ? about!.id : (startsWith(begin(field), asking) ?? told(begin(field)));
     const asked = formField(
       asking,
       kindName,
       field.name,
-      field.d.need ?? false,
-      here ? about!.id : startsWith(field.start, asking.me, asking.today),
-      null,
+      // Left blank, it starts as the Space says once it is saved.
+      field.d.need === true && (field.start === undefined || begins !== null),
+      begins,
+      about?.currency ?? null,
     );
     return !here && first.waits(field) ? { ...asked, more: true } : asked;
   });
@@ -384,16 +408,10 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
     id,
     kind: kind.name,
     label: labelOf(id, move as { words?: unknown }),
-    asks: (move.asks ?? []).map((name) =>
-      formField(
-        asking,
-        kind.name,
-        name,
-        true,
-        startsWith(kind.fields[name]?.start, asking.me, asking.today),
-        null,
-      ),
-    ),
+    asks: (move.asks ?? []).map((name) => {
+      const field = kind.fields[name];
+      return formField(asking, kind.name, name, true, startsWith(begin(field), asking), null);
+    }),
     // A move that makes a record can't be taken back by moving this one, so it asks first.
     confirm:
       move.tap === true || move.makes !== undefined || (backs.length === 0 && multi.length === 0),

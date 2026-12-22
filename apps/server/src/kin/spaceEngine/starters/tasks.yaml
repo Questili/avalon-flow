@@ -3,6 +3,7 @@
 # Matches today's list "work" and its steps.
 space: tasks
 name: Tasks
+icon: tasks
 uses:
   projects: {}
   deals: {}

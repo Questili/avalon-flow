@@ -3,7 +3,9 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { assert, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -897,4 +899,135 @@ kinds:
       ]);
       assert.strictEqual("no" in badId && badId.rule, "not found");
     }).pipe(Effect.provide(memory)),
+);
+
+/** A Space of one kind, "jobs", with these fields and whatever else it says. */
+const jobs = (fields: string, more = "", version = 1): Source => ({
+  space: "jobs",
+  version,
+  body: `space: jobs
+name: Jobs
+kinds:
+  jobs:
+    title: name
+    fields:
+      name: {type: text, need: true}
+${fields.replace(/^/gm, "      ")}
+${more.replace(/^/gm, "    ")}
+`,
+});
+
+it.effect("a new version never misreads, breaks or silently changes what is already saved", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    const sql = yield* SqlClient.SqlClient;
+    const old =
+      "size: {type: number, places: 2}\nnote: {type: text}\nlevel: {type: choice, of: [low, high]}";
+    yield* published(store, "org", [jobs(old)]);
+    const [job] = wrote(
+      yield* act(store, "org", "r1", [
+        {
+          do: "add",
+          kind: "jobs",
+          with: { name: "One", size: 1_000_000_000_000, note: "call back", level: "high" },
+        },
+      ]),
+    );
+    const refused = Effect.fnUntraced(function* (fields: string, more?: string) {
+      const { definition } = yield* store.company("org");
+      const ask = {
+        sources: [jobs(fields, more, 99)],
+        over: definition,
+        checkId: "c",
+        by: "rhea",
+        holds: true,
+      };
+      const misfits = yield* store.misfits("org", ask.sources);
+      const done = yield* store.publish("org", ask);
+      return {
+        trial: misfits.map((one) => one.say).join(" "),
+        say: done.ok ? undefined : done.say,
+      };
+    });
+
+    // The number is too large to be kept with two more decimals.
+    const grown = yield* refused(old.replace("places: 2", "places: 4"));
+    assert.notStrictEqual(grown.trial, "");
+    assert.strictEqual(grown.say, grown.trial);
+
+    // A clash rule reads a value, and the value's formula changes: old records are looked at again.
+    const clash = (is: string) =>
+      `values: {busy: "${is}"}\nunique: {fields: [note], where: "busy", say: "Only one of these."}`;
+    yield* published(store, "org", [jobs(old, clash("level = 'low'"), 2)]);
+    wrote(
+      yield* act(store, "org", "r2", [
+        { do: "add", kind: "jobs", with: { name: "Two", note: "call back", level: "high" } },
+      ]),
+    );
+    const twice = yield* refused(old, clash("level = 'high'"));
+    assert.include(twice.trial, "Only one of these.");
+    assert.strictEqual(twice.say, twice.trial);
+
+    // A field that leaves and comes back is all there; as something else, it starts empty.
+    const alone = "size: {type: number, places: 2}";
+    yield* published(store, "org", [jobs(alone, "", 3)]);
+    yield* published(store, "org", [jobs(old, "", 4)]);
+    const back = yield* store.record("org", owner, job!.id);
+    assert.deepStrictEqual([back?.cells.note, back?.cells.level], ["call back", "high"]);
+    yield* published(store, "org", [jobs(alone, "", 5)]);
+    const others = `${alone}\nnote: {type: date}\nlevel: {type: choice, of: [a, b]}`;
+    yield* published(store, "org", [jobs(others, "", 6)]);
+    const other = yield* store.record("org", owner, job!.id);
+    assert.deepStrictEqual([other?.cells.note, other?.cells.level], [null, null]);
+
+    // Records given their first stage by a new version say so in their own history.
+    const before = back!.rev;
+    yield* published(store, "org", [jobs(others, "stages: {open: {}, done: {}}", 7)]);
+    const staged = yield* store.record("org", owner, job!.id);
+    assert.strictEqual(staged?.stage, "open");
+    assert.strictEqual(staged?.rev, before + 1);
+    const [change] = yield* sql`SELECT rev, by_id AS "by", via, op, became FROM kin_engine_changes
+      WHERE rid = (SELECT rid FROM kin_engine_ids WHERE id = ${job!.id}) ORDER BY seq DESC LIMIT 1`;
+    assert.deepStrictEqual(change, {
+      rev: before + 1,
+      by: "rhea",
+      via: "adjust",
+      op: "edit",
+      became: '{"stage":"open"}',
+    });
+  }).pipe(Effect.provide(memory)),
+);
+
+it.effect(
+  "a version is tried while someone is saving, and a clock set back never puts one change before another",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      let now = NOW;
+      const store = yield* makeSqlSpaceStore({ moment: () => Effect.sync(() => now) });
+      const stages = "stages: {open: {}, done: {}}\nmoves: {finish: {from: [open], to: done}}";
+      yield* published(store, "org", [jobs("note: {type: text}", stages)]);
+      const saving = yield* Deferred.make<void>();
+      const tried = yield* Deferred.make<void>();
+      const save = yield* act(store, "org", "r1", [
+        { do: "add", kind: "jobs", with: { name: "One" } },
+      ]).pipe(
+        Effect.tap(() => Deferred.succeed(saving, undefined)),
+        Effect.tap(() => Deferred.await(tried)),
+        sql.withTransaction,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(saving);
+      const next = [jobs("note: {type: text}\nsize: {type: number}", stages, 2)];
+      assert.deepStrictEqual(yield* store.misfits("org", next), []);
+      yield* Deferred.succeed(tried, undefined);
+      const [job] = wrote(yield* Fiber.join(save));
+
+      now = "2026-12-22T09:05";
+      wrote(yield* act(store, "org", "r2", [{ do: "move", id: job!.id, by: "finish" }]));
+      const [kind] = yield* sql<{ kind: number }>`SELECT kind FROM kin_engine_kinds`;
+      const [row] = yield* sql`SELECT changed_at AS "changed", stage_since AS "since"
+      FROM ${sql(`kin_k_${kind!.kind}`)}`;
+      assert.deepStrictEqual(row, { changed: NOW, since: NOW });
+    }).pipe(Effect.provide(onDisk)),
 );

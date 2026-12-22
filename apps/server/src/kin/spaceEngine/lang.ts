@@ -92,6 +92,8 @@ export type FieldDef = {
   /** What an agent writes in this field waits for a person's tap. */
   tap?: boolean;
   start?: string;
+  /** What a form offers to begin with. Only the form uses it, from what its reader can open. */
+  suggest?: string;
   of?: string[];
   to?: string;
   part?: boolean;
@@ -188,6 +190,8 @@ export type Block = {
 export type Def = {
   space: string;
   name: string;
+  /** One of `KIN_ENGINE_ICONS`. */
+  icon?: string;
   /** Other Spaces kept in this one's place, in tab order. Each stays a whole Space of its own. */
   holds?: string[];
   /** Other Spaces' kinds this one reads, and the fields and values it adds to them. */
@@ -211,7 +215,14 @@ export type Def = {
 };
 
 /** `from` is the Space that added it to another Space's kind. */
-export type Field = { name: string; ty: T; d: FieldDef; start?: Node; from?: string };
+export type Field = {
+  name: string;
+  ty: T;
+  d: FieldDef;
+  start?: Node;
+  suggest?: Node;
+  from?: string;
+};
 export type Wait = {
   name: string;
   on: string;
@@ -1232,6 +1243,21 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       const src = f.d.start;
       if (src !== undefined)
         guard(() => void (f.start = filling(f, src, `${at}.fields.${f.name}.start`)));
+      const { suggest } = f.d;
+      if (suggest !== undefined)
+        guard(() => {
+          const place = `${at}.fields.${f.name}.suggest`;
+          if (src !== undefined || f.d.auto)
+            throw new Problem(place, "Only a field people fill in, with no `start`, has one.");
+          const node = filling(f, suggest, place);
+          const { op } = node.op === "via" ? node.x : node;
+          if (!["lit", "me", "today", "now", "field", "value"].includes(op))
+            throw new Problem(
+              place,
+              "This is a word such as `today` or `me`, a set answer, or one thing a linked record says, such as `invoice.owed`.",
+            );
+          f.suggest = node;
+        });
       if (f.d.auto && f.d.need && src === undefined)
         problems.push(
           new Problem(

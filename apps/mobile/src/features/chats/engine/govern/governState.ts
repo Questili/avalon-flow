@@ -85,8 +85,8 @@ export function governGoneArchiveState(input: {
 export interface GovernMenuEntry {
   readonly id: string;
   readonly part: GovernPart;
-  readonly icon: "person.2" | "bolt.circle" | "clock" | "play" | "pause";
-  readonly kind: "people" | "automations" | "versions" | "pause" | "resume";
+  readonly icon: "person.2" | "bolt.circle" | "clock" | "paintbrush" | "play" | "pause";
+  readonly kind: "people" | "automations" | "versions" | "icon" | "pause" | "resume";
 }
 
 /** Owner-only overflow entries for a live Space (still offered when paused so it can be resumed). */
@@ -104,6 +104,7 @@ export function governMenuEntries(
       kind: "automations",
     },
     { id: "govern:versions", part: "versions", icon: "clock", kind: "versions" },
+    { id: "govern:icon", part: "status", icon: "paintbrush", kind: "icon" },
     {
       id: "govern:status",
       part: "status",

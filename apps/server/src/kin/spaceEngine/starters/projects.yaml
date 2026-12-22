@@ -2,6 +2,7 @@
 # Matches today's lists "projects" and "milestones". What a project is owed belongs to Invoices.
 space: projects
 name: Projects
+icon: briefcase
 uses:
   invoices: {}
   clients:

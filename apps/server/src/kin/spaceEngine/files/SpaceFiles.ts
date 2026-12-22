@@ -24,6 +24,7 @@ import { stampWritten } from "../build/outside.ts";
 import { kindOfId } from "../engine.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
+import { settledAs } from "../settled.ts";
 import { FROM_ATTACHMENT, FROM_PRINT } from "../store/held.ts";
 import type { Cmd, Company, Outcome, Who } from "../types.ts";
 import { spaceFolder } from "./adopt.ts";
@@ -68,22 +69,9 @@ class NotWritten extends Schema.TaggedError<NotWritten>()("SpaceFiles.NotWritten
 }) {}
 
 const isNotWritten = Schema.is(NotWritten);
-const isChatError = Schema.is(KinChatError);
-const unavailable = new KinChatError({
-  reason: "unavailable",
-  message: "The file didn't save. Try again.",
-});
 const gone = (name: string) =>
   new KinChatError({ reason: "not_found", message: `“${name}” is no longer here to add.` });
-const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.tapError((error) =>
-      isChatError(error)
-        ? Effect.void
-        : Effect.logWarning("A Space's file didn't save", { error: String(error) }),
-    ),
-    Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
-  );
+const settled = settledAs("A Space's file didn't save", "The file didn't save. Try again.");
 
 /** Puts new files on records: into the Space's folder in Files and onto the record, or neither. */
 export class SpaceFiles extends Context.Service<

@@ -64,6 +64,7 @@ export default Effect.gen(function* () {
     field INTEGER NOT NULL,
     name TEXT NOT NULL,
     holds TEXT NOT NULL,
+    type TEXT NOT NULL,
     to_kind INTEGER,
     places INTEGER NOT NULL DEFAULT 0,
     retired_at INTEGER,
@@ -142,6 +143,7 @@ export default Effect.gen(function* () {
     at INTEGER NOT NULL,
     PRIMARY KEY (org_id, request_id)
   ) STRICT, WITHOUT ROWID`;
+  yield* sql`CREATE INDEX IF NOT EXISTS kin_engine_requests_at ON kin_engine_requests (at)`;
 
   // Links from a field that holds several records, in the order they were given.
   yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_links (
@@ -186,7 +188,8 @@ export default Effect.gen(function* () {
     WHEN OLD.removed_at IS NULL AND NEW.removed_at IS NOT NULL
     BEGIN
       INSERT INTO kin_engine_changes (org_id, at, by_id, via, op, definition, became)
-        SELECT r.org_id, CAST(unixepoch('subsec') * 1000 AS INTEGER), r.person, 'left', 'roles',
+        SELECT r.org_id, COALESCE(CAST(unixepoch(NEW.removed_at, 'subsec') * 1000 AS INTEGER),
+          CAST(unixepoch('subsec') * 1000 AS INTEGER)), r.person, 'left', 'roles',
           c.definition, json_object('did', 'roles', 'space', r.space, 'person', r.person,
             'gave', json_array(), 'took', json_group_array(r.role), 'left', json('true'))
         FROM kin_engine_roles r JOIN kin_engine_companies c ON c.org_id = r.org_id

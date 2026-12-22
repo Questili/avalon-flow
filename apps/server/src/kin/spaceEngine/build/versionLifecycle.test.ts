@@ -202,9 +202,30 @@ const setup = (customCheck?: (ask: CheckAsk, n: number) => Stream.Stream<KinEngi
     const engine = yield* SpaceEngine.SpaceEngine;
     const scope = yield* Scope.make();
     let checks = 0;
+    const drafts = yield* sqlDrafts;
+    const race: {
+      between?: Effect.Effect<void>;
+      publishing?: Effect.Effect<void>;
+    } = {};
     const build = makeSpaceBuild({
-      store,
-      drafts: yield* sqlDrafts,
+      store: {
+        ...store,
+        publish: Effect.fnUntraced(function* (org, ask) {
+          const { publishing } = race;
+          delete race.publishing;
+          if (publishing !== undefined) yield* publishing;
+          return yield* store.publish(org, ask);
+        }),
+      },
+      drafts: {
+        ...drafts,
+        save: Effect.fnUntraced(function* (draft, was) {
+          const { between } = race;
+          delete race.between;
+          if (between !== undefined) yield* between;
+          return yield* drafts.save(draft, was);
+        }),
+      },
       engine: ENGINE_ID,
       people: (org) => peopleIn(org).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       checks: makeJoinedChecks(scope),
@@ -258,7 +279,7 @@ const setup = (customCheck?: (ask: CheckAsk, n: number) => Stream.Stream<KinEngi
         requestId,
         commands,
       } as Parameters<typeof engine.act>[1]);
-    return { sql, store, engine, build, scope, runCheck, publishBody, seedLive, act };
+    return { sql, drafts, race, store, engine, build, scope, runCheck, publishBody, seedLive, act };
   });
 
 // Bug #1 (upgrade-skips-holds): ordinary v1 -> v2 upgrade must not go live when live records
@@ -638,7 +659,7 @@ it.effect(
         ],
         { concurrency: "unbounded" },
       );
-      assert.isTrue(a._tag === "Success" || b._tag === "Success");
+      assert.isTrue(a._tag === "Success" && b._tag === "Success");
       const versions = yield* store.versions(orgId, "orders");
       assert.lengthOf(versions, 1);
       assert.strictEqual(versions[0]!.version, 1);
@@ -669,4 +690,57 @@ it.effect(
       if (blind._tag !== "refused") throw new Error(`expected refused, got ${blind._tag}`);
       assert.strictEqual(blind.say, "Not found.");
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("what two people save on one draft at the same moment is all kept, or refused", () =>
+  Effect.gen(function* () {
+    const { drafts, race, build, runCheck } = yield* setup(passCheck);
+    yield* build.draftSave(rhea, { space: "orders", body: ORDERS_V1 });
+    yield* runCheck("orders");
+    const { draft, cards } = yield* build.askToPublish(rhea, "orders");
+    const three = ["one", "two", "three"].map((checkId) => {
+      const { question: _, ...card } = cards[0]!;
+      return { ...card, checkId };
+    });
+    yield* drafts.save({ ...draft, asked: { ...draft.asked!, cards: three } }, draft);
+    const tap = (who: typeof rhea, checkId: string) =>
+      build.publish(who, { draftId: "orders", checkId });
+
+    // Meera reads and taps two cards between Rhea's look and Rhea's save.
+    race.between = tap(meera, "one").pipe(
+      Effect.andThen(tap(meera, "two")),
+      Effect.asVoid,
+      Effect.orDie,
+    );
+    yield* tap(rhea, "one");
+    assert.strictEqual((yield* build.draft(rhea, "orders")).card?.checkId, "three");
+    assert.deepEqual((yield* drafts.get(orgId, "orders"))?.asked?.tapped, ["one", "two"]);
+
+    // A change of words made meanwhile is never written over.
+    race.between = build
+      .patch(meera, { space: "orders", set: { name: "Meera's orders" } })
+      .pipe(Effect.asVoid, Effect.orDie);
+    const lost = yield* Effect.flip(
+      build.patch(rhea, { space: "orders", set: { name: "Rhea's orders" } }),
+    );
+    assert.include(lost.message, "at rev 2");
+    // Nor is another person's draft, by someone who never read it.
+    const blind = yield* Effect.flip(build.draftSave(rhea, { space: "orders", body: ORDERS_V1 }));
+    assert.include(blind.message, "Someone else");
+    assert.include((yield* build.draft(rhea, "orders")).body, "Meera's orders");
+
+    // Sent again because the answer never came, a save is the one already made.
+    const mine = { space: "orders", body: ORDERS_V1, rev: 2 };
+    const first = yield* build.draftSave(rhea, mine);
+    assert.strictEqual((yield* build.draftSave(rhea, mine)).rev, first.rev);
+
+    // Two owners tap the last card together: one version, and both are told it is live.
+    yield* runCheck("orders");
+    const last = (yield* build.askToPublish(rhea, "orders")).cards.at(-1)!;
+    const answer = (yield* drafts.get(orgId, "orders"))?.asked?.answer;
+    const tapLast = (who: typeof rhea) =>
+      build.publish(who, { draftId: "orders", checkId: last.checkId, answer });
+    race.publishing = tapLast(meera).pipe(Effect.asVoid, Effect.orDie);
+    assert.strictEqual((yield* tapLast(rhea)).version, 1);
+  }).pipe(Effect.provide(layer)),
 );

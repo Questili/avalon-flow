@@ -1,6 +1,9 @@
+import { KIN_ENGINE_ICONS } from "@t3tools/contracts";
+
 /** Read by an agent that has never seen the language. `build.test.ts` compiles and plays the example. */
 export const GUIDE_EXAMPLE = `space: loans
 name: Equipment loans
+icon: box
 kinds:
   items:
     title: name
@@ -64,6 +67,9 @@ Flow
 2. Ask at most 3 questions that change rules or access, plus confirm 1 short numbered story (becomes an example).
 3. space_draft (body, or set/clear for edits) until ok: true -> space_check -> space_publish_ask. Only an owner's tap publishes. Never drop a live kind or stage.
 
+Icon (top-level, after name): always set icon to the one closest to what the Space is about.
+  icon: ${KIN_ENGINE_ICONS.join(" | ")}
+
 Fields (under kinds.<k>.fields)
   name: {type: text, need: true, as: email}             # as: phone | email | address | web; long: true
   qty: {type: number, places: 0, unit: hrs, start: "1"} # places: 0..6 (default 2); signed: true allows <0
@@ -72,6 +78,7 @@ Fields (under kinds.<k>.fields)
   kind: {type: choice, of: [a, b], start: "'a'"}        # choice values in formulas use single quotes: 'a'
   who: {type: person, many: true, start: "me"}          # many: true works on text, person, link, file (not choice)
   client: {type: link, to: clients, part: true}         # part: true = owned by parent (omit from roles); else use follows
+  paid: {type: money, suggest: "invoice.owed"}          # suggest: what the form offers when opened on that record; also today, now, me or a set answer. Prefer it to start for days and amounts people should look at
   code: {type: serial, pattern: "INV-{year}-{0000}", at: issue} # {company_year} = the financial year, as 26-27, counted afresh each year
   pdf: {type: file, print: invoice}                     # keeps the PDF each time that print (one of the kind's prints) is made
   ref: {type: text, auto: true, start: "'x'", need_at: [sent], words: Reference} # auto: never asked on forms

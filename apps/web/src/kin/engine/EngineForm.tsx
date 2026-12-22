@@ -1,5 +1,6 @@
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import type { KinDraftValue } from "@t3tools/client-runtime/kin/engine/forms";
+import type { KinPickAdd } from "@t3tools/client-runtime/kin/engine/picks";
 import type { SpaceOption } from "@t3tools/client-runtime/kin/kinSpaceFields";
 import type { KinEngineFormField } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
@@ -40,6 +41,9 @@ export function EngineField(props: {
   readonly target: KinWorkTarget;
   /** The Space the form belongs to. */
   readonly space: string;
+  readonly saves: number;
+  /** Adds a record to point at, for a field that links to a kind this person may add. */
+  readonly onAdd: (add: KinPickAdd, typed: string) => void;
   readonly onChange: (draft: KinDraftValue) => void;
 }) {
   const { field, problem: said, onChange } = props;
@@ -94,6 +98,8 @@ export function EngineField(props: {
         held={held}
         many={type.many}
         control={control}
+        saves={props.saves}
+        onAdd={props.onAdd}
         onChange={hold}
       />
     );

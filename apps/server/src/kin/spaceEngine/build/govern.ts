@@ -12,6 +12,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { compileSources } from "../company.ts";
 import type { Def } from "../lang.ts";
+import { iconPart } from "../service/icons.ts";
 import type { SpaceNote, SpaceStore } from "../types.ts";
 import { readBody, type ProblemLine } from "./body.ts";
 import type { Asker, DraftState } from "./build.ts";
@@ -243,6 +244,7 @@ export const makeSpaceGovern = (deps: Governing) => {
         return {
           space,
           name: def?.name ?? space,
+          ...iconPart(def ?? { space, name: space }),
           version,
           at: noted?.at ?? 0,
           by: named(noted?.by ?? ""),
