@@ -8,32 +8,32 @@ uses:
   projects: {}
   tasks:
     fields:
-      client: { type: link, to: clients, start: "project.client" }
+      client: { words: Client, type: link, to: clients, start: "project.client" }
 kinds:
   clients:
     title: name
     words: { one: Client, many: Clients, add: New client }
     fields:
-      name: { type: text, need: true }
-      nickname: { type: text }
-      type: { type: choice, of: [client, vendor], need: true, start: "'client'" }
-      prospect: { type: choice, of: ["yes", "no"], start: "'no'" }
-      looks_after: { type: person, start: "me" }
-      source: { type: text }
-      tags: { type: text, many: true }
-      terms: { type: text, long: true }
-      address: { type: text, long: true, as: address }
-      gstin: { type: text }
-      tax_number: { type: text }
-      accounts_for_tax: { type: choice, of: ["yes", "no"], start: "'no'" }
-      place_of_supply: { type: text }
-      notes: { type: text, long: true }
-      private: { type: choice, of: ["yes", "no"], start: "'no'" }
-      check_in_days: { type: number, unit: days }
-    stages: { active: {}, closed: {} }
+      name: { words: Name, type: text, need: true }
+      nickname: { words: Also called, type: text }
+      type: { words: Kind, type: choice, of: [client, vendor], need: true, start: "'client'" }
+      prospect: { words: Prospect, type: choice, of: ["yes", "no"], start: "'no'" }
+      looks_after: { words: Looked after by, type: person, start: "me" }
+      source: { words: Came from, type: text }
+      tags: { words: Tags, type: text, many: true }
+      terms: { words: Terms, type: text, long: true }
+      address: { words: Address, type: text, long: true, as: address }
+      gstin: { words: GSTIN, type: text }
+      tax_number: { words: Tax number, type: text }
+      accounts_for_tax: { words: Pays the tax themselves, type: choice, of: ["yes", "no"], start: "'no'" }
+      place_of_supply: { words: Place of supply, type: text }
+      notes: { words: Notes, type: text, long: true }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+      check_in_days: { words: Check in every, type: number, unit: days }
+    stages: { active: { words: Active }, closed: { words: Closed } }
     moves:
-      close: { from: [active], to: closed }
-      reopen: { from: [closed], to: active }
+      close: { words: Close client, from: [active], to: closed }
+      reopen: { words: Reopen, from: [closed], to: active }
     unique:
       {
         fields: [name],
@@ -62,21 +62,21 @@ kinds:
     done: "stage = 'closed'"
   contacts:
     title: name
-    words: { one: Contact, many: Contacts }
+    words: { one: Contact, many: Contacts, add: Add contact }
     fields:
-      name: { type: text, need: true }
-      client: { type: link, to: clients, need: true }
-      job: { type: text }
-      emails: { type: text, many: true, as: email }
-      phones: { type: text, many: true, as: phone }
-      tags: { type: text, many: true }
-      billing: { type: choice, of: ["yes", "no"], start: "'no'" }
-      notes: { type: text, long: true }
-      private: { type: choice, of: ["yes", "no"], start: "'no'" }
-    stages: { active: {}, left: {} }
+      name: { words: Name, type: text, need: true }
+      client: { words: Client, type: link, to: clients, need: true }
+      job: { words: Role, type: text }
+      emails: { words: Emails, type: text, many: true, as: email }
+      phones: { words: Phones, type: text, many: true, as: phone }
+      tags: { words: Tags, type: text, many: true }
+      billing: { words: Gets invoices, type: choice, of: ["yes", "no"], start: "'no'" }
+      notes: { words: Notes, type: text, long: true }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+    stages: { active: { words: Works there }, left: { words: Left } }
     moves:
-      leave: { from: [active], to: left }
-      reopen: { from: [left], to: active }
+      leave: { words: Mark as left, from: [active], to: left }
+      reopen: { words: Reopen, from: [left], to: active }
     unique:
       {
         fields: [client],
@@ -86,14 +86,14 @@ kinds:
   touches:
     posted: true
     title: note
-    words: { one: Contact made, add: Log contact }
+    words: { one: Contact made, many: Contact made, add: Log contact }
     fields:
-      client: { type: link, to: clients, need: true }
-      contact: { type: link, to: contacts }
-      how: { type: choice, of: [call, meeting, email, message, other], need: true }
-      at: { type: date, time: true, need: true }
-      note: { type: text }
-      by: { type: person, start: "me" }
+      client: { words: Client, type: link, to: clients, need: true }
+      contact: { words: Who, type: link, to: contacts }
+      how: { words: How, type: choice, of: [call, meeting, email, message, other], need: true }
+      at: { words: When, type: date, time: true, need: true }
+      note: { words: Note, type: text }
+      by: { words: Logged by, type: person, start: "me" }
     same: [client, contact, how, at]
     rules:
       not_ahead: { say: "Log contact after it happens.", is: "at <= today" }

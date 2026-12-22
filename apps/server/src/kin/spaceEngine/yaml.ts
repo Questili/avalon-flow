@@ -76,11 +76,31 @@ const value = (s: string): Json => {
   }
   return scalar(s);
 };
+type Line = { n: number; s: string };
+/** A {flow} or [flow] value may be wrapped over several lines, as the repository's formatter does. */
+function wholeValues(lines: Line[]): Line[] {
+  const out: Line[] = [];
+  const open = (s: string) => {
+    const from = /^(?:- )?(?:[^:"{[]+:\s+)?(?=[{[])/.exec(s);
+    if (!from) return false;
+    const plain = s.slice(from[0].length).replace(/"(?:[^"\\]|\\.)*"/g, "");
+    return (plain.match(/[{[]/g) ?? []).length > (plain.match(/[}\]]/g) ?? []).length;
+  };
+  for (const line of lines) {
+    const last = out.at(-1);
+    if (last && (open(last.s) || (last.s.endsWith(":") && /^[{[]/.test(line.s))))
+      last.s += ` ${line.s}`;
+    else out.push({ ...line });
+  }
+  return out;
+}
 export function yaml(text: string): Json {
-  const lines = text
-    .split("\n")
-    .filter((l) => l.trim() && !l.trim().startsWith("#"))
-    .map((l) => ({ n: l.length - l.trimStart().length, s: l.trim() }));
+  const lines = wholeValues(
+    text
+      .split("\n")
+      .filter((l) => l.trim() && !l.trim().startsWith("#"))
+      .map((l) => ({ n: l.length - l.trimStart().length, s: l.trim() })),
+  );
   let i = 0;
   const block = (n: number): Json => {
     if (lines[i].s.startsWith("- ")) {
