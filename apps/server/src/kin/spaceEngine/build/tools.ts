@@ -68,6 +68,10 @@ const MapKind = Schema.Struct({
   /** "item: link to items, needed" */
   fields: Schema.Array(Schema.String),
   stages: Schema.optional(Schema.Array(Schema.String)),
+  posted: Schema.optional(Schema.Literal(true)),
+  currency: Schema.optional(Schema.String),
+  /** Permitted moves with from -> to, required asks and tap status. */
+  moves: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   youMay: Schema.Array(Schema.String),
 });
 const MapSpace = Schema.Struct({
@@ -88,6 +92,8 @@ export const SpaceMapResult = Schema.Struct({
   definition: Schema.optional(Schema.String),
   /** Set when `definition` is a draft: send it with the next space_draft. */
   rev: Schema.optional(Schema.Number),
+  /** Latest check status for the current draft, if one has run or is running. */
+  checkStatus: Schema.optional(Schema.Literals(["passed", "failed", "unfinished", "checking"])),
   /** "sales: Dev and Zoya" */
   roles: Schema.optional(Schema.Array(Schema.String)),
   /** "2 (live), 22 Dec 2026: New totals: hours spent." */
@@ -359,6 +365,24 @@ const mapOf = (company: Company, rights: Rights, only?: string) => {
       const acts = held.d.posted
         ? ["add", "reverse"]
         : ["add", "edit", ...Object.keys(held.d.moves ?? {})];
+      const allowedActs = acts.filter((act) => rights.may(kind, act));
+      const moveNotes = Object.fromEntries(
+        Object.entries(held.d.moves ?? {})
+          .filter(([move]) => allowedActs.includes(move))
+          .map(([move, defMove]) => {
+            const numbered = Object.values(held.fields).some(
+              (field) => field.d.type === "serial" && field.d.at === move,
+            );
+            const extras = [
+              ...(defMove.asks?.length ? [`asks ${defMove.asks.join(", ")}`] : []),
+              ...(defMove.tap || numbered ? ["waits for tap"] : []),
+            ];
+            return [
+              move,
+              `${defMove.from.join(", ")} -> ${defMove.to}${extras.length ? ` (${extras.join("; ")})` : ""}`,
+            ] as const;
+          }),
+      );
       return [
         {
           kind,
@@ -370,7 +394,10 @@ const mapOf = (company: Company, rights: Rights, only?: string) => {
               .map((name) => `${name}: worked out`),
           ],
           ...(held.stages.length ? { stages: held.stages } : {}),
-          youMay: acts.filter((act) => rights.may(kind, act)),
+          ...(held.d.posted ? { posted: true as const } : {}),
+          ...(held.d.currency && held.d.currency !== "home" ? { currency: held.d.currency } : {}),
+          ...(Object.keys(moveNotes).length ? { moves: moveNotes } : {}),
+          youMay: allowedActs,
         },
       ];
     });
@@ -460,10 +487,14 @@ const runMap = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceMapIn
       (one) =>
         `${one.version}${one.live ? " (live)" : ""}, ${DateTime.formatIsoDateUtc(DateTime.makeUnsafe(one.at))}: ${one.says.join(" ") || "first kept"}`,
     );
+  const draftView = draft === undefined ? undefined : yield* build.draft(asker, input.space);
+  const checkStatus =
+    draftView?.checking === true ? ("checking" as const) : draftView?.report?.result;
   return {
     ...map,
     definition,
     ...(draft === undefined ? {} : { rev: draft.rev }),
+    ...(checkStatus === undefined ? {} : { checkStatus }),
     ...(roles?.length ? { roles } : {}),
     ...(versions.length ? { versions } : {}),
   };
@@ -640,10 +671,12 @@ const runCheck = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceChe
     unchecked,
     next:
       result === "passed"
-        ? "Passed. Run space_publish_ask to ask an owner."
+        ? `Passed. Run space_publish_ask({"space": "${input.space}"}) to ask an owner.`
         : result === "failed"
           ? "Fix every problem and add any suggested examples (check the expected answers first) in one space_draft call, then run space_check again."
-          : "No mistake was found, but there was too much to try, so it can't be published. unchecked says what was left out. Running it again gives the same answer. If something there isn't needed, take it out; otherwise tell the person it can't go live yet. Don't drop what they asked for to get a pass.",
+          : unchecked.some((one) => /ran out of time/i.test(one))
+            ? `The check ran out of time before finishing, so it can't be published yet. Retry space_check({"space": "${input.space}"}) or split into smaller linked Spaces with uses:. Don't drop what the person asked for.`
+            : "No mistake was found, but there was too much to try, so it can't be published. unchecked says what was left out. Running space_check again gives the same answer: remove unused fields/dates or split into smaller linked Spaces with uses:, or tell the person it can't go live yet. Don't drop what they asked for to get a pass.",
   };
 });
 
@@ -652,6 +685,34 @@ const runPublishAsk = Effect.fnUntraced(function* (
   input: typeof SpacePublishAskInput.Type,
 ) {
   const { build, orgId, asker } = yield* builderOf(lead, "space_publish_ask", input);
+  const view = yield* build.draft(asker, input.space).pipe(Effect.option);
+  if (Option.isSome(view)) {
+    const { checking, report, problems } = view.value;
+    if (problems.length)
+      return yield* invalid(
+        `The draft still has problems. Fix them with space_draft({"space": "${input.space}", "set": {...}}), then run space_check({"space": "${input.space}"}).`,
+      );
+    if (checking)
+      return yield* invalid(
+        `The check is still running. Wait for it with space_check({"space": "${input.space}"}) before asking to publish.`,
+      );
+    if (report === undefined)
+      return yield* invalid(
+        `This draft hasn't been checked as it is now. Run space_check({"space": "${input.space}"}) first.`,
+      );
+    if (report.result === "failed")
+      return yield* invalid(
+        `The last check found problems. Fix them with space_draft({"space": "${input.space}", ...}), then run space_check({"space": "${input.space}"}).`,
+      );
+    if (report.result === "unfinished") {
+      const timedOut = report.unchecked.some((one) => /ran out of time/i.test(one));
+      return yield* invalid(
+        timedOut
+          ? `The last check ran out of time, so it hasn't passed. Retry space_check({"space": "${input.space}"}) or split into smaller linked Spaces with uses:.`
+          : "The last check hit its state-space limit, so it hasn't passed. Running space_check again gives the same answer: simplify unused fields/dates or split into smaller linked Spaces with uses:, or tell the person it can't go live yet.",
+      );
+    }
+  }
   const { cards } = yield* build.askToPublish(asker, input.space);
   yield* postCards(lead, orgId, cards);
   return {
@@ -884,6 +945,21 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
     if (done.rule === "rev" && failed && failed.do !== "add")
       hint = ` Read the latest rev with space_find({"id": "${failed.id}"}) and retry.`;
     else if (done.rule === "needs" && done.field) hint = ` Include "${done.field}" in \`with\`.`;
+    else if (done.rule === "locked" && failed && failed.do !== "add") {
+      const current = yield* store.record(orgId, who, failed.id);
+      const valid =
+        current?.stage != null
+          ? Object.entries(c.kinds[current.kind]?.d.moves ?? {})
+              .filter(([, move]) => move.from.includes(current.stage!))
+              .map(([name]) => name)
+          : [];
+      hint = valid.length
+        ? ` This stage is locked to edits; use a move instead: ${valid.join(", ")}.`
+        : " This stage is locked and cannot be edited.";
+    } else if (done.rule === "type" && done.no === "This needs a date.")
+      hint = " Use YYYY-MM-DD (or YYYY-MM-DDTHH:MM for time fields).";
+    else if (done.rule === "type" && done.no === "Not found." && done.field)
+      hint = ` Pass an existing record id from space_find for "${done.field}", or "$name" of an earlier add in this call.`;
     else if (done.rule === "from" && failed?.do === "move") {
       const current = yield* store.record(orgId, who, failed.id);
       const valid =

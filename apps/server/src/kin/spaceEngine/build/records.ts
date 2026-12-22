@@ -365,8 +365,12 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
         if ("error" in read) return yield* read.error;
         if (read.money.currency !== unit) {
           const major = (read.money.minor / 10 ** (DECIMALS[read.money.currency] ?? 2)).toString();
+          const curHint =
+            field.ty.cur === "@" && command.do === "add" && rawWith.currency === undefined
+              ? ` Include "currency": "${read.money.currency}" in \`with\`, or send ${unit} such as "${major}".`
+              : ` Send a plain number or ${unit}, such as "${major}".`;
           return yield* invalid(
-            `${at}${name} is in ${unit} here, not ${read.money.currency}. Send a plain number or ${unit}, such as "${major}".`,
+            `${at}${name} is in ${unit} here, not ${read.money.currency}.${curHint}`,
           );
         }
         given[name] = read.money.minor;

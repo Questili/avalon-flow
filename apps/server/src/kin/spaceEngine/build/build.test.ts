@@ -917,7 +917,66 @@ roles:
       assert.lengthOf(monthly.json.parts, 1, monthly.text);
       assert.strictEqual(monthly.json.parts[0].key, "2026-12");
 
-      // 5. Viewer sight: Zoya's history read NEVER leaks hidden secret_note!
+      // 5. space_map surfaces move transitions/tap and space_check fails fast on broken examples.
+      const mapNow = yield* callLocal("space_map", {});
+      assert.isFalse(mapNow.failed, mapNow.text);
+      const accMap = mapNow.json.spaces[0].kinds.find(
+        (one: { kind: string }) => one.kind === "accounts",
+      );
+      assert.strictEqual(accMap.moves.close, "active -> closed");
+      assert.include(accMap.fields.join(" | "), "tax_id: text, waits for tap");
+      const brokenEx = accountsYaml.replace("space: accounts", "space: quickfail").concat(
+        `examples:
+  - say: Broken expectation
+    today: 2026-12-22
+    steps:
+      - {add: accounts, as: a, with: {name: Test}}
+      - {expect: {a.done: true}}
+`,
+      );
+      let checkerRan = false;
+      const fastBuild = makeSpaceBuild({
+        store: makeMemoryStore({ sources: [], today: () => "2026-12-22" }),
+        drafts: memoryDrafts(),
+        engine: ENGINE_ID,
+        people: () => Effect.succeed([{ id: rhea, name: "Rhea", owner: true, here: true }]),
+        check: () => {
+          checkerRan = true;
+          return Stream.empty;
+        },
+      });
+      const callFast = Effect.fnUntraced(function* (name: string, args: Record<string, unknown>) {
+        const server = yield* McpServer.McpServer;
+        const services = Context.make(KinIdentity, yield* KinIdentity).pipe(
+          Context.add(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+          Context.add(SpaceBuildHost, fastBuild),
+        ) as unknown as Context.Context<Services>;
+        const result = yield* server.callTool({ name, arguments: args }).pipe(
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.provideService(McpInvocationContext, scope),
+          Effect.provideService(KinServer, {
+            services: Option.some(services),
+            subscribeForViewer: Option.none(),
+            taskCardUpdater: Layer.empty,
+          }),
+        );
+        const text = result.content.find((item) => item.type === "text")?.text ?? "";
+        return {
+          failed: result.isError === true,
+          text,
+          json: text.startsWith("{") ? JSON.parse(text) : {},
+        };
+      });
+      yield* callFast("space_draft", { space: "quickfail", body: brokenEx });
+      const fastFail = yield* callFast("space_check", { space: "quickfail" });
+      assert.strictEqual(fastFail.json.result, "failed", fastFail.text);
+      assert.isFalse(
+        checkerRan,
+        "space_check must fail fast on broken examples before model search",
+      );
+      assert.include(fastFail.json.problems[0].say, "a.done is false");
+
+      // 6. Viewer sight: Zoya's history read NEVER leaks hidden secret_note!
       yield* askedBy(zoya);
       const zoyaView = yield* callLocal("space_find", { id: acc.id, history: true });
       assert.isUndefined(zoyaView.json.rows[0].fields.secret_note, zoyaView.text);
