@@ -341,7 +341,9 @@ const MOST_PLACES = 10;
 /** What `to` says when a link may point at anything. */
 export const ANY = "any record";
 const AS = ["phone", "email", "address", "web"];
-const placesOf = (t: T) => (t.t === "num" || t.t === "money" ? (t.places ?? 0) : 0);
+export const placesOf = (t: T) => (t.t === "num" || t.t === "money" ? (t.places ?? 0) : 0);
+/** The largest whole number kept at a count of places: past it two decimals can share one double. */
+export const largest = (places: number) => (places ? 2 ** 52 : Number.MAX_SAFE_INTEGER);
 const withPlaces = (t: T, places: number): T => {
   if (t.t !== "num" && t.t !== "money") return t;
   const { places: _, ...rest } = t;
@@ -587,15 +589,17 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
   };
   const type = (r: Plain, s: Scope): Node => {
     switch (r.op) {
-      case "num":
+      case "num": {
+        const written = String(r.v);
+        const places = (written.split(".")[1] ?? "").length;
+        if (written.includes("e") || places > MOST_PLACES || r.v * 10 ** places > largest(places))
+          throw new Problem(s.place, "This number has too many digits to be kept exactly.");
         return {
           op: "lit",
           v: r.v,
-          ty: withPlaces(
-            { t: "num", ...(r.v === 0 ? { zero: true } : {}) },
-            (String(r.v).split(".")[1] ?? "").length,
-          ),
+          ty: withPlaces({ t: "num", ...(r.v === 0 ? { zero: true } : {}) }, places),
         };
+      }
       case "str":
         return { op: "lit", v: r.v, ty: { t: "choice", of: [r.v] } };
       case "and": {
@@ -1519,17 +1523,17 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     guard(() => {
       const place = `figures.${f}`,
         node = formula(src, place, undefined, true);
-      let dated = true;
+      const days: boolean[] = [];
       walk(node, (n) => {
         if (n.op !== "agg" || n.link) return;
-        if (!n.on || n.from) dated = false;
+        days.push(!!n.on && !n.from);
         if (n.item?.op === "value" && onlyPosted(kinds, n.item))
           throw new Problem(
             place,
             `${n.kind}.${n.item.name} only adds up posted records. Add those records up here instead, so nothing that happens to ${n.kind} can hide them.`,
           );
       });
-      figures[f] = { node, dated, splits: [] };
+      figures[f] = { node, dated: days.length > 0 && days.every(Boolean), splits: [] };
     });
   const roles: C["roles"] = {};
   for (const [r, grants] of Object.entries(def.roles ?? {})) {
@@ -1684,6 +1688,27 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           ...[x.by, x.on, x.sort, x.total].flatMap((q) => q ?? []),
         ])
           if (!all.includes(n)) throw new Problem(p, `${x.list} has no "${n}".`, near(n, all));
+        const typeOf = (name: string): T =>
+          name === "stage"
+            ? { t: "choice", of: listed.stages }
+            : (listed.fields[name] ?? listed.values[name]?.node ?? listed.facts[name]!).ty;
+        const isList = (ty: T) => ["people", "texts", "links", "files"].includes(ty.t);
+        const fitting = (key: "sort" | "total" | "on", needs: string, fits: (ty: T) => boolean) => {
+          const name = x[key];
+          if (name === undefined || fits(typeOf(name))) return;
+          throw new Problem(
+            `${p}.${key}`,
+            `\`${key}\` needs ${needs}, but ${name} is ${show(typeOf(name))}.`,
+            all.filter((n) => fits(typeOf(n))),
+          );
+        };
+        fitting("total", "a number or money", (ty) => ty.t === "num" || ty.t === "money");
+        fitting("on", "a date", (ty) => ty.t === "date");
+        fitting(
+          "sort",
+          "one value to go by",
+          (ty) => !isList(ty) && !(ty.t === "money" && ty.cur === "each"),
+        );
         lists.push({
           id: `${scr}.${b}`,
           kind: x.list,

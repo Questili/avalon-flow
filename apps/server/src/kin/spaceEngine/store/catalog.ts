@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ANY, type C, type CKind, type Field, type Node } from "../lang.ts";
-import { placesOf } from "../reader.ts";
+import { largest, placesOf, whole } from "../reader.ts";
 import type { Names } from "../sql.ts";
 import type { Raw } from "../types.ts";
 
@@ -26,21 +26,20 @@ export type KindTable = {
 };
 export type Catalog = ReadonlyMap<string, KindTable>;
 
-const LARGEST = Number.MAX_SAFE_INTEGER;
 /** A number too large to be kept exactly at its decimal places. */
 export const tooLarge = (value: unknown, places: number): boolean =>
   typeof value === "number"
-    ? !(Math.abs(value) * 10 ** places <= LARGEST)
+    ? !(Math.abs(value) * 10 ** places <= largest(places))
     : typeof value === "object" && value !== null && "minor" in value
       ? tooLarge(value.minor, places)
       : false;
 
-const whole = (n: number) => {
+const numbered = (n: number) => {
   if (!Number.isSafeInteger(n) || n < 1) throw new Error("A table is named by a whole number.");
   return String(n);
 };
-export const tableOf = (kind: number) => `kin_k_${whole(kind)}`;
-export const columnOf = (field: number) => `f_${whole(field)}`;
+export const tableOf = (kind: number) => `kin_k_${numbered(kind)}`;
+export const columnOf = (field: number) => `f_${numbered(field)}`;
 
 export const holdsOf = (field: Field): Holds => {
   switch (field.ty.t) {
@@ -68,7 +67,7 @@ export const toColumn = (
   rids: ReadonlyMap<string, number>,
 ) => {
   if (value === null || value === undefined) return null;
-  if (column.holds === "number") return BigInt(Math.round((value as number) * 10 ** column.places));
+  if (column.holds === "number") return BigInt(whole(value as number, column.places));
   if (column.holds === "list" || column.holds === "links") return JSON.stringify(value);
   if (column.holds !== "link") return value as string;
   const rid = rids.get(value as string);
@@ -134,7 +133,7 @@ export const readCatalog = Effect.fn("SpaceStore.readCatalog")(function* (org: s
 });
 
 const createTable = (kind: number) => {
-  const n = whole(kind);
+  const n = numbered(kind);
   return `CREATE TABLE ${tableOf(kind)} (
     rid INTEGER PRIMARY KEY,
     kind INTEGER GENERATED ALWAYS AS (${n}) VIRTUAL,
@@ -154,7 +153,7 @@ const createTable = (kind: number) => {
 };
 const addColumn = (kind: number, column: Column) => {
   const limits = {
-    number: ` CHECK (abs(${columnOf(column.field)}) <= ${LARGEST})`,
+    number: ` CHECK (abs(${columnOf(column.field)}) <= ${Number.MAX_SAFE_INTEGER})`,
     link: ` REFERENCES ${column.toKind === null ? "kin_engine_ids" : tableOf(column.toKind)}(rid)`,
     text: "",
     links: "",
@@ -168,7 +167,7 @@ const sameCompanyTriggers = (kind: number, field: number) => {
   return ["INSERT", `UPDATE OF ${at}`].map(
     (when, n) => `CREATE TRIGGER ${tableOf(kind)}_${at}_ours_${n} BEFORE ${when} ON ${tableOf(kind)}
       WHEN NEW.${at} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_engine_ids i
-        JOIN kin_engine_kinds k ON k.org_id = i.org_id WHERE i.rid = NEW.${at} AND k.kind = ${whole(kind)})
+        JOIN kin_engine_kinds k ON k.org_id = i.org_id WHERE i.rid = NEW.${at} AND k.kind = ${numbered(kind)})
       BEGIN SELECT RAISE(ABORT, 'a link stays inside its company'); END`,
   );
 };

@@ -20,6 +20,7 @@ import {
 } from "./engine.ts";
 import { playExamples } from "./examples.ts";
 import { compile, type C, type Def } from "./lang.ts";
+import { anyDefinition } from "./fixtures/anyDefinition.ts";
 import { parity } from "./parity.ts";
 import type { Cmd } from "./types.ts";
 import { yaml } from "./yaml.ts";
@@ -623,5 +624,36 @@ ${more}
       ),
     ).toContain("already has a kind");
     expect(said(extra("    fields: {}"))).toContain('No Space has a kind "visits"');
+  });
+});
+
+describe("the database and the checker's reader", () => {
+  const some = Array.from({ length: 8 }, (_, seed) => ({ seed, c: anyDefinition(seed) }));
+  it("answer alike for definitions and records made up at random", () => {
+    for (const { seed, c } of some)
+      expect(`${seed}: ${parity(c, [], { seed }).differ ?? "alike"}`).toBe(`${seed}: alike`);
+  });
+  const plants: ReadonlyArray<readonly [string, (text: string) => string]> = [
+    ["a count that is one too many", (t) => t.replaceAll("COUNT(*)", "(COUNT(*) + 1)")],
+    [
+      "an amount too large to be exact",
+      (t) => t.replaceAll(/9007199254740992|4503599627370497/g, "9007199254740992000"),
+    ],
+    [
+      "money whose currency nobody can tell",
+      (t) =>
+        t
+          .replaceAll(" AND COUNT(*) = COUNT(k)", "")
+          .replaceAll(/ FILTER \(WHERE _?k IS NOT NULL\)/g, ""),
+    ],
+    ["a last day left out", (t) => t.replaceAll("<= substr(", "< substr(")],
+    ["records with no date left out", (t) => t.replaceAll(" UNION SELECT NULL", "")],
+    ["undone records counted", (t) => t.replaceAll(/x\d+\.gone_at IS NULL/g, "1")],
+    ["a division rounded wrongly", (t) => t.replaceAll("2 * abs(", "abs(")],
+    ["the older of two on one day", (t) => t.replaceAll("rid DESC LIMIT 1", "rid ASC LIMIT 1")],
+    ["a question the database can't answer", (t) => t.replaceAll("SUM(", "SUMM(")],
+  ];
+  it.each(plants)("differ once planted with %s", (_, twist) => {
+    expect(some.some(({ seed, c }) => parity(c, [], { seed, twist }).differ)).toBe(true);
   });
 });

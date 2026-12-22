@@ -8,6 +8,7 @@ import {
   curAt,
   find,
   addDate,
+  largest,
   DECIMALS,
   homeOf,
   kindOfId,
@@ -246,8 +247,9 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
       if (ty.t === "money" && !Number.isInteger(v))
         return "This needs an amount in the smallest unit.";
       if (v < 0 && !d.signed) return "This can't be below zero.";
-      if (Math.abs(v) > BIGGEST) return "This is too large.";
       const places = ty.places ?? 0;
+      if (Math.abs(v) > BIGGEST || Math.abs(v) * 10 ** places > largest(places))
+        return "This is too large.";
       if (Number(v.toFixed(places)) === v) return undefined;
       return places ? `This takes up to ${places} decimal places.` : "This needs a whole number.";
     }

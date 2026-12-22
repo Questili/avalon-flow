@@ -40,8 +40,6 @@ export interface ViewListPlan {
 const ALL: Sight.Lens = new Map();
 const SHOWN: Lens = { id: "shown", only: ALL };
 const LISTS: ReadonlySet<string> = new Set(["people", "texts", "links", "files"]);
-const EXACT = Number.MAX_SAFE_INTEGER;
-const exactly = (n: string) => `(CASE WHEN abs(${n}) <= ${EXACT} THEN ${n} END)`;
 const isBag = (ty: T) => ty.t === "money" && ty.cur === "each";
 const joined = (parts: ReadonlyArray<string | undefined | false>) =>
   parts.filter(Boolean).join(" AND ") || "1";
@@ -410,8 +408,8 @@ export function buildViewListSql(
   const tally = "COUNT(*) AS n, COUNT(v) AS filled, COALESCE(SUM(o), 0) AS open";
   const sums =
     path === "each"
-      ? `SELECT NULL, NULL, NULL, g, NULL AS k, ${tally}, 0 AS v FROM matches GROUP BY g UNION ALL SELECT NULL, NULL, NULL, g, e.key, 0, 0, 0, ${exactly("SUM(e.value)")} FROM matches, json_each(matches.v) e GROUP BY g, e.key`
-      : `SELECT NULL, NULL, NULL, g, k, ${tally}, ${exactly("SUM(v)")} AS v FROM matches GROUP BY g, k`;
+      ? `SELECT NULL, NULL, NULL, g, NULL AS k, ${tally}, 0 AS v FROM matches GROUP BY g UNION ALL SELECT NULL, NULL, NULL, g, e.key, 0, 0, 0, CAST(SUM(e.value) AS TEXT) FROM matches, json_each(matches.v) e GROUP BY g, e.key`
+      : `SELECT NULL, NULL, NULL, g, k, ${tally}, CAST(SUM(v) AS TEXT) AS v FROM matches GROUP BY g, k`;
 
   return {
     asked: q.done(

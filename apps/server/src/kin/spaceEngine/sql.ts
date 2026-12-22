@@ -1,9 +1,19 @@
 import { KIN_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
-import { DECIMALS, placesOf } from "./reader.ts";
+import { DECIMALS, FIRST_SECOND, LAST_SECOND, UNIT, whole } from "./reader.ts";
 import { kindOfId, topAggs } from "./engine.ts";
-import { ANY, fieldNode, type C, type CGrant, type CList, type Node, type T } from "./lang.ts";
+import {
+  ANY,
+  fieldNode,
+  largest,
+  placesOf,
+  type C,
+  type CGrant,
+  type CList,
+  type Node,
+  type T,
+} from "./lang.ts";
 import * as Sight from "./sight.ts";
 import type { ListAsk, Raw, Who } from "./types.ts";
 
@@ -101,8 +111,6 @@ const ALL: Sight.Lens = new Map();
 const SHOWN: Lens = { id: "shown", only: ALL };
 const NAMED: Lens = { id: "named", only: ALL, named: true };
 const NOWHERE: Place = { a: "", kind: "", ready: new Map() };
-/** Past this a whole number is no longer exact in JavaScript, so the answer is blank. */
-const EXACT = Number.MAX_SAFE_INTEGER;
 const OWN_COLUMN =
   /\b(x\d+)\.(f_\d+|v_\d+|rid|rev|stage|cur|gone_at|added_by|added_at|changed_at|stage_since)\b/g;
 /** Making a table for a few records costs about as much as this much reading. */
@@ -247,8 +255,26 @@ const rescaled = (text: string, from: number, to: number) => {
   const by = String(10 ** Math.abs(to - from));
   return to > from ? `(${text} * ${by})` : `(${text} / ${by})`;
 };
-
-const exactly = (n: string) => `(CASE WHEN abs(${n}) <= ${EXACT} THEN ${n} END)`;
+/**
+ * A number that still fits at its places, else blank, as the in-memory reader has it. Every step is
+ * held to it, so what goes into a step always fits; past 64 bits SQLite gives a fraction of about
+ * the right size, which this leaves blank too. It names the text once, so nesting doesn't grow.
+ */
+export const exactly = (n: string, places: number) => {
+  const past = BigInt(largest(places)) + 1n;
+  return `nullif(nullif(max(-${past}, min(${past}, ${n})), ${past}), -${past})`;
+};
+/** Whether every whole number in these rows fits, as a test over a group of them. */
+const allFit = (n: string, places: number) => `COALESCE(MAX(abs(${n})), 0) <= ${largest(places)}`;
+/** A fraction in its lowest terms. */
+const lowest = (top: number, under: number): readonly [number, number] => {
+  const common = (a: number, b: number): number => (b === 0 ? a : common(b, a % b));
+  const by = common(top, under);
+  return [top / by, under / by];
+};
+/** Whether every record summed had an amount, in a currency it could tell. */
+const filled = (pre: Extract<ReadyAgg, { kind: "grouped" }>, bag = true) =>
+  `COALESCE(SUM(${pre.n}), 0) = COALESCE(SUM(${pre.f!})${bag ? ` FILTER (WHERE k IS NOT NULL)` : ""}, 0)`;
 /** Works a text out once under a short name, unless repeating it costs nothing. */
 const once = (
   parts: Readonly<Record<string, string>>,
@@ -261,6 +287,31 @@ const once = (
   // LIMIT -1 stops SQLite's flattener from re-evaluating the subquery for each reference.
   return `(SELECT ${use(names)} FROM (SELECT ${texts.map(([name, text]) => `${text} AS ${name}`).join(", ")} LIMIT -1))`;
 };
+
+/**
+ * `a * 10^shift / b`, half away from zero. What fits in 64 bits is done at once; the rest a few
+ * digits at a time, as long division is done by hand.
+ */
+const divided = (a: string, b: string, shift: number, places: number) =>
+  once({ a, b }, ({ a, b }) => {
+    const sign = `CASE WHEN (${a} < 0) <> (${b} < 0) THEN -1 ELSE 1 END`;
+    if (shift < 0) {
+      const by = 10 ** -shift;
+      return `(CASE WHEN ${b} <> 0 THEN (abs(${a}) / abs(${b}) + ${by / 2}) / ${by} * ${sign} END)`;
+    }
+    const top = `2 * abs(${a}) * ${10 ** shift}`;
+    const atOnce = `(${top} + abs(${b})) / (2 * abs(${b}))`;
+    const most = Math.floor(2 ** 61 / 10 ** shift);
+    let step = `SELECT abs(${a}) / abs(${b}) AS q, abs(${a}) % abs(${b}) AS r, abs(${b}) AS u`;
+    for (let left = shift; left > 0; left -= 3) {
+      const by = 10 ** Math.min(3, left);
+      const most = Math.floor(largest(0) / by);
+      step = `SELECT CASE WHEN q <= ${most} THEN q * ${by} + r * ${by} / u END AS q, r * ${by} % u AS r, u FROM (${step} LIMIT -1)`;
+    }
+    const slowly = `(SELECT q + (2 * r >= u) FROM (${step} LIMIT -1))`;
+    const text = `CASE WHEN ${b} <> 0 THEN CASE WHEN abs(${a}) <= ${most} THEN ${atOnce} ELSE ${slowly} END * ${sign} END`;
+    return exactly(text, places);
+  });
 
 export class Query {
   readonly #values: Array<Bound> = [];
@@ -446,14 +497,14 @@ export class Query {
     return `${a}.rid IN (SELECT from_rid FROM kin_engine_links WHERE to_rid = ${rid} AND field = ${this.bind(this.names.field(kind, field))})`;
   }
   /** The currency a record's money is in, following the path its type names. */
-  currency(kind: string, a: string, path: string, lens?: Lens): string {
+  currency(kind: string, a: string, path: string): string {
     if (path === "home") return this.bind(this.home);
     const [link, ...rest] = path.slice(1).split(".").filter(Boolean);
     if (link === undefined) return `${a}.cur`;
     const ty = this.c.kinds[kind]!.fields[link]!.ty;
     if (ty.t !== "link") return "NULL";
     const p = this.alias();
-    return `(SELECT ${this.currency(ty.to, p, `@${rest.join(".")}`, lens)} FROM ${this.names.table(ty.to)} ${p} WHERE ${p}.rid = ${a}.${this.names.column(kind, link)} AND ${this.live(ty.to, p, lens)})`;
+    return `(SELECT ${this.currency(ty.to, p, `@${rest.join(".")}`)} FROM ${this.names.table(ty.to)} ${p} WHERE ${p}.rid = ${a}.${this.names.column(kind, link)})`;
   }
   /**
    * `FROM` the live records of a kind. Each value the given formulas need is worked out once per
@@ -490,10 +541,13 @@ export class Query {
       const own = ownNeeds(checkNodes);
       if (own.extra) return false;
       for (const f of own.fields) if (!candidate.fields.has(f)) return false;
-      for (const need of needs)
-        for (const want of wanted([need.node], need.lens))
-          if (!candidate.ready.has(key(want))) return false;
-      return true;
+      return needs.every((need) =>
+        valuesIn([need.node]).every(({ name }) => {
+          const ways = this.#ways(need.lens, kind, name);
+          // Choosing between ways reads the record itself, which the pass doesn't carry whole.
+          return ways.length === 1 && candidate.ready.has(key({ name, lens: ways[0]!.lens }));
+        }),
+      );
     })();
     const pass = passFits ? candidate : undefined;
     const table = pass ? pass.table : this.names.table(kind);
@@ -723,11 +777,7 @@ export class Query {
         const item = itemOf(agg, childSrc.place);
         if (agg.fn !== "sum")
           return `${agg.fn === "earliest" ? "MIN" : "MAX"}(${item})${flt} AS ${col}`;
-        const sum = rescaled(
-          `COALESCE(SUM(${item})${flt}, 0)`,
-          placesOf(agg.item!.ty),
-          placesOf(agg.ty),
-        );
+        const sum = exactly(`COALESCE(SUM(${item})${flt}, 0)`, placesOf(agg.ty));
         return `CASE WHEN COUNT(*)${flt} = COUNT(${item})${flt} THEN ${sum} END AS ${col}`;
       });
       ctes.push(
@@ -749,7 +799,7 @@ export class Query {
     for (const [curPath, bagAggs] of bagsByCur) {
       const byCur = this.alias();
       const cte = this.alias();
-      const curSql = this.currency(childKind, childSrc.place.a, curPath, lens);
+      const curSql = this.currency(childKind, childSrc.place.a, curPath);
       const innerCols: Array<string> = [];
       const outerCols: Array<string> = [];
       const cols: Array<{
@@ -770,9 +820,8 @@ export class Query {
           `COUNT(${item})${flt} AS ${f}`,
           `COALESCE(SUM(${item})${flt}, 0) AS ${s}`,
         );
-        const scaled = rescaled(s, placesOf(agg.item!.ty), placesOf(agg.ty));
         outerCols.push(
-          `CASE WHEN SUM(${n}) = SUM(${f}) AND COALESCE(MAX(CASE WHEN _k IS NOT NULL THEN abs(${scaled}) END), 0) <= ${EXACT} THEN COALESCE(json_group_object(_k, ${scaled}) FILTER (WHERE ${scaled} <> 0 AND _k IS NOT NULL), '{}') END AS ${col}`,
+          `CASE WHEN SUM(${n}) = COALESCE(SUM(${f}) FILTER (WHERE _k IS NOT NULL), 0) AND ${allFit(s, placesOf(agg.ty))} THEN COALESCE(json_group_object(_k, ${s}) FILTER (WHERE ${s} <> 0), '{}') END AS ${col}`,
         );
         cols.push({ key: k, col, bag: true, fn: agg.fn });
       }
@@ -800,11 +849,7 @@ export class Query {
               `COUNT(${item})${flt} AS ${f}`,
               `COALESCE(SUM(${item})${flt}, 0) AS ${s}`,
             );
-            const sum = rescaled(
-              `COALESCE(SUM(${s}), 0)`,
-              placesOf(agg.item!.ty),
-              placesOf(agg.ty),
-            );
+            const sum = exactly(`COALESCE(SUM(${s}), 0)`, placesOf(agg.ty));
             outerCols.push(`CASE WHEN SUM(${n}) = SUM(${f}) THEN ${sum} END AS ${col}`);
           }
           cols.push({ key: k, col, bag: false, fn: agg.fn });
@@ -840,16 +885,6 @@ export class Query {
   }
   /** A whole answer: an amount in several currencies becomes one JSON object, currency to amount. */
   answer(n: Node, at: Place, how: How): string {
-    if (isNumber(n.ty) && !isBag(n.ty)) {
-      const text = this.expr(n, at, how);
-      const made =
-        n.op === "value" &&
-        this.#ways(how.lens, n.kind, n.name).every((way) =>
-          at.ready.has(key({ name: n.name, lens: way.lens })),
-        );
-      if (made || n.op === "field" || n.op === "lit") return text;
-      return once({ v: text }, ({ v }) => exactly(v!));
-    }
     if (!isBag(n.ty)) return this.expr(n, at, how);
     if (n.op === "agg" && n.fn === "sum" && n.item !== undefined && !isBag(n.item.ty)) {
       const hoisted = !how.period && !how.pre ? at.aggs?.get(aggKey(n, how.lens)) : undefined;
@@ -862,7 +897,7 @@ export class Query {
     const each = this.expr(n, at, { ...how, cur: `${v}.column1` });
     if (this.currencies.length === 0) return this.#blankBag(n, at, how);
     const codes = this.currencies.map((code) => `(${this.bind(code)})`);
-    return `(SELECT CASE WHEN COUNT(*) = COUNT(v) AND MAX(abs(v)) <= ${EXACT} THEN json_group_object(k, v) FILTER (WHERE v <> 0) END FROM (SELECT ${v}.column1 AS k, ${each} AS v FROM (VALUES ${codes.join(", ")}) ${v} LIMIT -1))`;
+    return `(SELECT CASE WHEN COUNT(*) = COUNT(v) THEN json_group_object(k, v) FILTER (WHERE v <> 0) END FROM (SELECT ${v}.column1 AS k, ${each} AS v FROM (VALUES ${codes.join(", ")}) ${v} LIMIT -1))`;
   }
   #bagFromPre(
     n: Agg,
@@ -870,13 +905,12 @@ export class Query {
     bucket: string | undefined,
   ): string {
     const where = pre.split && bucket !== undefined ? ` WHERE m IS ${bucket}` : "";
-    const scaled = rescaled(pre.s!, placesOf(n.item!.ty), placesOf(n.ty));
-    return `(SELECT CASE WHEN COALESCE(SUM(${pre.n}), 0) = COALESCE(SUM(${pre.f!}), 0) AND COALESCE(MAX(CASE WHEN k IS NOT NULL THEN abs(${scaled}) END), 0) <= ${EXACT} THEN COALESCE(json_group_object(k, ${scaled}) FILTER (WHERE ${scaled} <> 0 AND k IS NOT NULL), '{}') END FROM ${pre.cte}${where})`;
+    return `(SELECT CASE WHEN ${filled(pre)} AND ${allFit(pre.s!, placesOf(n.ty))} THEN COALESCE(json_group_object(k, ${pre.s!}) FILTER (WHERE ${pre.s!} <> 0), '{}') END FROM ${pre.cte}${where})`;
   }
   #bagAgg(n: Agg, at: Place, how: How): string {
     const rows = this.#rows(n, at, { ...how, cur: undefined });
-    const sum = rescaled("COALESCE(SUM(v), 0)", placesOf(n.item!.ty), placesOf(n.ty));
-    return `(${rows.with}SELECT CASE WHEN COUNT(*) = COUNT(v) AND COALESCE(MAX(CASE WHEN k IS NOT NULL THEN abs(v) END), 0) <= ${EXACT} THEN COALESCE(json_group_object(k, v) FILTER (WHERE v <> 0 AND k IS NOT NULL), '{}') END FROM (SELECT k, CASE WHEN COUNT(*) = COUNT(v) THEN ${sum} END AS v FROM (${rows.select}) GROUP BY k))`;
+    const sum = exactly("SUM(v)", placesOf(n.ty));
+    return `(${rows.with}SELECT CASE WHEN COUNT(*) = COUNT(v) AND COUNT(*) = COUNT(k) THEN COALESCE(json_group_object(k, v) FILTER (WHERE v <> 0), '{}') END FROM (SELECT k, CASE WHEN COUNT(*) = COUNT(v) THEN ${sum} END AS v FROM (${rows.select}) GROUP BY k))`;
   }
   /** With no currency in use there is no amount yet, but the answer can still be blank. */
   #blankBag(n: Node, at: Place, how: How): string {
@@ -887,15 +921,17 @@ export class Query {
     const text = this.answer(n, at, how);
     return n.ty.t === "link" ? `(SELECT id FROM kin_engine_ids WHERE rid = ${text})` : text;
   }
-  /** A number at the given count of places. */
+  /** A number at the given count of places, blank when it no longer fits there. */
   #scaled(n: Node, at: Place, how: How, places: number): string {
-    return rescaled(this.expr(n, at, how), placesOf(n.ty), places);
+    const text = this.expr(n, at, how);
+    const from = placesOf(n.ty);
+    return from === places ? text : exactly(rescaled(text, from, places), places);
   }
   expr(n: Node, at: Place, how: How): string {
     const go = (m: Node) => this.expr(m, at, how);
     switch (n.op) {
       case "lit":
-        return this.bind(typeof n.v === "number" ? Math.round(n.v * 10 ** placesOf(n.ty)) : n.v);
+        return this.bind(typeof n.v === "number" ? whole(n.v, placesOf(n.ty)) : n.v);
       case "today":
         return this.bind(this.today);
       case "now":
@@ -904,12 +940,12 @@ export class Query {
         return this.bind(this.who.id);
       case "company": {
         const v = companyDetailValue(this.company, this.today, this.home, n.name);
-        return this.bind(typeof v === "number" ? Math.round(v * 10 ** placesOf(n.ty)) : v);
+        return this.bind(typeof v === "number" ? whole(v, placesOf(n.ty)) : v);
       }
       case "stage":
         return `${at.a}.stage`;
       case "currency":
-        return this.currency(n.kind, at.a, n.cur, how.lens);
+        return this.currency(n.kind, at.a, n.cur);
       case "fact":
         return `${at.a}.${FACTS[n.name]}`;
       case "field": {
@@ -961,10 +997,8 @@ export class Query {
             `((${v} + CASE WHEN ${v} < 0 THEN -${unit / 2} ELSE ${unit / 2} END) / ${unit})`,
         );
       }
-      case "blank": {
-        const cur = isBag(n.a.ty) && !how.cur ? { cur: "''" } : {};
-        return `(${this.expr(n.a, at, { ...how, ...cur })} IS NULL)`;
-      }
+      case "blank":
+        return `(${this.answer(n.a, at, { ...how, cur: undefined })} IS NULL)`;
       case "days": {
         const day = (m: Node) => `unixepoch(substr(${go(m)}, 1, 10))`;
         return `((${day(n.b)} - ${day(n.a)}) / 86400)`;
@@ -981,7 +1015,8 @@ export class Query {
         const places = Math.max(placesOf(n.a.ty), placesOf(n.b.ty));
         const side = (m: Node) => {
           if (n.day) return `substr(${go(m)}, 1, 10)`;
-          return isNumber(m.ty) ? this.#scaled(m, at, how, places) : go(m);
+          // Only one side is ever widened, and past 64 bits it is still the larger one.
+          return isNumber(m.ty) ? rescaled(go(m), placesOf(m.ty), places) : go(m);
         };
         if (n.day || n.a.ty.t !== "date" || n.b.ty.t !== "date")
           return `(${side(n.a)} ${COMPARE[n.o]} ${side(n.b)})`;
@@ -1005,32 +1040,23 @@ export class Query {
         lens,
         ...(how.cur ? { cur: how.cur } : {}),
       });
-    if (isNumber(n.ty) && !isBag(n.ty)) return exactly(`${at.a}.${ready}`);
     if (!how.cur || !isBag(n.ty)) return `${at.a}.${ready}`;
     return `(CASE WHEN ${at.a}.${ready} IS NOT NULL THEN COALESCE((SELECT value FROM json_each(${at.a}.${ready}) WHERE key = ${how.cur}), 0) END)`;
   }
   #arithmetic(n: Extract<Node, { op: "bin" }>, at: Place, how: How): string {
     if (n.ty.t === "date") {
       const unit = (n.b.ty.t === "num" && n.b.ty.unit) || "days";
-      const seconds = { min: 60, hours: 3600, days: 86400 }[unit] ?? 86400;
-      const by = `(${this.expr(n.b, at, how)} * ${n.o === "-" ? "-" : ""}${seconds} / ${10 ** placesOf(n.b.ty)})`;
-      return `(SELECT CASE WHEN length(d) > 10 THEN strftime('%Y-%m-%dT%H:%M', unixepoch(d) + b, 'unixepoch') ELSE date(unixepoch(d) + b, 'unixepoch') END FROM (SELECT ${this.expr(n.a, at, how)} AS d, ${by} AS b))`;
+      const [seconds, parts] = lowest(UNIT[unit]!, 10 ** placesOf(n.b.ty));
+      const by = `(${this.expr(n.b, at, how)} * ${n.o === "-" ? "-" : ""}${seconds} / ${parts})`;
+      return `(SELECT CASE WHEN t BETWEEN ${FIRST_SECOND} AND ${LAST_SECOND} THEN strftime(CASE WHEN length(d) > 10 THEN '%Y-%m-%dT%H:%M' ELSE '%Y-%m-%d' END, t, 'unixepoch') END FROM (SELECT d, unixepoch(d) + b AS t FROM (SELECT ${this.expr(n.a, at, how)} AS d, ${by} AS b LIMIT -1) LIMIT -1))`;
     }
     const places = placesOf(n.ty);
-    const pa = placesOf(n.a.ty);
-    const pb = placesOf(n.b.ty);
-    if (n.o === "*")
-      return rescaled(`(${this.expr(n.a, at, how)} * ${this.expr(n.b, at, how)})`, pa + pb, places);
-    if (n.o === "/") {
-      const top = `${this.expr(n.a, at, how)} * ${10 ** (places + pb)}`;
-      const under = `${this.expr(n.b, at, how)} * ${10 ** pa}`;
-      return once(
-        { t: top, u: under },
-        ({ t, u }) =>
-          `(CASE WHEN ${u} <> 0 THEN (2 * abs(${t}) + abs(${u})) / (2 * abs(${u})) * CASE WHEN (${t} < 0) <> (${u} < 0) THEN -1 ELSE 1 END END)`,
-      );
-    }
-    return `(${this.#scaled(n.a, at, how, places)} ${n.o === "-" ? "-" : "+"} ${this.#scaled(n.b, at, how, places)})`;
+    const [a, b] = [this.expr(n.a, at, how), this.expr(n.b, at, how)];
+    const [pa, pb] = [placesOf(n.a.ty), placesOf(n.b.ty)];
+    if (n.o === "*") return exactly(`${a} * ${b}`, places);
+    if (n.o === "/") return divided(a, b, places + pb - pa, places);
+    // One side is widened at most, so past 64 bits the other can't bring it back into range.
+    return exactly(`${rescaled(a, pa, places)} ${n.o} ${rescaled(b, pb, places)}`, places);
   }
   /** Group key expression for a split field; links to hidden records collapse to NULL. */
   #groupKeyExpr(node: Node, at: Place, lens: Lens | undefined): string {
@@ -1141,7 +1167,7 @@ export class Query {
       columns[0] = `${text} AS v`;
     }
     if (mixed && n.item?.ty.t === "money")
-      columns.push(`${this.currency(n.kind, row.a, n.item.ty.cur, lens)} AS k`);
+      columns.push(`${this.currency(n.kind, row.a, n.item.ty.cur)} AS k`);
     if (ordered) columns.push(`${on} AS d`, `${row.a}.rid AS rid`);
     if (n.by) columns.push(`${this.expr(n.by, row, { lens })} AS g`);
     if (split === "month") columns.push(`${on ? `substr(${on}, 1, 7)` : "NULL"} AS m`);
@@ -1166,16 +1192,10 @@ export class Query {
         const fn = n.fn === "earliest" ? "MIN" : "MAX";
         return `(SELECT ${fn}(${pre.s!}) FROM ${pre.cte} WHERE ${joined([own])})`;
       }
-      if (isBag(n.ty) && how.cur) {
-        const sum = rescaled(
-          `COALESCE(SUM(CASE WHEN k = ${how.cur} THEN ${pre.s!} ELSE 0 END), 0)`,
-          placesOf(n.item!.ty),
-          placesOf(n.ty),
-        );
-        return `(SELECT CASE WHEN COALESCE(SUM(${pre.n}), 0) = COALESCE(SUM(${pre.f!}), 0) THEN ${sum} END FROM ${pre.cte} WHERE ${joined([own])})`;
-      }
-      const sum = rescaled(`COALESCE(SUM(${pre.s!}), 0)`, placesOf(n.item!.ty), placesOf(n.ty));
-      return `(SELECT CASE WHEN COALESCE(SUM(${pre.n}), 0) = COALESCE(SUM(${pre.f!}), 0) THEN ${sum} END FROM ${pre.cte} WHERE ${joined([own])})`;
+      const amount =
+        isBag(n.ty) && how.cur ? `CASE WHEN k = ${how.cur} THEN ${pre.s!} END` : pre.s!;
+      const sum = exactly(`COALESCE(SUM(${amount}), 0)`, placesOf(n.ty));
+      return `(SELECT CASE WHEN ${filled(pre, isBag(n.ty))} THEN ${sum} END FROM ${pre.cte} WHERE ${joined([own])})`;
     }
     const rows = pre === undefined ? this.#rows(n, at, how) : undefined;
     const source = rows
@@ -1186,7 +1206,7 @@ export class Query {
       const dir = n.fn === "last" ? "DESC" : "ASC";
       const pick = `SELECT v${isBag(n.ty) ? ", k" : ""} FROM ${source} ORDER BY d ${dir}, rid ${dir} LIMIT 1`;
       if (isBag(n.ty) && how.cur)
-        return `(SELECT CASE WHEN k = ${how.cur} THEN v WHEN v IS NOT NULL THEN 0 END FROM (${pick}))`;
+        return `(SELECT CASE WHEN k = ${how.cur} THEN v WHEN v IS NOT NULL AND k IS NOT NULL THEN 0 END FROM (${pick}))`;
       return `(${pick})`;
     }
     if (n.fn !== "sum") return `(SELECT ${n.fn === "earliest" ? "MIN" : "MAX"}(v) FROM ${source})`;
@@ -1194,17 +1214,17 @@ export class Query {
       const grp = this.alias();
       const groupPlace: Place = { a: "", kind: "", ready: new Map(), outer: at, group: grp };
       const eachSql = this.expr(n.each, groupPlace, { lens: how.lens });
-      const grouped = `SELECT g, CASE WHEN COUNT(*) = COUNT(v) THEN SUM(v) END AS v FROM ${source} GROUP BY g`;
-      return `(SELECT CASE WHEN COUNT(*) = COUNT(e) THEN COALESCE(SUM(e), 0) END FROM (SELECT ${eachSql} AS e FROM (${grouped}) ${grp}))`;
+      const grouped = `SELECT g, CASE WHEN COUNT(*) = COUNT(v) THEN ${exactly("SUM(v)", placesOf(n.item!.ty))} END AS v FROM ${source} GROUP BY g`;
+      return `(SELECT CASE WHEN COUNT(*) = COUNT(e) THEN ${exactly("COALESCE(SUM(e), 0)", placesOf(n.ty))} END FROM (SELECT ${eachSql} AS e FROM (${grouped}) ${grp}))`;
     }
     let v = "v";
     if (isBag(n.ty) && how.cur) {
-      if (!isBag(n.item!.ty)) v = `CASE WHEN k = ${how.cur} THEN v WHEN v IS NOT NULL THEN 0 END`;
+      if (!isBag(n.item!.ty))
+        v = `CASE WHEN k = ${how.cur} THEN v WHEN v IS NOT NULL AND k IS NOT NULL THEN 0 END`;
       else if (pre !== undefined)
         v = `CASE WHEN v IS NOT NULL THEN COALESCE((SELECT value FROM json_each(v) WHERE key = ${how.cur}), 0) END`;
     }
-    const sum = `(SELECT CASE WHEN COUNT(*) = COUNT(v) THEN COALESCE(SUM(${v}), 0) END FROM ${source})`;
-    return rescaled(sum, placesOf(n.item!.ty), placesOf(n.ty));
+    return `(SELECT CASE WHEN COUNT(*) = COUNT(${v}) THEN ${exactly(`COALESCE(SUM(${v}), 0)`, placesOf(n.ty))} END FROM ${source})`;
   }
 
   /** Pre-aggregates top-level figure aggregates once per kind (and optional bucket/currency). */
@@ -1279,7 +1299,7 @@ export class Query {
         groupCols.push("m");
       }
       if (byCur) {
-        selectCols.push(`${this.currency(kind, src.place.a, curPath.cur, lens)} AS k`);
+        selectCols.push(`${this.currency(kind, src.place.a, curPath.cur)} AS k`);
         groupCols.push("k");
       }
       const cte = this.alias();
@@ -1357,6 +1377,9 @@ export class Query {
     const aggs = topAggs(n) as ReadonlyArray<Agg>;
     const { ctes, ready, buckets } = this.#preAggregate(aggs, lens, period, split);
     if (buckets.length === 0) return undefined;
+    // The records with no value have a part too, except that a period leaves out those with no date.
+    if (split !== "month" || (period.from === undefined && period.before === undefined))
+      buckets.push("SELECT NULL");
     const b = this.alias();
     const text = this.answer(n, NOWHERE, {
       lens,
@@ -1625,8 +1648,8 @@ export class Query {
     const tally = "COUNT(*) AS n, COUNT(v) AS filled, COALESCE(SUM(o), 0) AS open";
     const sums =
       path === "each"
-        ? `SELECT NULL, NULL, NULL, g, NULL AS k, ${tally}, 0 AS v FROM matches GROUP BY g UNION ALL SELECT NULL, NULL, NULL, g, e.key, 0, 0, 0, ${exactly("SUM(e.value)")} FROM matches, json_each(matches.v) e GROUP BY g, e.key`
-        : `SELECT NULL, NULL, NULL, g, k, ${tally}, ${exactly("SUM(v)")} AS v FROM matches GROUP BY g, k`;
+        ? `SELECT NULL, NULL, NULL, g, NULL AS k, ${tally}, 0 AS v FROM matches GROUP BY g UNION ALL SELECT NULL, NULL, NULL, g, e.key, 0, 0, 0, CAST(SUM(e.value) AS TEXT) FROM matches, json_each(matches.v) e GROUP BY g, e.key`
+        : `SELECT NULL, NULL, NULL, g, k, ${tally}, CAST(SUM(v) AS TEXT) AS v FROM matches GROUP BY g, k`;
     const withMatches = [...src.ctes, `matches AS MATERIALIZED (${found})`].join(", ");
     return {
       // One statement, so what every match needs is worked out once: a page's rows have a place.
@@ -1668,7 +1691,7 @@ export class Query {
     }
     const plain = filter.is.flatMap((v) =>
       typeof v === "number"
-        ? [this.bind(Math.round(v * 10 ** placesOf(col.node.ty)))]
+        ? [this.bind(whole(v, placesOf(col.node.ty)))]
         : typeof v === "string"
           ? [this.bind(v)]
           : typeof v === "boolean"

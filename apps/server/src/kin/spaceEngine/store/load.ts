@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { allReads, checksOf, grantsOf, kindOfId, type Rec } from "../engine.ts";
+import { allReads, checksOf, grantsOf, kindOfId, whole, type Rec } from "../engine.ts";
 import { ANY, type C, type Node, type Read, type Step } from "../lang.ts";
 import type { Cmd, Raw, Who } from "../types.ts";
 import { columnOf, tableOf, type Catalog, type KindTable } from "./catalog.ts";
@@ -267,13 +267,12 @@ export class Loader {
       const column = table.live.get(field)!;
       if (unknown || column.holds === "list" || column.holds === "links") continue;
       const at = `t.${columnOf(column.field)}`;
-      const unit = column.holds === "number" ? 10 ** column.places : 1;
       const some = JSON.stringify(
         [...held].flatMap((text) => {
           const value = JSON.parse(text) as unknown;
           if (value === null) return [];
           const plain = isSaid(value) ? value.minor : value;
-          return typeof plain === "number" ? [Math.round(plain * unit)] : [plain];
+          return typeof plain === "number" ? [whole(plain, column.places)] : [plain];
         }),
       );
       const is =

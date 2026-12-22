@@ -1,9 +1,9 @@
 // What one person sees: figures, lists, records and what waits. The checker compares this with the database's answer.
 import { fieldNode, inside, type C, type CKind, type Node } from "./lang.ts";
 import {
-  curAt,
+  bagOf,
   groupKey,
-  merge,
+  inCurrency,
   placesOf,
   run,
   type Bag,
@@ -18,7 +18,8 @@ import type { Who } from "./types.ts";
 export const month = (d: string) => d.slice(0, 7);
 export const nextMonth = (m: string) => {
   const [y, n] = m.split("-").map(Number) as [number, number];
-  return n === 12 ? `${y + 1}-01` : `${y}-${String(n + 1).padStart(2, "0")}`;
+  const [year, next] = n === 12 ? [y + 1, 1] : [y, n + 1];
+  return `${String(year).padStart(4, "0")}-${String(next).padStart(2, "0")}`;
 };
 type Agg = Extract<Node, { op: "agg" }>;
 const aggsOf = new WeakMap<Node, Agg[]>();
@@ -33,30 +34,47 @@ export const topAggs = (n: Node): Agg[] => {
   if (!a) aggsOf.set(n, (a = outer(n, [])));
   return a;
 };
+/** Whether a day falls in the period asked for; with none asked for, every record does. */
+const inPeriod = (x: Cx, day: string | null) =>
+  x.from === undefined ||
+  (x.from === "" ? day === null : day !== null && day >= x.from && day < x.to!);
+const dayOf = (x: Cx, on: Node, r: Rec) => (run(x, on, r) as string | null)?.slice(0, 10) ?? null;
+/** What a record's own formulas are read with: the period is the figure's, not theirs. */
+const unbound = (x: Cx): Cx => ({ ...x, from: undefined, to: undefined });
+/** A part for each month, and with no period asked for `""`: the records with no date. */
 export function byMonth(x: Cx, n: Node): Record<string, Cell> {
+  const own = unbound(x);
   const months = new Set<string>();
   for (const a of topAggs(n))
     for (const r of x.s.by[a.kind]!) {
-      const d = !r.undone && (!x.see || x.see(r)) ? run(x, a.on!, r) : null;
-      if (typeof d === "string") months.add(month(d));
+      const day = !r.undone && (!x.see || x.see(r)) ? dayOf(own, a.on!, r) : null;
+      if (day !== null && inPeriod(x, day)) months.add(month(day));
     }
   const out: Record<string, Cell> = {};
-  for (const m of [...months].sort())
-    out[m] = run({ ...x, from: `${m}-01`, to: `${nextMonth(m)}-01` }, n);
-  out[""] = run({ ...x, from: "" }, n); // Records with no date: a period never shows these.
+  for (const m of [...months].sort()) {
+    const [from, to] = [`${m}-01`, `${m}-32`]; // Every day of the month comes before a 32nd.
+    out[m] = run(
+      {
+        ...x,
+        from: x.from !== undefined && x.from > from ? x.from : from,
+        to: x.to !== undefined && x.to < to ? x.to : to,
+      },
+      n,
+    );
+  }
+  if (x.from === undefined) out[""] = run({ ...x, from: "" }, n);
   return out;
 }
+/** A part for each value of a field, and `""` for the records with none. */
 export function byField(x: Cx, n: Node, field: string): Record<string, Cell> {
+  const own = unbound(x);
   const keys = new Set<string>();
   for (const a of topAggs(n)) {
     if (!fieldNode(x.c, a.kind, field)) return {};
     for (const r of x.s.by[a.kind]!) {
       if (r.undone || (x.see && !x.see(r))) continue;
-      if (a.on && x.from !== undefined) {
-        const d = (run(x, a.on, r) as string | null)?.slice(0, 10);
-        if (x.from === "" ? d !== undefined : d === undefined || d < x.from || d >= x.to!) continue;
-      }
-      const k = groupKey(x, a.kind, field, r);
+      if (a.on && !inPeriod(x, dayOf(own, a.on, r))) continue;
+      const k = groupKey(own, a.kind, field, r);
       if (k !== null) keys.add(k);
     }
   }
@@ -75,26 +93,25 @@ export type View = {
   waits: Waiting[];
 };
 const order = (p: Cell | undefined, q: Cell | undefined) => {
-  if (p === q) return 0;
+  if (p === q || (p == null && q == null)) return 0;
   if (p == null) return -1;
   if (q == null) return 1;
   return p < q ? -1 : 1;
 };
 function totalOf(c: C, s: State, kind: string, name: string, vs: [Rec, Cell][]): Cell {
-  if (vs.some(([, v]) => v === null)) return null;
   const k = c.kinds[kind]!;
   const ty = (k.values[name]?.node ?? k.fields[name]!).ty;
   const path = ty.t === "money" ? ty.cur : "home";
-  const bag = vs.reduce<Bag | null>((b, [r, v]) => {
-    if (!b) return null;
-    const more =
-      path === "home" || path === "each"
-        ? path === "each"
-          ? (v as Bag)
-          : { "": v as number }
-        : { [curAt(s, r, path) ?? "?"]: v as number };
-    return merge(b, more, 1, placesOf(ty));
-  }, {});
+  const bag = bagOf(
+    vs.map(([r, v]) =>
+      v === null || path === "each"
+        ? (v as Bag | null)
+        : path === "home"
+          ? { "": v as number }
+          : inCurrency(s, r, path, v as number),
+    ),
+    placesOf(ty),
+  );
   return bag && path === "home" ? (bag[""] ?? 0) : bag;
 }
 export function view(
