@@ -8,7 +8,7 @@ import type { Seen } from "./check.ts";
 
 export type Example = NonNullable<Def["examples"]>[number];
 type Path = ReadonlyArray<string>;
-type Place = { readonly at: string; readonly path: Path; readonly kind?: string; readonly rule?: string };
+type Place = { readonly at: string; readonly path: Path; readonly kind?: string; readonly rule?: string; readonly only?: string };
 export type Break = {
   readonly at: string;
   readonly say: string;
@@ -91,6 +91,16 @@ function places(c: C): Place[] {
         rule: r.name,
       }),
     );
+    for (const [step, rs] of Object.entries(k.only))
+      rs.forEach((r, i) =>
+        out.push({
+          at: `kinds.${kind}.${step === "add" ? "" : `moves.${step}.`}only_if`,
+          path: [...base, "only", step, String(i), "node"],
+          kind,
+          rule: r.name,
+          only: step,
+        }),
+      );
     if (k.done) out.push({ at: `kinds.${kind}.done`, path: [...base, "done"], kind });
     for (const rule of ["unique", "apart"] as const)
       if (k[rule]?.where)
@@ -116,7 +126,7 @@ export function breaks(c: C): Break[] {
         });
   return out;
 }
-const broken = (def: Def, b: Break): C => {
+const broken = (def: Def | ReadonlyArray<Def>, b: Break): C => {
   const { c } = compile(def);
   if (b.node) {
     const owner = at(c, b.node.path.slice(0, -1));
@@ -142,6 +152,10 @@ function differs(c: C, d: C, b: Break, s: State): Rec | "figure" | undefined {
   const y = cx(d, s, "owner");
   const { kind, rule, path } = b.place;
   if (!kind) return same(run(x, at(c, path)), run(y, at(d, path))) ? undefined : "figure";
+  if (b.place.only)
+    return s.by[kind].find(
+      (r) => !r.undone && (run(x, at(c, path), r) === true) !== (run(y, at(d, path), r) === true),
+    );
   if (rule) {
     const bad = (of: C) => checksOf(of).all.find((q) => q.kind === kind && q.name === rule)?.bad;
     const [p, q] = [bad(c), bad(d)];
@@ -270,7 +284,7 @@ function draftExample(c: C, b: Break, seen: Seen, hit: Rec | "figure", isRefused
 
 /** What the examples leave open. Each names a situation where the right answer and a wrong one part. */
 export function unnoticed(
-  def: Def,
+  def: Def | ReadonlyArray<Def>,
   reached: ReadonlyArray<Seen>,
   refused: ReadonlyMap<string, Seen[]>,
   opts: {
@@ -293,20 +307,24 @@ export function unnoticed(
       break;
     }
     const d = broken(def, b);
-    const told = (examples: Example[] | undefined) => playExamples(d, { ...def, examples }).length > 0;
-    if (told([...(def.examples ?? []), ...drafts])) {
+    const told = (examples: Example[] | undefined) => playExamples(d, { ...c.def, examples: examples ?? [] }).length > 0;
+    if (told([...(c.def.examples ?? []), ...drafts])) {
       caught++;
       continue;
     }
     let where: { s: State; hit: Rec | "figure"; steps: string[] } | undefined;
     let tries = 0;
     const look = (seen: Seen, isRefused: boolean): boolean => {
+      if (b.place.only && !isRefused) {
+        const last = seen.path()?.at(-1);
+        if (!last || (last.do === "move" ? last.by : last.do) !== b.place.only) return false;
+      }
       const hit = differs(c, d, b, seen.s);
       if (!hit) return false;
       where ??= { s: seen.s, hit, steps: seen.steps() };
       if (!opts.draft || ++tries > 60) return true;
       const example = draftExample(c, b, seen, hit, isRefused, true);
-      if (!example || playExamples(c, { ...def, examples: [example] }).length || !told([example]))
+      if (!example || playExamples(c, { ...c.def, examples: [example] }).length || !told([example]))
         return false;
       drafts.push(example);
       return true;

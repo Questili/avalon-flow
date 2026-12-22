@@ -1,14 +1,13 @@
 // full.ts: every part of a check, one after another, in one report. It runs in the checker's own process.
 import { check, FULL, QUICK, sample, type Report } from "../check.ts";
 import { playExamples } from "../examples.ts";
-import { compile, type C, type Def } from "../lang.ts";
 import { unnoticed } from "../mutate.ts";
 import { parity } from "../parity.ts";
-import type { CheckAsk, CheckReport, Source } from "../types.ts";
+import type { CheckAsk, CheckReport } from "../types.ts";
 import { changesBetween } from "./changes.ts";
 import { ENGINE_ID } from "./engineId.ts";
-import { joinSources, type Joined } from "./join.ts";
 import type { Step } from "./protocol.ts";
+import { readCompany } from "./read.ts";
 
 type Line = CheckReport["problems"][number];
 const DEPTH = {
@@ -59,19 +58,18 @@ export function fullCheck(
   };
 
   step("Reading the definition");
-  const now = read(ask.sources, problems);
+  const now = readCompany(ask.sources, problems);
   if (!now) return report();
   const add = (at: string, say: string, steps: ReadonlyArray<string> = [], fits: ReadonlyArray<string> = []) =>
-    problems.push({ place: now.joined.place(at), say, fits, ...(steps.length ? { steps } : {}) });
-  const { c } = now;
-  const { def } = now.joined;
-  const live = ask.before.length ? read(ask.before, []) : undefined;
+    problems.push({ place: now.place(at), say, fits, ...(steps.length ? { steps } : {}) });
+  const { c, defs } = now;
+  const live = ask.before.length ? readCompany(ask.before, []) : undefined;
   of = 6 + Object.keys(c.kinds).length + Object.keys(c.roles).length + (live ? 1 : 0);
 
   step("Playing the examples");
-  const wrong = playExamples(c, def);
+  const wrong = playExamples(c);
   for (const say of wrong) add("examples", say);
-  if (!def.examples?.length) add("examples", "There are no examples. Add at least one an owner can agree with.");
+  if (!c.def.examples?.length) add("examples", "There are no examples. Add at least one an owner can agree with.");
 
   if (ask.before.length && !live)
     stopped("The version that is live now can't be read by this engine, so the two were not compared.");
@@ -81,16 +79,16 @@ export function fullCheck(
     notices.push(...changes.notices);
   }
 
-  const looked: Report = check(def, {
+  const looked: Report = check(defs, {
     limits: { ...depth.limits, ms: opts.workMs * 0.5 },
-    ...(live ? { before: live.joined.def } : {}),
+    ...(live ? { before: live.defs } : {}),
     onStep: step,
   });
   states = looked.states;
   const told = new Set(problems.map((p) => p.place));
   for (const f of looked.found) {
     // A dropped step or choice is already named by the comparison above.
-    if (f.law === "version" && told.has(now.joined.place(f.at))) continue;
+    if (f.law === "version" && told.has(now.place(f.at))) continue;
     add(f.at, f.why, f.steps);
   }
   notices.push(...looked.notices);
@@ -112,14 +110,14 @@ export function fullCheck(
       ...looked.reached.slice(0, depth.early),
       ...sample(looked.reached.slice(depth.early), depth.spread),
     ];
-    const open = unnoticed(def, seen, looked.refused, { late: () => spent() > opts.workMs * 0.85 });
+    const open = unnoticed(defs, seen, looked.refused, { late: () => spent() > opts.workMs * 0.85 });
     for (const x of open.found) add(x.at, x.say, x.steps);
     if (open.cut) stopped("Time ran out before every planted mistake was tried on the examples.");
   } else stopped("The examples were not tested with planted mistakes, because some are already wrong.");
 
   step("Comparing the database's answers with the checker's");
   const compared = parity(
-    def,
+    c,
     sample(looked.reached.map((x) => x.s), depth.screens),
     undefined,
     () => spent() > opts.workMs,
@@ -130,16 +128,4 @@ export function fullCheck(
   notices.push(CANNOT_KNOW);
   done = of;
   return report();
-}
-
-function read(sources: ReadonlyArray<Source>, problems: Line[]): { joined: Joined; c: C } | undefined {
-  const joined = joinSources(sources);
-  if ("problems" in joined) {
-    problems.push(...joined.problems);
-    return undefined;
-  }
-  const { c, problems: found } = compile(joined.def as Def);
-  for (const p of found)
-    problems.push({ place: joined.place(p.place), say: p.message, fits: p.fits });
-  return found.length ? undefined : { joined, c };
 }

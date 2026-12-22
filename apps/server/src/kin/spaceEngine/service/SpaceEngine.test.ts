@@ -29,8 +29,7 @@ import * as SpaceRecords from "./SpaceRecords.ts";
 // Invented company, people and records only.
 const orgId = KinOrgId.make("org");
 const TODAY = "2026-12-22";
-const FOUR = ["clients", "projects", "tasks", "deals"];
-const sources = starterSources().filter(({ space }) => FOUR.includes(space));
+const sources = starterSources();
 const readAct = Schema.decodeEffect(KinEngineActInput);
 const sendAct = Schema.encodeEffect(KinEngineActResult);
 const sendPage = Schema.encodeEffect(KinEnginePageView);

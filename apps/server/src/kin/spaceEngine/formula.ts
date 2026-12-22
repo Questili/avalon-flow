@@ -13,6 +13,7 @@ export function print(n: Node): string {
     case "me":
     case "stage":
       return n.op;
+    case "fact":
     case "field":
     case "value":
       return n.name;
@@ -24,6 +25,8 @@ export function print(n: Node): string {
       return `${print(n.a)} ${n.o} ${print(n.b)}`;
     case "in":
       return `${print(n.a)} ${n.not ? "not in" : "in"} (${quoted(n.of)})`;
+    case "days":
+      return `days(${print(n.a)}, ${print(n.b)})`;
     case "has":
       return `${print(n.a)} has ${print(n.b)}`;
     case "and":
