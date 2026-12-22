@@ -160,6 +160,7 @@ const labelOf = (plan: PresentedPlan): string => {
     case "mail_send":
     case "mail_cancel":
     case "relay_send":
+    case "space_act":
       return catalogueShown(plan).button;
     case "start":
       return "Start it now";
@@ -233,6 +234,7 @@ const lineOf = (plan: PresentedPlan): string => {
     case "mail_send":
     case "mail_cancel":
     case "relay_send":
+    case "space_act":
       return catalogueShown(plan).line;
     case "start":
       return `Start ${quoteLine(plan.title)} now`;
@@ -377,6 +379,7 @@ const drawDefault = Effect.fn("KinCardActions.drawDefault")(function* (
     sealed?.kind === "space_archive" ||
     sealed?.kind === "space_publish" ||
     sealed?.kind === "space_manage" ||
+    sealed?.kind === "space_act" ||
     sealed?.kind === "mail_rule" ||
     sealed?.kind === "bill_sender" ||
     sealed?.kind === "bill_duplicate" ||
@@ -537,6 +540,7 @@ export const redraw = Effect.fn("KinCardActions.redraw")(function* (
     sealed.kind === "space_archive" ||
     sealed.kind === "space_publish" ||
     sealed.kind === "space_manage" ||
+    sealed.kind === "space_act" ||
     sealed.kind === "mail_rule" ||
     sealed.kind === "bill_sender" ||
     sealed.kind === "bill_duplicate" ||

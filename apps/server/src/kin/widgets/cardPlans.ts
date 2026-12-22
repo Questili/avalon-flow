@@ -85,6 +85,7 @@ export const ASK_ACTIONS = {
   [MONEY_ACTIONS.repay_partner]: "repay_partner",
   ...MAIL_ACTIONS,
   "money.issue": "issue_invoice",
+  "space.act": "space_act",
 } as const;
 export type ActionName = keyof typeof ASK_ACTIONS;
 
@@ -877,6 +878,78 @@ const BankAlertPlan = Schema.Union([
 ]);
 export type BankAlertPlan = typeof BankAlertPlan.Type;
 export const isBankAlertPlan = Schema.is(BankAlertPlan);
+const SpaceActRaw = Schema.Union([
+  Schema.String,
+  Schema.Number,
+  Schema.Boolean,
+  Schema.Null,
+  Schema.Array(Schema.String),
+  Schema.Record(Schema.String, Schema.Number),
+]);
+const SpaceActValues = Schema.Record(
+  Schema.String,
+  Schema.NullOr(
+    Schema.Union([Schema.String, Schema.Number, Schema.Boolean, Schema.Array(Schema.String)]),
+  ),
+);
+export const SpaceActCmd = Schema.Union([
+  Schema.Struct({
+    do: Schema.Literal("add"),
+    kind: Schema.String,
+    as: Schema.optionalKey(Schema.String),
+    with: SpaceActValues,
+    notSameAs: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
+  Schema.Struct({
+    do: Schema.Literal("edit"),
+    id: Schema.String,
+    rev: Schema.optionalKey(Schema.Number),
+    with: SpaceActValues,
+  }),
+  Schema.Struct({
+    do: Schema.Literal("move"),
+    id: Schema.String,
+    rev: Schema.optionalKey(Schema.Number),
+    by: Schema.String,
+    with: Schema.optionalKey(SpaceActValues),
+  }),
+  Schema.Struct({
+    do: Schema.Literal("reverse"),
+    id: Schema.String,
+  }),
+]);
+export type SpaceActCmd = typeof SpaceActCmd.Type;
+const SpaceActSealedSpace = Schema.Struct({
+  space: Schema.String,
+  name: Schema.String,
+  version: Schema.Number,
+});
+const SpaceActSealedRecord = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.String,
+  rev: Schema.Number,
+  title: Schema.String,
+  stage: Schema.NullOr(Schema.String),
+  target: Schema.Boolean,
+  cells: Schema.Record(Schema.String, SpaceActRaw),
+});
+/**
+ * One general sealed proposal for any act or batch of acts in any Space: covers the exact commands,
+ * every touched or referenced record's version and visible snapshot, and every touched Space's version.
+ */
+export const SpaceActPlan = Schema.Struct({
+  kind: Schema.Literal("space_act"),
+  commands: Schema.Array(SpaceActCmd).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+  spaces: Schema.Array(SpaceActSealedSpace),
+  definition: Schema.Number,
+  revs: Schema.Array(SpaceActSealedRecord),
+  button: Schema.String,
+  line: Schema.String,
+  agentName: Schema.String,
+  draw: CardDraw,
+});
+export type SpaceActPlan = typeof SpaceActPlan.Type;
+
 export const CardPlan = Schema.Union([
   RuleHeldPlan,
   BankAlertPlan,
@@ -919,6 +992,7 @@ export const CardPlan = Schema.Union([
     rev: Schema.Number,
     archived: Schema.Boolean,
   }),
+  SpaceActPlan,
   RecordPlan,
   StartPlan,
   ListPlan,

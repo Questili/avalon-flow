@@ -4,6 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { assert, it } from "@effect/vitest";
 import {
+  KIN_ASK_BLOCKS_VERSION,
   KIN_CHOICE_UNDO_ACTION,
   decodeKinAskBlocks,
   KinChoiceCardState,
@@ -17,8 +18,14 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { KinChatHub } from "../chat/KinChatHub.ts";
+import { KinChatRepository } from "../chat/KinChatRepository.ts";
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinFiles, make as makeFiles } from "../files/KinFiles.ts";
+import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
+import { actCardVia } from "../spaceEngine/build/actCard.ts";
+import { KinRecords } from "../work/KinRecords.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import * as Bills from "../work/bills.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
@@ -79,8 +86,10 @@ const withFiles = Layer.effect(
 );
 
 /** A suggestion's tap reaches Connections only to resume one, which no fixture does. */
-const withConnections = withFiles.pipe(
-  Layer.provideMerge(Layer.merge(layer, Layer.mock(KinConnections)({}))),
+const withConnections = SpaceRecords.layer.pipe(
+  Layer.provideMerge(
+    withFiles.pipe(Layer.provideMerge(Layer.merge(layer, Layer.mock(KinConnections)({})))),
+  ),
 );
 
 type Env = Effect.Success<ReturnType<typeof seed>> & {
@@ -883,6 +892,52 @@ const FIXTURES = {
   "mail.read": (env: Env) => mailFixture(env, "mail.read"),
   "mail.send": (env: Env) => mailFixture(env, "mail.send"),
   "mail.cancel": (env: Env) => mailFixture(env, "mail.cancel"),
+  "space.act": Effect.fn("test.spaceAct")(function* (env: Env) {
+    const store = yield* SpaceRecords.SpaceRecords;
+    const body = `space: orders
+name: Orders
+kinds:
+  orders:
+    title: name
+    words: {one: Order, many: Orders}
+    fields:
+      name: {type: text, need: true}
+      amount: {type: money, need: true}
+      note: {type: text}
+    stages: {draft: {}, approved: {locks: true}}
+    moves:
+      approve: {words: Approve, from: [draft], to: approved, tap: true}
+    done: "stage = 'approved'"
+`;
+    const company = yield* store.company(orgId);
+    yield* store.publish(orgId, {
+      sources: [{ space: "orders", version: 1, body }],
+      over: company.definition,
+      checkId: "cat-check-1",
+      by: rhea.personId,
+    });
+    const who = yield* store.who(orgId, { id: rhea.personId, owner: true });
+    const added = yield* store.act(orgId, who, {
+      requestId: "cat-seed-order",
+      via: "app",
+      commands: [{ do: "add", kind: "orders", with: { name: "Paper stock", amount: 50000 } }],
+    });
+    if (!("ok" in added))
+      return yield* new KinChatError({ reason: "invalid_state", message: "seed failed" });
+    const id = added.wrote[0]!.id;
+    const ctx = yield* agentCtx(env);
+    const input = { commands: [{ do: "move" as const, id, by: "approve" }] };
+    return {
+      ready: { input, ctx },
+      change: store.act(orgId, who, {
+        requestId: "cat-mutate-order",
+        via: "app",
+        commands: [{ do: "edit", id, with: { note: "Changed before tap" } }],
+      }),
+      again: Effect.succeed({ input, ctx }),
+      witness: store.record(orgId, who, id).pipe(Effect.map((row) => [row?.stage, row?.rev])),
+    };
+  }),
 } satisfies Record<ActionName, unknown>;
 
 /** Meera's tap, as the co-owner, on a card in Rhea's chat. */
@@ -1081,7 +1136,11 @@ it.effect("every catalogue entry prepares a card, refuses a stale record, and ru
   }).pipe(
     tidewater,
     Effect.provide(
-      withFiles.pipe(Layer.provideMerge(connectionsStub.pipe(Layer.provideMerge(layer)))),
+      SpaceRecords.layer.pipe(
+        Layer.provideMerge(
+          withFiles.pipe(Layer.provideMerge(connectionsStub.pipe(Layer.provideMerge(layer)))),
+        ),
+      ),
     ),
   ),
 );
@@ -1186,6 +1245,7 @@ it("each action names its handover, owner level or the turn’s people", () => {
       "mail.read": ["turn_people", false],
       "mail.send": ["owner_level", true],
       "mail.cancel": ["owner_level", true],
+      "space.act": ["turn_people", false],
     },
   );
 });
@@ -1539,4 +1599,112 @@ it.effect("a possible second bill calls an unconfirmed expense a suggestion", ()
     });
     assert.strictEqual((yield* env.records.get(orgId, row.key))?.confirmed, 1);
   }).pipe(tidewater, Effect.provide(withConnections)),
+);
+
+it.effect(
+  "space.act works end to end through KinAsks, KinChatService.act, KinAskBlocks and SqlSpaceStore",
+  () =>
+    Effect.gen(function* () {
+      const seeded = yield* seed();
+      const { asks, chat, records } = seeded;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const services = yield* Effect.context<
+        | SpaceRecords.SpaceRecords
+        | SqlClient.SqlClient
+        | KinIdentity
+        | typeof KinConnections
+        | KinChatHub
+        | KinChatRepository
+        | KinChatService
+        | KinRecords
+      >();
+      // Bind choice answers with SpaceRecords in scope, matching kin/layer.ts.
+      yield* chat.attachChoiceAnswers((input) =>
+        input.plan === undefined
+          ? Effect.undefined
+          : Effect.flatMap(Effect.succeed(input.plan), (plan) =>
+              runTap(CATALOGUE.get("space.act")!, plan, {
+                tap: {
+                  orgId: input.orgId,
+                  widget: input.widget,
+                  personId: input.personId,
+                  memberId: input.memberId,
+                  now: input.now,
+                },
+                records,
+                chat,
+                owner: input.personId === rhea.personId || input.personId === meera.personId,
+                draws: "draw" in plan ? [plan.draw] : [],
+                answering: [input.widget.widgetId],
+              }),
+            ).pipe(Effect.provide(services)),
+      );
+      const lead = yield* askTurn("Propose a Space act", seeded.direct.chatId, rhea);
+      const env: Env = { ...seeded, lead };
+      const { ready } = yield* FIXTURES["space.act"](env);
+      const prepared = yield* prepare("space.act", ready.input, ready.ctx);
+      const opened = yield* asks.open({
+        source: "agent",
+        orgId,
+        agentId,
+        wakeupId: lead.wakeupId,
+        askerChatId: seeded.direct.chatId,
+        to: rhea.personId,
+        about: [],
+        clientId: "space-act-e2e",
+        question: "Approve order Paper stock?",
+        options: [{ label: prepared.button }, { label: "Not now" }],
+        blocks: {
+          v: KIN_ASK_BLOCKS_VERSION,
+          show: [...(prepared.show ?? [])],
+          ask: [],
+          buttons: [
+            {
+              id: "option-1",
+              label: prepared.button,
+              line: prepared.line,
+              main: true,
+              does: { action: "space.act" },
+            },
+            { id: "option-2", label: "Not now", does: "answer" },
+          ],
+        },
+        plans: [{ plan: prepared.plan, label: prepared.button, line: prepared.line }],
+      });
+      const { widget } = yield* chat.readAsk([rhea], opened.askId);
+      const blocks = decodeKinAskBlocks(decodeCard(widget.state).blocks)!;
+      assert.isAbove(blocks.show.length, 0);
+      const table = blocks.show.find((b) => b.type === "table");
+      assert.isDefined(table);
+      if (table !== undefined && "rows" in table) {
+        assert.deepStrictEqual(table.rows[0], { label: "Step", was: "Draft", value: "Approved" });
+      }
+      // Rhea taps once: applies to real SQLite SpaceStore and records agent in history.
+      yield* chat.act([rhea], {
+        widgetId: widget.widgetId,
+        revision: widget.revision,
+        actionId: "choose",
+        value: "option-1",
+        clientActionId: "space-act-tap-1",
+      });
+      // Tapping a second time is rejected as already answered -> acts once.
+      const second = yield* chat
+        .act([rhea], {
+          widgetId: widget.widgetId,
+          revision: widget.revision,
+          actionId: "choose",
+          value: "option-1",
+          clientActionId: "space-act-tap-2",
+        })
+        .pipe(Effect.flip);
+      assert.propertyVal(second, "reason", "widget_changed");
+      const orderId = ready.input.commands[0]!.id;
+      const rheaWho = yield* store.who(orgId, { id: rhea.personId, owner: true });
+      const row = yield* store.record(orgId, rheaWho, orderId);
+      assert.strictEqual(row?.stage, "approved");
+      const hist = yield* store.history(orgId, rheaWho, orderId);
+      const tapEntry = (hist ?? []).filter((h) => h.via === actCardVia(agentId, "Finance"));
+      assert.lengthOf(tapEntry, 1);
+      assert.strictEqual(tapEntry[0]?.by, rhea.personId);
+    }).pipe(tidewater, Effect.provide(withConnections)),
 );
