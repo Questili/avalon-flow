@@ -12,6 +12,7 @@ import {
   KIN_ENGINE_VIEW_RPC_ACCESS,
   KIN_ENGINE_VIEW_RPC_SCOPES,
 } from "./kinEngineViews.ts";
+import { KinEngineSearchRpcs, KIN_ENGINE_SEARCH_RPC_SCOPES } from "./kinEngineSearch.ts";
 import { KinSpaceRpcs, KIN_SPACE_RPC_SCOPES } from "./kinSpace.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
@@ -352,6 +353,7 @@ export const KinRpcs = [
   ...KinEngineRpcs,
   ...KinEngineBuildRpcs,
   ...KinEngineViewRpcs,
+  ...KinEngineSearchRpcs,
   ...KinTasksKeyRpcs,
   ...KinConnectionRpcs,
   ...KinMailRuleRpcs,
@@ -395,6 +397,7 @@ export const KIN_RPC_SCOPES = {
   ...KIN_ENGINE_RPC_SCOPES,
   ...KIN_ENGINE_BUILD_RPC_SCOPES,
   ...KIN_ENGINE_VIEW_RPC_SCOPES,
+  ...KIN_ENGINE_SEARCH_RPC_SCOPES,
   ...KIN_TASKS_KEY_RPC_SCOPES,
   ...KIN_VISUAL_RPC_SCOPES,
   ...KIN_CONNECTION_RPC_SCOPES,
@@ -704,6 +707,9 @@ const KIN_RPC_ACCESS = {
   "kin.engine.list": "person",
   "kin.engine.act": "person",
   "kin.engine.changes": "person",
+  "kin.engine.search": "person",
+  "kin.engine.quickAdd": "person",
+  "kin.engine.resolveKey": "person",
   "kin.engine.draftSave": "owner_level",
   "kin.engine.draft": "owner_level",
   "kin.engine.draftPage": "owner_level",

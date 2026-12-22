@@ -31,6 +31,7 @@ import {
   type CommandPaletteSubmenuItem,
   ITEM_ICON_CLASS,
 } from "../components/CommandPalette.logic";
+import { useKinEnginePalette } from "./engine/useEnginePalette";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useKinPaletteAgents, useOpenKinAgentPage } from "./kinAgentPageLink";
 import { kinClient } from "./kinClient";
@@ -134,6 +135,12 @@ export function useKinPalette(input: {
     canOpenKinWork ? kinNewLead : null,
     kinPaletteQuery(input.query),
   );
+  const kinEnginePalette = useKinEnginePalette({
+    target: canOpenKinWork ? kinNewLead : null,
+    pathname: input.pathname,
+    query: kinPaletteQuery(input.query),
+    enabled: kinNewLead !== null,
+  });
 
   const actionItems: PaletteItem[] = [...kinPlaceRows];
 
@@ -166,7 +173,7 @@ export function useKinPalette(input: {
     });
   }
 
-  actionItems.push(...kinCreateRows, ...kinChatRows);
+  actionItems.push(...kinCreateRows, ...kinEnginePalette.addItems, ...kinChatRows);
   if (kinNewLead !== null) {
     for (const agent of kinAgents) {
       actionItems.push({
@@ -317,6 +324,7 @@ export function useKinPalette(input: {
 
   const kinGroups = (inView: boolean): CommandPaletteGroup[] =>
     [
+      ...(inView || kinEnginePalette.searchGroup === null ? [] : [kinEnginePalette.searchGroup]),
       {
         value: "kin-search",
         label: kinNarrow ? gt`Files and memory · ${{ kinNarrow }}` : gt`Files and memory`,

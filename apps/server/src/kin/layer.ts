@@ -97,6 +97,7 @@ import * as McpGateway from "./connections/McpGateway.ts";
 import { nameOrgScopes } from "./access/KinScopes.ts";
 import * as KinNumbers from "./numbers/KinNumbers.ts";
 import * as SpaceBuild from "./spaceEngine/build/layer.ts";
+import * as SpaceSearch from "./spaceEngine/search/SpaceSearch.ts";
 import * as SpaceEngine from "./spaceEngine/service/SpaceEngine.ts";
 import * as SpaceRecords from "./spaceEngine/service/SpaceRecords.ts";
 import * as SpaceViews from "./spaceEngine/views/SpaceViews.ts";
@@ -296,7 +297,8 @@ const enabled = Layer.effect(
     ).pipe(
       Layer.merge(KinShell.layer),
       Layer.merge(
-        Layer.mergeAll(SpaceEngine.layer, SpaceBuild.layer, SpaceViews.layer).pipe(
+        Layer.mergeAll(SpaceBuild.layer, SpaceViews.layer, SpaceSearch.layer).pipe(
+          Layer.provideMerge(SpaceEngine.layer),
           Layer.provideMerge(SpaceRecords.layer),
         ),
       ),
