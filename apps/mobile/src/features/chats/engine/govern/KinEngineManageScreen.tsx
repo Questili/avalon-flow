@@ -212,6 +212,16 @@ function ManageBody(props: {
           zone={zone}
           online={online}
           state={peopleState}
+          parts={
+            spaces._tag === "ready"
+              ? spaces.value.spaces.filter((one) => one.inside?.space === space)
+              : []
+          }
+          onPart={(one) =>
+            navigation.dispatch(
+              StackActions.push("KinEngineManage", { ...target, space: one.space, name: one.name }),
+            )
+          }
           onProblem={scrollToTop}
         />
       ) : part === "automations" ? (

@@ -123,9 +123,9 @@ export function EngineGovernStatus(props: {
   return (
     <>
       <GovernNotice online={online} may={may} problem={problem} onDismiss={clear} />
-      <ListSection title={paused ? gt`It is paused` : gt`It is on`}>
+      <ListSection>
         <ListRowLayout
-          label={paused ? gt`Changes are off` : gt`Changes are on`}
+          label={paused ? gt`It is paused` : gt`It is on`}
           description={
             paused
               ? gt`People can read it, but nothing in it can be changed.`
