@@ -3,8 +3,6 @@ import {
   type KinEngineActInput,
   type KinEngineActResult,
   type KinEngineCard,
-  type KinEngineCheckProgress,
-  type KinEngineDraftView,
   type KinEngineListBlock,
   type KinEngineListInput,
   type KinEnginePageInput,
@@ -22,6 +20,7 @@ import * as Stream from "effect/Stream";
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { personIn } from "../../spaces/KinSpaces.ts";
+import { homeCurrency } from "../../work/companyProfile.ts";
 import { dayIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import type { Cmd } from "../types.ts";
@@ -41,34 +40,6 @@ type Answer<A> = Effect.Effect<A, KinChatError>;
 
 /** Someone in a company, as the engine sees them, with what drawing a page for them takes. */
 export type SpaceAsker = Drawing & { readonly orgId: KinOrgId; readonly person: PersonIdentity };
-
-/**
- * Drafts, checks and publishing, which `spaceEngine/build` provides as a layer. Each gets a person
- * already known to be in the company and at owner level.
- */
-type Draft = { readonly orgId: KinOrgId; readonly draftId: string };
-export class SpaceBuilding extends Context.Service<
-  SpaceBuilding,
-  {
-    readonly draftSave: (
-      asker: SpaceAsker,
-      input: { readonly space: string; readonly body: string; readonly rev?: number | undefined },
-    ) => Answer<KinEngineDraftView>;
-    readonly draft: (asker: SpaceAsker, input: Draft) => Answer<KinEngineDraftView>;
-    readonly draftPage: (
-      asker: SpaceAsker,
-      input: Draft & { readonly screen?: string | undefined; readonly record?: string | undefined },
-    ) => Answer<KinEnginePageView>;
-    readonly check: (
-      asker: SpaceAsker,
-      input: Draft,
-    ) => Stream.Stream<KinEngineCheckProgress, KinChatError>;
-    readonly publish: (
-      asker: SpaceAsker,
-      input: Draft & { readonly checkId: string; readonly answer?: string | undefined },
-    ) => Answer<KinEngineCard>;
-  }
->()("t3/kin/spaceEngine/service/SpaceEngine/SpaceBuilding") {}
 
 type Changed = {
   readonly seq: number;
@@ -145,7 +116,8 @@ const make = Effect.gen(function* () {
       const owner = yield* ownerLevel(orgId, person.personId);
       const who = yield* store.who(orgId, { id: person.personId, owner });
       const today = dayIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId));
-      return { orgId, person, store, org: orgId, who, today, people: namesIn(orgId) };
+      const home = yield* homeCurrency(orgId);
+      return { orgId, person, store, org: orgId, who, today, home, people: namesIn(orgId) };
     },
     settled,
     withSql,

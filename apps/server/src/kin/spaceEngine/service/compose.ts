@@ -19,7 +19,9 @@ const outlineOf = (sources: ReadonlyArray<Source>): ReadonlyArray<SpaceOutline> 
       name: space.name ?? space.space,
       version: source.version,
       kinds: Object.keys(space.kinds ?? {}),
-      screens: space.screens ?? {},
+      screens: Object.fromEntries(
+        Object.entries(space.screens ?? {}).map(([name, screen]) => [name, screen ?? {}]),
+      ),
     };
   });
 

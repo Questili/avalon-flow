@@ -12,7 +12,7 @@ import {
   fieldFor,
   find,
   grantsOf,
-  HOME,
+  homeOf,
   listOpen,
   namedFor,
   run,
@@ -72,7 +72,7 @@ const cellIn = (at: Eyes, state: State, record: Rec, name: string): Raw | undefi
   const type = typeOf(at.c, record.kind, name);
   if (type?.t !== "money" || typeof value !== "number") return value;
   if (type.cur === "home" || type.cur === "@") return value;
-  return { [curAt(state, record, type.cur) ?? HOME]: value };
+  return { [curAt(state, record, type.cur) ?? homeOf(state)]: value };
 };
 const opens = (at: Eyes, record: Rec) => !record.undone && (at.see === undefined || at.see(record));
 
@@ -119,7 +119,7 @@ const totalOf = (c: C, kind: string, name: string, rows: ReadonlyArray<RawRow>):
     const value = row.cells[name];
     if (value === null || value === undefined) return null;
     if (typeof value === "number" && !own) sum += value;
-    const parts = isBag(value) ? value : { [row.currency ?? HOME]: Number(value) };
+    const parts = isBag(value) ? value : { [row.currency ?? ""]: Number(value) };
     for (const [currency, amount] of Object.entries(parts))
       bag[currency] = (bag[currency] ?? 0) + amount;
   }
@@ -235,6 +235,8 @@ export const makeMemoryStore = (options: {
   readonly sources: ReadonlyArray<Source>;
   readonly today: () => string;
   readonly now?: () => number;
+  /** The currency the company keeps its books in. */
+  readonly home?: string;
 }): SpaceStore => {
   const rooms = new Map<string, Room>();
   const roomOf = (org: string): Room => {
@@ -254,7 +256,11 @@ export const makeMemoryStore = (options: {
       };
       rooms.set(org, room);
     }
-    room.state = { ...room.state, today: options.today() };
+    room.state = {
+      ...room.state,
+      today: options.today(),
+      ...(options.home === undefined ? {} : { home: options.home }),
+    };
     return room;
   };
   const opened = (room: Room, who: Who, id: string) => {

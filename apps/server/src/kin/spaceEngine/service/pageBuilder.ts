@@ -1,18 +1,19 @@
-import type {
-  KinEngineBlockView,
-  KinEngineCard,
-  KinEngineDoable,
-  KinEngineFigure,
-  KinEngineListBlock,
-  KinEngineListInput,
-  KinEnginePageView,
-  KinEngineRow,
+import {
+  KIN_DEFAULT_HOME_CURRENCY,
+  type KinEngineBlockView,
+  type KinEngineCard,
+  type KinEngineDoable,
+  type KinEngineFigure,
+  type KinEngineListBlock,
+  type KinEngineListInput,
+  type KinEnginePageView,
+  type KinEngineRow,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { addDate, nextMonth } from "../engine.ts";
-import type { CList, T } from "../lang.ts";
+import { ANY, type CList, type T } from "../lang.ts";
 import type { Company, ListAnswer, ListAsk, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { outlinesFor, type SpaceOutline } from "./compose.ts";
 import { rightsOf } from "./rights.ts";
@@ -44,6 +45,8 @@ export type Drawing = {
   readonly who: Who;
   /** The company's day, as "2026-12-22". */
   readonly today: string;
+  /** The currency the company keeps its books in. */
+  readonly home?: string | undefined;
   readonly people: (
     ids: ReadonlyArray<string>,
   ) => Effect.Effect<ReadonlyMap<string, string>, SqlError>;
@@ -96,7 +99,7 @@ const PICK = "pick.";
 const LINKED = "linked.";
 
 const PERIODS: Readonly<Record<string, (today: string) => { from: string; before: string }>> = {
-  today: (today) => ({ from: today, before: addDate(today, 1, "days") }),
+  today: (today) => ({ from: today, before: addDate(today, 1, "days") ?? today }),
   this_month: (today) => ({
     from: `${today.slice(0, 7)}-01`,
     before: `${nextMonth(today.slice(0, 7))}-01`,
@@ -116,7 +119,8 @@ const begin = Effect.fn("SpacePages.begin")(function* (drawing: Drawing) {
   const company: Company = yield* drawing.store.company(drawing.org);
   const outlines = outlinesFor(company);
   const rights = rightsOf(company.c, drawing.who);
-  return { ...drawing, company, c: company.c, outlines, rights };
+  const home = drawing.home ?? KIN_DEFAULT_HOME_CURRENCY;
+  return { ...drawing, home, company, c: company.c, outlines, rights };
 });
 type Room = Effect.Success<ReturnType<typeof begin>>;
 
@@ -165,7 +169,9 @@ const blocksOf = (room: Room, outline: SpaceOutline, screen: string) =>
 
 const linksTo = (room: Room, kind: string, to: string) =>
   Object.values(room.c.kinds[kind]!.fields).filter(
-    (field) => (field.ty.t === "link" || field.ty.t === "links") && field.ty.to === to,
+    (field) =>
+      (field.ty.t === "link" || field.ty.t === "links") &&
+      (field.ty.to === to || field.ty.to === ANY),
   );
 
 const specOf = (
@@ -444,7 +450,8 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
   });
   if (answer === undefined) return;
   const type = figure.node.ty;
-  const cell = (value: Raw) => cellOf(type, value, null, { titles: new Map(), people: new Map() });
+  const cell = (value: Raw) =>
+    cellOf(type, value, null, { titles: new Map(), people: new Map(), home: room.home });
   const drawn: KinEngineFigure = {
     name: written,
     label: readable(name),
@@ -474,6 +481,7 @@ const readLookup = Effect.fnUntraced(function* (
   return {
     titles: yield* room.store.titles(room.org, room.who, [...records]),
     people: yield* room.people([...people]),
+    home: room.home,
   };
 });
 
