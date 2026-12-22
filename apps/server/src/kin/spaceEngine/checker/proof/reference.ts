@@ -51,7 +51,12 @@ export type Finding = {
   readonly say: string;
   readonly steps: ReadonlyArray<string>;
 };
-export type Searched = { readonly found: ReadonlyArray<Finding>; readonly states: number };
+export type Searched = {
+  readonly found: ReadonlyArray<Finding>;
+  readonly states: number;
+  /** Every situation met, as the live records of a next version. */
+  readonly met: ReadonlyArray<State>;
+};
 
 const START = "2026-12-22";
 const OWNER: Who = { id: "owner", owner: true, roles: [] };
@@ -201,7 +206,12 @@ function postedIn(c: C, n: Node): ReadonlySet<string> | undefined {
   return c.kinds[n.kind]!.d.posted ? new Set([n.kind]) : postedIn(c, n.item!);
 }
 
-export function reference(def: Def | ReadonlyArray<Def>, bounds: Bounds): Searched {
+/** `live` are records an earlier version left behind: anything could be there when this one starts. */
+export function reference(
+  def: Def | ReadonlyArray<Def>,
+  bounds: Bounds,
+  live: ReadonlyArray<State> = [],
+): Searched {
   const { c, problems } = compile(def);
   if (problems.length) throw new Error(problems.map((p) => `${p.place}: ${p.message}`).join("\n"));
   const every = askers(c, bounds);
@@ -229,7 +239,11 @@ export function reference(def: Def | ReadonlyArray<Def>, bounds: Bounds): Search
   const found = new Map<string, Finding>();
   const trail = (i: number, last?: Did): string[] => {
     const steps = last ? [told(last)] : [];
-    for (let at = seen[i]!; at.via; at = seen[at.via.from]!) steps.unshift(told(at.via.did));
+    let at = seen[i]!;
+    for (; at.via; at = seen[at.via.from]!) steps.unshift(told(at.via.did));
+    const began = Object.values(at.s.by).flat();
+    if (began.length)
+      steps.unshift(`Live already: ${began.map((r) => `${r.id} ${r.stage}`).join(", ")}`);
     return steps;
   };
   const report = (law: RefLaw, at: string, say: string, steps: () => string[]) => {
@@ -285,6 +299,7 @@ export function reference(def: Def | ReadonlyArray<Def>, bounds: Bounds): Search
     }
   };
   enter(empty(c, START), 0);
+  for (const s of live) enter({ ...s, by: { ...empty(c, START).by, ...s.by } }, 0);
   for (let i = 0; i < seen.length; i++) {
     const { s, days } = seen[i]!;
     const was = amounts(s);
@@ -361,7 +376,18 @@ export function reference(def: Def | ReadonlyArray<Def>, bounds: Bounds): Search
     const k = c.kinds[kindOfId(id)]!;
     const met = new Set([exactly(from)]);
     const queue = [from];
-    for (const s of queue)
+    const waits = [1, 2, 3]
+      .map((n) => addDate(from.today, n, "days")!)
+      .concat("2027-01-02", "2099-01-01");
+    for (const s of queue) {
+      for (const today of bounds.days ? waits : [])
+        if (today > s.today) {
+          const later = { ...s, today };
+          if (isDone(cx(c, later, OWNER.id), k, find(later, id)!)) return true;
+          const key = exactly(later);
+          if (!met.has(key)) queue.push(later);
+          met.add(key);
+        }
       for (const cmd of every(s, roomy)) {
         if (cmd.do === "reverse") continue;
         const a = act(c, s, OWNER, cmd);
@@ -376,6 +402,7 @@ export function reference(def: Def | ReadonlyArray<Def>, bounds: Bounds): Search
         met.add(key);
         queue.push(a.state);
       }
+    }
     return false;
   };
   for (const k of kinds) {
@@ -436,7 +463,7 @@ export function reference(def: Def | ReadonlyArray<Def>, bounds: Bounds): Search
     if (!happened.has(`figures.${f}`)) unused(`figures.${f}`, "It is never anything but nothing.");
 
   readers(c, seen, every, bounds, report, trail);
-  return { found: [...found.values()], states: seen.length };
+  return { found: [...found.values()], states: seen.length, met: seen.map((one) => one.s) };
 }
 
 /** Each role, and each two roles one person may hold, against the same company without the records that person can't open. */

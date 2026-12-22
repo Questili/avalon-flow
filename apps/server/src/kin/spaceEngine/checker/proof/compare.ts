@@ -35,11 +35,15 @@ export function spacesOf(one: Case): Def[] {
 
 export function compare(one: Case): Compared {
   const defs = spacesOf(one);
-  const { found, states } = reference(defs, one.bounds);
+  const before = one.before?.map((text) => yaml(text) as unknown as Def) ?? [];
+  const live = before.length ? reference(before, one.bounds).met : [];
+  const { found, states } = reference(defs, one.bounds, live);
+  const sources = (of: ReadonlyArray<Def>, version: number) =>
+    of.map((d) => ({ space: d.space, version, body: JSON.stringify(d) }));
   const report = fullCheck(
     {
-      sources: defs.map((d) => ({ space: d.space, version: 1, body: JSON.stringify(d) })),
-      before: [],
+      sources: sources(defs, before.length ? 2 : 1),
+      before: sources(before, 1),
       depth: "full",
     },
     { workMs: 120_000 },
@@ -65,4 +69,12 @@ export function compare(one: Case): Compared {
     report,
     states,
   };
+}
+
+/** One word for the whole definition, the worst first. */
+export function outcome({ found, falseAlarms }: Compared): Verdict | "false alarm" | "right" {
+  for (const worst of ["missed", "unnamed"] as const)
+    if (found.some((f) => f.verdict === worst)) return worst;
+  if (falseAlarms.length) return "false alarm";
+  return found.some((f) => f.verdict === "on the card") ? "on the card" : "right";
 }
