@@ -1,0 +1,265 @@
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+
+import type {
+  KinEngineArchived,
+  KinEngineCard,
+  KinEngineDraftView,
+  KinEnginePeople,
+  KinEngineVersion,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  governArchivedLines,
+  governBlocked,
+  governBringBackOutcome,
+  governBulletLines,
+  governGapKind,
+  governGoBackOutcome,
+  governIsDraftClash,
+  governManageSurface,
+  governMenuEntries,
+  governQuietNotice,
+  governRoleCandidates,
+  governRoleHoldersCount,
+  governVersionRowState,
+  parseGovernPart,
+} from "./governState";
+
+const root = NodeURL.fileURLToPath(new URL(".", import.meta.url));
+const governFiles = NodeFS.readdirSync(root)
+  .filter((name) => /\.tsx?$/.test(name) && !name.includes(".test."))
+  .map((name) => ({ name, text: NodeFS.readFileSync(NodePath.join(root, name), "utf8") }));
+
+describe("phone govern design system and platform icons", () => {
+  it("draws every govern screen from the app's own parts and uses icons mapped on Android", () => {
+    const NATIVE = new Set([
+      "View",
+      "Platform",
+      "useWindowDimensions",
+      "TextInputInstance",
+      "ScrollViewInstance",
+    ]);
+    const FROM =
+      /^(\.\/|\.\.\/(useKinEngine|enginePage)$|\.\.\/\.\.\/(components|state)\/|\.\.\/\.\.\/(KinWorkFormScreens|kinHaptics)$|\.\.\/\.\.\/\.\.\/\.\.\/(components\/ui|lib|native|state)\/|@t3tools\/(client-runtime|contracts)|react$|react-native$|gt-react-native$|effect\/|@effect\/atom-react$|@react-navigation\/native$)/;
+    const LOOKS = [
+      /\b(rounded|shadow|font-(sans|mono|\[)|text-(xs|sm|base|lg|xl|\[))/,
+      /\bbg-(?!screen\b)/,
+      /#[0-9a-f]{3,8}["'\s;]|\b(rgba?|hsla?|oklch)\(/i,
+      /\b(StyleSheet|fontSize|fontFamily|fontWeight|borderRadius|boxShadow|elevation|backgroundColor)\b/,
+    ];
+    const androidSymbols = NodeFS.readFileSync(
+      NodePath.resolve(root, "../../../../components/ui/AppSymbol.android.tsx"),
+      "utf8",
+    );
+
+    expect(governFiles.length).toBeGreaterThan(4);
+    const problems = governFiles.flatMap(({ name, text }) => {
+      const imports = [...text.matchAll(/import\s+(?:type\s+)?([\s\S]*?)\s+from\s+"([^"]+)"/g)];
+      const icons = [...text.matchAll(/\bicon\s*=\s*"([^"]+)"|\bicon:\s*"([^"]+)"/g)]
+        .map((match) => match[1] ?? match[2] ?? "")
+        .filter((icon) => icon !== "");
+      return [
+        ...imports
+          .filter(([, , from = ""]) => !FROM.test(from))
+          .map(([, , from]) => `${name} imports ${from}`),
+        ...imports
+          .filter(([, , from]) => from === "react-native")
+          .flatMap(([, names = ""]) => names.replace(/[{}]|\btype\b/g, "").split(","))
+          .map((one) => one.trim())
+          .filter((one) => one !== "" && !NATIVE.has(one))
+          .map((one) => `${name} draws with react-native's ${one}`),
+        ...LOOKS.flatMap((look) => look.exec(text)?.[0] ?? []).map(
+          (look) => `${name} styles with ${look}`,
+        ),
+        ...icons
+          .filter(
+            (icon) =>
+              !androidSymbols.includes(`"${icon}":`) && !androidSymbols.includes(` ${icon}:`),
+          )
+          .map((icon) => `${name} uses unmapped Android icon ${icon}`),
+      ];
+    });
+    expect(problems).toEqual([]);
+  });
+});
+
+describe("phone govern state, permissions, offline and clash handling", () => {
+  const samplePeople: KinEnginePeople = {
+    space: "tasks",
+    name: "Tasks",
+    version: 3,
+    owners: [{ id: "p-owner", name: "Maya" }],
+    roles: [
+      {
+        role: "member",
+        name: "Member",
+        says: ["Sees tasks given to them.", "Marks their own tasks done."],
+        people: [
+          {
+            id: "p-dev",
+            name: "Dev",
+            by: { id: "p-owner", name: "Maya" },
+            at: Date.parse("2026-12-20T10:00:00Z"),
+          },
+        ],
+      },
+      {
+        role: "lead",
+        name: "Lead",
+        says: ["Sees every task."],
+        people: [
+          {
+            id: "p-dev",
+            name: "Dev",
+            by: { id: "p-owner", name: "Maya" },
+            at: Date.parse("2026-12-20T10:00:00Z"),
+          },
+          {
+            id: "p-zoya",
+            name: "Zoya",
+            by: { id: "p-owner", name: "Maya" },
+            at: Date.parse("2026-12-20T11:00:00Z"),
+          },
+        ],
+      },
+    ],
+    team: [
+      { id: "p-dev", name: "Dev" },
+      { id: "p-zoya", name: "Zoya" },
+    ],
+  };
+
+  const liveCard: KinEngineCard = {
+    space: "tasks",
+    name: "Tasks",
+    version: 3,
+    paused: false,
+    screens: [],
+    kinds: [],
+  };
+
+  const archivedCard: KinEngineArchived = {
+    space: "tasks",
+    name: "Tasks",
+    version: 3,
+    at: Date.parse("2026-12-22T09:00:00Z"),
+    by: { id: "p-owner", name: "Maya" },
+    people: [{ id: "p-dev", name: "Dev", role: "Member" }],
+  };
+
+  const draftClean: KinEngineDraftView = {
+    draftId: "tasks",
+    space: "tasks",
+    body: "",
+    rev: 2,
+    over: 3,
+    backTo: 2,
+    problems: [],
+    card: null,
+  };
+
+  const draftWithMisfits: KinEngineDraftView = {
+    ...draftClean,
+    problems: [{ place: "tasks", say: "Task #12 has a priority that version 2 lacks.", fits: [] }],
+  };
+
+  it("enforces owner-only gating, paused Space menus, and live-archived clashes", () => {
+    expect(governMenuEntries(false, liveCard)).toEqual([]);
+    expect(governMenuEntries(true, null)).toEqual([]);
+    expect(governMenuEntries(true, liveCard).map((e) => e.kind)).toEqual([
+      "people",
+      "versions",
+      "pause",
+    ]);
+    expect(governMenuEntries(true, { paused: true }).map((e) => [e.kind, e.icon])).toEqual([
+      ["people", "person.2"],
+      ["versions", "clock"],
+      ["resume", "play"],
+    ]);
+
+    expect(governManageSurface({ owner: false, liveCard, archivedCard: undefined })).toEqual({
+      _tag: "no_access",
+    });
+    expect(governManageSurface({ owner: true, liveCard: undefined, archivedCard })).toEqual({
+      _tag: "archived",
+      away: archivedCard,
+    });
+    expect(governManageSurface({ owner: true, liveCard, archivedCard: undefined })).toEqual({
+      _tag: "manage",
+    });
+  });
+
+  it("classifies offline, read-only, device refusal, roles, versions, and draft clashes", () => {
+    expect(parseGovernPart("versions")).toBe("versions");
+    expect(parseGovernPart("bad")).toBe("people");
+
+    expect(governGapKind({ _tag: "loading" }, false)).toBe("offline");
+    expect(governGapKind({ _tag: "failed", cause: "net" }, false)).toBe("offline");
+    expect(governGapKind({ _tag: "loading" }, true)).toBe("loading");
+    expect(governGapKind({ _tag: "failed", cause: "net" }, true)).toBe("failed");
+    expect(governGapKind({ _tag: "refused", device: true }, true)).toBe("device_refused");
+    expect(governGapKind({ _tag: "refused" }, true)).toBe("refused");
+
+    expect(governQuietNotice(false, true)).toBe("offline");
+    expect(governQuietNotice(true, false)).toBe("read_only");
+    expect(governQuietNotice(true, true)).toBeNull();
+    expect(governBlocked({ online: false, may: true, busy: false })).toBe(true);
+    expect(governBlocked({ online: true, may: false, busy: false })).toBe(true);
+    expect(governBlocked({ online: true, may: true, busy: true })).toBe(true);
+    expect(governBlocked({ online: true, may: true, busy: false })).toBe(false);
+
+    expect(governRoleCandidates(samplePeople, samplePeople.roles[0]!).map((p) => p.name)).toEqual([
+      "Zoya",
+    ]);
+    expect(governRoleCandidates(samplePeople, samplePeople.roles[1]!)).toEqual([]);
+    expect(governRoleHoldersCount(samplePeople)).toBe(2);
+
+    const v3: KinEngineVersion = {
+      version: 3,
+      at: 300,
+      by: { id: "p-owner", name: "Maya" },
+      says: [],
+      live: true,
+      backTo: 1,
+    };
+    const v2: KinEngineVersion = { ...v3, version: 2, live: false, backTo: undefined };
+    const v1: KinEngineVersion = { ...v3, version: 1, live: false, backTo: undefined };
+    expect(governVersionRowState(v3, v3)).toBe("live");
+    expect(governVersionRowState(v1, v3)).toBe("same_as_live");
+    expect(governVersionRowState(v2, v3)).toBe("can_go_back");
+
+    expect(governGoBackOutcome(null)).toEqual({ _tag: "failed" });
+    expect(governGoBackOutcome(draftWithMisfits)).toEqual({
+      _tag: "misfits",
+      draft: draftWithMisfits,
+    });
+    expect(governGoBackOutcome(draftClean)).toEqual({ _tag: "open_draft", draftId: "tasks" });
+
+    expect(governBringBackOutcome(null)).toEqual({ _tag: "failed" });
+    expect(governBringBackOutcome({ _tag: "live", space: liveCard })).toEqual({ _tag: "restored" });
+    expect(governBringBackOutcome({ _tag: "draft", draft: draftClean })).toEqual({
+      _tag: "open_draft",
+      draftId: "tasks",
+    });
+
+    expect(
+      governIsDraftClash(
+        "There is a draft of this Space that isn't live yet. Going back replaces it.",
+      ),
+    ).toBe(true);
+    expect(governIsDraftClash("Tasks changed since you read what this role may do.")).toBe(false);
+
+    expect(governBulletLines("In Tasks, this role:", ["Sees tasks."])).toBe(
+      "In Tasks, this role:\n\n• Sees tasks.",
+    );
+    expect(
+      governArchivedLines("Its records come back.", archivedCard, {
+        getsBack: (person, role) => `${person} gets ${role} back.`,
+        replacesDraft: "Waiting draft replaced.",
+      }),
+    ).toBe("Its records come back.\n\n• Dev gets Member back.\n\n• Waiting draft replaced.");
+  });
+});

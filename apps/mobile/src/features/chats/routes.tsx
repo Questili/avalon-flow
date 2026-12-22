@@ -8,6 +8,7 @@ import { createNativeStackScreen } from "@react-navigation/native-stack";
 
 import { pageRoute, sheetRoute } from "../layout/route-options";
 import { KinEngineFormScreen } from "./engine/KinEngineFormScreen";
+import { KinEngineManageScreen } from "./engine/govern/KinEngineManageScreen";
 import { KinEngineScreen } from "./engine/KinEngineScreen";
 import { KinAgentsScreen } from "./KinAgentsScreen";
 import { KinAllSpacesScreen } from "./KinAllSpacesSheet";
@@ -185,6 +186,11 @@ export const KIN_SCREENS = {
   KinEngineForm: createNativeStackScreen({
     screen: KinEngineFormScreen,
     options: sheetRoute({ detent: 0.75, androidFit: true }),
+  }),
+  KinEngineManage: createNativeStackScreen({
+    screen: KinEngineManageScreen,
+    linking: "kin/:environmentId/:orgId/app/:space/manage",
+    options: pageRoute(),
   }),
   KinWaiting: createNativeStackScreen({
     screen: KinWaitingScreen,

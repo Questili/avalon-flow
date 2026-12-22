@@ -1,0 +1,110 @@
+import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
+import { useGT } from "gt-react-native";
+import { View } from "react-native";
+
+import { AppText as Text } from "../../../../components/ui/AppText";
+import { EmptyState } from "../../../../components/ui/EmptyState";
+import { Notice } from "../../../../components/ui/Notice";
+import { KinLoadFailed } from "../../components/KinLoadFailed";
+import { KinSkeletonStatus, KinWorkRowSkeletons } from "../../components/KinSkeletons";
+import { retryKinAccess } from "../../state/kinClient";
+import type { KinWorkTarget } from "../../state/useKinWork";
+import { governGapKind, governQuietNotice } from "./governState";
+
+/** Why a govern section isn't ready yet: offline, loading, failed, or not this person's to see. */
+export function GovernGap(props: {
+  readonly target: KinWorkTarget;
+  readonly state: Exclude<KinWorkReadState<unknown>, { readonly _tag: "ready" }>;
+  readonly online: boolean;
+  readonly onRetry: () => void;
+}) {
+  const gt = useGT();
+  const kind = governGapKind(props.state, props.online);
+  if (kind === "offline")
+    return <Notice icon="wifi.slash" message={gt`You're offline. This opens when you're back.`} />;
+  if (kind === "loading")
+    return (
+      <KinSkeletonStatus label={gt`Loading`}>
+        <KinWorkRowSkeletons />
+      </KinSkeletonStatus>
+    );
+  if (kind === "failed")
+    return (
+      <KinLoadFailed
+        title={gt`Couldn't load this`}
+        cause={props.state._tag === "failed" ? props.state.cause : null}
+        onRetry={() => {
+          retryKinAccess(props.target.environmentId);
+          props.onRetry();
+        }}
+      />
+    );
+  return (
+    <EmptyState
+      variant="plain"
+      title={
+        kind === "device_refused"
+          ? gt`This device can't manage Spaces`
+          : gt`This isn't here any more`
+      }
+      detail={
+        kind === "device_refused"
+          ? gt`Use a device where you signed in as an owner.`
+          : gt`Only an owner can see this.`
+      }
+    />
+  );
+}
+
+/** What blocks a change: offline, a read-only device, or the host's refusal/clash answer. */
+export function GovernNotice(props: {
+  readonly online: boolean;
+  readonly may: boolean;
+  readonly problem: string | null;
+  readonly onDismiss?: () => void;
+  readonly problemAction?: {
+    readonly label: string;
+    readonly onPress: () => void;
+    readonly pending?: boolean;
+  };
+}) {
+  const gt = useGT();
+  const quiet = governQuietNotice(props.online, props.may);
+  return (
+    <>
+      {quiet === null ? null : (
+        <Notice
+          icon={quiet === "offline" ? "wifi.slash" : "lock"}
+          message={
+            quiet === "offline"
+              ? gt`You're offline. You can read this, and change it when you're back.`
+              : gt`This device can only read this.`
+          }
+        />
+      )}
+      {props.problem === null ? null : (
+        <Notice
+          tone="danger"
+          icon="exclamationmark.triangle"
+          message={props.problem}
+          {...(props.onDismiss === undefined ? {} : { onDismiss: props.onDismiss })}
+          {...(props.problemAction === undefined ? {} : { action: props.problemAction })}
+        />
+      )}
+    </>
+  );
+}
+
+/** Plain bullet lines inside a grouped card, such as what a role lets someone see and do. */
+export function GovernBullets(props: { readonly lines: ReadonlyArray<string> }) {
+  if (props.lines.length === 0) return null;
+  return (
+    <View className="gap-1 px-4 pt-3 pb-1">
+      {props.lines.map((line) => (
+        <Text key={line} textRole="footnote" className="text-foreground-muted">
+          {`• ${line}`}
+        </Text>
+      ))}
+    </View>
+  );
+}

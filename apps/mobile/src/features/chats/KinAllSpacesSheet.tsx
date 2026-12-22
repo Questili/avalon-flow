@@ -17,6 +17,7 @@ import { KinGuideLink } from "./components/KinGuideLink";
 import { KinScrollView } from "./components/KinScrollView";
 import { kinAllSpacesModel, kinBarChoiceSymbol, kinSpaceIdOfTab } from "./kinBar";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
+import { EngineArchivedSpaces } from "./engine/govern/EngineArchived";
 import { kinEngineShownAtom } from "./engine/useKinEngine";
 import { useKinBar } from "./state/useKinBar";
 import type { KinWorkTarget } from "./state/useKinWork";
@@ -168,24 +169,39 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
             </ListSection>
           ) : null}
 
-          {archived.length > 0 ? (
-            <ListSection
-              title={m(KIN_NAV_ARCHIVED_LABEL)}
-              footer={gt`Open an archived space to restore it.`}
-            >
-              {archived.map((space) => (
-                <ListRow
-                  key={space.id}
-                  icon={space.symbol}
-                  label={space.name}
-                  onPress={() => {
-                    navigation.goBack();
-                    navigation.navigate("KinSpace", { ...target, space: space.id });
-                  }}
-                />
-              ))}
-            </ListSection>
-          ) : null}
+          <EngineArchivedSpaces target={target}>
+            {(archivedEngine) =>
+              archived.length + archivedEngine.length > 0 ? (
+                <ListSection
+                  title={m(KIN_NAV_ARCHIVED_LABEL)}
+                  footer={gt`Open an archived space to restore it.`}
+                >
+                  {archived.map((space) => (
+                    <ListRow
+                      key={space.id}
+                      icon={space.symbol}
+                      label={space.name}
+                      onPress={() => {
+                        navigation.goBack();
+                        navigation.navigate("KinSpace", { ...target, space: space.id });
+                      }}
+                    />
+                  ))}
+                  {archivedEngine.map((space) => (
+                    <ListRow
+                      key={`engine:${space.space}`}
+                      icon="square.grid.2x2"
+                      label={space.name}
+                      onPress={() => {
+                        navigation.goBack();
+                        navigation.navigate("KinEngine", { ...target, space: space.space });
+                      }}
+                    />
+                  ))}
+                </ListSection>
+              ) : null
+            }
+          </EngineArchivedSpaces>
 
           <ListSection>
             <ListActionRow
