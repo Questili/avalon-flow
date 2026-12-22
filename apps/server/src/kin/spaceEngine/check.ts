@@ -744,6 +744,11 @@ function checkIn(
         if (cmd.do === "move" && c.kinds[kind]!.makes[cmd.by]) {
           for (const w of a.wrote.slice(1)) used.add(`${w.kind}.add`);
         }
+        if (
+          c.kinds[kind]!.unique?.takesOver &&
+          a.wrote.some((w) => w.kind === kind && w.id !== a.wrote[0]!.id)
+        )
+          bit.add(`${kind}.unique`);
         if (cmd.do === "add")
           for (const f of Object.values(c.kinds[kind]!.fields))
             if (f.ty.t === "choice" && sl.live[kind]!.has(f.name))
@@ -831,6 +836,8 @@ function checkIn(
           ) {
             const b = decide(a.state, OWNER, cmd);
             if ("no" in b) bit.add(`${b.at ?? kind}.${b.rule}`);
+            else if ("ok" in b && c.kinds[kind]!.unique?.takesOver && b.wrote.length > 1)
+              bit.add(`${kind}.unique`);
           }
         }
         if (

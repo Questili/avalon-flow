@@ -499,6 +499,7 @@ export function cutTo(c: C, cone: Cone, wanted: Wanted): Cut {
       roots.push({ kind: name, node: r.node });
     if (done) roots.push({ kind: name, node: done });
     if (unique?.where) roots.push({ kind: name, node: unique.where });
+    for (const one of unique?.takesOver ?? []) roots.push({ kind: name, node: one.node });
     if (sameKeep?.where) roots.push({ kind: name, node: sameKeep.where });
     if (apart) {
       for (const n of [apart.from, apart.to, apart.where])

@@ -163,7 +163,11 @@ export function* leaks(
       const named = isHidden(x)
         ? engine.decide(i ? bare : s, { id: who.id, owner: true, roles: [] }, cmd)
         : x;
-      return "no" in named ? [`${named.at}.${named.rule}`] : [];
+      return "no" in named
+        ? [`${named.at}.${named.rule}`]
+        : x.at && c.kinds[x.at]?.unique?.takesOver
+          ? [`${x.at}.unique`]
+          : [];
     });
     if (refusals.length && refusals.every((name) => proof.rests.has(name))) continue;
     yield isHidden(p) || isHidden(q)

@@ -694,6 +694,65 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       if (!c.kinds[r.kind]!.part && !e.through(r).some((g) => g.do.has("add")))
         return refusal(sent.get(id)!.step, { no: "You can't add this here.", rule: "role" });
     }
+  // A new holder takes over a unique place before rules check the end state.
+  // The latest goes first, so of two new holders in one save the last asked for keeps the place.
+  const latest = [...sent.keys()].toSorted((a, b) => sent.get(b)!.step - sent.get(a)!.step);
+  for (const id of latest) {
+    const { step, rec: now } = sent.get(id)!;
+    const k = c.kinds[now.kind]!;
+    const u = k.unique;
+    if (!u?.takesOver?.length || now.undone) continue;
+    const tx = cx(c, s, who.id);
+    if (u.fields.some((f) => now.f[f] == null) || (u.where && run(tx, u.where, now) !== true))
+      continue;
+    const clashes = s.by[k.name]!.filter(
+      (o) =>
+        o.id !== now.id &&
+        !o.undone &&
+        u.fields.every((f) => o.f[f] === now.f[f]) &&
+        (!u.where || run(tx, u.where, o) === true),
+    );
+    const stamp = momentOf(s);
+    for (const o of clashes) {
+      if (!who.owner && e.see && !e.see(o))
+        return refusal(step, { no: PLAIN, rule: "hidden", at: k.name });
+      const by = lockedBy(c, s, o);
+      if (by)
+        return refusal(step, {
+          no: "This is locked.",
+          rule: "locked",
+          ...(by.id !== o.id && (!e.see || e.see(by)) ? { fix: [by.id] } : {}),
+        });
+      if (
+        !who.owner &&
+        !e
+          .through(o)
+          .some(
+            (g) => g.do.has("edit") && u.takesOver!.every(({ name }) => maySet(c, g, k.name, name)),
+          )
+      )
+        return refusal(step, { no: "You can't change that here.", rule: "role" });
+      const nf = { ...o.f };
+      for (const { name, node } of u.takesOver) nf[name] = run(tx, node, o);
+      for (const { name } of u.takesOver) {
+        const fd = k.fields[name]!.d;
+        const v = nf[name];
+        if (
+          (fd.need || fd.need_at?.includes(o.stage)) &&
+          (v == null || (Array.isArray(v) && !v.length))
+        )
+          return refusal(step, { no: `Fill in ${name} first.`, rule: "needs", field: name });
+      }
+      const taken: Rec = { ...o, rev: o.rev + 1, changed: stamp, f: nf };
+      s = put(s, taken, false);
+      const prevSent = sent.get(taken.id);
+      sent.set(taken.id, {
+        step: prevSent?.step ?? step,
+        fields: new Set([...(prevSent?.fields ?? []), ...u.takesOver.map((t) => t.name)]),
+        rec: taken,
+      });
+    }
+  }
   const x = cx(c, s, who.id);
   let hidden: (Refusal & { at?: string }) | undefined;
   for (const { step, rec: now } of sent.values())

@@ -799,3 +799,161 @@ describe("G10: figure split by any field", () => {
       }).pipe(Effect.provide(makeMigratedSqliteLayer())),
   );
 });
+
+const TAKES_OVER_SPACE = `space: desk
+name: Desk
+kinds:
+  teams:
+    title: name
+    words: { one: Team, many: Teams }
+    fields:
+      name: { type: text, need: true }
+  seats:
+    title: holder
+    words: { one: Seat, many: Seats }
+    fields:
+      team: { type: link, to: teams, need: true }
+      holder: { type: text, need: true }
+      primary: { type: choice, of: ["yes", "no"], start: "'no'" }
+      private: { type: choice, of: ["yes", "no"], start: "'no'" }
+    stages: { active: {}, locked: { locks: true } }
+    moves:
+      freeze: { from: [active], to: locked }
+    unique:
+      {
+        fields: [team],
+        where: "primary = 'yes' and stage = 'active'",
+        say: "This team already has a primary seat.",
+        takes_over: { primary: "'no'" },
+      }
+    done: "stage = 'locked'"
+roles:
+  manager:
+    teams: { see: all, show: all }
+    seats: { see: "private = 'no'", show: [team, holder, primary, stage], do: [add, edit] }
+  viewer:
+    teams: { see: all, show: all }
+    seats: { see: "private = 'no'", show: [team, holder, primary, stage], do: [add] }
+screens:
+  home:
+    list: { list: seats, show: [team, holder, primary, stage] }
+examples:
+  - say: A new primary seat takes over from the previous holder on the same team.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: teams, as: eng, with: { name: Eng } }
+      - { add: seats, as: ana, with: { team: eng, holder: Ana, primary: "yes" } }
+      - { add: seats, as: ben, with: { team: eng, holder: Ben, primary: "yes" } }
+      - { expect: { ana.primary: "no", ben.primary: "yes" } }
+      - { edit: ana, with: { primary: "yes" } }
+      - { expect: { ana.primary: "yes", ben.primary: "no" } }
+`;
+
+describe("G9: unique.takes_over", () => {
+  it("clears previous holder, protects hidden clashes and edit permissions, and passes parity + checker", () => {
+    const { c, problems } = compileSources([{ space: "desk", body: TAKES_OVER_SPACE }]);
+    expect(problems).toEqual([]);
+    expect(playExamples(c)).toEqual([]);
+
+    const s0 = empty(c, TODAY);
+    const a1 = decide(c, s0, OWNER, [
+      { do: "add", kind: "teams", as: "t", with: { name: "Ops" } },
+      {
+        do: "add",
+        kind: "seats",
+        as: "secret",
+        with: { team: "$t", holder: "Hidden", primary: "yes", private: "yes" },
+      },
+    ]);
+    if (!("ok" in a1)) throw new Error(JSON.stringify(a1));
+    const manager: Who = { id: "zoya", owner: false, roles: ["manager"] };
+    // Hidden holder cannot be silently taken over by non-owner; gets plain hidden refusal.
+    const hiddenTry = decide(c, a1.state, manager, [
+      { do: "add", kind: "seats", with: { team: a1.names.t!, holder: "Ben", primary: "yes" } },
+    ]);
+    expect("no" in hiddenTry && hiddenTry.rule === "hidden").toBe(true);
+    // Role without edit permission cannot take over even a visible holder.
+    const a2 = decide(c, a1.state, OWNER, [
+      {
+        do: "add",
+        kind: "seats",
+        as: "pub",
+        with: { team: a1.names.t!, holder: "Ana", primary: "yes" },
+      },
+    ]);
+    if (!("ok" in a2)) throw new Error(JSON.stringify(a2));
+    const viewer: Who = { id: "dev", owner: false, roles: ["viewer"] };
+    const noEdit = decide(c, a2.state, viewer, [
+      { do: "add", kind: "seats", with: { team: a1.names.t!, holder: "Carl", primary: "yes" } },
+    ]);
+    expect("no" in noEdit && noEdit.rule === "role").toBe(true);
+    // Manager with edit permission CAN take over visible holder Ana.
+    const okTake = decide(c, a2.state, manager, [
+      {
+        do: "add",
+        kind: "seats",
+        as: "carl",
+        with: { team: a1.names.t!, holder: "Carl", primary: "yes" },
+      },
+    ]);
+    if (!("ok" in okTake)) throw new Error(JSON.stringify(okTake));
+    expect(okTake.state.by.seats!.find((r) => r.id === a2.names.pub)!.f.primary).toBe("no");
+    expect(okTake.state.by.seats!.find((r) => r.id === okTake.names.carl)!.f.primary).toBe("yes");
+    expect(parity(c, [a2.state, okTake.state]).differ).toBeUndefined();
+    // Two in one save: the last one asked for keeps the place, and it is never left empty.
+    const seat = (holder: string) => ({
+      do: "add" as const,
+      kind: "seats",
+      with: { team: a1.names.t!, holder, primary: "yes" },
+    });
+    const both = decide(c, a2.state, OWNER, [seat("Dev"), seat("Eli")]);
+    if (!("ok" in both)) throw new Error(JSON.stringify(both));
+    expect(
+      both.state.by.seats!.filter((r) => r.f.primary === "yes" && r.f.private === "no"),
+    ).toMatchObject([{ f: { holder: "Eli" } }]);
+    expect(check(c.def).found).toEqual([]);
+  });
+
+  it.effect("persists both the new holder and cleared previous holder in SqlSpaceStore", () =>
+    Effect.gen(function* () {
+      const store = yield* makeSqlSpaceStore({ moment: () => Effect.succeed("2026-12-22T10:00") });
+      const pub = yield* store.publish("org", {
+        sources: [{ space: "desk", version: 1, body: TAKES_OVER_SPACE }],
+        over: 0,
+        checkId: "c1",
+        by: "rhea",
+      });
+      assert.isTrue(pub.ok);
+      const r1 = yield* store.act("org", OWNER, {
+        requestId: "g9-1",
+        via: "test",
+        commands: [
+          { do: "add", kind: "teams", as: "t", with: { name: "Eng" } },
+          {
+            do: "add",
+            kind: "seats",
+            as: "ana",
+            with: { team: "$t", holder: "Ana", primary: "yes" },
+          },
+        ],
+      });
+      if (!("ok" in r1)) return assert.fail(JSON.stringify(r1));
+      const teamId = r1.wrote[0]!.id;
+      const anaId = r1.wrote[1]!.id;
+      const r2 = yield* store.act("org", OWNER, {
+        requestId: "g9-2",
+        via: "test",
+        commands: [
+          { do: "add", kind: "seats", with: { team: teamId, holder: "Ben", primary: "yes" } },
+        ],
+      });
+      if (!("ok" in r2)) return assert.fail(JSON.stringify(r2));
+      const benId = r2.wrote.find((w) => w.id !== anaId)!.id;
+      const ana = yield* store.record("org", OWNER, anaId);
+      const ben = yield* store.record("org", OWNER, benId);
+      assert.strictEqual(ana?.cells.primary, "no");
+      assert.strictEqual(ben?.cells.primary, "yes");
+    }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+  );
+});

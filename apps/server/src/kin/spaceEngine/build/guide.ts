@@ -91,6 +91,7 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
     ok: {say: "Overpaid.", is: "paid <= total"}
   only_if: {say: "Not in the past.", is: "day >= today"} # checked ONCE on add (not edit) or on a move; MAY read today/now
   unique: {fields: [name], where: "stage != 'closed'", say: "Already active."} # stored fields only (not values); where ignores excluded stages
+  # takes_over: {main: "'no'"} inside unique lets the new one in and changes the old one in the same save, instead of refusing.
   apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}
   done: "stage = 'paid'"                                # every stage must be able to reach done
   waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or named map {pay: {...}, sign: {...}}

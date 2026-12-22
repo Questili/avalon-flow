@@ -96,9 +96,12 @@ const KIND: Shape = {
     unique: {
       either: [
         "names",
-        { keys: { fields: "names", where: "formula", say: "text" }, need: ["fields"] },
+        {
+          keys: { fields: "names", where: "formula", say: "text", takes_over: { map: "formula" } },
+          need: ["fields"],
+        },
       ],
-      say: "a list of fields, or `fields`, `where` and `say`",
+      say: "a list of fields, or `fields`, `where`, `say` and `takes_over`",
     },
     apart: {
       keys: { by: "names", from: "formula", to: "formula", where: "formula", say: "text" },

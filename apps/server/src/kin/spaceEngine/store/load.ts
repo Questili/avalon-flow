@@ -455,6 +455,16 @@ export class Loader {
       if (check.compares) {
         yield* this.#alike(ids, k.name, check.name === "apart" ? k.apart!.by : k.unique!.fields);
         yield* this.#follow(this.#of(k.name), check.reads);
+        if (check.name === "unique" && k.unique?.takesOver) {
+          const allOf = this.#of(k.name);
+          for (const { name } of k.unique.takesOver)
+            for (const { check: wCheck, steps, from } of when.get(`${k.name}.${name}`) ?? []) {
+              if (c.kinds[wCheck.kind]!.d.posted && wCheck.kind !== k.name) continue;
+              const hit = yield* this.#back(allOf, steps, from);
+              yield* this.#follow(hit, wCheck.reads);
+            }
+          yield* this.#sight(allOf);
+        }
       } else yield* this.#follow(ids, check.reads);
     }
     // A refusal names only records the asker can open, so that has to be known for each of them.

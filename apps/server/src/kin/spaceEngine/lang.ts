@@ -141,7 +141,9 @@ export type KindDef = {
   asks?: string[];
   values?: Record<string, string>;
   rules?: Record<string, { say: string; is: string }>;
-  unique?: string[] | { fields: string[]; where?: string; say?: string };
+  unique?:
+    | string[]
+    | { fields: string[]; where?: string; say?: string; takes_over?: Record<string, string> };
   same?: string[] | { fields: string[]; where?: string; say?: string };
   apart?: { by: string[]; from: string; to: string; where?: string; say?: string };
   done?: string;
@@ -206,7 +208,13 @@ export type Wait = {
 };
 export type Val = { name: string; node: Node; i: number };
 export type Rule = { name: string; say: string; kind: string; node: Node; reads: Read[] };
-export type Uniq = { fields: string[]; where?: Node | undefined; say: string; reads: Read[] };
+export type Uniq = {
+  fields: string[];
+  where?: Node | undefined;
+  say: string;
+  reads: Read[];
+  takesOver?: ReadonlyArray<{ readonly name: string; readonly node: Node }> | undefined;
+};
 export type Apart = {
   by: string[];
   from: Node;
@@ -1181,10 +1189,31 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           node = want(formula(x.is, p, k), "bool", { place: p, stack: [] }, "A rule");
         ck.rules.push({ name: r, say: x.say, kind: k, node, reads: [] });
       });
-    if (d.unique)
+    if (d.unique) {
+      const uniqDef = d.unique;
       guard(() => {
-        const u = Array.isArray(d.unique) ? { fields: d.unique } : d.unique!,
+        const u = Array.isArray(uniqDef) ? { fields: uniqDef } : uniqDef,
           p = `${at}.unique`;
+        let takesOver: Uniq["takesOver"];
+        if ("takes_over" in u && u.takes_over) {
+          if (d.posted) throw new Problem(`${p}.takes_over`, "A posted kind can't be taken over.");
+          takesOver = Object.entries(u.takes_over).map(([field, expr]) => {
+            const fp = `${p}.takes_over.${field}`;
+            const tf = ck.fields[field];
+            if (!tf)
+              throw new Problem(
+                fp,
+                `${k} has no field "${field}".`,
+                near(field, Object.keys(ck.fields)),
+              );
+            if (tf.d.type === "serial" || tf.d.part)
+              throw new Problem(
+                fp,
+                `"${field}" is filled by the app, so \`takes_over\` can't change it.`,
+              );
+            return { name: field, node: filling(tf, expr, fp) };
+          });
+        }
         ck.unique = {
           fields: needs(u.fields, p),
           where:
@@ -1193,14 +1222,18 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               : undefined,
           say: ("say" in u && u.say) || "This is already here.",
           reads: [],
+          ...(takesOver ? { takesOver } : {}),
         };
       });
+    }
     // `lasts` on a date turns `unique` into "no two overlap": the same check as `apart`.
     const span = ck.unique?.fields.find((f) => ck.fields[f]!.d.lasts);
     if (span)
       guard(() => {
         const p = `${at}.unique`,
           u = ck.unique!;
+        if (u.takesOver)
+          throw new Problem(`${p}.takes_over`, "`takes_over` can't be combined with `lasts`.");
         ck.apart = {
           by: u.fields.filter((f) => f !== span),
           from: formula(span, p, k),
@@ -1694,6 +1727,12 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             ...["from", "to", "where"].flatMap((q) =>
               (u as any)[q] ? reads(c, (u as any)[q], ck.name) : [],
             ),
+            ...("takesOver" in u && u.takesOver
+              ? u.takesOver.flatMap((t) => [
+                  { steps: [], kind: ck.name, name: t.name },
+                  ...reads(c, t.node, ck.name),
+                ])
+              : []),
           ];
       const always = [
         ...ck.rules.map((r) => [`rules.${r.name}`, r.reads] as const),

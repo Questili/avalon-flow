@@ -103,6 +103,7 @@ kinds:
         fields: [client],
         where: "billing = 'yes' and stage = 'active'",
         say: "This client already has a billing contact.",
+        takes_over: { billing: "'no'" },
       }
   touches:
     posted: true
@@ -284,7 +285,7 @@ examples:
       - { move: old, by: lose, with: { closed_on: 2026-12-01, lost_reason: No budget } }
       - { move: old2, by: lose, with: { closed_on: 2026-12-01, lost_reason: No budget } }
       - { expect: { orbit.they_owe: 3, orbit.we_owe: 0, orbit.they_late: 1, orbit.open_deals: 1 } }
-  - say: A second Orbit Dental asks instead of refusing, while a second billing contact and a call logged for tomorrow are refused.
+  - say: A second Orbit Dental asks instead of refusing, a new billing contact takes over from the old one, and a call logged for tomorrow is refused.
     today: 2026-12-22
     me: rhea
     steps:
@@ -293,10 +294,8 @@ examples:
       - { ask: { add: clients, with: { name: Orbit Dental } } }
       - { add: clients, as: orbit2, with: { name: Orbit Dental }, notSameAs: [orbit] }
       - { add: contacts, as: ana, with: { name: Ana, client: orbit, billing: "yes" } }
-      - {
-          refuse: { add: contacts, with: { name: Ben, client: orbit, billing: "yes" } },
-          because: unique,
-        }
+      - { add: contacts, as: ben, with: { name: Ben, client: orbit, billing: "yes" } }
+      - { expect: { ana.billing: "no", ben.billing: "yes" } }
       - {
           refuse: { add: touches, with: { client: orbit, how: call, at: "2026-12-23T10:00" } },
           because: not_ahead,
