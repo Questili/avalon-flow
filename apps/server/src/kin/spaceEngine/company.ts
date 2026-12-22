@@ -1,12 +1,5 @@
 // Several Spaces as one company: one map of kinds, each with one home, and what each Space adds to another's.
-import {
-  compile,
-  Problem,
-  type C,
-  type Def,
-  type FieldDef,
-  type KindDef,
-} from "./lang.ts";
+import { compile, Problem, type C, type Def, type FieldDef, type KindDef } from "./lang.ts";
 import type { Source } from "./types.ts";
 import { yaml } from "./yaml.ts";
 
@@ -110,7 +103,10 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
           if (!NAME.test(name) || ["stage", "id", "currency"].includes(name))
             report(at, `"${name}" can't be the name of a field or value.`);
           else if (kind.fields[name] !== undefined || kind.values?.[name] !== undefined)
-            report(at, `${k} already has "${name}", from ${added.get(`${k}.${name}`) ?? homes.get(k)}.`);
+            report(
+              at,
+              `${k} already has "${name}", from ${added.get(`${k}.${name}`) ?? homes.get(k)}.`,
+            );
           else if (part === "values") {
             (kind.values ??= {})[name] = String(x);
             added.set(`${k}.${name}`, d.space);
@@ -139,10 +135,7 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
       for (const [k, g] of Object.entries(grants ?? {})) {
         const home = homes.get(k);
         if (home && home !== d.space)
-          report(
-            `${d.space}: roles.${r}.${k}`,
-            `Only ${home} says who may see and change ${k}.`,
-          );
+          report(`${d.space}: roles.${r}.${k}`, `Only ${home} says who may see and change ${k}.`);
         else role[k] = g;
       }
     }
@@ -158,7 +151,11 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
       def.examples.push(
         alone
           ? e
-          : { ...e, say: `${d.space}: ${e.say}`, steps: e.steps.map((st) => prefixed(d.space, st)) },
+          : {
+              ...e,
+              say: `${d.space}: ${e.say}`,
+              steps: e.steps.map((st) => prefixed(d.space, st)),
+            },
       );
   }
   return { def, homes, added, uses, problems };
@@ -175,7 +172,9 @@ export function compileSources(sources: ReadonlyArray<Pick<Source, "space" | "bo
       const d = yaml(body);
       if (!isMap(d)) throw new Error("It is empty.");
       if (d.space !== space)
-        unread.push(new Problem(`${space}: space`, `This says it is "${String(d.space)}".`, [space]));
+        unread.push(
+          new Problem(`${space}: space`, `This says it is "${String(d.space)}".`, [space]),
+        );
       defs.push(d as unknown as Def);
     } catch (e) {
       unread.push(new Problem(space, (e as Error).message));
