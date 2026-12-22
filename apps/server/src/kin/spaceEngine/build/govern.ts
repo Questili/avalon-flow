@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { compileSources } from "../company.ts";
+import type { Def } from "../lang.ts";
 import type { SpaceNote, SpaceStore } from "../types.ts";
 import { readBody, type ProblemLine } from "./body.ts";
 import type { Asker, DraftState } from "./build.ts";
@@ -232,30 +233,35 @@ export const makeSpaceGovern = (deps: Governing) => {
     return { spaces: yield* archivedOnes(asker.orgId) };
   });
 
-  /** Which other Spaces stand on this one's kinds, and what each would lose. */
-  const standingOn = (
-    sources: Parameters<typeof defsOf>[0],
-    space: string,
-  ): ReadonlyArray<string> => {
+  /** Why this Space can't be put away while others stand on its kinds; undefined when none do. */
+  const whyKept = (sources: Parameters<typeof defsOf>[0], space: string): string | undefined => {
     const defs = defsOf(sources);
-    const own = defs.get(space);
-    if (own === undefined) return [];
-    return [...defs.values()].flatMap((def) => {
-      const used = Object.keys(def.uses ?? {}).filter((kind) => own.kinds[kind] !== undefined);
-      return def.space === space || used.length === 0
+    const usedBy = (base: string, def: Def) =>
+      def.space === base
         ? []
-        : [`${def.name} uses its ${listed(used.map((kind) => manyOf(own, kind)))}`];
-    });
+        : Object.keys(def.uses ?? {}).filter((kind) => defs.get(base)?.kinds[kind] !== undefined);
+    const own = defs.get(space);
+    const on = [...defs.values()].filter((def) => usedBy(space, def).length > 0);
+    if (own === undefined || on.length === 0) return undefined;
+    const above = new Set(on.map((def) => def.space));
+    for (const base of above)
+      for (const def of defs.values()) if (usedBy(base, def).length > 0) above.add(def.space);
+    const says = on.map(
+      (def) =>
+        `${def.name} uses its ${listed(usedBy(space, def).map((kind) => manyOf(own, kind)))}`,
+    );
+    // When it stands on them in turn, none of them can go first.
+    const next = above.has(space)
+      ? "They use each other, so pause this one instead."
+      : `Archive ${on.length === 1 ? "that one" : "those"} first, or pause this one.`;
+    return `${own.name} can't be archived: ${listed(says)}. ${next}`;
   };
   const archive = Effect.fn("SpaceGovern.archive")(function* (asker: Asker, space: string) {
     yield* owners(asker);
     const { orgId } = asker;
     const { company, source, def } = yield* liveSpace(orgId, space);
-    const standing = standingOn(company.sources, space);
-    if (standing.length)
-      return yield* invalid(
-        `${def.name} can't be archived yet: ${listed(standing)}. Archive ${standing.length === 1 ? "that one" : "those"} first, or pause this one.`,
-      );
+    const why = whyKept(company.sources, space);
+    if (why !== undefined) return yield* invalid(why);
     const left = company.sources.filter((one) => one.space !== space);
     const { problems } = compileSources(left);
     if (problems.length)
@@ -389,9 +395,8 @@ export const makeSpaceGovern = (deps: Governing) => {
       };
     }
     if (change.do === "archive") {
-      const standing = standingOn(company.sources, space);
-      if (standing.length)
-        return yield* invalid(`${def.name} can't be archived yet: ${listed(standing)}.`);
+      const why = whyKept(company.sources, space);
+      if (why !== undefined) return yield* invalid(why);
       return {
         version,
         question: `Archive ${def.name}?`,
