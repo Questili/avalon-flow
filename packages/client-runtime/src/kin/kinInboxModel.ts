@@ -456,7 +456,7 @@ export const KIN_THREAD_GROUP_COPY = {
   needsYou: "Needs you",
   waitingOnOthers: "Waiting on others",
   stalled: "Stalled",
-  covered: "Covered",
+  covered: "No action needed",
 } as const;
 
 /**

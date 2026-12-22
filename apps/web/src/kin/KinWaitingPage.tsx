@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_HOST_OFFLINE, KIN_READ_COPY, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
-import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import {
   KIN_THREAD_GROUP_COPY,
@@ -319,14 +318,10 @@ function KinWaitingContent(props: {
                   row.asking === null && item.ask !== undefined && item.widgetId !== null;
                 const body = (
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="text-sm font-medium text-foreground">
-                      {row.label} · {row.chatTitle}
+                    <span className="line-clamp-3 text-sm font-medium text-foreground">
+                      {row.title}
                     </span>
-                    {row.text === null && !row.opensChat ? null : (
-                      <span className="line-clamp-3 text-sm text-muted-foreground">
-                        {row.text ?? KIN_CHAT_COPY.openChatWith(row.chatTitle)}
-                      </span>
-                    )}
+                    <span className="text-xs text-muted-foreground">{row.about}</span>
                     {row.excerpt === null ? null : (
                       <span className="line-clamp-4 whitespace-pre-line text-sm text-foreground">
                         {row.excerpt}

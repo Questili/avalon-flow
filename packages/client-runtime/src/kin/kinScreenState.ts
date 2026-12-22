@@ -687,9 +687,13 @@ const WAITING_KIND_LABELS: Record<KinWaitingKind, string> = {
 };
 
 export interface KinWaitingRowView {
+  /** The row's bold line: what is asked, else the way to it. */
+  readonly title: string;
+  /** The quiet line: what kind of item it is and whose chat it is in. */
+  readonly about: string;
   readonly label: string;
   readonly chatTitle: string;
-  /** The message that asks, when the inbox carries it; items have no text of their own. */
+  /** What is asked; an older host sends it only while its message is the chat's last. */
   readonly text: string | null;
   readonly asking: string | null;
   /** The first lines of what it asks about, such as a draft; null without them. */
@@ -709,16 +713,19 @@ export function kinWaitingRowView(
   const chat = kinWaitingChat(item, chats);
   const last = chat?.lastMessage ?? null;
   const message = last !== null && last.messageId === item.messageId ? last : null;
+  const label = WAITING_KIND_LABELS[kinWaitingKind(item)];
+  // Someone else's chat isn't in the viewer's list: the agent that asks names it.
+  const chatTitle =
+    chat === undefined ? (item.ask?.agent ?? "Direct chat") : kinChatTitle(chat, agentNames);
+  const text =
+    item.question ??
+    (message === null || message.status === "deleted" || message.body === "" ? null : message.body);
   return {
-    label: WAITING_KIND_LABELS[kinWaitingKind(item)],
-    // Someone else's chat isn't in the viewer's list: the agent that asks names it.
-    chatTitle:
-      chat === undefined ? (item.ask?.agent ?? "Direct chat") : kinChatTitle(chat, agentNames),
-    text:
-      item.question ??
-      (message === null || message.status === "deleted" || message.body === ""
-        ? null
-        : message.body),
+    title: text ?? (chat === undefined ? label : `Open the chat with ${chatTitle}`),
+    about: text === null && chat === undefined ? chatTitle : `${label} · ${chatTitle}`,
+    label,
+    chatTitle,
+    text,
     asking: kinWaitingAskHeld(item, chat?.activeWakeups) ? "Asking now…" : null,
     excerpt: item.excerpt ?? null,
     waitsFor: item.waitsFor === undefined ? null : KIN_WAITS_FOR_COPY.row(item.waitsFor.name),

@@ -167,12 +167,12 @@ describe("Needs you", () => {
     const rowOf = (item: KinWaitingItem, chats: Parameters<typeof kinNeedsYou>[0]["chats"]) =>
       kinNeedsYou({ ...input, mine: [], money: null, waiting: [item], chats })[0];
     expect(rowOf(ask, [])).toMatchObject({
-      title: "Question · Finance",
-      detail: "Record the Nimbus Hosting bill?",
+      title: "Record the Nimbus Hosting bill?",
+      detail: "Question · Finance",
       open: { type: "ask", askId: "ask-7" },
     });
     const { question: _question, ...wordless } = ask;
-    expect(rowOf(wordless, [])?.detail).not.toContain("Open the chat with");
+    expect(rowOf(wordless, [])?.title).not.toContain("Open the chat with");
     // Hers, in a chat she is in, it opens there as before.
     const chat = {
       orgId,

@@ -163,7 +163,6 @@ const wideOnlyNoChat = <div className="contents max-md:hidden">{noChat}</div>;
 function KinHomeLanding(props: KinWorkTarget) {
   const gt = useGT();
   const due = useKinTodayDue(props);
-  const hasDue = due.tasks.length > 0;
   return (
     <KinWaitingBody
       {...props}
@@ -171,17 +170,8 @@ function KinHomeLanding(props: KinWorkTarget) {
       hideEmptyOnNarrow
       above={<KinOnboardingCard {...props} />}
       emptyDescription={gt`Nothing waiting on you right now. Pick a chat or Space from the sidebar.`}
-      hasBelowItems={hasDue}
-      below={
-        hasDue ? (
-          <KinTodayDueSection
-            environmentId={props.environmentId}
-            orgId={props.orgId}
-            tasks={due.tasks}
-            names={due.names}
-          />
-        ) : null
-      }
+      hasBelowItems={due.shows}
+      below={<KinTodayDueSection {...props} due={due} />}
     />
   );
 }

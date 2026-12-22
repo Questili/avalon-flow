@@ -1075,14 +1075,10 @@ export function KinWaiting(props: {
               row.asking === null && item.ask !== undefined && item.widgetId !== null;
             const body = (
               <>
-                <span className="text-xs font-medium text-foreground">
-                  {row.label} · {row.chatTitle}
+                <span className="line-clamp-2 text-xs font-medium text-foreground">
+                  {row.title}
                 </span>
-                {row.text === null && !row.opensChat ? null : (
-                  <span className="line-clamp-2 text-xs text-muted-foreground">
-                    {row.text ?? KIN_CHAT_COPY.openChatWith(row.chatTitle)}
-                  </span>
-                )}
+                <span className="text-xs text-muted-foreground">{row.about}</span>
                 {row.excerpt === null ? null : (
                   <span className="line-clamp-3 whitespace-pre-line text-xs text-foreground">
                     {row.excerpt}
