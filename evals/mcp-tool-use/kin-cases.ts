@@ -28,6 +28,7 @@ export const KIN_CASE_SETS = {
     "kin-setup.ndjson",
     "kin-key.ndjson",
     "kin-spaces.ndjson",
+    "kin-space-engine.ndjson",
     "kin-carry.ndjson",
     "kin-mail-rules.ndjson",
     "kin-money-invoice-example.ndjson",

@@ -56,7 +56,9 @@ export type Plain =
   | { op: "call"; fn: string; args: Plain[] };
 export function parse(src: string, place: string): Plain {
   if (src.length > 2000)
-    throw new Problem(place, "This formula is too long. Split it into values.");
+    throw new Problem(place, "This formula is too long. Split it into values.", [
+      'values: { part: "a + b", total: "part + c" }',
+    ]);
   const toks: { k: string; v: string }[] = [];
   const re =
     /\s*(?:('(?:[^'])*')|(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z_0-9]*)|(<=|>=|!=|[=<>+\-*/(),.]))/y;
@@ -64,8 +66,48 @@ export function parse(src: string, place: string): Plain {
   while (src.slice(at).trim()) {
     re.lastIndex = at;
     const m = re.exec(src);
-    if (!m)
-      throw new Problem(place, `Can't read "${src.slice(at).trim().slice(0, 20)}" in: ${src}`);
+    if (!m) {
+      const bad = src.slice(at).trim();
+      if (bad.startsWith('"'))
+        throw new Problem(place, `Put text in single quotes, not double quotes, in: ${src}`, [
+          "stage = 'done'",
+        ]);
+      if (bad.startsWith("&&"))
+        throw new Problem(place, `Write \`and\` instead of \`&&\` in: ${src}`, [
+          "stage = 'open' and total > 0",
+        ]);
+      if (bad.startsWith("||"))
+        throw new Problem(place, `Write \`or\` instead of \`||\` in: ${src}`, [
+          "stage = 'done' or stage = 'cancelled'",
+        ]);
+      if (bad.startsWith("!"))
+        throw new Problem(
+          place,
+          `Write \`not\` instead of \`!\` (and \`!=\` for not equal) in: ${src}`,
+          ["not blank(field)", "stage != 'done'"],
+        );
+      if (bad.startsWith("%"))
+        throw new Problem(
+          place,
+          `There is no \`%\` operator; multiply by a decimal instead, in: ${src}`,
+          ["round(subtotal * 0.18)"],
+        );
+      if (bad.startsWith("["))
+        throw new Problem(place, `Use parentheses with \`in\`, not square brackets, in: ${src}`, [
+          "stage in ('open', 'waiting')",
+        ]);
+      if (bad.startsWith("?") || bad.startsWith(":"))
+        throw new Problem(
+          place,
+          `Write \`if(test, when_true, when_false)\` instead of \`? :\` in: ${src}`,
+          ["if(paid >= total, 'yes', 'no')"],
+        );
+      throw new Problem(
+        place,
+        `Can't read "${bad.slice(0, 20)}" in: ${src}. Put text in single quotes and use \`and\`, \`or\`, \`not\`.`,
+        ["stage = 'done'", "not blank(field)"],
+      );
+    }
     toks.push(
       m[1] !== undefined
         ? { k: "str", v: m[1].slice(1, -1) }
@@ -80,16 +122,44 @@ export function parse(src: string, place: string): Plain {
   let i = 0;
   const is = (v: string) => toks[i]?.k !== "str" && toks[i]?.v === v;
   const take = (v: string) => {
-    if (!is(v))
-      throw new Problem(
-        place,
-        `Expected "${v}" ${toks[i] ? `before "${toks[i]!.v}"` : "at the end"} in: ${src}`,
-      );
+    if (!is(v)) {
+      const where = toks[i] ? `before "${toks[i]!.v}"` : "at the end";
+      if (v === ")" && toks[i]?.v === "on")
+        throw new Problem(place, `Put \`on <date>\` before \`where\` in: ${src}`, [
+          "sum(payments.amount on paid_on where stage = 'paid')",
+        ]);
+      if (v === ")" && toks[i]?.v === ",")
+        throw new Problem(
+          place,
+          `Expected ")" ${where} in: ${src}. Aggregates take one kind and an optional \`where\`.`,
+          ["sum(items.amount where stage = 'paid')", "count(items where stage = 'open')"],
+        );
+      throw new Problem(place, `Expected "${v}" ${where} in: ${src}`, [
+        v === "(" ? "stage in ('open', 'waiting')" : "if(stage = 'done', 'yes', 'no')",
+      ]);
+    }
     i++;
   };
   const id = () => {
-    if (toks[i]?.k !== "id")
-      throw new Problem(place, `Expected a name in: ${src}${blankHint(src)}`);
+    if (toks[i]?.k !== "id") {
+      if (toks[i]?.v === "=")
+        throw new Problem(place, `Write one \`=\` for equality, not \`==\`, in: ${src}`, [
+          "stage = 'done'",
+        ]);
+      if (toks[i]?.v === ">" && toks[i - 1]?.v === "<")
+        throw new Problem(place, `Write \`!=\` instead of \`<>\` in: ${src}`, ["stage != 'done'"]);
+      if (toks[i]?.v === "*")
+        throw new Problem(place, `Name the kind to count instead of \`*\` in: ${src}`, [
+          "count(items)",
+          "count(items where stage = 'open')",
+        ]);
+      const hint = blankHint(src);
+      throw new Problem(
+        place,
+        `Expected a name in: ${src}${hint}`,
+        hint ? ["not blank(price)", "blank(price)"] : ["field > 0", "stage = 'done'"],
+      );
+    }
     return toks[i++]!.v;
   };
   const or = (): Plain => {
@@ -136,7 +206,10 @@ export function parse(src: string, place: string): Plain {
       take("(");
       const of: string[] = [];
       do {
-        if (toks[i]?.k !== "str") throw new Problem(place, `"in" needs quoted choices in: ${src}`);
+        if (toks[i]?.k !== "str")
+          throw new Problem(place, `"in" needs single-quoted choices in: ${src}`, [
+            "stage in ('open', 'waiting')",
+          ]);
         of.push(toks[i++]!.v);
       } while (is(",") && ++i);
       take(")");
@@ -163,7 +236,9 @@ export function parse(src: string, place: string): Plain {
   let depth = 0;
   const deeper = (inner: () => Plain): Plain => {
     if (++depth > 40)
-      throw new Problem(place, "This formula is nested too deep. Split it into values.");
+      throw new Problem(place, "This formula is nested too deep. Split it into values.", [
+        'values: { part: "a + b", total: "part + c" }',
+      ]);
     const x = inner();
     depth--;
     return x;
@@ -171,7 +246,11 @@ export function parse(src: string, place: string): Plain {
   const prim = (): Plain => deeper(primary);
   const primary = (): Plain => {
     const t = toks[i];
-    if (!t) throw new Problem(place, `The formula ends too soon: ${src}`);
+    if (!t)
+      throw new Problem(place, `The formula ends too soon: ${src}`, [
+        "stage = 'done'",
+        "count(items where stage = 'open')",
+      ]);
     if (is("(")) {
       i++;
       const x = or();
@@ -228,13 +307,29 @@ export function parse(src: string, place: string): Plain {
     return { op: "name", parts };
   };
   const x = or();
-  if (i < toks.length)
+  if (i < toks.length) {
+    const left = toks
+      .slice(i)
+      .map((t) => t.v)
+      .join(" ");
+    if (/^(?:then|else)\b/i.test(left) || /^case\b/i.test(src.trim()))
+      throw new Problem(
+        place,
+        `Write \`if(test, when_true, when_false)\` instead of "${left.slice(0, 20)}" in: ${src}`,
+        ["if(stage = 'done', 'yes', 'no')"],
+      );
+    if (toks[i]?.v === ">" && toks[i - 1]?.v === "<")
+      throw new Problem(place, `Write \`!=\` instead of \`<>\` in: ${src}`, ["stage != 'done'"]);
+    if (/^(?:<=|>=|!=|=|<|>)/.test(left))
+      throw new Problem(place, `Split chained comparisons with \`and\` in: ${src}`, [
+        "x >= 0 and x <= 10",
+      ]);
+    const hint = blankHint(src);
     throw new Problem(
       place,
-      `Left over: "${toks
-        .slice(i)
-        .map((t) => t.v)
-        .join(" ")}" in: ${src}${blankHint(src)}`,
+      `Left over: "${left}" in: ${src}${hint}`,
+      hint ? ["blank(field)", "not blank(field)"] : ["stage = 'open' and total > 0"],
     );
+  }
   return x;
 }

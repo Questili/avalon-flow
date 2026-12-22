@@ -39,6 +39,7 @@ const FIELD: Shape = {
     time: "flag",
     long: "flag",
     agents: "flag",
+    tap: "flag",
     signed: "flag",
     unit: "text",
     places: "number",

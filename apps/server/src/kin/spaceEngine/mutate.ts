@@ -214,8 +214,79 @@ const describe = (c: C, s: State, only: Rec | "figure"): string => {
     .join("; ");
 };
 
+const YAML_SAFE = /^[A-Za-z_][A-Za-z0-9_.-]*$|^\d{4}-\d\d-\d\d$/;
+const YAML_WORD = /^(?:yes|no|true|false|null|on|off|y|n|~)$/i;
+const yamlScalar = (v: unknown): string => {
+  if (v === null) return "null";
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  const s = String(v);
+  return YAML_SAFE.test(s) && !YAML_WORD.test(s) ? s : JSON.stringify(s);
+};
+const yamlFlow = (v: unknown): string => {
+  if (Array.isArray(v)) return `[${v.map(yamlFlow).join(", ")}]`;
+  if (v !== null && typeof v === "object")
+    return `{${Object.entries(v as Record<string, unknown>)
+      .map(([k, val]) => `${yamlScalar(k.replace(/^[a-z][a-z0-9_]*__/, ""))}: ${yamlFlow(val)}`)
+      .join(", ")}}`;
+  return yamlScalar(v);
+};
+/** Renders a verified example as ready-to-paste YAML under `examples:`. */
+export const formatExampleYaml = (ex: Example): string =>
+  [
+    `- say: ${yamlScalar(ex.say)}`,
+    `  today: ${yamlScalar(ex.today)}`,
+    ...(ex.me ? [`  me: ${yamlScalar(ex.me)}`] : []),
+    `  steps:`,
+    ...ex.steps.map((step) => `    - ${yamlFlow(step)}`),
+  ].join("\n");
+
+const asId = (id: string) => id.replace(":", "_");
+const pathSteps = (c: C, seen: Seen): Array<Record<string, unknown>> | undefined => {
+  const path = seen.path();
+  if (!path) return undefined;
+  const major1 = (kind: string, given: Record<string, unknown> = {}) =>
+    Object.fromEntries(
+      Object.entries(given)
+        .filter(([, v]) => v !== undefined)
+        .map(([f, v]) => {
+          const t = c.kinds[kind]!.fields[f]?.ty.t;
+          if (v === null) return [f, null];
+          if (t === "money") {
+            const cur = typeof given.currency === "string" ? given.currency : homeOf(seen.s);
+            return [f, Number(v) / 10 ** (DECIMALS[cur] ?? 2)];
+          }
+          if (t === "link") return [f, asId(String(v))];
+          if (t === "links" && Array.isArray(v)) return [f, v.map((one) => asId(String(one)))];
+          return [f, v];
+        }),
+    );
+  const count: Record<string, number> = {};
+  return path.map((cmd) => {
+    if (cmd.do === "add") {
+      count[cmd.kind] = (count[cmd.kind] ?? 0) + 1;
+      const fields = major1(cmd.kind, cmd.with);
+      return {
+        add: cmd.kind,
+        as: `${cmd.kind}_${count[cmd.kind]}`,
+        ...(Object.keys(fields).length ? { with: fields } : {}),
+      };
+    }
+    const kind = cmd.id.slice(0, cmd.id.lastIndexOf(":"));
+    if (cmd.do === "edit") return { edit: asId(cmd.id), with: major1(kind, cmd.with) };
+    if (cmd.do === "move") {
+      const fields = major1(kind, cmd.with);
+      return {
+        move: asId(cmd.id),
+        by: cmd.by,
+        ...(Object.keys(fields).length ? { with: fields } : {}),
+      };
+    }
+    return { reverse: asId(cmd.id) };
+  });
+};
+
 /** Stages no example ever reaches, or reaches without saying whether the record is finished there. */
-function unshownStages(c: C): Unnoticed[] {
+function unshownStages(c: C, reached: ReadonlyArray<Seen>): Unnoticed[] {
   const said = new Set<string>();
   for (const ex of c.def.examples ?? []) {
     const kindOf = new Map<string, string>();
@@ -239,11 +310,33 @@ function unshownStages(c: C): Unnoticed[] {
     k.done
       ? k.stages
           .filter((stage) => !said.has(`${k.name}.${stage}`))
-          .map((stage) => ({
-            at: `kinds.${k.name}.stages.${stage}`,
-            say: `No example says whether one of the ${k.name} at "${stage}" is finished. Add one that expects its "done" there.`,
-            steps: [],
-          }))
+          .map((stage) => {
+            let ready: Example | undefined;
+            for (const seen of reached) {
+              const hit = seen.s.by[k.name]?.find((r) => !r.undone && r.stage === stage);
+              if (!hit) continue;
+              const steps = pathSteps(c, seen);
+              if (!steps) continue;
+              const x = cx(c, seen.s, "owner");
+              const candidate: Example = {
+                say: `${k.name} at ${stage} is ${isDone(x, k, hit) ? "finished" : "not finished"}`,
+                today: seen.s.today,
+                steps: [...steps, { expect: { [`${asId(hit.id)}.done`]: isDone(x, k, hit) } }],
+              };
+              if (!playExamples(c, { ...c.def, examples: [candidate] }).length) {
+                ready = candidate;
+                break;
+              }
+            }
+            const snippet = ready
+              ? `\nPaste under examples (check the expected answer):\n${formatExampleYaml(ready)}`
+              : `\nAdd an expect step once a record reaches "${stage}", such as:\n  - {expect: {${k.name}_1.done: false}}`;
+            return {
+              at: `kinds.${k.name}.stages.${stage}`,
+              say: `No example says whether one of the ${k.name} at "${stage}" is finished.${snippet}`,
+              steps: [],
+            };
+          })
       : [],
   );
 }
@@ -273,38 +366,9 @@ function draftExample(
   isRefused: boolean,
   all: boolean,
 ): Example | undefined {
-  const path = seen.path();
-  if (!path) return undefined;
-  const as = (id: string) => id.replace(":", "_");
-  const major1 = (kind: string, given: Record<string, any> = {}) =>
-    Object.fromEntries(
-      Object.entries(given)
-        .filter(([, v]) => v !== undefined)
-        .map(([f, v]) => {
-          const t = c.kinds[kind]!.fields[f]?.ty.t;
-          if (v === null) return [f, null];
-          return [
-            f,
-            t === "money" ? v / 10 ** (DECIMALS[homeOf(seen.s)] ?? 2) : t === "link" ? as(v) : v,
-          ];
-        }),
-    );
-  const count: Record<string, number> = {};
-  const steps: Array<Record<string, any>> = path.map((cmd) => {
-    if (cmd.do === "add") {
-      count[cmd.kind] = (count[cmd.kind] ?? 0) + 1;
-      return {
-        add: cmd.kind,
-        as: `${cmd.kind}_${count[cmd.kind]}`,
-        with: major1(cmd.kind, cmd.with),
-      };
-    }
-    const kind = cmd.id.slice(0, cmd.id.lastIndexOf(":"));
-    if (cmd.do === "edit") return { edit: as(cmd.id), with: major1(kind, cmd.with) };
-    if (cmd.do === "move") return { move: as(cmd.id), by: cmd.by, with: major1(kind, cmd.with) };
-    return { reverse: as(cmd.id) };
-  });
-  const base = { say: `Settles ${b.at}`, today: seen.s.today };
+  const steps = pathSteps(c, seen);
+  if (!steps) return undefined;
+  const base = { say: `Settles ${b.at.replace(/^[a-z][a-z0-9_]*__/, "")}`, today: seen.s.today };
   if (isRefused) {
     const { as: _name, ...last } = steps.at(-1)!;
     return { ...base, steps: [...steps.slice(0, -1), { refuse: last, because: b.place.rule }] };
@@ -320,11 +384,11 @@ function draftExample(
   else if (!b.place.rule) {
     const k = c.kinds[hit.kind];
     const value = b.at.split(".values.")[1];
-    if (value) put(`${as(hit.id)}.${value}`, read.words(hit.kind, value, hit));
-    if (!value || all) put(`${as(hit.id)}.done`, isDone(x, k!, hit));
+    if (value) put(`${asId(hit.id)}.${value}`, read.words(hit.kind, value, hit));
+    if (!value || all) put(`${asId(hit.id)}.done`, isDone(x, k!, hit));
     if (all)
       for (const v of Object.keys(k!.values))
-        put(`${as(hit.id)}.${v}`, read.words(hit.kind, v, hit));
+        put(`${asId(hit.id)}.${v}`, read.words(hit.kind, v, hit));
   }
   if (all) for (const f of Object.keys(c.figures)) if (read.figure(f)) put(f, read.figure(f));
   return { ...base, steps: Object.keys(expect).length ? [...steps, { expect }] : steps };
@@ -348,7 +412,16 @@ export function unnoticed(
   const { c } = compile(def);
   const asksAbout = opts.asksAbout ?? (() => true);
   const all = breaks(c).filter((b) => asksAbout(b.at));
-  const open = new Map<string, Unnoticed & { says: string[]; more: number }>();
+  const open = new Map<
+    string,
+    {
+      at: string;
+      says: string[];
+      examples: Example[];
+      fallback: string;
+      steps: string[];
+    }
+  >();
   const drafts: Example[] = [];
   let caught = 0;
   for (const [i, b] of all.entries()) {
@@ -356,12 +429,15 @@ export function unnoticed(
     const d = broken(def, b);
     const told = (examples: Example[] | undefined) =>
       playExamples(d, { ...c.def, examples: examples ?? [] }).length > 0;
-    if (told([...(c.def.examples ?? []), ...drafts])) {
+    if (told(c.def.examples)) {
       caught++;
       continue;
     }
+    const alreadyForPlace = told(open.get(b.at)?.examples);
     let where: { s: State; hit: Rec | "figure"; steps: string[] } | undefined;
+    let drafted: Example | undefined;
     let tries = 0;
+    const maxTries = opts.draft ? 60 : 15;
     const look = (seen: Seen, isRefused: boolean): boolean => {
       if (b.place.only && !isRefused) {
         const last = seen.path()?.at(-1);
@@ -370,11 +446,12 @@ export function unnoticed(
       const hit = differs(c, d, b, seen.s);
       if (!hit) return false;
       where ??= { s: seen.s, hit, steps: seen.steps() };
-      if (!opts.draft || ++tries > 60) return true;
-      const example = draftExample(c, b, seen, hit, isRefused, true);
+      if (alreadyForPlace || ++tries > maxTries) return true;
+      const example = draftExample(c, b, seen, hit, isRefused, opts.draft === true);
       if (!example || playExamples(c, { ...c.def, examples: [example] }).length || !told([example]))
         return false;
       drafts.push(example);
+      drafted = example;
       return true;
     };
     const wrong = `${b.place.kind ?? ""}.${b.place.rule ?? ""}`;
@@ -382,13 +459,15 @@ export function unnoticed(
       reached.some((seen) => look(seen, false));
     if (!where) continue;
     const have = open.get(b.at);
-    if (have) have.more++;
-    else
+    if (have) {
+      if (!have.says.includes(b.say)) have.says.push(b.say);
+      if (drafted) have.examples.push(drafted);
+    } else
       open.set(b.at, {
         at: b.at,
         says: [b.say],
-        more: 0,
-        say: `No example would notice if ${b.say}. Add one that settles it, such as on ${where.s.today}: ${describe(c, where.s, where.hit)}.`,
+        examples: drafted ? [drafted] : [],
+        fallback: `Add one that settles it, such as on ${where.s.today}: ${describe(c, where.s, where.hit)}.`,
         steps: where.steps,
       });
   }
@@ -396,15 +475,20 @@ export function unnoticed(
     const [, kind, , stage] = place.split(".");
     return asksAbout(place) && !opts.liveOnly?.has(`${kind}.${stage}`);
   };
-  const found = [...unshownStages(c).filter(canShow), ...open.values()].map(
-    ({ at: place, say, steps, ...rest }) => {
-      const more = "more" in rest ? (rest.more as number) : 0;
-      return {
-        at: place,
-        say: more ? `${say} ${more} other small mistakes here would also go unnoticed.` : say,
-        steps,
-      };
-    },
-  );
+  const found: Unnoticed[] = [
+    ...unshownStages(c, reached).filter(canShow),
+    ...[...open.values()].map(({ at: place, says, examples, fallback, steps }) => {
+      const lead =
+        says.length === 1
+          ? `No example would notice if ${says[0]}.`
+          : says.length <= 3
+            ? `No example would notice if ${says.join("; or if ")}.`
+            : `No example would notice any of these ${says.length} slips:\n${says.map((one) => `  - if ${one}`).join("\n")}`;
+      const tail = examples.length
+        ? `\nPaste under examples (check the expected answers):\n${examples.map(formatExampleYaml).join("\n")}`
+        : ` ${fallback}`;
+      return { at: place, say: `${lead}${tail}`, steps };
+    }),
+  ];
   return { found, tried: all.length, caught, drafts };
 }

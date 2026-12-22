@@ -912,6 +912,39 @@ export const CardPlan = Schema.Union([
     ]),
   }),
   Schema.Struct({
+    kind: Schema.Literal("space_act"),
+    personId: KinPersonId,
+    requestId: Schema.String,
+    commands: Schema.Array(
+      Schema.Union([
+        Schema.Struct({
+          do: Schema.Literal("add"),
+          kind: Schema.String,
+          as: Schema.optional(Schema.String),
+          with: Schema.Record(Schema.String, Schema.Unknown),
+          notSameAs: Schema.optional(Schema.Array(Schema.String)),
+        }),
+        Schema.Struct({
+          do: Schema.Literal("edit"),
+          id: Schema.String,
+          rev: Schema.optional(Schema.Number),
+          with: Schema.Record(Schema.String, Schema.Unknown),
+        }),
+        Schema.Struct({
+          do: Schema.Literal("move"),
+          id: Schema.String,
+          rev: Schema.optional(Schema.Number),
+          by: Schema.String,
+          with: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+        }),
+        Schema.Struct({
+          do: Schema.Literal("reverse"),
+          id: Schema.String,
+        }),
+      ]),
+    ),
+  }),
+  Schema.Struct({
     kind: Schema.Literal("space_archive"),
     personId: KinPersonId,
     space: Schema.String,
