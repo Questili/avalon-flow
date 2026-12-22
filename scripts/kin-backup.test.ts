@@ -45,6 +45,44 @@ function onFakeHost(program: string) {
 }
 
 describe("kin backup.sh", () => {
+  it("clears expired copies before copying, and keeps the newest good one when the copy fails", () => {
+    const { out, said } = onFakeHost(String.raw`
+set -u
+mkdir -p "$HOME/.t3/userdata"
+: > "$HOME/.t3/userdata/statev2.sqlite"
+export BACKUP_DEVICE=/dev/backup
+for day in 2020-01-01 2020-01-02 2020-01-03; do
+  mkdir -p "$HOME/backup/kin-$day/userdata"
+  sqlite3 "$HOME/backup/kin-$day/userdata/statev2.sqlite" "PRAGMA journal_mode = WAL; CREATE TABLE kin_sql_migrations (migration_id INTEGER); INSERT INTO kin_sql_migrations VALUES (1); PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
+  # macOS keeps an empty log beside a closed database.
+  rm -f "$HOME/backup/kin-$day/userdata"/*-wal "$HOME/backup/kin-$day/userdata"/*-shm
+done
+: > "$HOME/backup/kin-2020-01-03/userdata/statev2.sqlite"
+backup() { bash "$SCRIPT" --dest "$HOME/backup" --user "$(id -un)" --i-know-dest-is-encrypted >/dev/null; echo "status $?"; }
+backup
+ls -A "$HOME/backup" "$HOME/backup/kin-2020-01-02/userdata"
+: > "$HOME/backup/kin-2020-01-02/userdata/statev2.sqlite"
+mkdir "$HOME/backup/kin-2020-01-01"
+backup
+ls -A "$HOME/backup"`);
+    // With no copy it can read as good, it removes none.
+    expect(
+      out.map((line) => line.replace(/^.*(?=\/backup.*:$)/, "<home>")),
+      said,
+    ).toEqual([
+      "status 1",
+      "<home>/backup:",
+      "kin-2020-01-02",
+      "",
+      "<home>/backup/kin-2020-01-02/userdata:",
+      "statev2.sqlite",
+      "status 1",
+      "kin-2020-01-01",
+      "kin-2020-01-02",
+    ]);
+    expect(said).toContain("backup does not contain an Avalon Flow database.");
+  });
+
   // The host is Linux: backup.sh uses GNU tar and date, which macOS lacks.
   it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
     "records each run's outcome where Kin reads it, keeping the last good time through a failure",
@@ -56,8 +94,11 @@ DB="$HOME/.t3/userdata/statev2.sqlite"
 sqlite3 "$DB" "CREATE TABLE kin_sql_migrations (migration_id INTEGER); INSERT INTO kin_sql_migrations VALUES (1);"
 STATUS="$HOME/.t3/userdata/kin-backup-status.json"
 export BACKUP_DEVICE=/dev/backup
+mkdir "$HOME/.t3/userdata/outside-media-cache" "$HOME/.t3/userdata/kin"
+touch "$HOME/.t3/userdata/outside-media-cache/clip" "$DB.failed-abc" "$DB.failed-abc-wal" "$HOME/.t3/userdata/kin/kept"
 backup() { bash "$SCRIPT" --dest "$HOME/backup" --user "$(id -un)" --i-know-dest-is-encrypted >/dev/null; echo "status $?"; }
 backup
+ls -A "$HOME/backup/kin-$(date +%F)/userdata"
 good="$(sed -n 's/.*"lastGoodAt":\([0-9]*\).*/\1/p' "$STATUS")"
 sed 's/[0-9]\{13\}/<ms>/g; s/"bytes":[0-9]*/"bytes":<n>/' "$STATUS"
 [ -e "$HOME/backup/kin-$(date +%F)/userdata/kin-backup-status.json" ] || echo "not in the backup"
@@ -73,6 +114,8 @@ BACKUP_DEVICE=/dev/data backup
 sed 's/[0-9]\{13\}/<ms>/g; s|"error":".*"|"error":<said>|' "$STATUS"`);
       expect(out, said).toEqual([
         "status 0",
+        "kin",
+        "statev2.sqlite",
         '{"ranAt":<ms>,"ok":true,"lastGoodAt":<ms>,"bytes":<n>,"error":""}',
         "not in the backup",
         "status 1",
