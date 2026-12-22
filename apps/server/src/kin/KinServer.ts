@@ -47,6 +47,7 @@ import type { KinRefusedModels } from "./lead/refusedModels.ts";
 import type { KinShell } from "./shell/KinShell.ts";
 import type { KinFiles } from "./files/KinFiles.ts";
 
+import type { SpaceBuilding } from "./spaceEngine/service/SpaceBuilding.ts";
 import type { SpaceEngine } from "./spaceEngine/service/SpaceEngine.ts";
 import type { SpaceRecords } from "./spaceEngine/service/SpaceRecords.ts";
 import type { KinNumbers } from "./numbers/KinNumbers.ts";
@@ -67,6 +68,7 @@ export type Services =
   | KinAsks
   | KinNumbers
   | KinShell
+  | SpaceBuilding
   | SpaceEngine
   | SpaceRecords
   | KinFiles
