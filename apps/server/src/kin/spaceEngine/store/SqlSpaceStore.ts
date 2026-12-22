@@ -62,6 +62,7 @@ class Undone extends Schema.TaggedError<Undone>()("SpaceStore.Undone", {
   misfits: Schema.Array(Schema.Struct({ place: Schema.String, say: Schema.String })),
 }) {}
 
+const kindOf = (id: string) => (id.includes(":") ? kindOfId(id) : "");
 const compiled = (sources: ReadonlyArray<Source>) =>
   compile(sources.map((source) => parse(source.body) as Def));
 
@@ -167,7 +168,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     reading(
       Effect.gen(function* () {
         const live = yield* committed(org);
-        const kind = kindOfId(id);
+        const kind = kindOf(id);
         if (!opens(live, who, kind)) return undefined;
         const query = yield* asking(org, live, who);
         const [found] = yield* rowsOf(kind, query().records(kind, { ids: [id] }), live.c, who);
@@ -181,7 +182,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const live = yield* committed(org);
         const query = yield* asking(org, live, who);
         const out = new Map<string, string>();
-        for (const [kind, some] of Map.groupBy(new Set(ids), kindOfId)) {
+        for (const [kind, some] of Map.groupBy(new Set(ids), kindOf)) {
           if (!opens(live, who, kind)) continue;
           const title = live.c.kinds[kind]!.d.title;
           const asked = query().records(kind, { ids: some }, title === undefined ? [] : [title]);
@@ -271,7 +272,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     reading(
       Effect.gen(function* () {
         const live = yield* committed(org);
-        const kind = kindOfId(id);
+        const kind = kindOf(id);
         if (!opens(live, who, kind)) return undefined;
         const query = yield* asking(org, live, who);
         const [found] = yield* rowsOf(kind, query().records(kind, { ids: [id] }), live.c, who);
@@ -435,8 +436,15 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             step: 0,
           } satisfies Outcome;
 
+        const asKind = new Map<string, string>();
         for (const [step, cmd] of ask.commands.entries()) {
-          const kind = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
+          const kind =
+            cmd.do === "add"
+              ? cmd.kind
+              : cmd.id.startsWith("$")
+                ? (asKind.get(cmd.id) ?? "")
+                : kindOf(cmd.id);
+          if (cmd.do === "add" && cmd.as !== undefined) asKind.set(`$${cmd.as}`, cmd.kind);
           const k = c.kinds[kind];
           if (k && paused.has(k.space))
             return { no: "This Space is paused.", rule: "paused", step } satisfies Outcome;
@@ -470,6 +478,18 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           const { at: _, ...no } = answer;
           return no;
         }
+        for (const now of answer.wrote) {
+          const table = catalog.get(now.kind);
+          if (!table) continue;
+          for (const column of table.live.values())
+            if (tooLarge(now.f[column.name], column.places))
+              return {
+                no: "This is too large.",
+                rule: "type",
+                step: 0,
+                field: column.name,
+              } satisfies Outcome;
+        }
         const named = new Map(Object.entries(answer.names).map(([as, id]) => [id, as]));
         const wrote = answer.wrote.map((rec): Written => {
           const as = named.get(rec.id);
@@ -490,6 +510,16 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           yield* sql`INSERT INTO kin_engine_currencies (org_id, code) VALUES (${org}, ${code})
             ON CONFLICT DO NOTHING`;
         const rids = new Map([...loader.recs].map(([id, one]) => [id, one.rid]));
+        // Pre-allocate ids and defer FK checks until commit so forward and mutual batch links save cleanly.
+        if (answer.wrote.length > 1) yield* sql`PRAGMA defer_foreign_keys = ON`;
+        for (const now of answer.wrote) {
+          if (rids.has(now.id)) continue;
+          const table = catalog.get(now.kind)!;
+          const [made] = yield* sql<{ rid: number }>`INSERT INTO kin_engine_ids
+              (org_id, kind, id, made_at, made_by)
+            VALUES (${org}, ${table.kind}, ${now.id}, ${at}, ${who.id}) RETURNING rid`;
+          rids.set(now.id, made!.rid);
+        }
         let seq = 0;
         for (const now of answer.wrote) {
           const was = find(state, now.id);

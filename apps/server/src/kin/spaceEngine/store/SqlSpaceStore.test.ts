@@ -734,3 +734,64 @@ kinds:
       assert.strictEqual("no" in a3 && a3.rule, "one_active");
     }).pipe(Effect.provide(memory)),
 );
+
+it.effect(
+  "saves forward and cyclic batch links, refuses scaled safe-integer overflows, and guards colon-less ids",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* newStore;
+      const body = `space: batch
+name: Batch
+kinds:
+  fo:
+    title: name
+    fields:
+      name: {type: text, need: true}
+  parents:
+    title: name
+    fields:
+      name: {type: text, need: true}
+      main: {type: link, to: kids}
+      all: {type: link, to: kids, many: true}
+      rate: {type: number, places: 2}
+      huge: {type: number, places: 2, start: "100000000000000"}
+  kids:
+    title: name
+    fields:
+      name: {type: text, need: true}
+      parent: {type: link, to: parents, need: true}
+`;
+      yield* published(store, "org", [{ space: "batch", version: 1, body }]);
+
+      // D30: earlier-touched record edited to link (both single link and many links) to a later-added $name.
+      const linked = yield* act(store, "org", "b1", [
+        { do: "add", kind: "parents", as: "p", with: { name: "P1", huge: 1 } },
+        { do: "add", kind: "kids", as: "k", with: { name: "K1", parent: "$p" } },
+        { do: "edit", id: "$p", with: { main: "$k", all: ["$k"] } },
+      ]);
+      assert.isTrue("ok" in linked, `expected batch links to save, got ${JSON.stringify(linked)}`);
+      const parentId = wrote(linked).find((one) => one.as === "p")!.id;
+      const kidId = wrote(linked).find((one) => one.as === "k")!.id;
+      const parentRow = yield* store.record("org", owner, parentId);
+      assert.strictEqual(parentRow?.cells.main, kidId);
+      assert.deepStrictEqual(parentRow?.cells.all, [kidId]);
+
+      // Safe-integer overflow through $as edit and computed start formula refuses cleanly instead of CHECK crash.
+      const bigEdit = yield* act(store, "org", "b2", [
+        { do: "add", kind: "parents", as: "p", with: { name: "P2", huge: 1 } },
+        { do: "edit", id: "$p", with: { rate: 100_000_000_000_000 } },
+      ]);
+      assert.strictEqual("no" in bigEdit && bigEdit.rule, "type");
+      const bigStart = yield* act(store, "org", "b3", [
+        { do: "add", kind: "parents", with: { name: "P3" } },
+      ]);
+      assert.strictEqual("no" in bigStart && bigStart.rule, "type");
+
+      // D31: colon-less id "fox" must not slice into kind "fo" and falsely report paused.
+      yield* store.pause("org", "batch", true, "rhea");
+      const badId = yield* act(store, "org", "b4", [
+        { do: "edit", id: "fox", with: { name: "X" } },
+      ]);
+      assert.strictEqual("no" in badId && badId.rule, "not found");
+    }).pipe(Effect.provide(memory)),
+);
