@@ -239,7 +239,7 @@ export const WORK_UNREADABLE =
 
 export const ownMailboxLine = (addresses: ReadonlyArray<string>, ownLevel: boolean) => {
   const one = addresses.length === 1;
-  return `Their own ${one ? `mailbox ${addresses[0]} is` : `mailboxes ${addresses.join(", ")} are`} connected: in this chat you can read ${one ? "it" : "them"}, attachments too, and draft from ${one ? "it" : "one of them"} with kin_connection_tools and kin_connection_call; a mail from it waits on a Confirm card for them${ownLevel ? " alone" : ", not for the owner"}. Nothing goes until they tap Confirm: never say it was sent.`;
+  return `Their own ${one ? `mailbox ${addresses[0]} is` : `mailboxes ${addresses.join(", ")} are`} connected: in this chat you can read ${one ? "it" : "them"}, attachments too, and draft from ${one ? "it" : "one of them"} with kin_connection_tools and kin_connection_call; a mail from it waits on a Confirm card for them${ownLevel ? " alone" : ", not for the owner"}. Nothing goes until they tap Send: never say it was sent.`;
 };
 
 /** Their own mailboxes this turn can't read, so the agent says which, why and what they can do. */

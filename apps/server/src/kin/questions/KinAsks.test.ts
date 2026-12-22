@@ -2459,6 +2459,33 @@ it.effect(
       assert.isNull(state.answer);
       assert.deepStrictEqual(state.decidedBy, { personId: rhea.personId, name: "Rhea" });
       assert.deepStrictEqual(state.outcome, { title: "Answered", text: "Rhea answered it." });
+      // Whoever answered it is never told about themselves by name.
+      const hers = yield* open({
+        question: "Which note goes to Juniper?",
+        about: [],
+        to: { level: "owner" },
+        askerChatId: teammate.chatId,
+        options: [{ label: "Record payment" }, { label: "Send a note" }],
+        plans: [{ plan: payment, label: "Record payment", line: "Record this receipt" }],
+        blocks: {
+          v: 1,
+          show: [],
+          ask: [{ type: "words", id: "words", label: "Note", fallback: "Note" }],
+          buttons: [
+            { id: "option-1", label: "Record payment", does: { action: "money.record_payment" } },
+            { id: "option-2", label: "Send a note", does: "submit" },
+          ],
+        },
+      });
+      yield* chat.act([meera], {
+        ...tap((yield* asks.read(hers.askId, [meera])).widget),
+        actionId: KIN_ASK_SUBMIT_ACTION,
+        value: { button: "option-2", words: "Hold it." },
+      });
+      assert.deepStrictEqual(decode((yield* asks.read(hers.askId, [meera])).widget.state).outcome, {
+        title: "Answered",
+        text: "You answered it.",
+      });
     }).pipe(Effect.provide(layer)),
 );
 

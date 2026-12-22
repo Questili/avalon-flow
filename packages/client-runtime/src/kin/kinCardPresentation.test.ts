@@ -1100,7 +1100,7 @@ describe("choice cards", () => {
       false,
     ]);
     expect(kinMailCancels(choice(), "option-2")).toBe(false);
-    // Settled, it says who confirmed it, sent it once it went, or chose not to, to everyone.
+    // Settled, it says who chose to send it, sent it once it went, or chose not to, to everyone.
     const by = (optionId: string, send: Record<string, unknown> = {}) =>
       mail(send, {
         optionId,
@@ -1128,10 +1128,10 @@ describe("choice cards", () => {
         by("option-1", went("failed", "event")),
       ].map((view) => kinChoiceDecidedLine(withDecider(view), "rhea" as never)),
     ).toEqual([
-      "Meera Shah confirmed it.",
-      "Meera Shah confirmed it.",
+      "Meera Shah chose to send it.",
+      "Meera Shah chose to send it.",
       "Meera Shah sent it.",
-      "Meera Shah confirmed it.",
+      "Meera Shah chose to send it.",
       "Meera Shah confirmed it.",
       "Meera Shah confirmed it.",
       "Meera Shah confirmed it.",

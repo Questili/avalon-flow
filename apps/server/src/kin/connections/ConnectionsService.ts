@@ -335,31 +335,36 @@ export const OWNER_ONLY_TOOL = (toolName: string) =>
   `${toolName} can only be run when asked by the owner or a co-owner.`;
 export const ALWAYS_ASK =
   "This tool sends something out of the company: it can be Off or Ask me, never Read.";
-export const sendOptions = [
-  { label: "Confirm", kind: "yes" },
-  { label: "Cancel", kind: "no" },
-] as const;
+const isMail = (send: KinSendCard | undefined) =>
+  send?.action === "email" || send?.action === "reply";
+/** A send card's yes and no: a mail is sent or not; an event or a tool's call is confirmed. */
+export const sendOptions = (send: KinSendCard | undefined) =>
+  isMail(send)
+    ? ([
+        { label: "Send", kind: "yes" },
+        { label: "Don't send", kind: "no" },
+      ] as const)
+    : ([
+        { label: "Confirm", kind: "yes" },
+        { label: "Cancel", kind: "no" },
+      ] as const);
 
 export const buttonsOn = (
   options: ReadonlyArray<{ readonly label: string }>,
   send: KinSendCard | undefined,
 ) =>
   `Its buttons are ${options
-    .flatMap(({ label }, index) =>
-      index === 0 && (send?.action === "email" || send?.action === "reply")
-        ? [label, "Edit"]
-        : [label],
-    )
+    .flatMap(({ label }, index) => (index === 0 && isMail(send) ? [label, "Edit"] : [label]))
     .join(", ")}.`;
 
 export const ASKED =
-  "Nothing was sent. Avalon Flow posted a card with exactly this for the owner. Only a tap on Confirm sends it; Cancel drops it. Tell them in one short line to check the card. A typed yes doesn't send it.";
+  "Nothing was sent. Avalon Flow posted a card with exactly this for the owner. Only a tap on it sends it. Tell them in one short line to check the card. A typed yes doesn't send it.";
 /** A company-connection call triggered by a non-owner asker that waits for an owner/co-owner tap. */
 export const ASKED_FOR_OWNER_CONFIRM =
   "Nothing ran yet. Avalon Flow posted a Confirm card for the owner or a co-owner to confirm. Tell the person here in one short line that this is waiting on an owner or co-owner to confirm it; a typed yes here doesn't run it.";
 /** A call that became a Confirm card because the turn had read outside text. */
 export const DRAFTED =
-  "Nothing was sent: this exact action waits on a Confirm card, marked as drafted after outside text, and runs only if the owner or a co-owner taps Confirm there; Cancel drops it. Tell them once in one short line that it is waiting, and don't ask for it again in words.";
+  "Nothing was sent: this exact action waits on a card, marked as drafted after outside text, and runs only if the owner or a co-owner confirms it there. Tell them once in one short line that it is waiting, and don't ask for it again in words.";
 /** Added to a new card's result when it replaced older cards for the same mail. */
 export const REPLACED = (cards: number) =>
   cards === 1
@@ -401,7 +406,7 @@ export const NO_OWN_MAILBOX =
   "No mailbox of theirs is connected, so nothing can be read or sent from one here. They can connect their own in Settings › Connections › Your mailboxes; until then, write the mail as a doc under the client with draft kind mail.";
 /** A card from a person's own mailbox: theirs alone to Confirm. */
 export const ASKED_OWN =
-  "Nothing was sent. Avalon Flow posted a card with exactly this from the person's own mailbox. Only their tap on Confirm sends it; Cancel drops it. Tell them in one short line to check the card. A typed yes doesn't send it.";
+  "Nothing was sent. Avalon Flow posted a card with exactly this from the person's own mailbox. Only their tap on it sends it. Tell them in one short line to check the card. A typed yes doesn't send it.";
 export const OWN_CONFIRM_ONLY =
   "Only the person whose mailbox this is confirms what Avalon Flow sends from it, so nothing was sent.";
 /** Why a card from a person's own mailbox closed when the mailbox went. */
@@ -6421,13 +6426,22 @@ const make = Effect.gen(function* () {
     now: number,
   ) => ask.ending === null && now < ask.expiresAt;
   /** A company mailbox card's Confirm and Cancel, sealed by Kin on the one proposal they act on. */
-  const sendPlans = Effect.fnUntraced(function* (orgId: KinOrgId, connectionAskId: string) {
+  const sendPlans = Effect.fnUntraced(function* (
+    orgId: KinOrgId,
+    connectionAskId: string,
+    send: KinSendCard,
+  ) {
     const catalogue = yield* Effect.promise(() => import("../widgets/actionCatalogue.ts"));
     const host = { by: "host", orgId } as const;
-    return yield* Effect.forEach(["mail.send", "mail.cancel"] as const, (name) =>
+    const [yes, no] = sendOptions(send);
+    const buttons = [
+      ["mail.send", yes.label],
+      ["mail.cancel", no.label],
+    ] as const;
+    return yield* Effect.forEach(buttons, ([name, label]) =>
       catalogue.prepare(name, { connectionAskId }, host).pipe(
         provideSql,
-        Effect.map((one) => ({ plan: one.plan, label: one.button, line: one.line })),
+        Effect.map((one) => ({ plan: one.plan, label, line: one.line })),
       ),
     );
   });
@@ -6437,7 +6451,7 @@ const make = Effect.gen(function* () {
   ) => ({
     question: card.question,
     detail: card.detail,
-    options: sendOptions,
+    options: sendOptions(card.send),
     plans,
     extras: { send: card.send },
   });
@@ -6469,7 +6483,7 @@ const make = Effect.gen(function* () {
       WHERE c.org_id = ${input.orgId} AND c.kind = 'direct' AND c.archived_at IS NULL
         AND c.direct_key = a.owner_person_id || ':' || a.agent_id`;
     if ((shared?.people ?? 0) > 1) return yield* fail("not_allowed", OWNER_CHAT_SHARED);
-    const plans = yield* sendPlans(input.orgId, input.connectionAskId);
+    const plans = yield* sendPlans(input.orgId, input.connectionAskId, input.card.send);
     const opened = yield* asks
       .open({
         source: "host",
@@ -6508,7 +6522,7 @@ const make = Effect.gen(function* () {
       readonly send: KinSendCard;
     };
   }) {
-    const plans = yield* sendPlans(input.orgId, input.connectionAskId);
+    const plans = yield* sendPlans(input.orgId, input.connectionAskId, input.card.send);
     return yield* asks.revise({
       orgId: input.orgId,
       askId: input.askId,
@@ -7009,7 +7023,7 @@ const make = Effect.gen(function* () {
                   clientMessageId: `kin-connection-ask:${askId}`,
                   question: card.question,
                   detail: card.detail,
-                  options: sendOptions,
+                  options: sendOptions(send),
                   send,
                   addressedTo: { kind: "person", personId: KinPersonId.make(confirmer) },
                 },
@@ -7058,7 +7072,7 @@ const make = Effect.gen(function* () {
             : prepared._tag === "eventDecline"
               ? "Nothing was declined yet: the event is declined only if Confirm is tapped on the card. Say in one short line that the card is waiting. A typed yes does not decline it."
               : holder !== null
-                ? "Nothing went out. The card is for the person who asked. Only their tap on Confirm sends it; Cancel drops it. Tell them to check the card. A typed yes doesn't send it."
+                ? "Nothing went out. The card is for the person who asked. Only their tap on it sends it. Tell them to check the card. A typed yes doesn't send it."
                 : row.personId != null
                   ? ASKED_OWN
                   : outside !== undefined
@@ -7068,7 +7082,7 @@ const make = Effect.gen(function* () {
                       : ASKED_FOR_OWNER_CONFIRM;
         const older = new Set(replaced).size;
         const where = posted === "elsewhere" ? ` ${CARD_IN_OWNER_CHAT}` : "";
-        const note0 = `${asked} ${buttonsOn(sendOptions, card.send)}${where}`;
+        const note0 = `${asked} ${buttonsOn(sendOptions(card.send), card.send)}${where}`;
         const note = [note0, older === 0 ? null : REPLACED(older), picked]
           .filter((part) => part !== null)
           .join(" ");
@@ -7294,7 +7308,7 @@ const make = Effect.gen(function* () {
       );
       if (refused !== null) return yield* fail("not_allowed", refused);
       if (input.via === "reaction")
-        return yield* fail("not_allowed", "Tap Confirm or Cancel on the card to answer it.");
+        return yield* fail("not_allowed", "Tap a button on the card to answer it.");
       if (row.state !== "open")
         return yield* new KinChatError({
           reason: "widget_changed",

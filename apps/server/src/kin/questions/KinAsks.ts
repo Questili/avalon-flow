@@ -1637,6 +1637,10 @@ const make = Effect.gen(function* () {
         return { askId, chatId: row.chatId, widget };
       // Outside its chat an ended ask is a receipt: that it was answered, by whom and when, no more.
       const { answerWords: _, ...card } = yield* decodeCard(widget.state);
+      const { decidedBy } = card;
+      const byReader =
+        decidedBy?.codingAgent !== true &&
+        (decidedBy?.personId ?? row.personId) === person.personId;
       const state = {
         ...card,
         answer: null,
@@ -1644,7 +1648,7 @@ const make = Effect.gen(function* () {
           ? {
               outcome: {
                 title: "Answered",
-                text: `${card.decidedBy?.name ?? row.personName} answered it.`,
+                text: `${byReader ? "You" : (decidedBy?.name ?? row.personName)} answered it.`,
               },
             }
           : {}),

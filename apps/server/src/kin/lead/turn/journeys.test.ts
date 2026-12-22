@@ -464,7 +464,7 @@ journey(
     }),
 );
 
-journey("10. Draft and send an email with one Confirm", (ctx) =>
+journey("10. Draft and send an email with one tap on Send", (ctx) =>
   Effect.gen(function* () {
     const { agent, ask, play, mail, rhea, orgId, services, sql, tap, taps } = ctx;
     const connections = Context.get(services, KinConnections);
@@ -479,7 +479,7 @@ journey("10. Draft and send an email with one Confirm", (ctx) =>
         body,
       }),
     ]);
-    assert.include(JSON.stringify(draft?.response?.result), "Confirm");
+    assert.include(JSON.stringify(draft?.response?.result), "Don't send");
     assert.strictEqual(taps(), 0);
     assert.deepStrictEqual(mail.sent(), []);
     const cards = yield* sql<{ askId: string; widgetId: string }>`
@@ -495,7 +495,7 @@ journey("10. Draft and send an email with one Confirm", (ctx) =>
       yield* ctx.repo.getWidget({ orgId, widgetId: KinWidgetId.make(widgetId) }),
     );
     const state = choiceState(widget.state);
-    const confirm = state.options.find((option) => option.label === "Confirm");
+    const confirm = state.options.find((option) => option.label === "Send");
     assert.isDefined(confirm);
     const updates = yield* Context.get(services, KinChatHub).subscribeAll;
     yield* tap(
@@ -718,7 +718,7 @@ journey(
       ]);
       assert.include(JSON.stringify(read), "Saturday at ten.");
       // Her send from it, after reading mail too, is a card in her own chat that her tap sends.
-      assert.include(JSON.stringify(afterRead), "Only their tap on Confirm sends it");
+      assert.include(JSON.stringify(afterRead), "Only their tap on it sends it");
       assert.deepStrictEqual(ctx.mail.sent(), []);
       const [card] = yield* sql<{ widgetId: string; chatId: string }>`SELECT
           w.widget_id AS "widgetId", w.chat_id AS "chatId"
@@ -727,7 +727,7 @@ journey(
       const widget = Option.getOrThrow(
         yield* repo.getWidget({ orgId, widgetId: KinWidgetId.make(card!.widgetId) }),
       );
-      const confirm = choiceState(widget.state).options.find((one) => one.label === "Confirm");
+      const confirm = choiceState(widget.state).options.find((one) => one.label === "Send");
       const updates = yield* Context.get(ctx.services, KinChatHub).subscribeAll;
       yield* ctx.tap(
         chat.act(zoya, {
@@ -828,7 +828,7 @@ journey("14. Zoya reads the company calendar freely and adds an event with her o
         end: "2026-11-30T10:30:00+05:30",
       }),
     ]);
-    assert.include(JSON.stringify(asked), "Only their tap on Confirm sends it");
+    assert.include(JSON.stringify(asked), "Only their tap on it sends it");
     const saved = () => JSON.stringify(mail.load().events).includes("Pickup slot");
     assert.isFalse(saved());
     const [card] = yield* sql<{ widgetId: string; chatId: string }>`SELECT

@@ -28,16 +28,7 @@ export function KinReviewStatusLine(props: KinReviewStatusLineProps) {
   const warning = props.choice.send?.answer?.warn === true ? props.choice.send.answer.text : null;
   const to = props.choice.send?.edit?.to;
   const summary = to ? gt`Email to ${{ to }}` : props.question;
-  const status =
-    warning ??
-    props.outcome ??
-    (props.choice.send !== null && line.tone === "declined"
-      ? gt`Declined`
-      : props.choice.send !== null &&
-          line.tone === "done" &&
-          props.choice.send.outcome?.tone !== "pending"
-        ? gt`Confirmed`
-        : line.text);
+  const status = warning ?? props.outcome ?? line.text;
   return (
     <KinReceiptLine
       tone={kinReviewReceiptTone(line.tone, warning !== null)}
