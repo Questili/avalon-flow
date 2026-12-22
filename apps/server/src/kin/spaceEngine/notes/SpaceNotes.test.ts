@@ -1,6 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  AuthKinChatScope,
+  AuthSessionId,
   KinAgentId,
   KinChatId,
   KinEngineActInput,
@@ -12,15 +14,21 @@ import {
   type KinEngineCommand,
   type KinMessage,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { sessionUploadOwner } from "../../../assets/AttachmentUpload.ts";
+import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
 import { ServerConfig } from "../../../config.ts";
-import type { KinChatService } from "../../chat/KinChatServiceKey.ts";
+import { authorizeAttachmentRead } from "../../chat/attachmentAccess.ts";
+import { KinChatService } from "../../chat/KinChatServiceKey.ts";
+import { KinIdentity } from "../../chat/KinIdentity.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { starterSources } from "../starters/starters.ts";
@@ -316,6 +324,134 @@ describe("SpaceNotes", () => {
       assert.strictEqual(afterRemove.count, 1);
       assert.lengthOf(afterRemove.notes, 2);
       assert.isTrue(afterRemove.notes[0]!.removed);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("paginates older comments, refuses bad writes, and gates HTTP asset reads", () => {
+    const { layer } = makeTestLayer();
+    return Effect.gen(function* () {
+      const { api } = yield* seed;
+      const notes = yield* SpaceNotes.SpaceNotes;
+      const store = yield* SpaceRecords.SpaceRecords;
+
+      // Empty comment refused.
+      assert.strictEqual(
+        (yield* Effect.flip(
+          notes.add(as("rhea"), { orgId, recordId: api, requestId: "empty-1", body: "   " }),
+        )).reason,
+        "invalid_state",
+      );
+
+      // Attachment without session upload owner refused.
+      const file: KinAttachment = {
+        type: "file",
+        id: "pending-upload-gate",
+        name: "brief.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 640,
+      };
+      assert.strictEqual(
+        (yield* Effect.flip(
+          notes.add(as("rhea"), {
+            orgId,
+            recordId: api,
+            requestId: "no-owner",
+            body: "File without session",
+            files: [file],
+          }),
+        )).reason,
+        "not_allowed",
+      );
+
+      // Upload a file through Dev, then verify the actual HTTP asset gate (`authorizeAttachmentRead`).
+      const withFile = yield* notes.add(
+        as("dev"),
+        {
+          orgId,
+          recordId: api,
+          requestId: "with-file",
+          body: "Attached brief",
+          files: [file],
+        },
+        sessionUploadOwner({ sessionId: "sess-dev" }),
+      );
+      const attachmentId = withFile.files[0]!.id;
+
+      // Conflicting body with the same requestId is refused.
+      assert.strictEqual(
+        (yield* Effect.flip(
+          notes.add(as("dev"), {
+            orgId,
+            recordId: api,
+            requestId: "with-file",
+            body: "Different words",
+          }),
+        )).reason,
+        "not_allowed",
+      );
+
+      const sessionFor = (who: string): AuthenticatedSession => ({
+        sessionId: AuthSessionId.make(`sess-${who}`),
+        subject: who,
+        method: "bearer-access-token",
+        scopes: [AuthKinChatScope],
+        expiresAt: DateTime.makeUnsafe("2027-12-22T00:00:00.000Z"),
+      });
+      const gateServices = Context.make(KinIdentity, {
+        resolve: (session: AuthenticatedSession) => Effect.succeed(as(session.subject)),
+      } as unknown as KinIdentity["Service"]).pipe(
+        Context.add(KinChatService, {
+          attachmentReadable: () => Effect.succeed(false),
+        } as unknown as KinChatService["Service"]),
+        Context.add(SpaceNotes.SpaceNotes, notes),
+      );
+      const resource = { _tag: "attachment" as const, attachmentId };
+
+      // Dev and Rhea pass the HTTP asset gate; Nita gets AssetAttachmentNotFoundError.
+      yield* authorizeAttachmentRead(sessionFor("dev"), resource, Option.some(gateServices));
+      yield* authorizeAttachmentRead(sessionFor("rhea"), resource, Option.some(gateServices));
+      assert.strictEqual(
+        (yield* Effect.flip(
+          authorizeAttachmentRead(sessionFor("nita"), resource, Option.some(gateServices)),
+        ))._tag,
+        "AssetAttachmentNotFoundError",
+      );
+
+      // Revoking Dev's role immediately blocks him at the HTTP asset gate too.
+      yield* store.setRoles(orgId, { space: "tasks", person: "dev", roles: [], by: "rhea" });
+      assert.strictEqual(
+        (yield* Effect.flip(
+          authorizeAttachmentRead(sessionFor("dev"), resource, Option.some(gateServices)),
+        ))._tag,
+        "AssetAttachmentNotFoundError",
+      );
+
+      // Add 54 more comments (55 total) and verify `before` pagination returns all 55 in order.
+      for (let i = 2; i <= 55; i += 1) {
+        yield* notes.add(as("rhea"), {
+          orgId,
+          recordId: api,
+          requestId: `page-${i}`,
+          body: `Comment ${i}`,
+        });
+      }
+      const latest = yield* notes.list(as("rhea"), { orgId, recordId: api });
+      assert.strictEqual(latest.count, 55);
+      assert.lengthOf(latest.notes, 50);
+      assert.strictEqual(latest.notes[0]!.seq, 6);
+      assert.strictEqual(latest.notes[49]!.seq, 55);
+      assert.strictEqual(latest.next, 6);
+
+      const earlier = yield* notes.list(as("rhea"), {
+        orgId,
+        recordId: api,
+        before: latest.next,
+      });
+      assert.strictEqual(earlier.count, 55);
+      assert.lengthOf(earlier.notes, 5);
+      assert.strictEqual(earlier.notes[0]!.seq, 1);
+      assert.strictEqual(earlier.notes[4]!.seq, 5);
+      assert.isUndefined(earlier.next);
     }).pipe(Effect.provide(layer));
   });
 });

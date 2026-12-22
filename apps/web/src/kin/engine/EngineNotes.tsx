@@ -24,7 +24,14 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { MessageSquareIcon, SendHorizontalIcon, Trash2Icon } from "lucide-react";
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type KeyboardEvent,
+} from "react";
 
 import { ExpandedImageDialogHost } from "../../components/chat/ExpandedImageDialog";
 import {
@@ -43,6 +50,7 @@ import {
 } from "../../components/ui/dialog";
 import { Skeleton } from "../../components/ui/skeleton";
 import { Textarea } from "../../components/ui/textarea";
+import { cn } from "../../lib/utils";
 import { KinAvatar } from "../KinAvatar";
 import { kinClient } from "../kinClient";
 import {
@@ -94,6 +102,7 @@ export function EngineNotes(props: {
   const [removingNote, setRemovingNote] = useState<KinEngineRecordNote | null>(null);
   const [talkOpen, setTalkOpen] = useState(false);
   const [attachmentProblem, setAttachmentProblem] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mentionListId = useId();
 
@@ -171,6 +180,29 @@ export function EngineNotes(props: {
       event.preventDefault();
       void submit();
     }
+  };
+
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!attachments.canAttach) return;
+    const files = [...event.clipboardData.files];
+    if (files.length === 0) return;
+    event.preventDefault();
+    void attachments.add(files);
+  };
+
+  const onDragOver = (event: DragEvent<HTMLFormElement>) => {
+    if (!attachments.canAttach || !event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    setDragOver(true);
+  };
+
+  const onDrop = (event: DragEvent<HTMLFormElement>) => {
+    setDragOver(false);
+    if (!attachments.canAttach) return;
+    const files = [...event.dataTransfer.files];
+    if (files.length === 0) return;
+    event.preventDefault();
+    void attachments.add(files);
   };
 
   const canTalk = notes.canTalk && agents.length > 0 && host.online;
@@ -296,10 +328,17 @@ export function EngineNotes(props: {
                     )}
                   >
                     <form
+                      className={cn(
+                        dragOver &&
+                          "rounded-[inherit] bg-accent/45 ring-1 ring-inset ring-primary/70",
+                      )}
                       onSubmit={(event) => {
                         event.preventDefault();
                         void submit();
                       }}
+                      onDragOver={onDragOver}
+                      onDragLeave={() => setDragOver(false)}
+                      onDrop={onDrop}
                     >
                       <KinComposerAttachmentStrip
                         environmentId={host.target.environmentId}
@@ -333,6 +372,7 @@ export function EngineNotes(props: {
                             setCaret(event.currentTarget.selectionStart ?? body.length)
                           }
                           onKeyDown={onKeyDown}
+                          onPaste={onPaste}
                         />
                       </div>
                       <div className="flex items-center justify-between gap-2 px-3 py-2">
