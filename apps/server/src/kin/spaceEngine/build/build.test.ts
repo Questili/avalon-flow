@@ -40,10 +40,12 @@ import * as KinToolGate from "../../mcp/KinToolGate.ts";
 import { registerLeadToolkit } from "../../mcp/registerToolkit.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
-import { playExamples } from "../examples.ts";
+import { ENGINE_ID } from "../checker/engineId.ts";
+import { fullCheck } from "../checker/full.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { publishFromCard } from "./chatCard.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
+import { cardLines } from "./card.ts";
 import { memoryDrafts } from "./drafts.ts";
 import { GUIDE_EXAMPLE } from "./guide.ts";
 import * as Tools from "./tools.ts";
@@ -120,17 +122,32 @@ examples:
       - {move: v, by: finish, with: {hours: 3}}
       - {expect: {hours_spent: 3, v.done: true}}
 `;
-/** The story once nobody waits any more. */
-const WITHOUT_WAITING = [
+/** The same story for a later version, with or without the waiting step. */
+const story = (waits: boolean, given: Record<string, string> = {}) => [
   {
     say: "Zoya visits Lumen for three hours.",
     today: "2026-12-22",
     me: "zoya",
     steps: [
       { add: "clients", as: "lumen", with: { name: "Lumen" } },
-      { add: "visits", as: "v", with: { why: "Measure", client: "lumen", day: "2026-12-22" } },
-      { add: "visits", with: { why: "Sign", client: "lumen", day: "2026-12-23", hours: 2 } },
+      {
+        add: "visits",
+        as: "v",
+        with: { why: "Measure", client: "lumen", day: "2026-12-22", ...given },
+      },
+      {
+        add: "visits",
+        as: "w",
+        with: { why: "Sign", client: "lumen", day: "2026-12-23", hours: 2, ...given },
+      },
       { expect: { hours_spent: 0, "v.done": false } },
+      ...(waits
+        ? [
+            { move: "v", by: "wait" },
+            { move: "w", by: "wait" },
+            { expect: { hours_spent: 0, "v.done": false } },
+          ]
+        : []),
       { refuse: { move: "v", by: "finish" }, because: "has_hours" },
       { move: "v", by: "finish", with: { hours: 3 } },
       { expect: { hours_spent: 3, "v.done": true } },
@@ -143,27 +160,17 @@ const store = makeMemoryStore({
   today: () => "2026-12-22",
 });
 let checked = 0;
-/** The checker's own process has its own tests; this answers from the examples alone. */
+/** The real checker, run here instead of in its own process. */
 const build = makeSpaceBuild({
   store,
   drafts: memoryDrafts(),
-  engine: "test-engine",
+  engine: ENGINE_ID,
   check: (ask) => {
-    const { c } = readWhole(ask.sources.slice(0, -1), ask.sources.at(-1)!);
-    const wrong = playExamples(c!);
     checked += 1;
     return Stream.make({
       _tag: "finished" as const,
       checkId: `check-${checked}`,
-      report: {
-        result: wrong.length ? ("failed" as const) : ("passed" as const),
-        problems: wrong.map((say) => ({ place: "examples", say, fits: [] })),
-        notices: [],
-        unchecked: [],
-        states: 1,
-        ms: 1,
-        engine: "test-engine",
-      },
+      report: fullCheck(ask, { workMs: 60_000 }),
     });
   },
 });
@@ -347,9 +354,9 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     );
     const guide = yield* call("space_guide", {});
     assert.include(guide.text, "Equipment loans");
-    const example = readWhole([], { space: "loans", body: GUIDE_EXAMPLE });
-    assert.deepStrictEqual(example.problems, []);
-    assert.deepStrictEqual(playExamples(example.c!), []);
+    const loans = { space: "loans", version: 0, body: GUIDE_EXAMPLE };
+    const taught = fullCheck({ sources: [loans], before: [], depth: "full" }, { workMs: 60_000 });
+    assert.strictEqual(taught.result, "passed", JSON.stringify(taught.problems));
 
     const second = yield* call("space_draft", {
       space: "visits",
@@ -443,20 +450,56 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     assert.include(refused.json.say, "Say how many hours it took.");
     yield* call("space_do", { commands: [{ do: "move", id: visit.id, by: "wait" }] });
 
-    // Changing a live Space: wider access, and a stage that goes while a record is in it.
-    const changed = yield* call("space_draft", {
+    // A step can't go while records may be in it: the checker stops it before anyone is asked.
+    const dropped = yield* call("space_draft", {
       space: "visits",
-      set: { "roles.sales.visits.see": "all", "kinds.visits.moves.finish.from": ["planned"] },
+      set: { "kinds.visits.moves.finish.from": ["planned"], examples: story(false) },
       clear: ["kinds.visits.stages.waiting", "kinds.visits.moves.wait"],
     });
+    assert.isTrue(dropped.json.ok, dropped.text);
+    const stops = yield* call("space_check", { space: "visits" });
+    assert.strictEqual(stops.json.result, "failed", stops.text);
+    assert.include(stops.text, "Say where they go");
+    const unasked = yield* call("space_publish_ask", { space: "visits" });
+    assert.include(unasked.text, "The last check found problems");
+
+    // Changing a live Space: wider access, a new field and a new rule.
+    const changed = yield* call("space_draft", {
+      space: "visits",
+      set: {
+        "roles.sales.visits.see": "all",
+        "kinds.visits.stages": { planned: {}, waiting: {}, done: { locks: true } },
+        "kinds.visits.moves.wait": { from: ["planned"], to: "waiting" },
+        "kinds.visits.moves.finish.from": ["planned", "waiting"],
+        "kinds.visits.fields.place": { type: "text" },
+        "kinds.visits.only_if": { say: "Plan visits from today on.", is: "day >= today" },
+        examples: [
+          ...story(true, { place: "Shop" }),
+          {
+            say: "Nobody plans a visit for yesterday.",
+            today: "2026-12-22",
+            steps: [
+              { add: "clients", as: "lumen", with: { name: "Lumen" } },
+              {
+                refuse: {
+                  add: "visits",
+                  with: { why: "Late", client: "lumen", day: "2026-12-21" },
+                },
+                because: "only_if",
+              },
+            ],
+          },
+        ],
+      },
+    });
     assert.isTrue(changed.json.ok, changed.text);
-    yield* call("space_check", { space: "visits" });
+    const rechecked = yield* call("space_check", { space: "visits" });
+    assert.strictEqual(rechecked.json.result, "passed", rechecked.text);
     const again = yield* call("space_publish_ask", { space: "visits" });
     small(again.json.cards);
     const lines: ReadonlyArray<string> = again.json.cards.flat();
     assert.strictEqual(lines[0], "Sales will see all visits.");
-    assert.include(lines[1], "Takes away the step waiting on visits.");
-    assert.include(lines.at(-1), "1 visit needs a look");
+    assert.include(lines[1], "Plan visits from today on.");
     // Someone publishes something else first: the card no longer counts.
     yield* store.setRoles(orgId, { space: "clients", person: zoya, roles: ["sales"], by: rhea });
     const stale = yield* build.draft(owner, "visits");
@@ -483,3 +526,32 @@ it.effect("an agent asked by someone who isn't an owner can't draft, check or as
     assert.strictEqual(tapped._tag, "Failure");
   }).pipe(Effect.provide(layer)),
 );
+
+it("a card says what a removed step takes away, and that a list no longer follows another", () => {
+  const side = (body: string) => {
+    const { c } = readWhole([{ space: "clients", version: 1, body: CLIENTS }], {
+      space: "visits",
+      body,
+    });
+    return { c: c!, def: c!.def };
+  };
+  const live = VISITS.replace("to: client,", "to: clients,")
+    .replace("visits.hour ", "visits.hours ")
+    .replace("finsh", "finish")
+    .replace("    title: why\n", "    title: why\n    follows: client\n");
+  const next = live
+    .replace("    follows: client\n", "")
+    .replace("waiting: {}, ", "")
+    .replace("      wait: {from: [planned], to: waiting}\n", "")
+    .replace("[planned, waiting]", "[planned]");
+  const [lines = []] = cardLines({
+    before: side(live),
+    after: side(next),
+    look: [{ kind: "visits", count: 2, why: "Waiting is going away" }],
+  });
+  assert.deepStrictEqual(lines, [
+    "Sales will see some other visits.",
+    "Takes away the step waiting on visits.",
+    "2 visits need a look: Waiting is going away.",
+  ]);
+});

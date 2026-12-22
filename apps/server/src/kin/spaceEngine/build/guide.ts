@@ -83,7 +83,7 @@ space_check fails what no example settles, so the stories together must: expect 
 
 Formulas: names, one step through a link (item.name), + - * /, = != < <= > >=, and or not, in ('a', 'b'), has, if(test, a, b), round(), blank(), sum(kind.field where ...), count(kind where ...), earliest(kind.date), latest(kind.date), days(a, b) for the days from a to b, today, me, and on any record added_by, added_at, changed_at and, with stages, stage_since. Text is in single quotes. Many linked records are only read with sum, count, earliest or latest. Blank is not zero. Amounts in different currencies don't add.
 
-Then: space_draft until it answers with no problems, space_check, and space_publish_ask. Only an owner's own tap publishes.
+Then: space_draft until it answers with no problems, space_check, and space_publish_ask. Only an owner's own tap publishes. To change a live Space, send set and clear for just those parts. Its kinds and stages stay: the check refuses a version that drops one, as records may be in it.
 
 A whole Space that works:
 `;

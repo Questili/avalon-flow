@@ -245,7 +245,10 @@ const meaningOf = (c: C, node: Node, seen: ReadonlySet<string> = new Set()): str
     if (value !== undefined && !seen.has(key))
       leans.push(`${key}=${meaningOf(c, value.node, new Set([...seen, key]))}`);
   });
-  return JSON.stringify([node, leans]);
+  // A step more or less on a list changes a choice's options, not what the formula works out.
+  return JSON.stringify([node, leans], (key, value) =>
+    key === "ty" && value?.t === "choice" ? "choice" : value,
+  );
 };
 
 function totalsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
