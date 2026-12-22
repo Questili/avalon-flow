@@ -250,7 +250,7 @@ const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   if (personId === null)
     return yield* refuse("I read and change Spaces for one person at a time. Ask me yourself.");
   const shared = yield* viewOf(lead);
-  if (shared !== undefined && shared.people.some((one) => one.personId !== personId))
+  if (shared !== undefined && shared.people.some((one) => one !== personId))
     return yield* refuse(ENGINE_SHARED_REFUSED);
   const owner = yield* ownerLevel(orgId, personId);
   return {

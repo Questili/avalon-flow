@@ -12,7 +12,9 @@ const saidOf = (part: unknown, which: string, id: string) => {
   const words = treeOf(part).words;
   if (typeof words === "string" && words.trim()) return words.trim();
   const said = treeOf(words)[which];
-  return typeof said === "string" && said.trim() ? said.trim() : spaced(id);
+  // One label, or one for each language, the first being how it was written.
+  const first = typeof said === "string" ? said : Object.values(treeOf(said ?? words))[0];
+  return typeof first === "string" && first.trim() ? first.trim() : spaced(id);
 };
 export const manyOf = (def: Def, kind: string) =>
   lower(saidOf(def.kinds[kind], "many", kind));

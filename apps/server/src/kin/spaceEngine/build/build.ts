@@ -15,7 +15,7 @@ import type { C, Def } from "../lang.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawPage, drawSpaces } from "../service/pageBuilder.ts";
 import type { CheckAsk, Company, Source, SpaceStore, Who } from "../types.ts";
-import { patchBody, problem, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
+import { patchBody, problem, settledBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import { cardLines, questionOf, type NeedsLook, type Side } from "./card.ts";
 import type { DraftCheck, DraftStore, SpaceDraft } from "./drafts.ts";
 import { playInto } from "./played.ts";
@@ -176,7 +176,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const draft: SpaceDraft = {
       orgId: asker.orgId,
       space: input.space,
-      body: input.body,
+      body: settledBody(input.body),
       rev: (was?.rev ?? 0) + 1,
       by: asker.personId,
       at: yield* Clock.currentTimeMillis,

@@ -1,5 +1,9 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../../chat/KinChatService.ts";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- reads the shipped definitions beside this file.
+import * as NodeFS from "node:fs";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- as above.
+import * as NodePath from "node:path";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -20,6 +24,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, McpServer, Toolkit } from "effect/ai";
 
+import { liveThreadShell } from "../../../mcp/McpToolAccess.testkit.ts";
 import { ServerConfig } from "../../../config.ts";
 import * as McpHttpServer from "../../../mcp/McpHttpServer.ts";
 import { McpInvocationContext, type McpInvocationScope } from "../../../mcp/McpInvocationContext.ts";
@@ -41,6 +46,7 @@ import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
 import { memoryDrafts } from "./drafts.ts";
 import { GUIDE_EXAMPLE } from "./guide.ts";
 import * as Tools from "./tools.ts";
+import { readBody } from "./body.ts";
 import { readWhole } from "./whole.ts";
 import { wordCount } from "./words.ts";
 
@@ -70,6 +76,7 @@ roles:
 /** Three mistakes: a link to a kind that isn't there, a misspelt name in a formula, a move that isn't. */
 const VISITS = `space: visits
 name: Site visits
+uses: {clients: {}}
 kinds:
   visits:
     title: why
@@ -120,11 +127,8 @@ const build = makeSpaceBuild({
   drafts: memoryDrafts(),
   engine: "test-engine",
   check: (ask) => {
-    const last = ask.sources.at(-1)!;
-    const { c, def } = readWhole(ask.sources.slice(0, -1), last);
-    const wrong = playExamples(c!, { ...c!.def, ...def, kinds: c!.def.kinds } as never).filter(
-      (line) => !line.includes("hours_spent"),
-    );
+    const { c } = readWhole(ask.sources.slice(0, -1), ask.sources.at(-1)!);
+    const wrong = playExamples(c!);
     checked += 1;
     return Stream.make({
       _tag: "finished" as const,
@@ -183,7 +187,13 @@ const base = identity.pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
-  Layer.provideMerge(Layer.mock(ThreadManagementService)({})),
+  Layer.provideMerge(Layer.mock(ThreadManagementService)({
+      getThreadShell: (id) =>
+        Effect.succeed({
+          ...liveThreadShell(id),
+          providerInstanceId: ProviderInstanceId.make("claude"),
+        }),
+    })),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-space-build-" })),
   Layer.provideMerge(NodeServices.layer),
@@ -309,6 +319,15 @@ const tapAll = Effect.fnUntraced(function* (draftId: string) {
   return last;
 });
 
+it("every Space we ship uses only words a draft may use", () => {
+  const starters = NodePath.join(import.meta.dirname, "../starters");
+  for (const file of NodeFS.readdirSync(starters).filter((one) => one.endsWith(".yaml"))) {
+    const body = NodeFS.readFileSync(NodePath.join(starters, file), "utf8");
+    const space = /^space: (\w+)/m.exec(body)![1]!;
+    assert.deepStrictEqual(readBody(space, body).problems, [], file);
+  }
+});
+
 it.effect("an agent builds, fixes and uses a Space from the tools' answers alone", () =>
   Effect.gen(function* () {
     yield* seed;
@@ -322,6 +341,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     assert.include(guide.text, "Equipment loans");
     const example = readWhole([], { space: "loans", body: GUIDE_EXAMPLE });
     assert.deepStrictEqual(example.problems, []);
+    assert.deepStrictEqual(playExamples(example.c!), []);
 
     const second = yield* call("space_draft", {
       space: "visits",

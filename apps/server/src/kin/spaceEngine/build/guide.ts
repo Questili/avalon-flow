@@ -64,19 +64,19 @@ Before you draft
 
 Parts
 kinds: records. Ids are small letters and _, and are unique in the whole company. title names the field that names a record. words says what people call it.
-fields: type is text, number (unit), money, date (time: true for a time), choice (of: [a, b]), person (many: true for several), link (to: kind), file, or serial (pattern: "S-{0000}", at: the move that gives the number). need: true must be filled. start is a formula. part: true on a link makes the record belong to its parent.
+fields: type is text, number (unit), money, date (time: true for a time), choice (of: [a, b]), person, link (to: kind), file, or serial (pattern: "S-{0000}", at: the move that gives the number). many: true holds several. need: true must be filled. start is a formula. part: true on a link makes the record belong to its parent.
 stages and moves: where a record can be and the only ways between. locks: true stops edits. asks: [field] must be filled to move. tap: true needs a person.
 posted: true: facts that are added or reversed, never edited, such as a payment or a stock count. No stages. Refunds are their own record.
 values: a formula for each record. figures: a formula for the whole Space, given a date with "on" to split by period, as in "sum(payments.amount on paid_on)".
-rules: {say, is}. True after every save; say is what people read when it isn't. Rules can't read today.
+rules: {say, is}. True after every save; say is what people read when it isn't. Rules can't read today. only_if: {say, is} on a kind or a move is asked once, when adding or moving, and may.
 unique: [fields] refuses a second one. same: [fields] on a posted kind asks if it is the one already there.
 done: when nothing more is needed. waits: {on: person field, by: date field} reminds that person.
-uses: {kind: {fields: {...}}} adds to another Space's kind, such as a link from tasks to yours.
+uses: name another Space's kind here before you link to it or read it: uses: {clients: {}}. uses: {clients: {fields: {...}, values: {...}}} adds to it, never needed ones. Only its own Space sets its roles, rules and stages.
 roles: for each kind, see (all, or a test), show ([fields], or everything), do ([add, edit, reverse, or a move]). What isn't listed isn't seen. Owners see and do everything.
 screens: home, and one for a kind with of: kind. Blocks: figures, list (where, show, by, on, sort, total; as: rows, board, calendar), record, buttons. "late in this_month" and "paid by month" split a figure that has "on".
 examples: say, today, me, steps: add, edit, move, reverse, expect, refuse with because (the rule's name, or unique, locked, needs, from).
 
-Formulas: names, one step through a link (item.name), + - * /, = != < <= > >=, and or not, in ('a', 'b'), has, if(test, a, b), round(), blank(), sum(kind.field where ...), count(kind where ...), today, me. Text is in single quotes. Many linked records are only read with sum or count. Blank is not zero. Amounts in different currencies don't add.
+Formulas: names, one step through a link (item.name), + - * /, = != < <= > >=, and or not, in ('a', 'b'), has, if(test, a, b), round(), blank(), sum(kind.field where ...), count(kind where ...), earliest(kind.date), latest(kind.date), days(a, b), today, me, and added_by, added_at, changed_at, stage_since on any record. Text is in single quotes. Many linked records are only read with sum or count. Blank is not zero. Amounts in different currencies don't add.
 
 Then: space_draft until it answers with no problems, space_check, and space_publish_ask. Only an owner's own tap publishes.
 
