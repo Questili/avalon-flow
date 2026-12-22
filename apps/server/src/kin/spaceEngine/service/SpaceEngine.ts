@@ -68,7 +68,7 @@ export class SpaceBuilding extends Context.Service<
       input: Draft & { readonly checkId: string; readonly answer?: string | undefined },
     ) => Answer<KinEngineCard>;
   }
->()("t3/kin/spaceEngine/SpaceBuilding") {}
+>()("t3/kin/spaceEngine/service/SpaceEngine/SpaceBuilding") {}
 
 type Changed = {
   readonly seq: number;
@@ -99,7 +99,7 @@ export class SpaceEngine extends Context.Service<
       input: { readonly orgId: KinOrgId; readonly space: string; readonly paused: boolean },
     ) => Answer<KinEngineCard>;
   }
->()("t3/kin/spaceEngine/SpaceEngine") {}
+>()("t3/kin/spaceEngine/service/SpaceEngine") {}
 
 const isChatError = Schema.is(KinChatError);
 /** The same words whether it isn't there or isn't theirs, so a refusal says nothing about which. */
@@ -139,25 +139,41 @@ const make = Effect.gen(function* () {
       return new Map(rows.map(({ id, name }) => [id, name]));
     });
 
-  const asker = Effect.fn("SpaceEngine.asker")(function* (people: People, orgId: KinOrgId) {
-    const person = yield* personIn(people, orgId);
-    const owner = yield* ownerLevel(orgId, person.personId);
-    const who = yield* store.who(orgId, { id: person.personId, owner });
-    const today = dayIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId));
-    return { orgId, person, store, org: orgId, who, today, people: namesIn(orgId) };
-  }, settled);
+  const asker = Effect.fn("SpaceEngine.asker")(
+    function* (people: People, orgId: KinOrgId) {
+      const person = yield* personIn(people, orgId);
+      const owner = yield* ownerLevel(orgId, person.personId);
+      const who = yield* store.who(orgId, { id: person.personId, owner });
+      const today = dayIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId));
+      return { orgId, person, store, org: orgId, who, today, people: namesIn(orgId) };
+    },
+    settled,
+    withSql,
+  );
   const theirs = <A>(found: A | undefined) =>
     found === undefined ? Effect.fail(notTheirs) : Effect.succeed(found);
 
-  const spaces = Effect.fn("SpaceEngine.spaces")(function* (people: People, orgId: KinOrgId) {
-    return { spaces: yield* drawSpaces(yield* asker(people, orgId)) };
-  }, settled);
-  const page = Effect.fn("SpaceEngine.page")(function* (people: People, input: KinEnginePageInput) {
-    return yield* theirs(yield* drawPage(yield* asker(people, input.orgId), input));
-  }, settled);
-  const list = Effect.fn("SpaceEngine.list")(function* (people: People, input: KinEngineListInput) {
-    return yield* theirs(yield* drawList(yield* asker(people, input.orgId), input));
-  }, settled);
+  const spaces = Effect.fn("SpaceEngine.spaces")(
+    function* (people: People, orgId: KinOrgId) {
+      return { spaces: yield* drawSpaces(yield* asker(people, orgId)) };
+    },
+    settled,
+    withSql,
+  );
+  const page = Effect.fn("SpaceEngine.page")(
+    function* (people: People, input: KinEnginePageInput) {
+      return yield* theirs(yield* drawPage(yield* asker(people, input.orgId), input));
+    },
+    settled,
+    withSql,
+  );
+  const list = Effect.fn("SpaceEngine.list")(
+    function* (people: People, input: KinEngineListInput) {
+      return yield* theirs(yield* drawList(yield* asker(people, input.orgId), input));
+    },
+    settled,
+    withSql,
+  );
 
   /** The first command that touches a paused Space, with that Space's name. */
   const pausedStep = Effect.fnUntraced(function* (one: SpaceAsker, commands: ReadonlyArray<Cmd>) {
@@ -173,37 +189,41 @@ const make = Effect.gen(function* () {
     }
     return;
   });
-  const act = Effect.fn("SpaceEngine.act")(function* (
-    people: People,
-    input: KinEngineActInput,
-    via = "rpc",
-  ): Effect.fn.Return<KinEngineActResult, unknown, SqlClient.SqlClient> {
-    const one = yield* asker(people, input.orgId);
-    const commands = input.commands as ReadonlyArray<Cmd>;
-    const paused = yield* pausedStep(one, commands);
-    if (paused !== undefined)
+  const act = Effect.fn("SpaceEngine.act")(
+    function* (
+      people: People,
+      input: KinEngineActInput,
+      via = "rpc",
+    ): Effect.fn.Return<KinEngineActResult, unknown, SqlClient.SqlClient> {
+      const one = yield* asker(people, input.orgId);
+      const commands = input.commands as ReadonlyArray<Cmd>;
+      const paused = yield* pausedStep(one, commands);
+      if (paused !== undefined)
+        return {
+          _tag: "refused",
+          say: `${paused.name} is paused, so nothing in it changes until an owner turns it back on.`,
+          step: paused.step,
+          fix: [],
+        };
+      const outcome = yield* store.act(one.org, one.who, {
+        requestId: input.requestId,
+        via,
+        commands,
+      });
+      if ("ok" in outcome) return { _tag: "done", seq: outcome.seq, wrote: outcome.wrote };
+      if ("ask" in outcome)
+        return { _tag: "same", step: outcome.step, like: yield* drawRows(one, outcome.ask) };
       return {
         _tag: "refused",
-        say: `${paused.name} is paused, so nothing in it changes until an owner turns it back on.`,
-        step: paused.step,
-        fix: [],
+        say: outcome.no,
+        step: outcome.step,
+        ...(outcome.field === undefined ? {} : { field: outcome.field }),
+        fix: yield* drawRows(one, outcome.fix ?? []),
       };
-    const outcome = yield* store.act(one.org, one.who, {
-      requestId: input.requestId,
-      via,
-      commands,
-    });
-    if ("ok" in outcome) return { _tag: "done", seq: outcome.seq, wrote: outcome.wrote };
-    if ("ask" in outcome)
-      return { _tag: "same", step: outcome.step, like: yield* drawRows(one, outcome.ask) };
-    return {
-      _tag: "refused",
-      say: outcome.no,
-      step: outcome.step,
-      ...(outcome.field === undefined ? {} : { field: outcome.field }),
-      fix: yield* drawRows(one, outcome.fix ?? []),
-    };
-  }, settled);
+    },
+    settled,
+    withSql,
+  );
 
   const changes = (people: People, input: { readonly orgId: KinOrgId; readonly after: number }) =>
     Stream.unwrap(
@@ -222,29 +242,24 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  const pause = Effect.fn("SpaceEngine.pause")(function* (
-    people: People,
-    input: { readonly orgId: KinOrgId; readonly space: string; readonly paused: boolean },
-  ) {
-    const one = yield* asker(people, input.orgId);
-    if (!one.who.owner) return yield* ownersOnly;
-    const has = (cards: ReadonlyArray<KinEngineCard>) =>
-      cards.find((card) => card.space === input.space);
-    yield* theirs(has(yield* drawSpaces(one)));
-    yield* store.pause(one.org, input.space, input.paused, one.person.personId);
-    return yield* theirs(has(yield* drawSpaces(one)));
-  }, settled);
+  const pause = Effect.fn("SpaceEngine.pause")(
+    function* (
+      people: People,
+      input: { readonly orgId: KinOrgId; readonly space: string; readonly paused: boolean },
+    ) {
+      const one = yield* asker(people, input.orgId);
+      if (!one.who.owner) return yield* ownersOnly;
+      const has = (cards: ReadonlyArray<KinEngineCard>) =>
+        cards.find((card) => card.space === input.space);
+      yield* theirs(has(yield* drawSpaces(one)));
+      yield* store.pause(one.org, input.space, input.paused, one.person.personId);
+      return yield* theirs(has(yield* drawSpaces(one)));
+    },
+    settled,
+    withSql,
+  );
 
-  return SpaceEngine.of({
-    asker: (people, orgId) => withSql(asker(people, orgId)),
-    spaces: (people, orgId) => withSql(spaces(people, orgId)),
-    page: (people, input) => withSql(page(people, input)),
-    list: (people, input) => withSql(list(people, input)),
-    act: (people, input, via) => withSql(act(people, input, via)),
-    changes: (people, input) =>
-      changes(people, input).pipe(Stream.provideService(SqlClient.SqlClient, sql)),
-    pause: (people, input) => withSql(pause(people, input)),
-  });
+  return SpaceEngine.of({ asker, spaces, page, list, act, changes, pause });
 });
 
 export const layer = Layer.effect(SpaceEngine, make);

@@ -1,45 +1,46 @@
-import { allReads, canHave, grantOf, listOpen, mayRead } from "../engine.ts";
-import type { C, CList } from "../lang.ts";
+import { allReads, canHave, grantsOf, listOpen, mayRead, topKind } from "../engine.ts";
+import type { C, CGrant, CList } from "../lang.ts";
 import type { RawRow, Who } from "../types.ts";
 
 /** What one person's roles let them read and do, before any one record is looked at. */
 export const rightsOf = (c: C, who: Who) => {
-  const roles = who.owner ? ["owner"] : who.roles.filter((role) => c.roles[role] !== undefined);
-  const doing = (role: string, kind: string) => {
-    if (role === "owner") return () => true;
-    const grant = grantOf(c, role, kind);
-    // A part follows its parent: whoever adds or edits the parent changes its parts.
-    if (c.kinds[kind]!.part)
-      return () => grant !== undefined && (grant.do.has("add") || grant.do.has("edit"));
-    return (act: string) => grant?.do.has(act) ?? false;
-  };
-  const holds = (role: string, kind: string) =>
-    role === "owner" || grantOf(c, role, kind) !== undefined;
+  const isPart = (kind: string) => c.kinds[kind]!.part !== undefined;
+  // A part follows what it belongs to: whoever edits that adds and changes its parts.
+  const gives = (grant: CGrant, kind: string, act: string) =>
+    grant.do.has(isPart(kind) ? "edit" : act);
+  const shows = (grant: CGrant, kind: string, name: string) =>
+    grant.show === undefined || isPart(kind) || grant.show.has(name);
   /**
-   * The roles that count for one record. A store that doesn't say which roles show it gets only
-   * what every one of the person's roles for the kind allows.
+   * What counts for one record. A store that doesn't say which roles show it gets only what every
+   * one of the person's roles for the kind allows.
    */
-  const forRow = (row: RawRow, act: string) => {
-    if (who.owner) return roles;
-    const kinds = roles.filter((role) => holds(role, row.kind));
-    if (row.through) return kinds.filter((role) => row.through!.includes(role) && doing(role, row.kind)(act));
-    return kinds.every((role) => doing(role, row.kind)(act)) ? kinds : [];
+  const mayWith = (row: RawRow, act: string) => {
+    if (who.owner) return true;
+    const top = topKind(c, row.kind);
+    const held = who.roles.flatMap((role) => {
+      const grant = c.roles[role]?.[top];
+      return grant === undefined ? [] : [{ role, grant }];
+    });
+    if (row.through === undefined)
+      return held.length > 0 && held.every(({ grant }) => gives(grant, row.kind, act));
+    return held.some(
+      ({ role, grant }) => row.through!.includes(role) && gives(grant, row.kind, act),
+    );
   };
   return {
-    opens: (kind: string) => roles.some((role) => holds(role, kind)),
-    reads: (kind: string, name: string) =>
-      roles.some((role) => holds(role, kind) && canHave(c, role, kind, name)),
-    may: (kind: string, act: string) => roles.some((role) => doing(role, kind)(act)),
+    opens: (kind: string) => who.owner || grantsOf(c, who, kind).length > 0,
+    reads: (kind: string, name: string) => canHave(c, who, kind, name),
+    may: (kind: string, act: string) =>
+      who.owner || grantsOf(c, who, kind).some((grant) => gives(grant, kind, act)),
     /** Fields this person could fill while doing this. */
     fills: (kind: string, act: string, name: string) =>
-      roles.some((role) => doing(role, kind)(act) && canHave(c, role, kind, name)),
-    mayWith: (row: RawRow, act: string) => forRow(row, act).length > 0,
-    list: (list: CList) => roles.some((role) => listOpen(c, role, list)),
+      who.owner ||
+      grantsOf(c, who, kind).some((grant) => gives(grant, kind, act) && shows(grant, kind, name)),
+    mayWith,
+    list: (list: CList) => listOpen(c, who, list),
     figure: (name: string) => {
       const figure = c.figures[name];
-      if (figure === undefined) return false;
-      const reads = allReads(c, figure.node, "");
-      return roles.some((role) => mayRead(c, role, reads));
+      return figure !== undefined && mayRead(c, who, allReads(c, figure.node, ""));
     },
   };
 };
