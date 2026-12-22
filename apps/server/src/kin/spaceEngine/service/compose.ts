@@ -25,7 +25,10 @@ const outlineOf = (sources: ReadonlyArray<Source>): ReadonlyArray<SpaceOutline> 
 
 const outlines = new WeakMap<C, ReadonlyArray<SpaceOutline>>();
 /** What each Space is called and which kinds and screens it brought. */
-export const outlinesFor = (company: { readonly c: C; readonly sources: ReadonlyArray<Source> }) => {
+export const outlinesFor = (company: {
+  readonly c: C;
+  readonly sources: ReadonlyArray<Source>;
+}) => {
   let held = outlines.get(company.c);
   if (held === undefined) {
     held = outlineOf(company.sources);
