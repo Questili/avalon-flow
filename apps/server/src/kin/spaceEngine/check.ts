@@ -9,8 +9,6 @@ import {
   cx,
   decide as realDecide,
   draft,
-  eyes,
-  fieldFor,
   find,
   follow,
   put,
@@ -21,7 +19,6 @@ import {
   listOpen,
   standsOnFull,
   run,
-  seer,
   topAggs,
   view as realView,
   waitsFor,
@@ -69,6 +66,8 @@ import {
   type Cut,
 } from "./checker/cone.ts";
 import { playExamples } from "./examples.ts";
+import { leaks, withoutHidden } from "./checker/roleEyes.ts";
+import { proveRole } from "./checker/roleProof.ts";
 import { touchedBy, type Touched } from "./checker/touched.ts";
 export const LAWS = {
   paging: "A total ignores paging",
@@ -183,6 +182,8 @@ const filledBy = (k: C["kinds"][string], move: string) => [
 const MOST_TRAITS = 1024;
 const MOST_ROUNDS = 4;
 const MOST_STOPS = 2;
+/** Situations looked at for a role whose view is already shown to be safe. */
+const FEW = 400;
 const NOBODY = {
   id: "",
   kind: "",
@@ -1330,26 +1331,11 @@ function checkIn(
       out.unchecked.push(`${LAWS.dead}: ${at} was never seen working before the world was cut`);
     else report("dead", at, why, () => []);
   out.notices = [...new Set(out.notices)];
-  /** Hidden records that decide whether a shown one is shown: its access was written that way. */
-  const heldUp = (role: string, s: State, see: (r: Rec) => boolean): Set<string> => {
-    const out = new Set<string>();
-    for (const [kind, rs] of Object.entries(s.by)) {
-      const k = c.kinds[kind]!;
-      const g = grantOf(c, role, kind);
-      if (!g?.see && !k.follows.length) continue;
-      const paths = g?.see && !k.part ? allReads(c, g.see, kind).filter((r) => r.steps.length) : [];
-      for (const r of rs) {
-        if (!see(r)) continue;
-        for (const read of paths) follow(s, r, read.steps, out);
-        for (const f of k.follows) if (typeof r.f[f] === "string") out.add(r.f[f]);
-      }
-    }
-    return out;
-  };
   const roleWorlds = Object.values(c.roles).reduce(
     (n, grants) => n + 1 + Object.values(grants).filter((g) => g.see).length,
     0,
   );
+  const engine = { view: (s: State, who: Who) => view(s, who), decide };
   // 4. What each role sees and is told, against a world where the hidden records don't exist.
   for (const role of opts.withoutRoles ? [] : Object.keys(c.roles)) {
     const own = Object.entries(c.roles[role]!),
@@ -1367,6 +1353,7 @@ function checkIn(
       ...extra.flatMap((x) => allReads(c, x.node, x.kind).map((r) => r.kind)).filter(Boolean),
     ]);
     if (touched && !ks.some((kind) => touched.kinds.has(kind))) continue;
+    const proof = proveRole(c, role, checksOf(c).when);
     opts.onStep?.(`Checking what ${role.replaceAll("_", " ")} can see and is told`);
     const sl = slice(c, role, ks, extra, own.some(([, g]) => g.see) ? ["ana", "ben"] : ["ana"], 0);
     for (const k of ks) sl.limit[k] = 1;
@@ -1386,64 +1373,14 @@ function checkIn(
             `${role} will see ${k}.${f} counting only the ${h} they can open, so an owner's may differ`,
           );
       }
-    for (const [k, g] of own) {
-      const from = g.see
-        ? [
-            ...new Set(
-              allReads(c, g.see, k)
-                .filter((r) => r.steps.length)
-                .map((r) => r.kind),
-            ),
-          ].filter((x) => !grantOf(c, role, x) || grantOf(c, role, x)!.see)
-        : [];
-      if (from.length)
+    for (const [k, from] of proof.access)
+      if (!isPart(k))
         notice(
           `Which ${k} ${role} can open depends on ${from.join(", ")} they may not be able to open`,
         );
-    }
-    // Every rule this role can run into that also reads something it can't open. Each can leak one yes or no.
-    const tells = new Set<string>(),
-      { when } = checksOf(c);
-    for (const [k, g] of own)
-      for (const [step, rs] of Object.entries(c.kinds[k]!.only))
-        if (g.do.has(step))
-          for (const r of rs)
-            if (
-              r.reads.some(
-                (x) =>
-                  x.name !== "today" &&
-                  (!grantOf(c, role, x.kind) || grantOf(c, role, x.kind)!.see),
-              )
-            )
-              tells.add(`${k}.${r.name}`);
-    for (const [key, ws] of when) {
-      const [k, f] = key.split("."),
-        g = grantOf(c, role, k!);
-      if (!g) continue;
-      const acts = [...g.do].filter(
-        (a) =>
-          a === "add" ||
-          a === "reverse" ||
-          (a === "edit" ? f !== "stage" : f === "stage" || filledBy(c.kinds[k!]!, a!).includes(f!)),
-      );
-      if (acts.length)
-        for (const w of ws)
-          if (
-            w.check.reads.some(
-              (r) =>
-                r.kind &&
-                (!grantOf(c, role, r.kind) ||
-                  grantOf(c, role, r.kind)!.see ||
-                  (grantOf(c, role, r.kind)!.show &&
-                    !isPart(r.kind) &&
-                    !grantOf(c, role, r.kind)!.show!.has(r.name))),
-            )
-          )
-            tells.add(`${w.check.kind}.${w.check.name}`);
-    }
-    if (tells.size)
+    if (proof.rests.size)
       notice(
-        `A refusal can tell ${role} one yes or no about records they can't open: ${[...tells].join(", ")}`,
+        `A refusal can tell ${role} one yes or no about records they can't open: ${[...proof.rests].join(", ")}`,
       );
     for (const l of c.lists)
       if (
@@ -1461,138 +1398,40 @@ function checkIn(
       sl,
       ...own.filter(([, g]) => g.see).map(([k]) => ({ ...sl, limit: { ...sl.limit, [k]: 2 } })),
     ];
+    // What the formulas already show needs no search. A few situations are still looked at, so a fault in the
+    // engine itself has a chance to show.
+    const isShown = !fault.size && !proof.holes.length;
+    const wouldTry = Math.max(600, Math.ceil(lim.states / 10 / worlds.length));
+    const mostLooks = Math.ceil(lim.looks / roleWorlds);
+    if (isShown) sl.leftOut = () => {};
     for (const w of worlds) {
-      const e = explore(
-        w,
-        Math.max(600, Math.ceil(lim.states / 10 / worlds.length)),
-        undefined,
-        true,
-      );
+      const e = explore(w, isShown ? Math.min(FEW, wouldTry) : wouldTry, undefined, true);
       // What is new comes first, so running out of time costs look-alikes before anything else.
       const isNovel = new Set(e.novel);
       const order = [
         ...e.novel.map((i) => e.nodes[i]!),
         ...e.nodes.filter((_, i) => !isNovel.has(i)),
       ];
-      if (e.outlinesLeft)
+      const most = isShown ? Math.min(FEW, mostLooks) : mostLooks;
+      const why = proof.holes.join("; ");
+      if (e.outlinesLeft && !isShown)
         leftOut(
-          `${grouped(e.outlinesLeft)} combinations were found and never followed for what ${role.replaceAll("_", " ")} can see`,
+          `${grouped(e.outlinesLeft)} combinations were found and never followed for what ${role.replaceAll("_", " ")} can see (${why})`,
         );
-      const most = Math.ceil(lim.looks / roleWorlds);
-      if (order.length > most)
+      if (order.length > most && !isShown)
         leftOut(
-          `${grouped(order.length - most)} situations were found and not looked at through the eyes of ${role.replaceAll("_", " ")}`,
+          `${grouped(order.length - most)} situations were found and not looked at through the eyes of ${role.replaceAll("_", " ")} (${why})`,
         );
       for (const n of order.slice(0, most)) {
-        const see = seer(c, n.s, who)!;
-        const holds = heldUp(role, n.s, see);
-        const bare: State = {
-          ...n.s,
-          by: Object.fromEntries(
-            Object.entries(n.s.by).map(([k, rs]) => [
-              k,
-              rs.filter((r) => see(r) || holds.has(r.id)),
-            ]),
-          ),
-        };
-        if (Object.entries(bare.by).every(([k, rs]) => rs.length === n.s.by[k]!.length)) continue;
+        const bare = withoutHidden(c, role, n.s, who);
+        if (!bare) continue;
         out.exercised.hidden++;
+        out.exercised.told++;
         const steps = () => e.trail(e.nodes.indexOf(n));
-        const a = view(n.s, who),
-          b = view(bare, who);
-        const whole = (f: string) => standsOnFull(c, who, c.figures[f]!.node, "");
-        for (const f of Object.keys(a.figures))
-          if (whole(f)) {
-            /* worked out in full for this role, and on the card above */
-          } else if (J(a.figures[f]) !== J(b.figures[f]) || J(a.months[f]) !== J(b.months[f]))
-            report(
-              "hidden",
-              `figures.${f}`,
-              `${role} can't open some records, but they change it from ${J(b.figures[f])} to ${J(a.figures[f])}.`,
-              steps,
-            );
-        for (const [k, rs] of Object.entries(a.records)) {
-          if (J(rs.map((r) => r.id)) !== J(b.records[k]!.map((r) => r.id))) {
-            report(
-              "hidden",
-              `roles.${role}.${k}.see`,
-              `Which ${k} ${role} sees depends on records they can't open.`,
-              steps,
-            );
-            continue;
-          }
-          rs.forEach((r, i) => {
-            for (const f of Object.keys(r))
-              if (J(r[f]) !== J(b.records[k]![i]![f])) {
-                const v = c.kinds[k]!.values[f];
-                if (v && (grantOf(c, role, k)?.full.has(f) || standsOnFull(c, who, v.node, k))) {
-                  /* worked out in full for this role, and on the card above */
-                } else
-                  report(
-                    "hidden",
-                    `kinds.${k}.${f}`,
-                    `${role} sees it change from ${J(b.records[k]![i]![f])} to ${J(r[f])} because of a record they can't open.`,
-                    steps,
-                  );
-              }
-          });
-        }
-        for (const l of Object.keys(a.lists))
-          if (a.lists[l]!.count !== b.lists[l]!.count) {
-            const d = c.lists.find((q) => q.id === l)!;
-            if (!(d.where && standsOnFull(c, who, d.where, d.kind)))
-              report(
-                "hidden",
-                `screens.${l}`,
-                `${role} counts ${a.lists[l]!.count}, but can open only ${b.lists[l]!.count}.`,
-                steps,
-              );
-          }
-        for (const cmd of commands(c, n.s, w, 1)) {
-          const k = kindOfRule(cmd),
-            g = grantOf(c, role, k);
-          if (!g || (cmd.do !== "add" && !see(find(n.s, cmd.id)!))) continue;
-          const p = decide(n.s, who, cmd);
-          if ("no" in p && p.rule === "role") continue;
-          const q = decide(bare, who, cmd);
-          const cls = (x: Answer) => ("ok" in x ? "ok" : "ask" in x ? "ask " + x.ask : x.no);
-          if ("ok" in p && "ok" in q) {
-            const made = p.wrote[0]!;
-            const eye = eyes(c, p.state, who);
-            for (const f of Object.values(c.kinds[k]!.fields)) {
-              const [mine, theirs] = [made.f[f.name], q.wrote[0]!.f[f.name]];
-              if (f.name in ("with" in cmd ? (cmd.with ?? {}) : {}) || J(mine) === J(theirs))
-                continue;
-              if (fieldFor(eye, made, f.name) === undefined) continue;
-              report(
-                "told",
-                `roles.${role}.${k}.${f.name}`,
-                `The app fills in ${f.name} as ${J(mine)} for ${role}, and would fill in ${J(theirs)} if the hidden records didn't exist.`,
-                () => [...steps(), say(c, n.s, cmd)],
-              );
-            }
-          }
-          if (cls(p) === cls(q)) continue;
-          out.exercised.told++;
-          const hides = (q: Answer) => "no" in q && q.rule === "hidden";
-          if ((hides(p) && "ok" in q) || ("ok" in p && hides(q))) {
-            // The refusal itself names no rule, so the owner's answer to the same request does.
-            const x = decide(hides(p) ? n.s : bare, OWNER, cmd) as { rule?: string; at?: string };
-            if (!tells.has(`${x.at}.${x.rule}`))
-              report(
-                "told",
-                `roles.${role}.${k}`,
-                `A refusal by ${x.at}.${x.rule} rests on hidden records and is not on the card.`,
-                () => [...steps(), say(c, n.s, cmd)],
-              );
-          } else if (!("no" in p && "no" in q && (hides(p) || hides(q))))
-            report(
-              "told",
-              `roles.${role}.${k}`,
-              `${role} is answered "${cls(p)}", and would be answered "${cls(q)}" if the hidden records didn't exist.`,
-              () => [...steps(), say(c, n.s, cmd)],
-            );
-        }
+        for (const leak of leaks(c, role, n.s, bare, who, commands(c, n.s, w, 1), proof, engine))
+          report(leak.law, leak.at, leak.why, () =>
+            leak.by ? [...steps(), say(c, n.s, leak.by)] : steps(),
+          );
       }
     }
   }
@@ -1621,7 +1460,12 @@ function checkIn(
         finishing(e, law);
       }
     }
-    if (limits.length > 1) unread.add("several of each kind were never tried at the same time");
+    if (limits.length > 1)
+      for (const what of shortOf(
+        c,
+        limits.map((limit) => ({ ...base, limit })),
+      ))
+        unread.add(what);
     return {
       suspects,
       unchecked: [

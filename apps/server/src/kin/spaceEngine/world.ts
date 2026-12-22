@@ -313,6 +313,29 @@ export const beyond = (c: C, sls: ReadonlyArray<Slice>): string[] =>
       const all = reachOf(c, name);
       return !sls.some((sl) => all.every((o) => sl.kinds.includes(o)));
     });
+/**
+ * Kinds of which two at once can be more than one with a larger amount. When every rule asks one same sum or
+ * count of a kind, one record can stand for all of them. Two different questions need a record each.
+ */
+export function tellsApart(c: C): Set<string> {
+  const asked = new Map<string, Set<string>>();
+  const out = new Set<string>();
+  for (const k of Object.values(c.kinds)) {
+    if (k.unique || k.apart) out.add(k.name);
+    for (const n of governing(k))
+      inValues(c, n, (m) => {
+        if (m.op === "agg") {
+          const had = asked.get(m.kind) ?? new Set<string>();
+          asked.set(m.kind, had.add(JSON.stringify([m.link, m.where])));
+          if (m.fn === "earliest" || m.fn === "latest") out.add(m.kind);
+        }
+        if (m.op === "cmp" && m.a.ty.t === "link") out.add(m.a.ty.to);
+      });
+  }
+  for (const [kind, questions] of asked) if (questions.size > 1) out.add(kind);
+  for (const [kind, most] of Object.entries(countsTo(c))) if (most > 1) out.add(kind);
+  return out;
+}
 /** What these worlds, taken together, are too small for. */
 export function shortOf(c: C, sls: ReadonlyArray<Slice>): string[] {
   const out = new Set<string>();
@@ -335,8 +358,11 @@ export function shortOf(c: C, sls: ReadonlyArray<Slice>): string[] {
       out.add(`who is who matters for ${words(sl.kinds)}, and only one person was tried`);
   // Several of two kinds at once are never in one world.
   const bySet = Map.groupBy(sls, (sl) => sl.kinds.join());
+  const apart = tellsApart(c);
   for (const same of bySet.values()) {
-    const several = same[0]!.kinds.filter((k) => same.some((sl) => sl.limit[k]! > 1));
+    const several = same[0]!.kinds.filter(
+      (k) => apart.has(k) && same.some((sl) => sl.limit[k]! > 1),
+    );
     if (several.length > 1 && !same.some((sl) => several.every((k) => sl.limit[k]! > 1)))
       out.add(`several of ${words(several)} were never tried at the same time`);
   }
