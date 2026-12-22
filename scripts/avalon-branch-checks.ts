@@ -18,7 +18,7 @@ import { git, gitLines } from "./check-changed.ts";
 export const SHIPPING_BRANCH = "main";
 export const MIGRATIONS = "apps/server/src/avalon/persistence/AvalonMigrations.ts";
 export const INSTRUCTIONS = "apps/server/src/avalon/lead/instructions.ts";
-// Where a base from before the rename from Kin keeps them.
+// Where a base from before the rename from Kin keeps them; remove once no open branch is that old.
 const BEFORE_RENAME: Readonly<Record<string, string>> = {
   [MIGRATIONS]: "apps/server/src/kin/persistence/KinMigrations.ts",
   [INSTRUCTIONS]: "apps/server/src/kin/lead/instructions.ts",

@@ -37,6 +37,9 @@ const TEXT_COLUMNS = [
   ["avalon_doc_versions", "body"],
   ["avalon_process_versions", "body"],
   ["avalon_record_comments", "body"],
+  ["avalon_records", "notes"],
+  ["avalon_records", "fields_json"],
+  ["avalon_search", "body"],
   ["avalon_held_posts", "body"],
   ["avalon_lead_deliveries", "fallback_body"],
 ] as const;

@@ -6436,6 +6436,11 @@ it.effect("a database from when Avalon was named Kin is converted once, saved te
         BEGIN UPDATE kin_messages SET edits = edits + 1 WHERE message_id = NEW.message_id; END`;
       yield* sql`CREATE TABLE kin_doc_versions (record_id TEXT, body TEXT)`;
       yield* sql`CREATE TABLE kin_doc_files (attachment_id TEXT, page_sha256 TEXT)`;
+      yield* sql`CREATE TABLE kin_records (notes TEXT, fields_json TEXT)`;
+      yield* sql`CREATE VIRTUAL TABLE kin_search USING fts5(title, body)`;
+      const link = `https://h01.example.org/kin/env-1/${STORED_ID.defaultOrg}/files`;
+      yield* sql`INSERT INTO kin_records VALUES (${link}, ${`{"link":"${link}"}`})`;
+      yield* sql`INSERT INTO kin_search VALUES ('Playbook', ${"## Thresholds\n```kin\nmargin: 3"})`;
       const said = [
         "Sales:\n```kin_ui Sales\nfig-1\n```",
         `See https://h01.example.org/kin/env-1/${STORED_ID.defaultOrg}/files?doc=1`,
@@ -6482,6 +6487,15 @@ it.effect("a database from when Avalon was named Kin is converted once, saved te
       assert.deepStrictEqual(yield* sql`SELECT page_sha256 AS hash FROM avalon_doc_files`, [
         { hash: sha256Hex(now) },
       ]);
+
+      const moved = link.replace("/kin/", "/avalon/");
+      assert.deepStrictEqual(yield* sql`SELECT notes, fields_json AS fields FROM avalon_records`, [
+        { notes: moved, fields: `{"link":"${moved}"}` },
+      ]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT body FROM avalon_search WHERE avalon_search MATCH 'avalon'`,
+        [{ body: "## Thresholds\n```avalon\nmargin: 3" }],
+      );
 
       // Once: what someone writes afterwards is theirs.
       yield* sql`UPDATE avalon_messages SET body = ${said[0]} WHERE message_id = '0'`;
