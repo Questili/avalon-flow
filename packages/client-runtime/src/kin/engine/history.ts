@@ -58,9 +58,10 @@ const relativeWhen = (
   options?: { readonly zone?: string | undefined; readonly locale?: string | undefined },
 ): string => {
   const diffMs = nowMs - at;
-  if (diffMs >= 0 && diffMs < 60_000) return "just now";
-  if (diffMs >= 0 && diffMs < 3_600_000) return `${Math.floor(diffMs / 60_000)}m ago`;
-  if (diffMs >= 0 && diffMs < 86_400_000) return `${Math.floor(diffMs / 3_600_000)}h ago`;
+  // A change made since the page's clock last moved is ahead of it.
+  if (diffMs < 60_000) return "just now";
+  if (diffMs < 3_600_000) return `${Math.floor(diffMs / 60_000)}m ago`;
+  if (diffMs < 86_400_000) return `${Math.floor(diffMs / 3_600_000)}h ago`;
   return formatKinWhen(at, "dateTime", options);
 };
 

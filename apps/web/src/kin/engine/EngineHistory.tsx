@@ -92,6 +92,9 @@ export function EngineHistory(props: {
   );
 }
 
+/** More first values than this wait behind a button. */
+const STARTED_WITH = 3;
+
 export interface EngineHistoryViewProps {
   readonly entries: ReadonlyArray<KinEngineHistoryEntry>;
   readonly older: number;
@@ -259,6 +262,10 @@ function HistoryRow(props: {
   const shownChanges =
     entry.op === "move" ? entry.changes.filter((one) => one.field !== "stage") : entry.changes;
 
+  // A new record's first values are mostly still on it, just above.
+  const folds = entry.op === "add" && shownChanges.length > STARTED_WITH;
+  const [unfolded, setUnfolded] = useState(false);
+
   const provenance = [
     line.forWhom === null ? null : gt`for ${line.forWhom}`,
     line.through === null ? null : gt`through ${line.through}`,
@@ -270,14 +277,12 @@ function HistoryRow(props: {
         <HistoryOpIcon entry={entry} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <p className="min-w-0 text-muted-foreground wrap-anywhere">
-          {line.who === null ? null : (
-            <span className="font-medium text-foreground">{line.who} </span>
-          )}
-          <span>{entry.summary}</span>
-          {provenance.length > 0 ? <span>, {provenance.join(", ")}</span> : null}
-          <span> · {line.when}</span>
-        </p>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <p className="text-foreground wrap-anywhere">{entry.summary}</p>
+          <p className="text-xs text-muted-foreground wrap-anywhere">
+            {[line.who, ...provenance, line.when].filter((part) => part !== null).join(", ")}
+          </p>
+        </div>
 
         {!entry.record.own ? (
           <div className="flex items-center">
@@ -292,7 +297,19 @@ function HistoryRow(props: {
           </div>
         ) : null}
 
-        {shownChanges.length > 0 ? (
+        {folds && !unfolded ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="-ms-2 self-start"
+            aria-expanded={false}
+            onClick={() => setUnfolded(true)}
+          >
+            <ChevronDownIcon />
+            {gt`What it started with (${shownChanges.length})`}
+          </Button>
+        ) : shownChanges.length > 0 ? (
           <div className="flex min-w-0 flex-col gap-1.5">
             {shownChanges.map((change) => (
               <FieldDiff key={change.field} change={change} isAdd={entry.op === "add"} />

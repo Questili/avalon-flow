@@ -347,6 +347,7 @@ export function EngineNotes(props: {
                       />
                       <div className="px-3 pt-2.5">
                         <Textarea
+                          unstyled
                           ref={textareaRef}
                           rows={2}
                           maxLength={KIN_ENGINE_NOTE_BODY_MAX}

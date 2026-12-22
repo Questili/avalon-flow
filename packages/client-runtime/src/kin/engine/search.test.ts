@@ -65,6 +65,8 @@ describe("kin engine search helpers", () => {
     expect(groups[0]!.hits.map((h) => h.id)).toEqual(["invoices:1", "invoices:2"]);
     expect(kinEngineHitMeta(hits[0]!)).toBe("Invoice · Issued");
     expect(kinEngineHitMeta(hits[1]!)).toBe("Task · W-12 · Not started");
+    // A kind with no number of its own is keyed by the record's id, which nobody reads.
+    expect(kinEngineHitMeta({ ...hits[1]!, key: hits[1]!.id })).toBe("Task · Not started");
   });
 
   it("extracts Space and record context from live engine routes only", () => {

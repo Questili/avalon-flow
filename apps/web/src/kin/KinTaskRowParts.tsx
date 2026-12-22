@@ -26,10 +26,13 @@ export function KinTaskTick(props: {
   /** What a press does; null where this reader, browser or host can't change it. */
   readonly tick: "done" | "reopen" | null;
   readonly title: string;
+  /** What the press is called, when it isn't the usual Mark done or Reopen. */
+  readonly label?: string | undefined;
   readonly saving: boolean;
   readonly onTick: (to: "done" | "open") => void;
 }) {
   const { tick } = props;
+  const label = tick === null ? "" : (props.label ?? TICK_LABEL[tick]);
   if (tick === null)
     return (
       <span className="mt-1.5 flex size-7 shrink-0 items-center justify-center sm:size-6">
@@ -42,8 +45,8 @@ export function KinTaskTick(props: {
         size="icon-xs"
         variant="ghost"
         disabled={props.saving}
-        aria-label={`${TICK_LABEL[tick]}: ${props.title}`}
-        title={TICK_LABEL[tick]}
+        aria-label={`${label}: ${props.title}`}
+        title={label}
         // The second click of a double click would land on the flipped circle and undo it.
         onClick={(event) =>
           event.detail > 1 ? undefined : props.onTick(tick === "done" ? "done" : "open")
