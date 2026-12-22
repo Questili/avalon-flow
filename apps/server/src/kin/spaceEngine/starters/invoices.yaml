@@ -431,6 +431,14 @@ roles:
             issued,
             due,
             days_to_pay,
+            repeat_every,
+            bill_to_name,
+            bill_to_address,
+            bill_to_tax_number,
+            bill_to_place,
+            bill_to_email,
+            looks_after,
+            file,
             typed_total,
             typed_tax,
             tax_percent,
@@ -458,7 +466,7 @@ roles:
       }
     payments: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
     advances: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
-    receipts: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
+    receipts: { see: "hidden = 'no' and not blank(advance) and on_it = 'yes'", do: [] }
     quotes:
       {
         see: "hidden = 'no' and on_it = 'yes'",
@@ -470,6 +478,13 @@ roles:
             project,
             dated,
             valid_until,
+            bill_to_name,
+            bill_to_address,
+            bill_to_tax_number,
+            bill_to_place,
+            bill_to_email,
+            looks_after,
+            file,
             typed_total,
             typed_tax,
             tax_percent,

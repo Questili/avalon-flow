@@ -532,8 +532,8 @@ const whatIsThere = Effect.gen(function* () {
   const secret = yield* find("tasks", "what", "Private board note");
   const invoice = yield* find("invoices", "what", "Packaging design");
   const kaveri = yield* find("clients", "name", "Kaveri Foods");
-  const goal = yield* find("goals", "name", "Ten regulars");
-  const reading = yield* find("goals_readings", "source", "Till");
+  const goal = yield* find("goals", "what", "Ten regulars");
+  const reading = yield* find("readings", "source", "Till");
   const paidTwice = yield* find("money_out", "paid_on", "2026-12-05");
   const budget = yield* find("budgets", "category", "software");
   const van = yield* find("vehicles", "name", "Delivery van");
@@ -550,6 +550,8 @@ const whatIsThere = Effect.gen(function* () {
   const outside = (id: string | undefined) =>
     outsideIn(store, orgId, { id: ownerId, owner: true, roles: [] }, id === undefined ? [] : [id]);
   const site = yield* find("projects", "name", "Kaveri website");
+  const tool = yield* find("expenses", "what", "Design tool");
+  const launch = yield* find("milestones", "name", "Launch");
   const [first] = yield* sql<{ behind: number }>`SELECT (SELECT MAX(seq) FROM kin_engine_changes)
       - last_seq AS behind FROM kin_engine_wait_cursor`.pipe(Effect.orElseSucceed(() => []));
   return {
@@ -563,13 +565,10 @@ const whatIsThere = Effect.gen(function* () {
     invoiceVersion: invoice?.rev === invoice?.log.at(-1)?.rev,
     taskChange: task?.log.at(-1)?.became,
     links: [task?.cells.web_links, task?.cells.related],
-    notes: notes.map((one) => [
-      one.on,
-      one.body.replace("Kept from before the move to Spaces:\n", "").split("\n"),
-      one.removed,
-    ]),
+    notes: notes.map((one) => [one.on, one.body, one.removed]),
+    ownFields: [tool?.cells.trip, tool?.cells.deposit, launch?.cells.due_time, site?.cells.links],
     chats: chats.map((one) => one.task ?? one.team),
-    goal: [goal?.cells.name, goal?.cells.current, goal?.addedBy, reading?.cells.value],
+    goal: [goal?.cells.what, goal?.cells.so_far, goal?.addedBy, reading?.cells.value],
     budget: budget?.cells.limit,
     van: van?.cells.name,
     behind: first?.behind,
@@ -591,15 +590,12 @@ const asItWas = ({ wanted }: There): Omit<There, "wanted"> => ({
   taskChange: { suggested: "no", shared: "yes" },
   links: [["https://github.com/ambermill/site/pull/7"], [wanted.secret!]],
   notes: [
-    ["expenses:1", ["trip: Pune, March", "Paid on 2026-12-05: Paid twice"], 0],
-    ["milestones:1", ["Due at: 2027-01-05T11:30"], 0],
-    ["projects:1", ["Link: Plan, https://ambermill.example/plan"], 0],
-    ["receipts:1", ["Invoice: INV-1", "Title: Advance for signs", "Link: INV-1"], 0],
-    ["tasks:1", ["Client liked the second one"], 0],
-    ["tasks:1", ["Wrong task"], 1],
+    ["tasks:1", "Client liked the second one", 0],
+    ["tasks:1", "Wrong task", 1],
   ],
+  ownFields: ["Pune, March", 5000, "2027-01-05T11:30", ["Plan: https://ambermill.example/plan"]],
   chats: [`record:${wanted.invoice}`, wanted.task!],
-  goal: ["Ten regulars", "2.125", "zoya", 2.125],
+  goal: ["Ten regulars", 2.125, "zoya", 2.125],
   budget: 1_000_050,
   van: "Delivery van",
   behind: 0,
@@ -691,9 +687,12 @@ describe("Space movein one-time transfer", () => {
       assert.deepStrictEqual(passed.verification.mismatches, []);
       assert.deepStrictEqual(
         passed.leftOut.map((one) => one.what),
-        ['"deposit" on expenses'],
+        [
+          "Budgets for every month",
+          "Old changes a Space has no field for, or can't read back exactly",
+        ],
       );
-      assert.deepStrictEqual(passed.ownSpaces.toSorted(), ["budgets", "goals", "vehicles"]);
+      assert.deepStrictEqual(passed.ownSpaces, ["vehicles"]);
       assert.include(describeTransfer(passed, dbPath), `--apply --agreed ${code}`);
       assert.deepStrictEqual(contentsOf(dbPath), before);
       assert.deepStrictEqual(
@@ -729,7 +728,7 @@ describe("Space movein one-time transfer", () => {
         assert.strictEqual(yield* movedRecord(orgId, rows.invRow.recordId), there.wanted.invoice);
         const sql = yield* SqlClient.SqlClient;
         const made = yield* sql<{ body: string }>`SELECT body FROM kin_engine_versions
-          WHERE space IN ('goals', 'vehicles')`;
+          WHERE space IN ('plans', 'vehicles')`;
         // The owner can't change a Space the checker finds a fault in.
         assert.deepStrictEqual(
           made.flatMap((one) => check(parse(one.body) as Def).found.map((found) => found.why)),
@@ -779,7 +778,7 @@ describe("Space movein one-time transfer", () => {
         );
         // What someone put off stays put off, on the record it became.
         const [held] = yield* liveHolds(orgId, NOW);
-        assert.include(held, { title: "Quiet retainer", forPersonId: ownerId });
+        assert.include(held, { title: "INV/26-27/008", forPersonId: ownerId });
         assert.match(held!.recordId, /^invoices:\d+$/);
       }).pipe(
         Effect.provide(

@@ -31,6 +31,7 @@ export type OwnEntry = {
   readonly currency: string | null;
   readonly values: ReadonlyMap<string, Given>;
   readonly since: number | null;
+  readonly before: string | null;
   readonly from: Brought["from"];
   readonly steps: ReadonlyArray<{ readonly what: string; readonly ticked: boolean }>;
   /** What was recorded against it over time: a day, a number and where it came from. */
@@ -465,6 +466,9 @@ export const ownSpace = (list: OwnList, fresh: (kind: string) => string): OwnSpa
         currency: more.currency ?? null,
         cells: { of: id, ...cells },
         since: null,
+        before: null,
+        anchorDay: null,
+        repeated: false,
         reversed: more.reversed ?? false,
         from,
       });
@@ -483,6 +487,9 @@ export const ownSpace = (list: OwnList, fresh: (kind: string) => string): OwnSpa
         ),
       },
       since: entry.since,
+      before: entry.before,
+      anchorDay: null,
+      repeated: false,
       reversed: false,
       from: entry.from,
     });

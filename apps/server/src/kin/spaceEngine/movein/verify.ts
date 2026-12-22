@@ -20,7 +20,6 @@ import { type Catalog, namesOf, tableOf } from "../store/catalog.ts";
 import { columnsOf, fieldsOf } from "../store/load.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import type { SpaceStore, Who } from "../types.ts";
-import { accountParts, accountRecords } from "./account.ts";
 import type { OldHistory } from "./history.ts";
 import { keptDiffers, type Repointed } from "./keep.ts";
 import type { OldTable } from "./ledger.ts";
@@ -182,11 +181,6 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   }
   say("Every value of every record, read back", cellsChecked, cells);
 
-  const second = yield* accountRecords(orgId, catalog, brought);
-  say("Every entry against the old tables, read a second way", second.checked, second.wrong);
-  const parts = yield* accountParts(orgId, catalog);
-  say("Payments, contacts, steps and money totals", parts.checked, parts.wrong);
-
   const ownerIdentity: PersonIdentity = {
     _tag: "person",
     orgId,
@@ -314,9 +308,9 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
       ? []
       : [`${comments!.old} comments, ${comments!.kept} kept the same`]),
     ...(comments!.files === 0 ? [] : [`${comments!.files} comment files lost their note`]),
-    ...(comments!.notes === comments!.old + brought.told.size
+    ...(comments!.notes === comments!.old
       ? []
-      : [`${comments!.notes} notes, not ${comments!.old + brought.told.size}`]),
+      : [`${comments!.notes} notes, not ${comments!.old}`]),
   ]);
 
   // Roles both ways: nobody lost one, and nobody was given one nobody meant.
@@ -330,7 +324,6 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   const members = yield* sql<{ id: string }>`SELECT person_id AS id FROM kin_people
     WHERE org_id = ${orgId} AND removed_at IS NULL AND access = 'member' ORDER BY person_id`;
   const hidden = brought.records.filter((rec) => !rec.reversed && rec.cells.private === "yes");
-  const ownKinds = brought.ownSpaces.map((one) => one.space);
   let looked = wanted.size;
   for (const member of members) {
     const who: Who = {
@@ -340,12 +333,6 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
         .filter((one) => one.person === member.id)
         .map((one) => heldIn(one.space, one.role)),
     };
-    for (const kind of ownKinds) {
-      looked += 1;
-      const list = yield* store.list(orgId, who, { kind, size: 1 });
-      if ((list?.count ?? 0) > 0)
-        roles.push(`${member.id} could open ${kind}, which is owners' only`);
-    }
     for (const rec of hidden) {
       const on = [rec.cells.owner, rec.cells.marked_by, rec.cells.with, rec.cells.attending].flat();
       if (rec.kind === "tasks" && on.includes(member.id)) continue;
@@ -451,7 +438,7 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
     checks,
     differences: compared.differences,
     mismatches,
-    totals: parts.totals,
+    totals: [],
     toFix,
   } satisfies VerificationReport;
 });

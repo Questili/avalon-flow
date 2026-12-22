@@ -327,7 +327,7 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
           side: record.side,
           owner: nameOf(record.owner),
           due:
-            record.category === "meeting" && record.dueAt === null
+            row.category === "meeting" && record.dueAt === null
               ? at(record.dateAt, record.dateAllDay)
               : at(record.dueAt, record.dueAllDay),
           late: yes(record.late),
@@ -794,7 +794,7 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
   const { home, zone } = brought;
   const state = stateOf(c, brought.records, home, zone, now);
   const from = new Map(brought.records.map((one) => [one.id, one]));
-  const explained = new Set(brought.leftOut.flatMap((one) => one.keys));
+  const explained = new Set(brought.leftOut.flatMap((one) => one.ids));
   const differences: Array<Difference> = [];
   const compared: Partial<Record<CheckName, number>> = {};
   const readers = yield* readersOf(orgId);
@@ -822,7 +822,7 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
       for (const [recordId, one] of was) {
         const id = brought.idOf.get(recordId);
         const rec = id === undefined ? undefined : opens.get(id);
-        if (id === undefined && explained.has(one.key)) continue;
+        if (id === undefined && explained.has(recordId)) continue;
         same(sight, who, one.key, `can open (${kind})`, "yes", rec === undefined ? "no" : "yes");
         if (rec === undefined) continue;
         const becomes = engine.says(rec);

@@ -213,8 +213,17 @@ roles:
             category,
             project,
             amount,
+            tax,
+            supplier,
             bought,
             due,
+            paid_with,
+            paid_by,
+            receipt,
+            notes,
+            looks_after,
+            private,
+            repeat_every,
             stage,
             status,
             funded_by,
@@ -226,6 +235,7 @@ roles:
           ],
       }
     money_out: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
+    subscriptions: { see: "private = 'no' and project.on_it = 'yes'", do: [] }
 screens:
   home:
     now: { figures: [to_pay, due_soon, "spent in this_month", owed_to_partners] }

@@ -26,7 +26,6 @@ import * as KinRecords from "../../work/KinRecords.ts";
 import { KIN_OWNER_LEVEL } from "../../work/teamView.ts";
 import { logTouch } from "../../work/touches.ts";
 import { compileSources } from "../company.ts";
-import { starterSources } from "../starters/starters.ts";
 import { bringOver } from "./bringOver.ts";
 import { compareCompany, type Difference } from "./compare.ts";
 
@@ -590,8 +589,6 @@ describe("Space comparison", () => {
   it.effect("reads one company from both sides and catches a wrong amount and a wrong sight", () =>
     Effect.gen(function* () {
       yield* seed;
-      const { c, problems } = compileSources(starterSources());
-      assert.deepStrictEqual(problems, []);
       const projects = yield* Crm.projects(orgId, NOW, {}, KIN_OWNER_LEVEL);
       assert.deepStrictEqual(
         Object.fromEntries(projects.rows.map((one) => [one.name, one.health])),
@@ -606,6 +603,8 @@ describe("Space comparison", () => {
         },
       );
       const brought = yield* bringOver(orgId);
+      const { c, problems } = compileSources(brought.sources);
+      assert.deepStrictEqual(problems, []);
       const key = (title: string) => {
         const one = brought.records.find(({ cells }) => (cells.what ?? cells.name) === title);
         if (one?.from.key == null) throw new Error(`Not brought over: ${title}`);
@@ -622,15 +621,8 @@ describe("Space comparison", () => {
       );
       assert.deepStrictEqual(honest.lines.length, 60);
       assert.deepStrictEqual(brought.leftOut.map((one) => `${one.count} ${one.what}`).toSorted(), [
-        '1 "Client" on receipts',
-        '1 "invoice" on receipts',
-        '1 Entries on the list "vehicles"',
-        "1 Invoices marked Paid with less than that recorded",
-        "1 Links from a record to a record of any kind",
-        "1 Suggested expenses",
-        "1 The history of each record",
-        "2 The title of receipts",
-        "3 The title of credit notes",
+        "1 Invoices marked paid without all their payments",
+        "1 Suggestions nobody has kept or dropped",
       ]);
 
       // One amount is off by a rupee. One hidden client opens as another closes: the count agrees.

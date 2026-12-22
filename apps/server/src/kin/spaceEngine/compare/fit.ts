@@ -5,7 +5,11 @@ import type { Raw, Source } from "../types.ts";
 import type { Brought } from "./bringOver.ts";
 import { fieldFor, type Given, nameFrom, placesIn, TAKEN } from "./ownLists.ts";
 
-type Extra = { readonly words: string; readonly given: Map<string, Given> };
+/** Who reads a field made here: whoever opens the record, or its owners alone. */
+type Sight = "owners" | "readers";
+type Extra = { readonly words: string; readonly sight: Sight; readonly given: Map<string, Given> };
+/** The roles that read a record whole, beside those that only change some of it. */
+const READERS = new Set(["team", "sales", "money_reader", "books"]);
 type Screen = Readonly<Record<string, unknown>>;
 
 /**
@@ -51,20 +55,23 @@ export const openFit = (sources: ReadonlyArray<Source>) => {
     const of = (doc.toJS() as Def).kinds![kind]!.fields[field]!.of!.map(String);
     if (!of.includes(value)) doc.addIn(path, value);
   };
-  /** Says what an entry holds that no field of its kind does, in a field of its own. */
-  const extra = (kind: string, key: string, words: string, id: string, given: Given) => {
-    const all = extras.get(kind) ?? new Map<string, Extra>();
-    extras.set(kind, all);
-    const one = all.get(key) ?? { words, given: new Map<string, Given>() };
-    all.set(key, one);
-    one.given.set(id, given);
-  };
   /** A field the company added to a list, there whether or not an entry uses it yet. */
-  const offers = (kind: string, key: string, words: string) => {
+  const offers = (kind: string, key: string, words: string, sight: Sight): Extra => {
     const all = extras.get(kind) ?? new Map<string, Extra>();
     extras.set(kind, all);
-    if (!all.has(key)) all.set(key, { words, given: new Map() });
+    const one = all.get(key) ?? { words, sight, given: new Map<string, Given>() };
+    all.set(key, one);
+    return one;
   };
+  /** Says what an entry holds that no field of its kind does, in a field of its own. */
+  const extra = (
+    kind: string,
+    key: string,
+    words: string,
+    id: string,
+    given: Given,
+    sight: Sight,
+  ) => offers(kind, key, words, sight).given.set(id, given);
   const places = (kind: string, field: string, value: string | null) => {
     if (value === null) return;
     const { doc } = home(kind);
@@ -73,7 +80,8 @@ export const openFit = (sources: ReadonlyArray<Source>) => {
     if (placesIn(value) > now) doc.setIn(path, Math.min(6, placesIn(value)));
   };
   const words = (kind: string, name: string) => {
-    home(kind).doc.setIn(["kinds", kind, "words", "many"], name);
+    if (home(kind).def.kinds![kind]!.words?.many !== name)
+      home(kind).doc.setIn(["kinds", kind, "words", "many"], name);
   };
   const pattern = (kind: string, text: string) => {
     home(kind).doc.setIn(["kinds", kind, "fields", "number", "pattern"], text);
@@ -96,7 +104,7 @@ export const openFit = (sources: ReadonlyArray<Source>) => {
     const { doc } = home(kind);
     const def = (doc.toJS() as Def).kinds![kind]!;
     if (def.stages![id] !== undefined) {
-      if (def.stages![id]!.words === name) return;
+      if (doc.getIn(["kinds", kind, "stages", id, "words"]) === name) return;
       doc.setIn(["kinds", kind, "stages", id, "words"], name);
       if (doc.hasIn(["kinds", kind, "moves", `to_${id}`]))
         doc.setIn(["kinds", kind, "moves", `to_${id}`, "words"], `Move to ${name}`);
@@ -114,15 +122,42 @@ export const openFit = (sources: ReadonlyArray<Source>) => {
     if (doc.hasIn(["roles", role, kind, "do"])) doc.addIn(["roles", role, kind, "do"], `to_${id}`);
   };
 
+  /** Whether a step from this stage goes back to the one before it. */
+  const goesBack = (kind: string, at: string | null) =>
+    Object.values(docs.find((one) => one.def.kinds?.[kind])?.def.kinds?.[kind]?.moves ?? {}).some(
+      (move) => move.to === "previous" && at !== null && [move.from].flat().includes(at),
+    );
+
+  /** Puts a new field on every role's card that may show it, and keeps it off every other. */
+  const shownTo = (doc: Document, def: Def, kind: string, name: string, sight: Sight) => {
+    for (const [role, cards] of Object.entries(def.roles ?? {})) {
+      if (cards[kind] === undefined) continue;
+      const path = ["roles", role, kind, "show"];
+      const show = (doc.toJS() as Def).roles![role]![kind]!.show;
+      if (Array.isArray(show)) {
+        if (sight === "readers" && READERS.has(role)) doc.addIn(path, name);
+        continue;
+      }
+      if (sight === "readers") continue;
+      const k = def.kinds![kind]!;
+      doc.setIn(path, [
+        ...Object.keys(k.fields),
+        ...Object.keys(k.values ?? {}),
+        ...(k.stages === undefined ? [] : ["stage"]),
+      ]);
+    }
+  };
+
   const finish = (records: ReadonlyArray<Brought>) => {
     const cells = new Map<string, Record<string, Raw>>();
     for (const [kind, all] of extras) {
       const { doc, def } = home(kind);
-      for (const [key, { words: said, given }] of all) {
+      for (const [key, { words: said, sight, given }] of all) {
         const { def: field, read } = fieldFor(said, [...given.values()]);
         const name = nameFrom(key, takenOn(kind));
         takenOn(kind).add(name);
         doc.setIn(["kinds", kind, "fields", name], doc.createNode(field, { flow: true }));
+        shownTo(doc, def, kind, name, sight);
         const to = field.type === "link" && field.to !== "any record" ? field.to : undefined;
         if (to !== undefined && def.kinds?.[to] === undefined && !doc.hasIn(["uses", to]))
           doc.setIn(["uses", to], doc.createNode({}, { flow: true }));
@@ -163,6 +198,7 @@ export const openFit = (sources: ReadonlyArray<Source>) => {
     pattern,
     value,
     stage,
+    goesBack,
     finish,
   };
 };

@@ -11,17 +11,11 @@ import { parse } from "yaml";
 
 import * as KinEventQueue from "../../lead/KinEventQueue.ts";
 import * as KinRecords from "../../work/KinRecords.ts";
-import { bringOver, momentIn, type Brought, type LeftOut } from "../compare/bringOver.ts";
+import { bringOver, momentIn, type Brought } from "../compare/bringOver.ts";
+import type { LeftOut } from "../compare/left.ts";
 import { compile, type C, type Def } from "../lang.ts";
-import {
-  columnOf,
-  fitTables,
-  tableOf,
-  toColumn,
-  type Catalog,
-  type Column,
-} from "../store/catalog.ts";
-import type { Raw, Source } from "../types.ts";
+import { columnOf, fitTables, tableOf, toColumn, type Catalog } from "../store/catalog.ts";
+import type { Source } from "../types.ts";
 import { ensureKeysTable, normalizeKey } from "../search/keys.ts";
 import {
   backupDiffers,
@@ -31,6 +25,7 @@ import {
   removeDatabase,
   withBackup,
 } from "./backup.ts";
+import { insertMany } from "./bulk.ts";
 import { planHistory, writeHistory } from "./history.ts";
 import {
   ensureKeptTables,
@@ -77,22 +72,6 @@ const memberRolesFor = (one: {
   ...(one.money === 1 && one.books === 1 ? ["books"] : []),
 ];
 
-const fileWords = Effect.fn("SpaceMovein.fileWords")(function* (
-  orgId: string,
-  rid: number,
-  kind: number,
-  field: number,
-  value: Raw,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const text = Array.isArray(value) ? value.join("\n") : typeof value === "string" ? value : "";
-  if (text === "") return;
-  const [made] = yield* sql<{ id: number }>`INSERT INTO kin_engine_words_of
-      (org_id, rid, kind, field)
-    VALUES (${orgId}, ${rid}, ${kind}, ${field}) RETURNING word_id AS id`;
-  yield* sql`INSERT INTO kin_engine_words (rowid, t) VALUES (${made!.id}, ${text.normalize("NFC")})`;
-});
-
 export type Transferred = {
   readonly status: "transferred";
   readonly orgId: string;
@@ -106,8 +85,6 @@ export type Transferred = {
   readonly counts: Readonly<Record<string, number>>;
   readonly totalRecords: number;
   readonly historyEntries: number;
-  /** Old changes whose words don't come back to one exact value; the kept rows hold the words. */
-  readonly wordsOnly: number;
   readonly lateAlready: number;
   readonly rolesAssigned: number;
   readonly repointed: Pick<Repointed, "columns" | "inside">;
@@ -139,6 +116,7 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const compiled = (sources: ReadonlyArray<Source>) =>
   compile(sources.map((source) => parse(source.body) as Def));
 
+/** Every record, its links in order and its words for search. */
 const insertRecords = Effect.fn("SpaceMovein.insertRecords")(function* (input: {
   readonly orgId: string;
   readonly c: C;
@@ -149,95 +127,101 @@ const insertRecords = Effect.fn("SpaceMovein.insertRecords")(function* (input: {
   readonly revs: ReadonlyMap<string, number>;
 }) {
   const sql = yield* SqlClient.SqlClient;
+  const { orgId, catalog } = input;
   const moment = momentIn(input.zone);
-  const sorted = input.records;
-  const rids = new Map<string, number>();
-
-  // Pass 1: allocate rids in kin_engine_ids first so forward references can be checked cleanly.
-  for (const rec of sorted) {
-    const table = input.catalog.get(rec.kind);
-    if (table === undefined)
-      return yield* new MoveinError({ message: `Starter Spaces have no kind "${rec.kind}".` });
-    const [made] = yield* sql<{ rid: number }>`INSERT INTO kin_engine_ids
-        (org_id, kind, id, made_at, made_by)
-      VALUES (${input.orgId}, ${table.kind}, ${rec.id}, ${rec.from.addedAt},
-        ${rec.from.addedBy ?? ""}) RETURNING rid`;
-    rids.set(rec.id, made!.rid);
-  }
-
-  // Pass 2: insert every row into its kin_k_<N> table; defer links whose target table row isn't inserted yet.
-  const inserted = new Set<string>();
-  const deferredLinks: Array<{
-    readonly tableKind: number;
-    readonly rid: number;
-    readonly column: Column;
-    readonly targetId: string;
-  }> = [];
-
-  for (const rec of sorted) {
-    const table = input.catalog.get(rec.kind)!;
-    const rid = rids.get(rec.id)!;
-    const kindDef = input.c.kinds[rec.kind]!;
-    const addedAt = moment(rec.from.addedAt);
-    const changedAt = moment(rec.from.changedAt);
-    const stageSince = moment(rec.since ?? rec.from.addedAt);
-    const goneAt = rec.reversed ? changedAt : null;
-
-    const cells: Array<readonly [string, unknown]> = [
-      ["rid", rid],
-      ["rev", input.revs.get(rec.id)!],
-      ["stage", rec.stage],
-      ["cur", rec.currency ?? input.home],
-      ["added_by", rec.from.addedBy ?? ""],
-      ["added_at", addedAt],
-      ["changed_at", changedAt],
-      ["stage_since", stageSince],
-      ["gone_at", goneAt],
-    ];
-    for (const column of table.live.values()) {
-      const value = rec.cells[column.name] ?? null;
-      if (column.holds === "link" && typeof value === "string" && !inserted.has(value)) {
-        cells.push([columnOf(column.field), null]);
-        deferredLinks.push({ tableKind: table.kind, rid, column, targetId: value });
-      } else {
-        cells.push([columnOf(column.field), toColumn(column, value, rids)]);
+  const byKind = Map.groupBy(input.records, (rec) => rec.kind);
+  for (const kind of byKind.keys())
+    if (!catalog.has(kind))
+      return yield* new MoveinError({ message: `No Space has the kind "${kind}".` });
+  // Records link both ways, so links are held to their records once, when all of it is there.
+  yield* sql`PRAGMA defer_foreign_keys = ON`;
+  yield* insertMany(
+    "kin_engine_ids",
+    ["org_id", "kind", "id", "made_at", "made_by"],
+    input.records.map((rec) => [
+      orgId,
+      catalog.get(rec.kind)!.kind,
+      rec.id,
+      rec.from.addedAt,
+      rec.from.addedBy ?? "",
+    ]),
+  );
+  const rids = new Map(
+    (yield* sql<{ id: string; rid: number }>`SELECT id, rid FROM kin_engine_ids
+      WHERE org_id = ${orgId}`).map((one) => [one.id, one.rid]),
+  );
+  const links: Array<ReadonlyArray<string | number>> = [];
+  const words: Array<{ readonly at: ReadonlyArray<string | number>; readonly text: string }> = [];
+  for (const [kind, records] of byKind) {
+    const table = catalog.get(kind)!;
+    const fields = input.c.kinds[kind]!.fields;
+    const columns = [...table.live.values()];
+    const rows = records.map((rec) => {
+      const rid = rids.get(rec.id)!;
+      const changedAt = moment(rec.from.changedAt);
+      for (const column of columns) {
+        const value = rec.cells[column.name] ?? null;
+        if (column.holds === "links" && Array.isArray(value))
+          for (const [place, id] of [...new Set(value)].entries())
+            links.push([orgId, rid, column.field, rids.get(id)!, place]);
+        const type = fields[column.name]!.ty.t;
+        if (type !== "text" && type !== "texts") continue;
+        const text = Array.isArray(value) ? value.join("\n") : (value as string | null);
+        if (text !== null && text !== "")
+          words.push({ at: [orgId, rid, table.kind, column.field], text });
       }
-    }
-    yield* sql.unsafe(
-      `INSERT INTO ${tableOf(table.kind)} (${cells.map(([name]) => name).join(", ")})
-       VALUES (${cells.map(() => "?").join(", ")})`,
-      cells.map(([, value]) => value),
-    );
-    inserted.add(rec.id);
-
-    for (const column of table.live.values()) {
-      const value = rec.cells[column.name] ?? null;
-      if (column.holds === "links" && Array.isArray(value) && value.length > 0) {
-        const to = [...new Set(value)].flatMap((id) => rids.get(id) ?? []);
-        if (to.length > 0)
-          yield* sql`INSERT INTO kin_engine_links (org_id, from_rid, field, to_rid, place)
-            SELECT ${input.orgId}, ${rid}, ${column.field}, value, key
-            FROM json_each(${encodeJson(to)})`;
-      }
-      const fieldType = kindDef.fields[column.name]?.ty.t;
-      if (fieldType === "text" || fieldType === "texts")
-        yield* fileWords(input.orgId, rid, table.kind, column.field, value);
-    }
-  }
-
-  // Pass 3: wire deferred cyclic links (e.g., clients.campaign -> projects, projects.deal -> deals).
-  for (const link of deferredLinks) {
-    const targetRid = rids.get(link.targetId);
-    if (targetRid === undefined)
-      return yield* new MoveinError({
-        message: `Link target "${link.targetId}" was not found during transfer.`,
-      });
-    yield* sql.unsafe(
-      `UPDATE ${tableOf(link.tableKind)} SET ${columnOf(link.column.field)} = ? WHERE rid = ?`,
-      [targetRid, link.rid],
+      return [
+        rid,
+        input.revs.get(rec.id)!,
+        rec.stage,
+        rec.currency ?? input.home,
+        rec.from.addedBy ?? "",
+        moment(rec.from.addedAt),
+        changedAt,
+        moment(rec.since ?? rec.from.addedAt),
+        rec.before,
+        rec.anchorDay,
+        rec.repeated ? 1 : null,
+        rec.reversed ? changedAt : null,
+        ...columns.map((column) => {
+          const held = toColumn(column, rec.cells[column.name], rids);
+          return typeof held === "bigint" ? Number(held) : held;
+        }),
+      ];
+    });
+    yield* insertMany(
+      tableOf(table.kind),
+      [
+        "rid",
+        "rev",
+        "stage",
+        "cur",
+        "added_by",
+        "added_at",
+        "changed_at",
+        "stage_since",
+        "prev_stage",
+        "anchor_day",
+        "repeated",
+        "gone_at",
+        ...columns.map((column) => columnOf(column.field)),
+      ],
+      rows,
     );
   }
-
+  yield* insertMany("kin_engine_links", ["org_id", "from_rid", "field", "to_rid", "place"], links);
+  const [last] = yield* sql<{ id: number }>`SELECT COALESCE(MAX(word_id), 0) AS id
+    FROM kin_engine_words_of`;
+  yield* insertMany(
+    "kin_engine_words_of",
+    ["word_id", "org_id", "rid", "kind", "field"],
+    words.map((one, n) => [last!.id + 1 + n, ...one.at]),
+  );
+  yield* insertMany(
+    "kin_engine_words",
+    ["rowid", "t"],
+    words.map((one, n) => [last!.id + 1 + n, one.text.normalize("NFC")]),
+  );
   return rids;
 });
 
@@ -391,10 +375,15 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
       ),
     ),
   );
-  for (const rec of brought.records)
-    if (rec.from.key !== null && brought.idOf.get(rec.from.recordId) === rec.id)
-      yield* sql`INSERT INTO kin_engine_keys (org_id, key, rid)
-        VALUES (${orgId}, ${normalizeKey(rec.from.key)}, ${rids.get(rec.id)!})`;
+  yield* insertMany(
+    "kin_engine_keys",
+    ["org_id", "key", "rid"],
+    brought.records.flatMap((rec) =>
+      rec.from.key !== null && brought.idOf.get(rec.from.recordId) === rec.id
+        ? [[orgId, normalizeKey(rec.from.key), rids.get(rec.id)!]]
+        : [],
+    ),
+  );
   const repointed = yield* repoint(orgId, tables);
   yield* carryNotes(orgId);
 
@@ -429,7 +418,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     moment: momentIn(brought.zone)(now),
   });
 
-  const leftOut = [...brought.leftOut, ...(yield* leftBeside(orgId))];
+  const leftOut = [...brought.leftOut, ...history.lost, ...(yield* leftBeside(orgId, now))];
   const code = codeOf(leftOut);
   const verification = yield* verifyTransfer({
     orgId,
@@ -457,7 +446,6 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     counts,
     totalRecords: brought.records.length,
     historyEntries: history.entries.length,
-    wordsOnly: history.wordsOnly,
     lateAlready,
     rolesAssigned: roles.length,
     repointed: { columns: repointed.columns, inside: repointed.inside },

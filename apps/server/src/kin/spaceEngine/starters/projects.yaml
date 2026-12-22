@@ -169,6 +169,11 @@ roles:
             done_tasks,
             done_this_week,
             starts,
+            renews,
+            notice_days,
+            audience,
+            campaign,
+            deal,
           ],
         do: [edit, finish, drop, reopen],
       }

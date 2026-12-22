@@ -1,6 +1,7 @@
 import { formatKinMoney } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import type { LeftOut } from "../compare/left.ts";
 import type { TransferResult } from "./transfer.ts";
 
 const KIND_LABELS: Readonly<Record<string, string>> = {
@@ -26,6 +27,13 @@ const SHOWN = 40;
 const some = (all: ReadonlyArray<string>, most = SHOWN) => [
   ...all.slice(0, most),
   ...(all.length > most ? [`and ${all.length - most} more (--json lists them all)`] : []),
+];
+
+const GROUPS: ReadonlyArray<readonly [LeftOut["group"], string]> = [
+  ["first", "Best finished before the move:"],
+  ["stays", "Stays behind:"],
+  ["changed", "Came over, but not quite as it was:"],
+  ["sight", "Someone will see less:"],
 ];
 
 /** How a rehearsal or the move went, in words for the company's owner. */
@@ -80,16 +88,7 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
   if (result.ownSpaces.length > 0)
     lines.push(
       "",
-      `Your own lists are Spaces of their own now: ${result.ownSpaces.map(labelOf).join(", ")}. Only owners can open them until you share them.`,
-    );
-  if (result.notesWritten > 0)
-    lines.push(
-      "",
-      `${result.notesWritten} records said something no field holds. It is in a note on each.`,
-    );
-  if (result.wordsOnly > 0)
-    lines.push(
-      `${result.wordsOnly} old changes were to something a Space has no field for, or can't be read back exactly. The history says who and when; the old words are kept, but no screen shows them.`,
+      `Your own lists are Spaces of their own now: ${result.ownSpaces.map(labelOf).join(", ")}. The same people can open them as before.`,
     );
   if (result.lateAlready > 0)
     lines.push(
@@ -103,10 +102,15 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
       ...inside.map(([place, n]) => `  ${place}: ${n}`),
     );
   if (result.leftOut.length === 0) lines.push("", "Nothing stays behind.");
-  else {
-    lines.push("", "Stays behind, or needs you to know:");
-    for (const item of result.leftOut)
-      lines.push(`  ${item.count} ${item.what} (${some(item.keys, 8).join(", ")}). ${item.why}`);
+  for (const [group, heading] of GROUPS) {
+    const items = result.leftOut.filter((one) => one.group === group);
+    if (items.length === 0) continue;
+    lines.push("", heading);
+    for (const item of items)
+      lines.push(
+        `  ${item.what}: ${item.count}. ${item.why}`,
+        ...item.names.map((name) => `    ${name}`),
+      );
   }
   if (verification.toFix.length > 0) {
     lines.push("", "Moved as they were, but the next change to them will ask for a fix:");

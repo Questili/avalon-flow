@@ -5,10 +5,14 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { parseAmount } from "../../work/money.ts";
-import { type BroughtOver, momentIn } from "../compare/bringOver.ts";
+import { type Brought, type BroughtOver, momentIn } from "../compare/bringOver.ts";
+import { leftovers } from "../compare/left.ts";
+import { nameFrom, TAKEN } from "../compare/ownLists.ts";
+import { stageNow } from "../compare/stages.ts";
 import type { C, Field } from "../lang.ts";
 import type { Catalog } from "../store/catalog.ts";
 import type { Raw } from "../types.ts";
+import { insertMany } from "./bulk.ts";
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeDiffs = Schema.decodeUnknownOption(
@@ -22,19 +26,6 @@ const decodeDiffs = Schema.decodeUnknownOption(
     ),
   ),
 );
-
-/** What each old stage is called now. A kind not named keeps its stages' own names. */
-const STAGES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  clients: { open: "active", dropped: "closed" },
-  contacts: { open: "active", dropped: "left" },
-  deals: { open: "new", done: "won", dropped: "lost", "in-talks": "in_talks" },
-  invoices: { open: "draft", waiting: "issued", done: "issued", dropped: "void" },
-  quotes: { open: "draft", waiting: "sent", done: "accepted", dropped: "void" },
-  credit_notes: { open: "draft", waiting: "issued", done: "issued", dropped: "void" },
-  receipts: { open: "draft", waiting: "issued", done: "issued", dropped: "void" },
-  expenses: { open: "open", waiting: "open", done: "open", dropped: "void" },
-  subscriptions: { open: "active", waiting: "active", done: "cancelled", dropped: "cancelled" },
-};
 
 /** The old name of a changed field, by kind first, then for every kind. */
 const FIELDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
@@ -75,10 +66,29 @@ const FIELDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   receipts: { date: "dated" },
   expenses: { date: "bought", party: "supplier" },
   subscriptions: { due: "renews" },
+  goals: { target: "target_number", current: "so_far" },
+  numbers: {
+    title: "name",
+    source: "from_where",
+    direction: "better",
+    every: "check_every",
+  },
+  dates: { category: "sort" },
 };
+/** Changes that are records of their own now, with a history of their own. */
+const OWN_RECORD = new Set(["payment", "payments"]);
 const snake = (text: string) => text.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
-const fieldNamed = (kind: string, old: string) =>
-  FIELDS[kind]?.[old] ?? FIELDS[""]![old] ?? snake(old);
+const fieldNamed = (rec: Brought, fields: Readonly<Record<string, Field>>, old: string) => {
+  if (rec.kind === "goals" && old === "target" && rec.cells.target_money != null)
+    return "target_money";
+  // A list of the company's own names its fields as they were.
+  const named =
+    FIELDS[rec.kind]?.[old] ??
+    (fields.what === undefined ? OWN[old] : undefined) ??
+    FIELDS[""]![old];
+  return named !== undefined && fields[named] !== undefined ? named : snake(old);
+};
+const OWN: Readonly<Record<string, string>> = { title: "name" };
 
 const WORDS: Readonly<Record<string, string>> = {
   true: "yes",
@@ -167,8 +177,8 @@ export type OldHistory = {
   readonly entries: ReadonlyArray<Entry>;
   readonly revs: ReadonlyMap<string, number>;
   readonly fromOldChanges: number;
-  /** Changed values whose words don't come back to one exact value; the kept rows hold the words. */
-  readonly wordsOnly: number;
+  /** What changed that no field holds or that can't be read back exactly, by its list and field. */
+  readonly lost: ReturnType<ReturnType<typeof leftovers>["all"]>;
 };
 
 const whoOf = (kind: string, id: string | null) =>
@@ -210,10 +220,16 @@ export const planHistory = Effect.fn("SpaceMovein.planHistory")(function* (input
   const entries: Array<Entry> = [];
   const revs = new Map<string, number>();
   let fromOldChanges = 0;
-  let wordsOnly = 0;
+  const lost = leftovers();
   for (const rec of brought.records) {
     const table = catalog.get(rec.kind)!;
-    const fields = c.kinds[rec.kind]!.fields;
+    const { fields } = c.kinds[rec.kind]!;
+    const lose = (field: string) =>
+      lost.leave(
+        "old_words",
+        `${rec.kind}|${field}`,
+        `${snake(field).replaceAll("_", " ")} on ${rec.kind.replaceAll("_", " ")}`,
+      );
     let order = 0;
     let rev = 0;
     const put = (one: Omit<Entry, "order" | "id" | "kind" | "rev">) => {
@@ -229,10 +245,16 @@ export const planHistory = Effect.fn("SpaceMovein.planHistory")(function* (input
     const named = new Set(
       log.flatMap((change) =>
         Option.getOrElse(decodeDiffs(change.fields), () => []).map((diff) =>
-          fieldNamed(rec.kind, diff.field),
+          fieldNamed(rec, fields, diff.field),
         ),
       ),
     );
+    let state = "open";
+    let dealStage = "new";
+    for (const change of log)
+      for (const diff of Option.getOrElse(decodeDiffs(change.fields), () => []))
+        if (diff.field === "stage" && dealStage === "new" && diff.from !== null)
+          dealStage = nameFrom(diff.from, TAKEN);
     for (const [index, change] of log.entries()) {
       const was: Record<string, Raw> = {};
       const became: Record<string, Raw> = {};
@@ -244,20 +266,25 @@ export const planHistory = Effect.fn("SpaceMovein.planHistory")(function* (input
           if (value !== null && !named.has(column.name)) became[String(column.field)] = value;
         }
       for (const diff of Option.getOrElse(decodeDiffs(change.fields), () => [])) {
-        if (diff.field === "state" || diff.field === "stage") {
-          const stage = (text: string | null) =>
-            text === null ? null : (STAGES[rec.kind]?.[text] ?? text);
-          const [from, to] = [stage(diff.from), stage(diff.to)];
+        if (diff.field === "state" || (diff.field === "stage" && rec.kind === "deals")) {
+          const at = (text: string) => {
+            if (diff.field === "state") state = text;
+            else dealStage = nameFrom(text, TAKEN);
+            return stageNow(rec.kind, state, dealStage);
+          };
+          const from = diff.from === null ? null : at(diff.from);
+          const to = diff.to === null ? null : at(diff.to);
           if (from === to) continue;
           if (from !== null) was.stage = from;
           if (to !== null) became.stage = to;
           continue;
         }
-        const name = fieldNamed(rec.kind, diff.field);
+        if (OWN_RECORD.has(diff.field)) continue;
+        const name = fieldNamed(rec, fields, diff.field);
         const field = fields[name];
         const column = table.live.get(name);
         if (field === undefined || column === undefined) {
-          wordsOnly += 1;
+          lose(diff.field);
           continue;
         }
         const read = (text: string | null) => {
@@ -272,7 +299,7 @@ export const planHistory = Effect.fn("SpaceMovein.planHistory")(function* (input
           });
         };
         const [from, to] = [read(diff.from), read(diff.to)];
-        if (from === undefined || to === undefined) wordsOnly += 1;
+        if (from === undefined || to === undefined) lose(diff.field);
         if (from !== undefined) was[String(column.field)] = from;
         if (to !== undefined) became[String(column.field)] = to;
       }
@@ -324,7 +351,7 @@ export const planHistory = Effect.fn("SpaceMovein.planHistory")(function* (input
       throw new Error(`The history of ${one.id} came out of order.`);
     seen.set(one.id, one.rev);
   }
-  return { entries, revs, fromOldChanges, wordsOnly } satisfies OldHistory;
+  return { entries, revs, fromOldChanges, lost: lost.all() } satisfies OldHistory;
 });
 
 export const writeHistory = Effect.fn("SpaceMovein.writeHistory")(function* (input: {
@@ -334,11 +361,21 @@ export const writeHistory = Effect.fn("SpaceMovein.writeHistory")(function* (inp
   readonly rids: ReadonlyMap<string, number>;
   readonly history: OldHistory;
 }) {
-  const sql = yield* SqlClient.SqlClient;
-  for (const one of input.history.entries)
-    yield* sql`INSERT INTO kin_engine_changes
-        (org_id, kind, rid, rev, at, by_id, via, op, definition, was, became)
-      VALUES (${input.orgId}, ${input.catalog.get(one.kind)!.kind}, ${input.rids.get(one.id)!},
-        ${one.rev}, ${one.at}, ${one.by}, ${one.via}, ${one.op}, ${input.definition},
-        ${encodeJson(one.was)}, ${encodeJson(one.became)})`;
+  yield* insertMany(
+    "kin_engine_changes",
+    ["org_id", "kind", "rid", "rev", "at", "by_id", "via", "op", "definition", "was", "became"],
+    input.history.entries.map((one) => [
+      input.orgId,
+      input.catalog.get(one.kind)!.kind,
+      input.rids.get(one.id)!,
+      one.rev,
+      one.at,
+      one.by,
+      one.via,
+      one.op,
+      input.definition,
+      encodeJson(one.was),
+      encodeJson(one.became),
+    ]),
+  );
 });
