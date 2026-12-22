@@ -459,7 +459,9 @@ export const agentReply = Effect.fn("KinTasksKeyChat.agentReply")(function* (
 
   const settled = yield* Effect.scoped(
     Effect.gen(function* () {
-      const events = yield* hubOpt.value.subscribeForViewer(personOf(holder), first.chatId);
+      const events = yield* hubOpt.value.subscribeForViewer(personOf(holder), first.chatId, {
+        links: false,
+      });
       // Re-check after subscribing so a reply committed in the gap is never missed.
       const afterSub = yield* readOnce();
       if (afterSub.result.state !== "still_working") return afterSub.result;

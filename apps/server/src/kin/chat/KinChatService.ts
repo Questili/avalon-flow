@@ -4508,7 +4508,7 @@ const make = Effect.gen(function* () {
           if (input.orgId !== undefined && viewers.length === 0) return yield* notFound;
           const streams = yield* Effect.forEach(viewers, (viewer) =>
             hub
-              .subscribeForViewer(viewer)
+              .subscribeForViewer(viewer, undefined, { links: false })
               .pipe(
                 Effect.map((stream) => stream.pipe(Stream.map((event) => ({ viewer, event })))),
               ),

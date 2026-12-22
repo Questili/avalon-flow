@@ -375,13 +375,15 @@ const identity = Layer.mock(KinIdentity)({
 const gate = Layer.mock(KinLevelGate)({
   ask: () => Effect.fail(new KinChatError({ reason: "unavailable", message: "No chat here." })),
 });
-export const layer = KinImport.layer.pipe(
-  Layer.provideMerge(Layer.mergeAll(KinRecords.layer, identity, gate)),
-  Layer.provideMerge(RefreshHub.layer),
-  Layer.provideMerge(KinEventQueue.layer),
-  Layer.provideMerge(KinPersistence.layer),
-  Layer.provideMerge(makeMigratedSqliteLayer()),
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-wire-budget-" })),
-  Layer.provideMerge(NodeServices.layer),
-  Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
-);
+export const layerStoredIn = (storage: "memory" | "file") =>
+  KinImport.layer.pipe(
+    Layer.provideMerge(Layer.mergeAll(KinRecords.layer, identity, gate)),
+    Layer.provideMerge(RefreshHub.layer),
+    Layer.provideMerge(KinEventQueue.layer),
+    Layer.provideMerge(KinPersistence.layer),
+    Layer.provideMerge(makeMigratedSqliteLayer({ storage })),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-wire-budget-" })),
+    Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
+  );
+export const layer = layerStoredIn("memory");
