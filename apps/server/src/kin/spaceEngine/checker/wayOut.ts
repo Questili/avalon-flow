@@ -732,7 +732,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
           continue;
         }
         const key = keyOfPlan(unsolved(plan));
-        won = [unsolved(plan), ...won.filter((one) => keyOfPlan(one) !== key)];
+        won = [isHeavy(plan) ? filled : unsolved(plan), ...won.filter((one) => keyOfPlan(unsolved(one)) !== key)];
         return except.every((x) => {
           const met = new Set(seen);
           const more: Next[] = [];
@@ -860,6 +860,9 @@ const unsolved = (plan: Plan): Plan =>
       Object.entries(act.fills).map(([name, x]) => [name, typeof x === "string" ? x : "solve"]),
     ),
   }));
+/** Looking for several amounts at once takes too long to do again for every company. */
+const isHeavy = (plan: Plan) =>
+  unsolved(plan).flatMap((act) => Object.values(act.fills)).filter((x) => x === "solve").length > 1;
 const keyOfPlan = (plan: Plan) =>
   JSON.stringify(plan, (key, x) => (key === "from" ? undefined : key === "lin" ? keyOf(x) : x));
 const said = (name: string) => name.replaceAll("_", " ");
