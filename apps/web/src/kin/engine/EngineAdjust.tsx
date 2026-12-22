@@ -8,6 +8,7 @@ import {
   kinChoiceFields,
   kinChoicesLeft,
   kinMayAddChoice,
+  kinNumberRule,
   kinMoved,
   kinRemoveChoice,
   kinRemoveStep,
@@ -784,12 +785,16 @@ function KindSection(props: {
           <span className="text-xs font-medium text-muted-foreground">{gt`Numbers in rules`}</span>
           {kind.numbers.map((num) => {
             const state = draft.numbers[num.id] ?? { value: String(num.value), say: num.say };
+            const rule = kinNumberRule(kind, num);
             return (
               <div
                 key={num.id}
                 className="flex flex-col gap-2 border-b border-border/50 pb-3 last:border-0 last:pb-0"
               >
                 <p className="text-sm text-foreground wrap-anywhere">{num.label}</p>
+                {rule === undefined ? null : (
+                  <p className="text-xs text-muted-foreground wrap-anywhere">{rule}</p>
+                )}
                 <div className="flex items-center gap-2">
                   <Input
                     type="number"

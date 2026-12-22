@@ -7,6 +7,7 @@ import {
   kinChoiceFields,
   kinChoicesLeft,
   kinMayAddChoice,
+  kinNumberRule,
   kinMoved,
   kinRemoveChoice,
   kinRemoveStep,
@@ -93,7 +94,7 @@ export function EngineGovernKind(props: PartProps) {
       {kind.numbers.length === 0 ? null : (
         <KinFoldRow
           title={gt`Numbers in rules`}
-          summary={kind.numbers.map((one) => one.label).join(" ")}
+          summary={[...new Set(kind.numbers.map((one) => one.label))].join(" ")}
         >
           {kind.numbers.map((number) => (
             <RuleNumber key={number.id} {...props} number={number} />
@@ -392,7 +393,8 @@ function AddLine(props: {
 }
 
 function RuleNumber(props: PartProps & { readonly number: KinEngineAdjustNumber }) {
-  const { number, edits, disabled, onChange } = props;
+  const { kind, number, edits, disabled, onChange } = props;
+  const rule = kinNumberRule(kind, number);
   const gt = useGT();
   const m = useMessages();
   const { value, say } = edits.numbers[number.id] ?? {
@@ -402,7 +404,7 @@ function RuleNumber(props: PartProps & { readonly number: KinEngineAdjustNumber 
   const unread = value.trim() !== "" && kinReadNumber(value) === null;
   return (
     <>
-      <ListRowLayout label={number.label} />
+      <ListRowLayout label={number.label} {...(rule === undefined ? {} : { description: rule })} />
       <KinWorkTextField
         label={number.unit === undefined ? gt`Number` : gt`Number, in ${{ unit: number.unit }}`}
         value={value}

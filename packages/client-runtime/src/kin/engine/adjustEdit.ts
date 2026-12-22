@@ -343,6 +343,12 @@ export const kinChoicesLeft = (field: KinEngineAdjustField, edits: KinAdjustKind
     (one) => one.records > 0 && !(edits.choices[field.name] ?? []).includes(one.id),
   );
 
+/** The rule itself, where another number has the same words over it and they can't be told apart. */
+export const kinNumberRule = (kind: KinEngineAdjustKind, number: KinEngineAdjustNumber) =>
+  kind.numbers.some((one) => one !== number && one.label === number.label)
+    ? number.formula
+    : undefined;
+
 /** A new number in a rule. What the rule tells people says it too, until someone rewrites that. */
 export function kinSetNumber(
   number: KinEngineAdjustNumber,

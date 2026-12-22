@@ -11,6 +11,7 @@ import { View } from "react-native";
 import { AppText as Text } from "../../../../components/ui/AppText";
 import { Button } from "../../../../components/ui/Button";
 import * as Dialog from "../../../../components/ui/Dialog";
+import { EmptyState } from "../../../../components/ui/EmptyState";
 import { ListActionRow } from "../../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
@@ -66,25 +67,29 @@ export function EngineGovernMail(props: {
                 onProblem={onProblem}
               />
             ))}
-            <ListSection
-              {...(kinds.length > 0
-                ? {}
-                : { footer: gt`This Space keeps no records of its own for mail to become.` })}
-            >
-              {feeds.value.feeds.length > 0 ? null : (
-                <ListRowLayout label={gt`No sender yet.`} disabled />
-              )}
-              <ListActionRow
-                icon="plus"
-                tone="accent"
-                label={gt`Add a sender`}
-                disabled={governBlocked({ ...acts, online }) || kinds.length === 0}
-                onPress={() => {
-                  acts.clear();
-                  props.onEdit("new");
-                }}
+            {kinds.length === 0 ? (
+              <EmptyState
+                variant="plain"
+                title={gt`No records of its own`}
+                detail={gt`Set this up in a Space that keeps records.`}
               />
-            </ListSection>
+            ) : (
+              <ListSection>
+                {feeds.value.feeds.length > 0 ? null : (
+                  <ListRowLayout label={gt`No sender yet.`} disabled />
+                )}
+                <ListActionRow
+                  icon="plus"
+                  tone="accent"
+                  label={gt`Add a sender`}
+                  disabled={governBlocked({ ...acts, online })}
+                  onPress={() => {
+                    acts.clear();
+                    props.onEdit("new");
+                  }}
+                />
+              </ListSection>
+            )}
           </>
         )
       }
