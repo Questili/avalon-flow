@@ -9,13 +9,28 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { turnChat } from "../../lead/Audience.ts";
 import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
-import { sealPlans } from "../../widgets/cardPlans.ts";
+import { shortHash } from "../../shortHash.ts";
+import {
+  sealPlans,
+  type CardDraw,
+  type SpaceActCmd,
+  type SpaceActPlan,
+} from "../../widgets/cardPlans.ts";
 import type { Lead } from "../../work/leadWork.ts";
+import {
+  checkActPlan,
+  prepareActCard,
+  reprepareStaleAct,
+  runActPlan,
+  type PreparedActCard,
+} from "./actCard.ts";
 import { DIFFERENT_ANSWER, SpaceBuildHost } from "./build.ts";
 import type { ManageChange } from "./govern.ts";
 
@@ -212,4 +227,143 @@ export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
         }),
     }),
   );
+});
+
+const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+const postPreparedActCard = Effect.fn("SpaceActCard.postPrepared")(function* (
+  lead: Lead,
+  orgId: KinOrgId,
+  prepared: PreparedActCard,
+  options?: { readonly intro?: string; readonly replaceWidgetId?: string },
+) {
+  const chat = yield* turnChat(lead);
+  if (chat === undefined)
+    return yield* new KinChatError({
+      reason: "invalid_state",
+      message: "There is no chat here to put the card in.",
+    });
+  const sql = yield* SqlClient.SqlClient;
+  const gate = yield* KinLevelGate;
+  const chatId = KinChatId.make(chat.chatId);
+  const tag = shortHash(
+    toJson([
+      prepared.plan.commands,
+      prepared.plan.revs.map((r) => r.rev),
+      prepared.plan.spaces.map((s) => s.version),
+      options?.intro ?? "",
+    ]),
+    12,
+  );
+  const widget = yield* gate.ask(
+    { ...lead, wakeupId: KinWakeupId.make(lead.wakeupId) },
+    {
+      chatId,
+      clientMessageId: `space-act:${lead.wakeupId}:${tag}`,
+      question: prepared.question,
+      detail: prepared.detail,
+      options: [
+        { label: prepared.button, kind: "yes" as const },
+        { label: "Not now", kind: "no" as const },
+      ],
+      actions: [{ label: prepared.button, line: prepared.line }, undefined],
+    },
+    (posted) =>
+      Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        sealPlans({
+          orgId,
+          chatId,
+          widgetId: KinWidgetId.make(posted.widgetId),
+          now,
+          plans: [{ optionId: "option-1", plan: prepared.plan }],
+        }),
+      ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+  );
+  if (options?.replaceWidgetId !== undefined && options.replaceWidgetId !== widget.widgetId)
+    yield* gate.closeReplaced(lead, [options.replaceWidgetId], widget.widgetId);
+  return { widget, prepared };
+});
+
+/** Puts a `space_act` proposal card in the chat, sealed to the exact commands, record revs and Space versions. */
+export const postActCard = Effect.fn("SpaceActCard.post")(function* (
+  lead: Lead,
+  orgId: KinOrgId,
+  input: {
+    readonly askerId: KinPersonId;
+    readonly commands: ReadonlyArray<SpaceActCmd>;
+    readonly parse?: boolean;
+    readonly intro?: string;
+    readonly replaceWidgetId?: string;
+  },
+) {
+  const owner = yield* ownerLevel(orgId, input.askerId);
+  const draw: CardDraw = {
+    agentId: lead.agentId,
+    wakeupId: lead.wakeupId,
+    ceiling: owner ? "owner" : "team",
+    people: [input.askerId],
+    askers: [input.askerId],
+  };
+  const prepared = yield* prepareActCard({
+    orgId,
+    askerId: input.askerId,
+    owner,
+    draw,
+    commands: input.commands,
+    ...(input.parse === undefined ? {} : { parse: input.parse }),
+    ...(input.intro === undefined ? {} : { intro: input.intro }),
+  });
+  return yield* postPreparedActCard(lead, orgId, prepared, {
+    ...(input.intro === undefined ? {} : { intro: input.intro }),
+    ...(input.replaceWidgetId === undefined ? {} : { replaceWidgetId: input.replaceWidgetId }),
+  });
+});
+
+/**
+ * Handles a tap on a `space_act` card. Refuses unauthorized tappers (leaving the card open);
+ * if a record or Space changed underneath, says what changed and — when `reask` is provided and
+ * the act still fits the updated state — posts a fresh sealed card so the person can confirm again.
+ */
+export const actFromCard = Effect.fn("SpaceActCard.tap")(function* (
+  tap: {
+    readonly orgId: KinOrgId;
+    readonly personId: KinPersonId;
+    readonly widgetId: string;
+  },
+  plan: SpaceActPlan,
+  options?: { readonly reask?: { readonly lead: Lead } },
+) {
+  const owner = yield* ownerLevel(tap.orgId, tap.personId);
+  const verdict = yield* checkActPlan({ ...tap, owner }, plan);
+  if (!verdict.ok) {
+    if (options?.reask !== undefined) {
+      const fresh = yield* reprepareStaleAct({
+        orgId: tap.orgId,
+        tapperId: tap.personId,
+        owner,
+        plan,
+        changedWhy: verdict.why,
+      });
+      if (Option.isSome(fresh)) {
+        const posted = yield* postPreparedActCard(options.reask.lead, tap.orgId, fresh.value, {
+          intro: verdict.why,
+        }).pipe(Effect.option);
+        if (Option.isSome(posted)) {
+          return {
+            title: "Nothing was done",
+            text: `${verdict.why}, so nothing was done. A new card is below with the updated details.`,
+            refused: true as const,
+            reasked: posted.value,
+          };
+        }
+      }
+    }
+    return {
+      title: "Nothing was done",
+      text: verdict.text,
+      refused: true as const,
+    };
+  }
+  const done = yield* runActPlan({ ...tap, owner }, plan);
+  return done.outcome;
 });

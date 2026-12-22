@@ -133,7 +133,6 @@ type PresentedPlan = Exclude<
         | "space_archive"
         | "space_publish"
         | "space_manage"
-        | "space_act"
         | "filing"
         | "agent_create";
     }
@@ -161,6 +160,7 @@ const labelOf = (plan: PresentedPlan): string => {
     case "mail_send":
     case "mail_cancel":
     case "relay_send":
+    case "space_act":
       return catalogueShown(plan).button;
     case "start":
       return "Start it now";
@@ -234,6 +234,7 @@ const lineOf = (plan: PresentedPlan): string => {
     case "mail_send":
     case "mail_cancel":
     case "relay_send":
+    case "space_act":
       return catalogueShown(plan).line;
     case "start":
       return `Start ${quoteLine(plan.title)} now`;
@@ -697,7 +698,6 @@ const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
   if (plan.kind === "space_archive") return yield* notAllowed("Answer on the archive card.");
   if (plan.kind === "space_publish") return yield* notAllowed("Answer on the publish card.");
   if (plan.kind === "space_manage") return yield* notAllowed("Answer on the Space's own card.");
-  if (plan.kind === "space_act") return yield* notAllowed("Confirm the change on its card.");
   if (plan.kind === "mail_rule") return yield* notAllowed("Answer the mail rule on its own card.");
   if (plan.kind === "bill_sender") {
     yield* BillSenders.decide(
