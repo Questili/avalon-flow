@@ -26,6 +26,8 @@ export type Slice = {
   ticks: boolean;
   people: string[];
   room: number;
+  /** Told of everything a limit here left out. What is left out can hide a mistake, so the check is then unfinished. */
+  leftOut?: ((what: string) => void) | undefined;
 };
 type Atom = { node: Extract<Node, { op: "cmp" }>; numeric: boolean };
 const atomCache = new WeakMap<C, Record<string, Atom[]>>();
@@ -183,6 +185,122 @@ export function slices(c: C, room = 0): Slice[] {
     });
 }
 
+const inValues = (c: C, n: Node, on: (m: Node) => void) =>
+  walk(n, (m) => {
+    on(m);
+    if (m.op === "value") inValues(c, c.kinds[m.kind]!.values[m.name]!.node, on);
+  });
+const isPerson = (n: Node) => n.ty.t === "person" || n.ty.t === "people";
+/** Whether what may happen to these depends on who is who, and not only on whether somebody is named. */
+export function tellsPeopleApart(c: C, kinds: string[]): boolean {
+  let does = false;
+  for (const kind of kinds) {
+    const k = c.kinds[kind]!;
+    for (const n of governing(k))
+      inValues(c, n, (m) => {
+        if ((m.op === "cmp" || m.op === "has") && (isPerson(m.a) || isPerson(m.b))) does = true;
+      });
+    const named = [...(k.unique?.fields ?? []), ...(k.apart?.by ?? []), ...(k.same ?? [])];
+    if (named.some((f) => ["person", "people"].includes(k.fields[f]!.ty.t))) does = true;
+  }
+  return does;
+}
+/** How many of each kind have to stand together before every number a formula counts to is passed. */
+export function countsTo(c: C): Record<string, number> {
+  const out: Record<string, number> = {};
+  const counted = (n: Node): string[] => {
+    const found: string[] = [];
+    inValues(c, n, (m) => {
+      if (m.op === "agg" && m.fn === "count") found.push(m.kind);
+    });
+    return found;
+  };
+  const numbers = (n: Node): number[] => {
+    const found: number[] = [];
+    inValues(c, n, (m) => {
+      if (m.op === "lit" && typeof m.v === "number") found.push(m.v);
+    });
+    return found;
+  };
+  for (const { node } of Object.values(atomsOf(c)).flat())
+    for (const [side, other] of [
+      [node.a, node.b],
+      [node.b, node.a],
+    ] as const)
+      for (const kind of counted(side))
+        for (const n of numbers(other))
+          out[kind] = Math.max(out[kind] ?? 0, Math.floor(Math.abs(n)) + 1);
+  return out;
+}
+/** Kinds of which one record can matter to another: a formula goes over several, or no two may be alike. */
+export function meeting(c: C): Set<string> {
+  const out = new Set<string>();
+  for (const k of Object.values(c.kinds)) {
+    if (k.unique || k.apart) out.add(k.name);
+    for (const n of formulasOf(k))
+      for (const read of allReads(c, n, k.name))
+        for (const step of read.steps)
+          if (!("up" in step)) out.add("down" in step ? step.down : step.all);
+  }
+  return out;
+}
+/** A record's kind with every kind whose rules can be broken by what happens to it, and theirs in turn. */
+export function reachOf(c: C, kind: string): string[] {
+  const out = new Set([kind]);
+  for (let had = 0; had !== out.size;) {
+    had = out.size;
+    for (const k of closure(c, [...out])) out.add(k);
+    for (const k of Object.values(c.kinds)) {
+      if (out.has(k.name) || k.d.posted) continue;
+      const rules = [
+        ...k.rules.flatMap((r) => r.reads),
+        ...(k.unique?.reads ?? []),
+        ...(k.apart?.reads ?? []),
+      ];
+      if (rules.some((r) => r.steps.length && r.kind !== k.name && out.has(r.kind)))
+        out.add(k.name);
+    }
+  }
+  return Object.keys(c.kinds).filter((k) => out.has(k));
+}
+/** What these worlds, taken together, are too small for. */
+export function shortOf(c: C, sls: ReadonlyArray<Slice>): string[] {
+  const out = new Set<string>();
+  const words = (ks: Iterable<string>) => [...ks].join(", ").replaceAll("_", " ");
+  const counts = countsTo(c);
+  for (const [kind, need] of Object.entries(counts)) {
+    const most = Math.max(0, ...sls.map((sl) => sl.limit[kind] ?? 0));
+    if (most && most < need)
+      out.add(
+        `a rule or value counts ${words([kind])} up to ${need - 1}, and no more than ${most} were tried together`,
+      );
+  }
+  const alone = [...meeting(c)].filter(
+    (kind) =>
+      sls.some((sl) => sl.kinds.includes(kind)) && !sls.some((sl) => (sl.limit[kind] ?? 0) > 1),
+  );
+  if (alone.length) out.add(`two of ${words(alone)} were never tried together`);
+  for (const sl of sls)
+    if (sl.people.length < 2 && tellsPeopleApart(c, sl.kinds))
+      out.add(`who is who matters for ${words(sl.kinds)}, and only one person was tried`);
+  // Several of two kinds at once are never in one world.
+  const bySet = Map.groupBy(sls, (sl) => sl.kinds.join());
+  for (const same of bySet.values()) {
+    const several = same[0]!.kinds.filter((k) => same.some((sl) => sl.limit[k]! > 1));
+    if (several.length > 1 && !same.some((sl) => several.every((k) => sl.limit[k]! > 1)))
+      out.add(`several of ${words(several)} were never tried at the same time`);
+  }
+  for (const k of Object.values(c.kinds)) {
+    if (!k.done || !sls.some((sl) => sl.kinds.includes(k.name))) continue;
+    const all = reachOf(c, k.name);
+    if (!sls.some((sl) => all.every((o) => sl.kinds.includes(o))))
+      out.add(
+        `${words([k.name])} were never tried together with everything whose rules can stop them: ${words(all)}`,
+      );
+  }
+  return [...out];
+}
+
 const EDGE = nextMonth(month(TODAY)) + "-01"; // the first day of a period: the day that is counted twice or never
 const plainText = (f: Field, kind: string, n: number): string => {
   if (f.d.as === "email") return `${kind}.${n}@example.com`;
@@ -219,6 +337,7 @@ const plainValue = (f: Field, kind: string, n: number, people: string[], today: 
   }
 };
 const isNum = (f: Field) => f.ty.t === "num" || f.ty.t === "money";
+const MOST_EDGES = 4;
 /** Tries two amounts, sees how far each comparison is from tipping, and returns the amounts that sit on the edge and just past it. */
 function edges(c: C, s: State, sl: Slice, make: (x: number) => Cmd, f: Field): number[] {
   const [x1, x2] = f.ty.t === "money" ? [10000, 20000] : [10, 20],
@@ -255,7 +374,11 @@ function edges(c: C, s: State, sl: Slice, make: (x: number) => Cmd, f: Field): n
     got.add(w);
     got.add(w + 1);
   });
-  const near = [...got].sort((p, q) => p - q).slice(0, 4);
+  const near = [...got].sort((p, q) => p - q).slice(0, MOST_EDGES);
+  if (got.size > MOST_EDGES)
+    sl.leftOut?.(
+      `only the ${MOST_EDGES} smallest limits an amount can meet were tried for ${f.name}`,
+    );
   // What fits may also come in parts.
   const part = near.length && f.ty.t === "money" ? Math.floor(near[0]! / 2) : 0;
   return part > 0 ? [part, ...near] : near;
@@ -276,6 +399,18 @@ const product = <X>(xs: X[][], pairs: boolean): X[][] => {
   const singles = swap(first, -1);
   const doubles = pairs ? singles.flatMap((one) => swap(one.combo, one.at)) : [];
   return [first, ...[...singles, ...doubles].map((one) => one.combo)];
+};
+const isBlank = (v: unknown) => v == null || (Array.isArray(v) && !v.length);
+/** What a record has to be given before anything else about it can change: a live one lacks a field a new version needs. */
+export const blanks = (k: CKind, r: Rec): Field[] => {
+  const ways = Object.values(k.d.moves ?? {}).filter((m) => m.from.includes(r.stage));
+  const isNeeded = (f: Field) =>
+    f.d.need ||
+    !!f.d.need_at?.includes(r.stage) ||
+    ways.some((m) => f.d.need_at?.includes(m.to) && !m.asks?.includes(f.name));
+  return Object.values(k.fields).filter(
+    (f) => isBlank(r.f[f.name]) && f.d.type !== "serial" && !f.d.auto && isNeeded(f),
+  );
 };
 /** Every command worth trying next in this state. */
 export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
@@ -333,6 +468,10 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
           else if (f.d.need && !f.start)
             dims.push([f.name, [plainValue(f, kind, n, sl.people, s.today)]]);
         }
+      if (isTooMany(dims.map(([, v]) => v)))
+        sl.leftOut?.(
+          `a new one of the ${kind.replaceAll("_", " ")} can be filled in in more than ${MOST_COMBINATIONS} ways, and only ${k!.d.posted ? "every two" : "single"} answers were tried together`,
+        );
       for (const combo of product(
         dims.map(([, v]) => v),
         !!k!.d.posted,
@@ -364,6 +503,28 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
       if (k!.d.posted) {
         out.push({ do: "reverse", id: r.id });
         continue;
+      }
+      const empty = blanks(k!, r);
+      if (empty.length) {
+        const fill = Object.fromEntries(
+          empty.map((f) => [
+            f.name,
+            f.ty.t === "link"
+              ? (s.by[f.ty.to]?.find((o) => !o.undone)?.id ?? null)
+              : plainValue(f, kind, n, sl.people, s.today),
+          ]),
+        );
+        const give = (more: object): Cmd => ({ do: "edit", id: r.id, with: { ...fill, ...more } });
+        out.push(give({}));
+        for (const f of empty.filter(on))
+          for (const v of f.ty.t === "link"
+            ? (s.by[f.ty.to] ?? []).filter((o) => !o.undone).map((o) => o.id)
+            : isNum(f)
+              ? edges(c, s, sl, (x) => give({ [f.name]: x }), f)
+              : f.ty.t === "date"
+                ? [f.ty.time ? EDGE + "T10:00" : EDGE]
+                : choices(f, false))
+            if (v !== fill[f.name]) out.push(give({ [f.name]: v }));
       }
       for (const f of Object.values(k!.fields))
         if (on(f) && f.ty.t !== "link" && f.d.type !== "serial") {
@@ -467,6 +628,8 @@ export function likeness(c: C, s: State, sl: Slice, only?: Set<string>): string 
       if (only && !only.has(r.id)) continue;
       out += `|${r.id}${r.stage}${r.undone ? "~" : ""}${r.cur}`;
       if (r.undone) continue;
+      if (!ck!.d.posted)
+        for (const f of blanks(ck!, r)) if (!live!.has(f.name)) out += `!${f.name}`;
       for (const f in ck!.fields) {
         const t = ck!.fields[f]!.ty.t,
           v = r.f[f];
@@ -495,34 +658,22 @@ export function likeness(c: C, s: State, sl: Slice, only?: Set<string>): string 
   }
   return out;
 }
-/** A rougher likeness: which records exist, at which step, of which choice, with what left empty. The search goes to new ones of these first. */
+/** A rougher likeness: which records exist, at which step, linked to what, with which choices and people, and what is left empty. Two with the same one differ only in amounts, days and words. */
 export const outline = (c: C, s: State, sl: Slice): string =>
   sl.kinds
-    .map((k) =>
-      s.by[k]!.map(
-        (r) =>
-          r.stage +
-          (r.undone ? "~" : "") +
-          (c.kinds[k]!.d.posted
-            ? Object.values(c.kinds[k]!.fields)
-                .filter((f) => f.ty.t === "choice" && sl.live[k]!.has(f.name))
-                .map((f) => r.f[f.name])
-                .join()
-            : "") +
-          Object.values(c.kinds[k]!.fields)
-            .filter((f) => !f.d.need && f.d.type !== "serial" && sl.live[k]!.has(f.name))
-            .map((f) => (r.f[f.name] == null ? "_" : "."))
-            .join("") +
-          (sl.people.length > 1
-            ? Object.values(c.kinds[k]!.fields)
-                .filter(
-                  (f) => (f.ty.t === "person" || f.ty.t === "people") && sl.live[k]!.has(f.name),
-                )
-                .map((f) => r.f[f.name])
-                .join()
-            : ""),
-      ).join(),
-    )
+    .map((k) => {
+      const fields = Object.values(c.kinds[k]!.fields).filter((f) => f.d.type !== "serial");
+      const part = (f: Field, r: Rec) => {
+        const v = r.f[f.name];
+        if (f.ty.t === "link") return v ?? "_";
+        if (!sl.live[k]!.has(f.name)) return "";
+        if (f.ty.t === "choice" || f.ty.t === "person" || f.ty.t === "people") return v ?? "_";
+        return v == null ? "_" : ".";
+      };
+      return s.by[k]!.map(
+        (r) => `${r.stage}${r.undone ? "~" : ""}${fields.map((f) => part(f, r)).join()}`,
+      ).join(";");
+    })
     .join("|");
 /** What can be said of a state one thing at a time: a record's step, a choice it holds, a field left empty. */
 export function traits(c: C, s: State, sl: Slice): string[] {
