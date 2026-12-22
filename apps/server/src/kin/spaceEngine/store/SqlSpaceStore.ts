@@ -1,0 +1,601 @@
+import * as NodeCrypto from "node:crypto";
+
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as PubSub from "effect/PubSub";
+import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
+import * as Stream from "effect/Stream";
+import { parse } from "yaml";
+
+import { decide, empty, find, kindOfId, topKind, type Rec, type State } from "../engine.ts";
+import { compile, type C, type Def } from "../lang.ts";
+import { fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
+import type {
+  Change,
+  Company,
+  ListAnswer,
+  ListAsk,
+  Outcome,
+  Raw,
+  Source,
+  SpaceStore,
+  Who,
+  Written,
+} from "../types.ts";
+import { tallied, toRow, type Row } from "./answers.ts";
+import {
+  columnOf,
+  fitTables,
+  namesOf,
+  readCatalog,
+  tableOf,
+  toColumn,
+  tooLarge,
+  type Catalog,
+} from "./catalog.ts";
+import { Loader } from "./load.ts";
+
+const PAGE = 50;
+const MOST = 200;
+/** Settled changes are told once; a screen that was away longer simply reads again. */
+const MISSED = 500;
+
+type Live = Company & { readonly catalog: Catalog; readonly names: Names };
+type Moved = {
+  readonly seq: number;
+  readonly kinds: ReadonlyArray<string>;
+  readonly definition: boolean;
+};
+
+const compiled = (sources: ReadonlyArray<Source>) =>
+  compile(sources.map((source) => parse(source.body) as Def));
+
+/** The same words in the same request, however its keys were ordered. */
+const canonical = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.entries(value)
+    .filter(([, held]) => held !== undefined)
+    .toSorted(([a], [b]) => (a < b ? -1 : 1))
+    .map(([key, held]) => [key, canonical(held)]);
+};
+const fingerprint = (value: unknown) =>
+  NodeCrypto.createHash("sha256").update(JSON.stringify(canonical(value))).digest("base64url");
+
+const toCursor = (after: After, asked: string) =>
+  Buffer.from(JSON.stringify([asked, after.v, after.rid])).toString("base64url");
+/** A cursor only continues the list it came from. */
+const fromCursor = (cursor: string, asked: string): After | undefined => {
+  try {
+    const [from, v, rid] = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as [
+      unknown,
+      unknown,
+      unknown,
+    ];
+    const plain = v === null || typeof v === "string" || typeof v === "number";
+    return from === asked && plain && Number.isSafeInteger(rid) ? { v, rid: rid as number } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+export type StoreOptions = {
+  /** The moment it is for this company, on its own clock: `2026-12-22T10:05`. */
+  readonly moment: (org: string) => Effect.Effect<string>;
+};
+
+export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options: StoreOptions) {
+  const sql = yield* SqlClient.SqlClient;
+  const provide = Effect.provideService(SqlClient.SqlClient, sql);
+  const told = yield* PubSub.unbounded<{ readonly org: string } & Moved>();
+  const kept = new Map<string, Live>();
+
+  const run = (statement: Statement) =>
+    sql.unsafe<Row>(statement.text, statement.values as ReadonlyArray<unknown>);
+  /** One unmoving picture of the database for everything a read asks. */
+  const reading = <A>(effect: Effect.Effect<A, SqlError>) =>
+    NodeSqliteClient.readOnly(sql.withTransaction(effect));
+
+  /** The definition as this transaction sees it, compiled once for each time it changes. */
+  const liveOf = Effect.fn("SpaceStore.live")(function* (org: string) {
+    const [row] = yield* sql<{ definition: number }>`SELECT definition
+      FROM kin_engine_companies WHERE org_id = ${org}`;
+    const definition = row?.definition ?? 0;
+    const had = kept.get(org);
+    if (had?.definition === definition) return had;
+    const spaces = yield* sql<Source & { paused: number }>`SELECT s.space, v.version, v.body,
+        s.paused
+      FROM kin_engine_spaces s JOIN kin_engine_versions v
+        ON v.org_id = s.org_id AND v.space = s.space AND v.version = s.live
+      WHERE s.org_id = ${org} ORDER BY s.space`;
+    const sources = spaces.map(({ space, version, body }) => ({ space, version, body }));
+    const catalog = yield* provide(readCatalog(org));
+    const live: Live = {
+      c: compiled(sources).c,
+      sources,
+      definition,
+      paused: new Set(spaces.filter((one) => one.paused === 1).map((one) => one.space)),
+      catalog,
+      names: namesOf(catalog),
+    };
+    return live;
+  });
+  const remember = (org: string, live: Live) =>
+    Effect.sync(() => {
+      const had = kept.get(org);
+      if (!had || had.definition < live.definition) kept.set(org, live);
+      return live;
+    });
+  // Remembered only from a read, where the definition is certainly committed.
+  const committed = (org: string) =>
+    Effect.flatMap(liveOf(org), (live) => remember(org, live));
+  const asking = Effect.fn("SpaceStore.asking")(function* (org: string, live: Live, who: Who) {
+    const today = (yield* options.moment(org)).slice(0, 10);
+    return () => new Query(live.c, live.names, who, today);
+  });
+  const opens = (live: Live, who: Who, kind: string) =>
+    live.c.kinds[kind] !== undefined &&
+    (who.owner || who.roles.some((role) => live.c.roles[role]?.[topKind(live.c, kind)]));
+
+  // ---------- reading ----------
+  const rowsOf = (kind: string, asked: ReturnType<Query["records"]>, c: C, who: Who) =>
+    Effect.map(run(asked), (rows) => rows.map((row) => toRow(c, who, kind, asked, row)));
+
+  const record: SpaceStore["record"] = (org, who, id) =>
+    reading(
+      Effect.gen(function* () {
+        const live = yield* committed(org);
+        const kind = kindOfId(id);
+        if (!opens(live, who, kind)) return undefined;
+        const query = yield* asking(org, live, who);
+        const [found] = yield* rowsOf(kind, query().records(kind, { ids: [id] }), live.c, who);
+        return found?.row;
+      }),
+    );
+
+  const titles: SpaceStore["titles"] = (org, who, ids) =>
+    reading(
+      Effect.gen(function* () {
+        const live = yield* committed(org);
+        const query = yield* asking(org, live, who);
+        const out = new Map<string, string>();
+        for (const [kind, some] of Map.groupBy(new Set(ids), kindOfId)) {
+          if (!opens(live, who, kind)) continue;
+          const title = live.c.kinds[kind]!.d.title;
+          const asked = query().records(kind, { ids: some }, title === undefined ? [] : [title]);
+          for (const { row } of yield* rowsOf(kind, asked, live.c, who)) {
+            const words = title === undefined ? undefined : row.cells[title];
+            const plain = typeof words === "string" || typeof words === "number";
+            out.set(row.id, plain ? String(words) : "");
+          }
+        }
+        return out;
+      }),
+    );
+
+  const list: SpaceStore["list"] = (org, who, ask: ListAsk) =>
+    reading(
+      Effect.gen(function* () {
+        const live = yield* committed(org);
+        if (!opens(live, who, ask.kind)) return undefined;
+        const query = yield* asking(org, live, who);
+        const size = Math.min(MOST, Math.max(1, Math.trunc(ask.size ?? PAGE)));
+        const { cursor, size: _, ...same } = ask;
+        const asked = fingerprint([same, live.definition]).slice(0, 12);
+        const after = cursor === undefined ? undefined : fromCursor(cursor, asked);
+        const plan = query().list(ask, after, size);
+        if (!plan) return undefined;
+        const page = yield* run(plan.page);
+        const shown = page.slice(0, size);
+        const rids = shown.map((row) => row.rid as number);
+        const found = new Map(
+          (yield* rowsOf(ask.kind, query().records(ask.kind, { rids }), live.c, who)).map((one) => [
+            one.rid,
+            one.row,
+          ]),
+        );
+        const sums = yield* run(plan.sums);
+        const last = shown.at(-1);
+        const { group } = plan;
+        const answer: ListAnswer = {
+          rows: rids.flatMap((rid) => found.get(rid) ?? []),
+          ...tallied(sums, plan.total?.ty),
+          ...(group === undefined
+            ? {}
+            : {
+                groups: [...Map.groupBy(sums, (row) => row.g)].map(([value, some]) => ({
+                  value: fromSql(group, value),
+                  ...tallied(some, plan.total?.ty),
+                })),
+              }),
+          ...(page.length > size && last
+            ? { next: toCursor({ v: last.s as After["v"], rid: last.rid as number }, asked) }
+            : {}),
+        };
+        return answer;
+      }),
+    );
+
+  const figure: SpaceStore["figure"] = (org, who, ask) =>
+    reading(
+      Effect.gen(function* () {
+        const live = yield* committed(org);
+        const asked = live.c.figures[ask.name];
+        if (!asked) return undefined;
+        const query = yield* asking(org, live, who);
+        const period = {
+          ...(ask.from === undefined ? {} : { from: ask.from }),
+          ...(ask.before === undefined ? {} : { before: ask.before }),
+        };
+        const whole = query().figure(asked.node, period);
+        if (!whole) return undefined;
+        const { ty } = asked.node;
+        const [answer] = yield* run(whole);
+        const months = ask.by === "month" ? query().months(asked.node, period) : undefined;
+        const parts = months ? yield* run(months) : undefined;
+        return {
+          value: fromSql(ty, answer?.v),
+          ...(parts
+            ? {
+                parts: parts
+                  .filter((row) => row.m !== null)
+                  .map((row) => ({ key: row.m as string, value: fromSql(ty, row.v) })),
+              }
+            : {}),
+        };
+      }),
+    );
+
+  const history: SpaceStore["history"] = (org, who, id) =>
+    reading(
+      Effect.gen(function* () {
+        const live = yield* committed(org);
+        const kind = kindOfId(id);
+        if (!opens(live, who, kind)) return undefined;
+        const query = yield* asking(org, live, who);
+        const [found] = yield* rowsOf(kind, query().records(kind, { ids: [id] }), live.c, who);
+        if (!found) return undefined;
+        const table = live.catalog.get(kind)!;
+        const rows = yield* sql<{
+          seq: number;
+          at: number;
+          by: string;
+          via: string;
+          op: Change["op"];
+          was: string;
+          became: string;
+        }>`SELECT seq, at, by_id AS "by", via, op, was, became FROM kin_engine_changes
+          WHERE org_id = ${org} AND rid = ${found.rid} ORDER BY seq`;
+        const readable = (text: string) => {
+          const out: Record<string, Raw> = {};
+          for (const [key, value] of Object.entries(JSON.parse(text) as Record<string, Raw>)) {
+            const name = key === "stage" ? key : table.ever.get(Number(key))?.name;
+            if (name !== undefined && (who.owner || name in found.row.cells)) out[name] = value;
+          }
+          return out;
+        };
+        return rows.map(({ was, became, ...change }) => ({
+          ...change,
+          id,
+          was: readable(was),
+          became: readable(became),
+        }));
+      }),
+    );
+
+  // ---------- writing ----------
+  const announce = (org: string, moved: Moved) =>
+    sql.afterCommit(Effect.asVoid(PubSub.publish(told, { org, ...moved })));
+  const logged = Effect.fn("SpaceStore.logged")(function* (
+    org: string,
+    op: "publish" | "pause" | "roles",
+    by: string,
+    definition: number,
+  ) {
+    const at = yield* Clock.currentTimeMillis;
+    const [row] = yield* sql<{ seq: number }>`INSERT INTO kin_engine_changes
+        (org_id, at, by_id, via, op, definition)
+      VALUES (${org}, ${at}, ${by}, 'app', ${op}, ${definition}) RETURNING seq`;
+    yield* announce(org, { seq: row!.seq, kinds: [], definition: true });
+  });
+
+  const save = Effect.fn("SpaceStore.save")(function* (
+    org: string,
+    live: Live,
+    was: Rec | undefined,
+    now: Rec,
+    rids: Map<string, number>,
+    by: string,
+    at: number,
+  ) {
+    const table = live.catalog.get(now.kind)!;
+    let rid = rids.get(now.id);
+    if (rid === undefined) {
+      const [made] = yield* sql<{ rid: number }>`INSERT INTO kin_engine_ids
+          (org_id, kind, id, made_at, made_by)
+        VALUES (${org}, ${table.kind}, ${now.id}, ${at}, ${by}) RETURNING rid`;
+      rid = made!.rid;
+      rids.set(now.id, rid);
+    }
+    const same = (name: string) =>
+      JSON.stringify(was?.f[name] ?? null) === JSON.stringify(now.f[name] ?? null);
+    const changed = [...table.live.values()].filter((column) => !same(column.name));
+    const cells: Array<readonly [string, unknown]> = [
+      ["rev", now.rev],
+      ["stage", now.stage || null],
+      ["changed_at", now.changed],
+      ["stage_since", now.since],
+      ["gone_at", now.undone ?? null],
+      ...changed.map(
+        (column) =>
+          [
+            columnOf(column.field),
+            toColumn(column, now.f[column.name], rids),
+          ] as const,
+      ),
+    ];
+    if (was)
+      yield* sql.unsafe(
+        `UPDATE ${tableOf(table.kind)} SET ${cells.map(([name]) => `${name} = ?`).join(", ")} WHERE rid = ?`,
+        [...cells.map(([, value]) => value), rid],
+      );
+    else {
+      cells.push(["rid", rid], ["cur", now.cur], ["added_by", now.by], ["added_at", now.at]);
+      yield* sql.unsafe(
+        `INSERT INTO ${tableOf(table.kind)} (${cells.map(([name]) => name).join(", ")}) VALUES (${cells.map(() => "?").join(", ")})`,
+        cells.map(([, value]) => value),
+      );
+    }
+    for (const column of changed) {
+      const value = now.f[column.name] ?? null;
+      if (column.holds === "links") {
+        yield* sql`DELETE FROM kin_engine_links
+          WHERE from_rid = ${rid} AND field = ${column.field}`;
+        const to = [...new Set((value ?? []) as ReadonlyArray<string>)].map((id) => rids.get(id)!);
+        yield* sql`INSERT INTO kin_engine_links (org_id, from_rid, field, to_rid, place)
+          SELECT ${org}, ${rid}, ${column.field}, value, key FROM json_each(${JSON.stringify(to)})`;
+      }
+      const type = live.c.kinds[now.kind]!.fields[column.name]?.ty.t;
+      if (type === "text" || type === "texts")
+        yield* fileWords(rid, table.kind, column.field, value);
+    }
+    const values = (rec: Rec | undefined) =>
+      JSON.stringify({
+        ...(rec?.stage === was?.stage && rec?.stage === now.stage ? {} : { stage: rec?.stage || null }),
+        ...Object.fromEntries(changed.map((column) => [column.field, rec?.f[column.name] ?? null])),
+      });
+    return { rid, was: values(was), became: values(now) };
+  });
+  const fileWords = Effect.fn("SpaceStore.fileWords")(function* (
+    rid: number,
+    kind: number,
+    field: number,
+    value: Raw,
+  ) {
+    const text = Array.isArray(value) ? value.join("\n") : typeof value === "string" ? value : "";
+    const [had] = yield* sql<{ id: number }>`SELECT word_id AS id FROM kin_engine_words_of
+      WHERE rid = ${rid} AND field = ${field}`;
+    if (had) yield* sql`DELETE FROM kin_engine_words WHERE rowid = ${had.id}`;
+    if (text === "") return;
+    let id = had?.id;
+    if (id === undefined) {
+      const [made] = yield* sql<{ id: number }>`INSERT INTO kin_engine_words_of (rid, kind, field)
+        VALUES (${rid}, ${kind}, ${field}) RETURNING word_id AS id`;
+      id = made!.id;
+    }
+    yield* sql`INSERT INTO kin_engine_words (rowid, t) VALUES (${id}, ${text.normalize("NFC")})`;
+  });
+
+  // `withTransaction` takes the write lock before anything is read, so nothing moves underneath.
+  const act: SpaceStore["act"] = (org, who, ask) =>
+    sql.withTransaction(
+      Effect.gen(function* () {
+        const { c, catalog, paused, definition, ...rest } = yield* liveOf(org);
+        const live: Live = { c, catalog, paused, definition, ...rest };
+        const asked = fingerprint([who.id, ask.commands]);
+        const [before] = yield* sql<{ asked: string; seq: number; wrote: string }>`SELECT asked,
+            seq, wrote FROM kin_engine_requests
+          WHERE org_id = ${org} AND request_id = ${ask.requestId}`;
+        if (before?.asked === asked)
+          return {
+            ok: true,
+            seq: before.seq,
+            wrote: JSON.parse(before.wrote) as ReadonlyArray<Written>,
+            repeat: true,
+          } satisfies Outcome;
+        if (before)
+          return {
+            no: "This was already sent with something else in it. Send it again as a new request.",
+            rule: "request",
+            step: 0,
+          } satisfies Outcome;
+
+        for (const [step, cmd] of ask.commands.entries()) {
+          const kind = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
+          const k = c.kinds[kind];
+          if (k && paused.has(k.space))
+            return { no: "This Space is paused.", rule: "paused", step } satisfies Outcome;
+          for (const [name, value] of Object.entries(("with" in cmd && cmd.with) || {}))
+            if (tooLarge(value, catalog.get(kind)?.live.get(name)?.places ?? 0))
+              return { no: "This is too large.", rule: "type", step, field: name } satisfies Outcome;
+        }
+
+        const loader = new Loader(sql, org, c, catalog, who);
+        yield* Effect.gen(() => loader.load(ask.commands));
+        const moment = yield* options.moment(org);
+        const counters = yield* sql<{ name: string; n: number }>`SELECT name, n
+          FROM kin_engine_counters WHERE org_id = ${org}`;
+        const state: State = {
+          ...empty(c, moment.slice(0, 10)),
+          now: moment,
+          n: Object.fromEntries(counters.map((one) => [one.name, one.n])),
+        };
+        for (const { rec } of [...loader.recs.values()].toSorted((a, b) => a.rid - b.rid))
+          state.by[rec.kind]?.push(rec);
+
+        const answer = decide(c, state, who, ask.commands);
+        if ("ask" in answer) return answer;
+        if ("no" in answer) {
+          const { at: _, ...no } = answer;
+          return no;
+        }
+        const named = new Map(Object.entries(answer.names).map(([as, id]) => [id, as]));
+        const wrote = answer.wrote.map((rec): Written => {
+          const as = named.get(rec.id);
+          return { id: rec.id, kind: rec.kind, rev: rec.rev, ...(as === undefined ? {} : { as }) };
+        });
+        if (ask.dry) {
+          const [last] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
+            FROM kin_engine_changes WHERE org_id = ${org}`;
+          return { ok: true, seq: last!.seq, wrote, repeat: false } satisfies Outcome;
+        }
+
+        const at = yield* Clock.currentTimeMillis;
+        for (const [name, n] of Object.entries(answer.state.n))
+          if (n !== state.n[name])
+            yield* sql`INSERT INTO kin_engine_counters (org_id, name, n) VALUES (${org}, ${name}, ${n})
+              ON CONFLICT (org_id, name) DO UPDATE SET n = excluded.n`;
+        const rids = new Map([...loader.recs].map(([id, one]) => [id, one.rid]));
+        let seq = 0;
+        for (const now of answer.wrote) {
+          const was = find(state, now.id);
+          const saved = yield* save(org, live, was, now, rids, who.id, at);
+          const op = !was ? "add" : now.undone ? "reverse" : now.stage !== was.stage ? "move" : "edit";
+          const [row] = yield* sql<{ seq: number }>`INSERT INTO kin_engine_changes
+              (org_id, kind, rid, rev, at, by_id, via, op, definition, was, became)
+            VALUES (${org}, ${catalog.get(now.kind)!.kind}, ${saved.rid}, ${now.rev}, ${at},
+              ${who.id}, ${ask.via}, ${op}, ${definition}, ${saved.was}, ${saved.became})
+            RETURNING seq`;
+          seq = row!.seq;
+        }
+        yield* sql`INSERT INTO kin_engine_requests (org_id, request_id, asked, seq, wrote, at)
+          VALUES (${org}, ${ask.requestId}, ${asked}, ${seq}, ${JSON.stringify(wrote)}, ${at})`;
+        const kinds = [...new Set(wrote.map((one) => one.kind))];
+        yield* announce(org, { seq, kinds, definition: false });
+        return { ok: true, seq, wrote, repeat: false } satisfies Outcome;
+      }),
+    );
+
+  const bumped = Effect.fn("SpaceStore.bumped")(function* (org: string) {
+    const [row] = yield* sql<{ definition: number }>`INSERT INTO kin_engine_companies
+        (org_id, definition) VALUES (${org}, 1)
+      ON CONFLICT (org_id) DO UPDATE SET definition = definition + 1 RETURNING definition`;
+    return row!.definition;
+  });
+
+  const publish: SpaceStore["publish"] = (org, ask) =>
+    sql.withTransaction(
+      Effect.gen(function* () {
+        const no = (say: string) => ({ ok: false as const, say });
+        const live = yield* liveOf(org);
+        if (live.definition !== ask.over)
+          return no("Something else was published first. Check this again.");
+        const { c, problems } = compiled(ask.sources);
+        if (problems.length > 0) return no(problems[0]!.message);
+        const versions = yield* sql<Source>`SELECT space, version, body FROM kin_engine_versions
+          WHERE org_id = ${org}`;
+        const at = yield* Clock.currentTimeMillis;
+        for (const source of ask.sources) {
+          const had = versions.find(
+            (one) => one.space === source.space && one.version === source.version,
+          );
+          if (had && had.body !== source.body)
+            return no(`Version ${source.version} of ${source.space} is already published.`);
+        }
+        const definition = yield* bumped(org);
+        yield* provide(fitTables(org, c));
+        for (const { space, version, body } of ask.sources) {
+          yield* sql`INSERT INTO kin_engine_versions
+              (org_id, space, version, body, check_id, by_id, why, at)
+            VALUES (${org}, ${space}, ${version}, ${body}, ${ask.checkId}, ${ask.by},
+              ${ask.why ?? null}, ${at})
+            ON CONFLICT (org_id, space, version) DO NOTHING`;
+          yield* sql`INSERT INTO kin_engine_spaces (org_id, space, live)
+            VALUES (${org}, ${space}, ${version})
+            ON CONFLICT (org_id, space) DO UPDATE SET live = excluded.live`;
+        }
+        yield* sql`DELETE FROM kin_engine_spaces WHERE org_id = ${org}
+          AND space NOT IN (SELECT value FROM json_each(${JSON.stringify(ask.sources.map((one) => one.space))}))`;
+        yield* logged(org, "publish", ask.by, definition);
+        return { ok: true as const, definition };
+      }),
+    );
+
+  const pause: SpaceStore["pause"] = (org, space, paused, by) =>
+    sql.withTransaction(
+      Effect.gen(function* () {
+        const moved = yield* sql`UPDATE kin_engine_spaces SET paused = ${paused ? 1 : 0}
+          WHERE org_id = ${org} AND space = ${space} AND paused <> ${paused ? 1 : 0}
+          RETURNING space`;
+        if (moved.length > 0) yield* logged(org, "pause", by, yield* bumped(org));
+      }),
+    );
+
+  const setRoles: SpaceStore["setRoles"] = (org, input) =>
+    sql.withTransaction(
+      Effect.gen(function* () {
+        const at = yield* Clock.currentTimeMillis;
+        yield* sql`INSERT INTO kin_engine_companies (org_id) VALUES (${org})
+          ON CONFLICT (org_id) DO NOTHING`;
+        yield* sql`DELETE FROM kin_engine_roles
+          WHERE org_id = ${org} AND person = ${input.person} AND space = ${input.space}`;
+        for (const role of new Set(input.roles))
+          yield* sql`INSERT INTO kin_engine_roles (org_id, space, person, role, by_id, at)
+            VALUES (${org}, ${input.space}, ${input.person}, ${role}, ${input.by}, ${at})`;
+        yield* logged(org, "roles", input.by, (yield* liveOf(org)).definition);
+      }),
+    );
+
+  const missed = Effect.fn("SpaceStore.missed")(function* (org: string, after: number) {
+    const rows = yield* sql<{ seq: number; kind: string | null }>`SELECT c.seq, k.name AS kind
+      FROM kin_engine_changes c LEFT JOIN kin_engine_kinds k ON k.kind = c.kind
+      WHERE c.org_id = ${org} AND c.seq > ${after} ORDER BY c.seq DESC LIMIT ${MISSED}`;
+    if (rows.length === 0) return [];
+    const all = rows.length === MISSED;
+    const kinds = all
+      ? Object.keys((yield* committed(org)).c.kinds)
+      : [...new Set(rows.flatMap((row) => row.kind ?? []))];
+    return [
+      { seq: rows[0]!.seq, kinds, definition: all || rows.some((row) => row.kind === null) },
+    ] satisfies ReadonlyArray<Moved>;
+  });
+  // Listening starts before the look back, so nothing falls between; what both saw is told once.
+  const changes: SpaceStore["changes"] = (org, after) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const heard = yield* PubSub.subscribe(told);
+        const back = yield* reading(missed(org, after));
+        const upTo = back[0]?.seq ?? after;
+        return Stream.concat(
+          Stream.fromIterable(back),
+          Stream.fromSubscription(heard).pipe(
+            Stream.filter((one) => one.org === org && one.seq > upTo),
+            Stream.map(({ seq, kinds, definition }): Moved => ({ seq, kinds, definition })),
+          ),
+        );
+      }),
+    );
+
+  return {
+    company: (org) => reading(committed(org)),
+    who: (org, person) =>
+      NodeSqliteClient.readOnly(sql<{ role: string }>`SELECT DISTINCT r.role
+        FROM kin_engine_roles r JOIN kin_engine_spaces s
+          ON s.org_id = r.org_id AND s.space = r.space
+        WHERE r.org_id = ${org} AND r.person = ${person.id} ORDER BY r.role`).pipe(
+        Effect.map((rows) => ({ ...person, roles: rows.map((row) => row.role) })),
+      ),
+    setRoles,
+    record,
+    list,
+    figure,
+    titles,
+    act,
+    history,
+    publish,
+    pause,
+    changes,
+  } satisfies SpaceStore;
+});
