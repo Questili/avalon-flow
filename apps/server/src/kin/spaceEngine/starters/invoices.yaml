@@ -105,7 +105,7 @@ kinds:
       void_keeps_cash:
         {
           say: "Take the payments back or give the money back first.",
-          is: "stage != 'void' or (cash = 0 and from_advance = 0)",
+          is: "stage = 'issued' or (cash = 0 and from_advance = 0)",
         }
       tax_fits:
         {
