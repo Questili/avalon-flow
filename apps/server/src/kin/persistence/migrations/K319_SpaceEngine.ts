@@ -70,6 +70,13 @@ export default Effect.gen(function* () {
     BEFORE UPDATE ON kin_engine_counters WHEN NEW.n < OLD.n
     BEGIN SELECT RAISE(ABORT, 'a number is never given twice'); END`;
 
+  // Currencies the company has records in, so an amount in several is worked out only for those.
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_currencies (
+    org_id TEXT NOT NULL REFERENCES kin_engine_companies(org_id),
+    code TEXT NOT NULL,
+    PRIMARY KEY (org_id, code)
+  ) STRICT, WITHOUT ROWID`;
+
   yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_ids (
     rid INTEGER PRIMARY KEY AUTOINCREMENT,
     org_id TEXT NOT NULL,
