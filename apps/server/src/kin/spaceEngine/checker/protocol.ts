@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 
 import type { CheckAsk } from "../types.ts";
 
-export type WorkerInput = { readonly ask: CheckAsk; readonly workMs: number };
+export type WorkerInput = { readonly ask: CheckAsk };
 
 const WorkerLine = Schema.Union([
   Schema.Struct({

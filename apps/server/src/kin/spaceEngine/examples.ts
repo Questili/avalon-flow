@@ -67,7 +67,9 @@ type Step = {
 };
 type Example = NonNullable<Def["examples"]>[number];
 
-function playOne(c: C, ex: Example, story: number): string[] {
+/** Told of each rule a story shows refusing, by the kind it sits on and its name. */
+type OnRefused = (rule: string) => void;
+function playOne(c: C, ex: Example, story: number, onRefused?: OnRefused): string[] {
   const wrong: string[] = [];
   // `today` is a day, or a moment when the hour matters.
   let s: State = {
@@ -184,6 +186,7 @@ function playOne(c: C, ex: Example, story: number): string[] {
           wrong.push(`${at}: allowed, but the story says it is refused (${st.because})`);
         else if (a.rule !== st.because)
           wrong.push(`${at}: refused by ${a.rule}, the story says ${st.because}`);
+        else if (a.at) onRefused?.(`${a.at}.${a.rule}`);
       } else if ("ok" in a) {
         s = a.state;
         Object.assign(ids, a.names);
@@ -198,5 +201,5 @@ function playOne(c: C, ex: Example, story: number): string[] {
   return wrong;
 }
 /** Everything in the definition's stories that didn't come out as written. */
-export const playExamples = (c: C, def: Def = c.def): string[] =>
-  (def.examples ?? []).flatMap((ex, n) => playOne(c, ex, n + 1));
+export const playExamples = (c: C, def: Def = c.def, onRefused?: OnRefused): string[] =>
+  (def.examples ?? []).flatMap((ex, n) => playOne(c, ex, n + 1, onRefused));

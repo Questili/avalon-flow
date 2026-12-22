@@ -107,8 +107,8 @@ const MISSED: Record<string, string> = {
   S2: "Money given back in a later month changes the month it was taken in. Some books want exactly that, so the full check says it on the card and refuses nothing.",
 };
 
-const SMALL = { ...QUICK, ms: 10_000 };
-const WIDE = { ...FULL, states: 60_000, ms: 120_000 };
+const SMALL = QUICK;
+const WIDE = { ...FULL, states: 60_000 };
 
 function isCaught(by: Catcher, good: Def, planted: Def, live: boolean): boolean {
   const { c, problems } = compile(planted);
@@ -177,7 +177,7 @@ describe("a correct Space", () => {
   });
 
   it("passes a full check", () => {
-    const report = fullCheck(askAbout("kennel", kennel(), "full"), { workMs: 240_000 });
+    const report = fullCheck(askAbout("kennel", kennel(), "full"));
     expect(report).toMatchObject({ result: "passed", problems: [] });
   });
 
@@ -188,7 +188,7 @@ describe("a correct Space", () => {
       ...Object.fromEntries(
         ["paid_by", "paid_at", "paid_in"].map((name) => [
           name,
-          { type: "choice", of: ["a", "b", "c", "d", "e"], need: true },
+          { type: "choice", of: ["a", "b", "c", "d", "e", "f", "g", "h", "i"], need: true },
         ]),
       ),
     };
@@ -197,8 +197,8 @@ describe("a correct Space", () => {
       odd: { say: "No.", is: "paid_by != 'e' or paid_at != 'e' or paid_in != 'e'" },
     };
     def.examples = [];
-    const report = fullCheck(askAbout("kennel", def, "full"), { workMs: 240_000 });
-    expect(report.unchecked.join(" ")).toContain("more than 64 ways");
+    const report = fullCheck(askAbout("kennel", def, "full"));
+    expect(report.unchecked.join(" ")).toContain("more than 512 ways");
     expect(report.result).not.toBe("passed");
   });
 });

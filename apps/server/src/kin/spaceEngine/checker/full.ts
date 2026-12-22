@@ -13,7 +13,12 @@ import { readCompany } from "./read.ts";
 type Line = CheckReport["problems"][number];
 const DEPTH = {
   quick: { limits: QUICK, early: 400, spread: 400, screens: 60 },
-  full: { limits: { ...FULL, states: 120_000 }, early: 1_500, spread: 2_000, screens: 600 },
+  full: {
+    limits: { ...FULL, states: 120_000, search: 150_000, looks: 40_000 },
+    early: 1_500,
+    spread: 2_000,
+    screens: 600,
+  },
 } as const;
 const MOST_LINES = 60;
 
@@ -23,10 +28,9 @@ const CANNOT_KNOW =
 
 export function fullCheck(
   ask: CheckAsk,
-  opts: { readonly workMs: number; readonly onStep?: (step: Step) => void },
+  opts: { readonly onStep?: (step: Step) => void } = {},
 ): CheckReport {
   const started = performance.now();
-  const spent = () => performance.now() - started;
   const depth = DEPTH[ask.depth];
   const problems: Line[] = [];
   const notices: string[] = [];
@@ -52,7 +56,7 @@ export function fullCheck(
       ]),
     ],
     states,
-    ms: Math.round(spent()),
+    ms: Math.round(performance.now() - started),
     engine: ENGINE_ID,
   });
   const stopped = (why: string) => {
@@ -99,7 +103,7 @@ export function fullCheck(
   if (touched) of = 7 + touched.kinds.size + Object.keys(c.roles).length;
   const looked: Report = check(defs, {
     ...(touched ? { touched } : {}),
-    limits: { ...depth.limits, ms: opts.workMs * 0.5 },
+    limits: depth.limits,
     ...(live ? { before: live.defs } : {}),
     onStep: step,
   });
@@ -114,7 +118,7 @@ export function fullCheck(
   for (const why of looked.unchecked) stopped(why);
   unchecked.push(...looked.sampled);
   unchecked.push(
-    `Tried with up to ${looked.together} of a kind together. Amounts, days and words were tried only at the edges the formulas name.`,
+    `Tried with up to ${looked.together} of a kind together${looked.days ? `, with the day moving on ${looked.days === 1 ? "once" : `up to ${looked.days} times`}` : ""}. Amounts, days and words were tried only at the edges the formulas name.`,
   );
   const alike = looked.worlds.reduce((n, w) => n + w.statesLeft, 0);
   if (alike)
@@ -133,13 +137,12 @@ export function fullCheck(
       ...sample(looked.reached.slice(depth.early), depth.spread),
     ];
     const open = unnoticed(defs, seen, looked.refused, {
-      late: () => spent() > opts.workMs * 0.85,
+      liveOnly: looked.liveOnly,
       ...(touched
-        ? { asksAbout: (at) => touched.places.has(at.split(".").slice(0, 2).join(".")) }
+        ? { asksAbout: (at: string) => touched.places.has(at.split(".").slice(0, 2).join(".")) }
         : {}),
     });
     for (const x of open.found) add(x.at, x.say, x.steps);
-    if (open.cut) stopped("Time ran out before every planted mistake was tried on the examples.");
   } else
     stopped("The examples were not tested with planted mistakes, because some are already wrong.");
 
@@ -150,14 +153,12 @@ export function fullCheck(
       looked.reached.map((x) => x.s),
       depth.screens,
     ),
-    { late: () => spent() > opts.workMs },
   );
   if (compared.differ)
     add(
       "engine",
       `The database answers differently from the checker. This is a fault in the app, not in the Space. ${compared.differ}`,
     );
-  if (compared.cut) stopped("Time ran out before every answer was compared with the database's.");
   notices.push(CANNOT_KNOW);
   done = of;
   return report();

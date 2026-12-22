@@ -337,26 +337,22 @@ export function unnoticed(
   refused: ReadonlyMap<string, Seen[]>,
   opts: {
     readonly onBreak?: (done: number, of: number) => void;
-    readonly late?: () => boolean;
     /** Leaves out the parts of a company that are live as they are. */
     readonly asksAbout?: (at: string) => boolean;
+    /** `kind.stage` that no example can reach, because only records of the live version are there. */
+    readonly liveOnly?: ReadonlySet<string>;
     /** Also write the missing examples, answered as the definition answers today. */
     readonly draft?: boolean;
   } = {},
-): { found: Unnoticed[]; tried: number; caught: number; cut: boolean; drafts: Example[] } {
+): { found: Unnoticed[]; tried: number; caught: number; drafts: Example[] } {
   const { c } = compile(def);
   const asksAbout = opts.asksAbout ?? (() => true);
   const all = breaks(c).filter((b) => asksAbout(b.at));
   const open = new Map<string, Unnoticed & { says: string[]; more: number }>();
   const drafts: Example[] = [];
   let caught = 0;
-  let cut = false;
   for (const [i, b] of all.entries()) {
     opts.onBreak?.(i, all.length);
-    if (opts.late?.()) {
-      cut = true;
-      break;
-    }
     const d = broken(def, b);
     const told = (examples: Example[] | undefined) =>
       playExamples(d, { ...c.def, examples: examples ?? [] }).length > 0;
@@ -396,7 +392,11 @@ export function unnoticed(
         steps: where.steps,
       });
   }
-  const found = [...unshownStages(c).filter((x) => asksAbout(x.at)), ...open.values()].map(
+  const canShow = ({ at: place }: Unnoticed) => {
+    const [, kind, , stage] = place.split(".");
+    return asksAbout(place) && !opts.liveOnly?.has(`${kind}.${stage}`);
+  };
+  const found = [...unshownStages(c).filter(canShow), ...open.values()].map(
     ({ at: place, say, steps, ...rest }) => {
       const more = "more" in rest ? (rest.more as number) : 0;
       return {
@@ -406,5 +406,5 @@ export function unnoticed(
       };
     },
   );
-  return { found, tried: all.length, caught, cut, drafts };
+  return { found, tried: all.length, caught, drafts };
 }

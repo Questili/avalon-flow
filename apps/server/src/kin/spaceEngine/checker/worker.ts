@@ -19,7 +19,6 @@ export const runCheckWorker = async () => {
   const ask: CheckAsk = input.ask;
   const tell = (line: WorkerLine) => process.stdout.write(`${JSON.stringify(line)}\n`);
   const report = fullCheck(ask, {
-    workMs: input.workMs,
     onStep: (step) => tell({ step }),
   });
   tell({ report });

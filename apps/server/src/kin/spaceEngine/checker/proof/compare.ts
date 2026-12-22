@@ -41,14 +41,11 @@ export function compare(one: Case): Compared {
   const { found, states } = reference(defs, one.bounds, live);
   const sources = (of: ReadonlyArray<Def>, version: number) =>
     of.map((d) => ({ space: d.space, version, body: JSON.stringify(d) }));
-  const report = fullCheck(
-    {
-      sources: sources(defs, before.length ? 2 : 1),
-      before: sources(before, 1),
-      depth: "full",
-    },
-    { workMs: 120_000 },
-  );
+  const report = fullCheck({
+    sources: sources(defs, before.length ? 2 : 1),
+    before: sources(before, 1),
+    depth: "full",
+  });
   const plain = (place: string) =>
     defs.reduce((at, d) => at.replace(`${d.space}: `, "").replace(`${d.space}__`, ""), place);
   const isAt = (place: string, f: Finding) => {

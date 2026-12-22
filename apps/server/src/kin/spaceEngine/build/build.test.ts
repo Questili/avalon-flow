@@ -175,7 +175,7 @@ const build = makeSpaceBuild({
     return Stream.make({
       _tag: "finished" as const,
       checkId: `check-${checked}`,
-      report: fullCheck(ask, { workMs: 60_000 }),
+      report: fullCheck(ask),
     });
   },
 });
@@ -361,7 +361,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const guide = yield* call("space_guide", {});
     assert.include(guide.text, "Equipment loans");
     const loans = { space: "loans", version: 0, body: GUIDE_EXAMPLE };
-    const taught = fullCheck({ sources: [loans], before: [], depth: "full" }, { workMs: 60_000 });
+    const taught = fullCheck({ sources: [loans], before: [], depth: "full" });
     assert.strictEqual(taught.result, "passed", JSON.stringify(taught.problems));
 
     const second = yield* call("space_draft", {
