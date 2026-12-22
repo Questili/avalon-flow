@@ -2,6 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import type { KinOrgId } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -23,6 +24,8 @@ import {
   backupDiffers,
   copyDatabase,
   defaultBackupPath,
+  isFull,
+  MAKE_ROOM,
   rehearsalPath,
   removeDatabase,
   withBackup,
@@ -458,21 +461,25 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   return result;
 });
 
-/** What stopped the database, in words for whoever runs the move; the move itself is undone. */
-const stopped = (backupPath: string | undefined) => (error: SqlError) => {
-  const { cause } = error.reason;
-  const said = `${error.message} ${String(cause)}`;
-  const kept = backupPath === undefined ? "" : ` The backup is whole, at ${backupPath}.`;
-  if (/disk is full|ENOSPC/i.test(said))
-    return new MoveinError({
-      message: `The disk is full, so nothing was moved.${kept} Make room for about four times the database, then run this again.`,
-    });
-  if (/database is locked|busy/i.test(said))
-    return new MoveinError({
-      message: `Something else has this database open and is writing to it, so nothing was moved.${kept} Stop it, then run this again.`,
-    });
-  return error;
-};
+/**
+ * What stopped the database, in words for whoever runs the move, which is undone. The whole cause is
+ * read: a full disk makes SQLite roll back by itself, and the rollback after it fails as well.
+ */
+const inWords = <A, E, R>(work: Effect.Effect<A, E, R>, backupPath?: string) =>
+  work.pipe(
+    Effect.catchCause((cause): Effect.Effect<never, E | MoveinError> => {
+      const said = Cause.pretty(cause);
+      const kept = backupPath === undefined ? "" : ` The backup is whole, at ${backupPath}.`;
+      const why = isFull(said)
+        ? `The disk is full or can't be written to, so nothing was moved.${kept} ${MAKE_ROOM}`
+        : /database is locked/i.test(said)
+          ? `Something else is writing to this database, so nothing was moved.${kept} Stop it, then run this again.`
+          : undefined;
+      return why === undefined
+        ? Effect.failCause(cause)
+        : Effect.fail(new MoveinError({ message: why }));
+    }),
+  );
 
 const runMove = Effect.fn("SpaceMovein.run")(function* (input: Move) {
   const sql = yield* SqlClient.SqlClient;
@@ -484,7 +491,6 @@ const runMove = Effect.fn("SpaceMovein.run")(function* (input: Move) {
   return yield* sql.withTransaction(moveInOne(input)).pipe(
     Effect.catchTags({
       MoveinMismatch: (failed) => Effect.succeed(failed.result as Transferred),
-      SqlError: (error) => Effect.fail(stopped(input.backupPath)(error)),
     }),
   );
 });
@@ -501,7 +507,7 @@ export const rehearseTransfer = Effect.fn("SpaceMovein.rehearse")(function* (inp
   const copy = rehearsalPath(input.dbPath);
   // One that was stopped left its copy, with the whole company in it.
   yield* Effect.sync(() => removeDatabase(copy));
-  return yield* Effect.gen(function* () {
+  const work = Effect.gen(function* () {
     yield* copyDatabase(input.dbPath, copy);
     return yield* runMove({
       orgId: input.orgId,
@@ -519,6 +525,7 @@ export const rehearseTransfer = Effect.fn("SpaceMovein.rehearse")(function* (inp
       ),
     );
   }).pipe(Effect.ensuring(Effect.sync(() => removeDatabase(copy))));
+  return yield* inWords(work);
 });
 
 /**
@@ -541,5 +548,8 @@ export const applyTransfer = Effect.fn("SpaceMovein.apply")(function* (
     dbPath,
     input.backupPath ?? defaultBackupPath(dbPath, now),
   );
-  return yield* withBackup(backupPath, runMove({ ...move, dryRun: false, backupPath }));
+  return yield* inWords(
+    withBackup(backupPath, runMove({ ...move, dryRun: false, backupPath })),
+    backupPath,
+  );
 });

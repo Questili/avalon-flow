@@ -13,8 +13,16 @@ export class MoveinBackupError extends Schema.TaggedError<MoveinBackupError>()(
   { message: Schema.String },
 ) {}
 
+/** With no room left for its log or its lock file, SQLite only says that reading or writing failed. */
+export const isFull = (said: string) => /disk is full|disk I\/O error|ENOSPC/i.test(said);
+export const MAKE_ROOM =
+  "Make room for about four times the size of the database, then run this again.";
 const failed = (message: string) => (cause: unknown) =>
-  new MoveinBackupError({ message: `${message}: ${String(cause)}` });
+  new MoveinBackupError({
+    message: isFull(String(cause))
+      ? `The disk is full: there is no room for a copy of the database, so nothing was moved. ${MAKE_ROOM}`
+      : `${message}: ${String(cause)}`,
+  });
 
 const SIDES = ["", "-wal", "-shm", "-journal"];
 export const removeDatabase = (file: string) => {
