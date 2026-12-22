@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
+import { KIN_ENGINE_NOTES_RPC_SCOPES, KinEngineNotesRpcs } from "./kinEngineNotes.ts";
 import { KinRequestId } from "./kinSchemas.ts";
 
 /**
@@ -584,9 +585,11 @@ export const KinEngineRpcs = [
     ]),
     error,
   }),
+  ...KinEngineNotesRpcs,
 ] as const;
 
 export const KIN_ENGINE_RPC_SCOPES = {
+  ...KIN_ENGINE_NOTES_RPC_SCOPES,
   "kin.engine.spaces": AuthKinChatScope,
   "kin.engine.page": AuthKinChatScope,
   "kin.engine.list": AuthKinChatScope,

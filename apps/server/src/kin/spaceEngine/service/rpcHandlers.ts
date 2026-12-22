@@ -5,9 +5,11 @@ import * as Option from "effect/Option";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Stream from "effect/Stream";
 
+import { sessionUploadOwner } from "../../../assets/AttachmentUpload.ts";
 import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
+import { SpaceNotes } from "../notes/SpaceNotes.ts";
 import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
 
 const group = RpcGroup.make(...KinEngineRpcs);
@@ -118,6 +120,26 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     "kin.engine.bringBack": Effect.fn("SpaceEngine.rpc.bringBack")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
       return yield* build.bringBack(asker, input);
+    }),
+    "kin.engine.notes.list": Effect.fn("SpaceEngine.rpc.notesList")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceNotes).list(people, input);
+    }),
+    "kin.engine.notes.add": Effect.fn("SpaceEngine.rpc.notesAdd")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceNotes).add(
+        people,
+        input,
+        sessionUploadOwner(session),
+      );
+    }),
+    "kin.engine.notes.remove": Effect.fn("SpaceEngine.rpc.notesRemove")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceNotes).remove(people, input);
+    }),
+    "kin.engine.notes.talk": Effect.fn("SpaceEngine.rpc.notesTalk")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceNotes).talk(people, input);
     }),
   });
 });
