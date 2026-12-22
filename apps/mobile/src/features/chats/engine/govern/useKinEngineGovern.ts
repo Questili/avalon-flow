@@ -129,6 +129,7 @@ export function useEngineManageMenuItems(
     people: gt`Who can open it`,
     automations: gt`What it does by itself`,
     versions: gt`Versions`,
+    icon: gt`Change the icon`,
     pause: gt`Pause or archive`,
     resume: gt`Turn on or archive`,
   };

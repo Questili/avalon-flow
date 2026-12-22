@@ -174,12 +174,14 @@ describe("phone govern state, permissions, offline and clash handling", () => {
       "people",
       "automations",
       "versions",
+      "icon",
       "pause",
     ]);
     expect(governMenuEntries(true, { paused: true }).map((e) => [e.kind, e.icon])).toEqual([
       ["people", "person.2"],
       ["automations", "bolt.circle"],
       ["versions", "clock"],
+      ["icon", "paintbrush"],
       ["resume", "play"],
     ]);
 
