@@ -433,7 +433,7 @@ Avalon Flow runs on one always-on machine, the **Avalon Flow host**. The laptop 
 **Backups:**
 
 - Restore SQLite and its referenced file and memory blobs together. Neither GitHub nor a database-only replica can recover the current contents on its own.
-- Avalon Flow's own state: [`ops/kin/host/backup.sh`](../../../ops/kin/host/backup.sh), run nightly by `kin-backup.timer` as `kin`, writes `kin-<date>/userdata/` and `kin-<date>/service.env` and keeps 14 days. `userdata` is copied whole, so `environment-id`, `secrets/` and attachments come back, except logs and files the server rebuilds; `statev2.sqlite` comes from `sqlite3 .backup`, a consistent snapshot of the live database. It holds chats and trigger tables in plain text, so the script refuses a destination on kin's own disk or the root filesystem, and one that isn't on LUKS/dm-crypt unless passed `--i-know-dest-is-encrypted`.
+- Avalon Flow's own state: [`ops/kin/host/backup.sh`](../../../ops/kin/host/backup.sh), run nightly by `kin-backup.timer` as `kin`, writes `kin-<date>/userdata/` and `kin-<date>/service.env` and keeps 14 days. `userdata` is copied whole, so `environment-id`, `secrets/` and attachments come back, except logs and files the server rebuilds; `statev2.sqlite` comes from `VACUUM INTO`, a consistent snapshot of the live database. It holds chats and trigger tables in plain text, so the script refuses a destination on kin's own disk or the root filesystem, and one that isn't on LUKS/dm-crypt unless passed `--i-know-dest-is-encrypted`.
 - Time Machine to an encrypted disk, excluding `~/.t3/worktrees`.
 - After a restore ([`ops/kin/host/restore.md`](../../../ops/kin/host/restore.md)), `trigger_reconcile` rebuilds triggers from memory.
 

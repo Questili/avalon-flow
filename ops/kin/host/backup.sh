@@ -140,14 +140,17 @@ find "$DEST" -mindepth 1 -maxdepth 1 -type d -name '.kin-*' -mmin +1440 -exec rm
 prune_expired
 STAGE="$(mktemp -d "$DEST/.$NAME.XXXXXX")"
 
-# The database comes from .backup. Exclude logs and files the server recreates;
+# The database comes from VACUUM INTO. Exclude logs and files the server recreates;
 # worktrees and caches live outside userdata (apps/server/src/config.ts).
 # The server writes while this reads: tar exits 1 for a file that changed or vanished, which
 # is accepted on the create side only. The extract side stays strict.
 mkdir "$STAGE/$NAME" "$STAGE/$NAME/userdata"
 # Take the database first so every upload it names has already landed on disk.
 snapshot="$STAGE/$NAME/userdata/statev2.sqlite"
-sqlite3 -readonly "$DB" ".backup '$snapshot'"
+# Not .backup: it starts over whenever the server writes, so on a busy host it never finishes.
+sqlite3 -readonly "$DB" "VACUUM INTO '$snapshot'"
+# VACUUM INTO leaves its file in memory for the system to write; the old copy goes only after this.
+sync "$snapshot"
 [ "$(sqlite3 -readonly "$snapshot" 'SELECT 1 FROM kin_sql_migrations LIMIT 1;')" = 1 ] ||
   die "backup does not contain an Avalon Flow database."
 [ "$(sqlite3 -readonly "$snapshot" 'PRAGMA quick_check;')" = ok ] ||
