@@ -81,7 +81,13 @@ export function EngineList(props: {
     view: picked,
   });
   const shape: EngineShape =
-    look.view === "rows" && look.table && wide && !props.narrow && look.lead !== "entry"
+    // A list whose records are ticked off keeps its ticks, which a table has no place for.
+    look.view === "rows" &&
+    look.table &&
+    wide &&
+    !props.narrow &&
+    look.lead !== "entry" &&
+    look.lead !== "tick"
       ? "table"
       : look.view;
   const folded = look.lanes.filter((lane) => lane.folded && lane.count > 0);
