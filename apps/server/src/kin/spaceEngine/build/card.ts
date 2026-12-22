@@ -1,9 +1,9 @@
-import type { KinEnginePublishCard } from "@t3tools/contracts";
+import { kinCurrency, type KinEnginePublishCard } from "@t3tools/contracts";
 
-import { DECIMALS, HOME } from "../engine.ts";
-import { walk, type C, type Def, type Node } from "../lang.ts";
+import { walk, type C, type Def, type Node, type OnlyIf } from "../lang.ts";
 import { shortHash } from "../../shortHash.ts";
 import { treeOf } from "./body.ts";
+import { stepsIn } from "./played.ts";
 import {
   amountText,
   capital,
@@ -34,7 +34,8 @@ type Said = {
 export type NeedsLook = { readonly kind: string; readonly count: number; readonly why: string };
 export type Side = { readonly c: C; readonly def: Def };
 
-const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
 const visible = (side: Side, role: string, kind: string): ReadonlySet<string> => {
   const grant = side.c.roles[role]?.[kind];
   if (grant === undefined) return new Set();
@@ -60,6 +61,19 @@ const actWord = (def: Def, kind: string, act: string) =>
       ? `reverse ${manyOf(def, kind)}`
       : `${moveWord(def, kind, act)} ${manyOf(def, kind)}`;
 
+/** Whether a role may now open records it couldn't, by its own test or one it no longer follows. */
+const opensMore = (before: Side, after: Side, role: string, kind: string): boolean => {
+  const test = (side: Side) => {
+    const see = side.c.roles[role]?.[kind]?.see;
+    return see === undefined ? "all" : meaningOf(side.c, see);
+  };
+  const followed = after.c.kinds[kind]?.follows ?? [];
+  return (
+    test(before) !== test(after) ||
+    (before.c.kinds[kind]?.follows ?? []).some((link) => !followed.includes(link))
+  );
+};
+
 /** Who sees or does more than today, one entry for each role. */
 function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   const out: Say[] = [];
@@ -71,22 +85,21 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
     for (const [kind, grant] of Object.entries(grants)) {
       const was = before?.c.roles[role]?.[kind];
       const many = manyOf(after.def, kind);
-      const seeNow = after.def.roles?.[role]?.[kind]?.see ?? "all";
-      const seeWas = before?.def.roles?.[role]?.[kind]?.see;
-      if (was === undefined || (seeNow !== seeWas && grant.see === undefined)) {
-        (grant.see === undefined ? all : some).push(many);
-        if (was === undefined) continue;
-      } else if (seeNow !== seeWas) some.push(`other ${many}`);
+      const every = grant.see === undefined && !after.c.kinds[kind]?.follows.length;
+      if (was === undefined) {
+        (every ? all : some).push(many);
+        continue;
+      }
+      if (opensMore(before!, after, role, kind))
+        if (every) all.push(many);
+        else some.push(`other ${many}`);
       const saw = visible(before!, role, kind);
       const more = [...visible(after, role, kind)].filter(
         (name) => !saw.has(name) && exists(before!, kind, name),
       );
       if (more.length)
-        fields.push(
-          `${listed(more.map((name) => fieldWord(after.def, kind, name)))} on ${many}`,
-        );
-      for (const act of grant.do)
-        if (!was.do.has(act)) acts.push(actWord(after.def, kind, act));
+        fields.push(`${listed(more.map((name) => fieldWord(after.def, kind, name)))} on ${many}`);
+      for (const act of grant.do) if (!was.do.has(act)) acts.push(actWord(after.def, kind, act));
     }
     const sees = [
       ...(all.length ? [`all ${listed(all)}`] : []),
@@ -112,14 +125,34 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   return out;
 }
 
+const isOnlyIf = (tests: OnlyIf | Record<string, OnlyIf>): tests is OnlyIf =>
+  typeof tests.is === "string";
 const rulesOf = (def: Def, kind: string): ReadonlyArray<readonly [string, string]> => {
   const held = def.kinds[kind];
   if (held === undefined) return [];
-  const unique = held.unique;
+  const { unique, apart } = held;
+  const asked = [
+    ["add", held.only_if] as const,
+    ...Object.entries(held.moves ?? {}).map(([move, { only_if }]) => [move, only_if] as const),
+  ];
   return [
     ...Object.entries(held.rules ?? {}).map(
       ([name, rule]) => [`${name}:${rule.is}`, rule.say] as const,
     ),
+    ...asked.flatMap(([act, tests]) =>
+      (tests === undefined ? [] : isOnlyIf(tests) ? [tests] : Object.values(tests)).map(
+        (test) => [`only_if:${act}:${test.is}`, test.say] as const,
+      ),
+    ),
+    ...(apart === undefined
+      ? []
+      : [
+          [
+            `apart:${JSON.stringify(apart)}`,
+            apart.say ??
+              `Two ${manyOf(def, kind)} with the same ${listed(apart.by.map((name) => fieldWord(def, kind, name)))} can't overlap.`,
+          ] as const,
+        ]),
     ...(unique === undefined
       ? []
       : [
@@ -144,7 +177,8 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
       continue;
     }
     for (const stage of Object.keys(was.stages ?? {}))
-      if (now.stages?.[stage] === undefined) gone.push(`the step ${stage.replace(/_/g, " ")} on ${many}`);
+      if (now.stages?.[stage] === undefined)
+        gone.push(`the step ${stage.replace(/_/g, " ")} on ${many}`);
     for (const [name, field] of Object.entries(was.fields))
       if (now.fields[name] === undefined && field !== undefined)
         gone.push(`${fieldWord(before!.def, kind, name)} on ${many}`);
@@ -170,7 +204,12 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   }
   return [
     ...(gone.length
-      ? [{ long: `Takes away ${listed(gone)}.`, short: `Takes away ${plural(gone.length, "part")}.` }]
+      ? [
+          {
+            long: `Takes away ${listed(gone)}.`,
+            short: `Takes away ${plural(gone.length, "part")}.`,
+          },
+        ]
       : []),
     ...lost.map((long) => ({ long, short: long })),
     ...(rules.length
@@ -206,7 +245,10 @@ const meaningOf = (c: C, node: Node, seen: ReadonlySet<string> = new Set()): str
     if (value !== undefined && !seen.has(key))
       leans.push(`${key}=${meaningOf(c, value.node, new Set([...seen, key]))}`);
   });
-  return JSON.stringify([node, leans]);
+  // A step more or less on a list changes a choice's options, not what the formula works out.
+  return JSON.stringify([node, leans], (key, value) =>
+    key === "ty" && value?.t === "choice" ? "choice" : value,
+  );
 };
 
 function totalsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
@@ -231,7 +273,12 @@ function totalsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
         ]
       : []),
     ...(gone.length
-      ? [{ long: `No longer shown: ${listed(gone)}.`, short: `Drops ${plural(gone.length, "total")}.` }]
+      ? [
+          {
+            long: `No longer shown: ${listed(gone)}.`,
+            short: `Drops ${plural(gone.length, "total")}.`,
+          },
+        ]
       : []),
     ...(added.length
       ? [
@@ -316,12 +363,20 @@ type Asking = {
   readonly told: boolean;
 };
 
-const written = (value: number, money: boolean) =>
-  money ? amountText(Math.round(value * 10 ** (DECIMALS[HOME] ?? 2)), HOME) : String(value);
+const writtenIn = (home: string) => (value: number, money: boolean) =>
+  money ? amountText(Math.round(value * 10 ** kinCurrency(home).decimals), home) : String(value);
 
 /** Every number an example expects, each with the facts that lead to it. */
-function askings(def: Def, c: C, example: NonNullable<Def["examples"]>[number]) {
+function askings(
+  def: Def,
+  c: C,
+  example: NonNullable<Def["examples"]>[number],
+  written: ReturnType<typeof writtenIn>,
+) {
   const out: Asking[] = [];
+  const steps = example.steps.flatMap(stepsIn);
+  // Its amounts would be shown in the company's own currency, which isn't what they are in.
+  if (steps.some((step) => treeOf(step.with).currency !== undefined)) return out;
   const made = new Map<string, { kind: string; with: Record<string, unknown> }>();
   const numbers = new Set<number>();
   const facts: string[] = [];
@@ -333,7 +388,7 @@ function askings(def: Def, c: C, example: NonNullable<Def["examples"]>[number]) 
       ? title
       : `the ${oneOf(c.def, record.kind)}`;
   };
-  for (const step of example.steps) {
+  for (const step of steps) {
     const given = treeOf(step.with);
     const as = String(step.as ?? step.edit ?? step.move ?? step.reverse ?? "");
     if (typeof step.add === "string") made.set(as, { kind: step.add, with: { ...given } });
@@ -350,7 +405,9 @@ function askings(def: Def, c: C, example: NonNullable<Def["examples"]>[number]) 
           : [];
       });
       if (step.move !== undefined)
-        facts.push(`${capital(nameOf(as))}: ${[moveWord(c.def, kind, String(step.by)), ...said].join(", ")}.`);
+        facts.push(
+          `${capital(nameOf(as))}: ${[moveWord(c.def, kind, String(step.by)), ...said].join(", ")}.`,
+        );
       else if (step.reverse !== undefined) facts.push(`${capital(nameOf(as))}: reversed.`);
       else if (step.add !== undefined) {
         const title = nameOf(as);
@@ -388,7 +445,8 @@ function askings(def: Def, c: C, example: NonNullable<Def["examples"]>[number]) 
  * One example as a question that doesn't say what this Space answers. Money comes first, then a
  * number that isn't simply one of those given, then the shortest story.
  */
-export function questionOf(def: Def, c: C): Question | undefined {
+export function questionOf(def: Def, c: C, home: string): Question | undefined {
+  const written = writtenIn(home);
   const rank = (one: Asking) => [
     one.facts > 0 ? 0 : 1,
     one.told ? 1 : 0,
@@ -398,7 +456,7 @@ export function questionOf(def: Def, c: C): Question | undefined {
     one.facts,
   ];
   const [best] = (def.examples ?? [])
-    .flatMap((example) => askings(def, c, example))
+    .flatMap((example) => askings(def, c, example, written))
     .toSorted((a, b) => {
       const mine = rank(a);
       const theirs = rank(b);

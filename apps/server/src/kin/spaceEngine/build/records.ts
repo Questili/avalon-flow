@@ -3,8 +3,8 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { personMiss, personNamed } from "../../people/personNamed.ts";
+import { homeCurrency } from "../../work/companyProfile.ts";
 import { parseAmount } from "../../work/money.ts";
-import { HOME } from "../engine.ts";
 import type { C } from "../lang.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
 import type { Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
@@ -42,10 +42,11 @@ export const shownRows = Effect.fn("SpaceRecords.shown")(function* (
   for (const row of rows)
     for (const [name, value] of Object.entries(row.cells)) {
       const type = typeOf(c, row.kind, name)?.t;
-      if (type === "link" && typeof value === "string") links.push(value);
+      if (type === "link" || type === "links") links.push(...[value].flat().map(String));
       if ((type === "person" || type === "people") && value !== null) anyone = true;
     }
   const titles = yield* store.titles(orgId, who, links);
+  const home = yield* homeCurrency(orgId);
   const sql = yield* SqlClient.SqlClient;
   const people = new Map(
     anyone
@@ -61,11 +62,16 @@ export const shownRows = Effect.fn("SpaceRecords.shown")(function* (
     const person = (id: unknown) => people.get(String(id)) ?? String(id);
     switch (type?.t) {
       case "money":
-        return amounts(value, type.cur === "home" ? HOME : (row.currency ?? HOME));
-      case "link": {
-        const title = titles.get(String(value));
-        return title === undefined ? "one you can't open" : `${title} (${String(value)})`;
-      }
+        return amounts(value, type.cur === "home" ? home : (row.currency ?? home));
+      case "link":
+      case "links":
+        return [value]
+          .flat()
+          .map((id) => {
+            const title = titles.get(String(id));
+            return title === undefined ? "one you can't open" : `${title} (${String(id)})`;
+          })
+          .join(", ");
       case "person":
         return person(value);
       case "people":
@@ -77,7 +83,8 @@ export const shownRows = Effect.fn("SpaceRecords.shown")(function* (
   return rows.map((row): ShownRow => {
     const fields: Record<string, string> = {};
     for (const [name, value] of Object.entries(row.cells))
-      if (value !== null && value !== "" && name !== "stage") fields[name] = words(row, name, value);
+      if (value !== null && value !== "" && name !== "stage")
+        fields[name] = words(row, name, value);
     return {
       id: row.id,
       kind: row.kind,
@@ -114,6 +121,7 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
   asked: ReadonlyArray<Cmd>,
 ) {
   const { c } = company;
+  const home = yield* homeCurrency(orgId);
   const out: Cmd[] = [];
   const made = new Map<string, string>();
   const taps: string[] = [];
@@ -124,7 +132,9 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
     if (command.do !== "add" && kind === undefined) {
       const row = yield* store.record(orgId, who, command.id);
       if (row === undefined)
-        return yield* invalid(`${at}there is no record ${command.id} here. Find its id with space_find.`);
+        return yield* invalid(
+          `${at}there is no record ${command.id} here. Find its id with space_find.`,
+        );
       kind = row.kind;
       currency = row.currency;
     }
@@ -135,7 +145,9 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
       );
     const paused = isPausedFor(company, kind);
     if (paused !== undefined)
-      return yield* invalid(`${paused} is paused. Nothing in it changes until an owner turns it back on.`);
+      return yield* invalid(
+        `${paused} is paused. Nothing in it changes until an owner turns it back on.`,
+      );
     if (command.do === "add" && command.as !== undefined) made.set(command.as, kind);
     const tap = needsTap(c, kind, command.do === "move" ? command.by : command.do);
     if (tap !== undefined) taps.push(tap);
@@ -155,7 +167,7 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
         );
       }
       if (field?.ty.t === "money" && value !== null) {
-        const unit = field.ty.cur === "home" ? HOME : (currency ?? HOME);
+        const unit = field.ty.cur === "home" ? home : (currency ?? home);
         const read = parseAmount(String(value), unit, field.d.signed === true);
         if ("error" in read) return yield* read.error;
         if (read.money.currency !== unit)
@@ -186,9 +198,9 @@ const personId = Effect.fn("SpaceRecords.person")(function* (
   return found._tag === "found" ? found.item.id : yield* invalid(personMiss(typed, found));
 });
 
-export const figureText = (c: C, name: string, value: Raw): string => {
+export const figureText = (c: C, name: string, value: Raw, home: string): string => {
   const type = c.figures[name]?.node.ty;
   if (value === null) return "Not filled in";
-  if (type?.t === "money") return amounts(value, HOME) || formatKinMoney(0, HOME);
+  if (type?.t === "money") return amounts(value, home) || formatKinMoney(0, home);
   return String(value);
 };

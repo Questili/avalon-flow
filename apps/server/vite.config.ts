@@ -107,7 +107,8 @@ export default mergeConfig(
           // The bundle has no source to read, so the engine's fingerprint is taken here.
           name: "kin:space-engine-id",
           load(id) {
-            if (NodePath.resolve(id) !== NodePath.join(spaceEngineDir, "checker/engineId.ts")) return;
+            if (NodePath.resolve(id) !== NodePath.join(spaceEngineDir, "checker/engineId.ts"))
+              return;
             return `export const ENGINE_ID = ${JSON.stringify(engineFingerprint(spaceEngineDir))};`;
           },
         },

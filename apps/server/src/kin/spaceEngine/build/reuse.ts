@@ -62,7 +62,9 @@ export function secondKinds(input: {
             [
               `clear kinds.${id}, and link with {type: link, to: ${theirId}}`,
               ...(extra.length
-                ? [`uses: {${theirId}: {fields: {${extra.map((one) => `${one}: {...}`).join(", ")}}}}`]
+                ? [
+                    `uses: {${theirId}: {fields: {${extra.map((one) => `${one}: {...}`).join(", ")}}}}`,
+                  ]
                 : []),
             ],
           ),

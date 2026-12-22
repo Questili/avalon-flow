@@ -1,8 +1,6 @@
-// @ts-nocheck -- ported from the prototype; its owner removes this line before the engine merges.
-/* oxlint-disable */
 // check.ts: explores small worlds built from a definition and holds them to the platform's laws.
 // The laws speak of records, posting, periods, readers and finishing. No definition can write, weaken or skip one.
-import { compile, type C, type Def, type Node, type Problem } from "./lang.ts";
+import { compile, type Def, type Node, type Problem } from "./lang.ts";
 import {
   addDate,
   allReads,
@@ -20,7 +18,6 @@ import {
   kindOfId,
   listOpen,
   mayRead,
-  PLAIN,
   run,
   seer,
   topAggs,
@@ -29,6 +26,7 @@ import {
   type Answer,
   type Cmd,
   type Who,
+  type Rec,
   type State,
   type View,
 } from "./engine.ts";
@@ -44,10 +42,12 @@ import {
   slices,
   spans,
   TODAY,
+  traits,
   unfinished,
   type Slice,
 } from "./world.ts";
 import { empty } from "./engine.ts";
+import type { Touched } from "./checker/touched.ts";
 export const LAWS = {
   paging: "A total ignores paging",
   period: "Each record falls in exactly one period",
@@ -124,7 +124,7 @@ export const QUICK: Limits = {
 type Nd = {
   s: State;
   prev: number;
-  cmd?: Cmd | { do: "day"; to: string };
+  cmd?: Cmd | { do: "day"; to: string } | undefined;
   depth: number;
   ticks: number;
   undos: number;
@@ -135,7 +135,19 @@ type Nd = {
   expanded: boolean;
 };
 const J = JSON.stringify;
-const NOBODY = { id: "", kind: "", rev: 0, stage: "", cur: "", f: {}, by: "", at: "", changed: "", since: "" };
+const MOST_TRAITS = 1024;
+const NOBODY = {
+  id: "",
+  kind: "",
+  rev: 0,
+  stage: "",
+  cur: "",
+  f: {},
+  by: "",
+  at: "",
+  changed: "",
+  since: "",
+};
 const isEmpty = (v: any) =>
   v === 0 || v === null || (typeof v === "object" && Object.values(v).every((x) => x === 0));
 const norm = (v: any) => (isEmpty(v) ? 0 : v);
@@ -161,6 +173,8 @@ export function check(
   def: Def | ReadonlyArray<Def>,
   opts: {
     before?: Def | ReadonlyArray<Def>;
+    /** Only what these parts take part in is tried. The rest is live as it is and was checked then. */
+    touched?: Touched;
     limits?: Partial<Limits>;
     faults?: Fault[];
     onStep?: (say: string) => void;
@@ -190,16 +204,15 @@ export function check(
   };
   ms.types = ms.total = performance.now() - t0;
   if (problems.length) return out;
-  let share = 0.4;
-  const late = () => performance.now() - t0 > lim.ms * share; // each part of the check gets its share of the time
+  let share = 0.5;
+  let until = Infinity;
+  const late = () => performance.now() > Math.min(until, t0 + lim.ms * share); // each part of the check gets its share of the time
 
   // The engine, or an engine with one seeded fault. The faults show that each law can fail.
   const decide = (s: State, who: Who, cmd: Cmd): Answer => {
     let a = realDecide(c, s, who, [cmd]);
     if ("ask" in a && fault.has("alike accepted"))
-      a = realDecide(c, s, who, [
-        { ...(cmd as Extract<Cmd, { do: "add" }>), notSameAs: a.ask },
-      ]);
+      a = realDecide(c, s, who, [{ ...(cmd as Extract<Cmd, { do: "add" }>), notSameAs: a.ask }]);
     if ("ask" in a && fault.has("alike refused"))
       return { no: "This is already here.", rule: "same", step: 0 };
     if ("no" in a && a.rule === "hidden" && fault.has("hidden told"))
@@ -215,11 +228,11 @@ export function check(
     const v = realView(c, s, who, page);
     if (fault.has("total of the page"))
       for (const l of c.lists)
-        if (l.total && v.lists[l.id]) v.lists[l.id].total = v.lists[l.id].rows.length;
+        if (l.total && v.lists[l.id]) v.lists[l.id]!.total = v.lists[l.id]!.rows.length;
     if (fault.has("hidden counted") && !who.owner) {
       const o = realView(c, s, OWNER);
-      for (const f of Object.keys(v.figures)) v.figures[f] = o.figures[f];
-      for (const l of Object.keys(v.lists)) v.lists[l].count = o.lists[l].count;
+      for (const f of Object.keys(v.figures)) v.figures[f] = o.figures[f]!;
+      for (const l of Object.keys(v.lists)) v.lists[l]!.count = o.lists[l]!.count;
     }
     return v;
   };
@@ -229,7 +242,7 @@ export function check(
       for (const k of Object.keys(m))
         if (k) {
           const [y, mo] = k.split("-").map(Number),
-            to = mo === 12 ? `${y + 1}-01-02` : `${y}-${String(mo + 1).padStart(2, "0")}-02`;
+            to = mo === 12 ? `${y! + 1}-01-02` : `${y}-${String(mo! + 1).padStart(2, "0")}-02`;
           m[k] = run({ ...x, from: k + "-01", to }, n);
         }
     return m;
@@ -244,25 +257,50 @@ export function check(
   };
   const used = new Set<string>(),
     bit = new Set<string>(),
-    moved = new Set<string>(),
-    first = new Map<string, string>();
+    moved = new Set<string>();
   let cut = false;
+  // What the examples show working need not be found again: a rule about thirty steps never fits a small world.
+  for (const ex of c.def.examples ?? []) {
+    const kindOf = new Map<string, string>();
+    for (const asked of ex.steps as Array<Record<string, any>>)
+      for (const st of asked.together ?? [asked]) {
+        if (st.add && st.as) kindOf.set(st.as, st.add);
+        if (st.move && kindOf.has(st.move)) used.add(`${kindOf.get(st.move)}.${st.by}`);
+        const refused = st.refuse && (st.refuse.together?.at(-1) ?? st.refuse);
+        const on = refused?.add ?? kindOf.get(refused?.move ?? refused?.edit);
+        if (st.because === "unique" || st.because === "apart") bit.add(`${on}.${st.because}`);
+        else if (st.because)
+          for (const k of Object.values(c.kinds)) bit.add(`${k.name}.${st.because}`);
+        for (const [name, value] of Object.entries(st.expect ?? {}))
+          if (c.figures[name.split(" ")[0]!] && value) moved.add(name.split(" ")[0]!);
+      }
+  }
 
-  // Sums over posted records, wherever they are written: in a figure, or on a record.
+  // Sums over posted records, wherever they are written: in a figure, or on a record. A count is of things still to do as often as not.
   type Start = { s: State; pre: string[] };
   type Term = { at: string; node: Extract<Node, { op: "agg" }>; kind?: string };
   const terms: Term[] = [],
     dated: Term[] = [];
   for (const [f, { node }] of Object.entries(c.figures))
     for (const a of topAggs(node)) {
-      if (c.kinds[a.kind].d.posted) terms.push({ at: `figures.${f}`, node: a });
+      if (a.fn === "sum" && c.kinds[a.kind]!.d.posted) terms.push({ at: `figures.${f}`, node: a });
       if (a.on) dated.push({ at: `figures.${f}`, node: a });
     }
   for (const k of Object.values(c.kinds))
     for (const v of Object.values(k.values))
       for (const a of topAggs(v.node))
-        if (c.kinds[a.kind].d.posted)
+        if (a.fn === "sum" && c.kinds[a.kind]!.d.posted)
           terms.push({ at: `kinds.${k.name}.values.${v.name}`, node: a, kind: k.name });
+
+  /** `unique` over links alone says how many a thing may have. With an amount or a day in it, it says two real events can't be alike. */
+  const onePerThing = (kind: string) => {
+    const unique = c.kinds[kind]!.unique;
+    return (
+      !!unique &&
+      !unique.where &&
+      unique.fields.every((f) => c.kinds[kind]!.fields[f]!.ty.t === "link")
+    );
+  };
 
   /** Days that change nothing are passed over, or the search would stop at the first of them. */
   const nextDay = (s: State, sl: Slice): string | undefined => {
@@ -272,7 +310,7 @@ export function check(
     while (day && !later(day)) day = laterDay(c, { ...s, today: day }, sl);
     const span = spans(c)
       .map((n) => addDate(s.today, n, "days"))
-      .find((d) => (!day || d < day) && later(d));
+      .find((d) => (!day || d! < day) && later(d!));
     return span ?? day;
   };
   const keepRefused = (name: string, s: State, cmd: Cmd, from: Omit<Seen, "s">) => {
@@ -302,18 +340,18 @@ export function check(
   ) => {
     for (const kind of sl.kinds) {
       const k = c.kinds[kind];
-      if (!k.waits.length) continue;
-      for (const r of s1.by[kind]) {
+      if (!k!.waits.length) continue;
+      for (const r of s1.by[kind]!) {
         const was = find(s0, r.id);
-        const before = was ? waitsFor(x0, k, was) : [];
-        for (const w of waitsFor(x1, k, r)) {
+        const before = was ? waitsFor(x0, k!, was) : [];
+        for (const w of waitsFor(x1, k!, r)) {
           out.exercised.holder++;
           if (w.who != null) continue;
           const had = before.find((o) => o.wait === w.wait);
-          const at = k.waits.length > 1 ? `kinds.${kind}.waits.${w.wait}` : `kinds.${kind}.waits`;
+          const at = k!.waits.length > 1 ? `kinds.${kind}.waits.${w.wait}` : `kinds.${kind}.waits`;
           if (cmd.do === "edit" && had && had.who != null)
             notice(
-              `If someone clears ${k.waits.find((q) => q.name === w.wait)!.on} on one of the ${kind} that is waiting, nobody is waited on until it is filled in again.`,
+              `If someone clears ${k!.waits.find((q) => q.name === w.wait)!.on} on one of the ${kind} that is waiting, nobody is waited on until it is filled in again.`,
             );
           else if (!had) report("holder", at, `${r.id} is waiting and names nobody.`, steps);
         }
@@ -334,7 +372,7 @@ export function check(
       if (!plain.length || plain.some((r) => r.name !== "stage" || r.steps.length)) return true;
       return run(x, n, { ...NOBODY, kind, stage }) === true;
     };
-    ends = new Set(k.done ? k.stages.filter((stage) => possible(k.done!, stage)) : []);
+    ends = new Set(k!.done ? k!.stages.filter((stage) => possible(k!.done!, stage)) : []);
     endStages.set(kind, ends);
     return ends;
   };
@@ -346,12 +384,13 @@ export function check(
     const kind = c.kinds[kindOfRule(cmd)];
     if (cmd.do === "add")
       return Object.entries(cmd.with).every(
-        ([f, v]) => kind.fields[f]?.ty.t !== "date" || v == null || v.slice(0, 10) >= s.today,
+        ([f, v]) =>
+          kind!.fields[f]?.ty.t !== "date" || v == null || String(v).slice(0, 10) >= s.today,
       );
     const r = find(s, cmd.id)!;
-    if (cmd.do === "move") return !reopens(kind.name, r.stage, kind.d.moves![cmd.by].to);
+    if (cmd.do === "move") return !reopens(kind!.name, r.stage, kind!.d.moves![cmd.by]!.to);
     return Object.keys(cmd.with).every((f) => {
-      const { d, ty } = kind.fields[f];
+      const { d, ty } = kind!.fields[f]!;
       const agreed = ["num", "money", "date"].includes(ty.t) && d.need && !d.start;
       return !agreed || r.f[f] == null;
     });
@@ -368,17 +407,18 @@ export function check(
       const key = `${t.at}/${kind}/${cmd.by}`;
       if (t.node.kind !== kind || t.node.fn !== "sum" || !sl.kinds.includes(kind)) continue;
       if (toldPast.has(key)) continue;
-      const figure = c.figures[t.at.slice("figures.".length)].node;
+      const figure = c.figures[t.at.slice("figures.".length)]!.node;
       const was = byMonth(cx(c, s0, "owner"), figure);
       const now = byMonth(cx(c, s1, "owner"), figure);
       const its = new Set([
         s1.today.slice(0, 7),
-        ...(c.kinds[kind].d.moves![cmd.by].asks ?? []).map((f) =>
+        ...(c.kinds[kind]!.d.moves![cmd.by]!.asks ?? []).map((f) =>
           String(find(s1, cmd.id)!.f[f]).slice(0, 7),
         ),
       ]);
       for (const month of new Set([...Object.keys(was), ...Object.keys(now)])) {
-        if (!month || its.has(month) || J(norm(was[month] ?? 0)) === J(norm(now[month] ?? 0))) continue;
+        if (!month || its.has(month) || J(norm(was[month] ?? 0)) === J(norm(now[month] ?? 0)))
+          continue;
         toldPast.add(key);
         notice(
           `${t.at.slice("figures.".length)}: "${cmd.by}" on one of the ${kind} also changes what an earlier month says. If a month must stay as it was, that is a mistake.`,
@@ -395,6 +435,9 @@ export function check(
       outlines = new Set<string>(),
       fresh: number[] = [],
       stale: number[] = [],
+      novel: number[] = [],
+      traitIds = new Map<string, number>(),
+      paired = new Uint8Array(MOST_TRAITS * MOST_TRAITS),
       x0 = starts ?? [{ s: empty(c, TODAY), pre: [] }],
       pre = new Map<number, string[]>();
     const figs = Object.entries(c.figures).filter(([, f]) =>
@@ -407,15 +450,15 @@ export function check(
     const trail = (i: number, last?: string) => {
       const o = last ? [last] : [];
       let j = i;
-      for (; nodes[j]?.cmd; j = nodes[j].prev)
-        o.unshift(say(c, nodes[nodes[j].prev].s, nodes[j].cmd!));
+      for (; nodes[j]?.cmd; j = nodes[j]!.prev)
+        o.unshift(say(c, nodes[nodes[j]!.prev]!.s, nodes[j]!.cmd!));
       return [...(pre.get(j) ?? []), ...o];
     };
     const path = (i: number): Cmd[] | undefined => {
       const cmds: Cmd[] = [];
       let j = i;
-      for (; nodes[j]?.cmd; j = nodes[j].prev) {
-        const cmd = nodes[j].cmd!;
+      for (; nodes[j]?.cmd; j = nodes[j]!.prev) {
+        const cmd = nodes[j]!.cmd!;
         if (cmd.do !== "day") cmds.unshift(cmd);
       }
       return pre.get(j)?.length ? undefined : cmds;
@@ -424,14 +467,14 @@ export function check(
       const x = cx(c, s, "owner");
       return tms.map((t) =>
         t.kind
-          ? Object.fromEntries(s.by[t.kind].map((r) => [r.id, run(x, t.node, r)]))
+          ? Object.fromEntries(s.by[t.kind]!.map((r) => [r.id, run(x, t.node, r)]))
           : t.node.on
             ? months(x, t.node)
             : { all: run(x, t.node) },
       );
     };
     const onState = (i: number) => {
-      const { s } = nodes[i],
+      const { s } = nodes[i]!,
         x = cx(c, s, "owner");
       for (const t of dts) {
         const m = months(x, t.node),
@@ -458,6 +501,23 @@ export function check(
           );
       }
     };
+    /** Two things true at once that were never true together before. */
+    const meetsAnew = (s: State): boolean => {
+      const ids: number[] = [];
+      for (const trait of traits(c, s, sl)) {
+        let id = traitIds.get(trait);
+        if (id === undefined) traitIds.set(trait, (id = traitIds.size));
+        if (id < MOST_TRAITS) ids.push(id);
+      }
+      let isNew = false;
+      for (const a of ids)
+        for (const b of ids)
+          if (a <= b && !paired[a * MOST_TRAITS + b]) {
+            paired[a * MOST_TRAITS + b] = 1;
+            isNew = true;
+          }
+      return isNew;
+    };
     const visit = (
       s: State,
       prev: number,
@@ -481,14 +541,25 @@ export function check(
         key = exact;
       }
       const i =
-        nodes.push({ s, prev, cmd, depth, ticks, undos, from: [], onward: [], back: [], expanded: false }) - 1;
+        nodes.push({
+          s,
+          prev,
+          cmd,
+          depth,
+          ticks,
+          undos,
+          from: [],
+          onward: [],
+          back: [],
+          expanded: false,
+        }) - 1;
       index.set(key, i);
       if (lim.alike > 1 && key === like) index.set(like + J(s.by) + s.today, i);
       const o = outline(c, s, sl);
       if (outlines.has(o)) stale.push(i);
       else {
         outlines.add(o);
-        fresh.push(i);
+        (meetsAnew(s) ? novel : fresh).push(i);
       }
       if (!quiet) {
         out.states++;
@@ -505,36 +576,36 @@ export function check(
       fi = 0,
       si = 0,
       turns = 0;
-    // New outlines first, but every sixteenth turn takes the oldest look-alike so nothing starves.
+    let ni = 0;
+    // Things never seen together come first, then new outlines; every sixteenth turn takes the oldest look-alike so nothing starves.
     for (
       ;
-      (fi < fresh.length || si < stale.length) &&
-      // The cap is on look-alikes; every new combination is followed for longer.
-      nodes.length < (fi < fresh.length ? 4 * cap : cap) &&
+      (ni < novel.length || fi < fresh.length || si < stale.length) &&
+      // The cap is on look-alikes; what is new is followed for longer.
+      nodes.length < (ni < novel.length ? 4 * cap : fi < fresh.length ? 2 * cap : cap) &&
       !(turns % 16 === 0 && late());
       turns++
     ) {
-      at =
-        fi < fresh.length &&
-        (turns % 16 !== 15 || si >= stale.length || nodes.length >= cap)
-          ? fresh[fi++]
-          : stale[si++];
+      const isOver = nodes.length >= cap;
+      if (turns % 16 === 15 && si < stale.length && !isOver) at = stale[si++]!;
+      else if (ni < novel.length) at = novel[ni++]!;
+      else at = fi < fresh.length ? fresh[fi++]! : stale[si++]!;
       const n = nodes[at],
-        was = amounts(n.s),
-        xb = cx(c, n.s, "owner"),
+        was = amounts(n!.s),
+        xb = cx(c, n!.s, "owner"),
         figWas = figs
           .filter(([f]) => !moved.has(f))
           .map(([f, g]) => [f, J(run(xb, g.node))] as const);
-      n.expanded = true;
+      n!.expanded = true;
       const from = at;
       const try1 = (cmd: Cmd) => {
         out.tries++;
-        const a = act(n.s, cmd);
+        const a = act(n!.s, cmd);
         if ("no" in a) {
           const name = `${a.at ?? kindOfRule(cmd)}.${a.rule}`;
           bit.add(name);
           if (a.at && !quiet)
-            keepRefused(name, n.s, cmd, { steps: () => trail(from), path: () => path(from) });
+            keepRefused(name, n!.s, cmd, { steps: () => trail(from), path: () => path(from) });
           return;
         }
         if ("ask" in a) {
@@ -543,19 +614,19 @@ export function check(
         const kind = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
         used.add(cmd.do === "move" ? `${kind}.${cmd.by}` : `${kind}.${cmd.do}`);
         if (cmd.do === "add")
-          for (const f of Object.values(c.kinds[kind].fields))
-            if (f.ty.t === "choice" && sl.live[kind].has(f.name))
-              used.add(`${kind}.${f.name}=${a.wrote[0].f[f.name]}`);
-        const label = () => trail(at, say(c, n.s, cmd));
+          for (const f of Object.values(c.kinds[kind]!.fields))
+            if (f.ty.t === "choice" && sl.live[kind]!.has(f.name))
+              used.add(`${kind}.${f.name}=${a.wrote[0]!.f[f.name]}`);
+        const label = () => trail(at, say(c, n!.s, cmd));
         const now = amounts(a.state),
-          posting = c.kinds[kind].d.posted;
+          posting = c.kinds[kind]!.d.posted;
         tms.forEach((t, i) => {
           if (posting && t.node.kind === kind) {
             out.exercised.posted++;
             return;
           }
-          for (const [k, v] of Object.entries(was[i])) {
-            const w = now[i][k];
+          for (const [k, v] of Object.entries(was[i]!)) {
+            const w = now[i]![k];
             if (J(v) !== J(w ?? 0) && !(isEmpty(v) && (w === undefined || isEmpty(w))))
               return report(
                 "posted",
@@ -567,14 +638,14 @@ export function check(
         });
         const xa = cx(c, a.state, "owner");
         for (const [f, v] of figWas)
-          if (!moved.has(f) && J(run(xa, c.figures[f].node)) !== v) moved.add(f);
-        waitsOnNobody(sl, xb, n.s, xa, a.state, cmd, label);
-        if (cmd.do === "move" && !reopens(kind, find(n.s, cmd.id)!.stage, a.wrote[0].stage))
-          pastPeriods(sl, n.s, a.state, kind, cmd);
+          if (!moved.has(f) && J(run(xa, c.figures[f]!.node)) !== v) moved.add(f);
+        waitsOnNobody(sl, xb, n!.s, xa, a.state, cmd, label);
+        if (cmd.do === "move" && !reopens(kind, find(n!.s, cmd.id)!.stage, a.wrote[0]!.stage))
+          pastPeriods(sl, n!.s, a.state, kind, cmd);
         if (cmd.do === "add") {
-          const probe = `${kind}/${Object.values(c.kinds[kind].fields)
+          const probe = `${kind}/${Object.values(c.kinds[kind]!.fields)
             .filter((f) => f.ty.t === "choice")
-            .map((f) => a.wrote[0].f[f.name])
+            .map((f) => a.wrote[0]!.f[f.name])
             .join()}`;
           if (posting && !alikeTried.has(probe)) {
             const twin: Cmd = cmd,
@@ -586,7 +657,13 @@ export function check(
                 "A second one just like it is taken without a question, so one real event entered by two people counts twice.",
                 label,
               );
-            else if ("no" in b && ["same", "unique", "apart"].includes(b.rule))
+            else if ("no" in b && b.rule === "unique" && onePerThing(kind)) {
+              alikeTried.add(probe);
+              bit.add(`${kind}.unique`);
+              out.notices.push(
+                `Only one of the ${kind} can be kept for each ${c.kinds[kind]!.unique!.fields.join(" and ")}. A second is refused: "${b.no}"`,
+              );
+            } else if ("no" in b && ["same", "unique", "apart"].includes(b.rule))
               report(
                 "alike",
                 `kinds.${kind}.${b.rule}`,
@@ -608,8 +685,9 @@ export function check(
             }
           } else if (
             !posting &&
-            (c.kinds[kind].unique || c.kinds[kind].apart) &&
-            !(bit.has(`${kind}.unique`) || bit.has(`${kind}.apart`))
+            (["unique", "apart"] as const).some(
+              (rule) => c.kinds[kind]![rule] && !bit.has(`${kind}.${rule}`),
+            )
           ) {
             const b = decide(a.state, OWNER, cmd);
             if ("no" in b) bit.add(`${b.at ?? kind}.${b.rule}`);
@@ -619,23 +697,23 @@ export function check(
           a.state,
           at,
           cmd,
-          n.depth + 1,
-          n.ticks,
-          n.undos + (cmd.do === "reverse" ? 1 : 0),
+          n!.depth + 1,
+          n!.ticks,
+          n!.undos + (cmd.do === "reverse" ? 1 : 0),
         );
         if (to !== at) {
-          nodes[to][cmd.do === "reverse" ? "back" : "from"].push(at);
-          if (goesOnward(n.s, cmd)) nodes[to].onward.push(at);
+          nodes[to]![cmd.do === "reverse" ? "back" : "from"].push(at);
+          if (goesOnward(n!.s, cmd)) nodes[to]!.onward.push(at);
         }
       };
-      for (const cmd of commands(c, n.s, sl)) {
-        if (cmd.do === "reverse" && n.undos >= lim.undos) continue;
+      for (const cmd of commands(c, n!.s, sl)) {
+        if (cmd.do === "reverse" && n!.undos >= lim.undos) continue;
         try1(cmd);
       }
-      if (sl.ticks && n.ticks < lim.ticks) {
-        const to = nextDay(n.s, sl);
+      if (sl.ticks && n!.ticks < lim.ticks) {
+        const to = nextDay(n!.s, sl);
         if (to) {
-          const s2 = { ...n.s, today: to },
+          const s2 = { ...n!.s, today: to },
             now = amounts(s2);
           tms.forEach((t, i) => {
             if (J(was[i]) !== J(now[i]))
@@ -646,15 +724,15 @@ export function check(
                 () => trail(at, `The day is now ${to}`),
               );
           });
-          const j = visit(s2, at, { do: "day", to }, n.depth + 1, n.ticks + 1, n.undos);
+          const j = visit(s2, at, { do: "day", to }, n!.depth + 1, n!.ticks + 1, n!.undos);
           if (j !== at) {
-            nodes[j].from.push(at);
-            nodes[j].onward.push(at);
+            nodes[j]!.from.push(at);
+            nodes[j]!.onward.push(at);
           }
         }
       }
     }
-    const full = fi >= fresh.length && si >= stale.length;
+    const full = ni >= novel.length && fi >= fresh.length && si >= stale.length;
     return {
       nodes,
       trail,
@@ -663,7 +741,9 @@ export function check(
       sl,
       index,
       outlines: outlines.size,
-      outlinesLeft: fresh.length - fi,
+      novel,
+      pairsLeft: novel.length - ni,
+      outlinesLeft: novel.length - ni + fresh.length - fi,
       left: stale.length - si,
     };
   }
@@ -678,8 +758,8 @@ export function check(
     nodes.forEach((n, i) => {
       const open = new Set(unfinished(c, n.s, sl.kinds).map((r) => r.id));
       for (const k of sl.kinds)
-        if (c.kinds[k].done)
-          for (const r of n.s.by[k]) {
+        if (c.kinds[k]!.done)
+          for (const r of n.s.by[k]!) {
             if (!ids.has(r.id)) ids.set(r.id, new Set());
             if (!open.has(r.id)) ids.get(r.id)!.add(i);
             else if (n.expanded || (starts !== undefined && i < starts)) {
@@ -700,8 +780,8 @@ export function check(
         spread = (from: number[]) => {
           const q = [...from];
           while (q.length)
-            for (const p of nodes[q.pop()!][onward ? "onward" : "from"])
-              if (!good.has(p) && find(nodes[p].s, id)) {
+            for (const p of nodes[q.pop()!]![onward ? "onward" : "from"])
+              if (!good.has(p) && find(nodes[p]!.s, id)) {
                 good.add(p);
                 q.push(p);
               }
@@ -709,7 +789,7 @@ export function check(
       spread([...good]);
       for (const i of open) {
         if (good.has(i) || (starts !== undefined && i >= starts)) continue;
-        const rec = find(nodes[i].s, id)!;
+        const rec = find(nodes[i]!.s, id)!;
         const where = `kinds.${rec.kind}${rec.stage ? `.stages.${rec.stage}` : ".done"}`;
         if (onward && seenFault.has("finish" + where)) break;
         if (late()) {
@@ -718,13 +798,13 @@ export function check(
           );
           return;
         }
-        const o = id + outline(c, nodes[i].s, sl),
+        const o = id + outline(c, nodes[i]!.s, sl),
           t = tried.get(o) ?? 0;
         if (t >= 12 && starts === undefined) {
           trusted++;
           continue;
         }
-        const lk = local(nodes[i].s, id);
+        const lk = local(nodes[i]!.s, id);
         if (known.has(lk)) {
           good.add(i);
           spread([i]);
@@ -733,7 +813,7 @@ export function check(
         tried.set(o, t + 1);
         searches++;
         const r = reach(
-          nodes[i].s,
+          nodes[i]!.s,
           id,
           sl,
           (k) => {
@@ -778,7 +858,7 @@ export function check(
     if (v) return v;
     const near: Sway = new Map(),
       { all, when } = checksOf(c);
-    for (const r of allReads(c, c.kinds[kind].done!, kind))
+    for (const r of allReads(c, c.kinds[kind]!.done!, kind))
       if (r.kind) {
         const k = `${r.kind}.${r.name}`;
         if (r.steps.length || !near.has(k)) near.set(k, r.steps.length ? "any" : "self");
@@ -791,13 +871,13 @@ export function check(
         name = key.slice(k.length + 1),
         ck = c.kinds[k],
         hit = new Set((when.get(key) ?? []).map((w) => w.check));
-      if (name === "stage" || Object.values(ck.d.moves ?? {}).some((m) => m.asks?.includes(name)))
+      if (name === "stage" || Object.values(ck!.d.moves ?? {}).some((m) => m.asks?.includes(name)))
         for (const w of when.get(`${k}.stage`) ?? []) hit.add(w.check);
       if (far.get(key) === "any") {
         for (const ch of all) if (ch.kind === k) hit.add(ch);
-        for (const f of Object.keys(ck.fields))
+        for (const f of Object.keys(ck!.fields))
           for (const w of when.get(`${k}.${f}`) ?? []) hit.add(w.check);
-        for (const f of Object.values(ck.fields))
+        for (const f of Object.values(ck!.fields))
           if (f.ty.t === "link" && f.d.need && far.get(`${f.ty.to}.#`) !== "any") {
             far.set(`${f.ty.to}.#`, "any");
             q.push(`${f.ty.to}.#`);
@@ -834,8 +914,8 @@ export function check(
       t = find(s, id)!,
       { all, when } = checksOf(c),
       seen = new Set<string>();
-    if (c.kinds[t.kind].done)
-      for (const r of allReads(c, c.kinds[t.kind].done!, t.kind)) follow(s, t, r.steps, out);
+    if (c.kinds[t.kind]!.done)
+      for (const r of allReads(c, c.kinds[t.kind]!.done!, t.kind)) follow(s, t, r.steps, out);
     for (const x of out) {
       const r = find(s, x)!;
       for (const [key, ws] of when)
@@ -858,11 +938,13 @@ export function check(
       : cmd.id === id || Object.values(find(s, cmd.id)!.f).includes(id);
   const touches = (cmd: Cmd, s: State, near: Set<string>): boolean => {
     if (cmd.do !== "add") return near.has(cmd.id);
-    const links = Object.values(c.kinds[cmd.kind].fields)
+    const links = Object.values(c.kinds[cmd.kind]!.fields)
       .filter((f) => f.ty.t === "link")
       .map((f) => cmd.with[f.name])
       .filter(Boolean);
-    return links.length ? links.some((l) => near.has(l)) : !s.by[cmd.kind].some((r) => !r.undone);
+    return links.length
+      ? links.some((l) => near.has(l as string))
+      : !s.by[cmd.kind]!.some((r) => !r.undone);
   };
   /** Can this one record still be finished? Reversing something that truly happened is not a way to finish.
    *  First with every rule ignored: if even that fails, nothing can. Then for real, using only commands that could matter. */
@@ -876,7 +958,7 @@ export function check(
     const m = sway(kindOfId(id));
     sl = {
       ...sl,
-      limit: Object.fromEntries(sl.kinds.map((k) => [k, Math.max(sl.limit[k], s.by[k].length)])),
+      limit: Object.fromEntries(sl.kinds.map((k) => [k, Math.max(sl.limit[k]!, s.by[k]!.length)])),
     }; // room for two more, counted from what is already there
     if (seek(s, id, sl, m.near, true, () => false, onward) === "no") return "no";
     // First with this record and what hangs on it alone, then with everything else that could matter.
@@ -896,7 +978,7 @@ export function check(
     alone = false,
   ): "yes" | "no" | "cut" {
     const kind = c.kinds[kindOfId(id)],
-      ps = parts(kind.done!),
+      ps = parts(kind!.done!),
       stages = new Set<string>();
     const seen = new Set([likeness(c, s, sl)]),
       q: { s: State; d: number }[][] = [[{ s, d: 0 }]];
@@ -905,7 +987,7 @@ export function check(
     for (;;) {
       const b = q.findIndex((x) => x?.length);
       if (b < 0) return "no";
-      const { s: a, d } = q[b].shift()!;
+      const { s: a, d } = q[b]!.shift()!;
       const near = around(a, id),
         nexts: State[] = commands(c, a, sl, 2).flatMap((cmd) => {
           if (!matters(cmd, m, id) || !touches(cmd, a, near)) return [];
@@ -924,7 +1006,7 @@ export function check(
         const r = find(t, id)!,
           x = cx(c, t, "owner");
         if (r.undone) continue;
-        if (isDone(x, kind, r)) return "yes";
+        if (isDone(x, kind!, r)) return "yes";
         const k = likeness(c, t, sl);
         if (seen.has(k)) continue;
         if (known(k)) return "yes";
@@ -949,22 +1031,22 @@ export function check(
     const { nodes, sl } = e,
       out2: Start[] = [];
     for (const k of sl.kinds)
-      for (const [m, d] of Object.entries(c.kinds[k].d.moves ?? {})) {
+      for (const [m, d] of Object.entries(c.kinds[k]!.d.moves ?? {})) {
         if (used.has(`${k}.${m}`)) continue;
         const from = nodes.flatMap((n, i) =>
-          n.s.by[k].filter((r) => d.from.includes(r.stage)).map((r) => [i, r.id] as const),
+          n.s.by[k]!.filter((r) => d.from.includes(r.stage)).map((r) => [i, r.id] as const),
         );
         let found = false;
         for (const [i, id] of sample(from, 3)) {
           if (found || late()) break;
           type P = { s: State; d: number; steps: string[] };
           const seen = new Set<string>(),
-            q: P[][] = [[{ s: nodes[i].s, d: 0, steps: [] }]];
+            q: P[][] = [[{ s: nodes[i]!.s, d: 0, steps: [] }]];
           let n = 0;
           while (!found && n < lim.deep) {
             const b = q.findIndex((x) => x?.length);
             if (b < 0) break;
-            const { s: a, d: depth, steps } = q[b].shift()!,
+            const { s: a, d: depth, steps } = q[b]!.shift()!,
               near = around(a, id),
               alike = likeness(c, a, sl, near);
             if (seen.has(alike)) continue;
@@ -994,12 +1076,17 @@ export function check(
 
   // 1. Every law except the readers', world by world.
   let t = performance.now();
-  const sls = slices(c, lim.room),
+  const touched = opts.touched;
+  const sls = slices(c, lim.room).filter(
+      (sl) => !touched || sl.kinds.some((kind) => touched.kinds.has(kind)),
+    ),
     done: ReturnType<typeof explore>[] = [];
   const each = Math.ceil(lim.states / sls.length);
-  for (const sl of sls) {
+  for (const [i, sl] of sls.entries()) {
+    // Every world gets a fair part of what is left, so a large one can't use up the others' time.
+    until = performance.now() + (t0 + lim.ms * share - performance.now()) / (sls.length - i);
     opts.onStep?.(
-      `Trying what people could do with ${sl.kinds.join(", ").replaceAll("_", " ")}: ${out.states.toLocaleString("en")} situations so far`,
+      `Trying what people could do with ${sl.kinds.join(", ").replaceAll("_", " ")}: ${grouped(out.states)} situations so far`,
     );
     const e = explore(sl, each);
     done.push(e);
@@ -1009,10 +1096,10 @@ export function check(
       done.push((last = explore(sl, Math.ceil(each / 4), starts)));
     }
     if (!e.full) {
-      if (e.outlinesLeft) {
+      if (e.pairsLeft) {
         cut = true;
         out.unchecked.push(
-          `The world ${sl.name} was cut: ${e.outlinesLeft} combinations of records, steps, choices and empty fields were never followed`,
+          `Time ran out with ${sl.kinds.join(", ").replaceAll("_", " ")}: ${e.pairsLeft} situations with something new in them were never followed`,
         );
       }
     }
@@ -1025,6 +1112,7 @@ export function check(
       statesLeft: e.left,
     });
   }
+  until = Infinity;
   ms.explore = performance.now() - t;
   t = performance.now();
   share = 0.75;
@@ -1039,17 +1127,17 @@ export function check(
       const all = view(n.s, OWNER),
         one = view(n.s, OWNER, 1);
       for (const l of c.lists) {
-        if (all.lists[l.id].count < 2) continue;
+        if (all.lists[l.id]!.count < 2) continue;
         out.exercised.paging++;
         if (
-          J(all.lists[l.id].total) !== J(one.lists[l.id].total) ||
-          all.lists[l.id].count !== one.lists[l.id].count ||
+          J(all.lists[l.id]!.total) !== J(one.lists[l.id]!.total) ||
+          all.lists[l.id]!.count !== one.lists[l.id]!.count ||
           J(all.figures) !== J(one.figures)
         )
           report(
             "paging",
             `screens.${l.id}`,
-            `With one row on screen it says ${J(one.lists[l.id].total)}, with all rows ${J(all.lists[l.id].total)}.`,
+            `With one row on screen it says ${J(one.lists[l.id]!.total)}, with all rows ${J(all.lists[l.id]!.total)}.`,
             () => e.trail(e.nodes.indexOf(n)),
           );
       }
@@ -1059,6 +1147,7 @@ export function check(
   // 3. Parts nobody can use.
   const dead: [string, string][] = [];
   for (const k of Object.values(c.kinds)) {
+    if (touched && !touched.places.has(`kinds.${k.name}`)) continue;
     if (!sls.some((s) => s.kinds.includes(k.name))) continue;
     if (!used.has(`${k.name}.add`)) {
       dead.push([`kinds.${k.name}`, `No ${k.name} can ever be added.`]);
@@ -1084,63 +1173,105 @@ export function check(
       if (!bit.has(`${k.name}.${r}`))
         dead.push([
           `kinds.${k.name}.${name === "unique" || name === "apart" ? name : `rules.${name}`}`,
-          `It never refuses anything.`,
+          `It never refused anything we tried. Add an example where it does.`,
         ]);
   }
   for (const f of Object.keys(c.figures))
-    if (!moved.has(f)) dead.push([`figures.${f}`, "Nothing anybody does changes it."]);
+    if (!moved.has(f) && (!touched || touched.places.has(`figures.${f}`)))
+      dead.push([
+        `figures.${f}`,
+        "Nothing we tried changes it. Add an example where it isn't zero.",
+      ]);
   out.exercised.dead += used.size;
   for (const [at, why] of dead)
     if (cut)
       out.unchecked.push(`${LAWS.dead}: ${at} was never seen working before the world was cut`);
     else report("dead", at, why, () => []);
-  void first;
+  out.notices = [...new Set(out.notices)];
+  /** Hidden records that decide whether a shown one is shown: its access was written that way. */
+  const heldUp = (role: string, s: State, see: (r: Rec) => boolean): Set<string> => {
+    const out = new Set<string>();
+    for (const [kind, rs] of Object.entries(s.by)) {
+      const k = c.kinds[kind]!;
+      const g = grantOf(c, role, kind);
+      if (!g?.see && !k.follows.length) continue;
+      const paths = g?.see && !k.part ? allReads(c, g.see, kind).filter((r) => r.steps.length) : [];
+      for (const r of rs) {
+        if (!see(r)) continue;
+        for (const read of paths) follow(s, r, read.steps, out);
+        for (const f of k.follows) if (typeof r.f[f] === "string") out.add(r.f[f]);
+      }
+    }
+    return out;
+  };
+  let runsLeft = Object.values(c.roles).reduce(
+    (n, grants) => n + 1 + Object.values(grants).filter((g) => g.see).length,
+    0,
+  );
   share = 1; // 4. What each role sees and is told, against a world where the hidden records don't exist.
   for (const role of Object.keys(c.roles)) {
-    opts.onStep?.(`Checking what ${role.replaceAll("_", " ")} can see and is told`);
-    const own = Object.entries(c.roles[role]),
+    const own = Object.entries(c.roles[role]!),
       who: Who = { id: "ana", owner: false, roles: [role] };
     const extra = own.flatMap(([k, g]) => [
       ...(g.see ? [{ node: g.see, kind: k }] : []),
       ...(g.show
         ? [...g.show]
-            .filter((v) => c.kinds[k].values[v])
-            .map((v) => ({ node: c.kinds[k].values[v].node, kind: k }))
+            .filter((v) => c.kinds[k]!.values[v])
+            .map((v) => ({ node: c.kinds[k]!.values[v]!.node, kind: k }))
         : []),
     ]);
     const ks = closure(c, [
       ...own.map(([k]) => k),
       ...extra.flatMap((x) => allReads(c, x.node, x.kind).map((r) => r.kind)).filter(Boolean),
     ]);
-    const sl = slice(
-      c,
-      `${role}`,
-      ks,
-      extra,
-      own.some(([, g]) => g.see) ? ["ana", "ben"] : ["ana"],
-      0,
-    );
+    if (touched && !ks.some((kind) => touched.kinds.has(kind))) {
+      runsLeft -= 1 + own.filter(([, g]) => g.see).length;
+      continue;
+    }
+    opts.onStep?.(`Checking what ${role.replaceAll("_", " ")} can see and is told`);
+    const sl = slice(c, role, ks, extra, own.some(([, g]) => g.see) ? ["ana", "ben"] : ["ana"], 0);
     for (const k of ks) sl.limit[k] = 1;
     for (const x of extra)
       for (const r of allReads(c, x.node, x.kind)) sl.live[r.kind]?.add(r.name);
     for (const [k, g] of own)
       for (const f of g.show ?? []) {
-        const v = c.kinds[k].values[f],
+        const v = c.kinds[k]!.values[f],
           h = v && hiddenKinds(role, v.node, k);
         if (h) notice(`${role} will see ${k}.${f}, worked out from ${h} they can't open`);
       }
+    for (const [k, g] of own) {
+      const from = g.see
+        ? [
+            ...new Set(
+              allReads(c, g.see, k)
+                .filter((r) => r.steps.length)
+                .map((r) => r.kind),
+            ),
+          ].filter((x) => !grantOf(c, role, x) || grantOf(c, role, x)!.see)
+        : [];
+      if (from.length)
+        notice(
+          `Which ${k} ${role} can open depends on ${from.join(", ")} they may not be able to open`,
+        );
+    }
     // Every rule this role can run into that also reads something it can't open. Each can leak one yes or no.
     const tells = new Set<string>(),
       { when } = checksOf(c);
     for (const [k, g] of own)
-      for (const [step, rs] of Object.entries(c.kinds[k].only))
+      for (const [step, rs] of Object.entries(c.kinds[k]!.only))
         if (g.do.has(step))
           for (const r of rs)
-            if (r.reads.some((x) => x.name !== "today" && (!grantOf(c, role, x.kind) || grantOf(c, role, x.kind)!.see)))
+            if (
+              r.reads.some(
+                (x) =>
+                  x.name !== "today" &&
+                  (!grantOf(c, role, x.kind) || grantOf(c, role, x.kind)!.see),
+              )
+            )
               tells.add(`${k}.${r.name}`);
     for (const [key, ws] of when) {
       const [k, f] = key.split("."),
-        g = grantOf(c, role, k);
+        g = grantOf(c, role, k!);
       if (!g) continue;
       const acts = [...g.do].filter(
         (a) =>
@@ -1148,7 +1279,7 @@ export function check(
           a === "reverse" ||
           (a === "edit"
             ? f !== "stage"
-            : f === "stage" || c.kinds[k].d.moves?.[a]?.asks?.includes(f)),
+            : f === "stage" || c.kinds[k!]!.d.moves?.[a!]?.asks?.includes(f)),
       );
       if (acts.length)
         for (const w of ws)
@@ -1191,19 +1322,34 @@ export function check(
         undefined,
         true,
       );
-      for (const n of sample(e.nodes, lim.states > 5000 ? 20000 : 250)) {
-        if (late()) {
-          out.unchecked.push(`${LAWS.hidden}: time ran out for ${role}`);
+      // What is new comes first, so running out of time costs look-alikes before anything else.
+      const isNovel = new Set(e.novel);
+      const order = [
+        ...e.novel.map((i) => e.nodes[i]!),
+        ...sample(
+          e.nodes.filter((_, i) => !isNovel.has(i)),
+          lim.states > 5000 ? 20000 : 250,
+        ),
+      ];
+      const until = performance.now() + (lim.ms * share - (performance.now() - t0)) / runsLeft--;
+      for (const [tried, n] of order.entries()) {
+        if (performance.now() > until) {
+          if (tried < e.novel.length)
+            out.unchecked.push(`${LAWS.hidden}: time ran out for ${role.replaceAll("_", " ")}`);
           break;
         }
-        const see = seer(c, n.s, who)!,
-          bare: State = {
-            ...n.s,
-            by: Object.fromEntries(
-              Object.entries(n.s.by).map(([k, rs]) => [k, rs.filter((r) => see(r))]),
-            ),
-          };
-        if (Object.entries(bare.by).every(([k, rs]) => rs.length === n.s.by[k].length)) continue;
+        const see = seer(c, n.s, who)!;
+        const holds = heldUp(role, n.s, see);
+        const bare: State = {
+          ...n.s,
+          by: Object.fromEntries(
+            Object.entries(n.s.by).map(([k, rs]) => [
+              k,
+              rs.filter((r) => see(r) || holds.has(r.id)),
+            ]),
+          ),
+        };
+        if (Object.entries(bare.by).every(([k, rs]) => rs.length === n.s.by[k]!.length)) continue;
         out.exercised.hidden++;
         const steps = () => e.trail(e.nodes.indexOf(n));
         const a = view(n.s, who),
@@ -1217,7 +1363,7 @@ export function check(
               steps,
             );
         for (const [k, rs] of Object.entries(a.records)) {
-          if (J(rs.map((r) => r.id)) !== J(b.records[k].map((r) => r.id))) {
+          if (J(rs.map((r) => r.id)) !== J(b.records[k]!.map((r) => r.id))) {
             report(
               "hidden",
               `roles.${role}.${k}.see`,
@@ -1228,28 +1374,28 @@ export function check(
           }
           rs.forEach((r, i) => {
             for (const f of Object.keys(r))
-              if (J(r[f]) !== J(b.records[k][i][f])) {
+              if (J(r[f]) !== J(b.records[k]![i]![f])) {
                 const g = grantOf(c, role, k);
-                if (g?.show?.has(f) && c.kinds[k].values[f]) {
+                if (g?.show?.has(f) && c.kinds[k]!.values[f]) {
                   /* named by the owner, and on the card above */
                 } else
                   report(
                     "hidden",
                     `kinds.${k}.${f}`,
-                    `${role} sees it change from ${J(b.records[k][i][f])} to ${J(r[f])} because of a record they can't open.`,
+                    `${role} sees it change from ${J(b.records[k]![i]![f])} to ${J(r[f])} because of a record they can't open.`,
                     steps,
                   );
               }
           });
         }
         for (const l of Object.keys(a.lists))
-          if (a.lists[l].count !== b.lists[l].count) {
+          if (a.lists[l]!.count !== b.lists[l]!.count) {
             const d = c.lists.find((q) => q.id === l)!;
             if (!(d.where && !mayRead(c, who, allReads(c, d.where, d.kind))))
               report(
                 "hidden",
                 `screens.${l}`,
-                `${role} counts ${a.lists[l].count}, but can open only ${b.lists[l].count}.`,
+                `${role} counts ${a.lists[l]!.count}, but can open only ${b.lists[l]!.count}.`,
                 steps,
               );
           }
@@ -1286,7 +1432,7 @@ export function check(
     }
   }
   function isPart(k: string) {
-    return !!c.kinds[k].part;
+    return !!c.kinds[k]!.part;
   }
   function notice(s: string) {
     if (!out.notices.includes(s)) out.notices.push(s);
@@ -1323,7 +1469,7 @@ export function check(
       for (const { s } of from) {
         let ok = true;
         for (const k of Object.keys(s.by))
-          for (const r of s.by[k]) {
+          for (const r of s.by[k]!) {
             const nk = c.kinds[k];
             const lost = !nk
               ? `kinds.${k}`
@@ -1332,7 +1478,7 @@ export function check(
                 : undefined;
             for (const f of nk ? Object.values(nk.fields) : []) {
               const v = r.f[f.name];
-              if (f.ty.t !== "choice" || v == null || f.ty.of.includes(v)) continue;
+              if (f.ty.t !== "choice" || v == null || f.ty.of.includes(v as string)) continue;
               report(
                 "version",
                 `kinds.${k}.fields.${f.name}`,
@@ -1370,11 +1516,14 @@ export function check(
     }
     ms.version = performance.now() - t;
   }
-  out.reached = done.flatMap((e) => e.nodes.map((n, i) => ({ s: n.s, steps: () => e.trail(i), path: () => e.path(i) })));
+  out.reached = done.flatMap((e) =>
+    e.nodes.map((n, i) => ({ s: n.s, steps: () => e.trail(i), path: () => e.path(i) })),
+  );
   for (const l of Object.keys(LAWS) as Law[])
     if (!out.exercised[l] && (l !== "version" || opts.before)) out.idle.push(l);
   ms.total = performance.now() - t0;
   return out;
 }
 export const sample = <X>(xs: X[], n: number): X[] =>
-  xs.length <= n ? xs : Array.from({ length: n }, (_, i) => xs[Math.floor((i * xs.length) / n)]);
+  xs.length <= n ? xs : Array.from({ length: n }, (_, i) => xs[Math.floor((i * xs.length) / n)]!);
+export const grouped = (n: number): string => String(n).replace(/\B(?=(\d{3})+$)/g, ",");

@@ -80,7 +80,11 @@ export const postCards = Effect.fn("SpacePublishCard.post")(function* (
 /** An owner's tap on that card. A tap that no longer fits publishes nothing and says why. */
 export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
   tap: { readonly orgId: KinOrgId; readonly personId: KinPersonId },
-  plan: { readonly draftId: string; readonly checkId: string; readonly answer?: string | undefined },
+  plan: {
+    readonly draftId: string;
+    readonly checkId: string;
+    readonly answer?: string | undefined;
+  },
 ) {
   const build = yield* SpaceBuildHost;
   if (build === undefined)
@@ -90,22 +94,20 @@ export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
     });
   const { orgId, personId } = tap;
   const asker = { orgId, personId, owner: yield* ownerLevel(orgId, personId) };
-  return yield* build
-    .publish(asker, {
+  return yield* Effect.gen(function* () {
+    const card = yield* build.publish(asker, {
       draftId: plan.draftId,
       checkId: plan.checkId,
       ...(plan.answer === undefined ? {} : { answer: plan.answer }),
-    })
-    .pipe(
-      Effect.flatMap((card) =>
-        Effect.map(build.draft(asker, plan.draftId), (draft) =>
-          draft.card === null
-            ? { title: `${card.name} is live`, text: "Open it from Spaces." }
-            : { title: "Noted", text: "One more card to read, then it goes live." },
-        ),
-      ),
-      Effect.catchTag("KinChatError", (error) =>
+    });
+    const draft = yield* build.draft(asker, plan.draftId);
+    return draft.card === null
+      ? { title: `${card.name} is live`, text: "Open it from Spaces." }
+      : { title: "Noted", text: "One more card to read, then it goes live." };
+  }).pipe(
+    Effect.catchTags({
+      KinChatError: (error) =>
         Effect.succeed({ title: "Not published", text: error.message, refused: true as const }),
-      ),
-    );
+    }),
+  );
 });

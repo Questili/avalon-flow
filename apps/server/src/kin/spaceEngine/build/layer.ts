@@ -13,7 +13,10 @@ const askerOf = (one: SpaceAsker): Asker => ({
   orgId: one.orgId,
   personId: one.person.personId,
   owner: one.who.owner,
+  ...(one.home === undefined ? {} : { home: one.home }),
 });
+type Building = SpaceBuilding["Service"];
+type Input<Name extends keyof Building> = Parameters<Building[Name]>[1];
 
 /** Building Spaces, for the app's own calls and for the agent's tools, over the company's records. */
 export const layer = Layer.effectContext(
@@ -25,11 +28,19 @@ export const layer = Layer.effectContext(
       engine: ENGINE_ID,
     });
     const building = SpaceBuilding.of({
-      draftSave: (asker, input) => build.draftSave(askerOf(asker), input),
-      draft: (asker, input) => build.draft(askerOf(asker), input.draftId),
-      draftPage: (asker, input) => build.draftPage(askerOf(asker), input),
+      draftSave: Effect.fn("SpaceBuilding.draftSave")(
+        (asker: SpaceAsker, input: Input<"draftSave">) => build.draftSave(askerOf(asker), input),
+      ),
+      draft: Effect.fn("SpaceBuilding.draft")((asker: SpaceAsker, input: Input<"draft">) =>
+        build.draft(askerOf(asker), input.draftId),
+      ),
+      draftPage: Effect.fn("SpaceBuilding.draftPage")(
+        (asker: SpaceAsker, input: Input<"draftPage">) => build.draftPage(askerOf(asker), input),
+      ),
       check: (asker, input) => build.check(askerOf(asker), input.draftId),
-      publish: (asker, input) => build.publish(askerOf(asker), input),
+      publish: Effect.fn("SpaceBuilding.publish")((asker: SpaceAsker, input: Input<"publish">) =>
+        build.publish(askerOf(asker), input),
+      ),
     });
     return Context.make(SpaceBuilding, building).pipe(Context.add(SpaceBuildHost, build));
   }),

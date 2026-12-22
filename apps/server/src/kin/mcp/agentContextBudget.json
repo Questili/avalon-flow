@@ -412,7 +412,7 @@
     },
     "space_draft": {
       "desc": 271,
-      "schema": 703
+      "schema": 723
     },
     "space_find": {
       "desc": 148,
@@ -468,7 +468,7 @@
     "reminder": 3635,
     "groupReply": 3108
   },
-  "kinToolIndexBytes": 8723,
+  "kinToolIndexBytes": 9144,
   "kinTurnStartBytes": {
     "claudeAgent": 38459,
     "codex": 38321,

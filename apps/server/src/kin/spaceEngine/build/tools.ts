@@ -24,6 +24,7 @@ import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { shortHash } from "../../shortHash.ts";
 import { chiefRequest } from "../../spaces/chief.ts";
+import { homeCurrency } from "../../work/companyProfile.ts";
 import { admitted, leadTool, viewOf, type Lead } from "../../work/leadWork.ts";
 import type { Def, FieldDef } from "../lang.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
@@ -36,6 +37,7 @@ import { commandsOf, figureText, shownRows } from "./records.ts";
 import { defsOf } from "./whole.ts";
 import { capital, manyOf } from "./words.ts";
 
+const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
 
@@ -146,7 +148,9 @@ export const SpaceFindInput = Schema.Struct({
   figure: Schema.optional(Schema.String).annotate({
     description: 'A figure from space_map, such as "loans.late". Never add rows up yourself.',
   }),
-  from: Schema.optional(Schema.String).annotate({ description: "With figure: first day, 2026-12-01." }),
+  from: Schema.optional(Schema.String).annotate({
+    description: "With figure: first day, 2026-12-01.",
+  }),
   before: Schema.optional(Schema.String).annotate({
     description: "With figure: the day after the last, 2027-01-01.",
   }),
@@ -234,7 +238,7 @@ const hostOf = Effect.gen(function* () {
 type Turn = {
   readonly build: SpaceBuild;
   readonly orgId: KinOrgId;
-  readonly asker: Asker;
+  readonly asker: Asker & { readonly home: string };
   readonly chief: boolean;
 };
 
@@ -258,7 +262,7 @@ const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   return {
     build,
     orgId,
-    asker: { orgId, personId, owner },
+    asker: { orgId, personId, owner, home: yield* homeCurrency(orgId) },
     chief: yield* chiefRequest(lead, personId),
   } satisfies Turn;
 });
@@ -276,7 +280,7 @@ const builderOf = Effect.fn("SpaceEngineTools.builder")(function* (
 const fieldLine = (name: string, field: FieldDef) =>
   `${name}: ${[
     field.type === "link"
-      ? `link to ${field.to}`
+      ? `link to ${field.to}${field.many ? ", several" : ""}`
       : field.type === "choice"
         ? `one of ${(field.of ?? []).join(", ")}`
         : `${field.type}${field.many ? ", several" : ""}${field.unit ? ` in ${field.unit}` : ""}`,
@@ -296,8 +300,11 @@ const mapOf = (company: Company, rights: Rights, only?: string) => {
       if (held === undefined || !rights.opens(kind)) return [];
       const fields = Object.values(held.fields).filter((field) => rights.reads(kind, field.name));
       for (const field of fields)
-        if (field.ty.t === "link") links.push(`${kind}.${field.name} → ${field.ty.to}`);
-      const acts = held.d.posted ? ["add", "reverse"] : ["add", "edit", ...Object.keys(held.d.moves ?? {})];
+        if (field.ty.t === "link" || field.ty.t === "links")
+          links.push(`${kind}.${field.name} → ${field.ty.to}`);
+      const acts = held.d.posted
+        ? ["add", "reverse"]
+        : ["add", "edit", ...Object.keys(held.d.moves ?? {})];
       return [
         {
           kind,
@@ -317,10 +324,11 @@ const mapOf = (company: Company, rights: Rights, only?: string) => {
       rights.figure(`${source.space}__${name}`),
     );
     if (!kinds.length && !figures.length) return [];
-    const uses = Object.entries(treeOf(treeOf(def).uses)).flatMap(([kind, adds]) => [
-      ...Object.keys(treeOf(treeOf(adds).fields)),
-      ...Object.keys(treeOf(treeOf(adds).values)),
-    ].filter((name) => rights.reads(kind, name)).map((name) => `${kind}.${name}`));
+    const uses = Object.entries(treeOf(treeOf(def).uses)).flatMap(([kind, adds]) =>
+      [...Object.keys(treeOf(treeOf(adds).fields)), ...Object.keys(treeOf(treeOf(adds).values))]
+        .filter((name) => rights.reads(kind, name))
+        .map((name) => `${kind}.${name}`),
+    );
     return [
       {
         space: source.space,
@@ -390,7 +398,9 @@ const runDraft = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDra
     ...(rev === undefined ? {} : { rev }),
   });
   const answer = drafted(space, done.draft.rev, done.problems);
-  return done.saved ? answer : { ...answer, next: "Nothing was saved. Fix these places and send again." };
+  return done.saved
+    ? answer
+    : { ...answer, next: "Nothing was saved. Fix these places and send again." };
 });
 const drafted = (
   space: string,
@@ -463,7 +473,8 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
       return yield* invalid(
         `There is no figure "${input.figure}" you can open. There are ${open.map((one) => one.replace("__", ".")).join(", ") || "none"}.`,
       );
-    return { figure: input.figure, value: figureText(c, name, answer.value) };
+    const value = figureText(c, name, answer.value, asker.home);
+    return { figure: input.figure, value };
   }
   if (input.id !== undefined) {
     const row = yield* store.record(orgId, who, input.id);
@@ -538,7 +549,7 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
   });
   const done = yield* store.act(orgId, who, {
     // The same call sent twice in one turn is one act.
-    requestId: `agent-${shortHash(JSON.stringify([lead.wakeupId, commands]), 32)}`,
+    requestId: `agent-${shortHash(toJson([lead.wakeupId, commands]), 32)}`,
     via: `turn:${lead.wakeupId}`,
     commands,
   });
@@ -609,7 +620,7 @@ export const spaceGuideTool = Tool.make("space_guide", {
 export const spaceDraftTool = Tool.make("space_draft", {
   ...shared,
   description:
-    'Build or change a Space when someone wants to keep track of something. Saves a draft; the live Space and its records stay as they are. Send body for a whole one, or set and clear for parts. Answers with every problem at once: its place, what is wrong and what fits there.',
+    "Build or change a Space when someone wants to keep track of something. Saves a draft; the live Space and its records stay as they are. Send body for a whole one, or set and clear for parts. Answers with every problem at once: its place, what is wrong and what fits there.",
   parameters: SpaceDraftInput,
   success: SpaceDraftResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

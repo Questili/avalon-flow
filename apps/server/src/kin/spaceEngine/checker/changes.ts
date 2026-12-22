@@ -19,7 +19,11 @@ function access(was: C, now: C, role: string, kind: string): string[] {
   if (!after) return [`${who} can no longer open ${things}.`];
   const out: string[] = [];
   const names = (c: C) =>
-    new Set(["stage", ...Object.keys(c.kinds[kind]!.fields), ...Object.keys(c.kinds[kind]!.values)]);
+    new Set([
+      "stage",
+      ...Object.keys(c.kinds[kind]!.fields),
+      ...Object.keys(c.kinds[kind]!.values),
+    ]);
   const shownBefore = before.show ?? names(was);
   const shownAfter = after.show ?? names(now);
   const seesMore = without(shownAfter, shownBefore);

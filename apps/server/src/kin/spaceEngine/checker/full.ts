@@ -1,8 +1,9 @@
 // full.ts: every part of a check, one after another, in one report. It runs in the checker's own process.
-import { check, FULL, QUICK, sample, type Report } from "../check.ts";
+import { check, FULL, QUICK, sample, type Report, grouped } from "../check.ts";
 import { playExamples } from "../examples.ts";
 import { unnoticed } from "../mutate.ts";
 import { parity } from "../parity.ts";
+import { touchedBy } from "./touched.ts";
 import type { CheckAsk, CheckReport } from "../types.ts";
 import { changesBetween } from "./changes.ts";
 import { ENGINE_ID } from "./engineId.ts";
@@ -45,7 +46,9 @@ export function fullCheck(
         ...(problems.length > MOST_LINES
           ? [`${problems.length - MOST_LINES} more problems are not listed.`]
           : []),
-        ...(ask.depth === "quick" ? ["This was the quick check. A full one comes before going live."] : []),
+        ...(ask.depth === "quick"
+          ? ["This was the quick check. A full one comes before going live."]
+          : []),
       ]),
     ],
     states,
@@ -60,26 +63,42 @@ export function fullCheck(
   step("Reading the definition");
   const now = readCompany(ask.sources, problems);
   if (!now) return report();
-  const add = (at: string, say: string, steps: ReadonlyArray<string> = [], fits: ReadonlyArray<string> = []) =>
-    problems.push({ place: now.place(at), say, fits, ...(steps.length ? { steps } : {}) });
+  const add = (
+    at: string,
+    say: string,
+    steps: ReadonlyArray<string> = [],
+    fits: ReadonlyArray<string> = [],
+  ) => problems.push({ place: now.place(at), say, fits, ...(steps.length ? { steps } : {}) });
   const { c, defs } = now;
   const live = ask.before.length ? readCompany(ask.before, []) : undefined;
-  of = 6 + Object.keys(c.kinds).length + Object.keys(c.roles).length + (live ? 1 : 0);
+  of = 7 + Object.keys(c.kinds).length + Object.keys(c.roles).length;
 
   step("Playing the examples");
   const wrong = playExamples(c);
   for (const say of wrong) add("examples", say);
-  if (!c.def.examples?.length) add("examples", "There are no examples. Add at least one an owner can agree with.");
+  if (!c.def.examples?.length)
+    add("examples", "There are no examples. Add at least one an owner can agree with.");
 
   if (ask.before.length && !live)
-    stopped("The version that is live now can't be read by this engine, so the two were not compared.");
+    stopped(
+      "The version that is live now can't be read by this engine, so the two were not compared.",
+    );
   if (live) {
     const changes = changesBetween(live.c, c);
     for (const { at, say } of changes.problems) add(at, say);
     notices.push(...changes.notices);
   }
 
+  const changed = live ? touchedBy(live.c, c) : undefined;
+  const touched = changed?.kinds.size ? changed : undefined;
+  const asLive = touched ? Object.keys(c.kinds).filter((kind) => !touched.kinds.has(kind)) : [];
+  if (asLive.length)
+    notices.push(
+      `${asLive.join(", ").replaceAll("_", " ")}: unchanged since they went live, so they were tried only together with what changed.`,
+    );
+  if (touched) of = 7 + touched.kinds.size + Object.keys(c.roles).length;
   const looked: Report = check(defs, {
+    ...(touched ? { touched } : {}),
     limits: { ...depth.limits, ms: opts.workMs * 0.5 },
     ...(live ? { before: live.defs } : {}),
     onStep: step,
@@ -97,11 +116,11 @@ export function fullCheck(
   const alike = looked.worlds.reduce((n, w) => n + w.statesLeft, 0);
   if (alike)
     unchecked.push(
-      `${looked.worlds.some((w) => w.outlinesLeft) ? "" : "Every combination of records, steps, choices and blanks was followed. "}${alike.toLocaleString("en")} situations that differ from a followed one only in amounts or days were not.`,
+      `${looked.worlds.some((w) => w.outlinesLeft) ? "" : "Every combination of records, steps, choices and blanks was followed. "}${grouped(alike)} situations that differ from a followed one only in amounts or days were not.`,
     );
   if (looked.trusted)
     unchecked.push(
-      `Whether a record can be finished was tried twelve times for each combination. ${looked.trusted.toLocaleString("en")} more that differ only in amounts or days were taken to be the same.`,
+      `Whether a record can be finished was tried twelve times for each combination. ${grouped(looked.trusted)} more that differ only in amounts or days were taken to be the same.`,
     );
 
   if (!wrong.length) {
@@ -110,20 +129,31 @@ export function fullCheck(
       ...looked.reached.slice(0, depth.early),
       ...sample(looked.reached.slice(depth.early), depth.spread),
     ];
-    const open = unnoticed(defs, seen, looked.refused, { late: () => spent() > opts.workMs * 0.85 });
+    const open = unnoticed(defs, seen, looked.refused, {
+      late: () => spent() > opts.workMs * 0.85,
+      ...(touched
+        ? { asksAbout: (at) => touched.places.has(at.split(".").slice(0, 2).join(".")) }
+        : {}),
+    });
     for (const x of open.found) add(x.at, x.say, x.steps);
     if (open.cut) stopped("Time ran out before every planted mistake was tried on the examples.");
-  } else stopped("The examples were not tested with planted mistakes, because some are already wrong.");
+  } else
+    stopped("The examples were not tested with planted mistakes, because some are already wrong.");
 
   step("Comparing the database's answers with the checker's");
   const compared = parity(
     c,
-    sample(looked.reached.map((x) => x.s), depth.screens),
-    undefined,
-    () => spent() > opts.workMs,
+    sample(
+      looked.reached.map((x) => x.s),
+      depth.screens,
+    ),
+    { late: () => spent() > opts.workMs },
   );
   if (compared.differ)
-    add("engine", `The database answers differently from the checker. This is a fault in the app, not in the Space. ${compared.differ}`);
+    add(
+      "engine",
+      `The database answers differently from the checker. This is a fault in the app, not in the Space. ${compared.differ}`,
+    );
   if (compared.cut) stopped("Time ran out before every answer was compared with the database's.");
   notices.push(CANNOT_KNOW);
   done = of;

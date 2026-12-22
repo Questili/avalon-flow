@@ -35,10 +35,7 @@ export type SpaceDraft = {
 };
 
 export interface DraftStore {
-  readonly get: (
-    orgId: string,
-    space: string,
-  ) => Effect.Effect<SpaceDraft | undefined, SqlError>;
+  readonly get: (orgId: string, space: string) => Effect.Effect<SpaceDraft | undefined, SqlError>;
   readonly all: (orgId: string) => Effect.Effect<ReadonlyArray<SpaceDraft>, SqlError>;
   /** Saves over revision `was` (0 when there is none); false when someone saved in between. */
   readonly save: (draft: SpaceDraft, was: number) => Effect.Effect<boolean, SqlError>;
@@ -49,8 +46,7 @@ export const memoryDrafts = (): DraftStore => {
   const key = (orgId: string, space: string) => `${orgId}\0${space}`;
   return {
     get: (orgId, space) => Effect.sync(() => kept.get(key(orgId, space))),
-    all: (orgId) =>
-      Effect.sync(() => [...kept.values()].filter((draft) => draft.orgId === orgId)),
+    all: (orgId) => Effect.sync(() => [...kept.values()].filter((draft) => draft.orgId === orgId)),
     save: (draft, was) =>
       Effect.sync(() => {
         const at = key(draft.orgId, draft.space);

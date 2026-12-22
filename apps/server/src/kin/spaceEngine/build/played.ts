@@ -1,58 +1,81 @@
+import { kinCurrency } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import { DECIMALS, HOME } from "../engine.ts";
 import type { C, Def } from "../lang.ts";
 import type { Cmd, SpaceStore, Who } from "../types.ts";
 import { treeOf } from "./body.ts";
 
 /** An example writes amounts as people do and names records by their `as`. */
-const givenOf = (c: C, kind: string, given: unknown, ids: ReadonlyMap<string, string>) =>
-  Object.fromEntries(
-    Object.entries(treeOf(given)).map(([name, value]) => {
+const givenOf = (
+  c: C,
+  kind: string,
+  given: unknown,
+  home: string,
+  idOf: (name: string) => string,
+) => {
+  const own = treeOf(given);
+  const currency = typeof own.currency === "string" ? own.currency : home;
+  return Object.fromEntries(
+    Object.entries(own).map(([name, value]) => {
       const type = c.kinds[kind]?.fields[name]?.ty;
-      if (type?.t === "link") return [name, ids.get(String(value)) ?? value];
-      if (type?.t === "money")
-        return [name, Math.round(Number(value) * 10 ** (DECIMALS[HOME] ?? 2))];
+      if (value === null) return [name, value];
+      if (type?.t === "link") return [name, idOf(String(value))];
+      if (type?.t === "links" && Array.isArray(value))
+        return [name, value.map((one) => idOf(String(one)))];
+      if (type?.t === "money") {
+        const unit = kinCurrency(type.cur === "home" ? home : currency);
+        return [name, Math.round(Number(value) * 10 ** unit.decimals)];
+      }
       return [name, type?.t === "text" || type?.t === "file" ? String(value) : value];
     }),
   );
+};
+
+/** A story's step, or the steps it saves at once. */
+export const stepsIn = (step: Record<string, unknown>): ReadonlyArray<Record<string, unknown>> =>
+  Array.isArray(step.together) ? step.together.map(treeOf) : [step];
 
 /** Fills a store with the records a definition's own examples make. What an example refuses is skipped. */
 export const playInto = Effect.fn("SpaceBuild.play")(function* (
   store: SpaceStore,
   orgId: string,
   def: Def,
+  home: string,
 ) {
   const { c } = yield* store.company(orgId);
   for (const [story, example] of (def.examples ?? []).entries()) {
     const ids = new Map<string, string>();
     const kinds = new Map<string, string>();
     const who: Who = { id: example.me ?? "owner", owner: true, roles: [] };
-    for (const [at, step] of example.steps.entries()) {
-      const named = String(step.edit ?? step.move ?? step.reverse ?? "");
-      const id = ids.get(named) ?? named;
-      const kind = String(step.add ?? kinds.get(named) ?? "");
-      const given = givenOf(c, kind, step.with, ids);
-      const command: Cmd | undefined =
-        step.add !== undefined
-          ? { do: "add", kind, with: given }
-          : step.edit !== undefined
-            ? { do: "edit", id, with: given }
-            : step.move !== undefined
-              ? { do: "move", id, by: String(step.by), with: given }
-              : step.reverse !== undefined
-                ? { do: "reverse", id }
-                : undefined;
-      if (command === undefined) continue;
+    for (const [at, whole] of example.steps.entries()) {
+      const fresh: string[] = [];
+      const idOf = (name: string) => (fresh.includes(name) ? `$${name}` : (ids.get(name) ?? name));
+      const commands = stepsIn(whole).flatMap((step): Cmd[] => {
+        const named = String(step.edit ?? step.move ?? step.reverse ?? "");
+        const kind = String(step.add ?? kinds.get(named) ?? "");
+        const given = givenOf(c, kind, step.with, home, idOf);
+        const id = idOf(named);
+        if (step.add !== undefined) {
+          const as = String(step.as ?? `unnamed_${fresh.length}`);
+          kinds.set(as, kind);
+          fresh.push(as);
+          return [{ do: "add", kind, as, with: given }];
+        }
+        if (step.edit !== undefined) return [{ do: "edit", id, with: given }];
+        if (step.move !== undefined) return [{ do: "move", id, by: String(step.by), with: given }];
+        return step.reverse !== undefined ? [{ do: "reverse", id }] : [];
+      });
+      if (!commands.length) continue;
+      const known = new Set(ids.values());
       const done = yield* store.act(orgId, who, {
         requestId: `example-${story}-${at}`,
         via: "example",
-        commands: [command],
+        commands,
       });
-      const [wrote] = "ok" in done ? done.wrote : [];
-      if (wrote === undefined || step.as === undefined) continue;
-      ids.set(String(step.as), wrote.id);
-      kinds.set(String(step.as), wrote.kind);
+      if (!("ok" in done)) continue;
+      const made = done.wrote.filter((one) => !known.has(one.id));
+      for (const [index, as] of fresh.entries())
+        if (made[index] !== undefined) ids.set(as, made[index].id);
     }
   }
 });
