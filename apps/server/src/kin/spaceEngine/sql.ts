@@ -545,7 +545,10 @@ export class Query {
   /** Records as this asker may see them. For column n, `g<n>` says if it is open and `k<n>` its currency. */
   records(
     kind: string,
-    pick: { readonly rids: ReadonlyArray<number> } | { readonly ids: ReadonlyArray<string> },
+    pick:
+      | { readonly rids: ReadonlyArray<number> }
+      | { readonly ids: ReadonlyArray<string> }
+      | { readonly every: true },
     only?: ReadonlyArray<string>,
   ) {
     const k = this.c.kinds[kind]!;
@@ -561,9 +564,10 @@ export class Query {
     const src = this.from(
       kind,
       (a) => [
-        "rids" in pick
+        !("every" in pick) &&
+          ("rids" in pick
           ? `${a}.rid IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.rids))}))`
-          : `${a}.rid IN (SELECT rid FROM kin_engine_ids WHERE kind = ${this.bind(this.names.kind(kind))} AND id IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.ids))})))`,
+          : `${a}.rid IN (SELECT rid FROM kin_engine_ids WHERE kind = ${this.bind(this.names.kind(kind))} AND id IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.ids))})))`),
         this.live(kind, a, this.#mine),
       ],
       this.#needs(cols.map((one) => one.col)),

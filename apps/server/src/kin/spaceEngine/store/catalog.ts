@@ -5,10 +5,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { C, CKind, Field } from "../lang.ts";
 import { placesOf } from "../reader.ts";
 import type { Names } from "../sql.ts";
+import type { Raw } from "../types.ts";
 
 /** How a field is kept: whole numbers, a link's row number, text, or a list as JSON. */
 type Holds = "number" | "link" | "text" | "list" | "links";
-type Column = {
+export type Column = {
   readonly field: number;
   readonly name: string;
   readonly holds: Holds;
@@ -37,7 +38,7 @@ const whole = (n: number) => {
 export const tableOf = (kind: number) => `kin_k_${whole(kind)}`;
 export const columnOf = (field: number) => `f_${whole(field)}`;
 
-export const holdsOf = (field: Field): Holds => {
+const holdsOf = (field: Field): Holds => {
   switch (field.ty.t) {
     case "links":
       return "links";
@@ -55,6 +56,30 @@ export const holdsOf = (field: Field): Holds => {
   }
 };
 const TYPE = { number: "INTEGER", link: "INTEGER", text: "TEXT", list: "TEXT", links: "TEXT" };
+
+/** A field's value as its column keeps it; `rids` holds the row number of every record it may link to. */
+export const toColumn = (
+  column: Column,
+  value: Raw | undefined,
+  rids: ReadonlyMap<string, number>,
+) => {
+  if (value === null || value === undefined) return null;
+  if (column.holds === "number") return BigInt(Math.round((value as number) * 10 ** column.places));
+  if (column.holds === "list" || column.holds === "links") return JSON.stringify(value);
+  if (column.holds !== "link") return value as string;
+  const rid = rids.get(value as string);
+  if (rid === undefined) throw new Error("A link points at a record that was never read.");
+  return rid;
+};
+
+/** What each field of a kind needs of its column. */
+export const wantedColumns = (k: CKind, numbers: ReadonlyMap<string, number>) =>
+  Object.values(k.fields).map((field) => ({
+    name: field.name,
+    holds: holdsOf(field),
+    toKind: field.ty.t === "link" || field.ty.t === "links" ? numbers.get(field.ty.to)! : null,
+    places: placesOf(field.ty),
+  }));
 
 export const namesOf = (catalog: Catalog): Names => {
   const kindOf = (kind: string) => {
@@ -101,7 +126,7 @@ export const readCatalog = Effect.fn("SpaceStore.readCatalog")(function* (org: s
   ) satisfies Catalog;
 });
 
-const createTable = (kind: number) => {
+export const createTable = (kind: number) => {
   const n = whole(kind);
   return `CREATE TABLE ${tableOf(kind)} (
     rid INTEGER PRIMARY KEY,
@@ -117,7 +142,7 @@ const createTable = (kind: number) => {
     FOREIGN KEY (rid, kind) REFERENCES kin_engine_ids(rid, kind)
   ) STRICT`;
 };
-const addColumn = (kind: number, column: Column) => {
+export const addColumn = (kind: number, column: Column) => {
   const limits = {
     number: ` CHECK (abs(${columnOf(column.field)}) <= ${LARGEST})`,
     link: column.toKind === null ? "" : ` REFERENCES ${tableOf(column.toKind)}(rid)`,
@@ -176,12 +201,7 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: strin
     const kind = numbers.get(k.name)!;
     const had = before.get(k.name);
     const ever = [...(had?.ever.values() ?? [])];
-    const wanted = Object.values(k.fields).map((field) => ({
-      name: field.name,
-      holds: holdsOf(field),
-      toKind: field.ty.t === "link" || field.ty.t === "links" ? numbers.get(field.ty.to)! : null,
-      places: placesOf(field.ty),
-    }));
+    const wanted = wantedColumns(k, numbers);
     const fits = (one: Omit<Column, "field">, column: Column) =>
       column.name === one.name && column.holds === one.holds && column.toKind === one.toKind;
     for (const column of had?.live.values() ?? [])
