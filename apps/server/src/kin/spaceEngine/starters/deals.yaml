@@ -18,7 +18,7 @@ kinds:
     title: name
     words: { one: Deal, many: Deals, add: New deal }
     currency: own
-    asks: [client, name, value, expected, notes, keeper, source]
+    asks: [client, name, value, expected]
     fields:
       name: { words: Deal, type: text, need: true }
       client: { words: Client, type: link, to: clients, need: true }

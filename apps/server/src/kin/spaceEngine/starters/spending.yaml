@@ -17,7 +17,7 @@ kinds:
     title: what
     words: { one: Expense, many: Expenses, add: New expense }
     currency: own
-    asks: [what, amount, bought, vendor, category, paid_with, funded_by, payback]
+    asks: [what, amount, bought, category, vendor]
     fields:
       what: { words: What for, type: text, need: true }
       vendor: { words: Vendor, type: text }

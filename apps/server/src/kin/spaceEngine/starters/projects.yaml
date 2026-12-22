@@ -17,7 +17,7 @@ kinds:
     title: name
     words: { one: Project, many: Projects, add: New project }
     currency: own
-    asks: [name, client, lead, target, people, billing, notes]
+    asks: [name, client, lead, target]
     fields:
       name: { words: Name, type: text, need: true }
       client: { words: Client, type: link, to: clients }

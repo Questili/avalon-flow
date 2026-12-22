@@ -345,6 +345,7 @@ export const addDoable = (
       },
       need: true,
       start: asking.lookup.home,
+      more: true,
     });
   const label = kindWords(kindName, kind.d as never).add;
   return { id: "add", kind: kindName, label, asks, confirm: false };

@@ -85,7 +85,7 @@ kinds:
   contacts:
     title: name
     words: { one: Contact, many: Contacts, add: Add contact }
-    asks: [client, name, job, emails, phones, billing, notes]
+    asks: [client, name, phones, emails]
     fields:
       name: { words: Name, type: text, need: true }
       client: { words: Client, type: link, to: clients, need: true }
