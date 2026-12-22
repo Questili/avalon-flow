@@ -11,6 +11,7 @@ import { Query, type Statement } from "../sql.ts";
 import type { Company, RawRow } from "../types.ts";
 import { toRow, type Row } from "./answers.ts";
 import { namesOf, readCatalog } from "./catalog.ts";
+import { filesNamed } from "./held.ts";
 import { titlesOf } from "./titles.ts";
 
 export type ViewerOf = Pick<Drawing, "org" | "who" | "today" | "now" | "home" | "people">;
@@ -72,6 +73,8 @@ export const openViewer = Effect.fn("SpaceStore.openViewer")(function* (
         c,
         home,
         people: one.people,
+        files: (some) =>
+          filesNamed(one.org, some).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
         rows: (kind, some, only) =>
           Effect.map(rows(kind, { ids: some }, only), (held) => held.map(({ row }) => row)),
       },

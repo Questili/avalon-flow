@@ -3,6 +3,7 @@ import type {
   KinEngineColumn,
   KinEngineDoable,
   KinEngineFacts,
+  KinEngineFile,
   KinEngineFormField,
   KinEngineValueType,
 } from "@t3tools/contracts";
@@ -26,11 +27,14 @@ import { kindWords, labelOf, optionLabel } from "./words.ts";
 export type Lookup = {
   readonly titles: ReadonlyMap<string, string>;
   readonly people: ReadonlyMap<string, string>;
+  readonly files: ReadonlyMap<string, KinEngineFile>;
   /** The currency the company keeps its books in. */
   readonly home: string;
 };
 /** What stands in for a linked record this person can't open. */
 export const PRIVATE = "Private";
+/** What a file is called when Files has nothing by its id. */
+export const UNNAMED_FILE = "File";
 
 /** Long text belongs on a record, not in a row. */
 export const isLong = (kind: CKind, name: string) =>
@@ -104,10 +108,11 @@ export const valueType = (type: T, kind?: CKind, name?: string, c?: C): KinEngin
 const idsIn = (value: Raw): ReadonlyArray<string> =>
   Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
 
-/** The record and person ids these rows mention, so names are read once for the whole page. */
+/** The record, person and file ids these rows mention, so names are read once for the whole page. */
 export const mentioned = (c: C, rows: ReadonlyArray<RawRow>) => {
   const records = new Set<string>();
   const people = new Set<string>();
+  const files = new Set<string>();
   for (const row of rows)
     for (const [name, value] of Object.entries(row.cells)) {
       const type = typeIn(c.kinds[row.kind]!, name);
@@ -116,10 +121,12 @@ export const mentioned = (c: C, rows: ReadonlyArray<RawRow>) => {
           ? records
           : type?.t === "person" || type?.t === "people"
             ? people
-            : null;
+            : type?.t === "file" || type?.t === "files"
+              ? files
+              : null;
       if (into) for (const id of idsIn(value)) into.add(id);
     }
-  return { records, people };
+  return { records, people, files };
 };
 
 export const cellOf = (
@@ -161,7 +168,10 @@ export const cellOf = (
       };
     case "file":
     case "files":
-      return { _tag: "files", files: idsIn(value).map((id) => ({ id, name: id })) };
+      return {
+        _tag: "files",
+        files: idsIn(value).map((id) => lookup.files.get(id) ?? { id, name: UNNAMED_FILE }),
+      };
     case "texts":
       return { _tag: "texts", texts: idsIn(value) };
     default:
@@ -182,6 +192,8 @@ export const titleOf = (c: C, row: RawRow, lookup: Lookup) => {
     return cell.to[0]?.title ?? plain;
   if (cell !== null && typeof cell === "object" && cell._tag === "people")
     return cell.who.map((one) => one.name).join(", ") || plain;
+  if (cell !== null && typeof cell === "object" && cell._tag === "files")
+    return cell.files.map((one) => one.name).join(", ") || plain;
   return plain;
 };
 
@@ -211,8 +223,22 @@ export const saysLate = (late: Late | undefined, value: Raw): boolean => {
   return value === true || value === "yes" || (typeof value === "number" && value > 0);
 };
 
-const startsWith = (node: Node | undefined, me: string, today: string): Raw =>
-  node?.op === "lit" ? node.v : node?.op === "me" ? me : node?.op === "today" ? today : null;
+const startsWith = (node: Node | undefined, { me, today, now }: Asking): Raw => {
+  switch (node?.op) {
+    case "lit":
+      return node.v;
+    case "me":
+      return me;
+    case "today":
+      return today;
+    case "now":
+      return now ?? null;
+    default:
+      return null;
+  }
+};
+
+const begin = (field: CKind["fields"][string] | undefined) => field?.start ?? field?.suggest;
 
 /** What a form offers beside the company's own. All of them in every form would double a page. */
 const OFFERED = ["USD", "EUR", "GBP", "AED", "SGD", "AUD", "CAD", "JPY"];
@@ -222,6 +248,8 @@ type Asking = {
   readonly rights: Rights;
   readonly me: string;
   readonly today: string;
+  /** The minute it is, when whoever asks knows it. */
+  readonly now?: string | undefined;
   readonly lookup: Lookup;
 };
 const formField = (
@@ -277,7 +305,7 @@ const askedFirst = (kind: CKind) => {
 export const addDoable = (
   asking: Asking,
   kindName: string,
-  about?: Pick<RawRow, "id" | "kind" | "stage">,
+  about?: Pick<RawRow, "id" | "kind"> & Partial<Pick<RawRow, "stage" | "cells" | "currency">>,
 ): KinEngineDoable | undefined => {
   const { c, rights } = asking;
   const kind = c.kinds[kindName];
@@ -304,22 +332,31 @@ export const addDoable = (
   // Someone who can't fill what it needs can't add one, so the button isn't offered.
   const needed = Object.values(kind.fields).filter((field) => field.d.need && !field.start);
   if (needed.some((field) => !fields.includes(field))) return;
-  let linked = false;
+  const link = fields.find(
+    ({ ty }) => (ty.t === "link" || ty.t === "links") && ty.to === about?.kind,
+  );
+  /** What the record it is added to already says, such as the amount still owed. */
+  const told = (node: Node | undefined): Raw => {
+    if (node?.op !== "via" || node.link !== link?.name) return null;
+    const { x } = node;
+    const value = x.op === "field" || x.op === "value" ? about?.cells?.[x.name] : undefined;
+    return value === undefined || (node.ty.t === "money" && !(Number(value) > 0)) ? null : value;
+  };
   const asks = fields.map((field) => {
-    const { ty } = field;
-    const here = !linked && (ty.t === "link" || ty.t === "links") && ty.to === about?.kind;
-    if (here) linked = true;
+    const here = field === link;
+    const begins = here
+      ? field.ty.t === "links"
+        ? [about!.id]
+        : about!.id
+      : (startsWith(begin(field), asking) ?? told(begin(field)));
     const asked = formField(
       asking,
       kindName,
       field.name,
-      field.d.need ?? false,
-      here
-        ? ty.t === "links"
-          ? [about!.id]
-          : about!.id
-        : startsWith(field.start, asking.me, asking.today),
-      null,
+      // Left blank, it starts as the Space says once it is saved.
+      field.d.need === true && (field.start === undefined || begins !== null),
+      begins,
+      about?.currency ?? null,
     );
     return !here && first.waits(field) ? { ...asked, more: true } : asked;
   });
@@ -404,16 +441,10 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
     id,
     kind: kind.name,
     label: labelOf(id, move as { words?: unknown }),
-    asks: (move.asks ?? []).map((name) =>
-      formField(
-        asking,
-        kind.name,
-        name,
-        true,
-        startsWith(kind.fields[name]?.start, asking.me, asking.today),
-        null,
-      ),
-    ),
+    asks: (move.asks ?? []).map((name) => {
+      const field = kind.fields[name];
+      return formField(asking, kind.name, name, true, startsWith(begin(field), asking), null);
+    }),
     // A move that makes a record can't be taken back by moving this one, so it asks first.
     confirm:
       move.tap === true || move.makes !== undefined || (backs.length === 0 && multi.length === 0),
@@ -623,15 +654,16 @@ const levelOf = (kind: CKind) => {
 export const factsOf = (c: C, rights: Rights, kindName: string): KinEngineFacts => {
   const kind = c.kinds[kindName]!;
   const reads = (name: string) => rights.reads(kindName, name);
-  const ticks = Object.entries(kind.d.moves ?? {}).find(([, move]) => move.tick);
-  const tick = reads("stage") ? ticks?.[0] : undefined;
+  const { tick } = kind.d;
+  const isMove = tick !== undefined && kind.d.moves?.[tick] !== undefined;
   const level = levelOf(kind);
   const due = kind.waits
     .map((wait) => nameOf(wait.until))
     .find((name) => name !== undefined && reads(name));
   return {
     ...(kind.d.posted ? { posted: true } : {}),
-    ...(tick === undefined ? {} : { tick }),
+    ...(tick !== undefined && isMove && reads("stage") ? { tick } : {}),
+    ...(tick !== undefined && !isMove && reads(tick) ? { check: tick } : {}),
     ...(level && reads(level.left) && reads(level.of) ? { level } : {}),
     ...(due === undefined ? {} : { due }),
   };

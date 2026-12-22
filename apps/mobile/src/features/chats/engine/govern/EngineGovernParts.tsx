@@ -95,14 +95,14 @@ export function GovernNotice(props: {
   );
 }
 
-/** Plain bullet lines inside a grouped card, such as what a role lets someone see and do. */
+/** Plain lines inside a grouped card, such as what a role lets someone see and do. */
 export function GovernBullets(props: { readonly lines: ReadonlyArray<string> }) {
   if (props.lines.length === 0) return null;
   return (
-    <View className="gap-1 px-4 pt-3 pb-1">
+    <View className="gap-1.5 px-4 py-3">
       {props.lines.map((line) => (
         <Text key={line} textRole="footnote" className="text-foreground-muted">
-          {`• ${line}`}
+          {props.lines.length === 1 ? line : `• ${line}`}
         </Text>
       ))}
     </View>

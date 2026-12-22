@@ -1,3 +1,4 @@
+import type { KinEngineFile } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -37,6 +38,9 @@ export const titlesOf = Effect.fnUntraced(function* (
     readonly c: C;
     readonly home: string;
     readonly people: PeopleNames;
+    readonly files: (
+      ids: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyMap<string, KinEngineFile>, SqlError>;
     /** The records among these the reader may open, holding at least the field asked for. */
     readonly rows: (
       kind: string,
@@ -50,6 +54,7 @@ export const titlesOf = Effect.fnUntraced(function* (
   const found: Array<RawRow> = [];
   const asked = new Set<string>();
   const people = new Set<string>();
+  const files = new Set<string>();
   const these = new Set(ids);
   let wanted = these;
   while (wanted.size > 0) {
@@ -62,11 +67,17 @@ export const titlesOf = Effect.fnUntraced(function* (
       for (const row of held) found.push(row);
       for (const id of named.records) if (!asked.has(id)) next.add(id);
       for (const id of named.people) people.add(id);
+      for (const id of named.files) files.add(id);
     }
     wanted = next;
   }
   const out = new Map<string, string>();
-  const lookup = { titles: out, people: yield* one.people([...people]), home: one.home };
+  const lookup = {
+    titles: out,
+    people: yield* one.people([...people]),
+    files: yield* one.files([...files]),
+    home: one.home,
+  };
   // What a name leans on was found after it, so the last found is named first.
   for (const row of found.toReversed()) out.set(row.id, titleOf(c, row, lookup));
   return new Map([...out].filter(([id]) => these.has(id)));

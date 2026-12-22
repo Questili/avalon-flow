@@ -4,6 +4,8 @@ import * as Schema from "effect/Schema";
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
+import { KinEngineFile, KinEngineUploads } from "./kinEngineFiles.ts";
+import { KinDay } from "./kinMoney.ts";
 import { KIN_ENGINE_NOTES_RPC_SCOPES, KinEngineNotesRpcs } from "./kinEngineNotes.ts";
 import { KIN_ENGINE_HISTORY_RPC_SCOPES, KinEngineHistoryRpcs } from "./kinEngineHistory.ts";
 import {
@@ -15,6 +17,7 @@ import { KIN_ENGINE_WAITS_RPC_SCOPES, KinEngineWaitsRpcs } from "./kinEngineWait
 import { KinRequestId } from "./kinSchemas.ts";
 import { KinSpaceIcon } from "./kinSpace.ts";
 
+export * from "./kinEngineFiles.ts";
 export * from "./kinEngineHistory.ts";
 import {
   KIN_ENGINE_TRIGGER_RPC_SCOPES,
@@ -35,7 +38,6 @@ const Step = Schema.Struct({
   label: Words,
   done: Schema.optional(Schema.Boolean),
 });
-const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d\d-\d\d$/));
 
 export const KinEngineValueType = Schema.Union([
   Schema.TaggedStruct("number", {
@@ -79,7 +81,7 @@ export const KinEngineCell = Schema.NullOr(
       who: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
     }),
     Schema.TaggedStruct("files", {
-      files: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+      files: Schema.Array(KinEngineFile),
     }),
   ]),
 );
@@ -153,8 +155,10 @@ export type KinEngineRow = typeof KinEngineRow.Type;
 export const KinEngineFacts = Schema.Struct({
   /** Only added and reversed: a ledger. */
   posted: Schema.optional(Schema.Boolean),
-  /** The move its definition marks as a tick: one tap on a row finishes it. */
+  /** The move its list offers as a circle to tap. */
   tick: Schema.optional(Name),
+  /** The yes or no its list ticks in place. */
+  check: Schema.optional(Name),
   /** A rule bounds what is left of a whole. */
   level: Schema.optional(Schema.Struct({ left: Name, of: Name })),
   /** When it is waited for. */
@@ -223,6 +227,8 @@ export const KinEngineBlockView = Schema.Union([
     id: BlockId,
     columns: Schema.Array(KinEngineColumn),
     row: KinEngineRow,
+    /** The columns the page leads with, under the record's name. */
+    lead: Schema.optional(Schema.Array(Name)),
   }),
   KinEngineListBlock,
 ]);
@@ -291,8 +297,8 @@ export const KinEngineListInput = Schema.Struct({
       Schema.Struct({
         name: Name,
         is: Schema.optional(Schema.Array(Schema.NullOr(Schema.String))),
-        from: Schema.optional(Day),
-        before: Schema.optional(Day),
+        from: Schema.optional(KinDay),
+        before: Schema.optional(KinDay),
       }),
     ).check(Schema.isMaxLength(12)),
   ),
@@ -345,6 +351,7 @@ export const KinEngineActInput = Schema.Struct({
   orgId: KinOrgId,
   requestId: KinRequestId,
   commands: Schema.Array(KinEngineCommand).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+  uploads: Schema.optional(KinEngineUploads),
 });
 export type KinEngineActInput = typeof KinEngineActInput.Type;
 export const KinEngineActResult = Schema.Union([

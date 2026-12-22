@@ -18,8 +18,13 @@ export const runCheckWorker = async () => {
   const input = JSON.parse(Buffer.concat(chunks).toString("utf8")) as WorkerInput;
   const ask: CheckAsk = input.ask;
   const tell = (line: WorkerLine) => process.stdout.write(`${JSON.stringify(line)}\n`);
+  const server = process.ppid;
   const report = fullCheck(ask, {
-    onStep: (step) => tell({ step }),
+    onStep: (step) => {
+      // Killed outright, the server can't stop this, and nobody would read the answer.
+      if (process.ppid !== server) process.exit(1);
+      tell({ step });
+    },
     onProblem: (problem) => tell({ problem }),
   });
   tell({ report });

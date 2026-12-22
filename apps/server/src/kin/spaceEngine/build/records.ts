@@ -1,4 +1,9 @@
-import { formatKinMoney, KinChatError, type KinOrgId } from "@t3tools/contracts";
+import {
+  formatKinMoney,
+  KinChatError,
+  type KinEngineFile,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -11,6 +16,7 @@ import type { C, T } from "../lang.ts";
 import { near } from "../parse.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
 import { rightsOf } from "../service/rights.ts";
+import { UNNAMED_FILE } from "../service/shapes.ts";
 import type { Change, Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { treeOf } from "./body.ts";
 import { fieldWord, manyOf, moveWord, typeOf } from "./words.ts";
@@ -60,6 +66,7 @@ const formatCell = (
   home: string,
   titles: ReadonlyMap<string, string>,
   people: ReadonlyMap<string, string>,
+  files: ReadonlyMap<string, KinEngineFile>,
   name: string,
   value: Raw,
 ): string => {
@@ -76,6 +83,15 @@ const formatCell = (
         .map((id) => {
           const title = titles.get(String(id));
           return title === undefined ? "one you can't open" : `${title} (${String(id)})`;
+        })
+        .join(", ");
+    case "file":
+    case "files":
+      return [value]
+        .flat()
+        .map((id) => {
+          const file = files.get(String(id));
+          return file === undefined ? UNNAMED_FILE : `${file.name} (${file.id})`;
         })
         .join(", ");
     case "person":
@@ -97,6 +113,15 @@ export const namedIn = (c: C, rows: ReadonlyArray<RawRow>) =>
     }),
   ]);
 
+/** Every file these cells hold. */
+const filesIn = (c: C, kind: string, cells: Readonly<Record<string, Raw>>) =>
+  Object.entries(cells).flatMap(([name, value]) => {
+    const type = typeOf(c, kind, name)?.t;
+    return (type === "file" || type === "files") && value !== null
+      ? [value].flat().map(String)
+      : [];
+  });
+
 /** Rows as words, with ids beside anything a later command may need to name. */
 export const shownRows = Effect.fn("SpaceRecords.shown")(function* (
   store: SpaceStore,
@@ -114,6 +139,10 @@ export const shownRows = Effect.fn("SpaceRecords.shown")(function* (
   const titles = yield* store.titles(orgId, who, namedIn(c, rows));
   const home = yield* homeCurrency(orgId);
   const people = anyone ? yield* peopleLookup(orgId) : new Map<string, string>();
+  const files = yield* store.files(
+    orgId,
+    rows.flatMap((row) => filesIn(c, row.kind, row.cells)),
+  );
   return rows.map((row): ShownRow => {
     const fields: Record<string, string> = {};
     for (const [name, value] of Object.entries(row.cells))
@@ -123,7 +152,17 @@ export const shownRows = Effect.fn("SpaceRecords.shown")(function* (
         name !== "stage" &&
         !Object.hasOwn(c.kinds[row.kind]!.facts, name)
       )
-        fields[name] = formatCell(c, row.kind, row.currency, home, titles, people, name, value);
+        fields[name] = formatCell(
+          c,
+          row.kind,
+          row.currency,
+          home,
+          titles,
+          people,
+          files,
+          name,
+          value,
+        );
     return {
       id: row.id,
       kind: row.kind,
@@ -159,6 +198,13 @@ export const formatHistory = Effect.fn("SpaceRecords.history")(function* (
   const titles = links.length ? yield* store.titles(orgId, who, links) : new Map<string, string>();
   const home = yield* homeCurrency(orgId);
   const people = yield* peopleLookup(orgId);
+  const files = yield* store.files(
+    orgId,
+    recent.flatMap(({ was, became }) => [
+      ...filesIn(c, row.kind, was),
+      ...filesIn(c, row.kind, became),
+    ]),
+  );
   return recent.map((change): HistoryEntry => {
     const names = [...new Set([...Object.keys(change.was), ...Object.keys(change.became)])];
     const changed: Record<string, { readonly was?: string; readonly became?: string }> = {};
@@ -168,11 +214,11 @@ export const formatHistory = Effect.fn("SpaceRecords.history")(function* (
       const was =
         prev === undefined || prev === null || prev === ""
           ? undefined
-          : formatCell(c, row.kind, row.currency, home, titles, people, name, prev);
+          : formatCell(c, row.kind, row.currency, home, titles, people, files, name, prev);
       const became =
         next === undefined || next === null || next === ""
           ? undefined
-          : formatCell(c, row.kind, row.currency, home, titles, people, name, next);
+          : formatCell(c, row.kind, row.currency, home, titles, people, files, name, next);
       if (was !== undefined || became !== undefined)
         changed[name] = {
           ...(was === undefined ? {} : { was }),

@@ -417,7 +417,7 @@ export const drawViewListBlock = Effect.fn("SpaceViews.drawBlock")(function* (
       ),
     ]),
   ];
-  const { records, people } = mentioned(c, answer.rows);
+  const { records, people, files } = mentioned(c, answer.rows);
   if (group !== undefined) {
     const ty = typeIn(kind, group);
     for (const one of answer.groups ?? []) {
@@ -430,6 +430,7 @@ export const drawViewListBlock = Effect.fn("SpaceViews.drawBlock")(function* (
   const lookup: Lookup = {
     titles: yield* asker.store.titles(asker.org, asker.who, [...records]),
     people: yield* asker.people([...people]),
+    files: yield* asker.store.files(asker.org, [...files]),
     home: room.home,
   };
   const asking = { c, rights, me: asker.who.id, today: asker.today, lookup };

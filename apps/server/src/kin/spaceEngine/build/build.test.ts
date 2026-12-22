@@ -499,6 +499,19 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     });
     assert.isTrue(saved.json.ok, saved.text);
     const visit = saved.json.saved[1];
+
+    // The same call sent twice is one act; the same words after the record moved on are a new one.
+    const say = (why: string) =>
+      call("space_do", { commands: [{ do: "edit", id: visit.id, with: { why } }] });
+    yield* say("Paint");
+    assert.isTrue((yield* say("Paint")).json.already);
+    yield* say("Measure");
+    const anew = yield* say("Paint");
+    assert.strictEqual(anew.json.saved[0].fields.why, "Paint", anew.text);
+    assert.isUndefined(anew.json.already);
+    const noDay = yield* call("space_find", { kind: "visits", from: "2026-02-30" });
+    assert.isTrue(noDay.failed, noDay.text);
+
     assert.strictEqual(visit.fields.who, "Zoya");
     const refused = yield* call("space_do", {
       commands: [{ do: "move", id: visit.id, by: "finish", with: { hours: 0 } }],
@@ -568,7 +581,10 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const given = yield* call("space_manage_ask", give);
     assert.isTrue(given.json.asked, given.text);
     assert.include(given.json.card, "Give Zoya the role Sales in Site visits?");
-    assert.include(given.json.card, "Sees only visits where “who” is them.");
+    assert.include(
+      given.json.card,
+      "Sees only visits where “who” is them, and can add and edit them",
+    );
     assert.lengthOf(posted, before + 1);
     const holds = () =>
       Effect.map(build.people(owner, "visits"), (seen) =>
@@ -2072,7 +2088,7 @@ it.effect(
         const rev = (was?.rev ?? 0) + 1;
         yield* drafts.save(
           { orgId, space: "visits", body, rev, by: rhea, at: 0, keepBoth: [] },
-          was?.rev ?? 0,
+          was,
         );
         const opened = yield* own.draft(asker, "visits");
         assert.isNotEmpty(opened.problems, `body ${n}`);

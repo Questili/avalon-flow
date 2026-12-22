@@ -80,6 +80,8 @@ export type FieldDef = {
   words?: Words;
   /** How text is meant: a phone number to call, an address to open. */
   as?: string;
+  /** Text of more than a line. */
+  long?: boolean;
   /** Decimals a number keeps. */
   places?: number;
   need?: boolean;
@@ -90,6 +92,8 @@ export type FieldDef = {
   /** What an agent writes in this field waits for a person's tap. */
   tap?: boolean;
   start?: string;
+  /** What a form offers to begin with. Only the form uses it, from what its reader can open. */
+  suggest?: string;
   of?: string[];
   to?: string;
   part?: boolean;
@@ -101,6 +105,8 @@ export type FieldDef = {
   currency?: string;
   pattern?: string;
   at?: string;
+  /** The print of this record this file keeps, saved each time it is printed. */
+  print?: string;
 };
 export type MakesDef = {
   kind: string;
@@ -143,8 +149,6 @@ export type KindDef = {
       /** A record this move creates from the current one, optionally copying its parts. */
       makes?: MakesDef;
       tap?: boolean;
-      /** Offered as the tick at the start of a row: one tap finishes it. */
-      tick?: boolean;
       on?: string;
       words?: Words;
       only_if?: OnlyIf | Record<string, OnlyIf>;
@@ -152,6 +156,8 @@ export type KindDef = {
   >;
   /** What a new one's form asks first. The rest wait under More. */
   asks?: string[];
+  /** The one tap a list offers beside each record: a move that finishes it, or a yes or no to tick. */
+  tick?: string;
   values?: Record<string, Worked>;
   rules?: Record<string, { say: string; is: string }>;
   unique?:
@@ -172,11 +178,14 @@ export type Grant = {
   in_full?: string[];
   do?: string[];
 };
+const MOST_LEAD = 3;
 /** One block of a screen: a list, some figures, some buttons or a record's own fields. */
 export type Block = {
   figures?: string[];
   buttons?: string[];
   record?: string[];
+  /** What a record's page leads with, under its name: up to three out of `record`. */
+  lead?: string[];
   list?: string;
   where?: string;
   show?: string[];
@@ -214,7 +223,14 @@ export type Def = {
 };
 
 /** `from` is the Space that added it to another Space's kind. */
-export type Field = { name: string; ty: T; d: FieldDef; start?: Node; from?: string };
+export type Field = {
+  name: string;
+  ty: T;
+  d: FieldDef;
+  start?: Node;
+  suggest?: Node;
+  from?: string;
+};
 export type Wait = {
   name: string;
   on: string;
@@ -1270,6 +1286,21 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       const src = f.d.start;
       if (src !== undefined)
         guard(() => void (f.start = filling(f, src, `${at}.fields.${f.name}.start`)));
+      const { suggest } = f.d;
+      if (suggest !== undefined)
+        guard(() => {
+          const place = `${at}.fields.${f.name}.suggest`;
+          if (src !== undefined || f.d.auto)
+            throw new Problem(place, "Only a field people fill in, with no `start`, has one.");
+          const node = filling(f, suggest, place);
+          const { op } = node.op === "via" ? node.x : node;
+          if (!["lit", "me", "today", "now", "field", "value"].includes(op))
+            throw new Problem(
+              place,
+              "This is a word such as `today` or `me`, a set answer, or one thing a linked record says, such as `invoice.owed`.",
+            );
+          f.suggest = node;
+        });
       if (f.d.auto && f.d.need && src === undefined)
         problems.push(
           new Problem(
@@ -1285,6 +1316,27 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             `${at}.asks`,
             `"${name}" is filled by the app, so a form can't ask it.`,
           );
+    });
+    guard(() => {
+      if (d.tick === undefined) return;
+      const place = `${at}.tick`;
+      const move = d.moves?.[d.tick];
+      const field = ck.fields[d.tick]?.d;
+      if (move !== undefined) {
+        if (move.tap || move.asks?.length || !move.from.includes(ck.stages[0] ?? ""))
+          throw new Problem(
+            place,
+            `A list's tick is a move from "${ck.stages[0]}" that asks nothing and needs no tap. "${d.tick}" isn't one.`,
+          );
+      } else if (field !== undefined) {
+        if (d.posted || field.auto || field.type !== "choice" || field.of?.join() !== "yes,no")
+          throw new Problem(place, `"${d.tick}" isn't a choice of "yes" and "no" that people set.`);
+      } else
+        throw new Problem(
+          place,
+          `${k} has no move or field called "${d.tick}".`,
+          near(d.tick, [...Object.keys(d.moves ?? {}), ...Object.keys(ck.fields)]),
+        );
     });
     for (const v of Object.keys(d.values ?? {}))
       guard(() => valueNode(k, v, [], `${at}.values.${v}`));
@@ -1466,15 +1518,6 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           return { name, node };
         });
         checkWords(x.words, p + ".words");
-        if (x.tick) {
-          if (x.tap || x.asks?.length)
-            throw new Problem(
-              `${p}.tick`,
-              "A tick is one tap, so it can't ask for anything first.",
-            );
-          if (Object.entries(d.moves!).some(([other, one]) => other !== m && one.tick))
-            throw new Problem(`${p}.tick`, "A row has one tick, so only one move can be it.");
-        }
         once(x.only_if, m, p + ".only_if");
         if (x.makes) {
           const mp = `${p}.makes`;
@@ -1646,6 +1689,21 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             near(f.d.at, Object.keys(d.moves ?? {})),
           ),
         );
+    const printed = new Set<string>();
+    for (const f of Object.values(ck.fields))
+      guard(() => {
+        const { print } = f.d;
+        if (print === undefined) return;
+        const p = `${at}.fields.${f.name}.print`;
+        const prints = d.prints ?? [k];
+        if (f.ty.t !== "file") throw new Problem(p, "Only a field for one file can keep a print.");
+        if (d.posted)
+          throw new Problem(p, "A posted record never changes, so it can't keep its print.");
+        if (!prints.includes(print))
+          throw new Problem(p, `${k} has no print called "${print}".`, near(print, prints));
+        if (printed.has(print)) throw new Problem(p, `Another field already keeps "${print}".`);
+        printed.add(print);
+      });
   }
   const figures: C["figures"] = named();
   for (const [f, src] of Object.entries(def.figures ?? {}))
@@ -1728,6 +1786,11 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           of ? `${of} has no "${n}".` : "Say which kind this screen is `of` to show a record.",
           of ? near(n, names(of)) : [],
         );
+    for (const n of x.lead ?? [])
+      if (!x.record?.includes(n))
+        throw new Problem(`${p}.lead`, `"${n}" isn't in this block's \`record\`.`, x.record ?? []);
+    if ((x.lead?.length ?? 0) > MOST_LEAD)
+      throw new Problem(`${p}.lead`, `A page leads with up to ${MOST_LEAD} things.`);
     const moves = of ? ["edit", "reverse", ...Object.keys(def.kinds[of]!.moves ?? {})] : [];
     const prints = Object.values(def.kinds).flatMap((k) => k.prints ?? []);
     for (const button of x.buttons ?? []) {

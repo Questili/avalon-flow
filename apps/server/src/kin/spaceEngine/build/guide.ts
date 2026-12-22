@@ -72,14 +72,16 @@ Fields (under kinds.<k>.fields)
   kind: {type: choice, of: [a, b], start: "'a'"}        # choice values in formulas use single quotes: 'a'
   who: {type: person, many: true, start: "me"}          # many: true works on text, person, link, file (not choice)
   client: {type: link, to: clients, part: true}         # part: true = owned by parent (omit from roles); else use follows
+  paid: {type: money, suggest: "invoice.owed"}          # suggest: what the form offers when opened on that record; also today, now, me or a set answer. Prefer it to start for days and amounts people should look at
   code: {type: serial, pattern: "INV-{year}-{0000}", at: issue} # {company_year} = the financial year, as 26-27, counted afresh each year
+  pdf: {type: file, print: invoice}                     # keeps the PDF each time that print (one of the kind's prints) is made
   ref: {type: text, auto: true, start: "'x'", need_at: [sent], words: Reference} # auto: never asked on forms
   asks: [name, client, due]                             # on kind: 3-6 fields shown first on form; rest under More
+  tick: finish                                          # on kind, only for to-dos: the circle a list shows beside each one. A move that asks nothing, or a choice of ["yes", "no"]. Never a move that cancels, voids or closes
 
 How it looks
   icon: calendar                                        # top-level: tasks, money, clients, projects, prospects, stamp, wrench, calendar, clipboard, layers, briefcase, heart, package, flag, bank, invoice, wallet, chart
   values: {left: {is: "hours - used", unit: hrs}, late: {is: "if(due < today, 'yes', 'no')", late: true}} # late: true shows it in red when it says yes, or when a number is above 0; late: [overdue] for some choices. Figures take the same.
-  moves: {finish: {from: [open], to: done, tick: true}} # tick: true = one tap at the start of the row does it. One per kind, asks nothing; never on a move that costs or can't be undone
 
 Stages, posted facts, rules and overlaps (under kinds.<k>)
   stages: {draft: {}, sent: {}, paid: {locks: true}}    # locks: true stops edits
@@ -126,7 +128,7 @@ Figures, roles and screens (top-level)
       all: {instead_of: open, list: orders, show: [name, stage]} # tab beside open
     order:
       of: orders                                        # record detail screen: record takes a LIST of field names
-      info: {record: [name, client, total, stage]}
+      info: {record: [name, client, owed, status, due], lead: [owed, status]} # lead: up to 3 of them, large under the name: what someone opens it to find out
       do: {buttons: [add payments, send]}
       lines: {list: order_lines, show: [item, qty, amount]}
 

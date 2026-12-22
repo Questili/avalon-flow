@@ -120,6 +120,7 @@ kinds:
     title: name
     words: { one: Milestone, many: Milestones, add: Add milestone }
     asks: [project, name, due]
+    tick: finish
     fields:
       name: { words: Name, type: text, need: true }
       project: { words: Project, type: link, to: projects, need: true }
@@ -128,7 +129,7 @@ kinds:
       notes: { words: Notes, type: text, long: true }
     stages: { open: { words: Open }, done: { words: Done }, dropped: { words: Dropped } }
     moves:
-      finish: { words: Mark done, from: [open], to: done, tick: true }
+      finish: { words: Mark done, from: [open], to: done }
       drop: { words: Drop, from: [open], to: dropped }
       reopen: { words: Reopen, from: [done, dropped], to: open }
     values:
@@ -258,6 +259,7 @@ screens:
             note_for_tasks,
             repos,
           ],
+        lead: [health, target],
       }
     do: { buttons: [add tasks, add milestones, finish, drop, reopen] }
     milestones:

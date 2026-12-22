@@ -126,8 +126,7 @@ kinds:
     moves:
       start: { words: Start, from: [upcoming], to: in_progress }
       hand_over: { words: Send to accountant, from: [upcoming, in_progress], to: with_accountant }
-      file:
-        { words: Mark filed, from: [upcoming, in_progress, with_accountant], to: filed, tick: true }
+      file: { words: Mark filed, from: [upcoming, in_progress, with_accountant], to: filed }
       skip:
         {
           words: Not applicable,
@@ -167,7 +166,7 @@ kinds:
     asks: [number, at, value, source]
     fields:
       number: { words: Number, type: link, to: numbers, need: true }
-      at: { words: Recorded at, type: date, time: true, need: true }
+      at: { words: Recorded at, type: date, time: true, need: true, suggest: "now" }
       value: { words: Value, type: number, need: true, signed: true }
       source: { words: Source, type: text }
     same: [number, at, value]
@@ -240,6 +239,7 @@ screens:
             notes,
             stage,
           ],
+        lead: [so_far, due],
       }
     do: { buttons: [reach, drop, reopen, edit] }
   date:
@@ -248,11 +248,16 @@ screens:
       {
         record:
           [what, sort, form, period, due, late, amount, looks_after, repeat_every, notes, stage],
+        lead: [amount, due],
       }
     do: { buttons: [start, hand_over, file, skip, reopen, edit] }
   number:
     of: numbers
-    body: { record: [name, now, first_seen, last_seen, stale, unit, from_where, looks_after] }
+    body:
+      {
+        record: [name, now, first_seen, last_seen, stale, unit, from_where, looks_after],
+        lead: [now],
+      }
     do: { buttons: [add readings, edit] }
     readings: { list: readings, show: [at, value, source], sort: at }
 examples:

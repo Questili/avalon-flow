@@ -5,6 +5,7 @@ import {
   type KinChoiceOutcome,
   type KinOrgId,
   type KinPersonId,
+  type KinEngineFile,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -15,16 +16,23 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinServer } from "../../KinServer.ts";
 import { shortHash } from "../../shortHash.ts";
 import { cutText } from "../../text.ts";
-import { SpaceActCmd, type CardDraw, type SpaceActPlan } from "../../widgets/cardPlans.ts";
+import {
+  SpaceActCmd,
+  type CardDraw,
+  type SpaceActFile,
+  type SpaceActPlan,
+} from "../../widgets/cardPlans.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { kindOfId } from "../engine.ts";
 import type { C, CKind } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
+import { UNNAMED_FILE } from "../service/shapes.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { peopleNames } from "../store/titles.ts";
 import { labelOf as wordLabel, optionLabel, readable } from "../service/words.ts";
 import type { Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
+import { fromChat, resolveSpaceFiles } from "./agentFiles.ts";
 import { treeOf } from "./body.ts";
 import { SpaceBuildHost } from "./build.ts";
 import { stampWritten } from "./outside.ts";
@@ -119,12 +127,13 @@ type FormatLookup = {
   readonly home: string;
   readonly people: ReadonlyMap<string, string>;
   readonly titles: ReadonlyMap<string, string>;
+  readonly files: ReadonlyMap<string, KinEngineFile>;
 };
 /** The part of a record its values are read with. */
 type Holder = Pick<RawRow, "kind" | "currency">;
 
 const formatValue = (
-  { c, home, people, titles }: FormatLookup,
+  { c, home, people, titles, files }: FormatLookup,
   { kind, currency }: Holder,
   name: string,
   value: Raw | undefined,
@@ -157,6 +166,9 @@ const formatValue = (
     case "person":
     case "people":
       return each((id) => people.get(id) ?? id);
+    case "file":
+    case "files":
+      return each((id) => files.get(id)?.name ?? UNNAMED_FILE);
     default:
       return Array.isArray(value) ? value.join(", ") : String(value);
   }
@@ -172,17 +184,20 @@ const lookupFor = Effect.fn("SpaceActCard.lookup")(function* (
 ) {
   const links: Array<string> = rows.map((row) => row.id);
   const persons: Array<string> = [];
+  const held: Array<string> = [];
   for (const row of rows)
     for (const [name, value] of Object.entries(row.cells)) {
       const ty = typeOf(c, row.kind, name)?.t;
       if (ty === "link" || ty === "links") links.push(...idsIn(value));
       if (ty === "person" || ty === "people") persons.push(...idsIn(value));
+      if (ty === "file" || ty === "files") held.push(...idsIn(value));
     }
   return {
     c,
     home: yield* homeCurrency(orgId),
     people: yield* peopleNames(orgId, persons),
     titles: yield* store.titles(orgId, who, links),
+    files: yield* store.files(orgId, held),
   } satisfies FormatLookup;
 });
 
@@ -335,8 +350,9 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
   readonly owner: boolean;
   readonly draw: CardDraw;
   readonly commands: ReadonlyArray<Cmd>;
+  readonly files?: ReadonlyArray<SpaceActFile>;
 }) {
-  const { orgId } = input;
+  const { orgId, files = [] } = input;
   const store = yield* resolveSpaceStore;
   const company = yield* store.company(orgId);
   const { c } = company;
@@ -370,6 +386,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     via: "dry",
     commands,
     dry: true,
+    newFiles: new Set(files.map((one) => one.key)),
   });
   if ("no" in dry) return yield* dry.rule === "role" ? notAllowed(dry.no) : invalid(dry.no);
   if ("ask" in dry)
@@ -447,7 +464,14 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     ...live.values(),
     ...rows.map(({ row }) => row),
   ]);
-  const lookup = { ...known, titles: new Map([...known.titles, ...futureTitles]) };
+  const lookup = {
+    ...known,
+    titles: new Map([...known.titles, ...futureTitles]),
+    files: new Map([
+      ...known.files,
+      ...files.map(({ key, name }) => [key, { id: key, name }] as const),
+    ]),
+  };
 
   const sections: Array<Section> = [];
   const said: Array<{ readonly verbs: string; readonly noun: string; readonly title: string }> = [];
@@ -566,6 +590,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     spaces,
     definition: company.definition,
     revs,
+    ...(files.length === 0 ? {} : { files }),
     button,
     line: cutText(lineOf ? `${summary[0]} (${lineOf})` : summary.join("; "), 200),
     agentName: yield* agentDisplayName(orgId, input.draw.agentId),
@@ -707,6 +732,7 @@ export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
     via: "dry",
     commands: plan.commands,
     dry: true,
+    newFiles: new Set((plan.files ?? []).map((one) => one.key)),
   });
   if ("no" in dry) {
     if (dry.rule === "role") return yield* notAllowed(dry.no);
@@ -732,13 +758,30 @@ export const runActPlan = Effect.fn("SpaceActCard.run")(function* (
 ) {
   const store = yield* resolveSpaceStore;
   const who = yield* store.who(tap.orgId, { id: tap.personId, owner: tap.owner });
-  const outcome = yield* store.act(tap.orgId, who, {
+  const act = {
     requestId: actCardRequestId(tap.widgetId, plan.commands),
     via: actCardVia(plan.draw.wakeupId, plan.draw.agentId, plan.agentName),
     commands: plan.commands,
-  });
+  };
+  const { agentId, wakeupId } = plan.draw;
+  const outcome =
+    plan.files === undefined
+      ? yield* store
+          .act(tap.orgId, who, act)
+          .pipe(
+            Effect.tap((done) =>
+              "ok" in done ? stampWritten(tap.orgId, wakeupId, done) : Effect.void,
+            ),
+          )
+      : yield* (yield* resolveSpaceFiles).agentAct({
+          ...act,
+          orgId: tap.orgId,
+          who,
+          turn: { agentId, wakeupId },
+          files: fromChat(plan.files),
+          tapped: true,
+        });
   if ("ok" in outcome) {
-    yield* stampWritten(tap.orgId, plan.draw.wakeupId, outcome);
     const count = outcome.wrote.length;
     return {
       stale: false as const,

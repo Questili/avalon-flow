@@ -1,6 +1,6 @@
 import { fieldWord, listed, manyOf, oneOf } from "../build/words.ts";
 import { checksOf, cx, type Rec, type State } from "../engine.ts";
-import { placesOf, show, type C } from "../lang.ts";
+import { largest, placesOf, show, walk, type C, type Node } from "../lang.ts";
 import type { Misfit } from "../types.ts";
 
 const NAMED = 5;
@@ -97,35 +97,60 @@ export function strayPlaces(was: C, now: C, records: ReadonlyArray<Rec>): Readon
   });
 }
 
-/**
- * Values a column kept that its field can't hold now: more decimals than it keeps, or a choice it
- * lost while the field was away. Read after the tables fit, which lose nothing.
- */
+/** Records with a number of more decimals than its field keeps now: it would be read cut short. */
 export function strayValues(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyArray<Misfit> {
   const live = records.filter((rec) => was.kinds[rec.kind] !== undefined && !rec.undone);
   return [...Map.groupBy(live, (rec) => rec.kind)].flatMap(([kind, all]) =>
     Object.values(now.kinds[kind]!.fields).flatMap(({ name, ty }) => {
+      const places = placesOf(ty);
       const stray = all.filter((rec) => {
-        const value = rec.f[name] ?? null;
-        if (value === null) return false;
-        if (ty.t === "choice")
-          return was.kinds[kind]!.fields[name] === undefined && !ty.of.includes(String(value));
-        return typeof value === "number" && Number(value.toFixed(placesOf(ty))) !== value;
+        const value = rec.f[name];
+        return typeof value === "number" && Number(value.toFixed(places)) !== value;
       });
       if (stray.length === 0) return [];
-      const word = fieldWord(now.def, kind, name);
       const what = (one: boolean) =>
-        ty.t === "choice"
-          ? `${one ? "has" : "have"} ${word} that version doesn't offer`
-          : `${one ? "has" : "have"} ${word} with more decimals than that version keeps`;
+        `${one ? "has" : "have"} ${fieldWord(now.def, kind, name)} with more decimals than that version keeps`;
       return [{ place: `kinds.${kind}.fields.${name}`, say: said(now, kind, stray, what) }];
     }),
   );
 }
 
+/** Records, reversed ones too, with a number that no longer fits once its field keeps more decimals. */
+export function outgrown(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyArray<Misfit> {
+  return [...Map.groupBy(records, (rec) => rec.kind)].flatMap(([kind, all]) =>
+    Object.entries(was.kinds[kind]!.fields).flatMap(([name, { ty }]) => {
+      const next = now.kinds[kind]?.fields[name]?.ty;
+      if (next === undefined || next.t !== ty.t || placesOf(next) <= placesOf(ty)) return [];
+      const places = placesOf(next);
+      const over = all.filter((rec) => {
+        const value = rec.f[name];
+        return typeof value === "number" && Math.abs(value) * 10 ** places > largest(places);
+      });
+      if (over.length === 0) return [];
+      const what = (one: boolean) =>
+        `${one ? "has" : "have"} ${fieldWord(was.def, kind, name)} too large to keep with ${places} decimals`;
+      return [{ place: `kinds.${kind}.fields.${name}`, say: said(was, kind, over, what) }];
+    }),
+  );
+}
+
+/** What decides which records of a kind clash, with every value it goes by written out. */
 const clashes = (c: C, kind: string) => {
-  const { unique, apart } = c.kinds[kind]!.d;
-  return JSON.stringify([unique, apart]);
+  const { unique, apart } = c.kinds[kind]!;
+  const seen = new Set<string>();
+  const parts: Array<unknown> = [c.kinds[kind]!.d.unique, c.kinds[kind]!.d.apart];
+  const follow = (node: Node | undefined) => {
+    if (node === undefined) return;
+    walk(node, (one) => {
+      if (one.op !== "value" || seen.has(`${one.kind}.${one.name}`)) return;
+      seen.add(`${one.kind}.${one.name}`);
+      const { node } = c.kinds[one.kind]!.values[one.name]!;
+      parts.push(node);
+      follow(node);
+    });
+  };
+  for (const node of [unique?.where, apart?.where, apart?.from, apart?.to]) follow(node);
+  return JSON.stringify(parts);
 };
 /** Every record that breaks a rule of this definition, by rule. */
 function broken(c: C, state: State, skip: (kind: string) => boolean) {

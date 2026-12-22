@@ -11,6 +11,7 @@ import { KIN_DAY_MS } from "../kinDays.ts";
 import { kinSpaceAmount, kinSpaceDay } from "../kinSpace.ts";
 import { kinLocalDay } from "../kinWorkClients.ts";
 import { KIN_ENGINE_COPY as COPY } from "./copy.ts";
+import { kinFilePart } from "./files.ts";
 import type {
   KinCellLook,
   KinCellPart,
@@ -90,7 +91,7 @@ export const kinAmountTexts = (cell: KinEngineCell, context: KinLookContext) =>
 function partsOf(cell: KinEngineCell, context: KinLookContext): ReadonlyArray<KinCellPart> {
   if (cell === null || typeof cell !== "object") return [];
   if (cell._tag === "people") return cell.who.map((one) => ({ id: one.id, text: one.name }));
-  if (cell._tag === "files") return cell.files.map((one) => ({ id: one.id, text: one.name }));
+  if (cell._tag === "files") return cell.files.map(kinFilePart);
   if (cell._tag === "links") {
     const m = resolver(context);
     return cell.to.map((one) => ({

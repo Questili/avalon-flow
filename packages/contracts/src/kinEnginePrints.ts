@@ -41,6 +41,8 @@ export const KinEnginePrintResult = Schema.Struct({
   sha256: Schema.String,
   pdfBase64: Schema.String,
   previewBase64: Schema.optional(Schema.String),
+  /** Whether the record's own field for this print now holds it. Absent when it has none to fill. */
+  saved: Schema.optional(Schema.Boolean),
   mail: Schema.optional(KinEnginePrintMailHint),
 });
 export type KinEnginePrintResult = typeof KinEnginePrintResult.Type;

@@ -14,9 +14,6 @@ export const KIN_ENGINE_COPY = {
   done: msg("Finished"),
   notDone: msg("Not finished"),
   dayAt: (day: string, time: string) => msg`${{ day }}, ${{ time }}`,
-  due: (when: string) => msg`Due ${{ when }}`,
-  dueToday: msg("Due today"),
-  dueTodayAt: (time: string) => msg`Due today, ${{ time }}`,
   leftOf: (left: string, of: string) => msg`${{ left }} of ${{ of }} left`,
   left: (left: string) => msg`${{ left }} left`,
   daysLate: (count: number) =>

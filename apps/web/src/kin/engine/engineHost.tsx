@@ -2,6 +2,7 @@ import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import type { KinEngineListPlace } from "@t3tools/client-runtime/kin/engine/hooks";
 import { KIN_LIST_QUERY, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import type {
+  KinAttachment,
   KinEngineCard,
   KinEngineCommand,
   KinEngineListBlock,
@@ -54,7 +55,11 @@ export interface EngineHost {
   readonly made?: true;
   readonly ListRead: (props: EngineListReadProps) => ReactNode;
   /** All of these are saved, or none. */
-  readonly act: (commands: ReadonlyArray<KinEngineCommand>) => Promise<KinEngineAnswer>;
+  readonly act: (
+    commands: ReadonlyArray<KinEngineCommand>,
+    /** New files they name. */
+    uploads?: ReadonlyArray<KinAttachment>,
+  ) => Promise<KinEngineAnswer>;
   /** The Space's own menu; a draft has none. */
   readonly Manage?: (props: EngineManagePartProps) => ReactNode;
   /** How often something was saved from here, so a list shows it at once. */

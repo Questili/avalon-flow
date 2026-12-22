@@ -10,10 +10,12 @@ import {
   kinFieldSent,
   kinFormCommand,
   kinFormMissing,
+  kinFormParts,
   kinFormStart,
   kinSameChoices,
   kinUndo,
 } from "./forms.ts";
+import { kinUploadPart } from "./files.ts";
 import { KIN_ENGINE_SAMPLES } from "./samples.ts";
 
 const pay: ReadonlyArray<KinEngineCommand> = [
@@ -58,6 +60,7 @@ describe("a form", () => {
     const sent = kinFormCommand(payment, { ...start, amount: "10,000.50" });
     expect(sent).toEqual({
       ok: true,
+      uploads: [],
       command: {
         do: "add",
         kind: "payments",
@@ -73,6 +76,29 @@ describe("a form", () => {
       ok: false,
       problems: { amount: "Enter an amount." },
     });
+  });
+
+  it("sends a new file with the field that names it, and nothing of one taken off again", () => {
+    const upload = {
+      type: "file",
+      id: "up-1",
+      name: "slip.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 546,
+    } as const;
+    const proof = [kinUploadPart(upload)];
+    const start = { ...kinFormStart(payment), amount: "10" };
+    expect(kinFormCommand(payment, { ...start, proof })).toMatchObject({
+      uploads: [upload],
+      command: { with: { proof: "up-1" } },
+    });
+    expect(kinFormCommand(payment, { ...start, proof: [] })).toMatchObject({ uploads: [] });
+  });
+
+  it("never tucks away the only field asked for", () => {
+    const asks = payment.asks.filter((field) => field.name === "proof");
+    const one = { ...payment, id: "edit", asks: asks.map((field) => ({ ...field, more: true })) };
+    expect(kinFormParts(one, {})).toMatchObject({ first: [{ name: "proof" }], later: [] });
   });
 
   it("types several texts as one, even when a text holds a comma", () => {

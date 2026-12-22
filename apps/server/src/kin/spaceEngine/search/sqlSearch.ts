@@ -16,6 +16,7 @@ import { mentioned } from "../service/shapes.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords } from "../service/words.ts";
 import type { Query } from "../sql.ts";
+import { filesNamed } from "../store/held.ts";
 import { openViewer, type Held, type Viewer } from "../store/viewer.ts";
 import type { Company } from "../types.ts";
 import { hasKeysTable, normalizeKey, prefixEnd, shortKeyOf } from "./keys.ts";
@@ -321,13 +322,13 @@ export const runSqlSearch = Effect.fn("SpaceSearch.runSqlSearch")(function* (
           for (const row of rows) if (!aliases.has(row.rid)) aliases.set(row.rid, row.key);
         }
 
+        const inThem = mentioned(
+          c,
+          hydrated.map(({ row }) => row),
+        );
         const lookup = {
-          titles: yield* viewer.titles(
-            mentioned(
-              c,
-              hydrated.map(({ row }) => row),
-            ).records,
-          ),
+          titles: yield* viewer.titles(inThem.records),
+          files: yield* filesNamed(one.org, [...inThem.files]),
           people: new Map(everyone.map((person) => [person.id, person.name])),
           home: viewer.home,
         };

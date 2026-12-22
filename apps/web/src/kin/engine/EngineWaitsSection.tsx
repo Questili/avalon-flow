@@ -1,7 +1,6 @@
 import { kinSpaceWaitDetail } from "@t3tools/client-runtime/kin/engine/waits";
 import type { EnvironmentId, KinEngineWaitItem, KinOrgId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { useGT, useLocale, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
@@ -15,19 +14,13 @@ export function EngineWaitsSection(props: {
   readonly items: ReadonlyArray<KinEngineWaitItem>;
   readonly nowMs: number;
 }) {
-  const gt = useGT();
-  const m = useMessages();
-  const locale = useLocale();
   if (props.items.length === 0) return null;
+  const now = new Date(props.nowMs);
   return (
     <SpaceSurface className="overflow-hidden">
       <ul className={cn("flex flex-col divide-y", SPACE_HAIRLINE)} data-kin-engine-waits="">
         {props.items.map((item) => {
-          // Late is said once, in its own colour, before the line.
-          const detail = kinSpaceWaitDetail(
-            { ...item, late: false },
-            { now: props.nowMs, locale, m },
-          );
+          const detail = kinSpaceWaitDetail(item, now);
           return (
             <li key={`${item.recordId}:${item.wait}`}>
               <Link
@@ -44,13 +37,13 @@ export function EngineWaitsSection(props: {
                   <span className="line-clamp-2 text-sm font-medium text-foreground wrap-anywhere">
                     {item.title}
                   </span>
-                  <span className="flex min-w-0 gap-2 text-xs text-muted-foreground">
-                    {item.late ? (
-                      <span className={cn("shrink-0 font-medium", KIN_TASK_LEAD_TONE.late)}>
-                        {gt`Late`}
-                      </span>
-                    ) : null}
-                    <span className="min-w-0 truncate">{detail}</span>
+                  <span
+                    className={cn(
+                      "min-w-0 truncate text-xs",
+                      item.late ? KIN_TASK_LEAD_TONE.late : "text-muted-foreground",
+                    )}
+                  >
+                    {detail}
                   </span>
                 </div>
                 <ChevronRightIcon

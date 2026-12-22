@@ -3605,6 +3605,7 @@ describe("bills in bulk", () => {
         const typedAct = yield* store.act(orgId, yield* ownerWho, {
           requestId: "typed",
           via: "test",
+          newFiles: new Set([blurred!.file.attachmentId]),
           commands: [
             {
               do: "add",

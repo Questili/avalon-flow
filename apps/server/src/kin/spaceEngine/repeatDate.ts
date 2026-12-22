@@ -12,6 +12,7 @@ const MONTHS: Readonly<Record<Exclude<RepeatEvery, "week" | "2 weeks">, number>>
   year: 12,
 };
 
+const LAST_DAY = Date.UTC(9999, 11, 31);
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
 const daysInMonth = (year: number, month: number) =>
@@ -22,7 +23,6 @@ export const dayOfMonth = (date: string): number => Number.parseInt(date.slice(8
 
 /** What there is instead of a next date past the last year a date can hold. */
 export const TOO_FAR = "too far";
-const LAST = Date.UTC(9999, 11, 31);
 
 /** Next ISO date or moment for a repeating value, preserving any `THH:MM` suffix and `anchorDay`. */
 export const nextRepeatDate = (
@@ -36,17 +36,18 @@ export const nextRepeatDate = (
   const day = Number.parseInt(date.slice(8, 10), 10);
   const time = date.length > 10 ? date.slice(10) : "";
   if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return null;
-  if (typeof every === "number") {
-    if (!Number.isInteger(every) || every <= 0) return null;
-    if (Date.UTC(year, month - 1, day) + every * 864e5 > LAST) return TOO_FAR;
-    const next = DateTime.add(DateTime.makeUnsafe({ year, month, day }), { days: every });
-    return `${DateTime.formatIsoDateUtc(next)}${time}`;
-  }
-  if (every === "week" || every === "2 weeks") {
-    const days = every === "week" ? 7 : 14;
-    if (Date.UTC(year, month - 1, day) + days * 864e5 > LAST) return TOO_FAR;
+  const laterBy = (days: number) => {
+    // Asked before the date is made: one much further on can't be made at all.
+    if (Date.UTC(year, month - 1, day) + days * 864e5 > LAST_DAY) return TOO_FAR;
     const next = DateTime.add(DateTime.makeUnsafe({ year, month, day }), { days });
     return `${DateTime.formatIsoDateUtc(next)}${time}`;
+  };
+  if (typeof every === "number") {
+    if (!Number.isInteger(every) || every <= 0) return null;
+    return laterBy(every);
+  }
+  if (every === "week" || every === "2 weeks") {
+    return laterBy(every === "week" ? 7 : 14);
   }
   const addMonths = MONTHS[every as keyof typeof MONTHS];
   if (addMonths === undefined) return null;

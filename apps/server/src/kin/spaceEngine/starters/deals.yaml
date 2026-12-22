@@ -28,7 +28,7 @@ kinds:
       source: { words: Came from, type: text, start: "client.source" }
       campaign: { words: Campaign, type: link, to: projects, start: "client.campaign" }
       notes: { words: Notes, type: text, long: true }
-      closed_on: { words: Closed on, type: date, need_at: [won, lost] }
+      closed_on: { words: Closed on, type: date, need_at: [won, lost], suggest: "today" }
       lost_reason: { words: Why it was lost, type: text, need_at: [lost] }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
     stages:
@@ -193,6 +193,7 @@ screens:
             lost_reason,
             notes,
           ],
+        lead: [value, expected],
       }
     do: { buttons: [win, lose, reopen, add tasks, add projects] }
     heard: { words: What we hear, list: concerns, show: [about, heard], sort: heard }

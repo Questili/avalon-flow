@@ -25,6 +25,7 @@ import {
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import type { C } from "../lang.ts";
+import { keepPrint } from "../keepPrint.ts";
 import { takeBack } from "../takeBack.ts";
 import { requestKey } from "../store/requestKey.ts";
 import { titlesOf } from "../store/titles.ts";
@@ -117,11 +118,12 @@ const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
   };
 };
 
-const compared = (a: Raw | undefined, b: Raw | undefined) => {
-  if (a === b) return 0;
-  if (a == null) return -1;
-  if (b == null) return 1;
-  return a < b ? -1 : 1;
+/** Blanks come last whichever way it goes. */
+const compared = (a: Raw | undefined, b: Raw | undefined, way: 1 | -1) => {
+  if (a === b || (a == null && b == null)) return 0;
+  if (a == null) return 1;
+  if (b == null) return -1;
+  return a < b ? -way : way;
 };
 
 const totalOf = (c: C, kind: string, name: string, rows: ReadonlyArray<RawRow>): Raw => {
@@ -190,7 +192,7 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
   const sort = ask.sort ?? (usual === undefined ? undefined : { name: usual });
   if (sort) {
     const way = "down" in sort && sort.down ? -1 : 1;
-    rows = rows.toSorted((a, b) => way * compared(a.cells[sort.name], b.cells[sort.name]));
+    rows = rows.toSorted((a, b) => compared(a.cells[sort.name], b.cells[sort.name], way));
   }
   const total = list?.total;
   const totals = (some: ReadonlyArray<RawRow>) =>
@@ -405,6 +407,7 @@ export const makeMemoryStore = (options: {
             .map(([key, held]) => ({ key, value: held })),
         };
       }),
+    files: () => Effect.succeed(new Map()),
     titles: (org, who, ids) =>
       Effect.suspend(() => {
         const room = roomOf(org);
@@ -415,6 +418,7 @@ export const makeMemoryStore = (options: {
             c,
             home: homeOf(room.state),
             people: () => Effect.succeed(new Map()),
+            files: () => Effect.succeed(new Map()),
             rows: (_kind, some) =>
               Effect.succeed(
                 some.flatMap((id) => {
@@ -478,6 +482,15 @@ export const makeMemoryStore = (options: {
         stayed: answer.stayed,
         hidden: answer.hidden,
       };
+    }),
+    keepPrint: Effect.fn("MemoryStore.keepPrint")(function* (org, who, { via, ...ask }) {
+      const room = roomOf(org);
+      const { c } = room.company;
+      if (room.paused.has(c.kinds[kindOfId(ask.id)]?.space ?? "")) return false;
+      const answer = keepPrint(c, room.state, who, ask);
+      if (answer === undefined) return false;
+      if (answer.wrote.length > 0) yield* write(room, answer, who, via);
+      return true;
     }),
     history: (org, who, id) =>
       Effect.sync(() => {

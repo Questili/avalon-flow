@@ -35,7 +35,8 @@ export interface SpaceWaitItem {
   readonly holder: string;
   readonly by: string | null;
   readonly say: string | undefined;
-  readonly state: "late" | "today" | "coming" | "open";
+  /** `open` waits with no day of its own; `undated` could have one and doesn't yet. */
+  readonly state: "late" | "today" | "coming" | "open" | "undated";
   readonly daysOverdue: number | null;
 }
 
@@ -304,6 +305,8 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
           const src = waitingOver(room, who, moment, kind, wait, title, input.ids);
           if (src === undefined) continue;
           const by = src.maybe(wait.until);
+          // Someone who can't read the day still has it waiting on them.
+          const mayHaveDay = by !== "NULL";
           const rows = yield* run<{
             id: string;
             holder: string;
@@ -331,7 +334,9 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
               holder: row.holder,
               by: due,
               say: wait.say,
-              ...standing(due, moment),
+              ...(due === null && mayHaveDay
+                ? { state: "undated" as const, daysOverdue: null }
+                : standing(due, moment)),
               titled: { raw: row.title, holds: title?.ty.t },
             });
           }
@@ -396,7 +401,12 @@ const orderItems = (a: KinEngineWaitItem, b: KinEngineWaitItem) =>
   (a.recordId < b.recordId ? -1 : a.recordId > b.recordId ? 1 : 0) ||
   (a.wait < b.wait ? -1 : a.wait > b.wait ? 1 : 0);
 
-/** What waits on `who` in every live Space, for Waiting on you and the badges, but for what is set aside. */
+const NEEDS_THEM_NOW: ReadonlySet<SpaceWaitItem["state"]> = new Set(["late", "today", "open"]);
+
+/**
+ * What waits on `who` now in every live Space, for Waiting on you and the badges, but for what is
+ * set aside. What is due later stays in its Space until its day comes.
+ */
 export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (input: {
   readonly orgId: string;
   readonly who: Who;
@@ -406,9 +416,9 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
   const reader = { _tag: "people" as const, people: [input.who.id] };
   const held = new Set(holdsFor(input.holds, reader).map((hold) => hold.recordId));
   const mine = (yield* readSpaceWaits({ ...input, on: input.who.id })).filter(
-    (one) => !held.has(one.id),
+    (one) => NEEDS_THEM_NOW.has(one.state) && !held.has(one.id),
   );
-  const items = mine
+  const every = mine
     .map((one): KinEngineWaitItem => ({
       space: one.space,
       spaceName: one.spaceName,
@@ -423,14 +433,17 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
       dueToday: one.state === "today",
     }))
     .toSorted(orderItems);
+  // One record is one row however many things it waits for: the most pressing, then what else.
+  const items = [...Map.groupBy(every, (item) => item.recordId).values()].map((some) => {
+    const says = [...new Set(some.flatMap((one) => one.say ?? []))];
+    return says.length < 2 ? some[0]! : { ...some[0]!, say: says.join(" · ") };
+  });
   const bySpace = Map.groupBy(items, (item) => item.space);
   return {
     asOf: input.moment,
     total: items.length,
     late: items.filter((item) => item.late).length,
-    bySpace: Object.fromEntries(
-      [...bySpace].map(([space, some]) => [space, new Set(some.map((one) => one.recordId)).size]),
-    ),
+    bySpace: Object.fromEntries([...bySpace].map(([space, some]) => [space, some.length])),
     items,
   } satisfies KinEngineWaitsResult;
 });

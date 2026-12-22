@@ -115,7 +115,7 @@ kinds:
       client: { words: Client, type: link, to: clients, need: true }
       contact: { words: Who, type: link, to: contacts }
       how: { words: How, type: choice, of: [call, meeting, email, message, other], need: true }
-      at: { words: When, type: date, time: true, need: true }
+      at: { words: When, type: date, time: true, need: true, suggest: "now" }
       note: { words: Note, type: text }
       by: { words: Logged by, type: person, auto: true, start: "me" }
     same: [client, contact, how, at]

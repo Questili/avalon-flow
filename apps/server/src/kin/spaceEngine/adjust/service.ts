@@ -17,25 +17,12 @@ import type { SpaceStore, Who } from "../types.ts";
 import { inspectSpace } from "./inspect.ts";
 import { assessImpact, planOf, type AdjustPlan } from "./migrate.ts";
 import { isLooksOnly, rewriteSpaceBody } from "./rewrite.ts";
+import { NO_SPACES, settledAs } from "../settled.ts";
 
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
-const isChatError = (error: unknown): error is KinChatError =>
-  typeof error === "object" && error !== null && "_tag" in error && error._tag === "KinChatError";
 
-const kept = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.tapError((error) =>
-      isChatError(error)
-        ? Effect.void
-        : Effect.logWarning("Adjusting a Space failed", { error: String(error) }),
-    ),
-    Effect.mapError((error) =>
-      isChatError(error)
-        ? error
-        : new KinChatError({ reason: "unavailable", message: "Spaces are unavailable right now." }),
-    ),
-  );
+const kept = settledAs("Adjusting a Space failed", NO_SPACES);
 
 const NOT_OWNER = "Only an owner can change a Space's settings.";
 const NO_SPACE = "There is no Space like that here any more.";

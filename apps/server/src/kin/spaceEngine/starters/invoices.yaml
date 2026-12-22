@@ -42,14 +42,14 @@ kinds:
       bill_to_tax_number: { words: Tax number, type: text }
       bill_to_place: { words: Place of supply, type: text }
       bill_to_email: { words: Billing email, type: text, as: email }
-      issued: { words: Issued on, type: date, need_at: [issued] }
+      issued: { words: Issued on, type: date, need_at: [issued], suggest: "today" }
       due: { words: Due, type: date }
       days_to_pay: { words: Days to pay, type: number, unit: days, start: "client.terms_days" }
       typed_total: { words: Amount, type: money }
       typed_tax: { words: Tax, type: money }
       tax_percent: { words: Tax rate, type: number, unit: "%", start: "0" }
       looks_after: { words: Looked after by, type: person, start: "me" }
-      file: { words: PDF, type: file }
+      file: { words: PDF, type: file, print: invoice }
       notes: { words: Notes, type: text, long: true }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
       repeat_every: { words: Repeats every, type: choice, of: [month, quarter, year] }
@@ -152,12 +152,19 @@ kinds:
     asks: [invoice, how, amount, paid_on, arrived, note]
     fields:
       invoice: { words: Invoice, type: link, to: invoices, need: true }
-      how: { words: How, type: choice, of: [cash, tax withheld, from advance, refund], need: true }
+      how:
+        {
+          words: How,
+          type: choice,
+          of: [cash, tax withheld, from advance, refund],
+          need: true,
+          suggest: "'cash'",
+        }
       advance: { words: Advance, type: link, to: advances }
-      amount: { words: Amount, type: money, need: true }
+      amount: { words: Amount, type: money, need: true, suggest: "invoice.owed" }
       arrived: { words: Reached the bank, type: money, currency: home }
       rate_used: { words: Exchange rate, type: text }
-      paid_on: { words: Paid on, type: date, need: true }
+      paid_on: { words: Paid on, type: date, need: true, suggest: "today" }
       note: { words: Note, type: text }
       proof: { words: Proof, type: file }
     same: [invoice, how, amount, paid_on]
@@ -197,8 +204,8 @@ kinds:
       invoice: { words: Invoice, type: link, to: invoices, need: true }
       amount: { words: Amount, type: money, need: true }
       reason: { words: Reason, type: text }
-      issued: { words: Issued on, type: date }
-      file: { words: PDF, type: file }
+      issued: { words: Issued on, type: date, suggest: "today" }
+      file: { words: PDF, type: file, print: credit note }
     stages:
       {
         draft: { words: Draft },
@@ -231,7 +238,7 @@ kinds:
       project: { words: Project, type: link, to: projects }
       amount: { words: Amount, type: money, need: true }
       arrived: { words: Reached the bank, type: money, currency: home }
-      paid_on: { words: Paid on, type: date, need: true }
+      paid_on: { words: Paid on, type: date, need: true, suggest: "today" }
       towards: { words: Towards, type: text }
       mode: { words: Paid by, type: choice, of: [bank transfer, upi, cheque, cash, card, other] }
       reference: { words: Reference, type: text }
@@ -253,8 +260,8 @@ kinds:
       number: { words: Number, type: serial, pattern: "RCT/{company_year}/{000}", at: issue }
       payment: { words: Payment, type: link, to: payments }
       advance: { words: Advance, type: link, to: advances }
-      dated: { words: Dated, type: date, start: "today" }
-      file: { words: PDF, type: file }
+      dated: { words: Dated, type: date, suggest: "today" }
+      file: { words: PDF, type: file, print: receipt }
     stages:
       {
         draft: { words: Draft },
@@ -307,13 +314,13 @@ kinds:
       bill_to_tax_number: { words: Tax number, type: text }
       bill_to_place: { words: Place of supply, type: text }
       bill_to_email: { words: Billing email, type: text, as: email }
-      dated: { words: Dated, type: date }
+      dated: { words: Dated, type: date, suggest: "today" }
       valid_until: { words: Valid until, type: date }
       typed_total: { words: Amount, type: money }
       typed_tax: { words: Tax, type: money }
       tax_percent: { words: Tax rate, type: number, unit: "%", start: "0" }
       looks_after: { words: Looked after by, type: person, start: "me" }
-      file: { words: PDF, type: file }
+      file: { words: PDF, type: file, print: quotation }
       notes: { words: Notes, type: text, long: true }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
     stages:
@@ -592,6 +599,7 @@ screens:
             file,
             notes,
           ],
+        lead: [owed, status, due_on],
       }
     do: { buttons: [issue, add payments, add credit_notes, print invoice, correct, void, restore] }
     lines:
@@ -610,6 +618,7 @@ screens:
       {
         record:
           [what, client, project, stage, dated, valid_until, expired, total, invoiced, file, notes],
+        lead: [total, valid_until],
       }
     do:
       {

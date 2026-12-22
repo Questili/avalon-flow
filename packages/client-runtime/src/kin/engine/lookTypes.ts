@@ -1,6 +1,8 @@
 import type {
+  KinAttachment,
   KinEngineColumn,
   KinEngineDoable,
+  KinEngineFile,
   KinEngineListBlock,
   KinEngineRow,
 } from "@t3tools/contracts";
@@ -47,6 +49,10 @@ export type KinCellRole =
 export interface KinCellPart {
   readonly id: string | null;
   readonly text: string;
+  /** What Files says of it, when this is a file. */
+  readonly file?: KinEngineFile;
+  /** Sent from this device and not on the record yet. */
+  readonly upload?: KinAttachment;
 }
 /** One value of a record, as text and as what it is. */
 export interface KinCellLook {
@@ -62,15 +68,7 @@ export interface KinCellLook {
 }
 
 /** What a list's rows start with. Chosen once for the list, from the definition. */
-export type KinLookLeadKind =
-  | "entry"
-  | "time"
-  | "tick"
-  | "level"
-  | "stage"
-  | "picture"
-  | "file"
-  | "name";
+export type KinLookLeadKind = "entry" | "time" | "tick" | "level" | "stage" | "file" | "name";
 export type KinRowLead =
   /** A ledger's date. */
   | { readonly _tag: "date"; readonly text: string }
@@ -93,7 +91,6 @@ export type KinRowLead =
       readonly of: number;
       readonly tone: KinLookTone;
     }
-  | { readonly _tag: "picture"; readonly people: ReadonlyArray<KinCellPart> }
   | { readonly _tag: "file"; readonly files: ReadonlyArray<KinCellPart> }
   | { readonly _tag: "none" };
 
@@ -204,8 +201,10 @@ export interface KinRecordLook {
   readonly _tag: "record";
   readonly id: string;
   readonly row: KinEngineRow;
-  /** Blank ones this person can't fill are left out. */
+  /** What it says. A blank this person can't fill, and what the page leads with, are left out. */
   readonly fields: ReadonlyArray<KinCellLook>;
+  /** Blanks to fill, and what was worked out to be nothing: a tap away. */
+  readonly folded: ReadonlyArray<KinCellLook>;
 }
 /**
  * Lists that are ways in to one place, such as Mine and Team: one shows at a time, under one search.
@@ -223,6 +222,8 @@ export interface KinPageLook {
   /** On a record's page, under its title: what it is waiting on. */
   readonly head: {
     readonly lead: KinRowLead;
+    /** What someone opens it to find out, large. */
+    readonly key: ReadonlyArray<KinCellLook>;
     /** "₹24,000 of ₹59,000 left", or its stage. */
     readonly text: string | null;
     /** "7 days late". */
