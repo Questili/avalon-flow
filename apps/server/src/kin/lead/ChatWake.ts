@@ -20,7 +20,6 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
-import { shortHash } from "../shortHash.ts";
 import { forkParked } from "../../serverActivation.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
@@ -28,7 +27,6 @@ import { InitialPass } from "../host/offlineCatchUp.ts";
 import { recordSkips } from "../host/offlineSkips.ts";
 import { KinPresence } from "../reply/KinPresence.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
-import { noticeExcerpt, postPrivateNotice } from "./privateNoticeChat.ts";
 import {
   UNANSWERED_NOTICE_PREFIX,
   admitTeammateTurn,
@@ -47,7 +45,6 @@ import { MINUTE_MS } from "../durations.ts";
 import { plainFactCardTap } from "../pulse/plainFactCardTap.ts";
 import * as LeadDelivery from "./LeadDelivery.ts";
 import type { CardTapAnswer } from "./cardTapDeliveries.ts";
-import { rememberNoTurn } from "../agentReasons/turnWrites.ts";
 
 export { wakeEvent } from "./queueForMessage.ts";
 
@@ -65,7 +62,6 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
     orgId: KinOrgId,
     lastAlive: number | undefined,
     visit: (message: KinMessage) => Effect.Effect<void, E>,
-    unconfigured: boolean,
   ) {
     const sql = yield* SqlClient.SqlClient;
     const repo = yield* KinChatRepository;
@@ -90,7 +86,7 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
     JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id AND c.archived_at IS NULL
     WHERE m.author_kind = 'human' AND m.author_person_id IS NOT NULL
       AND m.status = 'posted' AND m.kind IN ('text', 'widget_action')
-      AND m.origin_json IS NULL AND (NOT ${unconfigured} OR m.kind = 'text')
+      AND m.origin_json IS NULL
       AND NOT EXISTS (SELECT 1 FROM kin_offline_skips skip
         WHERE skip.org_id = m.org_id AND skip.kind = 'message' AND skip.ref = m.message_id
           AND skip.reason = 'catch_up_failed')
@@ -109,7 +105,7 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
       const [seen] = yield* sql`
         SELECT 1 FROM kin_events e
         WHERE e.org_id = ${orgId} AND e.dedupe_key = ${`${base}:${agentId}`}
-          AND ((NOT ${unconfigured} AND ${live}) OR e.replied_at IS NOT NULL OR e.state = 'done'
+          AND (${live} OR e.replied_at IS NOT NULL OR e.state = 'done'
             OR (e.state = 'expired' AND json_extract(e.json, '$._admissionRefusal') IS NOT NULL))
         UNION ALL SELECT 1 FROM kin_events e
         WHERE ${inherited} AND e.org_id = ${orgId} AND e.agent_id <> ${agentId}
@@ -147,7 +143,7 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
           }
           return;
         }
-        if (unconfigured || (group && chatMeta.defaultAnswerer === 0)) return;
+        if (group && chatMeta.defaultAnswerer === 0) return;
         const retired = yield* retiredLeadInChat(sql, orgId, chatId);
         if (retired !== undefined && !(yield* handled(message, retired.agentId, false, group)))
           yield* visit(message);
@@ -206,7 +202,6 @@ const catchUp = Effect.fn("KinChatWake.catchUp")(
   function* <E>(
     lastAlive: ReadonlyMap<KinOrgId, number> | null,
     visit: (message: KinMessage) => Effect.Effect<void, E>,
-    unconfigured = false,
   ) {
     if (lastAlive === null) return null;
     const sql = yield* SqlClient.SqlClient;
@@ -217,8 +212,7 @@ const catchUp = Effect.fn("KinChatWake.catchUp")(
     const failedOrgs: Array<KinOrgId> = [];
     for (const org of orgs) {
       const orgId = KinOrgId.make(org.orgId);
-      if (!(yield* catchUpOrg(orgId, lastAlive.get(orgId), visit, unconfigured)))
-        failedOrgs.push(orgId);
+      if (!(yield* catchUpOrg(orgId, lastAlive.get(orgId), visit))) failedOrgs.push(orgId);
     }
     return failedOrgs;
   },
@@ -424,99 +418,3 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effectDiscard(make);
-
-/** What a person reads when this host's agents can't run for want of a memory repository. */
-const noMemoryNotice = (lead: string) =>
-  `${lead} can't answer: this server has no memory repository set up for its agents, so none of them can start. Whoever runs the server can set KIN_MEMORY_REPOSITORIES.`;
-
-/**
- * With no memory repository the runner never starts, so a person's message would meet silence.
- * Instead each chat with an agent hears why, once.
- */
-export const unconfiguredLayer = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const hub = yield* KinChatHub;
-    const repo = yield* KinChatRepository;
-    const explain = Effect.fn("KinChatWake.noMemory")(
-      function* (message: KinMessage, catchingUp = false) {
-        if (message.author._tag !== "human" || message.status !== "posted") return;
-        const { chatMeta, targets } = yield* answerersForMessage(message).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        );
-        const lead = targets[0];
-        if (chatMeta === undefined || lead === undefined) return;
-        yield* rememberNoTurn(message, "memory").pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        );
-        const pendingNoticeId = KinMessageId.make(UNANSWERED_NOTICE_PREFIX + message.messageId);
-        if (catchingUp)
-          return yield* unansweredNotice(
-            { ...message, personId: message.author.personId },
-            pendingNoticeId,
-            { kind: "no_memory" },
-          ).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.provideService(KinChatRepository, repo),
-            Effect.provideService(KinChatHub, hub),
-          );
-        if (
-          Option.isSome(
-            yield* repo.getMessage({ orgId: message.orgId, messageId: pendingNoticeId }),
-          )
-        )
-          return;
-        const [source] = yield* sql<{ kind: string; title: string | null }>`
-          SELECT kind, title FROM kin_chats
-          WHERE org_id = ${message.orgId} AND chat_id = ${message.chatId} AND archived_at IS NULL`;
-        const isGroup = source !== undefined && source.kind !== "direct";
-        const posted = yield* sql.withTransaction(
-          postPrivateNotice({
-            orgId: message.orgId,
-            sourceChatId: message.chatId,
-            isGroup,
-            personId: message.author.personId,
-            messageId: (targetChatId) =>
-              KinMessageId.make(
-                `kin-no-memory-${shortHash(`${targetChatId}:${message.chatId}`, 32)}`,
-              ),
-            body: isGroup
-              ? `Your message in ${noticeExcerpt(source.title ?? "") || "your group chat"} went unanswered: ${noMemoryNotice(lead.name)}`
-              : noMemoryNotice(lead.name),
-            recordBlock: false,
-          }).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.provideService(KinChatRepository, repo),
-            Effect.provideService(KinChatHub, hub),
-          ),
-        );
-        if (posted) {
-          yield* Effect.logWarning("Kin agent can't answer: no memory repository is set", {
-            orgId: message.orgId,
-            chatId: message.chatId,
-          });
-        }
-      },
-      (effect, _message, catchingUp) =>
-        catchingUp
-          ? effect
-          : effect.pipe(
-              Effect.catchCause((cause) =>
-                Effect.logError("Kin no-memory notice failed", { cause }),
-              ),
-            ),
-    );
-    const events = yield* hub.subscribeAll;
-    const initialPass = yield* InitialPass;
-    yield* (initialPass?.lastAlive ?? noLastAlive).pipe(
-      Effect.flatMap((lastAlive) => catchUp(lastAlive, (message) => explain(message, true), true)),
-      Effect.flatMap((failedOrgs) => initialPass?.chatDone(failedOrgs) ?? Effect.void),
-      Effect.andThen(
-        Stream.runForEach(events, (event) =>
-          event.type === "message.posted" ? explain(event.message, false) : Effect.void,
-        ),
-      ),
-      forkParked,
-    );
-  }),
-);

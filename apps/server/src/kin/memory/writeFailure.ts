@@ -4,6 +4,10 @@ import * as Effect from "effect/Effect";
 
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 
+// Only failures stored while memory was also a Git repository carry these.
+const NO_ONLINE_COPY =
+  "An earlier memory update didn't reach an online copy Avalon Flow no longer uses. Memory is kept on this server, so there is nothing to do.";
+
 export const MEMORY_WRITE_FAILURE_WORDS = {
   checkout:
     "Avalon Flow couldn't open the copy of memory on this server. Ask whoever looks after Avalon Flow to check it.",
@@ -13,16 +17,11 @@ export const MEMORY_WRITE_FAILURE_WORDS = {
     "Avalon Flow couldn't save memory changes while older information was being removed from memory.",
   changed:
     "Avalon Flow couldn't save a memory update because memory changed while it was working on it.",
-  remote:
-    "Avalon Flow couldn't send the memory changes to the online copy. What is already saved on this server goes up with the next memory change; if this stays, ask whoever looks after Avalon Flow to check the memory repository's access.",
-  review:
-    "GitHub didn't accept Avalon Flow's memory changes. They are kept on this server; ask whoever looks after Avalon Flow to check the memory repository's rules on GitHub.",
-  "direct-push-refused":
-    "Memory is saved here, but the repository refused to publish it; ask the host administrator to check write access and branch protection.",
-  "online-conflict":
-    "Avalon Flow couldn't combine the memory changes made on GitHub with the ones saved here, so both are kept apart. Ask whoever looks after Avalon Flow to settle the two in the memory repository.",
-  "review-needed":
-    "GitHub requires a review before it accepts Avalon Flow's memory changes. Check the memory repository's review rules on GitHub; Avalon Flow tries again once the rules change or the server restarts.",
+  remote: NO_ONLINE_COPY,
+  review: NO_ONLINE_COPY,
+  "direct-push-refused": NO_ONLINE_COPY,
+  "online-conflict": NO_ONLINE_COPY,
+  "review-needed": NO_ONLINE_COPY,
   secret: "Avalon Flow didn't save a memory update because it may contain a password or key.",
   scanner:
     "Avalon Flow didn't save a memory update because the check for passwords and keys couldn't finish, and it saves nothing unchecked. If this stays, ask whoever looks after Avalon Flow to check it.",
@@ -71,12 +70,10 @@ export const MEMORY_WRITE_FAILURE_WORDS = {
   "undo-target": "Avalon Flow couldn't identify the change to undo in memory.",
   "purged-history":
     "Avalon Flow dropped a pending memory update because memory history was rewritten. If it mattered, tell the agent again.",
-  "off-github":
-    "Avalon Flow couldn't open a review for the memory update because the online copy isn't on GitHub.",
+  "off-github": NO_ONLINE_COPY,
   "dream-base":
     "Avalon Flow couldn't finish the nightly memory update because the earlier version it read is gone.",
-  "dream-remote":
-    "Avalon Flow couldn't send the nightly memory update to the online copy. Nothing Avalon Flow already remembered was lost, and tonight it reads the same days again. If this stays, ask whoever looks after Avalon Flow to check the memory repository's access.",
+  "dream-remote": NO_ONLINE_COPY,
   "dream-changed":
     "Avalon Flow couldn't save the nightly memory update because memory changed while it ran.",
   "missing-note": "Avalon Flow couldn't find the memory note it needed to update.",
@@ -86,8 +83,7 @@ export const MEMORY_WRITE_FAILURE_WORDS = {
     "Avalon Flow couldn't save a note because it couldn't identify who said it.",
   "missing-history":
     "Avalon Flow couldn't save an update because part of memory is missing from this server. Ask whoever looks after Avalon Flow to check it.",
-  "unexpected-online-copy":
-    "Avalon Flow couldn't open memory for an update because it got an unexpected result from the online copy. Ask whoever looks after Avalon Flow to check it.",
+  "unexpected-online-copy": NO_ONLINE_COPY,
 } as const;
 
 export type MemoryWriteFailure = keyof typeof MEMORY_WRITE_FAILURE_WORDS;
@@ -234,7 +230,7 @@ export const MEMORY_WRITE_OPERATION_WORDS = {
   "retired-sharing": "Avalon Flow couldn't finish changing who can read retired memory notes.",
   "deleted-quotes": "Avalon Flow couldn't finish removing quotes of deleted messages from memory.",
   decision: "Avalon Flow couldn't save a decision to memory.",
-  "online-copy": "Memory is saved on this server, but the online copy is behind.",
+  "online-copy": "Avalon Flow couldn't save the standing rules.",
 } as const;
 
 export type MemoryWriteOperation = keyof typeof MEMORY_WRITE_OPERATION_WORDS;

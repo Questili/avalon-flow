@@ -621,7 +621,7 @@ export const withLinks = Effect.fn("KinMessageLinks.withLinks")(function* (
   messages: ReadonlyArray<KinMessage>,
   // A chat list's preview has no use for what a turn changed. `titles` is `titlesIn` of the same
   // messages, when another reader's links already needed it.
-  options: { readonly receipts?: false; readonly titles?: ReadonlyArray<string> } = {},
+  options: { readonly receipts?: boolean; readonly titles?: ReadonlyArray<string> } = {},
 ) {
   if (reader?._tag !== "person") return messages;
   const withFiles = drawFiles(orgId, reader.personId);

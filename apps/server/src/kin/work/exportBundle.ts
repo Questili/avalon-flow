@@ -1205,7 +1205,7 @@ const make = Effect.fn("KinExport.make")(function* (
     "statements.txt and statements.jsonl  Statement review cards and rows you can see. Recorded transactions are in the entries.",
     "agents.txt and agents.jsonl  Agents and their current characters as shown on their pages. Character docs are here instead of in docs/.",
     "company.txt and company.jsonl  Company details without bank information. The current logo is in company/ if you can open it.",
-    "social-posts.txt and social-posts.jsonl  Social posts, drafts and scheduled ones too: what each says, its state, the account and when.",
+    "social-posts.txt and social-posts.jsonl  Posts from when agents could run social accounts: what each said, its state then, the account and when.",
     "project-members.txt and project-members.jsonl  Who leads each project and who is on it.",
     "assignments.txt and assignments.jsonl  Who holds each entry, who gave it and who else is on it, and how repeating tasks repeat.",
     "number-series.txt and number-series.jsonl  The last number given in each numbering series. kin import also starts each series after the highest number it brings in.",

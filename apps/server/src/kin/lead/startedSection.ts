@@ -71,10 +71,10 @@ const relayState = (row: {
       : "open; they have written there since, which may or may not be about this";
   const last =
     row.lastTyped === null ? "" : `; the last they wrote before that: ${cut(row.lastTyped)}`;
-  // An owner's relay closes when their answer is passed on; anyone else's at their next message.
+  // An owner's relay closes when their answer is passed on; anyone else's can also close when they write there.
   return row.toOwner === 1
     ? `answered${last}`
-    : `closed when they next wrote there, which may not have been an answer${last}`;
+    : `closed after they wrote there, which may not have been an answer${last}`;
 };
 
 /**

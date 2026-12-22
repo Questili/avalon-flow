@@ -2588,7 +2588,7 @@ describe("repeating entries", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("start a numbered entry's next one with no number of its own", () =>
+  it.effect("start an entry's next one with no number and nothing paid back yet", () =>
     Effect.gen(function* () {
       yield* seed;
       const records = yield* KinRecords.KinRecords;
@@ -2619,6 +2619,23 @@ describe("repeating entries", () => {
           ["open", null],
         ],
       );
+      yield* defined(3, { template: "expenses" });
+      const { row: rent } = yield* records.create(orgId, writer, {
+        list: "expenses",
+        title: "Invented desk",
+        owner,
+        originKey: "desk",
+        fields: { fundedBy: `person:${ownerId}`, reimbursement: "repaid", repaidOn: "2026-10-01" },
+        amount: { minor: 90_000, currency: "INR" },
+        dueAt: Date.parse("2027-01-31T18:29:59.999Z"),
+        dueAllDay: true,
+        repeat: { every: "month" },
+      });
+      yield* records.update(orgId, writer, rent.key, { state: "done" });
+      const [next] = yield* sql<{ fields: string }>`SELECT fields_json AS fields FROM kin_records
+        WHERE org_id = ${orgId} AND title = 'Invented desk' AND state <> 'done'`;
+      assert.deepInclude(JSON.parse(next!.fields), { reimbursement: "owed" });
+      assert.notProperty(JSON.parse(next!.fields), "repaidOn");
     }).pipe(Effect.provide(layer)),
   );
 });

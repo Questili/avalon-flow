@@ -2737,6 +2737,8 @@ const make = Effect.gen(function* () {
       ...(row.registerId === "work" ? ["automaticMilestone"] : []),
       ...def.fields.filter((one) => one.type === "file").map((one) => one.key),
       ...(numberingOf(def) === undefined ? [] : ["number"]),
+      // Paying the last one back paid nothing toward this one.
+      ...(def.id === "expenses" ? [REIMBURSEMENT, REPAID_ON] : []),
     ]);
     const kept = Object.fromEntries(
       Object.entries(parseFields(row.fieldsJson)).filter(([key]) => !dropped.has(key)),

@@ -543,57 +543,6 @@ describe("ChatWake", () => {
     }).pipe(Effect.provide(services)),
   );
 
-  it.effect("with no memory repository, each chat with an agent hears why once, in one line", () =>
-    Effect.gen(function* () {
-      yield* seed("a");
-      const sql = yield* SqlClient.SqlClient;
-      yield* lastAliveAt(2 * DAY_MS);
-      yield* storeMessage(message("a", "before-downtime"));
-      yield* storeMessage({
-        ...message("a", "waiting-on-restart", { seq: 2 }),
-        createdAt: DateTime.formatIso(DateTime.makeUnsafe(2 * DAY_MS + MINUTE_MS)),
-      });
-      yield* TestClock.setTime(3 * DAY_MS);
-      yield* sql`UPDATE kin_chats SET last_seq = 10 WHERE chat_id = 'chat-a'`;
-      const hub = yield* Hub.KinChatHub;
-      const pulled = yield* Queue.unbounded<string>();
-      yield* Layer.build(
-        ChatWake.unconfiguredLayer.pipe(
-          Layer.provide(OfflineCatchUp.withoutMemoryLayer),
-          Layer.provide(
-            Layer.succeed(Hub.KinChatHub, {
-              ...hub,
-              subscribeAll: hub.subscribeAll.pipe(
-                Effect.map(
-                  Stream.tap((event) =>
-                    event.type === "message.posted"
-                      ? Queue.offer(pulled, event.message.messageId)
-                      : Effect.void,
-                  ),
-                ),
-              ),
-            }),
-          ),
-        ),
-      );
-      for (const id of ["first", "second"]) {
-        yield* post("a", id, { seq: id === "first" ? 2 : 3 });
-        while ((yield* Queue.take(pulled)) !== id);
-      }
-      const settle = "settle-no-memory";
-      yield* post("a", settle, { agent: true });
-      while ((yield* Queue.take(pulled)) !== settle);
-      const notices = yield* sql<{ body: string }>`SELECT body FROM kin_messages
-        WHERE org_id = 'a' AND author_kind = 'system' ORDER BY message_id`;
-      assert.lengthOf(notices, 2);
-      assert.match(notices[0]!.body, /^Lead can't answer: this server has no memory repository/);
-      assert.strictEqual(
-        notices[1]!.body,
-        "Your message wasn't answered because this server has no memory repository set up for its agents.",
-      );
-    }).pipe(Effect.provide(services)),
-  );
-
   it.effect("catches up on owner messages the lead has not answered since its last post", () =>
     Effect.gen(function* () {
       yield* seed("a");
