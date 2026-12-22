@@ -1,0 +1,228 @@
+# Spending: what we buy, what we still have to pay, what partners paid for us, and subscriptions.
+# Matches today's list "expenses" (bills are expenses still to pay) and the "subscriptions" list.
+#
+# One thing differs from today on purpose: money that left is its own posted record (`money_out`), so
+# changing a bill can't quietly change what an old month spent. Today "Paid" is a stage on the bill.
+# A refund from a shop is an expense below zero, exactly as today.
+space: spending
+name: Spending
+uses:
+  clients: {}
+  projects:
+    values:
+      cost: "sum(expenses.counted)"
+kinds:
+  expenses:
+    title: what
+    words: {one: Expense, many: Expenses, add: New expense}
+    currency: own
+    fields:
+      what: {words: What for, type: text, need: true}
+      vendor: {words: Vendor, type: text}
+      supplier: {words: Supplier, type: link, to: clients}
+      category: {words: Category, type: choice, of: [travel, software, hardware, office, meals, contractors, rent, fees, taxes, salaries, other]}
+      project: {words: Project, type: link, to: projects}
+      amount: {words: Amount, type: money, need: true, signed: true}
+      tax: {words: Tax paid, type: money, signed: true}
+      bought: {words: Bought on, type: date}
+      due: {words: Due, type: date}
+      paid_with: {words: Paid with, type: choice, of: [bank transfer, upi, card, cash, cheque, other]}
+      paid_by: {words: Paid by, type: person}
+      funded_by: {words: Funded by, type: person}
+      payback: {words: Reimbursement, type: choice, of: [owed, not reimbursable]}
+      looks_after: {words: Looked after by, type: person, start: "me"}
+      receipt: {words: Receipt, type: file}
+      notes: {words: Notes, type: text, long: true}
+      private: {words: Owners only, type: choice, of: ["yes", "no"], start: "'no'"}
+      repeat_every: {words: Repeats every, type: choice, of: [month, quarter, year]}
+    stages: {open: {words: Open}, void: {words: Void}}
+    moves:
+      void: {words: Void, from: [open], to: void}
+      restore: {words: Undo void, from: [void], to: open}
+    values:
+      hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(supplier), 'no', supplier.private)))"
+      on_it: "project.on_it"
+      paid: "sum(money_out.amount)"
+      to_pay: "if(stage = 'open' and blank(funded_by) and not blank(amount), amount - paid, 0)"
+      owed_back: "if(stage = 'open' and not blank(funded_by) and not blank(amount) and payback = 'owed', amount - paid, 0)"
+      by_partner: "if(stage = 'open' and not blank(funded_by) and not blank(amount), amount, 0)"
+      counted: "if(blank(funded_by), paid, by_partner)"
+      pay_on: "if(blank(due), bought, due)"
+      status: "if(stage = 'void', 'void', if(to_pay != 0, 'to pay', if(owed_back != 0, 'owed back', 'paid')))"
+      late: "if(to_pay != 0 and not blank(pay_on) and pay_on < today, 'yes', 'no')"
+    rules:
+      not_nothing: {say: "Set an amount.", is: "amount != 0"}
+      pay_fits: {say: "That is more than this expense.", is: "if(amount > 0, paid >= 0 and paid <= amount, paid <= 0 and paid >= amount)"}
+      partner_both: {say: "Say who paid, and whether they get it back.", is: "blank(funded_by) = blank(payback)"}
+      partner_day: {say: "Say which day they paid.", is: "blank(funded_by) or not blank(bought)"}
+      void_keeps_cash: {say: "Take the payment back first.", is: "stage != 'void' or paid = 0"}
+      repeat_needs_date: {say: "Set a due date before making it repeat.", is: "blank(repeat_every) or not blank(due)"}
+    done: "stage = 'void' or (to_pay = 0 and owed_back = 0)"
+    waits: {on: looks_after, by: due}
+    repeats: due
+  money_out:
+    posted: true
+    title: paid_on
+    words: {one: Payment made, many: Payments made, add: Mark paid}
+    currency: expense
+    fields:
+      expense: {words: Expense, type: link, to: expenses, need: true}
+      how: {words: Paid to, type: choice, of: [company paid, paid back], need: true}
+      amount: {words: Amount, type: money, need: true, signed: true}
+      left_bank: {words: Left the bank, type: money, currency: home, signed: true}
+      paid_on: {words: Paid on, type: date, need: true}
+      proof: {words: Proof, type: file}
+    same: [expense, how, amount, paid_on]
+    values:
+      hidden: "expense.hidden"
+      on_it: "expense.on_it"
+      category: "expense.category"
+      project: "expense.project"
+    rules:
+      right_way: {say: "Pay a partner back only for what they paid and are owed.", is: "if(blank(expense.funded_by), how = 'company paid', how = 'paid back' and expense.payback = 'owed')"}
+      open_expense: {say: "This expense is void.", is: "expense.stage = 'open'"}
+      not_nothing: {say: "Set an amount.", is: "amount != 0"}
+  subscriptions:
+    title: what
+    words: {one: Subscription, many: Subscriptions, add: Add a subscription}
+    currency: own
+    fields:
+      what: {words: What for, type: text, need: true}
+      vendor: {words: Vendor, type: text}
+      used_for: {words: Used for, type: text}
+      used_by: {words: Used by, type: person}
+      project: {words: Project, type: link, to: projects}
+      amount: {words: Amount, type: money, need: true}
+      cycle: {words: Billed, type: choice, of: [weekly, monthly, quarterly, every 6 months, yearly]}
+      renews: {words: Renews, type: date}
+      paid_with: {words: Paid with, type: choice, of: [bank transfer, upi, card, cash, cheque, other]}
+      notes: {words: Notes, type: text, long: true}
+      private: {words: Owners only, type: choice, of: ["yes", "no"], start: "'no'"}
+    stages: {active: {words: Active}, cancelled: {words: Cancelled}}
+    moves:
+      cancel: {words: Mark cancelled, from: [active], to: cancelled}
+      not_cancelled: {words: Not cancelled, from: [cancelled], to: active}
+    values:
+      days_a_week: "if(cycle = 'weekly', 7, 1)"
+      times_a_year: "if(blank(cycle), 0, if(cycle = 'monthly', 12, if(cycle = 'quarterly', 4, if(cycle = 'every 6 months', 2, if(cycle = 'yearly', 1, 365)))))"
+      a_year: "if(stage = 'active' and not blank(cycle), round(amount * times_a_year / days_a_week), 0)"
+      a_month: "if(stage = 'active' and not blank(cycle), round(amount * times_a_year / (12 * days_a_week)), 0)"
+      next_charge: "if(stage = 'active', amount, 0)"
+      renewing: "if(stage = 'active' and not blank(renews) and renews >= today and renews <= today + 30, 'yes', 'no')"
+    done: "stage = 'cancelled'"
+    waits: {on: used_by, by: renews}
+figures:
+  spent: "sum(money_out.amount on paid_on)"
+  left_bank: "sum(money_out.left_bank on paid_on where not blank(left_bank))"
+  counted_on_budgets: "sum(money_out.amount on paid_on where how = 'company paid') + sum(expenses.by_partner on bought)"
+  to_pay: "sum(expenses.to_pay)"
+  bills_to_pay: "count(expenses where to_pay != 0)"
+  bills_late: "count(expenses where late = 'yes')"
+  due_soon: "sum(expenses.to_pay where pay_on <= today + 6)"
+  owed_to_partners: "sum(expenses.owed_back)"
+  subscriptions_a_month: "sum(subscriptions.a_month)"
+  subscriptions_a_year: "sum(subscriptions.a_year)"
+  renewing: "sum(subscriptions.next_charge on renews)"
+roles:
+  books:
+    expenses: {see: "hidden = 'no'", do: []}
+    money_out: {see: "hidden = 'no'", do: [add, reverse]}
+  payer:
+    expenses: {see: "funded_by = me and hidden = 'no'", show: [what, vendor, category, amount, bought, paid_with, receipt, stage, status, payback, owed_back]}
+  money_reader:
+    expenses: {see: "hidden = 'no' and on_it = 'yes'", show: [what, vendor, category, project, amount, bought, due, stage, status, funded_by, payback, paid, to_pay, pay_on, late]}
+    money_out: {see: "hidden = 'no' and on_it = 'yes'", do: []}
+screens:
+  home:
+    now: {figures: [to_pay, due_soon, "spent in this_month", owed_to_partners]}
+    do: {buttons: [add expenses, read expenses, add subscriptions]}
+    to_pay: {list: expenses, where: "to_pay != 0", show: [what, vendor, category, late, due, to_pay], as: [rows, table, calendar], on: due, sort: due, total: to_pay}
+    partners: {list: expenses, where: "owed_back != 0", show: [funded_by, what, bought, owed_back], by: funded_by, sort: bought, total: owed_back}
+    spent: {list: money_out, show: [expense, paid_on, how, amount], by: category, on: paid_on, total: amount}
+    all: {list: expenses, show: [what, vendor, category, status, bought, amount], as: [rows, table], sort: bought, total: amount}
+    months: {figures: ["spent by month"], as: bars}
+    subscriptions: {list: subscriptions, where: "stage = 'active'", show: [what, cycle, renews, amount, a_month], sort: renews, total: a_month}
+    cancelled: {list: subscriptions, where: "stage = 'cancelled'", show: [what, amount]}
+  expense:
+    of: expenses
+    top: {record: [vendor, category, status, bought, due, amount, tax, funded_by, payback, receipt, notes]}
+    do: {buttons: [add money_out, void, restore]}
+    paid: {list: money_out, show: [paid_on, how, amount, proof]}
+examples:
+  - say: Meera pays ₹8,200 for a flight on 9 December. The company owes her that, but has spent nothing yet. Paying her back on 11 January counts as spending.
+    today: 2027-01-12
+    me: rhea
+    steps:
+      - {refuse: {add: expenses, with: {what: Flight, amount: 8200, category: travel, funded_by: meera, payback: owed}}, because: partner_day}
+      - {refuse: {add: expenses, with: {what: Flight, amount: 8200, funded_by: meera, bought: 2026-12-09}}, because: partner_both}
+      - {add: expenses, as: fly, with: {what: Flight to Pune, vendor: IndiGo, amount: 8200, category: travel, funded_by: meera, payback: owed, bought: 2026-12-09}}
+      - {expect: {spent: 0, owed_to_partners: 8200, fly.status: owed back, to_pay: 0, counted_on_budgets: 8200, fly.done: false}}
+      - {refuse: {add: money_out, with: {expense: fly, how: company paid, amount: 8200, paid_on: 2027-01-11}}, because: right_way}
+      - {add: money_out, as: back, with: {expense: fly, how: paid back, amount: 8200, left_bank: 8200, paid_on: 2027-01-11}}
+      - {expect: {spent: 8200, owed_to_partners: 0, fly.status: paid, counted_on_budgets: 8200, fly.done: true}}
+      - {add: expenses, as: gift, with: {what: Team lunch, amount: 900, category: meals, funded_by: meera, payback: not reimbursable, bought: 2026-12-10}}
+      - {expect: {owed_to_partners: 0, spent: 8200, gift.status: paid, counted_on_budgets: 9100}}
+      - {refuse: {add: money_out, with: {expense: gift, how: paid back, amount: 900, paid_on: 2027-01-11}}, because: right_way}
+  - say: You owe ₹94,000 for a laptop and ₹2,350 for paper, three days late. You pay ₹50,000 of the laptop, and ₹46,350 is left to pay.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {add: expenses, as: laptop, with: {what: Laptop, vendor: Croma, amount: 94000, category: hardware, due: 2026-12-26}}
+      - {add: expenses, as: paper, with: {what: Printer paper, vendor: Staples, amount: 2350, category: office, due: 2026-12-19}}
+      - {add: expenses, as: desk, with: {what: Desk, amount: 7000, due: 2027-01-20}}
+      - {expect: {to_pay: 103350, bills_to_pay: 3, bills_late: 1, due_soon: 96350, spent: 0, laptop.late: "no", paper.late: "yes"}}
+      - {move: desk, by: void}
+      - {refuse: {add: money_out, with: {expense: desk, how: company paid, amount: 7000, paid_on: 2026-12-22}}, because: open_expense}
+      - {add: money_out, as: p, with: {expense: laptop, how: company paid, amount: 50000, left_bank: 50000, paid_on: 2026-12-22}}
+      - {expect: {to_pay: 46350, bills_to_pay: 2, spent: 50000, laptop.status: to pay, laptop.counted: 50000, desk.status: void, desk.done: true}}
+      - {refuse: {add: money_out, with: {expense: laptop, how: company paid, amount: 44000.01, paid_on: 2026-12-22}}, because: pay_fits}
+      - {refuse: {move: laptop, by: void}, because: void_keeps_cash}
+      - {reverse: p}
+      - {move: laptop, by: void}
+      - {expect: {to_pay: 2350, spent: 0}}
+      - {move: laptop, by: restore}
+      - {expect: {to_pay: 96350}}
+      - {refuse: {edit: laptop, with: {amount: 0}}, because: not_nothing}
+      - {refuse: {add: expenses, with: {what: Rent, amount: 65000, repeat_every: month}}, because: repeat_needs_date}
+  - say: Figma costs ₹4,500 and gives back ₹900 for an unused seat. You spent ₹3,600.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {add: expenses, as: figma, with: {what: Figma, vendor: Figma, amount: 4500, category: software, bought: 2026-12-03}}
+      - {add: money_out, as: a, with: {expense: figma, how: company paid, amount: 4500, left_bank: 4500, paid_on: 2026-12-03}}
+      - {add: expenses, as: seat, with: {what: "Refund: extra Figma seat", vendor: Figma, amount: -900, category: software, bought: 2026-12-14}}
+      - {refuse: {add: money_out, with: {expense: seat, how: company paid, amount: -900.01, paid_on: 2026-12-14}}, because: pay_fits}
+      - {refuse: {add: money_out, with: {expense: seat, how: company paid, amount: 0, paid_on: 2026-12-14}}, because: not_nothing}
+      - {add: money_out, as: b, with: {expense: seat, how: company paid, amount: -900, left_bank: -900, paid_on: 2026-12-14}}
+      - {expect: {spent: 3600, left_bank: 3600, counted_on_budgets: 3600, a.category: software, seat.status: paid, to_pay: 0}}
+      - {add: expenses, as: aws, with: {currency: USD, what: AWS, amount: 120, category: software, bought: 2026-11-30}}
+      - {add: money_out, as: c, with: {expense: aws, how: company paid, amount: 120, paid_on: 2026-11-30}}
+      - {expect: {aws.paid: 120, aws.status: paid, left_bank: 3600}}
+  - say: Figma is ₹4,500 a month and Google Workspace ₹24,000 a year. That is ₹6,500 a month and ₹78,000 a year. Cancelling Figma leaves ₹2,000 a month.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {add: subscriptions, as: figma, with: {what: Figma, amount: 4500, cycle: monthly, renews: 2027-01-03}}
+      - {add: subscriptions, as: gw, with: {what: Google Workspace, amount: 24000, cycle: yearly, renews: 2027-01-12}}
+      - {expect: {subscriptions_a_month: 6500, subscriptions_a_year: 78000, renewing: 28500, figma.renewing: "yes", figma.done: false}}
+      - {move: figma, by: cancel}
+      - {expect: {subscriptions_a_month: 2000, subscriptions_a_year: 24000, renewing: 24000, figma.renewing: "no", figma.done: true}}
+      - {add: subscriptions, as: wk, with: {what: Flowers, amount: 700, cycle: weekly}}
+      - {add: subscriptions, as: q, with: {what: Printer lease, amount: 3000, cycle: quarterly}}
+      - {add: subscriptions, as: h, with: {what: Domain bundle, amount: 600, cycle: every 6 months}}
+      - {add: subscriptions, as: n, with: {what: Not sure yet, amount: 100}}
+      - {expect: {wk.a_year: 36500, wk.a_month: 3041.67, q.a_year: 12000, q.a_month: 1000, h.a_year: 1200, h.a_month: 100, n.a_year: 0}}
+      - {move: figma, by: not_cancelled}
+      - {expect: {figma.a_month: 4500}}
+  - say: A bill due today isn't late. One due in six days is due this week. A plan that renews today and one in 30 days both show as renewing.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {add: expenses, as: a, with: {what: Courier, amount: 100, due: 2026-12-22}}
+      - {add: expenses, as: b, with: {what: Printer, amount: 200, due: 2026-12-28}}
+      - {add: expenses, as: c, with: {what: Chairs, amount: 400, due: 2026-12-29}}
+      - {expect: {a.late: "no", bills_late: 0, due_soon: 300, to_pay: 700}}
+      - {add: subscriptions, as: s1, with: {what: One, amount: 1, cycle: monthly, renews: 2026-12-22}}
+      - {add: subscriptions, as: s2, with: {what: Two, amount: 1, cycle: monthly, renews: 2027-01-21}}
+      - {add: subscriptions, as: s3, with: {what: Three, amount: 1, cycle: monthly, renews: 2027-01-22}}
+      - {expect: {s1.renewing: "yes", s2.renewing: "yes", s3.renewing: "no"}}

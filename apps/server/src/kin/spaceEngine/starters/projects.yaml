@@ -3,44 +3,45 @@
 space: projects
 name: Projects
 uses:
+  invoices: {}
   clients:
     fields:
-      campaign: { type: link, to: projects }
+      campaign: { words: Campaign, type: link, to: projects }
   tasks:
     fields:
-      project: { type: link, to: projects }
-      milestone: { type: link, to: milestones }
+      project: { words: Project, type: link, to: projects }
+      milestone: { words: Milestone, type: link, to: milestones }
 kinds:
   projects:
     title: name
     words: { one: Project, many: Projects, add: New project }
     currency: own
     fields:
-      name: { type: text, need: true }
-      client: { type: link, to: clients }
-      lead: { type: person, agents: true, start: "me" }
-      people: { type: person, many: true, agents: true }
-      target: { type: date }
-      notes: { type: text, long: true }
-      note_for_tasks: { type: text, long: true }
-      repos: { type: text, many: true }
-      billing: { type: choice, of: [fixed, hourly, retainer] }
-      value: { type: money }
-      hours: { type: number, unit: hours }
-      hourly_rate: { type: money }
-      hourly_cap: { type: money }
-      agreed_total: { type: money }
-      starts: { type: date }
-      renews: { type: date }
-      notice_days: { type: number, unit: days }
-      campaign: { type: choice, of: ["yes", "no"], start: "'no'" }
-      audience: { type: text }
-      private: { type: choice, of: ["yes", "no"], start: "'no'" }
-    stages: { open: {}, done: {}, dropped: {} }
+      name: { words: Name, type: text, need: true }
+      client: { words: Client, type: link, to: clients }
+      lead: { words: Lead, type: person, agents: true, start: "me" }
+      people: { words: People, type: person, many: true, agents: true }
+      target: { words: Target day, type: date }
+      notes: { words: Notes, type: text, long: true }
+      note_for_tasks: { words: Note for agents, type: text, long: true }
+      repos: { words: Repositories, type: text, many: true }
+      billing: { words: Billing, type: choice, of: [fixed, hourly, retainer] }
+      value: { words: Value, type: money }
+      hours: { words: Billable hours, type: number, unit: hours }
+      hourly_rate: { words: Hourly rate, type: money }
+      hourly_cap: { words: Hourly cap, type: money }
+      agreed_total: { words: Agreed total, type: money }
+      starts: { words: Starts, type: date }
+      renews: { words: Renews, type: date }
+      notice_days: { words: Notice, type: number, unit: days }
+      campaign: { words: Campaign, type: choice, of: ["yes", "no"], start: "'no'" }
+      audience: { words: Audience, type: text }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+    stages: { open: { words: Open }, done: { words: Done }, dropped: { words: Dropped } }
     moves:
-      finish: { from: [open], to: done }
-      drop: { from: [open], to: dropped }
-      reopen: { from: [done, dropped], to: open }
+      finish: { words: Mark done, from: [open], to: done }
+      drop: { words: Drop, from: [open], to: dropped }
+      reopen: { words: Reopen, from: [done, dropped], to: open }
     unique:
       {
         fields: [name],
@@ -54,7 +55,8 @@ kinds:
       late_tasks: "count(tasks where late = 'yes')"
       done_tasks: "count(tasks where stage = 'done')"
       passed: "if(stage != 'open' or blank(target), 'no', if(target < today, 'yes', 'no'))"
-      health: "if(passed = 'yes', 'late', if(late_tasks > 0, 'at risk', 'on track'))"
+      stuck_tasks: "count(tasks where stage = 'waiting' and stage_since < today - 7)"
+      health: "if(passed = 'yes', 'late', if(late_tasks > 0 or stuck_tasks > 0 or overdue_invoices > 0 or (not blank(client) and client.gone_quiet = 'yes'), 'at risk', 'on track'))"
       give_notice_by: "renews - notice_days"
       brought_in: "count(clients where prospect = 'no')"
       brought_prospects: "count(clients where prospect = 'yes')"
@@ -80,22 +82,24 @@ kinds:
     waits: { on: lead, by: target }
   milestones:
     title: name
-    words: { one: Milestone, many: Milestones }
+    words: { one: Milestone, many: Milestones, add: Add milestone }
     fields:
-      name: { type: text, need: true }
-      project: { type: link, to: projects, need: true }
-      due: { type: date }
-    stages: { open: {}, done: {}, dropped: {} }
+      name: { words: Name, type: text, need: true }
+      project: { words: Project, type: link, to: projects, need: true }
+      due: { words: Due, type: date }
+      looks_after: { words: Looked after by, type: person, agents: true, start: "me" }
+      notes: { words: Notes, type: text, long: true }
+    stages: { open: { words: Open }, done: { words: Done }, dropped: { words: Dropped } }
     moves:
-      finish: { from: [open], to: done }
-      drop: { from: [open], to: dropped }
-      reopen: { from: [done, dropped], to: open }
+      finish: { words: Mark done, from: [open], to: done }
+      drop: { words: Drop, from: [open], to: dropped }
+      reopen: { words: Reopen, from: [done, dropped], to: open }
     values:
       total: "count(tasks where stage not in ('dropped', 'mistake'))"
       ready: "count(tasks where stage = 'done')"
-      late_work: "count(tasks where finished = 'no' and due > milestone.due)"
+      late_work: "count(tasks where late = 'yes' or (finished = 'no' and due > milestone.due))"
       late: "if(stage != 'open' or blank(due), 'no', if(due < today, 'yes', 'no'))"
-      at_risk: "if(stage != 'open' or blank(due), 'no', if(due < today + 7 and late_work > 0, 'yes', 'no'))"
+      at_risk: "if(stage != 'open' or blank(due), 'no', if(due <= today + 2 and late_work > 0, 'yes', 'no'))"
     rules:
       same_project:
         {
@@ -176,7 +180,7 @@ examples:
           as: app,
           with: { name: Booking app, client: lumen, lead: dev, people: [zoya], target: 2027-03-01 },
         }
-      - { add: milestones, as: beta, with: { name: Beta, project: app, due: 2026-12-27 } }
+      - { add: milestones, as: beta, with: { name: Beta, project: app, due: 2026-12-24 } }
       - {
           add: tasks,
           as: api,

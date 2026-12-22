@@ -5,36 +5,36 @@ uses:
   clients: {}
   projects:
     fields:
-      deal: { type: link, to: deals }
+      deal: { words: Deal, type: link, to: deals }
   tasks:
     fields:
-      deal: { type: link, to: deals }
+      deal: { words: Deal, type: link, to: deals }
 kinds:
   deals:
     title: name
     words: { one: Deal, many: Deals, add: New deal }
     currency: own
     fields:
-      name: { type: text, need: true }
-      client: { type: link, to: clients, need: true }
-      value: { type: money }
-      expected: { type: date }
-      keeper: { type: person, need: true, start: "me" }
-      source: { type: text, start: "client.source" }
-      campaign: { type: link, to: projects, start: "client.campaign" }
-      notes: { type: text, long: true }
-      closed_on: { type: date }
-      lost_reason: { type: text }
-      private: { type: choice, of: ["yes", "no"], start: "'no'" }
-    stages: { new: {}, in_talks: {}, proposal: {}, deciding: {}, won: {}, lost: {} }
+      name: { words: Deal, type: text, need: true }
+      client: { words: Client, type: link, to: clients, need: true }
+      value: { words: Value, type: money }
+      expected: { words: Expected, type: date }
+      keeper: { words: Looked after by, type: person, need: true, start: "me" }
+      source: { words: Came from, type: text, start: "client.source" }
+      campaign: { words: Campaign, type: link, to: projects, start: "client.campaign" }
+      notes: { words: Notes, type: text, long: true }
+      closed_on: { words: Closed on, type: date }
+      lost_reason: { words: Why it was lost, type: text }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+    stages: { new: { words: New }, in_talks: { words: In talks }, proposal: { words: Proposal }, deciding: { words: Deciding }, won: { words: Won }, lost: { words: Lost } }
     moves:
-      to_new: { from: [in_talks, proposal, deciding], to: new }
-      to_in_talks: { from: [new, proposal, deciding], to: in_talks }
-      to_proposal: { from: [new, in_talks, deciding], to: proposal }
-      to_deciding: { from: [new, in_talks, proposal], to: deciding }
-      win: { from: [new, in_talks, proposal, deciding], to: won, asks: [closed_on] }
-      lose: { from: [new, in_talks, proposal, deciding], to: lost, asks: [lost_reason, closed_on] }
-      reopen: { from: [won, lost], to: new }
+      to_new: { words: Move to New, from: [in_talks, proposal, deciding], to: new }
+      to_in_talks: { words: Move to In talks, from: [new, proposal, deciding], to: in_talks }
+      to_proposal: { words: Move to Proposal, from: [new, in_talks, deciding], to: proposal }
+      to_deciding: { words: Move to Deciding, from: [new, in_talks, proposal], to: deciding }
+      win: { words: Mark won, from: [new, in_talks, proposal, deciding], to: won, asks: [closed_on] }
+      lose: { words: Mark lost, from: [new, in_talks, proposal, deciding], to: lost, asks: [lost_reason, closed_on] }
+      reopen: { words: Reopen, from: [won, lost], to: new }
     values:
       result: "if(stage in ('won', 'lost'), stage, 'open')"
       hidden: "if(private = 'yes', 'yes', client.private)"
@@ -54,28 +54,35 @@ kinds:
     waits: { on: keeper, by: expected }
   concerns:
     title: about
-    words: { one: Concern, many: What we hear }
+    words: { one: Concern, many: What we hear, add: Add a concern }
     fields:
-      deal: { type: link, to: deals, need: true, part: true }
-      about: { type: text, need: true }
-      heard: { type: date, start: "today" }
+      deal: { words: Deal, type: link, to: deals, need: true, part: true }
+      about: { words: Concern, type: text, need: true }
+      heard: { words: Heard on, type: date, start: "today" }
 figures:
-  open_value: "sum(deals.value where result = 'open')"
+  open_value: "sum(deals.value where result = 'open' and not blank(value))"
   open: "count(deals where result = 'open')"
   won: "count(deals on closed_on where stage = 'won')"
-  won_value: "sum(deals.value on closed_on where stage = 'won')"
+  won_value: "sum(deals.value on closed_on where stage = 'won' and not blank(value))"
   lost: "count(deals on closed_on where stage = 'lost')"
   win_rate: "100 * count(deals on closed_on where stage = 'won') / count(deals on closed_on where result != 'open')"
   late_steps: "sum(deals.late_steps)"
   heard: "count(concerns on heard)"
 roles:
   sales:
-    deals: { see: "hidden = 'no'", show: all, do: [add] }
+    deals:
+      {
+        see: "hidden = 'no'",
+        show: [name, client, expected, keeper, source, campaign, notes, closed_on, lost_reason, stage, result, next_steps, promises, late_steps, date_passed],
+        do: [add],
+      }
+  deal_values:
+    deals: { see: "hidden = 'no'", show: [value, stage, result, closed_on] }
   deal_keeper:
     deals:
       {
         see: "hidden = 'no' and keeper = me",
-        show: [name, client, value, expected, keeper, source, notes, closed_on, lost_reason, stage],
+        show: [name, client, value, expected, keeper, source, notes, closed_on, lost_reason, stage, result],
         do: [edit, to_new, to_in_talks, to_proposal, to_deciding, win, lose, reopen],
       }
 screens:
