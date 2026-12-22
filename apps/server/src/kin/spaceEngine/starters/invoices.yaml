@@ -70,7 +70,6 @@ kinds:
         { words: Move to a project, from: [issued], to: issued, asks: [project], tap: true }
       void: { words: Void, from: [draft, issued], to: void, tap: true }
       restore: { words: Undo void, from: [void], to: previous, tap: true }
-      back_to_draft: { words: Back to draft, from: [void], to: draft, tap: true }
     values:
       hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(client), 'no', client.private)))"
       on_it: "project.on_it"
@@ -97,15 +96,10 @@ kinds:
           is: "stage != 'issued' or settled <= total",
         }
       has_amount: { say: "Set an amount before issuing.", is: "stage != 'issued' or total > 0" }
-      numbered:
-        {
-          say: "This was never issued. Put it back to draft.",
-          is: "stage != 'issued' or not blank(number)",
-        }
       void_keeps_cash:
         {
           say: "Take the payments back or give the money back first.",
-          is: "stage != 'void' or (cash = 0 and from_advance = 0)",
+          is: "stage = 'issued' or (cash = 0 and from_advance = 0)",
         }
       tax_fits:
         {
@@ -599,7 +593,6 @@ screens:
             correct,
             void,
             restore,
-            back_to_draft,
           ],
       }
     lines:
@@ -1064,8 +1057,7 @@ examples:
       - { refuse: { move: empty, by: issue, with: { issued: 2026-12-22 } }, because: has_amount }
       - { edit: empty, with: { typed_total: 10 } }
       - { move: empty, by: void }
-      - { refuse: { move: empty, by: restore }, because: numbered }
-      - { move: empty, by: back_to_draft }
+      - { move: empty, by: restore }
       - { expect: { empty.stage: draft } }
   - say: Something due today isn't late yet, and a quote still holds on its last day.
     today: 2026-12-22

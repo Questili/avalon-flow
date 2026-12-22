@@ -772,28 +772,51 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   };
   /** One of everything, each linked to what is there already: most of what people do needs that first. */
   function furnished(sl: Slice): Required<Start>[] {
-    let s = empty(c, TODAY);
-    const pre: string[] = [];
-    const cmds: Cmd[] = [];
+    type At = Required<Start>;
     const missing = new Set(sl.kinds);
-    for (let had = -1; had !== missing.size;) {
-      had = missing.size;
+    const linked = (kind: string) =>
+      Object.values(c.kinds[kind]!.fields).flatMap((f) => (f.ty.t === "link" ? [f.ty.to] : []));
+    const after = (at: At, cmd: Cmd, kind: string): At | undefined => {
+      const a = act(at.s, cmd);
+      if ("no" in a) bit.add(`${a.at ?? kind}.${a.rule}`);
+      if (!("ok" in a)) return undefined;
+      for (const w of a.wrote) missing.delete(w.kind);
+      return { s: a.state, pre: [...at.pre, say(c, at.s, cmd)], cmds: [...at.cmds, cmd] };
+    };
+    const withOne = (at: At, kind: string): At | undefined => {
+      const ways = commands(c, at.s, { ...sl, kinds: [kind] }).filter((cmd) => cmd.do === "add");
+      for (const cmd of ways.slice(0, FURNISHING)) {
+        const next = after(at, cmd, kind);
+        if (next) return used.add(`${kind}.add`) && next;
+      }
+      return undefined;
+    };
+    /** The next one there can be: what its links can name comes first, then what a move makes room for. */
+    const further = (at: At): At | undefined => {
+      const waits = (kind: string) => linked(kind).some((to) => to !== kind && missing.has(to));
       for (const kind of missing) {
-        const tries = commands(c, s, { ...sl, kinds: [kind] }).filter((cmd) => cmd.do === "add");
-        for (const cmd of tries.slice(0, FURNISHING)) {
-          const a = act(s, cmd);
-          if ("no" in a) bit.add(`${a.at ?? kind}.${a.rule}`);
-          if (!("ok" in a)) continue;
-          pre.push(say(c, s, cmd));
-          cmds.push(cmd);
-          s = a.state;
-          used.add(`${kind}.add`);
-          for (const w of a.wrote) missing.delete(w.kind);
-          break;
+        const next = waits(kind) ? undefined : withOne(at, kind);
+        if (next) return next;
+      }
+      for (const cmd of commands(c, at.s, sl)) {
+        if (cmd.do !== "move") continue;
+        const a = act(at.s, cmd);
+        if (!("ok" in a)) continue;
+        const moved = { s: a.state, pre: [...at.pre, say(c, at.s, cmd)], cmds: [...at.cmds, cmd] };
+        for (const kind of missing) {
+          const next = waits(kind) ? undefined : withOne(moved, kind);
+          if (next) return next;
         }
       }
-    }
-    return cmds.length ? [{ s, pre, cmds }] : [];
+      for (const kind of missing) {
+        const next = withOne(at, kind);
+        if (next) return next;
+      }
+      return undefined;
+    };
+    let at: At = { s: empty(c, TODAY), pre: [], cmds: [] };
+    for (let next = further(at); next; next = further(at)) at = next;
+    return at.cmds.length ? [at] : [];
   }
   /** Adds more and more of what a rule counts, up to the number it names: no small world holds thirty-one steps. */
   function overfill(sl: Slice, from: State) {
@@ -1126,18 +1149,17 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
           `${role}'s list ${l.id} is filtered by something worked out from ${hiddenKinds(role, l.where, l.kind)} they can't open`,
         );
     // One of everything first, then two of each kind the role sees only some of: one theirs, one hidden.
-    sl.leftOut = leftOut;
+    // What the formulas already show needs no search. A few situations are still looked at, so a fault in the
+    // engine itself has a chance to show.
+    const isShown = !fault.size && !proof.holes.length;
+    if (!isShown) sl.leftOut = leftOut;
     const worlds = [
       sl,
       ...own.filter(([, g]) => g.see).map(([k]) => ({ ...sl, limit: { ...sl.limit, [k]: 2 } })),
     ];
-    // What the formulas already show needs no search. A few situations are still looked at, so a fault in the
-    // engine itself has a chance to show.
-    const isShown = !fault.size && !proof.holes.length;
     const few = Math.ceil(FEW / worlds.length);
     const wouldTry = Math.max(600, Math.ceil(lim.states / 10 / worlds.length));
     const mostLooks = Math.ceil(lim.looks / roleWorlds);
-    if (isShown) sl.leftOut = () => {};
     for (const w of worlds) {
       const e = explore(w, isShown ? few : wouldTry, { quiet: true });
       // What is new comes first, so running out of time costs look-alikes before anything else.

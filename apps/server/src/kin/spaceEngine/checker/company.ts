@@ -635,6 +635,22 @@ export class Company {
     known.set(key, out);
     return out;
   }
+  /** Whether records that are all finished bring nothing to it, in any company. */
+  private isNothing(n: Agg, o: string): boolean {
+    const { known, settled } = this.given;
+    const kind = this.records.get(o) ?? "";
+    const key = `${kind} ${nameOf(n)} ${[...settled].sort().join()}`;
+    const had = known.get(key);
+    if (had) return !had.below;
+    const out = { blank: false, below: true };
+    known.set(key, out);
+    const any = new Company(this.given);
+    if (kind) any.records.set("any", kind);
+    out.below = any
+      .every((q) => q.brings(n, q.one(n, kind ? "any" : ""), kind ? "any" : "", 0))
+      .some(({ p, r }) => !(r && !r.t.size && !r.c) && !p.isRuledOut());
+    return !out.below;
+  }
   private sum(n: Agg, o: string, v: number, env: string): Val {
     const c = this.given.c;
     const isNested = !!n.from && (readsThis(n.from) || readsThis(n.to!));
@@ -699,8 +715,9 @@ export class Company {
         none: !is.t.size && !is.c,
       };
     })) {
-      const isTold = (r.up || !isUp) && (r.down || !isDown) && (r.none || !isNone);
-      if (isTold || p.isRuledOut([], r.up && r.down)) continue;
+      const isTold = (r.up || !isUp) && (r.down || !isDown);
+      if (isTold && (r.none || !isNone)) continue;
+      if (!isTold && p.isRuledOut()) continue;
       isUp &&= r.up;
       isDown &&= r.down;
       isNone &&= r.none;
@@ -712,19 +729,7 @@ export class Company {
     const key = `${nameOf(n)}[${id}]`;
     const had = this.sums.get(key);
     if (had !== undefined) return had;
-    // Asked inside itself, it settles for what the finished step alone says.
-    const isNone =
-      this.given.settled.has(n.kind) &&
-      this.once(() => {
-        isInside++;
-        try {
-          return this.every((x) => x.brings(n, x.one(n, id), id, 0)).every(
-            ({ p, r }) => (r && !r.t.size && !r.c) || (isInside === 1 && p.isRuledOut()),
-          );
-        } finally {
-          isInside--;
-        }
-      });
+    const isNone = this.given.settled.has(n.kind) && this.isNothing(n, id);
     const nature = this.nature(n, id);
     const val: Val = isNone
       ? count(0)
@@ -883,7 +888,6 @@ export class Company {
 /** A record still being filled in, which no rule has been asked about. */
 const DRAFT = "draft";
 const MOST_DOUBTS = 1_500;
-let isInside = 0;
 const told = (v: Val) => (isNum(v) ? keyOf(v.lin) : v);
 export const keyOf = (lin: Lin) =>
   [...lin.t]
