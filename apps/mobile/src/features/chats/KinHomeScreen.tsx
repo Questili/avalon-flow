@@ -46,6 +46,8 @@ import {
   type KinHomeEnded,
   type KinTabThemes,
 } from "./kinHomeTabs";
+import { kinOpenSpaceCounts } from "@t3tools/client-runtime/kin/engine/waits";
+import { useKinOpen } from "./state/useKinAttention";
 import { CONNECT_TO_TEAM, KIN_JOIN_TEAM, KIN_SIGNED_OUT } from "./kinOnlyCopy";
 import {
   isKinPhoneDockTab,
@@ -237,7 +239,7 @@ function KinHomeTabs(props: {
   const docked = props.tabs.length > 1;
   const bottomClearance = docked ? kinDockClearance(insets.bottom) : 0;
   const [hostOlderDismissed, setHostOlderDismissed] = useState(false);
-  const badges = useKinDockBadges();
+  const badges = useKinDockBadges(workTarget);
   const attention = useKinComputerAttention(kinClient, ended === null ? workTarget : null);
   const select = (next: KinPhoneDockTab) => appAtomRegistry.set(kinHomeTabAtom, { tab: next });
   const back = kinDockBack(tab);
@@ -365,7 +367,8 @@ function KinHomeTabs(props: {
 }
 
 /** Badges for Chats (unread messages) and Waiting (items waiting on you), kept offline per host. */
-function useKinDockBadges() {
+function useKinDockBadges(target: KinWorkTarget | null) {
+  const spaceCounts = kinOpenSpaceCounts(useKinOpen(target));
   const { host, state } = useKinInbox();
   const known =
     state._tag === "ready"
@@ -387,7 +390,9 @@ function useKinDockBadges() {
   const counts = known ?? (last.key === key ? last.counts : null);
   return kinPhoneDockBadges({
     unread: counts === null ? null : kinAttentionBadge(counts.unread),
-    waitingCount: counts?.waiting ?? 0,
+    waitingCount:
+      (counts?.waiting ?? 0) + Object.values(spaceCounts).reduce((sum, count) => sum + count, 0),
+    spaceCounts,
   });
 }
 

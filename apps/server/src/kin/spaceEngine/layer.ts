@@ -8,6 +8,7 @@ import * as SpaceEngine from "./service/SpaceEngine.ts";
 import * as SpaceRecords from "./service/SpaceRecords.ts";
 import * as SpaceTransfer from "./transfer/SpaceTransfer.ts";
 import * as SpaceTriggers from "./triggers/SpaceTriggers.ts";
+import * as SpaceWaits from "./waits/service.ts";
 import * as SpaceViews from "./views/SpaceViews.ts";
 
 /** Everything Spaces do on their own. */
@@ -19,4 +20,9 @@ export const layer = Layer.mergeAll(
 ).pipe(Layer.provideMerge(SpaceEngine.layer), Layer.provideMerge(SpaceRecords.layer));
 
 /** What Spaces do with the chats, on top of a host that has them. */
-export const chatLayer = Layer.mergeAll(SpaceNotes.layer, SpacePrints.layer, SpaceTriggers.layer);
+export const chatLayer = Layer.mergeAll(
+  SpaceNotes.layer,
+  SpacePrints.layer,
+  SpaceWaits.layer,
+  SpaceTriggers.layer,
+);

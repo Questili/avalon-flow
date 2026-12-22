@@ -38,6 +38,7 @@ import { orderEngineSpaces, useKinEngineNavPrefs } from "./kinEngineNavPrefs";
 import { kinInboxUnreadAtom, kinInboxWaitingCountAtom } from "./kinListSwitch";
 import { useKinNewSpaceAsk } from "./kinNavSpaces";
 import { kinSpaceLucide } from "./kinSpaceIcon";
+import { useKinOpenSpaceWaits } from "./useKinSidebarAttention";
 import { useKinDestinations } from "./useKinDestinations";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
@@ -80,6 +81,7 @@ function KinNavList(props: KinWorkTarget) {
   const places = useKinDestinations(props);
   const unreadCount = useAtomValue(kinInboxUnreadAtom(environmentId));
   const waitingCount = useAtomValue(kinInboxWaitingCountAtom(environmentId));
+  const spaceWaits = useKinOpenSpaceWaits(props);
   const pathname = useLocation({ select: (location) => location.pathname });
   const { isMobile, setOpenMobile } = useSidebar();
   const engine = useAtomValue(kinEngineShownAtom(props));
@@ -133,7 +135,7 @@ function KinNavList(props: KinWorkTarget) {
     data: { "data-kin-page": "files", "data-kin-destination": "files" },
   };
 
-  const waitingBadge = kinAttentionBadge(waitingCount);
+  const waitingBadge = kinAttentionBadge(waitingCount + spaceWaits.total);
   const waitingRow: KinNavRow = {
     id: "waiting",
     icon: BellIcon,
@@ -177,6 +179,7 @@ function KinNavList(props: KinWorkTarget) {
     options: { readonly index?: number; readonly hidden?: boolean } = {},
   ): KinNavRow => {
     const paused = space.paused === true;
+    const waits = kinAttentionBadge(spaceWaits.bySpace[space.space] ?? 0);
     const isHidden = options.hidden === true;
     const index = options.index ?? -1;
     const canMoveUp = !isHidden && index > 0;
@@ -203,6 +206,15 @@ function KinNavList(props: KinWorkTarget) {
             quiet: true,
           }
         : {}),
+      ...(waits === null
+        ? {}
+        : {
+            badge: {
+              text: waits,
+              label: gt`${{ count: waits }} waiting on you`,
+              urgent: true,
+            },
+          }),
       ...(options.index === undefined && !isHidden
         ? {}
         : {

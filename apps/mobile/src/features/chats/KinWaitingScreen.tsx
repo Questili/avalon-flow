@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { kinOpenSpaceWaitsSummary } from "@t3tools/client-runtime/kin/engine/waits";
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinChatListGroups, kinChatListRows } from "@t3tools/client-runtime/kin/kinChatListRows";
@@ -58,8 +59,9 @@ import { KinWaitingAsk } from "./components/KinWaitingAsk";
 import { KinWaitsForRow } from "./components/KinWaitsForRow";
 import { KinFoldSection } from "./components/KinWorkPieces";
 import { useKinListPull } from "./components/useKinListPull";
+import { EngineWaitsList } from "./engine/EngineWaitsList";
 import { kinClient } from "./state/kinClient";
-import { useKinInboxShown } from "./state/useKinAttention";
+import { useKinInboxShown, useKinOpen } from "./state/useKinAttention";
 import { useKinInbox } from "./state/useKinInbox";
 
 const NO_ENVIRONMENT = EnvironmentId.make("kin:none");
@@ -82,10 +84,10 @@ export function KinWaitingScreen(props?: { readonly actions?: ReadonlyArray<AppB
       ? (host.probe.orgs.me[0]?.orgId ?? null)
       : null;
   const environmentId = host._tag === "host" ? host.environmentId : NO_ENVIRONMENT;
-  const state = useKinInboxShown(
-    inbox.state,
-    host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null,
-  );
+  const openTarget =
+    host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
+  const state = useKinInboxShown(inbox.state, openTarget);
+  const spaceWaits = kinOpenSpaceWaitsSummary(useKinOpen(openTarget));
   const directory = kinDirectory(host);
   const { agentNames } = directory;
   const leadsResult = useAtomValue(
@@ -104,7 +106,7 @@ export function KinWaitingScreen(props?: { readonly actions?: ReadonlyArray<AppB
   const nowMs = useNowMinuteMs();
 
   const readyView = state._tag === "ready" ? selectKinInboxView(state.inbox.value) : null;
-  const waitingTotal = readyView?.waiting.length ?? 0;
+  const waitingTotal = (readyView?.waiting.length ?? 0) + spaceWaits.total;
   const viewerPersonId = orgId === null ? null : kinMeIn(host, orgId);
   // The questions Dismiss all would take: the viewer's own, not what waits on someone else.
   const questions =
@@ -346,7 +348,26 @@ export function KinWaitingScreen(props?: { readonly actions?: ReadonlyArray<AppB
                   {dismissProblem === null ? null : <ErrorBanner message={dismissProblem} />}
                 </>
               );
-              if (view.waiting.length === 0) {
+              const openSpaceWait = (space: string, record: string) => {
+                if (orgId === null) return;
+                navigation.navigate("KinEngineRecord", {
+                  environmentId: ready.environmentId,
+                  orgId,
+                  space,
+                  record,
+                });
+              };
+              const spaceSection =
+                orgId === null || spaceWaits.items.length === 0 ? null : (
+                  <EngineWaitsList
+                    environmentId={ready.environmentId}
+                    orgId={orgId}
+                    items={spaceWaits.items}
+                    nowMs={nowMs}
+                    onOpen={openSpaceWait}
+                  />
+                );
+              if (view.waiting.length === 0 && spaceWaits.items.length === 0) {
                 return (
                   <>
                     {dismissFeedback}
@@ -471,6 +492,7 @@ export function KinWaitingScreen(props?: { readonly actions?: ReadonlyArray<AppB
                       </ListSection>
                     );
                   })}
+                  {spaceSection}
                   {othersSection}
                 </>
               );

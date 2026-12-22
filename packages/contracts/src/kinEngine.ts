@@ -11,6 +11,7 @@ import {
   KinEnginePrintOption,
   KinEnginePrintRpcs,
 } from "./kinEnginePrints.ts";
+import { KIN_ENGINE_WAITS_RPC_SCOPES, KinEngineWaitsRpcs } from "./kinEngineWaits.ts";
 import { KinRequestId } from "./kinSchemas.ts";
 import { KIN_ENGINE_TRANSFER_RPC_SCOPES, KinEngineTransferRpcs } from "./kinEngineTransfer.ts";
 
@@ -605,6 +606,7 @@ export const KinEngineRpcs = [
   ...KinEngineTransferRpcs,
   ...KinEnginePrintRpcs,
   ...KinEngineTriggerRpcs,
+  ...KinEngineWaitsRpcs,
 ] as const;
 
 export const KIN_ENGINE_RPC_SCOPES = {
@@ -632,4 +634,5 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.bringBack": AuthKinChatScope,
   ...KIN_ENGINE_TRANSFER_RPC_SCOPES,
   ...KIN_ENGINE_TRIGGER_RPC_SCOPES,
+  ...KIN_ENGINE_WAITS_RPC_SCOPES,
 } as const;
