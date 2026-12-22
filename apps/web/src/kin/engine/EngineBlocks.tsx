@@ -38,7 +38,11 @@ export function EngineFigures(props: { readonly look: KinFiguresLook }) {
           tile: (
             <FigureTile
               id={one.name}
-              title={one.from === null ? one.label : `${one.from}: ${one.label}`}
+              title={
+                one.from === null || one.from === one.label
+                  ? one.label
+                  : `${one.from}: ${one.label}`
+              }
               none={m(KIN_SPACE_COPY.none)}
               numbers={one.each.length === 0 ? null : one.each}
               note={one.period ?? undefined}
@@ -80,7 +84,10 @@ export function EngineBars(props: {
           : "category",
       labels: keys,
       series: block.series.map((one) => ({
-        name: one.label,
+        name:
+          one.from === undefined || one.from === one.label
+            ? one.label
+            : `${one.from}: ${one.label}`,
         values: keys.map((key) => {
           const value = one.parts?.find((part) => part.key === key)?.value ?? null;
           if (typeof value === "number") return currency === null ? value : null;
