@@ -228,7 +228,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       assert.deepEqual(grouped.groups, [{ value: "private", label: "Private", count: 1 }]);
       noneHidden(grouped, [client, other]);
 
-      // His other role alone isn't shown `finished`, but may read the stage it rests on.
+      // His other role alone still says what is late, and never offers to change `suggested`.
       const store = yield* SpaceRecords.SpaceRecords;
       yield* store.setRoles(orgId, {
         space: "tasks",
@@ -237,10 +237,9 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         by: "rhea",
       });
       const plain = yield* page("dev", "tasks", api);
-      assert.include(plain.about?.row, { done: false });
-      // Nor is it shown `suggested`, which decides whether anyone waits on this.
-      assert.isUndefined(plain.about?.row.late);
-      for (const name of ["finished", "suggested"]) assert.notInclude(JSON.stringify(plain), name);
+      assert.include(plain.about?.row, { done: false, late: true });
+      const asked = plain.about?.can.flatMap((one) => one.asks.map(({ name }) => name)) ?? [];
+      assert.notInclude(asked, "suggested");
 
       noneHidden(yield* page("nita", "tasks"), [client, app, api, other]);
       noneHidden(yield* engine.spaces(as("nita"), orgId), [client, app, api, other]);

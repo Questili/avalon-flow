@@ -112,7 +112,7 @@ export function explain(
 ): Why {
   const hidden: Why = { no: PLAIN, rule: "hidden" };
   const e = eyes(c, s, who);
-  const view = check.node ? e.mine(check.node, check.kind) : e.over(check.reads);
+  const view = e.over(check.reads);
   if (!view || (e.see && !e.see(rec))) return hidden;
   const holds = check.holds(view, rec);
   if (holds === true) return hidden;

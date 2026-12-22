@@ -1245,6 +1245,15 @@ export function check(
         const h = hiddenKinds(role, c.kinds[k]!.values[f]!.node, k);
         if (h) notice(`${role} will see ${k}.${f}, worked out from ${h} they can't open`);
       }
+    for (const [k, g] of own)
+      for (const f of g.show ?? []) {
+        const v = c.kinds[k]!.values[f];
+        const h = v && !g.full.has(f) && hiddenKinds(role, v.node, k);
+        if (h)
+          notice(
+            `${role} will see ${k}.${f} counting only the ${h} they can open, so an owner's may differ`,
+          );
+      }
     for (const [k, g] of own) {
       const from = g.see
         ? [
