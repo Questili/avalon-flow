@@ -883,6 +883,19 @@ export function kinPageTabs(look: KinPageLook): ReadonlyArray<KinBlockLook | Kin
   });
 }
 
+/** A page's empty lists step aside while another list on it holds something. */
+export function kinPageHolds(
+  blocks: ReadonlyArray<KinBlockLook | KinTabsLook>,
+): ReadonlyArray<KinBlockLook | KinTabsLook> {
+  const holds = (block: KinBlockLook | KinTabsLook) =>
+    block._tag === "list"
+      ? block.count > 0
+      : block._tag === "tabs" && block.lists.some((one) => one.count > 0);
+  return blocks.some(holds)
+    ? blocks.filter((one) => (one._tag !== "list" && one._tag !== "tabs") || holds(one))
+    : blocks;
+}
+
 /** From a page to how it is drawn. One function for every app; it never names a colour or a size. */
 export function spaceLook(page: KinEnginePageView, context: KinLookContext): KinPageLook {
   const about = page.about?.row;
