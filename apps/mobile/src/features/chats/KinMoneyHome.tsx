@@ -408,7 +408,7 @@ export function KinMoneyRecent(
     >
       {view.rows.map((row) => (
         <KinMoneyRow
-          key={row.key}
+          key={row.id}
           label={row.title}
           line={row.line}
           look={row.look}
