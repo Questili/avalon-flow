@@ -6,6 +6,9 @@ uses:
   projects:
     fields:
       deal: { words: Deal, type: link, to: deals }
+    values:
+      brought_deals: "count(deals where result = 'open')"
+      brought_won: "count(deals where stage = 'won')"
   tasks:
     fields:
       deal: { words: Deal, type: link, to: deals }
@@ -58,6 +61,7 @@ kinds:
       promises: "count(tasks where finished = 'no' and type = 'promise')"
       late_steps: "count(tasks where late = 'yes')"
       date_passed: "if(result != 'open' or blank(expected), 'no', if(expected < today, 'yes', 'no'))"
+      quiet: "if(result != 'open', 'no', if(days(changed_at, today) >= 14, 'yes', 'no'))"
     rules:
       not_a_vendor:
         { say: "Deals are with clients and prospects, not vendors.", is: "client.type = 'client'" }
@@ -67,7 +71,10 @@ kinds:
           is: "result != 'open' or client.stage = 'active'",
         }
     done: "result != 'open'"
-    waits: { on: keeper, by: expected }
+    waits:
+      expected: { on: keeper, by: expected, say: "Deal expected to close" }
+      quiet: { on: keeper, while: "quiet = 'yes'", say: "Deal quiet for 14 days" }
+      no_step: { on: keeper, while: "next_steps = 0", say: "Add a next step" }
   concerns:
     title: about
     words: { one: Concern, many: What we hear, add: Add a concern }
@@ -78,6 +85,8 @@ kinds:
 figures:
   open_value: "sum(deals.value where result = 'open' and not blank(value))"
   open: "count(deals where result = 'open')"
+  new_deals: "count(deals on added_at)"
+  moved: "count(deals on stage_since)"
   won: "count(deals on closed_on where stage = 'won')"
   won_value: "sum(deals.value on closed_on where stage = 'won' and not blank(value))"
   lost: "count(deals on closed_on where stage = 'lost')"
@@ -106,6 +115,7 @@ roles:
             promises,
             late_steps,
             date_passed,
+            quiet,
           ],
         do: [add],
       }
@@ -128,6 +138,7 @@ roles:
             lost_reason,
             stage,
             result,
+            quiet,
           ],
         do: [edit, to_new, to_in_talks, to_proposal, to_deciding, win, lose, reopen],
       }
@@ -381,3 +392,34 @@ examples:
       - { add: deals, as: five, with: { name: Packaging, client: orbit, value: 800 } }
       - { move: five, by: win, with: { closed_on: 2026-12-22 } }
       - { expect: { open: 4, won: 1, won_value: 800, win_rate: 100 } }
+  - say: An open deal untouched for 14 days goes quiet, while a won or lost one does not. Moving a deal in December counts under December moves without changing when it was added. A campaign counts the open and won deals it brought.
+    today: 2026-11-25
+    me: rhea
+    steps:
+      - { add: projects, as: camp, with: { name: Winter campaign, campaign: "yes" } }
+      - { add: clients, as: orbit, with: { name: Orbit Dental, campaign: camp } }
+      - { add: deals, as: quiet_deal, with: { name: Brand refresh, client: orbit, value: 500 } }
+      - { add: deals, as: closed_deal, with: { name: Brochure, client: orbit, value: 300 } }
+      - { add: deals, as: lost_deal, with: { name: Flyers, client: orbit, value: 100 } }
+      - { move: closed_deal, by: win, with: { closed_on: 2026-11-25 } }
+      - { move: lost_deal, by: lose, with: { closed_on: 2026-11-25, lost_reason: No budget } }
+      - { expect: { camp.brought_deals: 1, camp.brought_won: 1, "new_deals in 2026-11": 3 } }
+      - { day: 2026-12-08 }
+      - { expect: { quiet_deal.quiet: "no", closed_deal.quiet: "no", lost_deal.quiet: "no" } }
+      - { day: 2026-12-09 }
+      - { expect: { quiet_deal.quiet: "yes", closed_deal.quiet: "no", lost_deal.quiet: "no" } }
+      - { move: quiet_deal, by: to_in_talks }
+      - {
+          expect:
+            {
+              quiet_deal.quiet: "no",
+              camp.brought_deals: 1,
+              camp.brought_won: 1,
+              "new_deals in 2026-12": 0,
+              "moved in 2026-12": 1,
+            },
+        }
+      - { move: quiet_deal, by: to_proposal }
+      - { expect: { camp.brought_deals: 1, camp.brought_won: 1 } }
+      - { move: quiet_deal, by: to_deciding }
+      - { expect: { camp.brought_deals: 1, camp.brought_won: 1 } }

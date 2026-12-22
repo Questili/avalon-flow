@@ -55,10 +55,12 @@ kinds:
       open_tasks: "count(tasks where finished = 'no')"
       late_tasks: "count(tasks where late = 'yes')"
       done_tasks: "count(tasks where stage = 'done')"
+      done_this_week: "count(tasks where stage = 'done' and stage_since >= today - 7)"
       passed: "if(stage != 'open' or blank(target), 'no', if(target < today, 'yes', 'no'))"
       stuck_tasks: "count(tasks where stage = 'waiting' and stage_since < today - 7)"
       client_quiet: "if(blank(client.gone_quiet), 'no', client.gone_quiet)"
       health: "if(passed = 'yes', 'late', if(late_tasks > 0 or stuck_tasks > 0 or overdue_invoices > 0 or client_quiet = 'yes', 'at risk', 'on track'))"
+      health_why: "if(passed = 'yes', 'Past target day', if(late_tasks > 0, 'Late tasks', if(stuck_tasks > 0, 'Task waiting over a week', if(overdue_invoices > 0, 'Overdue invoice', if(client_quiet = 'yes', 'Client gone quiet', 'On track')))))"
       give_notice_by: "renews - notice_days"
       brought_in: "count(clients where prospect = 'no')"
       brought_prospects: "count(clients where prospect = 'yes')"
@@ -81,7 +83,21 @@ kinds:
           is: "blank(notice_days) or not blank(renews)",
         }
     done: "stage != 'open'"
-    waits: { on: "if(blank(lead), added_by, lead)", by: target }
+    waits:
+      target: { on: "if(blank(lead), added_by, lead)", by: target, say: "Project target day" }
+      notice:
+        {
+          on: "if(blank(lead), added_by, lead)",
+          by: give_notice_by,
+          while: "not blank(give_notice_by)",
+          say: "Contract renewal notice due",
+        }
+      quiet:
+        {
+          on: "if(blank(lead), added_by, lead)",
+          while: "days(changed_at, today) >= 7",
+          say: "Project quiet for 7 days",
+        }
   milestones:
     title: name
     words: { one: Milestone, many: Milestones, add: Add milestone }
@@ -110,6 +126,14 @@ kinds:
           is: "count(tasks where blank(project) or project != milestone.project) = 0",
         }
     done: "stage != 'open'"
+    waits:
+      due: { on: "if(blank(looks_after), added_by, looks_after)", by: due, say: "Milestone due" }
+      at_risk:
+        {
+          on: "if(blank(looks_after), added_by, looks_after)",
+          while: "at_risk = 'yes'",
+          say: "Milestone at risk",
+        }
 figures:
   open: "count(projects where stage = 'open')"
   late: "count(projects where health = 'late' and stage = 'open')"
@@ -132,9 +156,11 @@ roles:
             private,
             stage,
             health,
+            health_why,
             open_tasks,
             late_tasks,
             done_tasks,
+            done_this_week,
             starts,
           ],
         do: [edit, finish, drop, reopen],
@@ -199,6 +225,7 @@ examples:
           expect:
             {
               app.health: at risk,
+              app.health_why: Late tasks,
               app.open_tasks: 2,
               app.late_tasks: 1,
               beta.total: 2,
@@ -304,7 +331,15 @@ examples:
           with: { what: Signs, project: signs, typed_total: 100, due: 2026-12-01 },
         }
       - { move: inv, by: issue, with: { issued: 2026-11-01 } }
-      - { expect: { signs.overdue_invoices: 1, signs.health: at risk, at_risk: 0 } }
+      - {
+          expect:
+            {
+              signs.overdue_invoices: 1,
+              signs.health: at risk,
+              signs.health_why: Overdue invoice,
+              at_risk: 0,
+            },
+        }
   - say: A project has one task at each step. Three are still open and one is finished. The dropped one and the mistake don't count towards its milestone.
     today: 2026-12-22
     me: rhea
@@ -450,8 +485,26 @@ examples:
       - { move: done_task, by: finish }
       - { move: dropped_task, by: drop }
       - { move: slip_task, by: made_by_mistake }
-      - { expect: { web.stuck_tasks: 0, web.health: on track } }
+      - {
+          expect:
+            {
+              web.stuck_tasks: 0,
+              web.health: on track,
+              web.health_why: On track,
+              web.done_this_week: 1,
+            },
+        }
       - { day: 2026-12-08 }
-      - { expect: { web.stuck_tasks: 0, web.health: on track } }
+      - { expect: { web.stuck_tasks: 0, web.health: on track, web.done_this_week: 1 } }
       - { day: 2026-12-09 }
-      - { expect: { web.stuck_tasks: 1, web.health: at risk } }
+      - {
+          expect:
+            {
+              web.stuck_tasks: 1,
+              web.health: at risk,
+              web.health_why: Task waiting over a week,
+              web.done_this_week: 0,
+            },
+        }
+      - { edit: web, with: { target: 2026-12-01 } }
+      - { expect: { web.health: late, web.health_why: Past target day } }

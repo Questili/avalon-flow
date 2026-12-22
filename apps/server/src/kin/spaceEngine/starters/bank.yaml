@@ -28,6 +28,8 @@ kinds:
     values:
       balance: "opening + sum(statements.moved where stage = 'confirmed')"
       waiting: "count(statements where stage = 'to_check')"
+      last_confirmed: "latest(statements.ends where stage = 'confirmed')"
+      stale: "if(blank(last_confirmed), 'yes', if(days(last_confirmed, today) > 7, 'yes', 'no'))"
     prints: []
   statements:
     title: ends
@@ -62,7 +64,8 @@ kinds:
         }
       right_way_round: { say: "A statement ends after it starts.", is: "ends >= starts" }
     done: "stage != 'to_check'"
-    waits: { on: "if(blank(looks_after), added_by, looks_after)" }
+    waits:
+      { on: "if(blank(looks_after), added_by, looks_after)", say: "Check and confirm statement" }
   bank_lines:
     posted: true
     title: what
@@ -343,3 +346,28 @@ examples:
         }
       - { expect: { dec.off_by: 5 } }
       - { refuse: { move: dec, by: confirm }, because: adds_up }
+  - say: An account is stale until a statement is confirmed, stays fresh for seven days after the newest confirmed statement ends, and turns stale on day eight. Unconfirmed and undone statements do not refresh it.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: accounts, as: acc, with: { name: Current, opened_on: 2026-11-01 } }
+      - { expect: { acc.last_confirmed: null, acc.stale: "yes" } }
+      - {
+          add: statements,
+          as: s1,
+          with: { account: acc, starts: 2026-12-01, ends: 2026-12-15, opening: 0, closing: 0 },
+        }
+      - {
+          add: statements,
+          as: s2,
+          with: { account: acc, starts: 2026-12-16, ends: 2026-12-21, opening: 0, closing: 0 },
+        }
+      - { expect: { acc.last_confirmed: null, acc.stale: "yes" } }
+      - { move: s1, by: confirm }
+      - { expect: { acc.last_confirmed: 2026-12-15, acc.stale: "no" } }
+      - { move: s2, by: confirm }
+      - { expect: { acc.last_confirmed: 2026-12-21, acc.stale: "no" } }
+      - { move: s2, by: undo }
+      - { expect: { acc.last_confirmed: 2026-12-15, acc.stale: "no" } }
+      - { day: 2026-12-23 }
+      - { expect: { acc.stale: "yes" } }

@@ -28,6 +28,7 @@ kinds:
       size: { words: Size, type: choice, of: [S, M, L] }
       waiting_on: { words: Waiting on, type: person, agents: true }
       repo: { words: Repository, type: text }
+      web_links: { words: Links, type: text, many: true, as: web }
       place: { words: Where, type: text }
       attending: { words: Who attends, type: person, many: true }
       repeat_every:
@@ -80,7 +81,21 @@ kinds:
         }
       thirty_steps: { say: "A task holds up to 30 steps.", is: "steps_total <= 30" }
     done: "finished = 'yes'"
-    waits: { on: owner, by: due, while: "suggested = 'no'" }
+    waits:
+      due: { on: owner, by: due, while: "suggested = 'no'", say: "Finish task" }
+      confirm: { on: owner, while: "suggested = 'yes'", say: "Keep or drop this suggestion" }
+      waiting_long:
+        {
+          on: owner,
+          while: "suggested = 'no' and stage = 'waiting' and stage_since < today - 5",
+          say: "Waiting more than 5 days",
+        }
+      stale:
+        {
+          on: owner,
+          while: "suggested = 'no' and stage = 'doing' and changed_at < today - 3",
+          say: "No update for 3 days",
+        }
     repeats: due
   steps:
     title: what
@@ -88,7 +103,7 @@ kinds:
     asks: [task, what]
     fields:
       task: { words: Task, type: link, to: tasks, need: true, part: true }
-      what: { words: Task, type: text, need: true }
+      what: { words: Step, type: text, need: true }
       ticked: { words: Done, type: choice, of: ["yes", "no"], start: "'no'" }
 figures:
   open: "count(tasks where finished = 'no' and suggested = 'no')"
@@ -117,6 +132,7 @@ roles:
             notes,
             why,
             waiting_on,
+            web_links,
             place,
             attending,
             with,
@@ -268,4 +284,25 @@ examples:
       - {
           expect:
             { a.hidden: "yes", b.hidden: "yes", c.hidden: "no", d.hidden: "no", e.hidden: "no" },
+        }
+  - say: A task can keep web links, and refuses an address that isn't a web link.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          refuse: { add: tasks, with: { what: Check specs, web_links: ["not-a-link"] } },
+          because: type,
+        }
+      - {
+          add: tasks,
+          as: spec,
+          with:
+            {
+              what: Check specs,
+              web_links: ["https://avalonflow.app/specs", "https://avalonflow.app/brief"],
+            },
+        }
+      - {
+          expect:
+            { spec.web_links: ["https://avalonflow.app/specs", "https://avalonflow.app/brief"] },
         }

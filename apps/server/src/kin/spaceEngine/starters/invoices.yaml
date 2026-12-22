@@ -16,6 +16,8 @@ uses:
       owed: "sum(invoices.owed)"
       overdue: "sum(invoices.overdue)"
       open_invoices: "count(invoices where owing = 'yes')"
+      oldest_overdue: "earliest(invoices.due_on where status = 'overdue')"
+      days_overdue: "if(blank(oldest_overdue), 0, days(oldest_overdue, today))"
       advance_left: "sum(advances.unused)"
   projects:
     values:
@@ -87,6 +89,7 @@ kinds:
       late: "if(blank(due_on), 'no', if(due_on < today, 'yes', 'no'))"
       status: "if(stage != 'issued', stage, if(owed = 0, 'paid', if(late = 'yes', 'overdue', if(settled > 0, 'part paid', 'issued'))))"
       overdue: "if(status = 'overdue', owed, 0)"
+      days_late: "if(status = 'overdue', days(due_on, today), 0)"
     rules:
       not_overpaid:
         {
@@ -121,7 +124,12 @@ kinds:
         }
     done: "stage = 'void' or (stage = 'issued' and owed = 0)"
     waits:
-      { on: "if(blank(looks_after), added_by, looks_after)", by: due_on, while: "stage = 'issued'" }
+      {
+        on: "if(blank(looks_after), added_by, looks_after)",
+        by: due_on,
+        while: "stage = 'issued'",
+        say: "Invoice due",
+      }
     repeats: due
     prints: [invoice]
   lines:
@@ -336,6 +344,7 @@ kinds:
         on: "if(blank(looks_after), added_by, looks_after)",
         by: valid_until,
         while: "stage = 'sent'",
+        say: "Follow up on quote",
       }
     prints: [quotation]
   quote_lines:
@@ -398,6 +407,7 @@ roles:
             due_on,
             late,
             overdue,
+            days_late,
             private,
           ],
         in_full: [credited],
@@ -571,12 +581,15 @@ examples:
             {
               inv.owed: 68000,
               inv.status: overdue,
+              inv.days_late: 6,
               inv.cash: 40000,
               inv.withheld: 10000,
               inv.settled: 50000,
               kaveri.owed: 68000,
               kaveri.overdue: 68000,
               kaveri.open_invoices: 1,
+              kaveri.oldest_overdue: 2026-12-16,
+              kaveri.days_overdue: 6,
               received: 40000,
               reached_bank: 40000,
               tax_withheld: 10000,
@@ -1062,6 +1075,14 @@ examples:
               part.overdue: 0,
               paid.overdue: 0,
               gone.overdue: 0,
+              draft.days_late: 0,
+              sent.days_late: 0,
+              late.days_late: 1,
+              part.days_late: 0,
+              paid.days_late: 0,
+              gone.days_late: 0,
+              kaveri.oldest_overdue: 2026-12-21,
+              kaveri.days_overdue: 1,
             },
         }
       - {
@@ -1297,3 +1318,56 @@ examples:
       - { expect: { q.left_to_invoice: "yes" } }
       - { move: q, by: void }
       - { expect: { q.left_to_invoice: "no" } }
+  - say: A client with two overdue invoices counts days overdue from the oldest one, and drops to zero once both are paid.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - {
+          add: invoices,
+          as: future_sent,
+          with: { what: Upcoming, client: orbit, typed_total: 100, due: 2027-01-10 },
+        }
+      - {
+          add: invoices,
+          as: future_part,
+          with: { what: Retainer, client: orbit, typed_total: 200, due: 2027-01-15 },
+        }
+      - { move: future_sent, by: issue, with: { issued: 2026-12-01 } }
+      - { move: future_part, by: issue, with: { issued: 2026-12-01 } }
+      - {
+          add: payments,
+          with: { invoice: future_part, how: cash, amount: 50, arrived: 50, paid_on: 2026-12-10 },
+        }
+      - { expect: { orbit.oldest_overdue: null, orbit.days_overdue: 0 } }
+      - {
+          add: invoices,
+          as: older,
+          with: { what: Phase 1, client: orbit, typed_total: 100, due: 2026-12-10 },
+        }
+      - {
+          add: invoices,
+          as: newer,
+          with: { what: Phase 2, client: orbit, typed_total: 200, due: 2026-12-18 },
+        }
+      - { move: older, by: issue, with: { issued: 2026-12-01 } }
+      - { move: newer, by: issue, with: { issued: 2026-12-05 } }
+      - {
+          expect:
+            {
+              older.days_late: 12,
+              newer.days_late: 4,
+              orbit.oldest_overdue: 2026-12-10,
+              orbit.days_overdue: 12,
+            },
+        }
+      - {
+          add: payments,
+          with: { invoice: older, how: cash, amount: 100, arrived: 100, paid_on: 2026-12-22 },
+        }
+      - { expect: { older.days_late: 0, orbit.oldest_overdue: 2026-12-18, orbit.days_overdue: 4 } }
+      - {
+          add: payments,
+          with: { invoice: newer, how: cash, amount: 200, arrived: 200, paid_on: 2026-12-22 },
+        }
+      - { expect: { orbit.oldest_overdue: null, orbit.days_overdue: 0 } }
