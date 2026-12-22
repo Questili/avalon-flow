@@ -286,6 +286,7 @@ export function ListBoard(props: Drawn) {
                 const open = props.opener(row);
                 const total = rowTotal(props, row);
                 const said = props.slots?.said?.(row) ?? null;
+                const end = props.slots?.end?.(row) ?? null;
                 const personValue =
                   person === undefined ? null : (
                     <FieldValue
@@ -300,7 +301,7 @@ export function ListBoard(props: Drawn) {
                   <li key={row.key}>
                     <div
                       className={cn(
-                        "rounded-lg transition-[border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none",
+                        "relative rounded-lg transition-[border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none",
                         SPACE_RAISED,
                         "pointer-fine:hover:border-foreground/25 pointer-fine:hover:shadow-sm",
                         "aria-busy:opacity-60 data-dragging:opacity-40",
@@ -357,6 +358,7 @@ export function ListBoard(props: Drawn) {
                           row={row}
                           className={cn(
                             "line-clamp-2 text-sm leading-snug font-medium wrap-anywhere",
+                            end !== null && "pe-7",
                             props.slots?.quiet?.(row) === true
                               ? "text-muted-foreground"
                               : "text-foreground",
@@ -397,6 +399,7 @@ export function ListBoard(props: Drawn) {
                           </span>
                         )}
                       </button>
+                      {end === null ? null : <span className="absolute end-2 top-2.5">{end}</span>}
                     </div>
                   </li>
                 );

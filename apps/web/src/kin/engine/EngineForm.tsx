@@ -19,6 +19,7 @@ import type { DrawnKit } from "../space/listParts";
 import { SpacePicker } from "../space/SpacePicker";
 import { PersonValue } from "../space/values";
 import type { KinWorkTarget } from "../useKinWork";
+import { EngineDayField } from "./EngineDayField";
 import { PeoplePicker, RecordPicker } from "./EnginePicker";
 
 const INPUT_TYPE = { phone: "tel", email: "email", web: "url", address: "text" } as const;
@@ -146,13 +147,8 @@ export function EngineField(props: {
         nextDay === "" && day !== "" ? "" : nextTime === "" ? nextDay : `${nextDay}T${nextTime}`,
       );
     input = (
-      <div className="flex gap-2">
-        <Input
-          {...control}
-          type="date"
-          value={day}
-          onChange={(event) => set(event.target.value, time)}
-        />
+      <div className="grid grid-cols-2 gap-2">
+        <EngineDayField control={control} value={day} onChange={(next) => set(next, time)} />
         <Input
           type="time"
           aria-label={gt`${field.label}, time if it matters`}
@@ -162,7 +158,13 @@ export function EngineField(props: {
         />
       </div>
     );
-  } else if (type._tag === "text" && type.long === true)
+  } else if (type._tag === "date")
+    input = (
+      <div className="grid">
+        <EngineDayField control={control} value={text} onChange={onChange} />
+      </div>
+    );
+  else if (type._tag === "text" && type.long === true)
     input = (
       <Textarea {...control} value={text} onChange={(event) => onChange(event.target.value)} />
     );
@@ -173,11 +175,7 @@ export function EngineField(props: {
         autoComplete="off"
         value={text}
         type={
-          type._tag === "date"
-            ? "date"
-            : type._tag === "text" && type.as !== undefined && !several
-              ? INPUT_TYPE[type.as]
-              : "text"
+          type._tag === "text" && type.as !== undefined && !several ? INPUT_TYPE[type.as] : "text"
         }
         inputMode={type._tag === "number" || type._tag === "money" ? "decimal" : undefined}
         // An amount already worked out is replaced by typing, not added to.

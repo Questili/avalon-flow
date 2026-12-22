@@ -22,6 +22,7 @@ import {
 } from "../engine.ts";
 import { compile, type C, type Def } from "../lang.ts";
 import { heldIn, withHeldRoles } from "../roles.ts";
+import { wouldSave } from "../service/wouldSave.ts";
 import { fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
 import type {
   Change,
@@ -580,7 +581,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         if (ask.dry) {
           const [last] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
             FROM kin_engine_changes WHERE org_id = ${org}`;
-          return { ok: true, seq: last!.seq, wrote, repeat: false } satisfies Outcome;
+          const would = wouldSave(c, answer.state, who, answer.wrote);
+          return { ok: true, seq: last!.seq, wrote, repeat: false, would } satisfies Outcome;
         }
 
         const at = yield* Clock.currentTimeMillis;

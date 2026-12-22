@@ -103,7 +103,7 @@ export function createKinEngineSearch(options: {
         loading: false,
         failed: null,
       });
-    } else if (kinFailure(result, "").kind === "refused") {
+    } else if (!kinFailure(result, "").retry) {
       set({ hits: null, more: false, answered: "", loading: false, failed: { cause: result } });
     } else {
       set({ loading: false, failed: { cause: result } });
@@ -179,20 +179,18 @@ export function kinEngineSearchGroups(
 }
 
 /** Compact metadata shown beside a search hit without repeating a serial that is already the title. */
+/** The number people know a record by; a record without one has only its id, which nobody reads. */
+const hitNumber = (hit: KinEngineSearchHit) =>
+  hit.key === hit.title || hit.key === hit.id ? null : hit.key;
+
 export function kinEngineHitMeta(hit: KinEngineSearchHit): string {
-  return [hit.kindLabel, hit.key !== hit.title ? hit.key : null, hit.stage]
+  return [hit.kindLabel, hitNumber(hit), hit.stage]
     .filter((part): part is string => part !== null && part !== undefined && part !== "")
     .join(" · ");
 }
 
 export function kinEngineHitLabel(hit: KinEngineSearchHit): string {
-  return [
-    hit.title,
-    hit.spaceName,
-    hit.kindLabel,
-    hit.key !== hit.title ? hit.key : null,
-    hit.stage,
-  ]
+  return [hit.title, hit.spaceName, hit.kindLabel, hitNumber(hit), hit.stage]
     .filter((part): part is string => part !== null && part !== undefined && part !== "")
     .join(", ");
 }

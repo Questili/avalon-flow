@@ -1,8 +1,10 @@
-import type {
-  KinEngineQuickAddOption,
-  KinEngineSearchHit,
-  KinEngineSearchResult,
+import {
+  KinChatError,
+  type KinEngineQuickAddOption,
+  type KinEngineSearchHit,
+  type KinEngineSearchResult,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -63,6 +65,8 @@ describe("kin engine search helpers", () => {
     expect(groups[0]!.hits.map((h) => h.id)).toEqual(["invoices:1", "invoices:2"]);
     expect(kinEngineHitMeta(hits[0]!)).toBe("Invoice · Issued");
     expect(kinEngineHitMeta(hits[1]!)).toBe("Task · W-12 · Not started");
+    // A kind with no number of its own is keyed by the record's id, which nobody reads.
+    expect(kinEngineHitMeta({ ...hits[1]!, key: hits[1]!.id })).toBe("Task · Not started");
   });
 
   it("extracts Space and record context from live engine routes only", () => {
@@ -133,5 +137,16 @@ describe("kin engine search helpers", () => {
     pending[0]!(AsyncResult.success({ hits: [], more: false }));
     await Promise.resolve();
     expect(states.at(-1)?.hits?.map((h) => h.id)).toEqual(["items:2"]);
+
+    // The company they were reading is gone: what it held goes too.
+    search.retry();
+    pending[2]!(
+      AsyncResult.failure(
+        Cause.fail(new KinChatError({ reason: "not_found", message: "That isn't here." })),
+      ),
+    );
+    await Promise.resolve();
+    expect(states.at(-1)?.hits).toBeNull();
+    expect(states.at(-1)?.failed).not.toBeNull();
   });
 });

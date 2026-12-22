@@ -1,10 +1,8 @@
 import {
-  KinAgentId,
-  KinChatId,
   KinEngineTriggerAction,
-  KinEngineTriggerState,
+  type KinEngineTriggerState,
   KinEngineTriggerWhen,
-  KinPersonId,
+  type KinPersonId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -38,6 +36,10 @@ export type StoredTrigger = {
   readonly cursorSeq: number;
   readonly crossed: 0 | 1;
   readonly episode: number;
+  /** Counts from here towards the hourly limit: when it was made or last turned on. */
+  readonly startedAt: number;
+  /** Its Space is paused or put away: on its return it starts from what is true then. */
+  readonly asleep: 0 | 1;
   readonly lastRanAt: number | null;
   readonly runCount: number;
   readonly createdAt: number;
@@ -58,6 +60,10 @@ export type DecodedTrigger = {
   readonly cursorSeq: number;
   readonly crossed: boolean;
   readonly episode: number;
+  /** Counts from here towards the hourly limit: when it was made or last turned on. */
+  readonly startedAt: number;
+  /** Its Space is paused or put away: on its return it starts from what is true then. */
+  readonly asleep: boolean;
   readonly lastRanAt: number | null;
   readonly runCount: number;
   readonly createdAt: number;
@@ -87,6 +93,8 @@ export const ensureTriggerTables = Effect.fn("SpaceTriggers.ensureTables")(funct
     episode INTEGER NOT NULL DEFAULT 0,
     last_ran_at INTEGER,
     run_count INTEGER NOT NULL DEFAULT 0,
+    started_at INTEGER NOT NULL,
+    asleep INTEGER NOT NULL DEFAULT 0 CHECK (asleep IN (0, 1)),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (org_id, trigger_id)
@@ -114,9 +122,3 @@ export const ensureTriggerTables = Effect.fn("SpaceTriggers.ensureTables")(funct
   yield* sql`CREATE INDEX IF NOT EXISTS kin_engine_trigger_fires_event
     ON kin_engine_trigger_fires (org_id, event_id) WHERE event_id IS NOT NULL`;
 });
-
-export const toTriggerIds = {
-  person: (id: string) => KinPersonId.make(id),
-  chat: (id: string) => KinChatId.make(id),
-  agent: (id: string) => KinAgentId.make(id),
-};

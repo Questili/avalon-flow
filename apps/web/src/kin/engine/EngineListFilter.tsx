@@ -1,5 +1,6 @@
 import { kinViewControls, type KinViewQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import {
+  formatKinWhen,
   KIN_DEFAULT_HOME_CURRENCY,
   kinCurrency,
   kinSpaceDayIn,
@@ -8,7 +9,7 @@ import {
   type KinEngineListBlock,
   type KinEngineViewFilter,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import { ArrowDownUpIcon, CheckIcon, LayersIcon, ListFilterIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -109,18 +110,18 @@ export function EngineListFilter(props: {
       : null;
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+    <div className="flex min-w-0 flex-wrap items-center gap-1">
       {props.showControls && controls.filter.length > 0 ? (
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger
             render={
               <Button
-                size="sm"
-                variant={filters.length > 0 ? "secondary" : "outline"}
+                size={filters.length > 0 ? "sm" : "icon-sm"}
+                variant={filters.length > 0 ? "secondary" : "ghost"}
                 aria-label={filters.length > 0 ? gt`Filter (${filters.length} active)` : gt`Filter`}
+                title={gt`Filter`}
               >
                 <ListFilterIcon aria-hidden />
-                <span>{gt`Filter`}</span>
                 {filters.length > 0 ? (
                   <span className="text-xs text-muted-foreground tabular-nums">
                     {filters.length}
@@ -132,7 +133,7 @@ export function EngineListFilter(props: {
           <PopoverPopup align="start" width="lg" padding="none">
             <div className="flex max-h-96 flex-col sm:flex-row">
               <div
-                className="flex shrink-0 flex-row gap-1 overflow-x-auto border-b border-border/70 p-2 sm:w-40 sm:flex-col sm:overflow-y-auto sm:border-e sm:border-b-0"
+                className="flex shrink-0 flex-row gap-1 overflow-x-auto border-b border-border/70 p-2 [scrollbar-width:none] sm:w-40 sm:flex-col sm:overflow-y-auto sm:border-e sm:border-b-0"
                 role="tablist"
                 aria-label={gt`Fields`}
               >
@@ -202,18 +203,17 @@ export function EngineListFilter(props: {
           <MenuTrigger
             render={
               <Button
-                size="sm"
-                variant={query.group !== undefined ? "secondary" : "outline"}
+                size={query.group !== undefined ? "sm" : "icon-sm"}
+                variant={query.group !== undefined ? "secondary" : "ghost"}
                 aria-label={gt`Group by`}
+                title={gt`Group by`}
               >
                 <LayersIcon aria-hidden />
-                <span className="max-w-28 truncate">
-                  {activeGroupCol !== null
-                    ? activeGroupCol.label
-                    : query.group === null
-                      ? gt`No groups`
-                      : gt`Group`}
-                </span>
+                {query.group === undefined ? null : (
+                  <span className="max-w-28 truncate">
+                    {activeGroupCol !== null ? activeGroupCol.label : gt`No groups`}
+                  </span>
+                )}
               </Button>
             }
           />
@@ -252,14 +252,15 @@ export function EngineListFilter(props: {
           <MenuTrigger
             render={
               <Button
-                size="sm"
-                variant={query.sort !== undefined ? "secondary" : "outline"}
+                size={activeSortCol !== null ? "sm" : "icon-sm"}
+                variant={activeSortCol !== null ? "secondary" : "ghost"}
                 aria-label={gt`Sort by`}
+                title={gt`Sort by`}
               >
                 <ArrowDownUpIcon aria-hidden />
-                <span className="max-w-28 truncate">
-                  {activeSortCol !== null ? activeSortCol.label : gt`Sort`}
-                </span>
+                {activeSortCol === null ? null : (
+                  <span className="max-w-28 truncate">{activeSortCol.label}</span>
+                )}
               </Button>
             }
           />
@@ -311,6 +312,7 @@ export function EngineFilterChips(props: {
   readonly onChange: (next: KinViewQuery) => void;
 }) {
   const gt = useGT();
+  const locale = useLocale();
   const { block, query, host, onChange } = props;
   const filters = query.filters ?? [];
   if (filters.length === 0) return null;
@@ -320,6 +322,11 @@ export function EngineFilterChips(props: {
   const tomorrow = iso(todayMs + DAY_MS);
   const nextWeek = iso(todayMs + 7 * DAY_MS);
   const last14 = iso(todayMs - 14 * DAY_MS);
+  const day = (value: string, shift = 0) =>
+    formatKinWhen(Date.parse(`${value}T12:00:00Z`) + shift * DAY_MS, "date", {
+      zone: "UTC",
+      locale,
+    });
   const people = new Map(host.people.map((one) => [one.id, one.name]));
   const linkTitles = new Map<string, string>(Object.entries(props.linkLabels ?? {}));
   for (const row of block.rows) {
@@ -343,17 +350,17 @@ export function EngineFilterChips(props: {
       if (filter.from === today && filter.before === nextWeek) return gt`${label}: Next 7 days`;
       if (filter.from === last14 && filter.before === tomorrow) return gt`${label}: Last 14 days`;
       if (filter.from !== undefined && filter.before !== undefined)
-        return gt`${label}: ${filter.from} to ${filter.before}`;
-      if (filter.from !== undefined) return gt`${label}: from ${filter.from}`;
-      return gt`${label}: before ${filter.before}`;
+        return gt`${label}: ${day(filter.from)} to ${day(filter.before, -1)}`;
+      if (filter.from !== undefined) return gt`${label}: from ${day(filter.from)}`;
+      return gt`${label}: before ${day(filter.before!)}`;
     }
     if (filter.min !== undefined || filter.max !== undefined) {
       const fmt = (n: number) =>
         column?.type._tag === "money" ? formatMinor(n, filter.currency ?? currency) : String(n);
       if (filter.min !== undefined && filter.max !== undefined)
-        return gt`${label}: ${fmt(filter.min)}–${fmt(filter.max)}`;
-      if (filter.min !== undefined) return gt`${label}: ≥ ${fmt(filter.min)}`;
-      return gt`${label}: ≤ ${fmt(filter.max!)}`;
+        return gt`${label}: ${fmt(filter.min)} to ${fmt(filter.max)}`;
+      if (filter.min !== undefined) return gt`${label}: ${fmt(filter.min)} or more`;
+      return gt`${label}: ${fmt(filter.max!)} or less`;
     }
     if (filter.is !== undefined && filter.is.length > 0) {
       const names = filter.is.map((v) => {

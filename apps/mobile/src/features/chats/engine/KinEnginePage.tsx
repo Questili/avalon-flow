@@ -38,6 +38,7 @@ import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
 import { AppBar } from "../components/KinAppBar";
 import { KinTabChips } from "../components/KinTabChips";
 import { useKinBottomInset } from "../components/KinScrollView";
+import { kinTabActions, kinTabFoot, useKinTab } from "../components/KinTab";
 import { kinHaptics } from "../kinHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
 import { EngineListHead } from "./EngineListHead";
@@ -107,6 +108,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   const [views, setViews] = useState<Readonly<Record<string, KinListView>>>({});
   const [tabs, setTabs] = useState<Readonly<Record<string, string>>>({});
   const bottomInset = useKinBottomInset() + useContentBottomInset();
+  const tab = useKinTab();
   useHardwareBack(holding !== null || acts.answer !== null, () => {
     if (acts.answer !== null) {
       if (acts.busy === null) acts.clear();
@@ -494,7 +496,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
             ? look.title
             : (page.space.kinds.find((one) => one.kind === about.row.kind)?.one ?? look.title)
         }
-        actions={actions}
+        actions={kinTabActions(tab, actions)}
         menus={menus}
         {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
         {...(searches ? { search: bar } : {})}
@@ -507,7 +509,10 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           contentInsetAdjustmentBehavior="automatic"
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingTop: 12, paddingBottom: 24 + bottomInset }}
+          contentContainerStyle={{
+            paddingTop: 12,
+            paddingBottom: tab === null ? 24 + bottomInset : kinTabFoot(tab.bottomClearance),
+          }}
           data={unused === null ? items : NOTHING_YET}
           keyExtractor={(item) => item.id}
           getItemType={(item) => item.kind}
@@ -592,7 +597,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           <View
             pointerEvents="box-none"
             className="absolute inset-x-0 bottom-0 px-4"
-            style={{ paddingBottom: bottomInset + 16 }}
+            style={{ paddingBottom: bottomInset + (tab?.bottomClearance ?? 0) + 16 }}
           >
             <Notice floating tone="danger" message={acts.problem} onDismiss={acts.clear} />
           </View>

@@ -78,8 +78,8 @@ export const ensureNotesSchema = Effect.fn("SpaceNotes.ensureSchema")(function* 
     record_id TEXT NOT NULL,
     PRIMARY KEY (org_id, attachment_id)
   ) STRICT`;
-  yield* sql`CREATE INDEX IF NOT EXISTS kin_engine_record_note_files_attachment
-    ON kin_engine_record_note_files (attachment_id)`;
+  yield* sql`CREATE INDEX IF NOT EXISTS kin_engine_record_note_files_any_case
+    ON kin_engine_record_note_files (lower(attachment_id))`;
   yield* sql`CREATE INDEX IF NOT EXISTS kin_engine_record_note_files_note
     ON kin_engine_record_note_files (org_id, note_id)`;
 });

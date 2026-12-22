@@ -84,6 +84,7 @@ import { chatShared } from "../chat/sharing.ts";
 import { privateDirectChat } from "../scheduled/personal.ts";
 import { askerOf, directChatWith } from "../triggers/deferralOrigin.ts";
 import { writeQueuedApproval } from "../questions/sentUpDraft.ts";
+import { stillWanted, TRIGGER_WAKE } from "../spaceEngine/triggers/wake.ts";
 import * as Bills from "../work/bills.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
@@ -915,6 +916,9 @@ const make = Effect.gen(function* () {
         return (
           (yield* offTurnTexts(orgId, event.factKeys, yield* Clock.currentTimeMillis)).length === 0
         );
+      // A Space trigger turned off, or its maker gone from the chat, since it woke this agent.
+      if (event._tag === "pulse" && event.dedupeKey?.startsWith(TRIGGER_WAKE))
+        return !(yield* stillWanted(orgId, event.eventId).pipe(provideSql));
       // A person's own task: no longer theirs and due, or this agent may no longer draft it.
       if (event._tag === "pulse" && isDraftWake(event)) return yield* draftWakeGone(orgId, event);
       // Bills someone added, every one answered or taken back since they were queued.

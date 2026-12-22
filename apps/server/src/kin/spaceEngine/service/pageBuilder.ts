@@ -839,16 +839,6 @@ export const drawRows = Effect.fn("SpacePages.drawRows")(function* (
   });
 });
 
-/** Which of these kinds this person can open anything of. */
-export const openKinds = Effect.fn("SpacePages.openKinds")(function* (
-  drawing: Pick<Drawing, "store" | "org" | "who">,
-  kinds: ReadonlyArray<string>,
-) {
-  const { c } = yield* drawing.store.company(drawing.org);
-  const rights = rightsOf(c, drawing.who);
-  return kinds.filter((kind) => Object.hasOwn(c.kinds, kind) && rights.opens(kind));
-});
-
 export const isPausedFor = (company: Company, kind: string) => {
   const home = outlinesFor(company).find((outline) => outline.kinds.includes(kind));
   return home !== undefined && company.paused.has(home.space) ? home.name : undefined;
