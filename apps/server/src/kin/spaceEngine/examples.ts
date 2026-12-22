@@ -1,114 +1,179 @@
 // Runs a definition's own stories through decide() and the formula reader.
-import { compile, type C, type Def, type Node } from "./lang.ts";
+import type { C, Def, Node, T } from "./lang.ts";
 import {
+  curAt,
   cx,
   decide,
   DECIMALS,
   empty,
   find,
-  HOME,
+  homeOf,
   isDone,
+  addDate,
+  nextMonth,
   kindOfId,
   run,
   type Answer,
+  type Bag,
+  type Cell,
   type Cmd,
+  type Rec,
   type Who,
-  type State,
 } from "./engine.ts";
-export function major(ty: { t: string; cur?: string }, v: any, cur: string): any {
-  if (v === null || v === undefined || ty.t !== "money") return v;
-  if (ty.cur === "each") {
-    const e = Object.entries(v as Record<string, number>).filter(([, n]) => n !== 0);
-    return !e.length ? 0 : e.length === 1 ? e[0][1] / 10 ** DECIMALS[e[0][0]] : v;
-  }
-  return v / 10 ** DECIMALS[cur];
+
+const unit = (currency: string) => 10 ** (DECIMALS[currency] ?? 2);
+/** An amount as a story writes it: in rupees, not paise. */
+export function major(ty: T, v: Cell, currency: string): Cell {
+  if (v === null || ty.t !== "money") return v;
+  if (ty.cur !== "each") return (v as number) / unit(currency);
+  const amounts = Object.entries(v as Bag).filter(([, n]) => n !== 0);
+  const [only] = amounts;
+  if (!only) return 0;
+  return amounts.length === 1 ? only[1] / unit(only[0]) : v;
 }
-export function playExamples(c: C, def: Def = c.def): string[] {
+
+/** Several currencies as a story writes them: "47200 + 200 USD", home first. */
+const written = (v: Cell, home: string): string =>
+  Object.entries((v ?? {}) as Bag)
+    .filter(([, n]) => n !== 0)
+    .sort(([a], [b]) => Number(b === home) - Number(a === home) || a.localeCompare(b))
+    .map(([code, n]) => `${n / unit(code)}${code === home ? "" : ` ${code}`}`)
+    .join(" + ");
+/** Undefined for anything that isn't a day, a month or a year. */
+const period = (text: string) => {
+  if (/^\d{4}$/.test(text)) return { from: `${text}-01-01`, to: `${Number(text) + 1}-01-01` };
+  if (/^\d{4}-\d\d$/.test(text)) return { from: `${text}-01`, to: `${nextMonth(text)}-01` };
+  if (/^\d{4}-\d\d-\d\d$/.test(text)) return { from: text, to: addDate(text, 1, "days")! };
+  return undefined;
+};
+
+type Given = Record<string, unknown>;
+type Step = {
+  add?: string;
+  edit?: string;
+  move?: string;
+  reverse?: string;
+  as?: string;
+  by?: string;
+  with?: Given;
+  /** Several steps saved as one request. */
+  together?: Step[];
+  expect?: Record<string, unknown>;
+  refuse?: Step;
+  because?: string;
+};
+type Example = NonNullable<Def["examples"]>[number];
+
+function playOne(c: C, ex: Example, story: number): string[] {
   const wrong: string[] = [];
-  (def.examples ?? []).forEach((ex, n) => {
-    let s = empty(c, ex.today);
-    const ids: Record<string, string> = {},
-      who: Who = { id: ex.me ?? "owner", owner: true, roles: [] };
-    const now: Record<string, string> = {}; // ids named inside one `together` step, by the kind they have
-    const vals = (kind: string, w: Record<string, any> = {}, id?: string) =>
+  let s = empty(c, ex.today);
+  const home = homeOf(s);
+  const ids: Record<string, string> = {};
+  const who: Who = { id: ex.me ?? "owner", owner: true, roles: [] };
+
+  const request = (steps: Step[]): Cmd[] => {
+    const now = new Map<string, { kind: string; given: Given }>(); // Named earlier in this request.
+    const ref = (name: string) => (now.has(name) ? `$${name}` : (ids[name] ?? name));
+    const minor = (ty: T, amount: number, given: Given, r: Rec | undefined): number => {
+      if (ty.t !== "money" || ty.cur === "home") return Math.round(amount * unit(home));
+      if (r) return Math.round(amount * unit(curAt(s, r, ty.cur) ?? home));
+      const [link, ...rest] = ty.cur.slice(1).split(".").filter(Boolean);
+      const name = String(given[link ?? ""] ?? "");
+      const beside = now.get(name);
+      const at = curAt(s, find(s, ids[name]), `@${rest.join(".")}`);
+      const currency = link ? (beside?.given.currency ?? at) : given.currency;
+      return Math.round(amount * unit(typeof currency === "string" ? currency : home));
+    };
+    const values = (kind: string, given: Given = {}, r?: Rec): Given =>
       Object.fromEntries(
-        Object.entries(w).map(([f, v]) => {
-          const ty = c.kinds[kind]?.fields[f]?.ty;
-          if (!ty) return [f, v];
-          if (ty.t === "link") return [f, now[v] ? `$${v}` : (ids[v] ?? v)];
-          if (ty.t === "links")
-            return [f, (v as string[]).map((x) => (now[x] ? `$${x}` : (ids[x] ?? x)))];
-          if (ty.t === "money") return [f, Math.round(v * 10 ** DECIMALS[HOME])];
-          return [f, ty.t === "text" || ty.t === "file" ? String(v) : v];
+        Object.entries(given).map(([name, v]) => {
+          const ty = c.kinds[kind]?.fields[name]?.ty;
+          if (!ty || v === null) return [name, v];
+          if (ty.t === "link") return [name, ref(String(v))];
+          if (ty.t === "links" && Array.isArray(v)) return [name, v.map((x) => ref(String(x)))];
+          if (ty.t === "money" && typeof v === "number") return [name, minor(ty, v, given, r)];
+          return [name, ty.t === "text" || ty.t === "file" ? String(v) : v];
         }),
       );
-    const idOf = (name: string) => (now[name] ? `$${name}` : ids[name]!);
-    const kindOf = (name: string) => now[name] ?? kindOfId(ids[name]!);
-    const command = (st: any): Cmd => {
+    const known = (name: string) => {
+      const kind = now.get(name)?.kind ?? (ids[name] ? kindOfId(ids[name]) : undefined);
+      if (!kind) throw new Error(`nothing is called "${name}" yet`);
+      return { id: ref(name), kind, rec: find(s, ids[name]) };
+    };
+    return steps.map((st): Cmd => {
       if (st.add) {
-        const cmd: Cmd = { do: "add", kind: st.add, with: vals(st.add, st.with), as: st.as };
-        if (st.as) now[st.as] = st.add;
-        return cmd;
+        const made = values(st.add, st.with);
+        if (st.as) now.set(st.as, { kind: st.add, given: st.with ?? {} });
+        return { do: "add", kind: st.add, with: made, ...(st.as ? { as: st.as } : {}) };
       }
-      if (st.edit) return { do: "edit", id: idOf(st.edit), with: vals(kindOf(st.edit), st.with) };
-      if (st.move)
-        return { do: "move", id: idOf(st.move), by: st.by, with: vals(kindOf(st.move), st.with) };
-      return { do: "reverse", id: idOf(st.reverse) };
-    };
-    const doIt = (st: any): Answer => {
-      const cmds = (st.together ?? [st]).map(command);
-      for (const k of Object.keys(now)) delete now[k];
-      return decide(c, s, who, cmds);
-    };
-    for (const [i, st] of ex.steps.entries()) {
-      const at = `story ${n + 1} step ${i + 1}`;
-      try {
-        if (st.expect)
-          for (const [name, want] of Object.entries(st.expect)) {
-            const [a, b] = name.split("."),
-              x = cx(c, s, who.id);
-            let got: any, nd: Node | undefined;
-            if (!b) {
-              nd = c.figures[a]?.node;
-              got = nd && major(nd.ty as any, run(x, nd), HOME);
-            } else {
-              const r = find(s, ids[a])!,
-                k = c.kinds[r.kind];
-              if (b === "done") got = isDone(x, k, r);
-              else if (b === "stage") got = r.stage;
-              else {
-                nd = k.values[b]?.node ?? k.facts[b];
-                const ty = (nd ?? k.fields[b])?.ty;
-                got = ty && major(ty as any, nd ? run(x, nd, r) : (r.f[b] ?? null), r.cur);
-              }
-            }
-            if (JSON.stringify(got) !== JSON.stringify(want))
-              wrong.push(
-                `${at}: ${name} is ${JSON.stringify(got)}, the story says ${JSON.stringify(want)}`,
-              );
-          }
-        else if (st.refuse) {
-          const a = doIt(st.refuse);
-          if (!("no" in a))
-            wrong.push(`${at}: allowed, but the story says it is refused (${st.because})`);
-          else if (a.rule !== st.because)
-            wrong.push(`${at}: refused by ${a.rule}, the story says ${st.because}`);
-        } else {
-          const a = doIt(st);
-          if (!("ok" in a)) {
-            wrong.push(
-              `${at}: ${"no" in a ? `refused (${a.rule}: ${a.no})` : "asked if it is the same one"}`,
-            );
-            return;
-          }
-          s = a.state;
-          Object.assign(ids, a.names);
-        }
-      } catch (e) {
-        wrong.push(`${at}: ${(e as Error).message}`);
-        return;
-      }
+      const { id, kind, rec } = known(st.edit ?? st.move ?? st.reverse ?? "");
+      if (st.edit) return { do: "edit", id, with: values(kind, st.with, rec) };
+      if (st.move) return { do: "move", id, by: st.by ?? "", with: values(kind, st.with, rec) };
+      return { do: "reverse", id };
+    });
+  };
+  const answer = (st: Step): Answer => decide(c, s, who, request(st.together ?? [st]));
+  const read = (name: string, want: unknown): Cell | undefined => {
+    const told = (ty: T, v: Cell, currency: string) =>
+      typeof want === "string" && ty.t === "money" && v !== null
+        ? written(ty.cur === "each" ? v : { [currency]: v as number }, home)
+        : major(ty, v, currency);
+    const [label = "", when] = name.split(" in ");
+    const [first = "", field] = label.split(".");
+    const x = cx(c, s, who.id);
+    if (!field) {
+      const figure = c.figures[first];
+      if (!figure) return undefined;
+      const span = when === undefined ? {} : period(when);
+      if (!span || (when !== undefined && !figure.dated)) return undefined;
+      return told(figure.node.ty, run({ ...x, ...span }, figure.node), home);
     }
-  });
+    const r = find(s, ids[first]);
+    if (!r) return undefined;
+    const k = c.kinds[r.kind]!;
+    if (field === "done") return isDone(x, k, r);
+    if (field === "stage") return r.stage;
+    const node: Node | undefined = k.values[field]?.node ?? k.facts[field];
+    const ty = (node ?? k.fields[field])?.ty;
+    if (!ty) return undefined;
+    const currency = ty.t === "money" && ty.cur !== "each" ? curAt(s, r, ty.cur) : null;
+    const cents = ty.t === "money" && ty.cur === "home" ? home : (currency ?? home);
+    return told(ty, node ? run(x, node, r) : (r.f[field] ?? null), cents);
+  };
+
+  for (const [i, raw] of ex.steps.entries()) {
+    const st = raw as Step;
+    const at = `story ${story} step ${i + 1}`;
+    try {
+      if (st.expect) {
+        for (const [name, want] of Object.entries(st.expect)) {
+          const got = read(name, want);
+          if (JSON.stringify(got) !== JSON.stringify(want))
+            wrong.push(
+              `${at}: ${name} is ${JSON.stringify(got)}, the story says ${JSON.stringify(want)}`,
+            );
+        }
+        continue;
+      }
+      const a = answer(st.refuse ?? st);
+      if (st.refuse) {
+        if (!("no" in a))
+          wrong.push(`${at}: allowed, but the story says it is refused (${st.because})`);
+        else if (a.rule !== st.because)
+          wrong.push(`${at}: refused by ${a.rule}, the story says ${st.because}`);
+      } else if ("ok" in a) {
+        s = a.state;
+        Object.assign(ids, a.names);
+      } else {
+        const why = "no" in a ? `refused (${a.rule}: ${a.no})` : "asked if it is the same one";
+        return [...wrong, `${at}: ${why}`];
+      }
+    } catch (e) {
+      return [...wrong, `${at}: ${(e as Error).message}`];
+    }
+  }
   return wrong;
 }
+/** Everything in the definition's stories that didn't come out as written. */
+export const playExamples = (c: C, def: Def = c.def): string[] =>
+  (def.examples ?? []).flatMap((ex, n) => playOne(c, ex, n + 1));
