@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { KIN_ENGINE_SAMPLE_TODAY, KIN_ENGINE_SAMPLES } from "./samples.ts";
+import { spaceLook, type KinListLook, type KinLookContext } from "./spaceLook.ts";
+
+const context: KinLookContext = {
+  now: Date.parse(`${KIN_ENGINE_SAMPLE_TODAY}T06:00:00Z`),
+  zone: "Asia/Kolkata",
+  locale: "en-GB",
+};
+const lookAt = (name: keyof typeof KIN_ENGINE_SAMPLES) =>
+  spaceLook(KIN_ENGINE_SAMPLES[name], context);
+const listsOf = (name: keyof typeof KIN_ENGINE_SAMPLES) =>
+  lookAt(name).blocks.filter((one): one is KinListLook => one._tag === "list");
+const rowsOf = (list: KinListLook | undefined) =>
+  list?.rows.map((row) =>
+    [row.title, ...row.second.map((one) => one.text), row.trailing?.text]
+      .filter((one) => one !== undefined)
+      .join(" | "),
+  );
+
+describe("spaceLook", () => {
+  it.each([
+    ["clinicDay", "Book appointment", ["time"]],
+    ["clinicPatient", undefined, ["level", "stage"]],
+    ["invoiceList", "New invoice", ["level"]],
+    ["invoiceRecord", "Record payment", ["entry", "name"]],
+    ["taskBoard", "New task", ["tick"]],
+    ["projectPage", undefined, ["tick", "tick", "level"]],
+    ["emptySpace", "Add item", ["level"]],
+    ["longNames", undefined, ["stage"]],
+    ["seesLittle", undefined, ["name"]],
+  ] as const)("%s has its main button and a lead for every list", (name, main, leads) => {
+    expect(lookAt(name).can.main?.label).toBe(main);
+    expect(listsOf(name).map((one) => one.lead)).toEqual(leads);
+  });
+
+  it("says what an invoice is waiting for, and marks only the late day", () => {
+    expect(lookAt("invoiceRecord").head).toMatchObject({
+      text: "₹24,000 of ₹59,000 left",
+      late: "7 days late",
+    });
+    const [late, , , draft] = listsOf("invoiceList")[0]!.rows;
+    expect(late!.second.map((one) => [one.text, one.tone])).toEqual([
+      ["15 Dec", "late"],
+      ["Nila Foods", "plain"],
+      ["Overdue", "plain"],
+    ]);
+    // A draft owes nothing yet; a full bar would read as paid.
+    expect(draft!.lead).toEqual({ _tag: "none" });
+  });
+
+  it("doesn't repeat the page's own record or a value every row shares", () => {
+    const [packages, visits] = listsOf("clinicPatient");
+    expect(rowsOf(packages)).toEqual([
+      "Physiotherapy | 3 of 6 sessions left | 1 Mar 2027 | ₹4,500",
+      "Speech | 0 of 10 sessions left | 30 Sept | ₹0",
+    ]);
+    expect(rowsOf(visits)?.[0]).toBe("Today, 11:00 | Dr Asha Rao");
+    const [day] = listsOf("clinicDay");
+    expect(day!.same.map((one) => one.text)).toEqual(["Booked"]);
+    expect(day!.columns.map((one) => one.name)).not.toContain("stage");
+  });
+
+  it("finishes a task with its circle and folds the stages after done", () => {
+    const [team] = listsOf("taskBoard");
+    const leads = team!.rows.map((row) => (row.lead._tag === "tick" ? row.lead : null));
+    expect(leads[0]).toMatchObject({ on: false, run: { id: "finish" } });
+    expect(leads[5]).toMatchObject({ on: true, run: { id: "reopen" } });
+    expect(team!.lanes.filter((one) => one.folded).map((one) => one.label)).toEqual(["Dropped"]);
+  });
+});

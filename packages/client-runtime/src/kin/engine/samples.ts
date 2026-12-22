@@ -1,15 +1,16 @@
-import type {
-  KinEngineBlockView,
-  KinEngineCard,
-  KinEngineCell,
-  KinEngineColumn,
-  KinEngineDoable,
-  KinEngineFigure,
-  KinEngineFormField,
-  KinEngineListBlock,
-  KinEnginePageView,
-  KinEngineRow,
-  KinEngineValueType,
+import {
+  kinCurrency,
+  type KinEngineBlockView,
+  type KinEngineCard,
+  type KinEngineCell,
+  type KinEngineColumn,
+  type KinEngineDoable,
+  type KinEngineFigure,
+  type KinEngineFormField,
+  type KinEngineListBlock,
+  type KinEnginePageView,
+  type KinEngineRow,
+  type KinEngineValueType,
 } from "@t3tools/contracts";
 
 /** Made-up pages for building and checking the blocks. No screen a person uses shows these. */
@@ -90,17 +91,14 @@ const to = (id: string | null, title: string): KinEngineCell => ({
   _tag: "links",
   to: [{ id, title }],
 });
-const amount = (major: number, currency = "INR"): KinEngineCell => ({
-  _tag: "money",
-  amounts: [{ minor: currency === "JPY" ? major : Math.round(major * 100), currency }],
-});
 const amounts = (...each: ReadonlyArray<readonly [number, string]>): KinEngineCell => ({
   _tag: "money",
   amounts: each.map(([major, currency]) => ({
-    minor: currency === "JPY" ? major : Math.round(major * 100),
+    minor: Math.round(major * 10 ** kinCurrency(currency).decimals),
     currency,
   })),
 });
+const amount = (major: number, currency = "INR") => amounts([major, currency]);
 const row = (
   id: string,
   title: string,
