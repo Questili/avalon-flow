@@ -15,6 +15,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import { allReads, cx, empty, isDone, type Rec } from "../engine.ts";
 import { walk, type C, type CKind, type Def, type Node } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
+import { iconPart } from "../service/icons.ts";
 import { valueType } from "../service/shapes.ts";
 import { kindWords, labelOf } from "../service/words.ts";
 import type { Company, SpaceStore, Who } from "../types.ts";
@@ -342,6 +343,7 @@ export const inspectSpace = Effect.fn("SpaceAdjust.inspect")(function* (deps: {
   return {
     space,
     name: def.name,
+    ...iconPart(def),
     version,
     draftWaits,
     kinds,

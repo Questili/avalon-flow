@@ -1,8 +1,8 @@
 import { KIN_DOCK_PLACES } from "@t3tools/client-runtime/kin/kinBar";
-import type { KinSpaceIcon } from "@t3tools/contracts";
 import { mSource, msg, type M } from "gt-react-native";
 
-import { kinDockSymbol } from "../kinBar";
+import { kinPhoneDockSymbol } from "../kinBar";
+import type { KinPhoneDockIcons } from "../kinPhoneDock";
 
 const KIN_WAITING_TAB = msg("Waiting");
 
@@ -38,11 +38,11 @@ export const kinDockNativeTitles = (
 /** Each tab's SF Symbol for iOS's bar, which draws its own icon only for the places it knows. */
 export const kinDockNativeSymbols = (
   tabs: readonly string[],
-  icons?: Readonly<Record<string, KinSpaceIcon>>,
+  icons?: KinPhoneDockIcons,
 ): Readonly<Record<string, string>> =>
   Object.fromEntries(
     tabs.map((tab) => {
-      const symbol = kinDockSymbol(tab, icons);
+      const symbol = kinPhoneDockSymbol(tab, icons);
       return [kinDockNativeTab(tab), typeof symbol === "string" ? symbol : symbol.ios];
     }),
   );

@@ -5,14 +5,19 @@ import {
   type KinSpacePlace,
 } from "@t3tools/client-runtime/kin/engine/places";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
-import type { KinEngineCard } from "@t3tools/contracts";
+import type { KinEngineCard, KinEngineIcon } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+
+import { isEngineIcon } from "./engine/engineIcon";
 
 /** A Space tab on the phone dock, keyed by the place's id: a Space by itself, or what holds it. */
 export type KinPhoneSpaceTab = `engine:${string}`;
 
 /** Every tab the phone dock can hold: Chats, Files, Waiting, and the person's chosen Spaces. */
 export type KinPhoneDockTab = "chats" | "files" | "waiting" | KinPhoneSpaceTab;
+
+/** The icon of each Space on the dock, by tab. One that has none is left out. */
+export type KinPhoneDockIcons = Readonly<Record<string, KinEngineIcon>>;
 
 /** Maximum Spaces pinned on the phone dock so native bars stay within 5 tabs. */
 export const KIN_PHONE_DOCK_MAX_SPACES = 2;
@@ -37,11 +42,15 @@ export function isKinPhoneDockTab(tab: string): tab is KinPhoneDockTab {
   return tab === "chats" || tab === "files" || tab === "waiting" || kinPhoneSpaceId(tab) !== null;
 }
 
-export type KinPhoneSpaceCard = Pick<KinEngineCard, "space" | "name" | "paused" | "inside">;
+export type KinPhoneSpaceCard = Pick<
+  KinEngineCard,
+  "space" | "name" | "icon" | "paused" | "inside"
+>;
 
 export interface KinPhoneDockLayout<Card extends KinPhoneSpaceCard = KinPhoneSpaceCard> {
   readonly tabs: readonly KinPhoneDockTab[];
   readonly titles: Readonly<Record<string, string>>;
+  readonly icons: KinPhoneDockIcons;
   readonly pinnedSpaces: readonly string[];
   readonly places: readonly KinSpacePlace<Card>[];
   readonly unpinnedSpaces: readonly KinSpacePlace<Card>[];
@@ -89,12 +98,15 @@ export function kinPhoneDockLayout<Card extends KinPhoneSpaceCard>(input: {
     ...pinnedSpaces.map(kinPhoneSpaceTab),
   ];
   const titles: Record<string, string> = {};
+  const icons: Record<string, KinEngineIcon> = {};
   for (const id of pinnedSpaces) {
     const place = kinPlaceOf(available, id);
-    if (place !== undefined) titles[kinPhoneSpaceTab(id)] = place.name;
+    if (place === undefined) continue;
+    titles[kinPhoneSpaceTab(id)] = place.name;
+    if (place.icon !== undefined) icons[kinPhoneSpaceTab(id)] = place.icon;
   }
   const unpinnedSpaces = available.filter((card) => !pinnedSet.has(card.space));
-  return { tabs, titles, pinnedSpaces, places: available, unpinnedSpaces };
+  return { tabs, titles, icons, pinnedSpaces, places: available, unpinnedSpaces };
 }
 
 /** The dock tab a held one is now: a Space that went inside another is found in that one's tab. */
@@ -203,12 +215,14 @@ export const KinPhoneCachedDockSchema = Schema.Struct({
   v: Schema.Literal(1),
   tabs: Schema.Array(Schema.String),
   titles: Schema.Record(Schema.String, Schema.String),
+  icons: Schema.Record(Schema.String, Schema.String),
 });
 export type KinPhoneCachedDockStored = typeof KinPhoneCachedDockSchema.Type;
 
 export interface KinPhoneCachedDock {
   readonly tabs: readonly KinPhoneDockTab[];
   readonly titles: Readonly<Record<string, string>>;
+  readonly icons: KinPhoneDockIcons;
 }
 
 export function normalizeKinPhoneCachedDock(
@@ -227,13 +241,16 @@ export function normalizeKinPhoneCachedDock(
   }
   if (!tabs.includes("chats")) return null;
   const titles: Record<string, string> = {};
+  const icons: Record<string, KinEngineIcon> = {};
   for (const tab of tabs) {
+    const icon = stored.icons[tab];
+    if (isEngineIcon(icon)) icons[tab] = icon;
     const title = stored.titles[tab];
     const space = kinPhoneSpaceId(tab);
     if (typeof title === "string" && title.length > 0) titles[tab] = title;
     else if (space !== null) titles[tab] = space;
   }
-  return { tabs, titles };
+  return { tabs, titles, icons };
 }
 
 export function buildKinPhoneCachedDock(snapshot: KinPhoneCachedDock): KinPhoneCachedDockStored {
@@ -244,7 +261,7 @@ export function buildKinPhoneCachedDock(snapshot: KinPhoneCachedDock): KinPhoneC
     const title = snapshot.titles[tab];
     if (typeof title === "string" && title.length > 0) titles[tab] = title;
   }
-  return { v: 1, tabs, titles };
+  return { v: 1, tabs, titles, icons: snapshot.icons };
 }
 
 export function kinPhoneCachedDockKey(snapshot: KinPhoneCachedDock | null | undefined): string {
@@ -252,6 +269,7 @@ export function kinPhoneCachedDockKey(snapshot: KinPhoneCachedDock | null | unde
   return JSON.stringify({
     tabs: snapshot.tabs,
     titles: snapshot.tabs.map((tab) => snapshot.titles[tab] ?? ""),
+    icons: snapshot.tabs.map((tab) => snapshot.icons[tab] ?? ""),
   });
 }
 
@@ -266,10 +284,10 @@ export function kinPhoneColdOpenDock(input: {
   readonly cached: KinPhoneCachedDock | null;
 }): KinPhoneCachedDock & { readonly known: boolean } {
   if (input.live !== null) {
-    return { tabs: input.live.tabs, titles: input.live.titles, known: true };
+    return { ...input.live, known: true };
   }
   if (input.cached !== null && input.cached.tabs.length > 0) {
-    return { tabs: input.cached.tabs, titles: input.cached.titles, known: false };
+    return { ...input.cached, known: false };
   }
-  return { tabs: DEFAULT_COLD_TABS, titles: {}, known: false };
+  return { tabs: DEFAULT_COLD_TABS, titles: {}, icons: {}, known: false };
 }

@@ -82,7 +82,7 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
         );
   };
   // Automations stay with the Space that wrote them; lang.ts reads each Space's own.
-  const def: Required<Omit<Def, "automations">> = {
+  const def: Required<Omit<Def, "automations" | "icon">> = {
     space: alone ? (defs[0]?.space ?? "") : "company",
     name: alone ? (defs[0]?.name ?? "") : "Company",
     holds: [],

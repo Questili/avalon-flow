@@ -948,10 +948,12 @@ describe("dynamic Spaces phone shell dock", () => {
         "engine:extra",
       ],
       titles: { "engine:clinic": "Clinic", "engine:extra": "Extra" },
+      icons: { "engine:clinic": "medical", "engine:stock": "nonsense", "engine:extra": "box" },
     });
     expect(normalized).toEqual({
       tabs: ["chats", "files", "waiting", "engine:clinic", "engine:stock"],
       titles: { "engine:clinic": "Clinic", "engine:stock": "stock" },
+      icons: { "engine:clinic": "medical" },
     });
     expect(
       kinPhoneColdOpenDock({
@@ -960,17 +962,20 @@ describe("dynamic Spaces phone shell dock", () => {
           buildKinPhoneCachedDock({
             tabs: ["chats", "files", "waiting", "engine:clinic"],
             titles: { "engine:clinic": "Clinic" },
+            icons: { "engine:clinic": "medical" },
           }),
         ),
       }),
     ).toEqual({
       tabs: ["chats", "files", "waiting", "engine:clinic"],
       titles: { "engine:clinic": "Clinic" },
+      icons: { "engine:clinic": "medical" },
       known: false,
     });
     expect(kinPhoneColdOpenDock({ live: null, cached: null })).toEqual({
       tabs: ["chats", "files", "waiting"],
       titles: {},
+      icons: {},
       known: false,
     });
     expect(

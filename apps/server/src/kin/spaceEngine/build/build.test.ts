@@ -44,12 +44,14 @@ import * as KinToolGate from "../../mcp/KinToolGate.ts";
 import { registerLeadToolkit } from "../../mcp/registerToolkit.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
+import { compileSources } from "../company.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
 import { ensureTriggerTables } from "../triggers/schema.ts";
 import { fullCheck } from "../checker/full.ts";
 import { playExamples } from "../examples.ts";
 import { compile } from "../lang.ts";
 import { parse, Problem } from "../parse.ts";
+import { iconOf } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { CATALOGUE, runTap } from "../../widgets/actionCatalogue.ts";
@@ -720,6 +722,25 @@ it("parse refusals include snippets and space_check lists every missed slip with
     assert.include(caught!.message, expectText, formula);
     assert.isAbove(caught!.fits.length, 0, formula);
   }
+
+  // A wrong icon is refused with the nearest ones; a missing one comes from the Space's own words.
+  const iconed = (icon: string) =>
+    compileSources([
+      { space: "loans", body: GUIDE_EXAMPLE.replace("icon: box", icon) },
+    ]).problems.map(({ message, fits }) => [message, fits[0]]);
+  assert.deepStrictEqual(iconed("icon: truck"), []);
+  assert.deepStrictEqual(iconed("icon: trucks"), [['There is no "trucks" here.', "truck"]]);
+  const chosen = ([name, kind, icon]: ReadonlyArray<string>) =>
+    iconOf({ space: "x", name: name!, ...(icon ? { icon } : {}), kinds: { [kind!]: {} } });
+  assert.deepStrictEqual(
+    [
+      ["Fleet", "vehicles"],
+      ["Our work", "deliveries"],
+      ["Our work", "things"],
+      ["Fleet", "vehicles", "key"],
+    ].map(chosen),
+    ["truck", "truck", undefined, "key"],
+  );
 
   // A Space with a compound value and an uncovered stage: every missed slip is listed with ready YAML.
   const body = `space: tickets

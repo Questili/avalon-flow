@@ -186,6 +186,7 @@ it.effect(
       const { build } = makeHarness();
       const patch = {
         name: "Sales Pipeline",
+        icon: "target" as const,
         kinds: [
           {
             kind: "deals",
@@ -215,6 +216,7 @@ it.effect(
 
       const after = yield* build.adjustRead(OWNER, "pipeline");
       assert.strictEqual(after.name, "Sales Pipeline");
+      assert.strictEqual(after.icon, "target");
       assert.strictEqual(after.kinds[0]!.stages[2]!.label, "Discovery");
       assert.deepStrictEqual(after.screens[0]!.blocks[0]!.shown, ["name", "stage", "seats"]);
 

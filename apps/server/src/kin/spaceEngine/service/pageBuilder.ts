@@ -177,6 +177,7 @@ const cardOf = (
     space: outline.space,
     name: outline.name,
     version: outline.version,
+    ...(outline.icon === undefined ? {} : { icon: outline.icon }),
     screens: screens.map(([id, screen]) => ({
       id,
       label: id === "home" && screen.words === undefined ? outline.name : labelOf(id, screen),
@@ -188,7 +189,15 @@ const cardOf = (
       return { kind, one, many, stages, ...(room.rights.may(kind, "add") ? { add: true } : {}) };
     }),
     paused: room.company.paused.has(outline.space),
-    ...(holder === undefined ? {} : { inside: { space: holder.space, name: holder.name } }),
+    ...(holder === undefined
+      ? {}
+      : {
+          inside: {
+            space: holder.space,
+            name: holder.name,
+            ...(holder.icon === undefined ? {} : { icon: holder.icon }),
+          },
+        }),
   };
 };
 

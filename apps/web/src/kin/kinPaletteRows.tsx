@@ -27,12 +27,12 @@ import {
 
 import { type CommandPaletteActionItem, ITEM_ICON_CLASS } from "../components/CommandPalette.logic";
 import { toastManager } from "../components/ui/toast";
+import { engineIcon } from "./engine/engineIcon";
 import { kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
 import { orderEngineSpaces, useKinEngineNavPrefs } from "./kinEngineNavPrefs";
 import { kinPlacesAtom } from "./kinPlacesAtom";
-import { kinSpaceLucide } from "./kinSpaceIcon";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinOpenAgentChat } from "./useKinOpenChat";
@@ -152,7 +152,7 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
       row(
         `engine-${space.space}`,
         space.name,
-        kinSpaceLucide(space.space),
+        engineIcon(space.icon),
         [
           "go",
           "open",
@@ -179,7 +179,7 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
       row(
         `engine-${space.space}`,
         space.name,
-        kinSpaceLucide(space.space),
+        engineIcon(space.icon),
         [
           "go",
           "open",
@@ -208,7 +208,7 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
       row(
         `engine-${part.space}`,
         part.name,
-        kinSpaceLucide(part.space),
+        engineIcon(part.icon),
         ["go", "open", "space", part.name, ...part.kinds.flatMap((kind) => [kind.one, kind.many])],
         async () => {
           await navigate({
@@ -226,7 +226,7 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
       row(
         `engine-draft-${draft.draftId}`,
         gt`${draft.name} (draft)`,
-        kinSpaceLucide(draft.draftId),
+        engineIcon(draft.icon),
         ["draft", "space", draft.name],
         async () => {
           await navigate({

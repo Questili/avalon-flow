@@ -181,6 +181,8 @@ export type Block = {
 export type Def = {
   space: string;
   name: string;
+  /** One of `KIN_ENGINE_ICONS`. */
+  icon?: string;
   /** Other Spaces kept in this one's place, in tab order. Each stays a whole Space of its own. */
   holds?: string[];
   /** Other Spaces' kinds this one reads, and the fields and values it adds to them. */

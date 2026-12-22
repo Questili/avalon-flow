@@ -56,26 +56,21 @@ it("round-trips Deals and same-named spaces and lists without selecting a remove
 
 it("names an SF Symbol for every pinned place, so iOS's native bar draws Waiting and Spaces itself", () => {
   expect(
-    kinDockNativeSymbols(
-      ["chats", "files", "waiting", "engine:clinic", "engine:orders"],
-      undefined,
-    ),
+    kinDockNativeSymbols(["chats", "files", "waiting", "engine:clinic", "engine:orders"], {
+      "engine:clinic": "medical",
+    }),
   ).toEqual({
     threads: "text.bubble",
     docs: "folder",
     waiting: "exclamationmark.shield",
-    "engine:clinic": "square.grid.2x2",
+    "engine:clinic": "stethoscope",
     "engine:orders": "square.grid.2x2",
   });
   expect(
-    kinDockNativeSymbols(
-      ["chats", "tasks", "space:proof-studio", "space:plain-desk", "deals", "list:L-1", "files"],
-      { "space:proof-studio": "stamp" },
-    ),
+    kinDockNativeSymbols(["chats", "tasks", "space:plain-desk", "deals", "list:L-1", "files"]),
   ).toEqual({
     threads: "text.bubble",
     tasks: "checkmark.circle",
-    "list:space:proof-studio": "checkmark.seal",
     "list:space:plain-desk": "square.grid.2x2",
     "list:builtin:deals": "target",
     "list:L-1": "list.bullet",

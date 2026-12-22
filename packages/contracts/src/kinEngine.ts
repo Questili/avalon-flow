@@ -12,8 +12,10 @@ import {
   KinEnginePrintRpcs,
 } from "./kinEnginePrints.ts";
 import { KIN_ENGINE_WAITS_RPC_SCOPES, KinEngineWaitsRpcs } from "./kinEngineWaits.ts";
+import { KinEngineIcon } from "./kinEngineIcon.ts";
 import { KinRequestId } from "./kinSchemas.ts";
 
+export * from "./kinEngineIcon.ts";
 export * from "./kinEngineHistory.ts";
 import {
   KIN_ENGINE_TRIGGER_RPC_SCOPES,
@@ -221,6 +223,8 @@ export const KinEngineCard = Schema.Struct({
   space: Name,
   name: Words,
   version: NonNegativeInt,
+  /** Its picture. Absent when it names none and nothing fits its words. */
+  icon: Schema.optional(KinEngineIcon),
   screens: Schema.Array(Schema.Struct({ id: Name, label: Words })),
   kinds: Schema.Array(
     Schema.Struct({
@@ -234,7 +238,9 @@ export const KinEngineCard = Schema.Struct({
   ),
   paused: Schema.Boolean,
   /** The Space it is a part of now. Someone who can open only the part still reads this name. */
-  inside: Schema.optional(Schema.Struct({ space: Name, name: Words })),
+  inside: Schema.optional(
+    Schema.Struct({ space: Name, name: Words, icon: Schema.optional(KinEngineIcon) }),
+  ),
 });
 export type KinEngineCard = typeof KinEngineCard.Type;
 
@@ -417,6 +423,7 @@ export const KinEngineDraftView = Schema.Struct({
   card: Schema.NullOr(KinEnginePublishCard),
   /** Every Space it brings with it: "Clients, Projects and Tasks". */
   name: Schema.optional(Words),
+  icon: Schema.optional(KinEngineIcon),
   /** It is exactly what is live now, so there is nothing to publish. */
   live: Schema.optional(Schema.Boolean),
   /** A check of it is running; `kin.engine.check` joins that one. */
@@ -430,6 +437,7 @@ export type KinEngineDraftView = typeof KinEngineDraftView.Type;
 export const KinEngineDraftCard = Schema.Struct({
   draftId: Schema.String,
   name: Words,
+  icon: Schema.optional(KinEngineIcon),
   /** Someone is already using this Space, and the draft would change it. */
   changes: Schema.Boolean,
 });
@@ -487,6 +495,7 @@ export type KinEngineNote = typeof KinEngineNote.Type;
 export const KinEngineArchived = Schema.Struct({
   space: Name,
   name: Words,
+  icon: Schema.optional(KinEngineIcon),
   version: NonNegativeInt,
   at: When,
   by: Someone,

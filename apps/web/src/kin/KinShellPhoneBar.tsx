@@ -9,10 +9,10 @@ import { BellIcon, FolderIcon, type LucideIcon, MessagesSquareIcon } from "lucid
 
 import { useSidebar } from "../components/ui/sidebar";
 import { cn } from "../lib/utils";
+import { engineIcon } from "./engine/engineIcon";
 import { kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { orderEngineSpaces, useKinEngineNavPrefs } from "./kinEngineNavPrefs";
 import { kinInboxUnreadAtom, kinInboxWaitingCountAtom } from "./kinListSwitch";
-import { kinSpaceLucide } from "./kinSpaceIcon";
 import { useKinDestinations } from "./useKinDestinations";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinOpenSpaceWaits } from "./useKinSidebarAttention";
@@ -114,7 +114,7 @@ function KinShellPhoneTabs(target: KinScreenTarget) {
       return {
         id: `engine:${place.space}`,
         label: place.name,
-        icon: kinSpaceLucide(place.space),
+        icon: engineIcon(place.icon),
         active:
           engineAt !== null &&
           engineAt[2] === undefined &&

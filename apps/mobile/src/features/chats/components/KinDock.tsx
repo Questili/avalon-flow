@@ -1,7 +1,6 @@
 import type { KinDockTab } from "@t3tools/client-runtime/kin/kinJoin";
-import type { KinSpaceIcon } from "@t3tools/contracts";
 
-import type { KinPhoneDockTab } from "../kinPhoneDock";
+import type { KinPhoneDockIcons, KinPhoneDockTab } from "../kinPhoneDock";
 
 export type KinAnyDockTab = KinPhoneDockTab | KinDockTab;
 
@@ -11,8 +10,8 @@ export interface KinDockProps<Tab extends string = KinAnyDockTab> {
   readonly onSelect: (tab: Tab) => void;
   /** A short count on a tab: unread on Chats, items waiting on you on Waiting. */
   readonly badges?: Partial<Readonly<Record<Tab, string>>>;
-  /** Optional icons keyed by tab. */
-  readonly icons?: Readonly<Record<string, KinSpaceIcon>>;
+  /** Each Space's icon, keyed by tab. */
+  readonly icons?: KinPhoneDockIcons;
   /** Display titles for Spaces, keyed by tab. */
   readonly titles?: Readonly<Record<string, string>>;
 }
