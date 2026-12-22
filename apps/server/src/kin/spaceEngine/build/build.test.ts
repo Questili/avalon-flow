@@ -499,6 +499,19 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     });
     assert.isTrue(saved.json.ok, saved.text);
     const visit = saved.json.saved[1];
+
+    // The same call sent twice is one act; the same words after the record moved on are a new one.
+    const say = (why: string) =>
+      call("space_do", { commands: [{ do: "edit", id: visit.id, with: { why } }] });
+    yield* say("Paint");
+    assert.isTrue((yield* say("Paint")).json.already);
+    yield* say("Measure");
+    const anew = yield* say("Paint");
+    assert.strictEqual(anew.json.saved[0].fields.why, "Paint", anew.text);
+    assert.isUndefined(anew.json.already);
+    const noDay = yield* call("space_find", { kind: "visits", from: "2026-02-30" });
+    assert.isTrue(noDay.failed, noDay.text);
+
     assert.strictEqual(visit.fields.who, "Zoya");
     const refused = yield* call("space_do", {
       commands: [{ do: "move", id: visit.id, by: "finish", with: { hours: 0 } }],

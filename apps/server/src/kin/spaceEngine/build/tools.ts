@@ -1120,13 +1120,15 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
   const sql = yield* SqlClient.SqlClient;
   const save = Effect.fnUntraced(function* () {
     // The same words again are one act, until what they did was changed since: then they are new.
+    // Not when they add something: a call sent twice would leave two of it.
+    const mayRunAgain = call.wordsOnly === true && commands.every((one) => one.do !== "add");
     for (let again = 0; ; again++) {
       const saved = yield* store.act(orgId, who, {
         requestId: again === 0 ? requestId : `${requestId}:${again}`,
         via: call.via,
         commands,
       });
-      if (!("ok" in saved) || !saved.repeat || !call.wordsOnly) return saved;
+      if (!("ok" in saved) || !saved.repeat || !mayRunAgain) return saved;
       const now = yield* Effect.forEach(saved.wrote, ({ id }) => store.record(orgId, who, id));
       if (saved.wrote.every(({ rev }, at) => now[at]?.rev === rev)) return saved;
     }
