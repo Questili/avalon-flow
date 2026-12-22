@@ -243,48 +243,68 @@ export const kindCarriesMoney = (cKind: CKind): boolean =>
   Object.values(cKind.fields).some((field) => field.ty.t === "money") ||
   Object.values(cKind.values).some((value) => value.node.ty.t === "money");
 
-/** Evaluates a kind's `done` formula against a fully loaded `RawRow` (whose `cells` already include worked-out values). */
-const evalRowExpr = (node: Node, row: RawRow): Raw | undefined => {
+/**
+ * Evaluates a kind's `done` formula against a loaded `RawRow`. For `value` nodes, evaluates the
+ * value's own formula against `row` first (so probing a candidate `stage` updates stage-derived
+ * values like `finished` or `result`), falling back to the SQL-computed cell in `row.cells`.
+ */
+const evalRowExpr = (
+  node: Node,
+  row: RawRow,
+  cKind: CKind,
+  visiting = new Set<string>(),
+): Raw | undefined => {
   switch (node.op) {
     case "lit":
       return node.v;
     case "stage":
       return row.stage;
     case "field":
-    case "value":
       return row.cells[node.name] ?? null;
+    case "value": {
+      const def = cKind.values[node.name];
+      if (def !== undefined && !visiting.has(node.name)) {
+        const next = new Set(visiting);
+        next.add(node.name);
+        const computed = evalRowExpr(def.node, row, cKind, next);
+        if (computed !== undefined) return computed;
+      }
+      return row.cells[node.name] ?? null;
+    }
     case "blank": {
-      const value = evalRowExpr(node.a, row);
+      const value = evalRowExpr(node.a, row, cKind, visiting);
       if (value === undefined) return undefined;
       return value === null || value === "" || (Array.isArray(value) && value.length === 0);
     }
     case "not": {
-      const value = evalRowExpr(node.a, row);
+      const value = evalRowExpr(node.a, row, cKind, visiting);
       return typeof value === "boolean" ? !value : undefined;
     }
     case "and": {
-      const a = evalRowExpr(node.a, row);
-      const b = evalRowExpr(node.b, row);
+      const a = evalRowExpr(node.a, row, cKind, visiting);
+      const b = evalRowExpr(node.b, row, cKind, visiting);
       return typeof a === "boolean" && typeof b === "boolean" ? a && b : undefined;
     }
     case "or": {
-      const a = evalRowExpr(node.a, row);
-      const b = evalRowExpr(node.b, row);
+      const a = evalRowExpr(node.a, row, cKind, visiting);
+      const b = evalRowExpr(node.b, row, cKind, visiting);
       return typeof a === "boolean" && typeof b === "boolean" ? a || b : undefined;
     }
     case "if": {
-      const c = evalRowExpr(node.c, row);
-      return typeof c === "boolean" ? evalRowExpr(c ? node.a : node.b, row) : undefined;
+      const c = evalRowExpr(node.c, row, cKind, visiting);
+      return typeof c === "boolean"
+        ? evalRowExpr(c ? node.a : node.b, row, cKind, visiting)
+        : undefined;
     }
     case "in": {
-      const value = evalRowExpr(node.a, row);
+      const value = evalRowExpr(node.a, row, cKind, visiting);
       if (value === undefined) return undefined;
       const found = typeof value === "string" && node.of.includes(value);
       return node.not ? !found : found;
     }
     case "cmp": {
-      const a = evalRowExpr(node.a, row);
-      const b = evalRowExpr(node.b, row);
+      const a = evalRowExpr(node.a, row, cKind, visiting);
+      const b = evalRowExpr(node.b, row, cKind, visiting);
       if (a === undefined || b === undefined) return undefined;
       if (a === null || b === null) {
         if (node.o === "=") return a === b;
@@ -307,7 +327,7 @@ const evalRowExpr = (node: Node, row: RawRow): Raw | undefined => {
 export const isRowDone = (cKind: CKind, row: RawRow | undefined): boolean => {
   if (row === undefined) return true;
   if (cKind.done === undefined) return false;
-  return evalRowExpr(cKind.done, row) === true;
+  return evalRowExpr(cKind.done, row, cKind) === true;
 };
 
 /** Checks whether a record is reversed or satisfies its kind's `done` formula. */
