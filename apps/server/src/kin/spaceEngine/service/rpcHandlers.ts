@@ -23,6 +23,7 @@ import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
 import { SpacePrints } from "../prints/SpacePrints.ts";
 import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
 import { SpaceViews } from "../views/SpaceViews.ts";
+import { SpaceTriggers } from "../triggers/SpaceTriggers.ts";
 
 const group = RpcGroup.make(
   ...KinEngineRpcs,
@@ -296,6 +297,26 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     "kin.engine.printMail": Effect.fn("SpaceEngine.rpc.printMail")(function* (input) {
       const { context, people } = yield* services;
       return yield* Context.get(context, SpacePrints).mail(people, input);
+    }),
+    "kin.engine.triggers": Effect.fn("SpaceEngine.rpc.triggers")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceTriggers).list(people, input);
+    }),
+    "kin.engine.triggerCreate": Effect.fn("SpaceEngine.rpc.triggerCreate")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceTriggers).create(people, input);
+    }),
+    "kin.engine.triggerPause": Effect.fn("SpaceEngine.rpc.triggerPause")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceTriggers).pause(people, input);
+    }),
+    "kin.engine.triggerRemove": Effect.fn("SpaceEngine.rpc.triggerRemove")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceTriggers).remove(people, input);
+    }),
+    "kin.engine.triggerRuns": Effect.fn("SpaceEngine.rpc.triggerRuns")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceTriggers).runs(people, input);
     }),
   });
 });

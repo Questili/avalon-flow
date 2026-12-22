@@ -17,6 +17,7 @@ import { KIN_ENGINE_TRANSFER_RPC_SCOPES, KinEngineTransferRpcs } from "./kinEngi
 export * from "./kinEngineTransfer.ts";
 
 export * from "./kinEngineHistory.ts";
+import { KIN_ENGINE_TRIGGER_RPC_SCOPES, KinEngineTriggerRpcs } from "./kinEngineTriggers.ts";
 
 /**
  * Spaces that a definition describes: the host works out a page for one person, and every app
@@ -603,6 +604,7 @@ export const KinEngineRpcs = [
   ...KinEngineHistoryRpcs,
   ...KinEngineTransferRpcs,
   ...KinEnginePrintRpcs,
+  ...KinEngineTriggerRpcs,
 ] as const;
 
 export const KIN_ENGINE_RPC_SCOPES = {
@@ -629,4 +631,5 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.archive": AuthKinChatScope,
   "kin.engine.bringBack": AuthKinChatScope,
   ...KIN_ENGINE_TRANSFER_RPC_SCOPES,
+  ...KIN_ENGINE_TRIGGER_RPC_SCOPES,
 } as const;

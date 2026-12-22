@@ -159,6 +159,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   space_manage_ask: "Ask an owner to change a Space's roles, pause or archive it",
   space_map: "What the company keeps: Spaces, kinds, links, figures",
   space_publish_ask: "Ask an owner to publish a checked draft",
+  space_trigger: "Set up, pause, remove or check Space triggers",
   space_catalogue: "List a Space's possible columns, sort, board, fields",
   space_read: "Read a Space's layout and counts",
   space_shape: "Edit built-in/team columns, sort, board, fields; pin your bottom bar",

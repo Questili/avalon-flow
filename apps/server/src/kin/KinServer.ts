@@ -54,6 +54,7 @@ import type { SpaceTransfer } from "./spaceEngine/transfer/SpaceTransfer.ts";
 import type { SpacePrints } from "./spaceEngine/prints/SpacePrints.ts";
 import type { SpaceRecords } from "./spaceEngine/service/SpaceRecords.ts";
 import type { SpaceViews } from "./spaceEngine/views/SpaceViews.ts";
+import type { SpaceTriggers } from "./spaceEngine/triggers/SpaceTriggers.ts";
 import type { KinNumbers } from "./numbers/KinNumbers.ts";
 import type { KinWhy } from "./agentReasons/KinWhy.ts";
 import type { Operations } from "./operations/Operations.ts";
@@ -80,6 +81,7 @@ export type Services =
   | SpacePrints
   | SpaceRecords
   | SpaceViews
+  | SpaceTriggers
   | KinFiles
   | KinScheduled
   | KinIdentity
