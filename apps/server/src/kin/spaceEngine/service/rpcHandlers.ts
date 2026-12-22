@@ -1,4 +1,10 @@
-import { KinChatError, KinEngineBuildRpcs, KinEngineRpcs, type KinOrgId } from "@t3tools/contracts";
+import {
+  KinChatError,
+  KinEngineBuildRpcs,
+  KinEngineRpcs,
+  KinEngineViewRpcs,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -9,8 +15,9 @@ import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
 import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
+import { SpaceViews } from "../views/SpaceViews.ts";
 
-const group = RpcGroup.make(...KinEngineRpcs, ...KinEngineBuildRpcs);
+const group = RpcGroup.make(...KinEngineRpcs, ...KinEngineBuildRpcs, ...KinEngineViewRpcs);
 const disabled = new KinChatError({
   reason: "disabled",
   message: "Avalon Flow is not running on this host.",
@@ -157,5 +164,40 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
       Stream.unwrap(
         Effect.map(building(input.orgId), ({ build, asker }) => build.watch(asker, input)),
       ),
+    "kin.engine.views.query": Effect.fn("SpaceViews.rpc.query")(function* (input) {
+      const { context, engine, people } = yield* services;
+      return yield* Context.get(context, SpaceViews).query(
+        yield* engine.asker(people, input.orgId),
+        input,
+      );
+    }),
+    "kin.engine.views.list": Effect.fn("SpaceViews.rpc.list")(function* (input) {
+      const { context, engine, people } = yield* services;
+      return yield* Context.get(context, SpaceViews).list(
+        yield* engine.asker(people, input.orgId),
+        input,
+      );
+    }),
+    "kin.engine.views.save": Effect.fn("SpaceViews.rpc.save")(function* (input) {
+      const { context, engine, people } = yield* services;
+      return yield* Context.get(context, SpaceViews).save(
+        yield* engine.asker(people, input.orgId),
+        input,
+      );
+    }),
+    "kin.engine.views.delete": Effect.fn("SpaceViews.rpc.delete")(function* (input) {
+      const { context, engine, people } = yield* services;
+      return yield* Context.get(context, SpaceViews).remove(
+        yield* engine.asker(people, input.orgId),
+        input,
+      );
+    }),
+    "kin.engine.views.keep": Effect.fn("SpaceViews.rpc.keep")(function* (input) {
+      const { context, engine, people } = yield* services;
+      return yield* Context.get(context, SpaceViews).keep(
+        yield* engine.asker(people, input.orgId),
+        input,
+      );
+    }),
   });
 });
