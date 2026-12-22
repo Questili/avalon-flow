@@ -50,6 +50,51 @@ export const reminderLine = (
 const ended = (text: string) => (/[.!?…]["”’)]?$/.test(text) ? text : `${text}.`);
 
 /**
+ * What this person would be reminded of now, told or not: due by tomorrow in their own day, as they
+ * may see it, each with the fact that says so in `kin_pulse_told`.
+ */
+export const dueFor = Effect.fn("SpaceWaits.dueFor")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly at: number;
+  readonly companyMoment: string;
+  readonly person: Reachable;
+  readonly kinds: ReadonlySet<string>;
+  readonly locale: string;
+}) {
+  const { orgId, at, person, kinds } = input;
+  const id = person.personId;
+  const store = yield* spaceRecordsHere();
+  const moment = timeIn(at, person.zone).slice(0, 16);
+  const today = moment.slice(0, 10);
+  // Read as they may: a date they can't see must not show through when they are told.
+  const seen = yield* readSpaceWaits({
+    orgId,
+    who: yield* store.who(orgId, { id, owner: person.owner }),
+    moment,
+    on: id,
+    dueBy: addDate(today, 1, "days") ?? today,
+    kinds,
+  });
+  if (seen.length === 0) return [];
+  // Something finished by a record they can't open still looks open to them. Don't ask for it.
+  const truly = new Set(
+    (yield* readSpaceWaits({
+      orgId,
+      who: EVERYTHING,
+      moment: input.companyMoment,
+      on: id,
+      ids: seen.map((item) => item.id),
+      kinds,
+    })).map((item) => `${item.id}\0${item.wait}`),
+  );
+  return seen.flatMap((item) => {
+    if (item.by === null || !truly.has(`${item.id}\0${item.wait}`)) return [];
+    const line = reminderLine({ ...item, by: item.by }, today, input.locale);
+    return [{ item, line, fact: waitFact(item, at, person.zone, line) }];
+  });
+});
+
+/**
  * Tells each person what waits on them the day before, on the day and once late: once each, one
  * message for all of it, in their own day and never in quiet hours. This is the only reminder of
  * what waits in Spaces; `kin_pulse_told` is where it, the morning page and check-ins agree on what
@@ -64,7 +109,6 @@ export const sweepReminders = Effect.fn("SpaceWaits.sweepReminders")(function* (
 }) {
   const { orgId, at } = input;
   const sql = yield* SqlClient.SqlClient;
-  const store = yield* spaceRecordsHere();
   const holds = yield* liveHolds(orgId, at);
   const locale = yield* textLocale(orgId);
   let reminded = 0;
@@ -72,34 +116,8 @@ export const sweepReminders = Effect.fn("SpaceWaits.sweepReminders")(function* (
     const person = input.people.get(id);
     if (person === undefined || !(yield* mayTellNow(orgId, person, at))) continue;
     if (input.by.sendsPages && (yield* pageComing(orgId, id, person.zone, at))) continue;
-    const moment = timeIn(at, person.zone).slice(0, 16);
-    const today = moment.slice(0, 10);
-    // Read as they may: a date they can't see must not show through when they are told.
-    const seen = yield* readSpaceWaits({
-      orgId,
-      who: yield* store.who(orgId, { id, owner: person.owner }),
-      moment,
-      on: id,
-      dueBy: addDate(today, 1, "days") ?? today,
-      kinds,
-    });
-    if (seen.length === 0) continue;
-    // Something finished by a record they can't open still looks open to them. Don't ask for it.
-    const truly = new Set(
-      (yield* readSpaceWaits({
-        orgId,
-        who: EVERYTHING,
-        moment: input.companyMoment,
-        on: id,
-        ids: seen.map((item) => item.id),
-        kinds,
-      })).map((item) => `${item.id}\0${item.wait}`),
-    );
-    const due = seen.flatMap((item) => {
-      if (item.by === null || !truly.has(`${item.id}\0${item.wait}`)) return [];
-      const line = reminderLine({ ...item, by: item.by }, today, locale);
-      return [{ item, line, fact: waitFact(item, at, person.zone, line) }];
-    });
+    const due = yield* dueFor({ ...input, person, kinds, locale });
+    if (due.length === 0) continue;
     const keys = due.map(({ fact }) => fact.key);
     const told = yield* toldKeys({ orgId, personId: id, keys, at, zone: person.zone });
     const stored = yield* storedRows(orgId, keys);

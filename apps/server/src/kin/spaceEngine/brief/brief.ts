@@ -350,7 +350,9 @@ const overflowOf = (count: number, at: number) =>
  * What is overdue or due today in every Space, as pulse facts for check-ins: the longest overdue
  * first, and a count of the rest. What has no date is in Waiting on you and the morning page only.
  */
-export const spaceWaitSenses = Effect.fn("SpaceBrief.senses")(function* (ctx: SenseContext) {
+export const spaceWaitSenses = Effect.fn("SpaceBrief.senses")(function* (
+  ctx: Pick<SenseContext, "orgId" | "at" | "zone">,
+) {
   const due = (yield* readSpaceWaits({
     orgId: ctx.orgId,
     who: EVERYTHING,

@@ -10,10 +10,11 @@ import { keysIn } from "../../chat/messageLinks.ts";
 import { outsideIn } from "../build/outside.ts";
 import { type BroughtOver, momentIn } from "../compare/bringOver.ts";
 import { compareCompany, type Difference, stateOf } from "../compare/compare.ts";
-import { checksOf, cx, run } from "../engine.ts";
+import { checksOf, cx, run, type State } from "../engine.ts";
 import type { C } from "../lang.ts";
 import { heldIn, withHeldRoles } from "../roles.ts";
 import { normalizeKey } from "../search/keys.ts";
+import { companyFacts } from "../service/companyFacts.ts";
 import { fromSql, Query } from "../sql.ts";
 import type { Row } from "../store/answers.ts";
 import { type Catalog, namesOf, tableOf } from "../store/catalog.ts";
@@ -101,9 +102,11 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   const { orgId, ownerId, now, c, catalog, brought } = input;
   const at = momentIn(brought.zone);
   const moment = at(now);
+  const facts = { ...(yield* companyFacts(orgId)), home_currency: brought.home };
   const store: SpaceStore = yield* makeSqlSpaceStore({
     moment: () => Effect.succeed(moment),
     home: () => Effect.succeed(brought.home),
+    company: () => Effect.succeed(facts),
   });
   const owner: Who = { id: ownerId, owner: true, roles: [] };
   const checks: Array<VerificationCheck> = [];
@@ -215,11 +218,14 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   const held = withHeldRoles(c);
   const currencies = (yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
     WHERE org_id = ${orgId} ORDER BY code`).map((one) => one.code);
-  const state = stateOf(held, brought.records, brought.home, brought.zone, now);
+  const state: State = {
+    ...stateOf(held, brought.records, brought.home, brought.zone, now),
+    company: facts,
+  };
   const x = cx(held, state, ownerId);
   const all = Object.entries(held.figures);
   for (const [name, figure] of all) {
-    const asked = new Query(held, namesOf(catalog), owner, moment, currencies).figure(
+    const asked = new Query(held, namesOf(catalog), owner, moment, currencies, facts).figure(
       figure.node,
       {},
     );
