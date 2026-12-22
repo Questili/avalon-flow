@@ -33,9 +33,6 @@ export const KIN_ENGINE_COPY = {
   badTime: msg("Pick a day and a time."),
   sameOne: msg("It's the same one"),
   keepBoth: msg("Keep both"),
-  hiddenRule: msg("A rule in this Space doesn't allow this."),
-  offline: msg("Needs a connection"),
-  waiting: msg("Waiting to send"),
-  failed: msg("That didn't go through. Try again."),
-  pageFailed: msg("Couldn't load this Space"),
+  wrongCurrency: (currency: string) => msg`Enter this in ${{ currency }}.`,
+  notNegative: msg("This can't be less than zero."),
 };
