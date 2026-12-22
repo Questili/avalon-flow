@@ -178,7 +178,20 @@ export const setup = Effect.gen(function* () {
       Effect.flatMap(({ item }) => textOf(item.id)),
       Effect.catchTags({ KinChatError: () => Effect.undefined }),
     );
-  return { sql, files, stateDir, attachments, pending, pendingDir, blobs, upload, roleOf, textOf, textAt, widen };
+  return {
+    sql,
+    files,
+    stateDir,
+    attachments,
+    pending,
+    pendingDir,
+    blobs,
+    upload,
+    roleOf,
+    textOf,
+    textAt,
+    widen,
+  };
 });
 
 export const makeFilesTestLayer = () =>

@@ -229,6 +229,14 @@ export type Misfit = { readonly place: string; readonly say: string };
 
 type Io<A> = Effect.Effect<A, SqlError>;
 
+/** The PDF made of a record, for the field that keeps it. */
+export type PrintToKeep = {
+  readonly via: string;
+  readonly id: string;
+  readonly field: string;
+  readonly file: string;
+};
+
 /**
  * Where records live. Two of these exist: the database, which is what the product uses, and one in
  * memory over `decide`, which draws drafts and lets the rest be built and tested without tables.
@@ -293,6 +301,8 @@ export interface SpaceStore {
       }
     | { readonly no: string }
   >;
+  /** Puts a record's print into the field that keeps it, on a locked step too. False: not saved. */
+  readonly keepPrint: (org: string, who: Who, ask: PrintToKeep) => Io<boolean>;
   readonly history: (org: string, who: Who, id: string) => Io<ReadonlyArray<Change> | undefined>;
   /** Puts checked sources live in one transaction, or says what moved underneath. */
   readonly publish: (

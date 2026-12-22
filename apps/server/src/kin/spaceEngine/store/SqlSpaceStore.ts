@@ -12,6 +12,7 @@ import { parse } from "yaml";
 import { sha256Hex } from "../../shortHash.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import { decide, empty, kindOfId, topAggs, topKind, type Rec, type State } from "../engine.ts";
+import { keepPrint as withPrint } from "../keepPrint.ts";
 import { compile, type C, type Def } from "../lang.ts";
 import { withHeldRoles } from "../roles.ts";
 import { wouldSave } from "../service/wouldSave.ts";
@@ -733,6 +734,23 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       }),
     );
 
+  const keepPrint: SpaceStore["keepPrint"] = (org, who, { via, ...ask }) =>
+    sql.withTransaction(
+      Effect.gen(function* () {
+        const live = yield* liveOf(org);
+        if (live.paused.has(live.c.kinds[kindOf(ask.id)]?.space ?? "")) return false;
+        const loader = new Loader(sql, org, live.c, live.catalog, who);
+        yield* Effect.gen(() =>
+          loader.load([{ do: "edit", id: ask.id, with: { [ask.field]: ask.file } }]),
+        );
+        const state = yield* loadedState(org, live.c, loader);
+        const answer = withPrint(live.c, state, who, ask);
+        if (answer === undefined) return false;
+        if (answer.wrote.length > 0) yield* write(org, live, loader, state, answer, who, via);
+        return true;
+      }),
+    );
+
   const bumped = Effect.fn("SpaceStore.bumped")(function* (org: string) {
     const [row] = yield* sql<{ definition: number }>`INSERT INTO kin_engine_companies
         (org_id, definition) VALUES (${org}, 1)
@@ -1008,6 +1026,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     files: (org, ids) => NodeSqliteClient.readOnly(provide(filesNamed(org, ids))),
     act,
     takeBack,
+    keepPrint,
     history,
     publish,
     misfits,

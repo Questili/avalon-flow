@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the tests look at which uploads are left on disk.
 import * as NodeFS from "node:fs";
 
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe } from "@effect/vitest";
 import {
   type KinAttachment,
@@ -77,6 +78,7 @@ const start = Effect.gen(function* () {
       Layer.provideMerge(SpaceRecords.layer),
       Layer.provide(Layer.succeed(KinFiles, kit.files)),
       Layer.provide(Layer.succeed(KinAttachmentStore, kit.attachments)),
+      Layer.provide(NodeServices.layer),
     ),
   );
   const [store, engine, spaceFiles] = yield* Effect.all([
@@ -103,12 +105,7 @@ const start = Effect.gen(function* () {
     commands: ReadonlyArray<KinEngineCommand>,
     uploads: ReadonlyArray<KinAttachment> = [],
     requestId = `r${(n += 1)}`,
-  ) =>
-    spaceFiles.act(
-      as(person),
-      { orgId, requestId, commands, uploads },
-      "session:test",
-    );
+  ) => spaceFiles.act(as(person), { orgId, requestId, commands, uploads }, "session:test");
   const ids = (answer: KinEngineActResult) => {
     if (answer._tag !== "done") throw new Error(JSON.stringify(answer));
     return answer.wrote.map((one) => one.id);
@@ -313,7 +310,10 @@ describe("files on records", () => {
       assert.isFalse(yield* opens(member, proof));
       const scan = yield* paper("scan", "Scan.txt");
       assert.isTrue(yield* opens(member, scan.file));
-      const without = PAPERS.replace("      scan: {type: file}\n", "").replace("scan, pages", "pages");
+      const without = PAPERS.replace("      scan: {type: file}\n", "").replace(
+        "scan, pages",
+        "pages",
+      );
       yield* publish(without, 2);
       assert.isFalse(yield* opens(member, scan.file));
       yield* publish(PAPERS, 1);

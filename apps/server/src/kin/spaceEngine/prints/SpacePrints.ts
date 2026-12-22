@@ -48,11 +48,12 @@ import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { KinAsks } from "../../questions/KinAsks.ts";
 import { companyName, readProfile, textLocale } from "../../work/companyProfile.ts";
 import { ownerZone } from "../../work/recordRows.ts";
+import * as SpaceFiles from "../files/SpaceFiles.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { mentioned } from "../service/shapes.ts";
-import { SpaceEngine } from "../service/SpaceEngine.ts";
-import type { RawRow } from "../types.ts";
+import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
+import type { RawRow, Who } from "../types.ts";
 import { buildPrintDocument, partSpecsOf, printOptionsOf, type PrintPartInput } from "./layout.ts";
 import { PRINT_TEMPLATE } from "./template.ts";
 
@@ -70,6 +71,7 @@ export class SpacePrints extends Context.Service<
   }
 >()("t3/kin/spaceEngine/prints/SpacePrints") {}
 
+const asJson = (value: unknown) => JSON.stringify(value);
 const isChatError = Schema.is(KinChatError);
 const encodePrepared = Schema.encodeEffect(PreparedJson);
 const decodeSendAs = Schema.decodeUnknownOption(
@@ -120,6 +122,7 @@ type MailConnectionRow = {
 
 const make = Effect.gen(function* () {
   const engine = yield* SpaceEngine;
+  const spaceFiles = yield* SpaceFiles.SpaceFiles;
   const renderer = yield* KinDocRenderer;
   const fs = yield* FileSystem.FileSystem;
   const config = yield* ServerConfig;
@@ -155,14 +158,15 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const renderFor = Effect.fn("SpacePrints.render")(function* (
-    people: People,
+  /** The document of one record as this person may read it. */
+  const documentFor = Effect.fn("SpacePrints.document")(function* (
+    asker: SpaceAsker,
+    who: Who,
     input: KinEnginePrintInput,
   ) {
-    const asker = yield* engine.asker(people, input.orgId);
     const company = yield* asker.store.company(asker.org);
     const outlines = outlinesFor(company);
-    const row = yield* asker.store.record(asker.org, asker.who, input.record);
+    const row = yield* asker.store.record(asker.org, who, input.record);
     if (row === undefined) return yield* notTheirs;
     const outline = outlines.find((one) => one.space === input.space);
     if (outline === undefined || !outline.kinds.includes(row.kind)) return yield* notTheirs;
@@ -175,12 +179,12 @@ const make = Effect.gen(function* () {
     if (variant === undefined)
       return yield* invalid(`No print layout "${input.variant}" exists here.`);
 
-    const rights = rightsOf(company.c, asker.who);
+    const rights = rightsOf(company.c, who);
     const specs = partSpecsOf(company.c, outlines, rights, kind.name);
     const parts: Array<PrintPartInput> = [];
     const allRows: Array<RawRow> = [row];
     for (const spec of specs) {
-      const listed = yield* asker.store.list(asker.org, asker.who, {
+      const listed = yield* asker.store.list(asker.org, who, {
         kind: spec.kind,
         ...(spec.listId === undefined ? {} : { list: spec.listId }),
         linked: { field: spec.linkField, to: row.id },
@@ -205,7 +209,7 @@ const make = Effect.gen(function* () {
       if (field.ty.t !== "link" || !rights.reads(kind.name, field.name)) continue;
       const targetId = row.cells[field.name];
       if (typeof targetId !== "string" || linkedRows.has(targetId)) continue;
-      const target = yield* asker.store.record(asker.org, asker.who, targetId);
+      const target = yield* asker.store.record(asker.org, who, targetId);
       if (target !== undefined) {
         linkedRows.set(targetId, target);
         allRows.push(target);
@@ -213,7 +217,7 @@ const make = Effect.gen(function* () {
     }
 
     const { records, people: personIds, files: held } = mentioned(company.c, allRows);
-    const titles = yield* asker.store.titles(asker.org, asker.who, [...records]);
+    const titles = yield* asker.store.titles(asker.org, who, [...records]);
     const peopleMap = yield* asker.people([...personIds]);
     const lookup = {
       titles,
@@ -244,6 +248,40 @@ const make = Effect.gen(function* () {
       zone,
     });
 
+    return { company, row, kind, variant, built, logo, logoFileName, locale, zone };
+  });
+
+  /**
+   * Saves the PDF into the record's field that asks for this print. Only from someone who may fill
+   * that field and reads all an owner would find in it, so half a document never replaces a whole.
+   */
+  const keep = Effect.fn("SpacePrints.keep")(function* (
+    asker: SpaceAsker,
+    input: KinEnginePrintInput,
+    { company, row, kind, variant, built }: Effect.Success<ReturnType<typeof documentFor>>,
+    pdf: { readonly bytes: Uint8Array },
+  ) {
+    const field = Object.values(kind.fields).find((one) => one.d.print === variant.id);
+    if (field === undefined || !rightsOf(company.c, asker.who).mayWith(row, "edit")) return;
+    if (!asker.who.owner) {
+      const whole = yield* documentFor(asker, { ...asker.who, owner: true }, input);
+      if (asJson(whole.built.data) !== asJson(built.data)) return;
+    }
+    return yield* spaceFiles.keepPrint(asker, company, {
+      id: row.id,
+      field: field.name,
+      name: built.fileName,
+      bytes: pdf.bytes,
+    });
+  });
+
+  const renderFor = Effect.fn("SpacePrints.render")(function* (
+    people: People,
+    input: KinEnginePrintInput,
+  ) {
+    const asker = yield* engine.asker(people, input.orgId);
+    const sheet = yield* documentFor(asker, asker.who, input);
+    const { built, logo, logoFileName, locale, zone } = sheet;
     const rendered = yield* renderer.sheet({
       template: PRINT_TEMPLATE,
       data: built.data,
@@ -257,6 +295,11 @@ const make = Effect.gen(function* () {
       });
     const pdf = rendered.files.find((one) => one.mimeType === "application/pdf");
     if (pdf === undefined) return yield* unavailable;
+    const saved = yield* keep(asker, input, sheet, pdf).pipe(
+      Effect.catchCause((cause) =>
+        Effect.as(Effect.logWarning("A print wasn't saved on its record", { cause }), false),
+      ),
+    );
 
     const mailConnections = asker.who.owner ? yield* activeMailConnections(input.orgId) : [];
     const canSend =
@@ -270,6 +313,7 @@ const make = Effect.gen(function* () {
       asker,
       built,
       pdf,
+      saved,
       page: rendered.page,
       locale,
       zone,
@@ -280,7 +324,7 @@ const make = Effect.gen(function* () {
 
   const print: SpacePrints["Service"]["print"] = Effect.fn("SpacePrints.print")(
     function* (people, input) {
-      const { built, pdf, page, canSend } = yield* renderFor(people, input);
+      const { built, pdf, saved, page, canSend } = yield* renderFor(people, input);
       return {
         name: built.fileName,
         title: built.data.heading,
@@ -292,6 +336,7 @@ const make = Effect.gen(function* () {
         ...(page === undefined
           ? {}
           : { previewBase64: Buffer.from(page.bytes).toString("base64") }),
+        ...(saved === undefined ? {} : { saved }),
         mail: { ...built.mail, canSend },
       };
     },
@@ -517,4 +562,4 @@ const make = Effect.gen(function* () {
   return SpacePrints.of({ print, mail });
 });
 
-export const layer = Layer.effect(SpacePrints, make);
+export const layer = Layer.effect(SpacePrints, make).pipe(Layer.provide(SpaceFiles.layer));

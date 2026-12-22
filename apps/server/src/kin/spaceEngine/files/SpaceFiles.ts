@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -22,8 +23,8 @@ import { checkName, fileNameOf } from "../../files/names.ts";
 import { kindOfId } from "../engine.ts";
 import type { C } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
-import { SpaceEngine } from "../service/SpaceEngine.ts";
-import { FROM_ATTACHMENT, spaceRole } from "../store/held.ts";
+import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
+import { FROM_ATTACHMENT, FROM_PRINT, spaceRole } from "../store/held.ts";
 import type { Company } from "../types.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
@@ -130,11 +131,27 @@ export class SpaceFiles extends Context.Service<
       ) => Effect.Effect<A, E, R>,
       saved: (answer: A) => boolean,
     ) => Effect.Effect<A, KinChatError, R>;
+    /**
+     * Keeps a record's PDF in the field that asks for it: one file for each record and field, with
+     * a new version each time it is printed. False when it isn't theirs to save, or the field holds
+     * a file someone put there.
+     */
+    readonly keepPrint: (
+      asker: SpaceAsker,
+      company: Company,
+      print: {
+        readonly id: string;
+        readonly field: string;
+        readonly name: string;
+        readonly bytes: Uint8Array;
+      },
+    ) => Effect.Effect<boolean, KinChatError>;
   }
 >()("t3/kin/spaceEngine/files/SpaceFiles") {}
 
 const make = Effect.gen(function* () {
   const engine = yield* SpaceEngine;
+  const fs = yield* FileSystem.FileSystem;
   const files = yield* KinFiles;
   const attachments = yield* KinAttachmentStore;
   const sql = yield* SqlClient.SqlClient;
@@ -271,7 +288,73 @@ const make = Effect.gen(function* () {
     return answer;
   }, settled);
 
-  return SpaceFiles.of({ act, put });
+  const keepPrint: SpaceFiles["Service"]["keepPrint"] = Effect.fn("SpaceFiles.keepPrint")(
+    function* (asker, company, print) {
+      const { orgId, org, who, store } = asker;
+      const actor: FilesActor = {
+        _tag: "person",
+        personId: asker.person.personId,
+        ownTap: true,
+      };
+      const sourceKey = `${FROM_PRINT}${print.id}:${print.field}`;
+      yield* own.rootOf(orgId);
+      const saving = Effect.fnUntraced(function* (path: string) {
+        const content = yield* own.keepStoreFile(orgId, path);
+        const batch = own.newBatch();
+        const row = yield* store.record(org, { ...who, owner: true }, print.id);
+        const [before] = yield* own.rowsBy(
+          sql`f.org_id = ${orgId} AND f.source_key = ${sourceKey}`,
+        );
+        const holds = row?.cells[print.field] ?? null;
+        if (holds !== null && holds !== before?.fileId) return false;
+        let file = before?.fileId;
+        if (file === undefined)
+          file = yield* own.addFile(
+            orgId,
+            actor,
+            batch,
+            yield* folderOf(orgId, company, company.c.kinds[kindOfId(print.id)]!.space),
+            print.name,
+            content,
+            { mimeType: "application/pdf", sourceKey },
+          );
+        else {
+          const chain = yield* own.chainOf(orgId, file);
+          if (own.trashedIn(chain)) yield* own.restoreOne(orgId, actor, batch, chain);
+          yield* own.replaceBytes(orgId, actor, batch, yield* own.chainOf(orgId, file), content);
+          const draft = own.draftOf(orgId);
+          const now = yield* own.chainNow(draft, file);
+          const { name, audience } = now.at(-1)!;
+          if (name !== print.name) {
+            const to = now.slice(0, -1);
+            const change = { op: "rename", name: print.name, audience } as const;
+            yield* own.planMove(draft, actor, batch, now, to, change);
+            yield* own.run(draft.steps);
+          }
+        }
+        const { id, field } = print;
+        return yield* store.keepPrint(org, who, { via: "app", id, field, file });
+      });
+      return yield* Effect.acquireUseRelease(
+        fs.makeTempFile({ prefix: "kin-space-print-", suffix: ".pdf" }),
+        (path) =>
+          Effect.andThen(
+            fs.writeFile(path, print.bytes),
+            own.lockedChange(
+              sql.withTransaction(
+                Effect.flatMap(saving(path), (saved) =>
+                  saved ? Effect.succeed(true) : new NotWritten({ answer: false }),
+                ),
+              ),
+            ),
+          ),
+        (path) => Effect.ignore(fs.remove(path, { force: true })),
+      ).pipe(Effect.catchIf(isNotWritten, () => Effect.succeed(false)));
+    },
+    settled,
+  );
+
+  return SpaceFiles.of({ act, put, keepPrint });
 });
 
 export const layer = Layer.effect(SpaceFiles, make);

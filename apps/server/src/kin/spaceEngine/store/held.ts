@@ -17,6 +17,8 @@ import { namesOf, readCatalog } from "./catalog.ts";
 
 /** A file a Space's folder holds that came from an attachment: `space:<attachment>`. */
 export const FROM_ATTACHMENT = "space:";
+/** A record's own print: `print:<record>:<field>`. */
+export const FROM_PRINT = "print:";
 /** The Files folder a Space keeps its records' files in. */
 export const spaceRole = (space: string) => `space:${space}`;
 
