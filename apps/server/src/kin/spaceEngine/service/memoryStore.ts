@@ -21,16 +21,21 @@ import {
 } from "../engine.ts";
 import { compileSources } from "../company.ts";
 import type { C } from "../lang.ts";
+import { heldIn, withHeldRoles } from "../roles.ts";
 import type {
   Change,
   Company,
+  HeldRole,
   ListAnswer,
   ListAsk,
   Outcome,
   Raw,
   RawRow,
+  Noted,
   Source,
+  SpaceNote,
   SpaceStore,
+  SpaceVersion,
   Who,
   Written,
 } from "../types.ts";
@@ -49,6 +54,9 @@ type Room = {
   readonly log: Array<Change>;
   readonly answered: Map<string, Outcome>;
   readonly moved: PubSub.PubSub<Moved>;
+  /** Every version of each Space, newest first. */
+  readonly versions: Map<string, ReadonlyArray<SpaceVersion>>;
+  readonly notes: Array<Noted>;
 };
 type Bag = Readonly<Record<string, number>>;
 
@@ -238,7 +246,7 @@ export const makeMemoryStore = (options: {
   const roomOf = (org: string): Room => {
     let room = rooms.get(org);
     if (room === undefined) {
-      const { c } = compileSources(options.sources);
+      const c = withHeldRoles(compileSources(options.sources).c);
       const paused = new Set<string>();
       room = {
         company: { c, sources: options.sources, definition: 0, paused },
@@ -249,6 +257,13 @@ export const makeMemoryStore = (options: {
         log: [],
         answered: new Map(),
         moved: Effect.runSync(PubSub.unbounded<Moved>()),
+        versions: new Map(
+          options.sources.map(({ space, version, body }) => [
+            space,
+            [{ version, body, by: "", at: 0, why: null, said: [] }],
+          ]),
+        ),
+        notes: [],
       };
       rooms.set(org, room);
     }
@@ -264,9 +279,16 @@ export const makeMemoryStore = (options: {
     const at = eyes(room.company.c, room.state, who);
     return record && opens(at, record) ? { record, at } : undefined;
   };
-  const definitionMoved = (room: Room, company: Partial<Company>) => {
+  const definitionMoved = (
+    room: Room,
+    company: Partial<Company>,
+    by: string,
+    notes: ReadonlyArray<SpaceNote>,
+  ) => {
     room.company = { ...room.company, ...company, definition: room.company.definition + 1 };
     room.seq += 1;
+    const at = options.now?.() ?? 0;
+    room.notes.unshift(...notes.map((note) => ({ seq: room.seq, at, by, note })));
     return PubSub.publish(room.moved, { seq: room.seq, kinds: [], definition: true });
   };
 
@@ -279,14 +301,24 @@ export const makeMemoryStore = (options: {
     who: (org, person) =>
       Effect.sync(() => ({
         ...person,
-        roles: [...new Set([...(roomOf(org).roles.get(person.id)?.values() ?? [])].flat())],
+        roles: [...(roomOf(org).roles.get(person.id) ?? [])].flatMap(([space, roles]) =>
+          roles.map((role) => heldIn(space, role)),
+        ),
       })),
     setRoles: (org, input) =>
       Effect.suspend(() => {
         const room = roomOf(org);
-        const held = room.roles.get(input.person) ?? new Map();
-        room.roles.set(input.person, held.set(input.space, input.roles));
-        return definitionMoved(room, {});
+        const held = room.roles.get(input.person) ?? new Map<string, ReadonlyArray<string>>();
+        const had = held.get(input.space) ?? [];
+        const roles = typeof input.roles === "function" ? input.roles(had) : input.roles;
+        const gave = roles.filter((role) => !had.includes(role));
+        const took = had.filter((role) => !roles.includes(role));
+        if (gave.length + took.length === 0) return Effect.void;
+        room.roles.set(input.person, held.set(input.space, roles));
+        const { space, person, by } = input;
+        return Effect.asVoid(
+          definitionMoved(room, {}, by, [{ did: "roles", space, person, gave, took }]),
+        );
       }),
     record: (org, who, id) =>
       Effect.sync(() => {
@@ -390,17 +422,62 @@ export const makeMemoryStore = (options: {
         return no("Something else was published first. Check this again.");
       const { c, problems } = compileSources(ask.sources);
       if (problems.length > 0) return no(problems[0]!.message);
+      for (const { space, version, body } of ask.sources) {
+        const had = room.versions.get(space) ?? [];
+        if (had.some((one) => one.version === version)) continue;
+        const note = ask.notes?.find((one) => one.space === space);
+        const made = {
+          version,
+          body,
+          by: ask.by,
+          at: options.now?.() ?? 0,
+          why: ask.why ?? null,
+          said: note?.did === "published" ? note.said : [],
+        };
+        room.versions.set(space, [made, ...had]);
+      }
       const by = { ...empty(c, room.state.today).by, ...room.state.by };
       room.state = { ...room.state, by };
-      yield* definitionMoved(room, { c, sources: ask.sources });
+      yield* definitionMoved(
+        room,
+        { c: withHeldRoles(c), sources: ask.sources },
+        ask.by,
+        ask.notes ?? [],
+      );
       return { ok: true as const, definition: room.company.definition };
     }),
-    pause: (org, space, paused) =>
+    // Drafts are drawn over made-up records, which nothing has to fit.
+    misfits: () => Effect.succeed([]),
+    kept: (org) =>
+      Effect.sync(() => {
+        const room = roomOf(org);
+        return [...room.versions].map(([space, [last]]) => ({
+          space,
+          version: last!.version,
+          body: last!.body,
+          live: room.company.sources.some((one) => one.space === space),
+        }));
+      }),
+    versions: (org, space) => Effect.sync(() => roomOf(org).versions.get(space) ?? []),
+    held: (org) =>
+      Effect.sync(() =>
+        [...roomOf(org).roles].flatMap(([person, spaces]) =>
+          [...spaces].flatMap(([space, roles]) =>
+            roles.map((role): HeldRole => ({ space, person, role, by: "", at: 0 })),
+          ),
+        ),
+      ),
+    notes: (org, space, before = Infinity) =>
+      Effect.sync(() =>
+        roomOf(org).notes.filter((one) => one.note.space === space && one.seq < before),
+      ),
+    pause: (org, space, paused, by) =>
       Effect.suspend(() => {
         const room = roomOf(org);
         if (paused) room.paused.add(space);
         else room.paused.delete(space);
-        return Effect.asVoid(definitionMoved(room, {}));
+        const did = paused ? "paused" : "resumed";
+        return Effect.asVoid(definitionMoved(room, {}, by, [{ did, space }]));
       }),
     changes: (org, after) =>
       Stream.unwrap(

@@ -45,6 +45,7 @@ import {
   spaceGuideTool,
   spaceMapTool,
   spacePublishAskTool,
+  spaceManageAskTool,
 } from "../../spaceEngine/build/tools.ts";
 import { numbersWatchTool } from "../../numbers/watch.ts";
 
@@ -341,6 +342,7 @@ suggested true only on an expense, quote or invoice you inferred or couldn't rea
   spaceDraftTool,
   spaceCheckTool,
   spacePublishAskTool,
+  spaceManageAskTool,
   spaceFindTool,
   spaceDoTool,
 );

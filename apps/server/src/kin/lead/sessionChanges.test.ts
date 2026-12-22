@@ -668,6 +668,7 @@ it.effect(
         space_draft: "write-only",
         space_check: "write-only",
         space_publish_ask: "write-only",
+        space_manage_ask: "write-only",
         space_do: "write-only",
       };
       const registered = [

@@ -144,6 +144,10 @@ export class Loader {
     yield* this.#fetch(kind, "1", []);
   }
 
+  *everything(): Reads<void> {
+    for (const kind of Object.keys(this.c.kinds)) yield* this.#all(kind);
+  }
+
   /** What a field holds or is about to hold, as JSON, so blank and text stay apart. */
   #holds(id: string, field: string): ReadonlySet<string> {
     const out = new Set(this.#fresh.get(id)?.values.get(field) ?? this.#given.get(id)?.get(field));

@@ -151,6 +151,64 @@ export type Company = {
   /** The newest change in this company, so a page can say what it has seen. */
   readonly seq?: number;
 };
+
+/** What someone did to a Space itself, for its owners to read back. Never edited afterwards. */
+export type SpaceNote =
+  | {
+      readonly did: "published";
+      readonly space: string;
+      readonly version: number;
+      /** What the card said, as the owner read it. */
+      readonly said: ReadonlyArray<string>;
+      readonly backTo?: number;
+    }
+  | {
+      readonly did: "archived";
+      readonly space: string;
+      readonly version: number;
+      /** What was live beside it, and the engine: unchanged, it comes back as it was. */
+      readonly beside: Readonly<Record<string, number>>;
+      readonly engine: string;
+      readonly paused: boolean;
+    }
+  | { readonly did: "returned"; readonly space: string; readonly version: number }
+  | { readonly did: "paused" | "resumed"; readonly space: string }
+  | {
+      readonly did: "roles";
+      readonly space: string;
+      readonly person: string;
+      readonly gave: ReadonlyArray<string>;
+      readonly took: ReadonlyArray<string>;
+      /** They left the company, and the database took every role with them. */
+      readonly left?: boolean;
+    };
+export type Noted = {
+  readonly seq: number;
+  readonly at: number;
+  readonly by: string;
+  readonly note: SpaceNote;
+};
+export type SpaceVersion = {
+  readonly version: number;
+  readonly body: string;
+  readonly by: string;
+  readonly at: number;
+  readonly why: string | null;
+  readonly said: ReadonlyArray<string>;
+  readonly backTo?: number;
+};
+/** A Space that was ever published, live or archived, with its newest version. */
+export type KeptSpace = Source & { readonly live: boolean };
+export type HeldRole = {
+  readonly space: string;
+  readonly person: string;
+  readonly role: string;
+  readonly by: string;
+  readonly at: number;
+};
+/** Records some sources have no place for, or whose rules they would break. */
+export type Misfit = { readonly place: string; readonly say: string };
+
 type Io<A> = Effect.Effect<A, SqlError>;
 
 /**
@@ -166,7 +224,10 @@ export interface SpaceStore {
     input: {
       readonly space: string;
       readonly person: string;
-      readonly roles: ReadonlyArray<string>;
+      /** All they hold here from now on, or how that follows from what they held. */
+      readonly roles:
+        | ReadonlyArray<string>
+        | ((had: ReadonlyArray<string>) => ReadonlyArray<string>);
       readonly by: string;
     },
   ) => Io<void>;
@@ -200,11 +261,23 @@ export interface SpaceStore {
       readonly checkId: string;
       readonly by: string;
       readonly why?: string;
+      /** What is written down about each new version, or instead of one. */
+      readonly notes?: ReadonlyArray<SpaceNote>;
+      /** Refuses when the records there are now don't fit, looked at in the same transaction. */
+      readonly holds?: boolean;
     },
   ) => Io<
     | { readonly ok: true; readonly definition: number }
     | { readonly ok: false; readonly say: string }
   >;
+  /** What `publish` with `holds` would refuse. Saves nothing. */
+  readonly misfits: (org: string, sources: ReadonlyArray<Source>) => Io<ReadonlyArray<Misfit>>;
+  readonly kept: (org: string) => Io<ReadonlyArray<KeptSpace>>;
+  /** Newest first. */
+  readonly versions: (org: string, space: string) => Io<ReadonlyArray<SpaceVersion>>;
+  readonly held: (org: string) => Io<ReadonlyArray<HeldRole>>;
+  /** What was done to a Space itself, newest first, from before `before`. */
+  readonly notes: (org: string, space: string, before?: number) => Io<ReadonlyArray<Noted>>;
   readonly pause: (org: string, space: string, paused: boolean, by: string) => Io<void>;
   readonly changes: (
     org: string,
