@@ -297,6 +297,11 @@ export const kinChoiceFields = (kind: KinEngineAdjustKind) =>
       !(choices.length === 2 && choices.every(({ id }) => id === "yes" || id === "no")),
   );
 
+/** A choice as people read it. One added here is its own words already. */
+export const kinChoiceLabel = (field: KinEngineAdjustField, id: string) =>
+  (field.type._tag === "choice" ? field.type.of.find((one) => one.id === id)?.label : undefined) ??
+  id;
+
 /** Whether these words can be one more choice: not blank, not there yet, and with room for it. */
 export const kinMayAddChoice = (options: ReadonlyArray<string>, words: string) =>
   words.trim() !== "" &&
