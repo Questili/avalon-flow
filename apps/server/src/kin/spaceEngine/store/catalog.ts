@@ -1,0 +1,239 @@
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import type { C, CKind, Field } from "../lang.ts";
+import { placesOf } from "../reader.ts";
+import type { Names } from "../sql.ts";
+
+/** How a field is kept: whole numbers, a link's row number, text, or a list as JSON. */
+type Holds = "number" | "link" | "text" | "list" | "links";
+type Column = {
+  readonly field: number;
+  readonly name: string;
+  readonly holds: Holds;
+  readonly toKind: number | null;
+  /** Decimal places a number is kept with: 1.25 is 125 at two. */
+  readonly places: number;
+};
+export type KindTable = {
+  readonly kind: number;
+  readonly name: string;
+  readonly live: ReadonlyMap<string, Column>;
+  /** Every field it ever had, so history can still be read. */
+  readonly ever: ReadonlyMap<number, Column>;
+};
+export type Catalog = ReadonlyMap<string, KindTable>;
+
+const LARGEST = Number.MAX_SAFE_INTEGER;
+/** A number too large to be kept exactly at its decimal places. */
+export const tooLarge = (value: unknown, places: number) =>
+  typeof value === "number" && !(Math.abs(value) * 10 ** places <= LARGEST);
+
+const whole = (n: number) => {
+  if (!Number.isSafeInteger(n) || n < 1) throw new Error("A table is named by a whole number.");
+  return String(n);
+};
+export const tableOf = (kind: number) => `kin_k_${whole(kind)}`;
+export const columnOf = (field: number) => `f_${whole(field)}`;
+
+export const holdsOf = (field: Field): Holds => {
+  switch (field.ty.t) {
+    case "links":
+      return "links";
+    case "money":
+    case "num":
+      return "number";
+    case "link":
+      return "link";
+    case "people":
+    case "texts":
+    case "files":
+      return "list";
+    default:
+      return "text";
+  }
+};
+const TYPE = { number: "INTEGER", link: "INTEGER", text: "TEXT", list: "TEXT", links: "TEXT" };
+
+export const namesOf = (catalog: Catalog): Names => {
+  const kindOf = (kind: string) => {
+    const found = catalog.get(kind);
+    if (!found) throw new Error("A kind has no table.");
+    return found;
+  };
+  const fieldOf = (kind: string, field: string) => {
+    const found = kindOf(kind).live.get(field);
+    if (!found) throw new Error("A field has no column.");
+    return found;
+  };
+  return {
+    kind: (kind) => kindOf(kind).kind,
+    field: (kind, field) => fieldOf(kind, field).field,
+    places: (kind, field) => fieldOf(kind, field).places,
+    table: (kind) => tableOf(kindOf(kind).kind),
+    column: (kind, field) => columnOf(fieldOf(kind, field).field),
+  };
+};
+
+export const readCatalog = Effect.fn("SpaceStore.readCatalog")(function* (org: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const kinds = yield* sql<{ kind: number; name: string }>`SELECT kind, name FROM kin_engine_kinds
+    WHERE org_id = ${org} ORDER BY kind`;
+  const fields = yield* sql<Column & { kind: number; retired: number | null }>`SELECT f.kind,
+      f.field, f.name, f.holds, f.to_kind AS "toKind", f.places, f.retired_at AS retired
+    FROM kin_engine_fields f JOIN kin_engine_kinds k ON k.kind = f.kind
+    WHERE k.org_id = ${org} ORDER BY f.kind, f.field`;
+  const byKind = Map.groupBy(fields, (one) => one.kind);
+  return new Map(
+    kinds.map(({ kind, name }): [string, KindTable] => {
+      const all = byKind.get(kind) ?? [];
+      return [
+        name,
+        {
+          kind,
+          name,
+          live: new Map(all.filter((one) => one.retired === null).map((one) => [one.name, one])),
+          ever: new Map(all.map((one) => [one.field, one])),
+        },
+      ];
+    }),
+  ) satisfies Catalog;
+});
+
+const createTable = (kind: number) => {
+  const n = whole(kind);
+  return `CREATE TABLE ${tableOf(kind)} (
+    rid INTEGER PRIMARY KEY,
+    kind INTEGER GENERATED ALWAYS AS (${n}) VIRTUAL,
+    rev INTEGER NOT NULL DEFAULT 0,
+    stage TEXT,
+    cur TEXT NOT NULL,
+    added_by TEXT NOT NULL,
+    added_at TEXT NOT NULL,
+    changed_at TEXT NOT NULL,
+    stage_since TEXT NOT NULL,
+    gone_at TEXT,
+    FOREIGN KEY (rid, kind) REFERENCES kin_engine_ids(rid, kind)
+  ) STRICT`;
+};
+const addColumn = (kind: number, column: Column) => {
+  const limits = {
+    number: ` CHECK (abs(${columnOf(column.field)}) <= ${LARGEST})`,
+    link: column.toKind === null ? "" : ` REFERENCES ${tableOf(column.toKind)}(rid)`,
+    text: "",
+    links: "",
+    list: ` CHECK (${columnOf(column.field)} IS NULL OR json_valid(${columnOf(column.field)}))`,
+  }[column.holds];
+  return `ALTER TABLE ${tableOf(kind)} ADD COLUMN ${columnOf(column.field)} ${TYPE[column.holds]}${limits}`;
+};
+/** A posted record can be reversed once and never otherwise changed, whatever code asks. */
+const postedTriggers = (kind: number, columns: ReadonlyArray<Column>) => {
+  const table = tableOf(kind);
+  const kept = ["stage", "cur", "added_by", "added_at", ...columns.map((one) => columnOf(one.field))]
+    .map((column) => `NEW.${column} IS OLD.${column}`)
+    .join(" AND ");
+  return [
+    `CREATE TRIGGER ${table}_posted BEFORE UPDATE ON ${table}
+      WHEN NOT (OLD.gone_at IS NULL AND NEW.gone_at IS NOT NULL AND ${kept})
+      BEGIN SELECT RAISE(ABORT, 'posted: reverse it instead'); END`,
+    `CREATE TRIGGER ${table}_stays BEFORE DELETE ON ${table}
+      BEGIN SELECT RAISE(ABORT, 'posted: reverse it instead'); END`,
+  ];
+};
+
+/** Fields whose equal values are looked up on every write, so each needs an index. */
+const comparedFields = (k: CKind) => [
+  ...(k.unique ? [k.unique.fields] : []),
+  ...(k.apart ? [k.apart.by] : []),
+  ...(k.same ? [k.same] : []),
+];
+
+/**
+ * Makes the tables fit a definition, inside the caller's transaction. Nothing is ever dropped: a
+ * kind or field that leaves is retired with its data, and comes back with it.
+ */
+export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: string, c: C) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* Clock.currentTimeMillis;
+  const before = yield* readCatalog(org);
+  const kinds = Object.values(c.kinds);
+  const numbers = new Map([...before].map(([name, table]) => [name, table.kind]));
+
+  for (const k of kinds) {
+    const [row] = yield* sql<{ kind: number }>`INSERT INTO kin_engine_kinds (org_id, name)
+      VALUES (${org}, ${k.name})
+      ON CONFLICT (org_id, name) DO UPDATE SET retired_at = NULL RETURNING kind`;
+    if (!before.has(k.name)) yield* sql.unsafe(createTable(row!.kind));
+    numbers.set(k.name, row!.kind);
+  }
+  for (const name of before.keys())
+    if (!c.kinds[name])
+      yield* sql`UPDATE kin_engine_kinds SET retired_at = COALESCE(retired_at, ${now})
+        WHERE org_id = ${org} AND name = ${name}`;
+
+  for (const k of kinds) {
+    const kind = numbers.get(k.name)!;
+    const had = before.get(k.name);
+    const ever = [...(had?.ever.values() ?? [])];
+    const wanted = Object.values(k.fields).map((field) => ({
+      name: field.name,
+      holds: holdsOf(field),
+      toKind: field.ty.t === "link" || field.ty.t === "links" ? numbers.get(field.ty.to)! : null,
+      places: placesOf(field.ty),
+    }));
+    const fits = (one: Omit<Column, "field">, column: Column) =>
+      column.name === one.name && column.holds === one.holds && column.toKind === one.toKind;
+    for (const column of had?.live.values() ?? [])
+      if (!wanted.some((one) => fits(one, column)))
+        yield* sql`UPDATE kin_engine_fields SET retired_at = ${now}
+          WHERE kind = ${kind} AND field = ${column.field}`;
+    let next = Math.max(0, ...ever.map((one) => one.field));
+    yield* sql.unsafe(`DROP TRIGGER IF EXISTS ${tableOf(kind)}_posted`);
+    yield* sql.unsafe(`DROP TRIGGER IF EXISTS ${tableOf(kind)}_stays`);
+    for (const one of wanted) {
+      const old =
+        [...(had?.live.values() ?? [])].find((column) => fits(one, column)) ??
+        ever.findLast((column) => fits(one, column));
+      if (old) {
+        // Kept numbers gain places when a field does, and never lose any.
+        const places = Math.max(old.places, one.places);
+        const at = columnOf(old.field);
+        if (places > old.places)
+          yield* sql.unsafe(
+            `UPDATE ${tableOf(kind)} SET ${at} = ${at} * ${10 ** (places - old.places)} WHERE ${at} IS NOT NULL`,
+          );
+        yield* sql`UPDATE kin_engine_fields SET retired_at = NULL, places = ${places}
+          WHERE kind = ${kind} AND field = ${old.field}`;
+        continue;
+      }
+      next += 1;
+      const column: Column = { ...one, field: next };
+      ever.push(column);
+      yield* sql.unsafe(addColumn(kind, column));
+      yield* sql`INSERT INTO kin_engine_fields (kind, field, name, holds, to_kind, places)
+        VALUES (${kind}, ${next}, ${one.name}, ${one.holds}, ${one.toKind}, ${one.places})`;
+      if (one.holds === "link")
+        yield* sql.unsafe(
+          `CREATE INDEX ${tableOf(kind)}_${columnOf(next)} ON ${tableOf(kind)} (${columnOf(next)})`,
+        );
+    }
+    if (k.stages.length > 0)
+      yield* sql.unsafe(`UPDATE ${tableOf(kind)} SET stage = ? WHERE stage IS NULL`, [k.stages[0]]);
+    if (k.d.posted)
+      for (const trigger of postedTriggers(kind, ever)) yield* sql.unsafe(trigger);
+  }
+
+  const catalog = yield* readCatalog(org);
+  for (const k of kinds) {
+    const table = catalog.get(k.name)!;
+    for (const fields of comparedFields(k)) {
+      const columns = fields.map((name) => columnOf(table.live.get(name)!.field));
+      if (columns.length === 0) continue;
+      yield* sql.unsafe(
+        `CREATE INDEX IF NOT EXISTS ${tableOf(table.kind)}_eq_${columns.join("_")} ON ${tableOf(table.kind)} (${columns.join(", ")})`,
+      );
+    }
+  }
+  return catalog;
+});

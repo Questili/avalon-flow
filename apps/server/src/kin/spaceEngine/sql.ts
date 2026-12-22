@@ -1,17 +1,21 @@
-import { DECIMALS, HOME, topAggs } from "./engine.ts";
-import type { C, Node, T } from "./lang.ts";
-import * as Access from "./store/access.ts";
+import { DECIMALS, HOME, placesOf } from "./reader.ts";
+import { topAggs } from "./engine.ts";
+import type { C, CGrant, CList, Node, T } from "./lang.ts";
+import * as Sight from "./sight.ts";
 import type { ListAsk, Raw, Who } from "./types.ts";
 
 /**
- * Writes SQL from the same typed tree engine.ts reads. Tables and columns are named by number, and
- * every word or number that came from a definition or a person is bound, never joined into the text.
+ * Writes SQL from the same typed tree the in-memory reader walks. Tables and columns are named by
+ * number, and every word or number from a definition or a person is bound, never joined into the
+ * text. Numbers are whole at a fixed count of decimal places, so every step stays exact.
  */
 export type Bound = string | number | bigint | null;
 export type Names = {
   readonly table: (kind: string) => string;
   readonly column: (kind: string, field: string) => string;
-  /** The numbers of a kind, and of its text fields, as the search index files them. */
+  /** Decimal places the column keeps, never fewer than its field has. */
+  readonly places: (kind: string, field: string) => number;
+  /** The numbers of a kind and a field, as links and the search index file them. */
   readonly kind: (kind: string) => number;
   readonly field: (kind: string, field: string) => number;
 };
@@ -21,27 +25,44 @@ export type Column = { readonly name: string; readonly ty: T; readonly at: numbe
 type Agg = Extract<Node, { op: "agg" }>;
 type Value = Extract<Node, { op: "value" }>;
 type Period = { readonly from?: string; readonly before?: string };
-type Roles = ReadonlyArray<string> | undefined;
+type Grants = ReadonlyArray<CGrant>;
+/** What a formula is worked out over: absent, everything; else what these grants show of each kind. */
+type Lens = { readonly id: string; readonly only: Sight.Lens };
 type How = {
-  /** Read only what these roles may open; absent for an owner, or a value the owner named for a role. */
-  readonly as?: Roles;
+  readonly lens?: Lens | undefined;
   /** The one currency being worked out, as SQL, while an amount in several is taken apart. */
   readonly cur?: string;
   readonly period?: Period;
   /** Sums already split by month: the month being asked for, as SQL, and the sums. */
-  readonly month?: { readonly is: string; readonly sums: Map<Agg, string> };
+  readonly month?: { readonly is: string; readonly sums: ReadonlyMap<Agg, string> };
 };
 /** Where a formula stands: a row, its kind, and the values already worked out on that row. */
-type Place = { readonly a: string; readonly kind: string; readonly ready: ReadonlyMap<string, string> };
-type Col = {
-  readonly node: Node;
-  readonly ways: ReadonlyArray<Access.Way>;
-  readonly all: boolean;
+type Place = {
+  readonly a: string;
+  readonly kind: string;
+  readonly ready: ReadonlyMap<string, string>;
 };
+type Want = { readonly name: string; readonly lens: Lens | undefined };
+/** One way to be given an answer: on records seen through `grants`, worked out over `lens`. */
+type Way = { readonly grants: Grants | undefined; readonly lens: Lens | undefined };
+type Col = { readonly node: Node; readonly ways: ReadonlyArray<Way>; readonly all: boolean };
 export type After = { readonly v: Bound; readonly rid: number };
-type Want = { readonly name: string; readonly as: Roles };
+
+const LISTS: ReadonlySet<string> = new Set(["people", "texts", "links", "files"]);
+const ALL: Sight.Lens = new Map();
+const NOWHERE: Place = { a: "", kind: "", ready: new Map() };
+/** Past this a whole number is no longer exact in JavaScript, so the answer is blank. */
+const EXACT = Number.MAX_SAFE_INTEGER;
+const FACTS = {
+  added_by: "added_by",
+  added_at: "added_at",
+  changed_at: "changed_at",
+  stage_since: "stage_since",
+} as const;
+const COMPARE = { "=": "=", "!=": "<>", "<": "<", "<=": "<=", ">": ">", ">=": ">=" } as const;
 
 const isBag = (ty: T) => ty.t === "money" && ty.cur === "each";
+const isNumber = (ty: T) => ty.t === "money" || ty.t === "num";
 const inside = (n: Node): ReadonlyArray<Node> => {
   switch (n.op) {
     case "and":
@@ -49,6 +70,7 @@ const inside = (n: Node): ReadonlyArray<Node> => {
     case "bin":
     case "cmp":
     case "has":
+    case "days":
       return [n.a, n.b];
     case "not":
     case "round":
@@ -69,10 +91,16 @@ const valuesIn = (nodes: ReadonlyArray<Node>, out: Array<Value> = []): Array<Val
   }
   return out;
 };
-const key = (want: Want) => `${JSON.stringify(want.as ?? null)}.${want.name}`;
-const reading = (as: Roles): { readonly as?: Roles } => (as === undefined ? {} : { as });
+const key = (want: Want) => `${want.lens?.id ?? "open"}.${want.name}`;
 const joined = (parts: ReadonlyArray<string | undefined | false>) =>
   parts.filter(Boolean).join(" AND ") || "1";
+const rescaled = (text: string, from: number, to: number) => {
+  if (from === to) return text;
+  const by = String(10 ** Math.abs(to - from));
+  return to > from ? `(${text} * ${by})` : `(${text} / ${by})`;
+};
+
+const exactly = (sum: string) => `CASE WHEN abs(${sum}) <= ${EXACT} THEN ${sum} END`;
 
 export class Query {
   readonly #values: Array<Bound> = [];
@@ -87,7 +115,7 @@ export class Query {
   ) {}
 
   bind(value: string | number | null): string {
-    // A plain number is bound as a fraction, which turns whole-number sums into fractions.
+    // A plain number is bound as a fraction, which would turn whole-number sums into fractions.
     const v = typeof value === "number" && Number.isSafeInteger(value) ? BigInt(value) : value;
     let at = this.#bound.get(v);
     if (at === undefined) {
@@ -108,37 +136,70 @@ export class Query {
   }
 
   // ---------- who may see which records ----------
-  get #mine(): Roles {
-    return this.who.owner ? undefined : this.who.roles;
+  /** Everything this asker may open; undefined for an owner. */
+  get #mine(): Lens | undefined {
+    return this.who.owner ? undefined : { id: "mine", only: ALL };
   }
-  /** Undefined when these roles open every record of the kind. */
-  seenAs(roles: Roles, kind: string, a: string): string | undefined {
-    if (roles === undefined) return undefined;
-    const part = this.c.kinds[kind]!.part;
-    if (part) {
+  /** What a formula over these reads may stand on, or nothing if some of it is closed to them. */
+  #lensFor(node: Node, kind: string): { readonly lens: Lens | undefined } | undefined {
+    if (this.who.owner) return { lens: undefined };
+    const only = Sight.lensOf(this.c, this.who, Sight.allReads(this.c, node, kind));
+    if (!only) return undefined;
+    const narrowed = [...only].flatMap(([top, grants]) => {
+      const every = Sight.grantsOf(this.c, this.who, top);
+      return grants.length < every.length
+        ? [`${top}:${grants.map((g) => every.indexOf(g)).join()}`]
+        : [];
+    });
+    return { lens: narrowed.length === 0 ? this.#mine : { id: narrowed.join(";"), only } };
+  }
+  /** Whether a record is seen through any of these grants; undefined when it always is. */
+  #through(grants: Grants, kind: string, a: string): string | undefined {
+    const k = this.c.kinds[kind]!;
+    const blocked = (k.follows ?? []).map((field) => {
+      const ty = k.fields[field]!.ty;
+      if (ty.t !== "link") return undefined;
       const p = this.alias();
-      const up = this.seenAs(roles, part.to, p);
-      return `EXISTS (SELECT 1 FROM ${this.names.table(part.to)} ${p} WHERE ${joined([
-        `${p}.rid = ${a}.${this.names.column(kind, part.field)}`,
-        up,
-      ])})`;
-    }
-    const ways: Array<string> = [];
-    for (const role of roles) {
-      const grant = this.c.roles[role]?.[kind];
-      if (!grant) continue;
-      if (!grant.see) return undefined;
-      ways.push(this.expr(grant.see, { a, kind, ready: new Map() }, {}));
-    }
-    return ways.length === 0 ? "0" : `COALESCE(${ways.map((w) => `COALESCE(${w}, 0)`).join(" OR ")}, 0)`;
+      const seen = this.#through(Sight.grantsOf(this.c, this.who, ty.to), ty.to, p);
+      if (seen === undefined) return undefined;
+      return `NOT EXISTS (SELECT 1 FROM ${this.names.table(ty.to)} ${p} WHERE ${p}.rid = ${a}.${this.names.column(kind, field)} AND NOT ${seen})`;
+    });
+    const own = () => {
+      if (k.part) {
+        const p = this.alias();
+        const up = this.#through(grants, k.part.to, p);
+        return `EXISTS (SELECT 1 FROM ${this.names.table(k.part.to)} ${p} WHERE ${joined([
+          `${p}.rid = ${a}.${this.names.column(kind, k.part.field)}`,
+          up,
+        ])})`;
+      }
+      if (grants.length === 0) return "0";
+      if (grants.some((g) => !g.see)) return undefined;
+      const at = { a, kind, ready: new Map() };
+      return `(${grants.map((g) => `COALESCE(${this.expr(g.see!, at, {})}, 0)`).join(" OR ")})`;
+    };
+    const parts = [...blocked, own()].filter((part) => part !== undefined);
+    return parts.length === 0 ? undefined : `(${parts.join(" AND ")})`;
   }
-  live(kind: string, a: string, as: Roles): string {
-    return joined([`${a}.gone_at IS NULL`, this.seenAs(as, kind, a)]);
+  #seen(lens: Lens | undefined, kind: string, a: string): string | undefined {
+    if (lens === undefined) return undefined;
+    const top = Sight.topKind(this.c, kind);
+    const grants = lens.only.get(top) ?? Sight.grantsOf(this.c, this.who, top);
+    return this.#through(grants, kind, a);
+  }
+  live(kind: string, a: string, lens: Lens | undefined): string {
+    return joined([`${a}.gone_at IS NULL`, this.#seen(lens, kind, a)]);
   }
 
   // ---------- formulas ----------
-  #plain(kind: string): (a: string) => Place {
-    return (a) => ({ a, kind, ready: new Map() });
+  #plain(kind: string, a: string): Place {
+    return { a, kind, ready: new Map() };
+  }
+  /** Records of a kind that link to a row through a field, whether it holds one link or several. */
+  #linksTo(kind: string, field: string, a: string, rid: string): string {
+    if (!this.c.kinds[kind]!.fields[field]!.d.many)
+      return `${a}.${this.names.column(kind, field)} = ${rid}`;
+    return `${a}.rid IN (SELECT from_rid FROM kin_engine_links WHERE to_rid = ${rid} AND field = ${this.bind(this.names.field(kind, field))})`;
   }
   /** The currency a record's money is in, following the path its type names. */
   currency(kind: string, a: string, path: string): string {
@@ -157,92 +218,115 @@ export class Query {
   from(
     kind: string,
     where: (a: string) => ReadonlyArray<string | undefined | false>,
-    needs: ReadonlyArray<{ readonly node: Node; readonly as?: Roles }>,
+    needs: ReadonlyArray<{ readonly node: Node; readonly lens: Lens | undefined }>,
   ): { readonly with: string; readonly from: string; readonly place: Place } {
     const base = this.alias();
     const table = this.names.table(kind);
+    const values = this.c.kinds[kind]!.values;
     const layerOf = new Map<string, number>();
-    const wants: Array<Array<Want>> = [];
+    const layers: Array<Array<Want>> = [];
     const visit = (want: Want): number => {
       const known = layerOf.get(key(want));
       if (known !== undefined) return known;
-      const deps = valuesIn([this.c.kinds[kind]!.values[want.name]!.node]);
-      const layer = Math.max(-1, ...deps.map((d) => visit({ name: d.name, as: want.as }))) + 1;
+      const below = valuesIn([values[want.name]!.node]);
+      const layer = Math.max(-1, ...below.map((v) => visit({ name: v.name, lens: want.lens }))) + 1;
       layerOf.set(key(want), layer);
-      (wants[layer] ??= []).push(want);
+      (layers[layer] ??= []).push(want);
       return layer;
     };
     for (const need of needs)
-      for (const v of valuesIn([need.node])) visit({ name: v.name, as: need.as });
+      for (const v of valuesIn([need.node])) visit({ name: v.name, lens: need.lens });
     const conditions = joined(where(base));
-    if (wants.length === 0)
-      return { with: "", from: `FROM ${table} ${base} WHERE ${conditions}`, place: this.#plain(kind)(base) };
+    if (layers.length === 0)
+      return {
+        with: "",
+        from: `FROM ${table} ${base} WHERE ${conditions}`,
+        place: this.#plain(kind, base),
+      };
     let at = this.alias();
     const ctes = [
       `${at} AS MATERIALIZED (SELECT ${base}.* FROM ${table} ${base} WHERE ${conditions})`,
     ];
     const ready = new Map<string, string>();
-    for (const layer of wants) {
+    for (const layer of layers) {
       const row = this.alias();
       const next = this.alias();
       const made = layer.map((want) => {
-        const column = this.alias();
-        const node = this.c.kinds[kind]!.values[want.name]!.node;
-        const text = this.answer(node, { a: row, kind, ready }, reading(want.as));
-        return { want, column, text };
+        const how = { lens: want.lens };
+        const text = this.answer(values[want.name]!.node, { a: row, kind, ready }, how);
+        return { want, column: this.alias(), text };
       });
-      ctes.push(
-        `${next} AS MATERIALIZED (SELECT ${row}.*, ${made
-          .map((m) => `${m.text} AS ${m.column}`)
-          .join(", ")} FROM ${at} ${row})`,
-      );
+      const columns = made.map((m) => `${m.text} AS ${m.column}`).join(", ");
+      ctes.push(`${next} AS MATERIALIZED (SELECT ${row}.*, ${columns} FROM ${at} ${row})`);
       for (const m of made) ready.set(key(m.want), m.column);
       at = next;
     }
     const last = this.alias();
-    return { with: `WITH ${ctes.join(", ")} `, from: `FROM ${at} ${last} WHERE 1`, place: { a: last, kind, ready } };
+    return {
+      with: `WITH ${ctes.join(", ")} `,
+      from: `FROM ${at} ${last} WHERE 1`,
+      place: { a: last, kind, ready },
+    };
   }
   /** A whole answer: an amount in several currencies becomes one JSON object, currency to amount. */
   answer(n: Node, at: Place, how: How): string {
+    if (isNumber(n.ty) && !isBag(n.ty)) {
+      const text = this.expr(n, at, how);
+      if (n.op === "field" || n.op === "value" || n.op === "lit") return text;
+      return `(SELECT CASE WHEN abs(v) <= ${EXACT} THEN CAST(v AS INTEGER) END FROM (SELECT ${text} AS v))`;
+    }
     if (!isBag(n.ty)) return this.expr(n, at, how);
     const v = this.alias();
     const each = this.expr(n, at, { ...how, cur: `${v}.column1` });
-    return `(SELECT CASE WHEN COUNT(*) = COUNT(v) THEN json_group_object(k, v) FILTER (WHERE v <> 0) END FROM (SELECT ${v}.column1 AS k, ${each} AS v FROM (VALUES ${Object.keys(
-      DECIMALS,
-    )
-      .map((code) => `(${this.bind(code)})`)
-      .join(", ")}) ${v}))`;
+    const codes = Object.keys(DECIMALS).map((code) => `(${this.bind(code)})`);
+    return `(SELECT CASE WHEN COUNT(*) = COUNT(v) AND MAX(abs(v)) <= ${EXACT} THEN json_group_object(k, v) FILTER (WHERE v <> 0) END FROM (SELECT ${v}.column1 AS k, ${each} AS v FROM (VALUES ${codes.join(", ")}) ${v}))`;
   }
-  /** What goes out to a reader: links as ids rather than row numbers. */
+  /** What goes out to a reader: a link as an id rather than a row number. */
   output(n: Node, at: Place, how: How): string {
     const text = this.answer(n, at, how);
     return n.ty.t === "link" ? `(SELECT id FROM kin_engine_ids WHERE rid = ${text})` : text;
+  }
+  /** A number at the given count of places. */
+  #scaled(n: Node, at: Place, how: How, places: number): string {
+    return rescaled(this.expr(n, at, how), placesOf(n.ty), places);
   }
   expr(n: Node, at: Place, how: How): string {
     const go = (m: Node) => this.expr(m, at, how);
     switch (n.op) {
       case "lit":
-        return this.bind(n.v);
+        return this.bind(typeof n.v === "number" ? Math.round(n.v * 10 ** placesOf(n.ty)) : n.v);
       case "today":
         return this.bind(this.today);
       case "me":
         return this.bind(this.who.id);
       case "stage":
         return `${at.a}.stage`;
-      case "field":
-        return `${at.a}.${this.names.column(n.kind, n.name)}`;
+      case "fact":
+        return `${at.a}.${FACTS[n.name]}`;
+      case "field": {
+        const column = `${at.a}.${this.names.column(n.kind, n.name)}`;
+        if (!isNumber(n.ty)) return column;
+        return rescaled(column, this.names.places(n.kind, n.name), placesOf(n.ty));
+      }
       case "value": {
-        const ready = at.ready.get(key({ name: n.name, as: how.as }));
+        const ready = at.ready.get(key({ name: n.name, lens: how.lens }));
+        const cur = how.cur ? { cur: how.cur } : {};
         if (ready === undefined)
-          return this.expr(this.c.kinds[n.kind]!.values[n.name]!.node, at, { ...reading(how.as), ...(how.cur ? { cur: how.cur } : {}) });
+          return this.expr(this.c.kinds[n.kind]!.values[n.name]!.node, at, {
+            lens: how.lens,
+            ...cur,
+          });
         if (!how.cur || !isBag(n.ty)) return `${at.a}.${ready}`;
         return `(CASE WHEN ${at.a}.${ready} IS NOT NULL THEN COALESCE((SELECT value FROM json_each(${at.a}.${ready}) WHERE key = ${how.cur}), 0) END)`;
       }
       case "via": {
         const src = this.from(
           n.to,
-          (p) => [`${p}.rid = ${at.a}.${this.names.column(at.kind, n.link)}`, this.live(n.to, p, how.as)],
-          [{ node: n.x, as: how.as }],
+          (p) => [
+            `${p}.rid = ${at.a}.${this.names.column(at.kind, n.link)}`,
+            this.live(n.to, p, how.lens),
+          ],
+          [{ node: n.x, lens: how.lens }],
         );
         return `(${src.with}SELECT ${this.expr(n.x, src.place, how)} ${src.from})`;
       }
@@ -252,120 +336,153 @@ export class Query {
         return `(${go(n.a)} OR ${go(n.b)})`;
       case "not":
         return `(NOT ${go(n.a)})`;
-      case "if":
-        return `(CASE ${go(n.c)} WHEN 1 THEN ${go(n.a)} WHEN 0 THEN ${go(n.b)} END)`;
-      case "round":
-        return `CAST(round(${go(n.a)}) AS INTEGER)`;
-      case "blank":
-        return `(${isBag(n.a.ty) && !how.cur ? this.expr(n.a, at, { ...how, cur: this.bind(HOME) }) : go(n.a)} IS NULL)`;
+      case "if": {
+        const side = (m: Node) =>
+          isNumber(n.ty) ? this.#scaled(m, at, how, placesOf(n.ty)) : go(m);
+        return `(CASE ${go(n.c)} WHEN 1 THEN ${side(n.a)} WHEN 0 THEN ${side(n.b)} END)`;
+      }
+      case "round": {
+        const unit = 10 ** placesOf(n.a.ty);
+        if (unit === 1) return go(n.a);
+        return `(SELECT (v + CASE WHEN v < 0 THEN -${unit / 2} ELSE ${unit / 2} END) / ${unit} FROM (SELECT ${go(n.a)} AS v))`;
+      }
+      case "blank": {
+        const cur = isBag(n.a.ty) && !how.cur ? { cur: this.bind(HOME) } : {};
+        return `(${this.expr(n.a, at, { ...how, ...cur })} IS NULL)`;
+      }
+      case "days": {
+        const day = (m: Node) => `unixepoch(substr(${go(m)}, 1, 10))`;
+        return `((${day(n.b)} - ${day(n.a)}) / 86400)`;
+      }
       case "in":
         return `(${go(n.a)} ${n.not ? "NOT IN" : "IN"} (${n.of.map((v) => this.bind(v)).join(", ")}))`;
       case "has": {
         const p = this.alias();
-        return `EXISTS (SELECT 1 FROM json_each(COALESCE(${go(n.a)}, '[]')) ${p} WHERE ${p}.value = ${go(n.b)})`;
+        const one =
+          n.b.ty.t === "link" ? `(SELECT id FROM kin_engine_ids WHERE rid = ${go(n.b)})` : go(n.b);
+        return `EXISTS (SELECT 1 FROM json_each(COALESCE(${go(n.a)}, '[]')) ${p} WHERE ${p}.value = ${one})`;
       }
       case "cmp": {
-        const side = (m: Node) => (n.day ? `substr(${go(m)}, 1, 10)` : go(m));
-        return `(${side(n.a)} ${{ "=": "=", "!=": "<>", "<": "<", "<=": "<=", ">": ">", ">=": ">=" }[n.o]} ${side(n.b)})`;
+        const places = Math.max(placesOf(n.a.ty), placesOf(n.b.ty));
+        const side = (m: Node) => {
+          if (n.day) return `substr(${go(m)}, 1, 10)`;
+          return isNumber(m.ty) ? this.#scaled(m, at, how, places) : go(m);
+        };
+        return `(${side(n.a)} ${COMPARE[n.o]} ${side(n.b)})`;
       }
-      case "bin": {
-        if (n.ty.t === "date") return this.#moveDate(n, go);
-        if (n.o === "/") return `(${go(n.a)} * 1.0 / NULLIF(${go(n.b)}, 0))`;
-        return `(${go(n.a)} ${{ "+": "+", "-": "-", "*": "*" }[n.o]} ${go(n.b)})`;
-      }
+      case "bin":
+        return this.#arithmetic(n, at, how);
       case "agg":
-        return this.#sum(n, at, how);
+        return this.#aggregate(n, at, how);
     }
   }
-  #moveDate(n: Extract<Node, { op: "bin" }>, go: (m: Node) => string): string {
-    const unit = (n.b.ty.t === "num" ? n.b.ty.unit : undefined) ?? "days";
-    const seconds = { min: "60", hours: "3600", days: "86400" }[unit] ?? "86400";
-    const by = `(CAST(round((${go(n.b)}) * ${seconds}) AS INTEGER) * ${n.o === "-" ? "-1" : "1"})`;
-    const date = go(n.a);
-    const moved = `unixepoch(${date}) + ${by}`;
-    return `(CASE WHEN length(${date}) > 10 THEN strftime('%Y-%m-%dT%H:%M', ${moved}, 'unixepoch') ELSE date(${moved}, 'unixepoch') END)`;
+  #arithmetic(n: Extract<Node, { op: "bin" }>, at: Place, how: How): string {
+    if (n.ty.t === "date") {
+      const unit = (n.b.ty.t === "num" && n.b.ty.unit) || "days";
+      const seconds = { min: 60, hours: 3600, days: 86400 }[unit] ?? 86400;
+      const by = `(${this.expr(n.b, at, how)} * ${n.o === "-" ? "-" : ""}${seconds} / ${10 ** placesOf(n.b.ty)})`;
+      return `(SELECT CASE WHEN length(d) > 10 THEN strftime('%Y-%m-%dT%H:%M', unixepoch(d) + b, 'unixepoch') ELSE date(unixepoch(d) + b, 'unixepoch') END FROM (SELECT ${this.expr(n.a, at, how)} AS d, ${by} AS b))`;
+    }
+    const places = placesOf(n.ty);
+    const pa = placesOf(n.a.ty);
+    const pb = placesOf(n.b.ty);
+    if (n.o === "*")
+      return rescaled(`(${this.expr(n.a, at, how)} * ${this.expr(n.b, at, how)})`, pa + pb, places);
+    if (n.o === "/") {
+      const top = `${this.expr(n.a, at, how)} * ${10 ** (places + pb)}`;
+      const under = `${this.expr(n.b, at, how)} * ${10 ** pa}`;
+      return `(SELECT CASE WHEN u <> 0 THEN (2 * abs(t) + abs(u)) / (2 * abs(u)) * CASE WHEN (t < 0) <> (u < 0) THEN -1 ELSE 1 END END FROM (SELECT ${top} AS t, ${under} AS u))`;
+    }
+    return `(${this.#scaled(n.a, at, how, places)} ${n.o === "-" ? "-" : "+"} ${this.#scaled(n.b, at, how, places)})`;
   }
-  /** The rows a sum adds up: `v` the amount, `k` its currency where that matters, `m` its month. */
+  /** The rows an aggregate reads: `v` the amount, `k` its currency where that matters, `m` its month. */
   #rows(n: Agg, at: Place | undefined, how: How, byMonth: boolean) {
-    const below: How = { ...reading(how.as), ...(how.cur && !byMonth ? { cur: how.cur } : {}) };
+    const { lens } = how;
+    const cur = how.cur && !byMonth ? { cur: how.cur } : {};
     const src = this.from(
       n.kind,
       (p) => [
-        n.link && at && `${p}.${this.names.column(n.kind, n.link)} = ${at.a}.rid`,
-        this.live(n.kind, p, how.as),
+        n.link !== undefined && at && this.#linksTo(n.kind, n.link, p, `${at.a}.rid`),
+        this.live(n.kind, p, lens),
       ],
-      [n.item, n.where, n.on].flatMap((node) => (node ? [{ node, as: how.as }] : [])),
+      [n.item, n.where, n.on].flatMap((node) => (node ? [{ node, lens }] : [])),
     );
-    const day = n.on && `substr(${this.expr(n.on, src.place, reading(how.as))}, 1, 10)`;
+    const day = n.on && `substr(${this.expr(n.on, src.place, { lens })}, 1, 10)`;
     const { from, before } = how.period ?? {};
     const conditions = joined([
-      n.where && this.expr(n.where, src.place, reading(how.as)),
+      n.where && this.expr(n.where, src.place, { lens }),
       day && from !== undefined && `${day} >= ${this.bind(from)}`,
       day && before !== undefined && `${day} < ${this.bind(before)}`,
     ]);
     const mixed = !!n.item && isBag(n.ty) && !isBag(n.item.ty);
-    const columns: Array<string> = [];
-    if (n.item)
-      columns.push(
-        `${byMonth ? this.answer(n.item, src.place, below) : this.expr(n.item, src.place, below)} AS v`,
-      );
-    else columns.push("1 AS v");
-    if (mixed && n.item!.ty.t === "money")
-      columns.push(`${this.currency(n.kind, src.place.a, n.item!.ty.cur)} AS k`);
-    if (byMonth) columns.push(`substr(${day ?? "NULL"}, 1, 7) AS m`);
-    return { mixed, text: `${src.with}SELECT ${columns.join(", ")} ${src.from} AND ${conditions}` };
-  }
-  #sum(n: Agg, at: Place, how: How): string {
-    const ready = how.month?.sums.get(n);
-    const bagged = !!n.item && isBag(n.item.ty);
-    const amount = (mixed: boolean) => (mixed ? `CASE WHEN k = ${how.cur ?? "k"} THEN v ELSE 0 END` : "v");
-    if (ready !== undefined && how.month) {
-      const v = bagged
-        ? `CASE WHEN v IS NOT NULL THEN COALESCE((SELECT value FROM json_each(v) WHERE key = ${how.cur}), 0) END`
-        : amount(isBag(n.ty));
-      return `(SELECT CASE WHEN COUNT(*) = COUNT(v) THEN COALESCE(SUM(${v}), 0) END FROM ${ready} WHERE m IS ${how.month.is})`;
+    const columns = ["1 AS v"];
+    if (n.item) {
+      const text = byMonth
+        ? this.answer(n.item, src.place, { lens })
+        : this.expr(n.item, src.place, { lens, ...cur });
+      columns[0] = `${text} AS v`;
     }
-    const rows = this.#rows(n, at, how, false);
-    if (n.fn === "count") return `(SELECT COUNT(*) FROM (${rows.text}))`;
-    return `(SELECT CASE WHEN COUNT(*) = COUNT(v) THEN COALESCE(SUM(${amount(rows.mixed)}), 0) END FROM (${rows.text}))`;
+    if (mixed && n.item?.ty.t === "money")
+      columns.push(`${this.currency(n.kind, src.place.a, n.item.ty.cur)} AS k`);
+    if (byMonth) columns.push(`substr(${day ?? "NULL"}, 1, 7) AS m`);
+    return {
+      mixed,
+      text: `${src.with}SELECT ${columns.join(", ")} ${src.from} AND ${conditions}`,
+    };
+  }
+  #aggregate(n: Agg, at: Place, how: How): string {
+    const ready = how.month?.sums.get(n);
+    const rows = ready === undefined ? this.#rows(n, at, how, false) : undefined;
+    const source = rows ? `(${rows.text})` : `${ready} WHERE m IS ${how.month!.is}`;
+    if (n.fn === "count") return `(SELECT COUNT(*) FROM ${source})`;
+    if (n.fn !== "sum") return `(SELECT ${n.fn === "earliest" ? "MIN" : "MAX"}(v) FROM ${source})`;
+    let v = "v";
+    if (isBag(n.ty) && how.cur) {
+      if (!isBag(n.item!.ty)) v = `CASE WHEN k = ${how.cur} THEN v WHEN v IS NOT NULL THEN 0 END`;
+      else if (ready !== undefined)
+        v = `CASE WHEN v IS NOT NULL THEN COALESCE((SELECT value FROM json_each(v) WHERE key = ${how.cur}), 0) END`;
+    }
+    const sum = `(SELECT CASE WHEN COUNT(*) = COUNT(v) THEN COALESCE(SUM(${v}), 0) END FROM ${source})`;
+    return rescaled(sum, placesOf(n.item!.ty), placesOf(n.ty));
   }
 
   // ---------- figures ----------
-  figure(n: Node, as: Roles, period?: Period): Statement {
-    const nowhere: Place = { a: "", kind: "", ready: new Map() };
-    const text = this.answer(n, nowhere, { ...reading(as), ...(period ? { period } : {}) });
-    return this.done(`SELECT ${text} AS v`);
+  /** Undefined when some of what the figure reads is closed to this asker. */
+  figure(n: Node, period: Period): Statement | undefined {
+    const have = this.#lensFor(n, "");
+    if (!have) return undefined;
+    return this.done(`SELECT ${this.answer(n, NOWHERE, { lens: have.lens, period })} AS v`);
   }
-  /** One row for each month that has a dated record the asker can open, and one for no date. */
-  months(n: Node, as: Roles, period: Period): Statement {
-    const how: How = { ...reading(as), period };
-    const aggs = topAggs(n) as ReadonlyArray<Agg>;
+  /** One row for each month with a dated record the asker can open, and one for those with no date. */
+  months(n: Node, period: Period): Statement | undefined {
+    const have = this.#lensFor(n, "");
+    if (!have) return undefined;
+    const how: How = { lens: have.lens, period };
     const sums = new Map<Agg, string>();
     const ctes: Array<string> = [];
     const months: Array<string> = [];
-    for (const agg of aggs) {
+    for (const agg of topAggs(n) as ReadonlyArray<Agg>) {
       const name = this.alias();
       sums.set(agg, name);
-      const rows = this.#rows(agg, undefined, how, true);
-      ctes.push(
-        agg.item && isBag(agg.item.ty)
-          ? `${name} AS MATERIALIZED (${rows.text})`
-          : `${name} AS MATERIALIZED (SELECT m, ${rows.mixed ? "k, " : ""}CASE WHEN COUNT(*) = COUNT(v) THEN SUM(v) END AS v FROM (${rows.text}) GROUP BY ${rows.mixed ? "m, k" : "m"})`,
-      );
+      ctes.push(`${name} AS MATERIALIZED (${`SELECT * FROM (${this.#rows(agg, undefined, how, true).text})`})`);
       if (!agg.on) continue;
-      const src = this.from(agg.kind, (p) => [this.live(agg.kind, p, how.as)], [
-        { node: agg.on, as: how.as },
-      ]);
-      const day = `substr(${this.expr(agg.on, src.place, reading(how.as))}, 1, 10)`;
+      const src = this.from(
+        agg.kind,
+        (p) => [this.live(agg.kind, p, how.lens)],
+        [{ node: agg.on, lens: how.lens }],
+      );
+      const day = `substr(${this.expr(agg.on, src.place, { lens: how.lens })}, 1, 10)`;
       const within = joined([
         period.from !== undefined && `${day} >= ${this.bind(period.from)}`,
         period.before !== undefined && `${day} < ${this.bind(period.before)}`,
       ]);
-      months.push(`SELECT * FROM (${src.with}SELECT substr(${day}, 1, 7) AS m ${src.from} AND ${within})`);
+      months.push(
+        `SELECT m FROM (${src.with}SELECT substr(${day}, 1, 7) AS m ${src.from} AND ${within})`,
+      );
     }
+    if (months.length === 0) return undefined;
     const m = this.alias();
-    const nowhere: Place = { a: "", kind: "", ready: new Map() };
-    const text = this.answer(n, nowhere, { ...how, month: { is: `${m}.m`, sums } });
+    const text = this.answer(n, NOWHERE, { ...how, month: { is: `${m}.m`, sums } });
     return this.done(
       `WITH ${ctes.join(", ")}, months AS MATERIALIZED (${months.join(" UNION ")}) SELECT ${m}.m AS m, ${text} AS v FROM months ${m} ORDER BY 1`,
     );
@@ -375,32 +492,55 @@ export class Query {
   node(kind: string, name: string): Node {
     const k = this.c.kinds[kind]!;
     if (name === "stage") return { op: "stage", kind, ty: { t: "choice", of: k.stages } };
+    const fact = k.facts?.[name];
+    if (fact) return fact;
     const value = k.values[name];
     if (value) return { op: "value", kind, name, ty: value.node.ty };
     return { op: "field", kind, name, ty: k.fields[name]!.ty };
   }
-  /** A column this asker may be given; `ways` when their roles show it on different records. */
+  /** A column this asker may be given; several `ways` when their roles show it on different records. */
   #column(kind: string, name: string): Col | undefined {
-    const ways = Access.waysTo(this.c, this.who, kind, name);
+    const k = this.c.kinds[kind]!;
+    const known =
+      k.fields[name] || k.values[name] || k.facts?.[name] || (name === "stage" && k.stages.length > 0);
+    if (!known) return undefined;
+    const node = this.node(kind, name);
+    if (this.who.owner) return { node, ways: [{ grants: undefined, lens: undefined }], all: true };
+    const every = Sight.grantsOf(this.c, this.who, kind);
+    const gives = every.filter((g) => !g.show || !!k.part || g.show.has(name));
+    if (gives.length === 0) return undefined;
+    const ways: Array<Way> = [];
+    if (!k.values[name]) ways.push({ grants: gives, lens: undefined });
+    else {
+      // What the owner named for a role is given in full; the rest stands on what the asker may read.
+      const named = k.part ? [] : gives.filter((g) => g.show);
+      if (named.length > 0) ways.push({ grants: named, lens: undefined });
+      const have = named.length < gives.length ? this.#lensFor(k.values[name].node, kind) : undefined;
+      if (have) ways.push({ grants: gives, lens: have.lens });
+    }
     if (ways.length === 0) return undefined;
-    const all = this.who.owner || Access.rolesOn(this.c, this.who, kind).every((r) => ways.some((w) => w.roles?.includes(r)));
-    return { node: this.node(kind, name), ways, all };
+    const given = new Set(ways.flatMap((way) => way.grants ?? []));
+    return { node, ways, all: every.every((g) => given.has(g)) };
   }
   #needs(cols: ReadonlyArray<Col | undefined>) {
-    return cols.flatMap((col) => (col ? col.ways.map((way) => ({ node: col.node, as: way.as })) : []));
+    return cols.flatMap((col) =>
+      col ? col.ways.map((way) => ({ node: col.node, lens: way.lens })) : [],
+    );
   }
   #given(col: Col, at: Place): string {
-    if (col.all && col.ways.length === 1) return this.output(col.node, at, reading(col.ways[0]!.as));
-    const cases = col.ways.map(
-      (way) =>
-        `WHEN ${this.seenAs(way.roles, at.kind, at.a) ?? "1"} THEN ${this.output(col.node, at, reading(way.as))}`,
-    );
+    const [first] = col.ways;
+    if (col.all && col.ways.length === 1) return this.output(col.node, at, { lens: first!.lens });
+    const cases = col.ways.map((way) => {
+      const seen = way.grants && this.#through(way.grants, at.kind, at.a);
+      return `WHEN ${seen ?? "1"} THEN ${this.output(col.node, at, { lens: way.lens })}`;
+    });
     return `(CASE ${cases.join(" ")} END)`;
   }
   /** Whether a row's cell is open at all; undefined when it is on every row the asker can see. */
   #open(col: Col, at: Place): string | undefined {
     if (col.all) return undefined;
-    return this.seenAs(col.ways.flatMap((way) => way.roles ?? []), at.kind, at.a);
+    const grants = [...new Set(col.ways.flatMap((way) => way.grants ?? []))];
+    return this.#through(grants, at.kind, at.a);
   }
   /** Records as this asker may see them. For column n, `g<n>` says if it is open and `k<n>` its currency. */
   records(
@@ -429,13 +569,15 @@ export class Query {
       this.#needs(cols.map((one) => one.col)),
     );
     const a = src.place.a;
-    const roles = this.who.owner ? [] : Access.rolesOn(this.c, this.who, kind);
+    const roles = this.who.owner
+      ? []
+      : this.who.roles.filter((role) => Sight.grantOf(this.c, role, kind) !== undefined);
     const parts = [
       `${a}.rid AS rid`,
       `(SELECT id FROM kin_engine_ids WHERE rid = ${a}.rid) AS id`,
       `${a}.rev AS rev`,
       `${a}.cur AS cur`,
-      ...roles.map((role, at) => `${this.seenAs([role], kind, a) ?? "1"} AS r${at}`),
+      ...roles.map((role, at) => `${this.#through([Sight.grantOf(this.c, role, kind)!], kind, a) ?? "1"} AS r${at}`),
     ];
     for (const [at, { col }] of cols.entries()) {
       parts.push(`${this.#given(col, src.place)} AS c${at}`);
@@ -458,8 +600,8 @@ export class Query {
         ? undefined
         : this.c.lists.find((l) => l.id === ask.list && l.kind === kind);
     if (ask.list !== undefined && !def) return undefined;
-    const listed = def && Access.waysToList(this.c, this.who, def);
-    if (listed?.length === 0) return undefined;
+    const listed = def && this.#listed(def);
+    if (def && !listed) return undefined;
     const col = (name: string) => this.#column(kind, name);
     const sortName = ask.sort?.name ?? def?.sort;
     const sort = sortName === undefined ? undefined : col(sortName);
@@ -478,20 +620,20 @@ export class Query {
         this.live(kind, a, this.#mine),
         ask.linked &&
           linked?.t === "link" &&
-          `${a}.${this.names.column(kind, ask.linked.field)} = (SELECT rid FROM kin_engine_ids WHERE id = ${this.bind(ask.linked.to)} AND kind = ${this.bind(this.names.kind(linked.to))})`,
-        link && this.#open(link, this.#plain(kind)(a)),
+          this.#linksTo(kind, ask.linked.field, a, `(SELECT rid FROM kin_engine_ids WHERE id = ${this.bind(ask.linked.to)} AND kind = ${this.bind(this.names.kind(linked.to))})`),
+        link && this.#open(link, this.#plain(kind, a)),
         ...this.#search(kind, a, ask.search),
       ],
       [
-        ...(def?.where && listed ? listed.map((way) => ({ node: def.where!, as: way.as })) : []),
+        ...(def?.where && listed ? listed.map((way) => ({ node: def.where!, lens: way.lens })) : []),
         ...this.#needs([sort, group, total, ...filters.map((f) => f.col)]),
       ],
     );
     const at = src.place;
     const inList = listed?.map((way) =>
       joined([
-        this.seenAs(way.roles, kind, at.a),
-        def?.where && `COALESCE(${this.expr(def.where, at, reading(way.as))}, 0)`,
+        way.grants && this.#through(way.grants, kind, at.a),
+        def?.where && `COALESCE(${this.expr(def.where, at, { lens: way.lens })}, 0)`,
       ]),
     );
     const conditions = joined([
@@ -516,12 +658,26 @@ export class Query {
       page: this.done(page),
       sums: this.done(
         path === "each"
-          ? `WITH r AS MATERIALIZED (${`SELECT * FROM (${counted})`}) SELECT g, NULL AS k, ${tally}, 0 AS v FROM r GROUP BY g UNION ALL SELECT r.g, e.key, 0, 0, 0, SUM(e.value) FROM r, json_each(r.v) e GROUP BY 1, 2`
-          : `SELECT g, k, ${tally}, SUM(v) AS v FROM (${counted}) GROUP BY g, k`,
+          ? `WITH r AS MATERIALIZED (${`SELECT * FROM (${counted})`}) SELECT g, NULL AS k, ${tally}, 0 AS v FROM r GROUP BY g UNION ALL SELECT r.g, e.key, 0, 0, 0, ${exactly("SUM(e.value)")} FROM r, json_each(r.v) e GROUP BY 1, 2`
+          : `SELECT g, k, ${tally}, ${exactly("SUM(v)")} AS v FROM (${counted}) GROUP BY g, k`,
       ),
       group: group?.node.ty,
-      total: total && { bag: path !== "home" },
+      total: total && { ty: total.node.ty },
     };
+  }
+  /** The ways a list is open to this asker: over what they may read, or as the owner named it. */
+  #listed(def: CList): ReadonlyArray<Way> | undefined {
+    if (this.who.owner) return [{ grants: undefined, lens: undefined }];
+    if (!Sight.listOpen(this.c, this.who, def)) return undefined;
+    if (!def.where) return [{ grants: undefined, lens: undefined }];
+    const have = this.#lensFor(def.where, def.kind);
+    if (have) {
+      const top = Sight.topKind(this.c, def.kind);
+      return [{ grants: have.lens?.only.get(top), lens: have.lens }];
+    }
+    return [
+      { grants: Sight.namedFor(this.c, this.who, def.kind, def.where), lens: undefined },
+    ];
   }
   // Blanks come first going up and last going down, as the in-memory reader sorts them.
   #after(after: After | undefined, down: boolean): string {
@@ -549,12 +705,18 @@ export class Query {
       ]);
     }
     const plain = filter.is.flatMap((v) =>
-      typeof v === "string" || typeof v === "number" ? [this.bind(v)] : typeof v === "boolean" ? [v ? "1" : "0"] : [],
+      typeof v === "number"
+        ? [this.bind(Math.round(v * 10 ** placesOf(col.node.ty)))]
+        : typeof v === "string"
+          ? [this.bind(v)]
+          : typeof v === "boolean"
+            ? [v ? "1" : "0"]
+            : [],
     );
     const ways = filter.is.includes(null) ? [`${text} IS NULL`] : [];
     if (plain.length > 0)
       ways.push(
-        col.node.ty.t === "people"
+        LISTS.has(col.node.ty.t)
           ? `EXISTS (SELECT 1 FROM json_each(COALESCE(${text}, '[]')) WHERE value IN (${plain.join(", ")}))`
           : `COALESCE(${text} IN (${plain.join(", ")}), 0)`,
       );
@@ -565,11 +727,11 @@ export class Query {
     const words = (search ?? "").normalize("NFC").match(/[\p{L}\p{N}\p{M}\p{Co}]+/gu)?.slice(0, 8) ?? [];
     if (words.length === 0) return search?.trim() ? ["0"] : [];
     const fields = Object.values(this.c.kinds[kind]!.fields)
-      .filter((f) => f.ty.t === "text")
+      .filter((f) => f.ty.t === "text" || f.ty.t === "texts")
       .flatMap((f) => {
         const have = this.#column(kind, f.name);
         if (!have) return [];
-        return [{ number: this.names.field(kind, f.name), gate: this.#open(have, this.#plain(kind)(a)) }];
+        return [{ number: this.names.field(kind, f.name), gate: this.#open(have, this.#plain(kind, a)) }];
       });
     if (fields.length === 0) return ["0"];
     return words.map((word) => {
@@ -586,10 +748,16 @@ export class Query {
   }
 }
 
-/** A stored or worked-out answer as the engine holds it. */
+/** A stored or worked-out answer as the engine holds it: decimals, lists and bags of currencies. */
 export const fromSql = (ty: T | undefined, v: unknown): Raw => {
   if (v === null || v === undefined) return null;
   if (ty?.t === "bool") return v === 1;
-  if (typeof v === "string" && (ty?.t === "people" || (ty !== undefined && isBag(ty)))) return JSON.parse(v) as Raw;
-  return v as Raw;
+  const unit = ty === undefined ? 1 : 10 ** placesOf(ty);
+  if (typeof v === "number") return v / unit;
+  if (typeof v !== "string" || ty === undefined) return v as Raw;
+  if (isBag(ty))
+    return Object.fromEntries(
+      Object.entries(JSON.parse(v) as Record<string, number>).map(([code, n]) => [code, n / unit]),
+    );
+  return LISTS.has(ty.t) ? (JSON.parse(v) as Raw) : v;
 };

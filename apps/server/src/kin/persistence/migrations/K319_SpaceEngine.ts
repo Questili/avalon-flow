@@ -54,6 +54,7 @@ export default Effect.gen(function* () {
     name TEXT NOT NULL,
     holds TEXT NOT NULL,
     to_kind INTEGER REFERENCES kin_engine_kinds(kind),
+    places INTEGER NOT NULL DEFAULT 0,
     retired_at INTEGER,
     PRIMARY KEY (kind, field)
   ) STRICT, WITHOUT ROWID`;
