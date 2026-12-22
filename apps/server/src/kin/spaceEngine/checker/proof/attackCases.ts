@@ -1,5 +1,5 @@
-// attackCases.ts: ten real faults proven by reference.ts that fullCheck currently passes.
-// Each case isolates a distinct soundness shortcut in tellsApart, countsTo, roleProof, roleEyes, world.ts, or draft().
+// attackCases.ts: shapes that once got past the check, each a real fault proven by reference.ts.
+// A `gap` is one it still misses, or one that is the owner's to accept on the card.
 import type { Case } from "./cases.ts";
 
 export const ATTACK_CASES: ReadonlyArray<Case> = [
@@ -268,7 +268,7 @@ kinds:
   },
   {
     name: "role_part_existence_oracle",
-    why: "Probing add on a part kind with a hidden parent ID returns 'You can't do this here.' when the parent exists and 'Not found.' when absent.",
+    why: "Sound now: a part of a hidden parent is answered like a part of a missing one, so nothing can be probed.",
     spaces: [
       `
 space: deals
@@ -294,16 +294,11 @@ roles:
     - { add: deals, as: d, with: { owner: ana } }
     - { add: items, with: { deal: d, name: Line } }`,
     bounds: { most: { deals: 1, items: 1 }, room: 0, people: ["ana", "ben"] },
-    faults: ["told roles.rep.items"],
-    gap: {
-      is: "missed",
-      because:
-        "draft() calls allowed() before fits() so a hidden parent yields rule 'role' while a missing ID yields 'not found'; roleProof reports clean, roleEyes skips rule === 'role', and check.ts omits part kinds from role worlds.",
-    },
+    faults: [],
   },
   {
     name: "role_start_in_see",
-    why: "A hidden start field read by see causes guest's add to fail whenever a hidden VIP exists; roleProof claims safe and roleEyes skips rule === 'role'.",
+    why: "A field filled in from hidden records decides who may open the new one, so adding it is refused whenever a hidden VIP exists.",
     spaces: [
       `
 space: club
@@ -342,15 +337,10 @@ roles:
     - { add: passes, as: p, with: { room: r, name: P1 } }`,
     bounds: { most: { rooms: 1, vips: 1, passes: 1 }, room: 0 },
     faults: ["told roles.guest.passes"],
-    gap: {
-      is: "missed",
-      because:
-        "roleProof checks grant.see before computing filled and ignores filled fields read by see; roleEyes skips commands refused with rule === 'role'.",
-    },
   },
   {
     name: "role_part_move_sets",
-    why: "A part kind's move sets a visible field from a value counting hidden records; roleProof skips part moves and check.ts role closure omits parts and sets.",
+    why: "A part's move fills in a shown field from a value counting hidden records. Whoever may edit the parent may make that move.",
     spaces: [
       `
 space: shop
@@ -394,15 +384,10 @@ roles:
     - { expect: { l.done: true } }`,
     bounds: { most: { orders: 1, lines: 1, notes: 1 }, room: 0 },
     faults: ["told roles.clerk.lines.leaked"],
-    gap: {
-      is: "missed",
-      because:
-        "roleProof checks grant.do.has(move), which is false for part kinds authorized by parent edit; lang.ts walk() does not expand values in move sets; check.ts role closure omits part kinds and sets.",
-    },
   },
   {
     name: "role_part_move_only_if",
-    why: "A part kind's move only_if reads hidden holds; roleProof omits it from proof.rests (nothing on the card) and check.ts role closure omits parts and holds.",
+    why: "A part's move asks about holds the role can't open, so the refusal tells one yes or no about them.",
     spaces: [
       `
 space: shop2
@@ -448,14 +433,14 @@ roles:
     bounds: { most: { orders: 1, lines: 1, holds: 1 }, room: 0 },
     faults: ["told roles.clerk.lines.only_if"],
     gap: {
-      is: "missed",
+      is: "on the card",
       because:
-        "roleProof checks grant.do.has(step) for only_if, which is false for part kind moves authorized by parent edit, so lines.only_if is left off proof.rests and the card while check.ts omits part kinds from role worlds.",
+        "A rule that rests on hidden records is the owner's to accept: the card names it for this role.",
     },
   },
   {
     name: "role_two_hats_split",
-    why: "One role adds records filling a hidden start field from secret records, a second role views that field; holding both leaks the secret count.",
+    why: "One role fills in a field from hidden records and another shows it: a person holding both reads them.",
     spaces: [
       `
 space: vault
@@ -497,10 +482,250 @@ roles:
     - { add: logs, as: l, with: { room: r, name: L1 } }`,
     bounds: { most: { rooms: 1, secrets: 1, logs: 1 }, room: 0 },
     faults: ["told roles.writer+reader.logs.snap"],
+  },
+  {
+    name: "role_move_needs_hidden",
+    why: "A move fills in a needed field from hidden records, so it is refused only while there are none. The field is never named to them.",
+    spaces: [
+      `
+space: gate
+name: Gate
+kinds:
+  jobs:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      first_day: { type: date, auto: true, need_at: [closed] }
+    stages: { open: {}, closed: {} }
+    moves:
+      close: { from: [open], to: closed, sets: { first_day: "first_secret" } }
+    values:
+      first_secret: "earliest(secrets.day)"
+    done: "stage = 'closed'"
+  secrets:
+    title: day
+    fields:
+      job: { type: link, to: jobs, need: true }
+      day: { type: date, need: true }
+roles:
+  hand:
+    jobs: { see: all, show: [name, stage], do: [close] }`,
+    ],
+    stories: `
+- say: Closing needs a secret day to exist.
+  today: 2026-12-22
+  steps:
+    - { add: jobs, as: j, with: { name: J1 } }
+    - { expect: { j.done: false } }
+    - { refuse: { move: j, by: close }, because: needs }
+    - { add: secrets, with: { job: j, day: 2026-12-22 } }
+    - { expect: { j.first_secret: 2026-12-22 } }
+    - { move: j, by: close }
+    - { expect: { j.done: true } }`,
+    bounds: { most: { jobs: 1, secrets: 1 }, room: 1, values: { "secrets.day": ["2026-12-22"] } },
+    faults: ["told roles.hand.jobs.needs"],
     gap: {
-      is: "missed",
+      is: "on the card",
+      because: "Like any refusal that rests on hidden records, the card names it for this role.",
+    },
+  },
+  {
+    name: "role_move_sets_value",
+    why: "A move fills in a shown field from a value of its own record that counts hidden ones.",
+    spaces: [
+      `
+space: desk
+name: Desk
+kinds:
+  jobs:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      snap: { type: number, places: 0, auto: true }
+    stages: { open: {}, closed: {} }
+    moves:
+      close: { from: [open], to: closed, sets: { snap: "n_hidden" } }
+    values:
+      n_hidden: "count(secrets)"
+    done: "stage = 'closed'"
+  secrets:
+    title: name
+    fields:
+      job: { type: link, to: jobs, need: true }
+      name: { type: text, need: true }
+roles:
+  hand:
+    jobs: { see: all, show: [name, snap, stage], do: [close] }`,
+    ],
+    stories: `
+- say: Closing keeps how many secrets there were.
+  today: 2026-12-22
+  steps:
+    - { add: jobs, as: j, with: { name: J1 } }
+    - { expect: { j.done: false, j.n_hidden: 0 } }
+    - { add: secrets, with: { job: j, name: S1 } }
+    - { expect: { j.n_hidden: 1 } }
+    - { move: j, by: close }
+    - { expect: { j.done: true } }`,
+    bounds: { most: { jobs: 1, secrets: 1 }, room: 0 },
+    faults: ["told roles.hand.jobs.snap"],
+  },
+  {
+    name: "role_part_start",
+    why: "Adding a part fills in a count of hidden records, and a part shows all its fields.",
+    spaces: [
+      `
+space: gate2
+name: Gate2
+kinds:
+  orders:
+    title: name
+    fields:
+      name: { type: text, need: true }
+    values:
+      n_secrets: "count(secrets)"
+  secrets:
+    title: name
+    fields:
+      order: { type: link, to: orders, need: true }
+      name: { type: text, need: true }
+  lines:
+    title: name
+    fields:
+      order: { type: link, to: orders, need: true, part: true }
+      name: { type: text, need: true }
+      snap: { type: number, places: 0, auto: true, start: "order.n_secrets" }
+roles:
+  clerk:
+    orders: { see: all, show: [name], do: [edit] }`,
+    ],
+    stories: `
+- say: A line keeps how many secrets the order had.
+  today: 2026-12-22
+  steps:
+    - { add: orders, as: o, with: { name: O1 } }
+    - { expect: { o.n_secrets: 0 } }
+    - { add: secrets, with: { order: o, name: S1 } }
+    - { expect: { o.n_secrets: 1 } }
+    - { add: lines, as: l, with: { order: o, name: L1 } }`,
+    bounds: { most: { orders: 1, secrets: 1, lines: 1 }, room: 0 },
+    faults: ["told roles.clerk.lines.snap"],
+  },
+  {
+    name: "role_start_in_shown_value",
+    why: "The field filled in from hidden records isn't shown, but a value worked out from it is.",
+    spaces: [
+      `
+space: peek
+name: Peek
+kinds:
+  rooms:
+    title: name
+    fields:
+      name: { type: text, need: true }
+    values:
+      n_vips: "count(vips)"
+  vips:
+    title: name
+    fields:
+      room: { type: link, to: rooms, need: true }
+      name: { type: text, need: true }
+  passes:
+    title: name
+    fields:
+      room: { type: link, to: rooms, need: true }
+      name: { type: text, need: true }
+      secret_n: { type: number, places: 0, auto: true, start: "room.n_vips" }
+    values:
+      peek: "secret_n"
+roles:
+  guest:
+    rooms: { see: all, show: [name], do: [] }
+    passes: { see: all, show: [name, room, peek], do: [add] }`,
+    ],
+    stories: `
+- say: A pass keeps how many VIPs the room had.
+  today: 2026-12-22
+  steps:
+    - { add: rooms, as: r, with: { name: Main } }
+    - { expect: { r.n_vips: 0 } }
+    - { add: vips, with: { room: r, name: V1 } }
+    - { expect: { r.n_vips: 1 } }
+    - { add: passes, as: p, with: { room: r, name: P1 } }
+    - { expect: { p.peek: 1 } }`,
+    bounds: { most: { rooms: 1, vips: 1, passes: 1 }, room: 0 },
+    faults: ["told roles.guest.passes.peek"],
+  },
+  {
+    name: "role_copies_hidden_field",
+    why: "The room is theirs to open and its pin isn't shown, but adding a pass copies the pin to where they read it.",
+    spaces: [
+      `
+space: pins
+name: Pins
+kinds:
+  rooms:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      pin: { type: choice, of: [one, two], need: true }
+  passes:
+    title: name
+    fields:
+      room: { type: link, to: rooms, need: true }
+      name: { type: text, need: true }
+      pin: { type: choice, of: [one, two], auto: true, start: "room.pin" }
+roles:
+  guest:
+    rooms: { see: all, show: [name], do: [] }
+    passes: { see: all, show: all, do: [add] }`,
+    ],
+    stories: `
+- say: A pass carries the room's pin.
+  today: 2026-12-22
+  steps:
+    - { add: rooms, as: r, with: { name: Main, pin: one } }
+    - { add: passes, as: p, with: { room: r, name: P1 } }
+    - { expect: { p.pin: one } }`,
+    bounds: { most: { rooms: 1, passes: 1 }, room: 0 },
+    faults: ["told roles.guest.passes.pin"],
+  },
+  {
+    name: "role_rule_on_hidden_field",
+    why: "A rule compares what they type with a field they aren't shown, so trying prices tells them the cost.",
+    spaces: [
+      `
+space: prices
+name: Prices
+kinds:
+  goods:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      cost: { type: number, places: 0, need: true }
+      price: { type: number, places: 0, need: true }
+    rules:
+      no_loss: { say: "The price is under the cost.", is: "price >= cost" }
+roles:
+  till:
+    goods: { see: all, show: [name, price], do: [edit] }`,
+    ],
+    stories: `
+- say: A price is never under the cost.
+  today: 2026-12-22
+  steps:
+    - { add: goods, as: g, with: { name: Mug, cost: 1, price: 1 } }
+    - { refuse: { edit: g, with: { price: 0 } }, because: no_loss }`,
+    bounds: {
+      most: { goods: 1 },
+      room: 0,
+      values: { "goods.cost": [0, 1], "goods.price": [0, 1] },
+    },
+    faults: ["told roles.till.goods.cost"],
+    gap: {
+      is: "on the card",
       because:
-        "roleProof and check.ts check one role at a time; neither checks pairs of roles held together, where writer fills snap and reader exposes it.",
+        "A rule on a field they aren't shown is the owner's to accept: the card names the field for this role.",
     },
   },
   {
