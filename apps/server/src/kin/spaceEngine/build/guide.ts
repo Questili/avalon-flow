@@ -76,6 +76,11 @@ Fields (under kinds.<k>.fields)
   ref: {type: text, auto: true, start: "'x'", need_at: [sent], words: Reference} # auto: never asked on forms
   asks: [name, client, due]                             # on kind: 3-6 fields shown first on form; rest under More
 
+How it looks
+  icon: calendar                                        # top-level: tasks, money, clients, projects, prospects, stamp, wrench, calendar, clipboard, layers, briefcase, heart, package, flag, bank, invoice, wallet, chart
+  values: {left: {is: "hours - used", unit: hrs}, late: {is: "if(due < today, 'yes', 'no')", late: true}} # late: true shows it in red when it says yes, or when a number is above 0; late: [overdue] for some choices. Figures take the same.
+  moves: {finish: {from: [open], to: done, tick: true}} # tick: true = one tap at the start of the row does it. One per kind, asks nothing; never on a move that costs or can't be undone
+
 Stages, posted facts, rules and overlaps (under kinds.<k>)
   stages: {draft: {}, sent: {}, paid: {locks: true}}    # locks: true stops edits
   moves:

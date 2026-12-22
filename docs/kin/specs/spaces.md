@@ -16,6 +16,8 @@ client or a task is. If one ever has to, the design has failed.
 | Kind            | A sort of record, such as an appointment. It has one home Space; other Spaces can link to it.                                           |
 | Field, value    | What someone enters; what a formula works out. Values are never stored.                                                                 |
 | Stage, move     | Where a record can be, and the only ways between.                                                                                       |
+| `tick`          | The one move a tap at the start of a row makes. Only where the definition says so, since one tap can cancel something.                  |
+| `late`          | Which answers of a value or figure are shown as late. Beside such a mark the app adds no late of its own.                               |
 | Posted          | Can be added and reversed, never edited. For things that happened: money, stock, attendance.                                            |
 | Rule, `only_if` | A rule holds after every save on every record touched; `only_if` is asked once when adding or making a move.                            |
 | `waits`         | Who a record waits on, until when, and while what holds. Ranked first on pages, reminded about, and checked so nothing waits on nobody. |
