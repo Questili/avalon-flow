@@ -30,6 +30,16 @@ function access(was: C, now: C, role: string, kind: string): string[] {
   const seesLess = without(shownBefore, shownAfter).filter((name) => names(now).has(name));
   if (seesMore.length) out.push(`${who} can now see ${words(seesMore)} on ${things}.`);
   if (seesLess.length) out.push(`${who} can no longer see ${words(seesLess)} on ${things}.`);
+  const wholeMore = without(after.full, before.full);
+  const wholeLess = without(before.full, after.full).filter((name) => shownAfter.has(name));
+  if (wholeMore.length)
+    out.push(
+      `${who} can now see ${words(wholeMore)} on ${things} worked out from records they can't open.`,
+    );
+  if (wholeLess.length)
+    out.push(
+      `${who} now sees ${words(wholeLess)} on ${things} worked out only from what they can open.`,
+    );
   const doesMore = without(after.do, before.do);
   const doesLess = without(before.do, after.do);
   if (doesMore.length) out.push(`${who} can now do this with ${things}: ${words(doesMore)}.`);

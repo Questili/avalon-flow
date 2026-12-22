@@ -123,7 +123,7 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
             added.set(`${k}.${name}`, d.space);
           } else if (!isMap(x) || typeof (x as FieldDef).type !== "string")
             report(at, "A field needs its type.");
-          else if ((x as FieldDef).need || (x as FieldDef).part)
+          else if ((x as FieldDef).need || (x as FieldDef).need_at || (x as FieldDef).part)
             report(
               at,
               `A field added to another Space's kind can't be needed or make ${k} a part: ${homes.get(k)} would stop working as it does.`,

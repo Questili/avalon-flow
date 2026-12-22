@@ -1,4 +1,4 @@
-import { allReads, canHave, grantsOf, listOpen, mayRead, topKind } from "../engine.ts";
+import { canHave, grantsOf, listOpen, maySet, mayRead, topKind } from "../engine.ts";
 import type { C, CGrant, CList } from "../lang.ts";
 import type { RawRow, Who } from "../types.ts";
 
@@ -8,8 +8,6 @@ export const rightsOf = (c: C, who: Who) => {
   // A part follows what it belongs to: whoever edits that adds and changes its parts.
   const gives = (grant: CGrant, kind: string, act: string) =>
     grant.do.has(isPart(kind) ? "edit" : act);
-  const shows = (grant: CGrant, kind: string, name: string) =>
-    grant.show === undefined || isPart(kind) || grant.show.has(name);
   /**
    * What counts for one record. A store that doesn't say which roles show it gets only what every
    * one of the person's roles for the kind allows.
@@ -34,13 +32,16 @@ export const rightsOf = (c: C, who: Who) => {
       who.owner || grantsOf(c, who, kind).some((grant) => gives(grant, kind, act)),
     /** Fields this person could fill while doing this. */
     fills: (kind: string, act: string, name: string) =>
-      who.owner ||
-      grantsOf(c, who, kind).some((grant) => gives(grant, kind, act) && shows(grant, kind, name)),
+      !c.kinds[kind]!.fields[name]?.d.auto &&
+      (who.owner ||
+        grantsOf(c, who, kind).some(
+          (grant) => gives(grant, kind, act) && maySet(c, grant, kind, name),
+        )),
     mayWith,
     list: (list: CList) => listOpen(c, who, list),
     figure: (name: string) => {
       const figure = c.figures[name];
-      return figure !== undefined && mayRead(c, who, allReads(c, figure.node, ""));
+      return figure !== undefined && mayRead(c, who, figure.node, "");
     },
   };
 };

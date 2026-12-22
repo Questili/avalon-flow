@@ -1,6 +1,6 @@
 // check.ts: explores small worlds built from a definition and holds them to the platform's laws.
 // The laws speak of records, posting, periods, readers and finishing. No definition can write, weaken or skip one.
-import { compile, type Def, type Node, type Problem } from "./lang.ts";
+import { compile, type C, type Def, type Node, type Problem } from "./lang.ts";
 import {
   addDate,
   allReads,
@@ -17,7 +17,7 @@ import {
   isDone,
   kindOfId,
   listOpen,
-  mayRead,
+  standsOnFull,
   run,
   seer,
   topAggs,
@@ -135,6 +135,10 @@ type Nd = {
   expanded: boolean;
 };
 const J = JSON.stringify;
+const filledBy = (k: C["kinds"][string], move: string) => [
+  ...(k.d.moves?.[move]?.asks ?? []),
+  ...(k.sets[move] ?? []).map((one) => one.name),
+];
 const MOST_TRAITS = 1024;
 const NOBODY = {
   id: "",
@@ -414,9 +418,7 @@ export function check(
       const now = byMonth(cx(c, s1, "owner"), figure);
       const its = new Set([
         s1.today.slice(0, 7),
-        ...(c.kinds[kind]!.d.moves![cmd.by]!.asks ?? []).map((f) =>
-          String(find(s1, cmd.id)!.f[f]).slice(0, 7),
-        ),
+        ...filledBy(c.kinds[kind]!, cmd.by).map((f) => String(find(s1, cmd.id)!.f[f]).slice(0, 7)),
       ]);
       for (const month of new Set([...Object.keys(was), ...Object.keys(now)])) {
         if (!month || its.has(month) || J(norm(was[month] ?? 0)) === J(norm(now[month] ?? 0)))
@@ -873,7 +875,10 @@ export function check(
         name = key.slice(k.length + 1),
         ck = c.kinds[k],
         hit = new Set((when.get(key) ?? []).map((w) => w.check));
-      if (name === "stage" || Object.values(ck!.d.moves ?? {}).some((m) => m.asks?.includes(name)))
+      if (
+        name === "stage" ||
+        Object.keys(ck!.d.moves ?? {}).some((m) => filledBy(ck!, m).includes(name))
+      )
         for (const w of when.get(`${k}.stage`) ?? []) hit.add(w.check);
       if (far.get(key) === "any") {
         for (const ch of all) if (ch.kind === k) hit.add(ch);
@@ -1236,10 +1241,18 @@ export function check(
     for (const x of extra)
       for (const r of allReads(c, x.node, x.kind)) sl.live[r.kind]?.add(r.name);
     for (const [k, g] of own)
-      for (const f of g.show ?? []) {
-        const v = c.kinds[k]!.values[f],
-          h = v && hiddenKinds(role, v.node, k);
+      for (const f of g.full) {
+        const h = hiddenKinds(role, c.kinds[k]!.values[f]!.node, k);
         if (h) notice(`${role} will see ${k}.${f}, worked out from ${h} they can't open`);
+      }
+    for (const [k, g] of own)
+      for (const f of g.show ?? []) {
+        const v = c.kinds[k]!.values[f];
+        const h = v && !g.full.has(f) && hiddenKinds(role, v.node, k);
+        if (h)
+          notice(
+            `${role} will see ${k}.${f} counting only the ${h} they can open, so an owner's may differ`,
+          );
       }
     for (const [k, g] of own) {
       const from = g.see
@@ -1279,9 +1292,7 @@ export function check(
         (a) =>
           a === "add" ||
           a === "reverse" ||
-          (a === "edit"
-            ? f !== "stage"
-            : f === "stage" || c.kinds[k!]!.d.moves?.[a!]?.asks?.includes(f!)),
+          (a === "edit" ? f !== "stage" : f === "stage" || filledBy(c.kinds[k!]!, a!).includes(f!)),
       );
       if (acts.length)
         for (const w of ws)
@@ -1307,7 +1318,7 @@ export function check(
         l.where &&
         listOpen(c, who, l) &&
         hiddenKinds(role, l.where, l.kind) &&
-        !mayRead(c, who, allReads(c, l.where, l.kind))
+        standsOnFull(c, who, l.where, l.kind)
       )
         notice(
           `${role}'s list ${l.id} is filtered by something worked out from ${hiddenKinds(role, l.where, l.kind)} they can't open`,
@@ -1356,8 +1367,11 @@ export function check(
         const steps = () => e.trail(e.nodes.indexOf(n));
         const a = view(n.s, who),
           b = view(bare, who);
+        const whole = (f: string) => standsOnFull(c, who, c.figures[f]!.node, "");
         for (const f of Object.keys(a.figures))
-          if (J(a.figures[f]) !== J(b.figures[f]) || J(a.months[f]) !== J(b.months[f]))
+          if (whole(f)) {
+            /* worked out in full for this role, and on the card above */
+          } else if (J(a.figures[f]) !== J(b.figures[f]) || J(a.months[f]) !== J(b.months[f]))
             report(
               "hidden",
               `figures.${f}`,
@@ -1377,9 +1391,9 @@ export function check(
           rs.forEach((r, i) => {
             for (const f of Object.keys(r))
               if (J(r[f]) !== J(b.records[k]![i]![f])) {
-                const g = grantOf(c, role, k);
-                if (g?.show?.has(f) && c.kinds[k]!.values[f]) {
-                  /* named by the owner, and on the card above */
+                const v = c.kinds[k]!.values[f];
+                if (v && (grantOf(c, role, k)?.full.has(f) || standsOnFull(c, who, v.node, k))) {
+                  /* worked out in full for this role, and on the card above */
                 } else
                   report(
                     "hidden",
@@ -1393,7 +1407,7 @@ export function check(
         for (const l of Object.keys(a.lists))
           if (a.lists[l]!.count !== b.lists[l]!.count) {
             const d = c.lists.find((q) => q.id === l)!;
-            if (!(d.where && !mayRead(c, who, allReads(c, d.where, d.kind))))
+            if (!(d.where && standsOnFull(c, who, d.where, d.kind)))
               report(
                 "hidden",
                 `screens.${l}`,

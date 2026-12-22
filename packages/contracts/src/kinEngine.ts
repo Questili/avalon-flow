@@ -78,6 +78,8 @@ export const KinEngineFormField = Schema.Struct({
   need: Schema.Boolean,
   start: Schema.optional(KinEngineCell),
   signed: Schema.optional(Schema.Boolean),
+  /** The form asks for this under More, not at first. */
+  more: Schema.optional(Schema.Boolean),
 });
 export type KinEngineFormField = typeof KinEngineFormField.Type;
 
@@ -171,6 +173,11 @@ export const KinEngineListBlock = Schema.TaggedStruct("list", {
   empty: Words,
   /** Set when the engine added this list because something links here. */
   from: Schema.optional(Words),
+  /**
+   * The block this list is another way in to, such as Team beside Mine: tabs in one place with one
+   * search, in the order they arrive. When that block isn't on the page, the first of these leads.
+   */
+  insteadOf: Schema.optional(BlockId),
 });
 export type KinEngineListBlock = typeof KinEngineListBlock.Type;
 export const KinEngineBlockView = Schema.Union([

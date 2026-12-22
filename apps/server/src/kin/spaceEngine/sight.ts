@@ -1,5 +1,5 @@
 // Who may see and do what. A person may hold several roles: each gives its own records, fields and actions.
-import { reads, walk, type C, type CGrant, type CList, type Node, type Read } from "./lang.ts";
+import { reads, type C, type CGrant, type CList, type Node, type Read } from "./lang.ts";
 import { cx, find, run, type Cell, type Cx, type Rec, type State } from "./reader.ts";
 import type { Who } from "./types.ts";
 
@@ -17,12 +17,25 @@ export const grantOf = (c: C, role: string, kind: string): CGrant | undefined =>
 export const grantsOf = (c: C, who: Asker, kind: string): CGrant[] =>
   who.roles.flatMap((role) => grantOf(c, role, kind) ?? []);
 
-const gives = (c: C, g: CGrant, kind: string, name: string) =>
-  !g.show || !!c.kinds[kind]!.part || g.show.has(name);
+const isPart = (c: C, kind: string) => !!c.kinds[kind]!.part;
+/** Whether a role's card shows this field or value. */
+export const shows = (c: C, g: CGrant, kind: string, name: string) =>
+  !g.show || isPart(c, kind) || g.show.has(name);
+/** Whether a role that may change this kind may change this field of it. */
+export const maySet = (c: C, g: CGrant, kind: string, name: string) =>
+  shows(c, g, kind, name) && !c.kinds[kind]!.fields[name]?.d.auto;
+
 const readsOf = new WeakMap<Node, Read[]>();
 export const allReads = (c: C, n: Node, kind: string): Read[] => {
   let r = readsOf.get(n);
   if (!r) readsOf.set(n, (r = reads(c, n, kind)));
+  return r;
+};
+const directOf = new WeakMap<Node, Read[]>();
+/** What a formula names itself. A value it names is one read, whatever that value stands on. */
+const directReads = (c: C, n: Node, kind: string): Read[] => {
+  let r = directOf.get(n);
+  if (!r) directOf.set(n, (r = reads(c, n, kind, [], [], false)));
   return r;
 };
 const isLink = (r: Read) => {
@@ -30,43 +43,105 @@ const isLink = (r: Read) => {
   return r.name === "#" || (!!last && "down" in last && last.link === r.name);
 };
 
-/**
- * For each kind a formula reads, the grants that show everything it reads of that kind. The formula
- * is worked out only over records seen through those, so no role lends its records to another role's
- * fields. Undefined when some kind has none: then this person may not have the answer.
+/*
+ * One rule for every answer: it covers only records the person may open, each value read as that
+ * record would show it to them. `in_full` on a role's card is the one way past it.
  */
+
+/** How a role gives a value: over everything, by name on its card, or as far as its own fields go. */
+export type Way = "full" | "named" | "worked";
+export function wayOf(c: C, who: Asker, g: CGrant, kind: string, name: string): Way | undefined {
+  if (!isPart(c, kind)) {
+    if (g.full.has(name)) return "full";
+    if (g.show?.has(name)) return "named";
+  }
+  const lens = lensOf(c, who, c.kinds[kind]!.values[name]!.node, kind);
+  if (!lens) return undefined;
+  const own = lens.get(topKind(c, kind));
+  return !own || own.includes(g) ? "worked" : undefined;
+}
+/** For each kind a formula names, the grants that give everything it names of that kind. */
 export type Lens = ReadonlyMap<string, ReadonlyArray<CGrant>>;
-export function lensOf(c: C, who: Asker, rs: ReadonlyArray<Read>): Lens | undefined {
+const lenses = new WeakMap<Node, Map<string, Lens | undefined>>();
+/**
+ * The records a formula may stand on, so no role lends its records to another role's fields.
+ * Undefined when nothing gives some of what it names: then this person may not have the answer.
+ */
+export function lensOf(c: C, who: Asker, node: Node, kind: string): Lens | undefined {
+  const roles = who.roles.join(" ");
+  let known = lenses.get(node);
+  if (!known) lenses.set(node, (known = new Map()));
+  if (known.has(roles)) return known.get(roles);
+  const lens = narrowed(c, who, directReads(c, node, kind), (g, r) =>
+    c.kinds[r.kind]!.values[r.name]
+      ? !!wayOf(c, who, g, r.kind, r.name)
+      : shows(c, g, r.kind, r.name),
+  );
+  known.set(roles, lens);
+  return lens;
+}
+function narrowed(
+  c: C,
+  who: Asker,
+  rs: ReadonlyArray<Read>,
+  gives: (g: CGrant, r: Read) => boolean,
+): Lens | undefined {
   const lens = new Map<string, CGrant[]>();
   for (const r of rs) {
     if (r.name === "today") continue;
     const top = topKind(c, r.kind);
     const had = lens.get(top) ?? grantsOf(c, who, top);
-    const left = isLink(r) ? had : had.filter((g) => gives(c, g, r.kind, r.name));
+    const left = isLink(r) ? had : had.filter((g) => gives(g, r));
     if (!left.length) return undefined;
     lens.set(top, left);
   }
   return lens;
 }
 /** May this person be shown a formula's answer at all? */
-export const mayRead = (c: C, who: Asker, rs: ReadonlyArray<Read>): boolean =>
-  who.owner || !!lensOf(c, who, rs);
+export const mayRead = (c: C, who: Asker, node: Node, kind: string): boolean =>
+  who.owner || !!lensOf(c, who, node, kind);
+/** Whether some role of theirs gives this formula a value worked out over everything. */
+export function standsOnFull(c: C, who: Asker, node: Node, kind: string): boolean {
+  if (who.owner) return true;
+  return directReads(c, node, kind).some((r) => {
+    const value = r.kind ? c.kinds[r.kind]!.values[r.name] : undefined;
+    return (
+      !!value &&
+      (grantsOf(c, who, r.kind).some((g) => g.full.has(r.name)) ||
+        standsOnFull(c, who, value.node, r.kind))
+    );
+  });
+}
 
 export type Eyes = {
   c: C;
   who: Who;
-  /** Works a formula out over everything. Only for what an owner named on a role's card. */
+  /** Works a formula out over everything. */
   open: Cx;
   /** Undefined for an owner, who sees all. */
   see: ((r: Rec) => boolean) | undefined;
   /** The grants through which this person sees this record. */
   through: (r: Rec) => ReadonlyArray<CGrant>;
-  /** Works a formula out over what this person may see. Undefined when they may not have it. */
-  mine: (rs: ReadonlyArray<Read>) => Cx | undefined;
+  /** Works a formula out as this person may have it. Undefined when they may not. */
+  mine: (node: Node, kind: string) => Cx | undefined;
+  /** The same over plain fields and links, for a comparison that is no formula. */
+  over: (rs: ReadonlyArray<Read>) => Cx | undefined;
+  /** For one value on a record its card shows. */
+  shown: Cx;
 };
 export function eyes(c: C, s: State, who: Who): Eyes {
   const open = cx(c, s, who.id);
-  if (who.owner) return { c, who, open, see: undefined, through: () => [], mine: () => open };
+  if (who.owner)
+    return {
+      c,
+      who,
+      open,
+      shown: open,
+      see: undefined,
+      through: () => [],
+      mine: () => open,
+      over: () => open,
+    };
   const seen = new Map<string, ReadonlyArray<CGrant>>();
   const through = (r: Rec): ReadonlyArray<CGrant> => {
     const had = seen.get(r.id);
@@ -87,29 +162,44 @@ export function eyes(c: C, s: State, who: Who): Eyes {
     return on;
   };
   const see = (r: Rec) => through(r).length > 0;
-  const all = cx(c, s, who.id, see);
+  const isFull = (r: Rec, name: string) =>
+    !isPart(c, r.kind) && through(r).some((g) => g.full.has(name));
+  // What a card names is given over the records they may open, whatever fields it stands on.
+  const named: Cx = cx(c, s, who.id, see);
+  named.at = (r, name) => (isFull(r, name) ? open : named);
   const views = new Map<string, Cx>();
-  const mine = (rs: ReadonlyArray<Read>) => {
-    const lens = lensOf(c, who, rs);
-    if (!lens) return undefined;
+  const viewOf = (lens: Lens): Cx => {
     let key = "";
     for (const [kind, grants] of lens) {
       const every = grantsOf(c, who, kind);
       if (grants.length < every.length)
         key += `${kind}:${grants.map((g) => every.indexOf(g)).join()};`;
     }
-    if (!key) return all;
     let view = views.get(key);
     if (!view) {
       const narrow = (r: Rec) => {
         const only = lens.get(topKind(c, r.kind));
         return through(r).some((g) => !only || only.includes(g));
       };
-      views.set(key, (view = cx(c, s, who.id, narrow)));
+      views.set(key, (view = cx(c, s, who.id, key ? narrow : see)));
+      view.at = at;
     }
     return view;
   };
-  return { c, who, open, see, through, mine };
+  const at = (r: Rec, name: string): Cx | undefined => {
+    if (isFull(r, name)) return open;
+    if (!isPart(c, r.kind) && through(r).some((g) => g.show?.has(name))) return named;
+    return mine(c.kinds[r.kind]!.values[name]!.node, r.kind);
+  };
+  const mine = (node: Node, kind: string) => {
+    const lens = lensOf(c, who, node, kind);
+    return lens && viewOf(lens);
+  };
+  const over = (rs: ReadonlyArray<Read>) => {
+    const lens = narrowed(c, who, rs, (g, r) => shows(c, g, r.kind, r.name));
+    return lens && viewOf(lens);
+  };
+  return { c, who, open, see, through, mine, over, shown: viewOf(new Map()) };
 }
 export const seer = (c: C, s: State, who: Who) => eyes(c, s, who).see;
 
@@ -121,49 +211,28 @@ const valueNode = (kind: string, name: string, n: Node): Node => {
 };
 /** One field or worked-out value of a record. Undefined when this person may not have it. */
 export function fieldFor(e: Eyes, r: Rec, name: string): Cell | undefined {
-  const k = e.c.kinds[r.kind]!;
+  const { c, who } = e;
+  const k = c.kinds[r.kind]!;
   const v = k.values[name];
-  const plain = () => {
-    const f = k.facts[name];
-    if (f) return run(e.open, f, r);
-    return name === "stage" && k.stages.length ? r.stage : (r.f[name] ?? null);
-  };
-  if (e.who.owner) return v ? run(e.open, valueNode(k.name, name, v.node), r) : plain();
-  const on = e.through(r).filter((g) => gives(e.c, g, r.kind, name));
-  if (!on.length) return undefined;
-  if (!v) return plain();
-  const node = valueNode(k.name, name, v.node);
-  // A value the owner listed for a role is given as it is; one that came with "all" must stand on what they may read.
-  if (!k.part && on.some((g) => g.show)) return run(e.open, node, r);
-  const view = e.mine(allReads(e.c, v.node, k.name));
-  return view && run(view, node, r);
+  if (!who.owner) {
+    const on = e.through(r).filter((g) => shows(c, g, r.kind, name));
+    if (!on.length) return undefined;
+    if (v && !on.some((g) => wayOf(c, who, g, r.kind, name))) return undefined;
+  }
+  if (v) return run(e.shown, valueNode(k.name, name, v.node), r);
+  const f = k.facts[name];
+  if (f) return run(e.open, f, r);
+  return name === "stage" && k.stages.length ? r.stage : (r.f[name] ?? null);
 }
 /** Could this person be given this field or value on some record? */
-export const canHave = (c: C, who: Asker, kind: string, name: string): boolean => {
-  if (who.owner) return true;
-  const on = grantsOf(c, who, kind).filter((g) => gives(c, g, kind, name));
-  const v = c.kinds[kind]!.values[name];
-  if (!on.length || !v) return on.length > 0;
-  return (
-    (!c.kinds[kind]!.part && on.some((g) => g.show)) || mayRead(c, who, allReads(c, v.node, kind))
+export const canHave = (c: C, who: Asker, kind: string, name: string): boolean =>
+  who.owner ||
+  grantsOf(c, who, kind).some(
+    (g) =>
+      shows(c, g, kind, name) && (!c.kinds[kind]!.values[name] || !!wayOf(c, who, g, kind, name)),
   );
-};
-/** The grants whose own card names everything a filter stands on, so it may be worked out in full. */
-export const namedFor = (c: C, who: Asker, kind: string, where: Node): CGrant[] =>
-  grantsOf(c, who, kind).filter((g) => {
-    let ok = true;
-    walk(where, (n) => {
-      if (n.op === "agg" || n.op === "via") ok = false;
-      if (n.op === "stage" && !gives(c, g, n.kind, "stage")) ok = false;
-      if (n.op !== "field" && n.op !== "value" && n.op !== "fact") return;
-      if (!gives(c, g, n.kind, n.name) || (n.op === "value" && !g.show)) ok = false;
-    });
-    return ok;
-  });
 export const listOpen = (c: C, who: Asker, l: CList): boolean =>
   who.owner ||
   (grantsOf(c, who, l.kind).length > 0 &&
-    (!l.where ||
-      mayRead(c, who, allReads(c, l.where, l.kind)) ||
-      namedFor(c, who, l.kind, l.where).length > 0) &&
+    (!l.where || mayRead(c, who, l.where, l.kind)) &&
     (!l.sort || canHave(c, who, l.kind, l.sort)));

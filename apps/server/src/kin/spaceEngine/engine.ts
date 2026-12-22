@@ -8,6 +8,7 @@ import {
   DECIMALS,
   homeOf,
   kindOfId,
+  momentOf,
   run,
   type Cell,
   type Cx,
@@ -15,7 +16,7 @@ import {
   type State,
 } from "./reader.ts";
 import { explain, type Check, type Sent } from "./refuse.ts";
-import { eyes, topKind, type Eyes } from "./sight.ts";
+import { eyes, maySet, topKind, type Eyes } from "./sight.ts";
 import type { Cmd, Refusal, Who } from "./types.ts";
 
 export * from "./reader.ts";
@@ -265,7 +266,6 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
   }
 };
 
-const moment = (s: State) => s.now ?? `${s.today}T00:00`;
 /** The record that makes this one read-only: itself, or one it is part of. */
 const lockedBy = (c: C, s: State, r: Rec | undefined): Rec | undefined => {
   if (!r) return undefined;
@@ -309,9 +309,9 @@ function allowed(
   if (k.part) return undefined;
   const asks = cmd.do === "move" ? (k.d.moves?.[cmd.by]?.asks ?? []) : [];
   const names = Object.keys(sent).filter((f) => f !== "currency" && !asks.includes(f));
-  const open = fit.some((g) => names.every((f) => !g.show || g.show.has(f)));
+  const open = fit.some((g) => names.every((f) => maySet(c, g, kind, f)));
   if (open) return undefined;
-  const field = names.find((f) => !fit.some((g) => !g.show || g.show.has(f)));
+  const field = names.find((f) => !fit.some((g) => maySet(c, g, kind, f)));
   return { no: "You can't change that here.", rule: "role", ...(field ? { field } : {}) };
 }
 /** The write a command asks for, before any rule has looked at it. `made` holds what this request added so far. */
@@ -350,7 +350,7 @@ export function draft(
     const answer = no("This is locked.", "locked");
     return by.id !== r!.id && may(by) ? { ...answer, fix: [by.id] } : answer;
   };
-  const stamp = moment(s);
+  const stamp = momentOf(s);
   let s1 = s;
   let now: Rec;
   if (cmd.do === "add") {
@@ -399,6 +399,8 @@ export function draft(
       for (const f of Object.keys(vals))
         if (!m.asks?.includes(f)) return no("That move doesn't take this.", "type", f);
       now = { ...next, stage: m.to, since: m.to === was!.stage ? was!.since : stamp };
+      const x = cx(c, s, who.id);
+      for (const { name, node } of k.sets[cmd.by] ?? []) now.f[name] = run(x, node, now);
       for (const f of m.asks ?? [])
         if (now.f[f] == null) return no(`Fill in ${f} first.`, "needs", f);
       [s1, now] = serials(k, s1, now, cmd.by);
@@ -406,7 +408,10 @@ export function draft(
   }
   for (const f of Object.values(k.fields)) {
     const v = now.f[f.name];
-    if (f.d.need && (v == null || (Array.isArray(v) && !v.length)))
+    if (
+      (f.d.need || f.d.need_at?.includes(now.stage)) &&
+      (v == null || (Array.isArray(v) && !v.length))
+    )
       return no(`Fill in ${f.name} first.`, "needs", f.name);
   }
   return { s1, was, now, see: e.see, act: cmd.do === "move" ? cmd.by : cmd.do } as Drafted;
@@ -487,10 +492,22 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       ...Object.keys(cmd.do === "reverse" ? {} : (cmd.with ?? {})),
     ]);
     sent.set(now.id, { step, fields, rec: now });
-    const x = cx(c, s, who.id);
+    // What the move fills in by itself is still as it was when `only_if` is asked.
+    const filled = (was && k.sets[d.act]) ?? [];
+    const asIs = filled.length
+      ? {
+          ...now,
+          f: {
+            ...now.f,
+            ...Object.fromEntries(filled.map(({ name }) => [name, was!.f[name] ?? null])),
+          },
+        }
+      : now;
+    const before = filled.length ? put(s, asIs, false) : s;
+    const x = cx(c, before, who.id);
     for (const r of k.only[d.act] ?? []) {
       const check = ruleCheck(r);
-      if (check.bad(x, now)) return refusal(step, explain(c, s, who, check, now, sent));
+      if (check.bad(x, asIs)) return refusal(step, explain(c, before, who, check, asIs, sent));
     }
   }
   const e = eyes(c, s, who);

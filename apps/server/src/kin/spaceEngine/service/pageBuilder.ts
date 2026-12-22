@@ -46,6 +46,8 @@ export type Drawing = {
   readonly who: Who;
   /** The company's day, as "2026-12-22". */
   readonly today: string;
+  /** The moment on its own clock, as "2026-12-22T09:31". Without it, the day has just begun. */
+  readonly now?: string | undefined;
   /** The currency the company keeps its books in. */
   readonly home?: string | undefined;
   readonly people: (
@@ -63,6 +65,7 @@ type BlockDef = {
   readonly buttons?: ReadonlyArray<string>;
   readonly record?: ReadonlyArray<string>;
   readonly words?: unknown;
+  readonly instead_of?: string;
 };
 type ListSpec = {
   readonly id: string;
@@ -76,6 +79,7 @@ type ListSpec = {
   readonly list?: CList | undefined;
   readonly linked?: { readonly field: string; readonly to: string } | undefined;
   readonly from?: string | undefined;
+  readonly insteadOf?: string | undefined;
   readonly size: number;
   readonly withAdd: boolean;
 };
@@ -196,6 +200,9 @@ const specOf = (
     views: typeof block.as === "string" ? [block.as] : (block.as ?? ["rows"]),
     by: block.by,
     on: block.on,
+    ...(block.instead_of === undefined
+      ? {}
+      : { insteadOf: `${id.slice(0, id.lastIndexOf("."))}.${block.instead_of}` }),
     list,
     ...(field === undefined ? {} : { linked: { field, to: about!.id } }),
     size: isPast(room.c, list) ? SHORT_PAGE : FIRST_PAGE,
@@ -361,6 +368,7 @@ const readList = Effect.fnUntraced(function* (
       ...(answer.next === undefined ? {} : { next: answer.next }),
       empty: spec.list?.where === undefined ? `No ${many} yet.` : `No ${many} here now.`,
       ...(spec.from === undefined ? {} : { from: spec.from }),
+      ...(spec.insteadOf === undefined ? {} : { insteadOf: spec.insteadOf }),
     };
   };
   const grouped: Grouped | undefined =
@@ -435,7 +443,7 @@ const rowView = (
       ]),
     ),
     can: paused(room, row.kind) ? [] : fitting(room.c, room.rights, row, can, locked),
-    ...standing(room.c, row, room.who.id, room.today),
+    ...standing(room.c, row, room.who.id, room.now ?? `${room.today}T00:00`),
   };
 };
 

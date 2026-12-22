@@ -33,6 +33,7 @@ kinds:
     title: ends
     words: { one: Statement, many: Statements, add: Send a statement }
     currency: account
+    asks: [account, starts, ends, opening, closing, file]
     fields:
       account: { words: Account, type: link, to: accounts, need: true }
       starts: { words: From, type: date, need: true }
@@ -61,7 +62,7 @@ kinds:
         }
       right_way_round: { say: "A statement ends after it starts.", is: "ends >= starts" }
     done: "stage != 'to_check'"
-    waits: { on: looks_after }
+    waits: { on: "if(blank(looks_after), added_by, looks_after)" }
   bank_lines:
     posted: true
     title: what
@@ -92,6 +93,7 @@ kinds:
     posted: true
     title: note
     words: { one: Explanation, many: Explanations, add: Say what this is }
+    asks: [line, how, sort, money_in, money_out, note]
     fields:
       line: { words: Bank line, type: link, to: bank_lines, need: true }
       how:
@@ -105,7 +107,7 @@ kinds:
           of: [payment received, expense, transfer, salary, tax, charges, interest, other],
         }
       note: { words: Note, type: text }
-      by: { words: Answered by, type: person, start: "me" }
+      by: { words: Answered by, type: person, auto: true, start: "me" }
     unique: { fields: [line], say: "This line already has an answer. Take it back first." }
     rules:
       one_match:
@@ -254,3 +256,64 @@ examples:
         }
       - { move: s, by: confirm }
       - { expect: { on_cards: -4500, in_the_bank: 100 } }
+  - say: One statement is waiting, one is confirmed and one was undone. Only the first still needs you, and nothing can be added to a confirmed one.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: accounts, as: acc, with: { name: Current, opened_on: 2026-10-01 } }
+      - {
+          add: statements,
+          as: oct,
+          with: { account: acc, starts: 2026-10-01, ends: 2026-10-31, opening: 0, closing: 100 },
+        }
+      - {
+          add: bank_lines,
+          as: l1,
+          with: { statement: oct, day: 2026-10-05, what: SALARY BACK, direction: in, amount: 100 },
+        }
+      - {
+          add: statements,
+          as: nov,
+          with: { account: acc, starts: 2026-11-01, ends: 2026-11-30, opening: 100, closing: 140 },
+        }
+      - {
+          add: bank_lines,
+          as: l2,
+          with: { statement: nov, day: 2026-11-05, what: INTEREST, direction: in, amount: 40 },
+        }
+      - {
+          add: statements,
+          as: dec,
+          with: { account: acc, starts: 2026-12-01, ends: 2026-12-20, opening: 140, closing: 150 },
+        }
+      - {
+          add: bank_lines,
+          as: l3,
+          with: { statement: dec, day: 2026-12-05, what: INTEREST, direction: in, amount: 10 },
+        }
+      - { expect: { statements_waiting: 3, acc.waiting: 3, oct.done: false } }
+      - { move: oct, by: confirm }
+      - { move: nov, by: confirm }
+      - { move: nov, by: undo }
+      - {
+          expect:
+            {
+              statements_waiting: 1,
+              acc.waiting: 1,
+              oct.done: true,
+              nov.done: true,
+              dec.done: false,
+            },
+        }
+      - {
+          expect:
+            { l1.kept: "yes", l2.kept: "no", l3.kept: "no", lines_to_explain: 1, acc.balance: 100 },
+        }
+      - {
+          refuse:
+            {
+              add: bank_lines,
+              with: { statement: oct, day: 2026-10-06, what: LATE LINE, direction: in, amount: 1 },
+            },
+          because: still_open,
+        }

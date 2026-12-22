@@ -514,7 +514,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     if (state.problems.length || state.def === undefined)
       return yield* invalid("Fix the draft's problems to see its page.");
     const { sources } = state;
-    const today = state.def.examples?.at(-1)?.today ?? "2026-01-01";
+    const today = (state.def.examples?.at(-1)?.today ?? "2026-01-01").slice(0, 10);
     const { orgId, home = KIN_DEFAULT_HOME_CURRENCY } = asker;
     const pretend = makeMemoryStore({ sources, today: () => today, home });
     yield* playInto(pretend, orgId, state.def, home);

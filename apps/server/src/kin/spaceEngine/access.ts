@@ -1,6 +1,16 @@
 // Who can see and do what, checked against today's table (docs/user/kin.md, "Who sees what") and today's app.
 import type { C } from "./lang.ts";
-import { decide, empty, find, seer, type Cmd, type Who, type State } from "./engine.ts";
+import {
+  decide,
+  empty,
+  eyes,
+  fieldFor,
+  find,
+  seer,
+  type Cmd,
+  type Who,
+  type State,
+} from "./engine.ts";
 const TEAM = ["team", "task_worker"];
 const SALES = [...TEAM, "sales", "client_keeper", "touch_logger", "contact_editor", "deal_keeper"];
 export function access(c: C) {
@@ -30,6 +40,11 @@ export function access(c: C) {
     const a = decide(c, s, who, [cmd]);
     const got = "ok" in a;
     if (got !== want) wrong.push(`${say}: ${JSON.stringify("ok" in a ? "allowed" : a)}`);
+  };
+  const reads = (say: string, who: Who, id: string, name: string, want: unknown) => {
+    n++;
+    const got = fieldFor(eyes(c, s, who), find(s, id)!, name);
+    if (got !== want) wrong.push(`${say}: ${JSON.stringify(got)}`);
   };
   const lumen = add("clients", { name: "Lumen", looks_after: "zoya" }),
     quiet = add("clients", { name: "Quiet", private: "yes" });
@@ -242,6 +257,37 @@ export function access(c: C) {
     "A task takes 30 steps and no more",
     rhea,
     { do: "add", kind: "steps", with: { task: long, what: "Step 31" } },
+    false,
+  );
+  const counted = add("clients", { name: "Counted", prospect: "yes" });
+  add("tasks", { what: "Shared", client: counted, shared: "yes" });
+  add("tasks", { what: "Private", client: counted, private: "yes" });
+  const won = add("deals", { name: "Won", client: counted, private: "yes" });
+  const closing = decide(c, s, rhea, [
+    { do: "move", id: won, by: "win", with: { closed_on: "2026-12-21" } },
+  ]);
+  if ("ok" in closing) s = closing.state;
+  reads("An owner's count covers every task", rhea, counted, "we_owe", 2);
+  reads("Yours covers the tasks you can open", zoya, counted, "we_owe", 1);
+  reads(
+    "A client who bought in private still reads as a client",
+    zoya,
+    counted,
+    "standing",
+    "client",
+  );
+  const idea = add("tasks", {
+    what: "Idea",
+    owner: "arjun",
+    suggested: "yes",
+    due: "2026-12-21",
+  });
+  reads("You see that a task was only suggested", arjun, idea, "suggested", "yes");
+  reads("...and that yours is late", arjun, idea, "late", "yes");
+  can(
+    "...but don't answer it by hand",
+    arjun,
+    { do: "edit", id: idea, with: { suggested: "no" } },
     false,
   );
   return { n, wrong };

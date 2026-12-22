@@ -16,6 +16,7 @@ kinds:
     title: what
     words: { one: Expense, many: Expenses, add: New expense }
     currency: own
+    asks: [what, amount, bought, vendor, category, paid_with, funded_by, payback]
     fields:
       what: { words: What for, type: text, need: true }
       vendor: { words: Vendor, type: text }
@@ -89,13 +90,14 @@ kinds:
           is: "blank(repeat_every) or not blank(due)",
         }
     done: "stage = 'void' or (to_pay = 0 and owed_back = 0)"
-    waits: { on: looks_after, by: due }
+    waits: { on: "if(blank(looks_after), added_by, looks_after)", by: due }
     repeats: due
   money_out:
     posted: true
     title: paid_on
     words: { one: Payment made, many: Payments made, add: Mark paid }
     currency: expense
+    asks: [expense, how, amount, paid_on, left_bank]
     fields:
       expense: { words: Expense, type: link, to: expenses, need: true }
       how: { words: Paid to, type: choice, of: [company paid, paid back], need: true }
@@ -121,6 +123,7 @@ kinds:
     title: what
     words: { one: Subscription, many: Subscriptions, add: Add a subscription }
     currency: own
+    asks: [what, amount, cycle, renews]
     fields:
       what: { words: What for, type: text, need: true }
       vendor: { words: Vendor, type: text }
@@ -147,7 +150,7 @@ kinds:
       next_charge: "if(stage = 'active', amount, 0)"
       renewing: "if(stage = 'active' and not blank(renews) and renews >= today and renews <= today + 30, 'yes', 'no')"
     done: "stage = 'cancelled'"
-    waits: { on: used_by, by: renews }
+    waits: { on: "if(blank(used_by), added_by, used_by)", by: renews }
 figures:
   spent: "sum(money_out.amount on paid_on)"
   left_bank: "sum(money_out.left_bank on paid_on where not blank(left_bank))"
@@ -159,7 +162,7 @@ figures:
   owed_to_partners: "sum(expenses.owed_back)"
   subscriptions_a_month: "sum(subscriptions.a_month)"
   subscriptions_a_year: "sum(subscriptions.a_year)"
-  renewing: "sum(subscriptions.next_charge on renews)"
+  renewing: "sum(subscriptions.next_charge on renews where not blank(renews))"
 roles:
   books:
     expenses: { see: "hidden = 'no'", do: [] }
@@ -182,6 +185,7 @@ roles:
             payback,
             owed_back,
           ],
+        in_full: [owed_back, status],
       }
   money_reader:
     expenses:
@@ -240,6 +244,7 @@ screens:
       }
     all:
       {
+        instead_of: to_pay,
         list: expenses,
         show: [what, vendor, category, status, bought, amount],
         as: [rows, table],
@@ -255,7 +260,13 @@ screens:
         sort: renews,
         total: a_month,
       }
-    cancelled: { list: subscriptions, where: "stage = 'cancelled'", show: [what, amount] }
+    cancelled:
+      {
+        instead_of: subscriptions,
+        list: subscriptions,
+        where: "stage = 'cancelled'",
+        show: [what, amount],
+      }
   expense:
     of: expenses
     top:
@@ -611,3 +622,99 @@ examples:
           with: { what: Three, amount: 1, cycle: monthly, renews: 2027-01-22 },
         }
       - { expect: { s1.renewing: "yes", s2.renewing: "yes", s3.renewing: "no" } }
+  - say: What a partner paid counts on the budget the day they paid it. Voiding it takes it away again.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: projects, as: site, with: { name: Website } }
+      - {
+          add: expenses,
+          as: fly,
+          with:
+            {
+              what: Flight,
+              amount: 8200,
+              project: site,
+              funded_by: meera,
+              payback: owed,
+              bought: 2026-12-09,
+            },
+        }
+      - { expect: { fly.by_partner: 8200, fly.counted: 8200, fly.paid: 0, site.cost: 8200 } }
+      - { move: fly, by: void }
+      - {
+          expect:
+            { fly.by_partner: 0, fly.counted: 0, fly.owed_back: 0, fly.done: true, site.cost: 0 },
+        }
+  - say: A bill you paid isn't late, however old it is. Nor is one with no day. One with only the day you bought it is late from the next day.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: expenses, as: paid, with: { what: Rent, amount: 100, due: 2026-12-01 } }
+      - {
+          add: money_out,
+          with: { expense: paid, how: company paid, amount: 100, paid_on: 2026-12-01 },
+        }
+      - { add: expenses, as: open, with: { what: Chairs, amount: 200 } }
+      - { add: expenses, as: bought, with: { what: Lamp, amount: 300, bought: 2026-12-21 } }
+      - { add: expenses, as: now, with: { what: Desk, amount: 400, bought: 2026-12-22 } }
+      - {
+          expect:
+            {
+              paid.late: "no",
+              open.late: "no",
+              bought.late: "yes",
+              now.late: "no",
+              bills_late: 1,
+              bills_to_pay: 3,
+            },
+        }
+  - say: Only owners see spending that is marked private, or that belongs to a private project or supplier.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: quiet, with: { name: Quiet Harbour, type: vendor, private: "yes" } }
+      - { add: clients, as: paper, with: { name: Paper Co, type: vendor } }
+      - { add: projects, as: secret, with: { name: Buyout, private: "yes" } }
+      - { add: projects, as: site, with: { name: Website } }
+      - { add: expenses, as: a, with: { what: One, amount: 100, private: "yes" } }
+      - { add: expenses, as: b, with: { what: Two, amount: 100, project: secret } }
+      - { add: expenses, as: c, with: { what: Three, amount: 100, supplier: quiet } }
+      - { add: expenses, as: d, with: { what: Four, amount: 100, project: site, supplier: paper } }
+      - { add: expenses, as: e, with: { what: Five, amount: 100 } }
+      - {
+          expect:
+            { a.hidden: "yes", b.hidden: "yes", c.hidden: "yes", d.hidden: "no", e.hidden: "no" },
+        }
+  - say: A plan that renewed yesterday, one with no day and one you cancelled aren't about to renew.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          add: subscriptions,
+          as: past,
+          with: { what: One, amount: 1, cycle: monthly, renews: 2026-12-21 },
+        }
+      - { add: subscriptions, as: free, with: { what: Two, amount: 2 } }
+      - {
+          add: subscriptions,
+          as: gone,
+          with: { what: Three, amount: 4, cycle: monthly, renews: 2026-12-30 },
+        }
+      - {
+          add: subscriptions,
+          as: soon,
+          with: { what: Four, amount: 8, cycle: monthly, renews: 2026-12-30 },
+        }
+      - { move: gone, by: cancel }
+      - {
+          expect:
+            {
+              past.renewing: "no",
+              free.renewing: "no",
+              gone.renewing: "no",
+              soon.renewing: "yes",
+              free.times_a_year: 0,
+              renewing: 9,
+            },
+        }

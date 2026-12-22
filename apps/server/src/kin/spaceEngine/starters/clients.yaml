@@ -13,6 +13,7 @@ kinds:
   clients:
     title: name
     words: { one: Client, many: Clients, add: New client }
+    asks: [name, type, prospect]
     fields:
       name: { words: Name, type: text, need: true }
       nickname: { words: Also called, type: text }
@@ -67,6 +68,7 @@ kinds:
   contacts:
     title: name
     words: { one: Contact, many: Contacts, add: Add contact }
+    asks: [client, name, job, emails, phones, billing, notes]
     fields:
       name: { words: Name, type: text, need: true }
       client: { words: Client, type: link, to: clients, need: true }
@@ -91,16 +93,17 @@ kinds:
     posted: true
     title: note
     words: { one: Contact made, many: Contact made, add: Log contact }
+    asks: [client, contact, how, at, note]
     fields:
       client: { words: Client, type: link, to: clients, need: true }
       contact: { words: Who, type: link, to: contacts }
       how: { words: How, type: choice, of: [call, meeting, email, message, other], need: true }
       at: { words: When, type: date, time: true, need: true }
       note: { words: Note, type: text }
-      by: { words: Logged by, type: person, start: "me" }
+      by: { words: Logged by, type: person, auto: true, start: "me" }
     same: [client, contact, how, at]
     only_if:
-      not_ahead: { say: "Log contact after it happens.", is: "at <= today" }
+      not_ahead: { say: "Log contact after it happens.", is: "at <= now" }
     rules:
       own_contact:
         {
@@ -137,6 +140,7 @@ roles:
             open_projects,
             open_deals,
           ],
+        in_full: [standing],
         do: [add],
       }
     contacts:
@@ -172,8 +176,13 @@ screens:
         sort: name,
       }
     vendors:
-      { list: clients, where: "stage = 'active' and type = 'vendor'", show: [name, looks_after] }
-    closed: { list: clients, where: "stage = 'closed'", show: [name] }
+      {
+        instead_of: all,
+        list: clients,
+        where: "stage = 'active' and type = 'vendor'",
+        show: [name, looks_after],
+      }
+    closed: { instead_of: all, list: clients, where: "stage = 'closed'", show: [name] }
   client:
     of: clients
     top: { record: [standing, looks_after, source, tags, address, notes] }
@@ -243,3 +252,106 @@ examples:
           refuse: { add: clients, with: { name: Paper Co, type: vendor, prospect: "yes" } },
           because: vendor_no_prospect,
         }
+  - say: Tidewell is a prospect and Orbit a client. A paper supplier and two you no longer work with count as neither.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: tide, with: { name: Tidewell, prospect: "yes" } }
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: clients, as: paper, with: { name: Paper Co, type: vendor } }
+      - { add: clients, as: old, with: { name: Old prospect, prospect: "yes" } }
+      - { add: clients, as: past, with: { name: Past client } }
+      - { move: old, by: close }
+      - { move: past, by: close }
+      - {
+          expect:
+            { prospects: 1, active_clients: 1, tide.done: false, old.done: true, past.done: true },
+        }
+      - { expect: { tide.standing: prospect, orbit.standing: client, paper.standing: vendor } }
+  - say: You and Orbit each owe the other one late thing. What is finished no longer counts. One of its three projects is still open.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: tasks, with: { what: Send the draft, client: orbit, due: 2026-12-20 } }
+      - { add: tasks, with: { what: Send the logo, side: theirs, client: orbit, due: 2026-12-20 } }
+      - { add: tasks, as: a, with: { what: Call them, client: orbit } }
+      - { add: tasks, as: b, with: { what: Pick a colour, side: theirs, client: orbit } }
+      - { move: a, by: finish }
+      - { move: b, by: finish }
+      - { add: projects, with: { name: Website, client: orbit } }
+      - { add: projects, as: d, with: { name: Signs, client: orbit } }
+      - { add: projects, as: x, with: { name: Leaflets, client: orbit } }
+      - { move: d, by: finish }
+      - { move: x, by: drop }
+      - {
+          expect:
+            {
+              orbit.we_owe: 1,
+              orbit.they_owe: 1,
+              orbit.late: 1,
+              orbit.they_late: 1,
+              orbit.open_projects: 1,
+            },
+        }
+  - say: Orbit is yours because you look after it. Lumen is Zoya's, and yours too only while you keep an open deal there.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: clients, as: lumen, with: { name: Lumen Grove, looks_after: zoya } }
+      - { add: deals, with: { name: App, client: lumen, keeper: zoya } }
+      - { expect: { orbit.my_client: "yes", lumen.my_client: "no" } }
+      - { add: deals, as: d, with: { name: Care plan, client: lumen } }
+      - { expect: { lumen.my_client: "yes", lumen.open_deals: 2 } }
+      - { move: d, by: win, with: { closed_on: 2026-12-22 } }
+      - { expect: { lumen.my_client: "no", lumen.open_deals: 1 } }
+  - say: You last spoke to Orbit 14 days ago, so it has gone quiet and its project is at risk. A client you check on monthly, one you spoke to 13 days ago, a prospect and one you never called haven't.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: clients, as: monthly, with: { name: Monthly, check_in_days: 30 } }
+      - { add: clients, as: recent, with: { name: Recent } }
+      - { add: clients, as: tide, with: { name: Tidewell, prospect: "yes" } }
+      - { add: clients, as: never, with: { name: Never called } }
+      - { add: touches, with: { client: orbit, how: call, at: "2026-12-01T10:00" } }
+      - { add: touches, with: { client: orbit, how: call, at: "2026-12-08T10:00" } }
+      - { add: touches, with: { client: monthly, how: call, at: "2026-12-08T10:00" } }
+      - { add: touches, with: { client: recent, how: call, at: "2026-12-09T10:00" } }
+      - { add: touches, with: { client: tide, how: call, at: "2026-12-08T10:00" } }
+      - { add: projects, as: site, with: { name: Website, client: orbit } }
+      - { add: projects, as: fair, with: { name: Stall, client: recent } }
+      - {
+          expect:
+            {
+              orbit.last_contact: "2026-12-08T10:00",
+              orbit.gone_quiet: "yes",
+              monthly.gone_quiet: "no",
+              recent.gone_quiet: "no",
+              tide.gone_quiet: "no",
+              never.gone_quiet: "no",
+            },
+        }
+      - {
+          expect:
+            {
+              site.client_quiet: "yes",
+              site.health: at risk,
+              fair.client_quiet: "no",
+              fair.health: on track,
+            },
+        }
+      - { move: site, by: finish }
+      - { move: orbit, by: close }
+      - { expect: { orbit.gone_quiet: "no" } }
+  - say: At 09:31 you log a call you had at 09:31. One at 09:32 hasn't happened yet.
+    today: "2026-12-22T09:31"
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - {
+          refuse: { add: touches, with: { client: orbit, how: call, at: "2026-12-22T09:32" } },
+          because: not_ahead,
+        }
+      - { add: touches, with: { client: orbit, how: call, at: "2026-12-22T09:31" } }

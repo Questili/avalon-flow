@@ -219,6 +219,19 @@ const formField = (
     ...(field.d.signed ? { signed: true } : {}),
   };
 };
+/** What an add form asks, in its order: what the kind says to ask first, then what it needs. */
+const askedFirst = (kind: CKind) => {
+  const asks = kind.d.asks ?? [];
+  const place = (field: CKind["fields"][string]) => {
+    const at = asks.indexOf(field.name);
+    return at >= 0 ? at : field.d.need ? asks.length : asks.length + 1;
+  };
+  return {
+    byPlace: (a: CKind["fields"][string], b: CKind["fields"][string]) => place(a) - place(b),
+    waits: (field: CKind["fields"][string]) =>
+      asks.length > 0 && !asks.includes(field.name) && !(field.d.need && !field.start),
+  };
+};
 
 export const addDoable = (
   asking: Asking,
@@ -228,9 +241,16 @@ export const addDoable = (
   const { c, rights } = asking;
   const kind = c.kinds[kindName];
   if (kind === undefined || !rights.may(kindName, "add")) return;
+  const first = askedFirst(kind);
+  // What a later step needs is asked by the move that gets there.
   const fields = Object.values(kind.fields)
-    .filter((field) => field.d.type !== "serial" && rights.fills(kindName, "add", field.name))
-    .toSorted((a, b) => Number(b.d.need ?? false) - Number(a.d.need ?? false));
+    .filter(
+      (field) =>
+        field.d.type !== "serial" &&
+        (!field.d.need_at || field.d.need_at.includes(kind.stages[0] ?? "")) &&
+        rights.fills(kindName, "add", field.name),
+    )
+    .toSorted(first.byPlace);
   // Someone who can't fill what it needs can't add one, so the button isn't offered.
   const needed = Object.values(kind.fields).filter((field) => field.d.need && !field.start);
   if (needed.some((field) => !fields.includes(field))) return;
@@ -238,7 +258,7 @@ export const addDoable = (
   const asks = fields.map((field) => {
     const here = !linked && field.ty.t === "link" && field.ty.to === about?.kind;
     if (here) linked = true;
-    return formField(
+    const asked = formField(
       asking,
       kindName,
       field.name,
@@ -246,6 +266,7 @@ export const addDoable = (
       here ? about!.id : startsWith(field.start, asking.me, asking.today),
       null,
     );
+    return !here && first.waits(field) ? { ...asked, more: true } : asked;
   });
   if (kind.cur === "@")
     asks.push({
@@ -344,8 +365,23 @@ export const fitting = (
     if (id === "reverse") return [id];
     if (id === "edit")
       return locked || (row.stage !== null && kind.d.stages?.[row.stage]?.locks) ? [] : [id];
-    return row.stage !== null && kind.d.moves?.[id]?.from.includes(row.stage) ? [id] : [];
+    return row.stage !== null &&
+      kind.d.moves?.[id]?.from.includes(row.stage) &&
+      !refusedNow(c, kind, id, row)
+      ? [id]
+      : [];
   });
+};
+/** Whether a move's own `only_if` already says no, as far as this record's own fields can tell. */
+const refusedNow = (c: C, kind: CKind, move: string, row: RawRow): boolean => {
+  const asks = kind.d.moves![move]!.asks ?? [];
+  const told = (name: string) => name in row.cells && name in kind.fields && !asks.includes(name);
+  const rec = { ...plainRecord(row.id, kind.name, kind.d.moves![move]!.to), f: row.cells };
+  return (kind.only[move] ?? []).some(
+    ({ node }) =>
+      allReads(c, node, kind.name).every((read) => !read.steps.length && told(read.name)) &&
+      run(cx(c, empty(c, "2000-01-01")), node, rec) === false,
+  );
 };
 
 const plainRecord = (id: string, kind: string, stage: string): Rec => ({
@@ -453,7 +489,7 @@ const knownFrom = (c: C, row: RawRow, node: Node): boolean => {
   return known;
 };
 /** Works formulas out over only the cells this person was given; undefined when those aren't enough. */
-const answering = (c: C, row: RawRow, me: string, today: string) => {
+const answering = (c: C, row: RawRow, me: string, now: string) => {
   const plain = (value: Raw | undefined) =>
     typeof value === "object" && value !== null && !Array.isArray(value)
       ? Object.values(value).reduce((sum, minor) => sum + minor, 0)
@@ -466,7 +502,7 @@ const answering = (c: C, row: RawRow, me: string, today: string) => {
     cur: row.currency ?? "",
     f: cells,
   };
-  const at = cx(c, empty(c, today), me);
+  const at = cx(c, { ...empty(c, now.slice(0, 10)), now }, me);
   const worked: Array<Raw> = [];
   for (const value of Object.values(c.kinds[row.kind]!.values)) {
     const cell = cells[value.name];
@@ -475,10 +511,10 @@ const answering = (c: C, row: RawRow, me: string, today: string) => {
   at.memo.set(record, worked);
   return (node: Node) => (knownFrom(c, row, node) ? run(at, node, record) : undefined);
 };
-export const standing = (c: C, row: RawRow, me: string, today: string) => {
+export const standing = (c: C, row: RawRow, me: string, now: string) => {
   const kind = c.kinds[row.kind]!;
   if (kind.done === undefined) return {};
-  const answer = answering(c, row, me, today);
+  const answer = answering(c, row, me, now);
   const finished = answer(kind.done);
   if (finished === undefined) return {};
   const done = finished === true;
@@ -487,8 +523,8 @@ export const standing = (c: C, row: RawRow, me: string, today: string) => {
     kind.waits.some((wait) => {
       if (wait.until === undefined) return false;
       if (wait.while !== undefined && answer(wait.while) !== true) return false;
-      const day = answer(wait.until);
-      return typeof day === "string" && day.slice(0, 10) < today.slice(0, 10);
+      const due = answer(wait.until);
+      return typeof due === "string" && due < now.slice(0, due.length);
     });
   return { done, ...(late ? { late } : {}) };
 };

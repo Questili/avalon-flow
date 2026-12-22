@@ -28,6 +28,7 @@ kinds:
     title: number
     words: { one: Invoice, many: Invoices, add: New invoice }
     currency: own
+    asks: [client, what, typed_total, tax_percent, due]
     fields:
       number: { words: Number, type: serial, pattern: "INV/{year}/{000}", at: issue }
       what: { words: For, type: text, need: true }
@@ -119,7 +120,8 @@ kinds:
           is: "count(payments where how = 'from advance' and blank(advance.amount)) = 0",
         }
     done: "stage = 'void' or (stage = 'issued' and owed = 0)"
-    waits: { on: looks_after, by: due, while: "stage = 'issued'" }
+    waits:
+      { on: "if(blank(looks_after), added_by, looks_after)", by: due_on, while: "stage = 'issued'" }
     repeats: due
     prints: [invoice]
   lines:
@@ -140,6 +142,7 @@ kinds:
     title: paid_on
     words: { one: Payment, many: Payments, add: Record payment }
     currency: invoice
+    asks: [invoice, how, amount, paid_on, arrived, note]
     fields:
       invoice: { words: Invoice, type: link, to: invoices, need: true }
       how: { words: How, type: choice, of: [cash, tax withheld, from advance, refund], need: true }
@@ -181,6 +184,7 @@ kinds:
     title: number
     words: { one: Credit note, many: Credit notes, add: New credit note }
     currency: invoice
+    asks: [invoice, amount, reason]
     fields:
       number: { words: Number, type: serial, pattern: "CN/{year}/{000}", at: issue }
       invoice: { words: Invoice, type: link, to: invoices, need: true }
@@ -214,6 +218,7 @@ kinds:
     title: towards
     words: { one: Advance, many: Advances, add: Record an advance }
     currency: own
+    asks: [client, amount, paid_on, towards, project, mode]
     fields:
       client: { words: Client, type: link, to: clients, need: true }
       project: { words: Project, type: link, to: projects }
@@ -236,6 +241,7 @@ kinds:
   receipts:
     title: number
     words: { one: Receipt, many: Receipts, add: Make receipt }
+    asks: [payment, advance]
     fields:
       number: { words: Number, type: serial, pattern: "RCT/{year}/{000}", at: issue }
       payment: { words: Payment, type: link, to: payments }
@@ -283,6 +289,7 @@ kinds:
     title: number
     words: { one: Quote, many: Quotes, add: New quote }
     currency: own
+    asks: [client, what, typed_total, tax_percent, valid_until]
     fields:
       number: { words: Number, type: serial, pattern: "QT/{year}/{000}", at: send }
       what: { words: For, type: text, need: true }
@@ -324,7 +331,12 @@ kinds:
       invoiced: "count(invoices where stage != 'void')"
       left_to_invoice: "if(stage = 'accepted' and invoiced = 0, 'yes', 'no')"
     done: "stage in ('accepted', 'void')"
-    waits: { on: looks_after, by: valid_until, while: "stage = 'sent'" }
+    waits:
+      {
+        on: "if(blank(looks_after), added_by, looks_after)",
+        by: valid_until,
+        while: "stage = 'sent'",
+      }
     prints: [quotation]
   quote_lines:
     title: what
@@ -388,11 +400,11 @@ roles:
             overdue,
             private,
           ],
+        in_full: [credited],
         do: [add, edit],
       }
     payments: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
     advances: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
-    credit_notes: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
     receipts: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
     quotes:
       {
@@ -436,9 +448,17 @@ screens:
         sort: due,
         total: owed,
       }
-    drafts: { list: invoices, where: "stage = 'draft'", show: [what, client, total], total: total }
+    drafts:
+      {
+        instead_of: open,
+        list: invoices,
+        where: "stage = 'draft'",
+        show: [what, client, total],
+        total: total,
+      }
     paid:
       {
+        instead_of: open,
         list: invoices,
         where: "status = 'paid'",
         show: [number, what, client, issued, total],
@@ -446,6 +466,7 @@ screens:
       }
     all:
       {
+        instead_of: open,
         list: invoices,
         show: [number, what, client, status, issued, due_on, total, owed],
         as: [rows, table],
@@ -459,7 +480,12 @@ screens:
         total: total,
       }
     accepted:
-      { list: quotes, where: "left_to_invoice = 'yes'", show: [number, what, client, total] }
+      {
+        instead_of: quotes,
+        list: quotes,
+        where: "left_to_invoice = 'yes'",
+        show: [number, what, client, total],
+      }
     credit_notes: { list: credit_notes, show: [number, invoice, reason, amount, stage] }
     advances: { list: advances, show: [client, towards, paid_on, amount, unused] }
     months: { figures: ["received by month"], as: bars }
@@ -966,3 +992,260 @@ examples:
           with: { currency: USD, client: orbit, amount: 50, paid_on: 2026-12-03 },
         }
       - { expect: { a.unused: 700, b.unused: 50, reached_bank: 700, bank_amount_unknown: 1 } }
+  - say: Kaveri has one invoice at each step. Three still owe money, ₹800 in all, and only one of them is overdue. The draft and the void one count nowhere.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
+      - { add: projects, as: range, with: { name: Spring range, client: kaveri } }
+      - {
+          add: invoices,
+          as: draft,
+          with: { what: One, client: kaveri, project: range, typed_total: 100, due: 2026-12-01 },
+        }
+      - {
+          add: invoices,
+          as: sent,
+          with: { what: Two, client: kaveri, project: range, typed_total: 200, due: 2027-01-10 },
+        }
+      - {
+          add: invoices,
+          as: late,
+          with: { what: Three, client: kaveri, project: range, typed_total: 300, due: 2026-12-21 },
+        }
+      - {
+          add: invoices,
+          as: part,
+          with: { what: Four, client: kaveri, project: range, typed_total: 400, due: 2027-01-10 },
+        }
+      - {
+          add: invoices,
+          as: paid,
+          with: { what: Five, client: kaveri, project: range, typed_total: 500, due: 2026-12-01 },
+        }
+      - {
+          add: invoices,
+          as: gone,
+          with: { what: Six, client: kaveri, project: range, typed_total: 600, due: 2026-12-01 },
+        }
+      - { move: sent, by: issue, with: { issued: 2026-12-10 } }
+      - { move: late, by: issue, with: { issued: 2026-12-10 } }
+      - { move: part, by: issue, with: { issued: 2026-12-10 } }
+      - { move: paid, by: issue, with: { issued: 2026-12-10 } }
+      - { move: gone, by: issue, with: { issued: 2026-12-10 } }
+      - {
+          add: payments,
+          with: { invoice: part, how: cash, amount: 100, arrived: 100, paid_on: 2026-12-15 },
+        }
+      - {
+          add: payments,
+          with: { invoice: paid, how: cash, amount: 500, arrived: 500, paid_on: 2026-12-15 },
+        }
+      - { move: gone, by: void }
+      - {
+          expect:
+            {
+              draft.status: draft,
+              sent.status: issued,
+              late.status: overdue,
+              part.status: part paid,
+              paid.status: paid,
+              gone.status: void,
+            },
+        }
+      - {
+          expect:
+            {
+              draft.overdue: 0,
+              sent.overdue: 0,
+              late.overdue: 300,
+              part.overdue: 0,
+              paid.overdue: 0,
+              gone.overdue: 0,
+            },
+        }
+      - {
+          expect:
+            { draft.done: false, sent.done: false, paid.done: true, gone.done: true, sent.tax: 0 },
+        }
+      - { expect: { owed: 800, owed_count: 3, overdue: 300, overdue_count: 1, billed: 1400 } }
+      - {
+          expect:
+            {
+              kaveri.owed: 800,
+              kaveri.open_invoices: 3,
+              range.overdue_invoices: 1,
+              range.billed: 1400,
+              range.owed: 800,
+              range.received: 600,
+            },
+        }
+      - {
+          refuse:
+            {
+              add: payments,
+              with: { invoice: gone, how: cash, amount: 1, arrived: 1, paid_on: 2026-12-20 },
+            },
+          because: after_issue,
+        }
+      - { add: invoices, as: empty, with: { what: Never filled in } }
+      - { move: empty, by: void }
+  - say: There is one quote at each step. Only the sent one is waiting, and its last day was yesterday. A sent quote with no last day never runs out.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: lumen, with: { name: Lumen Grove } }
+      - {
+          add: quotes,
+          as: draft,
+          with: { what: One, client: lumen, typed_total: 100, valid_until: 2026-12-21 },
+        }
+      - { add: quotes, as: sent, with: { what: Two, client: lumen, typed_total: 200 } }
+      - { add: quotes, as: yes, with: { what: Three, client: lumen, typed_total: 400 } }
+      - { add: quotes, as: gone, with: { what: Four, client: lumen, typed_total: 800 } }
+      - { move: sent, by: send, with: { dated: 2026-12-01, valid_until: 2026-12-21 } }
+      - { move: yes, by: send, with: { dated: 2026-12-01, valid_until: 2026-12-21 } }
+      - { move: gone, by: send, with: { dated: 2026-12-01, valid_until: 2026-12-21 } }
+      - { move: yes, by: accept }
+      - { move: gone, by: void }
+      - {
+          expect:
+            {
+              quotes_waiting: 1,
+              quotes_waiting_worth: 200,
+              draft.expired: "no",
+              sent.expired: "yes",
+              yes.expired: "no",
+              gone.expired: "no",
+            },
+        }
+      - { expect: { draft.done: false, sent.done: false, yes.done: true, gone.done: true } }
+      - { edit: sent, with: { valid_until: null } }
+      - { expect: { sent.expired: "no" } }
+      - {
+          add: invoices,
+          as: inv,
+          with: { what: Three, client: lumen, quote: yes, typed_total: 400 },
+        }
+      - { expect: { yes.left_to_invoice: "no" } }
+      - { move: inv, by: void }
+      - { expect: { yes.invoiced: 0, yes.left_to_invoice: "yes" } }
+  - say: You void a wrong receipt and make another. Only the one that stands counts.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
+      - { add: advances, as: adv, with: { client: kaveri, amount: 100, paid_on: 2026-12-10 } }
+      - { add: invoices, as: inv, with: { what: Labels, client: kaveri, typed_total: 100 } }
+      - { move: inv, by: issue, with: { issued: 2026-12-10 } }
+      - {
+          add: payments,
+          as: pay,
+          with: { invoice: inv, how: cash, amount: 50, paid_on: 2026-12-11 },
+        }
+      - { add: receipts, as: r1, with: { advance: adv } }
+      - { add: receipts, as: p1, with: { payment: pay } }
+      - { expect: { r1.done: false, adv.receipted: 1, pay.receipted: 1 } }
+      - { move: r1, by: issue }
+      - { move: p1, by: issue }
+      - { expect: { r1.done: true, adv.receipted: 1, pay.receipted: 1 } }
+      - { refuse: { reverse: adv }, because: advance_stands }
+      - { move: r1, by: void }
+      - { move: p1, by: void }
+      - { expect: { r1.done: true, adv.receipted: 0, pay.receipted: 0 } }
+      - { add: receipts, as: r2, with: { advance: adv } }
+      - { expect: { r2.done: false, adv.receipted: 1 } }
+      - { add: credit_notes, as: cn, with: { invoice: inv, amount: 10 } }
+      - { expect: { cn.done: false } }
+      - { move: cn, by: issue, with: { issued: 2026-12-12 } }
+      - { expect: { cn.done: true } }
+  - say: Only owners see money that is marked private, or that belongs to a private client or project.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: quiet, with: { name: Quiet Harbour, private: "yes" } }
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: projects, as: secret, with: { name: Buyout, client: orbit, private: "yes" } }
+      - { add: projects, as: site, with: { name: Website, client: orbit } }
+      - {
+          add: invoices,
+          as: own,
+          with: { what: One, client: orbit, private: "yes", typed_total: 100 },
+        }
+      - { add: invoices, as: theirs, with: { what: Two, client: quiet, typed_total: 100 } }
+      - {
+          add: invoices,
+          as: buyout,
+          with: { what: Three, client: orbit, project: secret, typed_total: 100 },
+        }
+      - {
+          add: invoices,
+          as: plain,
+          with: { what: Four, client: orbit, project: site, typed_total: 100 },
+        }
+      - { add: invoices, as: loose, with: { what: Five, typed_total: 100 } }
+      - {
+          expect:
+            {
+              own.hidden: "yes",
+              theirs.hidden: "yes",
+              buyout.hidden: "yes",
+              plain.hidden: "no",
+              loose.hidden: "no",
+            },
+        }
+      - { add: quotes, as: q1, with: { what: One, client: orbit, private: "yes" } }
+      - { add: quotes, as: q2, with: { what: Two, client: quiet } }
+      - { add: quotes, as: q3, with: { what: Three, client: orbit, project: secret } }
+      - { add: quotes, as: q4, with: { what: Four, client: orbit, project: site } }
+      - { add: quotes, as: q5, with: { what: Five } }
+      - {
+          expect:
+            {
+              q1.hidden: "yes",
+              q2.hidden: "yes",
+              q3.hidden: "yes",
+              q4.hidden: "no",
+              q5.hidden: "no",
+            },
+        }
+      - { add: advances, as: a1, with: { client: quiet, amount: 10, paid_on: 2026-12-10 } }
+      - {
+          add: advances,
+          as: a2,
+          with: { client: orbit, project: secret, amount: 10, paid_on: 2026-12-10 },
+        }
+      - {
+          add: advances,
+          as: a3,
+          with: { client: orbit, project: site, amount: 20, paid_on: 2026-12-10 },
+        }
+      - { add: advances, as: a4, with: { client: orbit, amount: 30, paid_on: 2026-12-10 } }
+      - { expect: { a1.hidden: "yes", a2.hidden: "yes", a3.hidden: "no", a4.hidden: "no" } }
+      - { move: theirs, by: issue, with: { issued: 2026-12-10 } }
+      - { move: plain, by: issue, with: { issued: 2026-12-10 } }
+      - {
+          add: payments,
+          as: p1,
+          with: { invoice: theirs, how: cash, amount: 10, paid_on: 2026-12-10 },
+        }
+      - {
+          add: payments,
+          as: p2,
+          with: { invoice: plain, how: cash, amount: 10, paid_on: 2026-12-10 },
+        }
+      - { add: receipts, as: r1, with: { payment: p1 } }
+      - { add: receipts, as: r2, with: { payment: p2 } }
+      - { add: receipts, as: r3, with: { advance: a1 } }
+      - { add: receipts, as: r4, with: { advance: a3 } }
+      - {
+          expect:
+            {
+              p1.hidden: "yes",
+              p2.hidden: "no",
+              r1.hidden: "yes",
+              r2.hidden: "no",
+              r3.hidden: "yes",
+              r4.hidden: "no",
+            },
+        }
