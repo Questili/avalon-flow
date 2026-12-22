@@ -1,5 +1,3 @@
-import * as NodeCrypto from "node:crypto";
-
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -9,6 +7,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 import { parse } from "yaml";
 
+import { sha256Hex } from "../../shortHash.ts";
 import { decide, empty, find, kindOfId, topKind, type Rec, type State } from "../engine.ts";
 import { compile, type C, type Def } from "../lang.ts";
 import { fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
@@ -61,8 +60,9 @@ const canonical = (value: unknown): unknown => {
     .toSorted(([a], [b]) => (a < b ? -1 : 1))
     .map(([key, held]) => [key, canonical(held)]);
 };
-const fingerprint = (value: unknown) =>
-  NodeCrypto.createHash("sha256").update(JSON.stringify(canonical(value))).digest("base64url");
+const fingerprint = (value: unknown) => sha256Hex(JSON.stringify(canonical(value)));
+const asJson = (value: ReadonlyArray<unknown>) => JSON.stringify(value);
+const writtenIn = (text: string) => JSON.parse(text) as ReadonlyArray<Written>;
 
 const toCursor = (after: After, asked: string) =>
   Buffer.from(JSON.stringify([asked, after.v, after.rid])).toString("base64url");
@@ -75,7 +75,9 @@ const fromCursor = (cursor: string, asked: string): After | undefined => {
       unknown,
     ];
     const plain = v === null || typeof v === "string" || typeof v === "number";
-    return from === asked && plain && Number.isSafeInteger(rid) ? { v, rid: rid as number } : undefined;
+    return from === asked && plain && Number.isSafeInteger(rid)
+      ? { v, rid: rid as number }
+      : undefined;
   } catch {
     return undefined;
   }
@@ -131,8 +133,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       return live;
     });
   // Remembered only from a read, where the definition is certainly committed.
-  const committed = (org: string) =>
-    Effect.flatMap(liveOf(org), (live) => remember(org, live));
+  const committed = (org: string) => Effect.flatMap(liveOf(org), (live) => remember(org, live));
   const asking = Effect.fn("SpaceStore.asking")(function* (org: string, live: Live, who: Who) {
     const today = (yield* options.moment(org)).slice(0, 10);
     const used = yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
@@ -144,7 +145,6 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     live.c.kinds[kind] !== undefined &&
     (who.owner || who.roles.some((role) => live.c.roles[role]?.[topKind(live.c, kind)]));
 
-  // ---------- reading ----------
   const rowsOf = (kind: string, asked: ReturnType<Query["records"]>, c: C, who: Who) =>
     Effect.map(run(asked), (rows) => rows.map((row) => toRow(c, who, kind, asked, row)));
 
@@ -289,7 +289,6 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       }),
     );
 
-  // ---------- writing ----------
   const announce = (org: string, moved: Moved) =>
     sql.afterCommit(Effect.asVoid(PubSub.publish(told, { org, ...moved })));
   const logged = Effect.fn("SpaceStore.logged")(function* (
@@ -333,11 +332,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       ["stage_since", now.since],
       ["gone_at", now.undone ?? null],
       ...changed.map(
-        (column) =>
-          [
-            columnOf(column.field),
-            toColumn(column, now.f[column.name], rids),
-          ] as const,
+        (column) => [columnOf(column.field), toColumn(column, now.f[column.name], rids)] as const,
       ),
     ];
     if (was)
@@ -359,20 +354,23 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           WHERE from_rid = ${rid} AND field = ${column.field}`;
         const to = [...new Set((value ?? []) as ReadonlyArray<string>)].map((id) => rids.get(id)!);
         yield* sql`INSERT INTO kin_engine_links (org_id, from_rid, field, to_rid, place)
-          SELECT ${org}, ${rid}, ${column.field}, value, key FROM json_each(${JSON.stringify(to)})`;
+          SELECT ${org}, ${rid}, ${column.field}, value, key FROM json_each(${asJson(to)})`;
       }
       const type = live.c.kinds[now.kind]!.fields[column.name]?.ty.t;
       if (type === "text" || type === "texts")
-        yield* fileWords(rid, table.kind, column.field, value);
+        yield* fileWords(org, rid, table.kind, column.field, value);
     }
     const values = (rec: Rec | undefined) =>
       JSON.stringify({
-        ...(rec?.stage === was?.stage && rec?.stage === now.stage ? {} : { stage: rec?.stage || null }),
+        ...(rec?.stage === was?.stage && rec?.stage === now.stage
+          ? {}
+          : { stage: rec?.stage || null }),
         ...Object.fromEntries(changed.map((column) => [column.field, rec?.f[column.name] ?? null])),
       });
     return { rid, was: values(was), became: values(now) };
   });
   const fileWords = Effect.fn("SpaceStore.fileWords")(function* (
+    org: string,
     rid: number,
     kind: number,
     field: number,
@@ -385,8 +383,9 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     if (text === "") return;
     let id = had?.id;
     if (id === undefined) {
-      const [made] = yield* sql<{ id: number }>`INSERT INTO kin_engine_words_of (rid, kind, field)
-        VALUES (${rid}, ${kind}, ${field}) RETURNING word_id AS id`;
+      const [made] = yield* sql<{ id: number }>`INSERT INTO kin_engine_words_of
+          (org_id, rid, kind, field)
+        VALUES (${org}, ${rid}, ${kind}, ${field}) RETURNING word_id AS id`;
       id = made!.id;
     }
     yield* sql`INSERT INTO kin_engine_words (rowid, t) VALUES (${id}, ${text.normalize("NFC")})`;
@@ -406,7 +405,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           return {
             ok: true,
             seq: before.seq,
-            wrote: JSON.parse(before.wrote) as ReadonlyArray<Written>,
+            wrote: writtenIn(before.wrote),
             repeat: true,
           } satisfies Outcome;
         if (before)
@@ -423,7 +422,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             return { no: "This Space is paused.", rule: "paused", step } satisfies Outcome;
           for (const [name, value] of Object.entries(("with" in cmd && cmd.with) || {}))
             if (tooLarge(value, catalog.get(kind)?.live.get(name)?.places ?? 0))
-              return { no: "This is too large.", rule: "type", step, field: name } satisfies Outcome;
+              return {
+                no: "This is too large.",
+                rule: "type",
+                step,
+                field: name,
+              } satisfies Outcome;
         }
 
         const loader = new Loader(sql, org, c, catalog, who);
@@ -470,7 +474,13 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         for (const now of answer.wrote) {
           const was = find(state, now.id);
           const saved = yield* save(org, live, was, now, rids, who.id, at);
-          const op = !was ? "add" : now.undone ? "reverse" : now.stage !== was.stage ? "move" : "edit";
+          const op = !was
+            ? "add"
+            : now.undone
+              ? "reverse"
+              : now.stage !== was.stage
+                ? "move"
+                : "edit";
           const [row] = yield* sql<{ seq: number }>`INSERT INTO kin_engine_changes
               (org_id, kind, rid, rev, at, by_id, via, op, definition, was, became)
             VALUES (${org}, ${catalog.get(now.kind)!.kind}, ${saved.rid}, ${now.rev}, ${at},
@@ -479,7 +489,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           seq = row!.seq;
         }
         yield* sql`INSERT INTO kin_engine_requests (org_id, request_id, asked, seq, wrote, at)
-          VALUES (${org}, ${ask.requestId}, ${asked}, ${seq}, ${JSON.stringify(wrote)}, ${at})`;
+          VALUES (${org}, ${ask.requestId}, ${asked}, ${seq}, ${asJson(wrote)}, ${at})`;
         const kinds = [...new Set(wrote.map((one) => one.kind))];
         yield* announce(org, { seq, kinds, definition: false });
         return { ok: true, seq, wrote, repeat: false } satisfies Outcome;
@@ -525,7 +535,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             ON CONFLICT (org_id, space) DO UPDATE SET live = excluded.live`;
         }
         yield* sql`DELETE FROM kin_engine_spaces WHERE org_id = ${org}
-          AND space NOT IN (SELECT value FROM json_each(${JSON.stringify(ask.sources.map((one) => one.space))}))`;
+          AND space NOT IN (SELECT value FROM json_each(${asJson(ask.sources.map((one) => one.space))}))`;
         yield* logged(org, "publish", ask.by, definition);
         return { ok: true as const, definition };
       }),

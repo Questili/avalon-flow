@@ -394,7 +394,7 @@ describe("Kin migrations", () => {
           1,
         );
         // Host sessions and the host's public reference rates carry no org. The FTS5 tables are
-        // reached through kin_search_rows.
+        // reached through kin_search_rows and kin_engine_words_of.
         for (const { name } of before.filter(
           (row) =>
             ![
@@ -406,7 +406,9 @@ describe("Kin migrations", () => {
               "kin_reference_rates",
               "kin_reference_rate_status",
               "kin_search",
-            ].includes(row.name) && !row.name.startsWith("kin_search_"),
+            ].includes(row.name) &&
+            !row.name.startsWith("kin_search_") &&
+            !/^kin_engine_words(_(config|data|docsize|idx))?$/.test(row.name),
         )) {
           const columns = yield* sql<{ name: string; notnull: number }>`
           SELECT name, "notnull" FROM pragma_table_info(${name})
