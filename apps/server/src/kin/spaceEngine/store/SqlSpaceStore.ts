@@ -10,7 +10,7 @@ import * as Stream from "effect/Stream";
 import { parse } from "yaml";
 
 import { decide, empty, find, kindOfId, topKind, type Rec, type State } from "../engine.ts";
-import { compile, type C, type Def, type T } from "../lang.ts";
+import { compile, type C, type Def } from "../lang.ts";
 import { fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
 import type {
   Change,
@@ -19,18 +19,19 @@ import type {
   ListAsk,
   Outcome,
   Raw,
-  RawRow,
   Source,
   SpaceStore,
   Who,
   Written,
 } from "../types.ts";
+import { tallied, toRow, type Row } from "./answers.ts";
 import {
   columnOf,
   fitTables,
   namesOf,
   readCatalog,
   tableOf,
+  toColumn,
   tooLarge,
   type Catalog,
 } from "./catalog.ts";
@@ -42,7 +43,6 @@ const MOST = 200;
 const MISSED = 500;
 
 type Live = Company & { readonly catalog: Catalog; readonly names: Names };
-type Row = Readonly<Record<string, unknown>>;
 type Moved = {
   readonly seq: number;
   readonly kinds: ReadonlyArray<string>;
@@ -80,9 +80,6 @@ const fromCursor = (cursor: string, asked: string): After | undefined => {
     return undefined;
   }
 };
-
-const isBag = (value: Raw): value is Readonly<Record<string, number>> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 export type StoreOptions = {
   /** The moment it is for this company, on its own clock: `2026-12-22T10:05`. */
@@ -143,34 +140,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     (who.owner || who.roles.some((role) => live.c.roles[role]?.[topKind(live.c, kind)]));
 
   // ---------- reading ----------
-  const rowsOf = Effect.fn("SpaceStore.rows")(function* (
-    kind: string,
-    asked: ReturnType<Query["records"]>,
-    c: C,
-    who: Who,
-  ) {
-    const rows = yield* run(asked);
-    return rows.map((row) => {
-      const cells: Record<string, Raw> = {};
-      for (const { name, ty, at } of asked.columns) {
-        if (`g${at}` in row && row[`g${at}`] !== 1) continue;
-        const value = fromSql(ty, row[`c${at}`]);
-        const currency = row[`k${at}`];
-        cells[name] =
-          typeof currency === "string" && typeof value === "number" ? { [currency]: value } : value;
-      }
-      const out: RawRow = {
-        id: row.id as string,
-        kind,
-        rev: row.rev as number,
-        stage: typeof cells.stage === "string" ? cells.stage : null,
-        currency: c.kinds[kind]!.cur === "home" ? null : (row.cur as string),
-        cells,
-        ...(who.owner ? {} : { through: asked.roles.filter((_, at) => row[`r${at}`] === 1) }),
-      };
-      return { rid: row.rid as number, row: out };
-    });
-  });
+  const rowsOf = (kind: string, asked: ReturnType<Query["records"]>, c: C, who: Who) =>
+    Effect.map(run(asked), (rows) => rows.map((row) => toRow(c, who, kind, asked, row)));
 
   const record: SpaceStore["record"] = (org, who, id) =>
     reading(
@@ -330,17 +301,6 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     yield* announce(org, { seq: row!.seq, kinds: [], definition: true });
   });
 
-  /** A field's value as its column keeps it. */
-  const toColumn = (value: Raw | undefined, holds: string, places: number, rids: ReadonlyMap<string, number>) => {
-    if (value === null || value === undefined) return null;
-    if (holds === "number") return BigInt(Math.round((value as number) * 10 ** places));
-    if (holds === "list" || holds === "links") return JSON.stringify(value);
-    if (holds !== "link") return value as string;
-    const rid = rids.get(value as string);
-    if (rid === undefined) throw new Error("A link points at a record that was never read.");
-    return rid;
-  };
-
   const save = Effect.fn("SpaceStore.save")(function* (
     org: string,
     live: Live,
@@ -372,7 +332,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         (column) =>
           [
             columnOf(column.field),
-            toColumn(now.f[column.name], column.holds, column.places, rids),
+            toColumn(column, now.f[column.name], rids),
           ] as const,
       ),
     ];
@@ -639,21 +599,3 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     changes,
   } satisfies SpaceStore;
 });
-
-/** Counts and totals over every match, put together from one row for each group and currency. */
-const tallied = (rows: ReadonlyArray<Row>, ty: T | undefined) => {
-  const sum = (name: string) => rows.reduce((all, row) => all + (row[name] as number), 0);
-  const count = sum("n");
-  // Some of these records don't show the asker the amount, so there is no total to give.
-  if (ty === undefined || sum("open") < count) return { count };
-  if (sum("filled") < count || rows.some((row) => row.v === null && row.n !== 0))
-    return { count, total: null };
-  if (ty.t !== "money" || ty.cur === "home") return { count, total: fromSql(ty, sum("v")) };
-  const bag: Record<string, number> = {};
-  for (const row of rows)
-    if (typeof row.k === "string") bag[row.k] = (bag[row.k] ?? 0) + (row.v as number);
-  const total = Object.fromEntries(
-    Object.entries(bag).map(([code, v]) => [code, fromSql({ ...ty, cur: "home" }, v)]),
-  );
-  return { count, total: isBag(total) ? total : null };
-};
