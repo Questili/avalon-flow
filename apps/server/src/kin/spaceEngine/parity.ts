@@ -142,7 +142,7 @@ const plain = (v: unknown): unknown => {
       );
 };
 const withoutEmpty = (months: Record<string, unknown>) =>
-  Object.fromEntries(Object.entries(months).filter(([, v]) => !nothing(v)));
+  Object.fromEntries(Object.entries(months).filter(([, v]) => v !== null && !nothing(v)));
 
 function fromMemory(c: C, s: State, who: Who): Answers {
   const v = view(c, s, who);
