@@ -3,6 +3,7 @@ import type {
   KinBarsLook,
   KinCellLook,
   KinFiguresLook,
+  KinLookTone,
   KinPageLook,
   KinRecordLook,
 } from "@t3tools/client-runtime/kin/engine/lookTypes";
@@ -12,6 +13,7 @@ import { useState } from "react";
 import { Platform, useWindowDimensions, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
 import { LevelMark } from "../../../components/ui/LevelMark";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRow } from "../../../components/ui/ListRow";
@@ -20,6 +22,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { ListToggleRow } from "../../../components/ui/ListToggleRow";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { KinListPickRow } from "../components/KinListPickRow";
+import { KinStatusChip } from "../components/KinStatusChip";
 import { KinFigureTile } from "../KinSpaceFigures";
 import { KinChart } from "../widgets/KinChart";
 import { engineCharts } from "./enginePage";
@@ -103,7 +106,7 @@ const LINKS: Partial<Record<KinCellLook["role"], (text: string) => string>> = {
   web: (text) => (/^https?:\/\//i.test(text) ? text : `https://${text}`),
 };
 /** Longer than this wraps under its label rather than being cut at the row's end. */
-const FITS_BESIDE = 18;
+export const FITS_BESIDE = 18;
 
 export interface EngineFieldActs {
   readonly busy: boolean;
@@ -136,6 +139,7 @@ function Field(props: {
   if (changes && type._tag === "choice")
     return (
       <KinListPickRow
+        labelFirst
         label={cell.label}
         shown={cell.text}
         current={typeof props.raw === "string" ? props.raw : null}
@@ -187,32 +191,71 @@ function Field(props: {
   );
 }
 
-/** What a record is waiting on, before anything else about it: a level or a stage, and how late. */
-export function EngineHead(props: { readonly head: NonNullable<KinPageLook["head"]> }) {
-  const { lead, text, late } = props.head;
+const CHIP_TONES: Partial<Record<KinLookTone, "success" | "warning">> = {
+  done: "success",
+  late: "warning",
+  near: "warning",
+};
+
+/** A record's own name in full, where it stands, how late it is, and its next step. */
+export function EngineHead(props: {
+  /** Null when the bar already says it. */
+  readonly title: string | null;
+  readonly head: KinPageLook["head"];
+  readonly next: {
+    readonly label: string;
+    readonly busy: boolean;
+    readonly onPress: () => void;
+  } | null;
+}) {
+  const { head, next } = props;
+  const lead = head?.lead ?? null;
+  const stage = lead?._tag === "stage" ? lead : null;
+  const late = head?.late ?? null;
   return (
-    <View className="gap-2 px-2">
-      {text === null ? null : (
-        <Text
-          textRole="title"
-          accessibilityRole="header"
-          className="font-t3-semibold tabular-nums text-foreground"
-        >
-          {text}
-        </Text>
-      )}
-      {lead._tag === "level" ? (
-        <LevelMark
-          label={lead.text}
-          tight={lead.tone === "near" || lead.tone === "late"}
-          filled={lead.dots?.on ?? lead.share * 100}
-          of={lead.dots?.of ?? 100}
+    <View className="gap-3">
+      <View className="gap-2 px-2">
+        {stage === null ? null : (
+          <View className="flex-row flex-wrap">
+            <KinStatusChip tone={CHIP_TONES[stage.tone] ?? "secondary"} label={stage.text} />
+          </View>
+        )}
+        {props.title === null ? null : (
+          <Text
+            textRole="title"
+            accessibilityRole="header"
+            className="font-t3-semibold text-foreground"
+          >
+            {props.title}
+          </Text>
+        )}
+        {stage !== null || head === null || head.text === null ? null : (
+          <Text textRole="body" className="font-t3-medium tabular-nums text-foreground">
+            {head.text}
+          </Text>
+        )}
+        {lead?._tag === "level" ? (
+          <LevelMark
+            label={lead.text}
+            tight={lead.tone === "near" || lead.tone === "late"}
+            filled={lead.dots?.on ?? lead.share * 100}
+            of={lead.dots?.of ?? 100}
+          />
+        ) : null}
+        {late === null ? null : (
+          <Text textRole="footnote" className="font-t3-medium text-danger-foreground">
+            {late}
+          </Text>
+        )}
+      </View>
+      {next === null ? null : (
+        <Button
+          fullWidth
+          tone="primary"
+          label={next.label}
+          loading={next.busy}
+          onPress={next.onPress}
         />
-      ) : null}
-      {late === null ? null : (
-        <Text textRole="footnote" className="font-t3-medium text-danger-foreground">
-          {late}
-        </Text>
       )}
     </View>
   );

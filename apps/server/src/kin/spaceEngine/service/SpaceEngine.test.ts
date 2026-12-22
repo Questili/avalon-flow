@@ -286,6 +286,44 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("refuses an amount given in a currency the record doesn't keep", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const amount = (currency: string) => ({ minor: 50_000, currency });
+      const made = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "invoices",
+          as: "invoice",
+          with: { what: "Invented audit", currency: "USD", typed_total: amount("USD") },
+        },
+      ]);
+      const invoice = idOf(made, "invoice");
+      yield* act("rhea", [{ do: "move", id: invoice, by: "issue", with: { issued: TODAY } }]);
+      const pay = (currency: string) =>
+        act("rhea", [
+          {
+            do: "add",
+            kind: "payments",
+            as: "payment",
+            with: { invoice, how: "cash", amount: amount(currency), paid_on: TODAY },
+          },
+        ]);
+      assert.include(yield* pay("INR"), {
+        _tag: "refused",
+        say: "This is kept in USD.",
+        field: "amount",
+      });
+      yield* pay("USD");
+      const shown = (yield* page("rhea", "invoices", invoice)).blocks.flatMap((block) =>
+        block._tag === "list" && block.kind === "payments"
+          ? block.rows.map((row) => row.cells.amount)
+          : [],
+      );
+      assert.deepEqual(shown, [{ _tag: "money", amounts: [amount("USD")] }]);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("keeps a page of 40 rows inside its wire budget", () =>
     Effect.gen(function* () {
       const { app } = yield* seed;

@@ -7,28 +7,31 @@ import {
   type KinEngineDraft,
 } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinLookContext } from "@t3tools/client-runtime/kin/engine/lookTypes";
-import type { KinEngineDoable, KinEngineRow } from "@t3tools/contracts";
+import type { KinEngineDoable, KinEngineFormField, KinEngineRow } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
 
-import { Button } from "../../../components/ui/Button";
 import { FitSheet } from "../../../components/ui/FitSheet";
+import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { EngineFormField, type EngineChoices } from "./EngineFormFields";
 import { EngineAnswerBody } from "./EngineSheets";
-import { engineCurrencyOf } from "./enginePage";
+import { engineCurrencyOf, engineFirstAsks } from "./enginePage";
+import type { EngineBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
 
-/** With the form's own button still in reach, there is room to name this many records. */
+/** Above what was typed there is room to name this many records. */
 const NAMED_AT_MOST = 3;
 
 export interface EngineFormProps {
   /** What is being done, with every field it asks for. */
   readonly doable: KinEngineDoable;
   readonly row: KinEngineRow | null;
+  /** The stage a move takes the record from, and what the one it goes to is called. */
+  readonly stage?: string | undefined;
+  readonly became?: string | undefined;
   /** What an amount is typed in when neither the act nor its record says. */
   readonly currency: string | null;
   readonly context: KinLookContext;
@@ -41,7 +44,7 @@ export interface EngineFormProps {
   readonly onOpen: (row: KinEngineRow) => void;
 }
 
-/** What an act asks for, in a sheet. The button at its foot says what will happen. */
+/** What an act asks for, in a sheet that saves from its bar as every other form here does. */
 export function EngineForm(props: EngineFormProps) {
   const gt = useGT();
   const m = useMessages();
@@ -52,22 +55,47 @@ export function EngineForm(props: EngineFormProps) {
   const acts = useEngineActs(props.send);
   const busy = acts.busy !== null;
   const currency = engineCurrencyOf(doable, row, draft["currency"]) ?? props.currency ?? undefined;
-  const sent = kinFormCommand(doable, draft, row, { currency, m });
+  const typing = {
+    currency,
+    sure: engineCurrencyOf(doable, row, draft["currency"]) !== undefined,
+    m,
+  };
+  const sent = kinFormCommand(doable, draft, row, typing);
   const { answer } = acts;
   const refusal = answer?._tag === "refused" ? kinRefusal(answer, doable, m) : null;
   const problemOf = (name: string) =>
     refusal?.field === name ? refusal.say : checked && !sent.ok ? sent.problems[name] : undefined;
-  // "Record payment · ₹10,000": the button repeats the one amount it is about to save.
+  const [all, setAll] = useState(false);
+  const first = engineFirstAsks(doable);
+  const rest = doable.asks.filter((field) => !first.includes(field));
+  // A problem is never left behind the fold.
+  const open = all || rest.some((field) => problemOf(field.name) !== undefined);
+  // "Record payment · ₹10,000": the question before saving repeats the one amount in it.
   const amounts = doable.asks.filter((field) => field.type._tag === "money");
   const [amount] = amounts;
   const read =
     amounts.length === 1 && amount !== undefined && currency !== undefined
-      ? kinFieldSent(amount, draft[amount.name], { currency, m })
+      ? kinFieldSent(amount, draft[amount.name], typing)
       : null;
   const said =
-    read?.ok === true && typeof read.value === "number" && currency !== undefined
-      ? kinAmountTexts({ _tag: "money", amounts: [{ minor: read.value, currency }] }, context)[0]
+    read?.ok === true &&
+    typeof read.value === "object" &&
+    read.value !== null &&
+    "minor" in read.value
+      ? kinAmountTexts({ _tag: "money", amounts: [read.value] }, context)[0]
       : undefined;
+  const label = doable.id === "edit" ? gt`Save` : doable.label;
+  const saves = said === undefined ? label : `${label} · ${said}`;
+  const before: EngineBefore | undefined =
+    row === undefined
+      ? undefined
+      : {
+          title: row.title,
+          label: doable.id === "edit" ? gt`Changed` : (props.became ?? doable.label),
+          row,
+          stage: props.stage,
+          typeOf: (name) => doable.asks.find((field) => field.name === name)?.type,
+        };
   const save = () => {
     if (busy) return;
     setChecked(true);
@@ -76,75 +104,82 @@ export function EngineForm(props: EngineFormProps) {
     if (command === null) return props.onSaved();
     engineConfirmed(
       doable,
-      { title: doable.label, message: gt`You can't undo this yourself.` },
+      { title: saves, message: gt`You can't undo this yourself.` },
       () =>
-        void acts.run(doable.label, [command]).then((done) => {
+        void acts.run(doable.label, [command], before).then((done) => {
           if (done) props.onSaved();
         }),
     );
   };
-  const first = doable.asks[0]?.type._tag;
+  const lead = first[0]?.type._tag;
+  const fields = (asks: ReadonlyArray<KinEngineFormField>, leads: boolean) =>
+    asks.map((field, index) => (
+      <EngineFormField
+        key={field.name}
+        field={field}
+        value={draft[field.name] ?? ""}
+        problem={problemOf(field.name)}
+        currency={currency}
+        disabled={busy}
+        // The first field to type in is the one people came for; picking fields wait for a tap.
+        autoFocus={
+          leads && index === 0 && (lead === "text" || lead === "number" || lead === "money")
+        }
+        context={context}
+        choices={props.choices}
+        onChange={(value) => {
+          setDraft((held) => ({ ...held, [field.name]: value }));
+          props.onTyped(true);
+        }}
+      />
+    ));
   return (
     <FitSheet
       avoidsKeyboard
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="interactive"
       contentContainerClassName="gap-5 px-4 pt-4"
-      header={<SheetHeader title={doable.label} dismissDisabled={busy} onCancel={props.onClose} />}
-      footer={
-        <View className="gap-3">
-          {acts.problem === null ? null : (
-            <Notice tone="danger" message={acts.problem} onDismiss={acts.clear} />
-          )}
-          {answer === null ? null : (
-            <EngineAnswerBody
-              answer={answer}
-              busy={busy}
-              atMost={NAMED_AT_MOST}
-              onClose={answer._tag === "same" ? props.onSaved : acts.clear}
-              onOpen={props.onOpen}
-              onKeepBoth={() => {
-                if (answer._tag !== "same") return;
-                void acts.keepBoth().then((done) => {
-                  if (done) props.onSaved();
-                });
-              }}
-            />
-          )}
-          {checked && !sent.ok ? (
-            <Notice message={gt`Some of this still needs filling in.`} />
-          ) : null}
-          {answer?._tag === "same" ? null : (
-            <Button
-              fullWidth
-              tone="primary"
-              label={said === undefined ? doable.label : `${doable.label} · ${said}`}
-              loading={busy}
-              onPress={save}
-            />
-          )}
-        </View>
+      header={
+        <SheetHeader
+          title={doable.label}
+          dismissDisabled={busy}
+          onCancel={props.onClose}
+          {...(answer?._tag === "same"
+            ? {}
+            : { confirm: { label: saves, onPress: save, loading: busy, disabled: busy } })}
+        />
       }
     >
+      {acts.problem === null ? null : (
+        <Notice tone="danger" message={acts.problem} onDismiss={acts.clear} />
+      )}
+      {answer === null ? null : (
+        <EngineAnswerBody
+          answer={answer}
+          busy={busy}
+          atMost={NAMED_AT_MOST}
+          onClose={answer._tag === "same" ? props.onSaved : acts.clear}
+          onOpen={props.onOpen}
+          onKeepBoth={() => {
+            if (answer._tag !== "same") return;
+            void acts.keepBoth().then((done) => {
+              if (done) props.onSaved();
+            });
+          }}
+        />
+      )}
+      {checked && !sent.ok ? <Notice message={gt`Some of this still needs filling in.`} /> : null}
       <ListSection>
-        {doable.asks.map((field, index) => (
-          <EngineFormField
-            key={field.name}
-            field={field}
-            value={draft[field.name] ?? ""}
-            problem={problemOf(field.name)}
-            currency={currency}
-            disabled={busy}
-            // The first field to type in is the one people came for; picking fields wait for a tap.
-            autoFocus={index === 0 && (first === "text" || first === "number" || first === "money")}
-            context={context}
-            choices={props.choices}
-            onChange={(value) => {
-              setDraft((held) => ({ ...held, [field.name]: value }));
-              props.onTyped(true);
-            }}
+        {fields(first, true)}
+        {rest.length === 0 || open ? null : (
+          <ListActionRow
+            tone="accent"
+            label={gt`More details`}
+            icon="chevron.down"
+            onPress={() => setAll(true)}
           />
-        ))}
+        )}
+        {open ? fields(rest, false) : null}
       </ListSection>
     </FitSheet>
   );

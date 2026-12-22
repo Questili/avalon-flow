@@ -5,9 +5,16 @@ import { useRef, useState } from "react";
 
 import * as Dialog from "../../../components/ui/Dialog";
 import { kinHaptics } from "../kinHaptics";
+import type { EngineBefore } from "./engineUndo";
 
-/** Saves all of these or none. Sent again after no answer, it is still the same tap to the host. */
-export type EngineSend = (commands: ReadonlyArray<KinEngineCommand>) => Promise<KinEngineAnswer>;
+/**
+ * Saves all of these or none. Sent again after no answer, it is still the same tap to the host.
+ * `before` is the record as it was, for a change that can be taken back.
+ */
+export type EngineSend = (
+  commands: ReadonlyArray<KinEngineCommand>,
+  before?: EngineBefore,
+) => Promise<KinEngineAnswer>;
 
 export type EngineAnswer = Extract<
   KinEngineActResult,
@@ -21,18 +28,18 @@ export function useEngineActs(send: EngineSend) {
   const [answer, setAnswer] = useState<EngineAnswer | null>(null);
   const sending = useRef(false);
 
-  /** Whether it was saved. `on` is the record that shows it is being saved. */
+  /** Whether it was saved. The record in `before` shows that it is being saved. */
   const run = async (
     title: string,
     commands: ReadonlyArray<KinEngineCommand>,
-    on = "",
+    before?: EngineBefore,
   ): Promise<boolean> => {
     if (sending.current) return false;
     sending.current = true;
-    setBusy(on);
+    setBusy(before?.row.id ?? "");
     setProblem(null);
     setAnswer(null);
-    const out = await send(commands);
+    const out = await send(commands, before);
     sending.current = false;
     setBusy(null);
     if (out._tag === "unsent") {

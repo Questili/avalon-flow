@@ -18,11 +18,11 @@ import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 
-import type { AppBarMenu } from "../../../components/ui/AppBar.types";
+import type { AppBarAction, AppBarMenu } from "../../../components/ui/AppBar.types";
 import { Button } from "../../../components/ui/Button";
 import { EmptyState } from "../../../components/ui/EmptyState";
-import { FloatingActionButton } from "../../../components/ui/FloatingActionButton";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
+import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { GroupHeading, GroupSlice } from "../../../components/ui/RecordRow";
@@ -32,6 +32,7 @@ import { useContentBottomInset } from "../../../components/ui/useBarInset";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
 import { AppBar } from "../components/KinAppBar";
+import { KinTabChips } from "../components/KinTabChips";
 import { useKinBottomInset } from "../components/KinScrollView";
 import { kinHaptics } from "../kinHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
@@ -39,10 +40,15 @@ import { EngineListHead } from "./EngineListHead";
 import { EngineListStates, type EngineLists, type EnginePlace } from "./EngineLists";
 import { EngineBoard, EngineRow, type EngineRowActs } from "./EngineRows";
 import { EngineAnswerSheet, EngineMovesSheet } from "./EngineSheets";
-import { engineActs, enginePageItems, type EngineItem, type EngineMove } from "./enginePage";
+import {
+  engineActs,
+  engineLocale,
+  enginePageItems,
+  type EngineItem,
+  type EngineMove,
+} from "./enginePage";
+import { engineStageOf, type EngineBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
-
-const FAB_ROOM = 88;
 
 export interface KinEnginePageProps {
   readonly page: KinEnginePageView;
@@ -54,11 +60,15 @@ export interface KinEnginePageProps {
   readonly onOpen: (row: Pick<KinEngineRow, "id" | "kind">) => void;
   /** Opens the form for what an act asks. `only` narrows a change to one field. */
   readonly onForm: (doable: KinEngineDoable, row: KinEngineRow | null, only?: string) => void;
+  /** Shows another of this Space's own screens in place of this one. */
+  readonly onScreen: (screen: string) => void;
   readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
   /** Over the page: what is old, offline or being reconnected. */
   readonly notice?: ReactNode;
   /** A draft's page holds made-up records: it can be looked round, and nothing in it is saved. */
   readonly draft?: ReactNode;
+  /** Floats over the page: the way back from the last change. */
+  readonly over?: ReactNode;
 }
 
 /** One person's page of a Space, whatever the Space is for. */
@@ -76,7 +86,12 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   const locale = useLocale();
   const now = useNowMinuteMs();
   const { draft, lists, onForm, onOpen, zone } = props;
-  const acts = useEngineActs(props.send);
+  const acts = useEngineActs(async (commands, was) => {
+    const said = await props.send(commands, was);
+    // Rows stay still under a finger, but not past the change that finger just made.
+    if (said._tag === "done") for (const state of lists.values()) state.showNew();
+    return said;
+  });
   const [holding, setHolding] = useState<Parameters<EngineRowActs["onHold"]> | null>(null);
   const [views, setViews] = useState<Readonly<Record<string, KinListView>>>({});
   const bottomInset = useKinBottomInset() + useContentBottomInset();
@@ -96,7 +111,12 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     for (const state of states) state.setQuery({ ...state.query, search: text });
   };
   const fixed = draft !== undefined || page.space.paused;
-  const context: KinLookContext = { now, zone: zone ?? undefined, locale, m };
+  const context: KinLookContext = {
+    now,
+    zone: zone ?? undefined,
+    locale: engineLocale(locale),
+    m,
+  };
   const base = spaceLook(page, context);
   const look: KinPageLook = {
     ...base,
@@ -115,6 +135,23 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     `${clock.isoDay}T${two(clock.hour)}:${two(clock.minute)}`,
   );
 
+  const typeOf = (name: string) =>
+    page.blocks
+      .flatMap((block) => (block._tag === "record" || block._tag === "list" ? block.columns : []))
+      .find((column) => column.name === name)?.type;
+  const before = (row: KinEngineRow, label: string): EngineBefore => ({
+    title: row.title,
+    label,
+    row,
+    stage: engineStageOf(row, page.about),
+    typeOf,
+  });
+  /** A move is told by where it left the record: "Agree the plan: Done". */
+  const became = (doable: KinEngineDoable) =>
+    page.space.kinds
+      .find((one) => one.kind === doable.kind)
+      ?.stages.find((stage) => stage.id === doable.to)?.label ?? doable.label;
+
   const act = (doable: KinEngineDoable, row: KinEngineRow | null) => {
     if (fixed) return;
     if (doable.asks.length > 0 || doable.id === "edit") return onForm(doable, row);
@@ -124,18 +161,30 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     engineConfirmed(
       doable,
       { title: row?.title ?? doable.label, message: gt`You can't undo this yourself.` },
-      () => void acts.run(doable.label, [command], row?.id),
+      () =>
+        void acts.run(
+          doable.label,
+          [command],
+          row === null ? undefined : before(row, became(doable)),
+        ),
     );
   };
   const set = (row: KinEngineRow, label: string, name: string, value: string | boolean | null) =>
     void acts.run(
       label,
       [{ do: "edit", id: row.id, rev: row.rev, with: { [name]: value } }],
-      row.id,
+      before(row, gt`Changed`),
     );
   const pick = (row: KinRowLook, move: EngineMove) => {
     if (move.doable !== null) return act(move.doable, row.row);
-    if (move.command !== null) void acts.run(move.label, [move.command], row.id);
+    if (move.command !== null) {
+      const to = row.can.find((one) => `do:${one.id}` === move.id);
+      void acts.run(
+        move.label,
+        [move.command],
+        before(row.row, to === undefined ? gt`Changed` : became(to)),
+      );
+    }
   };
   const rowActs: EngineRowActs = {
     busy: acts.busy,
@@ -152,27 +201,61 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   const { main } = look.can;
   const pageRow = (doable: KinEngineDoable) =>
     about !== null && doable.id !== "add" && doable.kind === about.row.kind ? about.row : null;
-  const menus: ReadonlyArray<AppBarMenu> =
-    fixed || look.can.more.length === 0
+  const isAdd = (doable: KinEngineDoable) => doable.id === "add";
+  const menuItem = (doable: KinEngineDoable) => ({
+    id: `${doable.id}:${doable.kind}`,
+    title: doable.label,
+    onPress: () => act(doable, pageRow(doable)),
+  });
+  // A Space's own page adds from its bar, as every other Space does; a record's page leads with its
+  // next step under the title.
+  const adds = about === null && !fixed ? engineActs(look.can).filter(isAdd) : [];
+  const more = fixed
+    ? []
+    : about === null
+      ? engineActs(look.can).filter((doable) => !isAdd(doable))
+      : look.can.more;
+  const [add] = adds;
+  const actions: ReadonlyArray<AppBarAction> =
+    add === undefined || adds.length > 1
       ? []
       : [
           {
-            title: gt`More actions`,
-            icon: "ellipsis",
-            items: look.can.more.map((doable) => ({
-              id: `${doable.id}:${doable.kind}`,
-              title: doable.label,
-              onPress: () => act(doable, pageRow(doable)),
-            })),
+            icon: "plus",
+            accessibilityLabel: add.label,
+            primary: true,
+            onPress: () => act(add, null),
           },
         ];
+  const menus: ReadonlyArray<AppBarMenu> = [
+    ...(adds.length > 1
+      ? [{ title: gt`Add`, icon: "plus" as const, primary: true, items: adds.map(menuItem) }]
+      : []),
+    ...(more.length > 0
+      ? [{ title: gt`More actions`, icon: "ellipsis" as const, items: more.map(menuItem) }]
+      : []),
+  ];
   const searches = about === null && page.blocks.some((block) => block._tag === "list");
-  const adds = engineActs(look.can).find((doable) => doable.id === "add");
+  const { screens } = page.space;
 
   const draw = (item: EngineItem) => {
     switch (item.kind) {
       case "headline":
-        return look.head === null ? null : <EngineHead head={look.head} />;
+        return (
+          <EngineHead
+            title={about === null ? null : look.title}
+            head={look.head}
+            next={
+              about === null || main === null || fixed
+                ? null
+                : {
+                    label: main.label,
+                    busy: acts.busy === about.row.id,
+                    onPress: () => act(main, pageRow(main)),
+                  }
+            }
+          />
+        );
       case "block": {
         const block = look.blocks[item.at];
         if (block?._tag === "figures") return <EngineFigures figures={block} />;
@@ -263,30 +346,34 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
               />
             }
           />
-        ) : (
+        ) : item.alone ? (
           <EmptyState
             variant="plain"
             title={item.list.empty}
-            detail={
-              adds !== undefined && adds.kind === item.list.block.kind && !fixed
-                ? gt`They show here as you add them.`
-                : ""
-            }
+            detail={add?.kind === item.list.block.kind ? gt`They show here as you add them.` : ""}
             action={
-              adds !== undefined &&
-              // The thumb button already offers it.
-              adds !== main &&
-              adds.kind === item.list.block.kind &&
-              !fixed ? (
+              add?.kind === item.list.block.kind ? (
                 <Button
                   tone="primary"
                   icon="plus"
-                  label={adds.label}
-                  onPress={() => act(adds, null)}
+                  label={add.label}
+                  onPress={() => act(add, null)}
                 />
               ) : undefined
             }
           />
+        ) : (
+          <ListSection>
+            <ListRowLayout label={item.list.empty} disabled />
+            {item.add === null || fixed ? null : (
+              <ListActionRow
+                icon="plus"
+                tone="accent"
+                label={item.add.label}
+                onPress={() => act(item.add!, null)}
+              />
+            )}
+          </ListSection>
         );
       }
       case "add":
@@ -320,7 +407,12 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title={look.title}
+        title={
+          about === null
+            ? look.title
+            : (page.space.kinds.find((one) => one.kind === about.row.kind)?.one ?? look.title)
+        }
+        actions={actions}
         menus={menus}
         {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
         {...(searches
@@ -345,7 +437,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           contentInsetAdjustmentBehavior="automatic"
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingTop: 12, paddingBottom: FAB_ROOM + bottomInset }}
+          contentContainerStyle={{ paddingTop: 12, paddingBottom: 24 + bottomInset }}
           data={items}
           keyExtractor={(item) => item.id}
           getItemType={(item) => item.kind}
@@ -360,6 +452,19 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           onScrollBeginDrag={hold}
           ListHeaderComponent={
             <View className="gap-3 px-4 pb-1">
+              {about === null && screens.length > 1 ? (
+                <KinTabChips
+                  label={gt`Pages in ${{ space: page.space.name }}`}
+                  tabs={screens.map((one) => ({
+                    id: one.id,
+                    label: one.label,
+                    selected: one.id === page.screen.id,
+                    onPress: () => {
+                      if (one.id !== page.screen.id) props.onScreen(one.id);
+                    },
+                  }))}
+                />
+              ) : null}
               {draft}
               {props.notice}
               {page.space.paused ? (
@@ -370,9 +475,9 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
               ) : null}
             </View>
           }
-          renderItem={({ item }) => (
+          renderItem={({ item, index }) => (
             <View
-              className={SPACING[item.kind]}
+              className={index === 0 && item.kind === "head" ? "px-4 pb-2" : SPACING[item.kind]}
               // Rows stay where they are from the moment a finger reaches for one.
               {...(item.kind === "row" || item.kind === "board" ? { onTouchStart: hold } : {})}
             >
@@ -380,28 +485,16 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
             </View>
           )}
         />
-        {acts.problem === null && (main === null || fixed) ? null : (
+        {acts.problem === null ? null : (
           <View
             pointerEvents="box-none"
-            className="absolute inset-x-0 bottom-0 items-end gap-3 px-4"
+            className="absolute inset-x-0 bottom-0 px-4"
             style={{ paddingBottom: bottomInset + 16 }}
           >
-            {acts.problem === null ? null : (
-              <View className="w-full">
-                <Notice floating tone="danger" message={acts.problem} onDismiss={acts.clear} />
-              </View>
-            )}
-            {main === null || fixed ? null : (
-              <FloatingActionButton
-                variant="extended"
-                tone="primary"
-                icon={main.id === "add" ? "plus" : "checkmark"}
-                label={main.label}
-                onPress={() => act(main, pageRow(main))}
-              />
-            )}
+            <Notice floating tone="danger" message={acts.problem} onDismiss={acts.clear} />
           </View>
         )}
+        {acts.problem === null ? props.over : null}
       </ScreenContent>
       {answer === null ? null : (
         <EngineAnswerSheet

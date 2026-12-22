@@ -1,4 +1,4 @@
-import { kinLaneDrop } from "@t3tools/client-runtime/kin/engine/forms";
+import { kinLaneDrop, kinTextsDraft } from "@t3tools/client-runtime/kin/engine/forms";
 import { kinSpaceAmount } from "@t3tools/client-runtime/kin/kinSpace";
 import type {
   KinCellLook,
@@ -81,6 +81,8 @@ export function useEngineKit(
     for (const [cell, raw] of cells) {
       for (const one of peopleOf(raw)) people.set(one.id, one.name);
       if (cell.text !== null) words.set(`${cell.name}\0${drawnValue(cell, raw)}`, cell.text);
+      if (cell.text !== null && raw && typeof raw === "object" && raw._tag === "texts")
+        words.set(`${cell.name}\0${kinTextsDraft(raw.texts)}`, cell.text);
     }
     const view: KinSpaceView = {
       space: "engine",

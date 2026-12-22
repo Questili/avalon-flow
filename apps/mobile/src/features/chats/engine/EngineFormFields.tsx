@@ -1,4 +1,5 @@
 import { kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
+import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import type { KinDraftValue } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinCellPart, KinLookContext } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import { kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -21,6 +22,7 @@ import { useDebouncedValue } from "../../../state/queries";
 import { KinDayField } from "../components/KinDayField";
 import { KinListPickRow } from "../components/KinListPickRow";
 import { KinWorkTextField } from "../components/KinWorkPieces";
+import { FITS_BESIDE } from "./EngineBlocks";
 
 /** Records or people whose name matches; null when they couldn't be read. */
 export type EngineChoices = (
@@ -73,7 +75,11 @@ function PickField(props: {
     <>
       <ListRow
         label={field.label}
-        {...(names === "" ? { detail: gt`Choose` } : { description: names })}
+        {...(names === ""
+          ? { detail: gt`Choose` }
+          : names.length <= FITS_BESIDE
+            ? { detail: names }
+            : { description: names })}
         disabled={props.disabled}
         onPress={() => setOpen(!open)}
       />
@@ -144,11 +150,12 @@ export function EngineFormField(props: {
   readonly onChange: (value: KinDraftValue) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { field, value, context, disabled, onChange } = props;
   const { type } = field;
   const text = typeof value === "string" ? value : "";
   const [day = "", time = null] = text.split("T");
-  const label = field.need ? field.label : gt`${{ field: field.label }} (optional)`;
+  const { label } = field;
   const body = () => {
     switch (type._tag) {
       case "text": {
@@ -156,6 +163,7 @@ export function EngineFormField(props: {
         return (
           <KinWorkTextField
             label={label}
+            hint={type.many ? m(KIN_ENGINE_COPY.several) : undefined}
             value={text}
             onChangeText={onChange}
             disabled={disabled}
@@ -193,6 +201,7 @@ export function EngineFormField(props: {
             <KinDayField
               label={label}
               icon="calendar.badge.clock"
+              {...(day === "" && field.need ? { detail: gt`Choose` } : {})}
               day={day === "" ? null : day}
               zone={context.zone ?? null}
               now={new Date(context.now)}
@@ -220,6 +229,8 @@ export function EngineFormField(props: {
       case "choice":
         return (
           <KinListPickRow
+            labelFirst
+            needs={field.need ? gt`Choose` : undefined}
             label={label}
             shown={type.of.find((one) => one.id === text)?.label ?? null}
             current={text === "" ? null : text}
@@ -241,7 +252,7 @@ export function EngineFormField(props: {
       case "link":
         return (
           <PickField
-            field={{ ...field, label }}
+            field={field}
             held={typeof value === "object" ? value : []}
             disabled={disabled}
             choices={props.choices}

@@ -93,7 +93,7 @@ export function EngineList(props: {
     const tick = row.lead._tag === "tick" ? row.lead.run : null;
     // A row carries only the fields its list shows, so changing one is done on its own page.
     const can = row.can.filter((one) => one !== tick && one.id !== "edit");
-    return can.length === 0 ? null : (
+    return can.length === 0 || host.made === true ? null : (
       <EngineMore
         title={row.title}
         can={can}
@@ -131,7 +131,8 @@ export function EngineList(props: {
   const count = look.lanes.length > 0 || state.narrowed ? look.count : state.block.count;
   // A few records on a record's page are read at a glance: narrowing them is only noise.
   const narrows =
-    props.about === undefined || searching || state.narrowed || state.block.count > GLANCE;
+    state.still !== true &&
+    (props.about === undefined || searching || state.narrowed || state.block.count > GLANCE);
   const tools = (
     <div
       className={cn(
@@ -166,7 +167,7 @@ export function EngineList(props: {
           pick: (view) => setPicked(view === "table" ? "rows" : view),
         }}
       />
-      {look.add === null || props.addShown ? null : (
+      {look.add === null || props.addShown || host.made === true ? null : (
         <Button
           size="sm"
           variant="outline"
@@ -238,7 +239,7 @@ export function EngineList(props: {
             <Button size="sm" variant="outline" onClick={() => state.setQuery(KIN_LIST_QUERY)}>
               {gt`Clear`}
             </Button>
-          ) : look.add !== null ? (
+          ) : look.add !== null && host.made !== true ? (
             <Button
               size="sm"
               variant="outline"

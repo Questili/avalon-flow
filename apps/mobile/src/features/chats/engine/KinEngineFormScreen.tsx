@@ -9,7 +9,8 @@ import { NO_LINK, targetOf } from "../KinWorkFormScreens";
 import { useKinHomeCurrency } from "../state/useKinMoney";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { EngineForm } from "./EngineForm";
-import { useKinEngineAct, useKinEngineChoices, useKinEngineSpaceOf } from "./useKinEngine";
+import { engineLocale } from "./enginePage";
+import { useKinEngineChoices, useKinEngineSend, useKinEngineSpaceOf } from "./useKinEngine";
 
 type Params = {
   readonly environmentId: string;
@@ -19,6 +20,9 @@ type Params = {
   readonly row: KinEngineRow | null;
   /** Of the record this is about: a payment on a dollar invoice is typed in dollars. */
   readonly currency?: string;
+  /** The stage the record is in, and what it is once this is saved, for the way back. */
+  readonly stage?: string;
+  readonly became?: string;
 };
 
 /** What a Space's page asks for before it saves. Opened only from that page, never by a link. */
@@ -37,17 +41,19 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   const leave = useKinAskBeforeDiscard(typed);
   const home = useKinHomeCurrency(target);
   const { zone } = useKinWorkZone(target);
-  const { act } = useKinEngineAct(target);
+  const { send } = useKinEngineSend(target, params.space);
   const spaceOf = useKinEngineSpaceOf(target, params.space);
   const choices = useKinEngineChoices(target, params.space);
   return (
     <EngineForm
       doable={params.doable}
       row={params.row}
+      stage={params.stage}
+      became={params.became}
       currency={params.currency ?? home ?? null}
-      context={{ now, zone: zone ?? undefined, locale, m }}
+      context={{ now, zone: zone ?? undefined, locale: engineLocale(locale), m }}
       choices={choices}
-      send={act}
+      send={send}
       onTyped={setTyped}
       onClose={() => navigation.goBack()}
       onSaved={() => {

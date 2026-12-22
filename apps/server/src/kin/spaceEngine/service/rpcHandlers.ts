@@ -42,8 +42,12 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
   });
   return group.of({
     "kin.engine.spaces": Effect.fn("SpaceEngine.rpc.spaces")(function* (input) {
-      const { engine, people } = yield* services;
-      return yield* engine.spaces(people, input.orgId);
+      const { context, engine, people } = yield* services;
+      const { spaces } = yield* engine.spaces(people, input.orgId);
+      const asker = yield* engine.asker(people, input.orgId);
+      if (!asker.who.owner) return { spaces };
+      const drafts = yield* Context.get(context, SpaceBuilding).drafts(asker);
+      return drafts.length === 0 ? { spaces } : { spaces, drafts };
     }),
     "kin.engine.page": Effect.fn("SpaceEngine.rpc.page")(function* (input) {
       const { engine, people } = yield* services;

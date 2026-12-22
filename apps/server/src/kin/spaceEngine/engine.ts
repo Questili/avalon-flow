@@ -3,6 +3,7 @@
 import { ANY, type C, type CKind, type Node, type Read, type Rule, type Step } from "./lang.ts";
 import {
   cx,
+  curAt,
   find,
   addDate,
   DECIMALS,
@@ -277,6 +278,19 @@ const top = (c: C, s: State, r: Rec | undefined): Rec | undefined => {
   const part = r && c.kinds[r.kind]!.part;
   return part ? top(c, s, find(s, r.f[part.field])) : r;
 };
+type Said = { readonly minor: number; readonly currency: string };
+const isSaid = (v: unknown): v is Said =>
+  typeof v === "object" && v !== null && !Array.isArray(v) && "minor" in v && "currency" in v;
+/** Amounts as numbers, and beside them the currency each was given in. */
+const spoken = (cmd: Cmd): readonly [Cmd, ReadonlyArray<readonly [string, string]>] => {
+  if (cmd.do === "reverse" || !cmd.with) return [cmd, []];
+  const said = Object.entries(cmd.with).flatMap(([f, v]) =>
+    isSaid(v) ? [[f, v.currency] as const] : [],
+  );
+  if (!said.length) return [cmd, said];
+  const plain = Object.entries(cmd.with).map(([f, v]) => [f, isSaid(v) ? v.minor : v]);
+  return [{ ...cmd, with: Object.fromEntries(plain) }, said];
+};
 type No = { no: string; rule: string; field?: string; fix?: string[] };
 type Drafted = { s1: State; was?: Rec; now: Rec; see: Eyes["see"]; act: string };
 const none = new Set<string>();
@@ -459,8 +473,9 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
   const made = new Set<string>();
   const sent = new Map<string, Sent>();
   for (const [step, asked] of cmds.entries()) {
-    const cmd = named(c, asked, names);
-    if ("no" in cmd) return refusal(step, cmd);
+    const swapped = named(c, asked, names);
+    if ("no" in swapped) return refusal(step, swapped);
+    const [cmd, said] = spoken(swapped);
     if ((cmd.do === "edit" || cmd.do === "move") && cmd.rev !== undefined && !made.has(cmd.id)) {
       const r = find(state, cmd.id);
       const e = eyes(c, s, who);
@@ -471,6 +486,14 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
     if ("no" in d) return refusal(step, d);
     const { was, now, see } = d;
     const k = c.kinds[now.kind]!;
+    for (const [field, currency] of said) {
+      const ty = k.fields[field]!.ty;
+      if (ty.t !== "money")
+        return refusal(step, { no: "This isn't an amount.", rule: "type", field });
+      const kept = ty.cur === "home" ? homeOf(d.s1) : curAt(d.s1, now, ty.cur);
+      if (kept !== null && kept !== currency)
+        return refusal(step, { no: `This is kept in ${kept}.`, rule: "currency", field });
+    }
     if (cmd.do === "add" && k.same) {
       const like = s.by[now.kind]!.filter(
         (r) =>

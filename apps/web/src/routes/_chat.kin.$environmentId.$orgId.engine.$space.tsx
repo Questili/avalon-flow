@@ -1,24 +1,12 @@
 import { KinOrgId, type EnvironmentId } from "@t3tools/contracts";
 import { createFileRoute, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 
+import { validateEngineSearch } from "../kin/engine/engineSearch";
 import { LiveEnginePage } from "../kin/engine/LiveEnginePage";
-import { validatedSearch } from "../kin/kinPlaceSearch";
 import { useKinChatOpensIn } from "../kin/useKinChatOpensIn";
 
-const isScreen = (value: unknown): value is string =>
-  typeof value === "string" && /^[a-z][a-z0-9_]{0,59}$/.test(value);
-const isRecord = (value: unknown): value is string =>
-  typeof value === "string" && value.length > 0 && value.length <= 120;
-
 export const Route = createFileRoute("/_chat/kin/$environmentId/$orgId/engine/$space")({
-  // The screen and the open record ride in the address, so either can be linked to.
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { readonly screen?: string; readonly record?: string } =>
-    validatedSearch(search, ["screen", "record"], {
-      ...(isScreen(search.screen) ? { screen: search.screen } : {}),
-      ...(isRecord(search.record) ? { record: search.record } : {}),
-    }),
+  validateSearch: validateEngineSearch,
   component: KinEngineRoute,
 });
 
