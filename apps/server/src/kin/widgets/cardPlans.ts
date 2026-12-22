@@ -981,7 +981,10 @@ export const CardPlan = Schema.Union([
         role: Schema.String,
         person: Schema.String,
       }),
-      Schema.Struct({ do: Schema.Literals(["pause", "resume", "archive", "bring_back"]) }),
+      Schema.Struct({ do: Schema.Literal("move_into"), into: Schema.String }),
+      Schema.Struct({
+        do: Schema.Literals(["take_out", "pause", "resume", "archive", "bring_back"]),
+      }),
     ]),
   }),
   Schema.Struct({

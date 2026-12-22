@@ -1,5 +1,7 @@
 import { formatKinWhen } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react";
+import { useAtomValue } from "@effect/atom-react";
+import { kinPartsStay } from "@t3tools/client-runtime/kin/engine/places";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -7,12 +9,16 @@ import { KinConfirm } from "../KinConfirm";
 import { SpaceHeading, SpaceRowSkeletons, SpaceSurface } from "../space/surfaces";
 import type { EngineManagePartProps } from "./engineHost";
 import { ManageGap, ManageNotice } from "./engineManageParts";
+import { kinEngineShownAtom } from "./kinEngineHooks";
 import { useKinEngineArchive, useKinEngineNotes, useKinEnginePeople } from "./kinEngineGovernHooks";
 
 /** Whether a Space is on: pausing it, putting it away, and everything done to it so far. */
 export function EngineManageStatus(props: EngineManagePartProps) {
   const { target, space, online } = props;
   const gt = useGT();
+  const m = useMessages();
+  const locale = useLocale();
+  const shown = useAtomValue(kinEngineShownAtom(target));
   const { people, refresh } = useKinEnginePeople(target, space.space);
   const { may, busy, problem, archive, pause } = useKinEngineArchive(target);
   const [asking, setAsking] = useState<"pause" | "resume" | "archive" | null>(null);
@@ -22,10 +28,14 @@ export function EngineManageStatus(props: EngineManagePartProps) {
   const holders = new Set(roles.flatMap((role) => role.people.map((one) => one.id))).size;
   const blocked = busy || !online || !may;
   const { name } = space;
+  const stay = kinPartsStay(shown.spaces, space.space, locale, m);
+  const withParts = (text: string) => (stay === null ? text : `${text} ${stay}`);
   const asks = {
     pause: {
       title: gt`Pause ${name}?`,
-      detail: gt`People can still read it. Nothing in it can be changed, by a person or an agent, until an owner turns it back on.`,
+      detail: withParts(
+        gt`People can still read it. Nothing in it can be changed, by a person or an agent, until an owner turns it back on.`,
+      ),
       action: gt({ context: "button, pauses a Space" })`Pause`,
     },
     resume: {
@@ -35,10 +45,11 @@ export function EngineManageStatus(props: EngineManagePartProps) {
     },
     archive: {
       title: gt`Archive ${name}?`,
-      detail:
+      detail: withParts(
         holders === 0
           ? gt`It leaves everyone's Spaces and nobody can open it. Its records, versions and roles are kept, and you can bring it back from Archived in the sidebar.`
           : gt`It leaves everyone's Spaces, and people with a role lose it until it is back. Its records, versions and roles are kept, and you can bring it back from Archived in the sidebar.`,
+      ),
       action: gt({ context: "button, archives a Space" })`Archive`,
       destructive: true,
     },

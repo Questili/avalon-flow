@@ -92,6 +92,9 @@ export const layer = Layer.effectContext(
       people: Effect.fn("SpaceBuilding.people")((asker: SpaceAsker, input: Input<"people">) =>
         build.people(askerOf(asker), input.space),
       ),
+      place: Effect.fn("SpaceBuilding.place")((asker: SpaceAsker, input: Input<"place">) =>
+        build.place(askerOf(asker), input),
+      ),
       setRole: Effect.fn("SpaceBuilding.setRole")((asker: SpaceAsker, input: Input<"setRole">) =>
         build.setRole(askerOf(asker), input),
       ),

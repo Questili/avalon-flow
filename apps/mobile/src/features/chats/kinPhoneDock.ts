@@ -1,8 +1,14 @@
+import {
+  kinPlaceCount,
+  kinPlaceOf,
+  kinSpacePlaces,
+  type KinSpacePlace,
+} from "@t3tools/client-runtime/kin/engine/places";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
 import type { KinEngineCard } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-/** A Space tab on the phone dock; always keyed by the Space's own id. */
+/** A Space tab on the phone dock, keyed by the place's id: a Space by itself, or what holds it. */
 export type KinPhoneSpaceTab = `engine:${string}`;
 
 /** Every tab the phone dock can hold: Chats, Files, Waiting, and the person's chosen Spaces. */
@@ -31,19 +37,21 @@ export function isKinPhoneDockTab(tab: string): tab is KinPhoneDockTab {
   return tab === "chats" || tab === "files" || tab === "waiting" || kinPhoneSpaceId(tab) !== null;
 }
 
-export type KinPhoneSpaceCard = Pick<KinEngineCard, "space" | "name" | "paused">;
+export type KinPhoneSpaceCard = Pick<KinEngineCard, "space" | "name" | "paused" | "inside">;
 
 export interface KinPhoneDockLayout<Card extends KinPhoneSpaceCard = KinPhoneSpaceCard> {
   readonly tabs: readonly KinPhoneDockTab[];
   readonly titles: Readonly<Record<string, string>>;
   readonly pinnedSpaces: readonly string[];
-  readonly unpinnedSpaces: readonly Card[];
+  readonly places: readonly KinSpacePlace<Card>[];
+  readonly unpinnedSpaces: readonly KinSpacePlace<Card>[];
 }
 
 /**
  * Builds the phone dock: Chats, Files, Waiting, then up to two of the person's chosen Spaces.
  * Without a saved choice, the first two active Spaces stand in; any Space the host no longer
- * lists leaves the dock at once.
+ * lists leaves the dock at once. A chosen Space that went inside another shows as the one that
+ * holds it, and as itself again when it comes out.
  */
 export function kinPhoneDockLayout<Card extends KinPhoneSpaceCard>(input: {
   readonly spaces: readonly Card[];
@@ -51,13 +59,11 @@ export function kinPhoneDockLayout<Card extends KinPhoneSpaceCard>(input: {
   readonly chosen: readonly string[] | null;
   readonly files?: boolean;
 }): KinPhoneDockLayout<Card> {
-  const byId = new Map<string, Card>();
+  const cards = new Map<string, Card>();
   for (const card of input.spaces) {
-    if (isKinPhoneSpaceId(card.space) && !byId.has(card.space)) {
-      byId.set(card.space, card);
-    }
+    if (isKinPhoneSpaceId(card.space) && !cards.has(card.space)) cards.set(card.space, card);
   }
-  const available = [...byId.values()];
+  const available = kinSpacePlaces([...cards.values()]);
   const pinnedSpaces: string[] = [];
   if (input.chosen === null) {
     const active = available.filter((card) => !card.paused);
@@ -69,8 +75,9 @@ export function kinPhoneDockLayout<Card extends KinPhoneSpaceCard>(input: {
   } else {
     for (const id of input.chosen) {
       if (pinnedSpaces.length >= KIN_PHONE_DOCK_MAX_SPACES) break;
-      if (byId.has(id) && !pinnedSpaces.includes(id)) {
-        pinnedSpaces.push(id);
+      const place = kinPlaceOf(available, id);
+      if (place !== undefined && !pinnedSpaces.includes(place.space)) {
+        pinnedSpaces.push(place.space);
       }
     }
   }
@@ -83,11 +90,21 @@ export function kinPhoneDockLayout<Card extends KinPhoneSpaceCard>(input: {
   ];
   const titles: Record<string, string> = {};
   for (const id of pinnedSpaces) {
-    const card = byId.get(id);
-    if (card !== undefined) titles[kinPhoneSpaceTab(id)] = card.name;
+    const place = kinPlaceOf(available, id);
+    if (place !== undefined) titles[kinPhoneSpaceTab(id)] = place.name;
   }
   const unpinnedSpaces = available.filter((card) => !pinnedSet.has(card.space));
-  return { tabs, titles, pinnedSpaces, unpinnedSpaces };
+  return { tabs, titles, pinnedSpaces, places: available, unpinnedSpaces };
+}
+
+/** The dock tab a held one is now: a Space that went inside another is found in that one's tab. */
+export function kinPhoneTabNow(
+  tab: KinPhoneDockTab,
+  places: readonly KinSpacePlace<KinPhoneSpaceCard>[],
+): KinPhoneDockTab {
+  const space = kinPhoneSpaceId(tab);
+  const place = space === null ? undefined : kinPlaceOf(places, space);
+  return place === undefined ? tab : kinPhoneSpaceTab(place.space);
 }
 
 export type KinPhoneDockAction =
@@ -103,7 +120,7 @@ export type KinPhoneDockMutation =
 
 /** Computes the next personal Space pin list for the phone dock. */
 export function kinPhoneDockMutate(input: {
-  readonly spaces: readonly KinPhoneSpaceCard[];
+  readonly spaces: readonly { readonly space: string }[];
   readonly currentPinned: readonly string[];
   readonly action: KinPhoneDockAction;
 }): KinPhoneDockMutation {
@@ -147,7 +164,7 @@ export function kinPhoneDockMutate(input: {
 export function kinPhoneDockActiveReplace<T extends { readonly space: string }>(input: {
   readonly target: T | null;
   readonly pinnedSpaces: readonly string[];
-  readonly spaces: readonly KinPhoneSpaceCard[];
+  readonly spaces: readonly { readonly space: string }[];
 }): T | null {
   if (input.target === null) return null;
   if (input.pinnedSpaces.includes(input.target.space)) return null;
@@ -156,22 +173,22 @@ export function kinPhoneDockActiveReplace<T extends { readonly space: string }>(
 }
 
 /**
- * Badges on the phone dock: unread messages on Chats, items waiting on you on Waiting, and any
- * per-Space waiting counts supplied for pinned Space tabs.
+ * Badges on the phone dock: unread messages on Chats, items waiting on you on Waiting, and what
+ * waits anywhere in each Space's tab.
  */
 export function kinPhoneDockBadges(input: {
   readonly unread: string | null;
   readonly waitingCount: number;
   readonly spaceCounts?: Readonly<Record<string, number>>;
+  readonly places?: readonly KinSpacePlace<KinPhoneSpaceCard>[];
 }): Partial<Readonly<Record<KinPhoneDockTab, string>>> {
   const next: Partial<Record<KinPhoneDockTab, string>> = {};
   if (input.unread !== null && input.unread !== "") next.chats = input.unread;
   const waiting = kinAttentionBadge(input.waitingCount);
   if (waiting !== null) next.waiting = waiting;
-  for (const [space, count] of Object.entries(input.spaceCounts ?? {})) {
-    if (!isKinPhoneSpaceId(space)) continue;
-    const badge = kinAttentionBadge(count);
-    if (badge !== null) next[kinPhoneSpaceTab(space)] = badge;
+  for (const place of input.places ?? []) {
+    const badge = kinAttentionBadge(kinPlaceCount(place, input.spaceCounts ?? {}));
+    if (badge !== null) next[kinPhoneSpaceTab(place.space)] = badge;
   }
   return next;
 }

@@ -4,6 +4,7 @@ import {
   type KinList,
   type KinListAttention,
 } from "@t3tools/client-runtime/kin/kinListSwitch";
+import { kinSpacePlaces } from "@t3tools/client-runtime/kin/engine/places";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import { kinPrimarySpace, type KinDestination } from "@t3tools/client-runtime/kin/kinNavigation";
@@ -296,7 +297,7 @@ export function registerKinListCommands(
         const engine = registry.get(kinEngineShownAtom(kept));
         const viewerId = kinMeIn(host, kept.orgId);
         const ordered = orderEngineSpaces(
-          engine.spaces,
+          kinSpacePlaces(engine.spaces),
           getEngineNavPrefs(engineNavStorageKey(kept, viewerId)),
         );
         const targets: Array<() => void> = [
@@ -312,10 +313,10 @@ export function registerKinListCommands(
             : []),
           () => void router.navigate({ to: "/kin/$environmentId/$orgId/waiting", params: kept }),
           ...ordered.visible.map(
-            (space) => () =>
+            (place) => () =>
               void router.navigate({
                 to: "/kin/$environmentId/$orgId/engine/$space",
-                params: { ...kept, space: space.space },
+                params: { ...kept, space: place.opens },
               }),
           ),
         ];

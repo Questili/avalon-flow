@@ -46,6 +46,7 @@ import {
   type KinHomeEnded,
   type KinTabThemes,
 } from "./kinHomeTabs";
+import type { KinSpacePlace } from "@t3tools/client-runtime/kin/engine/places";
 import { kinOpenSpaceCounts } from "@t3tools/client-runtime/kin/engine/waits";
 import { useKinOpen } from "./state/useKinAttention";
 import { CONNECT_TO_TEAM, KIN_JOIN_TEAM, KIN_SIGNED_OUT } from "./kinOnlyCopy";
@@ -54,6 +55,8 @@ import {
   kinPhoneCachedDockKey,
   kinPhoneColdOpenDock,
   kinPhoneDockBadges,
+  kinPhoneSpaceId,
+  kinPhoneTabNow,
   type KinPhoneCachedDock,
   type KinPhoneDockTab,
 } from "./kinPhoneDock";
@@ -176,6 +179,7 @@ function KinHomeWithSpaces(props: {
     <KinHomeTabs
       tabs={dock.tabs}
       titles={dock.titles}
+      places={phoneDock.places}
       known={dock.known && phoneDock.known}
       workTarget={props.workTarget}
       hostOlder={props.hostOlder}
@@ -186,6 +190,7 @@ function KinHomeWithSpaces(props: {
 function KinHomeTabs(props: {
   readonly tabs: ReadonlyArray<KinPhoneDockTab>;
   readonly titles?: Readonly<Record<string, string>>;
+  readonly places?: ReadonlyArray<KinSpacePlace>;
   /** The host has said which Spaces this person may open; a cached dock moves nobody. */
   readonly known: boolean;
   readonly workTarget: KinWorkTarget | null;
@@ -217,8 +222,10 @@ function KinHomeTabs(props: {
   const held = useAtomValue(kinHomeTabAtom);
   const [, holdDraft] = useState(false);
   const heldTab: KinPhoneDockTab = isKinPhoneDockTab(held.tab) ? held.tab : "chats";
+  const places = props.places ?? [];
+  const heldNow = kinPhoneTabNow(heldTab, places);
   const { shown: tab, leave } = kinDockSelection<KinPhoneDockTab>({
-    held: heldTab,
+    held: heldNow,
     tabs: props.tabs,
     known: props.known,
   });
@@ -239,7 +246,7 @@ function KinHomeTabs(props: {
   const docked = props.tabs.length > 1;
   const bottomClearance = docked ? kinDockClearance(insets.bottom) : 0;
   const [hostOlderDismissed, setHostOlderDismissed] = useState(false);
-  const badges = useKinDockBadges(workTarget);
+  const badges = useKinDockBadges(workTarget, places);
   const attention = useKinComputerAttention(kinClient, ended === null ? workTarget : null);
   const select = (next: KinPhoneDockTab) => appAtomRegistry.set(kinHomeTabAtom, { tab: next });
   const back = kinDockBack(tab);
@@ -303,6 +310,7 @@ function KinHomeTabs(props: {
           key={`${workTarget.environmentId}:${workTarget.orgId}:${body.space}`}
           target={workTarget}
           space={body.space}
+          opens={(id === heldNow ? kinPhoneSpaceId(heldTab) : null) ?? body.space}
           title={props.titles?.[id] ?? body.space}
         />
       );
@@ -366,8 +374,8 @@ function KinHomeTabs(props: {
   );
 }
 
-/** Badges for Chats (unread messages) and Waiting (items waiting on you), kept offline per host. */
-function useKinDockBadges(target: KinWorkTarget | null) {
+/** Badges for Chats, Waiting and each Space's tab. Chats and Waiting are kept offline per host. */
+function useKinDockBadges(target: KinWorkTarget | null, places: ReadonlyArray<KinSpacePlace>) {
   const spaceCounts = kinOpenSpaceCounts(useKinOpen(target));
   const { host, state } = useKinInbox();
   const known =
@@ -393,6 +401,7 @@ function useKinDockBadges(target: KinWorkTarget | null) {
     waitingCount:
       (counts?.waiting ?? 0) + Object.values(spaceCounts).reduce((sum, count) => sum + count, 0),
     spaceCounts,
+    places,
   });
 }
 

@@ -36,6 +36,7 @@ import { useEngineKit, withEngineTick } from "./engineDrawn";
 import type { EngineHost } from "./engineHost";
 import { EngineList, type EngineTabs } from "./EngineList";
 import { EngineNotes } from "./EngineNotes";
+import { EnginePlaceTabs, type EnginePlaceBar } from "./EnginePlace";
 import { EnginePrintDialog } from "./EnginePrint";
 import { EngineRecordFields } from "./EngineRecord";
 import { useEngineActs } from "./useEngineActs";
@@ -63,8 +64,10 @@ export function EnginePage(props: {
   readonly main: boolean;
   /** Above the page, such as what a draft says about itself. */
   readonly notice?: React.ReactNode;
+  /** The one place this Space is part of, or its own pages. */
+  readonly place?: EnginePlaceBar | undefined;
 }) {
-  const { state, record, host } = props;
+  const { state, record, host, place } = props;
   const home = state._tag === "ready" ? state.page : null;
   return (
     <div
@@ -75,9 +78,10 @@ export function EnginePage(props: {
       {home === null ? (
         <>
           <EngineHeader
-            name={state._tag === "blank" ? state.name : null}
-            loading={state._tag === "loading"}
+            name={place?.name ?? (state._tag === "blank" ? state.name : null)}
+            loading={state._tag === "loading" && place === undefined}
           />
+          <EnginePlaceTabs place={place} />
           {state._tag === "blank" ? (
             <SpaceCanvas>{props.notice}</SpaceCanvas>
           ) : (
@@ -351,6 +355,7 @@ function ReadyPage(props: {
   readonly host: EngineHost;
   readonly main: boolean;
   readonly notice?: React.ReactNode;
+  readonly place?: EnginePlaceBar | undefined;
   readonly pane: React.ReactNode;
   readonly openId: string | null;
 }) {
@@ -376,7 +381,7 @@ function ReadyPage(props: {
   return (
     <>
       <EngineHeader
-        name={look.title}
+        name={props.place?.name ?? look.title}
         loading={false}
         over={
           props.pane === null
@@ -398,6 +403,10 @@ function ReadyPage(props: {
           />
         )}
       </EngineHeader>
+      <EnginePlaceTabs
+        place={props.place}
+        className={props.pane === null ? undefined : props.main ? "hidden" : "max-lg:hidden"}
+      />
       <div className="flex min-h-0 flex-1">
         <div
           className={cn(

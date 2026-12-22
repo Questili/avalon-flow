@@ -42,6 +42,12 @@ const fixture = vi.hoisted(() => ({
   owner: null as unknown,
   places: null as unknown,
   ask: vi.fn(async (): Promise<string | null> => null),
+  waits: {} as Readonly<Record<string, number>>,
+}));
+
+vi.mock(import("./useKinSidebarAttention"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useKinOpenSpaceWaits: () => ({ items: [], total: 0, bySpace: fixture.waits }),
 }));
 
 vi.mock(import("./engine/kinEngineHooks"), async (importOriginal) => {
@@ -131,6 +137,7 @@ import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import {
   EMPTY_ENGINE_NAV_PREFS,
   engineNavStorageKey,
+  getEngineNavPrefs,
   setEngineNavPrefs,
 } from "./kinEngineNavPrefs";
 import { registerKinListCommands } from "./kinListSwitch";
@@ -261,7 +268,9 @@ describe("KinNav and KinShellPhoneBar", () => {
     const startButton = nav.getByRole("button", { name: "Start your first Space" });
     await expect.element(startButton).toBeVisible();
     await userEvent.click(startButton);
-    await vi.waitFor(() => expect(fixture.ask).toHaveBeenCalledOnce());
+    await expect
+      .element(page.getByRole("dialog", { name: "What do you need to keep track of?" }))
+      .toBeVisible();
   });
 
   it("supports personal reorder (menu and Alt+Arrow), Hide for me, Hidden fold, and long list overflow", async () => {
@@ -302,7 +311,7 @@ describe("KinNav and KinShellPhoneBar", () => {
     };
 
     expect(directNames()).toEqual(["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta"]);
-    const more = group.getByRole("button", { name: /More spaces/ });
+    const more = group.getByRole("button", { name: /More Spaces/ });
     await expect.element(more).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(more);
     await expect.element(group.getByRole("link", { name: "Theta" })).toBeVisible();
@@ -336,5 +345,48 @@ describe("KinNav and KinShellPhoneBar", () => {
     await vi.waitFor(() =>
       expect(directNames()).toEqual(["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta"]),
     );
+  });
+
+  it("draws a Space and what it holds as one row that opens on the first tab, where they stood before", async () => {
+    const inside = { space: "cash", name: "Cash" };
+    const held = [
+      makeSpace("bookings", "Bookings"),
+      { ...makeSpace("bills", "Bills"), inside },
+      { ...makeSpace("rent", "Rent"), inside },
+    ];
+    fixture.waits = { bills: 2, rent: 1, bookings: 4 };
+    setup(true, { spaces: held });
+    // Rent was dragged first while it still had a row of its own.
+    const key = engineNavStorageKey(target, "person-rhea");
+    setEngineNavPrefs(key, { order: ["rent", "bookings", "bills"], hidden: [] });
+    await using _viewport = keepViewport();
+    await page.viewport(1280, 800);
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <ToastProvider>
+          <SidebarProvider>
+            <Sidebar>
+              <KinNav />
+            </Sidebar>
+          </SidebarProvider>
+        </ToastProvider>
+      </AppAtomRegistryProvider>,
+      { router: path("engine/rent") },
+    );
+    const group = screen.getByRole("group", { name: "Spaces" });
+    const rows = () =>
+      [...group.element().querySelectorAll("[data-kin-engine-space]")].map(
+        (row) => row.textContent,
+      );
+    expect(rows()).toEqual(["Cash3", "Bookings4"]);
+    const cash = group.getByRole("link", { name: /Cash/ });
+    await expect.element(cash).toHaveAttribute("href", path("engine/bills"));
+    await expect.element(cash).toHaveAttribute("aria-current", "page");
+    // Moving the row keeps a place for each Space in it, for when one comes out again.
+    await userEvent.click(group.getByRole("button", { name: "Actions for Cash" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Move down" }));
+    await vi.waitFor(() => expect(rows()).toEqual(["Bookings4", "Cash3"]));
+    expect(getEngineNavPrefs(key).order).toEqual(["bookings", "cash", "bills", "rent"]);
+    fixture.waits = {};
   });
 });
