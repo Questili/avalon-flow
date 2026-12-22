@@ -220,6 +220,8 @@ export const KinEnginePageView = Schema.Struct({
     }),
   ),
   blocks: Schema.Array(KinEngineBlockView),
+  /** This Space's own page, while it holds no record this person may see. */
+  unused: Schema.optional(Schema.Boolean),
 });
 export type KinEnginePageView = typeof KinEnginePageView.Type;
 

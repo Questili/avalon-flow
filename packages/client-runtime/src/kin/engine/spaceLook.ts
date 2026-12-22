@@ -683,6 +683,38 @@ function place(block: KinBlockLook, record: boolean): number {
   return block._tag === "record" ? 4 : 5;
 }
 
+/**
+ * A Space nobody has used yet says so, and leads to the first record. Null when it holds any.
+ * What its first list shows comes first: other records often need one of those.
+ */
+export function kinUnused(
+  page: KinEnginePageView,
+  context: KinLookContext,
+): {
+  readonly title: string;
+  readonly detail: string;
+  readonly add: KinEngineDoable | null;
+} | null {
+  if (page.unused !== true) return null;
+  const m = resolver(context);
+  const { main, more } = pageActions(page);
+  const adds = [main, ...more].filter((one) => one !== null && one.id === "add");
+  const kinds = page.blocks.flatMap((one) => (one._tag === "list" ? [one.kind] : []));
+  const kind =
+    kinds.find((one) => adds.some((add) => add?.kind === one)) ??
+    adds[0]?.kind ??
+    kinds[0] ??
+    page.space.kinds[0]?.kind;
+  const many = page.space.kinds.find((one) => one.kind === kind)?.many;
+  if (many === undefined) return null;
+  const add = adds.find((one) => one?.kind === kind) ?? null;
+  return {
+    title: m(COPY.nothingYet(many.toLocaleLowerCase())),
+    detail: m(add === null ? COPY.noneAdded : COPY.addFirst),
+    add,
+  };
+}
+
 /** Lists of one kind next to each other on a Space's own page, put behind tabs. */
 export function kinPageTabs(look: KinPageLook): ReadonlyArray<KinBlockLook | KinTabsLook> {
   const out: Array<KinBlockLook | KinTabsLook> = [];

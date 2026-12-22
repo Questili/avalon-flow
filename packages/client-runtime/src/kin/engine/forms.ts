@@ -115,6 +115,12 @@ export const kinFormMissing = (
 ): ReadonlyArray<string> =>
   doable.asks.filter((field) => field.need && blank(draft[field.name])).map((field) => field.name);
 
+/** The word on a form's button: its title already says what is being done. */
+export const kinFormSave = (doable: KinEngineDoable, m: M = mSource): string =>
+  doable.confirm || doable.asks.length === 0
+    ? doable.label
+    : m(doable.id === "add" ? COPY.add : COPY.save);
+
 const FEW = 5;
 export interface KinFormParts {
   /** What the form opens with. */

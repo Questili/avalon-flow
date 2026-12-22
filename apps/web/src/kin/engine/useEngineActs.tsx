@@ -3,6 +3,7 @@ import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import {
   kinFormCommand,
   kinFormParts,
+  kinFormSave,
   kinFormStart,
   kinRefusal,
   kinRowCurrency,
@@ -206,7 +207,7 @@ function EngineFormDialog(props: {
             ? gt`This can't be undone.`
             : gt`${row.title}. This can't be undone.`
       }
-      submitLabel={same === null ? can.label : kinSameChoices(same, sent, m).bothLabel}
+      submitLabel={same === null ? kinFormSave(can, m) : kinSameChoices(same, sent, m).bothLabel}
       busy={busy}
       notReady={host.online ? null : gt`Needs a connection.`}
       problem={answer?._tag === "unsent" ? answer.say : null}

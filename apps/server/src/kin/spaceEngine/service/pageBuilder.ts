@@ -558,6 +558,20 @@ const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lo
   };
 };
 
+/** Every record of a kind this person can open. */
+const pickSpec = (room: Room, kind: string): ListSpec | undefined =>
+  !Object.hasOwn(room.c.kinds, kind) || !room.rights.opens(kind)
+    ? undefined
+    : {
+        id: `${PICK}${kind}`,
+        kind,
+        label: kindWords(kind, room.c.kinds[kind]!.d as never).many,
+        show: plainColumns(room, kind),
+        views: ["rows"],
+        size: FIRST_PAGE,
+        withAdd: true,
+      };
+
 /** One person's page. Undefined when there is no such page for them, whatever the reason. */
 export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   drawing: Drawing,
@@ -578,6 +592,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   );
   const linked = about === undefined ? [] : linkedSpecs(room, about, specs);
   const blocks: Array<Drawn> = [];
+  let seen = false;
   const buttons = held.flatMap(({ block }) => block.buttons ?? []);
 
   const waits = (spec: ListSpec) =>
@@ -588,6 +603,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     const read = yield* readList(room, spec, about);
     // A list the engine added says nothing while it is empty.
     if (read === undefined || (spec.from !== undefined && read.count === 0)) continue;
+    seen ||= read.count > 0;
     const past = spec.list !== undefined && isPast(room.c, spec.list);
     const rank = waits(spec) ? RANK.waiting : past ? RANK.past : RANK.list;
     blocks.push({ rank, rows: read.rows, grouped: read.grouped, draw: read.draw });
@@ -612,6 +628,15 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     });
   }
 
+  // Lists that leave some out can all be empty in a Space that is in use.
+  if (about === undefined)
+    for (const kind of outline.kinds) {
+      if (seen) break;
+      const spec = pickSpec(room, kind);
+      const read = spec && (yield* readList(room, { ...spec, size: 1 }, undefined));
+      seen = read !== undefined && read.count > 0;
+    }
+
   if (about === undefined) {
     blocks.push({
       rank: RANK.buttons,
@@ -624,9 +649,21 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
           today: room.today,
           lookup,
         };
-        const can = buttons
+        const adds = buttons
           .filter((button) => button.startsWith("add "))
-          .map((button) => button.slice(4))
+          .map((button) => button.slice(4));
+        // A Space with nothing in it always offers a way to begin, by what needs no other record.
+        const begins = seen
+          ? []
+          : written
+              .map((spec) => spec.kind)
+              .filter((kind) =>
+                Object.values(room.c.kinds[kind]!.fields).every(
+                  (field) => field.d.need !== true || field.ty.t !== "link",
+                ),
+              )
+              .slice(0, 1);
+        const can = (adds.length > 0 ? adds : begins)
           .filter((kind) => !paused(room, kind))
           .flatMap((kind) => addDoable(asking, kind) ?? []);
         return can.length === 0 ? undefined : { _tag: "buttons", id: `${screen}.do`, can };
@@ -669,6 +706,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     seq: room.company.seq ?? 0,
     ...(about === undefined ? {} : { about: aboutView(room, about, buttons, lookup) }),
     blocks: blocks.toSorted((a, b) => a.rank - b.rank).flatMap((block) => block.draw(lookup) ?? []),
+    ...(about === undefined && !seen ? { unused: true } : {}),
   };
   return page;
 });
@@ -695,18 +733,8 @@ const listSpec = Effect.fnUntraced(function* (
   if (input.block.startsWith(PICK)) {
     const kind = input.block.slice(PICK.length);
     const outline = room.outlines.find((one) => one.space === input.space);
-    if (!Object.hasOwn(room.c.kinds, kind) || !room.rights.opens(kind) || outline === undefined)
-      return;
-    const spec: ListSpec = {
-      id: input.block,
-      kind,
-      label: kindWords(kind, room.c.kinds[kind]!.d as never).many,
-      show: plainColumns(room, kind),
-      views: ["rows"],
-      size: FIRST_PAGE,
-      withAdd: true,
-    };
-    return { spec, about: undefined };
+    const spec = outline && pickSpec(room, kind);
+    return spec && { spec, about: undefined };
   }
   const opened = yield* openPage(room, input);
   if (opened === undefined) return;

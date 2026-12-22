@@ -2,6 +2,7 @@ import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { KIN_LIST_QUERY, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import {
   kinPageTabs,
+  kinUnused,
   spaceLook,
   type KinBlockLook,
   type KinListLook,
@@ -15,7 +16,7 @@ import {
   type KinEnginePageView,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
-import { XIcon } from "lucide-react";
+import { PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../../components/WorkspaceBreadcrumb";
@@ -243,7 +244,7 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
         );
     }
   };
-  return { look, acts, draw };
+  return { look, acts, draw, context };
 }
 
 /** One of several lists at a time. The words typed stay when the reader goes to another. */
@@ -279,8 +280,12 @@ function ReadyPage(props: {
   readonly openId: string | null;
 }) {
   const { page, host } = props;
-  const { look, acts, draw } = useEngineScreen(page, host, props.openId);
-  const entries = [look.can.main, ...look.can.more].flatMap((one) =>
+  const { look, acts, draw, context } = useEngineScreen(page, host, props.openId);
+  const unused = kinUnused(page, context);
+  const adds = [look.can.main, ...look.can.more];
+  const first = unused?.add ?? null;
+  const ordered = first === null ? adds : [first, ...adds.filter((one) => one !== first)];
+  const entries = ordered.flatMap((one) =>
     one === null || host.made === true
       ? []
       : [
@@ -308,7 +313,26 @@ function ReadyPage(props: {
           <SpaceCanvas wide={wide}>
             {props.notice}
             <PageNotes host={host} readAt={props.readAt} space={page.space} />
-            {kinPageTabs(look).map((block) => draw(block, props.pane !== null))}
+            {unused === null
+              ? kinPageTabs(look).map((block) => draw(block, props.pane !== null))
+              : null}
+            {unused === null ? null : (
+              <KinWorkNotice
+                title={unused.title}
+                detail={unused.detail}
+                action={
+                  first === null || host.made === true ? undefined : (
+                    <Button
+                      disabled={!host.online || !host.may || page.space.paused}
+                      onClick={() => void acts.run(first, undefined)}
+                    >
+                      <PlusIcon />
+                      {first.label}
+                    </Button>
+                  )
+                }
+              />
+            )}
           </SpaceCanvas>
         </div>
         {props.pane}
