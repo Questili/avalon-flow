@@ -568,7 +568,10 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const given = yield* call("space_manage_ask", give);
     assert.isTrue(given.json.asked, given.text);
     assert.include(given.json.card, "Give Zoya the role Sales in Site visits?");
-    assert.include(given.json.card, "Sees only visits where “who” is them.");
+    assert.include(
+      given.json.card,
+      "Sees only visits where “who” is them, and can add and edit them",
+    );
     assert.lengthOf(posted, before + 1);
     const holds = () =>
       Effect.map(build.people(owner, "visits"), (seen) =>

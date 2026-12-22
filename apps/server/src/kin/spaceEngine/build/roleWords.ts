@@ -66,49 +66,62 @@ const testWords = (def: Def, node: Node): string | undefined => {
   }
 };
 
-const seesWords = (c: C, kind: string, grant: CGrant) => {
+/** What someone sees of a kind: all, some by a test, and what they must open first. */
+const seesWords = (
+  c: C,
+  kind: string,
+  grant: CGrant,
+): { readonly which?: string; readonly behind: string } => {
   const many = manyOf(c.def, kind);
   const test = grant.see === undefined ? undefined : testWords(c.def, grant.see);
   const which =
-    grant.see === undefined
-      ? `all ${many}`
-      : test !== undefined && wordCount(test) <= LONGEST_TEST
-        ? `only ${many} where ${test}`
-        : `some ${many}, picked by a rule in this Space`;
+    test !== undefined && wordCount(test) <= LONGEST_TEST
+      ? `only ${many} where ${test}`
+      : `some ${many}, picked by a rule in this Space`;
   const behind = c.kinds[kind]!.follows.map((link) => quoted(fieldWord(c.def, kind, link)));
-  return `Sees ${which}${behind.length ? `, and only if they can open its ${listed(behind)}` : ""}.`;
+  return {
+    ...(grant.see === undefined ? {} : { which }),
+    behind: behind.length ? `, only if they can open its ${listed(behind)}` : "",
+  };
 };
 
-/** What a role of one Space sees and may do, a sentence each. Nothing here is written by an agent. */
+/** What a role of one Space sees and may do, a line for each kind. No agent writes any of it. */
 export function roleSays(c: C, space: string, role: string): ReadonlyArray<string> {
   const { def } = c;
-  const out: string[] = [];
-  const grants = Object.entries(c.roles[role] ?? {}).filter(
-    ([kind]) => c.kinds[kind]?.space === space,
-  );
-  for (const [kind, grant] of grants) {
-    const held = c.kinds[kind]!;
+  const lines: Array<{ readonly many: string[]; readonly which?: string; readonly rest: string }> =
+    [];
+  for (const [kind, grant] of Object.entries(c.roles[role] ?? {})) {
+    const held = c.kinds[kind];
+    if (held?.space !== space) continue;
     const many = manyOf(def, kind);
-    out.push(seesWords(c, kind, grant));
-    const { show } = grant;
-    const hidden = show
-      ? [...Object.keys(held.fields), ...Object.keys(held.values)].filter((name) => !show.has(name))
-      : [];
-    if (hidden.length)
-      out.push(
-        `Doesn't see ${listed(hidden.map((name) => fieldWord(def, kind, name)))} on ${many}.`,
-      );
-    if (grant.full.size)
-      out.push(
-        `Sees ${listed([...grant.full].map((name) => fieldWord(def, kind, name)))} on ${many} in full, counting what they can't open.`,
-      );
+    const { which, behind } = seesWords(c, kind, grant);
     const own = ["add", "edit", "reverse"].filter((act) => grant.do.has(act));
     const steps = [...grant.do]
       .filter((act) => !own.includes(act))
       .map((act) => quoted(moveWord(def, kind, act)));
-    if (own.length) out.push(`Can ${listed(own)} ${many}.`);
-    if (steps.length) out.push(`Can use ${listed(steps)} on ${many}.`);
-    if (!own.length && !steps.length) out.push(`Can't change ${many}.`);
+    const can = [
+      ...(own.length ? [`can ${listed(own)} them`] : []),
+      ...(steps.length ? [`can use ${listed(steps)}`] : []),
+    ];
+    const { show } = grant;
+    const hidden = show
+      ? [...Object.keys(held.fields), ...Object.keys(held.values)].filter((name) => !show.has(name))
+      : [];
+    const said = (names: Iterable<string>) =>
+      listed([...names].map((name) => fieldWord(def, kind, name)));
+    const rest = [
+      `${behind}${can.length ? `, and ${listed(can)}` : ", but can't change them"}.`,
+      ...(hidden.length ? [`Can't see ${said(hidden)}.`] : []),
+      ...(grant.full.size
+        ? [`Sees ${said(grant.full)} in full, counting what they can't open.`]
+        : []),
+    ].join(" ");
+    // Kinds seen whole are named together when the rest of what is said of them is the same.
+    const same = lines.find((line) => line.which === which && line.rest === rest);
+    if (same && which === undefined) same.many.push(many);
+    else lines.push(which === undefined ? { many: [many], rest } : { many: [], which, rest });
   }
-  return out.length ? out.map(capital) : ["Opens nothing yet."];
+  return lines.length
+    ? lines.map(({ many, which, rest }) => capital(`sees ${which ?? `all ${listed(many)}`}${rest}`))
+    : ["Opens nothing yet."];
 }
