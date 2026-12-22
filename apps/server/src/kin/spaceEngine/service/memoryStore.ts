@@ -40,6 +40,7 @@ import type {
   Who,
   Written,
 } from "../types.ts";
+import { wouldSave } from "./wouldSave.ts";
 
 type Moved = {
   readonly seq: number;
@@ -403,7 +404,11 @@ export const makeMemoryStore = (options: {
           return { id, kind, rev, ...(as === undefined ? {} : { as }) };
         });
         const outcome: Outcome = { ok: true, seq: room.seq + 1, wrote, repeat: false };
-        if (ask.dry) return Effect.succeed(outcome);
+        if (ask.dry)
+          return Effect.succeed({
+            ...outcome,
+            would: wouldSave(room.company.c, answer.state, who, answer.wrote),
+          });
         const before = room.state;
         room.state = answer.state;
         room.seq += 1;

@@ -93,6 +93,7 @@ import { KinAgentSessions } from "../mcp/KinAgentSessions.ts";
 import * as KinLead from "./layer.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 import * as KinLeadRegistry from "./KinLeadRegistry.ts";
+import { ensureTriggerTables } from "../spaceEngine/triggers/schema.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as KinStop from "./KinStop.ts";
 import { SESSION_REFUSAL, SHARED_THREAD_PREFIX, abortChatTurns } from "./Audience.ts";
@@ -1450,6 +1451,8 @@ describe("WakeupRunner", () => {
     ["a scheduled task whose memory read failed, in a turn", "unread", 1],
     ["a started deferral whose item is gone since its card was drawn", "start-gone", 0],
     ["a started deferral whose item was edited since its card was drawn", "start-edited", 0],
+    ["a Space trigger turned off since it woke the agent", "trigger-off", 0],
+    ["a Space trigger still on, in a turn", "trigger-on", 1],
   ] as const)(
     "answers %s without the model when only kin_skip could answer it",
     ([, kind, turns]) =>
@@ -1483,6 +1486,19 @@ describe("WakeupRunner", () => {
                 'invented-setter', ${kind === "left" ? "shared" : "owner_only"}, 'sha', 'inbox', 0,
                 0, ${kind === "paused" ? 0 : null})`;
           }
+          const trigger = kind === "trigger-on" || kind === "trigger-off";
+          if (trigger) {
+            yield* ensureTriggerTables();
+            yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = 'owner'`;
+            yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+              VALUES ('owner-member', ${orgId}, 'owner-chat', 'person', 'owner', 'owner', '2026-11-08T00:00:00.000Z')`;
+            yield* sql`INSERT INTO kin_engine_triggers (org_id, trigger_id, space, name, when_json,
+                action_json, made_by, state, started_at, created_at, updated_at)
+              VALUES (${orgId}, 't1', 'invented', 'Invented', '{}', '{}', 'owner',
+                ${kind === "trigger-on" ? "active" : "paused"}, 0, 0, 0)`;
+            yield* sql`INSERT INTO kin_engine_trigger_fires (org_id, trigger_id, fire_key, status, summary, event_id, at)
+              VALUES (${orgId}, 't1', 'added:x', 'ran', '', 'due', 0)`;
+          }
           const startKind = kind === "start-gone" || kind === "start-edited";
           if (startKind)
             yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due,
@@ -1497,20 +1513,29 @@ describe("WakeupRunner", () => {
                 })}, 0)`;
           yield* queue.enqueue(
             decodeEvent({
-              _tag: "deferral.due",
               orgId,
               agentId,
               eventId: "due",
               receivedAt: "2026-11-08T00:00:00.000Z",
-              dedupeKey: "due",
+              dedupeKey: trigger ? "space_trigger:t1:added:x" : "due",
               provenance: { _tag: "system" },
-              subject:
-                kind === "question"
-                  ? { type: "question", questionId: "question-1" }
-                  : startKind
-                    ? { type: "deferral", itemId: "def-started", phase: "due" }
-                    : { type: "scheduled_task", itemId: "schedule-item", runId: "fire-1" },
-              lateByMs: 0,
+              ...(trigger
+                ? {
+                    _tag: "pulse",
+                    factKeys: ["space_trigger:t1:added:x"],
+                    chatId: "owner-chat",
+                    origin: { agentId, chatId: "owner-chat", personId: "owner" },
+                  }
+                : {
+                    _tag: "deferral.due",
+                    subject:
+                      kind === "question"
+                        ? { type: "question", questionId: "question-1" }
+                        : startKind
+                          ? { type: "deferral", itemId: "def-started", phase: "due" }
+                          : { type: "scheduled_task", itemId: "schedule-item", runId: "fire-1" },
+                    lateByMs: 0,
+                  }),
             }),
           );
           yield* Fiber.join(yield* run());
