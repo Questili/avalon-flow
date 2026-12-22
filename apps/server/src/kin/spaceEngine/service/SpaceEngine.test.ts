@@ -386,7 +386,11 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       assert.deepEqual(offered("amount"), { _tag: "money", amounts: [typed_total] });
       assert.strictEqual(offered("paid_on"), TODAY);
       const blank = yield* act("rhea", [
-        { do: "add", kind: "payments", with: { invoice: bill, how: "cash", paid_on: TODAY } },
+        {
+          do: "add",
+          kind: "payments",
+          with: { invoice: bill, how: "money received", paid_on: TODAY },
+        },
       ]);
       assert.notStrictEqual(blank._tag, "done");
     }).pipe(Effect.provide(layer)),
