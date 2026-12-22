@@ -198,6 +198,9 @@ kinds:
       invoice: { words: Invoice, type: link, to: invoices, need: true }
       amount: { words: Amount, type: money, need: true }
       reason: { words: Reason, type: text }
+      what: { words: For, type: text }
+      notes: { words: Notes, type: text, long: true }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
       issued: { words: Issued on, type: date }
       file: { words: PDF, type: file }
     stages:
@@ -210,7 +213,7 @@ kinds:
       issue: { words: Issue, from: [draft], to: issued, asks: [issued], tap: true }
       void: { words: Void, from: [draft, issued], to: void, tap: true }
     values:
-      hidden: "invoice.hidden"
+      hidden: "if(private = 'yes', 'yes', invoice.hidden)"
       on_it: "invoice.on_it"
     rules:
       more_than_nothing: { say: "A credit note is more than nothing.", is: "amount > 0" }
@@ -237,9 +240,10 @@ kinds:
       mode: { words: Paid by, type: choice, of: [bank transfer, upi, cheque, cash, card, other] }
       reference: { words: Reference, type: text }
       proof: { words: Proof, type: file }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
     same: [client, amount, paid_on]
     values:
-      hidden: "if(not blank(project) and project.hidden = 'yes', 'yes', client.private)"
+      hidden: "if(private = 'yes' or (not blank(project) and project.hidden = 'yes'), 'yes', client.private)"
       on_it: "project.on_it"
       times_used: "count(payments where how = 'from advance')"
       unused: "if(times_used = 0, amount, 0)"
@@ -255,6 +259,12 @@ kinds:
       payment: { words: Payment, type: link, to: payments }
       advance: { words: Advance, type: link, to: advances }
       dated: { words: Dated, type: date, start: "today" }
+      what: { words: For, type: text }
+      towards: { words: Towards, type: text }
+      mode: { words: Paid by, type: choice, of: [bank transfer, upi, cheque, cash, card, other] }
+      reference: { words: Reference, type: text }
+      notes: { words: Notes, type: text, long: true }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
       file: { words: PDF, type: file }
     stages:
       {
@@ -266,7 +276,7 @@ kinds:
       issue: { words: Issue, from: [draft], to: issued, tap: true }
       void: { words: Void, from: [draft, issued], to: void, tap: true }
     values:
-      hidden: "if(blank(payment), advance.hidden, payment.hidden)"
+      hidden: "if(private = 'yes', 'yes', if(blank(payment), advance.hidden, payment.hidden))"
       on_it: "if(blank(payment), advance.on_it, payment.on_it)"
       paid: "payment.amount"
       in_advance: "advance.amount"

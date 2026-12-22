@@ -117,6 +117,8 @@ kinds:
       amount: { words: Amount, type: money, need: true, signed: true }
       left_bank: { words: Left the bank, type: money, currency: home, signed: true }
       paid_on: { words: Paid on, type: date, need: true }
+      rate_used: { words: Exchange rate, type: text }
+      note: { words: Note, type: text }
       proof: { words: Proof, type: file }
     same: [expense, how, amount, paid_on]
     values:

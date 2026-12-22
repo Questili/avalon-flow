@@ -83,6 +83,8 @@ kinds:
     same: [statement, day, direction, amount, reference, what]
     values:
       net: "if(direction = 'in', amount, 0 - amount)"
+      answers: "count(explanations)"
+      loose_answers: "count(explanations where blank(money_in) and blank(money_out))"
       kept: "if(statement.stage = 'confirmed', 'yes', 'no')"
       answer: "if(count(explanations where how = 'ignored') > 0, 'ignored', if(count(explanations) > 0, 'explained', 'unexplained'))"
     rules:
@@ -112,8 +114,19 @@ kinds:
         }
       note: { words: Note, type: text }
       by: { words: Answered by, type: person, auto: true, start: "me" }
-    unique: { fields: [line], say: "This line already has an answer. Take it back first." }
+    # One line may have paid several invoices, each its own answer; an answer with no payment stands alone.
+    unique:
+      {
+        fields: [line],
+        where: "blank(money_in) and blank(money_out)",
+        say: "This line already has an answer. Take it back first.",
+      }
     rules:
+      answered_once:
+        {
+          say: "This line already has an answer. Take it back first.",
+          is: "line.loose_answers = 0 or line.answers = 1",
+        }
       one_match:
         {
           say: "Match a line to money in or money out, not both.",
@@ -274,7 +287,7 @@ examples:
       - { refuse: { reverse: l2 }, because: adds_up }
       - { add: explanations, as: x1, with: { line: l1, sort: payment received } }
       - { add: explanations, as: x2, with: { line: l2, how: ignored } }
-      - { refuse: { add: explanations, with: { line: l2, sort: expense } }, because: unique }
+      - { refuse: { add: explanations, with: { line: l2, sort: expense } }, because: answered_once }
       - { expect: { l1.answer: explained, l2.answer: ignored, lines_to_explain: 0 } }
       - { move: dec, by: undo }
       - { expect: { in_the_bank: 50000, statements_waiting: 0 } }

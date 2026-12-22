@@ -144,7 +144,8 @@ export function access(c: C) {
   );
   can("You remove contact you logged", zoya, { do: "reverse", id: call }, true);
   can("...not someone else's", zoya, { do: "reverse", id: mail }, false);
-  can("A project's people edit it", dev, { do: "edit", id: app, with: { notes: "Go" } }, true);
+  can("A project's people edit it", dev, { do: "edit", id: app, with: { repos: ["go"] } }, true);
+  can("...not its notes", dev, { do: "edit", id: app, with: { notes: "Go" } }, false);
   can("...not its value", dev, { do: "edit", id: app, with: { value: 100 } }, false);
   can(
     "...and add milestones",
