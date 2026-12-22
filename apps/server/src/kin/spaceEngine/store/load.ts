@@ -1,0 +1,377 @@
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
+
+import { allReads, checksOf, grantsOf, kindOfId, type Rec } from "../engine.ts";
+import type { C, Node, Read, Step } from "../lang.ts";
+import type { Cmd, Raw, Who } from "../types.ts";
+import { columnOf, tableOf, type Catalog, type KindTable } from "./catalog.ts";
+
+export type Loaded = { readonly rec: Rec; readonly rid: number };
+type Ids = ReadonlySet<string>;
+type Values = Map<string, Set<string>>;
+type Fresh = { readonly kind: string; readonly values: Values };
+
+const BLANK = JSON.stringify(null);
+
+export const columnsOf = (table: KindTable) =>
+  [...table.live.values()].map((column) => {
+    const at = columnOf(column.field);
+    const text =
+      column.holds === "link" ? `(SELECT id FROM kin_engine_ids WHERE rid = t.${at})` : `t.${at}`;
+    return `${text} AS ${at}`;
+  });
+export const fieldsOf = (table: KindTable, row: Readonly<Record<string, unknown>>) => {
+  const f: Record<string, Raw> = {};
+  for (const [name, column] of table.live) {
+    const value = row[columnOf(column.field)];
+    if (value === null || value === undefined) continue;
+    if (column.holds === "list" || column.holds === "links")
+      f[name] = JSON.parse(value as string) as Raw;
+    else if (typeof value === "number" && column.holds === "number")
+      f[name] = value / 10 ** column.places;
+    else f[name] = value as Raw;
+  }
+  return f;
+};
+
+/**
+ * Finds the records some commands can touch, or whose rules can notice, and loads only those.
+ * A record being changed counts as holding both its old values and the new ones, so whatever order
+ * the commands run in, everything they could read is here.
+ */
+export class Loader {
+  readonly recs = new Map<string, Loaded>();
+  readonly #missing = new Set<string>();
+  readonly #children = new Set<string>();
+  readonly #whole = new Set<string>();
+  readonly #given = new Map<string, Values>();
+  readonly #fresh = new Map<string, Fresh>();
+
+  constructor(
+    readonly sql: SqlClient.SqlClient,
+    readonly org: string,
+    readonly c: C,
+    readonly catalog: Catalog,
+    readonly who: Who,
+  ) {}
+
+  #table(kind: string): KindTable {
+    return this.catalog.get(kind)!;
+  }
+  *#fetch(kind: string, where: string, values: ReadonlyArray<unknown>): Reads<ReadonlyArray<string>> {
+    const table = this.#table(kind);
+    const rows = yield* this.sql.unsafe<Record<string, unknown>>(
+      `SELECT t.rid, t.rev, t.stage, t.cur, t.added_by, t.added_at, t.changed_at, t.stage_since, t.gone_at, (SELECT id FROM kin_engine_ids WHERE rid = t.rid) AS id${columnsOf(
+        table,
+      )
+        .map((column) => `, ${column}`)
+        .join("")} FROM ${tableOf(table.kind)} t WHERE ${where}`,
+      values,
+    );
+    return rows.map((row) => {
+      const id = row.id as string;
+      if (!this.recs.has(id))
+        this.recs.set(id, {
+          rid: row.rid as number,
+          rec: {
+            id,
+            kind,
+            rev: row.rev as number,
+            stage: (row.stage as string | null) ?? "",
+            cur: row.cur as string,
+            f: fieldsOf(table, row),
+            by: row.added_by as string,
+            at: row.added_at as string,
+            changed: row.changed_at as string,
+            since: row.stage_since as string,
+            ...(row.gone_at === null ? {} : { undone: String(row.gone_at) }),
+          },
+        });
+      return id;
+    });
+  }
+  *ensure(ids: Iterable<string>): Reads<void> {
+    const wanted = [...new Set(ids)].filter(
+      (id) => !this.recs.has(id) && !this.#fresh.has(id) && !this.#missing.has(id),
+    );
+    for (const [kind, some] of Map.groupBy(wanted, kindOfId)) {
+      for (const id of some) this.#missing.add(id);
+      const table = this.catalog.get(kind);
+      if (!table || !this.c.kinds[kind]) continue;
+      yield* this.#fetch(
+        kind,
+        "t.rid IN (SELECT rid FROM kin_engine_ids WHERE org_id = ? AND kind = ? AND id IN (SELECT value FROM json_each(?)))",
+        [this.org, table.kind, JSON.stringify(some)],
+      );
+    }
+  }
+  *#childrenOf(kind: string, link: string, ids: Ids): Reads<void> {
+    const wanted = [...ids].filter(
+      (id) => !this.#fresh.has(id) && !this.#children.has(`${kind}.${link}/${id}`),
+    );
+    if (wanted.length === 0 || this.#whole.has(kind)) return;
+    for (const id of wanted) this.#children.add(`${kind}.${link}/${id}`);
+    const table = this.#table(kind);
+    const column = table.live.get(link)!;
+    if (column.holds === "links") {
+      yield* this.#fetch(
+        kind,
+        "t.rid IN (SELECT from_rid FROM kin_engine_links WHERE field = ? AND to_rid IN (SELECT rid FROM kin_engine_ids WHERE org_id = ? AND id IN (SELECT value FROM json_each(?))))",
+        [column.field, this.org, JSON.stringify(wanted)],
+      );
+      return;
+    }
+    yield* this.#fetch(
+      kind,
+      `t.${columnOf(column.field)} IN (SELECT rid FROM kin_engine_ids WHERE org_id = ? AND id IN (SELECT value FROM json_each(?)))`,
+      [this.org, JSON.stringify(wanted)],
+    );
+  }
+  *#all(kind: string): Reads<void> {
+    if (this.#whole.has(kind)) return;
+    this.#whole.add(kind);
+    yield* this.#fetch(kind, "1", []);
+  }
+
+  /** What a field holds or is about to hold, as JSON, so blank and text stay apart. */
+  #holds(id: string, field: string): ReadonlySet<string> {
+    const out = new Set(this.#fresh.get(id)?.values.get(field) ?? this.#given.get(id)?.get(field));
+    const loaded = this.recs.get(id);
+    if (loaded) out.add(JSON.stringify(loaded.rec.f[field] ?? null));
+    return out;
+  }
+  #links(id: string, field: string): ReadonlyArray<string> {
+    return [...this.#holds(id, field)].flatMap((text) => {
+      const value = JSON.parse(text) as unknown;
+      return (Array.isArray(value) ? value : [value]).filter((one) => typeof one === "string");
+    });
+  }
+  #linking(kind: string, link: string, ids: Ids): Set<string> {
+    const out = new Set<string>();
+    const look = (id: string) => {
+      if (this.#links(id, link).some((to) => ids.has(to))) out.add(id);
+    };
+    for (const [id, { rec }] of this.recs) if (rec.kind === kind) look(id);
+    for (const [id, one] of this.#fresh) if (one.kind === kind) look(id);
+    return out;
+  }
+  #of(kind: string): Set<string> {
+    const out = new Set<string>();
+    for (const [id, { rec }] of this.recs) if (rec.kind === kind) out.add(id);
+    for (const [id, one] of this.#fresh) if (one.kind === kind) out.add(id);
+    return out;
+  }
+  *#up(ids: Ids, link: string): Reads<Set<string>> {
+    const to = new Set([...ids].flatMap((id) => this.#links(id, link)));
+    yield* this.ensure(to);
+    return new Set([...to].filter((id) => this.recs.has(id) || this.#fresh.has(id)));
+  }
+  *#forward(ids: Ids, steps: ReadonlyArray<Step>): Reads<Ids> {
+    let now = ids;
+    for (const step of steps) {
+      if (now.size === 0) return now;
+      if ("up" in step) now = yield* this.#up(now, step.up);
+      else if ("down" in step) {
+        yield* this.#childrenOf(step.down, step.link, now);
+        now = this.#linking(step.down, step.link, now);
+      } else {
+        yield* this.#all(step.all);
+        now = this.#of(step.all);
+      }
+    }
+    return now;
+  }
+  *#back(ids: Ids, steps: ReadonlyArray<Step>, from: string): Reads<Ids> {
+    let now = ids;
+    for (let i = steps.length - 1; i >= 0 && now.size > 0; i--) {
+      const step = steps[i]!;
+      const before = i === 0 ? undefined : steps[i - 1]!;
+      const kind =
+        before === undefined
+          ? from
+          : "up" in before
+            ? before.to
+            : "down" in before
+              ? before.down
+              : before.all;
+      if ("up" in step) {
+        yield* this.#childrenOf(kind, step.up, now);
+        now = this.#linking(kind, step.up, now);
+      } else if ("down" in step) now = yield* this.#up(now, step.link);
+      else {
+        yield* this.#all(kind);
+        now = this.#of(kind);
+      }
+    }
+    return now;
+  }
+  *#follow(ids: Ids, reads: ReadonlyArray<Read>): Reads<void> {
+    const paths = new Map(reads.map((read) => [JSON.stringify(read.steps), read.steps]));
+    for (const steps of paths.values()) yield* this.#forward(ids, steps);
+  }
+  *#formula(ids: Ids, node: Node | undefined, kind: string): Reads<void> {
+    if (node) yield* this.#follow(ids, allReads(this.c, node, kind));
+  }
+  /** What deciding whether the asker may open these records reads. */
+  *#sight(ids: Iterable<string>): Reads<void> {
+    for (const [kind, some] of Map.groupBy(ids, (id) => this.#fresh.get(id)?.kind ?? kindOfId(id))) {
+      let now: Ids = new Set(some);
+      let at = this.c.kinds[kind];
+      while (at) {
+        for (const link of at.follows) yield* this.#sight(yield* this.#up(now, link));
+        if (!at.part) break;
+        now = yield* this.#up(now, at.part.field);
+        at = this.c.kinds[at.part.to];
+      }
+      if (!at || this.who.owner) continue;
+      for (const grant of grantsOf(this.c, this.who, at.name))
+        yield* this.#formula(now, grant.see, at.name);
+    }
+  }
+  /** Records that could be the same as, or clash with, these. */
+  *#alike(ids: Ids, kind: string, fields: ReadonlyArray<string>): Reads<void> {
+    const conditions: Array<string> = [];
+    const values: Array<unknown> = [];
+    const table = this.#table(kind);
+    for (const field of fields) {
+      const held = new Set([...ids].flatMap((id) => [...this.#holds(id, field)]));
+      const unknown = [...ids].some((id) => this.#holds(id, field).size === 0);
+      const column = table.live.get(field)!;
+      if (unknown || column.holds === "list" || column.holds === "links") continue;
+      const at = `t.${columnOf(column.field)}`;
+      const unit = column.holds === "number" ? 10 ** column.places : 1;
+      const some = JSON.stringify(
+        [...held].flatMap((text) => {
+          const value = JSON.parse(text) as unknown;
+          if (value === null) return [];
+          return typeof value === "number" ? [Math.round(value * unit)] : [value];
+        }),
+      );
+      const is =
+        column.holds === "link"
+          ? `${at} IN (SELECT rid FROM kin_engine_ids WHERE org_id = ? AND id IN (SELECT value FROM json_each(?)))`
+          : `${at} IN (SELECT value FROM json_each(?))`;
+      if (column.holds === "link") values.push(this.org);
+      values.push(some);
+      conditions.push(held.has(BLANK) ? `(${is} OR ${at} IS NULL)` : is);
+    }
+    if (conditions.length === 0) yield* this.#all(kind);
+    else yield* this.#fetch(kind, conditions.join(" AND "), values);
+  }
+
+  *load(commands: ReadonlyArray<Cmd>): Reads<void> {
+    const { c } = this;
+    const as = new Map<string, string>();
+    const idOf = commands.map((cmd, at) => {
+      if (cmd.do !== "add") return cmd.id.startsWith("$") ? (as.get(cmd.id) ?? cmd.id) : cmd.id;
+      const id = `${cmd.kind}:new ${at}`;
+      if (c.kinds[cmd.kind]) this.#fresh.set(id, { kind: cmd.kind, values: new Map() });
+      if (cmd.as !== undefined) as.set(`$${cmd.as}`, id);
+      return id;
+    });
+    yield* this.ensure(idOf);
+    const named = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(named);
+      return typeof value === "string" && value.startsWith("$") ? (as.get(value) ?? value) : value;
+    };
+    const kindAt = (at: number) => {
+      const kind = this.#fresh.get(idOf[at]!)?.kind ?? this.recs.get(idOf[at]!)?.rec.kind;
+      return kind === undefined ? undefined : c.kinds[kind];
+    };
+    for (const [at, cmd] of commands.entries()) {
+      const k = kindAt(at);
+      if (!k) continue;
+      const id = idOf[at]!;
+      const values: Values = this.#fresh.get(id)?.values ?? this.#given.get(id) ?? new Map();
+      this.#given.set(id, values);
+      for (const [name, value] of Object.entries(("with" in cmd && cmd.with) || {})) {
+        if (!k.fields[name]) continue;
+        if (!values.has(name)) values.set(name, new Set());
+        values.get(name)!.add(JSON.stringify(named(value) ?? null));
+      }
+      if (cmd.do === "add")
+        for (const field of Object.values(k.fields))
+          if (!field.start && !values.has(field.name) && field.d.type !== "serial")
+            values.set(field.name, new Set([BLANK]));
+    }
+    const touched = new Set(idOf.filter((_, at) => kindAt(at)));
+    for (const [at, cmd] of commands.entries()) {
+      const k = kindAt(at);
+      if (!k || cmd.do !== "add") continue;
+      const self = new Set([idOf[at]!]);
+      const values = this.#fresh.get(idOf[at]!)!.values;
+      // A link can start as another link's own link, so a second look finds what the first uncovered.
+      for (const _ of [1, 2])
+        for (const field of Object.values(k.fields)) {
+          if (!field.start || (cmd.with && field.name in cmd.with)) continue;
+          yield* this.#formula(self, field.start, k.name);
+          if (field.ty.t !== "link") continue;
+          const target = field.ty.to;
+          const held = values.get(field.name) ?? new Set([BLANK]);
+          for (const read of allReads(c, field.start, k.name) as ReadonlyArray<Read>) {
+            const ty = c.kinds[read.kind]?.fields[read.name]?.ty;
+            if (ty?.t !== "link" || ty.to !== target) continue;
+            for (const id of yield* this.#forward(self, read.steps))
+              for (const text of this.#holds(id, read.name)) held.add(text);
+          }
+          values.set(field.name, held);
+        }
+    }
+
+    const linked = new Set<string>();
+    for (const id of touched) {
+      const kind = this.#fresh.get(id)?.kind ?? kindOfId(id);
+      for (const field of Object.values(c.kinds[kind]!.fields))
+        if (field.ty.t === "link" || field.ty.t === "links") for (const to of this.#links(id, field.name)) linked.add(to);
+    }
+    yield* this.ensure(linked);
+    yield* this.#sight([...touched, ...linked].filter((id) => this.recs.has(id) || this.#fresh.has(id)));
+
+    const judged = new Map<string, Set<string>>();
+    const { all, when } = checksOf(c);
+    const judge = (check: number, ids: Ids) => {
+      const key = String(check);
+      judged.set(key, new Set([...(judged.get(key) ?? []), ...ids]));
+    };
+    for (const [at, cmd] of commands.entries()) {
+      const k = kindAt(at);
+      if (!k) continue;
+      const self = new Set([idOf[at]!]);
+      const changed =
+        cmd.do === "add" || cmd.do === "reverse"
+          ? ["stage", ...Object.keys(k.fields), ...Object.keys(k.facts)]
+          : [
+              ...(cmd.do === "move" ? ["stage", "stage_since"] : []),
+              "changed_at",
+              ...Object.keys(cmd.with ?? {}),
+              ...Object.values(k.fields).flatMap((f) => (f.d.type === "serial" ? [f.name] : [])),
+            ];
+      if (cmd.do === "add")
+        for (const [n, check] of all.entries()) if (check.kind === k.name) judge(n, self);
+      for (const name of changed)
+        for (const { check, steps, from } of when.get(`${k.name}.${name}`) ?? []) {
+          if (c.kinds[check.kind]!.d.posted && check.kind !== k.name) continue;
+          judge(all.indexOf(check), yield* this.#back(self, steps, from));
+        }
+      const step = cmd.do === "move" ? cmd.by : cmd.do;
+      for (const rule of k.only[step] ?? []) yield* this.#follow(self, rule.reads);
+      if (cmd.do === "add" && k.same) {
+        yield* this.#alike(self, k.name, k.same);
+        yield* this.#sight(this.#of(k.name));
+      }
+    }
+    for (const [n, ids] of judged) {
+      const check = all[Number(n)]!;
+      if (ids.size === 0) continue;
+      const k = c.kinds[check.kind]!;
+      if (check.compares) {
+        yield* this.#alike(ids, k.name, check.name === "apart" ? k.apart!.by : k.unique!.fields);
+        yield* this.#follow(this.#of(k.name), check.reads);
+      } else yield* this.#follow(ids, check.reads);
+    }
+    // A refusal names only records the asker can open, so that has to be known for each of them.
+    if (!this.who.owner) yield* this.#sight([...this.recs.keys()]);
+  }
+}
+type Reads<A> = Generator<Effect.Effect<ReadonlyArray<Record<string, unknown>>, SqlError>, A, never>;
