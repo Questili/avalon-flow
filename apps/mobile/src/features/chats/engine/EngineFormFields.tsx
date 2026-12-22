@@ -1,8 +1,9 @@
 import { kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
 import type { KinDraftValue } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinCellPart, KinLookContext } from "@t3tools/client-runtime/kin/engine/lookTypes";
+import { kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
 import type { KinEngineFormField } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { TextInputInstance } from "react-native";
 import { View } from "react-native";
@@ -36,12 +37,12 @@ function PickField(props: {
   readonly onChange: (held: ReadonlyArray<KinCellPart>) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { field, held } = props;
   const many = "many" in field.type && field.type.many === true;
   const input = useRef<TextInputInstance>(null);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
-  const [attempt, setAttempt] = useState(0);
   const asked = useDebouncedValue(text, 250);
   const [found, setFound] = useState<ReadonlyArray<KinCellPart> | "reading" | "failed">("reading");
   const read = useEffectEvent((words: string) => props.choices(field, words));
@@ -55,14 +56,12 @@ function PickField(props: {
     return () => {
       current = false;
     };
-  }, [open, asked, attempt]);
+  }, [open, asked]);
   const picked = new Set(held.map((one) => one.id));
   const pick = (option: KinCellPart) => {
     if (many) {
       props.onChange(
-        picked.has(option.id)
-          ? held.filter((one) => one.id !== option.id)
-          : [...held, option],
+        picked.has(option.id) ? held.filter((one) => one.id !== option.id) : [...held, option],
       );
       return;
     }
@@ -103,10 +102,12 @@ function PickField(props: {
           ) : found === "failed" ? (
             <ListActionRow
               tone="accent"
-              label={gt`Couldn't load these. Try again`}
+              label={kinRetryText(gt`Couldn't load these.`, m)}
               onPress={() => {
                 setFound("reading");
-                setAttempt(attempt + 1);
+                void props.choices(field, text.trim()).then((options) => {
+                  setFound(options ?? "failed");
+                });
               }}
             />
           ) : found.length === 0 ? (

@@ -49,7 +49,8 @@ export function EngineRow(props: {
     (cell) => ROW_TONES[cell.tone] !== undefined && cell.text !== null,
   );
   const said =
-    lead._tag === "level" || (lead._tag === "stage" && !row.second.some((c) => c.text === lead.text))
+    (lead._tag === "level" || lead._tag === "stage") &&
+    !row.second.some((cell) => cell.text === lead.text)
       ? { text: lead.text, tone: ROW_TONES[lead.tone] }
       : null;
   const mark =

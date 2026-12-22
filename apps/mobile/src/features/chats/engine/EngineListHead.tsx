@@ -1,10 +1,8 @@
-import {
-  kinListControls,
-  type KinListQuery,
-} from "@t3tools/client-runtime/kin/engine/lists";
+import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
+import { kinListControls, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import type { KinListLook, KinListView } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import type { KinEngineColumn } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -152,6 +150,7 @@ export function EngineListHead(props: {
   readonly fixed?: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { list, state, today } = props;
   const { block } = list;
   const { query, setQuery: change } = state;
@@ -169,7 +168,11 @@ export function EngineListHead(props: {
   return (
     <View className="gap-3">
       <GroupHeading
-        title={list.from === null || list.from === list.label ? list.label : `${list.label} · ${list.from}`}
+        title={
+          list.from === null || list.from === list.label
+            ? list.label
+            : `${list.label} · ${list.from}`
+        }
         detail={[String(list.count), list.total].filter(Boolean).join(" · ")}
       />
       {list.same.length === 0 ? null : (
@@ -249,9 +252,7 @@ export function EngineListHead(props: {
       {state.failed === null ? null : (
         <Notice
           message={state.failed.problem}
-          {...(state.failed.retry
-            ? { action: { label: gt`Try again`, onPress: state.retry } }
-            : {})}
+          {...(state.failed.retry ? { action: { label: m(KIN_RETRY), onPress: state.retry } } : {})}
         />
       )}
     </View>

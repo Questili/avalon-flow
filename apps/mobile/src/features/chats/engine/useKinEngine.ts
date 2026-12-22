@@ -1,6 +1,9 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { makeKinEngineHooks } from "@t3tools/client-runtime/kin/engine/hooks";
-import { createKinQueryAtomFamily, createKinRpcCommand } from "@t3tools/client-runtime/kin/kinAccess";
+import {
+  createKinQueryAtomFamily,
+  createKinRpcCommand,
+} from "@t3tools/client-runtime/kin/kinAccess";
 import { kinGuardedRead } from "@t3tools/client-runtime/kin/kinClient";
 import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
@@ -9,7 +12,12 @@ import { subscribeKinDynamic } from "@t3tools/client-runtime/kin/kinSubscription
 import { kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { makeKinLiveHooks } from "@t3tools/client-runtime/kin/react/kinHookApp";
 import { createEnvironmentSubscriptionAtomFamily } from "@t3tools/client-runtime/state/runtime";
-import type { KinEngineCheckProgress, KinOrgId } from "@t3tools/contracts";
+import type {
+  KinEngineCheckProgress,
+  KinEngineDraftView,
+  KinEnginePageView,
+  KinOrgId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
@@ -96,7 +104,10 @@ const readDraft = kinGuardedRead(
   createKinRpcCommand(runtime, { label: "kin:engine:draft:read", tag: "kin.engine.draft" }),
 );
 const readDraftPage = kinGuardedRead(
-  createKinRpcCommand(runtime, { label: "kin:engine:draft-page:read", tag: "kin.engine.draftPage" }),
+  createKinRpcCommand(runtime, {
+    label: "kin:engine:draft-page:read",
+    tag: "kin.engine.draftPage",
+  }),
 );
 const draftAtom = createKinQueryAtomFamily(runtime, {
   label: "kin:engine:draft",
@@ -140,11 +151,9 @@ export function useKinEngineDraft(
   const [run, setRun] = useState(0);
   const [publishing, setPublishing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const held =
-    viewer === null
-      ? scope.atom
-      : draftAtom({ environmentId, input: { orgId, draftId, viewer } });
-  const paged =
+  const held: Atom.Atom<AsyncResult.AsyncResult<KinEngineDraftView, unknown>> =
+    viewer === null ? scope.atom : draftAtom({ environmentId, input: { orgId, draftId, viewer } });
+  const paged: Atom.Atom<AsyncResult.AsyncResult<KinEnginePageView, unknown>> =
     viewer === null
       ? scope.atom
       : draftPageAtom({ environmentId, input: { ...ask, orgId, viewer } });
@@ -164,9 +173,8 @@ export function useKinEngineDraft(
       refreshPage();
     },
     check,
-    checking:
-      run > 0 && check?._tag !== "finished" && !AsyncResult.isFailure(checked),
-    checkFailed: AsyncResult.isFailure(checked),
+    checking: run > 0 && check?._tag !== "finished" && !AsyncResult.isFailure(checked),
+    checkFailure: AsyncResult.isFailure(checked) ? checked.cause : null,
     startCheck: () => {
       setProblem(null);
       setRun((n) => n + 1);

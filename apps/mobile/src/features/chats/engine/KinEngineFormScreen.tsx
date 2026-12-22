@@ -17,6 +17,8 @@ type Params = {
   readonly space: string;
   readonly doable: KinEngineDoable;
   readonly row: KinEngineRow | null;
+  /** Of the record this is about: a payment on a dollar invoice is typed in dollars. */
+  readonly currency?: string;
 };
 
 /** What a Space's page asks for before it saves. Opened only from that page, never by a link. */
@@ -33,7 +35,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   const now = useNowMinuteMs();
   const [typed, setTyped] = useState(false);
   const leave = useKinAskBeforeDiscard(typed);
-  const currency = useKinHomeCurrency(target);
+  const home = useKinHomeCurrency(target);
   const { zone } = useKinWorkZone(target);
   const { act } = useKinEngineAct(target);
   const spaceOf = useKinEngineSpaceOf(target, params.space);
@@ -42,7 +44,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
     <EngineForm
       doable={params.doable}
       row={params.row}
-      currency={currency ?? null}
+      currency={params.currency ?? home ?? null}
       context={{ now, zone: zone ?? undefined, locale, m }}
       choices={choices}
       send={act}

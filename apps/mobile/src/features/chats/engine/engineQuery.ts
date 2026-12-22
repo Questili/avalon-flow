@@ -16,11 +16,7 @@ export function engineWithFilter(
 }
 
 /** Ticks a value on or off; with none left the filter goes. */
-export function engineToggled(
-  query: KinListQuery,
-  name: string,
-  value: string,
-): KinListQuery {
+export function engineToggled(query: KinListQuery, name: string, value: string): KinListQuery {
   const held = engineFilterOf(query, name)?.is ?? [];
   const next = held.includes(value) ? held.filter((one) => one !== value) : [...held, value];
   return engineWithFilter(query, name, next.length === 0 ? null : { is: next });

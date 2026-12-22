@@ -49,9 +49,7 @@ export function EngineDraft(props: EngineDraftProps) {
         <ListSection title={gt`Checking`}>
           <ListRowLayout
             label={check.say}
-            meta={
-              <Progress label={check.say} value={check.of === 0 ? 0 : check.done / check.of} />
-            }
+            meta={<Progress label={check.say} value={check.of === 0 ? 0 : check.done / check.of} />}
           />
         </ListSection>
       ) : null}

@@ -29,7 +29,7 @@ export interface EngineFormProps {
   /** What is being done, with every field it asks for. */
   readonly doable: KinEngineDoable;
   readonly row: KinEngineRow | null;
-  /** The company's own currency, for an amount that has none yet. */
+  /** What an amount is typed in when neither the act nor its record says. */
   readonly currency: string | null;
   readonly context: KinLookContext;
   readonly choices: EngineChoices;
@@ -51,16 +51,12 @@ export function EngineForm(props: EngineFormProps) {
   const [checked, setChecked] = useState(false);
   const acts = useEngineActs(props.send);
   const busy = acts.busy !== null;
-  const currency = engineCurrencyOf(doable, row) ?? props.currency ?? undefined;
+  const currency = engineCurrencyOf(doable, row, draft["currency"]) ?? props.currency ?? undefined;
   const sent = kinFormCommand(doable, draft, row, { currency, m });
   const { answer } = acts;
   const refusal = answer?._tag === "refused" ? kinRefusal(answer, doable, m) : null;
   const problemOf = (name: string) =>
-    refusal?.field === name
-      ? refusal.say
-      : checked && !sent.ok
-        ? sent.problems[name]
-        : undefined;
+    refusal?.field === name ? refusal.say : checked && !sent.ok ? sent.problems[name] : undefined;
   // "Record payment · ₹10,000": the button repeats the one amount it is about to save.
   const amounts = doable.asks.filter((field) => field.type._tag === "money");
   const [amount] = amounts;
@@ -70,10 +66,7 @@ export function EngineForm(props: EngineFormProps) {
       : null;
   const said =
     read?.ok === true && typeof read.value === "number" && currency !== undefined
-      ? kinAmountTexts(
-          { _tag: "money", amounts: [{ minor: read.value, currency }] },
-          context,
-        )[0]
+      ? kinAmountTexts({ _tag: "money", amounts: [{ minor: read.value, currency }] }, context)[0]
       : undefined;
   const save = () => {
     if (busy) return;
@@ -97,9 +90,7 @@ export function EngineForm(props: EngineFormProps) {
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="interactive"
       contentContainerClassName="gap-5 px-4 pt-4"
-      header={
-        <SheetHeader title={doable.label} dismissDisabled={busy} onCancel={props.onClose} />
-      }
+      header={<SheetHeader title={doable.label} dismissDisabled={busy} onCancel={props.onClose} />}
       footer={
         <View className="gap-3">
           {acts.problem === null ? null : (
@@ -136,24 +127,24 @@ export function EngineForm(props: EngineFormProps) {
       }
     >
       <ListSection>
-          {doable.asks.map((field, index) => (
-            <EngineFormField
-              key={field.name}
-              field={field}
-              value={draft[field.name] ?? ""}
-              problem={problemOf(field.name)}
-              currency={currency}
-              disabled={busy}
-              // The first field to type in is the one people came for; picking fields wait for a tap.
-              autoFocus={index === 0 && (first === "text" || first === "number" || first === "money")}
-              context={context}
-              choices={props.choices}
-              onChange={(value) => {
-                setDraft((held) => ({ ...held, [field.name]: value }));
-                props.onTyped(true);
-              }}
-            />
-          ))}
+        {doable.asks.map((field, index) => (
+          <EngineFormField
+            key={field.name}
+            field={field}
+            value={draft[field.name] ?? ""}
+            problem={problemOf(field.name)}
+            currency={currency}
+            disabled={busy}
+            // The first field to type in is the one people came for; picking fields wait for a tap.
+            autoFocus={index === 0 && (first === "text" || first === "number" || first === "money")}
+            context={context}
+            choices={props.choices}
+            onChange={(value) => {
+              setDraft((held) => ({ ...held, [field.name]: value }));
+              props.onTyped(true);
+            }}
+          />
+        ))}
       </ListSection>
     </FitSheet>
   );

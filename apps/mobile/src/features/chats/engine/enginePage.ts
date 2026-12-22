@@ -1,4 +1,4 @@
-import { kinLaneDrop } from "@t3tools/client-runtime/kin/engine/forms";
+import { kinLaneDrop, kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
 import type {
   KinActionsLook,
   KinListLook,
@@ -80,11 +80,7 @@ function rowItems(list: KinListLook, rows: ReadonlyArray<KinRowLook>, group: str
 }
 
 /** Records by day and then by time, with the line for now and the stretches nobody is booked in. */
-function agendaItems(
-  list: KinListLook,
-  words: EngineWords,
-  now: string,
-): EngineItem[] {
+function agendaItems(list: KinListLook, words: EngineWords, now: string): EngineItem[] {
   const { on, lasts } = list.block;
   const at = (row: KinRowLook) => cellText(row.row, on);
   const dated = list.rows
@@ -186,8 +182,8 @@ export function enginePageItems(
     else items.push(...rowItems(block, block.rows, ""));
     if (block.next !== null) items.push({ kind: "foot", id: `${block.id}/foot`, list: block });
     // The page's own buttons already hold most adds; one only this list offers sits under it.
-    const add = engineActs(block.can).find((one) => one.id === "add");
-    if (add !== undefined && !engineActs(look.can).some((one) => sameAct(one, add)))
+    const { add } = block;
+    if (add !== null && !engineActs(look.can).some((one) => sameAct(one, add)))
       items.push({ kind: "add", id: `${block.id}/add`, list: block, doable: add });
     return items;
   });
@@ -291,18 +287,21 @@ export function engineRowMoves(
   return moves;
 }
 
-/** A record is in one currency: the one any amount on it is in. */
+/**
+ * The currency a form's amounts are typed in: the one being picked on the form, else the one the
+ * record keeps. Undefined when neither says.
+ */
 export function engineCurrencyOf(
   doable: KinEngineDoable,
-  row: Pick<KinEngineRow, "cells"> | undefined,
+  row: KinEngineRow | undefined,
+  picked?: unknown,
 ): string | undefined {
-  for (const cell of [
-    ...doable.asks.map((field) => field.start),
-    ...Object.values(row?.cells ?? {}),
-  ])
-    if (typeof cell === "object" && cell?._tag === "money" && cell.amounts[0] !== undefined)
-      return cell.amounts[0].currency;
-  return undefined;
+  const asked = doable.asks.some((one) => one.name === "currency" && one.type._tag === "choice");
+  if (asked && typeof picked === "string" && picked !== "") return picked;
+  for (const { start } of doable.asks)
+    if (typeof start === "object" && start?._tag === "money" && start.amounts[0] !== undefined)
+      return start.amounts[0].currency;
+  return kinRowCurrency(row);
 }
 
 /** A change asks for the fields this person may set, each holding what is there now. */

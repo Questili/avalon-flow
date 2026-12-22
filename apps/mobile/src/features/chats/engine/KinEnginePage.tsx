@@ -128,7 +128,11 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     );
   };
   const set = (row: KinEngineRow, label: string, name: string, value: string | boolean | null) =>
-    void acts.run(label, [{ do: "edit", id: row.id, rev: row.rev, with: { [name]: value } }], row.id);
+    void acts.run(
+      label,
+      [{ do: "edit", id: row.id, rev: row.rev, with: { [name]: value } }],
+      row.id,
+    );
   const pick = (row: KinRowLook, move: EngineMove) => {
     if (move.doable !== null) return act(move.doable, row.row);
     if (move.command !== null) void acts.run(move.label, [move.command], row.id);
@@ -179,10 +183,10 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
         if (block?._tag !== "record") return null;
         const edit = fixed
           ? undefined
-          : page.about?.can.find((one) => one.id === "edit") ??
+          : (page.about?.can.find((one) => one.id === "edit") ??
             (block.row.can.includes("edit")
               ? { id: "edit", kind: block.row.kind, label: gt`Change`, asks: [], confirm: false }
-              : undefined);
+              : undefined));
         return (
           <EngineRecord
             record={block}
@@ -218,12 +222,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
       case "row":
         return (
           <GroupSlice first={item.first} last={item.last}>
-            <EngineRow
-              list={item.list}
-              row={item.row}
-              separated={!item.first}
-              acts={rowActs}
-            />
+            <EngineRow list={item.list} row={item.row} separated={!item.first} acts={rowActs} />
           </GroupSlice>
         );
       case "now":
@@ -274,7 +273,11 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
                 : ""
             }
             action={
-              adds !== undefined && adds.kind === item.list.block.kind && !fixed ? (
+              adds !== undefined &&
+              // The thumb button already offers it.
+              adds !== main &&
+              adds.kind === item.list.block.kind &&
+              !fixed ? (
                 <Button
                   tone="primary"
                   icon="plus"
@@ -385,12 +388,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           >
             {acts.problem === null ? null : (
               <View className="w-full">
-                <Notice
-                  floating
-                  tone="danger"
-                  message={acts.problem}
-                  onDismiss={acts.clear}
-                />
+                <Notice floating tone="danger" message={acts.problem} onDismiss={acts.clear} />
               </View>
             )}
             {main === null || fixed ? null : (

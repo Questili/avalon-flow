@@ -6,11 +6,7 @@ import type {
   KinPageLook,
   KinRecordLook,
 } from "@t3tools/client-runtime/kin/engine/lookTypes";
-import {
-  kinChartProblem,
-  type KinEngineBlockView,
-  type KinEngineCell,
-} from "@t3tools/contracts";
+import { kinChartProblem, type KinEngineBlockView, type KinEngineCell } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Platform, useWindowDimensions, View } from "react-native";
@@ -92,11 +88,7 @@ export function EngineBars(props: {
           ))
         : look.series.flatMap((one) =>
             one.bars.map((bar) => (
-              <ListRowLayout
-                key={`${one.name}/${bar.key}`}
-                label={bar.label}
-                detail={bar.text}
-              />
+              <ListRowLayout key={`${one.name}/${bar.key}`} label={bar.label} detail={bar.text} />
             )),
           )}
     </ListSection>
@@ -122,7 +114,11 @@ export interface EngineFieldActs {
   readonly onOpen: (id: string, kind: string) => void;
 }
 
-function Field(props: { readonly cell: KinCellLook; readonly raw: KinEngineCell; readonly acts: EngineFieldActs }) {
+function Field(props: {
+  readonly cell: KinCellLook;
+  readonly raw: KinEngineCell;
+  readonly acts: EngineFieldActs;
+}) {
   const gt = useGT();
   const { cell, acts } = props;
   const { type } = cell.column;
@@ -156,7 +152,9 @@ function Field(props: { readonly cell: KinCellLook; readonly raw: KinEngineCell;
   const url = cell.text === null ? undefined : LINKS[cell.role]?.(cell.text);
   const edit = cell.column.editable ? acts.onEdit : null;
   const opens = cell.parts.flatMap((part) =>
-    type._tag === "link" && part.id !== null ? [{ id: part.id, text: part.text, kind: type.kind }] : [],
+    type._tag === "link" && part.id !== null
+      ? [{ id: part.id, text: part.text, kind: type.kind }]
+      : [],
   );
   return (
     <>
@@ -230,12 +228,7 @@ export function EngineRecord(props: {
   return (
     <ListSection>
       {record.fields.map((cell) => (
-        <Field
-          key={cell.name}
-          cell={cell}
-          raw={record.row.cells[cell.name] ?? null}
-          acts={acts}
-        />
+        <Field key={cell.name} cell={cell} raw={record.row.cells[cell.name] ?? null} acts={acts} />
       ))}
     </ListSection>
   );

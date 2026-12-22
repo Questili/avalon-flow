@@ -1,5 +1,7 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+import { kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { KinEngineDoable, KinEnginePageView, KinEngineRow } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -87,9 +89,7 @@ function Waiting(props: {
           variant="plain"
           title={m(state._tag === "gone" ? KIN_SPACE_COPY.gone : KIN_SPACE_COPY.noAccessTitle)}
           detail={
-            state._tag === "gone"
-              ? m(KIN_SPACE_COPY.goneDetail)
-              : gt`An owner can open it to you.`
+            state._tag === "gone" ? m(KIN_SPACE_COPY.goneDetail) : gt`An owner can open it to you.`
           }
         />
       )}
@@ -97,25 +97,14 @@ function Waiting(props: {
   );
 }
 
-/** An act with every field its form shows: a change asks for what the page says may change. */
-function formOf(
-  page: KinEnginePageView,
-  doable: KinEngineDoable,
-  row: KinEngineRow | null,
-  only: string | undefined,
-): KinEngineDoable {
-  if (doable.id !== "edit" || row === null) return doable;
-  const held = page.blocks.find(
-    (block) =>
-      (block._tag === "record" && block.row.id === row.id) ||
-      (block._tag === "list" && block.rows.some((one) => one.id === row.id)),
-  );
+/** A change asks for what the record's own page says may change, or for the one field tapped. */
+function formOf(page: KinEnginePageView, doable: KinEngineDoable, only: string | undefined) {
+  if (doable.id !== "edit") return doable;
+  const record = page.blocks.find((block) => block._tag === "record");
   const asks =
-    doable.asks.length > 0
+    doable.asks.length > 0 || record === undefined
       ? doable.asks
-      : held?._tag === "record" || held?._tag === "list"
-        ? engineAsksOf(held.columns, row)
-        : [];
+      : engineAsksOf(record.columns, record.row);
   return { ...doable, asks: only === undefined ? asks : asks.filter((one) => one.name === only) };
 }
 
@@ -145,6 +134,10 @@ function LivePage({ target, params }: PageProps) {
       />
     );
   const page = state.value;
+  const open = (row: Pick<KinEngineRow, "id" | "kind">) =>
+    navigation.dispatch(
+      StackActions.push("KinEngine", { ...target, space: spaceOf(row.kind), record: row.id }),
+    );
   return (
     <KinEnginePage
       page={page}
@@ -158,19 +151,20 @@ function LivePage({ target, params }: PageProps) {
         ) : undefined
       }
       onBack={() => navigation.goBack()}
-      onOpen={(row) =>
-        navigation.dispatch(
-          StackActions.push("KinEngine", { ...target, space: spaceOf(row.kind), record: row.id }),
-        )
-      }
-      onForm={(doable, row, only) =>
+      onOpen={open}
+      onForm={(doable, row, only) => {
+        const about = page.about?.row;
+        // A list's row carries only the columns it shows, so a change starts from the whole record.
+        if (doable.id === "edit" && row !== null && row.id !== about?.id) return open(row);
+        const currency = kinRowCurrency(row ?? about);
         navigation.navigate("KinEngineForm", {
           ...target,
           space: page.space.space,
-          doable: formOf(page, doable, row, only),
+          doable: formOf(page, doable, only),
           row,
-        })
-      }
+          ...(currency === undefined ? {} : { currency }),
+        });
+      }}
     />
   );
 }
@@ -180,6 +174,7 @@ const nothing = () => {};
 function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: string }) {
   const navigation = useNavigation();
   const gt = useGT();
+  const m = useMessages();
   const { screen, record } = params;
   const held = useKinEngineDraft(target, {
     draftId,
@@ -198,7 +193,15 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
       checking={held.checking}
       publishing={held.publishing}
       problem={
-        held.problem ?? (held.checkFailed ? gt`The check stopped before it finished. Try again.` : null)
+        held.problem ??
+        (held.checkFailure === null
+          ? null
+          : kinFailureText(
+              held.checkFailure,
+              gt`The check stopped before it finished.`,
+              undefined,
+              m,
+            ))
       }
       onCheck={held.startCheck}
       onPublish={(checkId, answer) =>
@@ -224,9 +227,20 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
       page={page.value}
       zone={zone}
       place={null}
-      send={() => Promise.resolve({ _tag: "unsent", say: gt`Nothing in a draft is saved.`, retry: false })}
+      send={() =>
+        Promise.resolve({ _tag: "unsent", say: gt`Nothing in a draft is saved.`, retry: false })
+      }
       pull={pull}
-      draft={record === undefined ? card : <Notice icon="pencil" message={gt`This is a draft. Everything in it is made up, and nothing here is saved.`} />}
+      draft={
+        record === undefined ? (
+          card
+        ) : (
+          <Notice
+            icon="pencil"
+            message={gt`This is a draft. Everything in it is made up, and nothing here is saved.`}
+          />
+        )
+      }
       onBack={() => navigation.goBack()}
       onOpen={(row) =>
         navigation.dispatch(StackActions.push("KinEngine", { ...params, record: row.id }))
