@@ -50,6 +50,8 @@ export type Plain =
     }
   | { op: "call"; fn: string; args: Plain[] };
 export function parse(src: string, place: string): Plain {
+  if (src.length > 2000)
+    throw new Problem(place, "This formula is too long. Split it into values.");
   const toks: { k: string; v: string }[] = [];
   const re =
     /\s*(?:('(?:[^'])*')|(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z_0-9]*)|(<=|>=|!=|[=<>+\-*/(),.]))/y;
