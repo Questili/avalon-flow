@@ -3,6 +3,7 @@
 space: projects
 name: Projects
 uses:
+  invoices: {}
   clients:
     fields:
       campaign: { words: Campaign, type: link, to: projects }
@@ -54,7 +55,8 @@ kinds:
       late_tasks: "count(tasks where late = 'yes')"
       done_tasks: "count(tasks where stage = 'done')"
       passed: "if(stage != 'open' or blank(target), 'no', if(target < today, 'yes', 'no'))"
-      health: "if(passed = 'yes', 'late', if(late_tasks > 0, 'at risk', 'on track'))"
+      stuck_tasks: "count(tasks where stage = 'waiting' and stage_since < today - 7)"
+      health: "if(passed = 'yes', 'late', if(late_tasks > 0 or stuck_tasks > 0 or overdue_invoices > 0 or (not blank(client) and client.gone_quiet = 'yes'), 'at risk', 'on track'))"
       give_notice_by: "renews - notice_days"
       brought_in: "count(clients where prospect = 'no')"
       brought_prospects: "count(clients where prospect = 'yes')"
@@ -95,9 +97,9 @@ kinds:
     values:
       total: "count(tasks where stage not in ('dropped', 'mistake'))"
       ready: "count(tasks where stage = 'done')"
-      late_work: "count(tasks where finished = 'no' and due > milestone.due)"
+      late_work: "count(tasks where late = 'yes' or (finished = 'no' and due > milestone.due))"
       late: "if(stage != 'open' or blank(due), 'no', if(due < today, 'yes', 'no'))"
-      at_risk: "if(stage != 'open' or blank(due), 'no', if(due < today + 7 and late_work > 0, 'yes', 'no'))"
+      at_risk: "if(stage != 'open' or blank(due), 'no', if(due <= today + 2 and late_work > 0, 'yes', 'no'))"
     rules:
       same_project:
         {
@@ -178,7 +180,7 @@ examples:
           as: app,
           with: { name: Booking app, client: lumen, lead: dev, people: [zoya], target: 2027-03-01 },
         }
-      - { add: milestones, as: beta, with: { name: Beta, project: app, due: 2026-12-27 } }
+      - { add: milestones, as: beta, with: { name: Beta, project: app, due: 2026-12-24 } }
       - {
           add: tasks,
           as: api,

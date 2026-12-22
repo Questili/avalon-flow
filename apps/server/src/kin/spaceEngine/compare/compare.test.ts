@@ -29,8 +29,8 @@ import * as KinShell from "../../shell/KinShell.ts";
 import { readProfile } from "../../work/companyProfile.ts";
 import * as KinImport from "../../work/KinImport.ts";
 import * as KinRecords from "../../work/KinRecords.ts";
-import { compile } from "../lang.ts";
-import { starterCompany } from "../starters/starters.ts";
+import { compileSources } from "../company.ts";
+import { starterSources } from "../starters/starters.ts";
 import { bringOver } from "./bringOver.ts";
 import { compareCompany, type Difference } from "./compare.ts";
 
@@ -106,6 +106,8 @@ const rows = [
   { project: { source: "site", name: "Kaveri website", client: "kaveri", target: "2027-02-01", createdAt: "2026-05-01" } },
   { project: { source: "care", name: "Orbit care plan", client: "orbit", target: "2026-12-10", createdAt: "2026-05-01" } },
   { project: { source: "hush", name: "Quiet rebrand", client: "quiet", createdAt: "2026-05-02" } },
+  { project: { source: "app", name: "Orbit app", client: "orbit", createdAt: "2026-05-02" } },
+  { project: { source: "calm", name: "Office move", createdAt: "2026-05-02" } },
   { project: { source: "past", name: "Kaveri menu", client: "kaveri", state: "done", createdAt: "2026-05-02", closedAt: "2026-08-02" } },
   entry("work", "w1", "Design the menu page", { project: "site", due: "2026-12-20", urgent: true, steps: [{ title: "Sketch", done: true }, { title: "Review", done: false }] }),
   entry("work", "w2", "Set up hosting", { project: "site", due: "2027-01-05" }),
@@ -120,6 +122,7 @@ const rows = [
   entry("invoices", "i5", "Rebrand", { state: "waiting", client: "quiet", project: "hush", date: "2026-12-05", due: "2026-12-12", amount: "90000", number: "INV/26-27/004" }),
   entry("invoices", "i6", "Cancelled work", { state: "dropped", client: "kaveri", date: "2026-10-05", amount: "8000", number: "INV/26-27/005" }),
   entry("invoices", "i7", "No due day", { state: "waiting", client: "kaveri", date: "2026-12-02", amount: "6000", number: "INV/26-27/006" }),
+  entry("invoices", "i8", "App, first part", { state: "waiting", client: "orbit", project: "app", date: "2026-12-01", due: "2026-12-10", amount: "20000", number: "INV/26-27/007" }),
   entry("quotes", "q1", "Kaveri site, fixed price", { state: "done", client: "kaveri", project: "site", date: "2026-10-01", amount: "118000" }),
   entry("quotes", "q2", "Orbit dashboard", { state: "waiting", client: "orbit", date: "2026-12-10", amount: "354000" }),
   entry("expenses", "e1", "Design tool", { state: "done", date: "2026-12-04", amount: "4500", category: "software", fields: { vendor: "Figma" } }),
@@ -205,7 +208,7 @@ describe("Space comparison", () => {
   it.effect("reads one company from both sides and catches a wrong amount and a wrong sight", () =>
     Effect.gen(function* () {
       yield* seed;
-      const { c, problems } = compile(starterCompany());
+      const { c, problems } = compileSources(starterSources());
       assert.deepStrictEqual(problems, []);
       const brought = yield* bringOver(orgId);
       const honest = yield* compareCompany({ orgId, now: NOW, c, brought });

@@ -10,9 +10,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { entryInputs } from "../../gendocs/entryInputs.ts";
+import { waitingSince } from "../../work/crm.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { type FieldValues, fieldList, fieldText, isMoney, parseFields } from "../../work/lists.ts";
 import { dayIn, parseAmount } from "../../work/money.ts";
+import { playbookClientValues } from "../../work/playbooks.ts";
 import { projectNoteOf } from "../../work/recordComments.ts";
 import {
   ownerZone,
@@ -33,6 +35,8 @@ export type Brought = {
   readonly stage: string | null;
   readonly currency: string | null;
   readonly cells: Readonly<Record<string, Raw>>;
+  /** When it reached its stage, where today's change log says so. */
+  readonly since: number | null;
   /** Taken back: kept with its history, and counted nowhere. */
   readonly reversed: boolean;
   readonly from: {
@@ -237,6 +241,15 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       t.person_id AS "personId", t.note, t.logged_by_kind AS "byKind", t.logged_by_id AS "byId",
       t.created_at AS "createdAt", t.removed_at AS "removedAt"
     FROM kin_client_touches t WHERE t.org_id = ${orgId} ORDER BY t.created_at, t.touch_id`;
+  const left = new Map<string, { what: string; why: string; count: number; keys: Set<string> }>();
+  const checkIn = yield* playbookClientValues(orgId, "client_checkin_days");
+  if (checkIn.value !== 14)
+    left.set("days", {
+      what: "The company's own check-in days",
+      why: "The starter says 14; set it in the Clients Space.",
+      count: 1,
+      keys: new Set([`${checkIn.value} days`]),
+    });
   const labelledLists = new Set(
     (yield* sql<{ id: string }>`SELECT register_id AS id FROM kin_registers
       WHERE org_id = ${orgId} AND built_in = 0
@@ -247,12 +260,20 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
   const links = yield* sql<{ recordId: string; kind: string; target: string }>`SELECT
       l.record_id AS "recordId", l.kind, l.target FROM kin_record_links l
     WHERE l.org_id = ${orgId} ORDER BY l.created_at, l.record_id, l.kind, l.target`;
+  const waits = new Map(
+    (yield* sql<{ id: string; since: number }>`SELECT r.record_id AS id,
+        ${waitingSince(sql, "r")} AS since
+      FROM kin_records r WHERE r.org_id = ${orgId} AND r.state = 'waiting'
+        AND ${seenBy(sql, KIN_OWNER_LEVEL)} ORDER BY r.record_id`).map((one) => [
+      one.id,
+      one.since,
+    ]),
+  );
   const comments = yield* sql<{ key: string }>`SELECT r.key FROM kin_record_comments c
     JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
     WHERE c.org_id = ${orgId} AND c.removed_at IS NULL ORDER BY r.key`;
 
   const out: Array<Brought> = [];
-  const left = new Map<string, { what: string; why: string; count: number; keys: Set<string> }>();
   const leave = (what: string, why: string, key: string) => {
     const at = `${what}\n${why}`;
     const one = left.get(at) ?? { what, why, count: 0, keys: new Set<string>() };
@@ -334,6 +355,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       stage,
       currency: more.currency ?? null,
       cells,
+      since: waits.get(row.recordId) ?? null,
       reversed: more.reversed ?? false,
       from: {
         recordId: row.recordId,
@@ -357,6 +379,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       stage: null,
       currency: more.currency ?? null,
       cells,
+      since: null,
       reversed: more.reversed ?? false,
       from,
     });
@@ -480,6 +503,8 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
     if (row.partyId === null)
       leave("Advances with no client", "Brought in, but an advance here names a client.", row.key);
   }
+  const clientDays = (row: RecordRow) =>
+    termsDays(fieldText(parseFields(byRecord.get(row.partyId ?? "")?.fieldsJson ?? "{}"), "terms"));
   const paymentId = new Map<string, string>();
   for (const one of payments) {
     const row = byRecord.get(one.recordId);
@@ -554,6 +579,8 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
     for (const key of Object.keys(fields))
       if (!READ[row.registerId]!.includes(key))
         leave(`"${key}" on ${KIND[row.registerId]}`, "The starter Space has no field for it.", row.key);
+    if (row.registerId !== "work" && row.dueAt !== null && row.dueAllDay === 0)
+      leave("The time of a due day", "Only tasks keep a time here; the day came over.", row.key);
     if (row.handedBackId !== null)
       leave("Who handed a task back", "The app keeps hand-overs, not the record.", row.key);
     switch (row.registerId) {
@@ -578,7 +605,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
           place_of_supply: fieldText(fields, "placeOfSupply"),
           notes,
           private: yes(row.sensitive === 1),
-          check_in_days: null,
+          check_in_days: checkIn.byClient[row.recordId] ?? null,
         });
         break;
       }
@@ -788,6 +815,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
                 quote: to(quote),
                 issued: day(row.dateAt),
                 due: day(row.dueAt),
+                days_to_pay: clientDays(row) ?? null,
                 repeat_every: every ?? null,
               }
             : { ...shared, dated: day(row.dateAt), valid_until: day(row.dueAt) },
