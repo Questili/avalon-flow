@@ -500,6 +500,8 @@ export const FIRST_RETRY_MS = 15_000;
 const LATER_RETRY_MS = 60_000;
 export const LAST_RETRY_MS = 900_000;
 const RUN_ATTEMPTS = 4;
+/** Failed starts retried within a minute or so; the next waits `LAST_RETRY_MS`. */
+export const QUICK_TRIES = 2;
 
 /** `held_by` of an unreadable event no trouble holds yet. */
 const UNTOLD = "unreadable";

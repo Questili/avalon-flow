@@ -971,6 +971,55 @@ describe("WakeupRunner", () => {
       }),
     ).pipe(Effect.provide(harnessWith({}, hostCare)), provideDeterministicTestRuntime),
   );
+  it.effect("runs a reminder that came due in a provider outage once it ends, by itself", () =>
+    Effect.gen(function* () {
+      let down = true;
+      let turns = 0;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* seed;
+          const sql = yield* SqlClient.SqlClient;
+          yield* (yield* KinEventQueue.KinEventQueue).enqueue(
+            decodeEvent({
+              ...event("reminder"),
+              receivedAt: "2026-11-08T00:00:00.000Z",
+              _tag: "deferral.due",
+              subject: { type: "reminder", itemId: "item" },
+              lateByMs: 0,
+            }),
+          );
+          yield* (yield* WakeupRunner.WakeupRunner).start;
+          for (let minute = 0; minute < 60; minute++) yield* TestClock.adjust("1 minute");
+          assert.deepStrictEqual(yield* sql`SELECT state FROM kin_events`, [{ state: "queued" }]);
+          // Quick tries for a blip, then one every quarter of an hour.
+          assert.isAtMost(turns, 7);
+          down = false;
+          turns = 0;
+          for (let minute = 0; minute < 30; minute++) yield* TestClock.adjust("1 minute");
+          assert.strictEqual(turns, 1);
+          assert.deepStrictEqual(yield* sql`SELECT state FROM kin_events`, [{ state: "done" }]);
+          assert.deepStrictEqual(yield* sql`SELECT closed_at IS NULL AS open FROM kin_troubles`, [
+            { open: 0 },
+          ]);
+        }),
+      ).pipe(
+        Effect.provide(
+          harnessWith(
+            {
+              get failed() {
+                return down;
+              },
+              failureClass: "transport_error",
+              onTurn: () => Effect.sync(() => void turns++),
+              readItem: (orgId, id) =>
+                Effect.succeed({ head: fixtureHead(orgId, id, "Call the bank"), body: "Body\n" }),
+            },
+            hostCare,
+          ),
+        ),
+      );
+    }).pipe(provideDeterministicTestRuntime),
+  );
   it.effect("moves a lead's thread off the shared project into its own checkout's", () =>
     Effect.gen(function* () {
       let projectId = ProjectId.make("kin:org");

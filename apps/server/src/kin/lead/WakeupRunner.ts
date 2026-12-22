@@ -400,11 +400,18 @@ const make = Effect.gen(function* () {
       quiet = true;
     }
     const resetAt = providerResetAt(failure);
+    // Most provider failures pass within seconds, so the quick tries come before the wait.
+    const [tried] =
+      cause === "unreachable"
+        ? yield* sql<{ attempts: number | null }>`SELECT MAX(attempts) AS attempts FROM kin_events
+            WHERE org_id = ${row.orgId} AND wakeup_id = ${row.wakeupId} AND state = 'claimed'`
+        : [];
     if (
       holdUntil === undefined &&
       Option.isSome(care) &&
       cause !== undefined &&
-      HELD_CAUSES.has(cause)
+      HELD_CAUSES.has(cause) &&
+      (cause !== "unreachable" || (tried?.attempts ?? 0) >= KinEventQueue.QUICK_TRIES)
     )
       holdUntil =
         cause === "usage_limit" && resetAt !== undefined
