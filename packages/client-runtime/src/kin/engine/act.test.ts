@@ -12,6 +12,7 @@ import {
   kinFormMissing,
   kinFormStart,
   kinSameChoices,
+  kinUndo,
 } from "./forms.ts";
 import { KIN_ENGINE_SAMPLES } from "./samples.ts";
 
@@ -95,4 +96,84 @@ it("takes a day on its own where a time may be given too", () => {
   for (const said of ["2026-12-23", "2026-12-23T10:00"])
     expect(kinFieldSent(due, said)).toEqual({ ok: true, value: said });
   expect(kinFieldSent(due, "2026-12-23T25:00").ok).toBe(false);
+});
+
+it("undoes a move through a two-step path back and returns null when no move goes back", () => {
+  const can = [
+    {
+      id: "finish",
+      kind: "tasks",
+      label: "Mark done",
+      asks: [],
+      confirm: false,
+      to: "done",
+      back: { open: "reopen" },
+    },
+    {
+      id: "reopen",
+      kind: "tasks",
+      label: "Reopen",
+      asks: [],
+      confirm: false,
+      to: "open",
+      back: { done: "finish" },
+    },
+    {
+      id: "start",
+      kind: "tasks",
+      label: "Start",
+      asks: [],
+      confirm: false,
+      to: "doing",
+      back: { open: "not_started" },
+    },
+    {
+      id: "issue",
+      kind: "invoices",
+      label: "Issue",
+      asks: [],
+      confirm: true,
+      to: "issued",
+    },
+  ] as const;
+  const doingRow = {
+    id: "tasks:1",
+    kind: "tasks",
+    rev: 2,
+    title: "Print banner",
+    stage: "doing",
+    cells: {},
+    can: ["finish"],
+  };
+  expect(
+    kinUndo({
+      command: { do: "move", id: "tasks:1", rev: 2, by: "finish" },
+      row: doingRow,
+      rev: 3,
+      move: can[0],
+      can,
+      fields: [],
+    }),
+  ).toEqual([
+    { do: "move", id: "tasks:1", rev: 3, by: "reopen" },
+    { do: "move", id: "tasks:1", by: "start" },
+  ]);
+  expect(
+    kinUndo({
+      command: { do: "move", id: "invoices:1", rev: 1, by: "issue" },
+      row: {
+        id: "invoices:1",
+        kind: "invoices",
+        rev: 1,
+        title: "INV-1",
+        stage: "draft",
+        cells: {},
+        can: ["issue"],
+      },
+      rev: 2,
+      move: can[3],
+      can,
+      fields: [],
+    }),
+  ).toBeNull();
 });

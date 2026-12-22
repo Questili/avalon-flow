@@ -142,7 +142,9 @@ export function EngineField(props: {
   } else if (type._tag === "date" && type.time) {
     const [day = "", time = ""] = text.split("T");
     const set = (nextDay: string, nextTime: string) =>
-      onChange(nextTime === "" ? nextDay : `${nextDay}T${nextTime}`);
+      onChange(
+        nextDay === "" && day !== "" ? "" : nextTime === "" ? nextDay : `${nextDay}T${nextTime}`,
+      );
     input = (
       <div className="flex gap-2">
         <Input

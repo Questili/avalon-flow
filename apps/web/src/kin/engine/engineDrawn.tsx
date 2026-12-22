@@ -19,10 +19,27 @@ import type {
 import { useLocale, useMessages } from "gt-react";
 import { PaperclipIcon } from "lucide-react";
 
+import { KinTaskTick } from "../KinTaskRowParts";
 import type { Send } from "../space/kit";
 import type { Drawn, DrawnKit, RowSlots } from "../space/listParts";
 import { Amount, ShareBar, ShareDots } from "../space/values";
 import type { EngineHost } from "./engineHost";
+
+export interface EngineTickControl {
+  readonly busy: string | null;
+  readonly disabled: boolean;
+  readonly toggle: (row: KinRowLook, column: KinEngineColumn, on: boolean) => void;
+}
+export type EngineKit = ((
+  cells: ReadonlyArray<readonly [KinCellLook, KinEngineCell | undefined]>,
+) => DrawnKit) & { readonly tick?: EngineTickControl | undefined };
+
+export function withEngineTick(kit: EngineKit, tick: EngineTickControl): EngineKit {
+  return Object.assign(
+    (cells: ReadonlyArray<readonly [KinCellLook, KinEngineCell | undefined]>) => kit(cells),
+    { tick },
+  );
+}
 
 /** The shared shapes take a list of today's; the engine's records are handed to them as this one. */
 export const ENGINE_LIST: KinSpaceList = "list:engine";
@@ -68,10 +85,7 @@ function drawnValue(cell: KinCellLook, raw: KinEngineCell | undefined): KinSpace
 }
 
 /** A kit for the shared shapes over the engine's records: words come from the look, ready made. */
-export function useEngineKit(
-  host: EngineHost,
-  openId: string | null,
-): (cells: ReadonlyArray<readonly [KinCellLook, KinEngineCell | undefined]>) => DrawnKit {
+export function useEngineKit(host: EngineHost, openId: string | null): EngineKit {
   const m = useMessages();
   const locale = useLocale();
   return (cells) => {
@@ -134,11 +148,31 @@ const laneOf = (row: KinRowLook, by: KinEngineColumn): string | null => {
 
 export type EngineShape = KinListView | "table";
 
+const isYesNoColumn = (column: KinEngineColumn) =>
+  column.type._tag === "yesno" ||
+  (column.type._tag === "choice" &&
+    column.type.of.length === 2 &&
+    column.type.of.every((one) => one.id === "yes" || one.id === "no"));
+
+/** A stageless checklist kind with one editable yes/no field can be ticked right on the row. */
+const tickColumnOf = (look: KinListLook, shape: EngineShape) => {
+  if (shape !== "rows" || look.lead !== "name") return undefined;
+  if (look.block.columns.some((one) => one.name === "stage")) return undefined;
+  const flags = look.block.columns.filter((one) => one !== look.titleColumn && isYesNoColumn(one));
+  const [only] = flags;
+  return flags.length === 1 && only !== undefined && only.editable ? only : undefined;
+};
+
+const isTicked = (row: KinRowLook, column: KinEngineColumn) => {
+  const value = row.row.cells[column.name];
+  return value === true || value === "yes";
+};
+
 /** A list's look as the shared shapes take it. */
 export function engineDrawn(input: {
   readonly look: KinListLook;
   readonly shape: EngineShape;
-  readonly kit: ReturnType<typeof useEngineKit>;
+  readonly kit: EngineKit;
   readonly opener: (row: KinRowLook) => (() => void) | undefined;
   /** What it is grouped by now: the reader's choice, else the list's own. */
   readonly group: string | undefined;
@@ -151,6 +185,7 @@ export function engineDrawn(input: {
   readonly late: string;
 }): Drawn {
   const { look, shape } = input;
+  const tickCol = tickColumnOf(look, shape);
   const by =
     look.lanes.length === 0
       ? undefined
@@ -172,6 +207,7 @@ export function engineDrawn(input: {
           ...personOf(row).filter((cell) => !row.second.includes(cell)),
           ...row.second.filter(
             (cell) =>
+              cell.name !== tickCol?.name &&
               !loudCell(row, cell) &&
               !repeats(row, cell) &&
               !(row.lead._tag === "level" && row.lead.text === cell.text),
@@ -307,11 +343,30 @@ export function engineDrawn(input: {
         }
       : {}),
     slots: {
-      control: (row) => input.slots.control(lookOf(row)),
+      control: (row) => {
+        const lookRow = lookOf(row);
+        const existing = input.slots.control(lookRow);
+        if (existing !== null || tickCol === undefined) return existing;
+        const on = isTicked(lookRow, tickCol);
+        const tick = input.kit.tick;
+        const mayTick = tick !== undefined && !tick.disabled && lookRow.row.can.includes("edit");
+        return (
+          <span className="[&>*]:mt-0 [&>*]:pt-0">
+            <KinTaskTick
+              state={on ? "done" : "open"}
+              tick={mayTick ? (on ? "reopen" : "done") : null}
+              title={lookRow.title || lookRow.row.title}
+              saving={tick?.busy === lookRow.id}
+              onTick={() => tick?.toggle(lookRow, tickCol, !on)}
+            />
+          </span>
+        );
+      },
       end: (row) => input.slots.end(lookOf(row)),
       ...(input.slots.lane === undefined ? {} : { lane: input.slots.lane }),
       said: (row) => loud(lookOf(row)),
-      quiet: (row) => lookOf(row).tone === "done",
+      quiet: (row) =>
+        lookOf(row).tone === "done" || (tickCol !== undefined && isTicked(lookOf(row), tickCol)),
       before: (row) => <Before row={lookOf(row)} calendar={calendar} />,
       under: (row) => <Level row={lookOf(row)} />,
     },
