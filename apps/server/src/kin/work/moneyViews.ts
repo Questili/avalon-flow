@@ -618,8 +618,9 @@ export const moneySummary = Effect.fn("KinMoneyViews.summary")(function* (
   const { members: lastMonthSpent, ...spentLastMonth } = spentIn(lastMonth);
   const spent = { thisMonth: spentThisMonth, lastMonth: spentLastMonth };
   const bills = yield* sql<{ minor: number; currency: string; dueAt: number | null }>`SELECT
-    r.amount_minor AS minor, COALESCE(r.currency, ${home}) AS currency,
-    COALESCE(r.due_at, r.date_at) AS "dueAt"
+    r.amount_minor - (SELECT COALESCE(SUM(p.amount_minor), 0) FROM kin_record_payments p
+      WHERE p.org_id = r.org_id AND p.record_id = r.record_id AND p.voided_at IS NULL) AS minor,
+    COALESCE(r.currency, ${home}) AS currency, COALESCE(r.due_at, r.date_at) AS "dueAt"
     FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'expenses'
       AND r.state = 'open' AND r.amount_minor IS NOT NULL AND ${companyCashOut(sql)}
       AND ${countedEntry(sql)} AND ${seen}

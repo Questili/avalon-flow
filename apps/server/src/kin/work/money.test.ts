@@ -5731,7 +5731,27 @@ describe("the owner's taps", () => {
       yield* bill("Invented partner-funded bill", "open", "INR", 600_00, "2026-11-14", true, {
         fundedBy: "person:meera",
       });
-      yield* bill("Invented late bill", "open", "INR", 250_00, "2026-11-11", true);
+      const { row: late } = yield* bill(
+        "Invented late bill",
+        "open",
+        "INR",
+        1_000_00,
+        "2026-11-11",
+        true,
+      );
+      yield* OwnerMoney.updateList(people, {
+        orgId,
+        list: "expenses",
+        rev: (yield* listDef(orgId, "expenses"))!.rev,
+        payments: true,
+      });
+      yield* OwnerMoney.recordPayment(people, {
+        orgId,
+        key: late.key,
+        amount: { minor: 750_00, currency: "INR" },
+        paidOn: "2026-11-11",
+        clientRequestId: "part of the late bill",
+      });
       yield* bill("Invented future bill", "open", "USD", 200_00, "2026-11-19", true);
       yield* bill("Invented suggested bill", "open", "INR", 750_00, "2026-11-14", false);
       yield* bill("Invented paid bill", "done", "INR", 200_00, "2026-11-11", true);
@@ -5743,6 +5763,24 @@ describe("the owner's taps", () => {
         dueSoonBills: 2,
         lateBills: 1,
       });
+      // The outlook counts the same bills, and Meera's once: as owed to her, never as a bill too.
+      const ahead = yield* outlook(orgId, NOW);
+      assert.deepStrictEqual(
+        [...ahead.overdueOut, ...ahead.dueOut].map((one) => [one.title, one.money.minor]),
+        [
+          ["Invented late bill", 250_00],
+          ["Acme Hosting", 450_00],
+          ["Invented future bill", 200_00],
+        ],
+      );
+      assert.deepStrictEqual(
+        ahead.partners.map((one) => [one.name, one.owed]),
+        [["Meera", inr(600_00)]],
+      );
+      assert.deepStrictEqual(ahead.windows[0]!.expectedOut, [
+        ...inr(850_00),
+        { currency: "USD", minor: 650_00 },
+      ]);
       const scoped = yield* moneySummary(orgId, NOW, viewerOfPeople([teammate]));
       assert.deepStrictEqual(scoped.toPay, {
         total: [{ currency: "USD", minor: 450_00 }],
