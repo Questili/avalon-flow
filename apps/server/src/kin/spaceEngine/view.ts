@@ -1,5 +1,5 @@
 // What one person sees: figures, lists, records and what waits. The checker compares this with the database's answer.
-import { type C, type CKind, type Node } from "./lang.ts";
+import { inside, type C, type CKind, type Node } from "./lang.ts";
 import {
   curAt,
   merge,
@@ -23,12 +23,7 @@ type Agg = Extract<Node, { op: "agg" }>;
 const aggsOf = new WeakMap<Node, Agg[]>();
 const outer = (n: Node, out: Agg[]): Agg[] => {
   if (n.op === "agg") out.push(n);
-  else {
-    if ("c" in n) outer(n.c, out);
-    if ("a" in n) outer(n.a, out);
-    if ("b" in n) outer(n.b, out);
-    if ("x" in n) outer(n.x, out);
-  }
+  else for (const m of inside(n)) outer(m, out);
   return out;
 };
 /** The outermost sums and counts of a formula: the ones a period cuts. */

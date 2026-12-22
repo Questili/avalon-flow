@@ -1,4 +1,8 @@
 // The in-memory reader of the formula tree. The database reads the same tree through sql.ts.
+import { KIN_CURRENCY_CODES, KIN_DEFAULT_HOME_CURRENCY, kinCurrency } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+
 import type { C, Node, T } from "./lang.ts";
 import type { Raw } from "./types.ts";
 
@@ -22,11 +26,15 @@ export type Rec = {
 export type State = {
   today: string;
   now?: string;
+  home?: string;
   by: Record<string, Rec[]>;
   n: Record<string, number>;
 };
-export const HOME = "INR";
-export const DECIMALS: Record<string, number> = { INR: 2, USD: 2, JPY: 0, KWD: 3 };
+/** The currency the company keeps its books in. */
+export const homeOf = (s: State) => s.home ?? KIN_DEFAULT_HOME_CURRENCY;
+export const DECIMALS: Readonly<Record<string, number>> = Object.fromEntries(
+  [...KIN_CURRENCY_CODES].map((code) => [code, kinCurrency(code).decimals]),
+);
 
 export const empty = (c: C, today: string): State => ({
   today,
@@ -59,7 +67,6 @@ export const cx = (c: C, s: State, me = "", see?: Cx["see"]): Cx => ({
   memo: new Map(),
 });
 
-// ---------- exact numbers ----------
 // Every number has a fixed count of decimal places. Sums are done on whole numbers at that scale,
 // so 0.1 + 0.2 is 0.3. What no longer fits is blank, never nearly right.
 const scale = (places: number) => 10 ** places;
@@ -90,9 +97,13 @@ const half = (v: number, p: number) =>
 
 const UNIT: Record<string, number> = { min: 60e3, hours: 3600e3, days: 86400e3 };
 export const addDate = (d: string, n: number, unit: string) => {
-  const t = new Date(`${d.length > 10 ? d : `${d}T00:00`}:00Z`);
-  t.setTime(t.getTime() + Math.round(n * UNIT[unit]!));
-  return t.toISOString().slice(0, d.length > 10 ? 16 : 10);
+  const from = Date.parse(`${d.length > 10 ? d : `${d}T00:00`}:00Z`);
+  const to = DateTime.make(from + Math.round(n * UNIT[unit]!));
+  // Past the last day a clock can name, there is no answer.
+  return Option.match(to, {
+    onNone: () => null,
+    onSome: (t) => DateTime.formatIso(t).slice(0, d.length > 10 ? 16 : 10),
+  });
 };
 const dayNumber = (d: string) => Date.parse(`${d.slice(0, 10)}T00:00:00Z`) / UNIT.days!;
 
