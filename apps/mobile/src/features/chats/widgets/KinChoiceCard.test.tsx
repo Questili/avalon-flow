@@ -960,9 +960,15 @@ it("an edited mail morphs Confirm to Send with edits and keeps its fields above 
       outcome: null,
     },
   });
-  screen.render(card(mail, "rhea", true));
+  const reveal = vi.fn();
+  screen.render(<KinFeedReveal value={reveal}>{card(mail, "rhea", true)}</KinFeedReveal>);
   const field = (name: string) =>
     screen.container.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
+  // Each field asks the feed to scroll it clear of the keyboard, so nobody types into a hidden box.
+  for (const name of ["Mail message", "To"]) {
+    act(() => field(name).focus());
+    expect(reveal).toHaveBeenLastCalledWith(field(name).parentElement);
+  }
   act(() => {
     typed.call(field("To"), "billing@orbitdental.example");
     field("To").dispatchEvent(new Event("input", { bubbles: true }));
