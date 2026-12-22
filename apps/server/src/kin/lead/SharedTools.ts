@@ -228,6 +228,20 @@ export const MONEY_IN_CHECK_REFUSAL =
 export const SPACE_ASKER_REFUSAL =
   "I read or change a space page for one person at a time, for whoever asks. Ask me again in your own message.";
 
+/** Tools that act for the one person who asked. */
+const SHARED_TOOL_ASKERS: ReadonlySet<string> = new Set([
+  "space_read",
+  "space_shape",
+  "space_catalogue",
+  "space_map",
+  "space_guide",
+  "space_draft",
+  "space_check",
+  "space_publish_ask",
+  "space_find",
+  "space_do",
+]);
+
 /**
  * A tool whose write stays with owners whatever is handed over: listed, and refused in every turn
  * someone below owner level is behind. Naming a handover here while the service keeps the write
@@ -389,6 +403,13 @@ export const SHARED_TOOLS = {
   space_read: spaceAsker,
   space_shape: spaceAsker,
   space_catalogue: spaceAsker,
+  space_map: spaceAsker,
+  space_guide: spaceAsker,
+  space_draft: spaceAsker,
+  space_check: spaceAsker,
+  space_publish_ask: spaceAsker,
+  space_find: spaceAsker,
+  space_do: spaceAsker,
   bill_cut: ownersKeep,
   bill_read: ownersKeep,
   // Company mailboxes only where everyone behind the turn holds them, personal connections only
@@ -474,7 +495,7 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
     const refusal =
       name === "money_in_check"
         ? MONEY_IN_CHECK_REFUSAL
-        : name === "space_read" || name === "space_shape" || name === "space_catalogue"
+        : SHARED_TOOL_ASKERS.has(name)
           ? SPACE_ASKER_REFUSAL
           : SHARED_REFUSAL;
     const triage = yield* triageToolAllowed(turn, name);

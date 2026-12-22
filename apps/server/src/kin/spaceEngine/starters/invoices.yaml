@@ -260,10 +260,12 @@ roles:
     invoices: {see: "private = 'no' and project.on_it = 'yes' and project.hidden = 'no'", show: [number, what, client, project, quote, issued, due, typed_total, typed_tax, tax_percent, notes, stage, status, net, tax, total, owed, private], do: [add, edit]}
     quotes: {see: "private = 'no' and project.on_it = 'yes' and project.hidden = 'no'", show: [number, what, client, project, dated, valid_until, typed_total, typed_tax, tax_percent, notes, stage, total, private], do: [add, edit]}
   books:
-    invoices: {see: all, do: []}
-    payments: {see: all, do: [add, reverse]}
+    invoices: {see: "private = 'no'", do: []}
+    quotes: {see: "private = 'no'", do: []}
+    payments: {see: "invoice.private = 'no'", do: [add, reverse]}
     advances: {see: all, do: []}
-    credit_notes: {see: all, do: []}
+    receipts: {see: all, do: []}
+    credit_notes: {see: "invoice.private = 'no'", do: []}
 screens:
   home:
     now: {figures: [owed, overdue, "received in this_month", "tax_withheld in this_month"]}

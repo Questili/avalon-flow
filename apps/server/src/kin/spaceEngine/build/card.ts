@@ -1,0 +1,423 @@
+import type { KinEnginePublishCard } from "@t3tools/contracts";
+
+import { DECIMALS, HOME } from "../engine.ts";
+import { walk, type C, type Def, type Node } from "../lang.ts";
+import { shortHash } from "../../shortHash.ts";
+import { treeOf } from "./body.ts";
+import {
+  amountText,
+  capital,
+  figureWord,
+  fieldWord,
+  listed,
+  manyOf,
+  moveWord,
+  oneOf,
+  roleWord,
+  typeOf,
+  wordCount,
+} from "./words.ts";
+
+const LINES = 5;
+const WORDS = 40;
+
+/** One thing to say, with a shorter way to say it when the card is full. */
+type Say = { readonly long: string; readonly short: string };
+/** In the order an owner should read them. */
+type Said = {
+  readonly access: ReadonlyArray<Say>;
+  readonly stops: ReadonlyArray<Say>;
+  readonly sends: ReadonlyArray<Say>;
+  readonly totals: ReadonlyArray<Say>;
+  readonly look: ReadonlyArray<Say>;
+};
+export type NeedsLook = { readonly kind: string; readonly count: number; readonly why: string };
+export type Side = { readonly c: C; readonly def: Def };
+
+const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+const visible = (side: Side, role: string, kind: string): ReadonlySet<string> => {
+  const grant = side.c.roles[role]?.[kind];
+  if (grant === undefined) return new Set();
+  return (
+    grant.show ??
+    new Set([
+      ...(side.c.kinds[kind]!.stages.length ? ["stage"] : []),
+      ...Object.keys(side.c.kinds[kind]!.fields),
+      ...Object.keys(side.c.kinds[kind]!.values),
+    ])
+  );
+};
+const exists = (side: Side, kind: string, name: string) =>
+  name === "stage"
+    ? !!side.c.kinds[kind]?.stages.length
+    : side.c.kinds[kind]?.fields[name] !== undefined ||
+      side.c.kinds[kind]?.values[name] !== undefined;
+
+const actWord = (def: Def, kind: string, act: string) =>
+  act === "add" || act === "edit"
+    ? `${act} ${manyOf(def, kind)}`
+    : act === "reverse"
+      ? `reverse ${manyOf(def, kind)}`
+      : `${moveWord(def, kind, act)} ${manyOf(def, kind)}`;
+
+/** Who sees or does more than today, one entry for each role. */
+function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
+  const out: Say[] = [];
+  for (const [role, grants] of Object.entries(after.c.roles)) {
+    const all: string[] = [];
+    const some: string[] = [];
+    const fields: string[] = [];
+    const acts: string[] = [];
+    for (const [kind, grant] of Object.entries(grants)) {
+      const was = before?.c.roles[role]?.[kind];
+      const many = manyOf(after.def, kind);
+      const seeNow = after.def.roles?.[role]?.[kind]?.see ?? "all";
+      const seeWas = before?.def.roles?.[role]?.[kind]?.see;
+      if (was === undefined || (seeNow !== seeWas && grant.see === undefined)) {
+        (grant.see === undefined ? all : some).push(many);
+        if (was === undefined) continue;
+      } else if (seeNow !== seeWas) some.push(`other ${many}`);
+      const saw = visible(before!, role, kind);
+      const more = [...visible(after, role, kind)].filter(
+        (name) => !saw.has(name) && exists(before!, kind, name),
+      );
+      if (more.length)
+        fields.push(
+          `${listed(more.map((name) => fieldWord(after.def, kind, name)))} on ${many}`,
+        );
+      for (const act of grant.do)
+        if (!was.do.has(act)) acts.push(actWord(after.def, kind, act));
+    }
+    const sees = [
+      ...(all.length ? [`all ${listed(all)}`] : []),
+      ...(some.length ? [`some ${listed(some)}`] : []),
+      ...fields,
+    ];
+    if (!sees.length && !acts.length) continue;
+    const who = roleWord(role);
+    out.push({
+      long: `${[
+        ...(sees.length ? [`${who} will see ${listed(sees)}`] : []),
+        ...(acts.length ? [`${sees.length ? "and " : `${who} `}can ${listed(acts)}`] : []),
+      ].join(" ")}.`,
+      short: `${who} will ${sees.length ? "see" : "do"} more here.`,
+    });
+  }
+  const fresh = Object.keys(after.c.kinds).filter((kind) => before?.c.kinds[kind] === undefined);
+  if (!out.length && fresh.length)
+    out.push({
+      long: `Only owners will see ${listed(fresh.map((kind) => manyOf(after.def, kind)))}.`,
+      short: "Only owners will see what is new.",
+    });
+  return out;
+}
+
+const rulesOf = (def: Def, kind: string): ReadonlyArray<readonly [string, string]> => {
+  const held = def.kinds[kind];
+  if (held === undefined) return [];
+  const unique = held.unique;
+  return [
+    ...Object.entries(held.rules ?? {}).map(
+      ([name, rule]) => [`${name}:${rule.is}`, rule.say] as const,
+    ),
+    ...(unique === undefined
+      ? []
+      : [
+          [
+            `unique:${JSON.stringify(unique)}`,
+            (!Array.isArray(unique) && unique.say) ||
+              `Two ${manyOf(def, kind)} can't have the same ${listed((Array.isArray(unique) ? unique : unique.fields).map((name) => fieldWord(def, kind, name)))}.`,
+          ] as const,
+        ]),
+  ];
+};
+
+/** What people could do and no longer can, then what is newly refused. */
+function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
+  const gone: string[] = [];
+  const rules: string[] = [];
+  for (const [kind, was] of Object.entries(before?.def.kinds ?? {})) {
+    const now = after.def.kinds[kind];
+    const many = manyOf(before!.def, kind);
+    if (now === undefined) {
+      gone.push(`all ${many}`);
+      continue;
+    }
+    for (const stage of Object.keys(was.stages ?? {}))
+      if (now.stages?.[stage] === undefined) gone.push(`the step ${stage.replace(/_/g, " ")} on ${many}`);
+    for (const [name, field] of Object.entries(was.fields))
+      if (now.fields[name] === undefined && field !== undefined)
+        gone.push(`${fieldWord(before!.def, kind, name)} on ${many}`);
+  }
+  const lost: string[] = [];
+  for (const [role, grants] of Object.entries(before?.c.roles ?? {}))
+    for (const [kind, was] of Object.entries(grants)) {
+      const now = after.c.roles[role]?.[kind];
+      const many = manyOf(before!.def, kind);
+      if (now === undefined) {
+        lost.push(`${roleWord(role)} will no longer see ${many}.`);
+        continue;
+      }
+      const acts = [...was.do].filter((act) => !now.do.has(act));
+      if (acts.length)
+        lost.push(
+          `${roleWord(role)} can no longer ${listed(acts.map((act) => actWord(before!.def, kind, act)))}.`,
+        );
+    }
+  for (const kind of Object.keys(after.def.kinds)) {
+    const had = new Set((before ? rulesOf(before.def, kind) : []).map(([key]) => key));
+    for (const [key, say] of rulesOf(after.def, kind)) if (!had.has(key)) rules.push(say);
+  }
+  return [
+    ...(gone.length
+      ? [{ long: `Takes away ${listed(gone)}.`, short: `Takes away ${plural(gone.length, "part")}.` }]
+      : []),
+    ...lost.map((long) => ({ long, short: long })),
+    ...(rules.length
+      ? [
+          {
+            long: `${rules.length === 1 ? "New rule" : "New rules"}: ${rules.map((say) => `“${say}”`).join(" ")}`,
+            short: `Adds ${plural(rules.length, "rule")}.`,
+          },
+        ]
+      : []),
+  ];
+}
+
+function sendsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
+  const kinds: string[] = [];
+  for (const kind of Object.keys(after.def.kinds)) {
+    const waits = treeOf(after.def.kinds[kind]).waits;
+    const had = before === undefined ? undefined : treeOf(before.def.kinds[kind]).waits;
+    if (waits !== undefined && JSON.stringify(waits) !== JSON.stringify(had)) kinds.push(kind);
+  }
+  if (!kinds.length) return [];
+  const long = `Reminds people about ${listed(kinds.map((kind) => manyOf(after.def, kind)))} waiting on them.`;
+  return [{ long, short: `Reminds people about ${plural(kinds.length, "list")}.` }];
+}
+
+/** A formula with everything it leans on, so a change further down counts as a change here. */
+const meaningOf = (c: C, node: Node, seen: ReadonlySet<string> = new Set()): string => {
+  const leans: string[] = [];
+  walk(node, (one) => {
+    if (one.op !== "value") return;
+    const key = `${one.kind}.${one.name}`;
+    const value = c.kinds[one.kind]?.values[one.name];
+    if (value !== undefined && !seen.has(key))
+      leans.push(`${key}=${meaningOf(c, value.node, new Set([...seen, key]))}`);
+  });
+  return JSON.stringify([node, leans]);
+};
+
+function totalsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
+  const added: string[] = [];
+  const changed: string[] = [];
+  for (const [name, figure] of Object.entries(after.c.figures)) {
+    const was = before?.c.figures[name];
+    if (was === undefined) added.push(figureWord(name));
+    else if (meaningOf(before!.c, was.node) !== meaningOf(after.c, figure.node))
+      changed.push(figureWord(name));
+  }
+  const gone = Object.keys(before?.c.figures ?? {})
+    .filter((name) => after.c.figures[name] === undefined)
+    .map(figureWord);
+  return [
+    ...(changed.length
+      ? [
+          {
+            long: `Worked out differently: ${listed(changed)}.`,
+            short: `Changes ${plural(changed.length, "total")}.`,
+          },
+        ]
+      : []),
+    ...(gone.length
+      ? [{ long: `No longer shown: ${listed(gone)}.`, short: `Drops ${plural(gone.length, "total")}.` }]
+      : []),
+    ...(added.length
+      ? [
+          {
+            long: `New totals: ${listed(added)}.`,
+            short: `Adds ${plural(added.length, "total")}.`,
+          },
+        ]
+      : []),
+  ];
+}
+
+const lookOf = (after: Side, look: ReadonlyArray<NeedsLook>): ReadonlyArray<Say> =>
+  look.map(({ kind, count, why }) => {
+    const what = count === 1 ? oneOf(after.def, kind) : manyOf(after.def, kind);
+    return {
+      long: `${count} ${what} ${count === 1 ? "needs" : "need"} a look: ${why}.`,
+      short: `${count} ${what} ${count === 1 ? "needs" : "need"} a look.`,
+    };
+  });
+
+const total = (lines: ReadonlyArray<string>) =>
+  lines.reduce((sum, line) => sum + wordCount(line), 0);
+const oneLine = (says: ReadonlyArray<Say>, which: keyof Say) =>
+  says.map((say) => say[which]).join(" ");
+
+/** The groups as lines in order, the least important shortened first until the card fits. */
+function fitted(groups: ReadonlyArray<ReadonlyArray<Say>>): ReadonlyArray<string> {
+  const lines = groups.map((says) => oneLine(says, "long"));
+  for (let at = lines.length - 1; at >= 0 && total(lines) > WORDS; at -= 1)
+    lines[at] = oneLine(groups[at]!, "short");
+  return lines;
+}
+const fits = (lines: ReadonlyArray<string>) => lines.length <= LINES && total(lines) <= WORDS;
+
+/** Every role on its own line; past the limit, the rest are named and the draft shows the detail. */
+function accessCard(access: ReadonlyArray<Say>): ReadonlyArray<string> {
+  const lines = fitted(access.map((say) => [say]));
+  if (fits(lines)) return lines;
+  const who = access.map((say) => say.short.replace(/ will (?:see|do) more here\.$/, ""));
+  return [`${who.length} roles will see or do more: ${listed(who.slice(0, 8))}.`];
+}
+
+/** One card, or two when it can't all be said at once: who sees more comes first, on its own. */
+export function cardLines(input: {
+  readonly before: Side | undefined;
+  readonly after: Side;
+  readonly look: ReadonlyArray<NeedsLook>;
+}): ReadonlyArray<ReadonlyArray<string>> {
+  const said: Said = {
+    access: accessOf(input.before, input.after),
+    stops: stopsOf(input.before, input.after),
+    sends: sendsOf(input.before, input.after),
+    totals: totalsOf(input.before, input.after),
+    look: lookOf(input.after, input.look),
+  };
+  const others = [said.stops, said.sends, said.totals, said.look].filter((says) => says.length);
+  const groups = [said.access, ...others].filter((says) => says.length);
+  if (!groups.length) return [["Nothing changes in who sees what, the rules or the totals."]];
+  const whole = groups.map((says) => oneLine(says, "long"));
+  if (fits(whole)) return [whole];
+  if (!said.access.length || !others.length)
+    return [said.access.length ? accessCard(said.access) : fitted(others)];
+  return [accessCard(said.access), fitted(others)];
+}
+
+type Question = NonNullable<KinEnginePublishCard["question"]> & { readonly right: string };
+
+const shuffled = (answers: ReadonlyArray<string>, seed: string) =>
+  [...answers].sort((a, b) =>
+    shortHash(`${seed}\0${a}`, 12).localeCompare(shortHash(`${seed}\0${b}`, 12)),
+  );
+
+type Asking = {
+  readonly ask: string;
+  readonly value: number;
+  readonly money: boolean;
+  readonly numbers: ReadonlyArray<number>;
+  /** How many facts the owner has to hold in mind to work it out. */
+  readonly facts: number;
+  /** The story already says the answer. */
+  readonly told: boolean;
+};
+
+const written = (value: number, money: boolean) =>
+  money ? amountText(Math.round(value * 10 ** (DECIMALS[HOME] ?? 2)), HOME) : String(value);
+
+/** Every number an example expects, each with the facts that lead to it. */
+function askings(def: Def, c: C, example: NonNullable<Def["examples"]>[number]) {
+  const out: Asking[] = [];
+  const made = new Map<string, { kind: string; with: Record<string, unknown> }>();
+  const numbers = new Set<number>();
+  const facts: string[] = [];
+  const nameOf = (as: string) => {
+    const record = made.get(as);
+    if (record === undefined) return as;
+    const title = record.with[c.kinds[record.kind]?.d.title ?? ""];
+    return typeof title === "string" && !made.has(title)
+      ? title
+      : `the ${oneOf(c.def, record.kind)}`;
+  };
+  for (const step of example.steps) {
+    const given = treeOf(step.with);
+    const as = String(step.as ?? step.edit ?? step.move ?? step.reverse ?? "");
+    if (typeof step.add === "string") made.set(as, { kind: step.add, with: { ...given } });
+    const kind = made.get(as)?.kind;
+    if (kind !== undefined) {
+      const said = Object.entries(given).flatMap(([name, value]) => {
+        const type = typeOf(c, kind, name)?.t;
+        const word = fieldWord(c.def, kind, name);
+        if (typeof value !== "number")
+          return type === "date" || type === "choice" ? [`${word} ${String(value)}`] : [];
+        numbers.add(value);
+        return type === "money" || type === "num"
+          ? [`${word} ${written(value, type === "money")}`]
+          : [];
+      });
+      if (step.move !== undefined)
+        facts.push(`${capital(nameOf(as))}: ${[moveWord(c.def, kind, String(step.by)), ...said].join(", ")}.`);
+      else if (step.reverse !== undefined) facts.push(`${capital(nameOf(as))}: reversed.`);
+      else if (step.add !== undefined) {
+        const title = nameOf(as);
+        const what = `New ${oneOf(c.def, kind)}${title.startsWith("the ") ? "" : ` “${title}”`}`;
+        facts.push(`${[what, ...said].join(", ")}.`);
+      } else if (said.length) facts.push(`${capital(nameOf(as))}: ${said.join(", ")}.`);
+    }
+    for (const [name, value] of Object.entries(treeOf(step.expect))) {
+      if (typeof value !== "number") continue;
+      const [head = "", part] = name.split(".");
+      const record = made.get(head);
+      const type =
+        part === undefined
+          ? c.figures[`${def.space}__${head}`]?.node.ty
+          : record && typeOf(c, record.kind, part);
+      if (type?.t !== "money" && type?.t !== "num") continue;
+      const label =
+        part === undefined
+          ? `“${figureWord(head)}”`
+          : `“${fieldWord(c.def, record!.kind, part)}” on ${nameOf(head)}`;
+      out.push({
+        ask: `${capital(example.say.trim())} ${facts.join(" ")} What should ${label} say then?`,
+        value,
+        money: type.t === "money",
+        numbers: [...numbers],
+        facts: facts.length,
+        told: example.say.includes(written(value, type.t === "money")),
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * One example as a question that doesn't say what this Space answers. Money comes first, then a
+ * number that isn't simply one of those given, then the shortest story.
+ */
+export function questionOf(def: Def, c: C): Question | undefined {
+  const rank = (one: Asking) => [
+    one.facts > 0 ? 0 : 1,
+    one.told ? 1 : 0,
+    one.money ? 0 : 1,
+    one.value === 0 ? 1 : 0,
+    one.numbers.includes(one.value) ? 1 : 0,
+    one.facts,
+  ];
+  const [best] = (def.examples ?? [])
+    .flatMap((example) => askings(def, c, example))
+    .toSorted((a, b) => {
+      const mine = rank(a);
+      const theirs = rank(b);
+      const at = mine.findIndex((value, index) => value !== theirs[index]);
+      return at === -1 ? 0 : mine[at]! - theirs[at]!;
+    });
+  if (best === undefined) return undefined;
+  const { value, money } = best;
+  // Numbers from the story first: the mistakes people make are adding or missing one of them.
+  const story = best.numbers.toSorted((a, b) => Math.abs(a - value) - Math.abs(b - value));
+  const near = [...new Set([...story, value * 2, 0, value + 1])].filter(
+    (one) => one !== value && one >= 0,
+  );
+  return {
+    ask: best.ask,
+    answers: shuffled(
+      [value, ...near.slice(0, 2)].map((one) => written(one, money)),
+      best.ask,
+    ),
+    right: written(value, money),
+  };
+}

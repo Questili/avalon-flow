@@ -379,6 +379,8 @@ export const KinEngineRpcs = [
       space: Name,
       body: Schema.String.check(Schema.isMaxLength(200_000)),
       rev: Schema.optional(NonNegativeInt),
+      /** Kinds this person wants beside a similar one the company already has. No agent can send this. */
+      keep: Schema.optional(Schema.Array(Name).check(Schema.isMaxLength(20))),
     }),
     success: KinEngineDraftView,
     error,

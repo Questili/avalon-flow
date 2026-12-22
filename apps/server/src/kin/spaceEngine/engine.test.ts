@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Fixtures are read while tests are being listed.
+import * as NodeFS from "node:fs";
 
 import { describe, expect, it } from "vite-plus/test";
 
@@ -12,7 +13,7 @@ import type { Cmd } from "./types.ts";
 const HERE = import.meta.dirname;
 const starter = (space: string) => ({
   space,
-  body: readFileSync(`${HERE}/starters/${space}.yaml`, "utf8"),
+  body: NodeFS.readFileSync(`${HERE}/starters/${space}.yaml`, "utf8"),
 });
 const owner: Who = { id: "rhea", owner: true, roles: [] };
 const person = (...roles: string[]): Who => ({ id: "zoya", owner: false, roles });
@@ -65,10 +66,10 @@ describe("the four work Spaces as one company", () => {
   });
 });
 
-it.each(readdirSync(`${HERE}/fixtures`).filter((f) => f.endsWith(".json")))(
+it.each(NodeFS.readdirSync(`${HERE}/fixtures`).filter((f) => f.endsWith(".json")))(
   "%s plays its own story",
   (file) => {
-    const def = JSON.parse(readFileSync(`${HERE}/fixtures/${file}`, "utf8")) as Def;
+    const def = JSON.parse(NodeFS.readFileSync(`${HERE}/fixtures/${file}`, "utf8")) as Def;
     const { c, problems } = compile(def);
     expect(problems).toEqual([]);
     expect(playExamples(c)).toEqual([]);

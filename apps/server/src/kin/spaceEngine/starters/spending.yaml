@@ -119,10 +119,10 @@ figures:
   renewing: "sum(subscriptions.next_charge on renews)"
 roles:
   books:
-    expenses: {see: all, do: []}
-    money_out: {see: all, do: [add, reverse]}
+    expenses: {see: "private = 'no'", do: []}
+    money_out: {see: "expense.private = 'no'", do: [add, reverse]}
   payer:
-    expenses: {see: "paid_by = me", show: [what, vendor, category, amount, bought, paid_with, receipt, stage, status]}
+    expenses: {see: "funded_by = me and private = 'no'", show: [what, vendor, category, amount, bought, paid_with, receipt, stage, status, payback, owed_back]}
   money_reader:
     expenses: {see: "private = 'no' and project.on_it = 'yes' and project.hidden = 'no'", show: [what, vendor, category, project, amount, bought, due, stage, status]}
 screens:
