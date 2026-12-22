@@ -315,6 +315,7 @@ export type KinSubscriptionRpcTag =
   | "kin.money.subscribe"
   | "kin.spaces.subscribe"
   | "kin.engine.changes"
+  | "kin.engine.check"
   | "kin.open.subscribe"
   | "kin.ui.subscribe"
   | "kin.files.subscribe"

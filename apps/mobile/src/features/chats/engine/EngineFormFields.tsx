@@ -1,0 +1,275 @@
+import { kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
+import type { KinDraftValue } from "@t3tools/client-runtime/kin/engine/forms";
+import type { KinCellPart, KinLookContext } from "@t3tools/client-runtime/kin/engine/lookTypes";
+import { kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
+import type { KinEngineFormField } from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react-native";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { TextInputInstance } from "react-native";
+import { View } from "react-native";
+
+import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
+import { AppText as Text } from "../../../components/ui/AppText";
+import { ListActionRow } from "../../../components/ui/ListActionRow";
+import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
+import { ListRow } from "../../../components/ui/ListRow";
+import { ListRowLayout } from "../../../components/ui/ListRowLayout";
+import { ListToggleRow } from "../../../components/ui/ListToggleRow";
+import { SearchField } from "../../../components/ui/SearchField";
+import { TimeField } from "../../../components/ui/TimeField";
+import { useDebouncedValue } from "../../../state/queries";
+import { KinDayField } from "../components/KinDayField";
+import { KinListPickRow } from "../components/KinListPickRow";
+import { KinWorkTextField } from "../components/KinWorkPieces";
+
+/** Records or people whose name matches; null when they couldn't be read. */
+export type EngineChoices = (
+  field: KinEngineFormField,
+  text: string,
+) => Promise<ReadonlyArray<KinCellPart> | null>;
+
+/** A person or a record, or several: the row says who, and a tap unfolds a search under it. */
+function PickField(props: {
+  readonly field: KinEngineFormField;
+  readonly held: ReadonlyArray<KinCellPart>;
+  readonly disabled: boolean;
+  readonly choices: EngineChoices;
+  readonly onChange: (held: ReadonlyArray<KinCellPart>) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { field, held } = props;
+  const many = "many" in field.type && field.type.many === true;
+  const input = useRef<TextInputInstance>(null);
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const asked = useDebouncedValue(text, 250);
+  const [found, setFound] = useState<ReadonlyArray<KinCellPart> | "reading" | "failed">("reading");
+  const read = useEffectEvent((words: string) => props.choices(field, words));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host for matches while the picker is open, once typing pauses
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    void read(asked.trim()).then((options) => {
+      if (current) setFound(options ?? "failed");
+    });
+    return () => {
+      current = false;
+    };
+  }, [open, asked]);
+  const picked = new Set(held.map((one) => one.id));
+  const pick = (option: KinCellPart) => {
+    if (many) {
+      props.onChange(
+        picked.has(option.id) ? held.filter((one) => one.id !== option.id) : [...held, option],
+      );
+      return;
+    }
+    props.onChange(picked.has(option.id) && !field.need ? [] : [option]);
+    setOpen(false);
+  };
+  const names = held.map((one) => one.text).join(", ");
+  return (
+    <>
+      <ListRow
+        label={field.label}
+        {...(names === "" ? { detail: gt`Choose` } : { description: names })}
+        disabled={props.disabled}
+        onPress={() => setOpen(!open)}
+      />
+      {open ? (
+        <>
+          <View className="px-4 pb-2">
+            <SearchField
+              inputRef={input}
+              autoFocus={false}
+              accessibilityLabel={gt`Search ${{ field: field.label }}`}
+              clearAccessibilityLabel={gt`Clear`}
+              placeholder={gt`Search`}
+              value={text}
+              onChangeText={setText}
+            />
+          </View>
+          {found === "reading" ? (
+            <View
+              className="items-center py-4"
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLabel={gt`Loading`}
+            >
+              <AppActivityIndicator />
+            </View>
+          ) : found === "failed" ? (
+            <ListActionRow
+              tone="accent"
+              label={kinRetryText(gt`Couldn't load these.`, m)}
+              onPress={() => {
+                setFound("reading");
+                void props.choices(field, text.trim()).then((options) => {
+                  setFound(options ?? "failed");
+                });
+              }}
+            />
+          ) : found.length === 0 ? (
+            <ListRowLayout label={gt`Nothing found`} disabled />
+          ) : (
+            found.map((option) => (
+              <ListChoiceRow
+                key={option.id}
+                label={option.text}
+                selected={picked.has(option.id)}
+                disabled={props.disabled}
+                onPress={() => pick(option)}
+              />
+            ))
+          )}
+        </>
+      ) : null}
+    </>
+  );
+}
+
+const KEYBOARDS = { phone: "phone", email: "email", web: "plain", address: undefined } as const;
+
+/** One thing a form asks for, in the app's own field for that kind of value. */
+export function EngineFormField(props: {
+  readonly field: KinEngineFormField;
+  readonly value: KinDraftValue;
+  readonly problem: string | undefined;
+  readonly currency: string | undefined;
+  readonly disabled: boolean;
+  readonly autoFocus: boolean;
+  readonly context: KinLookContext;
+  readonly choices: EngineChoices;
+  readonly onChange: (value: KinDraftValue) => void;
+}) {
+  const gt = useGT();
+  const { field, value, context, disabled, onChange } = props;
+  const { type } = field;
+  const text = typeof value === "string" ? value : "";
+  const [day = "", time = null] = text.split("T");
+  const label = field.need ? field.label : gt`${{ field: field.label }} (optional)`;
+  const body = () => {
+    switch (type._tag) {
+      case "text": {
+        const keyboard = type.as === undefined ? undefined : KEYBOARDS[type.as];
+        return (
+          <KinWorkTextField
+            label={label}
+            value={text}
+            onChangeText={onChange}
+            disabled={disabled}
+            autoFocus={props.autoFocus}
+            multiline={type.long === true || type.as === "address"}
+            {...(keyboard === undefined ? {} : { keyboard })}
+          />
+        );
+      }
+      case "number":
+        return (
+          <KinWorkTextField
+            label={type.unit === undefined ? label : `${label}, ${type.unit}`}
+            value={text}
+            onChangeText={onChange}
+            disabled={disabled}
+            autoFocus={props.autoFocus}
+            keyboard={field.signed ? "numbers" : "decimal"}
+          />
+        );
+      case "money":
+        return (
+          <KinWorkTextField
+            label={props.currency === undefined ? label : `${label}, ${props.currency}`}
+            value={text}
+            onChangeText={onChange}
+            disabled={disabled}
+            autoFocus={props.autoFocus}
+            keyboard="numbers"
+          />
+        );
+      case "date":
+        return (
+          <>
+            <KinDayField
+              label={label}
+              icon="calendar.badge.clock"
+              day={day === "" ? null : day}
+              zone={context.zone ?? null}
+              now={new Date(context.now)}
+              none={field.need ? null : gt`No date`}
+              disabled={disabled}
+              onPick={(next) =>
+                onChange(next === null ? "" : time === null ? next : `${next}T${time}`)
+              }
+            />
+            {type.time && day !== "" ? (
+              <TimeField
+                label={gt({ context: "time of day" })`Time`}
+                time={time}
+                shown={
+                  time === null
+                    ? gt`Any time`
+                    : (kinEngineTime(`${day}T${time}`, context) ?? undefined)
+                }
+                disabled={disabled}
+                onPick={(next) => onChange(`${day}T${next}`)}
+              />
+            ) : null}
+          </>
+        );
+      case "choice":
+        return (
+          <KinListPickRow
+            label={label}
+            shown={type.of.find((one) => one.id === text)?.label ?? null}
+            current={text === "" ? null : text}
+            choices={type.of.map((one) => ({ value: one.id, label: one.label }))}
+            disabled={disabled}
+            onPick={(next) => onChange(next ?? "")}
+          />
+        );
+      case "yesno":
+        return (
+          <ListToggleRow
+            label={field.label}
+            value={value === true}
+            disabled={disabled}
+            onValueChange={onChange}
+          />
+        );
+      case "person":
+      case "link":
+        return (
+          <PickField
+            field={{ ...field, label }}
+            held={typeof value === "object" ? value : []}
+            disabled={disabled}
+            choices={props.choices}
+            onChange={onChange}
+          />
+        );
+      case "file":
+        return (
+          <ListRowLayout
+            label={label}
+            description={gt`Files can't be added from this form on a phone yet.`}
+            disabled
+          />
+        );
+    }
+  };
+  return (
+    <>
+      {body()}
+      {props.problem === undefined ? null : (
+        <Text
+          textRole="footnote"
+          accessibilityLiveRegion="polite"
+          className="px-4 pb-3 text-danger-foreground"
+        >
+          {props.problem}
+        </Text>
+      )}
+    </>
+  );
+}

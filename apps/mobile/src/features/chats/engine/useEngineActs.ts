@@ -1,0 +1,76 @@
+import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
+import { kinSameChoices } from "@t3tools/client-runtime/kin/engine/forms";
+import type { KinEngineActResult, KinEngineCommand, KinEngineDoable } from "@t3tools/contracts";
+import { useRef, useState } from "react";
+
+import * as Dialog from "../../../components/ui/Dialog";
+import { kinHaptics } from "../kinHaptics";
+
+/** Saves all of these or none. Sent again after no answer, it is still the same tap to the host. */
+export type EngineSend = (commands: ReadonlyArray<KinEngineCommand>) => Promise<KinEngineAnswer>;
+
+export type EngineAnswer = Extract<
+  KinEngineActResult,
+  { readonly _tag: "refused" } | { readonly _tag: "same" }
+> & { readonly title: string; readonly commands: ReadonlyArray<KinEngineCommand> };
+
+/** Sends one act at a time and holds what the host said back. */
+export function useEngineActs(send: EngineSend) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [answer, setAnswer] = useState<EngineAnswer | null>(null);
+  const sending = useRef(false);
+
+  /** Whether it was saved. `on` is the record that shows it is being saved. */
+  const run = async (
+    title: string,
+    commands: ReadonlyArray<KinEngineCommand>,
+    on = "",
+  ): Promise<boolean> => {
+    if (sending.current) return false;
+    sending.current = true;
+    setBusy(on);
+    setProblem(null);
+    setAnswer(null);
+    const out = await send(commands);
+    sending.current = false;
+    setBusy(null);
+    if (out._tag === "unsent") {
+      kinHaptics.error();
+      setProblem(out.say);
+      return false;
+    }
+    if (out._tag === "done") {
+      kinHaptics.success();
+      return true;
+    }
+    kinHaptics.warning();
+    setAnswer({ ...out, title, commands });
+    return false;
+  };
+  return {
+    busy,
+    problem,
+    answer,
+    run,
+    /** Sends what looked like a record already here again, saying the two are different. */
+    keepBoth: () =>
+      answer?._tag === "same"
+        ? run(answer.title, kinSameChoices(answer, answer.commands).both)
+        : Promise.resolve(false),
+    clear: () => {
+      setProblem(null);
+      setAnswer(null);
+    },
+  };
+}
+
+/** Asks once before what the same person can't undo. */
+export function engineConfirmed(
+  doable: KinEngineDoable,
+  words: { readonly title: string; readonly message: string },
+  onConfirm: () => void,
+) {
+  if (!doable.confirm) return onConfirm();
+  void Dialog.confirm({ ...words, confirmText: doable.label, onConfirm });
+}

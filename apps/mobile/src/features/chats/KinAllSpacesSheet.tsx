@@ -16,6 +16,7 @@ import { KinGuideLink } from "./components/KinGuideLink";
 import { KinScrollView } from "./components/KinScrollView";
 import { kinAllSpacesModel, kinBarChoiceSymbol, kinSpaceIdOfTab } from "./kinBar";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
+import { useKinEngineSpaces } from "./engine/useKinEngine";
 import { useKinBar } from "./state/useKinBar";
 import type { KinWorkTarget } from "./state/useKinWork";
 
@@ -34,6 +35,8 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
     orgId: route.params.orgId,
   };
   const bar = useKinBar(target);
+  const described = useKinEngineSpaces(target);
+  const built = described._tag === "ready" ? described.value.spaces : [];
   const pinnedSet = new Set<string>(bar.tabs);
 
   const pinnedChoices = bar.choices.filter((choice) => pinnedSet.has(choice.id));
@@ -112,7 +115,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
           ) : null}
 
           <ListSection title={m(KIN_GUIDE_COPY.moreSpaces)}>
-            {moreChoices.length === 0 ? (
+            {moreChoices.length + built.length === 0 ? (
               <View className="px-4 py-3">
                 <Text textRole="footnote" className="text-foreground-muted">
                   {m(KIN_GUIDE_COPY.noMoreSpaces)}
@@ -131,6 +134,17 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
                 );
               })
             )}
+            {built.map((space) => (
+              <ListRow
+                key={`built:${space.space}`}
+                icon="square.grid.2x2"
+                label={space.name}
+                onPress={() => {
+                  navigation.goBack();
+                  navigation.navigate("KinEngine", { ...target, space: space.space });
+                }}
+              />
+            ))}
           </ListSection>
 
           {archived.length > 0 ? (

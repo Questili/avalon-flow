@@ -7,6 +7,8 @@ import { KIN_RULES_COPY } from "@t3tools/client-runtime/kin/kinRules";
 import { createNativeStackScreen } from "@react-navigation/native-stack";
 
 import { pageRoute, sheetRoute } from "../layout/route-options";
+import { KinEngineFormScreen } from "./engine/KinEngineFormScreen";
+import { KinEngineScreen } from "./engine/KinEngineScreen";
 import { KinAgentsScreen } from "./KinAgentsScreen";
 import { KinAllSpacesScreen } from "./KinAllSpacesSheet";
 import { KinAppearanceScreen } from "./KinAppearanceScreen";
@@ -167,6 +169,18 @@ export const KIN_SCREENS = {
     screen: KinSpacesScreen,
     linking: "kin/:environmentId/:orgId/space/:space",
     options: pageRoute(),
+  }),
+  KinEngine: createNativeStackScreen({
+    screen: KinEngineScreen,
+    linking: {
+      path: "kin/:environmentId/:orgId/app/:space",
+      alias: ["kin/:environmentId/:orgId/app/:space/records/:record"],
+    },
+    options: pageRoute(),
+  }),
+  KinEngineForm: createNativeStackScreen({
+    screen: KinEngineFormScreen,
+    options: sheetRoute({ detent: 0.75, androidFit: true }),
   }),
   KinWaiting: createNativeStackScreen({
     screen: KinWaitingScreen,
