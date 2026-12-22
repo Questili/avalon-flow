@@ -87,6 +87,14 @@ const fixture = vi.hoisted(() => {
       },
     },
     chats: [chat("chat-chief", "direct", null), chat("chat-launch-room", "group", "Launch room")],
+    message: {
+      chatId: "chat-launch-room",
+      messageId: "message-tiles",
+      chat: "Launch room",
+      author: "Zoya",
+      at: "2026-11-07T09:00:00.000Z",
+      excerpt: "The tiles arrive on Friday",
+    },
     /** What the host says of the viewer: null until it answers. */
     me: null as unknown,
   };
@@ -102,6 +110,7 @@ vi.mock(import("./useKinHost"), async (importOriginal) => ({
 vi.mock(import("./kinClient"), async (importOriginal) => {
   const actual = await importOriginal();
   const { AsyncResult, Atom } = await import("effect/reactivity");
+  const Effect = await import("effect/Effect");
   const inbox = Atom.make(AsyncResult.success({ value: { chats: fixture.chats, waiting: [] } }));
   const spaces = Atom.make(AsyncResult.success({ spaces: [] as Array<unknown> })).pipe(
     Atom.keepAlive,
@@ -125,6 +134,17 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       inbox: () => inbox,
       spacesList: () => spaces,
       leads: () => leads,
+      workRead: gated(actual.kinClient.workRead),
+      search: {
+        ...actual.kinClient.search,
+        // As the host: messages only for a client that asks for them.
+        run: (_registry: unknown, { input }: { input: { text: string; messages?: true } }) =>
+          Effect.succeed({
+            hits: [],
+            messages:
+              input.messages === true && input.text === "tiles" ? [fixture.message] : undefined,
+          }),
+      },
       workCreate: gated(actual.kinClient.workCreate),
       workNewInvoice: gated(actual.kinClient.workNewInvoice),
       workNewExpense: gated(actual.kinClient.workNewExpense),
@@ -287,13 +307,29 @@ describe("Kin's rows in the command palette", () => {
     );
   });
 
+  it("finds a message by its words, says who wrote it, where and when, and opens the chat at it", async () => {
+    setup(["chats", "tasks"]);
+    appAtomRegistry.set(grants.atom as Atom.Writable<boolean>, true);
+    await using screen = await renderPalette();
+
+    await userEvent.type(page.getByRole("combobox"), "tiles");
+    await userEvent.click(
+      page.getByRole("option", {
+        name: /^The tiles arrive on Friday\s*Zoya · Launch room · .*Nov/,
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.href).toBe(
+        `/kin/${target.environmentId}/${target.orgId}/chat-launch-room?message=message-tiles`,
+      ),
+    );
+  });
+
   it("over Kin lists only Kin's commands and the shared ones, and Open settings opens Kin's", async () => {
     setup(["chats", "tasks"]);
     await using screen = await renderPalette();
 
     expect(groupsSeen.values.at(-1)).toEqual([
-      "action:change-theme",
-      "action:change-appearance",
       "action:kin-chats",
       "action:kin-tasks",
       "action:kin-dates",
@@ -302,6 +338,8 @@ describe("Kin's rows in the command palette", () => {
       "action:workspace-focus:1",
       "action:workspace-focus:-1",
       "action:settings",
+      "action:change-theme",
+      "action:change-appearance",
     ]);
     await userEvent.type(page.getByRole("combobox"), "Open settings");
     await userEvent.click(page.getByRole("option", { name: /^Open settings/ }));

@@ -1,5 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import { KIN_SEARCH, KIN_SEARCH_LIMIT, kinSearchHit } from "@t3tools/client-runtime/kin/kinDocs";
+import {
+  KIN_SEARCH,
+  KIN_SEARCH_LIMIT,
+  KIN_SEARCH_MESSAGES,
+  kinSearchHit,
+  kinSearchMessageRow,
+} from "@t3tools/client-runtime/kin/kinDocs";
 import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
 import {
   KIN_SETTINGS_PAGE_TITLES,
@@ -14,6 +20,7 @@ import {
   BrainIcon,
   FileTextIcon,
   ListChecksIcon,
+  MessageSquareIcon,
   MessagesSquareIcon,
   ScrollTextIcon,
   UserRoundPlusIcon,
@@ -46,11 +53,8 @@ import { useKinSectionOn, useKinShell } from "./useKinShell";
 
 type PaletteItem = CommandPaletteActionItem | CommandPaletteSubmenuItem;
 // The palette's own commands Kin keeps; not its theme editor.
-const KEPT_OVER_KIN = new Set([
-  "action:settings",
-  "action:change-theme",
-  "action:change-appearance",
-]);
+const LOOKS = new Set(["action:change-theme", "action:change-appearance"]);
+const KEPT_OVER_KIN = new Set(["action:settings", ...LOOKS]);
 
 // How `useCommandPaletteSettingsItems` names a setting's row: this, then its settings-search id.
 const SETTING_VALUE = "setting:";
@@ -136,7 +140,7 @@ export function useKinPalette(input: {
     !input.isActionsOnly && input.query.trim() !== "",
   );
   const openKinAgentPage = useOpenKinAgentPage();
-  const kinHits = useKinPaletteHits(
+  const { hits: kinHits, messages: kinMessages } = useKinPaletteHits(
     canOpenKinWork ? kinNewLead : null,
     kinPaletteQuery(input.query),
   );
@@ -292,13 +296,47 @@ export function useKinPalette(input: {
           };
         });
 
-  // Kin's hits come ranked by the server, so they sit in their own group after the palette's.
-  const kinGroups = (inView: boolean): CommandPaletteGroup[] => {
-    const items = kinItems(inView);
-    if (items.length === 0) return [];
-    const label = kinNarrow ? `Work and docs · ${kinNarrow}` : "Work and docs";
-    return [{ value: "kin-search", label, items }];
-  };
+  const kinMessageItems = (inView: boolean): CommandPaletteActionItem[] =>
+    kinNewLead === null || inView
+      ? []
+      : kinMessages.map((hit) => {
+          const row = kinSearchMessageRow(hit, m);
+          return {
+            kind: "action" as const,
+            value: `kin-hit:${row.id}`,
+            searchTerms: [row.excerpt],
+            title: row.excerpt,
+            description: row.meta,
+            descriptionBelow: true,
+            icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+            run: async () => {
+              await navigate({
+                to: "/kin/$environmentId/$orgId/$chatId",
+                params: {
+                  environmentId: kinNewLead.environmentId,
+                  orgId: kinNewLead.orgId,
+                  chatId: row.chatId,
+                },
+                search: { message: row.messageId },
+              });
+            },
+          };
+        });
+
+  // Kin's hits come ranked by the server, so they sit in their own groups after the palette's.
+  const kinGroups = (inView: boolean): CommandPaletteGroup[] =>
+    [
+      {
+        value: "kin-search",
+        label: kinNarrow ? gt`Work and docs · ${{ kinNarrow }}` : gt`Work and docs`,
+        items: kinItems(inView),
+      },
+      {
+        value: "kin-search-messages",
+        label: m(KIN_SEARCH_MESSAGES),
+        items: kinMessageItems(inView),
+      },
+    ].filter((group) => group.items.length > 0);
 
   return {
     /** Adds Kin's commands before workspace focus; over Kin, narrows both lists in place. */
@@ -317,7 +355,9 @@ export function useKinPalette(input: {
           item.kind === "action" && item.value === "action:settings"
             ? { ...item, run: async () => openKinSettings(router.history) }
             : item,
-        );
+        )
+        // How the app looks comes after everything there is to go to or start.
+        .toSorted((left, right) => Number(LOOKS.has(left.value)) - Number(LOOKS.has(right.value)));
       items.splice(0, items.length, ...kept);
       recentThreads.length = 0;
     },
