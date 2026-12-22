@@ -1845,7 +1845,7 @@ describe("KinPulse", () => {
           WHERE record_id = 'r-P-2'`;
         yield* scopesNamed(orgId);
         yield* insert({ id: "D-9", list: "docs", title: "Dashboard brief" });
-        yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation,
+        yield* sql`INSERT INTO kin_doc_links (org_id, record_id, kind, target, relation,
             created_at)
           VALUES (${orgId}, 'r-D-9', 'record', 'r-P-2', 'relates', 0)`;
         const key = "project_no_plan:P-2";
@@ -2388,9 +2388,9 @@ describe("KinPulse", () => {
       // A doc linked to it that she can't open (labelled) is no first piece of hers: the next day
       // still wakes.
       yield* insert({ id: "D-9", list: "docs", createdAt: at });
-      yield* sql`UPDATE kin_records SET sensitive = 1 WHERE record_id = 'r-D-9'`;
+      yield* sql`UPDATE kin_docs SET sensitive = 1 WHERE record_id = 'r-D-9'`;
       yield* scopesNamed(orgId);
-      yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation,
+      yield* sql`INSERT INTO kin_doc_links (org_id, record_id, kind, target, relation,
           created_at)
         VALUES (${orgId}, 'r-D-9', 'record', 'r-W-8', 'relates', ${at + HOUR})`;
       yield* TestClock.setTime(at + DAY);
@@ -2399,7 +2399,7 @@ describe("KinPulse", () => {
         key: late,
       });
       // Its label lifted, she opens it: it is the first piece, and the next day adds nothing.
-      yield* sql`UPDATE kin_records SET sensitive = 0 WHERE record_id = 'r-D-9'`;
+      yield* sql`UPDATE kin_docs SET sensitive = 0 WHERE record_id = 'r-D-9'`;
       yield* scopesNamed(orgId);
       yield* TestClock.setTime(at + 2 * DAY);
       assert.notDeepInclude((yield* KinPulse.tick(orgId, at + 2 * DAY)).drafted, {
@@ -2408,7 +2408,7 @@ describe("KinPulse", () => {
       });
       assert.isUndefined(yield* draftWakeText(orgId, { ...made!, eventId: KinEventId.make("d2") }));
       // A doc linked before it fell due is no head start: the next day it is made.
-      yield* sql`UPDATE kin_record_links SET created_at = ${B} WHERE record_id = 'r-D-9'`;
+      yield* sql`UPDATE kin_doc_links SET created_at = ${B} WHERE record_id = 'r-D-9'`;
       yield* TestClock.setTime(at + 3 * DAY);
       assert.deepInclude((yield* KinPulse.tick(orgId, at + 3 * DAY)).drafted, {
         personId: mate,
@@ -2564,7 +2564,7 @@ describe("KinPulse", () => {
       });
       // A doc she opens, linked to it since: the note is made, and the wake writes nothing more.
       yield* insert({ id: "D-9", list: "docs", createdAt: at, teamShared: 1 });
-      yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation,
+      yield* sql`INSERT INTO kin_doc_links (org_id, record_id, kind, target, relation,
           created_at)
         VALUES (${orgId}, 'r-D-9', 'record', 'r-W-40', 'relates', ${at + MINUTE})`;
       assert.isUndefined(yield* draftWakeText(orgId, hers));

@@ -89,6 +89,7 @@ import { encodeLeadModel } from "../lead/leadModels.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import * as AskPerson from "./askPerson.ts";
 import * as DraftCards from "../work/draftCards.ts";
+import { everyChange } from "../docs/history.ts";
 import * as LeadDocs from "../docs/leadDocs.ts";
 import * as OwnerDocs from "../docs/ownerDocs.ts";
 import * as OwnerWork from "../work/ownerWork.ts";
@@ -3092,13 +3093,13 @@ it.effect("the owner's Approve writes a sent-up proposal, or queues a turn to ma
         body: "Tidewater depots proposal: three sites\n",
       });
       assert.deepStrictEqual(
-        yield* sql`SELECT relation FROM kin_record_links WHERE org_id = ${orgId}
+        yield* sql`SELECT relation FROM kin_doc_links WHERE org_id = ${orgId}
           AND record_id = ${dealDoc.recordId} AND kind = 'record' AND target = 'rec_tide_deal'`,
         [{ relation: "relates" }],
       );
       // The outside read that shaped it marks both ends of the link, each in its own history.
       const stampedLinks = (recordId: string) =>
-        sql<{ n: number }>`SELECT count(*) AS n FROM kin_record_changes c
+        sql<{ n: number }>`SELECT count(*) AS n FROM ${everyChange(sql, sql`org_id = ${orgId}`)} c
           WHERE c.org_id = ${orgId} AND c.record_id = ${recordId} AND c.kind = 'linked'
             AND EXISTS (SELECT 1 FROM kin_event_outside o WHERE o.org_id = c.org_id
               AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq)`.pipe(

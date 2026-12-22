@@ -50,6 +50,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ServerConfig from "../../config.ts";
 import { KinDocsToolkit } from "./mcp/docTools.ts";
 import { sectionsOf } from "./docBody.ts";
+import { entriesShown, turnSensitive } from "../work/sensitiveReads.ts";
 import * as Docs from "./docs.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as LeadDocs from "./leadDocs.ts";
@@ -437,6 +438,16 @@ const lookedDoc = Effect.gen(function* () {
     keyed: yield* OwnerDocs.get(people, ref, { keyed: true }),
   };
 });
+
+it.effect("a prompt that shows a private doc marks its turn as one that read private words", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const made = yield* newDoc(plan, { sensitive: true });
+    yield* turn();
+    yield* entriesShown({ orgId, wakeupId: "wake", recordIds: [], keys: [made.row.key] });
+    assert.isTrue(yield* turnSensitive(orgId, "wake"));
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect("a doc returns a mark only for a person's current read", () =>
   Effect.gen(function* () {

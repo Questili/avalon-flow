@@ -24,6 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { liveScopes } from "../access/liveScopes.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { changeStampKey, outsideStamp, stampEvent } from "../lead/OutsideContent.ts";
 import { closeSubject } from "../open/closeSubject.ts";
 import { accessSql } from "../people/KinAccess.ts";
 import { recordIdFor, type Writer } from "../work/KinRecords.ts";
@@ -218,6 +219,16 @@ const logDocChange = Effect.fn("KinDocsStore.logChange")(function* (
       ${writer.actor._tag === "agent" ? (writer.askedBy ?? null) : null},
       ${(yield* markedKey(writer)) ?? null}
     )`;
+  // What the agent's turn had read from outside, so another turn told of this change is told that.
+  if (writer.actor._tag === "agent")
+    yield* stampEvent(
+      orgId,
+      changeStampKey(doc.recordId, seq),
+      writer.outside ??
+        (writer.wakeupId === undefined
+          ? undefined
+          : yield* outsideStamp({ orgId, wakeupId: writer.wakeupId })),
+    );
   yield* liveScopes(sql).followRecordFacts(orgId, [doc.recordId]);
 });
 

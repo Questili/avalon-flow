@@ -405,5 +405,14 @@ it.effect("links recently completed tasks, docs, and custom space records case-i
         ["northwind paper co", { _tag: "record", key: "V-2", kind: "entry" }],
       ],
     );
+    yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, title, last_seq, created_at)
+      VALUES (${orgId}, 'rhea-alone', 'team_group', 'Rhea', 0, 0)`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+        role, joined_at)
+      VALUES ('rhea-alone', ${orgId}, 'rhea-alone', 'person', ${ownerId}, 'owner', 0)`;
+    assert.strictEqual(
+      (yield* nameKeys(orgId, "rhea-alone", "I changed D-4.")).body,
+      "I changed Q3 Launch Playbook.",
+    );
   }).pipe(Effect.provide(layer)),
 );

@@ -10386,7 +10386,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const fileOf = (key: string) =>
             Effect.gen(function* () {
               const [doc] = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId"
-                FROM kin_records WHERE org_id = ${orgId} AND key = ${key}`;
+                FROM kin_docs WHERE org_id = ${orgId} AND key = ${key}`;
               yield* files.syncDoc(orgId, doc!.recordId, undefined, true);
               const [item] = yield* sql<{ fileId: string }>`SELECT file_id AS "fileId"
                 FROM kin_files WHERE org_id = ${orgId} AND record_id = ${doc!.recordId}`;
@@ -10415,10 +10415,10 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const studio = deliver("Studio");
           assert.include(
             yield* save(member, studio),
-            '"key":"DOC-3","title":"Studio.txt","created":true',
+            '"key":"D-3","title":"Studio.txt","created":true',
           );
-          const company = yield* fileOf("DOC-2");
-          const hers = yield* fileOf("DOC-3");
+          const company = yield* fileOf("D-2");
+          const hers = yield* fileOf("D-3");
           // The owners find the company's copy in From mail, as any other saved attachment.
           assert.deepStrictEqual(yield* inFromMail, ["Studio.txt"]);
           // Hers opens for her, in Recent and to her agent; the owners see both; Zoya neither.
@@ -10462,14 +10462,14 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           // Her save again is her same file.
           assert.include(
             yield* save(member, studio),
-            '"key":"DOC-3","title":"Studio.txt","created":false',
+            '"key":"D-3","title":"Studio.txt","created":false',
           );
           // Zoya, holding it too, gets her own copy of the same attachment, not Meera's.
           assert.include(
             yield* save(KinPersonId.make("zoya"), studio),
-            '"key":"DOC-4","title":"Studio.txt","created":true',
+            '"key":"D-4","title":"Studio.txt","created":true',
           );
-          const zoyas = yield* fileOf("DOC-4");
+          const zoyas = yield* fileOf("D-4");
           assert.deepStrictEqual(
             [yield* opens("zoya", zoyas), yield* opens("zoya", hers), yield* opens(member, zoyas)],
             [true, false, false],
@@ -10486,15 +10486,15 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           });
           assert.include(
             yield* save(member, kiln),
-            '"key":"DOC-6","title":"Kiln.txt","created":true',
+            '"key":"D-6","title":"Kiln.txt","created":true',
           );
           assert.include(
             yield* save(member, kiln),
-            '"key":"DOC-6","title":"Kiln.txt","created":false',
+            '"key":"D-6","title":"Kiln.txt","created":false',
           );
-          assert.isTrue(yield* opens(member, yield* fileOf("DOC-6")));
+          assert.isTrue(yield* opens(member, yield* fileOf("D-6")));
           assert.lengthOf(
-            yield* sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId}
+            yield* sql`SELECT 1 FROM kin_docs WHERE org_id = ${orgId}
               AND origin_key LIKE 'mail-attachment:%'`,
             5,
           );

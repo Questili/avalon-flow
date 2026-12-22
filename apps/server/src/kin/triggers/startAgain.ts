@@ -22,6 +22,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { personReads } from "../chat/sharing.ts";
 import { iso } from "../dayText.ts";
+import { docSeenBy } from "../docs/access.ts";
 import * as Reach from "../lead/Reach.ts";
 import { memoryDateMillis } from "../memory/frontMatter.ts";
 import { CHAT_SOURCE, readableSources } from "../memory/quoteAccess.ts";
@@ -110,7 +111,9 @@ const subjectClosed = Effect.fn("KinStartAgain.subjectClosed")(function* (
   const upper = [...refs].map((ref) => ref.toUpperCase());
   const rows = yield* sql<{ state: string }>`SELECT r.state FROM kin_records r
     WHERE r.org_id = ${orgId}
-      AND (r.key IN ${sql.in(upper)} OR json_extract(r.fields_json, '$.number') IN ${sql.in([...refs])})`;
+      AND (r.key IN ${sql.in(upper)} OR json_extract(r.fields_json, '$.number') IN ${sql.in([...refs])})
+    UNION ALL SELECT r.state FROM kin_docs r
+    WHERE r.org_id = ${orgId} AND r.key IN ${sql.in(upper)}`;
   return rows.length > 0 && rows.every((row) => CLOSED_RECORD_STATES.includes(row.state));
 });
 
@@ -121,13 +124,16 @@ const titleMayName = Effect.fn("KinStartAgain.titleMayName")(function* (
 ) {
   if (refs.size === 0) return true;
   const sql = yield* SqlClient.SqlClient;
+  const upper = [...refs].map((ref) => ref.toUpperCase());
   const [hidden] = yield* sql`SELECT 1 FROM kin_records r WHERE r.org_id = ${orgId}
-    AND (r.key IN ${sql.in([...refs].map((ref) => ref.toUpperCase()))}
+    AND (r.key IN ${sql.in(upper)}
       OR json_extract(r.fields_json, '$.number') IN ${sql.in([...refs])})
     AND (NOT (${seenBy(sql, reader.viewer)})
       OR (json_extract(r.fields_json, '$.number') IN ${sql.in([...refs])}
         AND NOT (${listNumberSeenBy(sql, reader.viewer)})))
-    ORDER BY r.key LIMIT 1`;
+    UNION ALL SELECT 1 FROM kin_docs r WHERE r.org_id = ${orgId}
+      AND r.key IN ${sql.in(upper)} AND NOT (${docSeenBy(sql, reader.viewer)})
+    LIMIT 1`;
   return hidden === undefined;
 });
 

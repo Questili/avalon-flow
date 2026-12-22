@@ -244,6 +244,21 @@ it.effect("quotes the discussion task only when every reader may see it", () =>
       'BEGIN QUOTE: Task context\n> {"key":"W-2","title":"Invented-mate-task-zq"',
     );
     expect(text).toContain('"brief":"Review \\u003cslides\\u003e"');
+    // A doc linked to it is named only to people who may open it.
+    for (const [id, key, sensitive] of [
+      ["task-doc", "D-71", 0],
+      ["task-doc-private", "D-72", 1],
+    ] as const) {
+      yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, sensitive,
+          team_shared, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, ${id}, ${key}, 'Invented slides', 'person', 'owner', ${sensitive}, 1,
+          'person', ${id}, 0, 0)`;
+      yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, created_at)
+        VALUES (${orgId}, 'rec-mate', 'record', ${id}, 'relates', 0)`;
+    }
+    const linked = yield* build;
+    expect(linked).toContain('"links":[{"kind":"record","target":"D-71"}]');
+    expect(linked).not.toContain("D-72");
     yield* sql`UPDATE kin_chats SET task_record_id = 'rec-mate-hidden' WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
     expect(yield* build).not.toContain("BEGIN QUOTE: Task context");
   }).pipe(Effect.provide(layer)),

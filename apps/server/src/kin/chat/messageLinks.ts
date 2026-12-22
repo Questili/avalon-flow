@@ -528,7 +528,9 @@ export const nameKeys = Effect.fn("KinMessageLinks.nameKeys")(function* (
   const viewer = yield* chatReaders(orgId, chatId);
   const rows = yield* sql<{ key: string; title: string; number: string | null }>`SELECT r.key,
       r.title, json_extract(r.fields_json, '$.number') AS number FROM kin_records r
-    WHERE r.org_id = ${orgId} AND r.key IN ${sql.in(keys)} AND ${seenBy(sql, viewer)}`;
+    WHERE r.org_id = ${orgId} AND r.key IN ${sql.in(keys)} AND ${seenBy(sql, viewer)}
+    UNION ALL SELECT r.key, r.title, NULL FROM kin_docs r
+    WHERE r.org_id = ${orgId} AND r.key IN ${sql.in(keys)} AND ${docSeenBy(sql, viewer)}`;
   const printed = new Set(
     (yield* sql<{ number: string }>`SELECT json_extract(fields_json, '$.number') AS number
       FROM kin_records WHERE org_id = ${orgId}

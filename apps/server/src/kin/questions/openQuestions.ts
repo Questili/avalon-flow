@@ -615,7 +615,7 @@ const approvedTooLate = Effect.fn("KinQuestions.approvedTooLate")(function* (
           clientTitle: string | null;
         }>`SELECT r.title, c.record_id AS "clientId", c.key AS "clientKey",
           c.title AS "clientTitle"
-        FROM kin_records r LEFT JOIN kin_records c ON c.org_id = r.org_id
+        FROM kin_docs r LEFT JOIN kin_records c ON c.org_id = r.org_id
           AND c.record_id = r.party_id AND c.register_id = 'clients'
         WHERE r.org_id = ${input.orgId} AND r.record_id = ${row.draft.doc.recordId}`;
   if (row.forChatId !== null)

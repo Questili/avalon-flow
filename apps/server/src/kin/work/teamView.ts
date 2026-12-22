@@ -25,8 +25,16 @@ import type * as Statement from "effect/sql/Statement";
 
 import { inPersonScopeSql } from "../access/scopeSight.ts";
 import { personReads } from "../chat/sharing.ts";
-import { docMoneyDocsOf, docOwnOpen as kinDocOwnOpen } from "../docs/docRules.ts";
-import { docOpen as kinDocOpen, docSeenBy as kinDocSeenBy } from "../docs/access.ts";
+import {
+  docMoneyDocsOf,
+  docOwnOpen as kinDocOwnOpen,
+  docSensitiveNow as kinDocSensitiveNow,
+} from "../docs/docRules.ts";
+import {
+  docOpen as kinDocOpen,
+  docSeenBy as kinDocSeenBy,
+  docViewSees as kinDocViewSees,
+} from "../docs/access.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { holds } from "../people/handoverRows.ts";
 import { directKey } from "../lead/LeadAccess.ts";
@@ -732,36 +740,6 @@ const recordSeesNotDoc = (sql: SqlClient.SqlClient, personId: KinPersonId | Stat
       AND g.register_id = r.register_id AND ${teamSectionOff(sql)}) THEN 0
     WHEN r.register_id = 'goals' AND ${targetless(sql)} THEN ${inScope(sql, personId)}
     ELSE ${inScope(sql, personId)} OR ${ownPart(sql, personId)} END, 0)`;
-
-/** Version `pv` of doc `r` as this person reads it: the doc, and a picture's version by its own rule. */
-export const docVersionSeen = (
-  sql: SqlClient.SqlClient,
-  personId: KinPersonId | Statement.Fragment,
-  keptImages?: ReadonlyArray<string>,
-) =>
-  sql`(${personSees(sql, personId, keptImages)} AND (NOT ${isPicture(sql)}
-    OR ${pictureVersionSeen(sql, personId, { keptImages })}))`;
-
-/** Doc `r`'s file in Files is in Trash, or was deleted for good from it. */
-export const docFileGone = (sql: SqlClient.SqlClient) =>
-  sql`(EXISTS (SELECT 1 FROM kin_files s WHERE s.org_id = r.org_id AND s.record_id = r.record_id
-      AND (s.trashed_at IS NOT NULL OR EXISTS (SELECT 1 FROM kin_files t
-        WHERE t.org_id = s.org_id AND t.trashed_at IS NOT NULL
-          AND t.file_id IN (SELECT value FROM json_each(s.chain_json)))))
-    OR (NOT EXISTS (SELECT 1 FROM kin_files s WHERE s.org_id = r.org_id AND s.record_id = r.record_id)
-      AND EXISTS (SELECT 1 FROM kin_file_changes fh WHERE fh.org_id = r.org_id
-        AND fh.source_key = 'doc:' || r.record_id)))`;
-
-/**
- * The file of version `pv` of doc `r` as the asset route serves it: to whoever reads that version
- * by the one rule, its place in Files included, never in Trash or deleted for good. `keptImages`:
- * a picture's images whose chat was cleared that they still open as kept files, as replies read.
- */
-export const docFileServed = (
-  sql: SqlClient.SqlClient,
-  personId: KinPersonId | Statement.Fragment,
-  keptImages?: ReadonlyArray<string>,
-) => sql`(${docVersionSeen(sql, personId, keptImages)} AND NOT ${docFileGone(sql)})`;
 
 /** `personSees` over another alias of `kin_records`, such as a directory's `c` or `p`. */
 export const personSeesAs = (sql: SqlClient.SqlClient, personId: KinPersonId, alias: string) =>
@@ -2557,6 +2535,7 @@ export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
   if (written !== null) return figure(written[0]);
   const sql = yield* SqlClient.SqlClient;
   const known = askers === undefined ? sql`1 = 1` : viewSees(sql, askers);
+  const docKnown = askers === undefined ? sql`1 = 1` : kinDocViewSees(sql, askers);
   // A bare figure that is the sum on something they can't see, however it is written.
   const figures = figuresIn(sums);
   if (figures.length > 0) {
@@ -2593,7 +2572,10 @@ export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
     const rows = yield* sql<{ key: string }>`SELECT r.key FROM kin_records r
       WHERE r.org_id = ${orgId} AND r.key IN ${sql.in(keys)} AND NOT ${personSees(sql, personId)}
         AND ${known}
-      ORDER BY r.key LIMIT 1`;
+      UNION ALL SELECT r.key FROM kin_docs r
+      WHERE r.org_id = ${orgId} AND r.key IN ${sql.in(keys)} AND NOT ${kinDocOpen(sql, personId)}
+        AND ${docKnown}
+      ORDER BY 1 LIMIT 1`;
     if (rows[0] !== undefined) return `${rows[0].key} is something they can't see`;
   }
   const folded = spacedName(text);
@@ -2602,6 +2584,9 @@ export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
   const hidden = yield* sql<{ words: string | null }>`SELECT r.title AS words FROM kin_records r
       WHERE r.org_id = ${orgId} AND ${sensitiveNow(sql)} AND NOT ${personSees(sql, personId)}
         AND length(r.title) >= 6 AND ${known}
+      UNION ALL SELECT r.title FROM kin_docs r
+      WHERE r.org_id = ${orgId} AND ${kinDocSensitiveNow(sql)} AND NOT ${kinDocOpen(sql, personId)}
+        AND length(r.title) >= 6 AND ${docKnown}
         AND NOT EXISTS (SELECT 1 FROM kin_questions q WHERE q.org_id = r.org_id
           AND q.for_person_id = ${personId}
           AND r.origin_key = ${approvedDocOrigin("")} || q.question_id)

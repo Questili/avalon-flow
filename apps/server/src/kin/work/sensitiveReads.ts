@@ -4,6 +4,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { docSensitiveNow } from "../docs/docRules.ts";
 import { sensitiveNow } from "./recordRows.ts";
 
 /** Built-in lists and the money templates; `files/agentSave.test.ts` checks it against both. */
@@ -76,7 +77,9 @@ export const entriesShown = Effect.fn("KinSensitiveReads.entriesShown")(function
     ...(input.keys.length === 0 ? [] : [sql`r.key IN ${sql.in(input.keys)}`]),
   ];
   const found = yield* sql`SELECT 1 FROM kin_records r
-    WHERE r.org_id = ${input.orgId} AND ${sql.or(named)} AND ${sensitiveNow(sql)} LIMIT 1`;
+    WHERE r.org_id = ${input.orgId} AND ${sql.or(named)} AND ${sensitiveNow(sql)}
+    UNION ALL SELECT 1 FROM kin_docs r
+    WHERE r.org_id = ${input.orgId} AND ${sql.or(named)} AND ${docSensitiveNow(sql)} LIMIT 1`;
   if (found.length > 0) yield* sensitiveShown(input);
 });
 
