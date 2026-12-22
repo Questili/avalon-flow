@@ -279,6 +279,8 @@ import {
 import { clean, resultShownTexts, resultSource, resultText, threadSubjects } from "./ResultText.ts";
 import { holds, holdsSql } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
+import { kindCarriesMoney, resolveRecordRef } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { unreadableBy, viewVisible } from "../work/teamView.ts";
 import {
   attachmentOf,
@@ -1015,20 +1017,18 @@ const askClosed = (ask: {
       return ASK_CLOSED.confirmed;
   }
 };
-/** Whether a mail carries a quote, an invoice or another paid-over-time entry's file. */
+/** Whether a mail carries the file of a record whose kind holds money, as a quote or an invoice does. */
 const carriesMoney = Effect.fnUntraced(function* (orgId: KinOrgId, prepared: Prepared | undefined) {
   if (prepared?._tag !== "email") return false;
-  const ids = prepared.attachments.flatMap((one) =>
-    one.entryRecordId === null ? [one.recordId] : [one.recordId, one.entryRecordId],
-  );
-  if (ids.length === 0) return false;
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql`SELECT 1 FROM kin_records r WHERE r.org_id = ${orgId}
-    AND r.record_id IN ${sql.in(ids)} AND (r.register_id IN ('quotes', 'invoices')
-      OR EXISTS (SELECT 1 FROM kin_registers g WHERE g.org_id = r.org_id
-        AND g.register_id = r.register_id AND json_extract(g.definition_json, '$.payments') = 1))
-    LIMIT 1`;
-  return rows.length > 0;
+  const records = prepared.attachments.flatMap((one) => one.entryRecordId ?? []);
+  if (records.length === 0) return false;
+  const company = yield* (yield* spaceStore()).company(orgId);
+  for (const id of new Set(records)) {
+    const record = yield* resolveRecordRef(orgId, id, company);
+    // One no Space knows any more can't be shown to be free of money.
+    if (record === undefined || kindCarriesMoney(record.cKind)) return true;
+  }
+  return false;
 });
 
 /**

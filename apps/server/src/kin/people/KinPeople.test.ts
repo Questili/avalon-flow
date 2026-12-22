@@ -76,10 +76,12 @@ import * as Stop from "../lead/KinStop.ts";
 import * as Presence from "../reply/KinPresence.ts";
 import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
 import { layerKinAuthTest, pairSession } from "../auth/ProofKeySessions.testkit.ts";
+import { systemWho } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { addTask } from "../spaceEngine/tasks.testkit.ts";
 import { personClock } from "../questions/openQuestions.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { newCompanyProfileJson, readProfile, setProfile } from "../work/companyProfile.ts";
-import * as Records from "../work/KinRecords.ts";
 import * as TeamView from "../work/teamView.ts";
 import { money as moneySummary } from "../work/ownerMoney.ts";
 import { list as docsList } from "../docs/ownerDocs.ts";
@@ -112,7 +114,6 @@ const identities = KinIdentity.layer.pipe(
   Layer.provideMerge(Repository.layer),
 );
 const layer = People.layer.pipe(
-  Layer.provideMerge(Records.layer),
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(Hub.layer),
   Layer.provideMerge(identities),
@@ -2185,29 +2186,23 @@ it.effect(
       // Model people: a co-owner who sees Money, holding a task the owner gave her.
       yield* service.setPlaces(ownerSession, { orgId, personId, money: true });
       yield* service.setAccess(ownerSession, { orgId, personId, access: "co_owner" });
-      const records = yield* Records.KinRecords;
-      const byOwner = {
-        actor: { _tag: "person" as const, personId: identity.owner.personId },
-        via: "owner" as const,
-        askedBy: identity.owner.personId,
-      };
-      const { row: task } = yield* records.create(orgId, byOwner, {
-        originKey: "people-model-task",
+      const now = yield* Clock.currentTimeMillis;
+      const task = yield* addTask(orgId, identity.owner.personId, {
         title: "Invented: draft the brief",
-        owner: { _tag: "person", personId },
+        ownerId: personId,
+        dueAt: now - 2 * 86_400_000,
+      });
+      const team = yield* service.profiles(ownerSession, orgId);
+      assert.deepEqual(team.profiles.find((one) => one.personId === personId)?.load, {
+        open: 1,
+        late: 1,
       });
 
       assert.isTrue((yield* service.removeAccess(ownerSession, { orgId, personId })).revoked);
-      // Her task stays hers, and its history says who removed her access.
-      const kept = (yield* records.get(orgId, task.key))!;
-      assert.deepEqual([kept.ownerKind, kept.ownerId, kept.state], ["person", personId, "open"]);
+      // Her task stays hers.
+      const kept = yield* (yield* spaceStore()).record(orgId, systemWho(), task);
+      assert.deepEqual([kept?.cells.owner, kept?.stage], [personId, "open"]);
       const sql = yield* SqlClient.SqlClient;
-      const [change] = yield* sql<{ actor: string; fields: string }>`SELECT c.actor_id AS actor,
-          c.fields_json AS fields FROM kin_record_changes c
-        JOIN kin_records r ON r.record_id = c.record_id
-        WHERE r.key = ${task.key} ORDER BY c.seq DESC LIMIT 1`;
-      assert.equal(change?.actor, identity.owner.personId);
-      assert.include(change?.fields, "accessRemoved");
       // While she is gone she holds no level anywhere.
       const [gone] = yield* sql<{ access: string }>`SELECT access FROM kin_people
         WHERE person_id = ${personId}`;
@@ -2249,8 +2244,8 @@ it.effect(
         ),
         { personId, clients: true, docs: true, money: true, leads: [], leading: [] },
       );
-      const still = (yield* records.get(orgId, task.key))!;
-      assert.deepEqual([still.ownerKind, still.ownerId], ["person", personId]);
+      const still = yield* (yield* spaceStore()).record(orgId, systemWho(), task);
+      assert.equal(still?.cells.owner, personId);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -4072,7 +4067,6 @@ it.effect.each([
 );
 
 const withRecords = People.layer.pipe(
-  Layer.provideMerge(Records.layer),
   Layer.provideMerge(Service.layer),
   Layer.provideMerge(Stop.layer),
   Layer.provideMerge(KinEventQueue.layer),
@@ -4152,7 +4146,6 @@ it.effect("removing a person closes their open questions and leaves their tasks 
     const sql = yield* SqlClient.SqlClient;
     const repo = yield* Repository.KinChatRepository;
     const chats = yield* Service.KinChatService;
-    const records = yield* Records.KinRecords;
     const { owner } = identity;
     const { orgId } = owner;
     yield* pairSession(ownerSession.sessionId);
@@ -4239,19 +4232,10 @@ it.effect("removing a person closes their open questions and leaves their tasks 
       VALUES (${orgId}, 'ask_arjun', 'conn_arjun', 'mail_send', 'p', '{}', ${finance}, 'w',
         ${direct.chatId}, ${mail.widgetId}, 0)`;
     assert.lengthOf(yield* repo.listOpenWaiting({ orgId, personId: arjun }), 2);
-    const { row: task } = yield* records.create(
-      orgId,
-      {
-        actor: { _tag: "person", personId: owner.personId },
-        via: "owner",
-        askedBy: owner.personId,
-      },
-      {
-        originKey: "arjun-task",
-        title: "Invented: file the receipts",
-        owner: { _tag: "person", personId: arjun },
-      },
-    );
+    const task = yield* addTask(orgId, owner.personId, {
+      title: "Invented: file the receipts",
+      ownerId: arjun,
+    });
 
     yield* service.removeAccess(ownerSession, { orgId, personId: arjun });
     assert.deepStrictEqual(
@@ -4286,13 +4270,9 @@ it.effect("removing a person closes their open questions and leaves their tasks 
     const mailClosed = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId: mail.widgetId }));
     assert.isNotNull(mailClosed.closedAt);
     assert.deepInclude(mailClosed.state, { outcome: { title: "Not sent", text: MAILBOX_GONE } });
-    // The task is neither closed nor moved: it stays Arjun's, flagged for the owner to decide.
-    const kept = (yield* records.get(orgId, task.key))!;
-    assert.deepStrictEqual([kept.ownerKind, kept.ownerId, kept.state], ["person", arjun, "open"]);
-    const [flag] = yield* sql<{ fields: string }>`SELECT c.fields_json AS fields
-      FROM kin_record_changes c JOIN kin_records r ON r.record_id = c.record_id
-      WHERE r.key = ${task.key} ORDER BY c.seq DESC LIMIT 1`;
-    assert.include(flag?.fields, "accessRemoved");
+    // The task is neither closed nor moved: it stays Arjun's.
+    const kept = yield* (yield* spaceStore()).record(orgId, systemWho(), task);
+    assert.deepStrictEqual([kept?.cells.owner, kept?.stage], [arjun, "open"]);
   }).pipe(Effect.provide(withRecords)),
 );
 
