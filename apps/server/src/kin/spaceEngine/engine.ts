@@ -1,6 +1,7 @@
 // decide(): what a request would write, or why not. Pure and in memory. It reads any compiled
 // definition and knows no business.
 import { companyYearOf } from "./companyDetails.ts";
+import { EMAIL } from "./email.ts";
 import { dayOfMonth, nextRepeatDate } from "./repeatDate.ts";
 import { ANY, type C, type CKind, type Node, type Read, type Rule, type Step } from "./lang.ts";
 import {
@@ -215,7 +216,7 @@ const DAY = /^\d{4}-\d\d-\d\d$/;
 const MOMENT = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/;
 const real = (d: string) => addDate(d, 0, "days") === d;
 const AS: Record<string, [RegExp, string]> = {
-  email: [/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/, "This needs an email address."],
+  email: [EMAIL, "This needs an email address."],
   phone: [/^(?=(?:\D*\d){5})[\d\s()+\-.x]+$/, "This needs a phone number."],
   web: [/^https?:\/\/\S+$/, "This needs a web address that starts with http."],
 };
@@ -281,7 +282,7 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
 };
 
 /** The record that makes this one read-only: itself, or one it is part of. */
-const lockedBy = (c: C, s: State, r: Rec | undefined): Rec | undefined => {
+export const lockedBy = (c: C, s: State, r: Rec | undefined): Rec | undefined => {
   if (!r) return undefined;
   const k = c.kinds[r.kind]!;
   if (k.d.stages?.[r.stage]?.locks) return r;

@@ -12,6 +12,7 @@ import {
   KIN_ENGINE_VIEW_RPC_ACCESS,
   KIN_ENGINE_VIEW_RPC_SCOPES,
 } from "./kinEngineViews.ts";
+import { KinEngineTransferRpcs, KIN_ENGINE_TRANSFER_RPC_SCOPES } from "./kinEngineTransfer.ts";
 import { KinEngineSearchRpcs, KIN_ENGINE_SEARCH_RPC_SCOPES } from "./kinEngineSearch.ts";
 import { KIN_ENGINE_NOTES_RPC_ACCESS, KIN_ENGINE_NOTES_RPC_SURFACES } from "./kinEngineNotes.ts";
 import { KIN_ENGINE_ADJUST_RPC_SCOPES, KinEngineAdjustRpcs } from "./kinEngineAdjust.ts";
@@ -361,6 +362,7 @@ export const KinRpcs = [
   ...KinEngineRpcs,
   ...KinEngineBuildRpcs,
   ...KinEngineViewRpcs,
+  ...KinEngineTransferRpcs,
   ...KinEngineSearchRpcs,
   ...KinEngineAdjustRpcs,
   ...KinEngineLiveRpcs,
@@ -407,6 +409,7 @@ export const KIN_RPC_SCOPES = {
   ...KIN_ENGINE_RPC_SCOPES,
   ...KIN_ENGINE_BUILD_RPC_SCOPES,
   ...KIN_ENGINE_VIEW_RPC_SCOPES,
+  ...KIN_ENGINE_TRANSFER_RPC_SCOPES,
   ...KIN_ENGINE_SEARCH_RPC_SCOPES,
   ...KIN_ENGINE_ADJUST_RPC_SCOPES,
   ...KIN_ENGINE_LIVE_RPC_SCOPES,

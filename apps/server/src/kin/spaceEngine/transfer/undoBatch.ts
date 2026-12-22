@@ -284,7 +284,7 @@ export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
       const removing = new Set<number>();
       const keptReasons = new Map<number, string>();
       for (const rid of activeRids) {
-        if (!input.includeChanged && editedRids.has(rid)) {
+        if (editedRids.has(rid)) {
           keptReasons.set(rid, "Someone changed it since the import.");
         } else {
           removing.add(rid);

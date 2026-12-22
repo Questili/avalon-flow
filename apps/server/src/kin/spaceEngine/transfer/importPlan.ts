@@ -1,1127 +1,620 @@
 import {
   KIN_DEFAULT_HOME_CURRENCY,
-  KIN_IMPORT_MAX_ROWS,
+  KIN_ENGINE_TRANSFER_MAX_ROWS,
   KinChatError,
   type KinEngineTransferApplyInput,
   type KinEngineTransferCheck,
   type KinEngineTransferCheckInput,
+  type KinEngineTransferField,
   type KinEngineTransferLinkAsk,
   type KinEngineTransferLookAlike,
   type KinEngineTransferMapping,
   type KinEngineTransferPreviewRow,
   type KinEngineTransferRowProblem,
   type KinEngineTransferSource,
-  type KinImportDateFormat,
   type KinImportUpload,
 } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { sha256Hex } from "../../shortHash.ts";
-import { cutText } from "../../text.ts";
 import { readCsv } from "../../work/importFile.ts";
 import { heldImportFile, holdImportFile, releaseImportFile } from "../../work/importUploads.ts";
 import { isCurrency } from "../../work/money.ts";
-import { fold, matchName } from "../../work/nameMatch.ts";
-import type { C, CKind } from "../lang.ts";
+import { fold } from "../../work/nameMatch.ts";
+import type { CKind } from "../lang.ts";
+import { cx, empty, run, type Rec } from "../engine.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
 import { rightsOf } from "../service/rights.ts";
-import { cellOf, titleOf, typeIn, type Lookup } from "../service/shapes.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords, labelOf } from "../service/words.ts";
-import type { Cmd, Raw, RawRow } from "../types.ts";
+import { readBatch, rememberBatch } from "./batches.ts";
 import { guessColumns, transferFields } from "./columns.ts";
+import { detectDateFormats } from "./csv.ts";
+import { commandsFor, judgeRows, type Planned } from "./judge.ts";
 import {
-  detectDateFormats,
-  parseDateTimeCell,
-  parseMoneyValue,
-  parseNumberCell,
-  parseYesNoCell,
-} from "./csv.ts";
+  currenciesAlong,
+  loadNames,
+  loadPeople,
+  loadSame,
+  nameFinder,
+  type Effort,
+  type Named,
+} from "./matching.ts";
+import { choiceIn, choicesOf, readCell, splitMany, type Unfit } from "./readCell.ts";
 
-const MAX_PROBLEMS = 200;
-const MAX_ASKS = 200;
-const MAX_PREVIEW = 25;
-const PAGE_SIZE = 200;
-const MAX_SCAN_PAGES = 50;
-const MAX_DRY_PASSES = 12;
+/** How many of each are listed at once. The check says how many more there are. */
+const SHOWN = 200;
+const PREVIEWED = 25;
+const PREVIEW_FIELDS = 8;
+const CANDIDATES = 50;
+/** About a second of comparing names letter by letter. */
+const COMPARED = 400_000;
+/** Rows read before other work on this host gets a turn. */
+const TURN = 200;
 
-const AS_PATTERNS: Readonly<Record<string, readonly [RegExp, string]>> = {
-  email: [/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/, "This needs an email address."],
-  phone: [/^(?=(?:\D*\d){5})[\d\s()+\-.x]+$/, "This needs a phone number."],
-  web: [/^https?:\/\/\S+$/, "This needs a web address that starts with http."],
-};
+/** 1.234 is one and a bit in one file and over a thousand in another. */
+const TWO_WAYS = /^[^\d.,]*\d{1,3}\.\d{3}[^\d.,]*$/;
 
 const isKinError = Schema.is(KinChatError);
-const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
+const notFound = new KinChatError({ reason: "not_found", message: "You can't open this." });
 const notAllowed = (message: string) => new KinChatError({ reason: "not_allowed", message });
+
+const keyOf = (values: ReadonlyArray<unknown>) => JSON.stringify(values);
 
 const numbersOf = (text: string) =>
   fold(text)
     .match(/\p{N}+/gu)
     ?.join(" ") ?? "";
 
-const splitMany = (raw: string) =>
-  raw
-    .split(/[;,]/)
-    .map((one) => one.trim())
-    .filter((one) => one !== "");
-
 const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
   asker: SpaceAsker,
   source: KinEngineTransferSource,
 ) {
   let bytes: Uint8Array;
-  let fileName: string | null = null;
   let upload: KinImportUpload | undefined;
-
-  if (source._tag === "paste") {
-    bytes = new TextEncoder().encode(source.text);
-    fileName = "Pasted data";
-  } else if (source._tag === "file") {
-    bytes = Buffer.from(source.data, "base64");
-    fileName = source.name;
-  } else {
-    fileName = source.name;
+  if (source._tag === "paste") bytes = new TextEncoder().encode(source.text);
+  else if (source._tag === "file") bytes = Buffer.from(source.data, "base64");
+  else {
     const held = yield* heldImportFile(asker.orgId, asker.person.personId, source.upload);
-    if (held === "gone") {
+    if (held === "gone")
       return yield* invalid("That file expired on the server. Choose the file again.");
-    }
-    if (held === "changed") {
-      return yield* invalid("The file changed. Choose it again.");
-    }
+    if (held === "changed") return yield* invalid("The file changed. Choose it again.");
     bytes = held;
     upload = source.upload;
   }
-
-  const parsed = readCsv(bytes);
-  if (isKinError(parsed)) return yield* parsed;
-  if (parsed.rows.length > KIN_IMPORT_MAX_ROWS) {
-    return yield* invalid(`Up to ${KIN_IMPORT_MAX_ROWS} rows can be imported at once.`);
-  }
-  const hash = sha256Hex(bytes);
-  if (source._tag === "file") {
-    upload = yield* holdImportFile(asker.orgId, asker.person.personId, bytes, hash);
-  }
-  return { csv: parsed, hash, fileName, upload };
+  const csv = readCsv(bytes);
+  if (isKinError(csv)) return yield* csv;
+  if (csv.rows.length > KIN_ENGINE_TRANSFER_MAX_ROWS)
+    return yield* invalid(
+      `Up to ${KIN_ENGINE_TRANSFER_MAX_ROWS} rows can be imported at once. Split the file and import each part.`,
+    );
+  if (source._tag === "file")
+    upload = yield* holdImportFile(asker.orgId, asker.person.personId, bytes, sha256Hex(bytes));
+  return { csv, fileName: source._tag === "paste" ? "Pasted rows" : source.name, upload };
 });
 
-/** Reads every record of `kind` this viewer may open, paged through viewer SQL. */
-const readVisibleKind = Effect.fn("SpaceTransfer.visibleKind")(function* (
-  asker: SpaceAsker,
-  kind: string,
-) {
-  const rows: Array<RawRow> = [];
-  let cursor: string | undefined;
-  for (let page = 0; page < MAX_SCAN_PAGES; page += 1) {
-    const answer = yield* asker.store.list(asker.org, asker.who, {
-      kind,
-      size: PAGE_SIZE,
-      ...(cursor === undefined ? {} : { cursor }),
-    });
-    if (answer === undefined) break;
-    rows.push(...answer.rows);
-    cursor = answer.next;
-    if (cursor === undefined) break;
-  }
-  return rows;
-});
+/** The move that takes a new record straight to this step, if this person has one that asks nothing. */
+const moveInto = (kind: CKind, stage: string, may: (move: string) => boolean) =>
+  Object.entries(kind.d.moves ?? {}).find(
+    ([name, move]) =>
+      move.from.includes(kind.stages[0]!) &&
+      move.to === stage &&
+      (move.asks ?? []).length === 0 &&
+      may(name),
+  )?.[0];
 
-type LinkCandidate = { readonly id: string; readonly key: string; readonly name: string };
-type PersonCandidate = {
-  readonly id: string;
-  readonly key: string;
-  readonly name: string;
-  readonly isAgent: boolean;
-};
-
-const loadPeople = Effect.fn("SpaceTransfer.people")(function* (orgId: string) {
-  const sql = yield* SqlClient.SqlClient;
-  const people = yield* sql<{ id: string; handle: string; name: string }>`
-    SELECT person_id AS id, handle, display_name AS name FROM kin_people
-    WHERE org_id = ${orgId} AND removed_at IS NULL ORDER BY display_name, person_id`;
-  const agents = yield* sql<{ id: string; name: string }>`
-    SELECT agent_id AS id, display_name AS name FROM kin_agents
-    WHERE org_id = ${orgId} AND retired_at IS NULL ORDER BY display_name, agent_id`;
-  return [
-    ...people.map((p): PersonCandidate => ({
-      id: p.id,
-      key: p.handle,
-      name: p.name,
-      isAgent: false,
-    })),
-    ...agents.map((a): PersonCandidate => ({ id: a.id, key: a.id, name: a.name, isAgent: true })),
-  ];
-});
-
-const rawEqual = (a: unknown, b: unknown): boolean => {
-  const norm = (v: unknown) => {
-    if (v === undefined || v === null) return null;
-    if (typeof v === "object" && "minor" in v) return (v as { minor: number }).minor;
-    return v;
-  };
-  const na = norm(a);
-  const nb = norm(b);
-  if (typeof na === "string" && typeof nb === "string") return fold(na) === fold(nb);
-  return JSON.stringify(na) === JSON.stringify(nb);
-};
-
-const rawTextSummary = (
+const canCompare = (kind: CKind, name: string) =>
+  name === "stage" || (kind.fields[name] !== undefined && kind.fields[name].ty.t !== "money");
+/** A row's values with what its blanks start as, or undefined when that takes the engine to say. */
+const startsKnown = (
   kind: CKind,
   values: Readonly<Record<string, unknown>>,
-  fallback: string,
-): string => {
-  const titleField = kind.d.title;
-  if (titleField !== undefined && values[titleField] !== undefined && values[titleField] !== null) {
-    const val = values[titleField];
-    if (typeof val === "string" || typeof val === "number") return String(val);
+  reads: ReadonlyArray<{ readonly name: string }>,
+): Rec["f"] | undefined => {
+  const f = { ...values } as Rec["f"];
+  for (const { name } of reads) {
+    const start = kind.fields[name]?.start;
+    if (start === undefined || name in f) continue;
+    if (start.op !== "lit") return undefined;
+    f[name] = start.v;
   }
-  return fallback;
+  return f;
 };
 
-type PlannedRow = {
+type Reading = {
   readonly row: number;
   readonly line: number;
+  readonly cells: ReadonlyArray<string>;
   readonly values: Record<string, unknown>;
-  readonly stageMove?: string;
-  readonly notSameAs?: ReadonlyArray<string>;
+  move?: string;
+  /** A problem or an open question keeps the row out until someone answers. */
+  state: "ok" | "problem" | "ask" | "skipped";
 };
-
-export type CheckedPlan = {
-  readonly check: KinEngineTransferCheck;
-  readonly commands: ReadonlyArray<Cmd>;
-  readonly fileName: string | null;
-  readonly upload: KinImportUpload | undefined;
-  readonly kindLabel: string;
-};
-
-const stageMoveFor = (
-  kind: CKind,
-  targetStage: string,
-  mayMove: (moveName: string) => boolean,
-): string | undefined => {
-  const start = kind.stages[0];
-  if (start === undefined || targetStage === start) return undefined;
-  return Object.entries(kind.d.moves ?? {}).find(
-    ([name, move]) =>
-      move.from.includes(start) &&
-      move.to === targetStage &&
-      (move.asks ?? []).length === 0 &&
-      mayMove(name),
-  )?.[0];
-};
-
-const normalizeRawForLookAlike = (
-  c: C,
-  row: RawRow,
-  lookup: Lookup,
-): {
-  readonly id: string;
-  readonly title: string;
-  readonly stage: string | null;
-  readonly cells: Readonly<Record<string, Raw>>;
-} => ({
-  id: row.id,
-  title: titleOf(c, row, lookup),
-  stage: row.stage,
-  cells: row.cells,
-});
 
 export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   asker: SpaceAsker,
   input: KinEngineTransferCheckInput,
 ) {
   const company = yield* asker.store.company(asker.org);
-  const outlines = outlinesFor(company);
-  const outline = outlines.find((one) => one.space === input.space);
-  if (outline === undefined || !outline.kinds.includes(input.kind)) {
-    return yield* new KinChatError({ reason: "not_found", message: "You can't open this." });
-  }
-  const pausedName = isPausedFor(company, input.kind);
-  if (pausedName !== undefined) {
-    return yield* invalid(
-      `${pausedName} is paused, so nothing can be imported until an owner turns it back on.`,
-    );
-  }
+  const outline = outlinesFor(company).find((one) => one.space === input.space);
+  if (outline === undefined || !outline.kinds.includes(input.kind)) return yield* notFound;
   const { c } = company;
-  const kind = c.kinds[input.kind]!;
   const rights = rightsOf(c, asker.who);
-  if (!rights.may(input.kind, "add")) {
-    return yield* notAllowed("You can't add records here.");
-  }
-
+  if (!rights.opens(input.kind)) return yield* notFound;
+  const paused = isPausedFor(company, input.kind);
+  if (paused !== undefined)
+    return yield* invalid(
+      `${paused} is paused, so nothing can be imported until an owner turns it back on.`,
+    );
+  const kind = c.kinds[input.kind]!;
+  if (!rights.may(input.kind, "add")) return yield* notAllowed("You can't add records here.");
   const fields = transferFields(c, rights, input.kind);
-  const fieldByName = new Map(fields.map((f) => [f.name, f]));
-  const missingRequiredPermission = Object.values(kind.fields).some(
-    (f) => f.d.need === true && f.start === undefined && !fieldByName.has(f.name),
-  );
-  if (missingRequiredPermission) {
+  const fieldByName = new Map(fields.map((one) => [one.name as string, one]));
+  if (
+    Object.values(kind.fields).some(
+      (one) => one.d.need === true && one.start === undefined && !fieldByName.has(one.name),
+    )
+  )
     return yield* notAllowed("Your role can't fill every required field here.");
-  }
 
-  const { csv, hash, fileName, upload } = yield* readSource(asker, input.source);
-  const batch = `eng-${sha256Hex(`${input.space}:${input.kind}:${hash}`).slice(0, 16)}`;
+  const { csv, fileName, upload } = yield* readSource(asker, input.source);
   const kindLabel = kindWords(input.kind, kind.d as { words?: unknown }).many;
+  const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
 
   const guessed = guessColumns(csv.headers, csv.rows, fields, c, input.kind);
-  const mapping: KinEngineTransferMapping = input.mapping ?? {
-    columns: guessed.map((col) => col.target),
-  };
-
-  // Validate mapping targets against this viewer's allowed fields.
-  const sanitizedCols = csv.headers.map((_, index) => {
-    const chosen = mapping.columns[index] ?? "skip";
-    return chosen === "skip" || fieldByName.has(chosen) ? chosen : "skip";
+  const targets = csv.headers.map((_, index) => {
+    const chosen =
+      input.mapping?.columns[index] ?? (input.mapping ? "skip" : guessed[index]!.target);
+    return fieldByName.has(chosen) ? chosen : "skip";
   });
-  const effectiveMapping: KinEngineTransferMapping = {
-    ...mapping,
-    columns: sanitizedCols,
-  };
-  const columns = guessed.map((col, index) => ({
-    ...col,
-    target: sanitizedCols[index]!,
-    guessed: input.mapping === undefined ? col.guessed : col.target === sanitizedCols[index],
-  }));
-
-  const skipSet = new Set(input.skipRows ?? []);
+  const { currency: asked, decimalMark, dateFormat: givenDates } = input.mapping ?? {};
+  const columnsFor = new Map<string, Array<number>>();
+  for (const [index, target] of targets.entries())
+    columnsFor.set(target, [...(columnsFor.get(target) ?? []), index]);
+  const mapped = (name: string) => name !== "skip" && columnsFor.has(name);
   const edits = input.edits ?? {};
-  const linkChoices = input.links ?? {};
-  const lookAlikeChoices = input.lookAlikes ?? {};
-
-  const colsFor = (target: string) =>
-    sanitizedCols.flatMap((col, idx) => (col === target ? [idx] : []));
-
-  const cellTextFor = (rowIdx: number, csvCells: ReadonlyArray<string>, target: string): string => {
-    const edited = edits[String(rowIdx)]?.[target];
+  const textOf = (row: number, cells: ReadonlyArray<string>, name: string) => {
+    const edited = edits[String(row)]?.[name];
     if (edited !== undefined) return edited.trim();
-    const indices = colsFor(target);
-    if (indices.length === 0) return "";
-    const field = fieldByName.get(target);
-    const isMulti =
-      field !== undefined &&
-      (field.kind === "texts" || field.kind === "people" || field.kind === "links");
-    if (isMulti) {
-      return indices
-        .map((idx) => (csvCells[idx] ?? "").trim())
-        .filter((val) => val !== "")
-        .join("; ");
-    }
-    return indices.map((idx) => (csvCells[idx] ?? "").trim()).find((val) => val !== "") ?? "";
+    const held = (columnsFor.get(name) ?? [])
+      .map((index) => (cells[index] ?? "").trim())
+      .filter((one) => one !== "");
+    const many = ["texts", "people", "links"].includes(fieldByName.get(name)?.kind ?? "");
+    return many ? held.join("; ") : (held[0] ?? "");
   };
-
-  // Detect ambiguous dates across all mapped date columns.
-  const dateTargets = fields
-    .filter((f) => (f.kind === "date" || f.kind === "datetime") && colsFor(f.name).length > 0)
-    .map((f) => f.name);
-  const dateSamples: Array<string> = [];
-  for (let i = 0; i < csv.rows.length; i += 1) {
-    const rowIdx = i + 1;
-    if (skipSet.has(rowIdx)) continue;
-    for (const target of dateTargets) {
-      const val = cellTextFor(rowIdx, csv.rows[i]!.cells, target);
-      if (val !== "") dateSamples.push(val);
-    }
-  }
-  const detectedDates = detectDateFormats(dateSamples);
-  const needsDateFormat =
-    effectiveMapping.dateFormat === undefined && detectedDates.formats.length > 1;
-  const effectiveDateFormat: KinImportDateFormat | undefined =
-    effectiveMapping.dateFormat ??
-    (detectedDates.formats.length === 1 ? detectedDates.formats[0] : undefined);
-
-  // Load viewer-scoped candidates for every mapped link field and for the target kind itself.
-  const linkTargetsNeeded = new Set<string>([input.kind]);
-  for (const field of fields) {
-    if ((field.kind === "link" || field.kind === "links") && colsFor(field.name).length > 0) {
-      if (field.linkKind !== undefined) linkTargetsNeeded.add(field.linkKind);
-    }
-  }
-
-  const visibleByKind = new Map<string, ReadonlyArray<RawRow>>();
-  const titleIdsNeeded = new Set<string>();
-  const peopleIdsNeeded = new Set<string>();
-  for (const targetKind of linkTargetsNeeded) {
-    const rows = yield* readVisibleKind(asker, targetKind);
-    visibleByKind.set(targetKind, rows);
-    const tk = c.kinds[targetKind];
-    const titleField = tk?.d.title;
-    if (titleField !== undefined) {
-      const ty = typeIn(tk!, titleField);
-      for (const r of rows) {
-        const val = r.cells[titleField];
-        if (typeof val === "string") {
-          if (ty?.t === "link") titleIdsNeeded.add(val);
-          if (ty?.t === "person") peopleIdsNeeded.add(val);
-        }
-      }
-    }
-  }
-
-  const peopleList = yield* loadPeople(asker.orgId);
-  const titlesMap =
-    titleIdsNeeded.size > 0
-      ? yield* asker.store.titles(asker.org, asker.who, [...titleIdsNeeded])
-      : new Map<string, string>();
-  const lookup: Lookup = {
-    titles: titlesMap,
-    people: new Map(peopleList.map((p) => [p.id, p.name])),
-    home: asker.home ?? KIN_DEFAULT_HOME_CURRENCY,
-  };
-
-  const candidatesByKind = new Map<string, ReadonlyArray<LinkCandidate>>();
-  const currencyByRecordId = new Map<string, string>();
-  for (const [targetKind, rows] of visibleByKind) {
-    candidatesByKind.set(
-      targetKind,
-      rows.map((r) => ({ id: r.id, key: r.id, name: titleOf(c, r, lookup) })),
-    );
-    for (const r of rows) {
-      if (r.currency !== null && r.currency !== "") currencyByRecordId.set(r.id, r.currency);
-    }
-  }
-  // Resolve link fields before money fields so linked-currency fields inherit their target's currency.
-  const orderedFields = [
-    ...fields.filter((f) => f.kind === "link" || f.kind === "links"),
-    ...fields.filter((f) => f.kind !== "link" && f.kind !== "links"),
-  ];
-
-  const existingOwn = (visibleByKind.get(input.kind) ?? []).map((r) =>
-    normalizeRawForLookAlike(c, r, lookup),
-  );
-  const existingOwnCandidates = existingOwn.map((r) => ({
-    id: r.id,
-    key: r.id,
-    name: r.title,
-  }));
 
   const problems: Array<KinEngineTransferRowProblem> = [];
   const linkAsks: Array<KinEngineTransferLinkAsk> = [];
-  const lookAlikeAsks: Array<KinEngineTransferLookAlike> = [];
-  const preview: Array<KinEngineTransferPreviewRow> = [];
-  const planned: Array<PlannedRow> = [];
-  let needsCurrency = false;
-  let skippedCount = 0;
-
-  const pushProblem = (problem: KinEngineTransferRowProblem) => {
-    problems.push(problem);
-  };
-
-  const mappedTargets = fields.filter(
-    (f) => colsFor(f.name).length > 0 || f.need || f.name === "currency",
-  );
-  const previewFields = mappedTargets
-    .filter((f) => colsFor(f.name).length > 0 || f.need)
-    .slice(0, 8);
-
-  // Track in-batch duplicates for unique/same checks.
-  const seenUnique = new Map<string, number>();
-  const seenSame = new Map<string, number>();
-
-  for (let i = 0; i < csv.rows.length; i += 1) {
-    const csvRow = csv.rows[i]!;
-    const rowIdx = i + 1;
-    const rowKey = String(rowIdx);
-    const previewValues: Record<string, string> = {};
-    for (const f of previewFields) {
-      previewValues[f.name] = cellTextFor(rowIdx, csvRow.cells, f.name);
-    }
-
-    if (skipSet.has(rowIdx)) {
-      skippedCount += 1;
-      if (preview.length < MAX_PREVIEW) {
-        preview.push({ row: rowIdx, line: csvRow.line, status: "skipped", values: previewValues });
-      }
-      continue;
-    }
-
-    const rowValues: Record<string, unknown> = {};
-    let rowHasProblem = false;
-    let rowHasAsk = false;
-    let rowCurrency: string | undefined;
-    let rowStageMove: string | undefined;
-    let rowTargetStage: string | null = kind.stages[0] ?? null;
-
-    // 1. Read row currency first if mapped so money fields use it.
-    if (
-      kind.cur === "@" &&
-      (colsFor("currency").length > 0 || edits[rowKey]?.currency !== undefined)
-    ) {
-      const rawCur = cellTextFor(rowIdx, csvRow.cells, "currency").toUpperCase();
-      if (rawCur !== "") {
-        if (!isCurrency(rawCur)) {
-          rowHasProblem = true;
-          pushProblem({
-            row: rowIdx,
-            line: csvRow.line,
-            field: "currency",
-            fieldLabel: "Currency",
-            value: rawCur,
-            say: "Use a three-letter currency code, such as INR or USD.",
-          });
-        } else {
-          rowCurrency = rawCur;
-          rowValues.currency = rawCur;
-        }
-      } else if (effectiveMapping.currency !== undefined) {
-        rowCurrency = effectiveMapping.currency;
-        rowValues.currency = effectiveMapping.currency;
-      }
-    } else if (kind.cur === "@" && effectiveMapping.currency !== undefined) {
-      rowCurrency = effectiveMapping.currency;
-      rowValues.currency = effectiveMapping.currency;
-    }
-
-    // 2. Parse every mapped or edited field (links first so dependent money fields inherit currency).
-    for (const field of orderedFields) {
-      if (field.name === "currency") continue;
-      const hasMappedCol = colsFor(field.name).length > 0;
-      const hasEdit = edits[rowKey]?.[field.name] !== undefined;
-      if (!hasMappedCol && !hasEdit) {
-        if (field.need && !field.hasStart) {
-          rowHasProblem = true;
-          pushProblem({
-            row: rowIdx,
-            line: csvRow.line,
-            field: field.name,
-            fieldLabel: field.label,
-            value: "",
-            say: `Fill in ${field.label.toLowerCase()} first.`,
-          });
-        }
-        continue;
-      }
-
-      const raw = cellTextFor(rowIdx, csvRow.cells, field.name);
-      if (raw === "") {
-        if (field.need && !field.hasStart) {
-          rowHasProblem = true;
-          pushProblem({
-            row: rowIdx,
-            line: csvRow.line,
-            field: field.name,
-            fieldLabel: field.label,
-            value: "",
-            say: `Fill in ${field.label.toLowerCase()} first.`,
-          });
-        }
-        continue;
-      }
-
-      if (field.name === "stage") {
-        const choices = field.choices ?? [];
-        const match = choices.find(
-          (ch) => fold(ch.id) === fold(raw) || fold(ch.label) === fold(raw),
-        );
-        if (match === undefined) {
-          rowHasProblem = true;
-          pushProblem({
-            row: rowIdx,
-            line: csvRow.line,
-            field: "stage",
-            fieldLabel: field.label,
-            value: raw,
-            say: `Choose one of ${choices.map((ch) => ch.label).join(", ")}.`,
-            fits: choices.map((ch) => ch.label),
-          });
-        } else if (match.id !== kind.stages[0]) {
-          const moveName = stageMoveFor(kind, match.id, (m) => rights.may(input.kind, m));
-          if (moveName === undefined) {
-            rowHasProblem = true;
-            pushProblem({
-              row: rowIdx,
-              line: csvRow.line,
-              field: "stage",
-              fieldLabel: field.label,
-              value: raw,
-              say: `New records can't start in "${match.label}".`,
-              fits: choices.map((ch) => ch.label),
-            });
-          } else {
-            rowStageMove = moveName;
-            rowTargetStage = match.id;
-          }
-        }
-        continue;
-      }
-
-      const defField = kind.fields[field.name]!;
-      switch (field.kind) {
-        case "text": {
-          const shape = defField.d.as ? AS_PATTERNS[defField.d.as] : undefined;
-          if (shape !== undefined && !shape[0].test(raw)) {
-            rowHasProblem = true;
-            pushProblem({
-              row: rowIdx,
-              line: csvRow.line,
-              field: field.name,
-              fieldLabel: field.label,
-              value: raw,
-              say: shape[1],
-            });
-          } else {
-            rowValues[field.name] = raw;
-          }
-          break;
-        }
-        case "texts": {
-          const items = splitMany(raw);
-          const shape = defField.d.as ? AS_PATTERNS[defField.d.as] : undefined;
-          const bad = shape ? items.find((item) => !shape[0].test(item)) : undefined;
-          if (bad !== undefined) {
-            rowHasProblem = true;
-            pushProblem({
-              row: rowIdx,
-              line: csvRow.line,
-              field: field.name,
-              fieldLabel: field.label,
-              value: bad,
-              say: shape![1],
-            });
-          } else if (items.length > 0) {
-            rowValues[field.name] = items;
-          }
-          break;
-        }
-        case "number": {
-          const parsed = parseNumberCell(raw, {
-            decimalMark: effectiveMapping.decimalMark,
-            places: defField.ty.t === "num" ? defField.ty.places : 0,
-            signed: defField.d.signed,
-          });
-          if (!parsed.ok) {
-            rowHasProblem = true;
-            pushProblem({
-              row: rowIdx,
-              line: csvRow.line,
-              field: field.name,
-              fieldLabel: field.label,
-              value: raw,
-              say: parsed.say,
-            });
-          } else {
-            rowValues[field.name] = parsed.value;
-          }
-          break;
-        }
-        case "money": {
-          const homeCurrency = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
-          const curRule = defField.ty.t === "money" ? defField.ty.cur : undefined;
-          const linkField =
-            curRule !== undefined && curRule.startsWith("@")
-              ? curRule.slice(1).split(".")[0]
-              : undefined;
-          const inheritedCurrency =
-            curRule === "home"
-              ? homeCurrency
-              : linkField
-                ? typeof rowValues[linkField] === "string"
-                  ? currencyByRecordId.get(rowValues[linkField] as string)
-                  : undefined
-                : undefined;
-          const parsed = parseMoneyValue(raw, {
-            currency:
-              curRule === "home" ? homeCurrency : (inheritedCurrency ?? effectiveMapping.currency),
-            rowCurrency: curRule === "home" ? homeCurrency : (inheritedCurrency ?? rowCurrency),
-            fallbackCurrency: homeCurrency,
-            decimalMark: effectiveMapping.decimalMark,
-            signed: defField.d.signed,
-          });
-          if (!parsed.ok) {
-            if (parsed.needsCurrency) needsCurrency = true;
-            rowHasProblem = true;
-            pushProblem({
-              row: rowIdx,
-              line: csvRow.line,
-              field: field.name,
-              fieldLabel: field.label,
-              value: raw,
-              say: parsed.say,
-            });
-          } else {
-            rowValues[field.name] = { minor: parsed.minor, currency: parsed.currency };
-            if (kind.cur === "@" && rowValues.currency === undefined) {
-              rowValues.currency = parsed.currency;
-              rowCurrency = parsed.currency;
-            }
-          }
-          break;
-        }
-        case "date":
-        case "datetime": {
-          if (needsDateFormat) {
-            rowHasAsk = true;
-            break;
-          }
-          const parsed = parseDateTimeCell(raw, effectiveDateFormat, field.kind === "datetime");
-          if (parsed === undefined) {
-            rowHasProblem = true;
-            pushProblem({
-              row: rowIdx,
-              line: csvRow.line,
-              field: field.name,
-              fieldLabel: field.label,
-              value: raw,
-              say: "This doesn't read as a date (use YYYY-MM-DD).",
-            });
-          } else {
-            rowValues[field.name] = parsed;
-          }
-          break;
-        }
-        case "choice": {
-          const choices = field.choices ?? [];
-          const match = choices.find(
-            (ch) => fold(ch.id) === fold(raw) || fold(ch.label) === fold(raw),
-          );
-          if (match === undefined) {
-            rowHasProblem = true;
-            pushProblem({
-              row: rowIdx,
-              line: csvRow.line,
-              field: field.name,
-              fieldLabel: field.label,
-              value: raw,
-              say: `Choose one of ${choices.map((ch) => ch.label).join(", ")}.`,
-              fits: choices.map((ch) => ch.label),
-            });
-          } else {
-            rowValues[field.name] = match.id;
-          }
-          break;
-        }
-        case "yesno": {
-          const parsed = parseYesNoCell(raw);
-          if (parsed === undefined) {
-            rowHasProblem = true;
-            pushProblem({
-              row: rowIdx,
-              line: csvRow.line,
-              field: field.name,
-              fieldLabel: field.label,
-              value: raw,
-              say: "Choose Yes or No.",
-              fits: ["Yes", "No"],
-            });
-          } else {
-            rowValues[field.name] = parsed;
-          }
-          break;
-        }
-        case "person":
-        case "people": {
-          const allowsAgents = (defField.d as { readonly agents?: boolean }).agents === true;
-          const pool = peopleList.filter((p) => allowsAgents || !p.isAgent);
-          const items = field.kind === "people" ? splitMany(raw) : [raw];
-          const resolvedIds: Array<string> = [];
-          for (const one of items) {
-            const clean = one.replace(/^@/, "");
-            const exactId = pool.find(
-              (p) => p.id === clean || p.key.toLowerCase() === clean.toLowerCase(),
-            );
-            if (exactId !== undefined) {
-              resolvedIds.push(exactId.id);
-              continue;
-            }
-            const matched = matchName(clean, pool);
-            if (matched._tag === "found") {
-              resolvedIds.push(matched.item.id);
-            } else if (matched._tag === "ambiguous") {
-              rowHasProblem = true;
-              pushProblem({
-                row: rowIdx,
-                line: csvRow.line,
-                field: field.name,
-                fieldLabel: field.label,
-                value: one,
-                say: `"${one}" matches more than one person.`,
-                fits: matched.items.slice(0, 5).map((p) => p.name),
-              });
-            } else {
-              rowHasProblem = true;
-              pushProblem({
-                row: rowIdx,
-                line: csvRow.line,
-                field: field.name,
-                fieldLabel: field.label,
-                value: one,
-                say: `No one on the team is named "${one}".`,
-                ...(matched.nearest.length > 0 ? { fits: matched.nearest.map((p) => p.name) } : {}),
-              });
-            }
-          }
-          if (!rowHasProblem && resolvedIds.length > 0) {
-            rowValues[field.name] = field.kind === "people" ? resolvedIds : resolvedIds[0]!;
-          }
-          break;
-        }
-        case "link":
-        case "links": {
-          const targetKind = field.linkKind;
-          const candidates = targetKind ? (candidatesByKind.get(targetKind) ?? []) : [];
-          const targetOne =
-            targetKind && c.kinds[targetKind]
-              ? kindWords(
-                  targetKind,
-                  c.kinds[targetKind]!.d as { words?: unknown },
-                ).one.toLowerCase()
-              : "record";
-          const chosenId = linkChoices[rowKey]?.[field.name];
-          if (field.kind === "link" && chosenId !== undefined) {
-            const valid = candidates.find((cand) => cand.id === chosenId);
-            if (valid !== undefined) {
-              rowValues[field.name] = valid.id;
-              break;
-            }
-          }
-          const items = field.kind === "links" ? splitMany(raw) : [raw];
-          const resolvedIds: Array<string> = [];
-          for (const one of items) {
-            const matched = matchName(one, candidates);
-            if (matched._tag === "found") {
-              resolvedIds.push(matched.item.id);
-            } else if (matched._tag === "ambiguous" && field.kind === "link") {
-              rowHasAsk = true;
-              if (linkAsks.length < MAX_ASKS) {
-                linkAsks.push({
-                  row: rowIdx,
-                  line: csvRow.line,
-                  field: field.name,
-                  fieldLabel: field.label,
-                  typed: one,
-                  candidates: matched.items.slice(0, 10).map((item) => ({
-                    id: item.id,
-                    title: item.name,
-                  })),
-                });
-              }
-            } else {
-              rowHasProblem = true;
-              pushProblem({
-                row: rowIdx,
-                line: csvRow.line,
-                field: field.name,
-                fieldLabel: field.label,
-                value: one,
-                say:
-                  matched._tag === "ambiguous"
-                    ? `"${one}" matches more than one ${targetOne}.`
-                    : `No ${targetOne} named "${one}" was found.`,
-                ...(matched._tag === "ambiguous"
-                  ? { fits: matched.items.slice(0, 5).map((item) => item.name) }
-                  : matched.nearest.length > 0
-                    ? { fits: matched.nearest.map((item) => item.name) }
-                    : {}),
-              });
-            }
-          }
-          if (!rowHasProblem && !rowHasAsk && resolvedIds.length > 0) {
-            rowValues[field.name] = field.kind === "links" ? resolvedIds : resolvedIds[0]!;
-          }
-          break;
-        }
-      }
-    }
-
-    // 3. In-batch duplicate detection and existing look-alikes.
-    let notSameAs: ReadonlyArray<string> | undefined;
-    if (!rowHasProblem && !rowHasAsk) {
-      // Check in-batch unique duplicate.
-      if (kind.unique !== undefined) {
-        const keyParts = kind.unique.fields.map((f) => rowValues[f]);
-        if (keyParts.every((v) => v !== undefined && v !== null && v !== "")) {
-          const sig = toJson(keyParts.map((v) => (typeof v === "string" ? fold(v) : v)));
-          const priorRow = seenUnique.get(sig);
-          if (priorRow !== undefined) {
-            rowHasProblem = true;
-            const firstField = kind.unique.fields[0]!;
-            pushProblem({
-              row: rowIdx,
-              line: csvRow.line,
-              field: firstField,
-              fieldLabel: labelOf(firstField, kind.fields[firstField]?.d as { words?: unknown }),
-              value: String(rowValues[firstField] ?? ""),
-              say: `Row ${priorRow} in this file already has the same value (${kind.unique.say}).`,
-            });
-          } else {
-            seenUnique.set(sig, rowIdx);
-          }
-        }
-      }
-
-      // Check in-batch `same` duplicate.
-      if (!rowHasProblem && kind.same !== undefined) {
-        const keyParts = kind.same.fields.map((f) => rowValues[f]);
-        if (keyParts.every((v) => v !== undefined && v !== null && v !== "")) {
-          const sig = toJson(
-            keyParts.map((v) =>
-              typeof v === "object" && v !== null && "minor" in v
-                ? (v as { minor: number }).minor
-                : typeof v === "string"
-                  ? fold(v)
-                  : v,
-            ),
-          );
-          const priorRow = seenSame.get(sig);
-          if (priorRow !== undefined && lookAlikeChoices[rowKey] !== "add") {
-            if (lookAlikeChoices[rowKey] === "skip") {
-              skippedCount += 1;
-              if (preview.length < MAX_PREVIEW) {
-                preview.push({
-                  row: rowIdx,
-                  line: csvRow.line,
-                  status: "skipped",
-                  values: previewValues,
-                });
-              }
-              continue;
-            }
-            rowHasAsk = true;
-            if (lookAlikeAsks.length < MAX_ASKS) {
-              lookAlikeAsks.push({
-                row: rowIdx,
-                line: csvRow.line,
-                reason: `Matches row ${priorRow} in this same import.`,
-                incoming: rawTextSummary(kind, rowValues, `Row ${rowIdx}`),
-                existing: [],
-                uniqueBlock: false,
-              });
-            }
-          } else {
-            seenSame.set(sig, rowIdx);
-          }
-        }
-      }
-
-      // Check existing visible records: `same`, `unique`, or fuzzy title match.
-      if (!rowHasProblem && !rowHasAsk) {
-        let matchedExisting: ReadonlyArray<{ id: string; title: string; detail?: string }> = [];
-        let reason = "";
-        let uniqueBlock = false;
-
-        if (kind.same !== undefined) {
-          const hits = existingOwn.filter((ex) =>
-            kind.same!.fields.every((f) => rawEqual(ex.cells[f], rowValues[f])),
-          );
-          if (hits.length > 0) {
-            matchedExisting = hits.slice(0, 5).map((h) => ({ id: h.id, title: h.title }));
-            reason = "Looks like a record already here.";
-          }
-        }
-
-        if (matchedExisting.length === 0 && kind.unique !== undefined) {
-          const allFilled = kind.unique.fields.every(
-            (f) => rowValues[f] !== undefined && rowValues[f] !== null && rowValues[f] !== "",
-          );
-          if (allFilled) {
-            const hits = existingOwn.filter((ex) =>
-              kind.unique!.fields.every((f) => rawEqual(ex.cells[f], rowValues[f])),
-            );
-            if (hits.length > 0) {
-              matchedExisting = hits.slice(0, 5).map((h) => ({ id: h.id, title: h.title }));
-              reason = kind.unique.say;
-              uniqueBlock =
-                kind.unique.where === undefined || hits.some((h) => h.stage === rowTargetStage);
-            }
-          }
-        }
-
-        const titleField = kind.d.title;
-        if (
-          matchedExisting.length === 0 &&
-          titleField !== undefined &&
-          typeof rowValues[titleField] === "string" &&
-          kind.fields[titleField]?.ty.t === "text"
-        ) {
-          const incomingTitle = rowValues[titleField] as string;
-          const incomingNums = numbersOf(incomingTitle);
-          const match = matchName(incomingTitle, existingOwnCandidates);
-          const candidates =
-            match._tag === "found" ? [match.item] : match._tag === "ambiguous" ? match.items : [];
-          const close = candidates.filter((cand) => numbersOf(cand.name) === incomingNums);
-          if (close.length > 0) {
-            matchedExisting = close.slice(0, 5).map((cnd) => ({ id: cnd.id, title: cnd.name }));
-            reason = close.some((cnd) => fold(cnd.name) === fold(incomingTitle))
-              ? "There is already one with this name."
-              : "Looks close to an existing name.";
-          }
-        }
-
-        if (matchedExisting.length > 0) {
-          const decision = lookAlikeChoices[rowKey];
-          if (decision === "skip") {
-            skippedCount += 1;
-            if (preview.length < MAX_PREVIEW) {
-              preview.push({
-                row: rowIdx,
-                line: csvRow.line,
-                status: "skipped",
-                values: previewValues,
-              });
-            }
-            continue;
-          }
-          if (decision === "add" && !uniqueBlock) {
-            notSameAs = matchedExisting.map((one) => one.id);
-          } else {
-            rowHasAsk = true;
-            if (lookAlikeAsks.length < MAX_ASKS) {
-              lookAlikeAsks.push({
-                row: rowIdx,
-                line: csvRow.line,
-                reason,
-                incoming: rawTextSummary(kind, rowValues, `Row ${rowIdx}`),
-                existing: matchedExisting,
-                uniqueBlock,
-              });
-            }
-          }
-        }
-      }
-    }
-
-    if (!rowHasProblem && !rowHasAsk) {
-      planned.push({
-        row: rowIdx,
-        line: csvRow.line,
-        values: rowValues,
-        ...(rowStageMove === undefined ? {} : { stageMove: rowStageMove }),
-        ...(notSameAs === undefined ? {} : { notSameAs }),
-      });
-    }
-
-    if (preview.length < MAX_PREVIEW) {
-      preview.push({
-        row: rowIdx,
-        line: csvRow.line,
-        status: rowHasProblem ? "problem" : rowHasAsk ? "ask" : "ok",
-        values: previewValues,
-      });
-    }
-  }
-
-  // Build commands for all planned rows and verify every rule via dry-run `store.act`.
-  const buildCommands = (rows: ReadonlyArray<PlannedRow>) => {
-    const commands: Array<Cmd> = [];
-    const stepToRow: Array<PlannedRow> = [];
-    for (const item of rows) {
-      commands.push({
-        do: "add",
-        kind: input.kind,
-        as: `r${item.row}`,
-        with: item.values,
-        ...(item.notSameAs === undefined ? {} : { notSameAs: item.notSameAs }),
-      });
-      stepToRow.push(item);
-      if (item.stageMove !== undefined) {
-        commands.push({
-          do: "move",
-          id: `$r${item.row}`,
-          by: item.stageMove,
-        });
-        stepToRow.push(item);
-      }
-    }
-    return { commands, stepToRow };
-  };
-
-  let remaining = planned;
-  for (let pass = 0; pass < MAX_DRY_PASSES && remaining.length > 0; pass += 1) {
-    const { commands, stepToRow } = buildCommands(remaining);
-    const outcome = yield* asker.store.act(asker.org, asker.who, {
-      requestId: `transfer-dry:${batch}:${pass}:${remaining.length}`,
-      via: "import-check",
-      commands,
-      dry: true,
+  const lookAlikes: Array<KinEngineTransferLookAlike> = [];
+  const refuse = (at: Reading, field: string | undefined, value: string, unfit: Unfit) => {
+    at.state = "problem";
+    const known = field === undefined ? undefined : fieldByName.get(field);
+    const def = field === undefined ? undefined : kind.fields[field];
+    problems.push({
+      row: at.row,
+      line: at.line,
+      ...(known === undefined ? {} : { field: known.name }),
+      ...(field === undefined
+        ? {}
+        : { fieldLabel: known?.label ?? labelOf(field, def?.d as { words?: unknown }) }),
+      value: unfit.value ?? value,
+      say: unfit.say,
+      ...(unfit.fits === undefined || unfit.fits.length === 0 ? {} : { fits: unfit.fits }),
     });
-    if ("ok" in outcome) break;
-    const hitRow = stepToRow[outcome.step] ?? remaining[0]!;
-    if ("ask" in outcome) {
-      const titles = yield* asker.store.titles(asker.org, asker.who, outcome.ask);
-      const existing = outcome.ask.map((id) => ({ id, title: titles.get(id) ?? id }));
-      if (lookAlikeAsks.length < MAX_ASKS) {
-        lookAlikeAsks.push({
-          row: hitRow.row,
-          line: hitRow.line,
-          reason: "Looks like a record already here.",
-          incoming: rawTextSummary(kind, hitRow.values, `Row ${hitRow.row}`),
-          existing,
-          uniqueBlock: false,
-        });
-      }
-      const pRow = preview.find((p) => p.row === hitRow.row);
-      if (pRow) (pRow as { status: KinEngineTransferPreviewRow["status"] }).status = "ask";
-    } else {
-      const fieldName = outcome.field;
-      const defField = fieldName ? kind.fields[fieldName] : undefined;
-      const cellVal = fieldName
-        ? cellTextFor(hitRow.row, csv.rows[hitRow.row - 1]!.cells, fieldName)
-        : "";
-      pushProblem({
-        row: hitRow.row,
-        line: hitRow.line,
-        ...(fieldName && fieldByName.has(fieldName) ? { field: fieldName } : {}),
-        ...(fieldName
-          ? { fieldLabel: labelOf(fieldName, defField?.d as { words?: unknown }) }
-          : {}),
-        value: cellVal,
-        say: outcome.no,
-      });
-      const pRow = preview.find((p) => p.row === hitRow.row);
-      if (pRow) (pRow as { status: KinEngineTransferPreviewRow["status"] }).status = "problem";
+  };
+
+  const skip = new Set(input.skipRows);
+  const readings = csv.rows.map(({ cells, line }, at): Reading => {
+    const row = at + 1;
+    return { row, line, cells, values: {}, state: skip.has(row) ? "skipped" : "ok" };
+  });
+  const reading = readings.filter((one) => one.state !== "skipped");
+  /** This field's words on each row that has any. A blank one that is needed is a problem. */
+  const filled = function* (field: KinEngineTransferField) {
+    for (const at of reading) {
+      const raw = textOf(at.row, at.cells, field.name);
+      if (raw !== "") yield [at, raw] as const;
+      else if (field.need && !field.hasStart)
+        refuse(at, field.name, "", { say: `Fill in ${field.label.toLowerCase()} first.` });
     }
-    remaining = remaining.filter((item) => item.row !== hitRow.row);
+  };
+
+  const team = yield* loadPeople(asker.orgId);
+  const peopleNames = new Map(team.map((one) => [one.id, one.name]));
+  const people = nameFinder(team, { left: Number.POSITIVE_INFINITY, missed: false });
+  const effort: Effort = { left: COMPARED, missed: false };
+  const finders = new Map<string, ReturnType<typeof nameFinder<Named>>>();
+  const finderOf = Effect.fnUntraced(function* (name: string) {
+    let finder = finders.get(name);
+    if (!finder) {
+      finder = nameFinder(yield* loadNames(asker, c, name, peopleNames), effort);
+      finders.set(name, finder);
+    }
+    return finder;
+  });
+  let turns = 0;
+  const turn = Effect.suspend(() => ((turns += 1) % TURN === 0 ? Effect.yieldNow : Effect.void));
+
+  // Links come first: an amount can take its currency from the record its row links to.
+  let moreLinks = 0;
+  for (const field of fields) {
+    if (field.kind !== "link" && field.kind !== "links") continue;
+    const to = field.linkKind;
+    const finder = to === undefined ? undefined : yield* finderOf(to);
+    const one =
+      to === undefined
+        ? "record"
+        : kindWords(to, c.kinds[to]!.d as { words?: unknown }).one.toLowerCase();
+    for (const [at, raw] of filled(field)) {
+      yield* turn;
+      const chosen = input.links?.[String(at.row)]?.[field.name];
+      if (field.kind === "link" && chosen !== undefined && finder?.id(chosen)) {
+        at.values[field.name] = chosen;
+        continue;
+      }
+      const ids: Array<string> = [];
+      let whole = true;
+      for (const typed of field.kind === "links" ? splitMany(raw) : [raw]) {
+        const match = finder?.match(typed) ?? { _tag: "none" as const, nearest: [] };
+        if (match._tag === "found") {
+          ids.push(match.item.id);
+          continue;
+        }
+        whole = false;
+        if (match._tag === "ambiguous" && field.kind === "link") {
+          if (at.state === "ok") at.state = "ask";
+          if (linkAsks.length === SHOWN) moreLinks += 1;
+          else
+            linkAsks.push({
+              row: at.row,
+              line: at.line,
+              field: field.name,
+              fieldLabel: field.label,
+              typed,
+              candidates: match.items
+                .slice(0, CANDIDATES)
+                .map((item) => ({ id: item.id, title: item.name })),
+              moreCandidates: Math.max(0, match.items.length - CANDIDATES),
+            });
+        } else
+          refuse(at, field.name, raw, {
+            value: typed,
+            say:
+              match._tag === "ambiguous"
+                ? `"${typed}" matches more than one ${one}.`
+                : `No ${one} named "${typed}" was found.`,
+            fits: (match._tag === "ambiguous" ? match.items.slice(0, 5) : match.nearest).map(
+              (item) => item.name,
+            ),
+          });
+      }
+      if (whole) at.values[field.name] = field.kind === "links" ? [...new Set(ids)] : ids[0];
+    }
   }
 
-  const finalCommands = buildCommands(remaining).commands;
-  const hasAsks =
-    needsDateFormat || needsCurrency || linkAsks.length > 0 || lookAlikeAsks.length > 0;
-  const ready =
-    problems.length === 0 &&
-    !hasAsks &&
-    remaining.length > 0 &&
-    remaining.length === planned.length;
+  // Which currency each amount is kept in, wherever the definition says it comes from.
+  const keptIn = new Map<string, (at: Reading) => string | undefined>();
+  for (const field of fields) {
+    const type = kind.fields[field.name]?.ty;
+    if (type?.t !== "money" || keptIn.has(type.cur)) continue;
+    const [first, ...rest] = type.cur.slice(1).split(".");
+    if (type.cur === "home") keptIn.set(type.cur, () => home);
+    else if (!type.cur.startsWith("@") || !first) continue;
+    else {
+      const link = kind.fields[first]?.ty;
+      const ids = reading.flatMap((at) => {
+        const id = at.values[first];
+        return typeof id === "string" ? [id] : [];
+      });
+      const known =
+        link?.t === "link"
+          ? yield* currenciesAlong(asker.orgId, c, link.to, rest, [...new Set(ids)])
+          : new Map<string, string>();
+      keptIn.set(type.cur, (at) => known.get(String(at.values[first])));
+    }
+  }
+  let assumed = false;
+  const own = fieldByName.get("currency");
+  if (own !== undefined)
+    for (const at of reading) {
+      const raw = textOf(at.row, at.cells, own.name).toUpperCase();
+      if (raw !== "" && !isCurrency(raw))
+        refuse(at, own.name, raw, {
+          say: "Use a three-letter currency code, such as INR or USD.",
+        });
+      else if (raw !== "" || asked !== undefined) at.values.currency = raw || asked;
+    }
 
-  const fingerprint = sha256Hex(
-    toJson({
-      batch,
-      definition: company.definition,
-      kind: input.kind,
-      commands: finalCommands,
-      skippedCount,
-    }),
+  const dated = fields.filter(
+    (one) => (one.kind === "date" || one.kind === "datetime") && mapped(one.name),
   );
+  const dates = detectDateFormats(
+    reading.flatMap((at) =>
+      dated.map((field) => textOf(at.row, at.cells, field.name)).filter((one) => one !== ""),
+    ),
+  );
+  const asksDates = givenDates === undefined && dates.formats.length > 1;
+  let asksMark = decimalMark !== undefined;
 
-  const shownProblems = problems.slice(0, MAX_PROBLEMS);
+  for (const field of fields) {
+    if (field.kind === "link" || field.kind === "links" || field.name === "currency") continue;
+    for (const [at, raw] of filled(field)) {
+      yield* turn;
+      if (field.name === "stage") {
+        const stage = choiceIn(field, raw);
+        if (stage === undefined) refuse(at, field.name, raw, choicesOf(field));
+        else if (stage.id !== kind.stages[0]) {
+          const move = moveInto(kind, stage.id, (one) => rights.may(input.kind, one));
+          if (move === undefined)
+            refuse(at, field.name, raw, {
+              ...choicesOf(field),
+              say: `New records can't start in "${stage.label}".`,
+            });
+          else at.move = move;
+        }
+        continue;
+      }
+      if (asksDates && (field.kind === "date" || field.kind === "datetime")) {
+        if (at.state === "ok") at.state = "ask";
+        continue;
+      }
+      const type = kind.fields[field.name]!.ty;
+      const mine = type.t === "money" && type.cur === "@";
+      if (type.t === "money" && decimalMark === undefined && TWO_WAYS.test(raw)) {
+        asksMark = true;
+        if (at.state === "ok") at.state = "ask";
+        continue;
+      }
+      const kept = type.t === "money" ? keptIn.get(type.cur)?.(at) : undefined;
+      const said = at.values.currency;
+      const read = readCell(kind, field, raw, {
+        people,
+        kept: mine && typeof said === "string" ? said : kept,
+        currency: asked,
+        home,
+        decimalMark,
+        dateFormat: givenDates ?? (dates.formats.length === 1 ? dates.formats[0] : undefined),
+      });
+      if ("say" in read) {
+        refuse(at, field.name, raw, read);
+        if ((field.kind === "money" || field.kind === "number") && /\d[.,]\d/.test(raw))
+          asksMark = true;
+        continue;
+      }
+      at.values[field.name] = read.value;
+      if (mine && said === undefined) {
+        const { currency } = read.value as { readonly currency: string };
+        at.values.currency = currency;
+        if (/^[\d\s.,'+-]+$/.test(raw)) assumed = true;
+      } else if (mine && asked !== undefined && !mapped("currency")) assumed = true;
+    }
+  }
+
+  // What is here already, and what the file says twice. The engine has the last word on both.
+  const keep = new Set(input.keepBoth);
+  const open = () => reading.filter((one) => one.state === "ok");
+  const askAbout = (
+    at: Reading,
+    reason: string,
+    existing: ReadonlyArray<{ readonly id: string; readonly title: string }>,
+    uniqueBlock: boolean,
+  ) => {
+    at.state = "ask";
+    const title = kind.d.title === undefined ? undefined : at.values[kind.d.title];
+    lookAlikes.push({
+      row: at.row,
+      line: at.line,
+      reason,
+      incoming: typeof title === "string" && title !== "" ? title : `Row ${at.row}`,
+      existing: existing.slice(0, 5),
+      uniqueBlock,
+    });
+  };
+  const titled = Effect.fnUntraced(function* (ids: ReadonlyArray<string>) {
+    const titles = yield* asker.store.titles(asker.org, asker.who, ids);
+    return (some: ReadonlyArray<string>) =>
+      some.map((id) => ({ id, title: titles.get(id) || kindLabel }));
+  });
+  const blank = (value: unknown) => value === undefined || value === null || value === "";
+  const notSame = new Map<number, ReadonlyArray<string>>();
+
+  const { unique } = kind;
+  // A condition on a record's own fields is worked out here; any other is left for the engine.
+  if (unique?.reads.every((one) => one.steps.length === 0 && canCompare(kind, one.name))) {
+    const { fields: by, say, where } = unique;
+    const x = cx(c, empty(c, asker.today), asker.who.id);
+    const counts = (stage: string, f: Rec["f"]) =>
+      where === undefined ||
+      run(x, where, {
+        id: "",
+        kind: kind.name,
+        rev: 1,
+        stage,
+        cur: home,
+        f,
+        by: "",
+        at: "",
+        changed: "",
+        since: "",
+      }) === true;
+    const start = kind.stages[0] ?? "";
+    const rows = open().flatMap((at) => {
+      const f = startsKnown(kind, at.values, unique.reads);
+      const stage = (at.move && kind.d.moves?.[at.move]?.to) || start;
+      return f === undefined || by.some((one) => blank(f[one])) || !counts(stage, f)
+        ? []
+        : [{ at, f }];
+    });
+    const sameAs = yield* loadSame(
+      asker,
+      kind,
+      by,
+      rows.map((one) => one.f),
+    );
+    const clashing = (f: Rec["f"]) =>
+      sameAs(f).flatMap((one) => (counts(one.stage ?? "", one.cells as Rec["f"]) ? [one.id] : []));
+    const named = yield* titled(rows.flatMap((one) => clashing(one.f)));
+    const first = new Map<string, number>();
+    for (const { at, f } of rows) {
+      const here = clashing(f);
+      const key = keyOf(by.map((one) => f[one]));
+      const before = first.get(key);
+      if (here.length > 0) askAbout(at, say, named(here), true);
+      else if (before !== undefined)
+        refuse(at, by[0], textOf(at.row, at.cells, by[0]!), {
+          say: `Row ${before} of this file is the same one. ${say}`,
+        });
+      else first.set(key, at.row);
+    }
+  }
+  // With a `where`, or a blank that starts filled in, the engine compares the rows itself.
+  if (kind.same !== undefined && !kind.same.where) {
+    const by = kind.same.fields;
+    const rows = open().filter(
+      (at) => !by.some((one) => blank(at.values[one]) && kind.fields[one]?.start),
+    );
+    const sameAs = yield* loadSame(
+      asker,
+      kind,
+      by,
+      rows.map((at) => at.values),
+    );
+    const named = yield* titled(rows.flatMap((at) => sameAs(at.values).map((one) => one.id)));
+    const first = new Map<string, number>();
+    for (const at of rows) {
+      const here = sameAs(at.values).map((one) => one.id);
+      const key = keyOf(by.map((one) => at.values[one] ?? null));
+      const before = first.get(key);
+      if (before === undefined) first.set(key, at.row);
+      if (keep.has(at.row)) notSame.set(at.row, here);
+      else if (here.length > 0)
+        askAbout(at, "Looks like a record already here.", named(here), false);
+      else if (before !== undefined)
+        askAbout(at, `Matches row ${before} in this same import.`, [], false);
+    }
+  }
+  const { title } = kind.d;
+  if (title !== undefined && mapped(title) && kind.fields[title]?.ty.t === "text") {
+    const finder = yield* finderOf(input.kind);
+    for (const at of open()) {
+      yield* turn;
+      const words = at.values[title];
+      if (typeof words !== "string" || keep.has(at.row)) continue;
+      const match = finder.match(words);
+      const near = (
+        match._tag === "found" ? [match.item] : match._tag === "ambiguous" ? match.items : []
+      ).filter((one) => numbersOf(one.name) === numbersOf(words));
+      if (near.length === 0) continue;
+      const same = near.some((one) => fold(one.name) === fold(words));
+      askAbout(
+        at,
+        same ? "There is already one with this name." : "Looks close to an existing name.",
+        near.map((one) => ({ id: one.id, title: one.name })),
+        false,
+      );
+    }
+  }
+
+  const judged = yield* judgeRows(
+    asker,
+    input.kind,
+    open().map((at): Planned => ({
+      row: at.row,
+      line: at.line,
+      values: at.values,
+      ...(at.move === undefined ? {} : { move: at.move }),
+      keep: keep.has(at.row),
+      notSameAs: notSame.get(at.row) ?? [],
+    })),
+  );
+  const named = yield* titled(judged.turned.flatMap((one) => ("ask" in one ? one.ask : [])));
+  for (const one of judged.turned) {
+    const at = readings[one.row.row - 1]!;
+    if ("ask" in one) askAbout(at, "Looks like a record already here.", named(one.ask), false);
+    else {
+      const { field, no } = one.no;
+      refuse(at, field, field === undefined ? "" : textOf(at.row, at.cells, field), { say: no });
+    }
+  }
+  problems.sort((a, b) => a.row - b.row);
+  lookAlikes.sort((a, b) => a.row - b.row);
+
+  const locking = judged.rows.filter((one) => {
+    const to = one.move === undefined ? kind.stages[0] : kind.d.moves?.[one.move]?.to;
+    return to !== undefined && kind.d.stages?.[to]?.locks === true && !kind.d.posted;
+  }).length;
+  const notices = [
+    ...(judged.done
+      ? []
+      : ["There may be more rows to look at. Settle these and they are checked again."]),
+    ...(effort.missed
+      ? [
+          "There are too many names to compare them all, so only the same names were noticed, not close ones.",
+        ]
+      : []),
+    ...(locking > 0
+      ? [
+          locking === 1
+            ? "One of these starts out locked, so undoing this import would leave it."
+            : `${locking} of these start out locked, so undoing this import would leave them.`,
+        ]
+      : []),
+  ];
+  const mapping: KinEngineTransferMapping = {
+    columns: targets,
+    ...(asked !== undefined || assumed ? { currency: asked ?? home } : {}),
+    ...(decimalMark === undefined ? {} : { decimalMark }),
+    ...(givenDates === undefined ? {} : { dateFormat: givenDates }),
+  };
+  const { commands } = commandsFor(input.kind, judged.rows);
+  const previewed = fields
+    .filter((one) => mapped(one.name) || (one.need && !one.hasStart))
+    .slice(0, PREVIEW_FIELDS);
+  const ready = judged.done && commands.length > 0 && reading.every((one) => one.state === "ok");
   const check: KinEngineTransferCheck = {
-    batch,
     space: input.space,
     kind: input.kind,
     kindLabel,
     rows: csv.rows.length,
     ...(upload === undefined ? {} : { upload }),
     fields: [...fields],
-    columns,
-    mapping: effectiveMapping,
+    columns: guessed.map((one, index) => ({
+      ...one,
+      target: targets[index]!,
+      guessed: input.mapping === undefined ? one.guessed : one.target === targets[index],
+    })),
+    mapping,
     ready,
-    willAdd: remaining.length,
-    skippedCount,
+    willAdd: judged.rows.length,
+    skippedCount: skip.size,
     asks: {
-      ...(needsDateFormat ? { dateFormat: true, dateExamples: [...detectedDates.examples] } : {}),
-      ...(needsCurrency ? { currency: true } : {}),
+      ...(asksDates ? { dateFormat: true, dateExamples: [...dates.examples] } : {}),
+      ...(assumed ? { currency: true } : {}),
+      ...(asksMark ? { decimalMark: true } : {}),
       links: linkAsks,
-      lookAlikes: lookAlikeAsks,
+      moreLinks,
+      lookAlikes: lookAlikes.slice(0, SHOWN),
+      lookAlikeRows: lookAlikes.map((one) => one.row),
     },
-    problems: shownProblems,
-    moreProblems: Math.max(0, problems.length - shownProblems.length),
-    preview,
-    fingerprint,
+    problems: problems.slice(0, SHOWN),
+    moreProblems: Math.max(0, problems.length - SHOWN),
+    problemRows: [...new Set(problems.map((one) => one.row))],
+    notices,
+    preview: readings.slice(0, PREVIEWED).map((at): KinEngineTransferPreviewRow => ({
+      row: at.row,
+      line: at.line,
+      status: at.state,
+      values: Object.fromEntries(
+        previewed.map((one) => [one.name, textOf(at.row, at.cells, one.name)]),
+      ),
+    })),
+    fingerprint: sha256Hex(keyOf([company.definition, input.space, commands])),
   };
-
-  return { check, commands: finalCommands, fileName, upload, kindLabel };
+  return { check, commands, fileName, upload, kindLabel };
 });
 
 export const applyImport = Effect.fn("SpaceTransfer.apply")(function* (
@@ -1129,100 +622,61 @@ export const applyImport = Effect.fn("SpaceTransfer.apply")(function* (
   input: KinEngineTransferApplyInput,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const checked = yield* planImport(asker, {
-    orgId: input.orgId,
-    space: input.space,
-    kind: input.kind,
-    source: input.source,
-    mapping: input.mapping,
-    ...(input.edits === undefined ? {} : { edits: input.edits }),
-    ...(input.skipRows === undefined ? {} : { skipRows: input.skipRows }),
-    ...(input.links === undefined ? {} : { links: input.links }),
-    ...(input.lookAlikes === undefined ? {} : { lookAlikes: input.lookAlikes }),
-  });
+  const batch = `imp-${sha256Hex(`${asker.person.personId}:${input.requestId}`).slice(0, 24)}`;
+  // The answer to a request that was already done, when its first answer never arrived.
+  const before = yield* readBatch(asker, batch);
+  if (before !== undefined)
+    return {
+      batch,
+      space: before.space,
+      kind: before.kind,
+      kindLabel: before.kindLabel,
+      added: before.added,
+      skipped: before.skipped,
+      seq: before.seq,
+      ids: before.records.map((one) => one.id),
+      repeat: true,
+    };
 
-  if (checked.check.batch !== input.batch) {
+  const { fingerprint, requestId: _, ...asked } = input;
+  const { check, commands, fileName, upload, kindLabel } = yield* planImport(asker, asked);
+  if (check.fingerprint !== fingerprint)
     return yield* invalid(
-      "The file changed since it was checked. Check it again before importing.",
+      "Something here changed since you checked. Check again before importing.",
     );
-  }
-  if (!checked.check.ready) {
+  if (!check.ready)
     return yield* invalid("Some rows still need a fix or a choice before importing.");
-  }
-  if (checked.check.fingerprint !== input.fingerprint) {
-    return yield* invalid(
-      "Records or settings changed since you checked. Check again before importing.",
-    );
-  }
 
-  // All or none in one atomic `store.act` transaction.
-  const outcome = yield* asker.store.act(asker.org, asker.who, {
-    requestId: `transfer:${input.batch}:${input.requestId}`,
-    via: `import:${input.batch}`,
-    commands: checked.commands,
-  });
-
-  if ("ask" in outcome) {
-    return yield* invalid(
-      "A look-alike record appeared while importing. Check again before importing.",
-    );
-  }
-  if ("no" in outcome) {
-    return yield* invalid(outcome.no);
-  }
-
-  const addedIds = [
-    ...new Set(outcome.wrote.filter((w) => w.kind === input.kind).map((w) => w.id)),
-  ];
-
-  // Record batch metadata durably so `runs` and `undo` find every batch across restarts.
-  const now = yield* Clock.currentTimeMillis;
-  const meta = toJson({
-    batch: input.batch,
-    space: input.space,
-    kind: input.kind,
-    file: checked.fileName,
-    by: asker.person.personId,
-    added: addedIds.length,
-    ids: addedIds,
-  });
-  yield* sql`INSERT INTO kin_engine_requests (org_id, request_id, asked, seq, wrote, at)
-    VALUES (${asker.orgId}, ${`transfer-meta:${input.batch}`}, ${meta}, ${outcome.seq}, ${toJson(addedIds)}, ${now})
-    ON CONFLICT (org_id, request_id) DO NOTHING`;
-
-  if (checked.upload !== undefined) {
-    yield* releaseImportFile(checked.upload);
-  }
-
+  const done = yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const outcome = yield* asker.store.act(asker.org, asker.who, {
+        requestId: `transfer:${batch}`,
+        via: `import:${batch}`,
+        commands,
+      });
+      if ("ask" in outcome)
+        return yield* invalid("A record like one of these was just added. Check again first.");
+      if ("no" in outcome) return yield* invalid(outcome.no);
+      yield* rememberBatch(asker, batch, outcome.seq, outcome.wrote, {
+        space: input.space,
+        kind: input.kind,
+        kindLabel,
+        file: fileName,
+        skipped: check.skippedCount,
+      });
+      return outcome;
+    }),
+  );
+  if (upload !== undefined) yield* releaseImportFile(upload);
   return {
-    batch: input.batch,
+    batch,
     space: input.space,
     kind: input.kind,
-    kindLabel: checked.kindLabel,
-    added: addedIds.length,
-    skipped: checked.check.skippedCount,
-    seq: outcome.seq,
-    ids: addedIds,
-    repeat: outcome.repeat,
+    kindLabel,
+    added: done.wrote.length,
+    skipped: check.skippedCount,
+    seq: done.seq,
+    ids: done.wrote.map((one) => one.id),
+    repeat: false,
   };
 });
-
-/** Small helper exported for tests: formats a cell value into a plain display preview. */
-export const previewCellText = (
-  c: C,
-  kindName: string,
-  fieldName: string,
-  value: Raw,
-  lookup: Lookup,
-): string => {
-  const ty = typeIn(c.kinds[kindName]!, fieldName);
-  if (ty === undefined) return "";
-  const cell = cellOf(ty, value, null, lookup);
-  if (cell === null) return "";
-  if (typeof cell === "string" || typeof cell === "number") return String(cell);
-  if (typeof cell === "boolean") return cell ? "Yes" : "No";
-  if (cell._tag === "links") return cell.to.map((one) => one.title).join(", ");
-  if (cell._tag === "people") return cell.who.map((one) => one.name).join(", ");
-  if (cell._tag === "texts") return cell.texts.join(", ");
-  return cutText(JSON.stringify(cell), 60);
-};

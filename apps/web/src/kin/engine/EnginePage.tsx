@@ -280,6 +280,7 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
         <EngineList
           state={read}
           host={host}
+          space={page.space}
           context={context}
           kit={listKit}
           acts={acts}
@@ -393,6 +394,7 @@ function ReadyPage(props: {
             space={page.space}
             zone={host.zone}
             online={host.online}
+            may={host.may}
           />
         )}
       </EngineHeader>

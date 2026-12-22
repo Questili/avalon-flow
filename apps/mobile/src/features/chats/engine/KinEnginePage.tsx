@@ -1,6 +1,7 @@
 import { LegendList } from "@legendapp/list/react-native";
 import { kinEngineDay, kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinFormCommand } from "@t3tools/client-runtime/kin/engine/forms";
+import { kinExportList, type KinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
 import { kinPrintLabel } from "@t3tools/client-runtime/kin/engine/prints";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import type {
@@ -72,6 +73,8 @@ export interface KinEnginePageProps {
   readonly onScreen: (screen: string) => void;
   /** Opens the A4 PDF print sheet for this record. */
   readonly onPrint?: ((option: KinEnginePrintOption) => void) | undefined;
+  /** Takes out a list as it is narrowed now, or everything here when it names none. */
+  readonly onExport?: ((list: KinExportList | null) => void) | undefined;
   readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
   /** Over the page: what is old, offline or being reconnected. */
   readonly notice?: ReactNode;
@@ -266,11 +269,47 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     title: kinPrintLabel(option, printOptions.length === 1, kindLabel, m),
     onPress: () => props.onPrint?.(option),
   }));
+  const { onExport, place } = props;
+  const exportItems: ReadonlyArray<AppBarMenuItem> =
+    onExport === undefined || place === null
+      ? []
+      : [
+          ...states
+            .filter(({ block }) => about === null || block.count > 0)
+            .map(({ block, query }) => ({
+              id: `export:${block.id}`,
+              title: block.label,
+              onPress: () =>
+                onExport(
+                  kinExportList(
+                    {
+                      space: page.space.space,
+                      screen: page.screen.id,
+                      ...(place.record === undefined ? {} : { record: place.record }),
+                    },
+                    block,
+                    query,
+                  ),
+                ),
+            })),
+          ...(about === null
+            ? [
+                {
+                  id: "export:all",
+                  title: gt`Everything in ${{ space: page.space.name }}`,
+                  onPress: () => onExport(null),
+                },
+              ]
+            : []),
+        ];
   const moreItems: ReadonlyArray<AppBarMenuItem> = [
     ...more.map(menuItem),
     ...printItems,
+    ...(exportItems.length === 0
+      ? []
+      : [{ id: "export", title: gt`Export`, icon: "square.and.arrow.up", items: exportItems }]),
     ...(props.manage && props.manage.length > 0
-      ? more.length > 0
+      ? more.length > 0 || exportItems.length > 0
         ? [{ id: "govern:group", inline: true, items: props.manage }]
         : props.manage
       : []),

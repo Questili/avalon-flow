@@ -15,11 +15,14 @@ import * as SpaceViews from "./views/SpaceViews.ts";
 /** Everything Spaces do on their own. */
 export const layer = Layer.mergeAll(
   SpaceBuild.layer,
-  SpaceViews.layer,
   SpaceSearch.layer,
   SpaceTransfer.layer,
   SpaceLive.layer,
-).pipe(Layer.provideMerge(SpaceEngine.layer), Layer.provideMerge(SpaceRecords.layer));
+).pipe(
+  Layer.provideMerge(SpaceViews.layer),
+  Layer.provideMerge(SpaceEngine.layer),
+  Layer.provideMerge(SpaceRecords.layer),
+);
 
 /** What Spaces do with the chats, on top of a host that has them. */
 export const chatLayer = Layer.mergeAll(

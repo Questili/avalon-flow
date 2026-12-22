@@ -373,7 +373,9 @@ export class Loader {
     const { all, when } = checksOf(c);
     const judge = (check: number, ids: Ids) => {
       const key = String(check);
-      judged.set(key, new Set([...(judged.get(key) ?? []), ...ids]));
+      const had = judged.get(key);
+      if (had) for (const id of ids) had.add(id);
+      else judged.set(key, new Set(ids));
     };
     for (const [at, cmd] of commands.entries()) {
       const k = kindAt(at);
