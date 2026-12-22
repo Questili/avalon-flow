@@ -3293,5 +3293,48 @@
         }
       ]
     }
+  ],
+  "phase_out": [
+    {
+      "say": "Settles kinds.orders.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "orders",
+          "as": "orders_1",
+          "with": {
+            "what": "orders what 1"
+          }
+        },
+        {
+          "expect": {
+            "orders_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.orders.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "orders",
+          "as": "orders_1",
+          "with": {
+            "what": "orders what 1"
+          }
+        },
+        {
+          "move": "orders_1",
+          "by": "send",
+          "with": {}
+        },
+        {
+          "expect": {
+            "orders_1.done": true
+          }
+        }
+      ]
+    }
   ]
 }

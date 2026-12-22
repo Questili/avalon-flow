@@ -285,6 +285,8 @@ export function reference(
       throw new Error(`More than ${mostStates} situations: make the definition or bounds smaller.`);
     index.set(key, seen.length);
     seen.push({ s, days, into: via ? [via] : [], ...(via ? { via } : {}) });
+    for (const r of Object.values(s.by).flat())
+      if (r.stage) happened.add(`kinds.${r.kind}.stages.${r.stage}`);
     const x = cx(c, s, OWNER.id);
     for (const [f, { node }] of Object.entries(c.figures)) {
       if (!nothing(run(x, node))) happened.add(`figures.${f}`);
@@ -326,8 +328,7 @@ export function reference(
       if (!("ok" in a)) continue;
       const now = a.wrote[0]!;
       const k = c.kinds[now.kind]!;
-      happened.add(`kinds.${k.name}`);
-      if (now.stage) happened.add(`kinds.${k.name}.stages.${now.stage}`);
+      if (cmd.do === "add") happened.add(`kinds.${k.name}`);
       if (cmd.do === "move") happened.add(`kinds.${k.name}.moves.${cmd.by}`);
       moved(a.state, cmd, k.d.posted ? k.name : undefined);
       const after = cx(c, a.state, OWNER.id);

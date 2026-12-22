@@ -15,7 +15,7 @@ export type Case = {
   readonly faults: ReadonlyArray<string>;
   /** A known gap, and the reason for it. Take the line out once the checker does better. */
   readonly gap?: {
-    readonly is: "missed" | "unnamed" | "false alarm" | "on the card";
+    readonly is: "missed" | "unnamed" | "unfinished" | "false alarm" | "on the card";
     readonly because: string;
   };
 };
@@ -1001,6 +1001,41 @@ kinds:
       is: "missed",
       because:
         "A choice that only unique reads never varies, so the second sailor always clashes with the first.",
+    },
+  },
+  {
+    name: "phase_out",
+    why: "Sound: the next version holds no more orders, and keeps the way out for those held now.",
+    before: [
+      `
+space: orders
+name: Orders
+kinds:
+  orders:
+    title: what
+    fields: { what: { type: text, need: true } }
+    stages: { new: {}, held: {}, sent: {} }
+    moves: { hold: { from: [new], to: held }, release: { from: [held], to: sent }, send: { from: [new], to: sent } }
+    done: "stage = 'sent'"`,
+    ],
+    spaces: [
+      `
+space: orders
+name: Orders
+kinds:
+  orders:
+    title: what
+    fields: { what: { type: text, need: true } }
+    stages: { new: {}, held: {}, sent: {} }
+    moves: { release: { from: [held], to: sent }, send: { from: [new], to: sent } }
+    done: "stage = 'sent'"`,
+    ],
+    bounds: { most: { orders: 1 } },
+    faults: [],
+    gap: {
+      is: "false alarm",
+      because:
+        "Whether a move is of use is judged from new records only. It also asks for an example at a stage no example can reach.",
     },
   },
 ];
