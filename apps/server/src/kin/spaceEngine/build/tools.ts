@@ -35,6 +35,7 @@ import { near } from "../parse.ts";
 import { holdersOf, outlinesFor } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
 import { triggerMaker } from "../triggers/wake.ts";
+import type { SpaceActFile } from "../../widgets/cardPlans.ts";
 import type {
   Cmd,
   Company,
@@ -1032,7 +1033,14 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
   const { c } = company;
   const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
   const rights = rightsOf(c, who);
-  const given = yield* filesGiven(orgId, call.lead, store, who, c, input.commands as ReadonlyArray<Cmd>);
+  const given = yield* filesGiven(
+    orgId,
+    call.lead,
+    store,
+    who,
+    c,
+    input.commands as ReadonlyArray<Cmd>,
+  );
   const { files } = given;
   const { commands, tap } = yield* commandsOf(store, orgId, who, company, given.commands);
   const marked = [...tap, ...given.tap];

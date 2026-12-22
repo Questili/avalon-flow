@@ -477,6 +477,18 @@ describe("files on records", () => {
       yield* files.syncDocs(orgId);
       const all = yield* sql`SELECT 1 FROM kin_files WHERE kind = 'file'`;
       assert.lengthOf(all, 1, "filed once");
+      const mailed = "kin-chat-00000000-0000-4000-8000-0000000000cc-txt";
+      NodeFS.writeFileSync(`${stateDir}/attachments/${mailed}.txt`, "a sender's words");
+      yield* sql`INSERT INTO kin_bill_reads (org_id, sha256, attachment_id, chat_id, message_id, name,
+          file_type, mime_type, size_bytes, batch_id, position, agent_id, card_chat_id, widget_id,
+          added_by_person_id, added_at, state, mail_from, mail_at)
+        VALUES (${orgId}, 'ff', ${mailed}, 'c', 'm', 'Bill.txt', 'file', 'text/plain', 16, 'b', 0,
+          'finance', 'c', 'w', ${rhea}, 1, 'waiting', 'sender@example.com', 1)`;
+      yield* sql.unsafe(`UPDATE kin_k_${at!.kind} SET f_${at!.field} = ?`, [mailed]);
+      yield* files.syncDocs(orgId);
+      const [bill] = yield* sql<{ untrusted: number }>`SELECT untrusted FROM kin_files
+        WHERE name = 'Bill.txt'`;
+      assert.strictEqual(bill?.untrusted, 1, "a file that came by mail keeps its outside mark");
       yield* role(meera);
       assert.isFalse(yield* opens(member, file));
     }));

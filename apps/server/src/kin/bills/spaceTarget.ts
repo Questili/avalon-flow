@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { addDays } from "../dayText.ts";
+import { KinDocFiling } from "../files/docFiling.ts";
 import type { C, CKind } from "../spaceEngine/lang.ts";
 import { everyRow, whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
@@ -378,11 +379,19 @@ export const createBillRecord = Effect.fn("KinBills.createBillRecord")(function*
     ...(input.different === "all" ? {} : { notSameAs: input.different }),
   };
   const add = (requestId: string, one: Cmd) =>
-    store.act(orgId, who, { requestId, via: input.via, commands: [one] });
+    store.act(orgId, who, {
+      requestId,
+      via: input.via,
+      commands: [one],
+      newFiles: new Set([input.attachmentId]),
+    });
   let outcome = yield* add(input.requestId, command);
   if ("ask" in outcome && input.different === "all")
     outcome = yield* add(`${input.requestId}:different`, { ...command, notSameAs: outcome.ask });
-  if ("ok" in outcome) return { made: outcome.wrote[0]!.id };
+  if ("ok" in outcome) {
+    if (target.fileField !== undefined) yield* (yield* KinDocFiling).attached(orgId);
+    return { made: outcome.wrote[0]!.id };
+  }
   if ("ask" in outcome) return { like: outcome.ask[0]! };
   return yield* mapRefusal(target, outcome);
 });

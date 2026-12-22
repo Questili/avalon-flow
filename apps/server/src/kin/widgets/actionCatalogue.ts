@@ -2152,7 +2152,14 @@ const spaceActEntry = define({
     const store = yield* resolveSpaceStore;
     const who = yield* store.who(orgId, { id: askerId, owner });
     const company = yield* store.company(orgId);
-    const given = yield* filesGiven(ctx.lead.orgId, ctx.lead, store, who, company.c, input.commands);
+    const given = yield* filesGiven(
+      ctx.lead.orgId,
+      ctx.lead,
+      store,
+      who,
+      company.c,
+      input.commands,
+    );
     const { commands } = yield* commandsOf(store, orgId, who, company, given.commands);
     const prepared = yield* prepareActCard({
       orgId,

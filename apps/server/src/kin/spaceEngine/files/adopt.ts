@@ -6,7 +6,7 @@ import { resolveAttachmentPathById } from "../../../attachmentStore.ts";
 import type { FilesCore } from "../../files/core.ts";
 import { checkName, fileNameOf } from "../../files/names.ts";
 import { outlinesFor } from "../service/compose.ts";
-import { spaceRecordsHere } from "../service/SpaceRecords.ts";
+import { spaceStore } from "../service/SpaceRecords.ts";
 import { FROM_ATTACHMENT, spaceRole } from "../store/held.ts";
 import type { Company } from "../types.ts";
 
@@ -41,6 +41,7 @@ export const adoptFiles = Effect.fn("SpaceFiles.adopt")(function* (own: Own, org
       name: string | null;
       title: string | null;
       mimeType: string | null;
+      mailed: number;
     }>`SELECT h.file_id AS id, MIN(k.name) AS kind,
         COALESCE(
           (SELECT b.name FROM kin_bill_reads b WHERE b.org_id = h.org_id AND b.attachment_id = h.file_id),
@@ -50,14 +51,16 @@ export const adoptFiles = Effect.fn("SpaceFiles.adopt")(function* (own: Own, org
             json_each(COALESCE(m.attachments_json, '[]')) j
             WHERE a.org_id = h.org_id AND a.attachment_id = h.file_id
               AND json_extract(j.value, '$.id') = h.file_id LIMIT 1)) AS name,
-        (SELECT r.title FROM kin_doc_files d JOIN kin_records r
+        (SELECT r.title FROM kin_doc_files d JOIN kin_docs r
           ON r.org_id = d.org_id AND r.record_id = d.record_id
           WHERE d.org_id = h.org_id AND d.attachment_id = h.file_id LIMIT 1) AS title,
         COALESCE(
           (SELECT b.mime_type FROM kin_bill_reads b WHERE b.org_id = h.org_id AND b.attachment_id = h.file_id),
           (SELECT p.mime_type FROM kin_kept_files p WHERE p.org_id = h.org_id AND p.attachment_id = h.file_id),
           (SELECT d.mime_type FROM kin_doc_files d
-            WHERE d.org_id = h.org_id AND d.attachment_id = h.file_id LIMIT 1)) AS "mimeType"
+            WHERE d.org_id = h.org_id AND d.attachment_id = h.file_id LIMIT 1)) AS "mimeType",
+        EXISTS (SELECT 1 FROM kin_bill_reads b WHERE b.org_id = h.org_id
+          AND b.attachment_id = h.file_id AND b.mail_from IS NOT NULL) AS mailed
       FROM kin_engine_files h JOIN kin_engine_ids i ON i.rid = h.rid
         JOIN kin_engine_kinds k ON k.kind = i.kind
       WHERE h.org_id = ${orgId} AND h.held = 1 AND h.file_id NOT GLOB 'F-*' AND h.file_id > ${after}
@@ -66,8 +69,8 @@ export const adoptFiles = Effect.fn("SpaceFiles.adopt")(function* (own: Own, org
       GROUP BY h.file_id ORDER BY h.file_id LIMIT 200`;
     if (old.length === 0) return failed;
     after = old.at(-1)!.id;
-    const company = yield* (yield* spaceRecordsHere()).company(orgId);
-    for (const { id, kind, name, title, mimeType } of old) {
+    const company = yield* (yield* spaceStore()).company(orgId);
+    for (const { id, kind, name, title, mimeType, mailed } of old) {
       const path = resolveAttachmentPathById({
         attachmentsDir: own.roots.attachmentsDir,
         attachmentId: id,
@@ -92,6 +95,7 @@ export const adoptFiles = Effect.fn("SpaceFiles.adopt")(function* (own: Own, org
               {
                 mimeType: mimeType ?? "application/octet-stream",
                 sourceKey: `${FROM_ATTACHMENT}${id}`,
+                untrusted: mailed === 1,
               },
             );
             return true;
