@@ -287,6 +287,7 @@ export function KinComposer({
     label: props.recipient ?? "Avalon Flow chat",
     readDraftMessage: () => getComposerDraftSnapshot(draftKey).text,
     selection,
+    keepsInterruptedRecording: true,
     onChangeDraftMessage: (text) => setComposerDraftText(draftKey, text),
     onChangeSelection: setSelection,
   });
