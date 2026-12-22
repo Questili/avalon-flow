@@ -1249,3 +1249,51 @@ examples:
               r4.hidden: "no",
             },
         }
+  - say: The client pays part, keeps back tax and uses an advance. Only money that reaches the bank asks for a bank amount.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: invoices, as: inv, with: { what: Signs, client: orbit, typed_total: 1000 } }
+      - { move: inv, by: issue, with: { issued: 2026-12-01 } }
+      - {
+          add: advances,
+          as: adv,
+          with: { client: orbit, amount: 200, arrived: 200, paid_on: 2026-12-02 },
+        }
+      - {
+          add: payments,
+          with: { invoice: inv, how: tax withheld, amount: 100, paid_on: 2026-12-10 },
+        }
+      - {
+          add: payments,
+          with: { invoice: inv, how: from advance, advance: adv, amount: 200, paid_on: 2026-12-10 },
+        }
+      - { expect: { inv.owed: 700, bank_amount_unknown: 0 } }
+      - { add: payments, with: { invoice: inv, how: cash, amount: 300, paid_on: 2026-12-11 } }
+      - { expect: { inv.owed: 400, bank_amount_unknown: 1 } }
+      - { add: payments, with: { invoice: inv, how: refund, amount: 50, paid_on: 2026-12-12 } }
+      - { expect: { inv.owed: 450, bank_amount_unknown: 2 } }
+  - say: You note the tax before you know the amount, and make the rent invoice repeat because it has a due date.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: invoices, as: tax, with: { what: Labels, typed_tax: 10 } }
+      - { expect: { tax.total: 0, tax.tax: 10 } }
+      - { refuse: { edit: tax, with: { typed_total: 9 } }, because: tax_fits }
+      - { add: invoices, as: rent, with: { what: Rent, due: 2026-12-31, repeat_every: month } }
+      - { refuse: { edit: rent, with: { due: null } }, because: repeat_needs_date }
+  - say: A quote is left to invoice only once it is accepted. One with no amount yet comes to nothing.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: quotes, as: q, with: { what: Clinic signs } }
+      - { expect: { q.total: 0, q.left_to_invoice: "no" } }
+      - { edit: q, with: { typed_total: 500 } }
+      - { expect: { q.total: 500, q.left_to_invoice: "no" } }
+      - { move: q, by: send, with: { dated: 2026-12-22, valid_until: 2027-01-22 } }
+      - { expect: { q.left_to_invoice: "no" } }
+      - { move: q, by: accept }
+      - { expect: { q.left_to_invoice: "yes" } }
+      - { move: q, by: void }
+      - { expect: { q.left_to_invoice: "no" } }

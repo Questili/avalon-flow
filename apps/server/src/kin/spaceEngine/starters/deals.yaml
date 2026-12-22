@@ -357,3 +357,18 @@ examples:
       - { add: deals, as: b, with: { name: Rebrand, client: quiet } }
       - { add: deals, as: c, with: { name: Website, client: orbit } }
       - { expect: { a.hidden: "yes", b.hidden: "yes", c.hidden: "no" } }
+  - say: You have a deal at each open step, and nothing is won until you mark it won. Then your win rate counts only the deals that ended.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: deals, as: one, with: { name: Signs, client: orbit, value: 100 } }
+      - { add: deals, as: two, with: { name: Website, client: orbit, value: 200 } }
+      - { add: deals, as: three, with: { name: Leaflets, client: orbit, value: 400 } }
+      - { add: deals, as: four, with: { name: Van wrap, client: orbit, value: 800 } }
+      - { move: two, by: to_in_talks }
+      - { move: three, by: to_proposal }
+      - { move: four, by: to_deciding }
+      - { expect: { open: 4, open_value: 1500, won: 0, won_value: 0, lost: 0 } }
+      - { move: four, by: win, with: { closed_on: 2026-12-22 } }
+      - { expect: { open: 3, won: 1, won_value: 800, win_rate: 100 } }

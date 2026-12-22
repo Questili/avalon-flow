@@ -317,3 +317,28 @@ examples:
             },
           because: still_open,
         }
+  - say: You undo a confirmed statement to add a line you missed. It takes the line, and can't be confirmed again until the lines add up.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: accounts, as: acc, with: { name: Current, opened_on: 2026-12-01 } }
+      - {
+          add: statements,
+          as: dec,
+          with: { account: acc, starts: 2026-12-01, ends: 2026-12-20, opening: 100, closing: 100 },
+        }
+      - { move: dec, by: confirm }
+      - {
+          refuse:
+            {
+              add: bank_lines,
+              with: { statement: dec, day: 2026-12-05, what: FEE, direction: out, amount: 5 },
+            },
+          because: still_open,
+        }
+      - { move: dec, by: undo }
+      - {
+          add: bank_lines,
+          with: { statement: dec, day: 2026-12-05, what: FEE, direction: out, amount: 5 },
+        }
+      - { expect: { dec.off_by: 5 } }

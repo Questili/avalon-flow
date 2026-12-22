@@ -718,3 +718,17 @@ examples:
               renewing: 9,
             },
         }
+  - say: The rent repeats because it has a due date. A subscription with no billing period costs nothing a month until you say how often it bills.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          add: expenses,
+          as: rent,
+          with: { what: Rent, category: rent, amount: 1000, due: 2026-12-31, repeat_every: month },
+        }
+      - { refuse: { edit: rent, with: { due: null } }, because: repeat_needs_date }
+      - { add: subscriptions, as: fonts, with: { what: Fonts, amount: 120 } }
+      - { expect: { fonts.a_month: 0, fonts.a_year: 0, subscriptions_a_month: 0 } }
+      - { edit: fonts, with: { cycle: monthly } }
+      - { expect: { fonts.a_month: 120, fonts.a_year: 1440 } }
