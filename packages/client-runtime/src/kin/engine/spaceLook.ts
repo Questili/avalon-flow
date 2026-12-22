@@ -727,7 +727,9 @@ function pageActions(page: KinEnginePageView): KinActionsLook {
   const main =
     all.find((one) => one.id !== "edit" && one.id !== "reverse" && !ends(one) && !settled(one)) ??
     null;
-  return { main, more: all.filter((one) => one !== main) };
+  const rest = all.filter((one) => one !== main);
+  // What ends the record is never in the middle of a menu, where a finger could slip onto it.
+  return { main, more: [...rest.filter((one) => !ends(one)), ...rest.filter(ends)] };
 }
 
 /** Fewer lines than this aren't worth a tap to see. */
