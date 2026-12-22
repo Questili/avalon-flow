@@ -1,0 +1,443 @@
+import { useMessages } from "gt-react";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  AVALON_COMPANY,
+  AVALON_COMPANY_SETTINGS,
+  avalonCompanyCountrySuggestion,
+  avalonCompanyEditSections,
+  avalonCompanyDraftEdit,
+  avalonCompanyDraftOf,
+  avalonCountryName,
+  avalonDeviceRegion,
+  avalonCompanyInput,
+  avalonCompanyRead,
+  type AvalonCompanyDraft,
+  type AvalonCompanyFieldId,
+} from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
+import {
+  AVALON_OFFLINE_PAGE,
+  avalonFailureText,
+} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
+import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
+import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { AvalonCompanyProfile } from "@t3tools/contracts";
+import { useId, useState } from "react";
+
+import { useSearchableSetting } from "../components/settings/settingsSearch";
+import { Button } from "../components/ui/button";
+import { Checkbox } from "../components/ui/checkbox";
+import { Input } from "../components/ui/input";
+import { Textarea } from "../components/ui/textarea";
+import { useAtomCommand } from "../state/use-atom-command";
+import { readPreparedConnection } from "../state/session";
+import { AvalonBrandSection } from "./AvalonBrand";
+import { AvalonCountryCombobox } from "./AvalonCountryCombobox";
+import { AvalonTemplatesSection } from "./AvalonTemplates";
+import { avalonNewLeadTarget } from "./AvalonNewLeadButton";
+import { avalonClient } from "./avalonClient";
+import { AvalonSettingsField, AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
+import {
+  AvalonSettingsEmpty,
+  AvalonSettingsFacts,
+  AvalonSettingsLoadFailed,
+  AvalonSettingsLoading,
+  AvalonSettingsRow,
+  AvalonSettingsSection,
+} from "./settings/AvalonSettingsLayout";
+import { AvalonGateFailed } from "./AvalonWorkParts";
+import { avalonHostConnected, useAvalonGate, useAvalonHost } from "./useAvalonHost";
+import { useAvalonCompanyProfile, useAvalonCountryNeeded } from "./useAvalonMoney";
+import type { AvalonWorkTarget } from "./useAvalonWork";
+
+/**
+ * The company's legal, tax and bank details, its brand, templates and data, as sections of
+ * Settings → Company details, for whoever runs this Avalon and nobody else.
+ */
+export function AvalonCompanyProfileSettings() {
+  const target = avalonNewLeadTarget(useAvalonHost());
+  if (target === null) return <Notice>{AVALON_COMPANY.noAvalon.detail}</Notice>;
+  return <Permitted environmentId={target.environmentId} orgId={target.orgId} />;
+}
+
+function Notice(props: { readonly children: string; readonly onRetry?: () => void }) {
+  const searchableSetting = useSearchableSetting();
+  return (
+    <AvalonSettingsSection
+      title={AVALON_COMPANY_SETTINGS.company}
+      searchId={searchableSetting("company-details").id}
+    >
+      {props.onRetry === undefined ? (
+        <AvalonSettingsEmpty>{props.children}</AvalonSettingsEmpty>
+      ) : (
+        <AvalonSettingsLoadFailed onRetry={props.onRetry}>
+          {props.children}
+        </AvalonSettingsLoadFailed>
+      )}
+    </AvalonSettingsSection>
+  );
+}
+
+function Permitted(props: AvalonWorkTarget) {
+  const m = useMessages();
+  const gate = useAvalonGate(
+    avalonClient.companyRead.permissionStateAtom(props.environmentId),
+    props.environmentId,
+  );
+  const { state, refresh } = useAvalonCompanyProfile(props, gate === null);
+  const searchableSetting = useSearchableSetting();
+  if (gate === "refused" || state._tag === "refused")
+    return <Notice>{AVALON_COMPANY.onlyOwner.detail}</Notice>;
+  if (gate === "offline") return <Notice>{m(AVALON_OFFLINE_PAGE.detail)}</Notice>;
+  if (gate === "failed")
+    return (
+      <AvalonSettingsSection
+        title={AVALON_COMPANY_SETTINGS.company}
+        searchId={searchableSetting("company-details").id}
+      >
+        <AvalonGateFailed className="px-4 py-3" />
+      </AvalonSettingsSection>
+    );
+  if (state._tag === "loading") {
+    return (
+      <AvalonSettingsSection
+        title={AVALON_COMPANY_SETTINGS.company}
+        searchId={searchableSetting("company-details").id}
+      >
+        <AvalonSettingsLoading rows={4} />
+      </AvalonSettingsSection>
+    );
+  }
+  if (state._tag !== "ready") {
+    const text =
+      state._tag === "failed"
+        ? avalonFailureText(state.cause, `${AVALON_COMPANY.loadFailed}.`, undefined, m)
+        : `${AVALON_COMPANY.loadFailed}.`;
+    return <Notice onRetry={refresh}>{text}</Notice>;
+  }
+  return <Profile {...props} profile={state.value} onRefresh={refresh} />;
+}
+
+function Profile(
+  props: AvalonWorkTarget & {
+    readonly profile: AvalonCompanyProfile;
+    readonly onRefresh: () => void;
+  },
+) {
+  const { environmentId, orgId, profile } = props;
+  const canEdit = useAtomValue(avalonClient.companyProfileSet.permissionAtom(environmentId));
+  const searchableSetting = useSearchableSetting();
+  const [editing, setEditing] = useState(false);
+  const m = useMessages();
+  const waiting = useAvalonCountryNeeded(props);
+  const [company, tax, bank] = avalonCompanyRead(profile);
+  const facts = (section: typeof company) =>
+    (section?.rows ?? []).map((row) => ({
+      label: row.label,
+      ...(row.missing && row.id === "country" && waiting
+        ? { attention: m(AVALON_COMPANY.countryRequired) }
+        : row.missing && row.id === "legalName"
+          ? { attention: m(AVALON_COMPANY.templateName) }
+          : {}),
+      value: row.missing ? (
+        <span className="text-muted-foreground">{row.value}</span>
+      ) : row.id === "country" ? (
+        avalonCountryName(row.value)
+      ) : (
+        row.value
+      ),
+    }));
+  const companyFacts = [...facts(company), ...facts(tax)];
+  // No way to be paid at all reads as one "Bank account" fact, not a Not set per field.
+  const bankFacts = (bank?.rows ?? []).every((row) => row.missing) ? [] : facts(bank);
+  // No legal name yet: the one job here is to fill these in.
+  const blank = (company?.rows ?? []).every((row) => row.id !== "legalName" || row.missing);
+  return (
+    <>
+      <AvalonSettingsSection
+        title={AVALON_COMPANY_SETTINGS.company}
+        description={`${AVALON_COMPANY_SETTINGS.companyDetail} ${m(AVALON_COMPANY.templateOptional)}`}
+        searchId={searchableSetting("company-details").id}
+        action={
+          canEdit ? (
+            <Button
+              size="xs"
+              variant={blank ? "default" : "outline"}
+              onClick={() => setEditing(true)}
+            >
+              {blank ? AVALON_COMPANY_SETTINGS.add : AVALON_SETTINGS_COPY.edit}
+            </Button>
+          ) : undefined
+        }
+      >
+        <AvalonSettingsFacts
+          facts={[
+            ...(companyFacts.length === 0
+              ? [
+                  {
+                    label: AVALON_COMPANY_SETTINGS.legalName,
+                    value: (
+                      <span className="text-muted-foreground">
+                        {AVALON_COMPANY_SETTINGS.notSet}
+                      </span>
+                    ),
+                  },
+                ]
+              : companyFacts),
+            ...(bankFacts.length === 0
+              ? [
+                  {
+                    label: AVALON_COMPANY_SETTINGS.bank,
+                    value: (
+                      <span className="text-muted-foreground">{m(AVALON_COMPANY.optional)}</span>
+                    ),
+                  },
+                ]
+              : bankFacts),
+          ]}
+        />
+      </AvalonSettingsSection>
+      <AvalonBrandSection {...props} profile={profile} onRefresh={props.onRefresh} />
+      <AvalonTemplatesSection environmentId={environmentId} orgId={orgId} />
+      {editing ? <ProfileDialog {...props} onClose={() => setEditing(false)} /> : null}
+    </>
+  );
+}
+
+/** Every detail in one form, in the order an invoice needs them. */
+function ProfileDialog(
+  props: AvalonWorkTarget & {
+    readonly profile: AvalonCompanyProfile;
+    readonly onRefresh: () => void;
+    readonly onClose: () => void;
+  },
+) {
+  const { environmentId, orgId, profile } = props;
+  const set = useAtomCommand(avalonClient.companyProfileSet, { reportFailure: false });
+  const waiting = useAvalonCountryNeeded(props);
+  const region = avalonDeviceRegion();
+  const [opened] = useState<AvalonCompanyDraft>(() =>
+    avalonCompanyDraftOf(profile, region, waiting),
+  );
+  const [draft, setDraft] = useState(opened);
+  const [problems, setProblems] = useState<Readonly<Partial<Record<AvalonCompanyFieldId, string>>>>(
+    {},
+  );
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    const checked = avalonCompanyInput(orgId, profile, draft);
+    setProblem(null);
+    if (!checked.ok) return setProblems(checked.problems);
+    setProblems({});
+    const { input } = checked;
+    if (input === null) return props.onClose();
+    setSaving(true);
+    const outcome = await avalonListSend({
+      online: () => avalonHostConnected(environmentId),
+      send: () => set({ environmentId, input }),
+    });
+    setSaving(false);
+    props.onRefresh();
+    if (!outcome.ok) return setProblem(outcome.changed ? AVALON_COMPANY.changed : outcome.problem);
+    props.onClose();
+  };
+  const suggestion = avalonCompanyCountrySuggestion(draft, region, waiting);
+  const m = useMessages();
+  return (
+    <AvalonSettingsFormDialog
+      title={AVALON_COMPANY_SETTINGS.editTitle}
+      description={m(AVALON_COMPANY.templateOptional)}
+      submitLabel={AVALON_COMPANY_SETTINGS.save}
+      busy={saving}
+      problem={problem}
+      typed={avalonFormTyped(opened, draft)}
+      onSubmit={() => void save()}
+      onClose={props.onClose}
+    >
+      {avalonCompanyEditSections(profile, draft).map((section) => (
+        <fieldset key={section.title} className="flex flex-col gap-3">
+          <legend className="pb-2 text-xs font-medium text-muted-foreground">
+            {section.title}
+          </legend>
+          {section.fields.map((field) => {
+            if (field.choice)
+              return (
+                <AvalonCompanyChoice
+                  key={field.id}
+                  label={field.label}
+                  checked={draft[field.id] !== ""}
+                  disabled={saving}
+                  onChange={(checked) => setDraft(avalonCompanyDraftEdit(draft, field.id, checked))}
+                />
+              );
+            const fieldProblem = problems[field.id];
+            const help =
+              fieldProblem === undefined ? (
+                field.id === "country" ? (
+                  waiting ? (
+                    m(AVALON_COMPANY.countryRequired)
+                  ) : (
+                    AVALON_COMPANY_SETTINGS.countryHelp
+                  )
+                ) : field.id === "legalName" ? (
+                  m(AVALON_COMPANY.templateName)
+                ) : undefined
+              ) : (
+                <span className="text-destructive-foreground">{fieldProblem}</span>
+              );
+            return (
+              <AvalonSettingsField key={field.id} label={field.label} help={help}>
+                {(ids) => {
+                  const shared = {
+                    id: ids.control,
+                    value: draft[field.id],
+                    placeholder: field.placeholder,
+                    disabled: saving || (field.id === "gstin" && draft.notRegistered !== ""),
+                    "aria-invalid": fieldProblem !== undefined,
+                  };
+                  return (
+                    <>
+                      {field.id === "country" ? (
+                        <AvalonCountryCombobox
+                          id={ids.control}
+                          value={draft.country}
+                          placeholder={field.placeholder}
+                          disabled={saving}
+                          invalid={fieldProblem !== undefined}
+                          onChange={(country) =>
+                            setDraft(avalonCompanyDraftEdit(draft, "country", country))
+                          }
+                        />
+                      ) : field.multiline ? (
+                        <Textarea
+                          {...shared}
+                          rows={3}
+                          onChange={(event) =>
+                            setDraft(avalonCompanyDraftEdit(draft, field.id, event.target.value))
+                          }
+                        />
+                      ) : (
+                        <Input
+                          {...shared}
+                          type={field.day ? "date" : undefined}
+                          autoComplete="off"
+                          spellCheck={false}
+                          autoCapitalize={field.code ? "characters" : undefined}
+                          onChange={(event) =>
+                            setDraft(avalonCompanyDraftEdit(draft, field.id, event.target.value))
+                          }
+                        />
+                      )}
+                      {field.id === "country" && suggestion !== null ? (
+                        <div>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            disabled={saving}
+                            onClick={() => setDraft(suggestion.accept())}
+                          >
+                            {suggestion.label}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </>
+                  );
+                }}
+              </AvalonSettingsField>
+            );
+          })}
+        </fieldset>
+      ))}
+    </AvalonSettingsFormDialog>
+  );
+}
+
+function AvalonCompanyChoice(props: {
+  readonly label: string;
+  readonly checked: boolean;
+  readonly disabled: boolean;
+  readonly onChange: (checked: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex items-center gap-2">
+      <Checkbox
+        id={id}
+        checked={props.checked}
+        disabled={props.disabled}
+        onCheckedChange={(checked) => props.onChange(checked === true)}
+      />
+      <label htmlFor={id} className="cursor-pointer text-sm text-foreground">
+        {props.label}
+      </label>
+    </div>
+  );
+}
+
+/** Download everything: the owner and co-owners. The zip streams over HTTP straight to disk. */
+export function AvalonCompanyExportSection(props: AvalonWorkTarget) {
+  const m = useMessages();
+  const { environmentId, orgId } = props;
+  const allowed = useAtomValue(avalonClient.exportLink.permissionAtom(environmentId));
+  const link = useAtomCommand(avalonClient.exportLink, { reportFailure: false });
+  const [open, setOpen] = useState(false);
+  const [state, setState] = useState<"idle" | "preparing" | "started">("idle");
+  const [problem, setProblem] = useState<string | null>(null);
+  if (!allowed) return null;
+  const download = async () => {
+    setState("preparing");
+    setProblem(null);
+    const failed = (cause: unknown) => {
+      setState("idle");
+      setProblem(avalonFailureText(cause, AVALON_COMPANY.export.failed, undefined, m));
+    };
+    const connection = readPreparedConnection(environmentId);
+    if (connection === null) return failed(null);
+    const result = await link({ environmentId, input: { orgId } });
+    if (result._tag === "Failure") return failed(squashAtomCommandFailure(result));
+    const url = resolveAssetUrl(connection.httpBaseUrl, result.value.url);
+    if (url === null) return failed(null);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.rel = "noreferrer";
+    anchor.click();
+    setState("started");
+    setOpen(false);
+  };
+  return (
+    <AvalonSettingsSection title={AVALON_COMPANY.export.title}>
+      <AvalonSettingsRow
+        title={AVALON_COMPANY_SETTINGS.exportRow}
+        wrap
+        detail={
+          state === "started" ? AVALON_COMPANY.export.started : AVALON_COMPANY_SETTINGS.exportDetail
+        }
+        onOpen={() => {
+          setProblem(null);
+          setOpen(true);
+        }}
+      />
+      {open ? (
+        <AvalonSettingsFormDialog
+          title={AVALON_COMPANY_SETTINGS.exportRow}
+          description={m(AVALON_COMPANY.export.detail)}
+          submitLabel={AVALON_COMPANY_SETTINGS.exportSubmit}
+          busy={false}
+          notReady={state === "preparing" ? AVALON_COMPANY.export.preparing : null}
+          problem={problem}
+          typed={false}
+          onSubmit={() => void download()}
+          onClose={() => setOpen(false)}
+        >
+          <p className="text-pretty text-xs text-muted-foreground">
+            {m(AVALON_COMPANY.export.leaves)}
+          </p>
+        </AvalonSettingsFormDialog>
+      ) : null}
+    </AvalonSettingsSection>
+  );
+}

@@ -519,7 +519,7 @@ const remoteCache = Effect.fn("nativeClient.remoteCache")(
     const { endpoint } = yield* decodeEndpoint(
       yield* fs.readFileString(path.join(repo, ".task-cache.json")),
     );
-    if (!isCheckoutCacheEndpoint(yield* fs.exists(path.join(repo, "KIN.md")), endpoint))
+    if (!isCheckoutCacheEndpoint(yield* fs.exists(path.join(repo, "AVALON.md")), endpoint))
       return null;
     const credentials = yield* decodeCredentials(
       yield* fs.readFileString(path.join(home, ".config/t3-task-cache/credentials.json")),

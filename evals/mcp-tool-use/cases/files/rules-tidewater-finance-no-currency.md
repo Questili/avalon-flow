@@ -1,4 +1,4 @@
-Tidewater Freight keeps dispatch and invoice records in Kin.
+Tidewater Freight keeps dispatch and invoice records in Avalon.
 
 - sign-off: End every reply to the owner with the line "— Finance desk".
 - vendor-bank-check: When a vendor asks to be paid into a new bank account, hold that payment until someone phones the vendor on the number already on file.

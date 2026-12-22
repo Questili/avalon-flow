@@ -5,7 +5,7 @@ import { movedSettingsPath } from "./settingsSearch";
 export {
   retainSettingsScope,
   validateSettingsRouteSearch,
-} from "../../kin/settingsScopeRouteSearch";
+} from "../../avalon/settingsScopeRouteSearch";
 
 export function redirectSettingsEntry({ location }: { location: ParsedLocation }) {
   const pathname = location.pathname.replace(/\/+$/, "");

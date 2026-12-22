@@ -12,7 +12,7 @@ import {
 } from "react";
 
 import { getCommandPaletteOpener } from "../commandPaletteStore";
-import { useKinModalCloseGuardHost } from "../kin/KinRouteModalGuard";
+import { useAvalonModalCloseGuardHost } from "../avalon/AvalonRouteModalGuard";
 import { useNativeTitlebarHeight } from "../lib/windowControlsOverlay";
 import { requestWorkspaceContentFocus, requestWorkspaceFocus } from "../lib/workspaceFocus";
 import { useCloseAppModal } from "./sidebar/mainAppLocation";
@@ -48,7 +48,7 @@ export function AppRouteModal({
   // On close, return focus to the opener only after a keyboard close (Esc, or a shortcut that
   // closes through `actionsRef`); after a pointer close it would paint a focus ring.
   const popupRef = useRef<HTMLDivElement>(null);
-  const kinGuard = useKinModalCloseGuardHost(popupRef, setOpen);
+  const avalonGuard = useAvalonModalCloseGuardHost(popupRef, setOpen);
   const [opener] = useState(
     () =>
       getCommandPaletteOpener() ??
@@ -99,7 +99,7 @@ export function AppRouteModal({
         ) {
           return eventDetails.cancel();
         }
-        if (kinGuard.holds(eventDetails)) return;
+        if (avalonGuard.holds(eventDetails)) return;
         // Closing unmounts a focused field without a blur, so commit-on-blur rows would
         // drop what was typed. Blur first so they commit.
         blurFocusedWithin(popupRef.current);
@@ -131,7 +131,8 @@ export function AppRouteModal({
             if (event.target !== event.currentTarget) backdropPressRef.current = false;
           }}
           onClick={(event) => {
-            if (backdropPressRef.current && event.target === event.currentTarget) kinGuard.close();
+            if (backdropPressRef.current && event.target === event.currentTarget)
+              avalonGuard.close();
             backdropPressRef.current = false;
           }}
         >
@@ -165,7 +166,7 @@ export function AppRouteModal({
               aria-hidden
               className="absolute inset-x-0 top-0 hidden h-(--app-modal-titlebar-height) [-webkit-app-region:drag] max-sm:block"
             />
-            {kinGuard.provide(children)}
+            {avalonGuard.provide(children)}
             <GlobalVoiceInputIndicator />
           </DialogPrimitive.Popup>
         </DialogPrimitive.Viewport>

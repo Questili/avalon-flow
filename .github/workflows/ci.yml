@@ -96,8 +96,8 @@ jobs:
 
       - name: Install the standalone runner and UI property types
         run: |
-          npm ci --prefix ops/kin/agent --ignore-scripts --no-audit --no-fund
-          npm ci --prefix verification/kin/ui --ignore-scripts --no-audit --no-fund
+          npm ci --prefix ops/avalon/agent --ignore-scripts --no-audit --no-fund
+          npm ci --prefix verification/avalon/ui --ignore-scripts --no-audit --no-fund
 
       # Files/dependencies are repo-wide; export checks cover clean workspaces only.
       - name: Check unused code
@@ -162,7 +162,7 @@ jobs:
         run: |
           (
             set +e
-            scripts/kin-install-apt-packages.sh ~/.cache/apt-debs libsecret-1-dev pkg-config xvfb
+            scripts/avalon-install-apt-packages.sh ~/.cache/apt-debs libsecret-1-dev pkg-config xvfb
             echo "$?" > "$RUNNER_TEMP/apt-status"
           ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
 
@@ -201,10 +201,10 @@ jobs:
         run: node apps/desktop/scripts/verify-preload-bundle.mjs
 
       # Stands in for T3's startup chunk count: Avalon Flow groups its startup chunks by name
-      # (kinWebStartupChunks), so that check finds no main entry. This one budgets their bytes.
+      # (avalonWebStartupChunks), so that check finds no main entry. This one budgets their bytes.
       - name: Check web bundle size budget
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: node scripts/kin-bundle-budget.ts
+        run: node scripts/avalon-bundle-budget.ts
 
       # Release-only otherwise; build-exe rejects imports a single-executable cannot resolve.
       - name: Build CLI single-executable
@@ -330,7 +330,7 @@ jobs:
         run: |
           (
             set +e
-            scripts/kin-install-apt-packages.sh ~/.cache/apt-debs libsecret-1-dev pkg-config
+            scripts/avalon-install-apt-packages.sh ~/.cache/apt-debs libsecret-1-dev pkg-config
             echo "$?" > "$RUNNER_TEMP/apt-status"
           ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
 
@@ -696,8 +696,8 @@ jobs:
           df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
           trap 'echo "Disk after tests:"; df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"' EXIT
           vp run test:cached -- --shard ${{ matrix.shard }}/${{ strategy.job-total }} --concurrency 2 \
-            --uncached apps/server/src/kin/work/statements/statementRead.test.ts \
-            --uncached apps/server/src/kin/work/statements/statements.test.ts \
+            --uncached apps/server/src/avalon/work/statements/statementRead.test.ts \
+            --uncached apps/server/src/avalon/work/statements/statements.test.ts \
             --uncached apps/server/benchmarks/transferBudgetV2.integration.test.ts \
             --uncached apps/server/benchmarks/wireTransferBenchmark.integration.test.ts \
             --verify-hits 1 apps/server

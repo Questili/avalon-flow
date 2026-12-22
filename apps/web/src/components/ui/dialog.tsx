@@ -24,7 +24,7 @@ import {
 } from "~/components/ui/dialog-styles";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { usePortalContainer } from "./portal-container";
-import { useKinDialogFinalFocus } from "~/kin/kinFocus";
+import { useAvalonDialogFinalFocus } from "~/avalon/avalonFocus";
 
 const ControlledOpenContext = createContext<boolean | undefined>(undefined);
 const DialogOpenerContext = createContext<HTMLElement | null>(null);
@@ -158,7 +158,7 @@ function DialogPopup({
   const gt = useGT();
   const opener = use(DialogOpenerContext);
   const { popupRef, initialFocus } = useDialogActionInitialFocus();
-  const finalFocus = useKinDialogFinalFocus(use(ControlledOpenContext));
+  const finalFocus = useAvalonDialogFinalFocus(use(ControlledOpenContext));
   const fallbackFinalFocus: DialogPrimitive.Popup.Props["finalFocus"] = () => {
     const popup = popupRef.current;
     const ownerDoc = popup?.ownerDocument ?? document;

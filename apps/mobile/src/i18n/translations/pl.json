@@ -9895,7 +9895,7 @@
   "346a89553cc2976d": "Add photo",
   "1e924132f3765eb6": "Change photo",
   "7b7b7987fa461b91": "Limity są wyłączone na komputerze Avalon Flow.",
-  "cecb7f260b6d2f03": "Aby je włączyć, ustaw KIN_AGENT_WORK_LIMITS=true tam, gdzie zainstalowano Avalon Flow.",
+  "50f9ea11b8353ca9": "Aby je włączyć, ustaw AVALON_AGENT_WORK_LIMITS=true tam, gdzie zainstalowano Avalon Flow.",
   "67d60b5a28d6623a": "Nowa lista",
   "bd00c756e373fda6": "Śledź wszystko, co ma nazwę i kilka szczegółów. Lista pojawi się tutaj w sekcji Listy, a agenci mogą do niej dodawać.",
   "bb3fb21e1082762a": "Utwórz listę",

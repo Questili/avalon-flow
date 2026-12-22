@@ -27,7 +27,7 @@ import {
   useNativeColumnLayoutMetrics,
   useNativeLayoutMetrics,
 } from "../../../native/native-layout-metrics";
-import { KinListSwitch } from "../../chats/components/KinListSwitch";
+import { AvalonListSwitch } from "../../chats/components/AvalonListSwitch";
 import { HomeRouteScreen } from "../../home/HomeRouteScreen";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
 import { useAdaptiveWorkspaceLayout } from "../AdaptiveWorkspaceLayout";
@@ -61,7 +61,7 @@ const releaseLaunchSplash = holdLaunchSplashForHomeRows();
 function WorkspaceRootTitle(props: {
   readonly columnWidth: number;
   readonly onOpenEnvironments: () => void;
-  readonly onOpenKin: () => void;
+  readonly onOpenAvalon: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -80,7 +80,7 @@ function WorkspaceRootTitle(props: {
           !settingsOpen && isSharedSlotTab(state.selectedTab) ? (
             <SharedSlotTitle tab={state.selectedTab} />
           ) : (
-            <KinListSwitch onOpenKin={props.onOpenKin}>
+            <AvalonListSwitch onOpenAvalon={props.onOpenAvalon}>
               {(trailing) => (
                 <CompactBrandTitle
                   accessibilityLabel={gt`${{ product: "T3 Code" }}, ${{ title: tabTitle }}`}
@@ -88,7 +88,7 @@ function WorkspaceRootTitle(props: {
                   trailing={trailing}
                 />
               )}
-            </KinListSwitch>
+            </AvalonListSwitch>
           )
         }
         maxWidth={maxWidth}
@@ -131,7 +131,7 @@ function WorkspaceRootContent() {
     <WorkspaceRootTitle
       columnWidth={width}
       onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
-      onOpenKin={() => navigation.navigate("KinChats")}
+      onOpenAvalon={() => navigation.navigate("AvalonChats")}
     />
   );
   const tab = state.tabs[settingsOpen ? "settings" : state.selectedTab];

@@ -4,7 +4,7 @@ import type { FilePreviewItem } from "../../components/ui/FilePreviewModal.types
 import { remoteAttachmentImageSource } from "../../lib/filePreviewGallery";
 import { markdownImageSources } from "../../lib/markdownImageSources";
 import { resolveMarkdownMediaPreview } from "../../lib/markdownMedia";
-import { kinFromOutside } from "../chats/kinFromOutside";
+import { avalonFromOutside } from "../chats/avalonFromOutside";
 
 /** A message's attached pictures, in order, as one gallery. */
 export function attachmentImageGallery(
@@ -30,7 +30,7 @@ export function messageImageGallery(
   const images = attachmentImageGallery(message.attachments ?? [], context.environmentId);
   for (const href of markdownImageSources(message.text)) {
     // An outside picture is signed by our server as it shows; it opens in a viewer of its own.
-    if (kinFromOutside(href, false)) continue;
+    if (avalonFromOutside(href, false)) continue;
     const preview = resolveMarkdownMediaPreview(href, { ...context, imageEmbed: true });
     if (preview?.kind === "image") images.push(preview.source);
   }

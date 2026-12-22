@@ -60,7 +60,7 @@ import {
   signsInThroughConnect,
   sshTargetKey,
 } from "./routes.ts";
-import * as KinInvite from "../kin/kinInviteOnboarding.ts";
+import * as AvalonInvite from "../avalon/avalonInviteOnboarding.ts";
 
 export interface PairingConnectionInput {
   readonly pairingUrl?: string;
@@ -123,8 +123,8 @@ export class ConnectionOnboarding extends Context.Service<
 
 const resolvePairingTarget = Effect.fn("clientRuntime.connection.onboarding.resolvePairingTarget")(
   function* (input: PairingConnectionInput) {
-    const kinInvite = yield* KinInvite.readTarget(input.pairingUrl);
-    if (kinInvite !== null) return kinInvite;
+    const avalonInvite = yield* AvalonInvite.readTarget(input.pairingUrl);
+    if (avalonInvite !== null) return avalonInvite;
     return yield* Effect.try({
       try: () => resolveRemotePairingTarget(input),
       catch: (cause) =>
@@ -181,7 +181,7 @@ const preparePairingRegistration = Effect.fn(
       wsBaseUrl: target.wsBaseUrl,
     }),
   };
-  yield* KinInvite.refuseSavedEnvironment(input, descriptor.environmentId);
+  yield* AvalonInvite.refuseSavedEnvironment(input, descriptor.environmentId);
   // The registry checks again under its lease; this early check keeps a refused code unspent.
   if (input.expectedEnvironmentId === undefined) {
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
@@ -192,7 +192,8 @@ const preparePairingRegistration = Effect.fn(
   if (compatibilityError !== null && compatibilityError.serverUpdateRequired !== true) {
     return yield* compatibilityError;
   }
-  if (KinInvite.isTarget(target)) return yield* target.redeem(route, presentation.metadata.label);
+  if (AvalonInvite.isTarget(target))
+    return yield* target.redeem(route, presentation.metadata.label);
   // A key-bound session renews itself, but only on a host that can renew it. The proof is made
   // before the one-time code is sent, so a device that cannot sign keeps the code for bearer.
   const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);

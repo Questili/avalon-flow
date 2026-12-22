@@ -1,4 +1,4 @@
-import { KIN_ONLY } from "../lib/kinOnly";
+import { AVALON_ONLY } from "../lib/avalonOnly";
 import { useNavigation, useRoute, StackActions } from "@react-navigation/native";
 import { isStandaloneIssueLink, resolveIssueLinkTarget } from "@t3tools/client-runtime/issue-links";
 import {
@@ -42,7 +42,7 @@ export function useNavigateToPullRequest(options?: { readonly replace?: boolean 
     reportDefect: false,
   });
   return async (url: string, context: PullRequestContext | null) => {
-    if (KIN_ONLY) return tryOpenWebLink(url, "pull-request");
+    if (AVALON_ONLY) return tryOpenWebLink(url, "pull-request");
     const isLatestPress = takeLatestPress();
     // Read at press time so a config push does not hand every link a new handler.
     const serverConfigs = appAtomRegistry.get(environmentServerConfigsAtom);

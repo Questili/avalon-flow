@@ -7,6 +7,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
+  STORED_ID,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -708,46 +709,51 @@ it.live("refuses a new worktree whose explicit branch already exists", () =>
 
 const layerDocuments = DocumentText.layer.pipe(Layer.provide(NodeServices.layer));
 
-it.live("shared intake refuses a Kin chat's file on a launch or a send, by any name", () =>
-  withGitRepo("launch-kin-intake-", ({ repo }) => {
+it.live("shared intake refuses an Avalon chat's file on a launch or a send, by any name", () =>
+  withGitRepo("launch-avalon-intake-", ({ repo }) => {
     const fixture = makeLaunchFixture({ workspaceRoot: repo });
     return Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
       const fs = yield* FileSystem.FileSystem;
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       const threads = yield* ThreadManagement.ThreadManagementService;
-      const kinFile: ChatAttachment = {
+      const avalonFile: ChatAttachment = {
         type: "image",
-        id: ChatAttachmentId.make("kin-chat-00000000-0000-4000-8000-0000000000aa"),
+        id: ChatAttachmentId.make(
+          `${STORED_ID.attachmentDash}00000000-0000-4000-8000-0000000000aa`,
+        ),
         name: "whiteboard.png",
         mimeType: "image/png",
         sizeBytes: 3,
       };
       yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
-      const kinPath = resolveAttachmentPath({
+      const avalonPath = resolveAttachmentPath({
         attachmentsDir: config.attachmentsDir,
-        attachment: kinFile,
+        attachment: avalonFile,
       });
-      assert.isNotNull(kinPath);
-      yield* fs.writeFile(kinPath, new Uint8Array([1, 2, 3]));
+      assert.isNotNull(avalonPath);
+      yield* fs.writeFile(avalonPath, new Uint8Array([1, 2, 3]));
       const existing = yield* launches.launch(
-        launchInput({ command: "kin-intake-existing", thread: "kin-intake-existing" }),
+        launchInput({ command: "avalon-intake-existing", thread: "avalon-intake-existing" }),
       );
-      const names = [kinFile.id, kinFile.id.toUpperCase()];
+      const names = [avalonFile.id, avalonFile.id.toUpperCase()];
       for (const [index, name] of names.entries()) {
-        const attachment = { ...kinFile, id: ChatAttachmentId.make(name) };
+        const attachment = { ...avalonFile, id: ChatAttachmentId.make(name) };
         const launch = yield* ThreadMessageIntake.launchThread({
-          ...launchInput({ command: `kin-intake-launch-${index}`, thread: `kin-intake-${index}` }),
+          ...launchInput({
+            command: `avalon-intake-launch-${index}`,
+            thread: `avalon-intake-${index}`,
+          }),
           initialMessage: { text: "Look", attachments: [attachment] },
           uploadOwner: TEST_UPLOAD_OWNER,
         }).pipe(Effect.flip);
         assert.equal(launch._tag, "AttachmentClaimError");
         const send = yield* ThreadMessageIntake.sendToThread(
           {
-            commandId: CommandId.make(`kin-intake-send-${index}`),
+            commandId: CommandId.make(`avalon-intake-send-${index}`),
             projectId,
             threadId: existing.threadId,
-            messageId: MessageId.make(`kin-intake-send-${index}`),
+            messageId: MessageId.make(`avalon-intake-send-${index}`),
             text: "Look",
             attachments: [attachment],
             mode: "queue",
@@ -758,7 +764,7 @@ it.live("shared intake refuses a Kin chat's file on a launch or a send, by any n
         ).pipe(Effect.flip);
         assert.equal(send._tag, "AttachmentClaimError");
         assert.isFalse(
-          yield* threads.getThreadProjection(ThreadId.make(`kin-intake-${index}`)).pipe(
+          yield* threads.getThreadProjection(ThreadId.make(`avalon-intake-${index}`)).pipe(
             Effect.as(true),
             Effect.orElseSucceed(() => false),
           ),

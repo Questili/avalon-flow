@@ -98,7 +98,7 @@ const make = Effect.gen(function* () {
         subagent.providerInstanceId,
       ).pipe(Effect.provideService(Digest.Digest, digest), Effect.provideService(Path.Path, path));
       const { readAntigravityChildWorkOfSeatOrOwn } = yield* loadProviderModule(
-        () => import("../kin/lead/turn/providers/antigravitySeatProfile.ts"),
+        () => import("../avalon/lead/turn/providers/antigravitySeatProfile.ts"),
       );
       const children = yield* readAntigravityChildWorkOfSeatOrOwn({
         profileDirectory: directories.profile,

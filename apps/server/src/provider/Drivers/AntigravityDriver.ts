@@ -107,7 +107,7 @@ import { DeferringFailedCheck } from "@t3tools/provider-core/server/managedProvi
 import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
 import { readProviderStatusCache, resolveProviderStatusCachePath } from "../providerStatusCache.ts";
 import { discoverAntigravitySkills, resolveAntigravityUserHome } from "./AntigravitySkills.ts";
-import * as Seat from "../../kin/lead/turn/providers/antigravitySeatProfile.ts";
+import * as Seat from "../../avalon/lead/turn/providers/antigravitySeatProfile.ts";
 
 const DRIVER = ProviderDriverKind.make("antigravity");
 const decodeSettings = Schema.decodeSync(AntigravitySettings);

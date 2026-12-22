@@ -41,9 +41,9 @@ import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
-import * as ClaudeToolFreeText from "../kin/claudeToolFreeText.ts";
+import * as ClaudeToolFreeText from "../avalon/claudeToolFreeText.ts";
 
-export { isClaudeSignInEnvName } from "../kin/claudeToolFreeText.ts";
+export { isClaudeSignInEnvName } from "../avalon/claudeToolFreeText.ts";
 
 const CLAUDE_TIMEOUT_MS = 180_000;
 /** `--tools` takes bare names; patterns go in the allow list. */

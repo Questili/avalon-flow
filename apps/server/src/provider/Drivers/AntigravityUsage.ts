@@ -22,7 +22,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import { resolveAntigravityInstanceDirectories } from "../antigravityAuthSupport.ts";
-import { antigravityOwnerProfile } from "../../kin/lead/turn/providers/antigravitySeatProfile.ts";
+import { antigravityOwnerProfile } from "../../avalon/lead/turn/providers/antigravitySeatProfile.ts";
 import {
   ANTIGRAVITY_CACHE_FILE_NAME,
   antigravityRateModel,

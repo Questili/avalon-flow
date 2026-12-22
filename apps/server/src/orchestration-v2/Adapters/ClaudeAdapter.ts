@@ -1,4 +1,4 @@
-import * as ToolBlockStarts from "../../kin/reply/ToolBlockStarts.ts";
+import * as ToolBlockStarts from "../../avalon/reply/ToolBlockStarts.ts";
 import * as Layer from "effect/Layer";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {

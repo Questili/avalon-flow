@@ -36,7 +36,7 @@ import {
 import * as RpcSession from "../rpc/session.ts";
 import type { ConnectionPersistenceError } from "../platform/persistence.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
-import { kinRefusal } from "../kin/kinRefusedSession.ts";
+import { avalonRefusal } from "../avalon/avalonRefusedSession.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
 import {
@@ -1872,7 +1872,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       }
       if (error._tag === "ConnectionBlockedError") {
         const blockedIntent = yield* Ref.get(intent);
-        const refusal = kinRefusal(error, yield* Ref.get(currentEntry));
+        const refusal = avalonRefusal(error, yield* Ref.get(currentEntry));
         if (!outcome.established) latestFailure = refusal;
         yield* setState({
           desired: blockedIntent.desired,

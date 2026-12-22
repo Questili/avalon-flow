@@ -76,10 +76,10 @@ import { mediaKindFromPath, mediaMimeTypeFromExtension } from "@t3tools/shared/m
 import { InlineAudioPreview } from "./files/InlineAudioPreview";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 import {
-  KinOutsideMarkdownMedia,
-  kinLoadsOutside,
-  useKinOutsideLinkMedia,
-} from "../kin/KinOutsideMedia";
+  AvalonOutsideMarkdownMedia,
+  avalonLoadsOutside,
+  useAvalonOutsideLinkMedia,
+} from "../avalon/AvalonOutsideMedia";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -1477,7 +1477,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
   a: function MarkdownAnchor({ node, href, children, title: _title, ...props }) {
     const m = useMessages();
     const gt = useGT();
-    const ownMediaUrl = useKinOutsideLinkMedia(href);
+    const ownMediaUrl = useAvalonOutsideLinkMedia(href);
     const {
       canOperateHost,
       canOperatePreview,
@@ -1932,9 +1932,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
       );
     }
     const imageSource = classifyMarkdownImageSource(classifiedSrc, imageBaseDir ?? cwd);
-    if (kinLoadsOutside(imageSource, sourceControlMedia))
+    if (avalonLoadsOutside(imageSource, sourceControlMedia))
       return (
-        <KinOutsideMarkdownMedia
+        <AvalonOutsideMarkdownMedia
           environmentId={environmentId}
           alt={altText}
           src={srcString}

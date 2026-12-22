@@ -51,7 +51,7 @@ import { useTheme } from "./useTheme";
 import { type M, useMessages, msg } from "gt-react";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { kinDefaultClientSettings as getDefaultClientSettings } from "~/kin/kinClientSettings";
+import { avalonDefaultClientSettings as getDefaultClientSettings } from "~/avalon/avalonClientSettings";
 
 const CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE = "[CLIENT_SETTINGS]";
 

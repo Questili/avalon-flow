@@ -6,8 +6,8 @@ import { useGT } from "gt-react";
 
 import { ProviderSettingsPanel } from "../components/settings/ProviderSettingsPanel";
 import { useSettingsScope } from "../components/settings/SettingsScopeContext";
-import { KinProvidersPage } from "../kin/settings/KinProvidersPage";
-import { KIN_WEB_ONLY } from "../kin/kinWebOnly";
+import { AvalonProvidersPage } from "../avalon/settings/AvalonProvidersPage";
+import { AVALON_WEB_ONLY } from "../avalon/avalonWebOnly";
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeProviderInstanceId = Schema.decodeUnknownOption(ProviderInstanceId);
@@ -25,7 +25,7 @@ function SettingsProvidersRoute() {
       </p>
     );
   }
-  if (KIN_WEB_ONLY) return <KinProvidersPage environment={environment} />;
+  if (AVALON_WEB_ONLY) return <AvalonProvidersPage environment={environment} />;
   return (
     <ProviderSettingsPanel
       environmentId={environment.environmentId}

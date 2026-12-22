@@ -428,7 +428,7 @@ const checkedHandlers = <Handlers>(declarations: Declarations<Handlers>): Handle
   Struct.map(declarations, checkedHandler);
 
 const threadBound = Symbol("McpToolAccess.threadBound");
-/** Kin: an `EnabledWhen` gate that, like `hiddenFromOutsideClients`, is false without a calling thread. */
+/** Avalon: an `EnabledWhen` gate that, like `hiddenFromOutsideClients`, is false without a calling thread. */
 export const threadBoundGate = (gate: () => boolean) =>
   Object.assign(gate, { [threadBound]: true as const });
 const hidesOutsideClients = (gate: unknown) =>

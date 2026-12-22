@@ -12,7 +12,7 @@ import {
   type ImageDimensions,
 } from "@t3tools/shared/imageDimensions";
 
-import { openCanonicalFile } from "../kin/openBeneath.ts";
+import { openCanonicalFile } from "../avalon/openBeneath.ts";
 
 class MediaFileOpenError extends Schema.TaggedError<MediaFileOpenError>()("MediaFileOpenError", {
   path: Schema.String,

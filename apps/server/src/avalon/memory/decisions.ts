@@ -1,0 +1,65 @@
+import {
+  AvalonChoiceCardState,
+  AvalonMemoryItemId,
+  type AvalonChatId,
+  type AvalonMessageId,
+  type AvalonOrgId,
+  type AvalonWidget,
+  STORED_ID,
+} from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+import { oneLine } from "../text.ts";
+import { STILL_OPEN } from "../questions/openQuestions.ts";
+import { shortHash } from "../shortHash.ts";
+import type { AvalonDecision } from "./MemoryWriter.ts";
+
+/**
+ * Decisions saved to memory by code, with no model in the path: the card's own question and the
+ * chosen answer. Each id comes from the card, so the same decision is saved once however often it
+ * is seen.
+ */
+
+const TITLE_MAX = 240;
+const decodeChoice = Schema.decodeUnknownOption(AvalonChoiceCardState);
+const idOf = (orgId: AvalonOrgId, what: string) =>
+  AvalonMemoryItemId.make(`decision-${shortHash(`${orgId}\u0000${what}`, 16)}`);
+const chatSource = (chatId: AvalonChatId, messageId: AvalonMessageId) =>
+  `${STORED_ID.prefix}chat:${chatId}:message:${messageId}`;
+
+/**
+ * The owner level's answer on an agent's choice card: what was asked and what they chose. None
+ * for a card that sends something out (its send is the record) or whose state isn't a choice.
+ */
+export const cardDecision = (input: {
+  readonly orgId: AvalonOrgId;
+  readonly widget: AvalonWidget;
+  readonly label: string;
+  /** The answerer's handle, as memory names who said a thing. */
+  readonly by: string;
+  /** Outside-read stamp of the turn that wrote the card, if any. */
+  readonly outsideSource?: string;
+}): AvalonDecision | undefined => {
+  const card = Option.getOrUndefined(decodeChoice(input.widget.state));
+  if (card === undefined || card.send !== undefined) return undefined;
+  const others = card.options
+    .map((option) => option.label)
+    .filter((label) => label !== input.label);
+  return {
+    itemId: idOf(input.orgId, `card:${input.widget.widgetId}`),
+    title: oneLine(
+      card.question.startsWith(STILL_OPEN) ? card.question.slice(STILL_OPEN.length) : card.question,
+    ).slice(0, TITLE_MAX),
+    body: [
+      `Chose “${oneLine(input.label)}”${others.length === 0 ? "" : ` over ${others.map((label) => `“${oneLine(label)}”`).join(", ")}`}.`,
+      ...(card.detail === null || card.detail.trim() === "" ? [] : ["", card.detail.trim()]),
+    ].join("\n"),
+    saidBy: input.by,
+    trust: "owner",
+    source: chatSource(input.widget.chatId, input.widget.messageId),
+    chat: input.widget.chatId,
+    link: `card:${input.widget.widgetId}`,
+    ...(input.outsideSource === undefined ? {} : { outsideSource: input.outsideSource }),
+  };
+};

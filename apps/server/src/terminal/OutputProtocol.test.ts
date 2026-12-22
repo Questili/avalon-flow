@@ -142,7 +142,7 @@ describe("terminal output window", () => {
       releasedPerAck: 1,
     },
     {
-      tag: "kin.chat.subscribe",
+      tag: "avalon.chat.subscribe",
       field: "data",
       size: 1,
       limit: 8,
@@ -150,7 +150,7 @@ describe("terminal output window", () => {
       releasedPerAck: 4,
     },
     {
-      tag: "kin.work.subscribe",
+      tag: "avalon.work.subscribe",
       field: "data",
       size: 1,
       limit: 8,

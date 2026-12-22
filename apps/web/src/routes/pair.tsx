@@ -5,7 +5,7 @@ import {
   PairingPendingSurface,
   PairingRouteSurface,
 } from "../components/auth/PairingRouteSurface";
-import { withKinAccessEndedGate } from "../kin/KinAccessEndedGate";
+import { withAvalonAccessEndedGate } from "../avalon/AvalonAccessEndedGate";
 
 export const Route = createFileRoute("/pair")({
   beforeLoad: async ({ context }) => {
@@ -27,7 +27,7 @@ export const Route = createFileRoute("/pair")({
       authGateState,
     };
   },
-  component: withKinAccessEndedGate(PairRouteView),
+  component: withAvalonAccessEndedGate(PairRouteView),
   pendingComponent: PairRoutePendingView,
 });
 

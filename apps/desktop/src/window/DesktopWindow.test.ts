@@ -923,7 +923,7 @@ describe("DesktopWindow", () => {
         const willDownload = fakeWindow.sessionListeners.get("will-download");
         if (!willDownload) return yield* Effect.die("will-download listener was not registered");
         for (const [origin, name, proposed] of [
-          ["null", "../Kin invoice\u202Efdp.command", "Kin invoicefdp.command"],
+          ["null", "../Avalon invoice\u202Efdp.command", "Avalon invoicefdp.command"],
           ["null", "\u0000", "download"],
           ["t3code://app", "rows.csv", undefined],
         ] as const) {

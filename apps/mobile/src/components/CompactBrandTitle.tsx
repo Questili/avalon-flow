@@ -24,7 +24,7 @@ export function CompactBrandTitle(
     readonly accessibilityLabel?: string;
     /** Fills the row and hides the stage badge when the full title does not fit. */
     readonly fit?: boolean;
-    /** Drawn after the wordmark and counted in its width, such as Kin's list switch mark. */
+    /** Drawn after the wordmark and counted in its width, such as Avalon's list switch mark. */
     readonly trailing?: ReactNode;
   } = {},
 ) {

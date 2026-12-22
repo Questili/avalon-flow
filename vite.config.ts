@@ -3,7 +3,7 @@ import { defineConfig } from "vite-plus";
 import * as NodeURL from "node:url";
 import { remoteCacheUrl } from "./infra/task-cache/src/remoteCache.ts";
 import { cachedTestInclude, cachedTestTasks } from "./scripts/lib/cached-tests.ts";
-import { kinLintOverrides, kinOwnedCopyExcludes } from "./scripts/kin-lint-overrides.ts";
+import { avalonLintOverrides, avalonOwnedCopyExcludes } from "./scripts/avalon-lint-overrides.ts";
 import { cliTestFiles } from "./scripts/lib/cli-test-files.ts";
 import legacyMockSoupAllowlist from "./oxlint-plugin-t3code/legacy-mock-soup-allowlist.json" with { type: "json" };
 
@@ -737,7 +737,7 @@ export default defineConfig({
           ],
         },
       },
-      ...kinLintOverrides,
+      ...avalonLintOverrides,
       {
         files: ["apps/mobile/src/**"],
         rules: {
@@ -859,8 +859,8 @@ export default defineConfig({
           "**/{test-fixtures,*TestFixtures}.ts",
           "apps/mobile/src/features/development/**",
           "packages/client-runtime/src/rpc/**",
-          // Kin's copy stays English until Kin is translated.
-          ...kinOwnedCopyExcludes,
+          // Avalon's copy stays English until Avalon is translated.
+          ...avalonOwnedCopyExcludes,
         ],
         rules: { "t3code/no-untranslated-copy": "error" },
       },

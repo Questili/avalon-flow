@@ -9,7 +9,7 @@ import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-ex
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 
 const repoEnv = loadRepoEnv();
-const domTests = ["src/preview/PickPreload.test.ts", "src/kin/kinShellPages.test.ts"];
+const domTests = ["src/preview/PickPreload.test.ts", "src/avalon/avalonShellPages.test.ts"];
 
 // Install only bundle externals; the server bundle already carries its dependency tree.
 const isMainProcessExternal = (id: string) =>
@@ -196,13 +196,13 @@ export default defineConfig({
       entry: ["src/mac-permission-preload.ts"],
     },
     {
-      // Kin's window preload; see src/kin/KinShell.ts.
+      // Avalon's window preload; see src/avalon/AvalonShell.ts.
       format: "cjs",
       outDir: "dist-electron",
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
-      entry: ["src/kin/kin-shell-preload.ts"],
+      entry: ["src/avalon/avalon-shell-preload.ts"],
     },
   ],
   test: {

@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, STORED_ID } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 vi.mock("../state/atom-registry", () => ({ appAtomRegistry: {} }));
@@ -34,11 +34,13 @@ describe("draft upload scope and offline submission", () => {
     expect(composerDraftEnvironmentId("new-task:environment-1:project", [], [])).toBe(
       environmentId,
     );
-    // A Kin chat's draft uploads to its host; an unknown host's waits.
-    expect(composerDraftEnvironmentId("kin:environment-1:org:chat", [environmentId], [])).toBe(
-      environmentId,
-    );
-    expect(composerDraftEnvironmentId("kin:elsewhere:org:chat", [environmentId], [])).toBeNull();
+    // An Avalon chat's draft uploads to its host; an unknown host's waits.
+    expect(
+      composerDraftEnvironmentId(`${STORED_ID.prefix}environment-1:org:chat`, [environmentId], []),
+    ).toBe(environmentId);
+    expect(
+      composerDraftEnvironmentId(`${STORED_ID.prefix}elsewhere:org:chat`, [environmentId], []),
+    ).toBeNull();
     expect(
       composerDraftEnvironmentId(
         "pending-task:message",

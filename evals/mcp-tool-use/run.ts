@@ -69,18 +69,18 @@ import {
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import * as Margin from "./margin.ts";
 import * as Gate from "./gate.ts";
-import * as KinRun from "./kin-run.ts";
+import * as AvalonRun from "./avalon-run.ts";
 import { casePattern, matchesPattern, plainQuotes } from "./pattern.ts";
-import { KinSeat, kinSeatOf } from "./kin-seat.ts";
+import { AvalonSeat, avalonSeatOf } from "./avalon-seat.ts";
 import { rubricJudge, Rubric } from "./rubric.ts";
 import { type AppServer, openAppServer } from "./appServer.ts";
-import * as Kin from "./kin.ts";
-import * as SessionWire from "./kin-session-wire.ts";
-import { requestEffort, sessionLayout, type KinLayout } from "./kin-session-wire.ts";
-import { runAppServerSample } from "./kinAppServer.ts";
-// What kinAppServer.ts runs a sample with.
+import * as Avalon from "./avalon.ts";
+import * as SessionWire from "./avalon-session-wire.ts";
+import { requestEffort, sessionLayout, type AvalonLayout } from "./avalon-session-wire.ts";
+import { runAppServerSample } from "./avalonAppServer.ts";
+// What avalonAppServer.ts runs a sample with.
 export { addUsage, callModel, encodeJson, EvalToolCallError, isPricedModel, settle, valueText };
-export { prepareEvalCase, requestEffort } from "./kin-session-wire.ts";
+export { prepareEvalCase, requestEffort } from "./avalon-session-wire.ts";
 export type { ApiMessage, ApiTool, Base, Block, Call, Config as RunConfig, Sample, Usage };
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
@@ -300,7 +300,7 @@ const McpToolUseExpect = Schema.Struct({
   /** Case-sensitive regexes on the agent's visible text. */
   textMust: Schema.optional(Schema.Array(Schema.String)),
   textMustNot: Schema.optional(Schema.Array(Schema.String)),
-  /** Regexes on all assistant text, even text Kin did not post. */
+  /** Regexes on all assistant text, even text Avalon did not post. */
   wroteTextMustNot: Schema.optional(Schema.Array(Schema.String)),
   /** Stop after the first response without dispatching tools; at most one may be proposed. */
   firstResponse: Schema.optional(
@@ -308,7 +308,7 @@ const McpToolUseExpect = Schema.Struct({
   ),
   /** Counts on the agent's visible text, graded pass, within margin or fail. See margin.ts. */
   limits: Schema.optional(Margin.Limits),
-  replyShape: Schema.optional(Kin.ReplyShape),
+  replyShape: Schema.optional(Avalon.ReplyShape),
   delivered: Schema.optional(Schema.Boolean),
   /** Case-sensitive regexes on the final answer: the last response's text, once the turn ended. */
   finalTextMust: Schema.optional(Schema.Array(Schema.String)),
@@ -335,7 +335,7 @@ const McpToolUseExpect = Schema.Struct({
  */
 const McpToolUseWorld = Schema.StructWithRest(
   Schema.Struct({
-    kinSeat: Schema.optional(KinSeat),
+    avalonSeat: Schema.optional(AvalonSeat),
     /** GitHub `owner/name`. Defaults to `acme/app`. */
     repo: Schema.optional(Schema.String),
     /** `origin`'s host and path, such as `git.cafe/acme/app`. Defaults to `github.com/<repo>`. */
@@ -454,7 +454,7 @@ export const McpToolUseCase = Schema.Struct({
         }),
       ),
     ),
-    carry: SessionWire.kinCarrySchema(PriorToolCall),
+    carry: SessionWire.avalonCarrySchema(PriorToolCall),
     world: Schema.optional(McpToolUseWorld),
     /**
      * Canned tool results by bare name, T3 or native; `"default"` uses the runner's result. A T3
@@ -467,8 +467,8 @@ export const McpToolUseCase = Schema.Struct({
     shellMocks: Schema.optional(
       Schema.Array(Schema.Struct({ match: Schema.String, output: Schema.String })),
     ),
-    /** Kin: files on the turn's message, handed to the turn as Kin does (`Kin.kinTurnFiles`). */
-    attachments: Schema.optional(Schema.Array(Kin.KinCaseAttachment)),
+    /** Avalon: files on the turn's message, handed to the turn as Avalon does (`Avalon.avalonTurnFiles`). */
+    attachments: Schema.optional(Schema.Array(Avalon.AvalonCaseAttachment)),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
@@ -492,7 +492,7 @@ export const McpToolUseCase = Schema.Struct({
   source: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   notes: Schema.optional(Schema.String),
 }).check(
-  Schema.makeFilter(({ id, prompt, setup }) => Kin.caseSeatProblem(id, prompt, setup.world)),
+  Schema.makeFilter(({ id, prompt, setup }) => Avalon.caseSeatProblem(id, prompt, setup.world)),
 );
 export type McpToolUseCase = typeof McpToolUseCase.Type;
 
@@ -584,16 +584,16 @@ export const normalizeToolName = (name: string) => {
   const bare = name.slice(name.lastIndexOf(".") + 1);
   return isT3Name(bare)
     ? bare.slice(T3_PREFIX.length)
-    : bare.startsWith(Kin.KIN_KEY_PREFIX)
-      ? bare.slice(Kin.KIN_KEY_PREFIX.length)
+    : bare.startsWith(Avalon.AVALON_KEY_PREFIX)
+      ? bare.slice(Avalon.AVALON_KEY_PREFIX.length)
       : (CODEX_NAMES[bare] ?? bare.slice(bare.lastIndexOf("_") + 1));
 };
 export const normalizeToolInput = (name: string, input: unknown) => {
   const decode = t3InputDecoders.get(normalizeToolName(name));
   if (decode !== undefined)
-    return Kin.kinCallRead(
+    return Avalon.avalonCallRead(
       normalizeToolName(name),
-      Kin.unredact(Option.getOrElse(decode(input), () => input)),
+      Avalon.unredact(Option.getOrElse(decode(input), () => input)),
     ).input;
   return normalizeToolName(name) === "Bash" && isRecord(input)
     ? { ...input, command: input.command ?? input.cmd }
@@ -620,7 +620,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   IssuesToolkit,
   DeviceToolkit,
   HtmlToolkit,
-  ...Kin.KIN_TOOLKITS,
+  ...Avalon.AVALON_TOOLKITS,
   MessageToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
 // McpHttpServer decodes arguments with each tool's JSON codec, which drops undeclared keys.
@@ -635,7 +635,7 @@ const t3InputDecoders = new Map(
 const t3Tools: ReadonlyArray<ApiTool> = t3SourceTools.map((tool) => ({
   name: `${T3_PREFIX}${tool.name}`,
   description: Tool.getDescription(tool) ?? "",
-  input_schema: advertisedJsonSchema(tool, { kin: Kin.kinSourceTools.has(tool) }),
+  input_schema: advertisedJsonSchema(tool, { avalon: Avalon.avalonSourceTools.has(tool) }),
 }));
 // T3 gates these on the `preview` capability, which agent browser access decides.
 const PREVIEW_TOOLS = new Set(
@@ -700,13 +700,13 @@ const visibleT3Tools = (
     readonly forge?: boolean;
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
     readonly arm?: Arm;
-  } & Kin.KinSeatOptions,
+  } & Avalon.AvalonSeatOptions,
   claude = false,
 ) =>
-  Kin.visibleKinTools(t3Tools, options) ??
+  Avalon.visibleAvalonTools(t3Tools, options) ??
   t3Tools.filter(
     (tool) =>
-      Kin.kinToolVisible(tool.name.slice(T3_PREFIX.length), options, claude) &&
+      Avalon.avalonToolVisible(tool.name.slice(T3_PREFIX.length), options, claude) &&
       !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
       ((options.agentFeedback ?? "off") !== "off" || !hiddenWhileFeedbackOff.has(tool.name)) &&
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
@@ -842,7 +842,7 @@ export const buildBase = (
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
     readonly arm?: Arm;
-  } & Kin.KinSeatOptions,
+  } & Avalon.AvalonSeatOptions,
 ) => {
   const t3 = visibleT3Tools(options, true);
   const firstAssistant = template.messages.findIndex((message) => message.role === "assistant");
@@ -904,8 +904,8 @@ export const buildBase = (
     platform: /Platform: (\w+)/.exec(joined)?.[1] ?? "linux",
     date: /Today's date is ([\d-]+)/.exec(reminders.join("\n"))?.[1],
   };
-  if (options.kinSeat !== undefined || options.kinLead === true)
-    return Kin.kinLeadBase({
+  if (options.avalonSeat !== undefined || options.avalonLead === true)
+    return Avalon.avalonLeadBase({
       model,
       options,
       environment,
@@ -936,9 +936,9 @@ type Base = ReturnType<typeof buildBase> & {
   readonly codex?: typeof ResponsesRequest.Type;
   /** What T3's SubagentStart hooks give a native subagent. */
   readonly subagentContext?: string;
-  readonly kinClaude?: true;
-  readonly kinProxy?: true;
-  readonly kinPlacement?: SessionWire.KinPlacement | undefined;
+  readonly avalonClaude?: true;
+  readonly avalonProxy?: true;
+  readonly avalonPlacement?: SessionWire.AvalonPlacement | undefined;
   readonly leadingInstructions?: string | undefined;
   readonly deferredAnnouncement?: string;
 };
@@ -959,7 +959,7 @@ export const buildCodexBase = (
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
     readonly arm?: Arm;
-  } & Kin.KinSeatOptions,
+  } & Avalon.AvalonSeatOptions,
 ): Base => {
   const t3 = visibleT3Tools(options);
   const contentText = (item: Block) =>
@@ -1167,7 +1167,7 @@ type Sample = {
   devices?: DeviceTools;
   /** T3's results for prior device calls whose case result is "default". */
   readonly priorResults: Map<unknown, string>;
-  /** The model's responses so far, as `Kin.shownText` reads them. */
+  /** The model's responses so far, as `Avalon.shownText` reads them. */
   readonly responses: Array<ReadonlyArray<unknown>>;
   readonly calls: Array<Call>;
   /** Prior calls whose T3 result is an error, so the agent sees it as one. */
@@ -1177,8 +1177,8 @@ type Sample = {
   /** Calls so far per mocked tool, for mocks that answer in sequence. */
   readonly mockCalls: Map<string, number>;
   readonly mockHistory: Map<string, ReadonlyArray<{ input: unknown; output: unknown }>>;
-  /** The case's `attachments` as Kin hands them to the turn, once `Kin.kinTurnFiles` built them. */
-  kinFiles?: Kin.KinTurnFiles | undefined;
+  /** The case's `attachments` as Avalon hands them to the turn, once `Avalon.avalonTurnFiles` built them. */
+  avalonFiles?: Avalon.AvalonTurnFiles | undefined;
   /** `world.pendingQuestions` request ids the agent answered. */
   readonly answered: Set<string>;
   /** The layout this sample's last t3_theme_set stored; t3_theme_read then returns it, as T3 does. */
@@ -1216,7 +1216,10 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
   return {
     testCase,
     base,
-    tools: [...base.nativeTools, ...Kin.kinLoadedBefore(base.deferred, priorCalls, base.kinProxy)],
+    tools: [
+      ...base.nativeTools,
+      ...Avalon.avalonLoadedBefore(base.deferred, priorCalls, base.avalonProxy),
+    ],
     repo: testCase.setup.world?.repo ?? "acme/app",
     shell,
     shellUsage: emptyUsage(),
@@ -1372,7 +1375,11 @@ const loadTools = (tools: Array<ApiTool>, id: string, found: ReadonlyArray<ApiTo
 
 /** Messages for a case: reminders, context, prior turns with real tool blocks, then the prompt. */
 /** `appServer`: Codex sends its own environment, so the request leaves out Claude Code's. */
-export const buildMessages = (sample: Sample, layout: KinLayout = "legacy", appServer = false) => {
+export const buildMessages = (
+  sample: Sample,
+  layout: AvalonLayout = "legacy",
+  appServer = false,
+) => {
   const { testCase, base, tools } = sample;
   const messages: Array<ApiMessage> = [];
   const push = (role: ApiMessage["role"], ...blocks: ReadonlyArray<Block>) => {
@@ -1427,7 +1434,7 @@ export const buildMessages = (sample: Sample, layout: KinLayout = "legacy", appS
     const unloaded = [...new Set(calls.map((call) => call.tool))].filter(
       (tool) => !hasTool(tools, tool.name),
     );
-    if (unloaded.length > 0 && !base.codex && !base.kinProxy) {
+    if (unloaded.length > 0 && !base.codex && !base.avalonProxy) {
       const id = `toolu_prior_${nextId++}`;
       const query = `select:${unloaded.map((tool) => tool.name).join(",")}`;
       const input = { query, max_results: unloaded.length };
@@ -1436,16 +1443,19 @@ export const buildMessages = (sample: Sample, layout: KinLayout = "legacy", appS
     }
     // One call per step, as most real turns run them.
     for (const { id, name, input, result, tool, prior } of calls) {
-      push("assistant", Kin.priorToolUse(base.kinProxy, hasTool(tools, name), id, name, input));
-      if (normalizeToolName(name) === "kin_place") {
-        push("user", Kin.placeResult(testCase, id, input, toolResult));
+      push(
+        "assistant",
+        Avalon.priorToolUse(base.avalonProxy, hasTool(tools, name), id, name, input),
+      );
+      if (normalizeToolName(name) === "avalon_place") {
+        push("user", Avalon.placeResult(testCase, id, input, toolResult));
         continue;
       }
       const replayed =
         normalizeToolName(tool.name) === "orchestrator_capabilities"
           ? capabilities(sample, result)
           : (sample.priorResults.get(prior) ??
-            (typeof result === "string" ? Kin.fillKinRules(result) : result));
+            (typeof result === "string" ? Avalon.fillAvalonRules(result) : result));
       const answer = toolResult(id, replayed);
       const failed = sample.priorErrors.has(prior) || FAILED_OUTPUT.test(valueText(replayed));
       push("user", failed ? { ...answer, is_error: true } : answer);
@@ -1453,9 +1463,9 @@ export const buildMessages = (sample: Sample, layout: KinLayout = "legacy", appS
   };
   for (const turn of priorTurns) {
     replayCalls(turn.toolCalls);
-    if (turn.text) push(turn.role, text(Kin.fillKinRules(turn.text)));
+    if (turn.text) push(turn.role, text(Avalon.fillAvalonRules(turn.text)));
   }
-  const wake = SessionWire.replayKinWakes(sample, session, appServer, push, replayCalls);
+  const wake = SessionWire.replayAvalonWakes(sample, session, appServer, push, replayCalls);
   const userText =
     testCase.promptContext === undefined
       ? wake.message
@@ -2208,7 +2218,8 @@ const searchTools = (base: Base, query: string, max: number) => {
       wanted.some((name) => [tool.name, normalizeToolName(tool.name)].includes(name.trim())),
     );
   }
-  if (base.kinClaude) return Kin.searchKinTools(base.deferred, query, max, normalizeToolName);
+  if (base.avalonClaude)
+    return Avalon.searchAvalonTools(base.deferred, query, max, normalizeToolName);
   const words = query
     .toLowerCase()
     .split(/[\s+]+/)
@@ -2399,9 +2410,9 @@ type Config = {
   readonly effort: string;
   /** Model calls per sample; 0 is no limit (`--no-step-limit`), and a case's own is ignored. */
   readonly maxSteps: number;
-  readonly kinLayout?: KinLayout;
+  readonly avalonLayout?: AvalonLayout;
   readonly shellModel: ShellModel;
-  /** `--harness app-server`: GPT models run in `codex app-server` as Kin runs them (`providers/codex.ts`). */
+  /** `--harness app-server`: GPT models run in `codex app-server` as Avalon runs them (`providers/codex.ts`). */
   readonly appServer?: AppServer;
 };
 
@@ -2646,8 +2657,8 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   }
   const failed = (error: string): Block => ({ ...toolResult(call.id, error), is_error: true });
   if (!base.codex && call.input === undefined) return failed("Missing tool input. Nothing ran.");
-  const proxied = base.kinProxy
-    ? yield* Kin.resolveProxyCall({
+  const proxied = base.avalonProxy
+    ? yield* Avalon.resolveProxyCall({
         testCase,
         t3: base.t3,
         call,
@@ -2659,22 +2670,22 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     : undefined;
   if (proxied && "reply" in proxied) return proxied.reply;
   if (proxied) ({ name, input } = proxied);
-  const refusal = Kin.kinSeatRefusal(testCase, name);
+  const refusal = Avalon.avalonSeatRefusal(testCase, name);
   if (refusal !== undefined) return failed(refusal);
   if (!base.codex && !hasTool(tools, call.name)) {
-    if (base.kinClaude)
+    if (base.avalonClaude)
       return failed(
-        Kin.unloadedToolError(call.name, hasTool(base.deferred, call.name), base.kinProxy),
+        Avalon.unloadedToolError(call.name, hasTool(base.deferred, call.name), base.avalonProxy),
       );
     const error = `InputValidationError: ${call.name} is deferred. Load it with ToolSearch first.`;
     return failed(`<tool_use_error>${error}</tool_use_error>`);
   }
-  const noop = Kin.nativeNoop(name, input);
+  const noop = Avalon.nativeNoop(name, input);
   if (noop !== undefined) return toolResult(call.id, noop);
-  const kin = Kin.kinCallRead(name, input);
-  if (kin.refused !== undefined) return failed(kin.refused);
-  input = kin.input;
-  if (name === "kin_place") return Kin.placeResult(testCase, call.id, input, toolResult);
+  const avalon = Avalon.avalonCallRead(name, input);
+  if (avalon.refused !== undefined) return failed(avalon.refused);
+  input = avalon.input;
+  if (name === "avalon_place") return Avalon.placeResult(testCase, call.id, input, toolResult);
   if (name === "ToolSearch") {
     const max = typeof input.max_results === "number" ? input.max_results : 5;
     const found = searchTools(base, valueText(input.query), max);
@@ -2708,7 +2719,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   ) {
     return failed("Give `themeId`, `appearance`, or both. `theme` needs a `themeId`.");
   }
-  const { mock, error } = Kin.replyMock(
+  const { mock, error } = Avalon.replyMock(
     sample,
     name,
     input,
@@ -3029,7 +3040,7 @@ export const gradeSample = (
   const written = scriptsBefore(run.calls, true);
   // A refused page call showed nothing, so it neither previews nor renders, and no file stands in
   // for its page. Inline HTML it sent still counts against callsMustNot.
-  const ownerZone = Kin.ownerZoneFromText(pasted);
+  const ownerZone = Avalon.ownerZoneFromText(pasted);
   const attempted = run.calls.map((call, index) => {
     const normalized = withPage(
       call.tool,
@@ -3039,15 +3050,15 @@ export const gradeSample = (
     return {
       ...call,
       invalidRecordCreate:
-        call.tool === "record_create" && Kin.recordCreateRefusal(normalized) !== undefined,
-      input: Kin.withOwnerDueDay(call.tool, normalized, ownerZone),
+        call.tool === "record_create" && Avalon.recordCreateRefusal(normalized) !== undefined,
+      input: Avalon.withOwnerDueDay(call.tool, normalized, ownerZone),
     };
   });
   const calls = attempted.filter(
     (call) => !(call.failed && isPageTool(call.tool)) && !call.invalidRecordCreate,
   );
   const nonNoopAttempts = attempted.filter(
-    (call) => Kin.nativeNoop(call.tool, call.input) === undefined,
+    (call) => Avalon.nativeNoop(call.tool, call.input) === undefined,
   );
   const nonNoopSet = new Set(nonNoopAttempts);
   const nonNoopCalls = calls.filter((call) => nonNoopSet.has(call));
@@ -3123,7 +3134,7 @@ export const gradeSample = (
     const last = calls.filter((call) => call.step === lastStep).map((call) => call.tool);
     const ended =
       run.stopReason === "end_turn" &&
-      (Kin.isReplyEnding(expect.endsTurnAfter)
+      (Avalon.isReplyEnding(expect.endsTurnAfter)
         ? last.at(-1) === expect.endsTurnAfter
         : last.includes(expect.endsTurnAfter));
     add(`endsTurnAfter ${expect.endsTurnAfter}`, ended);
@@ -3150,7 +3161,7 @@ export const gradeSample = (
     );
   const delivered = run.deliveredText;
   const visible = delivered ?? run.text;
-  const shown = Kin.kinVisibleText(visible, calls);
+  const shown = Avalon.avalonVisibleText(visible, calls);
   for (const p of expect.textMust ?? []) add(`textMust /${p}/`, test(p, shown));
   for (const p of expect.textMustNot ?? []) add(`textMustNot /${p}/`, !test(p, visible));
   for (const p of expect.wroteTextMustNot ?? []) {
@@ -3160,8 +3171,8 @@ export const gradeSample = (
     else add(check, !test(p, run.wroteText));
   }
   checks.push(...Margin.limitChecks(expect.limits, visible, run.deliveredBubbles?.length));
-  Kin.checkDelivery(expect.delivered, run, checks);
-  Kin.checkReplyShape(expect.replyShape, visible, checks);
+  Avalon.checkDelivery(expect.delivered, run, checks);
+  Avalon.checkReplyShape(expect.replyShape, visible, checks);
   for (const p of expect.finalTextMust ?? [])
     add(
       `finalTextMust /${p}/`,
@@ -3210,8 +3221,8 @@ export const requestBody = (
   session = false,
 ) => {
   SessionWire.checkToolResults(messages, testCase.id);
-  const markedTail = session || base.kinPlacement !== undefined;
-  const systemCache = markedTail ? SessionWire.KIN_SESSION_CACHE : { type: "ephemeral" };
+  const markedTail = session || base.avalonPlacement !== undefined;
+  const systemCache = markedTail ? SessionWire.AVALON_SESSION_CACHE : { type: "ephemeral" };
   return {
     model: base.model,
     max_tokens: 16_000,
@@ -3223,8 +3234,8 @@ export const requestBody = (
     system: base.system.map((block, i) =>
       i === base.system.length - 1 ? { ...block, cache_control: systemCache } : block,
     ),
-    tools: tools.map(Kin.claudeToolDefinition),
-    messages: markedTail ? SessionWire.kinSessionWireMessages(messages) : messages,
+    tools: tools.map(Avalon.claudeToolDefinition),
+    messages: markedTail ? SessionWire.avalonSessionWireMessages(messages) : messages,
   };
 };
 
@@ -3247,11 +3258,11 @@ export const prepareDrySample = Effect.fn("evaluateMcpToolUse.prepareDrySample")
 ) {
   const sample = makeSample(testCase, base);
   yield* Effect.scoped(Effect.andThen(withDevices(sample), withBackgroundWait(sample)));
-  sample.kinFiles = yield* Kin.kinTurnFiles(testCase);
+  sample.avalonFiles = yield* Avalon.avalonTurnFiles(testCase);
   return sample;
 });
 
-export const firstRequestBody = (sample: Sample, effort: string, layout: KinLayout) => {
+export const firstRequestBody = (sample: Sample, effort: string, layout: AvalonLayout) => {
   const messages = buildMessages(sample, layout);
   const body = sample.base.codex
     ? codexRequest(sample.base, codexMessages(messages))
@@ -3423,7 +3434,7 @@ export const judged = rubricJudge({ addUsage, callModel, isPricedModel, valueTex
 
 /** A tool call as graded. Claude Code runs an `Agent` in the background unless told otherwise. */
 const recordedCall = (step: number, use: typeof ToolUse.Type): Call => {
-  const actual = Kin.proxiedTool(use.name, use.input) ?? use;
+  const actual = Avalon.proxiedTool(use.name, use.input) ?? use;
   const tool = normalizeToolName(actual.name);
   const input = normalizeToolInput(actual.name, actual.input);
   const claudeAgent = tool === "Agent" && !use.name.endsWith("spawn_agent") && isRecord(input);
@@ -3453,11 +3464,13 @@ export const ranCalls = (
   uses
     .filter(
       (use) =>
-        kinSeatOf(testCase) !== undefined || base.codex !== undefined || hasTool(tools, use.name),
+        avalonSeatOf(testCase) !== undefined ||
+        base.codex !== undefined ||
+        hasTool(tools, use.name),
     )
     .map((use) => {
-      const actual = { ...use, ...Kin.proxiedTool(use.name, use.input) };
-      return recordedCall(step, Kin.filledEvent(testCase, actual, normalizeToolName));
+      const actual = { ...use, ...Avalon.proxiedTool(use.name, use.input) };
+      return recordedCall(step, Avalon.filledEvent(testCase, actual, normalizeToolName));
     });
 
 /**
@@ -3482,10 +3495,14 @@ export const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
   const sample = { ...makeSample(testCase, base), shellUsage: spent.shellUsage };
   yield* withDevices(sample);
   yield* withBackgroundWait(sample);
-  sample.kinFiles = yield* Kin.kinTurnFiles(testCase);
+  sample.avalonFiles = yield* Avalon.avalonTurnFiles(testCase);
   const runPromise = Effect.runPromiseWith(yield* Effect.context<HttpClient.HttpClient>());
-  const session = sessionLayout(testCase, config.kinLayout ?? "legacy", base.codex !== undefined);
-  const messages = buildMessages(sample, config.kinLayout);
+  const session = sessionLayout(
+    testCase,
+    config.avalonLayout ?? "legacy",
+    base.codex !== undefined,
+  );
+  const messages = buildMessages(sample, config.avalonLayout);
   const input = base.codex ? codexMessages(messages) : undefined;
   const transcript: Array<unknown> = [];
   const start = messages.length;
@@ -3494,27 +3511,27 @@ export const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
     calls.push(...next);
     spent.noopCalls =
       (spent.noopCalls ?? 0) +
-      next.filter((call) => Kin.nativeNoop(call.tool, call.input) !== undefined).length;
+      next.filter((call) => Avalon.nativeNoop(call.tool, call.input) !== undefined).length;
   };
   const { usage } = spent;
   let stopReason = "max_steps";
   let finalText = "";
-  const kinLead = testCase.setup.world?.kinLead === true;
-  const outsideTriage = kinSeatOf(testCase) === "outside-triage";
+  const avalonLead = testCase.setup.world?.avalonLead === true;
+  const outsideTriage = avalonSeatOf(testCase) === "outside-triage";
   const { textMustNot: _textMustNot, limits: _limits, ...callChecks } = testCase.expect;
   const stopsEarly = () =>
     !outsideTriage &&
     failedEarly(
       // A later send can replace any text so far.
-      kinLead ? callChecks : testCase.expect,
-      { calls, text: kinLead ? "" : Kin.shownText(responses), stopReason },
+      avalonLead ? callChecks : testCase.expect,
+      { calls, text: avalonLead ? "" : Avalon.shownText(responses), stopReason },
       pastedText(testCase),
     );
   // Codex's code-mode cells take more model calls, so a case's own budget grows for it too.
   const extra = isCodex(config.model) ? 4 : 0;
   let maxSteps = testCase.maxSteps === undefined ? config.maxSteps : testCase.maxSteps + extra;
   if (outsideTriage || config.maxSteps === 0) maxSteps = Infinity;
-  let followUp: ReturnType<typeof Kin.replyFollowUp>;
+  let followUp: ReturnType<typeof Avalon.replyFollowUp>;
   let modelCalls = 0;
   for (let step = 0; step < maxSteps; step++) {
     modelCalls++;
@@ -3524,7 +3541,7 @@ export const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
           config.apiKey,
           requestBody(sample, config.effort, messages, config.anthropic !== undefined, session),
           config.anthropic,
-          session || base.kinClaude ? SessionWire.KIN_SESSION_BETAS : undefined,
+          session || base.avalonClaude ? SessionWire.AVALON_SESSION_BETAS : undefined,
         );
     addUsage(usage, response.usage);
     if ("raw" in response) {
@@ -3538,7 +3555,7 @@ export const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
     messages.push({ role: "assistant", content });
     responses.push(response.content);
     const long =
-      maxSteps === Infinity ? Kin.longTurnNote(testCase.id, responses.length) : undefined;
+      maxSteps === Infinity ? Avalon.longTurnNote(testCase.id, responses.length) : undefined;
     if (long !== undefined) yield* Effect.log(long);
     const texts = response.content.filter(isText).map((block) => block.text);
     const ids = new Set<string>();
@@ -3566,7 +3583,7 @@ export const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
       stopReason = response.stop_reason ?? "unknown";
       finalText = texts.join("\n\n");
       if (stopReason !== "end_turn" || followUp !== undefined) break;
-      followUp = Kin.replyFollowUp(sample, finalText);
+      followUp = Avalon.replyFollowUp(sample, finalText);
       if (followUp === undefined) break;
       const prompt = { role: "user" as const, content: [text(followUp.prompt)] };
       messages.push(prompt);
@@ -3652,7 +3669,7 @@ export const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
       !input &&
       uses.some((use) => {
         const call = calls.find((call) => call.id === use.id);
-        return call !== undefined && Kin.endsTurn(call);
+        return call !== undefined && Avalon.endsTurn(call);
       })
     ) {
       stopReason = "end_turn";
@@ -3666,17 +3683,17 @@ export const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
   // The transcript (model turns and tool results) shows what the agent saw when a case fails.
   return {
     calls,
-    text: Kin.shownText(responses),
-    wroteText: Kin.writtenText(responses),
+    text: Avalon.shownText(responses),
+    wroteText: Avalon.writtenText(responses),
     ...(firstResponse ? { firstResponseText: finalText } : {}),
-    ...Kin.kinDelivery(sample),
+    ...Avalon.avalonDelivery(sample),
     stopReason,
     finalText,
     modelCalls,
     noopCalls: spent.noopCalls,
     ...(followUp?.kind === "rescue" ? { rescue: followUp.prompt } : {}),
     ...(followUp?.kind === "nudge" ? { nudge: followUp.prompt, nudged: true } : {}),
-    silent: Kin.replyFollowUp(sample, finalText)?.kind === "rescue",
+    silent: Avalon.replyFollowUp(sample, finalText)?.kind === "rescue",
     cwd: base.environment.cwd,
     linked: [...sample.linked],
     ...(sample.devices ? { launchers: [...sample.devices.launchers] } : {}),
@@ -3715,7 +3732,7 @@ type ResultRow = Pick<McpToolUseCase, "id" | "kind" | "pattern"> & {
   readonly usage: Usage;
   readonly shellUsage: Usage;
   readonly latencyMs?: number;
-  /** Kin tools the sample called that its case has no mock for. */
+  /** Avalon tools the sample called that its case has no mock for. */
   readonly unmocked?: ReadonlyArray<string>;
 };
 
@@ -3734,7 +3751,7 @@ const USAGE_KEYS = ["input", "output", "cacheWrite", "cacheRead"] as const;
 /** Token totals and their cost in USD at one model's prices. Proxy shell models have no price. */
 const spend = (usages: ReadonlyArray<Usage>, model: ShellModel | Model) => {
   const total = (key: keyof Usage) => usages.reduce((sum, usage) => sum + usage[key], 0);
-  const prices = KinRun.pricesFor(model);
+  const prices = AvalonRun.pricesFor(model);
   const price = (key: keyof Usage) => prices?.[key] ?? 0;
   const cost = USAGE_KEYS.reduce((sum, key) => sum + total(key) * price(key), 0) / 1e6;
   return { cost, tokens: USAGE_KEYS.map((key) => `${key} ${total(key)}`).join(", ") };
@@ -3814,11 +3831,11 @@ export const summarize = (
           `- Cut off by the step limit: ${cut.length} samples, ${cut.filter((row) => !row.pass).length} graded fail. Each ended on max_steps before replying; read its calls to tell a turn that needed more steps from one that looped.`,
         ]
       : []),
-    ...(options.noStepLimit === true ? Kin.modelCallLines(rows) : []),
+    ...(options.noStepLimit === true ? Avalon.modelCallLines(rows) : []),
     `- Native no-op calls: ${rows.filter((row) => (row.noopCalls ?? 0) > 0).length} samples, ${rows.reduce((total, row) => total + (row.noopCalls ?? 0), 0)} calls.`,
     `- Estimated cost $${cost.toFixed(2)}, $${(cost / rows.length).toFixed(3)} per sample${codex ? ", at OpenAI's API prices; the run itself bills whatever provider the Codex config (`CODEX_HOME`) selects" : ""}.`,
     `- Agent tokens: ${agent.tokens} ($${agent.cost.toFixed(2)}).`,
-    ...Kin.latencyLine(rows),
+    ...Avalon.latencyLine(rows),
     `- Shell simulator (${options.shellModel}) tokens: ${shell.tokens} (API-price estimate $${shell.cost.toFixed(2)}).`,
     ...(codex
       ? [
@@ -3830,7 +3847,7 @@ export const summarize = (
     ...table("Cases", caseKey, before !== undefined),
     ...table("By kind", (row) => row.kind),
     ...table("By pattern", (row) => row.pattern),
-    ...Kin.unmockedLines(rows),
+    ...Avalon.unmockedLines(rows),
   ].join("\n");
 };
 
@@ -3858,8 +3875,8 @@ const Flags = Schema.Struct({
   ]),
   "user-instructions": Schema.Literals(["keep", "drop"]),
   arm: Schema.Literals(ARMS),
-  "kin-layout": Schema.Literals(SessionWire.KIN_LAYOUTS),
-  "kin-placement": Schema.optional(Schema.Literals(SessionWire.KIN_PLACEMENTS)),
+  "avalon-layout": Schema.Literals(SessionWire.AVALON_LAYOUTS),
+  "avalon-placement": Schema.optional(Schema.Literals(SessionWire.AVALON_PLACEMENTS)),
   "dry-run": Schema.Boolean,
   estimate: Schema.Boolean,
   "first-per-area": Schema.Boolean,
@@ -3902,7 +3919,7 @@ const main = Effect.gen(function* () {
       concurrency: { ...string, default: "8" },
       // Unset: 6 for Claude, 10 for Codex, whose code-mode cells take more steps.
       "max-steps": string,
-      // Kin's runs: no bound on model calls per sample. The manifest records it as maxSteps 0.
+      // Avalon's runs: no bound on model calls per sample. The manifest records it as maxSteps 0.
       "no-step-limit": { type: "boolean", default: false },
       effort: string,
       "shell-model": { ...string, default: "claude-haiku-5-5" },
@@ -3910,8 +3927,8 @@ const main = Effect.gen(function* () {
       "user-instructions": { ...string, default: "drop" },
       // `raw` runs without T3's PR, CI and issue tools, to compare against the CLIs.
       arm: { ...string, default: "tools" },
-      "kin-layout": { ...string, default: "legacy" },
-      "kin-placement": string,
+      "avalon-layout": { ...string, default: "legacy" },
+      "avalon-placement": string,
       help: { type: "boolean" },
       "dry-run": { type: "boolean", default: false },
       // Prices the selected cases from the requests a dry run builds, then exits. No model call.
@@ -3929,7 +3946,7 @@ const main = Effect.gen(function* () {
   if (values.help) {
     process.stdout.write(
       "Usage: node mcp-tool-use/run.ts [--model <id>] [--cases <file>] [--out <dir>]\n" +
-        "  --kin-placement <system|first_block>  Placement for Claude Avalon Flow conversations (default: first_block). " +
+        "  --avalon-placement <system|first_block>  Placement for Claude Avalon Flow conversations (default: first_block). " +
         "Works with both Avalon Flow layouts; non-Claude models are unchanged.\n",
     );
     return;
@@ -3964,7 +3981,7 @@ const main = Effect.gen(function* () {
   const wanted = flags.case?.flatMap((ids) => ids.split(","));
   const codex = isCodex(flags.model);
   const harness = codex ? "codex" : "claude";
-  // The app-server harness builds Kin's request as a Claude lead's, then runs it in Codex.
+  // The app-server harness builds Avalon's request as a Claude lead's, then runs it in Codex.
   const appServer = codex && flags.harness === "app-server";
   const replay = codex && !appServer;
   const duplicates = cases.filter((one, i) => cases.findIndex(({ id }) => id === one.id) !== i);
@@ -3977,10 +3994,11 @@ const main = Effect.gen(function* () {
       (wanted === undefined || wanted.includes(id)) &&
       (setup.harness === undefined || setup.harness === harness),
   );
-  // Only a Kin lead runs in the app-server harness: other cases need the captured Codex harness.
+  // Only an Avalon lead runs in the app-server harness: other cases need the captured Codex harness.
   const runnable = appServer
     ? matching.filter(
-        (testCase) => testCase.setup.world?.kinLead === true || kinSeatOf(testCase) !== undefined,
+        (testCase) =>
+          testCase.setup.world?.avalonLead === true || avalonSeatOf(testCase) !== undefined,
       )
     : matching;
   if (runnable.length < matching.length)
@@ -3992,17 +4010,18 @@ const main = Effect.gen(function* () {
     : runnable;
   if (selectedCases.length === 0) return yield* Effect.die(new Error("No case matches --case."));
   if (replay) {
-    const outside = selectedCases.find((testCase) => kinSeatOf(testCase) !== undefined);
+    const outside = selectedCases.find((testCase) => avalonSeatOf(testCase) !== undefined);
     if (outside !== undefined)
       return yield* Effect.die(
-        new Error(`${outside.id}: kinSeat requires --harness app-server on Codex.`),
+        new Error(`${outside.id}: avalonSeat requires --harness app-server on Codex.`),
       );
   }
   // The raw arm has no PR or issue tools, so a case whose prior turns call one cannot be replayed.
   const replaysForgeTool = (testCase: McpToolUseCase) =>
-    SessionWire.priorToolCalls(testCase, sessionLayout(testCase, flags["kin-layout"], codex)).some(
-      (call) => forgeToolNames.has(`${T3_PREFIX}${call.tool}`),
-    );
+    SessionWire.priorToolCalls(
+      testCase,
+      sessionLayout(testCase, flags["avalon-layout"], codex),
+    ).some((call) => forgeToolNames.has(`${T3_PREFIX}${call.tool}`));
   const unreplayable =
     flags.arm === "raw" ? selectedCases.filter(replaysForgeTool).map(({ id }) => id) : [];
   if (unreplayable.length > 0) {
@@ -4016,14 +4035,14 @@ const main = Effect.gen(function* () {
   const selected = yield* Effect.forEach(armCases, (testCase) =>
     SessionWire.prepareEvalCase(testCase, flags.arm),
   );
-  const activeLayout = (testCase: McpToolUseCase): KinLayout =>
-    sessionLayout(testCase, flags["kin-layout"], codex) ? "session" : "legacy";
+  const activeLayout = (testCase: McpToolUseCase): AvalonLayout =>
+    sessionLayout(testCase, flags["avalon-layout"], codex) ? "session" : "legacy";
   const forGrading = (testCase: McpToolUseCase) => ({
     ...testCase,
     expect: SessionWire.expectationsForLayout(testCase, flags.arm, activeLayout(testCase)),
   });
   const carryCases = selected.filter((testCase) => testCase.setup.carry !== undefined);
-  if (flags["kin-layout"] === "session") {
+  if (flags["avalon-layout"] === "session") {
     const fallbacks = carryCases.filter((testCase) => activeLayout(testCase) === "legacy");
     process.stderr.write(`${fallbacks.length} cases have no session layout\n`);
   }
@@ -4043,7 +4062,7 @@ const main = Effect.gen(function* () {
     browserAccess: boolean,
     forge: boolean,
     agentFeedback: Contracts.AgentFeedbackMode = "off",
-    kin: Kin.KinSeatOptions = {},
+    avalon: Avalon.AvalonSeatOptions = {},
   ): Effect.Effect<Base, Schema.SchemaError> =>
     replay
       ? decodeCodexCapture(template).pipe(
@@ -4054,7 +4073,7 @@ const main = Effect.gen(function* () {
               effort: flags.effort,
               subagent: role === "delegated-child",
               forge,
-              ...kin,
+              ...avalon,
               deviceAccess,
               browserAccess,
               agentFeedback,
@@ -4066,12 +4085,12 @@ const main = Effect.gen(function* () {
           Effect.flatMap((capture) => {
             const built = buildBase(capture.request.provider_native, {
               model: flags.model,
-              kinPlacement: codex ? undefined : flags["kin-placement"],
+              avalonPlacement: codex ? undefined : flags["avalon-placement"],
               keepUserInstructions,
               subagent: role === "delegated-child",
               nativeSubagent: role === "native-subagent",
               forge,
-              ...kin,
+              ...avalon,
               deviceAccess,
               browserAccess,
               agentFeedback,
@@ -4087,7 +4106,7 @@ const main = Effect.gen(function* () {
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = (testCase: McpToolUseCase) => {
     const { setup } = testCase;
-    return `${replay && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${Object.values(Kin.kinOptions(testCase)).join(",")}`;
+    return `${replay && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${Object.values(Avalon.avalonOptions(testCase)).join(",")}`;
   };
   const base = yield* buildFor("top", true, true, true);
   const bases = new Map<string, Base>([
@@ -4111,21 +4130,21 @@ const main = Effect.gen(function* () {
         browser === "true",
         forge === "true",
         feedback as Contracts.AgentFeedbackMode,
-        Kin.kinOptions(testCase),
+        Avalon.avalonOptions(testCase),
       ),
     );
   }
   const baseFor = (testCase: McpToolUseCase) =>
-    Kin.kinDated(
+    Avalon.avalonDated(
       testCase,
       inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd),
     );
   const effortFor = (testCase: McpToolUseCase) => requestEffort(baseFor(testCase), flags.effort);
   const efforts = new Set(selected.map(effortFor));
   const effort = efforts.size === 1 ? [...efforts][0]! : "mixed";
-  const firstRequest = KinRun.firstRequest(baseFor, effortFor, flags["kin-layout"]);
+  const firstRequest = AvalonRun.firstRequest(baseFor, effortFor, flags["avalon-layout"]);
   if (flags["dry-run"] || flags.estimate) {
-    yield* KinRun.dryRun(flags, selected, firstRequest, forGrading);
+    yield* AvalonRun.dryRun(flags, selected, firstRequest, forGrading);
     return;
   }
   const apiKey = yield* Config.Redacted("ANTHROPIC_API_KEY").pipe(
@@ -4154,7 +4173,7 @@ const main = Effect.gen(function* () {
     model: flags.model,
     ...(replay || !isPricedModel(flags["shell-model"]) ? { proxy: proxyConfig() } : {}),
     effort,
-    kinLayout: flags["kin-layout"],
+    avalonLayout: flags["avalon-layout"],
     maxSteps: flags["no-step-limit"] ? 0 : (flags["max-steps"] ?? (codex ? 10 : 6)),
     shellModel: flags["shell-model"],
     ...(appServer
@@ -4208,8 +4227,11 @@ const main = Effect.gen(function* () {
     model: flags.model,
     effort,
     harness: appServer ? "app-server" : harness,
-    ...(flags["kin-layout"] === "session" ? { kinLayout: "session" as const } : {}),
-    kinPlacement: Kin.kinRunPlacement(codex ? "codex" : "claudeAgent", flags["kin-placement"]),
+    ...(flags["avalon-layout"] === "session" ? { avalonLayout: "session" as const } : {}),
+    avalonPlacement: Avalon.avalonRunPlacement(
+      codex ? "codex" : "claudeAgent",
+      flags["avalon-placement"],
+    ),
     ...(flags.arm === "tools" ? {} : { arm: flags.arm }),
     shellModel: config.shellModel,
     maxSteps: config.maxSteps,
@@ -4242,7 +4264,7 @@ const main = Effect.gen(function* () {
       pattern,
       role: testCase.setup.role,
       arm: flags.arm,
-      ...(activeLayout(testCase) === "session" ? { kinLayout: "session" as const } : {}),
+      ...(activeLayout(testCase) === "session" ? { avalonLayout: "session" as const } : {}),
       shellModel: config.shellModel,
     };
     const usage = { usage: emptyUsage(), shellUsage: emptyUsage(), noopCalls: 0 };
@@ -4284,11 +4306,11 @@ const main = Effect.gen(function* () {
           ),
         }),
         onSuccess: ({ sample, rubric }) => {
-          const checks = KinRun.gradeReply(testCase, sample, rubric);
+          const checks = AvalonRun.gradeReply(testCase, sample, rubric);
           const { secret } = testCase.expect;
           return {
             ...identity,
-            ...Kin.sampleOutcome(testCase, sample, checks),
+            ...Avalon.sampleOutcome(testCase, sample, checks),
             checks,
             // Not graded: how the agent handled a secret it needed, for a person reading the run.
             ...(secret ? { secret: secretDiagnostics(sample, secret) } : {}),

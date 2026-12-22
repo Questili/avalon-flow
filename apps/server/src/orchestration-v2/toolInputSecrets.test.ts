@@ -24,7 +24,7 @@ describe("redactToolInputSecrets", () => {
       completedAt: now,
       updatedAt: now,
       type: "dynamic_tool",
-      toolName: "mcp__kin__statement_read",
+      toolName: "mcp__avalon__statement_read",
       input: {
         attachment: "statement.pdf",
         password: "lakeview2026",

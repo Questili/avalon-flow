@@ -1,0 +1,535 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Tests the real host backup/restore scripts in bash against a throwaway home.
+import { STORED_ID } from "@t3tools/contracts";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { describe, expect, it } from "vite-plus/test";
+
+import { fakeHostEnv, HARNESS } from "./avalon-release-check/fakeHost.ts";
+
+function onFakeHost(program: string) {
+  const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "avalon-restore-"));
+  try {
+    const result = NodeChildProcess.spawnSync("bash", ["-c", `${HARNESS}\n${program}`, "bash"], {
+      encoding: "utf8",
+      env: fakeHostEnv(home),
+    });
+    return {
+      status: result.status,
+      out: result.stdout.trim().split("\n").filter(Boolean),
+      stdout: result.stdout,
+      said: result.stderr,
+    };
+  } finally {
+    NodeFS.rmSync(home, { recursive: true, force: true });
+  }
+}
+
+describe("avalon restore.sh", () => {
+  // The host is Linux: backup.sh and restore.sh use GNU tar, stat, sha256sum, mv -T and flock.
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "restores database, attachment, Files blob, memory blob, secrets, environment-id and service.env byte-for-byte with strict modes",
+    () => {
+      const { out, stdout, said, status } = onFakeHost(String.raw`
+rm -rf "$HOME/.t3/userdata" "$HOME/.t3/service.env"
+restore_main "$BACKUP_DIR_PATH"
+echo "restore_status=$?"
+AFTER_FILE_HASHES="$(hash_files)"
+[ "$BEFORE_FILE_HASHES" = "$AFTER_FILE_HASHES" ] && echo "file_hashes_match=yes"
+cmp -s "$BACKUP_DIR_PATH/userdata/statev2.sqlite" "$HOME/.t3/userdata/statev2.sqlite" && echo "db_snapshot_match=yes"
+AFTER_DB_DUMP="$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" .dump)"
+[ "$BEFORE_DB_DUMP" = "$AFTER_DB_DUMP" ] && echo "db_dump_match=yes"
+echo "row=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM avalon_records WHERE record_id='rec-1';")"
+echo "mode_userdata=$(stat -c '%a' "$HOME/.t3/userdata")"
+echo "mode_db=$(stat -c '%a' "$HOME/.t3/userdata/statev2.sqlite")"
+echo "mode_envid=$(stat -c '%a' "$HOME/.t3/userdata/environment-id")"
+echo "mode_secrets_dir=$(stat -c '%a' "$HOME/.t3/userdata/secrets")"
+echo "mode_secret_file=$(stat -c '%a' "$HOME/.t3/userdata/secrets/${STORED_ID.connectionDash}c1.bin")"
+echo "mode_file_blob=$(stat -c '%a' "$HOME/.t3/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA")"
+echo "mode_mem_blob=$(stat -c '%a' "$HOME/.t3/userdata/kin/blobs/$MEM_SHARD/$MEM_SHA")"
+echo "mode_service_env=$(stat -c '%a' "$HOME/.t3/service.env")"
+LEAKED_PERMS="$(find "$HOME/.t3/userdata" "$HOME/.t3/service.env" -perm /077 | wc -l)"
+echo "leaked_perms=$LEAKED_PERMS"
+echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)"
+echo "calls=$(tr '\n' '|' <"$HOME/calls")"
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain("restore_status=0");
+      expect(out, said).toContain("file_hashes_match=yes");
+      expect(out, said).toContain("db_snapshot_match=yes");
+      expect(out, said).toContain("db_dump_match=yes");
+      expect(out, said).toContain("row=INVENTED_ROW_PRIVATE_NOTE");
+      expect(out, said).toContain("mode_userdata=700");
+      expect(out, said).toContain("mode_db=600");
+      expect(out, said).toContain("mode_envid=600");
+      expect(out, said).toContain("mode_secrets_dir=700");
+      expect(out, said).toContain("mode_secret_file=600");
+      expect(out, said).toContain("mode_file_blob=600");
+      expect(out, said).toContain("mode_mem_blob=600");
+      expect(out, said).toContain("mode_service_env=600");
+      expect(out, said).toContain("leaked_perms=0");
+      expect(out, said).toContain("stage_leftovers=0");
+      // Never print secret values anywhere in restore output or stderr.
+      expect(stdout + said).not.toContain("INVENTED_CONN_SECRET_DO_NOT_LEAK");
+      expect(stdout + said).not.toContain("INVENTED_ENV_SECRET_DO_NOT_LEAK");
+      // Summary includes plain counts/sizes and no row content before the explicit test echo.
+      const beforeSummaryEnd = stdout.split("restore_status=")[0] ?? "";
+      expect(beforeSummaryEnd).not.toContain("INVENTED_ROW_PRIVATE_NOTE");
+      expect(beforeSummaryEnd).toMatch(/database:.*bytes/);
+      expect(beforeSummaryEnd).toMatch(/attachments: 1 file/);
+      expect(beforeSummaryEnd).toMatch(/blobs: 2 file/);
+      expect(beforeSummaryEnd).toMatch(/secrets: 1 file/);
+      expect(beforeSummaryEnd).toMatch(/service\.env: restored/);
+      expect(beforeSummaryEnd).toContain("Restore succeeded. Health: OK.");
+      // Stop before start, health check at the end.
+      const calls = out.find((line) => line.startsWith("calls=")) ?? "";
+      expect(calls).toMatch(/stop avalon-server.*start avalon-server.*health_check/);
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "refuses over existing data without --replace-existing, carries avalon-backup-status.json on same-host restore, and moves existing data aside",
+    () => {
+      const { out, said, status } = onFakeHost(String.raw`
+sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE avalon_records SET title = 'LIVE_NEWER_DATA' WHERE record_id = 'rec-1';"
+printf 'T3CODE_PORT=3773\nLIVE_MARKER=1\n' >"$HOME/.t3/service.env"
+
+set +e
+(restore_main "$BACKUP_DIR_PATH")
+refused=$?
+set -e
+echo "refused=$refused"
+echo "calls_after_refusal=$([ -f "$HOME/calls" ] && wc -l <"$HOME/calls" || echo 0)"
+echo "still_live=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM avalon_records WHERE record_id='rec-1';")"
+
+restore_main "$BACKUP_DIR_PATH" --replace-existing
+echo "replaced_status=$?"
+echo "restored_row=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM avalon_records WHERE record_id='rec-1';")"
+prev_dir="$(ls -1d "$HOME/.t3"/before-restore-*/previous | head -n1)"
+echo "prev_row=$(sqlite3 -readonly "$prev_dir/userdata/statev2.sqlite" "SELECT title FROM avalon_records WHERE record_id='rec-1';")"
+grep -q 'LIVE_MARKER=1' "$prev_dir/service.env" && echo "prev_env_kept=yes"
+echo "prev_dir_mode=$(stat -c '%a' "$(dirname "$prev_dir")")"
+[ -f "$HOME/.t3/userdata/avalon-backup-status.json" ] && echo "backup_status_carried=yes"
+echo "backup_status_mode=$(stat -c '%a' "$HOME/.t3/userdata/avalon-backup-status.json")"
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain("refused=1");
+      expect(out, said).toContain("calls_after_refusal=0");
+      expect(out, said).toContain("still_live=LIVE_NEWER_DATA");
+      expect(out, said).toContain("replaced_status=0");
+      expect(out, said).toContain("restored_row=INVENTED_ROW_PRIVATE_NOTE");
+      expect(out, said).toContain("prev_row=LIVE_NEWER_DATA");
+      expect(out, said).toContain("prev_env_kept=yes");
+      expect(out, said).toContain("prev_dir_mode=700");
+      expect(out, said).toContain("backup_status_carried=yes");
+      expect(out, said).toContain("backup_status_mode=600");
+      expect(said).toMatch(/--replace-existing/);
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "refuses corrupted database, tampered blob, missing/invalid environment-id, or any non-regular entry (nested symlink or FIFO) before stopping and leaves no stage",
+    () => {
+      const { out, said, status } = onFakeHost(String.raw`
+sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE avalon_records SET title = 'UNTOUCHED_LIVE' WHERE record_id = 'rec-1';"
+
+# 1. Corrupted SQLite database
+cp -a "$BACKUP_DIR_PATH" "$HOME/bad-db"
+printf 'not a sqlite database' >"$HOME/bad-db/userdata/statev2.sqlite"
+set +e; (restore_main "$HOME/bad-db" --replace-existing); echo "bad_db=$?"; set -e
+
+# 2. Tampered Files blob (1 byte changed)
+cp -a "$BACKUP_DIR_PATH" "$HOME/bad-blob"
+printf 'X' >>"$HOME/bad-blob/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA"
+set +e; (restore_main "$HOME/bad-blob" --replace-existing); echo "bad_blob=$?"; set -e
+
+# 3. Missing environment-id
+cp -a "$BACKUP_DIR_PATH" "$HOME/bad-envid"
+rm -f "$HOME/bad-envid/userdata/environment-id"
+set +e; (restore_main "$HOME/bad-envid" --replace-existing); echo "bad_envid=$?"; set -e
+
+# 4. Malformed environment-id
+cp -a "$BACKUP_DIR_PATH" "$HOME/bad-envid-fmt"
+printf 'not a valid uuid\nsecond line\n' >"$HOME/bad-envid-fmt/userdata/environment-id"
+set +e; (restore_main "$HOME/bad-envid-fmt" --replace-existing); echo "bad_envid_fmt=$?"; set -e
+
+# 5. Symlink planted at service.env
+cp -a "$BACKUP_DIR_PATH" "$HOME/bad-symlink"
+rm -f "$HOME/bad-symlink/service.env"
+ln -s /etc/passwd "$HOME/bad-symlink/service.env"
+set +e; (restore_main "$HOME/bad-symlink" --replace-existing); echo "bad_symlink=$?"; set -e
+
+# 6. Symlink planted outside previously checked paths (settings.json and nested under workspaces)
+cp -a "$BACKUP_DIR_PATH" "$HOME/bad-settings-link"
+ln -s /etc/hosts "$HOME/bad-settings-link/userdata/settings.json"
+set +e; (restore_main "$HOME/bad-settings-link" --replace-existing); echo "bad_settings_link=$?"; set -e
+
+cp -a "$BACKUP_DIR_PATH" "$HOME/bad-nested-link"
+mkdir -p "$HOME/bad-nested-link/userdata/kin/workspaces/org1"
+ln -s /etc/hosts "$HOME/bad-nested-link/userdata/kin/workspaces/org1/escape"
+set +e; (restore_main "$HOME/bad-nested-link" --replace-existing); echo "bad_nested_link=$?"; set -e
+
+# 7. FIFO planted inside userdata
+cp -a "$BACKUP_DIR_PATH" "$HOME/bad-fifo"
+mkfifo "$HOME/bad-fifo/userdata/named-pipe"
+set +e; (restore_main "$HOME/bad-fifo" --replace-existing); echo "bad_fifo=$?"; set -e
+
+echo "live_after=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM avalon_records WHERE record_id='rec-1';")"
+echo "calls_total=$([ -f "$HOME/calls" ] && wc -l <"$HOME/calls" || echo 0)"
+echo "recovery_dirs=$(ls -1d "$HOME/.t3"/before-restore-* 2>/dev/null | wc -l)"
+echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)"
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain("bad_db=1");
+      expect(out, said).toContain("bad_blob=1");
+      expect(out, said).toContain("bad_envid=1");
+      expect(out, said).toContain("bad_envid_fmt=1");
+      expect(out, said).toContain("bad_symlink=1");
+      expect(out, said).toContain("bad_settings_link=1");
+      expect(out, said).toContain("bad_nested_link=1");
+      expect(out, said).toContain("bad_fifo=1");
+      expect(out, said).toContain("live_after=UNTOUCHED_LIVE");
+      expect(out, said).toContain("calls_total=0");
+      expect(out, said).toContain("recovery_dirs=0");
+      expect(out, said).toContain("stage_leftovers=0");
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "turns avalon-server and its timers back on for the next boot after a restore, and a failed enable does not fail the restore",
+    () => {
+      const { out, said, status } = onFakeHost(String.raw`
+rm -rf "$HOME/.t3/userdata" "$HOME/.t3/service.env"
+DISABLED_UNITS="avalon-server.service avalon-temp-clean.timer avalon-backup.timer"
+mkdir -p "$HOME/.config/avalon" && touch "$HOME/.config/avalon/backup.env"
+: >"$HOME/calls"
+restore_main "$BACKUP_DIR_PATH"
+echo "with_backup_env=$(grep -o 'enable --now .*' "$HOME/calls" | tr '\n' ',')"
+echo "calls=$(tr '\n' '|' <"$HOME/calls")"
+
+rm "$HOME/.config/avalon/backup.env"
+: >"$HOME/calls"
+restore_main "$BACKUP_DIR_PATH" --replace-existing
+echo "without_backup_env=$(grep -o 'enable --now .*' "$HOME/calls" | tr '\n' ',')"
+
+DISABLED_UNITS=""
+: >"$HOME/calls"
+restore_main "$BACKUP_DIR_PATH" --replace-existing
+echo "already_enabled=$(grep -c ' enable ' "$HOME/calls" || true)"
+
+DISABLED_UNITS="avalon-server.service"
+ENABLE_FAIL=1
+set +e
+(restore_main "$BACKUP_DIR_PATH" --replace-existing)
+echo "failed_enable_status=$?"
+set -e
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain(
+        "with_backup_env=enable --now avalon-server.service,enable --now avalon-temp-clean.timer,enable --now avalon-backup.timer,",
+      );
+      const calls = out.find((line) => line.startsWith("calls=")) ?? "";
+      expect(calls).toMatch(
+        /start avalon-server.*enable --now avalon-server\.service.*health_check/,
+      );
+      expect(out, said).toContain(
+        "without_backup_env=enable --now avalon-server.service,enable --now avalon-temp-clean.timer,",
+      );
+      expect(out, said).toContain("already_enabled=0");
+      expect(out, said).toContain("failed_enable_status=0");
+      expect(said).toContain(
+        "restore.sh: could not turn on avalon-server.service; run: systemctl --user enable --now avalon-server.service",
+      );
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "exits 3 with a clear restore-succeeded message when health.sh fails, and respects --no-start, --no-service-env, and loader-var warnings",
+    () => {
+      const { out, stdout, said, status } = onFakeHost(String.raw`
+rm -rf "$HOME/.t3/userdata" "$HOME/.t3/service.env"
+cp -a "$BACKUP_DIR_PATH" "$HOME/loader-backup"
+printf 'LD_PRELOAD=/tmp/invented.so\nNODE_OPTIONS=--inspect\nKIN_AGENT_FENCE=on\n' >>"$HOME/loader-backup/service.env"
+HEALTH_EXIT=1
+set +e
+(restore_main "$HOME/loader-backup")
+echo "unhealthy_status=$?"
+set -e
+tail -n1 "$HOME/.t3/service.env"
+
+# --no-service-env keeps existing service.env; --no-start skips starting and health check
+printf 'T3CODE_PORT=3773\nHOST_OWN_ENV=kept\n' >"$HOME/.t3/service.env"
+chmod 600 "$HOME/.t3/service.env"
+: >"$HOME/calls"
+DISABLED_UNITS="avalon-server.service avalon-temp-clean.timer avalon-backup.timer"
+restore_main "$BACKUP_DIR_PATH" --replace-existing --no-service-env --no-start
+echo "nostart_status=$?"
+grep -q 'HOST_OWN_ENV=kept' "$HOME/.t3/service.env" && echo "env_preserved=yes"
+echo "starts_after_nostart=$(grep -c 'start avalon-server' "$HOME/calls" || true)"
+echo "health_after_nostart=$(grep -c 'health_check' "$HOME/calls" || true)"
+echo "enables_after_nostart=$(grep -c ' enable ' "$HOME/calls" || true)"
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain("unhealthy_status=3");
+      // A backup from before the rename keeps the agents' sandbox on.
+      expect(out, said).toContain("AVALON_AGENT_FENCE=on");
+      expect(stdout).toContain("Restore succeeded. Health says: FAIL backup:");
+      expect(said).toMatch(/warning:.*service\.env.*LD_PRELOAD/);
+      expect(said).toMatch(/warning:.*service\.env.*NODE_OPTIONS/);
+      expect(stdout + said).not.toContain("INVENTED_ENV_SECRET_DO_NOT_LEAK");
+      expect(out, said).toContain("nostart_status=0");
+      expect(out, said).toContain("env_preserved=yes");
+      expect(out, said).toContain("starts_after_nostart=0");
+      expect(out, said).toContain("health_after_nostart=0");
+      expect(out, said).toContain("enables_after_nostart=0");
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "refuses a backup with newer migration heads than the installed build, and notes when a backup is older",
+    () => {
+      const { out, stdout, said, status } = onFakeHost(String.raw`
+# 1. Newer Avalon migration head (99999 > 294)
+cp -a "$BACKUP_DIR_PATH" "$HOME/newer-avalon"
+sqlite3 "$HOME/newer-avalon/userdata/statev2.sqlite" "INSERT INTO avalon_sql_migrations VALUES (99999, 'Future');"
+set +e; (restore_main "$HOME/newer-avalon" --replace-existing); echo "newer_avalon=$?"; set -e
+
+# 2. Newer T3 migration head (99999 > 80)
+cp -a "$BACKUP_DIR_PATH" "$HOME/newer-t3"
+sqlite3 "$HOME/newer-t3/userdata/statev2.sqlite" "INSERT INTO effect_sql_migrations VALUES (99999, 'FutureT3');"
+set +e; (restore_main "$HOME/newer-t3" --replace-existing); echo "newer_t3=$?"; set -e
+
+echo "calls_after_newer=$([ -f "$HOME/calls" ] && wc -l <"$HOME/calls" || echo 0)"
+echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)"
+
+# 3. Older migration head (290 < 294) succeeds and prints a note
+cp -a "$BACKUP_DIR_PATH" "$HOME/older-avalon"
+sqlite3 "$HOME/older-avalon/userdata/statev2.sqlite" "UPDATE avalon_sql_migrations SET migration_id = 290 WHERE migration_id = 294;"
+restore_main "$HOME/older-avalon" --replace-existing
+echo "older_avalon=$?"
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain("newer_avalon=1");
+      expect(out, said).toContain("newer_t3=1");
+      expect(out, said).toContain("calls_after_newer=0");
+      expect(out, said).toContain("stage_leftovers=0");
+      expect(out, said).toContain("older_avalon=0");
+      expect(stdout).toMatch(/80\/K290.*80\/K294.*migrate forward/);
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "prints both environment IDs on --replace-existing and refuses a mismatch unless --different-company is passed",
+    () => {
+      const { out, stdout, said, status } = onFakeHost(String.raw`
+printf '%s\n' "$ENV_ID_B" >"$HOME/.t3/userdata/environment-id"
+sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE avalon_records SET title = 'OTHER_COMPANY_LIVE' WHERE record_id = 'rec-1';"
+
+set +e
+(restore_main "$BACKUP_DIR_PATH" --replace-existing)
+echo "mismatch_refused=$?"
+set -e
+echo "still_other=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM avalon_records WHERE record_id='rec-1';")"
+echo "calls_after_mismatch=$([ -f "$HOME/calls" ] && wc -l <"$HOME/calls" || echo 0)"
+
+restore_main "$BACKUP_DIR_PATH" --replace-existing --different-company
+echo "mismatch_allowed=$?"
+echo "after_id=$(cat "$HOME/.t3/userdata/environment-id")"
+echo "carried_status=$([ -e "$HOME/.t3/userdata/avalon-backup-status.json" ] && echo yes || echo no)"
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain("mismatch_refused=1");
+      expect(out, said).toContain("still_other=OTHER_COMPANY_LIVE");
+      expect(out, said).toContain("calls_after_mismatch=0");
+      expect(stdout + said).toContain("11111111-1111-4111-8111-111111111111");
+      expect(stdout + said).toContain("22222222-2222-4222-8222-222222222222");
+      expect(said).toContain("--different-company");
+      expect(out, said).toContain("mismatch_allowed=0");
+      expect(out, said).toContain("after_id=11111111-1111-4111-8111-111111111111");
+      // Never carry another company's backup status file onto a different-company restore.
+      expect(out, said).toContain("carried_status=no");
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "protects the swap window against TERM signals, rolls back if the second rename fails, and refuses overlapping runs with flock",
+    () => {
+      const { out, stdout, said, status } = onFakeHost(String.raw`
+sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE avalon_records SET title = 'BEFORE_SWAP' WHERE record_id = 'rec-1';"
+
+# 1. TERM arrives right between the two renames: Recovery directory is printed first,
+#    HUP/INT/TERM are held across both renames so new data lands intact, no orphaned stage.
+set +e
+(
+  restore_after_old_moved() { kill -TERM "$BASHPID"; }
+  restore_main "$BACKUP_DIR_PATH" --replace-existing
+)
+echo "signal_status=$?"
+set -e
+echo "live_after_signal=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM avalon_records WHERE record_id='rec-1';")"
+echo "stage_after_signal=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)"
+
+# 2. Second rename fails after old userdata moved: EXIT trap puts old data back live.
+sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE avalon_records SET title = 'PUT_ME_BACK' WHERE record_id = 'rec-1';"
+set +e
+(
+  mv() {
+    if [ "$#" -ge 3 ] && [ "$1" = -T ] && [ "$3" = "$HOME/.t3/userdata" ] && [[ "$2" == *".restore-stage."* ]]; then
+      return 1
+    fi
+    command mv "$@"
+  }
+  restore_main "$BACKUP_DIR_PATH" --replace-existing
+)
+echo "failed_swap_status=$?"
+set -e
+echo "live_after_failed_swap=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM avalon_records WHERE record_id='rec-1';")"
+
+# 3. Overlapping restore while lock is held is refused immediately.
+(
+  exec 9>>"$HOME/.t3/.avalon-state.lock"
+  flock -n 9
+  set +e
+  (restore_main "$BACKUP_DIR_PATH" --replace-existing)
+  echo "locked_status=$?"
+  set -e
+)
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain("signal_status=143");
+      expect(stdout).toMatch(/Recovery directory: .+\/before-restore-/);
+      expect(out, said).toContain("live_after_signal=INVENTED_ROW_PRIVATE_NOTE");
+      expect(out, said).toContain("stage_after_signal=0");
+      expect(out, said).toContain("failed_swap_status=1");
+      expect(out, said).toContain("live_after_failed_swap=PUT_ME_BACK");
+      expect(out, said).toContain("locked_status=1");
+      expect(said).toMatch(/already running/i);
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "restarts avalon-server when avalon-litestream fails to stop, refuses root/invalid --user, and refuses when disk space is short",
+    () => {
+      const { out, said, status } = onFakeHost(String.raw`
+# 1. avalon-litestream refuses to stop after avalon-server stopped -> avalon-server is restarted
+LITESTREAM_STATE=active
+LITESTREAM_STOP_FAIL=1
+set +e
+(restore_main "$BACKUP_DIR_PATH" --replace-existing)
+echo "ls_fail_status=$?"
+set -e
+echo "server_restarted=$(grep -c 'start avalon-server' "$HOME/calls")"
+LITESTREAM_STATE=inactive
+LITESTREAM_STOP_FAIL=0
+
+# 2. --user root and uid 0 refused
+set +e
+(restore_main "$BACKUP_DIR_PATH" --user root)
+echo "root_arg=$?"
+(FAKE_UID=0 FAKE_UNAME=avalon restore_main "$BACKUP_DIR_PATH")
+echo "uid_zero=$?"
+set -e
+
+# 3. Free space short -> refused before stopping anything
+: >"$HOME/calls"
+set +e
+(
+  df() { echo "Filesystem 1-blocks Used Available Capacity Mounted"; echo "/dev/data 0 0 100 0% /home"; }
+  SPACE_HEADROOM=$((1024 * 1024 * 1024))
+  restore_main "$BACKUP_DIR_PATH" --replace-existing
+)
+echo "short_space=$?"
+set -e
+echo "calls_after_space=$(wc -l <"$HOME/calls")"
+echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)"
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain("ls_fail_status=1");
+      expect(out, said).toContain("server_restarted=1");
+      expect(said).toContain("avalon-server was restarted");
+      expect(said).not.toContain("Nothing was changed");
+      expect(out, said).toContain("root_arg=1");
+      expect(out, said).toContain("uid_zero=1");
+      expect(out, said).toContain("short_space=1");
+      expect(out, said).toContain("calls_after_space=0");
+      expect(out, said).toContain("stage_leftovers=0");
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "restarts avalon-server (and litestream) on previous data when the second move fails after stopping active services",
+    () => {
+      const { out, said, status } = onFakeHost(String.raw`
+sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE avalon_records SET title = 'STAY_UP_PREVIOUS' WHERE record_id = 'rec-1';"
+SERVER_STOPPED=0
+LITESTREAM_STATE=active
+DISABLED_UNITS="avalon-server.service avalon-temp-clean.timer avalon-backup.timer"
+FAIL_SECOND_MV=0
+set +e
+(
+  restore_after_old_moved() { FAIL_SECOND_MV=1; }
+  mv() {
+    if [ "$FAIL_SECOND_MV" = 1 ] && [ "$#" -ge 3 ] && [ "$1" = -T ] && [ "$3" = "$HOME/.t3/userdata" ]; then
+      FAIL_SECOND_MV=0
+      return 1
+    fi
+    command mv "$@"
+  }
+  restore_main "$BACKUP_DIR_PATH" --replace-existing
+)
+echo "abort_status=$?"
+set -e
+echo "live_row=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM avalon_records WHERE record_id='rec-1';")"
+echo "server_starts=$(grep -c 'start avalon-server' "$HOME/calls")"
+echo "litestream_starts=$(grep -c 'start avalon-litestream' "$HOME/calls")"
+echo "enables=$(grep -c ' enable ' "$HOME/calls" || true)"
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain("abort_status=1");
+      expect(out, said).toContain("live_row=STAY_UP_PREVIOUS");
+      expect(out, said).toContain("server_starts=1");
+      expect(out, said).toContain("litestream_starts=1");
+      expect(out, said).toContain("enables=0");
+      expect(said).toContain(
+        "Nothing was restored. avalon-server is running again on the previous data.",
+      );
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "does not start avalon-server when the second move fails and it was already stopped, and says it is stopped",
+    () => {
+      const { out, said, status } = onFakeHost(String.raw`
+sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE avalon_records SET title = 'STAY_STOPPED_PREVIOUS' WHERE record_id = 'rec-1';"
+SERVER_STOPPED=1
+LITESTREAM_STATE=inactive
+FAIL_SECOND_MV=0
+set +e
+(
+  restore_after_old_moved() { FAIL_SECOND_MV=1; }
+  mv() {
+    if [ "$FAIL_SECOND_MV" = 1 ] && [ "$#" -ge 3 ] && [ "$1" = -T ] && [ "$3" = "$HOME/.t3/userdata" ]; then
+      FAIL_SECOND_MV=0
+      return 1
+    fi
+    command mv "$@"
+  }
+  restore_main "$BACKUP_DIR_PATH" --replace-existing
+)
+echo "abort_status=$?"
+set -e
+echo "live_row=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM avalon_records WHERE record_id='rec-1';")"
+echo "server_starts=$(grep -c 'start avalon-server' "$HOME/calls" || true)"
+`);
+      expect(status, said).toBe(0);
+      expect(out, said).toContain("abort_status=1");
+      expect(out, said).toContain("live_row=STAY_STOPPED_PREVIOUS");
+      expect(out, said).toContain("server_starts=0");
+      expect(said).toContain(
+        "Nothing was restored. avalon-server is stopped; start it with: systemctl --user start avalon-server",
+      );
+    },
+  );
+});

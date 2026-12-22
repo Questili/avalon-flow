@@ -1,0 +1,507 @@
+import { AVALON_CARD_COPY } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
+import { AVALON_OUTSIDE_MEDIA_COPY } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
+import { AVALON_SETTLE_MS } from "@t3tools/client-runtime/avalon/react/avalonSettled";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+
+type Props = { readonly children?: ReactNode } & Record<string, unknown>;
+
+const frames = vi.hoisted(() => new Map<string, Record<string, unknown>>());
+const allowed = vi.hoisted(() => [] as string[]);
+const tapped = vi.hoisted(() => [] as string[]);
+// Where a measured row sits on screen, and whether the owner sealed visuals.
+const place = vi.hoisted(() => ({ top: 400, sealed: true, rule: 0 }));
+const SEAL = vi.hoisted(() => ({ seal: true }));
+const RULE = vi.hoisted(() => ({ rule: true }));
+vi.hoisted(() => {
+  (globalThis as { __DEV__?: boolean }).__DEV__ = false;
+});
+
+vi.mock("react-native", async () => {
+  const { useImperativeHandle } = await import("react");
+  return {
+    View: ({ children, style, ref, accessibilityViewIsModal }: Props) => {
+      useImperativeHandle(ref as never, () => ({
+        measureInWindow: (done: (x: number, y: number) => void) => done(0, place.top),
+      }));
+      return (
+        <div
+          style={style as Record<string, number> | undefined}
+          aria-modal={accessibilityViewIsModal === true ? true : undefined}
+        >
+          {children}
+        </div>
+      );
+    },
+    Pressable: ({ children, onPress, disabled, accessibilityLabel }: Props) => (
+      <button
+        type="button"
+        aria-label={accessibilityLabel as string | undefined}
+        disabled={disabled === true}
+        onClick={onPress as () => void}
+      >
+        {children as ReactNode}
+      </button>
+    ),
+    Modal: ({ children }: Props) => <div data-modal="">{children as ReactNode}</div>,
+    Platform: { OS: "ios" },
+  };
+});
+vi.mock("../../../components/ui/AppText", () => ({
+  AppText: ({ children }: Props) => <span>{children}</span>,
+}));
+vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../../../lib/fontFamilies", () => ({ MOBILE_MONO_FONT_FAMILIES: { system: "Menlo" } }));
+// What the phone's visual needs around it; the page itself is the WebView's props, driven below.
+vi.mock("react-native-webview", async () => {
+  const { useState } = await import("react");
+  let mounts = 0;
+  return {
+    WebView: (props: Props) => {
+      const source = props.source as { readonly uri: string };
+      const uri = source.uri.split("#", 1)[0]!;
+      // Which mount this is: a page loaded again is a new WebView.
+      const [mount] = useState(() => ++mounts);
+      frames.set(uri, { ...props, mount });
+      return <div data-frame={uri} />;
+    },
+  };
+});
+vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaProvider: ({ children }: Props) => <>{children}</>,
+  SafeAreaView: ({ children }: Props) => <>{children}</>,
+}));
+vi.mock("../../../components/ui/AppActivityIndicator", () => ({
+  AppActivityIndicator: () => null,
+}));
+vi.mock("../../../components/ui/Dialog", () => ({ alert: () => {}, confirm: () => {} }));
+vi.mock("../../../lib/attachmentDownload", () => ({
+  downloadAndShareAttachment: async () => true,
+  shareGeneratedAttachment: async () => true,
+}));
+vi.mock("../../../lib/openExternalUrl", () => ({ tryOpenExternalUrl: async () => true }));
+vi.mock("../../../state/assets", () => ({
+  useAssetUrlState: (_environment: unknown, resource: { readonly attachmentId: string }) => ({
+    _tag: "Success",
+    url: `https://host.example/visual/${resource.attachmentId}`,
+  }),
+  useRefreshAssetUrl: () => async () => null,
+}));
+vi.mock("../../../state/use-atom-command", async () => {
+  const { AsyncResult } = await import("effect/reactivity");
+  return {
+    useAtomCommand:
+      () =>
+      async ({
+        input,
+      }: {
+        readonly input: { readonly host?: string; readonly attachmentId?: string };
+      }) => {
+        if (input.attachmentId !== undefined) {
+          tapped.push(input.attachmentId);
+          return AsyncResult.success({
+            attachmentId: input.attachmentId,
+            waits: true,
+            tap: "viewer-own-tap",
+          });
+        }
+        allowed.push(input.host!);
+        return AsyncResult.success({});
+      },
+  };
+});
+vi.mock("../../threads/HtmlRenderWebView", () => ({
+  useHtmlRenderTheme: () => ({ appearance: "light", variables: {} }),
+}));
+vi.mock("../components/AvalonWorkPieces", () => ({ AvalonWorkPrivateMark: () => null }));
+vi.mock("../state/avalonClient", () => ({
+  avalonClient: {
+    visualHostAllow: { permissionAtom: () => null },
+    visualHosts: () => SEAL,
+    visualRuleMoves: () => RULE,
+  },
+}));
+vi.mock("@effect/atom-react", async (importOriginal) => {
+  const { AsyncResult } = await import("effect/reactivity");
+  return {
+    ...(await importOriginal<typeof import("@effect/atom-react")>()),
+    useAtomValue: (atom: unknown) =>
+      atom === RULE
+        ? place.rule
+        : atom === SEAL
+          ? AsyncResult.success({ orgId: "org-1", hosts: [], sealed: place.sealed })
+          : true,
+  };
+});
+vi.mock("./avalonVisualMessage", () => ({ fromVisualPage: () => true }));
+
+import { EnvironmentId, AvalonChatError, AvalonOrgId } from "@t3tools/contracts";
+
+import { AvalonVisual } from "./AvalonVisual";
+import { AvalonVisualHostAsk } from "./AvalonVisualHostAsk";
+
+function ask(
+  name: string,
+  frameHeight: number,
+  asked: string[],
+  answer: () => Promise<{ readonly ok: true } | { readonly cause: unknown }>,
+  decline: () => void,
+) {
+  return (
+    <AvalonVisualHostAsk
+      host={name}
+      frameHeight={frameHeight}
+      allow={(each) => {
+        asked.push(each);
+        return answer();
+      }}
+      onAllowed={() => {}}
+      onDecline={decline}
+    />
+  );
+}
+
+async function card(
+  answer: () => Promise<{ readonly ok: true } | { readonly cause: unknown }>,
+  name = "tiles.example.com",
+) {
+  const asked: string[] = [];
+  let declined = 0;
+  const decline = () => (declined += 1);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  await act(async () => root.render(ask(name, 240, asked, answer, decline)));
+  const buttons = () => [...host.querySelectorAll("button")].map((each) => each.textContent);
+  const button = (text: string) =>
+    [...host.querySelectorAll("button")].find((each) => each.textContent === text)!;
+  return {
+    host,
+    asked,
+    declined: () => declined,
+    buttons,
+    disabled: (text: string) => button(text).disabled,
+    press: (text: string) => act(async () => button(text).click()),
+    /** Lets time pass with the row where it is. */
+    wait: (ms: number) => act(async () => vi.advanceTimersByTime(ms)),
+    settle: () => act(async () => vi.advanceTimersByTime(AVALON_SETTLE_MS)),
+    show: (next: string, frameHeight: number) =>
+      act(async () => root.render(ask(next, frameHeight, asked, answer, decline))),
+    [Symbol.asyncDispose]: () => act(async () => root.unmount()),
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  place.top = 400;
+  place.sealed = true;
+  place.rule = 0;
+  allowed.length = 0;
+  tapped.length = 0;
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+it("shows the warning before the one tap that allows the host", async () => {
+  await using screen = await card(async () => ({ ok: true }));
+  expect(screen.host.textContent).toContain(
+    `${AVALON_CARD_COPY.asksToLoadFrom} tiles.example.com.`,
+  );
+  // The phone's translated words are the shared English web shows.
+  expect(screen.host.textContent).toContain(AVALON_CARD_COPY.allowHostTitle);
+  expect(screen.host.textContent).toContain(AVALON_CARD_COPY.allowHostDetail);
+  expect(screen.buttons()).toEqual([AVALON_CARD_COPY.visualAllowAll, "Not now"]);
+  expect(screen.asked).toEqual([]);
+  await screen.settle();
+  await screen.press(AVALON_CARD_COPY.visualAllowAll);
+  expect(screen.asked).toEqual(["tiles.example.com"]);
+  expect(screen.declined()).toBe(0);
+});
+
+it("takes no tap in the first moment after the ask appears, and no tap is kept for later", async () => {
+  await using screen = await card(async () => ({ ok: true }));
+  expect(screen.disabled(AVALON_CARD_COPY.visualAllowAll)).toBe(true);
+  expect(screen.disabled("Not now")).toBe(false);
+  await screen.press(AVALON_CARD_COPY.visualAllowAll);
+  await screen.wait(AVALON_SETTLE_MS - 1);
+  await screen.press(AVALON_CARD_COPY.visualAllowAll);
+  expect(screen.asked).toEqual([]);
+  await screen.wait(1);
+  expect(screen.asked).toEqual([]);
+  expect(screen.disabled(AVALON_CARD_COPY.visualAllowAll)).toBe(false);
+  await screen.press(AVALON_CARD_COPY.visualAllowAll);
+  expect(screen.asked).toEqual(["tiles.example.com"]);
+});
+
+it("takes no tap again when the frame above changes height and moves the row", async () => {
+  await using screen = await card(async () => ({ ok: true }));
+  await screen.settle();
+  await screen.show("tiles.example.com", 80);
+  expect(screen.disabled(AVALON_CARD_COPY.visualAllowAll)).toBe(true);
+  await screen.press(AVALON_CARD_COPY.visualAllowAll);
+  expect(screen.asked).toEqual([]);
+  // Back where it was is still a move: the row waits from the last change.
+  await screen.wait(AVALON_SETTLE_MS - 100);
+  await screen.show("tiles.example.com", 240);
+  await screen.wait(AVALON_SETTLE_MS - 1);
+  expect(screen.disabled(AVALON_CARD_COPY.visualAllowAll)).toBe(true);
+  await screen.wait(1);
+  await screen.press(AVALON_CARD_COPY.visualAllowAll);
+  expect(screen.asked).toEqual(["tiles.example.com"]);
+});
+
+it("treats another address as a new ask and only ever allows the one shown while it waited", async () => {
+  await using screen = await card(async () => ({ ok: true }));
+  await screen.settle();
+  await screen.show("cdn.example.net", 240);
+  expect(screen.host.textContent).toContain("cdn.example.net");
+  expect(screen.disabled(AVALON_CARD_COPY.visualAllowAll)).toBe(true);
+  await screen.press(AVALON_CARD_COPY.visualAllowAll);
+  expect(screen.asked).toEqual([]);
+  await screen.settle();
+  await screen.press(AVALON_CARD_COPY.visualAllowAll);
+  expect(screen.asked).toEqual(["cdn.example.net"]);
+});
+
+it("names a look-alike host the way it reads beside the address", async () => {
+  await using screen = await card(async () => ({ ok: true }), "xn--pple-43d.com");
+  expect(screen.host.textContent).toContain("xn--pple-43d.com");
+  expect(screen.host.textContent).toContain("(shown as “аpple.com”)");
+  expect(screen.host.textContent).toContain(AVALON_CARD_COPY.allowHostDetail);
+});
+
+it("declines at once without allowing anything", async () => {
+  await using screen = await card(async () => ({ ok: true }));
+  await screen.press("Not now");
+  expect(screen.declined()).toBe(1);
+  expect(screen.asked).toEqual([]);
+});
+
+it("after a refusal says why and offers only Not now, never Allow again", async () => {
+  await using screen = await card(async () => ({
+    cause: new AvalonChatError({
+      reason: "not_allowed",
+      message: "Only the owner can allow hosts.",
+    }),
+  }));
+  await screen.settle();
+  await screen.press(AVALON_CARD_COPY.visualAllowAll);
+  expect(screen.host.textContent).toContain("Only the owner can allow hosts.");
+  expect(screen.buttons()).toEqual(["Not now"]);
+  await screen.press("Not now");
+  expect(screen.declined()).toBe(1);
+});
+
+it("after no answer offers Try again, which asks again in one tap with the warning still shown", async () => {
+  await using screen = await card(async () => ({ cause: new Error("socket closed") }));
+  await screen.settle();
+  await screen.press(AVALON_CARD_COPY.visualAllowAll);
+  expect(screen.buttons()).toEqual(["Try again", "Not now"]);
+  expect(screen.host.textContent).toContain(AVALON_CARD_COPY.allowHostDetail);
+  await screen.press("Try again");
+  expect(screen.asked).toEqual(["tiles.example.com", "tiles.example.com"]);
+});
+
+interface Shown {
+  readonly attachmentId: string;
+  readonly height: number;
+}
+
+// Each test its own ids: the phone remembers a visual's measured height across mounts.
+const two = (test: string): ReadonlyArray<Shown> => [
+  { attachmentId: `${test}-upper`, height: 700 },
+  { attachmentId: `${test}-lower`, height: 80 },
+];
+
+function visuals(shown: ReadonlyArray<Shown>) {
+  return (
+    <>
+      {shown.map(({ attachmentId, height }) => (
+        <AvalonVisual
+          key={attachmentId}
+          environmentId={EnvironmentId.make("env-1")}
+          orgId={AvalonOrgId.make("org-1")}
+          visual={{ attachmentId, title: "Sales by region", height }}
+        />
+      ))}
+    </>
+  );
+}
+
+async function stack(shown: ReadonlyArray<Shown>) {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  await act(async () => root.render(visuals(shown)));
+  const uri = (index: number) => `https://host.example/visual/${shown[index]!.attachmentId}`;
+  const allow = () =>
+    [...host.querySelectorAll("button")].find(
+      (each) => each.textContent === AVALON_CARD_COPY.visualAllowAll,
+    )!;
+  return {
+    host,
+    allow,
+    // What a page posts up, forged here as a hostile page can forge it.
+    post: (index: number, data: Record<string, unknown>, at = uri(index)) =>
+      act(async () => {
+        const onMessage = frames.get(at)!.onMessage as (event: unknown) => void;
+        onMessage({
+          nativeEvent: { url: at, data: JSON.stringify({ avalonVisual: true, ...data }) },
+        });
+      }),
+    uri,
+    frameHeight: (index: number) =>
+      // The WebView's own view, the flex wrapper, then the measured box.
+      host.querySelector(`[data-frame^="${uri(index)}"]`)!.parentElement!.parentElement!
+        .parentElement!.style.height,
+    show: (next: ReadonlyArray<Shown>) => act(async () => root.render(visuals(next))),
+    tap: () => act(async () => allow().click()),
+    wait: (ms: number) => act(async () => vi.advanceTimersByTime(ms)),
+    [Symbol.asyncDispose]: () => act(async () => root.unmount()),
+  };
+}
+
+it("loads what an open visual asks for with no ask at all", async () => {
+  place.sealed = false;
+  await using screen = await stack(two("open"));
+  await screen.post(1, { type: "blocked", host: "tiles.example.com" });
+  expect(screen.host.textContent).not.toContain("tiles.example.com");
+  expect(screen.allow()).toBeUndefined();
+});
+
+it("lets every other visual size itself while a sealed visual's ask waits unanswered", async () => {
+  await using screen = await stack(two("unfrozen"));
+  await screen.post(0, { type: "height", height: 700 });
+  await screen.post(1, { type: "blocked", host: "evil.example" });
+  await screen.wait(AVALON_SETTLE_MS);
+  expect(screen.allow().disabled).toBe(false);
+  // The visual above grows, which moves the ask's row on screen: that alone makes it wait again.
+  place.top = 100;
+  await screen.post(0, { type: "height", height: 300 });
+  expect(screen.frameHeight(0)).toBe("300px");
+  expect(screen.allow().disabled).toBe(true);
+  await screen.wait(AVALON_SETTLE_MS);
+  expect(screen.allow().disabled).toBe(false);
+});
+
+it("keeps the ask armed when a visual moves without moving the ask's own row", async () => {
+  const shown = two("below");
+  await using screen = await stack(shown);
+  await screen.post(0, { type: "blocked", host: "evil.example" });
+  await screen.wait(AVALON_SETTLE_MS);
+  expect(screen.allow().disabled).toBe(false);
+  await screen.post(1, { type: "height", height: 500 });
+  expect(screen.frameHeight(1)).toBe("500px");
+  await screen.show([shown[0]!]);
+  expect(screen.allow().disabled).toBe(false);
+  await screen.tap();
+  expect(allowed).toEqual(["evil.example"]);
+});
+
+it("takes no tap when a visual above moves anyway, until the row has sat still again", async () => {
+  const shown = two("forced");
+  await using screen = await stack(shown);
+  await screen.post(1, { type: "blocked", host: "evil.example" });
+  await screen.wait(AVALON_SETTLE_MS);
+  expect(screen.allow().disabled).toBe(false);
+  // The upper visual never measured itself, so a new card height still reaches its frame.
+  place.top = 220;
+  await screen.show([{ ...shown[0]!, height: 120 }, shown[1]!]);
+  expect(screen.frameHeight(0)).toBe("120px");
+  expect(screen.allow().disabled).toBe(true);
+  await screen.tap();
+  expect(allowed).toEqual([]);
+  await screen.wait(AVALON_SETTLE_MS);
+  await screen.tap();
+  expect(allowed).toEqual(["evil.example"]);
+});
+
+it("offers one tap when the server says the page waits, and reloads it once the tap is kept", async () => {
+  place.sealed = false;
+  await using screen = await stack(two("waits"));
+  await screen.post(1, { type: "height", height: 240 });
+  await screen.post(1, { type: "waits" });
+  expect(screen.host.textContent).toContain(AVALON_OUTSIDE_MEDIA_COPY.page.waits);
+  // The footer leaves the local frame in place without granting outside content.
+  expect(frames.has(screen.uri(1) + "?tap=viewer-own-tap")).toBe(false);
+  expect(screen.frameHeight(1)).toBe("240px");
+  // A waiting page asks for no host: its tap is the one way it loads from outside.
+  place.sealed = true;
+  await screen.post(1, { type: "blocked", host: "tiles.example.com" });
+  expect(screen.allow()).toBeUndefined();
+  const load = [...screen.host.querySelectorAll("button")].find((each) =>
+    each.textContent?.includes(AVALON_OUTSIDE_MEDIA_COPY.page.load),
+  )!;
+  // As every host ask, the tap counts only once the notice has sat still.
+  expect(load.disabled).toBe(true);
+  await act(async () => load.click());
+  expect(tapped).toEqual([]);
+  await screen.wait(AVALON_SETTLE_MS);
+  expect(load.disabled).toBe(false);
+  await act(async () => load.click());
+  expect(tapped).toEqual(["waits-lower"]);
+  // The spent notice stays alongside the measured frame until the reload reports its height.
+  expect(screen.host.textContent).toContain(AVALON_OUTSIDE_MEDIA_COPY.page.waits);
+  expect(screen.frameHeight(1)).toBe("240px");
+  // The page loads again at this viewer's own tapped address.
+  const tappedAt = `${screen.uri(1)}?tap=viewer-own-tap`;
+  expect(frames.has(tappedAt)).toBe(true);
+  await screen.post(1, { type: "height", height: 240 }, tappedAt);
+  expect(screen.host.textContent).not.toContain(AVALON_OUTSIDE_MEDIA_COPY.page.waits);
+  expect(screen.frameHeight(1)).toBe("240px");
+});
+
+const button = (host: HTMLElement, text: string) =>
+  [...host.querySelectorAll("button")].find(
+    (each) =>
+      each.textContent?.includes(text) ||
+      each.getAttribute("aria-label")?.includes(text) ||
+      each.getAttribute("title")?.includes(text),
+  );
+
+it("a waiting page keeps its local frame but hides Share inline and in full screen", async () => {
+  place.sealed = false;
+  const shown = [{ attachmentId: "full-waits", height: 200 }];
+  await using screen = await stack(shown);
+  expect(button(screen.host, "Save or share")).toBeUndefined();
+  await screen.post(0, { type: "policy", shareable: false });
+  await screen.post(0, { type: "policy", shareable: true });
+  expect(button(screen.host, "Save or share")).toBeUndefined();
+  await screen.post(0, { type: "waits" });
+  expect(button(screen.host, "Save or share")).toBeUndefined();
+  await act(async () => button(screen.host, "Full screen")!.click());
+  const modal = screen.host.querySelector("[data-modal]")!;
+  // VoiceOver stays in the viewer: its first view is the modal one.
+  expect(modal.querySelector("div")?.getAttribute("aria-modal")).toBe("true");
+  expect(modal.textContent).toContain(AVALON_OUTSIDE_MEDIA_COPY.page.waits);
+  expect(modal.querySelector("[data-frame]")?.getAttribute("data-frame")).toBe(screen.uri(0));
+  expect(tapped).toEqual([]);
+  expect(button(modal as HTMLElement, "Save or share")).toBeUndefined();
+});
+
+it("an open page loads again when the company's chart rule moves, with nobody reloading", async () => {
+  place.sealed = false;
+  const shown = [{ attachmentId: "rule-moves", height: 200 }];
+  await using screen = await stack(shown);
+  await screen.post(0, { type: "policy", shareable: true });
+  expect(button(screen.host, "Save or share")).toBeDefined();
+  const before = frames.get(screen.uri(0))!.mount;
+  await screen.show(shown);
+  expect(frames.get(screen.uri(0))!.mount).toBe(before);
+  place.rule = 1;
+  await screen.show(shown);
+  expect(frames.get(screen.uri(0))!.mount).not.toBe(before);
+});
+
+it("a tapped page served waiting again offers its tap again, never a stuck notice", async () => {
+  place.sealed = false;
+  await using screen = await stack(two("again"));
+  await screen.post(1, { type: "waits" });
+  await screen.wait(AVALON_SETTLE_MS);
+  const load = () => button(screen.host, AVALON_OUTSIDE_MEDIA_COPY.page.load)!;
+  await act(async () => load().click());
+  expect(load().disabled).toBe(true);
+  // The reload came back waiting: the notice is live again.
+  await screen.post(1, { type: "waits" }, `${screen.uri(1)}?tap=viewer-own-tap`);
+  expect(load().disabled).toBe(false);
+});

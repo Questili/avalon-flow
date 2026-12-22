@@ -15,7 +15,7 @@ import {
 import type { MessageResolver } from "../../i18n/messages";
 import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
 import { useProjects } from "../../state/entities";
-import { useChatOnlyEnvironments } from "../chats/state/kinChatOnly";
+import { useChatOnlyEnvironments } from "../chats/state/avalonChatOnly";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
 import { toggleSettingsEnvironment } from "./settings-environment-filter.logic";
 

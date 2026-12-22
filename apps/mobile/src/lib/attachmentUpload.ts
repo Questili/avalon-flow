@@ -39,7 +39,7 @@ import {
 import {
   mayCheckUploads,
   mayUploadAttachments,
-} from "@t3tools/client-runtime/kin/kinAttachmentAccess";
+} from "@t3tools/client-runtime/avalon/avalonAttachmentAccess";
 
 const mayUpload = (environmentId: EnvironmentId) =>
   mayUploadAttachments((scope) => readEnvironmentScope(environmentId, scope));

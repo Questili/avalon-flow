@@ -29,8 +29,8 @@ for (const [name, files, event, tier, jobs] of [
     [...build, "test_web"],
   ],
   [
-    "one Kin server file",
-    ["apps/server/src/kin/pulse/weekMeasure.ts"],
+    "one Avalon server file",
+    ["apps/server/src/avalon/pulse/weekMeasure.ts"],
     pr,
     "fast",
     [...build, "test_server"],
@@ -43,8 +43,8 @@ for (const [name, files, event, tier, jobs] of [
     [...build, "test_mobile", "test_web", "test_server"],
   ],
   [
-    "Kin migration",
-    ["apps/server/src/kin/persistence/migrations/K001_ChatCore.ts"],
+    "Avalon migration",
+    ["apps/server/src/avalon/persistence/migrations/K001_ChatCore.ts"],
     pr,
     "full",
     full,

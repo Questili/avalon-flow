@@ -43,8 +43,8 @@ import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/trac
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
 import { requestUrl } from "../requestUrl.ts";
-import { makeSignOut } from "../kin/auth/signOut.ts";
-import { makeLinkMakerRecorder } from "../kin/auth/linkMakers.ts";
+import { makeSignOut } from "../avalon/auth/signOut.ts";
+import { makeLinkMakerRecorder } from "../avalon/auth/linkMakers.ts";
 
 const CREDENTIAL_RESPONSE_HEADERS = {
   "cache-control": "no-store",

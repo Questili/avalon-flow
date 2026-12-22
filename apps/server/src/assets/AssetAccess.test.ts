@@ -31,7 +31,7 @@ import { HttpClientRequest, HttpClientResponse, HttpRouter, HttpServerResponse }
 
 import * as AssetSigner from "./AssetSigner.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
-import { deepImagePath } from "../kin/assetPath.testkit.ts";
+import { deepImagePath } from "../avalon/assetPath.testkit.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -212,7 +212,7 @@ const layerTest = Layer.mergeAll(
   gitHubMediaDriver(() => new Response(null, { status: 404 })),
   layerNoRepositoryIdentities,
   layerConfig,
-  // Kin files are covered over HTTP in http.test.ts; these cases never reach a session.
+  // Avalon files are covered over HTTP in http.test.ts; these cases never reach a session.
   Layer.mock(SessionStore.SessionStore)({ cookieName: "test", legacyCookieName: undefined }),
   WorkspacePaths.layer,
   ProjectFaviconResolver.layer.pipe(

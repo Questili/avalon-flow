@@ -8,7 +8,7 @@ import { startBackgroundThreadAnnouncements } from "./components/BackgroundThrea
 import { startHostFreezeToasts } from "./components/HostFreezeToastCoordinator";
 import { startLegacyThreadMigrationToast } from "./components/LegacyThreadMigrationToast";
 import { startPermissionUpdateNotices } from "./components/PermissionUpdateNotice";
-import { startCodingServicesOnCodingScreen } from "./kin/kinCodingStartup";
+import { startCodingServicesOnCodingScreen } from "./avalon/avalonCodingStartup";
 import { installCommandPaletteCommands } from "./shortcuts/commandPaletteCommands";
 import { useStableCallback } from "./hooks/useStableCallback";
 import { appAtomRegistry } from "./rpc/atomRegistry";

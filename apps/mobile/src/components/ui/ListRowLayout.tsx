@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Platform, useWindowDimensions, View } from "react-native";
 
-import { kinWholeWords } from "../../features/chats/components/kinTextGrows";
+import { avalonWholeWords } from "../../features/chats/components/avalonTextGrows";
 import { cn } from "../../lib/cn";
 import { AppText } from "./AppText";
 import { SymbolView, type AppSymbolName } from "./AppSymbol";
@@ -80,7 +80,7 @@ export function ListRowLayout({
                 ? "text-primary-text"
                 : "text-foreground"
           }
-          {...kinWholeWords(label, labelWholeWords === true && fontScale > 1)}
+          {...avalonWholeWords(label, labelWholeWords === true && fontScale > 1)}
         >
           {label}
         </AppText>

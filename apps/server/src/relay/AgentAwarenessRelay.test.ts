@@ -15,6 +15,7 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
+  STORED_ID,
 } from "@t3tools/contracts";
 import { RelayAgentActivityState } from "@t3tools/contracts/relay";
 import * as DateTime from "effect/DateTime";
@@ -40,7 +41,7 @@ import {
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import * as KinEnabled from "../kin/KinEnabled.ts";
+import * as AvalonEnabled from "../avalon/AvalonEnabled.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";
 
@@ -171,7 +172,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly readThreadRecords?: AgentAwarenessRelay.AgentAwarenessSource["threads"]["getThreadRecords"];
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
-    readonly kinEnabled?: boolean;
+    readonly avalonEnabled?: boolean;
     readonly sharedSecrets?: ServerSecretStore.ServerSecretStore["Service"];
   } = {},
 ) {
@@ -300,8 +301,8 @@ const makeTestRelay = Effect.fnUntraced(function* (
       ),
     ),
     Effect.provideService(FetchHttpClient.Fetch, fetch),
-    Effect.provideService(KinEnabled.KinEnabled, {
-      enabled: options.kinEnabled ?? false,
+    Effect.provideService(AvalonEnabled.AvalonEnabled, {
+      enabled: options.avalonEnabled ?? false,
       reportFailure: () => Effect.die("unused"),
     }),
     Effect.provide(layerPlatform),
@@ -319,19 +320,19 @@ const makeTestRelay = Effect.fnUntraced(function* (
 });
 
 describe("AgentAwarenessRelay", () => {
-  it.effect("keeps a deleted Kin project thread out of relay tombstones", () =>
+  it.effect("keeps a deleted Avalon project thread out of relay tombstones", () =>
     Effect.gen(function* () {
-      const deleted = shell({ projectId: ProjectId.make("kin:org:lead") });
+      const deleted = shell({ projectId: ProjectId.make(`${STORED_ID.prefix}org:lead`) });
       const occurredAt = DateTime.makeUnsafe(NOW);
       const projection = ProjectionStore.emptyProjection({
-        id: EventId.make("event:kin-project-thread"),
+        id: EventId.make("event:avalon-project-thread"),
         type: "thread.created",
         threadId: deleted.id,
         occurredAt,
         payload: { ...deleted, lastVisitedAt: null },
       });
       const { relay, publications } = yield* makeTestRelay({
-        kinEnabled: true,
+        avalonEnabled: true,
         readShell: () => Effect.succeed(null),
         readThreadRecords: () =>
           Effect.succeed({
@@ -346,7 +347,7 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
-  it.effect("still clears a deleted ordinary thread's card on a Kin host", () =>
+  it.effect("still clears a deleted ordinary thread's card on an Avalon host", () =>
     Effect.gen(function* () {
       const ordinary = shell();
       const occurredAt = DateTime.makeUnsafe(NOW);
@@ -358,7 +359,7 @@ describe("AgentAwarenessRelay", () => {
         payload: { ...ordinary, lastVisitedAt: null },
       });
       const { relay, currentShell, publications } = yield* makeTestRelay({
-        kinEnabled: true,
+        avalonEnabled: true,
         readThreadRecords: () =>
           Effect.succeed({
             ...projection,
@@ -378,29 +379,33 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
-  it.effect("does not publish a Kin wake-up thread or its subagent, including at startup", () =>
+  it.effect("does not publish an Avalon wake-up thread or its subagent, including at startup", () =>
     Effect.gen(function* () {
-      const kinId = ThreadId.make("kin-shared:wake");
-      const kinProjectId = ProjectId.make("kin:org:lead");
-      const kin = shell({
-        id: kinId,
-        projectId: kinProjectId,
-        lineage: { rootThreadId: kinId, parentThreadId: null, relationshipToParent: null },
+      const avalonId = ThreadId.make(`${STORED_ID.shared}wake`);
+      const avalonProjectId = ProjectId.make(`${STORED_ID.prefix}org:lead`);
+      const avalon = shell({
+        id: avalonId,
+        projectId: avalonProjectId,
+        lineage: { rootThreadId: avalonId, parentThreadId: null, relationshipToParent: null },
       });
       const child = waitingChild({
-        lineage: { rootThreadId: kinId, parentThreadId: kinId, relationshipToParent: "subagent" },
+        lineage: {
+          rootThreadId: avalonId,
+          parentThreadId: avalonId,
+          relationshipToParent: "subagent",
+        },
       });
-      const projectThread = shell({ id: SECOND_THREAD_ID, projectId: kinProjectId });
+      const projectThread = shell({ id: SECOND_THREAD_ID, projectId: avalonProjectId });
       const ordinary = shell();
       const shells = new Map(
-        [kin, child, projectThread, ordinary].map((thread) => [thread.id, thread]),
+        [avalon, child, projectThread, ordinary].map((thread) => [thread.id, thread]),
       );
       const { relay, publications, catchUp, shellReads } = yield* makeTestRelay({
-        kinEnabled: true,
+        avalonEnabled: true,
         readShell: (id) => Effect.succeed(shells.get(id) ?? null),
-        catchUpThreads: [kin, projectThread, ordinary],
+        catchUpThreads: [avalon, projectThread, ordinary],
       });
-      yield* relay.publishThread(kinId);
+      yield* relay.publishThread(avalonId);
       yield* relay.publishThread(CHILD_THREAD_ID);
       yield* relay.publishThread(SECOND_THREAD_ID);
       yield* relay.start();

@@ -3,7 +3,7 @@ import * as Notifications from "expo-notifications";
 import { whenRootNavigationReady } from "../../lib/rootNavigation";
 import { consumeAndroidLaunchIntent } from "../../native/androidLaunchIntent";
 import { setAndroidThreadOnScreen } from "./androidNotifications";
-import { kinPushSettledNow } from "../chats/notifications/kinNotificationSync";
+import { avalonPushSettledNow } from "../chats/notifications/avalonNotificationSync";
 import { foregroundNotificationBehavior } from "./foregroundNotificationBehavior";
 import { routeAgentNotificationResponseOnce, threadDeepLinkOnScreen } from "./notificationPayload";
 import { consumeLastAgentNotificationResponse } from "./notificationResponseConsumer";
@@ -29,7 +29,7 @@ export function installAgentNotificationNavigation(navigate: (href: string) => v
       foregroundNotificationBehavior(
         notification,
         deepLinkOnScreen,
-        await kinPushSettledNow(notification),
+        await avalonPushSettledNow(notification),
       ),
   });
 

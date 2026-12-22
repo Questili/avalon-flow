@@ -16,6 +16,7 @@ import {
   ThreadId,
   type OrchestrationV2DomainEvent,
   type ScheduledTask,
+  STORED_ID,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -337,17 +338,17 @@ describe("IdleCompactionService", () => {
     { mode: "beforeCacheExpires", unconfigured: true, reads: 1 },
     {
       mode: "beforeCacheExpires",
-      kinThreads: [
-        "kin:lead",
-        "kin-shared:chat",
-        "kin-shared:review:pr",
-        "kin-shared:bills:batch",
-        "kin-dream:run:1",
+      avalonThreads: [
+        `${STORED_ID.prefix}lead`,
+        `${STORED_ID.shared}chat`,
+        `${STORED_ID.shared}review:pr`,
+        `${STORED_ID.shared}bills:batch`,
+        `${STORED_ID.dream}run:1`,
       ],
       reads: 1,
     },
   ] as const)(
-    "loads history only for eligible idle compaction: $mode/$override/$projectDisabled/$instance/$unconfigured/kin=$kinThreads",
+    "loads history only for eligible idle compaction: $mode/$override/$projectDisabled/$instance/$unconfigured/avalon=$avalonThreads",
     (scenario) => {
       const test = {
         override: "default",
@@ -379,43 +380,44 @@ describe("IdleCompactionService", () => {
             providerInstanceId: selectedInstance,
           })),
         };
-        // Each Kin thread is as eligible as the first; only its id keeps it from compacting.
-        const kinThreads: ReadonlyArray<string> = "kinThreads" in test ? test.kinThreads : [];
-        const kinData = kinThreads.map((id, index): IdleCompactionRecords => {
-          const kinThreadId = ThreadId.make(id);
-          const kinRunId = RunId.make(`run-kin-${index}`);
-          const kinMessageId = MessageId.make(`message-kin-${index}`);
-          const kinProviderThreadId = ProviderThreadId.make(`provider-thread-kin-${index}`);
+        // Each Avalon thread is as eligible as the first; only its id keeps it from compacting.
+        const avalonThreads: ReadonlyArray<string> =
+          "avalonThreads" in test ? test.avalonThreads : [];
+        const avalonData = avalonThreads.map((id, index): IdleCompactionRecords => {
+          const avalonThreadId = ThreadId.make(id);
+          const avalonRunId = RunId.make(`run-avalon-${index}`);
+          const avalonMessageId = MessageId.make(`message-avalon-${index}`);
+          const avalonProviderThreadId = ProviderThreadId.make(`provider-thread-avalon-${index}`);
           return {
             ...data,
             thread: {
               ...data.thread,
-              id: kinThreadId,
-              activeProviderThreadId: kinProviderThreadId,
-              lineage: { ...data.thread.lineage, rootThreadId: kinThreadId },
+              id: avalonThreadId,
+              activeProviderThreadId: avalonProviderThreadId,
+              lineage: { ...data.thread.lineage, rootThreadId: avalonThreadId },
             },
             runs: data.runs.map((run) => ({
               ...run,
-              id: kinRunId,
-              threadId: kinThreadId,
-              providerThreadId: kinProviderThreadId,
-              userMessageId: kinMessageId,
+              id: avalonRunId,
+              threadId: avalonThreadId,
+              providerThreadId: avalonProviderThreadId,
+              userMessageId: avalonMessageId,
             })),
             messages: data.messages.map((message) => ({
               ...message,
-              id: kinMessageId,
-              threadId: kinThreadId,
-              runId: kinRunId,
+              id: avalonMessageId,
+              threadId: avalonThreadId,
+              runId: avalonRunId,
             })),
             providerThreads: data.providerThreads.map((thread) => ({
               ...thread,
-              id: kinProviderThreadId,
-              appThreadId: kinThreadId,
+              id: avalonProviderThreadId,
+              appThreadId: avalonThreadId,
             })),
             providerTurns: data.providerTurns.map((turn) => ({
               ...turn,
-              id: ProviderTurnId.make(`provider-turn-kin-${index}`),
-              providerThreadId: kinProviderThreadId,
+              id: ProviderTurnId.make(`provider-turn-avalon-${index}`),
+              providerThreadId: avalonProviderThreadId,
             })),
           };
         });
@@ -431,7 +433,7 @@ describe("IdleCompactionService", () => {
               end(...args);
               if (
                 span.name === "IdleCompactionService.compactWhenDue" &&
-                ++completed === 1 + kinData.length
+                ++completed === 1 + avalonData.length
               ) {
                 Deferred.doneUnsafe(done, Effect.void);
               }
@@ -470,8 +472,10 @@ describe("IdleCompactionService", () => {
         yield* Effect.gen(function* () {
           const sink = yield* EventSink.EventSinkV2;
           yield* sink.write({ events: seedEventsFromRecords(data, "eligible") });
-          for (const [index, kin] of kinData.entries()) {
-            yield* sink.write({ events: seedEventsFromRecords(kin, `eligible-kin-${index}`) });
+          for (const [index, avalon] of avalonData.entries()) {
+            yield* sink.write({
+              events: seedEventsFromRecords(avalon, `eligible-avalon-${index}`),
+            });
           }
           const service = yield* IdleCompactionService.make;
           yield* service.start();
@@ -486,13 +490,13 @@ describe("IdleCompactionService", () => {
                 occurredAt: at(),
                 payload: data.runs[0]!,
               },
-              ...kinData.map((kin, index) => ({
-                id: EventId.make(`idle-completed-kin-${index}`),
+              ...avalonData.map((avalon, index) => ({
+                id: EventId.make(`idle-completed-avalon-${index}`),
                 type: "run.updated" as const,
-                threadId: kin.thread.id,
-                runId: kin.runs[0]!.id,
+                threadId: avalon.thread.id,
+                runId: avalon.runs[0]!.id,
                 occurredAt: at(),
-                payload: kin.runs[0]!,
+                payload: avalon.runs[0]!,
               })),
             ],
           });

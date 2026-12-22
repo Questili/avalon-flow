@@ -1,4 +1,4 @@
-import * as Kin from "./kin/serverLayers.ts";
+import * as Avalon from "./avalon/serverLayers.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
@@ -634,7 +634,7 @@ const layerServerEnvironment = ServerEnvironment.layer.pipe(
 );
 
 export const layerAuth = EnvironmentAuth.layer.pipe(
-  Layer.provide(Kin.proofKeySessions),
+  Layer.provide(Avalon.proofKeySessions),
   Layer.provideMerge(layerPersistence),
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),
@@ -1003,13 +1003,13 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
-    Kin.layerRoutes,
+    Avalon.layerRoutes,
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
-    Ws.layer.pipe(HttpRouter.provideRequest(Kin.bankAlertReader)),
+    Ws.layer.pipe(HttpRouter.provideRequest(Avalon.bankAlertReader)),
     speechStreamRouteLayer,
     SpeechSynthesisStreams.speechSynthesisAudioRouteLayer,
   ),
@@ -1025,7 +1025,7 @@ const layerMakeRoutes = Layer.mergeAll(
       ),
     ),
   ),
-  Kin.mcpLayer(McpHttpServer.layer).pipe(
+  Avalon.mcpLayer(McpHttpServer.layer).pipe(
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),
@@ -1441,7 +1441,7 @@ const layerMakeServer = Layer.unwrap(
       ).pipe(Effect.asVoid),
     }).pipe(Layer.provideMerge(layerRuntimeDependencies), Layer.provide(layerLauncher));
 
-    const routes = Kin.recordRoutes(layerMakeRoutes.pipe(Layer.provide(layerLauncher)));
+    const routes = Avalon.recordRoutes(layerMakeRoutes.pipe(Layer.provide(layerLauncher)));
     const layerRoutes = HttpRouter.serve(routes, {
       disableLogger: !config.logWebSocketEvents,
       routerConfig: HTTP_ROUTER_CONFIG,
@@ -1468,14 +1468,14 @@ const layerMakeServer = Layer.unwrap(
       Layer.merge(layerTailscaleServe),
       // One gateway for the sessions that route through it and the /mcp/up route that serves them.
       Layer.provideMerge(
-        Kin.companyGateway(McpGateway.layer).pipe(
+        Avalon.companyGateway(McpGateway.layer).pipe(
           Layer.provideMerge(McpClientOAuth.layer.pipe(Layer.provide(ServerSecretStore.layer))),
         ),
       ),
       Layer.provideMerge(AgentMcpServers.layer),
       Layer.provideMerge(McpServerIcons.layer),
       Layer.provideMerge(
-        Kin.withRunningKin(McpSessionRegistry.layer, layerServerSettings).pipe(
+        Avalon.withRunningAvalon(McpSessionRegistry.layer, layerServerSettings).pipe(
           Layer.provide(layerServerEnvironment),
         ),
       ),
@@ -1488,11 +1488,11 @@ const layerMakeServer = Layer.unwrap(
       Layer.provide(layerApplicationObservability),
       Layer.provideMerge(FetchHttpClient.layer),
       Layer.provide(VcsProcess.layer),
-      Layer.provideMerge(Kin.agentScope(AgentScopeLive.layer)),
+      Layer.provideMerge(Avalon.agentScope(AgentScopeLive.layer)),
       Layer.provideMerge(layerPlatformServices),
       Layer.provideMerge(FeatureFlags.layer),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),
-      Kin.beforeServing,
+      Avalon.beforeServing,
     );
   }),
 ).pipe(Layer.provide(ProcessRunner.layer));
@@ -1502,6 +1502,6 @@ export const runServer = Layer.launch(
   layerMakeServer.pipe(
     Layer.provide(ProcessLauncher.layerServer.pipe(Layer.provide(layerSpawner))),
     // Outermost, so every memoized Git runner (VcsProcess, GitVcsDriver) is built with it.
-    Layer.provide(Kin.safeGit),
+    Layer.provide(Avalon.safeGit),
   ),
 );

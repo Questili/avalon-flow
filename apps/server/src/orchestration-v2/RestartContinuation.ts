@@ -19,7 +19,7 @@ import type {
 } from "./ProjectionStore.ts";
 
 import * as ServerSettings from "../serverSettings.ts";
-import { kinRestartsItself } from "../kin/lead/kinProjects.ts";
+import { avalonRestartsItself } from "../avalon/lead/avalonProjects.ts";
 import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import {
@@ -53,7 +53,7 @@ function restartContinuationBlockReason(
   settled: boolean,
 ) {
   const { thread } = projection;
-  if (kinRestartsItself(thread.projectId)) return "kin-restarts-itself";
+  if (avalonRestartsItself(thread.projectId)) return "avalon-restarts-itself";
   if (thread.archivedAt !== null) return "archived";
   if (thread.deletedAt !== null) return "deleted";
   if (thread.settledOverride === "settled") return "settled";

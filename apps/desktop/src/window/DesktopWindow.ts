@@ -889,7 +889,7 @@ export const make = Effect.gen(function* () {
     });
 
     // A sandboxed frame (an HTML preview, an MCP app) has an opaque origin: its file is never saved
-    // silently or under the name it chose. Kin visuals cannot download at all; the app saves for them.
+    // silently or under the name it chose. Avalon visuals cannot download at all; the app saves for them.
     if (!guardedDownloadSessions.has(window.webContents.session)) {
       guardedDownloadSessions.add(window.webContents.session);
       window.webContents.session.on("will-download", (_event, item) => {

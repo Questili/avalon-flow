@@ -130,7 +130,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import { makeDelegationScratch } from "../kin/lead/delegationScratch.ts";
+import { makeDelegationScratch } from "../avalon/lead/delegationScratch.ts";
 import { McpProvidersOffered } from "./McpToolPolicy.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -1542,7 +1542,7 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
-  const kinScratch = yield* makeDelegationScratch(projects.getById);
+  const avalonScratch = yield* makeDelegationScratch(projects.getById);
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -3289,7 +3289,7 @@ const make = Effect.gen(function* () {
           ? input.target.projectId
           : undefined;
       const scratchProjectId =
-        namedProjectId === undefined ? yield* kinScratch.project(parent.thread) : undefined;
+        namedProjectId === undefined ? yield* avalonScratch.project(parent.thread) : undefined;
       const otherProjectId = namedProjectId ?? scratchProjectId;
       if (namedProjectId !== undefined && input.isolation !== "worktree") {
         return yield* failure(
@@ -3341,7 +3341,7 @@ const make = Effect.gen(function* () {
       );
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
       if (scratchProjectId !== undefined && !isRetryOfAcceptedDelegation) {
-        workspaceStrategy = yield* kinScratch.workspace({
+        workspaceStrategy = yield* avalonScratch.workspace({
           projectId: scratchProjectId,
           commandId,
           text: input.title ?? input.task,
@@ -3445,7 +3445,7 @@ const make = Effect.gen(function* () {
               parentRunId: parentRun.id,
               parentNodeId,
               ...(otherProjectId === undefined ? {} : { projectId: otherProjectId }),
-              task: yield* kinScratch.brief(parent.thread, taskPrompt(input)),
+              task: yield* avalonScratch.brief(parent.thread, taskPrompt(input)),
               ...(title === undefined ? {} : { title }),
               modelSelection: target.modelSelection,
               runtimeMode,

@@ -228,7 +228,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`terms`,
     msg({ context: "settings search keyword" })`open source licenses`,
   ],
-  SettingsKin: ["agents", "approvals", "approve from this phone", "team", "memory", "chats"],
+  SettingsAvalon: ["agents", "approvals", "approve from this phone", "team", "memory", "chats"],
 } satisfies Partial<Record<SettingsPageTarget | "account", readonly (string | Msg)[]>>;
 const termsById: ReadonlyMap<string, readonly (string | Msg)[]> = new Map(
   Object.entries(SETTINGS_SEARCH_TERMS),

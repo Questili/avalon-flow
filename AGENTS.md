@@ -1,6 +1,6 @@
 # T3 Code
 
-This checkout is the Avalon Flow fork: read [KIN.md](KIN.md) before changing anything; its rules come first where the two differ.
+This checkout is the Avalon Flow fork: read [AVALON.md](AVALON.md) before changing anything; its rules come first where the two differ.
 
 T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx) and serves web, desktop, and mobile clients.
 

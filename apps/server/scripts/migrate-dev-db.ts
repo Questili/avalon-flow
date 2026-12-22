@@ -20,7 +20,7 @@ import { Command, Flag } from "effect/cli";
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
 import { rebuildMessageSearch } from "../src/orchestration-v2/messageSearchIndex.ts";
 import { runMigrations } from "../src/persistence/Migrations.ts";
-import { dropPersonalSendCards } from "../src/kin/persistence/devCopy.ts";
+import { dropPersonalSendCards } from "../src/avalon/persistence/devCopy.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
@@ -227,15 +227,15 @@ const CLEARED_TABLES: ReadonlyArray<string> = [
   "peer_environment_links",
 ];
 
-// Kin's connections name the owner's outside accounts; a dev server never shows or calls them.
-// Kin creates these tables itself, so an older source may not have them: never copied, not cleared.
+// Avalon's connections name the owner's outside accounts; a dev server never shows or calls them.
+// Avalon creates these tables itself, so an older source may not have them: never copied, not cleared.
 const UNCOPIED_TABLES: ReadonlyArray<string> = [
-  "kin_connections",
-  "kin_connection_tools",
-  "kin_connection_calls",
-  "kin_connection_cursors",
+  "avalon_connections",
+  "avalon_connection_tools",
+  "avalon_connection_calls",
+  "avalon_connection_cursors",
   // Which mailbox's mail each bank alert came from, and the balance it printed.
-  "kin_bank_alerts",
+  "avalon_bank_alerts",
 ];
 
 const PROVIDER_SESSIONS_TABLE = "orchestration_v2_projection_provider_sessions";

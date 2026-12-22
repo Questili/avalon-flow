@@ -1,0 +1,56 @@
+[
+  {
+    "advisory": "GHSA-ghv9-86vm-4v8m",
+    "package": "cross-spawn",
+    "version": "7.0.6",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Windows cmd.exe batch-file injection only; cross-spawn skips cmd.exe escaping on Linux and is not imported on server runtime paths.",
+    "assessedAt": "2026-12-15",
+    "revisitIf": "Running Avalon Flow on a Windows host or importing a cross-spawn caller on Windows."
+  },
+  {
+    "advisory": "GHSA-m6qr-m48x-3xhh",
+    "package": "cross-spawn",
+    "version": "7.0.6",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Windows cmd.exe backslash-escaping argument injection only; cross-spawn early-returns on Linux and is not imported on server runtime paths.",
+    "assessedAt": "2026-12-15",
+    "revisitIf": "Running Avalon Flow on a Windows host or importing a cross-spawn caller on Windows."
+  },
+  {
+    "advisory": "GHSA-w3gc-668g-rf8f",
+    "package": "cross-spawn",
+    "version": "7.0.6",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Windows cmd.exe batch-file detection bypass only; cross-spawn early-returns on Linux and is not imported on server runtime paths.",
+    "assessedAt": "2026-12-15",
+    "revisitIf": "Running Avalon Flow on a Windows host or importing a cross-spawn caller on Windows."
+  },
+  {
+    "advisory": "GHSA-mrhx-c7xc-m3w5",
+    "package": "zod",
+    "version": "3.25.76",
+    "lockfile": "ops/avalon/agent/package-lock.json",
+    "reason": "Local-only agent fence daemon with hardcoded empty trusted arrays, single-element NetworkConfigSchema checks, and a 1 MiB socket frame cap.",
+    "assessedAt": "2026-12-15",
+    "revisitIf": "Accepting untrusted or signed-in user arrays into runner.ts Zod schemas without prior length caps."
+  },
+  {
+    "advisory": "GHSA-wp8c-jm64-5g84",
+    "package": "parse5",
+    "version": "7.3.0",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Two lone low surrogates in a message's HTML threw from rehype-raw; packages/shared/src/markdownPipeline.ts, the only server path to it, now catches that and shows the message without its HTML.",
+    "assessedAt": "2026-12-22",
+    "revisitIf": "rehype-raw resolves parse5 8.1.1 or later, or server code parses HTML with parse5 anywhere else."
+  },
+  {
+    "advisory": "GHSA-wp8c-jm64-5g84",
+    "package": "parse5",
+    "version": "8.0.1",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Used only in the browser, to read a book's chapter. That text comes from TextDecoder, which never yields a lone surrogate.",
+    "assessedAt": "2026-12-22",
+    "revisitIf": "parse5 8.1.1 or later is in use, or text that wasn't decoded from bytes reaches it."
+  }
+]

@@ -239,7 +239,7 @@ export function SendActionButton(props: {
   readonly presentation: ComposerSendPresentation;
   readonly disabled: boolean;
   readonly onSend: (followUp?: ActiveTurnComposerAction) => void;
-  /** Menu words for a caller whose actions mean something else, such as a Kin chat's. */
+  /** Menu words for a caller whose actions mean something else, such as an Avalon chat's. */
   readonly choiceLabels?: Partial<
     Record<ActiveTurnComposerAction, { readonly title: string; readonly subtitle: string }>
   >;

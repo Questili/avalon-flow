@@ -104,7 +104,7 @@ import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 import { useShallow } from "zustand/react/shallow";
 import { draftModelSelectionApplies } from "./lib/chatThreadActions";
-import { retainedPhotoIds, unsavedPhotoMarkers } from "./kin/kinDraftPhotos";
+import { retainedPhotoIds, unsavedPhotoMarkers } from "./avalon/avalonDraftPhotos";
 import { createDeferredStorage, createMemoryStorage } from "./lib/storage";
 import { getDefaultServerModel } from "./providerModels";
 import {

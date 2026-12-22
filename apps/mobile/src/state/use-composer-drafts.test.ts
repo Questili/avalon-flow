@@ -25,6 +25,7 @@ import {
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ShellSnapshot,
   type ModelSelection,
+  STORED_ID,
 } from "@t3tools/contracts";
 import { onTestFinished, vi } from "vite-plus/test";
 
@@ -1732,16 +1733,16 @@ describe("mobile composer drafts", () => {
           "new-task:cloud-draft": cloudDraft,
           [`${retainedEnvironmentId}:thread-local`]: DRAFT,
           "new-task:local-draft": localDraft,
-          // A Kin chat's unsent text goes with its host, so the next person never sees it.
-          [`kin:${environmentId}:org-1:chat-1`]: DRAFT,
-          [`kin:${retainedEnvironmentId}:org-1:chat-1`]: DRAFT,
+          // An Avalon chat's unsent text goes with its host, so the next person never sees it.
+          [`${STORED_ID.prefix}${environmentId}:org-1:chat-1`]: DRAFT,
+          [`${STORED_ID.prefix}${retainedEnvironmentId}:org-1:chat-1`]: DRAFT,
         },
         environmentId,
       ),
     ).toEqual({
       [`${retainedEnvironmentId}:thread-local`]: DRAFT,
       "new-task:local-draft": localDraft,
-      [`kin:${retainedEnvironmentId}:org-1:chat-1`]: DRAFT,
+      [`${STORED_ID.prefix}${retainedEnvironmentId}:org-1:chat-1`]: DRAFT,
     });
   });
 

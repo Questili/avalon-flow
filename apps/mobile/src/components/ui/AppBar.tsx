@@ -27,10 +27,10 @@ import {
 import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
 import type { AppBarMenu, AppBarMenuItem, AppBarProps } from "./AppBar.types";
 import { iosHeaderRoom, iosHeaderEntries } from "./headerFit";
-import { kinAutoFitHeader } from "../../features/chats/components/KinAutoFitTitle";
+import { avalonAutoFitHeader } from "../../features/chats/components/AvalonAutoFitTitle";
 import type { AppSymbolName } from "./AppSymbol";
 import { useNativeMailSearchToolbar } from "../../native/use-native-mail-search-toolbar";
-import { useKinHeaderSearch } from "../../features/chats/components/useKinHeaderSearch";
+import { useAvalonHeaderSearch } from "../../features/chats/components/useAvalonHeaderSearch";
 import { useControlTheme } from "./useControlTheme";
 
 export const listSearchMode = "inline";
@@ -117,7 +117,7 @@ export function AppBar(props: AppBarProps) {
   const { menus } = props;
   const menu = menus?.[0];
   const searchBarRef = useRef<SearchBarCommands>(null);
-  const headerSearch = useKinHeaderSearch(searchBarRef, props.search);
+  const headerSearch = useAvalonHeaderSearch(searchBarRef, props.search);
   const { search } = headerSearch;
   const nativeSearchText = useRef(search?.value ?? "");
   const searchValue = search?.value;
@@ -197,7 +197,7 @@ export function AppBar(props: AppBarProps) {
           entries.length,
         )
       : props;
-  const kinHeader = kinAutoFitHeader({
+  const avalonHeader = avalonAutoFitHeader({
     route: route?.name,
     fontScale: screen.fontScale,
     title,
@@ -219,7 +219,7 @@ export function AppBar(props: AppBarProps) {
           compactSearch ? menu : undefined,
           locale,
           screen.fontScale,
-          kinHeader.key,
+          avalonHeader.key,
         ]}
         options={{
           // The Duo needs its bar to dismiss the keyboard, and iPad may place search there.
@@ -232,7 +232,7 @@ export function AppBar(props: AppBarProps) {
           // Header options merge, so a guard that ends must turn swipe-back on again.
           ...(props.guardBack !== undefined ? { gestureEnabled: !props.guardBack } : undefined),
           title,
-          ...kinHeader.options,
+          ...avalonHeader.options,
           headerTitleMenu: props.titleMenu?.items.length
             ? titleMenu(props.titleMenu.items, headerId)
             : undefined,

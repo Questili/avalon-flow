@@ -2,9 +2,9 @@
 
 Avalon Flow is an independent product built on the T3 Code source code; it is not an official T3 Code product. This file is about changes to
 Avalon Flow. A change to T3 Code itself belongs in T3 Code's own repository, under its own rules;
-this fork takes T3 Code's changes when it syncs (see [KIN.md](KIN.md)).
+this fork takes T3 Code's changes when it syncs (see [AVALON.md](AVALON.md)).
 
-Avalon Flow is early and changes every day. Read the [handover brief](docs/kin/KT.md) before you
+Avalon Flow is early and changes every day. Read the [handover brief](docs/avalon/KT.md) before you
 start: it says what exists, where it lives and how to run it.
 
 ## Bugs and ideas
@@ -15,11 +15,11 @@ instead, as [SECURITY.md](SECURITY.md) describes.
 
 ## Making a change
 
-- Pick a task from the [roadmap](docs/kin/PLAN.md), or an issue. Branch from the fork's `main` and open the pull request against it. T3 Code's branch is `upstream/main`.
+- Pick a task from the [roadmap](docs/avalon/PLAN.md), or an issue. Branch from the fork's `main` and open the pull request against it. T3 Code's branch is `upstream/main`.
 - Put Avalon Flow's code in its own files and touch T3 Code's files only with the smallest hook you
-  can. [KIN.md](KIN.md) has this rule and the branding rules: T3 Code's text stays as it is in
-  source, Avalon Flow's own text says Avalon Flow, and identifiers keep the earlier name `kin`.
-- If a spec in [docs/kin/specs/](docs/kin/specs/) turns out to be wrong, fix it in the same pull
+  can. [AVALON.md](AVALON.md) has this rule and the branding rules: T3 Code's text stays as it is in
+  source, Avalon Flow's own text says Avalon Flow, and identifiers say `avalon`.
+- If a spec in [docs/avalon/specs/](docs/avalon/specs/) turns out to be wrong, fix it in the same pull
   request.
 - Never give an agent a way to approve, merge or change permissions. If a task seems to need one,
   stop and say so.
@@ -38,9 +38,9 @@ and docs. Cleanup, refactors and a second fix go in their own pull requests.
 
 - Run `vp run check:changed <remote>/main` and the tests beside your change before you push. Don't
   run repo-wide checks; CI runs them.
-- `node scripts/kin-branch-checks.ts <remote>/main` runs the fork's own branch checks.
-  [docs/kin/RULES.md](docs/kin/RULES.md) lists what they refuse.
-- Use Conventional Commits titles (`feat(kin): …`). A branch that changes what a person or an agent
+- `node scripts/avalon-branch-checks.ts <remote>/main` runs the fork's own branch checks.
+  [docs/avalon/RULES.md](docs/avalon/RULES.md) lists what they refuse.
+- Use Conventional Commits titles (`feat(avalon): …`). A branch that changes what a person or an agent
   reads or sees says so in a `People-change:` line in its last commit message.
 - In the pull request, say why, how, and what you checked and saw. UI changes need before and after
   screenshots; add a short video when the change is about motion or timing. Upload them to the pull
@@ -53,4 +53,4 @@ By opening a pull request you agree that your change is offered under the licenc
 ## Setup
 
 See the [development runbook](docs/operations/00_development.md#first-checkout), then
-[Running Avalon Flow locally](docs/kin/KT.md#running-avalon-flow-locally).
+[Running Avalon Flow locally](docs/avalon/KT.md#running-avalon-flow-locally).

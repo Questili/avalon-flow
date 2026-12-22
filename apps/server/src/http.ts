@@ -60,7 +60,7 @@ import { OtlpTracer, OtlpSerialization } from "effect/observability";
 
 import * as ServerConfig from "./config.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
-import { serveBoundAsset } from "./kin/containedFile.ts";
+import { serveBoundAsset } from "./avalon/containedFile.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
 import {
@@ -870,7 +870,7 @@ export const layerAssetRoute = HttpRouter.add(
   // Its path is a signed capability, so the request log never records it.
 ).pipe(Layer.provide(HttpRouter.disableLogger));
 
-export { layerKinVisualLibraryRoute } from "./kin/chat/attachmentServePolicy.ts";
+export { layerAvalonVisualLibraryRoute } from "./avalon/chat/attachmentServePolicy.ts";
 
 export const layerAttachmentUploadRoute = HttpRouter.add(
   "POST",

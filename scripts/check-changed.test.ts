@@ -148,9 +148,9 @@ function launcherFixture() {
   for (const file of [
     "scripts/check-changed.ts",
     "scripts/check-changed-command.ts",
-    "scripts/check-changed.kin.ts",
-    "scripts/kin-branch-checks.ts",
-    "scripts/kin-model.ts",
+    "scripts/check-changed.avalon.ts",
+    "scripts/avalon-branch-checks.ts",
+    "scripts/avalon-model.ts",
     ".github/scripts/ci-changes.cjs",
   ]) {
     write(file, NodeFS.readFileSync(NodePath.join(import.meta.dirname, "..", file), "utf8"));

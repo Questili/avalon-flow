@@ -58,7 +58,7 @@ import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { isElectron } from "../../env";
 import { buildHostedChannelSelectionUrl, type HostedAppChannel } from "../../hostedPairing";
-import { kinDefaultUnifiedSettings } from "../../kin/kinClientSettings";
+import { avalonDefaultUnifiedSettings } from "../../avalon/avalonClientSettings";
 import {
   readAppearanceModePreference,
   readThemeHalves,
@@ -483,7 +483,7 @@ export function useSettingsRestore(onRestored?: () => void) {
   } = useTheme();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const DEFAULT_UNIFIED_SETTINGS = kinDefaultUnifiedSettings();
+  const DEFAULT_UNIFIED_SETTINGS = avalonDefaultUnifiedSettings();
 
   const isTextGenerationModelDirty = !Equal.equals(
     settings.textGenerationModelSelection ?? null,

@@ -715,7 +715,7 @@ async function convertHeicImage(
   }
 }
 
-/** `maxEdge` stays at the default for a thread; a Kin chat passes its own. */
+/** `maxEdge` stays at the default for a thread; an Avalon chat passes its own. */
 export async function prepareImageForAttachment(
   file: File,
   maxBytes: number,

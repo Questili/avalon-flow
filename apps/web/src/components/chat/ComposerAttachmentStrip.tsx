@@ -67,7 +67,7 @@ import {
 } from "./SnapShotAttachmentDetails";
 import { prepareVideoFirstFrame } from "../../lib/videoFirstFrame";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { LazyAttachmentFilePreview } from "../../kin/KinLazyFilePreview";
+import { LazyAttachmentFilePreview } from "../../avalon/AvalonLazyFilePreview";
 import { useAssetUrlState } from "../../assets/assetUrls";
 
 function ComposerAttachmentUploadProgress({

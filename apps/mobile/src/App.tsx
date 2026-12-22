@@ -37,7 +37,7 @@ import {
   pruneIncomingShareImports,
   startIncomingShareInbox,
 } from "./features/sharing/IncomingShareProvider";
-import { installKin, phoneHome } from "./features/chats/installKin";
+import { installAvalon, phoneHome } from "./features/chats/installAvalon";
 import {
   installAgentNotificationNavigation,
   setAgentNotificationPathname,
@@ -54,9 +54,9 @@ import {
 } from "./features/settings/appearance/AppearancePreferencesProvider";
 import { installAgentThreadRowLayout } from "./features/threads/agentThreadRowLayout";
 import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./Stack";
-import { KIN_ONLY } from "./lib/kinOnly";
-import { kinOnlyActionFromState, kinOnlyStateFromPath } from "./lib/kinOnlyStackNavigator";
-import { kinJoinFragmentAsQuery } from "@t3tools/shared/kinJoinLink";
+import { AVALON_ONLY } from "./lib/avalonOnly";
+import { avalonOnlyActionFromState, avalonOnlyStateFromPath } from "./lib/avalonOnlyStackNavigator";
+import { avalonJoinFragmentAsQuery } from "@t3tools/shared/avalonJoinLink";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { appAtomRegistry } from "./state/atom-registry";
 import { subscribeComposerDraftModelReconciliation } from "./state/use-composer-drafts";
@@ -67,7 +67,7 @@ import { useControlTheme } from "./components/ui/useControlTheme";
 import { preloadWelcomeArt } from "./components/ui/WelcomeIntro";
 import { consumeInitialAppURL, restoreDraftLinkState, shouldHandleAppLink } from "./lib/appLinking";
 import { consumeAndroidLaunchIntent } from "./native/androidLaunchIntent";
-import { joinRefusals } from "./lib/kinJoinRefusals";
+import { joinRefusals } from "./lib/avalonJoinRefusals";
 import { hasCloudPublicConfig } from "./features/cloud/publicConfig";
 import { WelcomeAfterSignOut } from "./features/connection/WelcomeRouteScreen";
 import { takeScheduledTaskNewLink } from "./features/settings/scheduled-task-editor-state";
@@ -145,10 +145,10 @@ const linkingConfig = {
 } as const;
 
 function getAppStateFromPath(path: string, options: Parameters<typeof getStateFromPath>[1]) {
-  const variantState = kinOnlyStateFromPath(path, options);
+  const variantState = avalonOnlyStateFromPath(path, options);
   if (variantState) return variantState;
   return pipe(
-    getStateFromPath(kinJoinFragmentAsQuery(path), options),
+    getStateFromPath(avalonJoinFragmentAsQuery(path), options),
     (state) => restoreDraftLinkState(state, path),
     (state) => restoreSettingsLinkState(state, settingsLinkPage()),
     takeThreadPromptLink,
@@ -191,7 +191,7 @@ const appLinking = {
     // A link to a chat is a choice of that chat, also when the app had reopened that same chat.
     if (selection?.payload.detail.name === "Thread") markWorkspaceThreadReopened(undefined);
     return (
-      kinOnlyActionFromState(state) ??
+      avalonOnlyActionFromState(state) ??
       // Our router handles the selection; React Navigation's type only lists its own actions.
       (selection as ReturnType<typeof getActionFromState>) ??
       pairingFormLinkAction(state, current) ??
@@ -265,7 +265,7 @@ const appServiceDisposers = [
   installThreadOutboxDelivery(),
   installComposerAttachmentUploads(),
   phoneHome.installShareInbox(startIncomingShareInbox),
-  installKin(linkToAppPath, (path) => getAppStateFromPath(path, linkingConfig)),
+  installAvalon(linkToAppPath, (path) => getAppStateFromPath(path, linkingConfig)),
   installAgentNotificationNavigation(linkToAppPath),
   phoneHome.installShortcuts(() => installAppShortcuts(linkToAppPath)),
   installAppUpdateChecks(),
@@ -281,8 +281,8 @@ const SPLASH_WAIT_MS = 1_500;
 // Bundled images decode in a few frames; Welcome must open before the splash hold ends.
 const WELCOME_PRELOAD_MS = 1_500;
 
-// A Kin-only app registers no Welcome route (`kinOnlyRoutes.ts`): going there would hold its splash.
-const connectWelcome = !KIN_ONLY && hasCloudPublicConfig();
+// An Avalon-only app registers no Welcome route (`avalonOnlyRoutes.ts`): going there would hold its splash.
+const connectWelcome = !AVALON_ONLY && hasCloudPublicConfig();
 
 function ConnectLaunch() {
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });

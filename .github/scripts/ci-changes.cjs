@@ -208,9 +208,9 @@ const FULL_CI_PATHS = [
   /^(patches\/|apps\/(mobile|web)\/deps\/)/,
   /^\.github\/(workflows|actions|scripts)\//,
   /^scripts\/(test-cached\.ts|lib\/(cached-tests|sharded-tests)\.ts)$/,
-  /^apps\/server\/src\/testUtils\/(weightedShardSequencer\.ts|shardWeights\.json|kinShardWeights\.json)$/,
+  /^apps\/server\/src\/testUtils\/(weightedShardSequencer\.ts|shardWeights\.json|avalonShardWeights\.json)$/,
   /(^|\/)migrations\//i,
-  /^apps\/server\/src\/(persistence\/Migrations|kin\/persistence\/KinMigrations)\.ts$/,
+  /^apps\/server\/src\/(persistence\/Migrations|avalon\/persistence\/AvalonMigrations)\.ts$/,
 ];
 
 const RELEASE_SMOKE_INPUT =

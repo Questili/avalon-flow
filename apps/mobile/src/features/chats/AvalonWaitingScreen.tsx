@@ -1,0 +1,482 @@
+import { useAtomValue } from "@effect/atom-react";
+import { avalonChatDirect } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
+import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
+import {
+  avalonChatListGroups,
+  avalonChatListRows,
+} from "@t3tools/client-runtime/avalon/avalonChatListRows";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
+import {
+  AVALON_THREAD_GROUP_COPY,
+  AVALON_WAITS_FOR_STALLED_MS,
+  AVALON_WAITING_TITLE,
+  selectAvalonInboxView,
+  type AvalonWaitsForGroup,
+} from "@t3tools/client-runtime/avalon/avalonInboxModel";
+import { AVALON_PAUSED_CHAT } from "@t3tools/client-runtime/avalon/avalonPausedChat";
+import {
+  formatAvalonTime,
+  AVALON_WAITS_FOR_COPY,
+  avalonDirectory,
+  avalonMeIn,
+  avalonWaitingRowView,
+  avalonWaitsForDetail,
+} from "@t3tools/client-runtime/avalon/avalonScreenState";
+import { avalonPausedAgents } from "@t3tools/client-runtime/avalon/avalonStop";
+import { avalonWaitingAskView } from "@t3tools/client-runtime/avalon/avalonWaitingAsk";
+import {
+  AVALON_DISMISS_ALL,
+  avalonDismissAllDone,
+  avalonDismissAllProblem,
+} from "@t3tools/client-runtime/avalon/avalonWorkHome";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { useNavigation } from "@react-navigation/native";
+import { EnvironmentId, type AvalonLeadsListResult, type AvalonOrgId } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { useGT, useMessages } from "gt-react-native";
+import { useState } from "react";
+import { View } from "react-native";
+
+import { AppBar } from "../../components/ui/AppBar";
+import type { AppBarMenu } from "../../components/ui/AppBar.types";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
+import * as Dialog from "../../components/ui/Dialog";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { ErrorBanner } from "../../components/ui/ErrorBanner";
+import { ListRow } from "../../components/ui/ListRow";
+import { ListSection } from "../../components/ui/ListSection";
+import { RowPressable } from "../../components/ui/RowPressable";
+import { ScreenContent } from "../../components/ui/ScreenContent";
+import { useNowMinuteMs } from "../../lib/clock";
+import { cn } from "../../lib/cn";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { AvalonScrollView } from "./components/AvalonScrollView";
+import { AvalonScreenState } from "./components/AvalonScreenState";
+import { AvalonStatusChip } from "./components/AvalonStatusChip";
+import { AvalonWaitingAsk } from "./components/AvalonWaitingAsk";
+import { AvalonWaitsForRow } from "./components/AvalonWaitsForRow";
+import { AvalonFoldSection } from "./components/AvalonWorkPieces";
+import { avalonClient } from "./state/avalonClient";
+import { useAvalonInboxShown } from "./state/useAvalonAttention";
+import { useAvalonInbox } from "./state/useAvalonInbox";
+
+const NO_ENVIRONMENT = EnvironmentId.make("avalon:none");
+type LeadsResult = AsyncResult.AsyncResult<AvalonLeadsListResult, unknown> | null;
+const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(null);
+
+/**
+ * Waiting on you: cohesive single-tap cards for approvals, questions and decisions, followed by
+ * Waiting on others when relevant. Count sits inline in the header; Dismiss all lives in `...`.
+ */
+export function AvalonWaitingScreen() {
+  const navigation = useNavigation();
+  const gt = useGT();
+  const m = useMessages();
+  const inbox = useAvalonInbox();
+  const { host, retry, reread } = inbox;
+  const orgId =
+    host._tag === "host" && host.probe._tag === "ready"
+      ? (host.probe.orgs.me[0]?.orgId ?? null)
+      : null;
+  const environmentId = host._tag === "host" ? host.environmentId : NO_ENVIRONMENT;
+  const state = useAvalonInboxShown(
+    inbox.state,
+    host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null,
+  );
+  const directory = avalonDirectory(host);
+  const { agentNames } = directory;
+  const leadsResult = useAtomValue(
+    host._tag === "host" && orgId !== null
+      ? avalonClient.leads({ environmentId: host.environmentId, input: { orgId } })
+      : noLeadsAtom,
+  );
+  const leads = leadsResult === null ? null : Option.getOrNull(AsyncResult.value(leadsResult));
+  const paused = leads === null ? null : avalonPausedAgents(leads.leads);
+  const dismissPermission = avalonClient.asksDismissAll.permissionAtom(environmentId);
+  const canDismissAll = useAtomValue(dismissPermission);
+  const dismissAllCommand = useAtomCommand(avalonClient.asksDismissAll, { reportFailure: false });
+  const [dismissing, setDismissing] = useState(false);
+  const [dismissDone, setDismissDone] = useState<string | null>(null);
+  const [dismissProblem, setDismissProblem] = useState<string | null>(null);
+  const nowMs = useNowMinuteMs();
+
+  const readyView = state._tag === "ready" ? selectAvalonInboxView(state.inbox.value) : null;
+  const waitingTotal = readyView?.waiting.length ?? 0;
+  const viewerPersonId = orgId === null ? null : avalonMeIn(host, orgId);
+  // The questions Dismiss all would take: the viewer's own, not what waits on someone else.
+  const questions =
+    readyView === null || orgId === null || viewerPersonId === null
+      ? 0
+      : readyView.waiting.filter(
+          (item) =>
+            item.orgId === orgId && item.reason === "question" && item.personId === viewerPersonId,
+        ).length;
+  // One question has its own Dismiss on its card; two or more can go at once.
+  const offerDismiss = state._tag === "ready" && canDismissAll && orgId !== null && questions >= 2;
+
+  const runDismissAll = async (targetEnvId: EnvironmentId, targetOrgId: AvalonOrgId) => {
+    if (!appAtomRegistry.get(avalonClient.asksDismissAll.permissionAtom(targetEnvId))) {
+      setDismissProblem(m(AVALON_DISMISS_ALL.refused));
+      return;
+    }
+    if (avalonHostLink(host) === "offline") {
+      setDismissProblem(m(AVALON_DISMISS_ALL.offline));
+      return;
+    }
+    setDismissing(true);
+    setDismissProblem(null);
+    setDismissDone(null);
+    const result = await dismissAllCommand({
+      environmentId: targetEnvId,
+      input: { orgId: targetOrgId },
+    });
+    setDismissing(false);
+    if (result._tag === "Success") {
+      setDismissDone(avalonDismissAllDone(result.value, m));
+      reread();
+    } else {
+      setDismissProblem(avalonDismissAllProblem(squashAtomCommandFailure(result), m).text);
+    }
+  };
+
+  const askDismissAll = () => {
+    if (state._tag !== "ready" || orgId === null) return;
+    if (avalonHostLink(host) === "offline") {
+      Dialog.alert(m(AVALON_DISMISS_ALL.title), m(AVALON_DISMISS_ALL.offline));
+      return;
+    }
+    void Dialog.confirm({
+      title: m(AVALON_DISMISS_ALL.title),
+      message: `${m(AVALON_DISMISS_ALL.open(questions))} ${m(AVALON_DISMISS_ALL.detail)}`,
+      cancelText: m(AVALON_DISMISS_ALL.cancel),
+      confirmText: m(AVALON_DISMISS_ALL.dismiss),
+      destructive: true,
+      onConfirm: () => {
+        void runDismissAll(state.environmentId, orgId);
+      },
+    });
+  };
+
+  const headerTitle =
+    waitingTotal > 0 ? `${AVALON_WAITING_TITLE} · ${waitingTotal}` : AVALON_WAITING_TITLE;
+  const headerMenus: ReadonlyArray<AppBarMenu> = offerDismiss
+    ? [
+        {
+          title: gt`More actions`,
+          icon: "ellipsis",
+          items: [
+            {
+              id: "dismiss-all",
+              title: m(AVALON_DISMISS_ALL.action),
+              icon: "xmark.circle",
+              destructive: true,
+              disabled: dismissing,
+              onPress: askDismissAll,
+            },
+          ],
+        },
+      ]
+    : [];
+
+  return (
+    <View collapsable={false} className="flex-1 bg-screen">
+      <AppBar
+        title={headerTitle}
+        onBack={() => navigation.goBack()}
+        {...(headerMenus.length === 0 ? {} : { menus: headerMenus })}
+      />
+      <ScreenContent surface="screen">
+        <AvalonScrollView
+          className="flex-1"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{
+            paddingHorizontal: 16,
+            paddingTop: 8,
+            paddingBottom: 28,
+            gap: 12,
+          }}
+        >
+          <AvalonScreenState state={state} onRetry={retry}>
+            {(ready) => {
+              const view = readyView ?? selectAvalonInboxView(ready.inbox.value);
+              const rows = avalonChatListRows(view, directory, paused);
+              const chatGroups = avalonChatListGroups(rows, view, nowMs);
+              const waitingOnOthersChats = chatGroups.waitingOnOthers.flatMap((row) => {
+                const status = chatGroups.statuses.get(row);
+                return status === "stalled" || status === "covered" ? [{ row, status }] : [];
+              });
+              const isWaitsForStalled = (group: AvalonWaitsForGroup) =>
+                group.items.some((item) => {
+                  const createdAt = Date.parse(item.createdAt);
+                  return (
+                    !Number.isNaN(createdAt) && nowMs - createdAt >= AVALON_WAITS_FOR_STALLED_MS
+                  );
+                });
+              const orderedWaitsFor = [...view.waitsFor].sort(
+                (a, b) => Number(isWaitsForStalled(b)) - Number(isWaitsForStalled(a)),
+              );
+              const othersCount =
+                waitingOnOthersChats.length +
+                orderedWaitsFor.reduce((total, group) => total + group.items.length, 0);
+              const anyOthersStalled =
+                waitingOnOthersChats.some(({ status }) => status === "stalled") ||
+                orderedWaitsFor.some(isWaitsForStalled);
+              const othersSection =
+                othersCount === 0 ? null : (
+                  <View className="gap-3 pt-2">
+                    <View accessibilityRole="header" className="flex-row items-center gap-2 px-1">
+                      <Text
+                        textRole="caption"
+                        className={cn(
+                          "min-w-0 flex-1 font-t3-semibold",
+                          anyOthersStalled ? "text-warning-foreground" : "text-foreground-muted",
+                        )}
+                      >
+                        {AVALON_THREAD_GROUP_COPY.waitingOnOthers}
+                      </Text>
+                      <Text
+                        textRole="caption"
+                        className={cn(
+                          "tabular-nums",
+                          anyOthersStalled
+                            ? "font-t3-medium text-warning-foreground"
+                            : "text-foreground-muted",
+                        )}
+                      >
+                        {othersCount}
+                      </Text>
+                    </View>
+                    {waitingOnOthersChats.length === 0 ? null : (
+                      <ListSection>
+                        {waitingOnOthersChats.map(({ row, status }) => {
+                          const stalled = status === "stalled";
+                          const description = row.paused
+                            ? m(AVALON_PAUSED_CHAT.label)
+                            : row.working
+                              ? "Working…"
+                              : row.author === null
+                                ? row.preview
+                                : `${row.author}: ${row.preview}`;
+                          return (
+                            <ListRow
+                              key={row.chat.chatId}
+                              leading={
+                                <SymbolView
+                                  name={stalled ? "exclamationmark.triangle" : "clock"}
+                                  size={20}
+                                  tintColorClassName={
+                                    stalled ? "accent-warning-foreground" : "accent-icon-muted"
+                                  }
+                                  type="monochrome"
+                                />
+                              }
+                              label={row.view.title ?? row.chat.title ?? ""}
+                              description={description}
+                              {...(stalled
+                                ? {
+                                    meta: (
+                                      <View className="flex-row pt-0.5">
+                                        <AvalonStatusChip
+                                          tone="warning"
+                                          label={AVALON_THREAD_GROUP_COPY.stalled}
+                                        />
+                                      </View>
+                                    ),
+                                  }
+                                : { detail: AVALON_THREAD_GROUP_COPY.covered })}
+                              onPress={() =>
+                                navigation.navigate("AvalonChat", {
+                                  environmentId: ready.environmentId,
+                                  orgId: row.chat.orgId,
+                                  chatId: row.chat.chatId,
+                                })
+                              }
+                            />
+                          );
+                        })}
+                      </ListSection>
+                    )}
+                    {orderedWaitsFor.map((group) => {
+                      const stalled = isWaitsForStalled(group);
+                      return (
+                        <AvalonFoldSection
+                          key={group.personId}
+                          title={AVALON_WAITS_FOR_COPY.fold(group.name, group.items.length)}
+                          summary={
+                            stalled
+                              ? AVALON_THREAD_GROUP_COPY.stalled
+                              : AVALON_THREAD_GROUP_COPY.covered
+                          }
+                        >
+                          {group.items.map((item) => {
+                            const row = avalonWaitingRowView(
+                              item,
+                              ready.inbox.value.chats,
+                              agentNames,
+                            );
+                            return (
+                              <AvalonWaitsForRow
+                                key={item.waitingId}
+                                row={row}
+                                detail={avalonWaitsForDetail(item, row.asking !== null)}
+                                when={formatAvalonTime(new Date(item.createdAt))}
+                              />
+                            );
+                          })}
+                        </AvalonFoldSection>
+                      );
+                    })}
+                  </View>
+                );
+              const dismissFeedback = (
+                <>
+                  {dismissDone === null ? null : (
+                    <Text
+                      textRole="footnote"
+                      accessibilityLiveRegion="polite"
+                      className="px-1 text-foreground-muted"
+                    >
+                      {dismissDone}
+                    </Text>
+                  )}
+                  {dismissProblem === null ? null : <ErrorBanner message={dismissProblem} />}
+                </>
+              );
+              if (view.waiting.length === 0) {
+                return (
+                  <>
+                    {dismissFeedback}
+                    <EmptyState
+                      variant="plain"
+                      title="Nothing is waiting on you."
+                      detail="Approvals and questions from your agents show up here."
+                    />
+                    {othersSection}
+                  </>
+                );
+              }
+              const openChat = (item: (typeof view.waiting)[number]) =>
+                navigation.navigate("AvalonChat", {
+                  environmentId: ready.environmentId,
+                  orgId: item.orgId,
+                  chatId: item.chatId,
+                  ...(item.messageId === null ? {} : { message: item.messageId }),
+                });
+              const waitingRows = view.waiting.map((item) => {
+                const row = avalonWaitingRowView(item, ready.inbox.value.chats, agentNames);
+                const ask = row.asking === null ? avalonWaitingAskView(item, nowMs) : null;
+                return { item, row, ask };
+              });
+              return (
+                <>
+                  {dismissFeedback}
+                  {waitingRows.map(({ item, row, ask }) => {
+                    if (ask !== null) {
+                      return (
+                        <ListSection key={item.waitingId}>
+                          <AvalonWaitingAsk
+                            ask={ask}
+                            row={row}
+                            item={item}
+                            viewerPersonId={avalonMeIn(host, item.orgId)}
+                            environmentId={ready.environmentId}
+                            direct={avalonChatDirect(
+                              ready.inbox.value.chats.find((chat) => chat.chatId === item.chatId),
+                            )}
+                            {...(row.opensChat ? { onOpenChat: () => openChat(item) } : {})}
+                            onReread={reread}
+                          />
+                        </ListSection>
+                      );
+                    }
+                    const when = formatAvalonTime(new Date(row.createdAt));
+                    const iconName =
+                      row.asking !== null ? "questionmark.bubble" : "exclamationmark.circle";
+                    const cardBody = (
+                      <>
+                        <SymbolView
+                          name={iconName}
+                          size={20}
+                          tintColorClassName={
+                            row.asking !== null ? "accent-icon-muted" : "accent-warning-foreground"
+                          }
+                          type="monochrome"
+                        />
+                        <View className="min-w-0 flex-1 gap-1">
+                          <View className="flex-row items-baseline gap-2">
+                            <Text
+                              textRole="caption"
+                              numberOfLines={1}
+                              className="min-w-0 flex-1 font-t3-medium text-foreground-muted"
+                            >
+                              {row.label} · {row.chatTitle}
+                            </Text>
+                            <Text
+                              textRole="caption"
+                              className="shrink-0 text-foreground-muted tabular-nums"
+                            >
+                              {when}
+                            </Text>
+                          </View>
+                          <Text
+                            textRole="body"
+                            numberOfLines={3}
+                            className="font-t3-medium text-foreground"
+                          >
+                            {row.text ?? AVALON_CHAT_COPY.openChatWith(row.chatTitle)}
+                          </Text>
+                          {row.excerpt === null ? null : (
+                            <Text
+                              textRole="footnote"
+                              numberOfLines={3}
+                              className="text-foreground-secondary"
+                            >
+                              {row.excerpt}
+                            </Text>
+                          )}
+                          {row.asking === null ? null : (
+                            <Text textRole="caption" className="text-foreground-muted">
+                              {row.asking}
+                            </Text>
+                          )}
+                        </View>
+                      </>
+                    );
+                    return (
+                      <ListSection key={item.waitingId}>
+                        {row.opensChat ? (
+                          <RowPressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`${row.label}, ${row.chatTitle}. ${[row.text, row.excerpt].filter(Boolean).join(" ")}`}
+                            onPress={() => openChat(item)}
+                            className="flex-row items-center gap-3 bg-grouped-card px-4 py-3"
+                          >
+                            {cardBody}
+                            <SymbolView
+                              name="chevron.right"
+                              size={13}
+                              tintColorClassName="accent-icon-muted"
+                              type="monochrome"
+                            />
+                          </RowPressable>
+                        ) : (
+                          <View className="flex-row items-center gap-3 bg-grouped-card px-4 py-3">
+                            {cardBody}
+                          </View>
+                        )}
+                      </ListSection>
+                    );
+                  })}
+                  {othersSection}
+                </>
+              );
+            }}
+          </AvalonScreenState>
+        </AvalonScrollView>
+      </ScreenContent>
+    </View>
+  );
+}

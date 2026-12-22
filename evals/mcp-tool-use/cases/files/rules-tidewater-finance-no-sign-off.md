@@ -1,4 +1,4 @@
-Tidewater Freight keeps dispatch and invoice records in Kin.
+Tidewater Freight keeps dispatch and invoice records in Avalon.
 
 - currency: Write every amount with its currency code after it, as in "1,750.00 USD".
 - vendor-bank-check: When a vendor asks to be paid into a new bank account, hold that payment until someone phones the vendor on the number already on file.

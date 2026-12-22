@@ -8558,7 +8558,7 @@
   "346a89553cc2976d": "Add photo",
   "1e924132f3765eb6": "Change photo",
   "7b7b7987fa461b91": "Avalon Flow のコンピューターで上限はオフになっています。",
-  "cecb7f260b6d2f03": "オンにするには、Avalon Flow をインストールした場所で KIN_AGENT_WORK_LIMITS=true を設定してください。",
+  "50f9ea11b8353ca9": "オンにするには、Avalon Flow をインストールした場所で AVALON_AGENT_WORK_LIMITS=true を設定してください。",
   "67d60b5a28d6623a": "新しいリスト",
   "bd00c756e373fda6": "名前といくつかの項目があるものなら何でも記録できます。ここの「リスト」に表示され、エージェントも追加できます。",
   "bb3fb21e1082762a": "リストを作成",

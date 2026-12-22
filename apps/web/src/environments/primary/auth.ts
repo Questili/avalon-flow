@@ -26,7 +26,7 @@ import {
 import { PrimaryEnvironmentHttpClient } from "./httpClient";
 import { runPrimaryHttp } from "../../lib/runtime";
 import { getMessages, msg } from "gt-react";
-import { isKinTeammateSession, kinTeammateGate } from "../../kin/kinTeammateGate";
+import { isAvalonTeammateSession, avalonTeammateGate } from "../../avalon/avalonTeammateGate";
 
 const PrimaryEnvironmentRequestOperation = Schema.Literals([
   "fetch-session-state",
@@ -339,7 +339,7 @@ function isTransportError(error: unknown): boolean {
 async function bootstrapServerAuth(urlCredential: string | null): Promise<ServerAuthGateState> {
   const currentSession = await fetchSessionState();
   if (currentSession.authenticated && !urlCredential) {
-    if (isKinTeammateSession(currentSession)) return kinTeammateGate();
+    if (isAvalonTeammateSession(currentSession)) return avalonTeammateGate();
     return { status: "authenticated" };
   }
 

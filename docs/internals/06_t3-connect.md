@@ -31,7 +31,7 @@ Deployment and Clerk configuration live in the [Connect setup runbook](../operat
   pending credentials. Approving admits a device already signed in to the owner's cloud account
   and returns no credential to the approver, so `access:write` alone is enough, as it is for
   turning the setting off.
-  On an Avalon Flow host the CLI's revoke ends only the session; see [Avalon Flow's sign-in rules](../kin/auth.md).
+  On an Avalon Flow host the CLI's revoke ends only the session; see [Avalon Flow's sign-in rules](../avalon/auth.md).
 - **Key agreement is delegated; signatures are classical.** Connect has no key exchange of its
   own. Confidentiality is the TLS of each network hop: by default the connector starts cloudflared
   in its post-quantum mode, which refuses a classical handshake with the edge

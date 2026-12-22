@@ -1,0 +1,32 @@
+name: Avalon cancel closed PR runs
+
+# Once a PR is merged or closed nobody waits on the runs for its head, yet they keep hosted
+# runners busy and queue the PRs behind them. Pushes to a PR and to main already replace
+# their own earlier runs through each workflow's concurrency group.
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cancel:
+    name: Cancel runs for the closed head
+    runs-on: ubuntu-24.04
+    steps:
+      # No checkout: this job never runs code from the PR.
+      - name: Cancel unfinished runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Only the PR's own check runs. Close-time cleanup jobs (pull_request_target), branch
+          # pushes and weekly or manual runs on the same commit are someone else's: leave them.
+          gh api --paginate "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&per_page=100" \
+            --jq '.workflow_runs[] | select(.status != "completed" and .event == "pull_request") | .id' |
+            while read -r id; do
+              gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null || true
+            done

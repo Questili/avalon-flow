@@ -24,7 +24,7 @@ const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "commander",
   "wicked-good-xpath",
   "@napi-rs/keyring",
-  // pdf.js draws PDF pages for Kin turns on its Skia canvas, a prebuilt addon per platform.
+  // pdf.js draws PDF pages for Avalon turns on its Skia canvas, a prebuilt addon per platform.
   "@napi-rs/canvas",
   "@clerk/electron-passkeys",
   "node-gyp-build",

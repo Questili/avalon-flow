@@ -17,7 +17,7 @@ import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { cn } from "~/lib/utils";
 import { PULL_REQUESTS_PANEL_REF } from "~/rightPanelStore";
 
-import { KinOutsideMarkdownMedia, kinLoadsOutside } from "../../kin/KinOutsideMedia";
+import { AvalonOutsideMarkdownMedia, avalonLoadsOutside } from "../../avalon/AvalonOutsideMedia";
 import ChatMarkdown from "../ChatMarkdown";
 import { markdownImageSource } from "../chat/ChatMarkdownMedia";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
@@ -219,8 +219,8 @@ function PullRequestBodySegmentView({
       />
     );
   }
-  return kinLoadsOutside({ _tag: "Direct", uri: segment.url }, false) ? (
-    <KinOutsideMarkdownMedia
+  return avalonLoadsOutside({ _tag: "Direct", uri: segment.url }, false) ? (
+    <AvalonOutsideMarkdownMedia
       environmentId={environmentId}
       kind="video"
       alt={segment.label ?? ""}

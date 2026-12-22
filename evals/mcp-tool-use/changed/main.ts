@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- the standalone eval CLI reads local files and prints the comparison.
 /**
- * `pnpm kin:changed --baseline <run> --out <dir> --model <id> [--plan]` runs only the Kin cases
+ * `pnpm avalon:changed --baseline <run> --out <dir> --model <id> [--plan]` runs only the Avalon cases
  * whose input changed since the baseline, plus a seeded tripwire of the rest, through run.ts as
- * `kin:candidate` would. The baseline needs a surface.json from `pnpm kin:surface`.
+ * `avalon:candidate` would. The baseline needs a surface.json from `pnpm avalon:surface`.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -40,7 +40,7 @@ const { values } = NodeUtil.parseArgs({
 const { baseline, out, cases: caseFiles } = values;
 if (baseline === undefined || out === undefined || caseFiles === undefined) {
   console.error(
-    "Usage: pnpm kin:changed --baseline <run folder> --out <dir> --model <id> [--tripwire 24] [--plan]",
+    "Usage: pnpm avalon:changed --baseline <run folder> --out <dir> --model <id> [--tripwire 24] [--plan]",
   );
   process.exit(2);
 }
@@ -57,14 +57,14 @@ if (manifest.harness !== "claude" || values.model.startsWith("gpt-")) {
   console.error("Changed-case selection supports only Claude models.");
   process.exit(2);
 }
-if (manifest.kinLayout === "session") {
+if (manifest.avalonLayout === "session") {
   console.error("Changed-case selection supports only the legacy Avalon Flow layout.");
   process.exit(2);
 }
 const surfaceFile = values["baseline-surface"] ?? NodePath.join(baseline, "surface.json");
 if (!NodeFS.existsSync(surfaceFile)) {
   console.error(
-    `${surfaceFile} is missing. On a checkout of the baseline's commit ${manifest.commit}, run: pnpm kin:surface --run ${baseline} [--out <file>]`,
+    `${surfaceFile} is missing. On a checkout of the baseline's commit ${manifest.commit}, run: pnpm avalon:surface --run ${baseline} [--out <file>]`,
   );
   process.exit(2);
 }
@@ -82,7 +82,7 @@ const after = await Effect.runPromise(
     model: values.model as Parameters<typeof surfaceOf>[0]["model"],
     effort: values.effort,
     shellModel: values["shell-model"],
-    kinPlacement: manifest.kinPlacement,
+    avalonPlacement: manifest.avalonPlacement,
     arm: manifest.arm,
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, PlatformNodeCrypto.layer))),
 );
@@ -137,7 +137,9 @@ const run = NodeChildProcess.spawnSync(
     ...(values.effort === undefined ? [] : ["--effort", values.effort]),
     "--shell-model",
     values["shell-model"],
-    ...(manifest.kinPlacement === undefined ? [] : ["--kin-placement", manifest.kinPlacement]),
+    ...(manifest.avalonPlacement === undefined
+      ? []
+      : ["--avalon-placement", manifest.avalonPlacement]),
     ...(manifest.arm === undefined ? [] : ["--arm", manifest.arm]),
     "--samples",
     "3",

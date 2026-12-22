@@ -1,4 +1,4 @@
-import { type GetActiveSession, SessionHooks } from "../kin/auth/sessionHooks.ts";
+import { type GetActiveSession, SessionHooks } from "../avalon/auth/sessionHooks.ts";
 import {
   AuthSessionId,
   AuthAdministrativeClientScopes,
@@ -792,7 +792,7 @@ const make = Effect.gen(function* () {
             })
           : authSessions.create(sessionRecord).pipe(Effect.as([] as ReadonlyArray<AuthSessionId>))
       ).pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ sessionId, cause })));
-      // Kin issues inside its own transaction; a rollback must leave nothing announced.
+      // Avalon issues inside its own transaction; a rollback must leave nothing announced.
       yield* sql.afterCommit(
         Effect.gen(function* () {
           if (claims.jkt) latestSessionByProofKey.set(claims.jkt, sessionId);

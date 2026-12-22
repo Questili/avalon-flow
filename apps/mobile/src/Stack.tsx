@@ -3,7 +3,7 @@ import { ComponentCatalogScreen } from "./features/development/ComponentCatalogS
 import { PullRequestGuideStopScreen } from "./features/pull-requests/guide/PullRequestGuideScreen";
 import { PullRequestInlineCommentScreen } from "./features/pull-requests/PullRequestInlineCommentScreen";
 import { PullRequestDiscussionScreen } from "./features/pull-requests/PullRequestDiscussionScreen";
-import { createWorkspaceStackNavigator } from "./lib/kinOnlyStackNavigator";
+import { createWorkspaceStackNavigator } from "./lib/avalonOnlyStackNavigator";
 import {
   createPathConfigForStaticNavigation,
   getPathFromState,
@@ -54,7 +54,7 @@ import { ArchivedThreadsRouteScreen } from "./features/archive/ArchivedThreadsRo
 import { ConnectOnboardingRouteScreen } from "./features/cloud/ConnectOnboardingRouteScreen";
 import { AttachmentFileScreen } from "./features/files/AttachmentFileScreen";
 import { ThreadFilesTreeScreen, ThreadFileScreen } from "./features/files/ThreadFilesRouteScreen";
-import { AdaptiveWorkspaceLayout } from "./lib/kinOnlyStackNavigator";
+import { AdaptiveWorkspaceLayout } from "./lib/avalonOnlyStackNavigator";
 import {
   HardwareKeyboardCommandOverlay,
   HardwareKeyboardCommandProvider,

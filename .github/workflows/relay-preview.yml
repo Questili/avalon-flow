@@ -20,7 +20,7 @@ jobs:
   deploy_preview:
     name: Deploy relay preview
     if: >-
-      !startsWith(github.head_ref, 'kin/worker/') && (
+      !startsWith(github.head_ref, 'avalon/worker/') && (
       github.event.pull_request.head.repo.full_name == github.repository &&
       contains(github.event.pull_request.labels.*.name, 'relay:preview')
       )
