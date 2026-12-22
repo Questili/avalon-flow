@@ -13,6 +13,7 @@ import {
   KIN_ENGINE_VIEW_RPC_SCOPES,
 } from "./kinEngineViews.ts";
 import { KinEngineSearchRpcs, KIN_ENGINE_SEARCH_RPC_SCOPES } from "./kinEngineSearch.ts";
+import { KIN_ENGINE_NOTES_RPC_ACCESS, KIN_ENGINE_NOTES_RPC_SURFACES } from "./kinEngineNotes.ts";
 import { KinSpaceRpcs, KIN_SPACE_RPC_SCOPES } from "./kinSpace.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
@@ -734,6 +735,7 @@ const KIN_RPC_ACCESS = {
   "kin.engine.build.tryReset": "owner_level",
   "kin.engine.build.watch": "owner_level",
   ...KIN_ENGINE_VIEW_RPC_ACCESS,
+  ...KIN_ENGINE_NOTES_RPC_ACCESS,
   "kin.work.issue": "owner_level",
   "kin.work.nextNumber": "owner_level",
   "kin.work.void": "owner_level",
@@ -1182,6 +1184,7 @@ export const KIN_RPC_AGGREGATES = {
   "kin.engine.build.tryAct": "kin-spaces",
   "kin.engine.build.tryReset": "kin-spaces",
   "kin.engine.build.watch": "kin-spaces",
+  ...KIN_ENGINE_NOTES_RPC_SURFACES,
   "kin.work.issue": "kin-work",
   "kin.work.void": "kin-work",
   "kin.work.unvoid": "kin-work",

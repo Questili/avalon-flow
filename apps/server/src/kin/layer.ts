@@ -99,6 +99,7 @@ import * as KinNumbers from "./numbers/KinNumbers.ts";
 import * as SpaceBuild from "./spaceEngine/build/layer.ts";
 import * as SpaceSearch from "./spaceEngine/search/SpaceSearch.ts";
 import * as SpaceEngine from "./spaceEngine/service/SpaceEngine.ts";
+import * as SpaceNotes from "./spaceEngine/notes/SpaceNotes.ts";
 import * as SpaceRecords from "./spaceEngine/service/SpaceRecords.ts";
 import * as SpaceViews from "./spaceEngine/views/SpaceViews.ts";
 import * as KinShell from "./shell/KinShell.ts";
@@ -325,6 +326,7 @@ const enabled = Layer.effect(
       Layer.merge(ReferenceRates.layer.pipe(Layer.provide(EgressGuard.layer))),
       Layer.provideMerge(KinChat.layerWithWork),
       (core) => Bills.previewLayer.pipe(Layer.provideMerge(core)),
+      (core) => SpaceNotes.layer.pipe(Layer.provideMerge(core)),
       (core) => MailRules.layer.pipe(Layer.provideMerge(core)),
       (core) => KinWhy.layer.pipe(Layer.provideMerge(core)),
     ),

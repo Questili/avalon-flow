@@ -35,6 +35,7 @@ import { EngineBars, EngineFigures, EngineHead, EngineMore } from "./EngineBlock
 import { useEngineKit, withEngineTick } from "./engineDrawn";
 import type { EngineHost } from "./engineHost";
 import { EngineList, type EngineTabs } from "./EngineList";
+import { EngineNotes } from "./EngineNotes";
 import { EngineRecordFields } from "./EngineRecord";
 import { useEngineActs } from "./useEngineActs";
 
@@ -507,6 +508,9 @@ function EngineRecordPage(props: {
       </div>
       <PageNotes host={host} readAt={null} space={page.space} />
       {kinPageTabs(look).map((block) => draw(block, true))}
+      {host.made === true || row === undefined ? null : (
+        <EngineNotes host={host} record={row} space={page.space} />
+      )}
       {acts.dialog}
     </div>
   );

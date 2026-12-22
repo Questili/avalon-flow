@@ -880,6 +880,11 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.engine.versions": "stays in the app: an owner reads a space's versions",
   "kin.engine.goBack": "stays in the app: an owner drafts an earlier version of a space",
   "kin.engine.notes": "stays in the app: an owner reads what was done to a space",
+  "kin.engine.notes.list": "stays in the app: a person reads comments on a space record",
+  "kin.engine.notes.add": "stays in the app: a person comments on a space record",
+  "kin.engine.notes.remove": "stays in the app: a person removes a comment on a space record",
+  "kin.engine.notes.talk":
+    "stays in the app: a person opens a chat with an agent about a space record",
   "kin.engine.archived": "stays in the app: an owner reads the spaces put away",
   "kin.engine.archive": "stays in the app: an owner puts a space away",
   "kin.engine.bringBack": "stays in the app: an owner brings a space back",

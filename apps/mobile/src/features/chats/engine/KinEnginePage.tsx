@@ -38,6 +38,7 @@ import { kinHaptics } from "../kinHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
 import { EngineListHead } from "./EngineListHead";
 import { EngineListStates, type EngineLists, type EnginePlace } from "./EngineLists";
+import { EngineNotes } from "./EngineNotes";
 import { EngineBoard, EngineRow, type EngineRowActs } from "./EngineRows";
 import { EngineAnswerSheet, EngineMovesSheet } from "./EngineSheets";
 import {
@@ -518,6 +519,18 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
               {draw(item)}
             </View>
           )}
+          ListFooterComponent={
+            about === null || draft !== undefined || props.place === null ? null : (
+              <View className="px-4 pt-6">
+                <EngineNotes
+                  target={props.place.target}
+                  record={about.row}
+                  space={page.space}
+                  zone={zone}
+                />
+              </View>
+            )
+          }
         />
         {acts.problem === null ? null : (
           <View
