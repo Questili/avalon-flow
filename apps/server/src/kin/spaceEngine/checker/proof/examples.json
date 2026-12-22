@@ -3158,5 +3158,140 @@
         }
       ]
     }
+  ],
+  "empty_shelf": [
+    {
+      "say": "Settles kinds.shelves.rules.empty",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "shelves",
+          "as": "shelves_1",
+          "with": {
+            "name": "shelves name 1"
+          }
+        },
+        {
+          "move": "shelves_1",
+          "by": "take_down",
+          "with": {}
+        },
+        {
+          "refuse": {
+            "add": "jars",
+            "with": {
+              "shelf": "shelves_1",
+              "name": "jars name 1"
+            }
+          },
+          "because": "empty"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shelves.rules.empty",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "shelves",
+          "as": "shelves_1",
+          "with": {
+            "name": "shelves name 1"
+          }
+        },
+        {
+          "add": "jars",
+          "as": "jars_1",
+          "with": {
+            "shelf": "shelves_1",
+            "name": "jars name 1"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shelves.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "shelves",
+          "as": "shelves_1",
+          "with": {
+            "name": "shelves name 1"
+          }
+        },
+        {
+          "expect": {
+            "shelves_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shelves.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "shelves",
+          "as": "shelves_1",
+          "with": {
+            "name": "shelves name 1"
+          }
+        },
+        {
+          "move": "shelves_1",
+          "by": "take_down",
+          "with": {}
+        },
+        {
+          "expect": {
+            "shelves_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "rowing_boat": [
+    {
+      "say": "Settles kinds.boats.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "boats",
+          "as": "boats_1",
+          "with": {
+            "name": "boats name 1"
+          }
+        },
+        {
+          "expect": {
+            "boats_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.boats.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "boats",
+          "as": "boats_1",
+          "with": {
+            "name": "boats name 1"
+          }
+        },
+        {
+          "move": "boats_1",
+          "by": "row",
+          "with": {}
+        },
+        {
+          "expect": {
+            "boats_1.done": true
+          }
+        }
+      ]
+    }
   ]
 }

@@ -34,6 +34,8 @@ export type Bounds = {
   readonly people?: ReadonlyArray<string>;
   /** How many times the day may change. */
   readonly days?: number;
+  /** Past this many situations a definition isn't tiny, and the search stops loudly instead of looking complete. */
+  readonly states?: number;
 };
 export type RefLaw =
   | "finish"
@@ -60,8 +62,6 @@ export type Searched = {
 
 const START = "2026-12-22";
 const OWNER: Who = { id: "owner", owner: true, roles: [] };
-/** Past this a definition isn't tiny. The search stops loudly instead of looking complete. */
-const MOST_STATES = 60_000;
 type Did = Cmd | { readonly do: "day"; readonly to: string };
 type Edge = { readonly from: number; readonly did: Did };
 type Seen = {
@@ -215,6 +215,7 @@ export function reference(
   const { c, problems } = compile(def);
   if (problems.length) throw new Error(problems.map((p) => `${p.place}: ${p.message}`).join("\n"));
   const every = askers(c, bounds);
+  const mostStates = bounds.states ?? 60_000;
   const kinds = Object.values(c.kinds);
   const readsFacts = formulasOf(c)
     .flatMap(everyNode)
@@ -280,10 +281,8 @@ export function reference(
       if (via && had !== via.from) seen[had]!.into.push(via);
       return;
     }
-    if (seen.length >= MOST_STATES)
-      throw new Error(
-        `More than ${MOST_STATES} situations: make the definition or bounds smaller.`,
-      );
+    if (seen.length >= mostStates)
+      throw new Error(`More than ${mostStates} situations: make the definition or bounds smaller.`);
     index.set(key, seen.length);
     seen.push({ s, days, into: via ? [via] : [], ...(via ? { via } : {}) });
     const x = cx(c, s, OWNER.id);
@@ -397,7 +396,7 @@ export function reference(
         const known = index.get(key);
         if (known !== undefined && good.has(known)) return true;
         if (met.has(key)) continue;
-        if (met.size >= MOST_STATES)
+        if (met.size >= mostStates)
           throw new Error(`Looking for a way to finish ${id} is too big.`);
         met.add(key);
         queue.push(a.state);
@@ -487,6 +486,20 @@ function readers(
         by: Object.fromEntries(Object.entries(s.by).map(([k, rs]) => [k, rs.filter(see)])),
       };
       if (Object.keys(s.by).every((k) => s.by[k]!.length === bare.by[k]!.length)) continue;
+      // A hidden record that decides which others they see is one fault, and it would show up in every answer.
+      const still = seer(c, bare, who)!;
+      const comes = Object.values(bare.by)
+        .flat()
+        .find((r) => !still(r));
+      if (comes) {
+        report(
+          "hidden",
+          `roles.${by}.${comes.kind}.see`,
+          `They see ${comes.id} only because of a record they can't open.`,
+          () => trail(i),
+        );
+        continue;
+      }
       const [full, less] = [view(c, s, who), view(c, bare, who)];
       for (const part of ["figures", "months", "lists", "records"] as const)
         for (const [name, v] of Object.entries(full[part]))

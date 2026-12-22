@@ -931,4 +931,76 @@ kinds:
         "An example that shows one rule refusing counts for every rule of that name in the company.",
     },
   },
+  {
+    name: "empty_shelf",
+    why: "Sound: a shelf is taken down once it is empty, and a jar can always be moved to a new shelf.",
+    spaces: [
+      `
+space: larder
+name: Larder
+kinds:
+  shelves:
+    title: name
+    fields: { name: { type: text, need: true } }
+    stages: { up: {}, down: {} }
+    moves: { take_down: { from: [up], to: down } }
+    rules:
+      empty: { say: "Move its jars first.", is: "stage = 'up' or count(jars) = 0" }
+    done: "stage = 'down'"
+  jars:
+    title: name
+    fields: { shelf: { type: link, to: shelves, need: true }, name: { type: text, need: true } }`,
+    ],
+    bounds: { most: { shelves: 2, jars: 1 } },
+    faults: [],
+    gap: {
+      is: "false alarm",
+      because:
+        "Looking for a way to finish, it never adds a second record of a kind that links to nothing.",
+    },
+  },
+  {
+    name: "rowing_boat",
+    why: "Two sailors in different seats fill a boat that may leave with one, and nobody can get out.",
+    spaces: [
+      `
+space: rowing
+name: Rowing
+kinds:
+  boats:
+    title: name
+    fields: { name: { type: text, need: true } }
+    stages: { ashore: {}, back: {} }
+    moves: { row: { from: [ashore], to: back } }
+    rules:
+      one: { say: "It takes one.", is: "stage = 'ashore' or count(sailors) <= 1" }
+    done: "stage = 'back'"
+  sailors:
+    title: seat
+    fields: { boat: { type: link, to: boats, need: true, part: true }, seat: { type: choice, of: [front, rear], need: true } }
+    unique: [boat, seat]`,
+    ],
+    stories: `
+- say: Two can't leave, and one seat is one sailor's.
+  today: 2026-12-22
+  steps:
+    - { add: boats, as: b, with: { name: Wren } }
+    - { add: sailors, with: { boat: b, seat: front } }
+    - { refuse: { add: sailors, with: { boat: b, seat: front } }, because: unique }
+    - { add: sailors, with: { boat: b, seat: rear } }
+    - { refuse: { move: b, by: row }, because: one }
+- say: One can.
+  today: 2026-12-22
+  steps:
+    - { add: boats, as: b, with: { name: Wren } }
+    - { add: sailors, with: { boat: b, seat: front } }
+    - { move: b, by: row }`,
+    bounds: { most: { boats: 1, sailors: 2 }, room: 0 },
+    faults: ["finish kinds.boats.stages.ashore"],
+    gap: {
+      is: "missed",
+      because:
+        "A choice that only unique reads never varies, so the second sailor always clashes with the first.",
+    },
+  },
 ];
