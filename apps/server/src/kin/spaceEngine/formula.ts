@@ -20,6 +20,8 @@ export function print(n: Node): string {
       return n.name;
     case "via":
       return `${n.link}.${print(n.x)}`;
+    case "this":
+      return `this.${print(n.x)}`;
     case "bin":
       return `${wrap(n.a)} ${n.o} ${wrap(n.b)}`;
     case "cmp":
@@ -40,7 +42,8 @@ export function print(n: Node): string {
     case "agg": {
       const item = n.item ? `.${print(n.item)}` : "";
       const on = n.on ? ` on ${print(n.on)}` : "";
-      return `${n.fn}(${n.kind}${item}${on}${n.where ? ` where ${print(n.where)}` : ""})`;
+      const span = n.from && n.to ? ` from ${print(n.from)} to ${print(n.to)}` : "";
+      return `${n.fn}(${n.kind}${item}${on}${span}${n.where ? ` where ${print(n.where)}` : ""})`;
     }
     default:
       return `${n.op}(${"a" in n && typeof n.a === "object" ? print(n.a as Node) : ""})`;

@@ -51,6 +51,8 @@ export type Plain =
       kind: string;
       item: string | undefined;
       on: Plain | undefined;
+      from: Plain | undefined;
+      to: Plain | undefined;
       where: Plain | undefined;
     }
   | { op: "call"; fn: string; args: Plain[] };
@@ -196,21 +198,52 @@ export function parse(src: string, place: string): Plain {
       const fn = AGGREGATES.find((f) => f === name);
       if (fn) {
         const kind = id();
-        let item: string | undefined, on: Plain | undefined, where: Plain | undefined;
+        let item: string | undefined,
+          on: Plain | undefined,
+          from: Plain | undefined,
+          to: Plain | undefined,
+          where: Plain | undefined;
         if (is(".")) {
           i++;
           item = id();
         }
-        if (is("on")) {
-          i++;
-          on = prim();
-        }
-        if (is("where")) {
-          i++;
-          where = or();
+        const hint = `${fn}(${kind}${item ? `.${item}` : ""} on day from start to end)`;
+        while (!is(")")) {
+          if (is("on")) {
+            if (on) throw new Problem(place, `\`on\` is written twice in: ${src}`);
+            i++;
+            on = prim();
+          } else if (is("from")) {
+            if (from) throw new Problem(place, `\`from\` is written twice in: ${src}`);
+            i++;
+            if (is("to") || is("where") || is(")"))
+              throw new Problem(
+                place,
+                `Expected a start date after "from" in: ${src}. Write: ${hint}.`,
+              );
+            from = add();
+            if (!is("to"))
+              throw new Problem(place, `Expected "to" after "from" in: ${src}. Write: ${hint}.`);
+            i++;
+            if (is("where") || is("on") || is(")"))
+              throw new Problem(
+                place,
+                `Expected an end date after "to" in: ${src}. Write: ${hint}.`,
+              );
+            to = add();
+          } else if (is("where")) {
+            if (where) throw new Problem(place, `\`where\` is written twice in: ${src}`);
+            i++;
+            where = or();
+          } else {
+            throw new Problem(
+              place,
+              `Expected ")", "on", "from" or "where" before "${toks[i]?.v ?? "end"}" in: ${src}`,
+            );
+          }
         }
         take(")");
-        return { op: "agg", fn, kind, item, on, where };
+        return { op: "agg", fn, kind, item, on, from, to, where };
       }
       const args = [or()];
       while (is(",")) {

@@ -99,7 +99,11 @@ export function proveRole(
   const onlyFewer = (n: Node): boolean =>
     n.op === "value"
       ? onlyFewer(c.kinds[n.kind]!.values[n.name]!.node)
-      : n.op === "agg" && n.fn === "count" && (!n.where || neverTurns(n.where, true));
+      : n.op === "agg" &&
+        n.fn === "count" &&
+        !n.from &&
+        !n.to &&
+        (!n.where || neverTurns(n.where, true));
 
   const mine = Object.values(c.kinds).filter((k) => grantOf(c, role, k.name));
   const access = new Map<string, ReadonlyArray<string>>();

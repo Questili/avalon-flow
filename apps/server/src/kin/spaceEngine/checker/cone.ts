@@ -88,7 +88,7 @@ function settle(c: C, n: Node, at: Known): unknown {
       return n.o === "+" && a === 0 && b === 0 ? 0 : UNKNOWN;
     }
     case "agg":
-      return at.isNew && n.link && n.fn === "count" ? 0 : UNKNOWN;
+      return at.isNew && n.link && !n.from && n.fn === "count" ? 0 : UNKNOWN;
     default:
       return UNKNOWN;
   }
@@ -235,16 +235,18 @@ export function rootsIn(c: C, from: ReadonlyArray<Root>): Root[] {
     if (seen.has(node)) return;
     seen.add(node);
     out.push({ kind, node });
-    into(node);
+    into(node, kind);
   };
-  const into = (n: Node): void => {
+  const into = (n: Node, kind: string): void => {
     if (n.op === "agg") {
+      for (const m of [n.from, n.to]) if (m) visit(kind, m);
       for (const m of [n.item, n.on, n.where]) if (m) visit(n.kind, m);
       return;
     }
     if (n.op === "via") return visit(n.to, n.x);
-    if (n.op === "value") return into(c.kinds[n.kind]!.values[n.name]!.node);
-    for (const m of inside(n)) into(m);
+    if (n.op === "this") return visit(n.kind, n.x);
+    if (n.op === "value") return into(c.kinds[n.kind]!.values[n.name]!.node, n.kind);
+    for (const m of inside(n)) into(m, kind);
   };
   for (const r of from) visit(r.kind, r.node);
   return out;
@@ -303,6 +305,7 @@ function residue(c: C, n: Node, name: string, v: string | null): string {
       }
       case "agg":
       case "via":
+      case "this":
         return { text: JSON.stringify(m) };
       default: {
         const own = m as Node & { o?: string; name?: string };

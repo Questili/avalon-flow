@@ -59,6 +59,8 @@ export type Cx = {
   /** A period: from a day, up to but not including another. `from: ""` means records with no date. */
   from?: string;
   to?: string;
+  /** The enclosing record while an aggregate runs `where` or `on` on another kind. */
+  outer?: Rec | undefined;
   memo: Map<Rec, Cell[]>;
 };
 type Fn = (x: Cx, r: Rec) => Cell;
@@ -204,6 +206,10 @@ function build(n: Node): Fn {
         return t && !t.undone && (!x.see || x.see(t)) ? f(x, t) : null;
       };
     }
+    case "this": {
+      const f = fn(n.x);
+      return (x) => (x.outer ? f(x, x.outer) : null);
+    }
     case "and":
     case "or": {
       const a = fn(n.a);
@@ -333,12 +339,21 @@ function sums(n: Extract<Node, { op: "bin" }>): Fn {
 export function* counted(x: Cx, n: Extract<Node, { op: "agg" }>, r: Rec): Generator<Rec> {
   const where = n.where && fn(n.where);
   const on = n.on && fn(n.on);
+  const spanFrom = n.from ? (fn(n.from)(x, r) as string | null)?.slice(0, 10) : undefined;
+  const spanTo = n.to ? (fn(n.to)(x, r) as string | null)?.slice(0, 10) : undefined;
+  if (n.from && (!spanFrom || !spanTo)) return;
+  const sub: Cx = { ...x, outer: r };
   for (const c of x.s.by[n.kind]!) {
     if (c.undone || (n.link && c.f[n.link] !== r.id) || (x.see && !x.see(c))) continue;
-    if (where && where(x, c) !== true) continue;
-    if (on && x.from !== undefined) {
-      const d = (on(x, c) as string | null)?.slice(0, 10);
-      if (x.from === "" ? d !== undefined : d === undefined || d < x.from || d >= x.to!) continue;
+    if (where && where(sub, c) !== true) continue;
+    if (on) {
+      if (n.from) {
+        const d = (on(sub, c) as string | null)?.slice(0, 10);
+        if (d === undefined || d < spanFrom! || d > spanTo!) continue;
+      } else if (x.from !== undefined) {
+        const d = (on(sub, c) as string | null)?.slice(0, 10);
+        if (x.from === "" ? d !== undefined : d === undefined || d < x.from || d >= x.to!) continue;
+      }
     }
     yield c;
   }

@@ -32,6 +32,7 @@ export type Node = { ty: T } & (
   | { op: "field"; kind: string; name: string }
   | { op: "value"; kind: string; name: string }
   | { op: "via"; link: string; to: string; x: Node }
+  | { op: "this"; kind: string; x: Node }
   | { op: "bin"; o: "+" | "-" | "*" | "/"; a: Node; b: Node }
   | { op: "cmp"; o: "=" | "!=" | "<" | "<=" | ">" | ">="; day: boolean; a: Node; b: Node }
   | { op: "in"; not: boolean; a: Node; of: string[] }
@@ -49,6 +50,8 @@ export type Node = { ty: T } & (
       link?: string | undefined;
       item?: Node | undefined;
       on?: Node | undefined;
+      from?: Node | undefined;
+      to?: Node | undefined;
       where?: Node | undefined;
     }
 );
@@ -381,6 +384,8 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     stack: string[];
     dates?: boolean;
     space?: string | undefined;
+    outer?: { kind: string; space?: string | undefined } | undefined;
+    allowThis?: boolean;
   };
   const names = (k: string) => [
     ...(kinds[k]!.stages.length ? ["stage"] : []),
@@ -491,6 +496,28 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         if (!b && a === "today") return { op: "today", ty: { t: "date", time: false } };
         if (!b && a === "now") return { op: "now", ty: { t: "date", time: true } };
         if (!b && a === "me") return { op: "me", ty: { t: "person" } };
+        if (a === "this") {
+          if (!b)
+            throw new Problem(
+              s.place,
+              'Name a field of this record after "this.", such as this.category.',
+            );
+          if (s.allowThis && s.kind) return lookup(s.kind, b, s);
+          if (!s.outer)
+            throw new Problem(
+              s.place,
+              s.kind
+                ? `Write "${b}" directly here; "this." is for reading this ${s.kind} inside sum or count.`
+                : `"this.${b}" needs a record, and a figure isn't on one.`,
+            );
+          const x = lookup(s.outer.kind, b, {
+            kind: s.outer.kind,
+            place: s.place,
+            stack: s.stack,
+            space: s.outer.space ?? s.space,
+          });
+          return { op: "this", kind: s.outer.kind, x, ty: x.ty };
+        }
         if (!s.kind)
           throw new Problem(
             s.place,
@@ -537,25 +564,26 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       case "agg": {
         const ck = kindOf(r.kind, s.place);
         declared(s.space, r.kind, s.place);
-        let link: string | undefined;
-        if (s.kind) {
-          const linking = Object.values(ck.fields).filter(
-            (f) => f.ty.t === "link" && f.ty.to === s.kind,
+        if (r.from && !r.on)
+          throw new Problem(
+            s.place,
+            "`from ... to ...` needs `on` to name which date field to check.",
+            [`${r.fn}(${r.kind}${r.item ? `.${r.item}` : ""} on <date> from start to end)`],
           );
-          // A link another Space added later must not make a home formula unclear.
-          const own = linking.filter((f) => !f.from || f.from === s.space);
-          const ways = (own.length ? own : linking).map((f) => f.name);
-          if (ways.length !== 1)
-            throw new Problem(
-              s.place,
-              ways.length
-                ? `${r.kind} links to ${s.kind} in ${ways.length} ways, so it isn't clear which to use.`
-                : `${r.kind} has no link to ${s.kind}.`,
-              ways,
-            );
-          link = ways[0];
-        }
-        const inner: Scope = { kind: r.kind, place: s.place, stack: s.stack, space: s.space };
+        if (r.on && !s.dates && !r.from)
+          throw new Problem(
+            s.place,
+            "`on` belongs in a figure, or with `from ... to ...` on a record.",
+            [`${r.fn}(${r.kind}${r.item ? `.${r.item}` : ""} on <date> from start to end)`],
+          );
+        const inner: Scope = {
+          kind: r.kind,
+          place: s.place,
+          stack: s.stack,
+          space: s.space,
+          outer: s.kind ? { kind: s.kind, space: s.space } : undefined,
+        };
+        const spanScope: Scope = { ...s, allowThis: true };
         const reads = r.fn === "sum" ? ["money", "num"] : ["date"];
         if (r.fn !== "count" && !r.item)
           throw new Problem(
@@ -571,13 +599,37 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               ? `Can't add up ${r.kind}.${r.item}: it is ${show(item.ty)}.`
               : `"${r.fn}" needs a date, but ${r.kind}.${r.item} is ${show(item.ty)}.`,
           );
-        if (r.on && !s.dates)
-          throw new Problem(
-            s.place,
-            "`on` belongs in a figure. A record's own value isn't split by date.",
-          );
         const on = r.on ? want(type(r.on, inner), "date", s, "`on`") : undefined;
+        const from = r.from ? want(type(r.from, spanScope), "date", s, "`from`") : undefined;
+        const to = r.to ? want(type(r.to, spanScope), "date", s, "`to`") : undefined;
         const where = r.where ? want(type(r.where, inner), "bool", s, "`where`") : undefined;
+        let usesThis = false;
+        for (const part of [on, where])
+          if (part)
+            walk(part, (m) => {
+              if (m.op === "this") usesThis = true;
+            });
+        let link: string | undefined;
+        if (s.kind) {
+          const linking = Object.values(ck.fields).filter(
+            (f) => f.ty.t === "link" && f.ty.to === s.kind,
+          );
+          // A link another Space added later must not make a home formula unclear.
+          const own = linking.filter((f) => !f.from || f.from === s.space);
+          const ways = (own.length ? own : linking).map((f) => f.name);
+          if (ways.length === 1) link = ways[0];
+          else if (ways.length > 1)
+            throw new Problem(
+              s.place,
+              `${r.kind} links to ${s.kind} in ${ways.length} ways, so it isn't clear which to use.`,
+              ways,
+            );
+          else if (!from && !usesThis)
+            throw new Problem(
+              s.place,
+              `${r.kind} has no link to ${s.kind}. Match records with \`from ... to ...\` or \`this.\` inside \`where\`.`,
+            );
+        }
         let ty: T = r.fn === "count" ? { t: "num" } : item!.ty;
         if (ty.t === "money" && ty.cur !== "home")
           ty = {
@@ -594,6 +646,8 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           link,
           item: r.fn === "count" ? undefined : item,
           on,
+          from,
+          to,
           where,
           ty,
         };
@@ -1031,7 +1085,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       let dated = true;
       walk(node, (n) => {
         if (n.op !== "agg" || n.link) return;
-        if (!n.on) dated = false;
+        if (!n.on || n.from) dated = false;
         if (n.item?.op === "value" && onlyPosted(kinds, n.item))
           throw new Problem(
             place,
@@ -1217,9 +1271,10 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
 export const inside = (n: Node): Node[] => {
   switch (n.op) {
     case "via":
+    case "this":
       return [n.x];
     case "agg":
-      return [n.item, n.on, n.where].flatMap((x) => x ?? []);
+      return [n.item, n.on, n.from, n.to, n.where].flatMap((x) => x ?? []);
     case "if":
       return [n.c, n.a, n.b];
     case "bin":
@@ -1275,6 +1330,7 @@ export function reads(
   out: Read[] = [],
   /** Whether to go on into the values it names, or stop at their names. */
   into = true,
+  outer?: { kind: string; steps: Step[] },
 ): Read[] {
   switch (n.op) {
     case "field":
@@ -1296,16 +1352,22 @@ export function reads(
       break;
     case "via":
       out.push({ steps, kind, name: n.link });
-      reads(c, n.x, n.to, [...steps, { up: n.link, to: n.to }], out, into);
+      reads(c, n.x, n.to, [...steps, { up: n.link, to: n.to }], out, into, outer);
+      break;
+    case "this":
+      if (outer) reads(c, n.x, outer.kind, outer.steps, out, into);
       break;
     case "agg": {
+      if (n.from) reads(c, n.from, kind, steps, out, into, outer);
+      if (n.to) reads(c, n.to, kind, steps, out, into, outer);
       const s: Step[] = [...steps, n.link ? { down: n.kind, link: n.link } : { all: n.kind }];
       out.push({ steps: s, kind: n.kind, name: n.link ?? "#" });
-      for (const x of [n.item, n.on, n.where]) if (x) reads(c, x, n.kind, s, out, into);
+      const nextOuter = kind ? { kind, steps } : outer;
+      for (const x of [n.item, n.on, n.where]) if (x) reads(c, x, n.kind, s, out, into, nextOuter);
       break;
     }
     default:
-      for (const m of inside(n)) reads(c, m, kind, steps, out, into);
+      for (const m of inside(n)) reads(c, m, kind, steps, out, into, outer);
   }
   return out;
 }
