@@ -485,6 +485,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           orgId,
           viewer: { personId: dev, ownerLevel: false },
           at: BASE_MS,
+          acceptSenses: ["entry_late", "entry_check"],
         });
         assert.strictEqual(devOpen.counts.spaceWaits, 2);
         assert.deepStrictEqual(devOpen.counts.spaces, { tasks: 1, clinic: 1 });
