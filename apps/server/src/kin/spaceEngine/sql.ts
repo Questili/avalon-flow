@@ -1,4 +1,6 @@
-import { DECIMALS, HOME, placesOf } from "./reader.ts";
+import { KIN_DEFAULT_HOME_CURRENCY as HOME } from "@t3tools/contracts";
+
+import { DECIMALS, placesOf } from "./reader.ts";
 import { topAggs } from "./engine.ts";
 import type { C, CGrant, CList, Node, T } from "./lang.ts";
 import * as Sight from "./sight.ts";

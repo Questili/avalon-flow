@@ -118,9 +118,11 @@ export function fullCheck(
   step("Comparing the database's answers with the checker's");
   const compared = parity(
     c,
-    sample(looked.reached.map((x) => x.s), depth.screens),
-    undefined,
-    () => spent() > opts.workMs,
+    sample(
+      looked.reached.map((x) => x.s),
+      depth.screens,
+    ),
+    { late: () => spent() > opts.workMs },
   );
   if (compared.differ)
     add("engine", `The database answers differently from the checker. This is a fault in the app, not in the Space. ${compared.differ}`);
