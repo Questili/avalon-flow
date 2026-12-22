@@ -1,12 +1,18 @@
-/** A doc's ```avalon_chart block holds the JSON `avalon_chart` takes; ```avalon_visual <title> a page. */
+/**
+ * A doc's ```avalon_chart block holds the JSON `avalon_chart` takes; ```avalon_visual <title> a page.
+ * Blocks written before the rename say `kin_`: what someone wrote is never rewritten.
+ */
 const AVALON_DOC_LANGUAGES = {
   avalon_chart: "chart",
   avalon_visual: "visual",
+  kin_chart: "chart",
+  kin_visual: "visual",
 } as const;
 /** A chat message's blocks: a doc's, and ```avalon_ui <title>, which a doc never draws. */
 const AVALON_MESSAGE_LANGUAGES = {
   ...AVALON_DOC_LANGUAGES,
   avalon_ui: "ui",
+  kin_ui: "ui",
 } as const;
 
 export interface AvalonDocBlock {

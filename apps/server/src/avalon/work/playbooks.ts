@@ -73,7 +73,8 @@ const parseAvalonBlocks = (body: string): Parsed => {
     if (fence === undefined) {
       if (marker !== null) {
         fence = marker[1]!;
-        inAvalon = marker[2] === "avalon";
+        // `kin`: a playbook written before the rename.
+        inAvalon = marker[2] === "avalon" || marker[2] === "kin";
         opened = index + 1;
       }
       continue;

@@ -12,6 +12,14 @@ describe("avalonDocBlocks", () => {
         { kind: "visual", info: "Funnel", content: "<p>```</p>" },
       ],
     ],
+    [
+      "a block saved before the rename",
+      "```kin_chart\n{}\n```\n\n```kin_visual Funnel\n<p>\n```",
+      [
+        { kind: "chart", info: "", content: "{}" },
+        { kind: "visual", info: "Funnel", content: "<p>" },
+      ],
+    ],
     ["inside another fence it is code", "````md\n```avalon_chart\n{}\n```\n````", []],
     [
       "a longer closing fence closes; one with words does not",

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   AVALON_VISUAL_FRAMED_GUARD,
+  AVALON_VISUAL_LIBRARIES,
   AVALON_VISUAL_OPEN,
   AVALON_VISUAL_OUTER_DOCUMENT,
   avalonVisualOuterDocument,
@@ -13,6 +14,7 @@ import {
   avalonVisualFileReferences,
   avalonVisualHost,
   avalonVisualHostUnicode,
+  avalonVisualLibraryTag,
   avalonVisualPageDocument,
   AVALON_VISUAL_FONT_ROUTE,
   avalonVisualSaveFile,
@@ -229,6 +231,21 @@ describe("avalonVisualPageDocument", () => {
     expect(written(avalonVisualPageDocument('<img src="avalon-brand:logo">'))).not.toContain(
       "avalon-brand:logo",
     );
+  });
+
+  it("draws a page saved before the rename, whatever way its script names the helper", () => {
+    const library = AVALON_VISUAL_LIBRARIES[0];
+    const page = written(
+      avalonVisualPageDocument(
+        `<img src="kin-brand:logo"><script src="/api/kin/visual-lib/${library.version}/echarts.js"></script><script>const { dark } = kin</script>`,
+        [],
+        { brand: { primary: null, secondary: null, font: null, logo: "/api/assets/logo" } },
+      ),
+    );
+    expect(page).toContain('<img src="/api/assets/logo">');
+    expect(page).toContain(avalonVisualLibraryTag(library));
+    expect(page).toContain("window.avalon=window.kin=");
+    expect(page).toContain("const { dark } = kin");
   });
 
   it("holds no agent content in the outer document, and its frame cannot download", () => {

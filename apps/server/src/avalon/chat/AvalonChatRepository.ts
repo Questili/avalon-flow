@@ -1693,7 +1693,7 @@ const make = Effect.gen(function* () {
           );
     const tail = input.body
       .slice(prior.length)
-      .replace(/^([ ]{0,3}(?:`{3,}|~{3,})[ \t]*)avalon_(?:chart|visual|ui)\b/gm, "$1text");
+      .replace(/^([ ]{0,3}(?:`{3,}|~{3,})[ \t]*)(?:avalon|kin)_(?:chart|visual|ui)\b/gm, "$1text");
     const candidates = new Map(figures.map((figure) => [figure.id, figure]));
     let body = prior + tail.replace(figureToken, (_token, title: string) => title);
     const placed = new Map<string, typeof StoredFigure.Type>();

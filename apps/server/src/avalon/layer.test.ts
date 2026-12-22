@@ -24,8 +24,10 @@ import {
 import * as Context from "effect/Context";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as HttpServer from "effect/http/HttpServer";
@@ -341,6 +343,51 @@ it.effect("the first stop signal leaves the clean stop running; a second exits a
   }),
 );
 
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
+
+it.effect(
+  "the first start after the rename moves the app's own settings and nobody's account",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { settingsPath, keybindingsConfigPath } = yield* ServerConfig;
+      const accounts = {
+        kinVerifyScript: { driver: "claude", kinSessionCarry: "theirs" },
+      };
+      yield* fs.writeFileString(
+        settingsPath,
+        encodeJson({
+          kinSessionCarry: false,
+          kinBackgroundModelSelection: { instanceId: "kinVerifyScript", model: "haiku" },
+          kinSomethingElse: 1,
+          providerInstances: accounts,
+        }),
+      );
+      yield* fs.writeFileString(
+        keybindingsConfigPath,
+        '[{"key":"mod+j","command":"kin.switchList"},{"key":"mod+k","command":"script.kin.run"}]',
+      );
+      yield* Effect.scoped(Layer.build(beforeServing(Layer.empty)));
+      assert.deepStrictEqual(decodeJson(yield* fs.readFileString(settingsPath)), {
+        avalonSessionCarry: false,
+        avalonBackgroundModelSelection: { instanceId: "kinVerifyScript", model: "haiku" },
+        kinSomethingElse: 1,
+        providerInstances: accounts,
+      });
+      assert.strictEqual(
+        yield* fs.readFileString(keybindingsConfigPath),
+        '[{"key":"mod+j","command":"avalon.switchList"},{"key":"mod+k","command":"script.kin.run"}]',
+      );
+    }).pipe(
+      Effect.provide(
+        ServerConfig.layerTest("/private/tmp", { prefix: "avalon-kin-settings-" }).pipe(
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
+);
+
 it.effect("refuses an old replay database before starting live workers", () =>
   Effect.gen(function* () {
     const { dbPath } = yield* ServerConfig;
@@ -357,10 +404,16 @@ it.effect("refuses an old replay database before starting live workers", () =>
       ),
     );
     yield* start;
-    yield* SqlClient.SqlClient.use(
-      (sql) => sql`CREATE TABLE avalon_replay_seal (taken_at INTEGER)`,
-    ).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
-    assert.strictEqual((yield* Effect.flip(start))._tag, "RetiredSnapshot");
+    // The second name is a copy's from before the rename.
+    for (const seal of ["avalon_replay_seal", "kin_replay_seal"]) {
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`CREATE TABLE ${sql(seal)} (taken_at INTEGER)`,
+      ).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+      assert.strictEqual((yield* Effect.flip(start))._tag, "RetiredSnapshot");
+      yield* SqlClient.SqlClient.use((sql) => sql`DROP TABLE ${sql(seal)}`).pipe(
+        Effect.provide(NodeSqliteClient.layer({ filename: dbPath })),
+      );
+    }
     assert.strictEqual(starts, 1);
   }).pipe(
     Effect.provide(

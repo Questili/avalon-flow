@@ -107,7 +107,8 @@ export const ImportList = Schema.Struct({
 export type ImportList = typeof ImportList.Type;
 
 export const ImportHeader = Schema.Struct({
-  format: Schema.Literal("avalon-import"),
+  // `kin-import`: a file exported before the rename.
+  format: Schema.Literals(["avalon-import", "kin-import"]),
   version: Schema.Literal(1),
   /** Every row is keyed `import:<batch>:<kind>:<source>`; undo takes a batch away whole. */
   batch: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,39}$/)),

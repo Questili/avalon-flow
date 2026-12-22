@@ -116,7 +116,7 @@ const rejectSnapshot = Layer.effectDiscard(
     if (!(yield* (yield* FileSystem.FileSystem).exists(dbPath))) return;
     const rows = yield* SqlClient.SqlClient.use(
       (sql) =>
-        sql`SELECT 1 FROM sqlite_schema WHERE name = 'avalon_replay_seal' AND type = 'table'`,
+        sql`SELECT 1 FROM sqlite_schema WHERE name IN ('avalon_replay_seal', 'kin_replay_seal') AND type = 'table'`,
     ).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath, readonly: true })));
     if (rows.length > 0) return yield* refused;
   }),
