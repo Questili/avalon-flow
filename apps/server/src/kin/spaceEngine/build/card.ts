@@ -333,7 +333,7 @@ function addsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   return [{ long: `Adds ${listed(added)}.`, short: `Adds ${plural(added.length, "part")}.` }];
 }
 
-const WORDS_ONLY = new Set(["words", "say", "name", "title", "as", "asks"]);
+const WORDS_ONLY = new Set(["words", "say", "name", "title", "as", "asks", "tick"]);
 /** A definition's part as what it does: without its labels, and with its keys in one order. */
 const doing = (value: unknown, own: ReadonlySet<string> = WORDS_ONLY): string =>
   JSON.stringify(value ?? null, (_key, one: unknown) =>
@@ -739,16 +739,16 @@ const FEW_FACTS = 5;
 /**
  * One example as a question that doesn't say what this Space answers. Money comes first, then a
  * number that isn't simply one of those given, then the shortest story. Nobody is asked about an
- * amount below zero, or to follow a long story, while there is anything else to ask.
+ * amount below zero, about nothing at all, or to follow a long story, while there is anything else to ask.
  */
 export function questionOf(def: Def, c: C, home: string): Question | undefined {
   const written = writtenIn(home);
   const rank = (one: Asking) => [
     one.facts > 0 ? 0 : 1,
+    one.value === 0 ? 1 : 0,
     one.facts > FEW_FACTS ? 1 : 0,
     one.value < 0 ? 1 : 0,
     one.money ? 0 : 1,
-    one.value === 0 ? 1 : 0,
     one.numbers.includes(one.value) ? 1 : 0,
     one.told ? 1 : 0,
     one.facts,

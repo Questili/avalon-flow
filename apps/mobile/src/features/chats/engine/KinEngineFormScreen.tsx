@@ -17,10 +17,11 @@ import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { EngineForm } from "./EngineForm";
 import { engineLocale } from "./enginePage";
 import {
-  kinEngineFileUpload,
+  kinEngineFileChoices,
   useKinEngineChoices,
   useKinEngineSend,
   useKinEngineSpaceOf,
+  useKinEngineUploads,
 } from "./useKinEngine";
 
 type Params = {
@@ -60,7 +61,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   const { send } = useKinEngineSend(target, params.space);
   const spaceOf = useKinEngineSpaceOf(target, params.space);
   const choices = useKinEngineChoices(target, params.space);
-  const uploadFile = kinEngineFileUpload(target);
+  const uploads = useKinEngineUploads(target);
   return (
     <EngineForm
       doable={params.doable}
@@ -71,12 +72,14 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
       currency={params.currency ?? home ?? null}
       context={{ now, zone: zone ?? undefined, locale: engineLocale(locale), m }}
       choices={choices}
-      uploadFile={uploadFile}
+      files={kinEngineFileChoices(target)}
+      uploadFile={uploads.upload}
       send={send}
       onTyped={setTyped}
       onBusy={setBusy}
       onClose={() => navigation.goBack()}
       onSaved={() => {
+        uploads.saved();
         leave();
         navigation.goBack();
       }}

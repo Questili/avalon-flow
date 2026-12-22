@@ -11,6 +11,7 @@ kinds:
     title: what
     words: { one: Task, many: Tasks, add: New task }
     asks: [what, owner, due]
+    tick: finish
     fields:
       what: { words: Task, type: text, need: true }
       type: { words: Kind, type: choice, of: [task, issue, promise, meeting], start: "'task'" }
@@ -108,6 +109,7 @@ kinds:
     title: what
     words: { one: Step, many: Steps, add: Add step }
     asks: [task, what]
+    tick: ticked
     fields:
       task: { words: Task, type: link, to: tasks, need: true, part: true }
       what: { words: Step, type: text, need: true }
@@ -243,6 +245,7 @@ screens:
             notes,
             why,
           ],
+        lead: [due],
       }
     do: { buttons: [keep, finish, start, wait, drop, reopen] }
     steps: { words: Steps, list: steps, show: [what, ticked] }

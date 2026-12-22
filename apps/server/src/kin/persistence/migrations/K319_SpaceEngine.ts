@@ -239,4 +239,17 @@ export default Effect.gen(function* () {
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (org_id, person_id, space, screen, block)
   ) STRICT, WITHOUT ROWID`;
+
+  // Which record holds which file, kept by triggers on each file field (`catalog.ts`). A file taken
+  // off stays with `held` 0, so undoing that can put it back.
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_files (
+    org_id TEXT NOT NULL,
+    rid INTEGER NOT NULL,
+    field INTEGER NOT NULL,
+    file_id TEXT NOT NULL,
+    held INTEGER NOT NULL CHECK (held IN (0, 1)),
+    PRIMARY KEY (rid, field, file_id)
+  ) STRICT, WITHOUT ROWID`;
+  yield* sql`CREATE INDEX IF NOT EXISTS kin_engine_files_file
+    ON kin_engine_files (org_id, file_id)`;
 });

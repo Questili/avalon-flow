@@ -246,6 +246,7 @@ screens:
             place_of_supply,
             notes,
           ],
+        lead: [standing, last_contact],
       }
     do: { buttons: [add touches, add contacts, close, reopen] }
     people: { words: Contacts, list: contacts, show: [name, job, emails, phones, billing] }

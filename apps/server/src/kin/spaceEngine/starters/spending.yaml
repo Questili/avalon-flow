@@ -334,6 +334,7 @@ screens:
             receipt,
             notes,
           ],
+        lead: [amount, status],
       }
     do: { buttons: [add money_out, void, restore] }
     paid:

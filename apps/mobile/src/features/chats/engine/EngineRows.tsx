@@ -4,6 +4,7 @@ import type {
   KinLookTone,
   KinRowLook,
 } from "@t3tools/client-runtime/kin/engine/lookTypes";
+import { kinCheckColumn } from "@t3tools/client-runtime/kin/engine/spaceLook";
 import type { KinEngineColumn, KinEngineDoable } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
@@ -14,10 +15,8 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { RecordRow, type RecordRowTone } from "../../../components/ui/RecordRow";
-import { KinAvatar } from "../components/KinAvatar";
 import { KinTick } from "../components/KinTick";
 import { KinWorkStateSymbol } from "../components/KinWorkStateSymbol";
-import { engineToggleColumn } from "./enginePage";
 
 const ROW_TONES: Partial<Record<KinLookTone, RecordRowTone>> = { late: "late", near: "soon" };
 const isText = (text: string | null): text is string => text !== null && text !== "";
@@ -48,7 +47,7 @@ export function EngineRow(props: {
   const { list, row, acts } = props;
   const { lead } = row;
   const busy = acts.busy === row.id;
-  const toggleCol = engineToggleColumn(list);
+  const toggleCol = kinCheckColumn(list);
   const toggleRaw = toggleCol === null ? undefined : row.row.cells[toggleCol.name];
   const toggled = toggleCol !== null && (toggleRaw === true || toggleRaw === "yes");
   const canToggle =
@@ -137,18 +136,9 @@ export function EngineRow(props: {
               ),
             }
           : {})}
-      {...(lead._tag === "picture" && lead.people[0] !== undefined
-        ? {
-            lead: (
-              <KinAvatar
-                size="small"
-                avatar={{ kind: "person", seed: `person:${lead.people[0].id ?? ""}` }}
-              />
-            ),
-          }
-        : lead._tag === "file"
-          ? { lead: <SymbolView name="doc" size={20} tintColorClassName="accent-icon-muted" /> }
-          : {})}
+      {...(lead._tag === "file"
+        ? { lead: <SymbolView name="doc" size={20} tintColorClassName="accent-icon-muted" /> }
+        : {})}
       {...(lead._tag === "level"
         ? {
             level: {

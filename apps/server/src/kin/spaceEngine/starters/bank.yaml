@@ -170,7 +170,11 @@ screens:
       }
   statement:
     of: statements
-    top: { record: [account, starts, ends, opening, closing, moved, off_by, looks_after, file] }
+    top:
+      {
+        record: [account, starts, ends, opening, closing, moved, off_by, looks_after, file],
+        lead: [closing, off_by],
+      }
     do: { buttons: [confirm, undo, add bank_lines] }
     lines:
       {

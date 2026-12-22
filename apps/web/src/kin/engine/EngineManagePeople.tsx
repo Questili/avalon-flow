@@ -7,7 +7,7 @@ import {
   type KinEngineRole,
 } from "@t3tools/contracts";
 import { useGT, useLocale } from "gt-react";
-import { PlusIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -30,7 +30,13 @@ interface Asking {
 const principal = (id: string) => ({ _tag: "person" as const, personId: KinPersonId.make(id) });
 
 /** Who can open a Space, a role at a time: what it lets them do, who has it, give it, take it. */
-export function EngineManagePeople(props: EngineManagePartProps) {
+export function EngineManagePeople(
+  props: EngineManagePartProps & {
+    /** The Spaces inside this one. Each keeps its own people. */
+    readonly inside: ReadonlyArray<{ readonly space: string; readonly name: string }>;
+    readonly onInside: (space: string) => void;
+  },
+) {
   const { target, space, online } = props;
   const gt = useGT();
   const locale = useLocale();
@@ -54,7 +60,9 @@ export function EngineManagePeople(props: EngineManagePartProps) {
       </section>
       {read.roles.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          {gt`This Space has no roles, so only owners can open it. Ask for one to be added to share it.`}
+          {props.inside.length === 0
+            ? gt`This Space has no roles, so only owners can open it. Ask for one to be added to share it.`
+            : gt`Only owners see its first page. The Spaces inside it each have their own people.`}
         </p>
       ) : (
         read.roles.map((role) => {
@@ -129,6 +137,25 @@ export function EngineManagePeople(props: EngineManagePartProps) {
             </section>
           );
         })
+      )}
+      {props.inside.length === 0 ? null : (
+        <section className="flex flex-col gap-2">
+          <SpaceHeading title={gt`Inside it`} />
+          <div className="flex flex-wrap gap-2">
+            {props.inside.map((one) => (
+              <Button
+                key={one.space}
+                size="sm"
+                variant="outline"
+                aria-label={gt`Who can open ${{ space: one.name }}`}
+                onClick={() => props.onInside(one.space)}
+              >
+                {one.name}
+                <ChevronRightIcon className="rtl:-scale-x-100" />
+              </Button>
+            ))}
+          </div>
+        </section>
       )}
       <KinConfirm
         ask={

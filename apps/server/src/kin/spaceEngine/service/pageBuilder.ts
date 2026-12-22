@@ -65,6 +65,7 @@ type BlockDef = {
   readonly figures?: ReadonlyArray<string>;
   readonly buttons?: ReadonlyArray<string>;
   readonly record?: ReadonlyArray<string>;
+  readonly lead?: ReadonlyArray<string>;
   readonly words?: unknown;
   readonly instead_of?: string;
 };
@@ -472,7 +473,12 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
   if (answer === undefined) return;
   const type = figure.node.ty;
   const cell = (value: Raw) =>
-    cellOf(type, value, null, { titles: new Map(), people: new Map(), home: room.home });
+    cellOf(type, value, null, {
+      titles: new Map(),
+      people: new Map(),
+      files: new Map(),
+      home: room.home,
+    });
   const source =
     fromSpace === space
       ? undefined
@@ -496,7 +502,7 @@ const readLookup = Effect.fnUntraced(function* (
   rows: ReadonlyArray<RawRow>,
   grouped: ReadonlyArray<Grouped | undefined> = [],
 ) {
-  const { records, people } = mentioned(room.c, rows);
+  const { records, people, files } = mentioned(room.c, rows);
   for (const one of grouped)
     for (const value of one?.values ?? []) {
       if (typeof value !== "string") continue;
@@ -507,6 +513,7 @@ const readLookup = Effect.fnUntraced(function* (
   return {
     titles: yield* room.store.titles(room.org, room.who, [...records]),
     people: yield* room.people([...people]),
+    files: yield* room.store.files(room.org, [...files]),
     home: room.home,
   };
 });
@@ -698,6 +705,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     ).filter(
       (name) => name !== "stage" && name !== kind.d.title && room.rights.reads(about.kind, name),
     );
+    const lead = held.flatMap(({ block }) => block.lead ?? []).filter((one) => names.includes(one));
     blocks.push({
       rank: RANK.record,
       rows: [about],
@@ -706,6 +714,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
         id: `${screen}.record`,
         columns: names.map((name) => columnOf(room.c, room.rights, about.kind, name)),
         row: rowView(room, about, names, [], lookup),
+        ...(lead.length === 0 ? {} : { lead }),
       }),
     });
   }

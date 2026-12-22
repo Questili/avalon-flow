@@ -1,5 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type {
+  KinAttachment,
   KinEngineCard,
   KinEngineCheckProgress,
   KinEngineCommand,
@@ -335,10 +336,13 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
         }),
       [environmentId, orgId],
     );
-    const act = async (commands: ReadonlyArray<KinEngineCommand>) => {
+    const act = async (
+      commands: ReadonlyArray<KinEngineCommand>,
+      uploads?: ReadonlyArray<KinAttachment>,
+    ) => {
       setBusy(true);
       try {
-        const said = await tapFor(commands).run();
+        const said = await tapFor(commands, uploads).run();
         setAnswer(said);
         return said;
       } finally {

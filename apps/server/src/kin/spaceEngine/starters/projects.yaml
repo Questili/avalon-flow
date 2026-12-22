@@ -115,6 +115,7 @@ kinds:
     title: name
     words: { one: Milestone, many: Milestones, add: Add milestone }
     asks: [project, name, due]
+    tick: finish
     fields:
       name: { words: Name, type: text, need: true }
       project: { words: Project, type: link, to: projects, need: true }
@@ -252,6 +253,7 @@ screens:
             note_for_tasks,
             repos,
           ],
+        lead: [health, target],
       }
     do: { buttons: [add tasks, add milestones, finish, drop, reopen] }
     milestones:

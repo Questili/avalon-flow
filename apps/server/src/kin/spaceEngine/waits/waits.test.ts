@@ -421,12 +421,18 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           {
             do: "add",
             kind: "tasks",
+            with: { what: "Later this week", owner: dev, due: "2026-12-25" },
+          },
+          { do: "add", kind: "tasks", with: { what: "Someday", owner: dev } },
+          {
+            do: "add",
+            kind: "tasks",
             with: { what: "Private review", owner: rhea, due: "2026-12-22", private: "yes" },
           },
           {
             do: "add",
             kind: "bookings",
-            with: { patient: "Asha", doctor: dev, slot: "2026-12-23" },
+            with: { patient: "Asha", doctor: dev, slot: "2026-12-22" },
           },
           {
             do: "add",
@@ -442,7 +448,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
 
         const waits = yield* SpaceWaits.SpaceWaits;
 
-        // Dev sees his late task + his visible clinic booking (NOT Hidden VIP, NOT Rhea's private task).
+        // Dev sees his late task + today's booking, not what is due later or has no day yet (NOT Hidden VIP, NOT Rhea's private task).
         const devWaits = yield* waits.waits(as(dev), orgId);
         // Contract schema round-trip check.
         const decoded = yield* decodeWaitsResult(yield* encodeWaitsResult(devWaits));
@@ -454,7 +460,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           devWaits.items.map((item) => [item.space, item.title, item.late, item.by]),
           [
             ["tasks", "Send deck", true, "2026-12-20"],
-            ["clinic", "Asha", false, "2026-12-23"],
+            ["clinic", "Asha", false, "2026-12-22"],
           ],
         );
 
@@ -910,7 +916,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
               do: "add",
               kind: "bookings",
               as: "live",
-              with: { patient: "Diya", doctor: dev, slot: "2026-12-23" },
+              with: { patient: "Diya", doctor: dev, slot: "2026-12-20" },
             },
           ]);
           const liveId = made.wrote.find((w) => w.as === "live")!.id;
