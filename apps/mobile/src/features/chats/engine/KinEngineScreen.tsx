@@ -28,6 +28,7 @@ import { EngineDraft } from "./EngineDraft";
 import { engineAsksOf, engineFolded } from "./enginePage";
 import { engineStageOf } from "./engineUndo";
 import { KinEnginePage } from "./KinEnginePage";
+import { useEngineSearch } from "./useEngineSearch";
 import {
   dismissKinEngineDone,
   kinEngineDoneAtom,
@@ -81,13 +82,20 @@ function Waiting(props: {
   readonly title: string;
   readonly onRetry: () => void;
   readonly tabs?: ReactNode;
+  /** The page it stands in for can be searched. */
+  readonly searches?: boolean;
 }) {
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
   const { state } = props;
+  const search = useEngineSearch(props.title);
   return (
-    <KinWorkFrame title={props.title} onBack={() => navigation.goBack()}>
+    <KinWorkFrame
+      title={props.title}
+      onBack={() => navigation.goBack()}
+      {...(props.searches && state._tag === "loading" ? { search } : {})}
+    >
       {props.tabs}
       {state._tag === "loading" ? (
         <KinSkeletonStatus label={gt`Loading`}>
@@ -151,6 +159,7 @@ function LivePage({ target, params }: PageProps) {
       <Waiting
         state={state}
         title={card?.name ?? ""}
+        searches={record === undefined}
         onRetry={refresh}
         tabs={
           card === undefined || record !== undefined || card.screens.length < 2 ? null : (
@@ -171,7 +180,11 @@ function LivePage({ target, params }: PageProps) {
   const page = state.value;
   const open = (row: Pick<KinEngineRow, "id" | "kind">) =>
     navigation.dispatch(
-      StackActions.push("KinEngine", { ...target, space: spaceOf(row.kind), record: row.id }),
+      StackActions.push("KinEngineRecord", {
+        ...target,
+        space: spaceOf(row.kind),
+        record: row.id,
+      }),
     );
   return (
     <KinEnginePage
@@ -294,7 +307,7 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
       }
       onBack={() => navigation.goBack()}
       onOpen={(row) =>
-        navigation.dispatch(StackActions.push("KinEngine", { ...params, record: row.id }))
+        navigation.dispatch(StackActions.push("KinEngineRecord", { ...params, record: row.id }))
       }
       onForm={nothing}
     />

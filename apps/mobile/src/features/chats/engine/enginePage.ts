@@ -170,9 +170,14 @@ export function enginePageItems(
   look: KinPageLook,
   words: EngineWords,
   now: string,
-  /** The tab picked in each place that several lists share. */
-  picked: Readonly<Record<string, string>> = {},
+  reader: {
+    /** The tab picked in each place that several lists share. */
+    readonly picked?: Readonly<Record<string, string>>;
+    /** Lists with no match step aside, and one line says so when none has any. */
+    readonly searching?: boolean;
+  } = {},
 ): ReadonlyArray<EngineItem> {
+  const { picked = {}, searching = false } = reader;
   const places = kinPageTabs(look);
   const record = look.blocks.some((block) => block._tag === "record");
   const alone =
@@ -189,6 +194,7 @@ export function enginePageItems(
         : place;
     if (block._tag !== "list")
       return [{ kind: "block", id: block.id, at: look.blocks.indexOf(block) }];
+    if (searching && (tabs?.lists ?? [block]).every((one) => one.rows.length === 0)) return [];
     // The page's own buttons already hold most adds; one only this list offers sits under it.
     const add =
       block.add === null || engineActs(look.can).some((one) => sameAct(one, block.add!))
@@ -221,7 +227,12 @@ export function enginePageItems(
       items.push({ kind: "add", id: `${block.id}/add`, list: block, doable: add });
     return items;
   });
-  return [...head, ...blocks];
+  const [list] = look.blocks.filter((block) => block._tag === "list");
+  const none: ReadonlyArray<EngineItem> =
+    searching && list !== undefined && !blocks.some((item) => item.kind === "head")
+      ? [{ kind: "empty", id: "no-match", list, alone: true, add: null }]
+      : [];
+  return [...head, ...blocks, ...none];
 }
 
 /** The app writes its English days one way; another language keeps its own. */

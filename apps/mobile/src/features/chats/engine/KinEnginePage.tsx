@@ -49,6 +49,7 @@ import {
 } from "./enginePage";
 import { engineStageOf, type EngineBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
+import { useEngineSearch } from "./useEngineSearch";
 
 export interface KinEnginePageProps {
   readonly page: KinEnginePageView;
@@ -134,7 +135,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     look,
     { day: (day) => kinEngineDay(day, context), undated: gt`No date` },
     `${clock.isoDay}T${two(clock.hour)}:${two(clock.minute)}`,
-    tabs,
+    { picked: tabs, searching: typed.trim() !== "" },
   );
 
   const typeOf = (name: string) =>
@@ -237,7 +238,9 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
       ? [{ title: gt`More actions`, icon: "ellipsis" as const, items: more.map(menuItem) }]
       : []),
   ];
-  const searches = about === null && page.blocks.some((block) => block._tag === "list");
+  const searches =
+    about === null && props.place !== null && page.blocks.some((block) => block._tag === "list");
+  const bar = useEngineSearch(page.space.name, typed, search);
   const { screens } = page.space;
 
   const draw = (item: EngineItem) => {
@@ -419,19 +422,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
         actions={actions}
         menus={menus}
         {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
-        {...(searches
-          ? {
-              search: {
-                value: typed,
-                onChangeText: search,
-                placement: "top" as const,
-                compactToolbar: false,
-                placeholder: gt`Search ${{ space: page.space.name }}`,
-                closeAccessibilityLabel: gt`Close search`,
-                clearAccessibilityLabel: gt`Clear`,
-              },
-            }
-          : {})}
+        {...(searches ? { search: bar } : {})}
       />
       <ScreenContent surface="screen">
         <LegendList<EngineItem>

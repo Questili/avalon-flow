@@ -52,7 +52,7 @@ it("shows one of the lists that share a place, with every one of them a tap away
       look,
       { day: (day) => day, undated: "No date" },
       `${KIN_ENGINE_SAMPLE_TODAY}T11:30`,
-      picked,
+      picked === undefined ? {} : { picked },
     ).flatMap((item) =>
       item.kind === "head" ? [[item.list.id, item.tabs?.lists.map((one) => one.id)]] : [],
     );
