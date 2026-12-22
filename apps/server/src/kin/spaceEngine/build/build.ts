@@ -374,7 +374,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           });
           if (unagreed.length) return Stream.make(failed(state, unagreed));
           const had = state.draft.check;
-          if (current(state, had) && had.report.result === "passed")
+          // The same draft gets the same answer, so whoever stopped waiting for it reads it here.
+          if (current(state, had))
             return Stream.make<[KinEngineCheckProgress]>({
               _tag: "finished",
               checkId: had.checkId,
