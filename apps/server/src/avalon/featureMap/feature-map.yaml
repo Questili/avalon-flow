@@ -2632,6 +2632,8 @@ unlisted:
   "rpc:avalon.levels.get": Served; no client shows levels yet.
   "rpc:avalon.levels.lower": Served; no client changes levels yet.
   "rpc:avalon.levels.raise": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
+  "rpc:kin.orgs.list": Old name an app from before the rename asks; it is told to update.
+  "rpc:kin.app.requirement": Old name an app from before the rename asks; it is told to update.
   "rpc:avalon.docs.clearRecipeLabel": Served; no client clears a recipe's label yet.
   "rpc:avalon.people.setOwnerName": Called by the avalon-verify seed (scripts/avalon-verify/seed.ts); no client calls it.
   "rpc:avalon.refreshes.announce": The host CLI uses the owner's session; a co-owner client may announce too.
