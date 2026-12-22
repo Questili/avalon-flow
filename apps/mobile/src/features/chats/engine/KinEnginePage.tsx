@@ -1,6 +1,7 @@
 import { LegendList } from "@legendapp/list/react-native";
 import { kinEngineDay, kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinFormCommand } from "@t3tools/client-runtime/kin/engine/forms";
+import { kinPrintLabel } from "@t3tools/client-runtime/kin/engine/prints";
 import type {
   KinListView,
   KinLookContext,
@@ -12,6 +13,7 @@ import {
   kinWhenParts,
   type KinEngineDoable,
   type KinEnginePageView,
+  type KinEnginePrintOption,
   type KinEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
@@ -63,6 +65,8 @@ export interface KinEnginePageProps {
   readonly onForm: (doable: KinEngineDoable, row: KinEngineRow | null, only?: string) => void;
   /** Shows another of this Space's own screens in place of this one. */
   readonly onScreen: (screen: string) => void;
+  /** Opens the A4 PDF print sheet for this record. */
+  readonly onPrint?: ((option: KinEnginePrintOption) => void) | undefined;
   readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
   /** Over the page: what is old, offline or being reconnected. */
   readonly notice?: ReactNode;
@@ -231,12 +235,24 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
             onPress: () => act(add, null),
           },
         ];
+  const printOptions =
+    about === null || draft !== undefined || props.onPrint === undefined
+      ? []
+      : (about.prints ?? []);
+  const kindLabel =
+    about === null ? undefined : page.space.kinds.find((one) => one.kind === about.row.kind)?.one;
+  const printItems = printOptions.map((option) => ({
+    id: `print:${option.id}`,
+    title: kinPrintLabel(option, printOptions.length === 1, kindLabel, m),
+    onPress: () => props.onPrint?.(option),
+  }));
+  const moreItems = [...more.map(menuItem), ...printItems];
   const menus: ReadonlyArray<AppBarMenu> = [
     ...(adds.length > 1
       ? [{ title: gt`Add`, icon: "plus" as const, primary: true, items: adds.map(menuItem) }]
       : []),
-    ...(more.length > 0
-      ? [{ title: gt`More actions`, icon: "ellipsis" as const, items: more.map(menuItem) }]
+    ...(moreItems.length > 0
+      ? [{ title: gt`More actions`, icon: "ellipsis" as const, items: moreItems }]
       : []),
   ];
   const searches =

@@ -48,6 +48,7 @@ import type { KinShell } from "./shell/KinShell.ts";
 import type { KinFiles } from "./files/KinFiles.ts";
 
 import type { SpaceBuilding, SpaceEngine } from "./spaceEngine/service/SpaceEngine.ts";
+import type { SpacePrints } from "./spaceEngine/prints/SpacePrints.ts";
 import type { SpaceRecords } from "./spaceEngine/service/SpaceRecords.ts";
 import type { KinNumbers } from "./numbers/KinNumbers.ts";
 import type { KinWhy } from "./agentReasons/KinWhy.ts";
@@ -69,6 +70,7 @@ export type Services =
   | KinShell
   | SpaceBuilding
   | SpaceEngine
+  | SpacePrints
   | SpaceRecords
   | KinFiles
   | KinScheduled

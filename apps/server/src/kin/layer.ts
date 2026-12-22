@@ -98,6 +98,7 @@ import { nameOrgScopes } from "./access/KinScopes.ts";
 import * as KinNumbers from "./numbers/KinNumbers.ts";
 import * as SpaceBuild from "./spaceEngine/build/layer.ts";
 import * as SpaceEngine from "./spaceEngine/service/SpaceEngine.ts";
+import * as SpacePrints from "./spaceEngine/prints/SpacePrints.ts";
 import * as SpaceRecords from "./spaceEngine/service/SpaceRecords.ts";
 import * as KinShell from "./shell/KinShell.ts";
 import * as KinFiles from "./files/KinFiles.ts";
@@ -324,6 +325,7 @@ const enabled = Layer.effect(
       (core) => Bills.previewLayer.pipe(Layer.provideMerge(core)),
       (core) => MailRules.layer.pipe(Layer.provideMerge(core)),
       (core) => KinWhy.layer.pipe(Layer.provideMerge(core)),
+      (core) => SpacePrints.layer.pipe(Layer.provideMerge(core)),
     ),
   ),
   Layer.provide(

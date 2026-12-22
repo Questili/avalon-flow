@@ -1,0 +1,431 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import { KinChoiceCardState, KinEngineActInput, type KinEngineCommand } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { ServerConfig } from "../../../config.ts";
+import { KinChatRepository } from "../../chat/KinChatRepository.ts";
+import { mailFileBytes, mailFilesBlocked } from "../../files/mailFiles.ts";
+import * as KinFiles from "../../files/KinFiles.ts";
+import { CHIEF_OF_STAFF_DOMAIN } from "../../lead/orgLeads.ts";
+import { KinDocRenderer } from "../../gendocs/render.ts";
+import * as BlobStore from "../../storage/BlobStore.ts";
+import {
+  agentId,
+  layer as asksLayer,
+  orgId,
+  rhea,
+  seed as seedAsks,
+  started,
+  zoya,
+} from "../../questions/KinAsks.testkit.ts";
+import { PreparedJson } from "../../connections/Sending.ts";
+import { sha256Hex } from "../../shortHash.ts";
+import { setProfile } from "../../work/companyProfile.ts";
+import { starterSources } from "../starters/starters.ts";
+import * as SpaceEngine from "../service/SpaceEngine.ts";
+import * as SpaceRecords from "../service/SpaceRecords.ts";
+import type { PrintDocumentData } from "./layout.ts";
+import * as SpacePrints from "./SpacePrints.ts";
+
+const FAKE_PDF = new TextEncoder().encode("%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n%%EOF\n");
+const FAKE_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const readAct = Schema.decodeEffect(KinEngineActInput);
+const decodeChoice = Schema.decodeUnknownSync(KinChoiceCardState);
+const decodePrepared = Schema.decodeUnknownSync(PreparedJson);
+
+type SheetCapture = {
+  template: string;
+  data: PrintDocumentData;
+  files: ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array }>;
+  day: string;
+};
+
+let lastSheet: SheetCapture | undefined;
+
+const mockRenderer = Layer.succeed(
+  KinDocRenderer,
+  KinDocRenderer.of({
+    render: () => Effect.succeed({ _tag: "failed", reason: "unused" }),
+    drawable: () => Effect.undefined,
+    store: () => Effect.succeed("unused"),
+    sheet: (input) => {
+      lastSheet = {
+        template: input.template,
+        data: input.data as PrintDocumentData,
+        files: input.files,
+        day: input.day,
+      };
+      return Effect.succeed({
+        _tag: "made",
+        files: [
+          {
+            name: "sheet.pdf",
+            extension: "pdf",
+            mimeType: "application/pdf",
+            bytes: FAKE_PDF,
+            sha256: sha256Hex(FAKE_PDF),
+            pages: 1,
+          },
+        ],
+        page: {
+          name: "sheet-page-1.png",
+          extension: "png",
+          mimeType: "image/png",
+          bytes: FAKE_PNG,
+          sha256: sha256Hex(FAKE_PNG),
+          pages: null,
+        },
+      });
+    },
+  }),
+);
+
+const makeFullLayer = () => {
+  const config = ServerConfig.layerTest(process.cwd(), { prefix: "kin-space-prints-" });
+  const base = asksLayer.pipe(
+    Layer.provideMerge(mockRenderer),
+    Layer.provideMerge(config),
+    Layer.provideMerge(NodeServices.layer),
+  );
+  const storage = BlobStore.hostLayer.pipe(Layer.provideMerge(base));
+  return SpacePrints.layer.pipe(
+    Layer.provideMerge(SpaceEngine.layer),
+    Layer.provideMerge(SpaceRecords.layer),
+    Layer.provideMerge(KinFiles.layer),
+    Layer.provideMerge(storage),
+  );
+};
+
+let seq = 0;
+const act = Effect.fn("test.act")(function* (
+  who: typeof rhea | typeof zoya,
+  commands: ReadonlyArray<KinEngineCommand>,
+) {
+  const engine = yield* SpaceEngine.SpaceEngine;
+  const input = yield* readAct({
+    orgId,
+    requestId: `req-${(seq += 1)}`,
+    commands,
+  });
+  const result = yield* engine.act([who], input);
+  if (result._tag !== "done") throw new Error(JSON.stringify(result));
+  return result;
+});
+
+const seedCompany = Effect.fn("test.seedPrints")(function* () {
+  yield* seedAsks();
+  const sql = yield* SqlClient.SqlClient;
+  const store = yield* SpaceRecords.SpaceRecords;
+  const { definition } = yield* store.company(orgId);
+  const pub = yield* store.publish(orgId, {
+    sources: starterSources(),
+    over: definition,
+    checkId: "check-prints",
+    by: rhea.personId,
+  });
+  assert.isTrue(pub.ok);
+
+  // Give Zoya access to tasks and projects, NOT clients or invoices.
+  yield* store.setRoles(orgId, {
+    space: "tasks",
+    person: zoya.personId,
+    roles: ["team", "task_worker"],
+    by: rhea.personId,
+  });
+  yield* store.setRoles(orgId, {
+    space: "projects",
+    person: zoya.personId,
+    roles: ["team"],
+    by: rhea.personId,
+  });
+
+  // Set company header settings (India: INR, en-IN, GSTIN, address, footer).
+  yield* setProfile(
+    orgId,
+    { _tag: "person", personId: rhea.personId },
+    {
+      legalName: "Tidewater Freight Pvt Ltd",
+      tradeName: "Tidewater",
+      address: "14 Dockyard Road, Kochi",
+      gstin: "32AABCT1234F1Z5",
+      country: "IN",
+      brand: { primaryColor: "#1d4ed8", footer: "Thank you for your business." },
+    },
+    undefined,
+  );
+
+  // Active company mail connection with mail_send tool so printMail can create a send card.
+  yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url_host,
+      auth, reach, state, account_label, send_as_json, created_at, updated_at)
+    VALUES (${orgId}, 'mail-1', 'google', 'Gmail', 'builtin', '', 'oauth', 'closed', 'active',
+      'accounts@tidewater.example',
+      ${JSON.stringify([{ address: "accounts@tidewater.example", name: "Tidewater Accounts", isDefault: true }])},
+      ${started}, ${started})`;
+  yield* sql`INSERT INTO kin_connection_tools (org_id, connection_id, tool_name, definition_json,
+      pin_digest, mode, suggested_mode, open_world, first_seen_at)
+    VALUES (${orgId}, 'mail-1', 'mail_send', '{}', 'pin-mail-send', 'ask', 'ask', 1, ${started})`;
+
+  const [lead] = yield* sql<{ chatId: string }>`SELECT owner_chat_id AS "chatId" FROM kin_leads
+    WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+  yield* sql`UPDATE kin_leads SET domain = ${CHIEF_OF_STAFF_DOMAIN}
+    WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+
+  const created = yield* act(rhea, [
+    {
+      do: "add",
+      kind: "clients",
+      as: "client",
+      with: { name: "Kaveri Foods", address: "22 MG Road, Bengaluru" },
+    },
+    {
+      do: "add",
+      kind: "projects",
+      as: "proj",
+      with: { name: "Packaging refresh", client: "$client", lead: zoya.personId },
+    },
+    {
+      do: "add",
+      kind: "tasks",
+      as: "task",
+      with: {
+        what: "Finalise dielines",
+        owner: zoya.personId,
+        project: "$proj",
+        due: "2026-12-05",
+      },
+    },
+    {
+      do: "add",
+      kind: "invoices",
+      as: "inv",
+      with: {
+        what: "Packaging design",
+        client: "$client",
+        project: "$proj",
+        bill_to_email: "billing@kaveri.example",
+        tax_percent: 18,
+        due: "2026-12-16",
+      },
+    },
+    {
+      do: "add",
+      kind: "lines",
+      as: "line1",
+      with: { invoice: "$inv", what: "Carton packs", code: "998391", qty: 4, rate: 2500000 },
+    },
+    {
+      do: "add",
+      kind: "accounts",
+      as: "bank",
+      with: { name: "Main HDFC", opened_on: "2026-04-01" },
+    },
+  ]);
+
+  const id = (as: string) => created.wrote.find((one) => one.as === as)!.id;
+  return {
+    orgId,
+    clientId: id("client"),
+    projectId: id("proj"),
+    taskId: id("task"),
+    invoiceId: id("inv"),
+    bankId: id("bank"),
+    ownerChatId: lead!.chatId,
+  };
+});
+
+describe("SpacePrints", () => {
+  it.effect("renders company header, parts table, sums, locale dates and mail hint", () =>
+    Effect.gen(function* () {
+      const seeded = yield* seedCompany();
+      const prints = yield* SpacePrints.SpacePrints;
+      const engine = yield* SpaceEngine.SpaceEngine;
+
+      // Record page advertises the kind's print variants.
+      const invPage = yield* engine.page([rhea], {
+        orgId,
+        space: "invoices",
+        record: seeded.invoiceId,
+      });
+      assert.deepStrictEqual(invPage.about?.prints, [{ id: "invoice", label: "Invoice" }]);
+
+      // Bank has `prints: []`, so printing is omitted and refused.
+      const bankPage = yield* engine.page([rhea], {
+        orgId,
+        space: "bank",
+        record: seeded.bankId,
+      });
+      assert.isUndefined(bankPage.about?.prints);
+      const bankErr = yield* prints
+        .print([rhea], { orgId, space: "bank", record: seeded.bankId })
+        .pipe(Effect.flip);
+      assert.strictEqual(bankErr.reason, "invalid_state");
+
+      // Before issuing: unnumbered draft with parts table and computed sums.
+      const draftPdf = yield* prints.print([rhea], {
+        orgId,
+        space: "invoices",
+        record: seeded.invoiceId,
+        variant: "invoice",
+      });
+      assert.strictEqual(draftPdf.mimeType, "application/pdf");
+      assert.strictEqual(draftPdf.pages, 1);
+      assert.isDefined(lastSheet);
+      assert.strictEqual(lastSheet!.data.heading, "Invoice");
+      assert.isTrue(lastSheet!.data.unnumbered);
+      assert.strictEqual(lastSheet!.data.company.name, "Tidewater Freight Pvt Ltd");
+      assert.strictEqual(lastSheet!.data.company.subtitle, "Tidewater");
+      assert.strictEqual(lastSheet!.data.company.address, "14 Dockyard Road, Kochi");
+      assert.strictEqual(lastSheet!.data.company.primaryColor, "#1d4ed8");
+      assert.strictEqual(lastSheet!.data.company.footer, "Thank you for your business.");
+      assert.strictEqual(lastSheet!.data.party?.name, "Kaveri Foods");
+      assert.include(lastSheet!.data.party?.lines.join(" "), "22 MG Road, Bengaluru");
+      assert.strictEqual(lastSheet!.data.tables.length, 1);
+      assert.strictEqual(lastSheet!.data.tables[0]!.rows.length, 1);
+      assert.include(lastSheet!.data.tables[0]!.rows[0]!, "4");
+      assert.strictEqual(lastSheet!.data.tables[0]!.totalValue, "₹1,00,000.00");
+      assert.isTrue(lastSheet!.data.summary.some((s) => s.value === "₹1,18,000.00"));
+      assert.isTrue(lastSheet!.data.summary.some((s) => s.value === "₹18,000.00"));
+      assert.strictEqual(draftPdf.mail?.to, "billing@kaveri.example");
+      assert.isTrue(draftPdf.mail?.canSend);
+
+      // Issue the invoice so it receives its serial number.
+      yield* act(rhea, [
+        { do: "move", id: seeded.invoiceId, by: "issue", with: { issued: "2026-11-27" } },
+      ]);
+      const issuedPdf = yield* prints.print([rhea], {
+        orgId,
+        space: "invoices",
+        record: seeded.invoiceId,
+        variant: "invoice",
+      });
+      assert.isFalse(lastSheet!.data.unnumbered);
+      assert.match(lastSheet!.data.serial ?? "", /^INV\/2026\/001$/);
+      assert.strictEqual(issuedPdf.name, "INV-2026-001.pdf");
+
+      // Any kind without `prints:` (like tasks) still prints cleanly.
+      const taskPdf = yield* prints.print([zoya], {
+        orgId,
+        space: "tasks",
+        record: seeded.taskId,
+      });
+      assert.strictEqual(taskPdf.title, "Task");
+      assert.strictEqual(lastSheet!.data.heading, "Task");
+      assert.strictEqual(lastSheet!.data.title, "Finalise dielines");
+      assert.strictEqual(lastSheet!.data.tables.length, 0);
+      assert.isFalse(taskPdf.mail?.canSend);
+    }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  it.effect("enforces viewer sight and never leaks hidden records or fields", () =>
+    Effect.gen(function* () {
+      const seeded = yield* seedCompany();
+      const prints = yield* SpacePrints.SpacePrints;
+
+      // Zoya cannot open invoices: same not_found error as a nonexistent record.
+      const hiddenErr = yield* prints
+        .print([zoya], { orgId, space: "invoices", record: seeded.invoiceId })
+        .pipe(Effect.flip);
+      const missingErr = yield* prints
+        .print([zoya], { orgId, space: "invoices", record: "invoices:nonexistent" })
+        .pipe(Effect.flip);
+      assert.strictEqual(hiddenErr.reason, "not_found");
+      assert.strictEqual(hiddenErr.message, missingErr.message);
+
+      // Zoya opens her project, which links to a client she cannot open: no client name or email leaks.
+      const projPdf = yield* prints.print([zoya], {
+        orgId,
+        space: "projects",
+        record: seeded.projectId,
+      });
+      const dumped = JSON.stringify(lastSheet!.data);
+      assert.notInclude(dumped, "Kaveri Foods");
+      assert.notInclude(dumped, "ap@kaveri.example");
+      assert.notInclude(dumped, "22 MG Road");
+      assert.isUndefined(projPdf.mail?.to);
+
+      // Non-owner cannot create an outgoing mail send card.
+      const mailErr = yield* prints
+        .mail([zoya], {
+          orgId,
+          space: "tasks",
+          record: seeded.taskId,
+          to: ["someone@example.com"],
+          subject: "Task",
+          body: "Attached.",
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(mailErr.reason, "not_allowed");
+    }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  it.effect("attaches printed PDF to an outgoing mail through the existing send card", () =>
+    Effect.gen(function* () {
+      const seeded = yield* seedCompany();
+      const prints = yield* SpacePrints.SpacePrints;
+      const files = yield* KinFiles.KinFiles;
+      const repo = yield* KinChatRepository;
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* act(rhea, [
+        { do: "move", id: seeded.invoiceId, by: "issue", with: { issued: "2026-11-27" } },
+      ]);
+
+      const sent = yield* prints.mail([rhea], {
+        orgId,
+        space: "invoices",
+        record: seeded.invoiceId,
+        variant: "invoice",
+        to: ["billing@kaveri.example"],
+        subject: "Invoice INV/2026/001",
+        body: "Please find your invoice attached.",
+      });
+
+      assert.strictEqual(sent.chatId, seeded.ownerChatId);
+      assert.strictEqual(sent.fileName, "INV-2026-001.pdf");
+      assert.strictEqual(sent.service, "Gmail");
+      assert.strictEqual(sent.from, "accounts@tidewater.example");
+
+      // The existing send card widget is in the owner's chat with the attachment shown.
+      const widget = yield* repo.getWidget({
+        orgId,
+        widgetId: sent.widgetId,
+      });
+      assert.strictEqual(widget._tag, "Some");
+      if (widget._tag !== "Some") throw new Error("missing send card widget");
+      const card = decodeChoice(widget.value.state);
+      assert.strictEqual(card.question, "Send this email from Gmail?");
+      assert.deepStrictEqual(card.send?.to, ["billing@kaveri.example"]);
+      assert.strictEqual(card.send?.attachments.length, 1);
+      assert.strictEqual(card.send?.attachments[0]!.name, "INV-2026-001.pdf");
+
+      // The connection ask row stores a valid Prepared email whose Files item is owners-only.
+      const [askRow] = yield* sql<{ payload: string }>`SELECT payload_json AS payload
+          FROM kin_connection_asks WHERE org_id = ${orgId} AND widget_id = ${sent.widgetId}`;
+      assert.isDefined(askRow);
+      const prepared = decodePrepared(askRow!.payload);
+      assert.strictEqual(prepared._tag, "email");
+      if (prepared._tag !== "email") throw new Error("expected email");
+      const fileId = prepared.attachments[0]!.fileId!;
+      assert.isString(fileId);
+
+      // Owners can read the attached file and Confirm passes mailFilesBlocked + mailFileBytes; Zoya cannot see it.
+      const ownerBlocked = yield* mailFilesBlocked(
+        files,
+        orgId,
+        rhea.personId,
+        prepared,
+        "changed",
+      );
+      assert.isNull(ownerBlocked);
+      const readBack = yield* mailFileBytes(files, orgId, rhea.personId)(fileId, 1024 * 1024);
+      assert.isTrue("bytes" in readBack);
+      if ("bytes" in readBack) assert.strictEqual(sha256Hex(readBack.bytes), sha256Hex(FAKE_PDF));
+      const zoyaBlocked = yield* mailFilesBlocked(files, orgId, zoya.personId, prepared, "changed");
+      assert.isNotNull(zoyaBlocked);
+    }).pipe(Effect.provide(makeFullLayer())),
+  );
+});

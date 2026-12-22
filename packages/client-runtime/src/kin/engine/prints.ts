@@ -1,0 +1,70 @@
+import type {
+  KinEnginePrintInput,
+  KinEnginePrintMailInput,
+  KinEnginePrintOption,
+  KinEnginePrintResult,
+} from "@t3tools/contracts";
+import type { Atom } from "effect/reactivity";
+import { msg, mSource } from "gt-i18n";
+
+import type * as EnvironmentRegistry from "../../connection/registry.ts";
+import { createKinRpcCommand } from "../kinAccess.ts";
+
+export const KIN_PRINT_COPY = {
+  print: msg("Print"),
+  printNamed: (name: string) => msg`Print ${{ name }}`,
+} as const;
+
+/** RPC commands for printing any Space record to A4 PDF and attaching it to a send card. */
+export function makeKinEnginePrintClient<R, ER>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+) {
+  return {
+    enginePrint: createKinRpcCommand<R, ER, "kin.engine.print", KinEnginePrintInput>(runtime, {
+      label: "kin:engine:print",
+      tag: "kin.engine.print",
+    }),
+    enginePrintMail: createKinRpcCommand<R, ER, "kin.engine.printMail", KinEnginePrintMailInput>(
+      runtime,
+      {
+        label: "kin:engine:printMail",
+        tag: "kin.engine.printMail",
+      },
+    ),
+  };
+}
+
+/** Menu label for a print variant: plain "Print" for a kind's own default, else "Print <name>". */
+export function kinPrintLabel(
+  option: KinEnginePrintOption,
+  sole: boolean,
+  kindLabel?: string,
+  m: typeof mSource = mSource,
+): string {
+  if (sole && kindLabel !== undefined && option.label.toLowerCase() === kindLabel.toLowerCase())
+    return m(KIN_PRINT_COPY.print);
+  return m(KIN_PRINT_COPY.printNamed(option.label.toLowerCase()));
+}
+
+/** Decodes a base64 PDF payload into raw bytes without Node globals. */
+export function kinPrintBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+/** Compact metadata line for a rendered PDF: "1 page · 42 KB". */
+export function kinPrintMetaLine(result: Pick<KinEnginePrintResult, "bytes" | "pages">): string {
+  const kb = `${Math.max(1, Math.round(result.bytes / 1024))} KB`;
+  if (result.pages === null) return kb;
+  return `${result.pages} ${result.pages === 1 ? "page" : "pages"} · ${kb}`;
+}
+
+/** Splits a comma, semicolon, or newline-separated recipient field into trimmed addresses. */
+export function kinParseAddresses(text: string): ReadonlyArray<string> {
+  return text
+    .split(/[\s,;]+/)
+    .map((one) => one.trim())
+    .filter((one) => one !== "");
+}

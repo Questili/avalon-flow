@@ -8,6 +8,7 @@ import * as Stream from "effect/Stream";
 import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
+import { SpacePrints } from "../prints/SpacePrints.ts";
 import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
 
 const group = RpcGroup.make(...KinEngineRpcs);
@@ -118,6 +119,14 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     "kin.engine.bringBack": Effect.fn("SpaceEngine.rpc.bringBack")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
       return yield* build.bringBack(asker, input);
+    }),
+    "kin.engine.print": Effect.fn("SpaceEngine.rpc.print")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpacePrints).print(people, input);
+    }),
+    "kin.engine.printMail": Effect.fn("SpaceEngine.rpc.printMail")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpacePrints).mail(people, input);
     }),
   });
 });
