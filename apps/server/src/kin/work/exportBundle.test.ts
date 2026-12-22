@@ -340,11 +340,11 @@ describe("Download everything", () => {
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
         VALUES (${from}, 'work', 'Tasks', 'T', 1, ${NOW}), (${from}, 'docs', 'Docs', 'D', 1, ${NOW})
         ON CONFLICT DO NOTHING`;
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, created_by_kind, origin_key, created_at, updated_at)
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at)
         VALUES (${from}, 'task1', 'work', 'T-1', 'Invented task', 'person', ${owner}, 'person',
-          'test:task1', ${NOW}, ${NOW}), (${from}, 'doc1', 'docs', 'D-1', 'Invented doc', 'person',
-          ${owner}, 'person', 'test:doc1', ${NOW}, ${NOW})`;
+          'test:task1', ${NOW}, ${NOW})`;
+      yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${from}, 'doc1', 'D-1', 'Invented doc', 'person', ${owner}, 'person', 'test:doc1', ${NOW}, ${NOW})`;
       yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
           summary, operations_json, actor_kind, via, origin_key, created_at)
         VALUES (${from}, 'doc1', 1, 'Now.', 'Invented doc', 'created', '', '[]', 'person', 'owner',
@@ -393,10 +393,8 @@ describe("Download everything", () => {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
         VALUES (${from}, 'docs', 'Docs', 'D', 1, ${NOW}) ON CONFLICT DO NOTHING`;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, created_by_kind, origin_key, created_at, updated_at, category)
-        VALUES (${from}, 'doc9', 'docs', 'D-9', 'Plan', 'person', ${owner}, 'person', 'test:doc9',
-          ${NOW}, ${NOW}, 'reference')`;
+        yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, category)
+        VALUES (${from}, 'doc9', 'D-9', 'Plan', 'person', ${owner}, 'person', 'test:doc9', ${NOW}, ${NOW}, 'reference')`;
         const keyed = "Plan " + "x".repeat(90) + " ghp_INVENTED" + "X".repeat(28);
         for (const [version, title, body] of [
           [1, "Plan", "First plan."],
@@ -456,10 +454,8 @@ describe("Download everything", () => {
           VALUES (${from}, ${blob.sha256}, ${blobCopyId(from, blob.sha256)}, ${blob.bytes}, ${NOW})`;
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
           created_at) VALUES (${from}, 'docs', 'Docs', 'D', 1, ${NOW})`;
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, created_by_kind, origin_key, created_at, updated_at, category)
-        VALUES (${from}, 'doc1', 'docs', 'D-1', ${CANARY}, 'person', ${owner}, 'person',
-          'test:doc1', ${NOW}, ${NOW}, 'reference')`;
+      yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, category)
+        VALUES (${from}, 'doc1', 'D-1', ${CANARY}, 'person', ${owner}, 'person', 'test:doc1', ${NOW}, ${NOW}, 'reference')`;
       yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
           summary, operations_json, actor_kind, via, origin_key, created_at)
         VALUES (${from}, 'doc1', 1, ${CANARY}, ${CANARY}, 'created', '', '[]', 'person',
@@ -832,8 +828,8 @@ describe("Download everything", () => {
           VALUES (${agent},${from},'direct',${reader + ":" + agent},0,${at})`;
           yield* sql`INSERT INTO kin_leads(agent_id,org_id,name,domain,charter,level_since,models_json,worker_projects_json,owner_chat_id)
           VALUES (${agent},${from},${name},'engineering','Help the studio.',0,'{"instanceId":"claudeAgent","model":"invented"}','[]',${agent})`;
-          yield* sql`INSERT INTO kin_records (org_id, record_id, key, title, register_id, owner_kind,owner_id,created_by_kind,origin_key,created_at,updated_at,confirmed)
-          VALUES (${from},${agent},${key},${name},'docs','person',${reader},'system',${"kin-character:" + agent},${NOW},${NOW},1)`;
+          yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, confirmed)
+        VALUES (${from}, ${agent}, ${key}, ${name}, 'person', ${reader}, 'system', ${"kin-character:" + agent}, ${NOW}, ${NOW}, 1)`;
           yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
           summary, operations_json, actor_kind, via, origin_key, created_at)
           VALUES (${from},${agent},1,${body},${name},'created','','[]','person','rpc',${agent},${NOW})`;
@@ -1284,10 +1280,8 @@ ${body}`;
       // A doc with a picture in it, kept as the host keeps both.
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
           created_at) VALUES (${from}, 'docs', 'Docs', 'D', 1, ${NOW})`;
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, created_by_kind, origin_key, created_at, updated_at, category)
-        VALUES (${from}, 'doc1', 'docs', 'D-1', 'Brand guide', 'person', ${owner}, 'person',
-          'test:doc1', ${NOW}, ${NOW}, 'reference')`;
+      yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, category)
+        VALUES (${from}, 'doc1', 'D-1', 'Brand guide', 'person', ${owner}, 'person', 'test:doc1', ${NOW}, ${NOW}, 'reference')`;
       yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
           summary, operations_json, actor_kind, via, origin_key, created_at)
         VALUES (${from}, 'doc1', 1, 'Old words.', 'Brand guide', 'created', '', '[]', 'person',
@@ -1408,9 +1402,9 @@ ${body}`;
       // A promise's source message: a task's page leaves it out, and so does the export.
       yield* change(92, "from", "message:INVENTED-source");
       // A doc's changes stay out of the entry history: docs/history/ has its own gated reads.
-      const [doc] = yield* sql<{ id: string }>`SELECT record_id AS id FROM kin_records
+      const [doc] = yield* sql<{ id: string }>`SELECT record_id AS id FROM kin_docs
         WHERE org_id = ${from} AND key = 'D-1'`;
-      yield* sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind, actor_id, via,
+      yield* sql`INSERT INTO kin_doc_changes (org_id, record_id, rev, at, actor_kind, actor_id, via,
           kind, fields_json)
         VALUES (${from}, ${doc!.id}, 92, ${NOW}, 'person', ${coOwner}, 'owner', 'updated',
           ${JSON.stringify([{ field: "title", from: "Brand guide", to: "Renamed guide" }])})`;
@@ -1914,10 +1908,8 @@ ${body}`;
           VALUES (${from}, ${teamSpace}, ${member})`;
 
         // 6. Files undo / activity history: visible file change appears, another person's private mail file change stays out.
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-            owner_id, created_by_kind, origin_key, created_at, updated_at, category)
-          VALUES (${from}, 'priv-mail-doc', 'docs', 'D-50', 'Meera private mail', 'person', ${coOwner},
-            'person', 'test:priv-mail', ${NOW}, ${NOW}, 'reference')`;
+        yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, category)
+        VALUES (${from}, 'priv-mail-doc', 'D-50', 'Meera private mail', 'person', ${coOwner}, 'person', 'test:priv-mail', ${NOW}, ${NOW}, 'reference')`;
         const meeraPrivateMail = {
           source: { kind: "mail", from: null, date: null, untrusted: true, privateTo: coOwner },
           attachmentId: ATTACHMENT,

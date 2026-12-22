@@ -434,10 +434,8 @@ const doc = (
   sensitive = false,
 ) =>
   Effect.gen(function* () {
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-        owner_id, created_by_kind, origin_key, sensitive, created_at, updated_at)
-      VALUES (${orgId}, ${`r-${key}`}, 'docs', ${key}, ${`Follow-up to Tidewater Freight ${key}`},
-        'agent', 'finance', 'agent', ${`r-${key}`}, ${sensitive ? 1 : 0}, 0, 0)`;
+    yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, sensitive, created_at, updated_at)
+        VALUES (${orgId}, ${`r-${key}`}, ${key}, ${`Follow-up to Tidewater Freight ${key}`}, 'agent', 'finance', 'agent', ${`r-${key}`}, ${sensitive ? 1 : 0}, 0, 0)`;
     for (const [index, version] of versions.entries()) {
       const agent = version.by === "finance";
       yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind, summary,

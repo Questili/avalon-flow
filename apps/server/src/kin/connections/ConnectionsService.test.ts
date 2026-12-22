@@ -3442,12 +3442,11 @@ const seedInvoice = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
     VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 0), (${orgId}, 'docs', 'Docs', 'DOC', 0)`;
-  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-      owner_id, created_by_kind, origin_key, created_at, updated_at, amount_minor, currency)
-    VALUES (${orgId}, 'rec_inv', 'invoices', 'INV-1', 'Invented Client: November', 'person',
-      ${ownerId}, 'person', 'inv', 0, 0, 11800000, 'INR'),
-      (${orgId}, 'rec_doc', 'docs', 'DOC-1', 'Invoice INV/26-27/001', 'person', ${ownerId},
-      'person', 'doc', 0, 0, NULL, NULL)`;
+  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, amount_minor, currency)
+        VALUES (${orgId}, 'rec_inv', 'invoices', 'INV-1', 'Invented Client: November', 'person',
+      ${ownerId}, 'person', 'inv', 0, 0, 11800000, 'INR')`;
+  yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, 'rec_doc', 'DOC-1', 'Invoice INV/26-27/001', 'person', ${ownerId}, 'person', 'doc', 0, 0)`;
   yield* sql`INSERT INTO kin_doc_jobs (org_id, worker_id, agent_id, wakeup_id, mode, recipe,
       recipe_commit, entry_record_id, inputs_sha256, number, sensitive, doc_origin,
       worktree_path, branch, chat_id, audience, created_at)
@@ -5101,8 +5100,8 @@ describe("Mail attachment to Docs", () => {
     ({ service, messageId, attachmentId, fileName, threadId }) =>
       withGoogle((vendor) =>
         Effect.gen(function* () {
-          yield* (yield* SqlClient.SqlClient)`UPDATE kin_registers SET next_number = 2
-        WHERE org_id = ${orgId} AND register_id = 'docs'`;
+          yield* (yield* SqlClient.SqlClient)`INSERT INTO kin_doc_sequences (org_id, next_number)
+          VALUES (${orgId}, 2) ON CONFLICT (org_id) DO UPDATE SET next_number = 2`;
           const connections = yield* KinConnections;
           if (service === "google") {
             yield* connections.setSignInClient(owner, {

@@ -281,7 +281,7 @@ it.effect("the rule answers yes or no, never unknown, and seeks rows by their sc
       w.sql<{ id: string; yes: number | null; no: number | null }>`SELECT r.record_id AS id,
           ${Scopes.inViewerScopesSql(w.sql, w.orgId, people.map(w.person), w.sql`r.scope_id`)} AS yes,
           NOT ${Scopes.inViewerScopesSql(w.sql, w.orgId, people.map(w.person), w.sql`r.scope_id`)} AS no
-        FROM kin_records r WHERE r.org_id = ${w.orgId}
+        FROM kin_docs r WHERE r.org_id = ${w.orgId}
           AND r.record_id IN ${w.sql.in([w.record("handbook"), w.record("unscoped")])}
         ORDER BY r.record_id`;
     const shut = { yes: 0, no: 1 };
@@ -628,7 +628,7 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
     const first = yield* w.scopes.backfillEntityScopes(w.orgId);
     assert.deepStrictEqual(first, { records: 38, files: 23, chats: 7 });
 
-    const record = (id: string) => w.scopeOf("kin_records", w.record(id));
+    const record = (id: string) => w.scopeOf(w.tableOf(id), w.record(id));
     const expected: Record<string, KinScopeId> = {
       harbor: w.harbor,
       acme: SALES,
@@ -745,6 +745,7 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
     // Again: nothing left to name, and nothing renamed.
     const snapshot = w.sql`SELECT 'r' AS t, record_id AS id, scope_id FROM kin_records
         WHERE org_id = ${w.orgId}
+      UNION ALL SELECT 'd', record_id, scope_id FROM kin_docs WHERE org_id = ${w.orgId}
       UNION ALL SELECT 'f', file_id, scope_id FROM kin_files WHERE org_id = ${w.orgId}
       UNION ALL SELECT 'c', chat_id, scope_id FROM kin_chats WHERE org_id = ${w.orgId}
       ORDER BY 1, 2`;
@@ -801,11 +802,11 @@ it.effect("moving to another scope takes sight, authority, and a person's tap to
       nextScopeId: KinScopeId,
     ) =>
       w.scopes.transferScope(w.orgId, actor, {
-        table: "kin_records",
+        table: w.tableOf(id),
         entityId: w.record(id),
         nextScopeId,
       });
-    const scope = (id: string) => w.scopeOf("kin_records", w.record(id));
+    const scope = (id: string) => w.scopeOf(w.tableOf(id), w.record(id));
     yield* w.addRecord({ id: "task", list: "work", scope: w.harbor });
     yield* w.addRecord({ id: "fenn-note", list: "docs", scope: w.own("fenn") });
     yield* w.addRecord({ id: "handbook", list: "docs", scope: KIN_SCOPE_COMPANY });
@@ -992,7 +993,7 @@ it.effect(
             as === "agent"
               ? { _tag: "agent", agentId: lead, people: [w.person(id)] }
               : { _tag: "person", personId: w.person(id), ownTap: as === "tap" },
-            { table: "kin_records", entityId: w.record(entry), nextScopeId },
+            { table: w.tableOf(entry), entityId: w.record(entry), nextScopeId },
           );
       const move = mover(solo);
       yield* solo.addRecord({ id: "diary", list: "docs", scope: own });
@@ -1012,7 +1013,7 @@ it.effect(
         );
         assert.deepStrictEqual(yield* refusal(move("no-tap", "odile", entry, to)), widening("tap"));
       }
-      assert.strictEqual(yield* solo.scopeOf("kin_records", solo.record("diary")), own);
+      assert.strictEqual(yield* solo.scopeOf(solo.tableOf("diary"), solo.record("diary")), own);
       // Up to the owners from a department lets nobody new in however people change: no tap.
       assert.deepStrictEqual(yield* move("agent", "odile", "guide", KIN_SCOPE_OWNERS), {
         previousScopeId: DOCS,
@@ -1052,7 +1053,10 @@ it.effect(
           yield* refusal(smallMove(as, "fenn", "invoice", KIN_SCOPE_COMPANY)),
           noAuthority,
         );
-      assert.strictEqual(yield* small.scopeOf("kin_records", small.record("invoice")), FINANCE);
+      assert.strictEqual(
+        yield* small.scopeOf(small.tableOf("invoice"), small.record("invoice")),
+        FINANCE,
+      );
       assert.strictEqual(
         (yield* smallMove("tap", "odile", "invoice", KIN_SCOPE_COMPANY)).widened,
         true,
@@ -1076,11 +1080,11 @@ it.effect("nothing shared becomes one person's, and where it would go tells noth
       nextScopeId: KinScopeId,
     ) =>
       w.scopes.transferScope(w.orgId, actor, {
-        table: "kin_records",
+        table: w.tableOf(id),
         entityId: w.record(id),
         nextScopeId,
       });
-    const scope = (id: string) => w.scopeOf("kin_records", w.record(id));
+    const scope = (id: string) => w.scopeOf(w.tableOf(id), w.record(id));
     yield* w.addRecord({ id: "handbook", list: "docs", scope: KIN_SCOPE_COMPANY });
     yield* w.addRecord({ id: "task", list: "work", scope: w.harbor });
     yield* w.addRecord({ id: "ledger", list: "docs", scope: FINANCE });
@@ -1222,29 +1226,32 @@ it.effect(
 
       const first = yield* w.scopes.backfillEntityScopes(w.orgId);
       assert.deepStrictEqual(first, { records: 8, files: 2, chats: 0 });
-      assert.strictEqual(yield* w.scopeOf("kin_records", w.record("odile-mail")), w.own("odile"));
       assert.strictEqual(
-        yield* w.scopeOf("kin_records", w.record("sana-mail-owner-edit")),
+        yield* w.scopeOf(w.tableOf("odile-mail"), w.record("odile-mail")),
+        w.own("odile"),
+      );
+      assert.strictEqual(
+        yield* w.scopeOf(w.tableOf("sana-mail-owner-edit"), w.record("sana-mail-owner-edit")),
         KIN_SCOPE_OWNERS,
       );
       assert.strictEqual(
-        yield* w.scopeOf("kin_records", w.record("orphan-proj-shared")),
+        yield* w.scopeOf(w.tableOf("orphan-proj-shared"), w.record("orphan-proj-shared")),
         KIN_SCOPE_OWNERS,
       );
       assert.strictEqual(
-        yield* w.scopeOf("kin_records", w.record("orphan-proj-client")),
+        yield* w.scopeOf(w.tableOf("orphan-proj-client"), w.record("orphan-proj-client")),
         KIN_SCOPE_OWNERS,
       );
       assert.strictEqual(
-        yield* w.scopeOf("kin_records", w.record("orphan-proj-pic")),
+        yield* w.scopeOf(w.tableOf("orphan-proj-pic"), w.record("orphan-proj-pic")),
         KIN_SCOPE_OWNERS,
       );
       assert.strictEqual(
-        yield* w.scopeOf("kin_records", w.record("orphan-proj-quote")),
+        yield* w.scopeOf(w.tableOf("orphan-proj-quote"), w.record("orphan-proj-quote")),
         KIN_SCOPE_OWNERS,
       );
       assert.strictEqual(
-        yield* w.scopeOf("kin_records", w.record("transferred")),
+        yield* w.scopeOf(w.tableOf("transferred"), w.record("transferred")),
         KIN_SCOPE_COMPANY,
       );
 
@@ -1267,7 +1274,7 @@ it.effect(
       assert.deepStrictEqual(second, { records: 0, files: 1, chats: 0 });
       assert.strictEqual(yield* w.scopeOf("kin_files", mirror), KIN_SCOPE_OWNERS);
       assert.strictEqual(
-        yield* w.scopeOf("kin_records", w.record("transferred")),
+        yield* w.scopeOf(w.tableOf("transferred"), w.record("transferred")),
         KIN_SCOPE_COMPANY,
       );
     }).pipe(Effect.provide(scopesLayer)),
@@ -1279,7 +1286,7 @@ it.effect(
     Effect.gen(function* () {
       const w = yield* company("live");
       const { orgId, scopes } = w;
-      const entry = (id: string) => w.scopeOf("kin_records", w.record(id));
+      const entry = (id: string) => w.scopeOf(w.tableOf(id), w.record(id));
       const chat = (id: string) => w.scopeOf("kin_chats", id);
       const follow = (...ids: ReadonlyArray<string>) =>
         scopes.followRecordFacts(orgId, ids.map(w.record));

@@ -824,10 +824,8 @@ const richPromptFixture = Effect.gen(function* () {
       "# Colleague\n\nTo colleagues: Invented-colleague-line-zq\n\nInvented-other-voice-zq.",
     ],
   ] as const) {
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
-          owner_id, sensitive, created_by_kind, created_by_id, origin_key, created_at, updated_at)
-        VALUES (${orgId}, ${`rec-${key}`}, 'docs', ${key}, 'Character', 'open', 'agent', ${agent}, 1,
-          'system', NULL, ${`kin-character:${agent}`}, 0, 0)`;
+    yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, state, owner_kind, owner_id, sensitive, created_by_kind, created_by_id, origin_key, created_at, updated_at)
+        VALUES (${orgId}, ${`rec-${key}`}, ${key}, 'Character', 'open', 'agent', ${agent}, 1, 'system', NULL, ${`kin-character:${agent}`}, 0, 0)`;
     yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind, summary,
           operations_json, actor_kind, via, origin_key, created_at)
         VALUES (${orgId}, ${`rec-${key}`}, 1, ${body}, 'Character', 'created', 'seed', '[]', 'system',
@@ -835,12 +833,8 @@ const richPromptFixture = Effect.gen(function* () {
   }
   // What we sell, with more sections than a prompt lists; a teammate sees it only with Docs.
   const offerings = Array.from({ length: 32 }, (_, at) => `## Invented-offering-${at + 1}-zq`);
-  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
-        owner_id, sensitive, created_by_kind, created_by_id, origin_key, created_at, updated_at,
-        fields_json)
-      VALUES (${orgId}, 'rec-sells', 'docs', 'D-3', 'What we sell', 'open', 'agent', ${agentId}, 0,
-        'person', ${personId}, 'kin-offerings', 0, ${Date.parse("2026-11-07T09:30:00.000Z")},
-        '{"home":"company"}')`;
+  yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, state, owner_kind, owner_id, sensitive, created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json)
+        VALUES (${orgId}, 'rec-sells', 'D-3', 'What we sell', 'open', 'agent', ${agentId}, 0, 'person', ${personId}, 'kin-offerings', 0, ${Date.parse("2026-11-07T09:30:00.000Z")}, '{"home":"company"}')`;
   yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind, summary,
         operations_json, actor_kind, via, origin_key, created_at)
       VALUES (${orgId}, 'rec-sells', 1, ${`# What we sell\n\n${offerings.join("\n\n")}\n`},
@@ -1820,10 +1814,8 @@ it.effect(
       yield* sql`UPDATE kin_people
         SET work_hours_json = '{"days":[1,2,3,4,5],"start":"09:00","end":"18:00"}'
         WHERE org_id = ${orgId} AND person_id = ${teammateId}`;
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
-          owner_id, category, created_by_kind, created_by_id, origin_key, created_at, updated_at)
-        VALUES (${orgId}, 'rec-pb-1', 'docs', 'D-4', 'Invoice follow-up', 'open', 'agent', ${agentId},
-          'playbook', 'person', ${personId}, 'playbook:inv', 0, 0)`;
+      yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, state, owner_kind, owner_id, category, created_by_kind, created_by_id, origin_key, created_at, updated_at)
+        VALUES (${orgId}, 'rec-pb-1', 'D-4', 'Invoice follow-up', 'open', 'agent', ${agentId}, 'playbook', 'person', ${personId}, 'playbook:inv', 0, 0)`;
       yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind, summary,
           operations_json, actor_kind, via, origin_key, created_at)
         VALUES (${orgId}, 'rec-pb-1', 1, '## When this applies\nOverdue invoices.\n', 'Invoice follow-up',
@@ -2007,10 +1999,8 @@ it.effect(
       expect(none).not.toContain("BEGIN QUOTE: what we sell");
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
       VALUES (${orgId}, 'docs', 'Docs', 'D', 1, 0)`;
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
-        owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json)
-      VALUES (${orgId}, 'rec-sells', 'docs', 'D-1', 'What we sell', 'dropped', 'agent', ${agentId},
-        'person', ${personId}, 'kin-offerings', 0, 0, '{"home":"company"}')`;
+      yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, state, owner_kind, owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json)
+        VALUES (${orgId}, 'rec-sells', 'D-1', 'What we sell', 'dropped', 'agent', ${agentId}, 'person', ${personId}, 'kin-offerings', 0, 0, '{"home":"company"}')`;
       yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind, summary,
         operations_json, actor_kind, via, origin_key, created_at)
       VALUES (${orgId}, 'rec-sells', 1, '# What we sell\n\n## Invented good customer\n', 'What we sell',
@@ -5853,10 +5843,8 @@ it.effect(
         ["doc-plan", "D-1", "Invented plan", 0],
         ["doc-pay", "D-2", "Invented pay bands", 1],
       ] as const) {
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-        VALUES (${orgId}, ${id}, 'docs', ${key}, ${title}, 'agent', ${agentId}, ${sensitive},
-          'agent', ${id}, 0, 0)`;
+        yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, ${id}, ${key}, ${title}, 'agent', ${agentId}, ${sensitive}, 'agent', ${id}, 0, 0)`;
         yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind, summary,
           operations_json, actor_kind, actor_id, via, origin_key, created_at)
         VALUES (${orgId}, ${id}, 1, ${plan}, ${title}, 'created', 'Created', '[]', 'agent',

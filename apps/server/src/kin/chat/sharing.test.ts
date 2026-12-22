@@ -43,7 +43,8 @@ import * as MemoryChanges from "../memory/MemoryChanges.ts";
 import * as Sensitivity from "../memory/sensitivity.ts";
 import * as People from "../people/KinPeople.ts";
 import { KinApnsTransport, type KinApnsPush } from "../push/Apns.ts";
-import { docVersionVisible } from "../docs/access.ts";
+import { docVersionVisible, docVisible } from "../docs/access.ts";
+import { createDoc } from "../docs/store.ts";
 import { KinFcmTransport } from "../push/Fcm.ts";
 import * as DesktopNotices from "../push/KinDesktopNotices.ts";
 import * as PushDevices from "../push/KinPushDevices.ts";
@@ -288,7 +289,6 @@ it.effect(
         chats,
         groups,
         hub,
-        records,
         devices,
         push,
         owner,
@@ -380,11 +380,10 @@ it.effect(
         WHERE org_id = ${orgId} AND message_id = ${opening.messageId}`;
 
       // (b) Owner-only message with a file attachment and a doc reference.
-      const { row: secretDoc } = yield* records.create(
+      const { row: secretDoc } = yield* createDoc(
         orgId,
         ownerWriter(owner.personId, group.chatId),
         {
-          list: "docs",
           title: "SecretMarginBrief",
           owner: { _tag: "person", personId: owner.personId },
           originKey: "secret-margin-brief",
@@ -876,8 +875,7 @@ it.effect(
           originKey: "conf-acq-task",
         },
       );
-      const { row: doc } = yield* records.create(orgId, ownerWriter(owner.personId, group.chatId), {
-        list: "docs",
+      const { row: doc } = yield* createDoc(orgId, ownerWriter(owner.personId, group.chatId), {
         title: "ConfidentialCapTable",
         owner: { _tag: "person", personId: owner.personId },
         originKey: "conf-cap-table",
@@ -897,7 +895,7 @@ it.effect(
       assert.isFalse(Sensitivity.reaches("shared", memoryItem, labels));
 
       assert.isFalse(yield* viewVisible(orgId, [priya.personId], task.recordId));
-      assert.isFalse(yield* viewVisible(orgId, [priya.personId], doc.recordId));
+      assert.isFalse(yield* docVisible(orgId, [priya.personId], doc.recordId));
       assert.isFalse(yield* docVersionVisible(orgId, [priya.personId], doc.recordId, 1));
       const hits = yield* Search.search(orgId, {
         text: "ConfidentialAcquisitionTask",

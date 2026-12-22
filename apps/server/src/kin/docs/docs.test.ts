@@ -5702,3 +5702,19 @@ it.effect("a file on a doc's kept comment is held when its chat is cleared", () 
     );
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect("a doc can't be made as an entry, where nobody could open it", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const records = yield* KinRecords.KinRecords;
+    const refused = yield* Effect.flip(
+      records.create(orgId, agentWriter(lead), {
+        list: "docs",
+        title: "Lost plan",
+        owner,
+        originKey: "lost",
+      }),
+    );
+    assert.strictEqual(reasonOf(refused), "invalid_state");
+  }).pipe(Effect.provide(layer)),
+);

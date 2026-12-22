@@ -66,7 +66,7 @@ import * as Handoff from "../lead/Handoff.ts";
 import { LeadMemory } from "../lead/LeadMemory.ts";
 import { KinLeadPrompt } from "../lead/LeadPrompt.ts";
 import * as Memory from "../memory/Memory.ts";
-import { entryAfterReading, markOutside, storedStamp } from "../lead/OutsideContent.ts";
+import { markOutside, storedStamp } from "../lead/OutsideContent.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import { markPrivate } from "../connections/privateTurn.ts";
@@ -2438,9 +2438,9 @@ it.effect("the owner's Approve writes a sent-up proposal, or queues a turn to ma
       }>`SELECT r.record_id AS "recordId", r.key, r.title, r.party_id AS "partyId",
           r.owner_kind || ':' || r.owner_id AS owner, r.category, r.sensitive, v.body,
           v.actor_kind || ':' || v.actor_id AS by
-        FROM kin_records r JOIN kin_doc_versions v ON v.org_id = r.org_id
+        FROM kin_docs r JOIN kin_doc_versions v ON v.org_id = r.org_id
           AND v.record_id = r.record_id AND v.version = 1
-        WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND r.owner_kind = 'agent'
+        WHERE r.org_id = ${orgId} AND r.owner_kind = 'agent'
         ORDER BY r.created_at, r.key`;
       const marked = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_questions
         WHERE draft_json IS NOT NULL`.pipe(Effect.map((rows) => rows[0]!.n));
@@ -2601,7 +2601,10 @@ it.effect("the owner's Approve writes a sent-up proposal, or queues a turn to ma
           WHERE question_id = ${zoya.questionId}`)[0]!.made,
         JSON.stringify({ kind: "doc", recordId: made!.recordId, key: made!.key }),
       );
-      assert.deepInclude(yield* entryAfterReading(org, made!.recordId), { made: true });
+      assert.isNotNull(
+        (yield* sql<{ source: string | null }>`SELECT outside_source AS source FROM kin_doc_versions
+          WHERE org_id = ${org} AND record_id = ${made!.recordId} AND version = 1`)[0]!.source,
+      );
       // Zoya hears it went, then where it is, once: no key, as she can't open it.
       assert.deepStrictEqual(yield* team.kinLines(zoya.chatId), [
         "Rhea Rao answered “Approve” to “Approve the Harbourline proposal?”",
@@ -3307,7 +3310,7 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
       ];
       // Each a doc under her client, shown in its own card for her to send up.
       const filed = yield* sql<{ key: string; party: string | null }>`SELECT key,
-          party_id AS party FROM kin_records WHERE org_id = ${orgId} AND register_id = 'docs'
+          party_id AS party FROM kin_docs WHERE org_id = ${orgId}
           AND json_extract(fields_json, '$.draftFor') = 'zoya'
         ORDER BY rowid`;
       assert.deepStrictEqual(
@@ -3319,8 +3322,8 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
         `This draft is its own card in the chat, with Copy text and Send to Rhea Rao: don't repeat it or name ${posts[0]!.key}; say in one line what it is; Rhea Rao hasn't seen it, and it reaches Rhea Rao only when the person in this chat presses Send to Rhea Rao: that tap is the whole way up, so don't also put it to Rhea Rao with kin_ask, and don't mention the card's length.`,
       );
       // A blank draft files nothing.
-      const docCount = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_records
-        WHERE org_id = ${orgId} AND register_id = 'docs'
+      const docCount = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_docs
+        WHERE org_id = ${orgId}
           AND json_extract(fields_json, '$.draftFor') = 'zoya'`.pipe(
         Effect.map((rows) => rows[0]!.n),
       );
@@ -3681,21 +3684,21 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
         },
       );
       // Retitled by the owner since, the card no longer holds the doc as it is: nothing goes up.
-      yield* sql`UPDATE kin_records SET title = 'Launch day, final' WHERE org_id = ${orgId}
+      yield* sql`UPDATE kin_docs SET title = 'Launch day, final' WHERE org_id = ${orgId}
         AND key = ${posts[1]!.key}`;
       const stale = yield* Effect.flip(press("zoya", cards[1]!.widgetId));
       assert.strictEqual(stale.reason, "invalid_state");
-      yield* sql`UPDATE kin_records SET title = 'Launch day' WHERE org_id = ${orgId}
+      yield* sql`UPDATE kin_docs SET title = 'Launch day' WHERE org_id = ${orgId}
         AND key = ${posts[1]!.key}`;
       // Deleted since, the draft can't go up; brought back, it can.
-      yield* sql`UPDATE kin_records SET state = 'dropped' WHERE org_id = ${orgId}
+      yield* sql`UPDATE kin_docs SET state = 'dropped' WHERE org_id = ${orgId}
         AND key = ${posts[1]!.key}`;
       assert.deepInclude(yield* Effect.flip(press("zoya", cards[1]!.widgetId)), {
         reason: "invalid_state",
         message:
           "This draft was deleted, so it can't go up. Bring it back from Files › Trash first.",
       });
-      yield* sql`UPDATE kin_records SET state = 'open' WHERE org_id = ${orgId}
+      yield* sql`UPDATE kin_docs SET state = 'open' WHERE org_id = ${orgId}
         AND key = ${posts[1]!.key}`;
       // In the owner's quiet hours, a while after she last wrote there, it goes up all the same,
       // as the agent's own send-up would, posted quiet.
@@ -3838,7 +3841,7 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
       const versionsOf = (key: string) =>
         sql<{ version: number; actor: string; body: string }>`SELECT v.version,
             v.actor_kind AS actor, v.body FROM kin_doc_versions v
-          JOIN kin_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
+          JOIN kin_docs r ON r.org_id = v.org_id AND r.record_id = v.record_id
           WHERE r.org_id = ${orgId} AND r.key = ${key} ORDER BY v.version`;
 
       // Up to 1,800 characters a draft's card is today's, its text whole; longer, it is filed and
@@ -3890,7 +3893,7 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
         };
       });
       const made = (questionId: string) =>
-        sql<{ body: string }>`SELECT v.body FROM kin_records r
+        sql<{ body: string }>`SELECT v.body FROM kin_docs r
           JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
           WHERE r.org_id = ${orgId} AND r.origin_key = ${approvedDocOrigin(questionId)}
           ORDER BY v.version`;
@@ -3974,8 +3977,8 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
       yield* sql`UPDATE kin_people SET sees_docs = 1, sees_clients = 1, sees_money = 1
         WHERE person_id = 'arjun'`;
       yield* scopesNamed(orgId);
-      yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, created_at)
-        SELECT org_id, record_id, 'record', 'rec_shoot', 'relates', 0 FROM kin_records
+      yield* sql`INSERT INTO kin_doc_links (org_id, record_id, kind, target, relation, created_at)
+        SELECT org_id, record_id, 'record', 'rec_shoot', 'relates', 0 FROM kin_docs
         WHERE org_id = ${orgId} AND key = ${priced.key}`;
       const arjun = [person("arjun")];
       assert.strictEqual(
@@ -4164,13 +4167,13 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
       // Deleted after it went up.
       yield* press((yield* cardOf(gone.key)).widgetId);
       const [goneUp] = yield* upFor(gone.key);
-      yield* sql`UPDATE kin_records SET state = 'dropped' WHERE org_id = ${orgId}
+      yield* sql`UPDATE kin_docs SET state = 'dropped' WHERE org_id = ${orgId}
         AND key = ${gone.key}`;
       yield* tapRefused(gone.key, goneUp!.questionId);
 
       // A doc she may no longer see does not go up from her card, nor reads through it.
       const hiddenCard = (yield* cardOf(hidden.key)).widgetId;
-      yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId}
+      yield* sql`UPDATE kin_docs SET sensitive = 1 WHERE org_id = ${orgId}
         AND key = ${hidden.key}`;
       assert.strictEqual((yield* Effect.flip(press(hiddenCard))).reason, "not_found");
       assert.lengthOf(yield* upFor(hidden.key), 0);
@@ -4479,8 +4482,8 @@ it.effect("after the owner's Changes first, her redraft comes back to her to app
           json_extract(draft_json, '$.text') AS text
         FROM kin_questions WHERE org_id = ${orgId} AND draft_json IS NOT NULL
         ORDER BY asked_at, question_id`;
-      const docCount = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_records
-        WHERE org_id = ${orgId} AND register_id = 'docs'`.pipe(Effect.map((rows) => rows[0]!.n));
+      const docCount = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_docs
+        WHERE org_id = ${orgId}`.pipe(Effect.map((rows) => rows[0]!.n));
       /** The drafts Kin showed in a chat as they went up. */
       const shownUp = (chatId: KinChatId) =>
         sql<{ body: string; author: string; postedBy: string | null }>`SELECT body,
@@ -4819,7 +4822,7 @@ it.effect("after the owner's Changes first, her redraft comes back to her to app
         WHERE org_id = ${orgId} AND chat_id = ${zoyaChat}`;
       const herBefore = yield* herMessages;
       const roundsBefore = (yield* drafts).length;
-      yield* sql`UPDATE kin_records SET fields_json = json_remove(fields_json, '$.draftFor')
+      yield* sql`UPDATE kin_docs SET fields_json = json_remove(fields_json, '$.draftFor')
         WHERE org_id = ${orgId} AND key = ${mail.key}`;
       yield* scopesNamed(orgId);
       const unseen = yield* LeadDocs.edit(scopeOf("chief"), {
@@ -4832,7 +4835,7 @@ it.effect("after the owner's Changes first, her redraft comes back to her to app
       assert.lengthOf(yield* drafts, roundsBefore);
       assert.notProperty(yield* draftOf(), "sent");
       assert.deepStrictEqual(yield* herMessages, herBefore);
-      yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.draftFor', 'zoya')
+      yield* sql`UPDATE kin_docs SET fields_json = json_set(fields_json, '$.draftFor', 'zoya')
         WHERE org_id = ${orgId} AND key = ${mail.key}`;
       yield* scopesNamed(orgId);
       // Her edit of Zoya's own mail, a doc Zoya opens, goes up with it.

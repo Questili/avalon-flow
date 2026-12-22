@@ -387,11 +387,11 @@ it.effect("links recently completed tasks, docs, and custom space records case-i
       VALUES (${orgId}, 'work', 'Work', 'W', 1, 0),
         (${orgId}, 'docs', 'Docs', 'D', 1, 0),
         (${orgId}, 'vendors', 'Vendors', 'V', 0, 0)`;
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
-        owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-      VALUES (${orgId}, 'w-done', 'work', 'W-9', 'Ship onboarding guide', 'done', 'person', ${ownerId}, 0, 'person', 'w-done', ${now}, ${now}),
-        (${orgId}, 'd-1', 'docs', 'D-4', 'Q3 Launch Playbook', 'open', 'person', ${ownerId}, 0, 'person', 'd-1', ${now}, ${now}),
-        (${orgId}, 'v-1', 'vendors', 'V-2', 'Northwind Paper Co', 'open', 'person', ${ownerId}, 0, 'person', 'v-1', ${now}, ${now})`;
+    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind, owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, 'w-done', 'work', 'W-9', 'Ship onboarding guide', 'done', 'person', ${ownerId}, 0, 'person', 'w-done', ${now}, ${now}),
+          (${orgId}, 'v-1', 'vendors', 'V-2', 'Northwind Paper Co', 'open', 'person', ${ownerId}, 0, 'person', 'v-1', ${now}, ${now})`;
+    yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, state, owner_kind, owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, 'd-1', 'D-4', 'Q3 Launch Playbook', 'open', 'person', ${ownerId}, 0, 'person', 'd-1', ${now}, ${now})`;
     const [linked] = yield* withLinks(orgId, { _tag: "person", personId: ownerId }, [
       message(
         "We finished ship onboarding guide, updated q3 launch playbook, and paid northwind paper co.",

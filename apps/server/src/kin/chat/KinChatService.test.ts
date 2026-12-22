@@ -538,9 +538,8 @@ it.effect("opens large chat lists with a fixed number of statements", () =>
     assert.strictEqual(guestViewer?.personId, guest);
     yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
       VALUES (${orgId}, 'docs', 'Docs', 'D', 1, 0)`;
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-      owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-      VALUES (${orgId}, 'list-doc', 'docs', 'D-1', 'Venue costs', 'agent', ${agentId}, 1, 'agent', 'list-doc', 0, 0)`;
+    yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, 'list-doc', 'D-1', 'Venue costs', 'agent', ${agentId}, 1, 'agent', 'list-doc', 0, 0)`;
     yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, direct_key, last_seq, last_message_at, created_at)
       VALUES (${orgId}, 'direct-fixture', 'direct', 'direct-fixture', 1, ${timestamp}, ${timestamp})`;
     yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, member_id, principal_kind, person_id,
@@ -2470,10 +2469,8 @@ describe("KinChatService", () => {
         const inTurn = { ...agent, wakeupId: KinWakeupId.make(turn!.wakeupId) };
         yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
           VALUES (${person.orgId}, 'docs', 'Docs', 'D', 1, 0)`;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-            owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-          VALUES (${person.orgId}, 'pic-doc', 'docs', 'D-1', 'Ambermill launch', 'agent', ${agentId},
-            0, 'agent', 'picture:lead:1', 0, 0)`;
+        yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${person.orgId}, 'pic-doc', 'D-1', 'Ambermill launch', 'agent', ${agentId}, 0, 'agent', 'picture:lead:1', 0, 0)`;
         for (const version of [1, 2])
           yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
               summary, operations_json, actor_kind, via, origin_key, created_at)
@@ -4609,10 +4606,8 @@ describe("KinChatService", () => {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
         VALUES (${person.orgId}, 'docs', 'Docs', 'D', 1, 0)`;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-        VALUES (${person.orgId}, 'probe-doc', 'docs', 'D-1', 'Secret plan', 'agent', ${agentId},
-          0, 'agent', 'probe-doc', 0, 0)`;
+        yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${person.orgId}, 'probe-doc', 'D-1', 'Secret plan', 'agent', ${agentId}, 0, 'agent', 'probe-doc', 0, 0)`;
         const message = yield* service.send(person, {
           chatId: chat.chatId,
           body: "Look here",
@@ -4630,7 +4625,7 @@ describe("KinChatService", () => {
         ];
         yield* sql`UPDATE kin_messages SET refs_json = ${JSON.stringify(refs)}
         WHERE message_id = ${message.messageId}`;
-        yield* sql`UPDATE kin_records SET sensitive = 1 WHERE record_id = 'probe-doc'`;
+        yield* sql`UPDATE kin_docs SET sensitive = 1 WHERE record_id = 'probe-doc'`;
         const page = { chatId: chat.chatId, beforeSeq: 999, limit: 100 };
         // The seed's turn is the owner's alone: it sees the doc as it was pointed at.
         assert.include(
@@ -4703,24 +4698,19 @@ describe("KinChatService", () => {
           (${orgId}, 'docs', 'Docs', 'D', 1, 0, '{}'),
           (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0, '{}'),
           (${orgId}, 'orders', 'Orders', 'ORD', 0, 0, '{"fields":[{"key":"number","sensitive":true}]}')`;
-        yield* sql`INSERT INTO kin_records
-          (org_id, record_id, register_id, key, title, owner_kind, owner_id, created_by_kind,
-            origin_key, created_at, updated_at, fields_json, project_id, party_id, team_shared)
-          VALUES
-          (${orgId}, 'project', 'projects', 'P-1', 'Stage', 'person', ${rhea.personId}, 'person',
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json, project_id, party_id, team_shared)
+        VALUES (${orgId}, 'project', 'projects', 'P-1', 'Stage', 'person', ${rhea.personId}, 'person',
             'project', 0, 0, '{}', NULL, 'client', 0),
           (${orgId}, 'client', 'clients', 'C-1', 'Ambermill', 'person', ${rhea.personId}, 'person',
             'client', 0, 0, '{}', NULL, NULL, 0),
           (${orgId}, 'work', 'work', 'W-1', 'Draw the stage', 'person', ${rhea.personId}, 'person',
             'work', 0, 0, '{}', 'project', NULL, 0),
-          (${orgId}, 'project-doc', 'docs', 'D-1', 'The stage plan', 'person', ${rhea.personId},
-            'person', 'project-doc', 0, 0, '{}', 'project', NULL, 0),
-          (${orgId}, 'company-doc', 'docs', 'D-2', 'Company calendar', 'person', ${rhea.personId},
-            'person', 'company-doc', 0, 0, '{"home":"company"}', NULL, NULL, 0),
-          (${orgId}, 'picture', 'docs', 'D-3', 'Stage picture', 'person', ${rhea.personId},
-            'person', 'picture:stage', 0, 0, '{}', NULL, NULL, 0),
           (${orgId}, 'order', 'orders', 'ORD-1', 'Stage order', 'person', ${rhea.personId}, 'person',
             'order', 0, 0, '{"number":"ORD/26/001"}', NULL, NULL, 1)`;
+        yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json, project_id, party_id, team_shared)
+        VALUES (${orgId}, 'project-doc', 'D-1', 'The stage plan', 'person', ${rhea.personId}, 'person', 'project-doc', 0, 0, '{}', 'project', NULL, 0),
+          (${orgId}, 'company-doc', 'D-2', 'Company calendar', 'person', ${rhea.personId}, 'person', 'company-doc', 0, 0, '{"home":"company"}', NULL, NULL, 0),
+          (${orgId}, 'picture', 'D-3', 'Stage picture', 'person', ${rhea.personId}, 'person', 'picture:stage', 0, 0, '{}', NULL, NULL, 0)`;
         yield* sql`INSERT INTO kin_doc_versions
           (org_id, record_id, version, title, kind, summary, operations_json, actor_kind, via,
             audience, origin_key, created_at)
@@ -4791,13 +4781,14 @@ describe("KinChatService", () => {
             '$.sensitive', json(${JSON.stringify(sensitive)}))
             WHERE org_id = ${orgId} AND register_id = 'orders'`;
         const docLabel = (sensitive: number) =>
-          sql`UPDATE kin_records SET sensitive = ${sensitive}
+          sql`UPDATE kin_docs SET sensitive = ${sensitive}
             WHERE org_id = ${orgId} AND record_id = 'company-doc'`;
         const chatAgentRetirement = (retiredAt: string | null) =>
           sql`UPDATE kin_agents SET retired_at = ${retiredAt}
             WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
         const draftFor = (personId: KinPersonId | null) =>
-          recordFields("company-doc", { home: "company", draftFor: personId });
+          sql`UPDATE kin_docs SET fields_json = ${JSON.stringify({ home: "company", draftFor: personId })}
+            WHERE org_id = ${orgId} AND record_id = 'company-doc'`;
         for (const [grant, restore, label] of [
           [
             personAccess(zoya.personId, "co_owner"),

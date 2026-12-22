@@ -90,8 +90,23 @@ export const seedCompany = (tag: string, people: ReadonlyArray<PersonSeed>) =>
           ${AT}, ${bank})`;
 
     let serial = 0;
+    const docs = new Set<string>();
+    const tableOf = (id: string) => (docs.has(id) ? "kin_docs" : "kin_records");
     const addRecord = (seed: RecordSeed) =>
-      sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+      (seed.list === "docs" ? docs.add(seed.id) : docs).has(seed.id)
+        ? sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind,
+          owner_id, party_id, project_id, sensitive, marked_by_person_id, team_shared, category,
+          fields_json, created_by_kind, created_by_id, origin_key, created_at, updated_at, scope_id)
+        VALUES (${orgId}, ${record(seed.id)}, ${`${tag}-${seed.id}`}, ${seed.id},
+          'person', ${person(seed.owner ?? people[0]!.id)},
+          ${seed.client === undefined ? null : record(seed.client)},
+          ${seed.project === undefined ? null : record(seed.project)},
+          ${seed.sensitive === true ? 1 : 0},
+          ${seed.markedBy === undefined ? null : person(seed.markedBy)},
+          ${seed.shared === true ? 1 : 0}, ${seed.category ?? null},
+          ${JSON.stringify(seed.fields ?? {})}, 'person', ${person(people[0]!.id)},
+          ${seed.origin ?? `seed:${tag}:${seed.id}`}, ${AT}, ${AT}, ${seed.scope ?? null})`
+        : sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
           owner_id, party_id, project_id, sensitive, marked_by_person_id, team_shared, category,
           fields_json, created_by_kind, created_by_id, origin_key, created_at, updated_at, scope_id)
         VALUES (${orgId}, ${record(seed.id)}, ${seed.list}, ${`${tag}-${seed.id}`}, ${seed.id},
@@ -190,9 +205,11 @@ export const seedCompany = (tag: string, people: ReadonlyArray<PersonSeed>) =>
           table === "kin_chats" ? "chat_id" : table === "kin_files" ? "file_id" : "record_id",
         )} = ${id}`.pipe(Effect.map((rows) => rows[0]?.scopeId ?? null));
 
-    /** The entries these people all read by scope: the one rule, over `kin_records`. */
+    /** The entries and docs these people all read by scope: the one rule, over both tables. */
     const readBy = (ids: ReadonlyArray<string>) =>
-      sql<{ id: string }>`SELECT r.record_id AS id FROM kin_records r
+      sql<{ id: string }>`SELECT r.record_id AS id
+        FROM (SELECT org_id, record_id, scope_id FROM kin_records
+          UNION ALL SELECT org_id, record_id, scope_id FROM kin_docs) r
         WHERE r.org_id = ${orgId}
           AND ${Scopes.inViewerScopesSql(sql, orgId, ids.map(person), sql`r.scope_id`)}
         ORDER BY r.record_id`.pipe(
@@ -211,6 +228,7 @@ export const seedCompany = (tag: string, people: ReadonlyArray<PersonSeed>) =>
       person,
       record,
       addRecord,
+      tableOf,
       addMailVersion,
       addOwnerOnlyVersion,
       addVersion,

@@ -975,7 +975,7 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
         if (place !== from) docs.set(row.recordId, place);
       }
       yield* assign(orgId, "kin_files", decided);
-      yield* assign(orgId, "kin_records", docs, "narrowed");
+      yield* assign(orgId, "kin_docs", docs, "narrowed");
       for (const scope of docs.values()) seen.add(scope);
       total += rows.length;
     }
