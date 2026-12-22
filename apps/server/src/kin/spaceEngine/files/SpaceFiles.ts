@@ -21,11 +21,11 @@ import { type FilesActor, KinFiles } from "../../files/KinFiles.ts";
 import { checkName, fileNameOf } from "../../files/names.ts";
 import { stampWritten } from "../build/outside.ts";
 import { kindOfId } from "../engine.ts";
-import { outlinesFor } from "../service/compose.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
-import { FROM_ATTACHMENT, FROM_PRINT, spaceRole } from "../store/held.ts";
+import { FROM_ATTACHMENT, FROM_PRINT } from "../store/held.ts";
 import type { Cmd, Company, Outcome, Who } from "../types.ts";
+import { spaceFolder } from "./adopt.ts";
 import { type FileCmd, spacesFor, withFiles } from "./fileCommands.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
@@ -123,18 +123,6 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const { own } = files;
 
-  /** The Space's folder in Files, made the first time one of its records is given a file. */
-  const folderOf = Effect.fn("SpaceFiles.folder")(function* (
-    orgId: KinOrgId,
-    company: Company,
-    space: string,
-  ) {
-    const root = yield* own.rootOf(orgId);
-    const all = yield* own.ensureFolder(orgId, "spaces", "Spaces", root.fileId, "team");
-    const name = outlinesFor(company).find((one) => one.space === space)?.name ?? space;
-    const id = yield* own.ensureFolder(orgId, spaceRole(space), name, all, null);
-    return yield* own.chainOf(orgId, id);
-  });
   /** What a request sent before already filed, for the same person sending it again. */
   const filedBefore = Effect.fn("SpaceFiles.before")(function* (
     orgId: KinOrgId,
@@ -203,7 +191,7 @@ const make = Effect.gen(function* () {
                 orgId,
                 actor,
                 batch,
-                yield* folderOf(orgId, company, spaces.get(file.key)!),
+                yield* spaceFolder(own, orgId, company, spaces.get(file.key)!),
                 typeof name === "string" ? name : fileNameOf(file.name, ""),
                 content,
                 { mimeType: file.mimeType, sourceKey },
@@ -324,7 +312,7 @@ const make = Effect.gen(function* () {
             orgId,
             actor,
             batch,
-            yield* folderOf(orgId, company, company.c.kinds[kindOfId(print.id)]!.space),
+            yield* spaceFolder(own, orgId, company, company.c.kinds[kindOfId(print.id)]!.space),
             print.name,
             content,
             { mimeType: "application/pdf", sourceKey },

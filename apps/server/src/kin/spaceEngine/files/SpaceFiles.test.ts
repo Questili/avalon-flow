@@ -453,4 +453,31 @@ describe("files on records", () => {
       assert.deepStrictEqual(yield* write("pages", "Notes.txt"), wrote, "the same call again");
       assert.include((yield* failure(write("name", "Notes.txt"))).message, "no file field");
     }));
+
+  test("a file a record brought from before Spaces is filed by itself, and opens as any other", () =>
+    Effect.gen(function* () {
+      const { files, sql, stateDir, role, act, ids, engine, opens } = yield* start;
+      yield* role(meera, "reader");
+      const [id] = ids(yield* act(rhea, [{ do: "add", kind: "papers", with: { name: "Old" } }]));
+      const old = "kin-chat-00000000-0000-4000-8000-0000000000bb-txt";
+      NodeFS.mkdirSync(`${stateDir}/attachments`, { recursive: true });
+      NodeFS.writeFileSync(`${stateDir}/attachments/${old}.txt`, "old words");
+      yield* sql`INSERT INTO kin_kept_files (attachment_id, org_id, name, mime_type, kept_at)
+        VALUES (${old}, ${orgId}, 'Deed.txt', 'text/plain', 1)`;
+      const [at] = yield* sql<{ kind: number; field: number }>`SELECT f.kind, f.field
+        FROM kin_engine_fields f JOIN kin_engine_kinds k ON k.kind = f.kind
+        WHERE k.name = 'papers' AND f.name = 'scan'`;
+      yield* sql.unsafe(`UPDATE kin_k_${at!.kind} SET f_${at!.field} = ?`, [old]);
+      assert.strictEqual(yield* files.syncDocs(orgId), 0);
+      const page = yield* engine.page(as(meera), { orgId, space: "papers", record: id! });
+      const [, file = "", name] =
+        /"id":"(F-\d+)","name":"(Deed\.txt)"/.exec(JSON.stringify(page)) ?? [];
+      assert.strictEqual(name, "Deed.txt");
+      assert.isTrue(yield* opens(member, file));
+      yield* files.syncDocs(orgId);
+      const all = yield* sql`SELECT 1 FROM kin_files WHERE kind = 'file'`;
+      assert.lengthOf(all, 1, "filed once");
+      yield* role(meera);
+      assert.isFalse(yield* opens(member, file));
+    }));
 });
