@@ -1,0 +1,160 @@
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+
+/**
+ * The fixed tables of the Space engine. Publishing a Space adds one `kin_k_<number>` table for each
+ * kind of record it describes. A number belongs to one company, and every row reaches its company
+ * through a foreign key, so a record can't be filed under, or linked to, another company's.
+ */
+export default Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  // `definition` goes up at each publish and pause; it is what a check card was made against.
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_companies (
+    org_id TEXT PRIMARY KEY,
+    definition INTEGER NOT NULL DEFAULT 0
+  ) STRICT, WITHOUT ROWID`;
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_versions (
+    org_id TEXT NOT NULL REFERENCES kin_engine_companies(org_id),
+    space TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    check_id TEXT NOT NULL,
+    by_id TEXT NOT NULL,
+    why TEXT,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (org_id, space, version)
+  ) STRICT, WITHOUT ROWID`;
+  yield* sql`CREATE TRIGGER IF NOT EXISTS kin_engine_versions_kept
+    BEFORE DELETE ON kin_engine_versions
+    BEGIN SELECT RAISE(ABORT, 'every published version is kept'); END`;
+  yield* sql`CREATE TRIGGER IF NOT EXISTS kin_engine_versions_fixed
+    BEFORE UPDATE ON kin_engine_versions
+    BEGIN SELECT RAISE(ABORT, 'a published version is never edited'); END`;
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_spaces (
+    org_id TEXT NOT NULL,
+    space TEXT NOT NULL,
+    live INTEGER NOT NULL,
+    paused INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0, 1)),
+    PRIMARY KEY (org_id, space),
+    FOREIGN KEY (org_id, space, live) REFERENCES kin_engine_versions(org_id, space, version)
+  ) STRICT, WITHOUT ROWID`;
+
+  // Names people type are data here. Tables and columns are named by these numbers, never by them.
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_kinds (
+    kind INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id TEXT NOT NULL REFERENCES kin_engine_companies(org_id),
+    name TEXT NOT NULL,
+    retired_at INTEGER,
+    UNIQUE (org_id, name),
+    UNIQUE (org_id, kind)
+  ) STRICT`;
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_fields (
+    kind INTEGER NOT NULL REFERENCES kin_engine_kinds(kind),
+    field INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    holds TEXT NOT NULL,
+    to_kind INTEGER REFERENCES kin_engine_kinds(kind),
+    retired_at INTEGER,
+    PRIMARY KEY (kind, field)
+  ) STRICT, WITHOUT ROWID`;
+  yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS kin_engine_fields_live
+    ON kin_engine_fields (kind, name) WHERE retired_at IS NULL`;
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_counters (
+    org_id TEXT NOT NULL REFERENCES kin_engine_companies(org_id),
+    name TEXT NOT NULL,
+    n INTEGER NOT NULL,
+    PRIMARY KEY (org_id, name)
+  ) STRICT, WITHOUT ROWID`;
+  yield* sql`CREATE TRIGGER IF NOT EXISTS kin_engine_counters_rise
+    BEFORE UPDATE ON kin_engine_counters WHEN NEW.n < OLD.n
+    BEGIN SELECT RAISE(ABORT, 'a number is never given twice'); END`;
+
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_ids (
+    rid INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id TEXT NOT NULL,
+    kind INTEGER NOT NULL,
+    id TEXT NOT NULL,
+    made_at INTEGER NOT NULL,
+    made_by TEXT NOT NULL,
+    UNIQUE (org_id, id),
+    UNIQUE (org_id, rid),
+    UNIQUE (rid, kind),
+    FOREIGN KEY (org_id, kind) REFERENCES kin_engine_kinds(org_id, kind)
+  ) STRICT`;
+  // Append-only: only the fields that changed, before and after, under their numbers. A row with no
+  // record is a change to the definition itself, so one sequence orders everything.
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_changes (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id TEXT NOT NULL REFERENCES kin_engine_companies(org_id),
+    kind INTEGER,
+    rid INTEGER,
+    rev INTEGER,
+    at INTEGER NOT NULL,
+    by_id TEXT NOT NULL,
+    via TEXT NOT NULL,
+    op TEXT NOT NULL CHECK (op IN ('add', 'edit', 'move', 'reverse', 'publish', 'pause', 'roles')),
+    definition INTEGER NOT NULL,
+    was TEXT NOT NULL DEFAULT '{}',
+    became TEXT NOT NULL DEFAULT '{}',
+    CHECK ((op IN ('publish', 'pause', 'roles')) = (rid IS NULL)),
+    CHECK ((rid IS NULL) = (kind IS NULL)),
+    FOREIGN KEY (org_id, rid) REFERENCES kin_engine_ids(org_id, rid),
+    FOREIGN KEY (rid, kind) REFERENCES kin_engine_ids(rid, kind)
+  ) STRICT`;
+  yield* sql`CREATE INDEX IF NOT EXISTS kin_engine_changes_record
+    ON kin_engine_changes (rid, seq)`;
+  yield* sql`CREATE INDEX IF NOT EXISTS kin_engine_changes_org
+    ON kin_engine_changes (org_id, seq)`;
+  yield* sql`CREATE TRIGGER IF NOT EXISTS kin_engine_changes_kept
+    BEFORE DELETE ON kin_engine_changes
+    BEGIN SELECT RAISE(ABORT, 'history is kept'); END`;
+  yield* sql`CREATE TRIGGER IF NOT EXISTS kin_engine_changes_fixed
+    BEFORE UPDATE ON kin_engine_changes
+    BEGIN SELECT RAISE(ABORT, 'history is never edited'); END`;
+  // What each request was answered, so sending it again changes nothing.
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_requests (
+    org_id TEXT NOT NULL REFERENCES kin_engine_companies(org_id),
+    request_id TEXT NOT NULL,
+    asked TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    wrote TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (org_id, request_id)
+  ) STRICT, WITHOUT ROWID`;
+
+  // Links from a field that holds several records, in the order they were given.
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_links (
+    org_id TEXT NOT NULL,
+    from_rid INTEGER NOT NULL,
+    field INTEGER NOT NULL,
+    to_rid INTEGER NOT NULL,
+    place INTEGER NOT NULL,
+    PRIMARY KEY (from_rid, field, to_rid),
+    FOREIGN KEY (org_id, from_rid) REFERENCES kin_engine_ids(org_id, rid),
+    FOREIGN KEY (org_id, to_rid) REFERENCES kin_engine_ids(org_id, rid)
+  ) STRICT, WITHOUT ROWID`;
+  yield* sql`CREATE INDEX IF NOT EXISTS kin_engine_links_here
+    ON kin_engine_links (to_rid, field, from_rid)`;
+  // One row for each text field, so a field the reader can't see is never matched.
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_words_of (
+    word_id INTEGER PRIMARY KEY,
+    rid INTEGER NOT NULL,
+    kind INTEGER NOT NULL,
+    field INTEGER NOT NULL,
+    UNIQUE (rid, field),
+    FOREIGN KEY (rid, kind) REFERENCES kin_engine_ids(rid, kind)
+  ) STRICT`;
+  yield* sql`CREATE VIRTUAL TABLE IF NOT EXISTS kin_engine_words USING fts5(
+    t, content = '', contentless_delete = 1,
+    tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3')`;
+
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_roles (
+    org_id TEXT NOT NULL,
+    space TEXT NOT NULL,
+    person TEXT NOT NULL,
+    role TEXT NOT NULL,
+    by_id TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (org_id, person, space, role)
+  ) STRICT, WITHOUT ROWID`;
+});

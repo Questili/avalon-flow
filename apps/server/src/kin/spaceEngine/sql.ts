@@ -1,339 +1,595 @@
-// @ts-nocheck -- ported from the prototype; its owner removes this line before the engine merges.
-/* oxlint-disable */
-// sql.ts: writes SQL from the same typed tree engine.ts reads. No definition supplies SQL of its own.
-import { DatabaseSync } from "node:sqlite";
-import type { C, Node } from "./lang.ts";
-import {
-  allReads,
-  DECIMALS,
-  grantOf,
-  listOpen,
-  mayRead,
-  nextMonth,
-  topAggs,
-  type Person,
-  type State,
-  type View,
-} from "./engine.ts";
-const q = (s: string) => `"${s.replaceAll('"', '""')}"`,
-  str = (s: string) => `'${s.replaceAll("'", "''")}'`,
-  tab = (k: string) => q("t_" + k);
-type O = { role?: string; cur?: string; period?: "in" | "none" }; // role: only records this role may open
-let n0 = 0;
-const alias = () => `x${++n0}`;
-export function seeSql(c: C, role: string, kind: string, a: string): string {
-  const k = c.kinds[kind];
-  if (k.part) {
-    const p = alias();
-    return `EXISTS (SELECT 1 FROM ${tab(k.part.to)} ${p} WHERE ${p}.id = ${a}.${q(k.part.field)} AND ${seeSql(c, role, k.part.to, p)})`;
-  }
-  const g = c.roles[role]?.[kind];
-  return !g ? "0" : g.see ? `COALESCE(${sql(c, g.see, a, {})}, 0)` : "1";
-}
-const curSql = (c: C, kind: string, a: string, path: string): string => {
-  const [l, ...rest] = path.slice(1).split(".").filter(Boolean);
-  if (!l) return `${a}.cur`;
-  const to = (c.kinds[kind].fields[l].ty as { to: string }).to,
-    p = alias();
-  return `(SELECT ${curSql(c, to, p, "@" + rest.join("."))} FROM ${tab(to)} ${p} WHERE ${p}.id = ${a}.${q(l)})`;
+import { DECIMALS, HOME, topAggs } from "./engine.ts";
+import type { C, Node, T } from "./lang.ts";
+import * as Access from "./store/access.ts";
+import type { ListAsk, Raw, Who } from "./types.ts";
+
+/**
+ * Writes SQL from the same typed tree engine.ts reads. Tables and columns are named by number, and
+ * every word or number that came from a definition or a person is bound, never joined into the text.
+ */
+export type Bound = string | number | bigint | null;
+export type Names = {
+  readonly table: (kind: string) => string;
+  readonly column: (kind: string, field: string) => string;
+  /** The numbers of a kind, and of its text fields, as the search index files them. */
+  readonly kind: (kind: string) => number;
+  readonly field: (kind: string, field: string) => number;
 };
-export function sql(c: C, n: Node, a: string, o: O): string {
-  const s = (m: Node) => sql(c, m, a, o);
+export type Statement = { readonly text: string; readonly values: ReadonlyArray<Bound> };
+export type Column = { readonly name: string; readonly ty: T; readonly at: number };
+
+type Agg = Extract<Node, { op: "agg" }>;
+type Value = Extract<Node, { op: "value" }>;
+type Period = { readonly from?: string; readonly before?: string };
+type Roles = ReadonlyArray<string> | undefined;
+type How = {
+  /** Read only what these roles may open; absent for an owner, or a value the owner named for a role. */
+  readonly as?: Roles;
+  /** The one currency being worked out, as SQL, while an amount in several is taken apart. */
+  readonly cur?: string;
+  readonly period?: Period;
+  /** Sums already split by month: the month being asked for, as SQL, and the sums. */
+  readonly month?: { readonly is: string; readonly sums: Map<Agg, string> };
+};
+/** Where a formula stands: a row, its kind, and the values already worked out on that row. */
+type Place = { readonly a: string; readonly kind: string; readonly ready: ReadonlyMap<string, string> };
+type Col = {
+  readonly node: Node;
+  readonly ways: ReadonlyArray<Access.Way>;
+  readonly all: boolean;
+};
+export type After = { readonly v: Bound; readonly rid: number };
+type Want = { readonly name: string; readonly as: Roles };
+
+const isBag = (ty: T) => ty.t === "money" && ty.cur === "each";
+const inside = (n: Node): ReadonlyArray<Node> => {
   switch (n.op) {
-    case "lit":
-      return typeof n.v === "number"
-        ? n.ty.t === "num" && n.v !== 0 && !Number.isInteger(n.v)
-          ? String(n.v)
-          : String(n.v)
-        : str(n.v);
-    case "today":
-      return ":today";
-    case "me":
-      return ":me";
-    case "stage":
-      return `${a}.stage`;
-    case "field":
-      return `${a}.${q(n.name)}`;
-    case "value":
-      return sql(c, c.kinds[n.kind].values[n.name].node, a, { ...o, period: undefined });
-    case "via": {
-      const p = alias();
-      return `(SELECT ${sql(c, n.x, p, o)} FROM ${tab(n.to)} ${p} WHERE ${p}.id = ${a}.${q(n.link)} AND ${p}.undone IS NULL${o.role ? ` AND ${seeSql(c, o.role, n.to, p)}` : ""})`;
-    }
     case "and":
     case "or":
-      return `(${s(n.a)} ${n.op.toUpperCase()} ${s(n.b)})`;
+    case "bin":
+    case "cmp":
+    case "has":
+      return [n.a, n.b];
     case "not":
-      return `(NOT ${s(n.a)})`;
-    case "if":
-      return `(CASE ${s(n.c)} WHEN 1 THEN ${s(n.a)} WHEN 0 THEN ${s(n.b)} END)`;
     case "round":
-      return `CAST(round(${s(n.a)}) AS INTEGER)`;
     case "blank":
-      return `(${s(n.a)} IS NULL)`;
     case "in":
-      return `(${s(n.a)} ${n.not ? "NOT " : ""}IN (${n.of.map(str).join(", ")}))`;
-    case "has": {
-      const p = alias();
-      return `EXISTS (SELECT 1 FROM json_each(COALESCE(${s(n.a)}, '[]')) ${p} WHERE ${p}.value = ${s(n.b)})`;
-    }
-    case "cmp": {
-      const d = (x: string) => (n.day ? `substr(${x}, 1, 10)` : x);
-      return `(${d(s(n.a))} ${n.o === "!=" ? "<>" : n.o} ${d(s(n.b))})`;
-    }
-    case "bin": {
-      if (n.ty.t === "date") {
-        const u = (n.b.ty as { unit?: string }).unit ?? "days",
-          m = `(${n.o === "-" ? "-" : ""}(${s(n.b)})) || ' ${{ min: "minutes", hours: "hours", days: "days" }[u]}'`;
-        const d = s(n.a);
-        return `(CASE WHEN length(${d}) > 10 THEN strftime('%Y-%m-%dT%H:%M', ${d}, ${m}) ELSE date(${d}, ${m}) END)`;
-      }
-      return n.o === "/" ? `(${s(n.a)} * 1.0 / ${s(n.b)})` : `(${s(n.a)} ${n.o} ${s(n.b)})`;
-    }
-    case "agg": {
-      const p = alias(),
-        on = n.on && o.period ? `substr(${sql(c, n.on, p, o)}, 1, 10)` : "";
-      const w = [
-        `${p}.undone IS NULL`,
-        n.link && `${p}.${q(n.link)} = ${a}.id`,
-        o.role && seeSql(c, o.role, n.kind, p),
-        n.where && sql(c, n.where, p, { ...o, period: undefined }),
-        on && (o.period === "in" ? `${on} >= :from AND ${on} < :to` : `${on} IS NULL`),
-      ]
-        .filter(Boolean)
-        .join(" AND ");
-      const from = `FROM ${tab(n.kind)} ${p} WHERE ${w}`;
-      if (n.fn === "count") return `(SELECT COUNT(*) ${from})`;
-      const item = sql(c, n.item!, p, { ...o, period: undefined }),
-        ty = n.item!.ty,
-        z = alias();
-      const mixed =
-        n.ty.t === "money" && n.ty.cur === "each" && ty.t === "money" && ty.cur !== "each";
-      const row = mixed
-        ? `SELECT ${item} AS v, ${curSql(c, n.kind, p, (ty as { cur: string }).cur)} AS k ${from}`
-        : `SELECT ${item} AS v ${from}`;
-      return `(SELECT CASE WHEN COUNT(*) = COUNT(v) THEN COALESCE(SUM(${mixed ? `CASE WHEN k = ${o.cur} THEN v ELSE 0 END` : "v"}), 0) END FROM (${row}) ${z})`;
-    }
+      return [n.a];
+    case "if":
+      return [n.c, n.a, n.b];
+    default:
+      return [];
   }
-}
-/** An amount in several currencies comes back as one JSON object, currency to amount. */
-export const column = (c: C, n: Node, a: string, o: O): string => {
-  if (n.ty.t !== "money" || n.ty.cur !== "each") return sql(c, n, a, o);
-  const v = alias();
-  return `(SELECT json_group_object(column1, ${sql(c, n, a, { ...o, cur: `${v}.column1` })}) FROM (VALUES ${Object.keys(
-    DECIMALS,
-  )
-    .map((x) => `(${str(x)})`)
-    .join(", ")}) ${v})`;
 };
-export function openStore(c: C, path = ":memory:") {
-  const db = new DatabaseSync(path);
-  for (const k of Object.values(c.kinds)) {
-    db.exec(
-      `CREATE TABLE ${tab(k.name)} (n INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, stage TEXT, cur TEXT NOT NULL, undone TEXT${Object.values(
-        k.fields,
-      )
-        .map(
-          (f) =>
-            `, ${q(f.name)} ${f.ty.t === "money" ? "INTEGER" : f.ty.t === "num" ? "REAL" : "TEXT"}`,
-        )
-        .join("")}) STRICT`,
-    );
-    for (const f of Object.values(k.fields))
-      if (f.ty.t === "link")
-        db.exec(`CREATE INDEX ${q(`i_${k.name}_${f.name}`)} ON ${tab(k.name)} (${q(f.name)})`);
+/** Values a formula reads on its own record, not those behind a link or inside a sum. */
+const valuesIn = (nodes: ReadonlyArray<Node>, out: Array<Value> = []): Array<Value> => {
+  for (const n of nodes) {
+    if (n.op === "value") out.push(n);
+    else valuesIn(inside(n), out);
   }
-  const st = new Map<string, ReturnType<typeof db.prepare>>();
-  const all = (text: string, p: Record<string, any>) => {
-    let x = st.get(text);
-    if (!x) st.set(text, (x = db.prepare(text)));
-    return x.all(
-      Object.fromEntries(Object.entries(p).filter(([k]) => new RegExp(`:${k}\\b`).test(text))),
-    ) as any[];
-  };
-  const load = (s: State) => {
-    for (const k of Object.values(c.kinds)) {
-      const fs = Object.keys(k.fields),
-        text = `INSERT INTO ${tab(k.name)} (id, stage, cur, undone${fs.map((f) => ", " + q(f)).join("")}) VALUES (${"?, ".repeat(3 + fs.length)}?)`;
-      let x = st.get(text);
-      if (!x) st.set(text, (x = db.prepare(text)));
-      for (const r of s.by[k.name])
-        x.run(
-          r.id,
-          r.stage || null,
-          r.cur,
-          r.undone ?? null,
-          ...fs.map((f) => (Array.isArray(r.f[f]) ? JSON.stringify(r.f[f]) : (r.f[f] ?? null))),
-        );
-    }
-  };
-  return { db, all, load };
-}
-type Q = { text: string; node?: Node };
-export type Plan = {
-  figures: Record<string, { all: Q; month?: Q; none?: Q; dates: string }>;
-  lists: Record<
-    string,
-    { page: string; count: string; total?: Q & { path: string }; cols: string[] }
-  >;
-  records: Record<string, { text: string; cols: string[] }>;
+  return out;
 };
-/** Every query one role's screens need. Built once per definition. */
-export function plan(c: C, role: string): Plan {
-  const r = role === "owner" ? undefined : role,
-    out: Plan = { figures: {}, lists: {}, records: {} };
-  for (const [f, { node, dated }] of Object.entries(c.figures))
-    if (mayRead(c, role, allReads(c, node, ""))) {
-      const one = (period?: O["period"]) => ({
-        text: `SELECT ${column(c, node, "", { role: r, period })} AS v`,
-        node,
+const key = (want: Want) => `${JSON.stringify(want.as ?? null)}.${want.name}`;
+const reading = (as: Roles): { readonly as?: Roles } => (as === undefined ? {} : { as });
+const joined = (parts: ReadonlyArray<string | undefined | false>) =>
+  parts.filter(Boolean).join(" AND ") || "1";
+
+export class Query {
+  readonly #values: Array<Bound> = [];
+  readonly #bound = new Map<Bound, string>();
+  #aliases = 0;
+
+  constructor(
+    readonly c: C,
+    readonly names: Names,
+    readonly who: Who,
+    readonly today: string,
+  ) {}
+
+  bind(value: string | number | null): string {
+    // A plain number is bound as a fraction, which turns whole-number sums into fractions.
+    const v = typeof value === "number" && Number.isSafeInteger(value) ? BigInt(value) : value;
+    let at = this.#bound.get(v);
+    if (at === undefined) {
+      this.#values.push(v);
+      at = `?${this.#values.length}`;
+      this.#bound.set(v, at);
+    }
+    return at;
+  }
+  done(text: string): Statement {
+    // SQLite refuses more values than the text names, and one Query can write several statements.
+    const last = Math.max(0, ...[...text.matchAll(/\?(\d+)/g)].map((m) => Number(m[1])));
+    return { text, values: this.#values.slice(0, last) };
+  }
+  alias(): string {
+    this.#aliases += 1;
+    return `x${this.#aliases}`;
+  }
+
+  // ---------- who may see which records ----------
+  get #mine(): Roles {
+    return this.who.owner ? undefined : this.who.roles;
+  }
+  /** Undefined when these roles open every record of the kind. */
+  seenAs(roles: Roles, kind: string, a: string): string | undefined {
+    if (roles === undefined) return undefined;
+    const part = this.c.kinds[kind]!.part;
+    if (part) {
+      const p = this.alias();
+      const up = this.seenAs(roles, part.to, p);
+      return `EXISTS (SELECT 1 FROM ${this.names.table(part.to)} ${p} WHERE ${joined([
+        `${p}.rid = ${a}.${this.names.column(kind, part.field)}`,
+        up,
+      ])})`;
+    }
+    const ways: Array<string> = [];
+    for (const role of roles) {
+      const grant = this.c.roles[role]?.[kind];
+      if (!grant) continue;
+      if (!grant.see) return undefined;
+      ways.push(this.expr(grant.see, { a, kind, ready: new Map() }, {}));
+    }
+    return ways.length === 0 ? "0" : `COALESCE(${ways.map((w) => `COALESCE(${w}, 0)`).join(" OR ")}, 0)`;
+  }
+  live(kind: string, a: string, as: Roles): string {
+    return joined([`${a}.gone_at IS NULL`, this.seenAs(as, kind, a)]);
+  }
+
+  // ---------- formulas ----------
+  #plain(kind: string): (a: string) => Place {
+    return (a) => ({ a, kind, ready: new Map() });
+  }
+  /** The currency a record's money is in, following the path its type names. */
+  currency(kind: string, a: string, path: string): string {
+    if (path === "home") return this.bind(HOME);
+    const [link, ...rest] = path.slice(1).split(".").filter(Boolean);
+    if (link === undefined) return `${a}.cur`;
+    const ty = this.c.kinds[kind]!.fields[link]!.ty;
+    if (ty.t !== "link") return "NULL";
+    const p = this.alias();
+    return `(SELECT ${this.currency(ty.to, p, `@${rest.join(".")}`)} FROM ${this.names.table(ty.to)} ${p} WHERE ${p}.rid = ${a}.${this.names.column(kind, link)})`;
+  }
+  /**
+   * `FROM` the live records of a kind. Each value the given formulas need is worked out once per
+   * record, one layer on another; written out in place, a value used twice is worked out twice.
+   */
+  from(
+    kind: string,
+    where: (a: string) => ReadonlyArray<string | undefined | false>,
+    needs: ReadonlyArray<{ readonly node: Node; readonly as?: Roles }>,
+  ): { readonly with: string; readonly from: string; readonly place: Place } {
+    const base = this.alias();
+    const table = this.names.table(kind);
+    const layerOf = new Map<string, number>();
+    const wants: Array<Array<Want>> = [];
+    const visit = (want: Want): number => {
+      const known = layerOf.get(key(want));
+      if (known !== undefined) return known;
+      const deps = valuesIn([this.c.kinds[kind]!.values[want.name]!.node]);
+      const layer = Math.max(-1, ...deps.map((d) => visit({ name: d.name, as: want.as }))) + 1;
+      layerOf.set(key(want), layer);
+      (wants[layer] ??= []).push(want);
+      return layer;
+    };
+    for (const need of needs)
+      for (const v of valuesIn([need.node])) visit({ name: v.name, as: need.as });
+    const conditions = joined(where(base));
+    if (wants.length === 0)
+      return { with: "", from: `FROM ${table} ${base} WHERE ${conditions}`, place: this.#plain(kind)(base) };
+    let at = this.alias();
+    const ctes = [
+      `${at} AS MATERIALIZED (SELECT ${base}.* FROM ${table} ${base} WHERE ${conditions})`,
+    ];
+    const ready = new Map<string, string>();
+    for (const layer of wants) {
+      const row = this.alias();
+      const next = this.alias();
+      const made = layer.map((want) => {
+        const column = this.alias();
+        const node = this.c.kinds[kind]!.values[want.name]!.node;
+        const text = this.answer(node, { a: row, kind, ready }, reading(want.as));
+        return { want, column, text };
       });
-      out.figures[f] = {
-        all: one(),
-        ...(dated ? { month: one("in"), none: one("none") } : {}),
-        dates: dated
-          ? topAggs(node)
-              .map((g) => {
-                const p = alias();
-                return `SELECT DISTINCT substr(${sql(c, g.on!, p, { role: r })}, 1, 7) AS m FROM ${tab(g.kind)} ${p} WHERE ${p}.undone IS NULL${r ? ` AND ${seeSql(c, r, g.kind, p)}` : ""}`;
-              })
-              .join(" UNION ")
-          : "",
-      };
+      ctes.push(
+        `${next} AS MATERIALIZED (SELECT ${row}.*, ${made
+          .map((m) => `${m.text} AS ${m.column}`)
+          .join(", ")} FROM ${at} ${row})`,
+      );
+      for (const m of made) ready.set(key(m.want), m.column);
+      at = next;
     }
-  const col = (kind: string, name: string, a: string): string | undefined => {
-    const k = c.kinds[kind],
-      g = r ? grantOf(c, r, kind)! : undefined,
-      named = !!g?.show && !k.part;
-    if (named && !g!.show!.has(name)) return;
-    if (name === "stage") return `${a}.stage`;
-    const v = k.values[name];
-    if (!v) return `${a}.${q(name)}`;
-    if (!r || named) return column(c, v.node, a, {});
-    return mayRead(c, role, allReads(c, v.node, kind))
-      ? column(c, v.node, a, { role: r })
-      : undefined;
-  };
-  for (const l of c.lists)
-    if (listOpen(c, role, l)) {
-      const a = "l",
-        cols = l.show.filter((x) => col(l.kind, x, a)),
-        named = r && l.where && !mayRead(c, role, allReads(c, l.where, l.kind));
-      const w = [
-          `${a}.undone IS NULL`,
-          r && seeSql(c, r, l.kind, a),
-          l.where && sql(c, l.where, a, named ? {} : { role: r }),
-        ]
-          .filter(Boolean)
-          .join(" AND "),
-        from = `FROM ${tab(l.kind)} ${a} WHERE ${w}`;
-      const tn =
-          l.total && (c.kinds[l.kind].values[l.total]?.node ?? c.kinds[l.kind].fields[l.total]),
-        path = tn && tn.ty.t === "money" ? tn.ty.cur : "home";
-      const t = l.total ? col(l.kind, l.total, a) : undefined;
-      out.lists[l.id] = {
-        cols,
-        page: `SELECT ${a}.id${cols.map((x) => `, ${col(l.kind, x, a)} AS ${q(x)}`).join("")} ${from} ORDER BY ${l.sort ? `${col(l.kind, l.sort, a)}, ` : ""}${a}.n LIMIT :size OFFSET :skip`,
-        count: `SELECT COUNT(*) AS v ${from}`,
-        total:
-          t && l.total
-            ? {
-                path,
-                text:
-                  path === "home"
-                    ? `SELECT CASE WHEN COUNT(*) = COUNT(v) THEN COALESCE(SUM(v), 0) END AS v FROM (SELECT ${t} AS v ${from})`
-                    : path === "each"
-                      ? `SELECT v FROM (SELECT ${t} AS v ${from})`
-                      : `SELECT k, CASE WHEN COUNT(*) = COUNT(v) THEN SUM(v) END AS v FROM (SELECT ${t} AS v, ${curSql(c, l.kind, a, path)} AS k ${from}) GROUP BY k`,
-              }
-            : undefined,
-      };
+    const last = this.alias();
+    return { with: `WITH ${ctes.join(", ")} `, from: `FROM ${at} ${last} WHERE 1`, place: { a: last, kind, ready } };
+  }
+  /** A whole answer: an amount in several currencies becomes one JSON object, currency to amount. */
+  answer(n: Node, at: Place, how: How): string {
+    if (!isBag(n.ty)) return this.expr(n, at, how);
+    const v = this.alias();
+    const each = this.expr(n, at, { ...how, cur: `${v}.column1` });
+    return `(SELECT CASE WHEN COUNT(*) = COUNT(v) THEN json_group_object(k, v) FILTER (WHERE v <> 0) END FROM (SELECT ${v}.column1 AS k, ${each} AS v FROM (VALUES ${Object.keys(
+      DECIMALS,
+    )
+      .map((code) => `(${this.bind(code)})`)
+      .join(", ")}) ${v}))`;
+  }
+  /** What goes out to a reader: links as ids rather than row numbers. */
+  output(n: Node, at: Place, how: How): string {
+    const text = this.answer(n, at, how);
+    return n.ty.t === "link" ? `(SELECT id FROM kin_engine_ids WHERE rid = ${text})` : text;
+  }
+  expr(n: Node, at: Place, how: How): string {
+    const go = (m: Node) => this.expr(m, at, how);
+    switch (n.op) {
+      case "lit":
+        return this.bind(n.v);
+      case "today":
+        return this.bind(this.today);
+      case "me":
+        return this.bind(this.who.id);
+      case "stage":
+        return `${at.a}.stage`;
+      case "field":
+        return `${at.a}.${this.names.column(n.kind, n.name)}`;
+      case "value": {
+        const ready = at.ready.get(key({ name: n.name, as: how.as }));
+        if (ready === undefined)
+          return this.expr(this.c.kinds[n.kind]!.values[n.name]!.node, at, { ...reading(how.as), ...(how.cur ? { cur: how.cur } : {}) });
+        if (!how.cur || !isBag(n.ty)) return `${at.a}.${ready}`;
+        return `(CASE WHEN ${at.a}.${ready} IS NOT NULL THEN COALESCE((SELECT value FROM json_each(${at.a}.${ready}) WHERE key = ${how.cur}), 0) END)`;
+      }
+      case "via": {
+        const src = this.from(
+          n.to,
+          (p) => [`${p}.rid = ${at.a}.${this.names.column(at.kind, n.link)}`, this.live(n.to, p, how.as)],
+          [{ node: n.x, as: how.as }],
+        );
+        return `(${src.with}SELECT ${this.expr(n.x, src.place, how)} ${src.from})`;
+      }
+      case "and":
+        return `(${go(n.a)} AND ${go(n.b)})`;
+      case "or":
+        return `(${go(n.a)} OR ${go(n.b)})`;
+      case "not":
+        return `(NOT ${go(n.a)})`;
+      case "if":
+        return `(CASE ${go(n.c)} WHEN 1 THEN ${go(n.a)} WHEN 0 THEN ${go(n.b)} END)`;
+      case "round":
+        return `CAST(round(${go(n.a)}) AS INTEGER)`;
+      case "blank":
+        return `(${isBag(n.a.ty) && !how.cur ? this.expr(n.a, at, { ...how, cur: this.bind(HOME) }) : go(n.a)} IS NULL)`;
+      case "in":
+        return `(${go(n.a)} ${n.not ? "NOT IN" : "IN"} (${n.of.map((v) => this.bind(v)).join(", ")}))`;
+      case "has": {
+        const p = this.alias();
+        return `EXISTS (SELECT 1 FROM json_each(COALESCE(${go(n.a)}, '[]')) ${p} WHERE ${p}.value = ${go(n.b)})`;
+      }
+      case "cmp": {
+        const side = (m: Node) => (n.day ? `substr(${go(m)}, 1, 10)` : go(m));
+        return `(${side(n.a)} ${{ "=": "=", "!=": "<>", "<": "<", "<=": "<=", ">": ">", ">=": ">=" }[n.o]} ${side(n.b)})`;
+      }
+      case "bin": {
+        if (n.ty.t === "date") return this.#moveDate(n, go);
+        if (n.o === "/") return `(${go(n.a)} * 1.0 / NULLIF(${go(n.b)}, 0))`;
+        return `(${go(n.a)} ${{ "+": "+", "-": "-", "*": "*" }[n.o]} ${go(n.b)})`;
+      }
+      case "agg":
+        return this.#sum(n, at, how);
     }
-  for (const k of Object.values(c.kinds)) {
-    if (r && !grantOf(c, r, k.name)) continue;
-    const cols = [
-      ...(k.stages.length ? ["stage"] : []),
+  }
+  #moveDate(n: Extract<Node, { op: "bin" }>, go: (m: Node) => string): string {
+    const unit = (n.b.ty.t === "num" ? n.b.ty.unit : undefined) ?? "days";
+    const seconds = { min: "60", hours: "3600", days: "86400" }[unit] ?? "86400";
+    const by = `(CAST(round((${go(n.b)}) * ${seconds}) AS INTEGER) * ${n.o === "-" ? "-1" : "1"})`;
+    const date = go(n.a);
+    const moved = `unixepoch(${date}) + ${by}`;
+    return `(CASE WHEN length(${date}) > 10 THEN strftime('%Y-%m-%dT%H:%M', ${moved}, 'unixepoch') ELSE date(${moved}, 'unixepoch') END)`;
+  }
+  /** The rows a sum adds up: `v` the amount, `k` its currency where that matters, `m` its month. */
+  #rows(n: Agg, at: Place | undefined, how: How, byMonth: boolean) {
+    const below: How = { ...reading(how.as), ...(how.cur && !byMonth ? { cur: how.cur } : {}) };
+    const src = this.from(
+      n.kind,
+      (p) => [
+        n.link && at && `${p}.${this.names.column(n.kind, n.link)} = ${at.a}.rid`,
+        this.live(n.kind, p, how.as),
+      ],
+      [n.item, n.where, n.on].flatMap((node) => (node ? [{ node, as: how.as }] : [])),
+    );
+    const day = n.on && `substr(${this.expr(n.on, src.place, reading(how.as))}, 1, 10)`;
+    const { from, before } = how.period ?? {};
+    const conditions = joined([
+      n.where && this.expr(n.where, src.place, reading(how.as)),
+      day && from !== undefined && `${day} >= ${this.bind(from)}`,
+      day && before !== undefined && `${day} < ${this.bind(before)}`,
+    ]);
+    const mixed = !!n.item && isBag(n.ty) && !isBag(n.item.ty);
+    const columns: Array<string> = [];
+    if (n.item)
+      columns.push(
+        `${byMonth ? this.answer(n.item, src.place, below) : this.expr(n.item, src.place, below)} AS v`,
+      );
+    else columns.push("1 AS v");
+    if (mixed && n.item!.ty.t === "money")
+      columns.push(`${this.currency(n.kind, src.place.a, n.item!.ty.cur)} AS k`);
+    if (byMonth) columns.push(`substr(${day ?? "NULL"}, 1, 7) AS m`);
+    return { mixed, text: `${src.with}SELECT ${columns.join(", ")} ${src.from} AND ${conditions}` };
+  }
+  #sum(n: Agg, at: Place, how: How): string {
+    const ready = how.month?.sums.get(n);
+    const bagged = !!n.item && isBag(n.item.ty);
+    const amount = (mixed: boolean) => (mixed ? `CASE WHEN k = ${how.cur ?? "k"} THEN v ELSE 0 END` : "v");
+    if (ready !== undefined && how.month) {
+      const v = bagged
+        ? `CASE WHEN v IS NOT NULL THEN COALESCE((SELECT value FROM json_each(v) WHERE key = ${how.cur}), 0) END`
+        : amount(isBag(n.ty));
+      return `(SELECT CASE WHEN COUNT(*) = COUNT(v) THEN COALESCE(SUM(${v}), 0) END FROM ${ready} WHERE m IS ${how.month.is})`;
+    }
+    const rows = this.#rows(n, at, how, false);
+    if (n.fn === "count") return `(SELECT COUNT(*) FROM (${rows.text}))`;
+    return `(SELECT CASE WHEN COUNT(*) = COUNT(v) THEN COALESCE(SUM(${amount(rows.mixed)}), 0) END FROM (${rows.text}))`;
+  }
+
+  // ---------- figures ----------
+  figure(n: Node, as: Roles, period?: Period): Statement {
+    const nowhere: Place = { a: "", kind: "", ready: new Map() };
+    const text = this.answer(n, nowhere, { ...reading(as), ...(period ? { period } : {}) });
+    return this.done(`SELECT ${text} AS v`);
+  }
+  /** One row for each month that has a dated record the asker can open, and one for no date. */
+  months(n: Node, as: Roles, period: Period): Statement {
+    const how: How = { ...reading(as), period };
+    const aggs = topAggs(n) as ReadonlyArray<Agg>;
+    const sums = new Map<Agg, string>();
+    const ctes: Array<string> = [];
+    const months: Array<string> = [];
+    for (const agg of aggs) {
+      const name = this.alias();
+      sums.set(agg, name);
+      const rows = this.#rows(agg, undefined, how, true);
+      ctes.push(
+        agg.item && isBag(agg.item.ty)
+          ? `${name} AS MATERIALIZED (${rows.text})`
+          : `${name} AS MATERIALIZED (SELECT m, ${rows.mixed ? "k, " : ""}CASE WHEN COUNT(*) = COUNT(v) THEN SUM(v) END AS v FROM (${rows.text}) GROUP BY ${rows.mixed ? "m, k" : "m"})`,
+      );
+      if (!agg.on) continue;
+      const src = this.from(agg.kind, (p) => [this.live(agg.kind, p, how.as)], [
+        { node: agg.on, as: how.as },
+      ]);
+      const day = `substr(${this.expr(agg.on, src.place, reading(how.as))}, 1, 10)`;
+      const within = joined([
+        period.from !== undefined && `${day} >= ${this.bind(period.from)}`,
+        period.before !== undefined && `${day} < ${this.bind(period.before)}`,
+      ]);
+      months.push(`SELECT * FROM (${src.with}SELECT substr(${day}, 1, 7) AS m ${src.from} AND ${within})`);
+    }
+    const m = this.alias();
+    const nowhere: Place = { a: "", kind: "", ready: new Map() };
+    const text = this.answer(n, nowhere, { ...how, month: { is: `${m}.m`, sums } });
+    return this.done(
+      `WITH ${ctes.join(", ")}, months AS MATERIALIZED (${months.join(" UNION ")}) SELECT ${m}.m AS m, ${text} AS v FROM months ${m} ORDER BY 1`,
+    );
+  }
+
+  // ---------- records ----------
+  node(kind: string, name: string): Node {
+    const k = this.c.kinds[kind]!;
+    if (name === "stage") return { op: "stage", kind, ty: { t: "choice", of: k.stages } };
+    const value = k.values[name];
+    if (value) return { op: "value", kind, name, ty: value.node.ty };
+    return { op: "field", kind, name, ty: k.fields[name]!.ty };
+  }
+  /** A column this asker may be given; `ways` when their roles show it on different records. */
+  #column(kind: string, name: string): Col | undefined {
+    const ways = Access.waysTo(this.c, this.who, kind, name);
+    if (ways.length === 0) return undefined;
+    const all = this.who.owner || Access.rolesOn(this.c, this.who, kind).every((r) => ways.some((w) => w.roles?.includes(r)));
+    return { node: this.node(kind, name), ways, all };
+  }
+  #needs(cols: ReadonlyArray<Col | undefined>) {
+    return cols.flatMap((col) => (col ? col.ways.map((way) => ({ node: col.node, as: way.as })) : []));
+  }
+  #given(col: Col, at: Place): string {
+    if (col.all && col.ways.length === 1) return this.output(col.node, at, reading(col.ways[0]!.as));
+    const cases = col.ways.map(
+      (way) =>
+        `WHEN ${this.seenAs(way.roles, at.kind, at.a) ?? "1"} THEN ${this.output(col.node, at, reading(way.as))}`,
+    );
+    return `(CASE ${cases.join(" ")} END)`;
+  }
+  /** Whether a row's cell is open at all; undefined when it is on every row the asker can see. */
+  #open(col: Col, at: Place): string | undefined {
+    if (col.all) return undefined;
+    return this.seenAs(col.ways.flatMap((way) => way.roles ?? []), at.kind, at.a);
+  }
+  /** Records as this asker may see them. For column n, `g<n>` says if it is open and `k<n>` its currency. */
+  records(
+    kind: string,
+    pick: { readonly rids: ReadonlyArray<number> } | { readonly ids: ReadonlyArray<string> },
+    only?: ReadonlyArray<string>,
+  ) {
+    const k = this.c.kinds[kind]!;
+    const names = [
+      ...(k.stages.length > 0 ? ["stage"] : []),
       ...Object.keys(k.fields),
       ...Object.keys(k.values),
-    ].filter((x) => col(k.name, x, "l"));
-    out.records[k.name] = {
-      cols,
-      text: `SELECT l.id${cols.map((x) => `, ${col(k.name, x, "l")} AS ${q(x)}`).join("")} FROM ${tab(k.name)} l WHERE l.undone IS NULL${r ? ` AND ${seeSql(c, r, k.name, "l")}` : ""} ORDER BY l.n`,
+    ].filter((name) => only === undefined || only.includes(name));
+    const cols = names.flatMap((name) => {
+      const col = this.#column(kind, name);
+      return col ? [{ name, col }] : [];
+    });
+    const src = this.from(
+      kind,
+      (a) => [
+        "rids" in pick
+          ? `${a}.rid IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.rids))}))`
+          : `${a}.rid IN (SELECT rid FROM kin_engine_ids WHERE kind = ${this.bind(this.names.kind(kind))} AND id IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.ids))})))`,
+        this.live(kind, a, this.#mine),
+      ],
+      this.#needs(cols.map((one) => one.col)),
+    );
+    const a = src.place.a;
+    const roles = this.who.owner ? [] : Access.rolesOn(this.c, this.who, kind);
+    const parts = [
+      `${a}.rid AS rid`,
+      `(SELECT id FROM kin_engine_ids WHERE rid = ${a}.rid) AS id`,
+      `${a}.rev AS rev`,
+      `${a}.cur AS cur`,
+      ...roles.map((role, at) => `${this.seenAs([role], kind, a) ?? "1"} AS r${at}`),
+    ];
+    for (const [at, { col }] of cols.entries()) {
+      parts.push(`${this.#given(col, src.place)} AS c${at}`);
+      const open = this.#open(col, src.place);
+      if (open !== undefined) parts.push(`${open} AS g${at}`);
+      const ty = col.node.ty;
+      if (ty.t === "money" && ty.cur.length > 1 && ty.cur.startsWith("@"))
+        parts.push(`${this.currency(kind, a, ty.cur)} AS k${at}`);
+    }
+    const columns: ReadonlyArray<Column> = cols.map(({ name, col }, at) => ({ name, ty: col.node.ty, at }));
+    return { ...this.done(`${src.with}SELECT ${parts.join(", ")} ${src.from}`), columns, roles };
+  }
+
+  // ---------- lists ----------
+  /** Undefined when a name in the ask isn't this asker's to use. */
+  list(ask: ListAsk, after: After | undefined, size: number) {
+    const { kind } = ask;
+    const def =
+      ask.list === undefined
+        ? undefined
+        : this.c.lists.find((l) => l.id === ask.list && l.kind === kind);
+    if (ask.list !== undefined && !def) return undefined;
+    const listed = def && Access.waysToList(this.c, this.who, def);
+    if (listed?.length === 0) return undefined;
+    const col = (name: string) => this.#column(kind, name);
+    const sortName = ask.sort?.name ?? def?.sort;
+    const sort = sortName === undefined ? undefined : col(sortName);
+    const group = ask.group === undefined ? undefined : col(ask.group);
+    const total = def?.total === undefined ? undefined : col(def.total);
+    const filters = (ask.filters ?? []).map((filter) => ({ filter, col: col(filter.name) }));
+    if (sortName !== undefined && !sort) return undefined;
+    if (ask.group !== undefined && !group) return undefined;
+    if (filters.some((f) => !f.col)) return undefined;
+    const linked = ask.linked && this.c.kinds[kind]!.fields[ask.linked.field]?.ty;
+    const link = ask.linked && col(ask.linked.field);
+    if (ask.linked && (linked?.t !== "link" || !link)) return undefined;
+    const src = this.from(
+      kind,
+      (a) => [
+        this.live(kind, a, this.#mine),
+        ask.linked &&
+          linked?.t === "link" &&
+          `${a}.${this.names.column(kind, ask.linked.field)} = (SELECT rid FROM kin_engine_ids WHERE id = ${this.bind(ask.linked.to)} AND kind = ${this.bind(this.names.kind(linked.to))})`,
+        link && this.#open(link, this.#plain(kind)(a)),
+        ...this.#search(kind, a, ask.search),
+      ],
+      [
+        ...(def?.where && listed ? listed.map((way) => ({ node: def.where!, as: way.as })) : []),
+        ...this.#needs([sort, group, total, ...filters.map((f) => f.col)]),
+      ],
+    );
+    const at = src.place;
+    const inList = listed?.map((way) =>
+      joined([
+        this.seenAs(way.roles, kind, at.a),
+        def?.where && `COALESCE(${this.expr(def.where, at, reading(way.as))}, 0)`,
+      ]),
+    );
+    const conditions = joined([
+      inList && `(${inList.map((way) => `(${way})`).join(" OR ")})`,
+      ...filters.map((f) => this.#filter(f.filter, f.col!, at)),
+    ]);
+    const rows = (columns: ReadonlyArray<string>) =>
+      `${src.with}SELECT ${columns.join(", ")} ${src.from} AND ${conditions}`;
+    const down = ask.sort?.down === true;
+    const sorted = rows([`${at.a}.rid AS rid`, `${sort ? this.#given(sort, at) : "NULL"} AS s`]);
+    const page = `SELECT rid, s FROM (${sorted}) WHERE ${this.#after(after, down)} ORDER BY s ${down ? "DESC" : "ASC"}, rid LIMIT ${this.bind(size + 1)}`;
+    const ty = total?.node.ty;
+    const path = ty?.t === "money" ? ty.cur : "home";
+    const counted = rows([
+      `${group ? this.#given(group, at) : "NULL"} AS g`,
+      `${total ? this.#given(total, at) : "0"} AS v`,
+      `${path !== "home" && path !== "each" ? this.currency(kind, at.a, path) : "NULL"} AS k`,
+      `${(total && this.#open(total, at)) ?? "1"} AS o`,
+    ]);
+    const tally = "COUNT(*) AS n, COUNT(v) AS filled, COALESCE(SUM(o), 0) AS open";
+    return {
+      page: this.done(page),
+      sums: this.done(
+        path === "each"
+          ? `WITH r AS MATERIALIZED (${`SELECT * FROM (${counted})`}) SELECT g, NULL AS k, ${tally}, 0 AS v FROM r GROUP BY g UNION ALL SELECT r.g, e.key, 0, 0, 0, SUM(e.value) FROM r, json_each(r.v) e GROUP BY 1, 2`
+          : `SELECT g, k, ${tally}, SUM(v) AS v FROM (${counted}) GROUP BY g, k`,
+      ),
+      group: group?.node.ty,
+      total: total && { bag: path !== "home" },
     };
   }
-  return out;
-}
-const num = (v: any) => (typeof v === "number" ? Math.round(v * 1e6) / 1e6 || 0 : v);
-/** One shape for both sides: empty currencies dropped, yes/no as 0/1, floats to six places. */
-export const plainly = (v: any): any => {
-  if (typeof v === "boolean") return v ? 1 : 0;
-  if (typeof v !== "object" || v === null) return num(v);
-  if (Array.isArray(v)) return v.map(plainly);
-  if (Object.keys(v).length && Object.keys(v).every((k) => k in DECIMALS)) {
-    if (Object.values(v).some((x) => x === null)) return null;
-    const e = Object.entries(v)
-      .filter(([, x]) => x !== 0)
-      .sort();
-    return Object.fromEntries(e.map(([k, x]) => [k, num(x)]));
+  // Blanks come first going up and last going down, as the in-memory reader sorts them.
+  #after(after: After | undefined, down: boolean): string {
+    if (!after) return "1";
+    const rid = this.bind(after.rid);
+    if (after.v === null) return down ? `(s IS NULL AND rid > ${rid})` : `(s IS NOT NULL OR rid > ${rid})`;
+    const v = this.bind(typeof after.v === "bigint" ? Number(after.v) : after.v);
+    return down
+      ? `(s < ${v} OR s IS NULL OR (s = ${v} AND rid > ${rid}))`
+      : `(s > ${v} OR (s = ${v} AND rid > ${rid}))`;
   }
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plainly(x)]));
+  #filter(
+    filter: NonNullable<ListAsk["filters"]>[number],
+    col: Col,
+    at: Place,
+  ): string {
+    const text = this.#given(col, at);
+    const open = this.#open(col, at);
+    if (!("is" in filter)) {
+      const day = `substr(${text}, 1, 10)`;
+      return joined([
+        `${text} IS NOT NULL`,
+        filter.from !== undefined && `${day} >= ${this.bind(filter.from)}`,
+        filter.before !== undefined && `${day} < ${this.bind(filter.before)}`,
+      ]);
+    }
+    const plain = filter.is.flatMap((v) =>
+      typeof v === "string" || typeof v === "number" ? [this.bind(v)] : typeof v === "boolean" ? [v ? "1" : "0"] : [],
+    );
+    const ways = filter.is.includes(null) ? [`${text} IS NULL`] : [];
+    if (plain.length > 0)
+      ways.push(
+        col.node.ty.t === "people"
+          ? `EXISTS (SELECT 1 FROM json_each(COALESCE(${text}, '[]')) WHERE value IN (${plain.join(", ")}))`
+          : `COALESCE(${text} IN (${plain.join(", ")}), 0)`,
+      );
+    return ways.length === 0 ? "0" : joined([`(${ways.join(" OR ")})`, open]);
+  }
+  /** Every word must begin a word in some text field the asker may read on that record. */
+  #search(kind: string, a: string, search: string | undefined): ReadonlyArray<string> {
+    const words = (search ?? "").normalize("NFC").match(/[\p{L}\p{N}\p{M}\p{Co}]+/gu)?.slice(0, 8) ?? [];
+    if (words.length === 0) return search?.trim() ? ["0"] : [];
+    const fields = Object.values(this.c.kinds[kind]!.fields)
+      .filter((f) => f.ty.t === "text")
+      .flatMap((f) => {
+        const have = this.#column(kind, f.name);
+        if (!have) return [];
+        return [{ number: this.names.field(kind, f.name), gate: this.#open(have, this.#plain(kind)(a)) }];
+      });
+    if (fields.length === 0) return ["0"];
+    return words.map((word) => {
+      const w = this.alias();
+      const open = fields.map(({ number, gate }) =>
+        gate === undefined
+          ? `${w}.field = ${this.bind(number)}`
+          : `(${w}.field = ${this.bind(number)} AND ${gate})`,
+      );
+      const correlated = fields.some((f) => f.gate !== undefined);
+      const hits = `SELECT ${w}.rid FROM kin_engine_words f JOIN kin_engine_words_of ${w} ON ${w}.word_id = f.rowid WHERE kin_engine_words MATCH ${this.bind(`"${word}"*`)} AND ${w}.kind = ${this.bind(this.names.kind(kind))} AND (${open.join(" OR ")})`;
+      return correlated ? `EXISTS (${hits} AND ${w}.rid = ${a}.rid)` : `${a}.rid IN (${hits})`;
+    });
+  }
+}
+
+/** A stored or worked-out answer as the engine holds it. */
+export const fromSql = (ty: T | undefined, v: unknown): Raw => {
+  if (v === null || v === undefined) return null;
+  if (ty?.t === "bool") return v === 1;
+  if (typeof v === "string" && (ty?.t === "people" || (ty !== undefined && isBag(ty)))) return JSON.parse(v) as Raw;
+  return v as Raw;
 };
-export function sqlView(
-  c: C,
-  st: ReturnType<typeof openStore>,
-  pl: Plan,
-  who: Person,
-  today: string,
-  page = 1e9,
-): Omit<View, "waits"> {
-  const p = { today, me: who.name },
-    out: Omit<View, "waits"> = { figures: {}, months: {}, lists: {}, records: {} };
-  const un = (ty: Node["ty"] | undefined, v: any) =>
-    v !== null && ty && (ty.t === "people" || (ty.t === "money" && ty.cur === "each"))
-      ? JSON.parse(v)
-      : v;
-  const tyOf = (kind: string, x: string) =>
-    x === "stage" ? undefined : (c.kinds[kind].values[x]?.node ?? c.kinds[kind].fields[x])?.ty;
-  for (const [f, g] of Object.entries(pl.figures)) {
-    const get = (x: Q, more = {}) => un(x.node!.ty, st.all(x.text, { ...p, ...more })[0].v);
-    out.figures[f] = get(g.all);
-    if (g.month) {
-      out.months[f] = {};
-      for (const { m } of st.all(g.dates, p))
-        if (m) out.months[f][m] = get(g.month, { from: m + "-01", to: nextMonth(m) + "-01" });
-      out.months[f][""] = get(g.none!);
-    }
-  }
-  for (const [id, l] of Object.entries(pl.lists)) {
-    const kind = c.lists.find((x) => x.id === id)!.kind;
-    out.lists[id] = {
-      count: st.all(l.count, p)[0].v,
-      rows: st.all(l.page, { ...p, size: page, skip: 0 }).map((r) => ({
-        id: r.id,
-        ...Object.fromEntries(l.cols.map((x) => [x, un(tyOf(kind, x), r[x])])),
-      })),
-    };
-    if (l.total) {
-      const rs = st.all(l.total.text, p);
-      out.lists[id].total =
-        l.total.path === "home"
-          ? rs[0].v
-          : l.total.path === "each"
-            ? rs
-                .map((r) => plainly(JSON.parse(r.v)))
-                .reduce((b, v) => {
-                  for (const [k, x] of Object.entries(v ?? {})) b[k] = (b[k] ?? 0) + (x as number);
-                  return b;
-                }, {})
-            : rs.some((r) => r.v === null)
-              ? null
-              : Object.fromEntries(rs.map((r) => [r.k, r.v]));
-    }
-  }
-  for (const [k, r] of Object.entries(pl.records))
-    out.records[k] = st.all(r.text, p).map((x) => ({
-      id: x.id,
-      ...Object.fromEntries(r.cols.map((y) => [y, un(tyOf(k, y), x[y])])),
-    }));
-  return out;
-}
