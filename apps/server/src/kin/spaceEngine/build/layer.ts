@@ -1,14 +1,17 @@
+import { KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { isOwnerLevelSql } from "../../people/KinAccess.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
 import { checkSpaces } from "../checker/process.ts";
 import { SpaceBuilding, type SpaceAsker } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
+import { readNeeds } from "../triggers/needs.ts";
 import { makeSpaceBuild, SpaceBuildHost, type Asker } from "./build.ts";
 import { makeBuildStudio } from "./buildStudio.ts";
 import { sqlDrafts } from "./drafts.ts";
@@ -41,8 +44,20 @@ export const layer = Layer.effectContext(
     const checks = makeJoinedChecks(yield* Effect.scope);
     const people = (orgId: string) =>
       peopleIn(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    const powers = Effect.fn("SpaceBuilding.powers")(
+      function* (orgId: string, personId: string, needs: ReadonlyArray<string>) {
+        const org = KinOrgId.make(orgId);
+        const lead = yield* liveLead(sql, org, { prefer: CHIEF_OF_STAFF_DOMAIN });
+        return {
+          needs: yield* readNeeds(org, KinPersonId.make(personId), needs),
+          agent: lead?.name,
+        };
+      },
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
     const build = makeSpaceBuild({
       people,
+      powers,
       store,
       drafts,
       check: checkSpaces,

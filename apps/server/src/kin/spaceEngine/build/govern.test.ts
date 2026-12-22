@@ -191,10 +191,7 @@ it.effect("a role opens one Space, on an open page, until it is taken or they le
       checkId: "check-0",
       by: "rhea",
     });
-    assert.include(
-      (yield* publishBody("orders", ORDERS)).join(" "),
-      "Only owners can open it yet.",
-    );
+    yield* publishBody("orders", ORDERS);
     const heard = yield* Queue.unbounded<boolean>();
     const live = yield* SpaceLive.SpaceLive;
     const listening = yield* live.live(as("dev"), { orgId }).pipe(

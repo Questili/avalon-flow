@@ -46,6 +46,7 @@ import type {
 } from "../types.ts";
 import { problem, treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
+import { canText } from "./can.ts";
 import { postActCard, postCards, postManageCard } from "./chatCard.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
@@ -166,6 +167,8 @@ export const SpacePublishAskResult = Schema.Struct({
   asked: Schema.Literal(true),
   /** What the card says, written by the app. */
   cards: Schema.Array(Schema.Array(Schema.String)),
+  /** What the last card ends with: who sees it, what it does by itself and what it needs connected. */
+  can: Schema.optional(Schema.Array(Schema.String)),
   next: Schema.String,
 });
 
@@ -746,9 +749,11 @@ const runPublishAsk = Effect.fnUntraced(function* (
   }
   const { cards } = yield* build.askToPublish(asker, input.space);
   yield* postCards(lead, orgId, cards);
+  const can = cards.find((card) => card.can !== undefined)?.can;
   return {
     asked: true as const,
     cards: cards.map((card) => card.lines),
+    ...(can === undefined ? {} : { can: canText(can).split("\n") }),
     next: `${cards.length > 1 ? "The cards are" : "The card is"} in this chat, for an owner to tap. Nothing is live until then. ${
       cards.some((card) => card.question !== undefined)
         ? "It asks them one question; don't tell them the answer. "
