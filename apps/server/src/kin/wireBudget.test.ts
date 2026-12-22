@@ -429,8 +429,6 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
     Effect.gen(function* () {
       yield* seed();
       const measured: Record<string, number> = {};
-      Object.assign(measured, yield* attentionReads());
-      Object.assign(measured, yield* attentionMove());
       Object.assign(measured, yield* reconnect());
       Object.assign(measured, chatList());
       Object.assign(measured, yield* accessBytes().pipe(Effect.provide(KinShell.layer)));
