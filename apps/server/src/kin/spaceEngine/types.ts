@@ -147,6 +147,8 @@ export type Company = {
   /** Goes up by one at each publish, pause or archive. */
   readonly definition: number;
   readonly paused: ReadonlySet<string>;
+  /** The newest change in this company, so a page can say what it has seen. */
+  readonly seq?: number;
 };
 type Io<A> = Effect.Effect<A, SqlError>;
 
