@@ -355,11 +355,21 @@ function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
       .filter(([move, one]) => one.tap && now.moves?.[move] && !now.moves[move].tap)
       .map(([move]) => moveWord(after.def, kind, move));
     if (untapped.length) say(`An agent may now do this without a person: ${listed(untapped)}.`);
+    const stays = (stage: string) => now.stages?.[stage] !== undefined;
     const steps = [...new Set([...Object.keys(was.moves ?? {}), ...Object.keys(now.moves ?? {})])]
       .filter((move) => {
         const [had, has] = [was.moves?.[move], now.moves?.[move]];
+        // A step that is going away is said on its own, with every move that led there.
+        if (had && !has && !stays(had.to)) return false;
         const bare = (one: typeof had) =>
-          one && { ...one, only_if: undefined, tap: undefined, asks: undefined, asked: one.asks };
+          one && {
+            ...one,
+            from: one.from.filter(stays).toSorted(),
+            only_if: undefined,
+            tap: undefined,
+            asks: undefined,
+            asked: one.asks,
+          };
         return doing(bare(had)) !== doing(bare(has));
       })
       .map((move) => moveWord(now.moves?.[move] ? after.def : before.def, kind, move));
@@ -387,10 +397,16 @@ function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
     if (was.done !== now.done) say(`Changes when ${many} are finished.`);
     if (was.waits !== undefined && now.waits === undefined)
       say(`No longer reminds people about ${many}.`);
-    const rest = ({ currency, follows, posted, prints, repeats, same, stages }: typeof was) =>
-      doing({ currency, follows, posted, prints, repeats, same, locks: stages });
-    if (rest(was) !== rest(now) && !Object.keys(now.stages ?? {}).some((one) => !was.stages?.[one]))
-      say(`Changes how ${many} are kept.`);
+    // Following fewer records opens more, which the lines on access say.
+    const [followed, follows] = [before.c.kinds[kind]!.follows, after.c.kinds[kind]!.follows];
+    if (follows.some((link) => !followed.includes(link)))
+      say(
+        `Hides ${many} from anyone who can't open their ${listed(follows.map((link) => fieldWord(after.def, kind, link)))}.`,
+      );
+    const both = Object.keys(was.stages ?? {}).filter(stays);
+    const rest = ({ currency, posted, prints, repeats, same, stages }: typeof was) =>
+      doing({ currency, posted, prints, repeats, same, locks: both.map((one) => stages?.[one]) });
+    if (rest(was) !== rest(now)) say(`Changes how ${many} are kept.`);
   }
   return out;
 }
