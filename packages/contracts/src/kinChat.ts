@@ -823,6 +823,8 @@ export const KinChoiceCardState = Schema.Struct({
       mimeType: KinTrimmedText.check(Schema.isMaxLength(100)),
     }),
   ),
+  /** The Space draft an answer here would publish, so an owner can look at it first. */
+  spaceDraft: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(120))),
   /** Set on a card that asks to send something out of the company: exactly what goes. */
   send: Schema.optionalKey(KinSendCard),
   /** Set when a newer card for the same thing closed this one. */

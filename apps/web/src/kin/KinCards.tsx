@@ -1492,6 +1492,21 @@ function KinChoiceCard(props: {
           {choice.image === null ? null : (
             <KinChoiceImage environmentId={environmentId} image={choice.image} />
           )}
+          {choice.spaceDraft === null || !openForViewer ? null : (
+            <Button
+              size="xs"
+              variant="outline"
+              className="self-start"
+              render={
+                <Link
+                  to="/kin/$environmentId/$orgId/engine/$space/draft"
+                  params={{ environmentId, orgId: choice.orgId, space: choice.spaceDraft }}
+                />
+              }
+            >
+              {gt`Look at it first`}
+            </Button>
+          )}
         </div>
         {sendTapOwner !== null ||
         warnedView.send?.mayHaveGone == null ||
