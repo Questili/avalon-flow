@@ -99,7 +99,10 @@ export function checksOf(c: C) {
         };
       });
       const own = a.reads.filter((r) => !r.steps.length && k.fields[r.name]).map((r) => r.name);
-      all.push({ ...check, fields: [...new Set([...own.filter((f) => !a.by.includes(f)), ...own])] });
+      all.push({
+        ...check,
+        fields: [...new Set([...own.filter((f) => !a.by.includes(f)), ...own])],
+      });
     }
   }
   const when = new Map<string, Watch[]>();
@@ -436,10 +439,7 @@ function named(c: C, cmd: Cmd, names: Record<string, string>): Cmd | No {
   }
   return { ...out, with: given } as Cmd;
 }
-const refusal = (step: number, no: No & { at?: string }): Refusal & { at?: string } => ({
-  ...no,
-  step,
-});
+const refusal = (step: number, no: No & { at?: string; step?: number }) => ({ step, ...no });
 
 /**
  * All of a request or none of it. Each command sees the ones before it. Every rule is asked once, at
