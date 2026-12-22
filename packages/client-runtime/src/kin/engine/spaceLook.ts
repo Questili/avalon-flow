@@ -260,6 +260,12 @@ function leadSpoken(lead: KinRowLead, context: KinLookContext): string | null {
 const bare = (cell: KinCellLook) =>
   cell.role === "amount" ||
   (cell.column.type._tag === "number" && cell.column.type.unit === undefined);
+/** A definition writes yes or no as a choice of the two. */
+const isYesNo = (cell: KinCellLook) =>
+  cell.role === "yesno" ||
+  (cell.column.type._tag === "choice" &&
+    cell.column.type.of.length === 2 &&
+    cell.column.type.of.every((one) => one.id === "yes" || one.id === "no"));
 const labelled = (cell: KinCellLook) =>
   bare(cell) ? `${cell.label} ${cell.text}` : (cell.text ?? "");
 
@@ -300,10 +306,16 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
   const led = lead._tag === "none" ? undefined : plan.leadColumn?.name;
   const level = lead._tag === "level" ? block.facts?.level?.left : undefined;
   const rank = (one: KinCellLook) => (one.name === level ? -1 : SECOND[one.role]!);
+  // "Urgent" says it; "No" says nothing.
+  const saysNo = (one: KinCellLook) => {
+    const value = row.cells[one.name];
+    return isYesNo(one) && (value === "no" || value === false);
+  };
   const second = cells
     .filter(
       (one) =>
         one.text !== null &&
+        !saysNo(one) &&
         one.text !== title &&
         one !== trailing &&
         one.name !== led &&
@@ -314,7 +326,12 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     .slice(0, SECOND_LINE)
     .map((one) => ({
       ...one,
-      text: one.name === level && lead._tag === "level" ? lead.text : labelled(one),
+      text:
+        one.name === level && lead._tag === "level"
+          ? lead.text
+          : isYesNo(one)
+            ? one.label
+            : labelled(one),
     }));
   const spoken = [
     leadSpoken(lead, context),
@@ -337,8 +354,10 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
   };
 }
 
-const lastOf = (columns: ReadonlyArray<KinEngineColumn>, tag: "money" | "number") =>
-  columns.findLast((one) => one.type._tag === tag);
+/** What a row ends with: its last amount, else its last number that says what it counts. */
+const trailingOf = (columns: ReadonlyArray<KinEngineColumn>) =>
+  columns.findLast((one) => one.type._tag === "money") ??
+  columns.findLast((one) => one.type._tag === "number" && one.type.unit !== undefined);
 
 /** The column a row's title is written from: the same text in every row that has it filled. */
 function titleColumnOf(block: KinEngineListBlock, context: KinLookContext) {
@@ -441,7 +460,7 @@ export function kinListLook(
       (written !== null &&
         written === leadColumn &&
         (lead === "entry" || lead === "time" || lead === "stage")));
-  const trailing = lastOf(block.columns, "money") ?? lastOf(block.columns, "number");
+  const trailing = trailingOf(block.columns);
   const titleColumn = repeats
     ? (block.columns.find(
         (one) =>

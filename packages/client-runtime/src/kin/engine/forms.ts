@@ -23,8 +23,11 @@ export type KinDraftValue = string | boolean | ReadonlyArray<KinCellPart>;
 export type KinEngineDraft = Readonly<Record<string, KinDraftValue>>;
 type SentFields = Extract<KinEngineCommand, { readonly do: "add" }>["with"];
 type SentValue = SentFields[string];
-type Field = Pick<KinEngineFormField, "name" | "type"> &
-  Partial<Pick<KinEngineFormField, "need" | "signed" | "start">>;
+interface Field extends Pick<KinEngineFormField, "name" | "type"> {
+  readonly need?: boolean;
+  readonly signed?: boolean | undefined;
+  readonly start?: KinEngineCell | undefined;
+}
 
 export interface KinFormContext {
   /** What a bare "2400" is in: the record's currency, else the company's. */
@@ -36,6 +39,20 @@ const currencyOf = (cell: KinEngineCell | undefined) =>
   cell !== null && typeof cell === "object" && cell._tag === "money"
     ? cell.amounts[0]?.currency
     : undefined;
+
+/** The currency a record keeps its amounts in, to read a bare amount typed against it. */
+export const kinRowCurrency = (row: KinEngineRow | undefined) =>
+  Object.values(row?.cells ?? {})
+    .map(currencyOf)
+    .find((one) => one !== undefined);
+
+const CURRENCY = "currency";
+/** A new record that keeps its own currency asks for it, and its amounts are read in that. */
+const pickedCurrency = (doable: KinEngineDoable, draft: KinEngineDraft) => {
+  const asked = doable.asks.some((one) => one.name === CURRENCY && one.type._tag === "choice");
+  const picked = draft[CURRENCY];
+  return asked && typeof picked === "string" && picked !== "" ? picked : undefined;
+};
 
 /** A stored value as the field shows it before anyone types. */
 export function kinDraftValue(cell: KinEngineCell | undefined): KinDraftValue {
@@ -153,15 +170,20 @@ export function kinFormCommand(
   context: KinFormContext = {},
 ): KinFormResult {
   const start = kinFormStart(doable, row);
+  const picked = pickedCurrency(doable, draft);
   const problems: Record<string, string> = {};
   const fields: Record<string, SentValue> = {};
   for (const field of doable.asks) {
     if (doable.id === "edit" && sameDraft(draft[field.name], start[field.name])) continue;
     const held = doable.id === "edit" ? row?.cells[field.name] : undefined;
     const read = kinFieldSent(
-      held === undefined || held === null ? field : { ...field, start: held },
+      picked !== undefined
+        ? { name: field.name, type: field.type, need: field.need, signed: field.signed }
+        : held === undefined || held === null
+          ? field
+          : { ...field, start: held },
       draft[field.name],
-      context,
+      picked === undefined ? context : { ...context, currency: picked },
     );
     if (!read.ok) problems[field.name] = read.problem;
     // A new record's blank field is left to the definition's own start.
