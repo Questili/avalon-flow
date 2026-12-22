@@ -6,8 +6,6 @@ import {
   KinChatError,
   type KinOrgId,
   type KinPersonId,
-  type KinCompanyProfileInput,
-  type KinCompanyProfileSetInput,
   type KinDatesInput,
   type KinIssueInput,
   type KinDraftCreditNoteInput,
@@ -36,20 +34,15 @@ import type * as Statement from "effect/sql/Statement";
 
 import { liveScopes } from "../access/liveScopes.ts";
 
-import type { PendingUploadOwner } from "../../assets/AttachmentUpload.ts";
-import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { readableFrom } from "../chat/sharing.ts";
-import { keepLogo } from "../gendocs/brand.ts";
 import { remakeForEntry, WriteTransactionRenderKind } from "../gendocs/make.ts";
 import { issueEntry } from "../gendocs/amounts.ts";
 import * as Numbers from "../gendocs/numbering.ts";
 import * as CreditNotes from "../gendocs/creditNotes.ts";
 import { undo } from "./statements/creditPayment.ts";
 import { listReceipts, makeReceipt as makeReceiptFor, unsetAgainst } from "../gendocs/receipts.ts";
-import { readProfile, setProfile, waitingOnCountry } from "./companyProfile.ts";
-import { wakeRefused } from "./countryWake.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { dates as datesView, moneySummary } from "./moneyViews.ts";
 import {
@@ -819,83 +812,6 @@ export const readableFiles = Effect.fn("KinMoney.readableFiles")(function* (
     nextCursor,
   };
 });
-
-export const companyProfile = Effect.fn("KinMoney.companyProfile")(function* (
-  people: ReadonlyArray<PersonIdentity>,
-  input: KinCompanyProfileInput,
-) {
-  yield* theOwner(people, input.orgId, "company");
-  return yield* readProfile(input.orgId);
-}, workFailure);
-
-/**
- * A new logo is the caller's own fresh upload: claimed, checked as an agent's would be, and
- * copied to the org's file; the claimed upload goes once the profile holds the copy.
- */
-export const setCompanyProfile = Effect.fn("KinMoney.setCompanyProfile")(function* (
-  people: ReadonlyArray<PersonIdentity>,
-  input: KinCompanyProfileSetInput,
-  uploader?: PendingUploadOwner,
-) {
-  const person = yield* theOwner(people, input.orgId, "company");
-  const { orgId, rev, logo: upload, ...fields } = input;
-  const store = yield* Effect.serviceOption(KinAttachmentStore);
-  const claimed =
-    upload == null
-      ? undefined
-      : Option.isNone(store) || uploader === undefined
-        ? yield* new KinChatError({ reason: "unavailable", message: "Logos can't be saved here." })
-        : yield* store.value.claim([upload], uploader);
-  const [file] = claimed?.attachments ?? [];
-  if (upload != null && file === undefined)
-    return yield* new KinChatError({ reason: "invalid_state", message: "The logo didn't upload." });
-  const saved = yield* asViewer(
-    person,
-    Effect.gen(function* () {
-      const logo =
-        upload === null
-          ? null
-          : file === undefined
-            ? undefined
-            : (yield* keepLogo(orgId, { attachmentId: file.id, name: file.name })).logo;
-      const before = yield* waitingOnCountry(orgId);
-      const saved = yield* setProfile(
-        orgId,
-        { _tag: "person", personId: person.personId },
-        { ...fields, ...(logo === undefined ? {} : { logo }) },
-        rev,
-      );
-      // The save that chose a new company's country cleared its list: each on it is woken once.
-      if (before.pending && saved.country !== null)
-        yield* wakeRefused(orgId, before.waiting, saved.country, saved.homeCurrency);
-      return saved;
-    }),
-    "company",
-  ).pipe(
-    Effect.tapError(() =>
-      claimed === undefined || Option.isNone(store) ? Effect.void : store.value.release(claimed),
-    ),
-  );
-  if (claimed !== undefined && Option.isSome(store) && upload != null) {
-    yield* store.value.remove(claimed.attachments.map(({ id }) => id)).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Kin couldn't remove the claimed logo upload after saving the profile", {
-          orgId,
-          cause,
-        }),
-      ),
-    );
-    yield* store.value.discardPending([upload]).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Kin couldn't discard the pending logo upload after saving the profile", {
-          orgId,
-          cause,
-        }),
-      ),
-    );
-  }
-  return saved;
-}, workFailure);
 
 /** Receipts for Money: newest first, each with its number, who it was from and what for. */
 export const receipts = Effect.fn("KinMoney.receipts")(function* (

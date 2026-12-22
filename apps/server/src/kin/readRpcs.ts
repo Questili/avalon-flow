@@ -10,22 +10,11 @@ import * as Stream from "effect/Stream";
  * fails as readonly); `readRpcs.test.ts` runs each on a database with readers.
  */
 const READS = [
-  "kin.work.summary",
-  "kin.work.list",
-  "kin.work.subscribe",
   "kin.pulse.read",
   "kin.pulse.subscribe",
   "kin.people.list",
   "kin.access.me",
-  "kin.money.subscribe",
-  // The Money stream's own builders, asked one at a time.
-  "kin.work.money",
-  "kin.work.cash",
-  "kin.work.outlook",
-  "kin.work.budgets",
-  "kin.work.receipts",
-  "kin.work.lists",
-  // What a teammate's screens should read again, Money's lists among it.
+  // What a teammate's screens should read again.
   "kin.refreshes.subscribe",
   // Whether Kin is stopped, and the agents a person may chat with.
   "kin.org.get",

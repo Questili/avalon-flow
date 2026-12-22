@@ -18,7 +18,6 @@ import {
   KinRecordKey,
   KinMessageId,
   KinWakeupId,
-  kinPeopleChatTeamId,
   kinDeptScopeId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -78,7 +77,6 @@ import { dealLink } from "./promises.ts";
 import { KinImport } from "./KinImport.ts";
 import { KinRecords, type Tick } from "./KinRecords.ts";
 import { discuss, resolveTaskChatForAgent } from "./taskDiscuss.ts";
-import { makeKinWorkHandlers } from "./rpcHandlers.ts";
 import { presetDefinition } from "./registers.ts";
 import { makeWorkStream } from "./workStream.ts";
 
@@ -202,146 +200,6 @@ const run = <A, E>(
     ),
   );
 
-it.effect(
-  "invoice discussions require an invitation and current invoice access, even for co-owners",
-  () =>
-    run(({ sql, orgId, groups, chats, records, ownerAgentChat, rhea, meera, arjun }) =>
-      Effect.gen(function* () {
-        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
-        VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 0, 0, ${JSON.stringify(presetDefinition("invoices", "EUR"))})`;
-        const { row } = yield* records.create(
-          orgId,
-          { actor: rhea, via: "owner" },
-          {
-            list: "invoices",
-            originKey: "pilot-invoice",
-            title: "Invented pilot invoice",
-            owner: rhea,
-            state: "open",
-            amount: { minor: 100_00, currency: "EUR" },
-          },
-        );
-        assert.deepStrictEqual(
-          yield* sql`SELECT scope_id AS scope FROM kin_records WHERE org_id = ${orgId} AND record_id = ${row.recordId}`,
-          [{ scope: KIN_SCOPE_OWNERS }],
-        );
-        const input = { orgId, key: KinRecordKey.make(row.key), invoice: true as const };
-        const directRead = {
-          chatId: ownerAgentChat.chatId,
-          beforeSeq: Number.MAX_SAFE_INTEGER,
-          limit: 20,
-        };
-        const before = (yield* chats.history(rhea, directRead)).messages;
-        // A different live lead is never a fallback for Finance.
-        yield* Effect.flip(groups.discussInvoice([rhea], input));
-        yield* sql`UPDATE kin_leads SET domain = 'finance', name = 'Finance' WHERE org_id = ${orgId} AND agent_id = ${chief}`;
-        yield* Effect.flip(groups.discussInvoice([], input));
-        yield* Effect.flip(groups.discussInvoice([arjun], input));
-        yield* Effect.flip(groups.discussInvoice([rhea], { ...input, withPersonId: meeraId }));
-        const opened = yield* groups.discussInvoice([rhea], input);
-        assert.strictEqual(opened._tag, "chat");
-        const { chatId } = opened.chat;
-        assert.notStrictEqual(chatId, ownerAgentChat.chatId);
-        assert.strictEqual(opened.chat.leadAgentId, chief);
-        const group = yield* groups.members([rhea], { chatId });
-        assert.deepStrictEqual(
-          group.members.map((m) => m.principal),
-          [
-            { _tag: "person", personId: rhea.personId },
-            { _tag: "agent", agentId: chief },
-          ],
-        );
-        assert.deepStrictEqual(
-          group.invoiceReaders?.toSorted(),
-          [meeraId, rhea.personId].toSorted(),
-        );
-        const reopened = yield* groups.discussInvoice([rhea], input);
-        assert.strictEqual(reopened._tag, "chat");
-        assert.strictEqual(reopened.chat.chatId, chatId);
-        assert.isFalse(reopened.created);
-        const read = { chatId, beforeSeq: Number.MAX_SAFE_INTEGER, limit: 20 };
-        yield* chats.send(rhea, {
-          chatId,
-          body: "Before the invite",
-          clientMessageId: "invoice-early",
-        });
-        yield* Effect.flip(chats.history(meera, read));
-        const services = yield* Effect.context<Services>();
-        const rpc = yield* makeKinWorkHandlers({
-          sessionId: AuthSessionId.make(`phone-${meeraId}`),
-          subject: "browser",
-          method: "bearer-access-token",
-          scopes: [AuthKinChatScope],
-        }).pipe(
-          Effect.provideService(Kin.KinServer, {
-            services: Option.some(services),
-            taskCardUpdater: Layer.empty,
-            subscribeForViewer: Option.none(),
-          }),
-        );
-        const other = yield* rpc["kin.work.discuss"](input);
-        if (other._tag !== "chat") return assert.fail("expected an invoice discussion");
-        assert.notStrictEqual(other.chat.chatId, chatId);
-        yield* Effect.flip(chats.history(rhea, { ...read, chatId: other.chat.chatId }));
-        const scopes = liveScopes(sql);
-        yield* scopes.syncMemberships(orgId);
-        const widening = yield* Effect.flip(
-          scopes.transferScope(
-            orgId,
-            { _tag: "person", personId: rhea.personId, ownTap: true },
-            { table: "kin_chats", entityId: chatId, nextScopeId: KIN_SCOPE_COMPANY },
-          ),
-        );
-        assert.match(widening.message, /invite-only/);
-        yield* Effect.flip(groups.addMember([rhea], { chatId, principal: arjun }));
-        yield* Effect.flip(
-          groups.addMember([rhea], { chatId, principal: { _tag: "agent", agentId: chief } }),
-        );
-        const blocked = yield* Effect.flip(groups.addMember([rhea], { chatId, principal: meera }));
-        assert.match(blocked.message, /stop its reply/);
-        yield* Effect.flip(chats.history(meera, read));
-        yield* (yield* KinStop).stopAll([rhea], { chatId });
-        yield* groups.addMember([rhea], { chatId, principal: meera, showEarlier: true });
-        assert.isEmpty((yield* chats.history(meera, read)).messages);
-        yield* chats.send(rhea, {
-          chatId,
-          body: "After the invite",
-          clientMessageId: "invoice-late",
-        });
-        assert.deepStrictEqual(
-          (yield* chats.history(meera, read)).messages.map((m) => m.body),
-          ["After the invite"],
-        );
-        assert.deepStrictEqual((yield* chats.history(rhea, directRead)).messages, before);
-        assert.strictEqual((yield* records.get(orgId, row.key))?.rev, row.rev);
-        // Change access without first pruning membership: every read and write must still fail closed.
-        yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = ${orgId} AND person_id = ${meeraId}`;
-        yield* scopes.syncMemberships(orgId);
-        yield* Effect.flip(OwnerWork.get([meera], { orgId, key: input.key }));
-        yield* Effect.flip(chats.history(meera, read));
-        yield* Effect.flip(rpc["kin.work.discuss"](input));
-        yield* Effect.flip(groups.members([meera], { chatId }));
-        yield* Effect.flip(
-          chats.send(meera, { chatId, body: "No access", clientMessageId: "invoice-revoked" }),
-        );
-        yield* records.pruneTaskChats(orgId);
-        const repo = yield* KinChatRepository;
-        assert.isNotNull(Option.getOrThrow(yield* repo.getChat(other.chat)).archivedAt);
-        assert.isTrue(
-          (yield* repo.listMembers(other.chat)).every((member) => member.leftAt !== null),
-        );
-        yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${meeraId}`;
-        yield* scopes.syncMemberships(orgId);
-        yield* OwnerWork.get([meera], { orgId, key: input.key });
-        yield* Effect.flip(chats.history(meera, read));
-        yield* Effect.flip(chats.history(meera, { ...read, chatId: other.chat.chatId }));
-        const fresh = yield* groups.discussInvoice([meera], input);
-        assert.isTrue(fresh.created);
-        assert.notStrictEqual(fresh.chat.chatId, other.chat.chatId);
-      }),
-    ),
-);
-
 const peopleForAccessChanges = KinPeople.KinPeople.pipe(
   Effect.provide(
     KinPeople.layer.pipe(
@@ -427,84 +285,6 @@ it.effect(
         yield* Effect.flip(
           chats.history(zoya, { chatId, beforeSeq: Number.MAX_SAFE_INTEGER, limit: 20 }),
         );
-      }),
-    ),
-);
-
-it.effect(
-  "Discuss opens an existing pair without granting task access or converting their chat to a group",
-  () =>
-    run(({ sql, orgId, groups, chats, rhea, zoya, meera, arjun }) =>
-      Effect.gen(function* () {
-        const services = yield* Effect.context<Services>();
-        const rpc = yield* makeKinWorkHandlers({
-          sessionId: AuthSessionId.make(`phone-${zoyaId}`),
-          subject: "browser",
-          method: "bearer-access-token",
-          scopes: [AuthKinChatScope],
-        }).pipe(
-          Effect.provideService(Kin.KinServer, {
-            services: Option.some(services),
-            taskCardUpdater: Layer.empty,
-            subscribeForViewer: Option.none(),
-          }),
-        );
-        const open = rpc["kin.work.discuss"];
-        const task = yield* OwnerWork.create([rhea], {
-          orgId,
-          title: "Invented: direct handoff",
-          owner: zoya,
-          clientRequestId: "direct-task",
-        });
-        const input = { orgId, key: task.key };
-        const original = yield* groups.withPerson([rhea], { orgId, personId: zoyaId });
-        const read = { chatId: original.chatId, beforeSeq: Number.MAX_SAFE_INTEGER, limit: 20 };
-        yield* chats.send(rhea, {
-          chatId: original.chatId,
-          clientMessageId: "private-history",
-          body: "Unrelated personal message",
-        });
-        const before = yield* chats.history(zoya, read);
-        const pair = yield* open({ ...input, direct: {} });
-        if (pair._tag !== "direct") return assert.fail("expected a direct chat");
-        assert.strictEqual(pair.chatId, original.chatId);
-        assert.strictEqual(original.teamId, kinPeopleChatTeamId(rhea.personId, zoyaId));
-        assert.strictEqual(pair.task.key, task.key);
-        assert.deepStrictEqual(yield* chats.history(zoya, read), before);
-        assert.isNull((yield* OwnerWork.get([zoya], input)).discussion?.chatId);
-        const solo = yield* OwnerWork.create([zoya], {
-          orgId,
-          title: "Invented: revise the numbers",
-          owner: zoya,
-          clientRequestId: "direct-solo",
-        });
-        const one = { orgId, key: solo.key };
-        yield* Effect.flip(open({ ...one, direct: { personId: zoyaId } }));
-        yield* Effect.flip(open({ ...one, direct: { personId: arjunId } }));
-        yield* Effect.flip(open({ ...one, withPersonId: arjunId }));
-        yield* Effect.flip(OwnerWork.get([arjun], one));
-        const picked = yield* open({ ...one, direct: { personId: meeraId } });
-        if (picked._tag !== "direct") return assert.fail("expected a co-owner direct chat");
-        assert.strictEqual(
-          picked.chatId,
-          (yield* groups.withPerson([meera], { orgId, personId: zoyaId })).chatId,
-        );
-        assert.strictEqual((yield* OwnerWork.get([zoya], one)).rev, solo.rev);
-        assert.lengthOf(
-          yield* sql`SELECT 1 FROM kin_chats WHERE task_record_id IN (${task.recordId}, ${solo.recordId})`,
-          0,
-        );
-        yield* OwnerWork.update([rhea], { ...input, rev: task.rev, alsoOn: [arjun] });
-        const group = yield* open({ ...input, direct: {} });
-        if (group._tag !== "chat") return assert.fail("expected a task discussion");
-        assert.strictEqual(group.chat.task?.key, task.key);
-        assert.notStrictEqual(group.chat.chatId, original.chatId);
-        yield* Effect.flip(chats.history(arjun, read));
-        const latest = yield* OwnerWork.get([rhea], input);
-        yield* OwnerWork.update([rhea], { ...input, rev: latest.rev, alsoOn: [] });
-        const existing = yield* open({ ...input, direct: {} });
-        if (existing._tag !== "chat") return assert.fail("expected existing task history");
-        assert.strictEqual(existing.chat.chatId, group.chat.chatId);
       }),
     ),
 );

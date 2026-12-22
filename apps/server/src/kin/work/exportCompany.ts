@@ -7,7 +7,7 @@ import * as Stream from "effect/Stream";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { profiles } from "../lead/KinLeadProvision.ts";
 import { agentCharacterFor } from "../lead/agentPage.ts";
-import { companyProfile } from "./ownerMoney.ts";
+import { companyProfile } from "./companyDetails.ts";
 
 export const companyFor = Effect.fn("KinExport.company")(function* (
   viewer: PersonIdentity,

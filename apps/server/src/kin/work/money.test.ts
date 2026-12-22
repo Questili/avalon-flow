@@ -110,6 +110,7 @@ import {
 } from "./moneyViews.ts";
 import { KIN_OWNER_LEVEL, seenBy, viewerOfPeople } from "./teamView.ts";
 import * as Clients from "./ownerClients.ts";
+import * as CompanyDetails from "./companyDetails.ts";
 import * as OwnerMoney from "./ownerMoney.ts";
 import { weeklyFigures } from "../pulse/weekly.ts";
 import {
@@ -6596,7 +6597,7 @@ it.effect.each([
     }
     if (save === "budget") yield* defined(3, { template: "expenses" });
     const write = {
-      profile: OwnerMoney.setCompanyProfile(co, {
+      profile: CompanyDetails.setCompanyProfile(co, {
         orgId,
         rev: profile.rev,
         legalName: "Invented Ltd",
@@ -6947,7 +6948,7 @@ describe("another org", () => {
       // This org's owner is nobody in the other org.
       for (const refused of [
         yield* Effect.flip(OwnerMoney.money(people, { orgId: otherOrg })),
-        yield* Effect.flip(OwnerMoney.companyProfile(people, { orgId: otherOrg })),
+        yield* Effect.flip(CompanyDetails.companyProfile(people, { orgId: otherOrg })),
         yield* Effect.flip(OwnerMoney.lists(people, { orgId: otherOrg })),
       ])
         assert.include(refused, { reason: "not_allowed" });
@@ -7203,20 +7204,20 @@ describe("the company profile", () => {
   it.effect("keeps the owner's home currency and rates, which no agent card proposes", () =>
     Effect.gen(function* () {
       yield* seed;
-      const set = yield* OwnerMoney.setCompanyProfile(people, {
+      const set = yield* CompanyDetails.setCompanyProfile(people, {
         orgId,
         rev: 0,
         legalName: "Invented Private Limited",
       });
       // A profile stored before home currencies reads as rupees with no rates.
       assert.deepStrictEqual([set.homeCurrency, set.rates], ["INR", []]);
-      const rated = yield* OwnerMoney.setCompanyProfile(people, {
+      const rated = yield* CompanyDetails.setCompanyProfile(people, {
         orgId,
         rev: set.rev,
         rates: [{ currency: "USD", rate: "84.25", asOf: "2026-11-10" }],
       });
       assert.deepStrictEqual(rated.rates, [{ currency: "USD", rate: "84.25", asOf: "2026-11-10" }]);
-      const unrated = yield* OwnerMoney.setCompanyProfile(people, {
+      const unrated = yield* CompanyDetails.setCompanyProfile(people, {
         orgId,
         rev: rated.rev,
         rates: [],
@@ -7244,7 +7245,8 @@ describe("the company profile", () => {
         ["EUR", /after \d{2}:35;/],
         ["INR", /after \d{1,2}:35 [ap]m;/],
       ] as const) {
-        rev = (yield* OwnerMoney.setCompanyProfile(people, { orgId, rev, homeCurrency: home })).rev;
+        rev = (yield* CompanyDetails.setCompanyProfile(people, { orgId, rev, homeCurrency: home }))
+          .rev;
         assert.match(yield* line, clock, home);
       }
     }).pipe(Effect.provide(layer)),
@@ -7267,7 +7269,8 @@ describe("the company profile", () => {
         ["EUR", ["card", "bank", "cash"]],
         ["INR", ["card", "upi", "bank", "cash"]],
       ] as const) {
-        rev = (yield* OwnerMoney.setCompanyProfile(people, { orgId, rev, homeCurrency: home })).rev;
+        rev = (yield* CompanyDetails.setCompanyProfile(people, { orgId, rev, homeCurrency: home }))
+          .rev;
         assert.deepStrictEqual(yield* paidWith, ways, home);
       }
     }).pipe(Effect.provide(layer)),
@@ -7466,12 +7469,12 @@ describe("the company profile", () => {
         now: NOW,
       });
       const rev = () => readProfile(orgId).pipe(Effect.map((one) => one.rev));
-      yield* OwnerMoney.setCompanyProfile(people, {
+      yield* CompanyDetails.setCompanyProfile(people, {
         orgId,
         rev: yield* rev(),
         address: "1 Invented Road",
       });
-      yield* OwnerMoney.setCompanyProfile(people, { orgId, rev: yield* rev(), country: null });
+      yield* CompanyDetails.setCompanyProfile(people, { orgId, rev: yield* rev(), country: null });
       assert.deepInclude(yield* readProfile(orgId), {
         legalName: "Invented Kestrel Limited",
         address: "1 Invented Road",
@@ -7480,7 +7483,7 @@ describe("the company profile", () => {
       assert.isTrue(yield* countryNeeded(orgId));
       assert.deepStrictEqual(yield* refusedIn(yield* turn(6, "Invoice Invented Kestrel")), refused);
 
-      yield* OwnerMoney.setCompanyProfile(people, { orgId, rev: yield* rev(), country: "GB" });
+      yield* CompanyDetails.setCompanyProfile(people, { orgId, rev: yield* rev(), country: "GB" });
       assert.isFalse(yield* countryNeeded(orgId));
       // The list asked for before is made in pounds; so is Dates, made while waiting.
       const yes = yield* turn(7, "Yes, go ahead");
@@ -7533,7 +7536,7 @@ describe("the company profile", () => {
       // Asked for while waiting, Expenses has no country's ways to pay: no UPI in the UK.
       assert.deepStrictEqual(yield* paidWith("expenses"), ["card", "bank", "cash"]);
       // Once chosen, it never waits again, even saved with no country.
-      yield* OwnerMoney.setCompanyProfile(people, { orgId, rev: yield* rev(), country: null });
+      yield* CompanyDetails.setCompanyProfile(people, { orgId, rev: yield* rev(), country: null });
       assert.isFalse(yield* countryNeeded(orgId));
     }).pipe(Effect.provide(layer)),
   );
@@ -7724,7 +7727,7 @@ describe("the company profile", () => {
           "Country: XX isn't a country Avalon Flow knows. Write its two-letter code, like GB, US or IN.",
         );
         assert.deepStrictEqual(yield* cards, open);
-        yield* OwnerMoney.setCompanyProfile([rhea], {
+        yield* CompanyDetails.setCompanyProfile([rhea], {
           orgId,
           rev: (yield* readProfile(orgId)).rev,
           homeCurrency: "CAD",
@@ -7779,7 +7782,7 @@ describe("the company profile", () => {
           answer: { _tag: "not_now" },
         });
         const closedAt = (yield* cards).map((card) => card.closedAt);
-        yield* OwnerMoney.setCompanyProfile([meera], { orgId, rev: saved.rev, country: "CA" });
+        yield* CompanyDetails.setCompanyProfile([meera], { orgId, rev: saved.rev, country: "CA" });
         yield* TestClock.adjust(60_000);
         yield* tick;
         const after = yield* cards;
@@ -7828,7 +7831,7 @@ describe("the company profile", () => {
         assert.deepStrictEqual(yield* state, [
           { ask: JSON.stringify({ round: 1, nextAt }), rev: saved.rev },
         ]);
-        const edited = yield* OwnerMoney.setCompanyProfile([meera], {
+        const edited = yield* CompanyDetails.setCompanyProfile([meera], {
           orgId,
           rev: saved.rev,
           address: "1 Mill Road",
@@ -7949,7 +7952,11 @@ describe("the company profile", () => {
 
       // A save that sets no country wakes nobody and keeps the list.
       const rev = () => readProfile(orgId).pipe(Effect.map((one) => one.rev));
-      yield* OwnerMoney.setCompanyProfile(people, { orgId, rev: yield* rev(), address: "1 Road" });
+      yield* CompanyDetails.setCompanyProfile(people, {
+        orgId,
+        rev: yield* rev(),
+        address: "1 Road",
+      });
       assert.lengthOf(yield* wakes, 0);
       assert.deepStrictEqual(JSON.parse((yield* waiting)[0]!.waiting!), noted);
 
@@ -7975,7 +7982,7 @@ describe("the company profile", () => {
         });
       // Choosing it wakes each once, in the chat it was refused in, and clears the list.
       const chosen = { orgId, rev: yield* rev(), country: "GB" } as const;
-      yield* OwnerMoney.setCompanyProfile(people, chosen);
+      yield* CompanyDetails.setCompanyProfile(people, chosen);
       const woken = () =>
         Effect.map(wakes, (rows) =>
           rows.map((row) => {
@@ -8023,8 +8030,8 @@ describe("the company profile", () => {
       );
 
       // The same save again, and a later one, wake nobody more; nor is the other company touched.
-      yield* OwnerMoney.setCompanyProfile(people, chosen);
-      yield* OwnerMoney.setCompanyProfile(people, {
+      yield* CompanyDetails.setCompanyProfile(people, chosen);
+      yield* CompanyDetails.setCompanyProfile(people, {
         orgId,
         rev: yield* rev(),
         tradeName: "Ambermill",
@@ -8072,14 +8079,14 @@ describe("the company profile", () => {
       yield* defined(2, { template: "dates" });
       yield* defined(6, { template: "expenses" });
       // A code that names no country is refused, and the company still waits.
-      const unknown = OwnerMoney.setCompanyProfile(people, { orgId, rev: 0, country: "XX" });
+      const unknown = CompanyDetails.setCompanyProfile(people, { orgId, rev: 0, country: "XX" });
       assert.strictEqual(
         (yield* Effect.flip(unknown)).message,
         "Country: XX isn't a country Avalon Flow knows. Write its two-letter code, like GB, US or IN.",
       );
       assert.isTrue(yield* countryNeeded(orgId));
       // Japan has no row of its own in Kin's regions: its yen, a calendar year and no tax.
-      yield* OwnerMoney.setCompanyProfile(people, { orgId, rev: 0, country: "JP" });
+      yield* CompanyDetails.setCompanyProfile(people, { orgId, rev: 0, country: "JP" });
       assert.deepInclude(yield* readProfile(orgId), {
         country: "JP",
         homeCurrency: "JPY",
@@ -8140,7 +8147,7 @@ describe("the company profile", () => {
         yield* sql`INSERT INTO kin_company_profile (org_id, profile_json, rev, updated_at,
           updated_by_kind, updated_by_id)
         VALUES (${orgId}, ${JSON.stringify(before)}, 1, ${NOW}, 'person', 'cos-owner')`;
-        const read = () => OwnerMoney.companyProfile(people, { orgId });
+        const read = () => CompanyDetails.companyProfile(people, { orgId });
         const filings = Effect.gen(function* () {
           const proposal = yield* proposalFor(orgId, { template: "dates" });
           assert(proposal._tag === "new");
@@ -8162,7 +8169,7 @@ describe("the company profile", () => {
         assert.deepStrictEqual(yield* filings, { categories: ["gst", "tds"], labels: {} });
         assert.deepStrictEqual(yield* year, ["FY2026-27", 4]);
         // A save from a client that knows no countries stores none, so it still reads as India.
-        let rev = (yield* OwnerMoney.setCompanyProfile(people, {
+        let rev = (yield* CompanyDetails.setCompanyProfile(people, {
           orgId,
           rev: 1,
           tradeName: "Ambermill",
@@ -8174,8 +8181,12 @@ describe("the company profile", () => {
 
         // A new country brings its currency and year; the tax given with it stands.
         const vat = { name: "VAT", rate: "20", pricesInclude: null };
-        rev = (yield* OwnerMoney.setCompanyProfile(people, { orgId, rev, country: "GB", tax: vat }))
-          .rev;
+        rev = (yield* CompanyDetails.setCompanyProfile(people, {
+          orgId,
+          rev,
+          country: "GB",
+          tax: vat,
+        })).rev;
         assert.deepInclude(yield* read(), {
           country: "GB",
           homeCurrency: "GBP",
@@ -8187,7 +8198,7 @@ describe("the company profile", () => {
           labels: { vat: "VAT", paye: "PAYE" },
         });
         // An older client's save keeps what it doesn't know.
-        rev = (yield* OwnerMoney.setCompanyProfile(people, {
+        rev = (yield* CompanyDetails.setCompanyProfile(people, {
           orgId,
           rev,
           legalName: "Ambermill Ltd",
@@ -8195,7 +8206,7 @@ describe("the company profile", () => {
         assert.deepInclude(yield* read(), { country: "GB", tax: vat, financialYearStartMonth: 4 });
         assert.deepStrictEqual(yield* year, ["FY2026-27", 4]);
 
-        rev = (yield* OwnerMoney.setCompanyProfile(people, { orgId, rev, country: "US" })).rev;
+        rev = (yield* CompanyDetails.setCompanyProfile(people, { orgId, rev, country: "US" })).rev;
         assert.deepInclude(yield* read(), {
           homeCurrency: "USD",
           financialYearStartMonth: 1,
@@ -8222,7 +8233,7 @@ describe("the company profile", () => {
         );
 
         // No country: no tax, a calendar year, and none of India's filings.
-        yield* OwnerMoney.setCompanyProfile(people, { orgId, rev, country: null });
+        yield* CompanyDetails.setCompanyProfile(people, { orgId, rev, country: null });
         assert.deepInclude(yield* read(), {
           country: null,
           homeCurrency: "USD",
@@ -8251,7 +8262,7 @@ describe("the company profile", () => {
     Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
-      const set = yield* OwnerMoney.setCompanyProfile(people, {
+      const set = yield* CompanyDetails.setCompanyProfile(people, {
         orgId,
         rev: 0,
         legalName: "Invented Private Limited",
@@ -8259,7 +8270,7 @@ describe("the company profile", () => {
         bank: { ifsc: "ABCD0123456" },
       });
       assert.strictEqual(set.rev, 1);
-      const stale = yield* OwnerMoney.setCompanyProfile(people, {
+      const stale = yield* CompanyDetails.setCompanyProfile(people, {
         orgId,
         rev: 0,
         tradeName: "Invented",
@@ -8300,7 +8311,7 @@ describe("the company profile", () => {
         "LUT number: none → AD2904260012345",
         "LUT date: none → 2026-04-01",
       ]);
-      const unchanged = yield* OwnerMoney.companyProfile(people, { orgId });
+      const unchanged = yield* CompanyDetails.companyProfile(people, { orgId });
       assert.deepStrictEqual([unchanged.pan, unchanged.rev], [null, 1]);
       // The same call again is the same card.
       yield* LeadMoney.profile(scope, { sourceEventId: asked, set: change });
@@ -8320,7 +8331,7 @@ describe("the company profile", () => {
       const said = yield* answer(ownerId, true);
       assert.strictEqual(said?.title, "Company details changed");
       assert.strictEqual(said?.text, "Saved. Documents made from now on use these details.");
-      const after = yield* OwnerMoney.companyProfile(people, { orgId });
+      const after = yield* CompanyDetails.companyProfile(people, { orgId });
       assert.deepStrictEqual(
         [after.legalName, after.pan, after.bank.accountNumber, after.bank.ifsc, after.rev],
         ["Invented Private Limited", "ABCDE1234F", "1234567890", "ABCD0123456", 2],
@@ -8355,7 +8366,7 @@ describe("the company profile", () => {
       );
       assert.include(late.message, "replaced by a newer one");
       // A card made before another change is refused, not merged; Cancel changes nothing.
-      yield* OwnerMoney.setCompanyProfile(people, { orgId, rev: 2, sac: "998314" });
+      yield* CompanyDetails.setCompanyProfile(people, { orgId, rev: 2, sac: "998314" });
       const refused = yield* Effect.flip(
         answerChange({
           orgId,
@@ -8376,7 +8387,7 @@ describe("the company profile", () => {
         via: "tap",
         now: NOW,
       });
-      const last = yield* OwnerMoney.companyProfile(people, { orgId });
+      const last = yield* CompanyDetails.companyProfile(people, { orgId });
       assert.deepStrictEqual(
         [last.tradeName, last.address, last.sac, last.rev],
         [null, null, "998314", 3],
@@ -8392,7 +8403,7 @@ describe("the company profile", () => {
       });
 
       // A change of any length is put to the owner whole; nothing is stored before their tap.
-      yield* OwnerMoney.setCompanyProfile(people, {
+      yield* CompanyDetails.setCompanyProfile(people, {
         orgId,
         rev: 3,
         legalName: "L".repeat(500),
@@ -8423,7 +8434,7 @@ describe("the company profile", () => {
       assert.isAbove(card!.detail.length, 2000);
       assert.strictEqual(card!.detail, whole.proposed!.join("\n"));
       assert.strictEqual(
-        (yield* OwnerMoney.companyProfile(people, { orgId })).bank.accountNumber,
+        (yield* CompanyDetails.companyProfile(people, { orgId })).bank.accountNumber,
         "1234567890",
       );
     }).pipe(Effect.provide(layer)),
@@ -8497,7 +8508,7 @@ describe("the company profile", () => {
           [paid.proposed, paid.changed],
           [["Bank account number: none → 1234567890", "PAN: none → ABCDE1234F"], undefined],
         );
-        const unchanged = yield* OwnerMoney.companyProfile(people, { orgId });
+        const unchanged = yield* CompanyDetails.companyProfile(people, { orgId });
         assert.deepStrictEqual(
           [unchanged.pan, unchanged.bank.accountNumber, unchanged.rev],
           [null, null, 1],
@@ -8518,9 +8529,9 @@ describe("the company profile", () => {
           [1, 0, 0],
           "the newer card replaces the bank card",
         );
-        assert.isNull((yield* OwnerMoney.companyProfile(people, { orgId })).tradeName);
+        assert.isNull((yield* CompanyDetails.companyProfile(people, { orgId })).tradeName);
         yield* tap(card!.widgetId!);
-        const confirmed = yield* OwnerMoney.companyProfile(people, { orgId });
+        const confirmed = yield* CompanyDetails.companyProfile(people, { orgId });
         assert.deepStrictEqual(
           [confirmed.tradeName, confirmed.bank.ifsc, confirmed.rev],
           ["Invented Studio", "ABCD0123456", 2],
@@ -8548,7 +8559,7 @@ describe("the company profile", () => {
           [asked.proposed, asked.changed],
           [["Trade name: Invented Studio → Invented"], undefined],
         );
-        assert.strictEqual((yield* OwnerMoney.companyProfile(people, { orgId })).rev, 2);
+        assert.strictEqual((yield* CompanyDetails.companyProfile(people, { orgId })).rev, 2);
         assert.lengthOf(yield* rows, 6);
       }).pipe(Effect.provide(layer)),
   );
@@ -8567,7 +8578,7 @@ describe("the company profile", () => {
       yield* turn(2, "Our address is in the attached file", ["address.pdf"]);
       yield* markFileRead({ orgId, wakeupId: "wake-2" }, "file");
       assert.deepStrictEqual((yield* asked(2)).proposed, ["Address: none → 2 Invented Road"]);
-      assert.strictEqual((yield* OwnerMoney.companyProfile(people, { orgId })).rev, 0);
+      assert.strictEqual((yield* CompanyDetails.companyProfile(people, { orgId })).rev, 0);
       // A photo and a file read in one turn, either way round: the file keeps the card.
       for (const [n, first, second] of [
         [4, "photo", "file"],
@@ -8583,7 +8594,7 @@ describe("the company profile", () => {
           `${first} then ${second}`,
         );
       }
-      assert.strictEqual((yield* OwnerMoney.companyProfile(people, { orgId })).rev, 0);
+      assert.strictEqual((yield* CompanyDetails.companyProfile(people, { orgId })).rev, 0);
       // A photo sent with the ask keeps the card too; their next ask, without one, applies at once.
       yield* turn(6, "Here is our shopfront; we moved to 6 Invented Road", ["shopfront.jpg"]);
       yield* markChatAttachments({ orgId, wakeupId: "wake-6" }, [photo]);
@@ -8661,7 +8672,7 @@ describe("the company profile", () => {
           "Logo: none → logo.png (PNG, 400 × 120 px, 1 KB)",
           "Brand colour: none → #0A5C8F",
         ]);
-        assert.isNull((yield* OwnerMoney.companyProfile(people, { orgId })).logo);
+        assert.isNull((yield* CompanyDetails.companyProfile(people, { orgId })).logo);
         // The card shows the image itself, the owner's own file in the chat.
         const [card] = yield* sql<{ widgetId: string; image: string }>`SELECT c.widget_id AS
           "widgetId", json_extract(w.state_json, '$.image') AS image
@@ -8678,7 +8689,7 @@ describe("the company profile", () => {
           via: "tap",
           now: NOW,
         });
-        const profile = yield* OwnerMoney.companyProfile(people, { orgId });
+        const profile = yield* CompanyDetails.companyProfile(people, { orgId });
         const logo = profile.logo!;
         assert.match(logo.attachmentId, /^kin-chat-[0-9a-f-]+-png$/);
         assert.deepStrictEqual(
@@ -8692,7 +8703,7 @@ describe("the company profile", () => {
           png,
         );
         // The owner clears it from the profile; a client never sets a file.
-        const cleared = yield* OwnerMoney.setCompanyProfile(people, {
+        const cleared = yield* CompanyDetails.setCompanyProfile(people, {
           orgId,
           rev: profile.rev,
           logo: null,
@@ -8727,8 +8738,8 @@ describe("the company profile", () => {
       };
       const set = (logo: KinAttachment | null) =>
         Effect.gen(function* () {
-          const { rev } = yield* OwnerMoney.companyProfile(people, { orgId });
-          return yield* OwnerMoney.setCompanyProfile(
+          const { rev } = yield* CompanyDetails.companyProfile(people, { orgId });
+          return yield* CompanyDetails.setCompanyProfile(
             people,
             { orgId, rev, logo },
             TEST_UPLOAD_OWNER,
@@ -8756,7 +8767,7 @@ describe("the company profile", () => {
       // Someone else's upload is never theirs to claim.
       const theirs = yield* upload("theirs.png", pngOf(40, 40), testUploadOwner("someone-else"));
       assert.isString(yield* refused(theirs));
-      assert.isNull((yield* OwnerMoney.companyProfile(people, { orgId })).logo);
+      assert.isNull((yield* CompanyDetails.companyProfile(people, { orgId })).logo);
 
       const png = pngOf(400, 120);
       const picked = yield* upload("brand.png", png);
@@ -8783,8 +8794,8 @@ describe("the company profile", () => {
       yield* scopesNamed(orgId);
       const as = (personId: string, logo: KinAttachment) =>
         Effect.gen(function* () {
-          const { rev } = yield* OwnerMoney.companyProfile(people, { orgId });
-          return yield* OwnerMoney.setCompanyProfile(
+          const { rev } = yield* CompanyDetails.companyProfile(people, { orgId });
+          return yield* CompanyDetails.setCompanyProfile(
             [{ _tag: "person" as const, orgId, personId: KinPersonId.make(personId) }],
             { orgId, rev, logo },
             TEST_UPLOAD_OWNER,
@@ -8794,7 +8805,7 @@ describe("the company profile", () => {
       yield* Effect.flip(as("mate", members));
       assert.isTrue(yield* fs.exists(`${attachmentsDir}/${attachmentRelativePath(members)}`));
       assert.strictEqual(
-        (yield* OwnerMoney.companyProfile(people, { orgId })).logo?.name,
+        (yield* CompanyDetails.companyProfile(people, { orgId })).logo?.name,
         "new.png",
       );
       const cos = yield* as("co-owner", yield* upload("co.png", pngOf(80, 80)));
@@ -8848,8 +8859,8 @@ describe("the company profile", () => {
         remove: () => Effect.fail(new Error("remove failed") as never),
       });
       const first = yield* upload("first.png", pngOf(100, 100));
-      const { rev: rev1 } = yield* OwnerMoney.companyProfile(people, { orgId });
-      const saved1 = yield* OwnerMoney.setCompanyProfile(
+      const { rev: rev1 } = yield* CompanyDetails.companyProfile(people, { orgId });
+      const saved1 = yield* CompanyDetails.setCompanyProfile(
         people,
         { orgId, rev: rev1, logo: first },
         TEST_UPLOAD_OWNER,
@@ -8861,7 +8872,7 @@ describe("the company profile", () => {
         discardPending: () => Effect.fail(new Error("discard failed") as never),
       });
       const second = yield* upload("second.png", pngOf(120, 120));
-      const saved2 = yield* OwnerMoney.setCompanyProfile(
+      const saved2 = yield* CompanyDetails.setCompanyProfile(
         people,
         { orgId, rev: saved1.rev, logo: second },
         TEST_UPLOAD_OWNER,
@@ -8958,7 +8969,7 @@ describe("money answers", () => {
     () =>
       Effect.gen(function* () {
         yield* seed;
-        yield* OwnerMoney.setCompanyProfile(people, {
+        yield* CompanyDetails.setCompanyProfile(people, {
           orgId,
           rev: 0,
           homeCurrency: "USD",

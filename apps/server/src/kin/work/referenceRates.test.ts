@@ -25,7 +25,7 @@ import { agentProfile, readProfile, setProfile } from "./companyProfile.ts";
 import { goalLine } from "./goals.ts";
 import { KinWorkToolkit } from "./mcp/tools.ts";
 import { moneySection, moneySummary } from "./moneyViews.ts";
-import * as OwnerMoney from "./ownerMoney.ts";
+import * as CompanyDetails from "./companyDetails.ts";
 import { aboutInHome } from "./recordedRate.ts";
 import * as ReferenceRates from "./referenceRates.ts";
 import { KIN_OWNER_LEVEL } from "./teamView.ts";
@@ -625,10 +625,14 @@ describe("reference rates", () => {
       const encode = Schema.encodeEffect(KinCompanyProfile);
       assert.notProperty(yield* encode(on), "autoRates");
       const refused = yield* Effect.flip(
-        OwnerMoney.setCompanyProfile([member], { orgId, rev: 0, autoRates: false }),
+        CompanyDetails.setCompanyProfile([member], { orgId, rev: 0, autoRates: false }),
       );
       assert.strictEqual(refused.reason, "not_allowed");
-      const off = yield* OwnerMoney.setCompanyProfile([owner], { orgId, rev: 0, autoRates: false });
+      const off = yield* CompanyDetails.setCompanyProfile([owner], {
+        orgId,
+        rev: 0,
+        autoRates: false,
+      });
       assert.strictEqual(off.autoRates, false);
       assert.propertyVal(yield* encode(off), "autoRates", false);
       assert.notProperty(off, "referenceRates");
@@ -651,7 +655,7 @@ describe("reference rates", () => {
       yield* withTimer(quiet, () => TestClock.adjust("2 days"));
       assert.strictEqual(quiet.requests.length, 0);
       // Back on, the estimate uses the reference again.
-      yield* OwnerMoney.setCompanyProfile([owner], { orgId, rev: off.rev, autoRates: true });
+      yield* CompanyDetails.setCompanyProfile([owner], { orgId, rev: off.rev, autoRates: true });
       assert.strictEqual(
         (yield* moneySummary(orgId, NOW, KIN_OWNER_LEVEL)).about?.owed?.basis,
         "reference",

@@ -66,6 +66,7 @@ import { outlook } from "../work/moneyAnswers.ts";
 import { moneySection, moneySummary } from "../work/moneyViews.ts";
 import * as OwnerClients from "../work/ownerClients.ts";
 import * as OwnerDocs from "../docs/ownerDocs.ts";
+import * as CompanyDetails from "../work/companyDetails.ts";
 import * as OwnerMoney from "../work/ownerMoney.ts";
 import * as OwnerMoneyAnswers from "../work/ownerMoneyAnswers.ts";
 import { owedInvoices, UNISSUED_INVOICE } from "../work/recordRows.ts";
@@ -377,7 +378,7 @@ const seed = Effect.gen(function* () {
   const asked = yield* turn(1, "Track invoices");
   yield* LeadMoney.define(scope, { sourceEventId: asked, template: "invoices" });
   yield* turn(2, "Yes");
-  yield* OwnerMoney.setCompanyProfile(people, {
+  yield* CompanyDetails.setCompanyProfile(people, {
     orgId,
     rev: 0,
     legalName: "Sample Studio Private Limited",
@@ -440,7 +441,7 @@ it.effect.each([
       const asked = boundary === "first list" ? undefined : yield* seed;
       if (asked === undefined) {
         yield* company;
-        yield* OwnerMoney.setCompanyProfile(people, {
+        yield* CompanyDetails.setCompanyProfile(people, {
           orgId,
           rev: 0,
           legalName: "Invented Company",
@@ -916,7 +917,7 @@ describe("recipe documents", () => {
         1,
         "Maharashtra (27)",
       ]);
-      yield* OwnerMoney.setCompanyProfile(people, {
+      yield* CompanyDetails.setCompanyProfile(people, {
         orgId,
         rev: yield* profileRev,
         taxRegistered: false,
@@ -935,19 +936,19 @@ describe("recipe documents", () => {
       assert.strictEqual((yield* LeadMoney.money(scope, {})).taxNote, note);
       assert.strictEqual((yield* LeadWork.get(scope, { key: "INV-1" })).taxNote, note);
       // Saying nothing with no GSTIN still prints no client's GSTIN, and no line either.
-      yield* OwnerMoney.setCompanyProfile(people, {
+      yield* CompanyDetails.setCompanyProfile(people, {
         orgId,
         rev: yield* profileRev,
         taxRegistered: null,
       });
       assert.deepStrictEqual((yield* standing(3)).slice(0, 3), [null, undefined, 0]);
       // A GSTIN typed again is registered again, and clears the word that it isn't.
-      yield* OwnerMoney.setCompanyProfile(people, {
+      yield* CompanyDetails.setCompanyProfile(people, {
         orgId,
         rev: yield* profileRev,
         taxRegistered: false,
       });
-      const again = yield* OwnerMoney.setCompanyProfile(people, {
+      const again = yield* CompanyDetails.setCompanyProfile(people, {
         orgId,
         rev: yield* profileRev,
         gstin: "29AAAAA1111A1Z5",
@@ -1093,7 +1094,7 @@ describe("recipe documents", () => {
 
   const clearInvoiceDetails = Effect.gen(function* () {
     const current = yield* readProfile(orgId);
-    yield* OwnerMoney.setCompanyProfile(people, {
+    yield* CompanyDetails.setCompanyProfile(people, {
       orgId,
       rev: current.rev,
       address: null,
@@ -1197,7 +1198,7 @@ describe("recipe documents", () => {
     Effect.gen(function* () {
       yield* seed;
       const current = yield* readProfile(orgId);
-      yield* OwnerMoney.setCompanyProfile(people, {
+      yield* CompanyDetails.setCompanyProfile(people, {
         orgId,
         rev: current.rev,
         address: "81 Invented Lane",
@@ -1594,7 +1595,7 @@ describe("recipe documents", () => {
       // A company that isn't registered for the tax shows no client's GSTIN in the register either.
       const { rev } = (yield* (yield* SqlClient.SqlClient)<{ rev: number }>`SELECT rev
         FROM kin_company_profile WHERE org_id = ${orgId}`)[0]!;
-      yield* OwnerMoney.setCompanyProfile(people, { orgId, rev, taxRegistered: false });
+      yield* CompanyDetails.setCompanyProfile(people, { orgId, rev, taxRegistered: false });
       const unregistered = yield* LeadDocuments.make(scope, {
         title: "November pack, not registered",
         recipe: "accountant-pack",
@@ -1605,7 +1606,7 @@ describe("recipe documents", () => {
         yield* csvOf(unregistered.documents[1]!.key),
         ",Invented Acme,,Maharashtra,847.47,152.54,1000.01,INR,Paid,INV-1\r\n",
       );
-      yield* OwnerMoney.setCompanyProfile(people, {
+      yield* CompanyDetails.setCompanyProfile(people, {
         orgId,
         rev: rev + 1,
         gstin: "29AAAAA1111A1Z5",
@@ -1825,7 +1826,7 @@ describe("recipe documents", () => {
         state: "open",
       });
       yield* legacy("INV-4", 8);
-      yield* OwnerMoney.setCompanyProfile(people, { orgId, rev: 1, gstin: null });
+      yield* CompanyDetails.setCompanyProfile(people, { orgId, rev: 1, gstin: null });
       const amounts = sql<{ key: string; minor: number | null }>`SELECT key,
           amount_minor AS minor FROM kin_records
         WHERE org_id = ${orgId} AND register_id = 'invoices' ORDER BY key`;
@@ -2338,7 +2339,7 @@ describe("recipe documents", () => {
   it.effect("bill a typed name on a company's first invoice and quote", () =>
     Effect.gen(function* () {
       yield* company;
-      yield* OwnerMoney.setCompanyProfile(people, {
+      yield* CompanyDetails.setCompanyProfile(people, {
         orgId,
         rev: 0,
         legalName: "Sample Studio Private Limited",
