@@ -35,6 +35,9 @@ function blame(x: Cx, n: Node, r: Rec, out: Blame, outer?: Rec): void {
       return note(n.name);
     case "stage":
       return note("stage");
+    case "currency":
+      if (n.cur.startsWith("@") && n.cur.length > 1) note(n.cur.slice(1).split(".")[0]);
+      return;
     case "value":
       return blame(x, x.c.kinds[n.kind]!.values[n.name]!.node, r, out, outer);
     case "via": {

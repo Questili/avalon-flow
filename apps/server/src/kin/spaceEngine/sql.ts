@@ -1,4 +1,4 @@
-import { DECIMALS, placesOf } from "./reader.ts";
+import { DECIMALS, homeOf, placesOf } from "./reader.ts";
 import { kindOfId, topAggs } from "./engine.ts";
 import { ANY, type C, type CGrant, type CList, type Node, type T } from "./lang.ts";
 import * as Sight from "./sight.ts";
@@ -154,6 +154,7 @@ export class Query {
   readonly now: string;
   /** Every currency this company has a record in; an amount in several is worked out for each. */
   readonly currencies: ReadonlyArray<string>;
+  readonly home: string;
 
   constructor(
     c: C,
@@ -162,8 +163,10 @@ export class Query {
     /** The moment it is, or just the day: then it is the start of it. */
     moment: string,
     currencies: ReadonlyArray<string> = Object.keys(DECIMALS),
+    home: string = homeOf({ today: "", by: {}, n: {} }),
   ) {
     this.currencies = currencies;
+    this.home = home;
     this.c = c;
     this.names = names;
     this.who = who;
@@ -298,13 +301,14 @@ export class Query {
     return `${a}.rid IN (SELECT from_rid FROM kin_engine_links WHERE to_rid = ${rid} AND field = ${this.bind(this.names.field(kind, field))})`;
   }
   /** The currency a record's money is in, following the path its type names. */
-  currency(kind: string, a: string, path: string): string {
+  currency(kind: string, a: string, path: string, lens?: Lens): string {
+    if (path === "home") return this.bind(this.home);
     const [link, ...rest] = path.slice(1).split(".").filter(Boolean);
     if (link === undefined) return `${a}.cur`;
     const ty = this.c.kinds[kind]!.fields[link]!.ty;
     if (ty.t !== "link") return "NULL";
     const p = this.alias();
-    return `(SELECT ${this.currency(ty.to, p, `@${rest.join(".")}`)} FROM ${this.names.table(ty.to)} ${p} WHERE ${p}.rid = ${a}.${this.names.column(kind, link)})`;
+    return `(SELECT ${this.currency(ty.to, p, `@${rest.join(".")}`, lens)} FROM ${this.names.table(ty.to)} ${p} WHERE ${p}.rid = ${a}.${this.names.column(kind, link)} AND ${this.live(ty.to, p, lens)})`;
   }
   /**
    * `FROM` the live records of a kind. Each value the given formulas need is worked out once per
@@ -384,6 +388,7 @@ export class Query {
     if (n.op === "agg") return 3 + below([n.item, n.where, n.on, n.from, n.to], true);
     if (n.op === "via") return 2 + below([n.x], true);
     if (n.op === "this") return 0.1 + below([n.x], true);
+    if (n.op === "currency") return n.cur.length > 1 && n.cur.startsWith("@") ? 2 : 0.1;
     if (n.op !== "value") return 0.1 + below(inside(n), whole);
     if (!whole) return 0.1;
     let work = this.#worked.get(n);
@@ -438,6 +443,8 @@ export class Query {
         return this.bind(this.who.id);
       case "stage":
         return `${at.a}.stage`;
+      case "currency":
+        return this.currency(n.kind, at.a, n.cur, how.lens);
       case "fact":
         return `${at.a}.${FACTS[n.name]}`;
       case "field": {
@@ -575,13 +582,16 @@ export class Query {
       n.link !== undefined,
     );
     const innerPlace: Place = { ...src.place, outer: at };
-    const day = n.on && `substr(${this.expr(n.on, innerPlace, { lens })}, 1, 10)`;
+    const ordered = n.fn === "first" || n.fn === "last";
+    const onExpr = n.on && this.expr(n.on, innerPlace, { lens });
+    const day = onExpr && `substr(${onExpr}, 1, 10)`;
     const { from, before } = how.period ?? {};
     const spanAt = at ?? NOWHERE;
     const spanFrom = n.from && `substr(${this.expr(n.from, spanAt, { lens })}, 1, 10)`;
     const spanTo = n.to && `substr(${this.expr(n.to, spanAt, { lens })}, 1, 10)`;
     const conditions = joined([
       n.where && this.expr(n.where, innerPlace, { lens }),
+      ordered && onExpr && `${onExpr} IS NOT NULL`,
       day && spanFrom && `${day} >= ${spanFrom}`,
       day && spanTo && `${day} <= ${spanTo}`,
       day && !spanFrom && from !== undefined && `${day} >= ${this.bind(from)}`,
@@ -590,13 +600,15 @@ export class Query {
     const mixed = !!n.item && isBag(n.ty) && !isBag(n.item.ty);
     const columns = ["1 AS v"];
     if (n.item) {
-      const text = byMonth
-        ? this.answer(n.item, innerPlace, { lens })
-        : this.expr(n.item, innerPlace, { lens, ...cur });
+      const text =
+        byMonth && !ordered
+          ? this.answer(n.item, innerPlace, { lens })
+          : this.expr(n.item, innerPlace, { lens, ...(ordered ? {} : cur) });
       columns[0] = `${text} AS v`;
     }
     if (mixed && n.item?.ty.t === "money")
-      columns.push(`${this.currency(n.kind, src.place.a, n.item.ty.cur)} AS k`);
+      columns.push(`${this.currency(n.kind, src.place.a, n.item.ty.cur, lens)} AS k`);
+    if (ordered && onExpr) columns.push(`${onExpr} AS d`, `${src.place.a}.rid AS rid`);
     if (byMonth) columns.push(`substr(${day ?? "NULL"}, 1, 7) AS m`);
     return {
       mixed,
@@ -608,6 +620,13 @@ export class Query {
     const rows = ready === undefined ? this.#rows(n, at, how, false) : undefined;
     const source = rows ? `(${rows.text})` : `${ready} WHERE m IS ${how.month!.is}`;
     if (n.fn === "count") return `(SELECT COUNT(*) FROM ${source})`;
+    if (n.fn === "first" || n.fn === "last") {
+      const dir = n.fn === "last" ? "DESC" : "ASC";
+      const pick = `SELECT v${isBag(n.ty) ? ", k" : ""} FROM ${source} ORDER BY d ${dir}, rid ${dir} LIMIT 1`;
+      if (isBag(n.ty) && how.cur)
+        return `(SELECT CASE WHEN k = ${how.cur} THEN v WHEN v IS NOT NULL THEN 0 END FROM (${pick}))`;
+      return `(${pick})`;
+    }
     if (n.fn !== "sum") return `(SELECT ${n.fn === "earliest" ? "MIN" : "MAX"}(v) FROM ${source})`;
     let v = "v";
     if (isBag(n.ty) && how.cur) {

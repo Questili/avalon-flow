@@ -333,7 +333,15 @@ export function tellsApart(c: C): Set<string> {
           walk(m, (x) => {
             if (x.op === "this") usesThis = true;
           });
-          if (m.fn === "earliest" || m.fn === "latest" || m.from || usesThis) out.add(m.kind);
+          if (
+            m.fn === "earliest" ||
+            m.fn === "latest" ||
+            m.fn === "first" ||
+            m.fn === "last" ||
+            m.from ||
+            usesThis
+          )
+            out.add(m.kind);
         }
         if (m.op === "cmp" && m.a.ty.t === "link") out.add(m.a.ty.to);
       });

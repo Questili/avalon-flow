@@ -306,6 +306,7 @@ function residue(c: C, n: Node, name: string, v: string | null): string {
       case "agg":
       case "via":
       case "this":
+      case "currency":
         return { text: JSON.stringify(m) };
       default: {
         const own = m as Node & { o?: string; name?: string };

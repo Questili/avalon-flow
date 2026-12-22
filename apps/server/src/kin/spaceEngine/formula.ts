@@ -13,6 +13,7 @@ export function print(n: Node): string {
     case "now":
     case "me":
     case "stage":
+    case "currency":
       return n.op;
     case "fact":
     case "field":

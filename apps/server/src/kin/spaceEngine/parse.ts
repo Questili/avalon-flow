@@ -35,7 +35,7 @@ export const blankHint = (src: string) =>
   /\b(has|exists|is|null|empty|isblank|isnull)\b|\bblank\(\s*\)/i.test(src)
     ? " To ask if something is filled in, write not blank(price)."
     : "";
-const AGGREGATES = ["sum", "count", "earliest", "latest"] as const;
+const AGGREGATES = ["sum", "count", "earliest", "latest", "first", "last"] as const;
 export type Plain =
   | { op: "num"; v: number }
   | { op: "str"; v: string }
