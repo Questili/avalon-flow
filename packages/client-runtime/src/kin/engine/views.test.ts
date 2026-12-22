@@ -5,6 +5,7 @@ import {
   kinBoardDrop,
   kinListCapabilities,
   kinListMore,
+  kinPagesHeld,
   kinViewControls,
   kinViewNarrowed,
   kinViewQuery,
@@ -102,6 +103,11 @@ describe("lists & views helpers", () => {
     ]);
     expect(controls.sort.map((c) => c.name)).toEqual(["what", "stage", "owner", "due", "value"]);
     expect(controls.group.map((c) => c.name)).toEqual(["stage", "owner", "project", "due"]);
+    // An amount that can hold several currencies has no order.
+    const mixed = block.columns.map((c) =>
+      c.name === "value" ? { ...c, type: { _tag: "money" as const, mixed: true } } : c,
+    );
+    expect(kinViewControls({ columns: mixed }).sort.map((c) => c.name)).not.toContain("value");
 
     const caps = kinListCapabilities(block);
     expect(caps.views).toEqual(["rows", "board", "calendar", "table"]);
@@ -179,6 +185,9 @@ describe("lists & views helpers", () => {
       command: { do: "edit", id: "tasks:1", rev: 3, with: { project: "projects:2" } },
     });
 
+    // The lane of everything linked to what they can't open is no record to link to.
+    expect(kinBoardDrop(block, "project", rowLook, "private")).toEqual({ _tag: "no" });
+
     // Paging keeps full-match server count and deduplicates rows
     const page1 = makeBlock({ count: 5, rows: [row], next: "c1" });
     const row2: KinEngineRow = { ...row, id: "tasks:2", title: "Ship icons" };
@@ -186,5 +195,14 @@ describe("lists & views helpers", () => {
     expect(merged.count).toBe(5);
     expect(merged.rows.map((r) => r.id)).toEqual(["tasks:1", "tasks:2"]);
     expect(merged.next).toBeUndefined();
+
+    // Load more reads one page under those held; once anything moved, all are read again.
+    const held = { block: page1, pages: 1, read: "asked at 7" };
+    expect(kinPagesHeld(held, { read: "asked at 7", pages: 2 })).toEqual({
+      block: page1,
+      pages: 1,
+    });
+    expect(kinPagesHeld(held, { read: "asked at 8", pages: 2 })).toEqual({ block: null, pages: 0 });
+    expect(kinPagesHeld(held, { read: "asked at 7", pages: 1 })).toEqual({ block: null, pages: 0 });
   });
 });

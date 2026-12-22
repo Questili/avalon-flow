@@ -164,8 +164,11 @@ function kinHasSections(body: string): boolean {
   return false;
 }
 
-/** A brief's Money section, by the names an agent may give it. */
-export const KIN_MONEY_SECTION = { title: "Money", match: /^(money|cash)$/i } as const;
+/** Where Avalon Flow's own lines go in a brief, by the names an agent may give that section. */
+export const KIN_SPACES_SECTION = {
+  title: "From your Spaces",
+  match: /^(from your spaces|figures)$/i,
+} as const;
 
 /**
  * `body` with `lines` as items at the end of its section named by `section.match`, else as a new

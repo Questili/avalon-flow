@@ -28,9 +28,11 @@ import { iso, type SensedFact } from "../pulse/senses/shared.ts";
 import { validZone } from "../triggers/quietHold.ts";
 import { dayIn, timeIn } from "../work/money.ts";
 import { moneyViewer } from "../work/ownerMoney.ts";
-import { endOfDay, owedInvoices, ownerZone } from "../work/recordRows.ts";
+import { endOfDay, fieldDateAt, owedInvoices, ownerZone } from "../work/recordRows.ts";
 import { viewSees } from "../work/teamView.ts";
-import { readMySpaceWaits, viewerWho } from "../spaceEngine/waits/query.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { waitKey, waitOfFact } from "../spaceEngine/waits/facts.ts";
+import { readMySpaceWaits } from "../spaceEngine/waits/query.ts";
 
 /**
  * Everything open for one person, built at read time from the reads that already exist: the
@@ -275,20 +277,26 @@ export const sources = Effect.fn("KinOpen.sources")(function* (input: {
   const [personRow] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM kin_people
     WHERE org_id = ${orgId} AND person_id = ${viewer.personId} LIMIT 1`;
   const zone = validZone(personRow?.zone) ?? (yield* ownerZone(orgId));
-  const who = yield* viewerWho(orgId, { id: viewer.personId, owner: viewer.ownerLevel });
+  const store = yield* spaceStore();
+  const who = yield* store.who(orgId, { id: viewer.personId, owner: viewer.ownerLevel });
   const spaceWaits = yield* readMySpaceWaits({
     orgId,
     who,
     moment: timeIn(at, zone).slice(0, 16),
   });
+  // What waits on them has a row of its own, so the pulse's fact about it is not a second one.
+  const listed = new Set(
+    spaceWaits.items.map((one) => waitKey({ space: one.space, id: one.recordId, wait: one.wait })),
+  );
   return {
-    facts: facts.filter((fact) => fact.handled === null),
+    facts: facts.filter((fact) => fact.handled === null && !listed.has(waitOfFact(fact.key))),
     covered,
     invoiceFact: facts.some((fact) => fact.key.startsWith("invoice_overdue:")),
     ...waiting,
     tasks: yield* needsTasks(orgId, viewer, at, holds, preloaded?.attention),
     overdue: yield* overdueFor(orgId, viewer, at, holds, preloaded?.ownerOwed),
     spaceWaits,
+    zone,
   };
 });
 export type OpenSources = Effect.Success<ReturnType<typeof sources>>;
@@ -351,9 +359,7 @@ export const rowsOf = (from: OpenSources, at: number, cap = ROW_CAP): KinOpenRea
   }
   for (const wait of from.spaceWaits.items) {
     const dueMs =
-      wait.by === undefined
-        ? Number.MAX_SAFE_INTEGER
-        : Date.parse(`${wait.by.length > 10 ? wait.by : `${wait.by}T23:59`}:00Z`) || 0;
+      wait.by === undefined ? Number.MAX_SAFE_INTEGER : fieldDateAt(wait.by, from.zone).at;
     ranked.push({
       rank: wait.late ? 3 : 5,
       at: dueMs,

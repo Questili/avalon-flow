@@ -4,7 +4,7 @@ import { STORED_UPDATE_PREFIX } from "../reply/turnVoice.ts";
 import { McpInvocationContext, type McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
 import { wakeupOfActiveRun } from "./wakeupRuns.ts";
 import {
-  KIN_MONEY_SECTION,
+  KIN_SPACES_SECTION,
   KIN_MESSAGE_FIGURES_MAX,
   KIN_MESSAGE_PAGES_MAX,
   KIN_FIGURE_SCHEME,
@@ -1022,9 +1022,8 @@ export class KinChatRepository extends Context.Service<
         readonly wakeupId: KinWakeupId;
         readonly audience: WriteAudience;
         readonly body: string;
-        /** The body ends with the page as stored: Kin's own section goes before it, unshaped. */
-        /** The body is the page as stored with these lines in its Money section (`kinPageWithLines`). */
-        readonly money?: ReadonlyArray<string>;
+        /** The body is the page as stored with these lines in `KIN_SPACES_SECTION`. */
+        readonly lines?: ReadonlyArray<string>;
         /** Refused once anything but Kin's own lines follows it in its chat. */
         readonly onlyIfLast?: true;
       },
@@ -2877,9 +2876,9 @@ const make = Effect.gen(function* () {
               message.author.threadId !== input.threadId ||
               message.status !== "posted" ||
               message.kind !== "text" ||
-              (input.money !== undefined
+              (input.lines !== undefined
                 ? message.form !== "brief" ||
-                  input.body !== kinPageWithLines(message.body, KIN_MONEY_SECTION, input.money)
+                  input.body !== kinPageWithLines(message.body, KIN_SPACES_SECTION, input.lines)
                 : !input.body.startsWith(message.body)) ||
               (message.widgetId !== null &&
                 message.body === "" &&
@@ -2904,7 +2903,7 @@ const make = Effect.gen(function* () {
                 message: "Avalon Flow wake-up is not running.",
               });
             yield* ownerOnly(input.audience, input);
-            if (input.money !== undefined) {
+            if (input.lines !== undefined) {
               yield* sql`UPDATE kin_messages SET body = ${input.body}
                 WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND message_id = ${input.messageId}`;
               yield* recordMessageOutsideMedia({

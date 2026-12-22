@@ -740,3 +740,161 @@ it.effect(
       assert.deepStrictEqual(leftover, []);
     }).pipe(Effect.provide(memory)),
 );
+
+it.effect(
+  "catches duplicate spoken money amounts and enforces rules and unique on fields set by a move",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* newStore;
+      const body = `space: checks
+name: Checks
+kinds:
+  payments:
+    posted: true
+    title: ref
+    same: [ref, amount]
+    fields:
+      ref: {type: text, need: true}
+      amount: {type: money, need: true}
+  bills:
+    title: ref
+    unique: {fields: [amount], say: "Duplicate bill amount."}
+    fields:
+      ref: {type: text, need: true}
+      amount: {type: money, need: true}
+  rooms:
+    title: name
+    fields:
+      name: {type: text, need: true}
+      max_active: {type: number, start: "1"}
+    rules:
+      one_active: {say: "Too many active slots.", is: "count(slots where active = 'yes') <= max_active"}
+  slots:
+    title: label
+    unique: {fields: [room, active], where: "active = 'yes'", say: "Already an active slot in this room."}
+    fields:
+      label: {type: text, need: true}
+      room: {type: link, to: rooms, need: true}
+      active: {type: text, start: "'no'"}
+    stages: {idle: {}, live: {}}
+    moves:
+      activate: {from: [idle], to: live, sets: {active: "'yes'"}}
+`;
+      yield* published(store, "org", [{ space: "checks", version: 1, body }]);
+
+      // D23: spoken { minor, currency } triggers both `same` and `unique` on money fields.
+      const p1 = yield* act(store, "org", "m1", [
+        {
+          do: "add",
+          kind: "payments",
+          with: { ref: "B1", amount: { minor: 5000, currency: "INR" } },
+        },
+      ]);
+      assert.isTrue("ok" in p1);
+      const p2 = yield* act(store, "org", "m2", [
+        {
+          do: "add",
+          kind: "payments",
+          with: { ref: "B1", amount: { minor: 5000, currency: "INR" } },
+        },
+      ]);
+      assert.isTrue("ask" in p2, `expected same prompt, got ${JSON.stringify(p2)}`);
+
+      const u1 = yield* act(store, "org", "m3", [
+        {
+          do: "add",
+          kind: "bills",
+          with: { ref: "U1", amount: { minor: 9900, currency: "INR" } },
+        },
+      ]);
+      assert.isTrue("ok" in u1);
+      const u2 = yield* act(store, "org", "m4", [
+        {
+          do: "add",
+          kind: "bills",
+          with: { ref: "U2", amount: { minor: 9900, currency: "INR" } },
+        },
+      ]);
+      assert.strictEqual("no" in u2 && u2.rule, "unique");
+
+      // D24: move.sets enforces both unique (even on a field mutated by sets) and parent rules.
+      const [roomA, roomB, s1, s2, s3] = wrote(
+        yield* act(store, "org", "s1", [
+          { do: "add", kind: "rooms", as: "a", with: { name: "A", max_active: 5 } },
+          { do: "add", kind: "rooms", as: "b", with: { name: "B", max_active: 0 } },
+          { do: "add", kind: "slots", with: { label: "First", room: "$a" } },
+          { do: "add", kind: "slots", with: { label: "Second", room: "$a" } },
+          { do: "add", kind: "slots", with: { label: "Third", room: "$b" } },
+        ]),
+      );
+      assert.isDefined(roomA);
+      assert.isDefined(roomB);
+      const a1 = yield* act(store, "org", "s2", [{ do: "move", id: s1!.id, by: "activate" }]);
+      assert.isTrue("ok" in a1);
+      const a2 = yield* act(store, "org", "s3", [{ do: "move", id: s2!.id, by: "activate" }]);
+      assert.strictEqual("no" in a2 && a2.rule, "unique");
+      const a3 = yield* act(store, "org", "s4", [{ do: "move", id: s3!.id, by: "activate" }]);
+      assert.strictEqual("no" in a3 && a3.rule, "one_active");
+    }).pipe(Effect.provide(memory)),
+);
+
+it.effect(
+  "saves forward and cyclic batch links, refuses scaled safe-integer overflows, and guards colon-less ids",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* newStore;
+      const body = `space: batch
+name: Batch
+kinds:
+  fo:
+    title: name
+    fields:
+      name: {type: text, need: true}
+  parents:
+    title: name
+    fields:
+      name: {type: text, need: true}
+      main: {type: link, to: kids}
+      all: {type: link, to: kids, many: true}
+      rate: {type: number, places: 2}
+      huge: {type: number, places: 2, start: "100000000000000"}
+  kids:
+    title: name
+    fields:
+      name: {type: text, need: true}
+      parent: {type: link, to: parents, need: true}
+`;
+      yield* published(store, "org", [{ space: "batch", version: 1, body }]);
+
+      // D30: earlier-touched record edited to link (both single link and many links) to a later-added $name.
+      const linked = yield* act(store, "org", "b1", [
+        { do: "add", kind: "parents", as: "p", with: { name: "P1", huge: 1 } },
+        { do: "add", kind: "kids", as: "k", with: { name: "K1", parent: "$p" } },
+        { do: "edit", id: "$p", with: { main: "$k", all: ["$k"] } },
+      ]);
+      assert.isTrue("ok" in linked, `expected batch links to save, got ${JSON.stringify(linked)}`);
+      const parentId = wrote(linked).find((one) => one.as === "p")!.id;
+      const kidId = wrote(linked).find((one) => one.as === "k")!.id;
+      const parentRow = yield* store.record("org", owner, parentId);
+      assert.strictEqual(parentRow?.cells.main, kidId);
+      assert.deepStrictEqual(parentRow?.cells.all, [kidId]);
+
+      // Safe-integer overflow through $as edit and computed start formula refuses cleanly instead of CHECK crash.
+      const bigEdit = yield* act(store, "org", "b2", [
+        { do: "add", kind: "parents", as: "p", with: { name: "P2", huge: 1 } },
+        { do: "edit", id: "$p", with: { rate: 100_000_000_000_000 } },
+      ]);
+      assert.strictEqual("no" in bigEdit && bigEdit.rule, "type");
+      const bigStart = yield* act(store, "org", "b3", [
+        { do: "add", kind: "parents", with: { name: "P3" } },
+      ]);
+      assert.strictEqual("no" in bigStart && bigStart.rule, "type");
+
+      // D31: colon-less id "fox" must not slice into kind "fo" and falsely report paused.
+      yield* store.pause("org", "batch", true, "rhea");
+      const badId = yield* act(store, "org", "b4", [
+        { do: "edit", id: "fox", with: { name: "X" } },
+      ]);
+      assert.strictEqual("no" in badId && badId.rule, "not found");
+    }).pipe(Effect.provide(memory)),
+);

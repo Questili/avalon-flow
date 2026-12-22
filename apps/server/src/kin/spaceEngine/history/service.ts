@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { eyes, find, kindOfId } from "../engine.ts";
+import { companyFacts } from "../service/companyFacts.ts";
 import { loadSightRecords, stateFromLoader } from "../live/sight.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
 import { rightsOf } from "../service/rights.ts";
@@ -240,7 +241,7 @@ export const makeSpaceHistory = () => {
     const kind = kindOfId(id);
     if (c.kinds[kind] === undefined || !rightsOf(c, one.who).may(kind, "reverse")) return false;
     const loader = yield* loadSightRecords(one.org, c, yield* readCatalog(one.org), [id]);
-    const state = stateFromLoader(c, loader, one.today, one.now, one.home);
+    const state = stateFromLoader(c, loader, one.today, one.now, yield* companyFacts(one.org));
     const rec = find(state, id);
     const { see } = eyes(c, state, one.who);
     return rec?.undone !== undefined && (see === undefined || see(rec));

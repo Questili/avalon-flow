@@ -15,15 +15,6 @@ import { isLeftKey, LEFT, settleLeft } from "./leftForCheckIn.ts";
 import { BANK_SENDER_WAITING, bankBriefLine, UNREADABLE_BANK_ALERTS_KEY } from "./senses/bank.ts";
 import { HOUR_MS, DAY_MS } from "./thresholds.ts";
 
-/** Facts about something coming due: their measure counts down to it. */
-const DUE_SENSES = new Set<KinPulseFact["sense"]>([
-  "task_due_soon",
-  "meeting_soon",
-  "retainer_due",
-  "renewal_due",
-  "bill_due",
-]);
-
 const MAX_FAILED_ATTEMPTS = 3;
 
 const lateReminder = (fact: KinPulseFact, zone: string) =>
@@ -31,12 +22,10 @@ const lateReminder = (fact: KinPulseFact, zone: string) =>
 
 const unitMs = (unit: string) => (unit === "hours" ? HOUR_MS : unit === "days" ? DAY_MS : 0);
 
-/** A list entry coming due (`entry_late:<key>:soon=<due>`), told as a task due soon is. */
-export const entryDueSoon = (fact: Pick<KinPulseFact, "sense" | "key">) =>
+/** An item coming due (`*:soon=<day>`), told once on its day. */
+const entryDueSoon = (fact: Pick<KinPulseFact, "sense" | "key">) =>
   fact.sense === "entry_late" && fact.key.includes(":soon=");
-const comingDue = (fact: KinPulseFact) =>
-  (DUE_SENSES.has(fact.sense) && (fact.sense !== "bill_due" || fact.key.includes(":soon="))) ||
-  entryDueSoon(fact);
+const comingDue = (fact: KinPulseFact) => entryDueSoon(fact) || fact.key.includes(":soon=");
 
 /** The band `hours` late falls in, in days, told again at each: 0, then 3 days, 7, then weekly. */
 export const lateBandDays = (hours: number) => {
@@ -44,9 +33,9 @@ export const lateBandDays = (hours: number) => {
   return days < 3 ? 0 : days < 7 ? 3 : Math.floor(days / 7) * 7;
 };
 
-/** How late a late task or list entry is, in bands it is told again at: 3 days, 7, then weekly. */
+/** How late an overdue wait is, in bands it is told again at: 3 days, 7, then weekly. */
 const lateBand = (fact: KinPulseFact) => {
-  const late = fact.sense === "task_late" || (fact.sense === "entry_late" && !entryDueSoon(fact));
+  const late = fact.sense === "entry_late" && !entryDueSoon(fact);
   if (!late || fact.measure?.unit !== "hours") return 0;
   return lateBandDays(fact.measure.value);
 };
@@ -58,26 +47,14 @@ const dueToday = (fact: KinPulseFact, at: number, zone: string) => {
   return ms > 0 && dayIn(at + Math.max(0, fact.measure.value) * ms, zone) === dayIn(at, zone);
 };
 
-/** Work its holder must hear of: late, owed to us and late, or due today and not started. */
-export const forHolder = (fact: KinPulseFact, at: number, zone: string) =>
-  fact.sense === "task_late" ||
-  fact.sense === "theirs_late" ||
-  (fact.sense === "task_due_soon" && dueToday(fact, at, zone));
-
-/** A list section's entry its holder must hear of, as a task: late, due today, or off its check. */
-export const entryForHolder = (fact: KinPulseFact, at: number, zone: string) =>
-  fact.sense === "entry_check" ||
-  (fact.sense === "entry_late" && (!entryDueSoon(fact) || dueToday(fact, at, zone)));
-
 export const SHELL_QUIET_EVENT_PREFIX = "shell:quiet:";
 
 /** A told row's party: a person by id, an agent as `agent:<id>`. */
 export const agentParty = (agentId: KinAgentId) => `agent:${agentId}`;
 
 /**
- * What a told fact is compared on, from its own fields: how many times its threshold has been
- * passed (an invoice crossing another chase interval), a renewal's stage, and its due day. Only
- * open facts are told, so who has one in hand is never part of it.
+ * What a told fact is compared on, from its own fields: its late band, stage, threshold crossings,
+ * and due day. Only open facts are told, so who has one in hand is never part of it.
  */
 export const factSig = (fact: KinPulseFact, at: number, zone: string) => {
   const m = fact.measure;
@@ -86,20 +63,15 @@ export const factSig = (fact: KinPulseFact, at: number, zone: string) => {
   const band =
     age > 0
       ? `late:${age}`
-      : fact.sense === "task_late"
-        ? m !== undefined && m.threshold > 0
-          ? "1"
-          : ""
-        : fact.stage !== undefined
-          ? fact.stage
-          : // A list entry is told once an episode until it is late into a band.
-            m === undefined ||
-              comingDue(fact) ||
-              fact.sense === "entry_late" ||
-              fact.sense === "entry_check" ||
-              m.threshold <= 0
-            ? ""
-            : String(Math.floor(m.value / m.threshold));
+      : fact.stage !== undefined
+        ? fact.stage
+        : m === undefined ||
+            comingDue(fact) ||
+            fact.sense === "entry_late" ||
+            fact.sense === "entry_check" ||
+            m.threshold <= 0
+          ? ""
+          : String(Math.floor(m.value / m.threshold));
   // "open" stays so rows told before holds left the signature still match.
   return `${band}|open|${dueToday(fact, at, zone) ? `due:${dayIn(at, zone)}` : ""}`;
 };
@@ -140,8 +112,6 @@ export const untold = Effect.fn("KinPulse.untold")(function* (input: {
   readonly anyState?: boolean | undefined;
   /** A pending or failed event does not stand in for a quiet delivery marker. */
   readonly deliveredOnly?: true;
-  /** What a notice counted earlier today is untold too: a notice going out anyway carries it. */
-  readonly carried?: true;
 }) {
   if (input.facts.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
@@ -171,7 +141,7 @@ export const untold = Effect.fn("KinPulse.untold")(function* (input: {
       ORDER BY key, told_at DESC, seq DESC`;
     for (const row of rows) {
       if (row.sig.startsWith("counted:")) {
-        if (input.carried !== true && row.sig === countedToday)
+        if (row.sig === countedToday)
           told.set(row.key, (told.get(row.key) ?? new Set()).add(row.sig));
         continue;
       }
@@ -202,6 +172,31 @@ export const untold = Effect.fn("KinPulse.untold")(function* (input: {
         : fact,
     ];
   });
+});
+
+/**
+ * Which of `keys` this person was told, whatever it was worded on, or had counted for them today:
+ * what a reminder that comes once must not say again.
+ */
+export const toldKeys = Effect.fn("KinPulse.toldKeys")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly personId: string;
+  readonly keys: ReadonlyArray<string>;
+  readonly at: number;
+  readonly zone: string;
+}) {
+  const told = new Set<string>();
+  const sql = yield* SqlClient.SqlClient;
+  for (let start = 0; start < input.keys.length; start += 500)
+    for (const { key } of yield* sql<{ key: string }>`SELECT DISTINCT t.fact_key AS key
+      FROM kin_pulse_told t
+        LEFT JOIN kin_events e ON e.org_id = t.org_id AND e.event_id = t.event_id
+      WHERE t.org_id = ${input.orgId} AND t.person_id = ${input.personId}
+        AND t.fact_key IN ${sql.in(input.keys.slice(start, start + 500))}
+        AND (e.state IS NULL OR e.state <> 'failed')
+        AND (t.sig NOT GLOB 'counted:*' OR t.sig = ${countedSig(input.at, input.zone)})`)
+      told.add(key);
+  return told;
 });
 
 /** A wake's late-task facts that entered a new band after an earlier delivery. */
@@ -305,7 +300,7 @@ const checkInSaid = (
   sql<{ text: string; automated: number }>`WITH posts AS (
       SELECT m.message_id, m.widget_id, m.body,
         (COALESCE(m.client_message_id, '') GLOB '*kin-page:' || w.wakeup_id
-          OR COALESCE(m.client_message_id, '') GLOB '*kin-money:' || w.wakeup_id) AS automated
+          OR COALESCE(m.client_message_id, '') GLOB '*kin-spaces:' || w.wakeup_id) AS automated
       FROM kin_wakeups w JOIN kin_messages m ON m.org_id = w.org_id AND m.author_agent_id = w.agent_id
       WHERE w.org_id = ${input.orgId} AND w.wakeup_id = ${input.wakeupId}
         AND m.chat_id = ${input.chatId} AND m.author_kind = 'agent' AND m.status = 'posted'

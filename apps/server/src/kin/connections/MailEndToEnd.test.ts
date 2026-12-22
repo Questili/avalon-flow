@@ -108,7 +108,6 @@ import * as Memory from "../memory/Memory.ts";
 import type { MemoryItem } from "../memory/MemoryCache.ts";
 import { fingerprint } from "../memory/sensitivity.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
-import { morningMoneyLines } from "../pulse/morningMoney.ts";
 import { buildPulseSection, outsideText } from "../pulse/prompt.ts";
 import { fromConnections } from "../pulse/outside.ts";
 import { weeklyFigures } from "../pulse/weekly.ts";
@@ -8907,14 +8906,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
                 WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
             });
-          const money = Effect.fnUntraced(function* (personId: KinPersonId = owner) {
-            return yield* morningMoneyLines({
-              orgId,
-              now: NOW,
-              viewer: KIN_OWNER_LEVEL,
-              personId,
-            });
-          });
           const invoiceSent = Effect.gen(function* () {
             const row = yield* records.get(orgId, "INV-1");
             return (yield* records.detail(row!)).sent ?? [];
@@ -8932,14 +8923,11 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               .find((fact) => fact.key === key);
             return found !== undefined && "sentIn" in found ? found.sentIn : undefined;
           });
-          const noReminder =
-            "Lumen Studio owes ₹59,000 on INV/26-27/004, 12 days overdue; no reminder sent through Avalon Flow yet.";
           const lastEntry = sql<{ entry: string | null }>`SELECT entry_record_id AS entry
             FROM kin_connection_asks ORDER BY rowid DESC LIMIT 1`.pipe(
             Effect.map(([row]) => row?.entry ?? null),
           );
 
-          assert.deepStrictEqual(yield* money(), [noReminder]);
           assert.lengthOf(yield* invoiceSent, 0);
           assert.deepStrictEqual(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), []);
           assert.strictEqual(yield* pulseSentIn, "no mail with it on record");
@@ -8956,7 +8944,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             state: "sent",
             reason: null,
           });
-          assert.deepStrictEqual(yield* money(), [noReminder]);
           assert.lengthOf(yield* invoiceSent, 0);
           assert.deepStrictEqual(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), []);
 
@@ -8974,7 +8961,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             _tag: "declined",
             askId: cancelledRow!.askId,
           });
-          assert.deepStrictEqual(yield* money(), [noReminder]);
           assert.lengthOf(yield* invoiceSent, 0);
           assert.deepStrictEqual(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), []);
 
@@ -8989,7 +8975,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const failed = yield* tap(cards.at(-1)!.widgetId, owner);
           fake.failWith(ACCOUNTS, null);
           assert.include(failed, { state: "failed" });
-          assert.deepStrictEqual(yield* money(), [noReminder]);
           assert.lengthOf(yield* invoiceSent, 0);
           assert.deepStrictEqual(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), []);
 
@@ -9007,10 +8992,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             reason: null,
           });
           const sentThread = fake.sent().at(-1)!.threadId;
-          const expectedLine =
-            "Lumen Studio owes ₹59,000 on INV/26-27/004, 12 days overdue; reminder sent Mon 16 Nov.";
-          assert.deepStrictEqual(yield* money(owner), [expectedLine]);
-          assert.deepStrictEqual(yield* money(coOwner), [expectedLine]);
           assert.deepStrictEqual(
             (yield* invoiceSent).map(({ to, subject, threadId }) => ({ to, subject, threadId })),
             [
@@ -9091,11 +9072,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             const row = yield* records.get(orgId, "INV-1");
             return (yield* records.detail(row!)).sent ?? [];
           });
-          const money = morningMoneyLines({ orgId, now: NOW, viewer: KIN_OWNER_LEVEL });
 
-          assert.deepStrictEqual(yield* money, [
-            "Lumen Studio owes ₹59,000 on INV/26-27/001, 5 days overdue; no reminder sent through Avalon Flow yet.",
-          ]);
           assert.lengthOf(yield* invoiceSent, 1);
 
           // Reply in the invoice's own thread without re-attaching or repeating the number.
@@ -9113,9 +9090,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             reason: null,
           });
 
-          assert.deepStrictEqual(yield* money, [
-            "Lumen Studio owes ₹59,000 on INV/26-27/001, 5 days overdue; reminder sent Sun 15 Nov.",
-          ]);
           assert.lengthOf(yield* invoiceSent, 2);
           assert.lengthOf(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), 2);
           const weekAfterReply = yield* weeklyFigures({ orgId, now: NOW });
@@ -9140,9 +9114,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             state: "sent",
             reason: null,
           });
-          assert.deepStrictEqual(yield* money, [
-            "Lumen Studio owes ₹59,000 on INV/26-27/001, 5 days overdue; reminder sent Mon 16 Nov.",
-          ]);
           assert.lengthOf(yield* invoiceSent, 3);
           assert.lengthOf(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), 3);
         }),
@@ -9197,7 +9168,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               const row = yield* records.get(orgId, key);
               return (yield* records.detail(row!)).sent ?? [];
             });
-          const moneyLines = morningMoneyLines({ orgId, now: NOW, viewer: KIN_OWNER_LEVEL });
 
           // Seed a sent thread linked to INV-2 (for P4), and an inbound thread whose subject
           // names Orbit Dental's INV/26-27/005 (for P3).
@@ -9277,12 +9247,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               },
               confirmAs: owner,
               expected: null,
-              checkAfter: Effect.gen(function* () {
-                assert.include(
-                  yield* moneyLines,
-                  "Lumen Studio owes ₹59,000 on INV/26-27/004, 12 days overdue; no reminder sent through Avalon Flow yet.",
-                );
-              }),
             },
             {
               name: "P3: outside party's reply subject naming INV/26-27/005 does not link the reply",
@@ -9297,10 +9261,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               expected: null,
               checkAfter: Effect.gen(function* () {
                 assert.lengthOf(yield* sentFor("INV-3"), 0);
-                assert.include(
-                  yield* moneyLines,
-                  "Orbit Dental Care owes ₹47,200 on INV/26-27/005, 12 days overdue; no reminder sent through Avalon Flow yet.",
-                );
               }),
             },
             {
@@ -9440,10 +9400,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               confirmAs: owner,
               expected: "rec_inv",
               checkAfter: Effect.gen(function* () {
-                assert.include(
-                  yield* moneyLines,
-                  "Lumen Studio owes ₹59,000 on INV/26-27/004, 12 days overdue; reminder sent Mon 16 Nov.",
-                );
                 assert.lengthOf(yield* sentFor("INV-1"), 1);
               }),
             },

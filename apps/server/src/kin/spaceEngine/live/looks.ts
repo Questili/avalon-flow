@@ -13,7 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { SqlError } from "effect/sql/SqlError";
 
-import { empty, eyes, find, type State } from "../engine.ts";
+import { eyes, find } from "../engine.ts";
 import type { C } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
@@ -23,7 +23,7 @@ import { fieldFor } from "../sight.ts";
 import type { Catalog } from "../store/catalog.ts";
 import { openViewer } from "../store/viewer.ts";
 import type { Company, Raw } from "../types.ts";
-import { loadSightRecords } from "./sight.ts";
+import { loadSightRecords, stateAt } from "./sight.ts";
 
 const CAP = 100;
 const ITEMS_SHOWN = 5;
@@ -279,7 +279,7 @@ export const readSinceLooked = Effect.fn("SpaceLive.sinceLooked")(function* (
       const visibleReversed = new Map<string, { readonly title: string }>();
       if (reversedIds.length > 0) {
         const loader = yield* loadSightRecords(asker.org, c, catalog, reversedIds);
-        const state: State = { ...empty(c, asker.today), ...(asker.now ? { now: asker.now } : {}) };
+        const state = stateAt(c, asker.today, asker.now, viewer.facts);
         for (const { rec } of loader.recs.values()) {
           // Clear `undone` on the candidate records to test pre-reversal visibility.
           const { undone: _undone, ...rest } = rec;

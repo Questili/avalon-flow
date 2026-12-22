@@ -1,10 +1,14 @@
 import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
 
-import { validZone } from "../../triggers/quietHold.ts";
-import { readVisibleWaits } from "../waits/query.ts";
-import { ensureWaitTables, waitPhase } from "../waits/remind.ts";
+import { markTold } from "../../pulse/told.ts";
+import { timeIn } from "../../work/money.ts";
+import { spaceWaitSenses } from "../brief/brief.ts";
+import { spaceStore } from "../service/SpaceRecords.ts";
+import { sweepDone } from "../waits/done.ts";
+import { waitFact } from "../waits/facts.ts";
+import { readSpaceWaits, readWaitHolders } from "../waits/query.ts";
+import { reachable } from "../waits/tell.ts";
 
 /**
  * The first look for what is due must not tell people about years of finished work, nor remind them
@@ -16,29 +20,42 @@ export const startQuietly = Effect.fn("SpaceMovein.startQuietly")(function* (inp
   readonly zone: string;
   readonly moment: string;
 }) {
-  const sql = yield* SqlClient.SqlClient;
-  const { orgId, now } = input;
-  yield* ensureWaitTables();
-  yield* sql`INSERT INTO kin_engine_wait_cursor (org_id, last_seq)
-    SELECT ${orgId}, COALESCE(MAX(seq), 0) FROM kin_engine_changes WHERE org_id = ${orgId}
-    ON CONFLICT (org_id) DO UPDATE SET last_seq = excluded.last_seq`;
-  const waits = yield* readVisibleWaits({
-    orgId,
-    who: { id: "", owner: true, roles: [] },
-    moment: input.moment,
-  });
+  const { orgId, now: at, zone } = input;
+  const people = yield* reachable(orgId, zone);
+  // With nobody to carry it, this first look only notes what is open.
+  yield* sweepDone({ orgId, at, companyMoment: input.moment, people, by: undefined });
+  const store = yield* spaceStore();
+  const told = { orgId, eventId: "movein", at };
   let late = 0;
-  for (const wait of waits) {
-    if (wait.who === null || wait.by === undefined) continue;
-    const [person] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM kin_people
-      WHERE org_id = ${orgId} AND person_id = ${wait.who} AND removed_at IS NULL`;
+  for (const [id, kinds] of yield* readWaitHolders(orgId, input.moment)) {
+    const person = people.get(id);
     if (person === undefined) continue;
-    if (waitPhase(wait.by, now, validZone(person.zone) ?? input.zone) !== "late") continue;
-    late += 1;
-    yield* sql`INSERT INTO kin_engine_wait_reminders
-        (org_id, record_id, wait_name, person_id, due_key, phase, phase_rank, sent_at)
-      VALUES (${orgId}, ${wait.recordId}, ${wait.wait}, ${wait.who}, ${wait.by}, 'late', 3, ${now})
-      ON CONFLICT DO NOTHING`;
+    const moment = timeIn(at, person.zone).slice(0, 16);
+    const waits = yield* readSpaceWaits({
+      orgId,
+      who: yield* store.who(orgId, { id, owner: person.owner }),
+      moment,
+      on: id,
+      dueBy: moment.slice(0, 10),
+      kinds,
+    });
+    const facts = waits.flatMap((item) =>
+      item.state === "late" ? [{ ...waitFact(item, at, person.zone, ""), handled: null }] : [],
+    );
+    yield* markTold({ ...told, personId: id, zone: person.zone, facts });
+    late += facts.length;
   }
+  // Owners hear about everyone's late work in check-ins.
+  const facts = (yield* spaceWaitSenses({
+    orgId,
+    at,
+    zone,
+    chief: undefined,
+    finance: undefined,
+    tech: undefined,
+    liveAgents: new Set(),
+  })).flatMap((fact) => (fact.key.includes(":soon=") ? [] : [{ ...fact, handled: null }]));
+  for (const person of people.values())
+    if (person.owner) yield* markTold({ ...told, personId: person.personId, zone, facts });
   return late;
 });

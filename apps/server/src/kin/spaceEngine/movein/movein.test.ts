@@ -39,7 +39,7 @@ import { columnsOf, fieldsOf } from "../store/load.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import * as KinChat from "../../chat/layer.ts";
 import { heldFiles } from "../../chat/keptFiles.ts";
-import { sweepOrg } from "../waits/remind.ts";
+import { sweepOrg } from "../waits/sweep.ts";
 import { backupDiffers, copyDatabase, withBackup } from "./backup.ts";
 import { movedRecord } from "./keep.ts";
 import { oldTables, unnamed } from "./ledger.ts";

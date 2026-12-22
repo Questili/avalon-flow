@@ -21,8 +21,6 @@ export type BillTarget = {
   readonly kind: string;
   readonly cur: string;
   readonly amountField: string;
-  /** Whether the amount is in the currency `cur` says, which `checkBillCurrency` has judged. */
-  readonly amountInCur: boolean;
   readonly dayField: string;
   readonly fromField: string;
   readonly titleField: string | undefined;
@@ -125,7 +123,6 @@ const targetFromKind = (kind: CKind, company: Company): BillTarget | undefined =
     kind: kind.name,
     cur: kind.cur,
     amountField: amount.name,
-    amountInCur: amount.ty.cur === kind.cur && ["@", "home"].includes(kind.cur),
     dayField: day.name,
     fromField: from.name,
     titleField,
@@ -348,10 +345,7 @@ export const createBillRecord = Effect.fn("KinBills.createBillRecord")(function*
   const store = yield* spaceStore();
   const fields: Record<string, unknown> = {
     ...(target.cur === "@" ? { currency: input.money.currency } : {}),
-    // A bare number: the store's look for the same record misses an amount said with its currency.
-    [target.amountField]: target.amountInCur
-      ? input.money.minor
-      : { minor: input.money.minor, currency: input.money.currency },
+    [target.amountField]: { minor: input.money.minor, currency: input.money.currency },
     [target.dayField]: input.day,
     [target.fromField]: input.vendor,
   };

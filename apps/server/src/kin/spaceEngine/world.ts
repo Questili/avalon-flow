@@ -53,10 +53,13 @@ export function atomsOf(c: C): Record<string, Atom[]> {
       }
     }
     if (n.op === "agg") {
-      for (const x of [n.item, n.on, n.where]) if (x) go(x, n.kind);
+      for (const x of [n.from, n.to]) if (x) go(x, kind);
+      for (const x of [n.item, n.on, n.where, n.by]) if (x) go(x, n.kind);
+      if (n.each) go(n.each, "");
       return;
     }
     if (n.op === "via") return go(n.x, n.to);
+    if (n.op === "this") return go(n.x, n.kind);
     for (const k of ["a", "b", "c"] as const) {
       const m = (n as any)[k];
       if (m && typeof m === "object") go(m, kind);
@@ -81,8 +84,12 @@ const governing = (k: CKind): Node[] => [
   ...Object.values(k.only).flatMap((rs) => rs.map((r) => r.node)),
   ...k.waits.flatMap((w) => [w.who, ...(w.while ? [w.while] : [])]),
   ...(k.unique?.where ? [k.unique.where] : []),
+  ...(k.unique?.takesOver?.map((t) => t.node) ?? []),
+  ...(k.same?.where ? [k.same.where] : []),
   ...(k.apart ? [k.apart.from, k.apart.to] : []),
   ...Object.values(k.fields).flatMap((f) => (f.start ? [f.start] : [])),
+  ...Object.values(k.makes).flatMap((m) => m.with.map((w) => w.node)),
+  ...(k.repeat?.when ? [k.repeat.when] : []),
 ];
 const formulasOf = (k: CKind): Node[] => [
   ...Object.values(k.values).map((v) => v.node),
@@ -95,6 +102,13 @@ export function closure(c: C, from: string[]): string[] {
     const ck = c.kinds[k];
     for (const f of Object.values(ck!.fields))
       if (f.ty.t === "link" && (f.d.need || f.d.part)) out.add(f.ty.to);
+    for (const mk of Object.values(ck!.makes)) {
+      out.add(mk.kind);
+      if (mk.parts) {
+        out.add(mk.parts.from);
+        out.add(mk.parts.to);
+      }
+    }
     for (const n of governing(ck!)) for (const r of allReads(c, n, k)) if (r.kind) out.add(r.kind);
   }
   return Object.keys(c.kinds).filter((k) => out.has(k));
@@ -120,6 +134,13 @@ export function slice(
   for (const k of kinds) {
     const ck = c.kinds[k];
     for (const n of formulasOf(ck!)) touch(n, k);
+    for (const mk of Object.values(ck!.makes)) {
+      if (mk.link) live[mk.kind]?.add(mk.link);
+      if (mk.parts) {
+        live[mk.parts.from]?.add(mk.parts.fromField);
+        for (const { node } of mk.parts.with) touch(node, mk.parts.from);
+      }
+    }
     // Two of a kind that another kind's rules add up; more of what is posted, so there can be a first, an opposite and a last.
     limit[k] = ck!.d.posted
       ? 3
@@ -326,8 +347,21 @@ export function tellsApart(c: C): Set<string> {
       inValues(c, n, (m) => {
         if (m.op === "agg") {
           const had = asked.get(m.kind) ?? new Set<string>();
-          asked.set(m.kind, had.add(JSON.stringify([m.link, m.where])));
-          if (m.fn === "earliest" || m.fn === "latest") out.add(m.kind);
+          asked.set(m.kind, had.add(JSON.stringify([m.link, m.from, m.to, m.where, m.by, m.each])));
+          let usesThis = false;
+          walk(m, (x) => {
+            if (x.op === "this") usesThis = true;
+          });
+          if (
+            m.fn === "earliest" ||
+            m.fn === "latest" ||
+            m.fn === "first" ||
+            m.fn === "last" ||
+            m.from ||
+            m.by ||
+            usesThis
+          )
+            out.add(m.kind);
         }
         if (m.op === "cmp" && m.a.ty.t === "link") out.add(m.a.ty.to);
       });
@@ -498,7 +532,13 @@ export const blanks = (k: CKind, r: Rec): Field[] => {
   const isNeeded = (f: Field) =>
     f.d.need ||
     !!f.d.need_at?.includes(r.stage) ||
-    ways.some((m) => f.d.need_at?.includes(m.to) && !m.asks?.includes(f.name));
+    ways.some(
+      (m) =>
+        m.to !== "previous" &&
+        f.d.need_at?.includes(m.to) &&
+        !m.asks?.includes(f.name) &&
+        !m.clears?.includes(f.name),
+    );
   return Object.values(k.fields).filter(
     (f) => isBlank(r.f[f.name]) && f.d.type !== "serial" && !f.d.auto && isNeeded(f),
   );
@@ -798,9 +838,11 @@ export function likeness(c: C, s: State, sl: Slice, only?: Set<string>): string 
   for (const k of sl.kinds) {
     const ck = c.kinds[k],
       live = sl.live[k];
+    const hasPrev = Object.values(ck!.d.moves ?? {}).some((m) => m.to === "previous");
+    const hasRepeat = Boolean(ck!.repeat?.every);
     for (const r of s.by[k]!) {
       if (only && !only.has(r.id)) continue;
-      out += `|${r.id}${r.stage}${r.undone ? "~" : ""}${r.cur}`;
+      out += `|${r.id}${r.stage}${hasPrev ? `^${r.prevStage ?? ""}` : ""}${hasRepeat ? `${r.repeated ? "R" : ""}${r.anchorDay ? `@${r.anchorDay}` : ""}` : ""}${r.undone ? "~" : ""}${r.cur}`;
       if (r.undone) continue;
       if (!ck!.d.posted)
         for (const f of blanks(ck!, r)) if (!live!.has(f.name)) out += `!${f.name}`;

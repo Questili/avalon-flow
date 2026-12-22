@@ -18,7 +18,6 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { scopesNamed } from "../access/KinScopes.testkit.ts";
-import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -33,9 +32,6 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
-import { pipelineLines, weeklyFigures } from "../pulse/weekly.ts";
-import { setProfile } from "./companyProfile.ts";
-import { setWeeklyPipeline } from "./dealStages.ts";
 import { setEditor } from "../spaces/editors.ts";
 import * as Deals from "./deals.ts";
 import * as KinRecords from "./KinRecords.ts";
@@ -1720,63 +1716,6 @@ it.effect(
       assert.strictEqual(yield* refusal(Deals.deals([dev], { orgId })), "not_allowed");
       // A client's own deals carry no figures.
       assert.isUndefined((yield* Deals.deals([owner], { orgId, party: corran })).numbers);
-
-      // Monday's page: the same while the switch is off, three lines while it is on.
-      const now = yield* Clock.currentTimeMillis;
-      const before = yield* weeklyFigures({ orgId, now });
-      assert.notInclude(before, "Pipeline:");
-      yield* setWeeklyPipeline(orgId, true, now);
-      const lines = yield* pipelineLines(orgId, now - 7 * 86_400_000, now);
-      // Two currencies with no rate: each stands alone. Last week's are all in one: no estimate.
-      assert.deepStrictEqual(lines, [
-        "Pipeline: €19,000 open in 2 deals, and NOK\u00a0240,000 in 1.",
-        "Last week: won 1 for €2,000, lost 0; 1 new deal.",
-        "Follow-ups late: 1 (Zoya 1).",
-      ]);
-      const on = yield* weeklyFigures({ orgId, now });
-      assert.include(on, lines.join("\n"));
-      assert.strictEqual(on.replace(`\n\n${lines.join("\n")}`, ""), before);
-      yield* setShellFixture(false).pipe(Effect.provide(KinShell.layer));
-      assert.strictEqual(yield* weeklyFigures({ orgId, now }), before);
-      yield* setShellFixture(true).pipe(Effect.provide(KinShell.layer));
-      assert.strictEqual(yield* weeklyFigures({ orgId, now }), on);
-      // Off again: the next Monday is byte for byte what it was.
-      yield* setWeeklyPipeline(orgId, false, now);
-      assert.strictEqual(yield* weeklyFigures({ orgId, now }), before);
-      const set = (rev: number, sections: Parameters<KinShell.KinShell["Service"]["set"]>[3]) =>
-        KinShell.KinShell.use((shell) => shell.set(orgId, ownerId, rev, sections)).pipe(
-          Effect.provide(KinShell.layer),
-        );
-      yield* set(2, [{ id: "invoices", on: false }]);
-      const noInvoices = yield* weeklyFigures({ orgId, now });
-      assert.notInclude(noInvoices, "\n\nOverdue:");
-      assert.notInclude(noInvoices, "\n\nOpen quotes:");
-      assert.include(noInvoices, "\n\nRenewals this month:");
-      yield* set(3, [{ id: "money", on: false }]);
-      const noMoney = yield* weeklyFigures({ orgId, now });
-      assert.notInclude(noMoney, "\n\nRenewals this month:");
-      assert.notInclude(noMoney, "\n\nOverdue:");
-      yield* set(4, [
-        { id: "clients", on: false },
-        { id: "invoices", on: false },
-      ]);
-      const noClients = yield* weeklyFigures({ orgId, now });
-      assert.notInclude(noClients, "\n\nCold clients:");
-      assert.notInclude(noClients, "\n\nQuiet clients:");
-      assert.notInclude(noClients, "\n\nBehind:");
-      yield* set(5, []);
-      assert.strictEqual(yield* weeklyFigures({ orgId, now }), before);
-      // With euros at home and a krone rate, the krone line says what it is about, and as of when.
-      yield* setProfile(
-        orgId,
-        { _tag: "person", personId: ownerId },
-        { homeCurrency: "EUR", rates: [{ currency: "NOK", rate: "0.0846", asOf: "2026-11-17" }] },
-        undefined,
-      );
-      assert.strictEqual(
-        (yield* pipelineLines(orgId, now - 7 * 86_400_000, now))[0],
-        "Pipeline: €19,000 open in 2 deals, and NOK\u00a0240,000 in 1 (about €20,304 at your rate of 17 Nov).",
-      );
     }).pipe(Effect.provide(layer)),
 );
 
