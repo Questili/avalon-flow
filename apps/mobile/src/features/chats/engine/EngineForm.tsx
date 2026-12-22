@@ -162,6 +162,7 @@ export function EngineForm(props: EngineFormProps) {
     );
   };
   const lead = first[0]?.type._tag;
+  const alone = doable.asks.length === 1;
   const fields = (asks: ReadonlyArray<KinEngineFormField>, leads: boolean) =>
     asks.map((field, index) => (
       <EngineFormField
@@ -183,7 +184,7 @@ export function EngineForm(props: EngineFormProps) {
         choices={props.choices}
         files={props.files}
         uploadFile={props.uploadFile}
-        alone={doable.asks.length === 1}
+        alone={alone}
         onUploading={(on) => setUploading((count) => count + (on ? 1 : -1))}
         onChange={(value) => {
           setDraft((held) => ({ ...held, [field.name]: value }));
@@ -240,7 +241,7 @@ export function EngineForm(props: EngineFormProps) {
         />
       )}
       {checked && !sent.ok ? <Notice message={gt`Some of this still needs filling in.`} /> : null}
-      <ListSection>
+      <ListSection {...(lead === "file" && alone ? { title: first[0]?.label } : {})}>
         {fields(first, true)}
         {rest.length === 0 || open ? null : (
           <ListActionRow

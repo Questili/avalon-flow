@@ -143,8 +143,9 @@ const startsAt = (field: KinEngineFormField, id: string) => {
 };
 
 /**
- * What the host puts under More waits there, unless a change would hide what the record holds. A
- * new record's link to the one whose page it is added from is settled, so it isn't asked.
+ * What the host puts under More waits there, unless a change would hide what the record holds or
+ * nothing else is asked. A new record's link to the one whose page it is added from is settled,
+ * so it isn't asked.
  */
 export function kinFormParts(
   doable: KinEngineDoable,
@@ -157,7 +158,9 @@ export function kinFormParts(
       : undefined;
   const asks = doable.asks.filter((field) => field !== settled);
   const waits = (field: KinEngineFormField) =>
-    field.more === true && !(doable.id === "edit" && !blank(start[field.name]));
+    field.more === true &&
+    doable.asks.length > 1 &&
+    !(doable.id === "edit" && !blank(start[field.name]));
   return {
     first: asks.filter((field) => !waits(field)),
     later: asks.filter(waits),

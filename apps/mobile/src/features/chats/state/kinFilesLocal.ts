@@ -31,7 +31,10 @@ type Picked = { readonly uri: string; readonly name: string; readonly mimeType?:
  * Files from the document picker, the photo library or the camera, kept byte for byte with their own name
  * and type: a company file is stored as chosen, never fitted the way chat photos are.
  */
-export async function kinFilesPick(from: "file" | "photo" | KinCapture): Promise<{
+export async function kinFilesPick(
+  from: "file" | "photo" | KinCapture,
+  many = true,
+): Promise<{
   readonly drafts: ReadonlyArray<DraftComposerFileAttachment>;
   readonly error: string | null;
 }> {
@@ -41,9 +44,9 @@ export async function kinFilesPick(from: "file" | "photo" | KinCapture): Promise
   try {
     picked =
       from === "file"
-        ? await pickDocuments()
+        ? await pickDocuments(many)
         : from === "photo"
-          ? await pickLibrary(m)
+          ? await pickLibrary(m, many)
           : await takePhoto(from, m);
   } catch (cause) {
     return { drafts: [], error: errorDisplayMessage(cause, m) ?? m(KIN_FILES.uploadFailed) };
@@ -92,9 +95,9 @@ export async function kinFilesPick(from: "file" | "photo" | KinCapture): Promise
   }
 }
 
-async function pickDocuments(): Promise<ReadonlyArray<Picked>> {
+async function pickDocuments(many: boolean): Promise<ReadonlyArray<Picked>> {
   const { getDocumentAsync } = await import("expo-document-picker");
-  const result = await getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
+  const result = await getDocumentAsync({ multiple: many, copyToCacheDirectory: true });
   return result.canceled ? [] : result.assets;
 }
 
@@ -108,12 +111,12 @@ async function takePhoto(from: KinCapture, m: M): Promise<ReadonlyArray<Picked>>
   );
 }
 
-async function pickLibrary(m: M): Promise<ReadonlyArray<Picked>> {
+async function pickLibrary(m: M, many: boolean): Promise<ReadonlyArray<Picked>> {
   const picker = await import("expo-image-picker");
   const result = await picker.launchImageLibraryAsync({
     mediaTypes: ["images", "videos"],
-    allowsMultipleSelection: true,
-    selectionLimit: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+    allowsMultipleSelection: many,
+    selectionLimit: many ? PROVIDER_SEND_TURN_MAX_ATTACHMENTS : 1,
     base64: false,
     quality: 1,
     shouldDownloadFromNetwork: true,

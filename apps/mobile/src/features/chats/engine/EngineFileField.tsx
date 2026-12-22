@@ -32,6 +32,7 @@ export type EngineFileChoices = (text: string) => Promise<ReadonlyArray<KinCellP
 /** Picks or takes files on this phone and uploads them, to travel with the save. */
 export type EngineFileUpload = (
   from: "file" | "photo" | KinCapture,
+  many: boolean,
 ) => Promise<
   | { readonly ok: true; readonly files: ReadonlyArray<KinCellPart> }
   | { readonly ok: false; readonly problem: string }
@@ -56,7 +57,6 @@ export function EngineFileRow(props: {
   const look = kinRecordFileLook(part, m);
   const { id } = part;
   const words = {
-    icon: engineFileIcon(look),
     label: part.text,
     description: `${props.label} · ${look.line}`,
     ...(target !== null &&
@@ -65,7 +65,7 @@ export function EngineFileRow(props: {
     look.icon === "image" &&
     (part.file?.bytes ?? 0) <= PICTURE_MAX_BYTES
       ? { meta: <KinFilePicture target={target} id={id} /> }
-      : {}),
+      : { icon: engineFileIcon(look) }),
   };
   return look.opens && id !== null ? (
     <ListRow {...words} onPress={() => props.onOpen(id, part.text)} />
@@ -126,11 +126,10 @@ export function EngineFileField(props: {
     setSending(from);
     setProblem(null);
     props.onUploading(true);
-    const out = await props.upload(from === "camera" ? { capture: captureMedia } : from);
+    const out = await props.upload(from === "camera" ? { capture: captureMedia } : from, many);
     props.onUploading(false);
     setSending(null);
     if (!out.ok) return setProblem(out.problem);
-    if (!many && out.files.length > 1) return setProblem(m(KIN_ENGINE_FILES.onlyOne));
     if (out.files.length > 0) arrived(out.files);
   };
   const ways = [

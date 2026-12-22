@@ -130,8 +130,8 @@ export function useKinEngineUploads(target: KinWorkTarget) {
       if (mine.length > 0) void kinFilesReleaseUploads(environmentId, mine.splice(0));
     };
   }, [environmentId]);
-  const upload: EngineFileUpload = async (from) => {
-    const picked = await kinFilesPick(from);
+  const upload: EngineFileUpload = async (from, many) => {
+    const picked = await kinFilesPick(from, many);
     if (picked.error !== null) return { ok: false, problem: picked.error };
     if (picked.drafts.length === 0) return { ok: true, files: [] };
     const sent = await kinFilesUploadDrafts(environmentId, picked.drafts);

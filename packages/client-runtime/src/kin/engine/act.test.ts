@@ -10,6 +10,7 @@ import {
   kinFieldSent,
   kinFormCommand,
   kinFormMissing,
+  kinFormParts,
   kinFormStart,
   kinSameChoices,
   kinUndo,
@@ -92,6 +93,12 @@ describe("a form", () => {
       command: { with: { proof: "up-1" } },
     });
     expect(kinFormCommand(payment, { ...start, proof: [] })).toMatchObject({ uploads: [] });
+  });
+
+  it("never tucks away the only field asked for", () => {
+    const asks = payment.asks.filter((field) => field.name === "proof");
+    const one = { ...payment, id: "edit", asks: asks.map((field) => ({ ...field, more: true })) };
+    expect(kinFormParts(one, {})).toMatchObject({ first: [{ name: "proof" }], later: [] });
   });
 
   it("types several texts as one, even when a text holds a comma", () => {
