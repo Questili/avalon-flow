@@ -5,29 +5,24 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  EnvironmentAuthorizationError,
-  KinChatError,
-  type EnvironmentId,
-  type KinWidgetsActInput,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import { AtomRegistry } from "effect/reactivity";
+import { getMessages, msg } from "gt-react-native";
 import { Linking, Platform } from "react-native";
 
 import * as Dialog from "../../../components/ui/Dialog";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { appAtomRegistry } from "../../../state/atom-registry";
-import { environmentPresentations } from "../../../state/presentation";
 import { requestAgentNotificationPermission } from "../../agent-awareness/notificationPermissions";
 import { resolveApsEnvironment } from "../../agent-awareness/registrationPayload";
 import { kinCachedOrgsAtom, kinClient } from "../state/kinClient";
 import { kinHostAtom } from "../state/useKinHost";
+import { followKinAnswers, isConnected, kinAnswers } from "./kinAnswers";
 import { KIN_ANDROID_CHANNELS, KIN_NOTIFICATION_CATEGORIES } from "./kinCategories";
-import { kinActionDelivery, kinNotificationRoute, kinRefusedActionAlert } from "./kinPushPayload";
+import { kinNotificationRoute } from "./kinPushPayload";
 import { whenRootNavigationReady } from "../../../lib/rootNavigation";
 import {
   createKinPushFence,
@@ -41,9 +36,6 @@ import {
   kinPushToken,
   type KinPushLeave,
 } from "./kinPushRegistration";
-
-// A refusal is final for this response; anything else (a dropped socket) waits for a connect.
-const isFinalRefusal = Schema.is(Schema.Union([KinChatError, EnvironmentAuthorizationError]));
 
 // Android shows a push only in a channel the app made; the server names one per kind.
 async function createChannels(): Promise<boolean> {
@@ -89,85 +81,6 @@ function registerCategories(): void {
       actions.map((action) => ({ ...action, options: { ...action.options } })),
     ).catch((cause: unknown) => console.warn(`Registering ${identifier} failed`, cause));
   }
-}
-
-// The usual host while another stands in, so a tap on its push waits for it instead of dropping.
-const kinHostEnvironment = () => {
-  const host = appAtomRegistry.get(kinHostAtom);
-  return host._tag === "host" ? (host.standInFor ?? host.environmentId) : null;
-};
-
-const isConnected = (environmentId: EnvironmentId) =>
-  appAtomRegistry.get(environmentPresentations.presentationsAtom).get(environmentId)?.connection
-    .phase === "connected";
-
-/** Button taps post once the host is connected, which on a cold start is after launch. */
-function createActionDelivery() {
-  const pending = new Map<string, { environmentId: EnvironmentId; input: KinWidgetsActInput }>();
-  const inFlight = new Set<string>();
-  const unsubscribeEnd = kinSessionEnds.onEnd(({ orgId }) => {
-    for (const [key, target] of pending) {
-      if (target.environmentId !== orgId) continue;
-      pending.delete(key);
-      inFlight.delete(key);
-    }
-  });
-  const flush = () => {
-    for (const [key, target] of pending) {
-      const delivery = kinActionDelivery({
-        hostEnvironmentId: kinHostEnvironment(),
-        targetEnvironmentId: target.environmentId,
-        // A connected socket alone doesn't tell us who rejoined. The live directory does,
-        // after the identity sweep has discarded the former person's pending responses.
-        connected:
-          kinPushHost(appAtomRegistry.get(kinHostAtom))?.environmentId === target.environmentId &&
-          isConnected(target.environmentId),
-        inFlight: inFlight.has(key),
-      });
-      if (delivery === "drop") {
-        pending.delete(key);
-        inFlight.delete(key);
-        console.warn("Dropped a Kin notification action for another host");
-      }
-      if (delivery !== "post") continue;
-      inFlight.add(key);
-      void runAtomCommand(appAtomRegistry, kinClient.widgetAction, target, {
-        reportFailure: false,
-      }).then((result) => {
-        if (pending.get(key) !== target) return;
-        inFlight.delete(key);
-        if (result._tag === "Success") {
-          pending.delete(key);
-          return;
-        }
-        const failure = squashAtomCommandFailure(result);
-        if (isFinalRefusal(failure)) {
-          // The chat is open by now, and its card shows the current state.
-          pending.delete(key);
-          console.warn("A Kin notification action was refused", failure.message);
-          const alert = kinRefusedActionAlert(target.input.actionId, failure);
-          Dialog.alert(alert.title, alert.message);
-        }
-      });
-    }
-  };
-  const unsubscribePresentations = appAtomRegistry.subscribe(
-    environmentPresentations.presentationsAtom,
-    flush,
-  );
-  const unsubscribeHost = appAtomRegistry.subscribe(kinHostAtom, flush);
-  return {
-    post: (environmentId: EnvironmentId, input: KinWidgetsActInput) => {
-      pending.set(input.clientActionId, { environmentId, input });
-      flush();
-    },
-    dispose: () => {
-      unsubscribeEnd();
-      unsubscribePresentations();
-      unsubscribeHost();
-      pending.clear();
-    },
-  };
 }
 
 // A connect only registers a phone that already allows notifications; asking is `ask: true`.
@@ -297,9 +210,17 @@ export async function forgetKinHost<A>(
     pushFence.release(environmentId);
     if (tell !== undefined) tell(outcome);
     else if (outcome === "unconfirmed")
-      Dialog.alert(
-        `${team ?? "This team"} may still notify this phone`,
-        "Avalon Flow couldn't confirm with that computer. To stop them, remove this phone under Your devices from another device.",
+      void getMessages().then((m) =>
+        Dialog.alert(
+          team === null
+            ? m(msg("This team may still notify this phone"))
+            : m(msg`${{ team }} may still notify this phone`),
+          m(
+            msg(
+              "Avalon Flow couldn't confirm with that computer. To stop them, remove this phone under Your devices from another device.",
+            ),
+          ),
+        ),
       );
   }
 }
@@ -401,7 +322,7 @@ function createTokenRegistration(channels: Promise<boolean>) {
 export function installKinNotifications(navigate: (paths: readonly string[]) => void): () => void {
   const channels = createChannels();
   registerCategories();
-  const delivery = createActionDelivery();
+  const stopAnswers = followKinAnswers();
   const handled = new Set<string>();
   const handleResponse = (response: Notifications.NotificationResponse) => {
     const route = kinNotificationRoute(response);
@@ -412,7 +333,12 @@ export function installKinNotifications(navigate: (paths: readonly string[]) => 
       if (kinSessionEnds.namespaceOf(route.environmentId).sessionId === sessionId)
         navigate(route.paths);
     });
-    if (route.act !== null) delivery.post(route.environmentId, route.act);
+    if (route.act !== null)
+      void kinAnswers.post({
+        environmentId: route.environmentId,
+        chatId: route.chatId,
+        input: route.act,
+      });
   };
   const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
   try {
@@ -426,7 +352,7 @@ export function installKinNotifications(navigate: (paths: readonly string[]) => 
 
   return () => {
     subscription.remove();
-    delivery.dispose();
+    stopAnswers();
     disposeRegistration();
   };
 }

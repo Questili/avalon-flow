@@ -20,6 +20,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 import { kinActionFailureNotice } from "@t3tools/client-runtime/kin/kinDeferralPresentation";
 import { kinNotificationDestination } from "@t3tools/client-runtime/kin/kinNotificationDestination";
+import { mSource, msg, type M } from "gt-react-native";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -39,6 +40,8 @@ export interface KinNotificationRoute {
   /** Opened in order: the chat, then what the push is about over it, so Back lands in the chat. */
   readonly paths: ReadonlyArray<string>;
   readonly act: KinWidgetsActInput | null;
+  /** The chat `act` answers in; null without one. */
+  readonly chatId: KinChatId | null;
 }
 
 const decodePushData = Schema.decodeUnknownOption(KinPushData);
@@ -253,29 +256,43 @@ export function kinNotificationRoute(response: unknown): KinNotificationRoute | 
       ? undefined
       : actions.find((candidate) => candidate.identifier === pressed);
   const { paths, canAct } = landing(read, target);
+  const act = canAct && action !== undefined ? buttonAct(data, action, delivery) : null;
   return {
     responseKey: `${delivery}\u0000${pressed}`,
     environmentId: EnvironmentId.make(target.environmentId),
     paths,
-    act: canAct && action !== undefined ? buttonAct(data, action, delivery) : null,
+    act,
+    chatId: act === null ? null : (data.chatId ?? null),
   };
 }
 
 const isKinChatError = Schema.is(KinChatError);
 
-/** What a notification button the host refused says, in its card's own words. */
+/**
+ * Why a notification button's tap didn't go through, in its card's own words; `failure` is null
+ * when it came from a computer this phone doesn't use.
+ */
 export function kinRefusedActionAlert(
   actionId: string,
-  failure: { readonly message: string },
+  failure: { readonly message: string } | null,
+  resolve: M = mSource,
 ): { readonly title: string; readonly message: string } {
-  if (actionId === KIN_CHOICE_CARD_ACTION)
+  const answered = actionId === KIN_CHOICE_CARD_ACTION;
+  if (failure === null)
     return {
-      title: "Your answer wasn't recorded",
-      message: isKinChatError(failure) ? kinChoiceFailureNotice(failure).text : failure.message,
+      title: answered ? resolve(msg("Your answer wasn't sent")) : resolve(msg("That wasn't done")),
+      message: resolve(
+        msg(
+          "It came from a computer this phone isn't using now. Switch to that computer, then answer in the chat.",
+        ),
+      ),
     };
+  const notice = answered ? kinChoiceFailureNotice : kinActionFailureNotice;
   return {
-    title: "That wasn't done",
-    message: isKinChatError(failure) ? kinActionFailureNotice(failure).text : failure.message,
+    title: answered
+      ? resolve(msg("Your answer wasn't recorded"))
+      : resolve(msg("That wasn't done")),
+    message: resolve(isKinChatError(failure) ? notice(failure).text : failure.message),
   };
 }
 

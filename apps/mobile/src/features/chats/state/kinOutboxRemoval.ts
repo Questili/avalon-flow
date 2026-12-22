@@ -43,6 +43,14 @@ export const syncKinOutboxIdentity = (
   return done;
 };
 
-/** Drops a removed environment's messages waiting for a reply; lazy for the same reason. */
+/**
+ * Drops a removed environment's messages waiting for a reply and its notification answers not
+ * sent yet; lazy for the same reason.
+ */
 export const clearKinWaitingEnvironment = (environmentId: EnvironmentId): Promise<void> =>
-  import("./kinWaiting").then((kin) => kin.kinWaiting.clearEnvironment(environmentId));
+  Promise.all([
+    import("./kinWaiting").then((kin) => kin.kinWaiting.clearEnvironment(environmentId)),
+    import("../notifications/kinAnswers").then((kin) =>
+      kin.kinAnswers.clearEnvironment(environmentId),
+    ),
+  ]).then(() => undefined);

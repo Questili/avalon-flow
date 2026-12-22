@@ -2,36 +2,20 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { AppState } from "react-native";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
-import { writeFileAtomically } from "../../../lib/atomic-file";
 import { uuidv4 } from "../../../lib/uuid";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentPresentations } from "../../../state/presentation";
 import { kinClient } from "./kinClient";
+import { kinDeviceFile } from "./kinDeviceFile";
 import { kinWaiting } from "./kinWaiting";
-import type { KinOutboxStorage } from "@t3tools/client-runtime/kin/kinOutbox";
 import { createKinOutboxDelivery } from "@t3tools/client-runtime/kin/kinOutboxDelivery";
-
-const OUTBOX_FILE = "kin-outbox.json";
-
-async function outboxFile() {
-  const { File, Paths } = await import("expo-file-system");
-  return new File(Paths.document, OUTBOX_FILE);
-}
-
-const fileStorage: KinOutboxStorage = {
-  load: async () => {
-    const file = await outboxFile();
-    return file.exists ? await file.text() : null;
-  },
-  save: async (payload) => writeFileAtomically(await outboxFile(), payload),
-};
 
 const delivery = createKinOutboxDelivery({
   runtime: connectionAtomRuntime,
   registry: appAtomRegistry,
   kinClient,
   presentationsAtom: environmentPresentations.presentationsAtom,
-  storage: fileStorage,
+  storage: kinDeviceFile("kin-outbox.json"),
   makeId: uuidv4,
   isForeground: () => AppState.currentState === "active",
 });

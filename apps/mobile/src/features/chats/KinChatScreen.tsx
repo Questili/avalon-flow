@@ -237,6 +237,7 @@ import { useKinReconnect } from "./state/useKinReconnect";
 import { useKinPauseNow } from "./state/useKinStop";
 import { kinChatStateWhilePaused, kinPausedLineAgent } from "./state/kinPausedPresence";
 import { kinChatFeedShown } from "./state/kinChatEnded";
+import { KinAnswerWaiting } from "./components/KinAnswerWaiting";
 import { KinPausedLine } from "./components/KinPausedLine";
 import type { KinMentionTarget } from "@t3tools/client-runtime/kin/kinGroups";
 import { kinViewerMemberId } from "@t3tools/client-runtime/kin/kinReactions";
@@ -1075,6 +1076,9 @@ function KinChatStateView(props: {
       contentContainerClassName="grow justify-center p-4"
     >
       {body}
+      {environmentId === null ? null : (
+        <KinAnswerWaiting environmentId={environmentId} chatId={props.chatId} />
+      )}
     </ScreenScrollView>
   );
 }
@@ -2334,6 +2338,7 @@ function KinChatFeed(props: {
             </View>
           ) : null}
           {noticeBar}
+          <KinAnswerWaiting environmentId={props.environmentId} chatId={props.chatId} />
           {props.groupNotice === null ? null : (
             <View className="px-6 pb-2">
               <AppText textRole="caption" className="text-center text-foreground-muted">

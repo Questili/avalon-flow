@@ -472,6 +472,8 @@ export class EnvironmentAuthorizationError extends Schema.TaggedError<Environmen
     message: Schema.String,
     requiredScope: AuthEnvironmentScope,
     requiredPermission: Schema.optionalKey(Schema.String),
+    /** The host needs a newer app; the person's access is unchanged. */
+    appTooOld: Schema.optionalKey(Schema.Boolean),
   },
 ) {}
 
