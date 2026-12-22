@@ -67,7 +67,6 @@
         "scripts/cli.ts",
         "scripts/fetch-expo-schema.ts",
         "scripts/kin-fake-mail.ts",
-        "scripts/kin-fake-social.ts",
         "scripts/kin-fake-tools.ts",
         "scripts/kin-feature-map.ts",
         "scripts/kin-push-test.ts",

@@ -52,11 +52,11 @@
   "schedule.member.personal_connectors": {
     "branch": "unassigned (personal scheduled runs)",
     "fault": "apps/server/src/kin/scheduled/personalTools.ts:PERSONAL_RUN_TOOLS",
-    "note": "Member personal scheduled runs refuse kin_connection_call and social_draft even for the member's own connected mailbox."
+    "note": "Member personal scheduled runs refuse kin_connection_call even for the member's own connected mailbox."
   },
   "delegated.helper.kin_connectors": {
     "branch": "unassigned (delegated helper connector access)",
     "fault": "apps/server/src/kin/connections/mcp.ts:enabled, apps/server/src/kin/lead/KinToolGate.ts:workerPolicy",
-    "note": "Delegated helper threads receive T3 tools and shell (with gh) only; all Kin connector MCP tools (mail, calendar, custom MCP, social, kin_github_read) return Tool not found."
+    "note": "Delegated helper threads receive T3 tools and shell (with gh) only; all Kin connector MCP tools (mail, calendar, custom MCP, kin_github_read) return Tool not found."
   }
 }
