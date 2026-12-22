@@ -12,7 +12,7 @@ import {
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { cx, empty, isDone, type Rec } from "../engine.ts";
+import { allReads, cx, empty, isDone, type Rec } from "../engine.ts";
 import { walk, type C, type CKind, type Def, type Node } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { valueType } from "../service/shapes.ts";
@@ -63,6 +63,20 @@ export function pinnedInCompany(company: C, ownSpace: string): Pinned {
     });
   };
 
+  for (const kind of Object.values(company.kinds))
+    for (const field of Object.values(kind.fields)) {
+      if (field.ty.t !== "choice") continue;
+      const { of } = field.ty;
+      const yesNo = of.length === 2 && of.includes("yes") && of.includes("no");
+      if (!field.d.auto && !yesNo) continue;
+      for (const value of of)
+        pin(
+          choices,
+          `${kind.name}.${field.name}:${value}`,
+          field.d.auto ? "Filled in automatically" : "Yes/no option",
+        );
+    }
+
   for (const kind of Object.values(company.kinds)) {
     const other = kind.space !== ownSpace;
     const prefix = other ? "Used by another Space" : "Used by rules or totals";
@@ -104,9 +118,26 @@ export function pinnedInCompany(company: C, ownSpace: string): Pinned {
   return { stages, choices };
 }
 
-/** Whether a record sitting at `stage` counts as finished under this kind's `done` rule. */
+/**
+ * Whether every record at `stage` counts as finished. Where that also hangs on what a record holds,
+ * only a step the rule names is an end.
+ */
 export function stageIsDone(c: C, kind: CKind, stage: string): boolean {
   if (!kind.done) return false;
+  const reads = allReads(c, kind.done, kind.name);
+  if (reads.some((read) => read.name !== "stage" || read.kind !== kind.name)) {
+    let named = false;
+    const look = (node: Node) =>
+      walk(node, (one) => {
+        if (one.op === "value" && one.kind === kind.name) look(kind.values[one.name]!.node);
+        if (one.op === "in" && one.a.op === "stage") named ||= one.of.includes(stage);
+        if (one.op !== "cmp" || one.o !== "=") return;
+        const [left, right] = one.b.op === "lit" ? [one.a, one.b] : [one.b, one.a];
+        named ||= left.op === "stage" && right.op === "lit" && right.v === stage;
+      });
+    look(kind.done);
+    if (!named) return false;
+  }
   const state = empty(c, "2026-01-01");
   const rec: Rec = {
     id: "check",
@@ -219,14 +250,8 @@ export const inspectSpace = Effect.fn("SpaceAdjust.inspect")(function* (deps: {
             if (typeof group.value === "string") counts.set(group.value, group.count);
           }
         }
-        const isYesNo =
-          cField.ty.of.length === 2 && cField.ty.of.includes("yes") && cField.ty.of.includes("no");
         choices = cField.ty.of.map((id) => {
-          const reason = fieldDef.auto
-            ? "Filled in automatically"
-            : isYesNo
-              ? "Yes/no option"
-              : pinned.choices.get(`${kindName}.${fieldName}:${id}`);
+          const reason = pinned.choices.get(`${kindName}.${fieldName}:${id}`);
           return {
             id,
             records: counts.get(id) ?? 0,
