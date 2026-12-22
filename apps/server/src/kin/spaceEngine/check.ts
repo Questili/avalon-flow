@@ -31,6 +31,7 @@ import {
   type View,
 } from "./engine.ts";
 import {
+  blanks,
   closure,
   commands,
   laterDay,
@@ -903,9 +904,17 @@ export function check(
     sways.set(kind, (v = { near, far }));
     return v;
   };
-  const matters = (cmd: Cmd, m: Sway, id: string): boolean => {
+  const matters = (cmd: Cmd, m: Sway, s: State, near: Set<string>, id: string): boolean => {
     if (cmd.do === "reverse") return false;
     const k = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
+    const lacks = (r: Rec) => (c.kinds[r.kind]!.d.posted ? [] : blanks(c.kinds[r.kind]!, r));
+    // Nothing about a record can change while something it needs is empty.
+    if (cmd.do === "edit" && lacks(find(s, cmd.id)!).some((f) => f.name in cmd.with)) return true;
+    if (
+      cmd.do === "add" &&
+      [...near].some((n) => lacks(find(s, n)!).some((f) => f.ty.t === "link" && f.ty.to === k))
+    )
+      return true;
     if (cmd.do === "add") {
       for (const [key, v] of m) if (v === "any" && key.startsWith(k + ".")) return true;
       return false;
@@ -997,7 +1006,7 @@ export function check(
       const { s: a, d } = q[b]!.shift()!;
       const near = around(a, id),
         nexts: State[] = commands(c, a, sl, 2).flatMap((cmd) => {
-          if (!matters(cmd, m, id) || !touches(cmd, a, near)) return [];
+          if (!matters(cmd, m, a, near, id) || !touches(cmd, a, near)) return [];
           if (onward && !goesOnward(a, cmd)) return [];
           if (alone && !hangsOn(cmd, a, id)) return [];
           if (loose) {

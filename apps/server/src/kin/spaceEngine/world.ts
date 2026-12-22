@@ -277,6 +277,18 @@ const product = <X>(xs: X[][], pairs: boolean): X[][] => {
   const doubles = pairs ? singles.flatMap((one) => swap(one.combo, one.at)) : [];
   return [first, ...[...singles, ...doubles].map((one) => one.combo)];
 };
+const isBlank = (v: unknown) => v == null || (Array.isArray(v) && !v.length);
+/** What a record has to be given before anything else about it can change: a live one lacks a field a new version needs. */
+export const blanks = (k: CKind, r: Rec): Field[] => {
+  const ways = Object.values(k.d.moves ?? {}).filter((m) => m.from.includes(r.stage));
+  const isNeeded = (f: Field) =>
+    f.d.need ||
+    !!f.d.need_at?.includes(r.stage) ||
+    ways.some((m) => f.d.need_at?.includes(m.to) && !m.asks?.includes(f.name));
+  return Object.values(k.fields).filter(
+    (f) => isBlank(r.f[f.name]) && f.d.type !== "serial" && !f.d.auto && isNeeded(f),
+  );
+};
 /** Every command worth trying next in this state. */
 export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
   const out: Cmd[] = [];
@@ -364,6 +376,28 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
       if (k!.d.posted) {
         out.push({ do: "reverse", id: r.id });
         continue;
+      }
+      const empty = blanks(k!, r);
+      if (empty.length) {
+        const fill = Object.fromEntries(
+          empty.map((f) => [
+            f.name,
+            f.ty.t === "link"
+              ? (s.by[f.ty.to]?.find((o) => !o.undone)?.id ?? null)
+              : plainValue(f, kind, n, sl.people, s.today),
+          ]),
+        );
+        const give = (more: object): Cmd => ({ do: "edit", id: r.id, with: { ...fill, ...more } });
+        out.push(give({}));
+        for (const f of empty.filter(on))
+          for (const v of f.ty.t === "link"
+            ? (s.by[f.ty.to] ?? []).filter((o) => !o.undone).map((o) => o.id)
+            : isNum(f)
+              ? edges(c, s, sl, (x) => give({ [f.name]: x }), f)
+              : f.ty.t === "date"
+                ? [f.ty.time ? EDGE + "T10:00" : EDGE]
+                : choices(f, false))
+            if (v !== fill[f.name]) out.push(give({ [f.name]: v }));
       }
       for (const f of Object.values(k!.fields))
         if (on(f) && f.ty.t !== "link" && f.d.type !== "serial") {
@@ -467,6 +501,8 @@ export function likeness(c: C, s: State, sl: Slice, only?: Set<string>): string 
       if (only && !only.has(r.id)) continue;
       out += `|${r.id}${r.stage}${r.undone ? "~" : ""}${r.cur}`;
       if (r.undone) continue;
+      if (!ck!.d.posted)
+        for (const f of blanks(ck!, r)) if (!live!.has(f.name)) out += `!${f.name}`;
       for (const f in ck!.fields) {
         const t = ck!.fields[f]!.ty.t,
           v = r.f[f];

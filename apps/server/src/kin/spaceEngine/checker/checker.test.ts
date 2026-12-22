@@ -161,6 +161,16 @@ describe("a correct Space", () => {
     expect(check(next, { limits: SMALL, before: def }).found).toEqual([]);
   });
 
+  it("may start to need a field that live records lack", () => {
+    const next = fixture("tasks");
+    next.kinds.tasks!.fields = {
+      ...next.kinds.tasks!.fields,
+      level: { type: "choice", of: ["easy", "hard"], need: true },
+    };
+    const found = check(next, { limits: SMALL, before: fixture("tasks") }).found;
+    expect(found.filter((f) => f.law === "version")).toEqual([]);
+  });
+
   it("passes a full check", () => {
     const report = fullCheck(askAbout("tasks", fixture("tasks"), "full"), { workMs: 240_000 });
     expect(report).toMatchObject({ result: "passed", problems: [] });
