@@ -13,7 +13,6 @@ import {
   type KinOrgId,
   KinPersonId,
   KinRecordId,
-  KinRecordKey,
   type KinWidget,
   KinWidgetId,
   ThreadId,
@@ -581,7 +580,7 @@ const approvedTooLate = Effect.fn("KinQuestions.approvedTooLate")(function* (
     title: doc.title,
     client: party && {
       recordId: KinRecordId.make(party.id),
-      key: KinRecordKey.make(party.id),
+      key: party.id,
       title: recordTitle(party.cKind, party.row),
     },
   };

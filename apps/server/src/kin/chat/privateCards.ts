@@ -22,7 +22,8 @@ import { iso } from "../dayText.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { holders, holds } from "../people/handoverRows.ts";
 import { CardPlan, cardHandover, isMailAskPlan, isMoneyAskPlan } from "../widgets/cardPlans.ts";
-import { ENTRY_KEY, unreadableBy, viewVisible } from "../work/teamView.ts";
+import { ENTRY_KEY, unreadableBy } from "../work/teamView.ts";
+import { openToAll } from "../docs/homes.ts";
 import { actorCanSeeChat, readableMemberForPerson } from "./memberAccess.ts";
 import { sensitiveDocs } from "./privateDocs.ts";
 import { chatShared, historyFloor, readableBy, readableFrom, taskViewerFloor } from "./sharing.ts";
@@ -167,7 +168,7 @@ export const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(func
   }
   for (const recordId of cardRecordIds(input.card, input.plans)) {
     if (recordId === input.onTask?.recordId) continue;
-    if (!(yield* viewVisible(input.orgId, [input.personId], recordId))) return false;
+    if (!(yield* openToAll(input.orgId, [input.personId], recordId))) return false;
   }
   const about =
     input.ask === undefined
@@ -522,7 +523,7 @@ const decodeOpenCardMeta = Schema.decodeUnknownOption(
 
 /**
  * Decides per open card whether a chat's turn audience may read its title, reusing the same
- * person-level visibility rules (`canChatAudienceReadWidget`, `sensitiveDocs`, `viewVisible`,
+ * person-level visibility rules (`canChatAudienceReadWidget`, `sensitiveDocs`, `openToAll`,
  * `unreadableBy`, `chatShared`).
  */
 export const canChatAudienceReadOpenCard = Effect.fn("KinPrivateCards.canChatAudienceReadOpenCard")(
@@ -576,7 +577,7 @@ export const canChatAudienceReadOpenCard = Effect.fn("KinPrivateCards.canChatAud
     const { people, onTask } = yield* nonOwnerReaders(input.orgId, input.chatId);
     for (const personId of people) {
       if (meta?.recordId !== undefined && meta.recordId !== onTask?.recordId) {
-        if (!(yield* viewVisible(input.orgId, [personId], meta.recordId))) return "other" as const;
+        if (!(yield* openToAll(input.orgId, [personId], meta.recordId))) return "other" as const;
       }
       const title = withoutTaskKey(input.title, onTask);
       if ((yield* unreadableBy(input.orgId, personId, title)) !== undefined)
@@ -724,7 +725,7 @@ export const readableChoiceWidgetIds = Effect.fn("KinPrivateCards.readableChoice
 
 /**
  * Messages and choice cards as `viewer` may read them right now, decided from current role and
- * existing visibility rules (`ownerLevel`, `unreadableBy`, `viewVisible`, `chatShared`). Withheld
+ * existing visibility rules (`ownerLevel`, `unreadableBy`, `openToAll`, `chatShared`). Withheld
  * cards become figure-free system notices for that reader and their tap records are omitted.
  */
 export const cardsForViewer = Effect.fn("KinPrivateCards.forViewer")(function* (

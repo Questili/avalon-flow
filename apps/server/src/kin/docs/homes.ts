@@ -7,7 +7,8 @@ import { rightsOf } from "../spaceEngine/service/rights.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { linksFrom } from "../access/recordLinks.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
-import type { KinViewer } from "../work/teamView.ts";
+import { type KinViewer, viewerOfPeople } from "../work/teamView.ts";
+import { docVisible } from "./access.ts";
 
 // The records of a Space a doc is filed under or links to, as whoever asks may open them.
 
@@ -35,6 +36,17 @@ export const recordsOpen = Effect.fn("KinDocs.recordsOpen")(function* (
   const [first, ...rest] = each;
   for (const [id, title] of first ?? []) if (rest.every((one) => one.has(id))) open.set(id, title);
   return open;
+});
+
+/** Whether every one of these people may open this doc or record of a Space now. */
+export const openToAll = Effect.fn("KinDocs.openToAll")(function* (
+  orgId: KinOrgId,
+  people: ReadonlyArray<KinPersonId>,
+  id: string,
+) {
+  if (people.length === 0) return false;
+  if (isSpaceRecordId(id)) return (yield* recordsOpen(orgId, viewerOfPeople(people), [id])).has(id);
+  return yield* docVisible(orgId, people, id);
 });
 
 /** The record someone names, by its id, one it had before, or its number: missing if they can't open it. */

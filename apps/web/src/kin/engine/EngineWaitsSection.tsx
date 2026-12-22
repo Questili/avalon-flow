@@ -1,4 +1,4 @@
-import { kinSpaceWaitDetail } from "@t3tools/client-runtime/kin/engine/waits";
+import { kinSpaceWaitParts } from "@t3tools/client-runtime/kin/engine/waits";
 import type { EnvironmentId, KinEngineWaitItem, KinOrgId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
@@ -20,7 +20,7 @@ export function EngineWaitsSection(props: {
     <SpaceSurface className="overflow-hidden">
       <ul className={cn("flex flex-col divide-y", SPACE_HAIRLINE)} data-kin-engine-waits="">
         {props.items.map((item) => {
-          const detail = kinSpaceWaitDetail(item, now);
+          const { due, rest } = kinSpaceWaitParts(item, now);
           return (
             <li key={`${item.recordId}:${item.wait}`}>
               <Link
@@ -37,13 +37,12 @@ export function EngineWaitsSection(props: {
                   <span className="line-clamp-2 text-sm font-medium text-foreground wrap-anywhere">
                     {item.title}
                   </span>
-                  <span
-                    className={cn(
-                      "min-w-0 truncate text-xs",
-                      item.late ? KIN_TASK_LEAD_TONE.late : "text-muted-foreground",
+                  <span className="min-w-0 truncate text-xs text-muted-foreground">
+                    {due === null ? null : (
+                      <span className={item.late ? KIN_TASK_LEAD_TONE.late : undefined}>{due}</span>
                     )}
-                  >
-                    {detail}
+                    {due === null || rest === "" ? null : " · "}
+                    {rest}
                   </span>
                 </div>
                 <ChevronRightIcon

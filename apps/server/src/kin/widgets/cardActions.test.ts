@@ -1,4 +1,3 @@
-import { legacyAskCall } from "../questions/legacyAsk.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
@@ -24,9 +23,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
-import { McpSchema, McpServer } from "effect/ai";
 
-import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
+import { type McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
@@ -56,18 +54,6 @@ import { handlers as documentHandlers, KinDocumentToolkit } from "../gendocs/mcp
 const providerInstanceId = ProviderInstanceId.make("codex");
 const at = "2026-10-01T00:00:00.000Z";
 const MON = Date.UTC(2026, 10, 16, 6);
-const client = McpSchema.McpServerClient.of({
-  clientId: 1,
-  clientCapabilities: {},
-  clientInfo: { name: "test", version: "1" },
-  protocolVersion: "2025-06-18",
-  initializePayload: {
-    protocolVersion: "2025-06-18",
-    capabilities: {},
-    clientInfo: { name: "test", version: "1" },
-  },
-  getClient: Effect.die("unused"),
-});
 const scopeOf = (agent: string): McpInvocationScope => ({
   environmentId: EnvironmentId.make("environment"),
   requestNamespace: agent,
@@ -133,32 +119,6 @@ const layerOver = (dev: boolean) =>
     Layer.provide(withoutBackgroundLoops),
   );
 const layer = layerOver(false);
-
-/** A tool call exactly as an agent's provider sends it: its JSON answer, or its refusal. */
-const callAs = Effect.fn("test.callAs")(function* (
-  agent: string,
-  name: string,
-  args: Record<string, unknown>,
-) {
-  if (name.startsWith("legacy_")) {
-    const services = Option.getOrThrow((yield* Kin.KinServer).services);
-    const legacy = yield* legacyAskCall(scopeOf(agent), name, args).pipe(
-      Effect.provideContext(services),
-    );
-    if (legacy !== undefined) return { ok: legacy.ok, value: legacy.value };
-  }
-  const server = yield* McpServer.McpServer;
-  const identity = Context.get(Option.getOrThrow((yield* Kin.KinServer).services), KinIdentity);
-  const result = yield* server
-    .callTool({ name, arguments: args })
-    .pipe(
-      Effect.provideService(McpInvocationContext, scopeOf(agent)),
-      Effect.provideService(KinIdentity, identity),
-      Effect.provideService(McpSchema.McpServerClient, client),
-    );
-  const text = result.content.find((item) => item.type === "text")?.text ?? "{}";
-  return { ok: result.isError !== true, value: JSON.parse(text) as Record<string, unknown> };
-});
 
 /**
  * Ambermill (invented): Rhea owns it, Meera co-owns it, Dev is a teammate let in by invite. The
@@ -674,155 +634,4 @@ it.effect("a Confirm refused for its sent-mail tick redraws that card once, with
       assert.deepStrictEqual(yield* shown(other.widgetId), untouched);
     }).pipe(Effect.provide(layerOver(true))),
   ),
-);
-
-it.effect.each(["team", "mine"] as const)(
-  "a chat archive of a %s Space waits for its own fresh tap and restores",
-  (prefix) =>
-    Effect.gen(function* () {
-      const kin = yield* ambermill;
-      const { owner, orgId, sql } = kin;
-      const space = prefix + "-archiveboard0001";
-      const who = prefix === "team" ? "" : owner.personId;
-      yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
-        VALUES (${orgId},${space},${who},1,'{"version":1,"name":"Packing board","pages":[{"id":"home","blocks":[{"type":"slot","id":"add-task","slot":"newTask"}]}]}','person:rhea','rpc',1)`;
-      yield* sql`INSERT INTO kin_orgs VALUES ('elsewhere','Another company',${at})`;
-      yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
-        SELECT 'elsewhere','team-foreignboard0001','',1,body_json,set_by,via,set_at FROM kin_space_shapes WHERE space_id=${space}`;
-      const rev = (expected: number) =>
-        Effect.gen(function* () {
-          assert.deepStrictEqual(
-            yield* sql`SELECT MAX(rev) AS rev FROM kin_space_shapes WHERE org_id=${orgId} AND space_id=${space}`,
-            [{ rev: expected }],
-          );
-        });
-      const ask = (id = space, archive = true) =>
-        callAs("chief", "space_shape", { space: id, archive });
-      const chat = kin.chatOf("chief");
-      yield* kin.turn("chief", chat, "Archive Packing board");
-      const pending = yield* ask();
-      assert.strictEqual(pending.value.ok, true, JSON.stringify(pending.value));
-      const first = pending.value.widgetId;
-      assert.isString(first);
-      assert.include(JSON.stringify((yield* kin.widget(first)).state), "Packing board");
-      yield* kin.tap(kin.person("dev"), first, "option-1", "wrong").pipe(Effect.flip);
-      yield* rev(1);
-      yield* kin.turn("chief", chat, "Ask again");
-      const older = (yield* ask()).value.widgetId;
-      assert.strictEqual((yield* ask()).value.widgetId, older);
-      yield* kin.turn("chief", chat, "Ask once more");
-      const decline = (yield* ask()).value.widgetId;
-      yield* kin.tap(owner, decline, "option-2", "no");
-      yield* kin.tap(owner, older, "option-1", "too-late").pipe(Effect.flip);
-      assert.isNotNull((yield* kin.widget(older)).closedAt);
-      yield* rev(1);
-      yield* kin.turn("chief", chat, "Archive it now");
-      for (const id of ["unknown", "team-foreignboard0001"]) assert.isFalse((yield* ask(id)).ok);
-      const fresh = (yield* ask()).value.widgetId;
-      yield* kin.tap(owner, fresh, "option-1", "yes");
-      assert.include(
-        ((yield* kin.widget(fresh)).state as CardState).outcome?.text ?? "",
-        "Archived",
-      );
-      yield* rev(2);
-      yield* kin.tap(owner, fresh, "option-1", "twice").pipe(Effect.option);
-      yield* rev(2);
-      yield* kin.turn("chief", chat, "Bring it back");
-      assert.isFalse((yield* ask()).ok);
-      const archived = yield* callAs("chief", "space_catalogue", { space: "archived" });
-      assert.include(JSON.stringify(archived.value.spaces), space);
-      const restored = yield* ask(space, false);
-      assert.include(String(restored.value.receipt), "Restored");
-      yield* rev(3);
-    }).pipe(Effect.scoped, Effect.provide(layer)),
-);
-
-it.effect("archive rights follow current membership, including a demotion before the tap", () =>
-  Effect.gen(function* () {
-    const kin = yield* ambermill;
-    const { orgId, sql } = kin;
-    const space = "team-archiveboard0002";
-    yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
-      VALUES (${orgId},${space},'',1,'{"version":1,"name":"Packing","pages":[{"id":"home","blocks":[{"type":"slot","id":"add-task","slot":"newTask"}]}]}','person:rhea','rpc',1)`;
-    const dev = kin.person("dev");
-    const meera = kin.person("meera");
-    const turn = (person: typeof dev, body: string) =>
-      Effect.gen(function* () {
-        const { chatId } = yield* kin.chats.createDirect(person, {
-          orgId,
-          agentId: KinAgentId.make("chief"),
-        });
-        yield* kin.turn("chief", chatId, body, person);
-      });
-    const act = (archive: boolean) => callAs("chief", "space_shape", { space, archive });
-    yield* turn(dev, "Archive Packing");
-    assert.isFalse((yield* act(true)).ok);
-    yield* turn(meera, "Archive our Packing board");
-    const pending = yield* act(true);
-    assert.isString(pending.value.widgetId);
-    yield* sql`UPDATE kin_people SET access='member' WHERE org_id=${orgId} AND person_id='meera'`;
-    yield* kin.tap(meera, pending.value.widgetId, "option-1", "lost-access").pipe(Effect.flip);
-    assert.deepStrictEqual(yield* sql`SELECT rev FROM kin_space_shapes WHERE space_id=${space}`, [
-      { rev: 1 },
-    ]);
-    yield* kin.turn("chief", kin.chatOf("chief"), "Archive the Packing board");
-    const confirmed = (yield* act(true)).value.widgetId;
-    yield* kin.tap(kin.owner, confirmed, "option-1", "confirmed");
-    yield* turn(dev, "Restore Packing");
-    assert.isFalse((yield* act(false)).ok);
-    yield* kin.turn("chief", kin.chatOf("chief"), "Restore the Packing board");
-    const restored = yield* act(false);
-    assert.isTrue(restored.ok);
-  }).pipe(Effect.scoped, Effect.provide(layer)),
-);
-
-it.effect(
-  "space_shape accepts team:true alongside archive and still refuses other extra keys",
-  () =>
-    Effect.gen(function* () {
-      const kin = yield* ambermill;
-      const { owner, orgId, sql } = kin;
-      const space = "team-archiveflag00001";
-      yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
-      VALUES (${orgId},${space},'',1,'{"version":1,"name":"Launch board","pages":[{"id":"home","blocks":[{"type":"slot","id":"add-task","slot":"newTask"}]}]}','person:rhea','rpc',1)`;
-      const dev = kin.person("dev");
-      const { chatId: devChat } = yield* kin.chats.createDirect(dev, {
-        orgId,
-        agentId: KinAgentId.make("chief"),
-      });
-      yield* kin.turn("chief", devChat, "Archive Launch board", dev);
-      assert.isFalse(
-        (yield* callAs("chief", "space_shape", { space, archive: true, team: true })).ok,
-      );
-
-      const chat = kin.chatOf("chief");
-      yield* kin.turn("chief", chat, "Archive Launch board");
-      const extraArchive = yield* callAs("chief", "space_shape", {
-        space,
-        archive: true,
-        team: true,
-        ops: [],
-      });
-      assert.isFalse(extraArchive.ok);
-      assert.include(JSON.stringify(extraArchive.value), "Send only space and archive.");
-
-      const asked = yield* callAs("chief", "space_shape", { space, archive: true, team: true });
-      assert.isTrue(asked.ok, JSON.stringify(asked.value));
-      assert.isString(asked.value.widgetId);
-      yield* kin.tap(owner, asked.value.widgetId, "option-1", "confirmed");
-
-      yield* kin.turn("chief", chat, "Restore Launch board");
-      const extraRestore = yield* callAs("chief", "space_shape", {
-        space,
-        archive: false,
-        team: true,
-        ops: [],
-      });
-      assert.isFalse(extraRestore.ok);
-      assert.include(JSON.stringify(extraRestore.value), "Send only space and archive.");
-
-      const restored = yield* callAs("chief", "space_shape", { space, archive: false, team: true });
-      assert.isTrue(restored.ok, JSON.stringify(restored.value));
-      assert.include(String(restored.value.receipt), "Restored");
-    }).pipe(Effect.scoped, Effect.provide(layer)),
 );

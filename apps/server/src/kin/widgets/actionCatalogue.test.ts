@@ -88,7 +88,7 @@ type Env = Effect.Success<ReturnType<typeof seed>> & {
   readonly lead: Effect.Success<ReturnType<typeof askTurn>>;
 };
 const fixtureOf = (name: ActionName) =>
-  Object.hasOwn(FIXTURES, name) ? FIXTURES[name] : undefined;
+  name in FIXTURES ? FIXTURES[name as keyof typeof FIXTURES] : undefined;
 
 const writer = {
   actor: { _tag: "person", personId: rhea.personId },
@@ -450,7 +450,7 @@ kinds:
       witness: store.record(orgId, who, id).pipe(Effect.map((row) => [row?.stage, row?.rev])),
     };
   }),
-} satisfies Record<ActionName, unknown>;
+} satisfies Record<Exclude<ActionName, "space.which">, unknown>;
 
 /** Meera's tap, as the co-owner, on a card in Rhea's chat. */
 const tapCtx = (env: Env, widget: KinWidget, plan: CardPlan): TapCtx => ({

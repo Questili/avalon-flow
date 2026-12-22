@@ -37,7 +37,6 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import { toastManager } from "../../components/ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { KinConfirm } from "../KinConfirm";
 import { kinHookApp } from "../kinHookApp";
 import { SPACE_VARS, SpaceHeading, SpaceSurface } from "../space/surfaces";
@@ -829,20 +828,11 @@ function KindSection(props: {
                     <Badge variant="secondary">{orig.records}</Badge>
                   ) : null}
                   {orig?.pinned ? (
-                    orig.pinnedReason ? (
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <span className="cursor-default text-xs text-muted-foreground">
-                              {gt`Stays`}
-                            </span>
-                          }
-                        />
-                        <TooltipPopup>{orig.pinnedReason}</TooltipPopup>
-                      </Tooltip>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">{gt`Stays`}</span>
-                    )
+                    <span className="max-w-40 text-end text-xs text-balance text-muted-foreground">
+                      {orig.pinnedReason === undefined
+                        ? gt`Stays`
+                        : gt`Stays: ${{ reason: orig.pinnedReason }}`}
+                    </span>
                   ) : (
                     <Button
                       size="icon-xs"
@@ -1027,20 +1017,11 @@ function KindSection(props: {
                       <Badge variant="secondary">{orig.records}</Badge>
                     ) : null}
                     {orig?.pinned ? (
-                      orig.pinnedReason ? (
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <span className="cursor-default text-xs text-muted-foreground">
-                                {gt`Stays`}
-                              </span>
-                            }
-                          />
-                          <TooltipPopup>{orig.pinnedReason}</TooltipPopup>
-                        </Tooltip>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">{gt`Stays`}</span>
-                      )
+                      <span className="max-w-40 text-end text-xs text-balance text-muted-foreground">
+                        {orig.pinnedReason === undefined
+                          ? gt`Stays`
+                          : gt`Stays: ${{ reason: orig.pinnedReason }}`}
+                      </span>
                     ) : (
                       <Button
                         size="icon-xs"

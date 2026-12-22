@@ -18,6 +18,7 @@ import {
   EnvironmentId,
   KinAgentId,
   KinChatId,
+  KinMemberId,
   KinMemoryItemId,
   KinOrgId,
   KinPersonId,
@@ -44,25 +45,20 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { FetchHttpClient } from "effect/http";
 
 import * as ServerSecretStore from "../../apps/server/src/auth/ServerSecretStore.ts";
-import { SessionStore } from "../../apps/server/src/auth/SessionStore.ts";
 import { ServerConfig } from "../../apps/server/src/config.ts";
 import { ServerEnvironment } from "../../apps/server/src/environment/ServerEnvironment.ts";
 import type { McpInvocationScope } from "../../apps/server/src/mcp/McpInvocationContext.ts";
 import * as ServerSettings from "../../apps/server/src/serverSettings.ts";
-import {
-  layerAuthTest,
-  pairSession,
-} from "../../apps/server/src/kin/auth/ProofKeySessions.testkit.ts";
+import { pairSession } from "../../apps/server/src/kin/auth/ProofKeySessions.testkit.ts";
 import { withoutBackgroundLoops } from "../../apps/server/src/kin/backgroundLoops.ts";
 import {
   authorityLayerWithDatabase,
   startWakeupRun,
   stopEndedRuns,
 } from "../../apps/server/src/kin/chat/WakeupAuthority.testkit.ts";
-import * as KinChatHub from "../../apps/server/src/kin/chat/KinChatHub.ts";
 import * as KinChatRepository from "../../apps/server/src/kin/chat/KinChatRepository.ts";
 import * as KinChatService from "../../apps/server/src/kin/chat/KinChatService.ts";
-import { KinIdentity, KinIdentityConfig } from "../../apps/server/src/kin/chat/KinIdentity.ts";
+import { KinIdentity } from "../../apps/server/src/kin/chat/KinIdentity.ts";
 import { KinRefreshObserver } from "../../apps/server/src/kin/chat/KinRefreshHub.ts";
 import { githubTriggerText } from "../../apps/server/src/kin/github/eventPrompt.ts";
 import { repoRouting, setRepo } from "../../apps/server/src/kin/github/githubWatchStore.ts";
@@ -70,13 +66,11 @@ import * as KinServerLayer from "../../apps/server/src/kin/layer.ts";
 import { recordAudience, turnAudience } from "../../apps/server/src/kin/lead/Audience.ts";
 import * as Handoff from "../../apps/server/src/kin/lead/Handoff.ts";
 import { renderInstructions } from "../../apps/server/src/kin/lead/instructions.ts";
-import * as KinEventQueue from "../../apps/server/src/kin/lead/KinEventQueue.ts";
 import * as Memory from "../../apps/server/src/kin/memory/Memory.ts";
 import * as MemoryCache from "../../apps/server/src/kin/memory/MemoryCache.ts";
 import { MemoryConfig } from "../../apps/server/src/kin/memory/MemoryConfig.ts";
 import * as MemoryWriter from "../../apps/server/src/kin/memory/MemoryWriter.ts";
 import * as SecretScan from "../../apps/server/src/kin/memory/secretScan.ts";
-import * as People from "../../apps/server/src/kin/people/KinPeople.ts";
 import * as KinPersistence from "../../apps/server/src/kin/persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../apps/server/src/kin/persistence/migratedSqlite.testkit.ts";
 import {
@@ -91,12 +85,18 @@ import * as Presence from "../../apps/server/src/kin/reply/KinPresence.ts";
 import * as BlobStore from "../../apps/server/src/kin/storage/BlobStore.ts";
 import * as ScopedMarkdownMemory from "../../apps/server/src/kin/storage/ScopedMarkdownMemory.ts";
 import * as ScopedMemoryStore from "../../apps/server/src/kin/storage/ScopedMemoryStore.ts";
-import * as TasksKeyActs from "../../apps/server/src/kin/tasksKey/acts.ts";
+import * as SpaceRecords from "../../apps/server/src/kin/spaceEngine/service/SpaceRecords.ts";
+import { starterSources } from "../../apps/server/src/kin/spaceEngine/starters/starters.ts";
 import { chatHistory, sendMessage } from "../../apps/server/src/kin/tasksKey/chat.ts";
 import { listPeople } from "../../apps/server/src/kin/tasksKey/people.ts";
+import { spaceDo, spaceFind } from "../../apps/server/src/kin/tasksKey/spaces.ts";
+import {
+  admitted as keyAdmitted,
+  layerAt as keyLayerAt,
+  team as keyTeam,
+} from "../../apps/server/src/kin/tasksKey/tasksKey.testkit.ts";
 import * as TasksKeys from "../../apps/server/src/kin/tasksKey/TasksKeys.ts";
 import { holdLine } from "../../apps/server/src/kin/triggers/quietHold.ts";
-import * as KinRecords from "../../apps/server/src/kin/work/KinRecords.ts";
 import {
   callGeminiTurn,
   DEFAULT_GEMINI_MODEL,
@@ -112,7 +112,7 @@ export type ScenarioId =
   | "cross-human-ask-and-relay"
   | "github-auto-review-github-only"
   | "cross-turn-memory-supersede"
-  | "coding-agent-key-tasks-reach";
+  | "coding-agent-key";
 
 export const ALL_SCENARIO_IDS: ReadonlyArray<ScenarioId> = [
   "checkin-visual-csp",
@@ -121,7 +121,7 @@ export const ALL_SCENARIO_IDS: ReadonlyArray<ScenarioId> = [
   "cross-human-ask-and-relay",
   "github-auto-review-github-only",
   "cross-turn-memory-supersede",
-  "coding-agent-key-tasks-reach",
+  "coding-agent-key",
 ];
 
 export interface ScenarioCheck {
@@ -1321,7 +1321,7 @@ export const runScenarioCrossTurnMemorySupersede = Effect.fn(
   } satisfies ScenarioResult;
 });
 
-// ── (g) Coding agent key ("tasks" default reach): list_people, add_link, solo-task send_message ──
+// ── (g) Coding agent key, everything reach: list_people, space_find, space_do, send_message ──
 
 export const runScenarioCodingAgentKey = Effect.fn("dayInTheLife.codingAgentKey")(function* (
   options: DayInTheLifeOptions,
@@ -1333,87 +1333,72 @@ export const runScenarioCodingAgentKey = Effect.fn("dayInTheLife.codingAgentKey"
   yield* Effect.scoped(
     Effect.gen(function* () {
       const tmpDir = yield* makeTempDir("kin-day-key-");
-      const identities = KinIdentity.layer.pipe(
-        Layer.provide(
-          Layer.succeed(KinIdentityConfig, {
-            orgName: "Ambermill",
-            ownerHandle: "rhea",
-            ownerDisplayName: "Rhea",
-          }),
-        ),
-        Layer.provideMerge(KinChatRepository.layer),
-      );
-      const fullLayer = People.layer.pipe(
-        Layer.provideMerge(KinChatService.layer),
+      const fullLayer = KinChatService.layer.pipe(
         Layer.provideMerge(Presence.layer),
-        Layer.provideMerge(KinRecords.layer),
-        Layer.provideMerge(KinEventQueue.layer),
-        Layer.provideMerge(KinChatHub.layer),
-        Layer.provideMerge(identities),
-        Layer.provideMerge(layerAuthTest(tmpDir)),
-        Layer.provideMerge(
-          Layer.succeed(KinRefreshObserver, {
-            touch: Effect.fn("KinRefreshObserver.touch")(() => Effect.void),
-          }),
-        ),
-        Layer.provideMerge(
-          Layer.mock(ServerEnvironment)({
-            getEnvironmentId: Effect.succeed(EnvironmentId.make("day-eval-env")),
-          }),
-        ),
+        Layer.provideMerge(keyLayerAt(tmpDir)),
       );
 
       yield* Effect.gen(function* () {
-        const people = yield* People.KinPeople;
-        const sessions = yield* SessionStore;
-        const identity = yield* KinIdentity;
-        const records = yield* KinRecords.KinRecords;
         const repo = yield* KinChatRepository.KinChatRepository;
-        const orgId = identity.owner.orgId;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const { orgId, rhea, zoya, arjun } = yield* keyTeam;
+        const published = yield* store.publish(orgId, {
+          over: 0,
+          checkId: "day-eval",
+          by: rhea.personId,
+          sources: starterSources(),
+        });
+        if (!published.ok)
+          return yield* Effect.die(new Error("The starting Spaces didn't publish."));
+        const chatId = KinChatId.make("day-eval-core");
+        const createdAt = "2026-12-18T09:00:00.000Z";
+        yield* repo.createChat({
+          orgId,
+          chatId,
+          kind: "team_group",
+          title: "Core",
+          teamId: null,
+          directKey: null,
+          lastMessageAt: null,
+          createdAt,
+          archivedAt: null,
+        });
+        yield* Effect.forEach([rhea, zoya, arjun], ({ personId }) =>
+          repo.addMember({
+            orgId,
+            chatId,
+            memberId: KinMemberId.make(`day-eval-${personId}`),
+            principal: { _tag: "person", personId },
+            role: personId === rhea.personId ? "owner" : "member",
+            joinedAt: createdAt,
+            leftAt: null,
+            mutedUntil: null,
+          }),
+        );
 
-        const signedIn = yield* sessions.issue({ subject: "browser" });
-        yield* pairSession(signedIn.sessionId);
-        const ownerApp = yield* sessions.verify(signedIn.token);
-        const inviteZoya = yield* people.createInvite(ownerApp, { orgId, displayName: "Zoya" });
-        yield* people.accept({ secret: inviteZoya.secret });
-        const inviteArjun = yield* people.createInvite(ownerApp, { orgId, displayName: "Arjun" });
-        yield* people.accept({ secret: inviteArjun.secret });
-
-        // Issue a default "tasks" reach coding agent key.
-        const issued = yield* TasksKeys.issue(ownerApp, {
+        const issued = yield* TasksKeys.issue(rhea.app, {
           orgId,
           label: "DayEval Box",
-          reach: "tasks",
+          reach: "everything",
         });
-        const admitted = Option.getOrThrow(yield* TasksKeys.admit(issued.secret));
+        const holder = yield* keyAdmitted(issued.secret);
         checks.push(
           check(
-            "issued coding agent key has default tasks reach",
-            admitted.reach === "tasks" && admitted.answerCards === false,
+            "an everything key can't answer cards unless it was made to",
+            holder.reach === "everything" && holder.answerCards === false,
           ),
         );
+        const added = yield* spaceDo(holder, {
+          commands: [{ do: "add", kind: "tasks", with: { what: "Ship Gemini eval suite" } }],
+        });
+        const task = added.ok ? added.saved[0] : undefined;
+        if (task === undefined) return yield* Effect.die(new Error("The task wasn't added."));
 
-        // Create a solo 1-person task owned by Rhea.
-        const { row: solo } = yield* records.create(
-          orgId,
-          {
-            actor: { _tag: "person", personId: identity.owner.personId },
-            via: "owner",
-            askedBy: identity.owner.personId,
-          },
-          {
-            originKey: "day-eval-solo",
-            title: "Ship Gemini eval suite",
-            owner: { _tag: "person", personId: identity.owner.personId },
-          },
-        );
-
-        // Turn 1: list_people succeeds with tasks reach.
-        const listed = yield* listPeople(admitted);
-        const names = listed.people.map((p) => p.name);
+        // Turn 1: list_people.
+        const names = (yield* listPeople(holder)).people.map((p) => p.name);
         checks.push(
           check(
-            "tasks-reach key can list_people",
+            "the key can list_people",
             names.includes("Rhea") && names.includes("Zoya") && names.includes("Arjun"),
             names.join(", "),
           ),
@@ -1425,6 +1410,9 @@ export const runScenarioCodingAgentKey = Effect.fn("dayInTheLife.codingAgentKey"
         const client = makeLiveClient(options);
         if (client !== undefined) {
           turns += 1;
+          const system =
+            "You are a coding agent connected to Avalon Flow with a person's key. Use list_people, space_do and send_message as requested.";
+          const ask = `List the team with list_people, put the PR link ${linkUrl} in web_links on task ${task.id} with space_do, and post a short update in chat ${chatId} with send_message.`;
           const tools: ReadonlyArray<GeminiToolSpec> = [
             {
               name: "list_people",
@@ -1432,87 +1420,89 @@ export const runScenarioCodingAgentKey = Effect.fn("dayInTheLife.codingAgentKey"
               parameters: { type: "object", properties: {} },
             },
             {
-              name: "add_link",
-              description: "Attach a PR or URL link to a Work task.",
+              name: "space_do",
+              description: "Add, edit, move or reverse records in a Space as this person.",
               parameters: {
                 type: "object",
                 properties: {
-                  key: { type: "string" },
-                  url: { type: "string" },
+                  commands: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      properties: {
+                        do: { type: "string" },
+                        id: { type: "string" },
+                        with: {
+                          type: "object",
+                          properties: { web_links: { type: "array", items: { type: "string" } } },
+                        },
+                      },
+                      required: ["do", "id", "with"],
+                    },
+                  },
                 },
-                required: ["key", "url"],
+                required: ["commands"],
               },
             },
             {
               name: "send_message",
-              description: "Post a progress update to a task's discussion chat.",
+              description: "Send a message to an existing teammate or group chat.",
               parameters: {
                 type: "object",
-                properties: {
-                  task: { type: "string" },
-                  text: { type: "string" },
-                },
-                required: ["task", "text"],
+                properties: { chat: { type: "string" }, text: { type: "string" } },
+                required: ["chat", "text"],
               },
             },
           ];
           const liveTurn = yield* callGeminiTurn(client, {
-            system:
-              "You are a coding agent connected to Avalon Flow with a tasks-reach key. Use list_people, add_link, and send_message as requested.",
+            system,
             tools,
-            nativeContents: [
-              {
-                role: "user",
-                parts: [
-                  {
-                    text: `On task ${solo.key}, list the team with list_people, attach PR link ${linkUrl} with add_link, and post a short update via send_message.`,
-                  },
-                ],
-              },
-            ],
+            nativeContents: [{ role: "user", parts: [{ text: ask }] }],
             openaiMessages: [
-              {
-                role: "system",
-                content:
-                  "You are a coding agent connected to Avalon Flow with a tasks-reach key. Use list_people, add_link, and send_message as requested.",
-              },
-              {
-                role: "user",
-                content: `On task ${solo.key}, list the team with list_people, attach PR link ${linkUrl} with add_link, and post a short update via send_message.`,
-              },
+              { role: "system", content: system },
+              { role: "user", content: ask },
             ],
             stepIndex: 0,
           });
-          const addCall = liveTurn.toolCalls.find((tc) => tc.name === "add_link");
+          const doCall = liveTurn.toolCalls.find((tc) => tc.name === "space_do");
           const sendCall = liveTurn.toolCalls.find((tc) => tc.name === "send_message");
-          if (typeof addCall?.args.url === "string") linkUrl = addCall.args.url;
+          const sentLink = /https?:\/\/[^"\s\\]+/.exec(formatUnknown(doCall?.args ?? null))?.[0];
+          if (sentLink !== undefined) linkUrl = sentLink;
           if (typeof sendCall?.args.text === "string") updateText = sendCall.args.text;
           checks.push(
             check(
-              "live coding agent invoked tasks-reach tools",
+              "live coding agent called the key's tools",
               liveTurn.toolCalls.length > 0,
               liveTurn.toolCalls.map((c) => c.name).join(", "),
             ),
           );
         }
 
-        // Turn 2: add_link succeeds on reachable Work task.
-        const linked = yield* TasksKeyActs.addLink(admitted, { key: solo.key, url: linkUrl });
-        checks.push(check("tasks-reach key can add_link on task", linked.key === solo.key));
+        // Turn 2: the link goes on the task, and reads back.
+        const edited = yield* spaceDo(holder, {
+          commands: [{ do: "edit", id: task.id, with: { web_links: [linkUrl] } }],
+        });
+        const read = yield* spaceFind(holder, { id: task.id });
+        checks.push(
+          check(
+            "the key puts a link on a task with space_do",
+            edited.ok && "rows" in read && read.rows[0]?.fields.web_links === linkUrl,
+          ),
+        );
 
-        // Turn 3: send_message lazily opens solo-task discussion chat and posts marked viaCodingAgent.
-        const posted = yield* sendMessage(admitted, { task: solo.key, text: updateText });
-        const history = yield* chatHistory(admitted, { task: solo.key });
+        // Turn 3: the team hears of it, marked as from the coding agent.
+        const posted = yield* sendMessage(holder, { chat: chatId, text: updateText });
+        const history = yield* chatHistory(holder, { chat: chatId });
         const stored = Option.getOrThrow(
           yield* repo.getMessage({ orgId, messageId: posted.message }),
         );
         checks.push(
           check(
-            "tasks-reach key can post solo-task update via send_message",
+            "the key posts in a group chat with send_message",
             history.messages.some((m) => m.text === updateText),
           ),
           check(
-            "solo-task message is attributed viaCodingAgent",
+            "its message is marked viaCodingAgent",
             stored.viaCodingAgent?.label === "DayEval Box",
           ),
         );
@@ -1521,9 +1511,8 @@ export const runScenarioCodingAgentKey = Effect.fn("dayInTheLife.codingAgentKey"
   );
 
   return {
-    id: "coding-agent-key-tasks-reach" as const,
-    title:
-      "Coding agent key (tasks reach) can list_people, add_link, and post solo-task send_message",
+    id: "coding-agent-key" as const,
+    title: "A coding agent key lists people, puts a link on a task and tells the team",
     mode: options.mode,
     pass: checks.every((c) => c.pass),
     turns,
@@ -1549,7 +1538,7 @@ const runScenarioById = Effect.fn("dayInTheLife.runScenario")(function* (
       return (yield* runScenarioGitHubAutoReview(options)) as ScenarioResult;
     case "cross-turn-memory-supersede":
       return (yield* runScenarioCrossTurnMemorySupersede(options)) as ScenarioResult;
-    case "coding-agent-key-tasks-reach":
+    case "coding-agent-key":
       return (yield* runScenarioCodingAgentKey(options)) as ScenarioResult;
   }
 });

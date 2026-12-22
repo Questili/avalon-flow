@@ -28,6 +28,8 @@ export function Chip(props: {
   readonly disabled?: boolean;
   /** Lets a long label wrap instead of cutting at the chip's width, as at large text. */
   readonly wrap?: boolean;
+  /** Shows the whole label on its one line, for a row that scrolls sideways. */
+  readonly whole?: boolean;
 }) {
   const small = props.size === "small";
   const layout = cn(
@@ -46,7 +48,7 @@ export function Chip(props: {
         numberOfLines={small || props.wrap ? undefined : 1}
         className={cn(
           "shrink",
-          !small && !props.wrap && "max-w-[180px]",
+          !small && !props.wrap && !props.whole && "max-w-[180px]",
           !small && "font-t3-medium",
           props.selected ? "text-primary-foreground" : "text-foreground-muted",
         )}

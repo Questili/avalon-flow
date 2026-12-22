@@ -46,7 +46,8 @@ import { laneFor } from "../reply/replyLane.ts";
 import { AskDraftInput, choiceCardState } from "../widgets/choiceCard.ts";
 import { DOC_BODY_MAX } from "../docs/docBody.ts";
 import { DRAFT_TEXT_MAX, draftOpening, OPENING_MAX } from "../work/draftOpening.ts";
-import { unreadableBy, viewVisible } from "../work/teamView.ts";
+import { unreadableBy } from "../work/teamView.ts";
+import { openToAll } from "../docs/homes.ts";
 import { declinedAsked } from "../work/unconfirmedFacts.ts";
 import {
   answeredEventId,
@@ -424,7 +425,7 @@ export const redoOf = Effect.fn("KinQuestions.redoOf")(function* (
     Effect.filter(rows.filter(isIt), (row) =>
       gone.has(row.forPersonId)
         ? Effect.succeed(true)
-        : Effect.forEach(seen, (id) => viewVisible(turn.orgId, [row.forPersonId], id)).pipe(
+        : Effect.forEach(seen, (id) => openToAll(turn.orgId, [row.forPersonId], id)).pipe(
             Effect.map((each) => each.every(Boolean)),
           ),
     );

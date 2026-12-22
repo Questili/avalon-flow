@@ -784,12 +784,14 @@ export const parties = Effect.fn("KinCrm.parties")(function* (
     readonly tag?: string | undefined;
     readonly cursor?: string | undefined;
     readonly limit?: number | undefined;
+    /** The whole list in one answer: each page counts everyone's work again. */
+    readonly whole?: true | undefined;
   },
   viewer: KinViewer,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const offset = yield* pageOf(input.cursor);
-  const limit = Math.min(input.limit ?? 50, KIN_RECORDS_PAGE_CAP);
+  const limit = input.whole === true ? -1 : Math.min(input.limit ?? 50, KIN_RECORDS_PAGE_CAP);
   const where = yield* partiesWhere(orgId, input, viewer);
   const shown = yield* partyRowsWhere(orgId, now, where, "attention", limit, offset, viewer);
   const text = input.text?.trim().toLowerCase() ?? "";
@@ -813,7 +815,7 @@ export const parties = Effect.fn("KinCrm.parties")(function* (
   );
   const total =
     shown[0]?.matching ??
-    (offset === 0 && limit > 0
+    (offset === 0 && limit !== 0
       ? 0
       : ((yield* sql<{ total: number }>`SELECT COUNT(*) AS total FROM kin_records c
             WHERE ${sql.and([sql`c.org_id = ${orgId}`, sql`c.register_id = 'clients'`, ...where])}`)[0]
@@ -904,13 +906,14 @@ export const projects = Effect.fn("KinCrm.projects")(function* (
     readonly campaign?: true | undefined;
     readonly cursor?: string | undefined;
     readonly limit?: number | undefined;
+    readonly whole?: true | undefined;
   },
   /** Counting, for a person, only what they see. */
   viewer: KinViewer,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const offset = yield* pageOf(input.cursor);
-  const limit = Math.min(input.limit ?? 50, KIN_RECORDS_PAGE_CAP);
+  const limit = input.whole === true ? -1 : Math.min(input.limit ?? 50, KIN_RECORDS_PAGE_CAP);
   const where = [
     ...(viewer._tag === "ownerLevel"
       ? []
@@ -937,7 +940,7 @@ export const projects = Effect.fn("KinCrm.projects")(function* (
   const rows = yield* projectRowsWhere(orgId, now, where, "target", limit, offset, viewer);
   const total =
     rows[0]?.matching ??
-    (offset === 0 && limit > 0
+    (offset === 0 && limit !== 0
       ? 0
       : ((yield* sql<{ total: number }>`SELECT COUNT(*) AS total FROM kin_records p
             WHERE ${sql.and([sql`p.org_id = ${orgId}`, sql`p.register_id = 'projects'`, ...where])}`)[0]

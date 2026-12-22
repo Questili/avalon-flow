@@ -15,6 +15,7 @@ import {
   KinMessageId,
   KinOrgId,
   KinPersonId,
+  KinRecordName,
   KinText,
   KinTrimmedText,
   KinWidgetId,
@@ -638,7 +639,9 @@ export const KinDocCardDraft = Schema.Struct({
   /** For a post: where it goes. */
   on: Schema.optional(KinTrimmedText),
   /** The client it was filed for; Send to sends it for this client only. */
-  client: Schema.optional(KinRecordRef),
+  client: Schema.optional(
+    Schema.Struct({ recordId: KinRecordId, key: KinRecordName, title: KinTrimmedText }),
+  ),
   /** Who "Send to" sends it up to: set only in a teammate's own chat with the agent. */
   sendTo: Schema.optional(KinNamedPerson),
   /** Sent up: to whom, and when; `held` while it waits for them to be back. */
