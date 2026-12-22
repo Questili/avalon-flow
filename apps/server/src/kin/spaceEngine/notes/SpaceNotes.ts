@@ -14,6 +14,7 @@ import {
   type KinEngineRecordNote,
   type KinOrgId,
 } from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -27,14 +28,15 @@ import { KinAttachmentStore } from "../../chat/KinAttachmentStore.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { parseMentions, type MentionCandidate } from "../../chat/mentions.ts";
-import { isOwnerLevelSql } from "../../people/KinAccess.ts";
 import { sha256Hex } from "../../shortHash.ts";
-import { topKind } from "../sight.ts";
+import { peopleWhoSee } from "../live/sight.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
-import { kindWords, optionLabel } from "../service/words.ts";
+import { stageLabels } from "../service/shapes.ts";
+import { kindWords } from "../service/words.ts";
 import { SpaceEngine, type SpaceAsker } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
+import { openViewer } from "../store/viewer.ts";
 import type { Company } from "../types.ts";
 import {
   decodeStoredFiles,
@@ -118,6 +120,7 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
   const withSql = Effect.provideService(SqlClient.SqlClient, sql);
 
   yield* ensureNotesSchema();
+  const posting = yield* KeyedLock.make<string>();
 
   const openRecord = Effect.fn("SpaceNotes.openRecord")(function* (
     people: People,
@@ -142,45 +145,19 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
     );
   };
 
-  /** Active people who can open `recordId`, checked through the store's own viewer SQL. */
-  const visiblePeople = Effect.fn("SpaceNotes.visiblePeople")(function* (
-    orgId: KinOrgId,
+  /** Who a comment here can name: the same people "Who can see this" lists. */
+  const mentionableOn = Effect.fnUntraced(function* (
+    one: SpaceAsker,
     company: Company,
-    kind: string,
     recordId: string,
   ) {
-    const space = company.c.kinds[topKind(company.c, kind)]?.space;
-    if (space === undefined) return [] as ReadonlyArray<KinEngineNoteMention>;
-    const active = yield* sql<{
-      id: string;
-      name: string;
-      handle: string | null;
-      owner: number;
-    }>`SELECT person_id AS id, display_name AS name, handle,
-        CASE WHEN ${sql.literal(isOwnerLevelSql("kin_people"))} THEN 1 ELSE 0 END AS owner
-      FROM kin_people
-      WHERE org_id = ${orgId} AND removed_at IS NULL
-      ORDER BY display_name, person_id`;
-    const held = yield* store.held(orgId);
-    const holdersInSpace = new Set(
-      held.filter((entry) => entry.space === space).map((entry) => entry.person),
-    );
-    const result: Array<KinEngineNoteMention> = [];
-    for (const person of active) {
-      if (person.owner !== 1 && !holdersInSpace.has(person.id)) continue;
-      if (person.owner !== 1) {
-        const who = yield* store.who(orgId, { id: person.id, owner: false });
-        const sees = yield* store.record(orgId, who, recordId);
-        if (sees === undefined) continue;
-      }
-      const handle = person.handle?.trim() ?? "";
-      result.push({
-        personId: KinPersonId.make(person.id),
-        name: person.name,
+    return (yield* peopleWhoSee(one, company.c, recordId)).map(
+      ({ id, name, handle }): KinEngineNoteMention => ({
+        personId: KinPersonId.make(id),
+        name,
         ...(handle === "" ? {} : { handle }),
-      });
-    }
-    return result;
+      }),
+    );
   });
 
   const resolvePeopleMap = Effect.fn("SpaceNotes.resolvePeople")(function* (
@@ -269,7 +246,7 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
       const { one, row, company } = yield* openRecord(people, input.orgId, input.recordId);
       const page = yield* listNoteRows(one.orgId, input.recordId, input.before, PAGE_SIZE);
       const notes = yield* presentNotes(one, page.rows);
-      const mentionable = yield* visiblePeople(one.orgId, company, row.kind, input.recordId);
+      const mentionable = yield* mentionableOn(one, company, input.recordId);
       const paused = isPausedFor(company, row.kind) !== undefined;
       return {
         recordId: input.recordId,
@@ -284,79 +261,89 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
     withSql,
   );
 
+  const post = Effect.fn("SpaceNotes.post")(function* (
+    one: SpaceAsker,
+    company: Company,
+    noteId: string,
+    input: KinEngineNoteAddInput,
+    uploadOwner: PendingUploadOwner | undefined,
+  ) {
+    const body = input.body.trim();
+    const pendingFiles = input.files ?? [];
+    const requestHash = requestHashOf(body, pendingFiles);
+    const existing = yield* findNoteById(one.orgId, noteId);
+    if (existing !== undefined) {
+      if (existing.requestHash !== requestHash) {
+        return yield* new KinChatError({
+          reason: "not_allowed",
+          message: "That request already saved a different comment.",
+        });
+      }
+      if (pendingFiles.length > 0 && Option.isSome(attachments))
+        yield* attachments.value.discardPending(pendingFiles);
+      return existing;
+    }
+
+    const mentions = body.includes("@")
+      ? parseMentions(
+          body,
+          mentionCandidatesOf(yield* mentionableOn(one, company, input.recordId)),
+        ).map(String)
+      : [];
+
+    const claimed =
+      pendingFiles.length === 0
+        ? undefined
+        : uploadOwner === undefined
+          ? yield* new KinChatError({
+              reason: "not_allowed",
+              message: "Sign in to attach files.",
+            })
+          : Option.isNone(attachments)
+            ? yield* new KinChatError({
+                reason: "unavailable",
+                message: "Files can't be attached here.",
+              })
+            : yield* attachments.value.claim(pendingFiles, uploadOwner);
+
+    const createdAt = yield* Clock.currentTimeMillis;
+    return yield* sql
+      .withTransaction(
+        insertNoteRow({
+          orgId: one.orgId,
+          noteId,
+          recordId: input.recordId,
+          authorKind: "person",
+          authorId: one.person.personId,
+          body,
+          mentions,
+          files: claimed?.attachments ?? [],
+          requestHash,
+          createdAt,
+        }),
+      )
+      .pipe(
+        Effect.onError(() =>
+          claimed === undefined || Option.isNone(attachments)
+            ? Effect.void
+            : attachments.value.release(claimed),
+        ),
+      );
+  });
+
   const add = Effect.fn("SpaceNotes.add")(
     function* (people: People, input: KinEngineNoteAddInput, uploadOwner?: PendingUploadOwner) {
       const { one, row, company } = yield* openRecord(people, input.orgId, input.recordId);
       yield* requireNotPaused(company, row.kind);
-      const body = input.body.trim();
-      const pendingFiles = input.files ?? [];
-      if (body === "" && pendingFiles.length === 0) {
+      if (input.body.trim() === "" && (input.files ?? []).length === 0) {
         return yield* new KinChatError({
           reason: "invalid_state",
           message: "Write a comment or attach a file.",
         });
       }
-      const authorId = one.person.personId;
-      const noteId = noteIdOf(one.orgId, input.recordId, authorId, input.requestId);
-      const requestHash = requestHashOf(body, pendingFiles);
-      const existing = yield* findNoteById(one.orgId, noteId);
-      if (existing !== undefined) {
-        if (existing.requestHash !== requestHash || existing.recordId !== input.recordId) {
-          return yield* new KinChatError({
-            reason: "not_allowed",
-            message: "That request already saved a different comment.",
-          });
-        }
-        if (pendingFiles.length > 0 && Option.isSome(attachments))
-          yield* attachments.value.discardPending(pendingFiles);
-        const [presented] = yield* presentNotes(one, [existing]);
-        return presented!;
-      }
-
-      const mentionable = yield* visiblePeople(one.orgId, company, row.kind, input.recordId);
-      const mentionIds =
-        body.includes("@") && mentionable.length > 0
-          ? parseMentions(body, mentionCandidatesOf(mentionable)).map(String)
-          : [];
-
-      const claimed =
-        pendingFiles.length === 0
-          ? undefined
-          : uploadOwner === undefined
-            ? yield* new KinChatError({
-                reason: "not_allowed",
-                message: "Sign in to attach files.",
-              })
-            : Option.isNone(attachments)
-              ? yield* new KinChatError({
-                  reason: "unavailable",
-                  message: "Files can't be attached here.",
-                })
-              : yield* attachments.value.claim(pendingFiles, uploadOwner);
-
-      const now = yield* Clock.currentTimeMillis;
-      const saved = yield* sql
-        .withTransaction(
-          insertNoteRow({
-            orgId: one.orgId,
-            noteId,
-            recordId: input.recordId,
-            authorKind: "person",
-            authorId,
-            body,
-            mentions: mentionIds,
-            files: claimed?.attachments ?? [],
-            requestHash,
-            createdAt: now,
-          }),
-        )
-        .pipe(
-          Effect.onError(() =>
-            claimed === undefined || Option.isNone(attachments)
-              ? Effect.void
-              : attachments.value.release(claimed),
-          ),
-        );
+      const noteId = noteIdOf(one.orgId, input.recordId, one.person.personId, input.requestId);
+      // Files are claimed before the row is there to find, so a repeat waits for the first.
+      const saved = yield* posting.withLock(noteId, post(one, company, noteId, input, uploadOwner));
       const [presented] = yield* presentNotes(one, [saved]);
       return presented!;
     },
@@ -404,9 +391,12 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
       const outline = outlinesFor(company).find((entry) => entry.space === spaceId);
       const spaceName = outline?.name ?? spaceId;
       const kindWord = kindWords(row.kind, kindDef?.d).one;
-      const titles = yield* store.titles(one.org, one.who, [row.id]);
-      const title = titles.get(row.id)?.trim() || row.id;
-      const stage = row.stage === null ? undefined : optionLabel(row.stage, kindDef?.d);
+      const viewer = yield* openViewer(one, company);
+      const title = (yield* viewer.titles([row.id])).get(row.id)?.trim() || row.id;
+      const stage =
+        kindDef === undefined || row.cells.stage === undefined
+          ? undefined
+          : stageLabels(kindDef).find(({ id }) => id === row.stage)?.label;
 
       // Direct chat creation enforces agent reachability and retirement checks.
       const chat = yield* chatService.createDirect(one.person, {
@@ -415,33 +405,25 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
       });
 
       const userMessage = input.message?.trim() ?? "";
-      const shouldSend = userMessage !== "" || input.requestId !== undefined;
-      if (shouldSend) {
-        const contextLines = [
-          `Record: ${title} (${row.id})`,
-          `Space: ${spaceName} (${spaceId}) · ${kindWord}`,
-          ...(stage === undefined ? [] : [`Stage: ${stage}`]),
-        ].join("\n");
-        const prompt =
+      const contextLines = [
+        `Record: ${title} (${row.id})`,
+        `Space: ${spaceName} (${spaceId}) · ${kindWord}`,
+        ...(stage === undefined ? [] : [`Stage: ${stage}`]),
+      ].join("\n");
+      yield* chatService.send(one.person, {
+        chatId: chat.chatId,
+        clientMessageId: input.requestId,
+        body:
           userMessage === ""
             ? `Let's talk through this ${kindWord.toLowerCase()}.\n\n${contextLines}`
-            : `${contextLines}\n\n${userMessage}`;
-        const clientMessageId =
-          input.requestId ??
-          `enote-talk-${hashParts([one.orgId, row.id, input.agentId, String(yield* Clock.currentTimeMillis)]).slice(0, 20)}`;
-        yield* chatService.send(one.person, {
-          chatId: chat.chatId,
-          clientMessageId,
-          body: prompt,
-        });
-      }
+            : `${contextLines}\n\n${userMessage}`,
+      });
       return {
         chatId: chat.chatId,
         space: spaceId,
         kind: row.kind,
         recordId: row.id,
         title,
-        sent: shouldSend,
       } satisfies KinEngineNoteTalkResult;
     },
     settled,

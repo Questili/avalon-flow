@@ -28,6 +28,7 @@ const notTheirs = new KinChatError({ reason: "not_found", message: "You can't op
 interface ActivePerson {
   readonly id: string;
   readonly name: string;
+  readonly handle: string;
   readonly owner: boolean;
   readonly access: string;
   readonly roles: ReadonlyArray<string>;
@@ -37,8 +38,8 @@ interface ActivePerson {
 const knownPeople = Effect.fn("SpaceLive.knownPeople")(function* (asker: SpaceAsker) {
   const sql = yield* SqlClient.SqlClient;
   const orgId = asker.orgId;
-  const rows = yield* sql<{ id: string; name: string; access: string }>`
-    SELECT person_id AS id, display_name AS name, ${sql.literal(accessSql("kin_people"))} AS access
+  const rows = yield* sql<{ id: string; name: string; handle: string | null; access: string }>`
+    SELECT person_id AS id, display_name AS name, handle, ${sql.literal(accessSql("kin_people"))} AS access
     FROM kin_people
     WHERE org_id = ${orgId} AND removed_at IS NULL
     ORDER BY display_name, person_id`;
@@ -77,10 +78,41 @@ const knownPeople = Effect.fn("SpaceLive.knownPeople")(function* (asker: SpaceAs
     .map((row): ActivePerson => ({
       id: row.id,
       name: row.name,
+      handle: row.handle?.trim() ?? "",
       owner: row.access === "owner" || row.access === "co_owner",
       access: row.access,
       roles: byPerson.get(row.id) ?? [],
     }));
+});
+
+/** Everyone the caller may know of who can open this record, asked of the store as each of them. */
+export const peopleWhoSee = Effect.fn("SpaceLive.peopleWhoSee")(function* (
+  asker: SpaceAsker,
+  c: C,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const names = namesOf(yield* readCatalog(asker.org));
+  const codes = (yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
+    WHERE org_id = ${asker.org} ORDER BY code`).map((one) => one.code);
+  const moment = asker.now ?? `${asker.today}T00:00`;
+  const kind = kindOfId(recordId);
+  const top = topKind(c, kind);
+  const seen: Array<ActivePerson> = [];
+  for (const person of yield* knownPeople(asker)) {
+    if (!person.owner) {
+      if (!person.roles.some((role) => c.roles[role]?.[top] !== undefined)) continue;
+      const who: Who = { id: person.id, owner: false, roles: person.roles };
+      const asked = new Query(c, names, who, moment, codes).records(kind, { ids: [recordId] }, []);
+      const found = yield* sql.unsafe<{ rid: number }>(
+        asked.text,
+        asked.values as ReadonlyArray<unknown>,
+      );
+      if (found.length === 0) continue;
+    }
+    seen.push(person);
+  }
+  return seen;
 });
 
 /** Loads the exact records needed to evaluate every role's sight of `seedIds`. */
@@ -132,7 +164,7 @@ export const loadSightRecords = Effect.fn("SpaceLive.loadSightRecords")(function
   return active;
 });
 
-const stateFromLoader = (
+export const stateFromLoader = (
   c: C,
   loader: Loader,
   today: string,
@@ -313,42 +345,17 @@ export const readRecordSight = Effect.fn("SpaceLive.recordSight")(function* (
   const visible = yield* asker.store.record(asker.org, asker.who, recordId);
   if (!visible) return yield* notTheirs;
   const catalog = yield* readCatalog(asker.org);
-  const names = namesOf(catalog);
-  const sql = yield* SqlClient.SqlClient;
-  const codes = (yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
-      WHERE org_id = ${asker.org} ORDER BY code`).map((one) => one.code);
-  const moment = asker.now ?? `${asker.today}T00:00`;
   const loader = yield* loadSightRecords(asker.org, c, catalog, [recordId]);
   const state = stateFromLoader(c, loader, asker.today, asker.now, asker.home);
   const rec = find(state, recordId);
   if (!rec || rec.undone) return yield* notTheirs;
-  const people = yield* knownPeople(asker);
-  const seen: Array<KinEngineSightPerson> = [];
-  for (const person of people) {
-    const candidateWho: Who = { id: person.id, owner: person.owner, roles: person.roles };
-    if (!person.owner) {
-      // Verify sight through the store's own viewer SQL so down-step `see:` formulas match 100%.
-      const opens = person.roles.some((role) => c.roles[role]?.[topKind(c, kind)] !== undefined);
-      if (!opens) continue;
-      const asked = new Query(c, names, candidateWho, moment, codes).records(
-        kind,
-        { ids: [recordId] },
-        [],
-      );
-      const found = yield* sql.unsafe<{ rid: number }>(
-        asked.text,
-        asked.values as ReadonlyArray<unknown>,
-      );
-      if (found.length === 0) continue;
-    }
-    seen.push({
-      id: person.id,
-      name: person.name,
-      self: person.id === asker.person.personId,
-      owner: person.owner,
-      why: whyPersonSees(company, state, asker.who, person, rec),
-    });
-  }
+  const seen = (yield* peopleWhoSee(asker, c, recordId)).map((person): KinEngineSightPerson => ({
+    id: person.id,
+    name: person.name,
+    self: person.id === asker.person.personId,
+    owner: person.owner,
+    why: whyPersonSees(company, state, asker.who, person, rec),
+  }));
   // Owners first, then self, then alphabetical by name.
   seen.sort(
     (a, b) =>
