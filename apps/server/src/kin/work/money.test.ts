@@ -111,7 +111,6 @@ import {
 import { KIN_OWNER_LEVEL, seenBy, viewerOfPeople } from "./teamView.ts";
 import * as Clients from "./ownerClients.ts";
 import * as OwnerMoney from "./ownerMoney.ts";
-import { weeklyFigures } from "../pulse/weekly.ts";
 import {
   checkFields,
   defineProposed,
@@ -2579,7 +2578,6 @@ describe("invoices", () => {
           const page = yield* OwnerWork.list(people, { orgId, list: "invoices", totalsBy: "none" });
           const client = yield* LeadWork.get(scope, { key: "C-1" });
           const outlookView = outlookAnswer(yield* outlook(orgId, NOW));
-          const pulse = yield* KinPulse.read({ orgId, at: NOW, viewer: { _tag: "owner" } });
           return {
             owed: summary.owed.total,
             overdue: summary.owed.overdue,
@@ -2587,9 +2585,6 @@ describe("invoices", () => {
             listOwed: page.totals?.owed,
             clientUnpaid: client.owed?.money?.unpaid,
             overdueIn: outlookView.overdueNotCounted.map((one) => one.key),
-            pulse: pulse.facts
-              .filter((fact) => fact.sense === "invoice_overdue")
-              .map((fact) => fact.subject.key),
             suggested: (summary.suggested ?? []).map((one) => one.record.key),
             late: page.records
               .filter((one) => one.late)
@@ -2604,7 +2599,6 @@ describe("invoices", () => {
           listOwed: [],
           clientUnpaid: [],
           overdueIn: [],
-          pulse: [],
           suggested: ["INV-2", "INV-3", "INV-4"],
           // An invoice is late as Overdue counts it: a draft or a suggestion is owed by nobody.
           late: [],
@@ -2630,7 +2624,6 @@ describe("invoices", () => {
           listOwed: inr(4_720_000),
           clientUnpaid: ["₹47,200.00"],
           overdueIn: ["INV-1"],
-          pulse: ["INV-1"],
           suggested: ["INV-2", "INV-3", "INV-4"],
           late: ["INV-1"],
         });
@@ -2726,7 +2719,6 @@ describe("invoices", () => {
           listOwed: inr(14_160_000),
           clientUnpaid: ["₹1,41,600.00"],
           overdueIn: ["INV-1", "INV-2", "INV-3"],
-          pulse: ["INV-1", "INV-2", "INV-3"],
           suggested: [],
           late: ["INV-1", "INV-2", "INV-3"],
         });
@@ -10669,82 +10661,78 @@ describe("money answers", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect(
-    "count a partner's expense in the month and the week's out on the day it was repaid",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+  it.effect("count a partner's expense in the month on the day it was repaid", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
           VALUES ('meera', ${orgId}, 'meera', 'Meera', ${at})`;
-        yield* scopesNamed(orgId);
-        yield* defined(3, { template: "expenses" });
-        const records = yield* KinRecords.KinRecords;
-        const spend = (key: string, day: string, rupees: number, fields = {}) =>
-          records.create(orgId, system, {
-            owner,
-            originKey: key,
-            list: "expenses",
-            title: `Invented ${key}`,
-            state: "done",
-            amount: inr(rupees),
-            dateAt: on(day),
-            fields,
-          });
-        const partner = "person:meera";
-        const company = yield* spend("company", "2026-11-09", 1_000);
-        const owedOne = yield* spend("owed", "2026-11-10", 2_000, { fundedBy: partner });
-        yield* spend("repaid in the week", "2026-10-01", 4_000, {
-          fundedBy: partner,
-          reimbursement: "repaid",
-          repaidOn: "2026-11-11",
+      yield* scopesNamed(orgId);
+      yield* defined(3, { template: "expenses" });
+      const records = yield* KinRecords.KinRecords;
+      const spend = (key: string, day: string, rupees: number, fields = {}) =>
+        records.create(orgId, system, {
+          owner,
+          originKey: key,
+          list: "expenses",
+          title: `Invented ${key}`,
+          state: "done",
+          amount: inr(rupees),
+          dateAt: on(day),
+          fields,
         });
-        // Repaid with no day: counted on the day it was bought, as runway does.
-        yield* spend("repaid, no day", "2026-11-07", 8_000, {
-          fundedBy: partner,
-          reimbursement: "repaid",
-        });
-        yield* spend("given", "2026-11-08", 16_000, {
-          fundedBy: partner,
-          reimbursement: "not reimbursable",
-        });
+      const partner = "person:meera";
+      const company = yield* spend("company", "2026-11-09", 1_000);
+      const owedOne = yield* spend("owed", "2026-11-10", 2_000, { fundedBy: partner });
+      yield* spend("repaid in the week", "2026-10-01", 4_000, {
+        fundedBy: partner,
+        reimbursement: "repaid",
+        repaidOn: "2026-11-11",
+      });
+      // Repaid with no day: counted on the day it was bought, as runway does.
+      yield* spend("repaid, no day", "2026-11-07", 8_000, {
+        fundedBy: partner,
+        reimbursement: "repaid",
+      });
+      yield* spend("given", "2026-11-08", 16_000, {
+        fundedBy: partner,
+        reimbursement: "not reimbursable",
+      });
 
-        // Paid back tomorrow is not yet paid back; one an older import stored that way waits too.
-        const ahead = yield* spend("repaid ahead", "2026-11-05", 32_000, { fundedBy: partner });
-        const today = dayIn(yield* Clock.currentTimeMillis, "Asia/Kolkata");
-        const tomorrow = dayIn((yield* Clock.currentTimeMillis) + 86_400_000, "Asia/Kolkata");
-        assert.strictEqual(
-          (yield* Effect.flip(
-            records.update(orgId, system, ahead.row.key, {
-              fields: { reimbursement: "repaid", repaidOn: tomorrow },
-            }),
-          )).message,
-          `Repaid on can't be after today, ${today}.`,
-        );
-        yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json,
+      // Paid back tomorrow is not yet paid back; one an older import stored that way waits too.
+      const ahead = yield* spend("repaid ahead", "2026-11-05", 32_000, { fundedBy: partner });
+      const today = dayIn(yield* Clock.currentTimeMillis, "Asia/Kolkata");
+      const tomorrow = dayIn((yield* Clock.currentTimeMillis) + 86_400_000, "Asia/Kolkata");
+      assert.strictEqual(
+        (yield* Effect.flip(
+          records.update(orgId, system, ahead.row.key, {
+            fields: { reimbursement: "repaid", repaidOn: tomorrow },
+          }),
+        )).message,
+        `Repaid on can't be after today, ${today}.`,
+      );
+      yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json,
             '$.reimbursement', 'repaid', '$.repaidOn', '2026-11-13')
           WHERE record_id = ${ahead.row.recordId}`;
-        yield* scopesNamed(orgId);
+      yield* scopesNamed(orgId);
 
-        const { series } = yield* OwnerMoney.money(people, { orgId });
-        const spentIn = (month: string) => series.find((one) => one.month === month)?.spent;
-        assert.deepStrictEqual(spentIn("2026-11"), [inr(45_000)]);
-        assert.deepStrictEqual(spentIn("2026-10"), []);
-        const figures = yield* weeklyFigures({ orgId, now: NOW });
-        assert.include(figures, "Out this week: ₹13,000.00");
+      const { series } = yield* OwnerMoney.money(people, { orgId });
+      const spentIn = (month: string) => series.find((one) => one.month === month)?.spent;
+      assert.deepStrictEqual(spentIn("2026-11"), [inr(45_000)]);
+      assert.deepStrictEqual(spentIn("2026-10"), []);
 
-        // A funder set when it is added or later reads owed, as Money counts it; cleared, nothing.
-        const fieldsOf = (key: string) =>
-          records.get(orgId, key).pipe(Effect.map((row) => JSON.parse(row!.fieldsJson)));
-        assert.include(yield* fieldsOf(owedOne.row.key), { reimbursement: "owed" });
-        yield* records.update(orgId, system, company.row.key, { fields: { fundedBy: partner } });
-        assert.include(yield* fieldsOf(company.row.key), {
-          fundedBy: partner,
-          reimbursement: "owed",
-        });
-        yield* records.update(orgId, system, company.row.key, { fields: { fundedBy: null } });
-        assert.notProperty(yield* fieldsOf(company.row.key), "reimbursement");
-      }).pipe(Effect.provide(layer)),
+      // A funder set when it is added or later reads owed, as Money counts it; cleared, nothing.
+      const fieldsOf = (key: string) =>
+        records.get(orgId, key).pipe(Effect.map((row) => JSON.parse(row!.fieldsJson)));
+      assert.include(yield* fieldsOf(owedOne.row.key), { reimbursement: "owed" });
+      yield* records.update(orgId, system, company.row.key, { fields: { fundedBy: partner } });
+      assert.include(yield* fieldsOf(company.row.key), {
+        fundedBy: partner,
+        reimbursement: "owed",
+      });
+      yield* records.update(orgId, system, company.row.key, { fields: { fundedBy: null } });
+      assert.notProperty(yield* fieldsOf(company.row.key), "reimbursement");
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect("keep Funded by only beside the fields that say it was paid back", () =>
@@ -11133,68 +11121,6 @@ describe("money answers", () => {
       assert.deepStrictEqual(yield* runway, [
         ["INR", ["₹66,000.00", "₹66,000.00", "-₹18,000.00"], "₹38,000.00", null],
       ]);
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("the weekly report totals every unpaid invoice and counts a payment in one week", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      yield* defined(1, { template: "invoices" });
-      yield* defined(3, { template: "expenses" });
-      const records = yield* KinRecords.KinRecords;
-      for (let n = 1; n <= 25; n += 1)
-        yield* records.create(orgId, system, {
-          list: "invoices",
-          title: `Invented work ${n}`,
-          owner,
-          amount: inr(1_000),
-          state: "waiting",
-          dueAt: dueOn("2026-11-30"),
-          dueAllDay: true,
-          originKey: `work-${n}`,
-        });
-      yield* records.pay(orgId, system, "INV-1", {
-        amount: inr(400),
-        paidOn: "2026-11-12",
-        originKey: "part",
-      });
-      // Billed in dollars, and it reached the bank in rupees: the week counts what arrived.
-      const abroad = yield* records.create(orgId, system, {
-        list: "invoices",
-        title: "Invented work abroad",
-        owner,
-        amount: usd(1_000),
-        state: "waiting",
-        originKey: "abroad",
-      });
-      yield* records.pay(orgId, system, abroad.row.key, {
-        amount: usd(1_000),
-        received: inr(83_000),
-        rate: "83.000000",
-        paidOn: "2026-11-12",
-        originKey: "wire",
-      });
-      yield* records.create(orgId, system, {
-        list: "expenses",
-        title: "Invented rent",
-        owner,
-        state: "done",
-        amount: inr(300),
-        dateAt: dueOn("2026-11-12"),
-        dateAllDay: true,
-        originKey: "rent",
-      });
-      const thisWeek = yield* weeklyFigures({ orgId, now: NOW });
-      const nextWeek = yield* weeklyFigures({ orgId, now: NOW + 7 * 86_400_000 });
-      assert.include(thisWeek, "Still to come in: ₹24,600.00");
-      assert.strictEqual(thisWeek.match(/^- INV-\d+: /gm)?.length, 20);
-      assert.match(thisWeek, /^- and 5 more$/m);
-      assert.include(thisWeek, "2026-11-05 to 2026-11-11");
-      // Both were on the report's own day, which isn't over when it is written.
-      for (const line of ["In this week: ₹83,400.00", "Out this week: ₹300.00"]) {
-        assert.notInclude(thisWeek, line);
-        assert.include(nextWeek, line);
-      }
     }).pipe(Effect.provide(layer)),
   );
 

@@ -1881,3 +1881,19 @@ it.effect(
       );
     }).pipe(Effect.provide(layer)),
 );
+
+it("Settings writes the quiet days into the playbook's own block", () => {
+  const block = "# Winning customers\n\n## Thresholds\n```kin\ndeal_quiet_days: 14\n```\n";
+  assert.strictEqual(
+    Deals.withQuietDays(block, 21),
+    "# Winning customers\n\n## Thresholds\n```kin\ndeal_quiet_days: 21\n```\n",
+  );
+  assert.strictEqual(
+    Deals.withQuietDays("# Ours\n\n```kin\nclient_checkin_days: 10\n```\n", 9),
+    "# Ours\n\n```kin\ndeal_quiet_days: 9\nclient_checkin_days: 10\n```\n",
+  );
+  assert.strictEqual(
+    Deals.withQuietDays("# Ours\n\nPlain words.\n", 9),
+    "# Ours\n\nPlain words.\n\n## Thresholds\n```kin\ndeal_quiet_days: 9\n```\n",
+  );
+});

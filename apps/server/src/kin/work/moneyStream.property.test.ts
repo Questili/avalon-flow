@@ -16,6 +16,7 @@ import {
   kinMoneyApply,
   kinMoneySettled,
   kinPulseApply,
+  KIN_PULSE_LATER_SENSES,
 } from "@t3tools/contracts";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Clock from "effect/Clock";
@@ -34,6 +35,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 
+import { addJob, finishJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import * as ServerConfig from "../../config.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
@@ -512,18 +514,41 @@ describe("Money's live stream", () => {
 });
 
 /** One hashed live read on a co-owner's screen: how to open it, fold it, and read it fresh. */
-type HashedRow<Event extends { readonly _tag: string; readonly hash: string }, Held, View, E, R> = {
+type HashedRow<
+  Event extends { readonly _tag: string; readonly hash: string },
+  Held,
+  View,
+  E,
+  R,
+  CE,
+  CR,
+> = {
   readonly name: string;
   readonly open: (held: string | undefined) => Stream.Stream<Event, E, R>;
   readonly snapshot: (event: Event) => Held | undefined;
   readonly fold: (held: Held, event: Event) => Held;
   readonly view: (held: Held) => View;
   readonly fresh: Effect.Effect<View, E, R>;
+  readonly change: Effect.Effect<void, CE, CR>;
   /** Owner level lost: the stream is refused, or narrows to what a member sees. */
   readonly lost: "refused" | "narrowed";
 };
 
 const settle = TestClock.adjust(Duration.sum(RefreshHub.KIN_REFRESH_SETTLE, Duration.millis(100)));
+
+const payMostOverdue = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const [unpaid] = yield* sql<{ key: string; minor: number }>`SELECT key, amount_minor AS minor
+    FROM kin_records WHERE org_id = ${orgId} AND register_id = 'invoices' AND state = 'waiting'
+    ORDER BY due_at LIMIT 1`;
+  yield* Money.recordPayment(as("owner"), {
+    orgId,
+    key: unpaid!.key as never,
+    amount: { minor: unpaid!.minor, currency: "INR" },
+    paidOn: day(0),
+    clientRequestId: "hashed-live",
+  });
+});
 
 /** Change, no change, reconnect and a lost level, through one row's real `subscribe`. */
 const hashedCase = Effect.fn("HashedLiveTest.case")(function* <
@@ -532,7 +557,9 @@ const hashedCase = Effect.fn("HashedLiveTest.case")(function* <
   View,
   E,
   R,
->(row: HashedRow<Event, Held, View, E, R>) {
+  CE,
+  CR,
+>(row: HashedRow<Event, Held, View, E, R, CE, CR>) {
   const sql = yield* SqlClient.SqlClient;
   const records = yield* KinRecords.KinRecords;
   const heard = yield* Queue.unbounded<
@@ -569,17 +596,8 @@ const hashedCase = Effect.fn("HashedLiveTest.case")(function* <
   yield* KinPulse.tick(orgId, NOW + 30_000);
   yield* settle;
 
-  // A change: the most overdue invoice paid. The next event is this one, not one for the rename.
-  const [unpaid] = yield* sql<{ key: string; minor: number }>`SELECT key, amount_minor AS minor
-    FROM kin_records WHERE org_id = ${orgId} AND register_id = 'invoices' AND state = 'waiting'
-    ORDER BY due_at LIMIT 1`;
-  yield* Money.recordPayment(as("owner"), {
-    orgId,
-    key: unpaid!.key as never,
-    amount: { minor: unpaid!.minor, currency: "INR" },
-    paidOn: day(0),
-    clientRequestId: `hashed-live:${row.name}`,
-  });
+  // A change. The next event is this one, not one for the rename.
+  yield* row.change;
   yield* KinPulse.tick(orgId, NOW + 60_000);
   yield* settle;
   const change = yield* take("change");
@@ -618,7 +636,11 @@ const hashedCase = Effect.fn("HashedLiveTest.case")(function* <
   yield* Fiber.interrupt(fiber);
 });
 
-const page = { orgId, includeHandled: false } as const;
+const page = {
+  orgId,
+  includeHandled: false,
+  acceptSenses: KIN_PULSE_LATER_SENSES,
+} as const;
 const heldIn = (held: string | undefined) => (held === undefined ? {} : { held });
 
 // Both hashed live reads (`hashedLive.ts`), one row each, through the same steps.
@@ -700,7 +722,21 @@ describe("Hashed live reads", () => {
           fold: (held, event) => (event._tag === "changed" ? kinMoneyApply(held, event) : held),
           view: timeless,
           fresh: freshOf("cora").pipe(Effect.map(timeless)),
+          change: payMostOverdue,
           lost: "refused",
+        });
+        yield* publishJobs(orgId, ownerId);
+        const job = yield* addJob(orgId, ownerId, {
+          what: "Invented late job",
+          holder: ownerId,
+          due: day(-3),
+        });
+        // Still late once the first is finished, and not one a member opens.
+        yield* addJob(orgId, ownerId, {
+          what: "Invented hidden job",
+          holder: ownerId,
+          due: day(-2),
+          hidden: "yes",
         });
         const view = ({ asOf: _, ...read }: KinPulseScreenRead) => read;
         yield* hashedCase({
@@ -710,6 +746,7 @@ describe("Hashed live reads", () => {
           fold: (held, event) => (event._tag === "changed" ? kinPulseApply(held, event) : held),
           view,
           fresh: Pulse.read(as("cora"), page).pipe(Effect.map(view)),
+          change: finishJob(orgId, ownerId, job).pipe(Effect.asVoid),
           lost: "narrowed",
         });
       }).pipe(Effect.scoped, Effect.provide(testLayer)),

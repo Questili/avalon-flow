@@ -13,6 +13,7 @@ import {
   KinRefreshes,
   KinWorkEvent,
   KinWorkRpcs,
+  KIN_PULSE_LATER_SENSES,
 } from "@t3tools/contracts";
 import { scopesNamed } from "./access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -31,6 +32,7 @@ import { KinLevelGate } from "./lead/LevelGate.ts";
 import * as KinPersistence from "./persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "./persistence/migratedSqlite.testkit.ts";
 import * as Pulse from "./pulse/people.ts";
+import { addJobs, publishJobs } from "./spaceEngine/waits/jobs.testkit.ts";
 import * as Docs from "./docs/docs.ts";
 import * as KinImport from "./work/KinImport.ts";
 import * as KinRecords from "./work/KinRecords.ts";
@@ -201,6 +203,17 @@ export const seed = Effect.fn("KinWireBudget.seed")(function* (size: SeedSize) {
       key,
       to: { _tag: "person", personId: memberId },
     });
+  // As many open jobs in a Space, a third of them late: what needs attention.
+  yield* publishJobs(orgId, ownerId, { [memberId]: "hand" });
+  yield* addJobs(
+    orgId,
+    ownerId,
+    Array.from({ length: size.tasks }, (_, i) => ({
+      what: `${pick(["Design", "Review", "Ship", "Fix"], i)} ${pick(THINGS, i)} (${i + 1})`,
+      holder: pick([ownerId, memberId, coOwnerId], i),
+      due: day((i % 60) - 20),
+    })),
+  );
 });
 
 export const as = (personId: KinPersonId): ReadonlyArray<PersonIdentity> => [
@@ -250,6 +263,12 @@ interface Read {
 }
 
 const endOfToday = new Date(NOW + 86_400_000).toISOString();
+
+const attention = {
+  orgId,
+  includeHandled: true,
+  acceptSenses: KIN_PULSE_LATER_SENSES,
+} as const;
 
 /** Each hot read as today's web and phone ask it; `Legacy` ones as an older phone app still does. */
 export const READS: ReadonlyArray<Read> = [
@@ -313,7 +332,7 @@ export const READS: ReadonlyArray<Read> = [
     paged: true,
     schema: SCHEMAS.pulse,
     rows: "facts",
-    run: (people) => Pulse.read(people, { orgId, includeHandled: true, limit: 8 }),
+    run: (people) => Pulse.read(people, { ...attention, limit: 8 }),
   },
   {
     name: "attentionAll",
@@ -321,7 +340,7 @@ export const READS: ReadonlyArray<Read> = [
     grows: true,
     schema: SCHEMAS.pulse,
     rows: "facts",
-    run: (people) => Pulse.read(people, { orgId, includeHandled: true }),
+    run: (people) => Pulse.read(people, attention),
   },
   {
     name: "attentionMoney",
@@ -329,8 +348,7 @@ export const READS: ReadonlyArray<Read> = [
     grows: true,
     schema: SCHEMAS.pulse,
     rows: "facts",
-    run: (people) =>
-      Pulse.read(people, { orgId, includeHandled: true, scope: { family: "money" } }),
+    run: (people) => Pulse.read(people, { ...attention, scope: { family: "money" } }),
   },
   {
     name: "clients",
