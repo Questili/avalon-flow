@@ -1,12 +1,11 @@
 // parity.ts: the in-memory reader against the database's own answers, for an owner and every role, on states the explorer reached.
-// oxlint-disable effecttsgo/node-builtin-import -- the checker's own process holds a throwaway database in memory.
 import * as NodeSqlite from "node:sqlite";
 
 import { placesOf, view, type Rec, type State, type Who } from "./engine.ts";
 import type { C } from "./lang.ts";
 import { fromSql, Query, type Bound, type Names, type Statement } from "./sql.ts";
 import { columnOf, holdsOf, tableOf } from "./store/catalog.ts";
-import { tallied } from "./store/answers.ts";
+import { pageAndSums, tallied } from "./store/answers.ts";
 import type { Raw } from "./types.ts";
 
 type Row = Record<string, unknown>;
@@ -79,10 +78,21 @@ function throwaway(c: C, names: Names) {
           );
       return typeof v === "string" ? v : JSON.stringify(v);
     });
-    const values = [rid, r.rev, r.stage || null, r.cur, r.by, r.at, r.changed, r.since, r.undone ?? null, ...cells];
-    prepare(
-      `INSERT INTO ${names.table(r.kind)} VALUES (${values.map(() => "?").join(", ")})`,
-    ).run(...values);
+    const values = [
+      rid,
+      r.rev,
+      r.stage || null,
+      r.cur,
+      r.by,
+      r.at,
+      r.changed,
+      r.since,
+      r.undone ?? null,
+      ...cells,
+    ];
+    prepare(`INSERT INTO ${names.table(r.kind)} VALUES (${values.map(() => "?").join(", ")})`).run(
+      ...values,
+    );
   };
   const all = (q: Statement): Row[] => prepare(q.text).all(...q.values) as Row[];
   return { db, load, all };
@@ -93,7 +103,9 @@ function questions(c: C, names: Names, who: Who, today: string) {
   const query = () => new Query(c, names, who, today);
   const figures = Object.entries(c.figures).flatMap(([name, { node, dated }]) => {
     const whole = query().figure(node, {});
-    return whole ? [{ name, ty: node.ty, whole, months: dated ? query().months(node, {}) : undefined }] : [];
+    return whole
+      ? [{ name, ty: node.ty, whole, months: dated ? query().months(node, {}) : undefined }]
+      : [];
   });
   const lists = c.lists.flatMap((l) => {
     const plan = query().list({ kind: l.kind, list: l.id }, undefined, MOST_RECORDS);
@@ -110,7 +122,11 @@ const grantsKind = (c: C, role: string, kind: string): boolean => {
 };
 
 const nothing = (v: unknown) =>
-  v === 0 || (v !== null && typeof v === "object" && !Array.isArray(v) && !Object.values(v).some((x) => x !== 0));
+  v === 0 ||
+  (v !== null &&
+    typeof v === "object" &&
+    !Array.isArray(v) &&
+    !Object.values(v).some((x) => x !== 0));
 /** One shape for both sides: no empty currencies, numbers to six places, nothing where nothing is due. */
 const plain = (v: unknown): unknown => {
   if (typeof v === "number") return Math.round(v * 1e6) / 1e6;
@@ -141,7 +157,8 @@ function fromMemory(c: C, s: State, who: Who): Answers {
   }
   for (const [kind, rows] of Object.entries(v.records))
     for (const row of rows)
-      for (const [name, value] of Object.entries(row)) out[`${kind} ${row.id as string}.${name}`] = answer(value);
+      for (const [name, value] of Object.entries(row))
+        out[`${kind} ${row.id as string}.${name}`] = answer(value);
   return out;
 }
 const answer = (v: unknown) => (v === "" ? null : plain(v));
@@ -157,15 +174,18 @@ function fromDatabase(
     if (f.months)
       out[`figures.${f.name} by month`] = plain(
         withoutEmpty(
-          Object.fromEntries(all(f.months).map((r) => [(r.m as string | null) ?? "", fromSql(f.ty, r.v)])),
+          Object.fromEntries(
+            all(f.months).map((r) => [(r.m as string | null) ?? "", fromSql(f.ty, r.v)]),
+          ),
         ),
       );
   }
   for (const { id, plan } of asked.lists) {
-    const sums: { count: number; total?: Raw } = tallied(all(plan.sums), plan.total?.ty);
+    const [page, counted] = pageAndSums(all(plan.asked));
+    const sums: { count: number; total?: Raw } = tallied(counted, plan.total?.ty);
     out[`screens.${id} count`] = sums.count;
     out[`screens.${id} total`] = plain(sums.total);
-    out[`screens.${id} rows`] = all(plan.page).map((r) => idOf(r.rid as number));
+    out[`screens.${id} rows`] = page.map((r) => idOf(r.rid as number));
   }
   for (const { kind, asked: q } of asked.kinds)
     for (const row of all(q)) {
@@ -201,7 +221,9 @@ export function parity(
   const all = (q: Statement) => store.all({ ...q, text: twist(q.text) });
   for (const s of states) {
     if (late()) return end({ cut: true });
-    const ids = Object.values(s.by).flat().map((r) => r.id);
+    const ids = Object.values(s.by)
+      .flat()
+      .map((r) => r.id);
     store.db.exec("BEGIN");
     store.load(s);
     for (const [i, who] of people.entries()) {

@@ -3,6 +3,8 @@ import {
   type KinEngineActInput,
   type KinEngineActResult,
   type KinEngineCard,
+  type KinEngineCheckProgress,
+  type KinEngineDraftView,
   type KinEngineListBlock,
   type KinEngineListInput,
   type KinEnginePageInput,
@@ -40,6 +42,35 @@ type Answer<A> = Effect.Effect<A, KinChatError>;
 
 /** Someone in a company, as the engine sees them, with what drawing a page for them takes. */
 export type SpaceAsker = Drawing & { readonly orgId: KinOrgId; readonly person: PersonIdentity };
+
+type Draft = { readonly orgId: KinOrgId; readonly draftId: string };
+
+/**
+ * Drafts, checks and publishing, which `spaceEngine/build` provides as a layer. Each gets a person
+ * already known to be in the company and at owner level.
+ */
+export class SpaceBuilding extends Context.Service<
+  SpaceBuilding,
+  {
+    readonly draftSave: (
+      asker: SpaceAsker,
+      input: { readonly space: string; readonly body: string; readonly rev?: number | undefined },
+    ) => Answer<KinEngineDraftView>;
+    readonly draft: (asker: SpaceAsker, input: Draft) => Answer<KinEngineDraftView>;
+    readonly draftPage: (
+      asker: SpaceAsker,
+      input: Draft & { readonly screen?: string | undefined; readonly record?: string | undefined },
+    ) => Answer<KinEnginePageView>;
+    readonly check: (
+      asker: SpaceAsker,
+      input: Draft,
+    ) => Stream.Stream<KinEngineCheckProgress, KinChatError>;
+    readonly publish: (
+      asker: SpaceAsker,
+      input: Draft & { readonly checkId: string; readonly answer?: string | undefined },
+    ) => Answer<KinEngineCard>;
+  }
+>()("t3/kin/spaceEngine/service/SpaceEngine/SpaceBuilding") {}
 
 type Changed = {
   readonly seq: number;

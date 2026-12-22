@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import { KinOrgId } from "@t3tools/contracts";
 
+import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
@@ -24,7 +25,9 @@ const make = Effect.gen(function* () {
     },
     Effect.provideService(SqlClient.SqlClient, sql),
   );
-  const store = yield* makeSqlSpaceStore({ moment });
+  const home = (org: string) =>
+    homeCurrency(KinOrgId.make(org)).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+  const store = yield* makeSqlSpaceStore({ moment, home });
   return SpaceRecords.of({
     ...store,
     // Read before anything else, so a page never claims to have seen more than it has.

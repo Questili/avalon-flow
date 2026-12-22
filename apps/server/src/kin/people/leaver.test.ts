@@ -1270,6 +1270,9 @@ it.effect("leaving revokes space editing without handing over private promises o
         VALUES ('arjun-editor', ${orgId}, ${arjunId}, ${now})`;
       yield* setEditor(orgId, "tasks", owner.personId, arjunId, true);
       assert.isTrue((yield* teamRights(orgId, "tasks", arjunId)).edit);
+      yield* ctx.sql`INSERT INTO kin_engine_roles (org_id, space, person, role, by_id, at)
+        VALUES (${orgId}, 'tasks', ${arjunId}, 'team', ${owner.personId}, ${now}),
+          (${orgId}, 'tasks', ${owner.personId}, 'team', ${owner.personId}, ${now})`;
 
       yield* ctx.people.removeAccess(ownerSession, { orgId, personId: arjunId });
       assert.isEmpty((yield* promises(arjun)).promises);
@@ -1279,6 +1282,9 @@ it.effect("leaving revokes space editing without handing over private promises o
 
       yield* bringBack(ctx, "Arjun", arjunId);
       assert.isFalse((yield* teamRights(orgId, "tasks", arjunId)).edit);
+      assert.deepStrictEqual(yield* ctx.sql`SELECT person FROM kin_engine_roles`, [
+        { person: owner.personId },
+      ]);
       assert.equal((yield* teamRights(orgId, "tasks", owner.personId)).editorRev, 2);
       assert.isTrue((yield* factSnoozes(orgId, arjunId, now)).has("mail-gap"));
       assert.lengthOf((yield* promises(arjun)).promises, 1);
@@ -1330,10 +1336,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_discussions: "ask_agent_id decider_agent_id opened_by_agent_id",
   kin_doc_jobs: "agent_id answered_author_id asked_by_person_id",
   kin_doc_versions: "actor_id answered_author_id",
-  kin_engine_changes: "by_id",
   kin_engine_ids: "made_by",
-  kin_engine_roles: "by_id person",
-  kin_engine_versions: "by_id",
+  kin_engine_roles: "person",
   kin_events: "agent_id held_by",
   // Who made a change to a file stays its record, so Activity and Undo stay true after they leave.
   kin_file_changes: "actor_id for_person_id",

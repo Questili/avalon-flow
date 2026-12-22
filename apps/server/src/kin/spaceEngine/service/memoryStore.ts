@@ -168,9 +168,12 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
     rows = rows.filter((row) =>
       Object.entries(row.cells).some(
         ([name, value]) =>
-          typeOf(c, ask.kind, name)?.t === "text" &&
-          typeof value === "string" &&
-          value.toLowerCase().includes(search),
+          (typeOf(c, ask.kind, name)?.t ?? "").startsWith("text") &&
+          [value].flat().some((one) =>
+            String(one ?? "")
+              .toLowerCase()
+              .includes(search),
+          ),
       ),
     );
   for (const filter of ask.filters ?? []) rows = rows.filter((row) => fitsFilter(row, filter));

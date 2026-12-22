@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/node-builtin-import -- the companies are the starter files themselves.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -19,7 +20,7 @@ import {
   type Rec,
   type State,
 } from "../engine.ts";
-import type { C, T } from "../lang.ts";
+import { ANY, type C, type T } from "../lang.ts";
 import type { Cmd, Outcome, Raw, RawRow, Source, SpaceStore, Who } from "../types.ts";
 import { makeSqlSpaceStore } from "./SqlSpaceStore.ts";
 
@@ -31,6 +32,42 @@ const source = (space: string, path: string): Source => ({
   body: NodeFS.readFileSync(NodePath.join(ROOT, path), "utf8"),
 });
 const fixture = (name: string) => [source(name, `fixtures/${name}.json`)];
+/** Notes about anything at all, one per record. */
+const NOTES: Source = {
+  space: "notes",
+  version: 1,
+  body: JSON.stringify({
+    space: "notes",
+    name: "Notes",
+    kinds: {
+      clients: {
+        title: "name",
+        fields: { name: { type: "text", need: true }, lead: { type: "person" } },
+        values: { notes: "count(jobs)" },
+      },
+      jobs: {
+        title: "name",
+        fields: { name: { type: "text", need: true }, client: { type: "link", to: "clients" } },
+      },
+      notes: {
+        title: "text",
+        fields: {
+          text: { type: "text" },
+          about: { type: "link", to: ANY, need: true },
+          first: { type: "link", to: ANY, start: "about" },
+        },
+        unique: { fields: ["about"], say: "There is a note about this." },
+        values: { filled: "first = about" },
+      },
+    },
+    roles: {
+      team: {
+        clients: { see: "lead = me", show: "all", do: ["add", "edit"] },
+        notes: { see: "all", show: "all", do: ["add", "edit"] },
+      },
+    },
+  }),
+};
 const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
   ...(process.env.STORE_ALL
     ? Object.fromEntries(
@@ -39,6 +76,7 @@ const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
     : {}),
   invoices: fixture("invoices"),
   shop: fixture("shop"),
+  notes: [NOTES],
   work: ["clients", "projects", "tasks", "deals", "invoices", "spending", "bank"].map((one) =>
     source(one, `starters/${one}.yaml`),
   ),
@@ -61,7 +99,10 @@ const PEOPLE = ["ana", "ben", "rhea"];
 const DAYS = ["2026-10-31", "2026-11-01", "2026-12-01", "2026-12-21", "2026-12-22", "2027-01-05"];
 
 const someValue = (d: Dice, s: State, ty: T): Raw => {
-  const link = (to: string) => (s.by[to]!.length > 0 ? d.pick(s.by[to]!).id : null);
+  const link = (to: string) => {
+    const from = to === ANY ? Object.values(s.by).flat() : s.by[to]!;
+    return from.length > 0 ? d.pick(from).id : null;
+  };
   switch (ty.t) {
     case "num":
       return d.pick([0, 1, 2, 3, ...(ty.places ? [0.5, 1.25, 18] : [7])]);
@@ -117,14 +158,19 @@ const someCommand = (d: Dice, c: C, s: State): Cmd => {
     return { do: "move", id, by, with: given(move.asks ?? [], true) };
   }
   const names = Object.keys(k.fields).filter((name) => k.fields[name]!.d.type !== "serial");
-  return { do: "edit", id, rev: d.next() < 0.05 ? rev + 1 : rev, with: given([d.pick(names)], true) };
+  return {
+    do: "edit",
+    id,
+    rev: d.next() < 0.05 ? rev + 1 : rev,
+    with: given([d.pick(names)], true),
+  };
 };
 
 /** Something new that links to the record the same request adds as "new". */
 const linkingTo = (d: Dice, c: C, kind: string) => {
   const ways = Object.values(c.kinds).flatMap((k) =>
     Object.values(k.fields)
-      .filter((f) => f.ty.t === "link" && f.ty.to === kind)
+      .filter((f) => f.ty.t === "link" && (f.ty.to === kind || f.ty.to === ANY))
       .map((f) => ({ k, field: f.name })),
   );
   if (ways.length === 0) return undefined;
@@ -221,7 +267,11 @@ const sameAnswers = Effect.fn(function* (
     const got = yield* everything(store, org, who, list.kind, list.id, 3);
     const rows = want.lists[list.id];
     const name = `${at}: list ${list.id}`;
-    assert.deepStrictEqual(got?.rows.map((row) => row.id), rows?.rows.map((row) => row.id), name);
+    assert.deepStrictEqual(
+      got?.rows.map((row) => row.id),
+      rows?.rows.map((row) => row.id),
+      name,
+    );
     assert.strictEqual(got?.count, rows?.count, name);
     assert.deepStrictEqual(plain(got?.total), plain(rows?.total), `${name} total`);
   }
@@ -270,65 +320,64 @@ const shape = (outcome: Outcome) => {
   return { wrote: outcome.wrote };
 };
 
+const SEED = Number(process.env.STORE_SEED ?? 7);
 const STEPS = Number(process.env.STORE_STEPS ?? 250);
-for (const [name, sources] of Object.entries(COMPANIES))
-  it.effect(
-    `gives everyone in ${name} the answers the in-memory engine gives, after random requests`,
-    () =>
-      Effect.gen(function* () {
-        const store = yield* newStore;
-        const c = yield* published(store, "org", sources);
-        const d = dice(Number(process.env.STORE_SEED ?? 7));
-        const owner: Who = { id: "rhea", owner: true, roles: [] };
-        const roles = Object.keys(c.roles);
-        const others: ReadonlyArray<Who> = [
-          ...roles.map((role) => ({ id: "ana", owner: false, roles: [role] })),
-          { id: "ben", owner: false, roles },
-          { id: "ben", owner: false, roles: [] },
-        ];
-        let state: State = { ...empty(c, NOW.slice(0, 10)), now: NOW };
-        let saved = 0;
-        for (let step = 0; step < STEPS; step += 1) {
-          const who = d.next() < 0.7 ? owner : d.pick(others);
-          const commands = [someCommand(d, c, state)];
-          if (d.next() < 0.3) commands.push(someCommand(d, c, state));
-          const [first] = commands;
-          if (first?.do === "add" && d.next() < 0.5) {
-            const part = linkingTo(d, c, first.kind);
-            commands[0] = { ...first, as: "new" };
-            if (part) commands.push(part(state));
-          }
-          const want = decide(c, state, who, commands);
-          const got = yield* store.act("org", who, {
-            requestId: `r${step}`,
-            via: "app",
-            commands,
-          });
-          const { at: _, ...said } = "no" in want ? want : { ...want, at: undefined };
-          const expected =
-            "ok" in want
-              ? {
-                  wrote: want.wrote.map(({ id, kind, rev }) => ({
-                    id,
-                    kind,
-                    rev,
-                    ...(id === want.names.new ? { as: "new" } : {}),
-                  })),
-                }
-              : said;
-          assert.deepStrictEqual(shape(got), expected, `step ${step}: ${JSON.stringify(commands)}`);
-          if ("ok" in want) {
-            state = want.state;
-            saved += 1;
-          }
-          if (step % 50 !== 49) continue;
-          for (const one of [owner, ...others])
-            yield* sameAnswers(store, "org", c, state, one, `step ${step} ${one.roles.join("+")}`);
+it.effect.each(Object.entries(COMPANIES))(
+  "gives everyone in %s the answers the in-memory engine gives, after random requests",
+  ([, sources]) =>
+    Effect.gen(function* () {
+      const store = yield* newStore;
+      const c = yield* published(store, "org", sources);
+      const d = dice(SEED);
+      const owner: Who = { id: "rhea", owner: true, roles: [] };
+      const roles = Object.keys(c.roles);
+      const others: ReadonlyArray<Who> = [
+        ...roles.map((role) => ({ id: "ana", owner: false, roles: [role] })),
+        { id: "ben", owner: false, roles },
+        { id: "ben", owner: false, roles: [] },
+      ];
+      let state: State = { ...empty(c, NOW.slice(0, 10)), now: NOW };
+      let saved = 0;
+      for (let step = 0; step < STEPS; step += 1) {
+        const who = d.next() < 0.7 ? owner : d.pick(others);
+        const commands = [someCommand(d, c, state)];
+        if (d.next() < 0.3) commands.push(someCommand(d, c, state));
+        const [first] = commands;
+        if (first?.do === "add" && d.next() < 0.5) {
+          const part = linkingTo(d, c, first.kind);
+          commands[0] = { ...first, as: "new" };
+          if (part) commands.push(part(state));
         }
-        assert.isAbove(saved, STEPS / 10);
-      }).pipe(Effect.provide(makeMigratedSqliteLayer())),
-    120_000,
-  );
+        const want = decide(c, state, who, commands);
+        const got = yield* store.act("org", who, {
+          requestId: `r${step}`,
+          via: "app",
+          commands,
+        });
+        const { at: _, ...said } = "no" in want ? want : { ...want, at: undefined };
+        const expected =
+          "ok" in want
+            ? {
+                wrote: want.wrote.map(({ id, kind, rev }) => ({
+                  id,
+                  kind,
+                  rev,
+                  ...(id === want.names.new ? { as: "new" } : {}),
+                })),
+              }
+            : said;
+        assert.deepStrictEqual(shape(got), expected, `step ${step}: ${JSON.stringify(commands)}`);
+        if ("ok" in want) {
+          state = want.state;
+          saved += 1;
+        }
+        if (step % 50 !== 49) continue;
+        for (const one of [owner, ...others])
+          yield* sameAnswers(store, "org", c, state, one, `step ${step} ${one.roles.join("+")}`);
+      }
+      assert.isAbove(saved, STEPS / 10);
+    }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+);
 
 const owner: Who = { id: "rhea", owner: true, roles: [] };
 const memory = makeMigratedSqliteLayer();
@@ -405,6 +454,39 @@ it.effect("keeps two companies with the same Space apart, in reads, links and th
   }).pipe(Effect.provide(onDisk)),
 );
 
+it.effect("holds a link to any record to its own company, and lists what links to one", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    const sql = yield* SqlClient.SqlClient;
+    yield* published(store, "a", [NOTES]);
+    yield* published(store, "b", [NOTES]);
+    yield* act(store, "b", "r1", [{ do: "add", kind: "clients", with: { name: "In B" } }]);
+    const [client, job, note] = wrote(
+      yield* act(store, "a", "r1", [
+        { do: "add", kind: "clients", as: "c", with: { name: "In A" } },
+        { do: "add", kind: "jobs", as: "j", with: { name: "Job", client: "$c" } },
+        { do: "add", kind: "notes", with: { about: "$j" } },
+      ]),
+    );
+    const linkedTo = (to: string) =>
+      store.list("a", owner, { kind: "notes", linked: { field: "about", to } });
+    assert.deepStrictEqual(
+      (yield* linkedTo(job!.id))?.rows.map((row) => row.id),
+      [note!.id],
+    );
+    assert.strictEqual((yield* linkedTo(client!.id))?.count, 0);
+
+    const [table] = yield* sql<{ kind: number; field: number }>`SELECT k.kind, f.field
+      FROM kin_engine_kinds k JOIN kin_engine_fields f ON f.kind = k.kind
+      WHERE k.org_id = 'a' AND k.name = 'notes' AND f.name = 'about'`;
+    const [theirs] = yield* sql<{ rid: number }>`SELECT rid FROM kin_engine_ids WHERE org_id = 'b'`;
+    const crossed = yield* sql
+      .unsafe(`UPDATE kin_k_${table!.kind} SET f_${table!.field} = ?`, [theirs!.rid])
+      .pipe(Effect.flip);
+    assert.strictEqual(crossed.reason._tag, "ConstraintError");
+  }).pipe(Effect.provide(memory)),
+);
+
 it.effect("leaves nothing half written after a resend, a refusal, a dry run or a crash", () =>
   Effect.gen(function* () {
     const store = yield* newStore;
@@ -416,7 +498,12 @@ it.effect("leaves nothing half written after a resend, a refusal, a dry run or a
       { do: "add", kind: "lines", with: { invoice: "$i", what: "Logo", qty: 2, rate: 5000 } },
       { do: "move", id: "$i", by: "send", with: { issued: "2026-12-01", due: "2026-12-15" } },
     ];
-    const tables = ["kin_engine_ids", "kin_engine_changes", "kin_engine_words_of", "kin_engine_requests"];
+    const tables = [
+      "kin_engine_ids",
+      "kin_engine_changes",
+      "kin_engine_words_of",
+      "kin_engine_requests",
+    ];
     const counts = Effect.gen(function* () {
       const counters = yield* sql`SELECT name, n FROM kin_engine_counters ORDER BY name`;
       return [...(yield* Effect.forEach(tables, count)), counters];
@@ -480,53 +567,57 @@ it.effect("leaves nothing half written after a resend, a refusal, a dry run or a
   }).pipe(Effect.provide(memory)),
 );
 
-it.effect("changes the tables under records it holds, and gives a dropped field back with its data", () =>
-  Effect.gen(function* () {
-    const store = yield* newStore;
-    const body = (extra: { qty?: boolean; places?: number; stages?: string; kinds?: string }) =>
-      `{ space: s, name: S, kinds: { jobs: { title: name, fields: { name: { type: text, need: true }${
-        extra.qty === false ? "" : `, qty: { type: number, places: ${extra.places ?? 0} }`
-      } }${extra.stages ?? ""} }${extra.kinds ?? ""} } }`;
-    const go = Effect.fn(function* (version: number, text: string) {
-      const { definition } = yield* store.company("org");
-      return yield* store.publish("org", {
-        sources: [{ space: "s", version, body: text }],
-        over: definition,
+it.effect(
+  "changes the tables under records it holds, and gives a dropped field back with its data",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* newStore;
+      const body = (extra: { qty?: boolean; places?: number; stages?: string; kinds?: string }) =>
+        `{ space: s, name: S, kinds: { jobs: { title: name, fields: { name: { type: text, need: true }${
+          extra.qty === false ? "" : `, qty: { type: number, places: ${extra.places ?? 0} }`
+        } }${extra.stages ?? ""} }${extra.kinds ?? ""} } }`;
+      const go = Effect.fn(function* (version: number, text: string) {
+        const { definition } = yield* store.company("org");
+        return yield* store.publish("org", {
+          sources: [{ space: "s", version, body: text }],
+          over: definition,
+          checkId: "c",
+          by: "rhea",
+        });
+      });
+      assert.isTrue((yield* go(1, body({}))).ok);
+      yield* act(store, "org", "r1", [{ do: "add", kind: "jobs", with: { name: "One", qty: 7 } }]);
+      const cells = Effect.map(store.record("org", owner, "jobs:1"), (row) => row?.cells);
+      assert.isTrue((yield* go(2, body({ qty: false }))).ok);
+      assert.deepStrictEqual(yield* cells, { name: "One" });
+      const stages = `, stages: { open: {}, shut: {} }, moves: { shut: { from: [open], to: shut } }, unique: [name]`;
+      const kinds = `, notes: { title: what, fields: { what: { type: text }, job: { type: link, to: jobs } } }`;
+      assert.isTrue((yield* go(3, body({ places: 2, stages, kinds }))).ok);
+      assert.deepStrictEqual(yield* cells, { name: "One", qty: 7, stage: "open" });
+      const next = yield* act(store, "org", "r2", [
+        { do: "edit", id: "jobs:1", with: { qty: 1.25 } },
+        { do: "move", id: "jobs:1", by: "shut" },
+        { do: "add", kind: "notes", with: { what: "Done", job: "jobs:1" } },
+      ]);
+      assert.isTrue("ok" in next);
+      assert.deepStrictEqual(yield* cells, { name: "One", qty: 1.25, stage: "shut" });
+      const notes = yield* store.list("org", owner, {
+        kind: "notes",
+        linked: { field: "job", to: "jobs:1" },
+      });
+      assert.strictEqual(notes?.count, 1);
+      const same = yield* act(store, "org", "r3", [
+        { do: "add", kind: "jobs", with: { name: "One" } },
+      ]);
+      assert.strictEqual("no" in same && same.rule, "unique");
+      const late = yield* store.publish("org", {
+        sources: [{ space: "s", version: 4, body: body({}) }],
+        over: 1,
         checkId: "c",
         by: "rhea",
       });
-    });
-    assert.isTrue((yield* go(1, body({}))).ok);
-    yield* act(store, "org", "r1", [{ do: "add", kind: "jobs", with: { name: "One", qty: 7 } }]);
-    const cells = Effect.map(store.record("org", owner, "jobs:1"), (row) => row?.cells);
-    assert.isTrue((yield* go(2, body({ qty: false }))).ok);
-    assert.deepStrictEqual(yield* cells, { name: "One" });
-    const stages = `, stages: { open: {}, shut: {} }, moves: { shut: { from: [open], to: shut } }, unique: [name]`;
-    const kinds = `, notes: { title: what, fields: { what: { type: text }, job: { type: link, to: jobs } } }`;
-    assert.isTrue((yield* go(3, body({ places: 2, stages, kinds }))).ok);
-    assert.deepStrictEqual(yield* cells, { name: "One", qty: 7, stage: "open" });
-    const next = yield* act(store, "org", "r2", [
-      { do: "edit", id: "jobs:1", with: { qty: 1.25 } },
-      { do: "move", id: "jobs:1", by: "shut" },
-      { do: "add", kind: "notes", with: { what: "Done", job: "jobs:1" } },
-    ]);
-    assert.isTrue("ok" in next);
-    assert.deepStrictEqual(yield* cells, { name: "One", qty: 1.25, stage: "shut" });
-    const notes = yield* store.list("org", owner, {
-      kind: "notes",
-      linked: { field: "job", to: "jobs:1" },
-    });
-    assert.strictEqual(notes?.count, 1);
-    const same = yield* act(store, "org", "r3", [{ do: "add", kind: "jobs", with: { name: "One" } }]);
-    assert.strictEqual("no" in same && same.rule, "unique");
-    const late = yield* store.publish("org", {
-      sources: [{ space: "s", version: 4, body: body({}) }],
-      over: 1,
-      checkId: "c",
-      by: "rhea",
-    });
-    assert.isFalse(late.ok);
-  }).pipe(Effect.provide(memory)),
+      assert.isFalse(late.ok);
+    }).pipe(Effect.provide(memory)),
 );
 
 it.effect("tells a listener what it missed and then each change, once", () =>
@@ -548,9 +639,12 @@ it.effect("tells a listener what it missed and then each change, once", () =>
       Stream.runCollect,
     );
     const seq = "ok" in missed ? missed.seq : 0;
-    assert.deepStrictEqual([...heard], [
-      { seq, kinds: ["clients"], definition: true },
-      { seq: seq + 1, kinds: ["invoices"], definition: false },
-    ]);
+    assert.deepStrictEqual(
+      [...heard],
+      [
+        { seq, kinds: ["clients"], definition: true },
+        { seq: seq + 1, kinds: ["invoices"], definition: false },
+      ],
+    );
   }).pipe(Effect.provide(onDisk)),
 );

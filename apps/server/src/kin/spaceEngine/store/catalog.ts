@@ -2,7 +2,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import type { C, CKind, Field } from "../lang.ts";
+import { ANY, type C, type CKind, type Field } from "../lang.ts";
 import { placesOf } from "../reader.ts";
 import type { Names } from "../sql.ts";
 import type { Raw } from "../types.ts";
@@ -77,7 +77,10 @@ const wantedColumns = (k: CKind, numbers: ReadonlyMap<string, number>) =>
   Object.values(k.fields).map((field) => ({
     name: field.name,
     holds: holdsOf(field),
-    toKind: field.ty.t === "link" || field.ty.t === "links" ? numbers.get(field.ty.to)! : null,
+    toKind:
+      (field.ty.t === "link" || field.ty.t === "links") && field.ty.to !== ANY
+        ? numbers.get(field.ty.to)!
+        : null,
     places: placesOf(field.ty),
   }));
 
@@ -145,17 +148,33 @@ const createTable = (kind: number) => {
 const addColumn = (kind: number, column: Column) => {
   const limits = {
     number: ` CHECK (abs(${columnOf(column.field)}) <= ${LARGEST})`,
-    link: column.toKind === null ? "" : ` REFERENCES ${tableOf(column.toKind)}(rid)`,
+    link: ` REFERENCES ${column.toKind === null ? "kin_engine_ids" : tableOf(column.toKind)}(rid)`,
     text: "",
     links: "",
     list: ` CHECK (${columnOf(column.field)} IS NULL OR json_valid(${columnOf(column.field)}))`,
   }[column.holds];
   return `ALTER TABLE ${tableOf(kind)} ADD COLUMN ${columnOf(column.field)} ${TYPE[column.holds]}${limits}`;
 };
+/** A kind's own table belongs to one company; a link to any record has to be held to it. */
+const sameCompanyTriggers = (kind: number, field: number) => {
+  const at = columnOf(field);
+  return ["INSERT", `UPDATE OF ${at}`].map(
+    (when, n) => `CREATE TRIGGER ${tableOf(kind)}_${at}_ours_${n} BEFORE ${when} ON ${tableOf(kind)}
+      WHEN NEW.${at} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_engine_ids i
+        JOIN kin_engine_kinds k ON k.org_id = i.org_id WHERE i.rid = NEW.${at} AND k.kind = ${whole(kind)})
+      BEGIN SELECT RAISE(ABORT, 'a link stays inside its company'); END`,
+  );
+};
 /** A posted record can be reversed once and never otherwise changed, whatever code asks. */
 const postedTriggers = (kind: number, columns: ReadonlyArray<Column>) => {
   const table = tableOf(kind);
-  const kept = ["stage", "cur", "added_by", "added_at", ...columns.map((one) => columnOf(one.field))]
+  const kept = [
+    "stage",
+    "cur",
+    "added_by",
+    "added_at",
+    ...columns.map((one) => columnOf(one.field)),
+  ]
     .map((column) => `NEW.${column} IS OLD.${column}`)
     .join(" AND ");
   return [
@@ -231,8 +250,10 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: strin
       const column: Column = { ...one, field: next };
       ever.push(column);
       yield* sql.unsafe(addColumn(kind, column));
-      yield* sql`INSERT INTO kin_engine_fields (kind, field, name, holds, to_kind, places)
-        VALUES (${kind}, ${next}, ${one.name}, ${one.holds}, ${one.toKind}, ${one.places})`;
+      yield* sql`INSERT INTO kin_engine_fields (org_id, kind, field, name, holds, to_kind, places)
+        VALUES (${org}, ${kind}, ${next}, ${one.name}, ${one.holds}, ${one.toKind}, ${one.places})`;
+      if (one.holds === "link" && one.toKind === null)
+        for (const trigger of sameCompanyTriggers(kind, next)) yield* sql.unsafe(trigger);
       if (one.holds === "link")
         yield* sql.unsafe(
           `CREATE INDEX ${tableOf(kind)}_${columnOf(next)} ON ${tableOf(kind)} (${columnOf(next)})`,
@@ -240,8 +261,7 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: strin
     }
     if (k.stages.length > 0)
       yield* sql.unsafe(`UPDATE ${tableOf(kind)} SET stage = ? WHERE stage IS NULL`, [k.stages[0]]);
-    if (k.d.posted)
-      for (const trigger of postedTriggers(kind, ever)) yield* sql.unsafe(trigger);
+    if (k.d.posted) for (const trigger of postedTriggers(kind, ever)) yield* sql.unsafe(trigger);
   }
 
   const catalog = yield* readCatalog(org);
