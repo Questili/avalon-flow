@@ -31,6 +31,7 @@ import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import type { Cmd } from "../types.ts";
+import { resolveMovedLink } from "../movein/schema.ts";
 import {
   drawList,
   drawPage,
@@ -209,16 +210,31 @@ const make = Effect.gen(function* () {
     settled,
     withSql,
   );
+  const withMovedRecord = Effect.fn("SpaceEngine.withMovedRecord")(function* <
+    T extends {
+      readonly orgId: KinOrgId;
+      readonly space: string;
+      readonly record?: string | undefined;
+    },
+  >(input: T) {
+    if (input.record === undefined || input.record.includes(":")) return input;
+    const moved = yield* resolveMovedLink(input.orgId, input.record);
+    return moved !== undefined && moved.space === input.space
+      ? { ...input, record: moved.engineId }
+      : input;
+  });
   const page = Effect.fn("SpaceEngine.page")(
     function* (people: People, input: KinEnginePageInput) {
-      return yield* theirs(yield* drawPage(yield* asker(people, input.orgId), input));
+      const resolved = yield* withMovedRecord(input);
+      return yield* theirs(yield* drawPage(yield* asker(people, resolved.orgId), resolved));
     },
     settled,
     withSql,
   );
   const list = Effect.fn("SpaceEngine.list")(
     function* (people: People, input: KinEngineListInput) {
-      return yield* theirs(yield* drawList(yield* asker(people, input.orgId), input));
+      const resolved = yield* withMovedRecord(input);
+      return yield* theirs(yield* drawList(yield* asker(people, resolved.orgId), resolved));
     },
     settled,
     withSql,
