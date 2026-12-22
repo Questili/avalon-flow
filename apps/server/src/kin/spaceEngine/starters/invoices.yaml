@@ -23,7 +23,7 @@ uses:
     values:
       overdue_invoices: "count(invoices where status = 'overdue')"
       billed: "sum(invoices.total where stage = 'issued')"
-      received: "sum(invoices.cash) + sum(invoices.from_advance) + sum(advances.unused)"
+      received: "sum(invoices.received) + sum(invoices.from_advance) + sum(advances.unused)"
       owed: "sum(invoices.owed)"
 kinds:
   invoices:
@@ -45,9 +45,9 @@ kinds:
       issued: { words: Issued on, type: date, need_at: [issued], suggest: "today" }
       due: { words: Due, type: date }
       days_to_pay: { words: Days to pay, type: number, unit: days, start: "client.terms_days" }
-      typed_total: { words: Amount, type: money }
+      typed_total: { words: "Total, tax included", type: money }
       typed_tax: { words: Tax, type: money }
-      tax_percent: { words: Tax rate, type: number, unit: "%", start: "0" }
+      tax_percent: { words: Tax rate, type: number, unit: "%", need: true, start: "0" }
       looks_after: { words: Looked after by, type: person, start: "me" }
       file: { words: PDF, type: file, print: invoice }
       notes: { words: Notes, type: text, long: true }
@@ -73,15 +73,15 @@ kinds:
       restore: { words: Undo void, from: [void], to: previous, tap: true }
     values:
       hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(client), 'no', client.private)))"
-      on_it: "project.on_it"
+      theirs: "project.theirs"
       net: "sum(lines.amount)"
-      total: "if(count(lines) = 0, if(blank(typed_total), 0, typed_total), net + round(net * tax_percent / 100))"
-      tax: "if(count(lines) = 0, if(blank(typed_tax), 0, typed_tax), round(net * tax_percent / 100))"
-      cash: "sum(payments.amount where how = 'cash') - sum(payments.amount where how = 'refund')"
-      withheld: "sum(payments.amount where how = 'tax withheld')"
+      total: "if(count(lines) = 0, if(blank(typed_total), 0, typed_total), net + tax)"
+      tax: "if(count(lines) > 0, round(net * tax_percent / 100), if(not blank(typed_tax), typed_tax, if(blank(typed_total), 0, typed_total - round(typed_total * 100 / (100 + tax_percent)))))"
+      received: "sum(payments.amount where how = 'money received') - sum(payments.amount where how = 'refund')"
+      tax_withheld: "sum(payments.amount where how = 'tax withheld')"
       from_advance: "sum(payments.amount where how = 'from advance')"
       credited: "sum(credit_notes.amount where stage = 'issued')"
-      settled: "cash + withheld + from_advance + credited"
+      settled: "received + tax_withheld + from_advance + credited"
       owed: "if(stage = 'issued', total - settled, 0)"
       owing: "if(owed > 0, 'yes', 'no')"
       due_on: "if(blank(due), issued + days_to_pay, due)"
@@ -104,7 +104,7 @@ kinds:
       void_keeps_cash:
         {
           say: "Take the payments back or give the money back first.",
-          is: "stage = 'issued' or (cash = 0 and from_advance = 0)",
+          is: "stage = 'issued' or (received = 0 and from_advance = 0)",
         }
       tax_fits:
         {
@@ -156,9 +156,9 @@ kinds:
         {
           words: How,
           type: choice,
-          of: [cash, tax withheld, from advance, refund],
+          of: [money received, tax withheld, from advance, refund],
           need: true,
-          suggest: "'cash'",
+          suggest: "'money received'",
         }
       advance: { words: Advance, type: link, to: advances }
       amount: { words: Amount, type: money, need: true, suggest: "invoice.owed" }
@@ -170,7 +170,7 @@ kinds:
     same: [invoice, how, amount, paid_on]
     values:
       hidden: "invoice.hidden"
-      on_it: "invoice.on_it"
+      theirs: "invoice.theirs"
       receipted: "count(receipts where stage != 'void')"
     rules:
       after_issue:
@@ -191,9 +191,9 @@ kinds:
       nothing_in_bank:
         {
           say: "Tax held back and advances bring no new money in.",
-          is: "how in ('cash', 'refund') or blank(arrived)",
+          is: "how in ('money received', 'refund') or blank(arrived)",
         }
-      refund_fits: { say: "You can't give back more than arrived.", is: "invoice.cash >= 0" }
+      refund_fits: { say: "You can't give back more than arrived.", is: "invoice.received >= 0" }
   credit_notes:
     title: number
     words: { one: Credit note, many: Credit notes, add: New credit note }
@@ -217,7 +217,7 @@ kinds:
       void: { words: Void, from: [draft, issued], to: void, tap: true }
     values:
       hidden: "invoice.hidden"
-      on_it: "invoice.on_it"
+      theirs: "invoice.theirs"
     rules:
       more_than_nothing: { say: "A credit note is more than nothing.", is: "amount > 0" }
       issued_invoice:
@@ -240,13 +240,13 @@ kinds:
       arrived: { words: Reached the bank, type: money, currency: home }
       paid_on: { words: Paid on, type: date, need: true, suggest: "today" }
       towards: { words: Towards, type: text }
-      mode: { words: Paid by, type: choice, of: [bank transfer, upi, cheque, cash, card, other] }
+      mode: { words: Paid by, type: choice, of: [bank transfer, UPI, cheque, cash, card, other] }
       reference: { words: Reference, type: text }
       proof: { words: Proof, type: file }
     same: [client, amount, paid_on]
     values:
       hidden: "if(not blank(project) and project.hidden = 'yes', 'yes', client.private)"
-      on_it: "project.on_it"
+      theirs: "project.theirs"
       times_used: "count(payments where how = 'from advance')"
       unused: "if(times_used = 0, amount, 0)"
       receipted: "count(receipts where stage != 'void')"
@@ -273,7 +273,7 @@ kinds:
       void: { words: Void, from: [draft, issued], to: void, tap: true }
     values:
       hidden: "if(blank(payment), advance.hidden, payment.hidden)"
-      on_it: "if(blank(payment), advance.on_it, payment.on_it)"
+      theirs: "if(blank(payment), advance.theirs, payment.theirs)"
       paid: "payment.amount"
       in_advance: "advance.amount"
     rules:
@@ -290,7 +290,7 @@ kinds:
       real_money:
         {
           say: "Only money that arrived gets a receipt. Void the receipt before taking the money back.",
-          is: "stage = 'void' or blank(payment) or payment.how = 'cash'",
+          is: "stage = 'void' or blank(payment) or payment.how = 'money received'",
         }
       advance_stands:
         {
@@ -316,9 +316,9 @@ kinds:
       bill_to_email: { words: Billing email, type: text, as: email }
       dated: { words: Dated, type: date, suggest: "today" }
       valid_until: { words: Valid until, type: date }
-      typed_total: { words: Amount, type: money }
+      typed_total: { words: "Total, tax included", type: money }
       typed_tax: { words: Tax, type: money }
-      tax_percent: { words: Tax rate, type: number, unit: "%", start: "0" }
+      tax_percent: { words: Tax rate, type: number, unit: "%", need: true, start: "0" }
       looks_after: { words: Looked after by, type: person, start: "me" }
       file: { words: PDF, type: file, print: quotation }
       notes: { words: Notes, type: text, long: true }
@@ -371,9 +371,10 @@ kinds:
               rate: rate
     values:
       hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(client), 'no', client.private)))"
-      on_it: "project.on_it"
+      theirs: "project.theirs"
       net: "sum(quote_lines.amount)"
-      total: "if(count(quote_lines) = 0, if(blank(typed_total), 0, typed_total), net + round(net * tax_percent / 100))"
+      total: "if(count(quote_lines) = 0, if(blank(typed_total), 0, typed_total), net + tax)"
+      tax: "if(count(quote_lines) > 0, round(net * tax_percent / 100), if(not blank(typed_tax), typed_tax, if(blank(typed_total), 0, typed_total - round(typed_total * 100 / (100 + tax_percent)))))"
       expired: "if(stage = 'sent' and not blank(valid_until) and valid_until < today, 'yes', 'no')"
       invoiced: "count(invoices where stage != 'void')"
       left_to_invoice: "if(stage = 'accepted' and invoiced = 0, 'yes', 'no')"
@@ -405,9 +406,9 @@ figures:
   overdue: { is: "sum(invoices.overdue)", late: true }
   overdue_count: { is: "count(invoices where status = 'overdue')", late: true }
   billed: "sum(invoices.total on issued where stage = 'issued')"
-  received: "sum(payments.amount on paid_on where how = 'cash') + sum(advances.amount on paid_on) - sum(payments.amount on paid_on where how = 'refund')"
-  reached_bank: "sum(payments.arrived on paid_on where how = 'cash' and not blank(arrived)) + sum(advances.arrived on paid_on where not blank(arrived)) - sum(payments.arrived on paid_on where how = 'refund' and not blank(arrived))"
-  bank_amount_unknown: "count(payments on paid_on where how in ('cash', 'refund') and blank(arrived)) + count(advances on paid_on where blank(arrived))"
+  received: "sum(payments.amount on paid_on where how = 'money received') + sum(advances.amount on paid_on) - sum(payments.amount on paid_on where how = 'refund')"
+  reached_bank: "sum(payments.arrived on paid_on where how = 'money received' and not blank(arrived)) + sum(advances.arrived on paid_on where not blank(arrived)) - sum(payments.arrived on paid_on where how = 'refund' and not blank(arrived))"
+  bank_amount_unknown: "count(payments on paid_on where how in ('money received', 'refund') and blank(arrived)) + count(advances on paid_on where blank(arrived))"
   tax_withheld: "sum(payments.amount on paid_on where how = 'tax withheld')"
   quotes_waiting: "count(quotes where stage = 'sent')"
   quotes_waiting_worth: "sum(quotes.total where stage = 'sent')"
@@ -422,7 +423,7 @@ roles:
   money_reader:
     invoices:
       {
-        see: "hidden = 'no' and on_it = 'yes'",
+        see: "hidden = 'no' and theirs = 'yes'",
         show:
           [
             number,
@@ -442,8 +443,8 @@ roles:
             net,
             tax,
             total,
-            cash,
-            withheld,
+            received,
+            tax_withheld,
             from_advance,
             credited,
             settled,
@@ -458,12 +459,12 @@ roles:
         in_full: [credited],
         do: [add, edit],
       }
-    payments: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
-    advances: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
-    receipts: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
+    payments: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
+    advances: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
+    receipts: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
     quotes:
       {
-        see: "hidden = 'no' and on_it = 'yes'",
+        see: "hidden = 'no' and theirs = 'yes'",
         show:
           [
             number,
@@ -477,6 +478,7 @@ roles:
             tax_percent,
             notes,
             stage,
+            tax,
             total,
             private,
           ],
@@ -580,21 +582,20 @@ screens:
       {
         record:
           [
+            status,
+            owed,
+            due_on,
+            total,
+            tax,
+            received,
+            tax_withheld,
+            from_advance,
+            credited,
             what,
             client,
             project,
             quote,
-            status,
             issued,
-            due_on,
-            days_late,
-            total,
-            tax,
-            cash,
-            withheld,
-            from_advance,
-            credited,
-            owed,
             repeat_every,
             file,
             notes,
@@ -617,7 +618,20 @@ screens:
     top:
       {
         record:
-          [what, client, project, stage, dated, valid_until, expired, total, invoiced, file, notes],
+          [
+            stage,
+            total,
+            tax,
+            valid_until,
+            expired,
+            what,
+            client,
+            project,
+            dated,
+            invoiced,
+            file,
+            notes,
+          ],
         lead: [total, valid_until],
       }
     do:
@@ -649,7 +663,14 @@ examples:
           refuse:
             {
               add: payments,
-              with: { invoice: inv, how: cash, amount: 40000, arrived: 40000, paid_on: 2026-12-08 },
+              with:
+                {
+                  invoice: inv,
+                  how: money received,
+                  amount: 40000,
+                  arrived: 40000,
+                  paid_on: 2026-12-08,
+                },
             },
           because: after_issue,
         }
@@ -657,7 +678,14 @@ examples:
       - {
           add: payments,
           as: p1,
-          with: { invoice: inv, how: cash, amount: 40000, arrived: 40000, paid_on: 2026-12-08 },
+          with:
+            {
+              invoice: inv,
+              how: money received,
+              amount: 40000,
+              arrived: 40000,
+              paid_on: 2026-12-08,
+            },
         }
       - { expect: { inv.owed: 78000, received: 40000 } }
       - {
@@ -671,8 +699,8 @@ examples:
               inv.owed: 68000,
               inv.status: overdue,
               inv.days_late: 6,
-              inv.cash: 40000,
-              inv.withheld: 10000,
+              inv.received: 40000,
+              inv.tax_withheld: 10000,
               inv.settled: 50000,
               kaveri.owed: 68000,
               kaveri.overdue: 68000,
@@ -695,7 +723,7 @@ examples:
               with:
                 {
                   invoice: inv,
-                  how: cash,
+                  how: money received,
                   amount: 68000.01,
                   arrived: 68000.01,
                   paid_on: 2026-12-10,
@@ -705,7 +733,10 @@ examples:
         }
       - {
           refuse:
-            { add: payments, with: { invoice: inv, how: cash, amount: 0, paid_on: 2026-12-10 } },
+            {
+              add: payments,
+              with: { invoice: inv, how: money received, amount: 0, paid_on: 2026-12-10 },
+            },
           because: more_than_nothing,
         }
       - {
@@ -721,7 +752,14 @@ examples:
       - {
           add: payments,
           as: p3,
-          with: { invoice: inv, how: cash, amount: 68000, arrived: 68000, paid_on: 2026-12-21 },
+          with:
+            {
+              invoice: inv,
+              how: money received,
+              amount: 68000,
+              arrived: 68000,
+              paid_on: 2026-12-21,
+            },
         }
       - { expect: { inv.status: paid, inv.done: true, owed: 0, owed_count: 0, received: 108000 } }
       - { reverse: p3 }
@@ -744,7 +782,7 @@ examples:
           with:
             {
               invoice: inv,
-              how: cash,
+              how: money received,
               amount: 500,
               arrived: 41500,
               rate_used: "83",
@@ -757,7 +795,7 @@ examples:
           with:
             {
               invoice: inv,
-              how: cash,
+              how: money received,
               amount: 300,
               arrived: 25350,
               rate_used: "84.5",
@@ -768,7 +806,7 @@ examples:
           expect:
             {
               inv.owed: 200,
-              inv.cash: 800,
+              inv.received: 800,
               inv.status: overdue,
               received: 800,
               reached_bank: 66850,
@@ -787,7 +825,7 @@ examples:
       - {
           add: payments,
           as: p3,
-          with: { invoice: inv, how: cash, amount: 200, paid_on: 2026-12-22 },
+          with: { invoice: inv, how: money received, amount: 200, paid_on: 2026-12-22 },
         }
       - {
           expect:
@@ -815,7 +853,14 @@ examples:
       - {
           add: payments,
           as: p1,
-          with: { invoice: inv, how: cash, amount: 20000, arrived: 20000, paid_on: 2026-12-20 },
+          with:
+            {
+              invoice: inv,
+              how: money received,
+              amount: 20000,
+              arrived: 20000,
+              paid_on: 2026-12-20,
+            },
         }
       - { refuse: { move: inv, by: void }, because: void_keeps_cash }
       - {
@@ -843,7 +888,7 @@ examples:
       - { expect: { owed: 0, inv.done: true, inv.status: void, billed: 0, received: 0 } }
       - { move: inv, by: restore }
       - { expect: { owed: 47200, inv.status: overdue, inv.tax: 7200 } }
-  - say: You take ₹9,000 off Kaveri's ₹59,000 invoice with a credit note. It owes ₹50,000. Voiding the credit note puts it back to ₹59,000.
+  - say: You take ₹9,000 off Kaveri's ₹59,000 invoice with a credit note. It owes ₹50,000. Voiding the credit note puts it back to ₹59,000. An issued credit note stays when the invoice itself is voided.
     today: 2026-12-22
     me: rhea
     steps:
@@ -865,6 +910,8 @@ examples:
           refuse: { move: early, by: issue, with: { issued: 2026-12-22 } },
           because: issued_invoice,
         }
+      - { add: credit_notes, as: slip, with: { invoice: inv, amount: 200 } }
+      - { move: slip, by: void }
       - { move: inv, by: issue, with: { issued: 2026-12-12 } }
       - {
           add: credit_notes,
@@ -892,6 +939,9 @@ examples:
         }
       - { move: cn, by: void }
       - { expect: { inv.owed: 59000, inv.credited: 0, cn.done: true, early.done: false } }
+      - { move: early, by: issue, with: { issued: 2026-12-22 } }
+      - { move: inv, by: void }
+      - { expect: { early.stage: issued, inv.owed: 0 } }
   - say: Kaveri sends a ₹15,000 advance on 17 December. Using it on an invoice lowers what it owes, but the money is counted once.
     today: 2027-01-10
     me: rhea
@@ -910,7 +960,7 @@ examples:
               arrived: 15000,
               paid_on: 2026-12-17,
               towards: Spring range,
-              mode: upi,
+              mode: UPI,
             },
         }
       - {
@@ -969,7 +1019,7 @@ examples:
             {
               inv.owed: 25000,
               inv.from_advance: 15000,
-              inv.cash: 0,
+              inv.received: 0,
               received: 15000,
               kaveri.advance_left: 0,
               range.received: 15000,
@@ -1047,7 +1097,14 @@ examples:
       - {
           add: payments,
           as: p,
-          with: { invoice: inv, how: cash, amount: 30000, arrived: 30000, paid_on: 2026-10-18 },
+          with:
+            {
+              invoice: inv,
+              how: money received,
+              amount: 30000,
+              arrived: 30000,
+              paid_on: 2026-10-18,
+            },
         }
       - { add: receipts, as: r, with: { payment: p } }
       - { expect: { r.paid: 30000, inv.status: part paid } }
@@ -1136,11 +1193,13 @@ examples:
       - { move: gone, by: issue, with: { issued: 2026-12-10 } }
       - {
           add: payments,
-          with: { invoice: part, how: cash, amount: 100, arrived: 100, paid_on: 2026-12-15 },
+          with:
+            { invoice: part, how: money received, amount: 100, arrived: 100, paid_on: 2026-12-15 },
         }
       - {
           add: payments,
-          with: { invoice: paid, how: cash, amount: 500, arrived: 500, paid_on: 2026-12-15 },
+          with:
+            { invoice: paid, how: money received, amount: 500, arrived: 500, paid_on: 2026-12-15 },
         }
       - { move: gone, by: void }
       - {
@@ -1193,7 +1252,8 @@ examples:
           refuse:
             {
               add: payments,
-              with: { invoice: gone, how: cash, amount: 1, arrived: 1, paid_on: 2026-12-20 },
+              with:
+                { invoice: gone, how: money received, amount: 1, arrived: 1, paid_on: 2026-12-20 },
             },
           because: after_issue,
         }
@@ -1239,7 +1299,7 @@ examples:
       - { expect: { yes.left_to_invoice: "no" } }
       - { move: inv, by: void }
       - { expect: { yes.invoiced: 0, yes.left_to_invoice: "yes" } }
-  - say: You void a wrong receipt and make another. Only the one that stands counts.
+  - say: You void a wrong receipt and make another. Only the one that stands counts, and money with a receipt can't be taken back until you void the receipt.
     today: 2026-12-22
     me: rhea
     steps:
@@ -1250,7 +1310,7 @@ examples:
       - {
           add: payments,
           as: pay,
-          with: { invoice: inv, how: cash, amount: 50, paid_on: 2026-12-11 },
+          with: { invoice: inv, how: money received, amount: 50, paid_on: 2026-12-11 },
         }
       - { add: receipts, as: r1, with: { advance: adv } }
       - { add: receipts, as: p1, with: { payment: pay } }
@@ -1259,11 +1319,17 @@ examples:
       - { move: p1, by: issue }
       - { expect: { r1.done: true, adv.receipted: 1, pay.receipted: 1 } }
       - { refuse: { reverse: adv }, because: advance_stands }
+      - { refuse: { reverse: pay }, because: real_money }
+      - { refuse: { add: receipts, with: { payment: pay } }, because: once }
       - { move: r1, by: void }
       - { move: p1, by: void }
       - { expect: { r1.done: true, adv.receipted: 0, pay.receipted: 0 } }
       - { add: receipts, as: r2, with: { advance: adv } }
       - { expect: { r2.done: false, adv.receipted: 1 } }
+      - { refuse: { reverse: adv }, because: advance_stands }
+      - { move: r2, by: void }
+      - { reverse: adv }
+      - { reverse: pay }
       - { add: credit_notes, as: cn, with: { invoice: inv, amount: 10 } }
       - { expect: { cn.done: false } }
       - { move: cn, by: issue, with: { issued: 2026-12-12 } }
@@ -1336,12 +1402,12 @@ examples:
       - {
           add: payments,
           as: p1,
-          with: { invoice: theirs, how: cash, amount: 10, paid_on: 2026-12-10 },
+          with: { invoice: theirs, how: money received, amount: 10, paid_on: 2026-12-10 },
         }
       - {
           add: payments,
           as: p2,
-          with: { invoice: plain, how: cash, amount: 10, paid_on: 2026-12-10 },
+          with: { invoice: plain, how: money received, amount: 10, paid_on: 2026-12-10 },
         }
       - { add: receipts, as: r1, with: { payment: p1 } }
       - { add: receipts, as: r2, with: { payment: p2 } }
@@ -1375,14 +1441,38 @@ examples:
           with: { invoice: inv, how: tax withheld, amount: 100, paid_on: 2026-12-10 },
         }
       - {
+          refuse:
+            {
+              add: payments,
+              with:
+                {
+                  invoice: inv,
+                  how: from advance,
+                  advance: adv,
+                  amount: 200,
+                  arrived: 200,
+                  paid_on: 2026-12-10,
+                },
+            },
+          because: nothing_in_bank,
+        }
+      - {
           add: payments,
           with: { invoice: inv, how: from advance, advance: adv, amount: 200, paid_on: 2026-12-10 },
         }
       - { expect: { inv.owed: 700, bank_amount_unknown: 0 } }
-      - { add: payments, with: { invoice: inv, how: cash, amount: 300, paid_on: 2026-12-11 } }
+      - {
+          add: payments,
+          with: { invoice: inv, how: money received, amount: 300, paid_on: 2026-12-11 },
+        }
       - { expect: { inv.owed: 400, bank_amount_unknown: 1 } }
-      - { add: payments, with: { invoice: inv, how: refund, amount: 50, paid_on: 2026-12-12 } }
-      - { expect: { inv.owed: 450, bank_amount_unknown: 2 } }
+      - {
+          add: payments,
+          as: back,
+          with: { invoice: inv, how: refund, amount: 50, paid_on: 2026-12-12 },
+        }
+      - { expect: { inv.owed: 450, bank_amount_unknown: 2, tax_withheld: 100, received: 450 } }
+      - { refuse: { add: receipts, with: { payment: back } }, because: real_money }
   - say: You note the tax before you know the amount, and make the rent invoice repeat because it has a due date.
     today: 2026-12-22
     me: rhea
@@ -1425,7 +1515,14 @@ examples:
       - { move: future_part, by: issue, with: { issued: 2026-12-01 } }
       - {
           add: payments,
-          with: { invoice: future_part, how: cash, amount: 50, arrived: 50, paid_on: 2026-12-10 },
+          with:
+            {
+              invoice: future_part,
+              how: money received,
+              amount: 50,
+              arrived: 50,
+              paid_on: 2026-12-10,
+            },
         }
       - { expect: { orbit.oldest_overdue: null, orbit.days_overdue: 0 } }
       - {
@@ -1451,12 +1548,14 @@ examples:
         }
       - {
           add: payments,
-          with: { invoice: older, how: cash, amount: 100, arrived: 100, paid_on: 2026-12-22 },
+          with:
+            { invoice: older, how: money received, amount: 100, arrived: 100, paid_on: 2026-12-22 },
         }
       - { expect: { older.days_late: 0, orbit.oldest_overdue: 2026-12-18, orbit.days_overdue: 4 } }
       - {
           add: payments,
-          with: { invoice: newer, how: cash, amount: 200, arrived: 200, paid_on: 2026-12-22 },
+          with:
+            { invoice: newer, how: money received, amount: 200, arrived: 200, paid_on: 2026-12-22 },
         }
       - { expect: { orbit.oldest_overdue: null, orbit.days_overdue: 0 } }
   - say: Turning an accepted quote into an invoice copies its lines and currency once, and refuses a second time.
@@ -1501,3 +1600,99 @@ examples:
       - { day: 2027-04-02 }
       - { move: b, by: issue, with: { issued: 2027-04-02 } }
       - { expect: { b.number: "INV/27-28/001" } }
+  - say: Lumen sends ₹30,000 ahead and gets a receipt for it. When it goes on the ₹1,00,000 invoice, no tax was held back and there is no second receipt. The accepted quote stays invoiced after the invoice is sent.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: lumen, with: { name: Lumen Grove } }
+      - { add: projects, as: app, with: { name: Booking app, client: lumen } }
+      - {
+          add: quotes,
+          as: q,
+          with: { what: Booking app, client: lumen, project: app, typed_total: 100000 },
+        }
+      - { move: q, by: send, with: { dated: 2026-12-01, valid_until: 2026-12-31 } }
+      - {
+          add: advances,
+          as: ahead,
+          with: { client: lumen, project: app, amount: 30000, arrived: 30000, paid_on: 2026-12-10 },
+        }
+      - { add: receipts, as: r, with: { advance: ahead } }
+      - { move: r, by: issue }
+      - { expect: { r.in_advance: 30000, r.theirs: "yes" } }
+      - { move: q, by: make_invoice, as: inv }
+      - { move: inv, by: issue, with: { issued: 2026-12-15 } }
+      - { expect: { inv.owed: 100000, q.invoiced: 1, q.left_to_invoice: "no" } }
+      - {
+          add: payments,
+          as: used,
+          with:
+            { invoice: inv, how: from advance, advance: ahead, amount: 30000, paid_on: 2026-12-15 },
+        }
+      - { expect: { inv.owed: 70000, tax_withheld: 0, received: 30000 } }
+      - { refuse: { add: receipts, with: { payment: used } }, because: real_money }
+      - {
+          add: payments,
+          as: rest,
+          with:
+            {
+              invoice: inv,
+              how: money received,
+              amount: 70000,
+              arrived: 70000,
+              paid_on: 2026-12-20,
+            },
+        }
+      - { add: receipts, as: r2, with: { payment: rest } }
+      - { expect: { r2.paid: 70000, r2.theirs: "yes", inv.status: paid } }
+  - say: Until you fill in your own state, no invoice counts as same state, whether or not it says where the client is.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: invoices, as: a, with: { what: Local work, bill_to_place: Karnataka } }
+      - { add: invoices, as: b, with: { what: Place not known } }
+      - { expect: { a.same_state: "no", b.same_state: "no" } }
+  - say: You type a total with the tax already in it. ₹11,800 at 18% holds ₹1,800 of tax, and ₹1,200 holds ₹183.05. A tax you type yourself is kept, and at 0% there is no tax.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          add: invoices,
+          as: logo,
+          with: { what: Logo, typed_total: 11800, tax_percent: 18, due: 2027-01-10 },
+        }
+      - { add: invoices, as: card, with: { what: Card, typed_total: 1200, tax_percent: 18 } }
+      - { expect: { logo.total: 11800, logo.tax: 1800, card.total: 1200, card.tax: 183.05 } }
+      - { move: logo, by: issue, with: { issued: 2026-12-22 } }
+      - { expect: { logo.owed: 11800, logo.tax: 1800, billed: 11800 } }
+      - { edit: card, with: { typed_tax: 100 } }
+      - { expect: { card.total: 1200, card.tax: 100 } }
+      - { edit: card, with: { typed_tax: null, tax_percent: 0 } }
+      - { expect: { card.total: 1200, card.tax: 0 } }
+      - { add: invoices, as: later, with: { what: Price to come, tax_percent: 18 } }
+      - { expect: { later.total: 0, later.tax: 0 } }
+      - { add: lines, with: { invoice: card, what: Cards, qty: 10, rate: 100 } }
+      - { expect: { card.total: 1000, card.tax: 0 } }
+  - say: A quote's typed total has its tax in it too. ₹11,800 at 18% holds ₹1,800, and so does the invoice made from it. With lines the tax goes on top.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: quotes, as: logo, with: { what: Logo, typed_total: 11800, tax_percent: 18 } }
+      - { expect: { logo.total: 11800, logo.tax: 1800 } }
+      - { move: logo, by: accept }
+      - { move: logo, by: make_invoice, as: inv }
+      - { expect: { inv.total: 11800, inv.tax: 1800 } }
+      - {
+          add: quotes,
+          as: card,
+          with: { what: Card, typed_total: 1200, typed_tax: 100, tax_percent: 18 },
+        }
+      - { expect: { card.total: 1200, card.tax: 100 } }
+      - { edit: card, with: { typed_tax: null, tax_percent: 0 } }
+      - { expect: { card.total: 1200, card.tax: 0 } }
+      - { add: quote_lines, with: { quote: card, what: Cards, qty: 10, rate: 100 } }
+      - { expect: { card.total: 1000, card.tax: 0 } }
+      - { edit: card, with: { tax_percent: 18 } }
+      - { expect: { card.total: 1180, card.tax: 180 } }
+      - { add: quotes, as: later, with: { what: Price to come, tax_percent: 18 } }
+      - { expect: { later.total: 0, later.tax: 0 } }

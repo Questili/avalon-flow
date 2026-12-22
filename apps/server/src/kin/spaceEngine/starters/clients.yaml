@@ -6,6 +6,7 @@ name: Clients
 icon: people
 uses:
   deals: {}
+  invoices: {}
   projects: {}
   tasks:
     fields:
@@ -45,8 +46,8 @@ kinds:
       }
     values:
       standing: "if(type = 'vendor', 'vendor', if(prospect = 'yes' and count(deals where stage = 'won') = 0, 'prospect', 'client'))"
-      we_owe: "count(tasks where finished = 'no' and side = 'ours')"
-      they_owe: "count(tasks where finished = 'no' and side = 'theirs')"
+      tasks_we_owe: "count(tasks where finished = 'no' and side = 'ours')"
+      tasks_they_owe: "count(tasks where finished = 'no' and side = 'theirs')"
       late: "count(tasks where late = 'yes' and side = 'ours')"
       they_late: "count(tasks where late = 'yes' and side = 'theirs')"
       open_projects: "count(projects where stage = 'open')"
@@ -60,7 +61,7 @@ kinds:
       nothing_open:
         {
           say: "Close or move its open tasks and projects first.",
-          is: "stage = 'active' or we_owe + they_owe + open_projects = 0",
+          is: "stage = 'active' or tasks_we_owe + tasks_they_owe + open_projects = 0",
         }
       vendor_no_prospect:
         {
@@ -155,8 +156,8 @@ roles:
             check_in_days,
             private,
             stage,
-            we_owe,
-            they_owe,
+            tasks_we_owe,
+            tasks_they_owe,
             late,
             they_late,
             open_projects,
@@ -200,7 +201,7 @@ screens:
         words: Clients,
         list: clients,
         where: "stage = 'active' and standing = 'client'",
-        show: [name, looks_after, last_contact, gone_quiet, we_owe, late],
+        show: [name, looks_after, last_contact, gone_quiet, tasks_we_owe, late],
         sort: name,
       }
     prospects:
@@ -251,8 +252,17 @@ screens:
             place_of_supply,
             notes,
           ],
+        lead: [standing, last_contact],
       }
     do: { buttons: [add touches, add contacts, close, reopen] }
+    invoices:
+      {
+        words: Invoices,
+        list: invoices,
+        show: [number, what, status, due_on, owed],
+        sort: due,
+        total: owed,
+      }
     people: { words: Contacts, list: contacts, show: [name, job, emails, phones, billing] }
     history: { words: Contact log, list: touches, show: [at, how, contact, note, by], sort: at }
 examples:
@@ -268,7 +278,10 @@ examples:
           with: { client: orbit, contact: ana, how: call, at: "2026-12-21T10:00" },
         }
       - { add: tasks, as: quote, with: { what: Send the quote, owner: zoya, client: orbit } }
-      - { expect: { orbit.we_owe: 1, orbit.standing: client, active_clients: 1, contacts_made: 1 } }
+      - {
+          expect:
+            { orbit.tasks_we_owe: 1, orbit.standing: client, active_clients: 1, contacts_made: 1 },
+        }
       - { refuse: { move: orbit, by: close }, because: nothing_open }
       - { move: quote, by: finish }
       - { move: orbit, by: close }
@@ -289,7 +302,15 @@ examples:
       - { add: deals, as: old2, with: { name: Older site, client: orbit } }
       - { move: old, by: lose, with: { closed_on: 2026-12-01, lost_reason: No budget } }
       - { move: old2, by: lose, with: { closed_on: 2026-12-01, lost_reason: No budget } }
-      - { expect: { orbit.they_owe: 3, orbit.we_owe: 0, orbit.they_late: 1, orbit.open_deals: 1 } }
+      - {
+          expect:
+            {
+              orbit.tasks_they_owe: 3,
+              orbit.tasks_we_owe: 0,
+              orbit.they_late: 1,
+              orbit.open_deals: 1,
+            },
+        }
   - say: A second Orbit Dental asks instead of refusing, a new billing contact takes over from the old one, and a call logged for tomorrow is refused.
     today: 2026-12-22
     me: rhea
@@ -301,6 +322,9 @@ examples:
       - { add: contacts, as: ana, with: { name: Ana, client: orbit, billing: "yes" } }
       - { add: contacts, as: ben, with: { name: Ben, client: orbit, billing: "yes" } }
       - { expect: { ana.billing: "no", ben.billing: "yes" } }
+      - { move: ben, by: leave }
+      - { add: contacts, as: cyrus, with: { name: Cyrus, client: orbit, billing: "yes" } }
+      - { expect: { ben.billing: "yes", cyrus.billing: "yes" } }
       - {
           refuse: { add: touches, with: { client: orbit, how: call, at: "2026-12-23T10:00" } },
           because: not_ahead,
@@ -352,8 +376,8 @@ examples:
       - {
           expect:
             {
-              orbit.we_owe: 1,
-              orbit.they_owe: 1,
+              orbit.tasks_we_owe: 1,
+              orbit.tasks_they_owe: 1,
               orbit.late: 1,
               orbit.they_late: 1,
               orbit.open_projects: 1,
@@ -370,6 +394,9 @@ examples:
       - { add: deals, as: d, with: { name: Care plan, client: lumen } }
       - { expect: { lumen.my_client: "yes", lumen.open_deals: 2 } }
       - { move: d, by: win, with: { closed_on: 2026-12-22 } }
+      - { expect: { lumen.my_client: "no", lumen.open_deals: 1 } }
+      - { add: deals, as: lost, with: { name: Signs, client: lumen } }
+      - { move: lost, by: lose, with: { closed_on: 2026-12-22, lost_reason: Too dear } }
       - { expect: { lumen.my_client: "no", lumen.open_deals: 1 } }
   - say: You last spoke to Orbit 14 days ago, so it has gone quiet and its project is at risk. A client you check on monthly, one you spoke to 13 days ago, a prospect and one you never called haven't.
     today: 2026-12-22
@@ -407,7 +434,7 @@ examples:
               site.reason: Client gone quiet,
               fair.client_quiet: "no",
               fair.health: on track,
-              fair.reason: On track,
+              fair.reason: "",
             },
         }
       - { move: site, by: finish }
@@ -437,6 +464,7 @@ examples:
               fresh.gone_cold: "no",
               gone.gone_cold: "no",
               vend.gone_cold: "no",
+              vend.gone_quiet: "no",
               active.gone_cold: "no",
             },
         }
@@ -460,3 +488,19 @@ examples:
           because: not_ahead,
         }
       - { add: touches, with: { client: orbit, how: call, at: "2026-12-22T09:31" } }
+  - say: Orbit owes you its logo, you owe it a draft, and its website is still open. It can't be closed until all three are finished.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: tasks, as: logo, with: { what: Send us the logo, side: theirs, client: orbit } }
+      - { add: projects, as: site, with: { name: Website, client: orbit } }
+      - { refuse: { move: orbit, by: close }, because: nothing_open }
+      - { add: tasks, as: draft, with: { what: Send the draft, client: orbit } }
+      - { move: site, by: finish }
+      - { refuse: { move: orbit, by: close }, because: nothing_open }
+      - { move: draft, by: finish }
+      - { refuse: { move: orbit, by: close }, because: nothing_open }
+      - { move: logo, by: finish }
+      - { move: orbit, by: close }
+      - { expect: { orbit.done: true } }

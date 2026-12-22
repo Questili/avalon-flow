@@ -50,7 +50,7 @@ kinds:
         mistake: { words: Recorded by mistake },
       }
     moves:
-      not_started: { words: Not started, from: [doing, waiting], to: open }
+      put_back: { words: Put back, from: [doing, waiting], to: open }
       keep:
         {
           words: Keep,
@@ -125,14 +125,14 @@ roles:
   team:
     tasks:
       {
-        see: "owner = me or with has me or attending has me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me or shared = 'yes' or project.on_it = 'yes'))",
+        see: "owner = me or with has me or attending has me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me or shared = 'yes' or project.theirs = 'yes'))",
         show: all,
         do: [add],
       }
   task_worker:
     tasks:
       {
-        see: "owner = me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me or project.on_it = 'yes'))",
+        see: "owner = me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me or project.theirs = 'yes'))",
         show:
           [
             what,
@@ -157,7 +157,7 @@ roles:
             private,
             stage,
           ],
-        do: [edit, not_started, start, wait, finish, drop, reopen],
+        do: [edit, put_back, start, wait, finish, drop, reopen],
       }
 screens:
   home:
@@ -342,8 +342,11 @@ examples:
       - { add: tasks, as: a, with: { what: Pay review, private: "yes" } }
       - { add: tasks, as: b, with: { what: Hold the price, type: promise, deal: dark } }
       - { add: tasks, as: c, with: { what: Book a room, deal: dark } }
+      - { add: tasks, as: c2, with: { what: Fix the demo, type: issue, deal: dark } }
+      - { add: tasks, as: c3, with: { what: Meet them, type: meeting, deal: dark } }
       - { add: tasks, as: d, with: { what: Send samples, type: promise, deal: plain } }
       - { add: tasks, as: e, with: { what: Call them, type: promise } }
+      - { expect: { c2.hidden: "no", c3.hidden: "no" } }
       - {
           expect:
             { a.hidden: "yes", b.hidden: "yes", c.hidden: "no", d.hidden: "no", e.hidden: "no" },

@@ -373,7 +373,7 @@ examples:
       - { edit: b, with: { closed_on: null } }
       - { move: b, by: lose, with: { closed_on: 2026-12-22, lost_reason: Too dear } }
       - { refuse: { edit: b, with: { lost_reason: null } }, because: needs }
-  - say: A call, a problem and a meeting are next steps on a deal, and a promise is counted on its own. A deal expected yesterday has slipped until it is over.
+  - say: A call, a problem and a meeting are next steps on a deal, and a promise is counted on its own. A deal expected yesterday has slipped until it is won or lost.
     today: 2026-12-22
     me: rhea
     steps:
@@ -394,6 +394,10 @@ examples:
       - { expect: { a.date_passed: "yes", b.date_passed: "no", c.date_passed: "no" } }
       - { move: a, by: win, with: { closed_on: 2026-12-22 } }
       - { expect: { a.date_passed: "no" } }
+      - { edit: c, with: { expected: 2026-12-21 } }
+      - { expect: { c.date_passed: "yes" } }
+      - { move: c, by: lose, with: { closed_on: 2026-12-22, lost_reason: Too dear } }
+      - { expect: { c.date_passed: "no" } }
       - { add: concerns, with: { deal: b, about: The price } }
       - { add: concerns, with: { deal: b, about: The colour, heard: 2026-12-01 } }
       - { expect: { heard: 2, "heard by about": { "The colour": 1, "The price": 1 } } }

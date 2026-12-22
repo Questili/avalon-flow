@@ -25,7 +25,7 @@ export const formatDueDay = (by: string, today: string, locale: string) => {
 };
 
 /** How many a message names before it says how many more there are. */
-export const SHOWN = 8;
+export const SHOWN = 5;
 
 export interface Reachable {
   readonly personId: KinPersonId;
@@ -80,18 +80,27 @@ export const carrier = Effect.fn("SpaceWaits.carrier")(function* (orgId: KinOrgI
     : { agentId: KinAgentId.make(agent.agentId), sendsPages: false };
 });
 
-/** One sentence, or a short list under `title` that says how many it leaves out. */
-export const oneOrSeveral = (
-  lines: ReadonlyArray<string>,
-  title: (count: number) => string,
-  rest: (count: number) => string,
-) =>
-  lines.length === 1
-    ? lines[0]!
+const names = new Intl.ListFormat("en");
+
+export interface Told {
+  /** The whole sentence, for when it is the only thing to say. */
+  readonly line: string;
+  readonly title: string;
+  /** What is said of this one and its like: "Past due: Rent and Hall." */
+  readonly as: (titles: string) => string;
+  /** Those with the same one are said together. */
+  readonly group: string;
+}
+
+/** The one sentence, or a sentence for each group, then how many it leaves out. */
+export const oneOrSeveral = (all: ReadonlyArray<Told>, rest: (count: number) => string) =>
+  all.length === 1
+    ? all[0]!.line
     : [
-        title(lines.length),
-        ...lines.slice(0, SHOWN).map((line) => `- ${line}`),
-        ...(lines.length > SHOWN ? [rest(lines.length - SHOWN)] : []),
-      ].join("\n");
+        ...[...Map.groupBy(all.slice(0, SHOWN), (one) => one.group).values()].map((some) =>
+          some[0]!.as(names.format(some.map((one) => one.title))),
+        ),
+        ...(all.length > SHOWN ? [rest(all.length - SHOWN)] : []),
+      ].join(" ");
 
 export const waitAboutKey = (recordId: string, wait: string) => `engine-wait:${recordId}:${wait}`;

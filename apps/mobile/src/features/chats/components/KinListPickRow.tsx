@@ -2,6 +2,7 @@ import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { Menu } from "../../../components/ui/Menu";
 
@@ -57,6 +58,17 @@ export function KinListPickRow(props: {
           label={props.labelFirst ? props.label : shown}
           detail={props.labelFirst ? shown : props.label}
           disabled={props.disabled}
+          {...(props.labelFirst
+            ? {
+                accessory: (
+                  <SymbolView
+                    name={{ ios: "chevron.up.chevron.down", android: "keyboard_arrow_down" }}
+                    size={14}
+                    tintColorClassName="accent-chevron"
+                  />
+                ),
+              }
+            : {})}
         />
       </View>
     </Menu>

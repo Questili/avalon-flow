@@ -160,7 +160,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       const linked = whole.blocks.filter((block) => block._tag === "list" && block.from);
       assert.sameMembers(
         linked.map((block) => (block._tag === "list" ? block.from : "")),
-        ["Projects", "Tasks", "Deals"],
+        ["Invoices", "Projects", "Tasks", "Deals"],
       );
 
       const tags = ["Pune, west", "Retainer"];
@@ -354,7 +354,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
             do: "add",
             kind: "payments",
             as: "payment",
-            with: { invoice, how: "cash", amount: amount(currency), paid_on: TODAY },
+            with: { invoice, how: "money received", amount: amount(currency), paid_on: TODAY },
           },
         ]);
       assert.include(yield* pay("INR"), {
@@ -432,7 +432,11 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       assert.strictEqual(offered("paid_on"), TODAY);
       assert.isUndefined(about?.can.find((one) => one.id === "add" && one.kind === "lines"));
       const blank = yield* act("rhea", [
-        { do: "add", kind: "payments", with: { invoice: bill, how: "cash", paid_on: TODAY } },
+        {
+          do: "add",
+          kind: "payments",
+          with: { invoice: bill, how: "money received", paid_on: TODAY },
+        },
       ]);
       assert.notStrictEqual(blank._tag, "done");
     }).pipe(Effect.provide(layer)),

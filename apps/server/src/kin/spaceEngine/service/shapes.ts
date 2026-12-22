@@ -79,7 +79,9 @@ export const valueType = (type: T, kind?: CKind, name?: string, c?: C): KinEngin
         of:
           name === "stage" && kind
             ? stageLabels(kind, c)
-            : type.of.map((id) => ({ id, label: optionLabel(id, field as never) })),
+            : type.of
+                .filter((id) => id !== "")
+                .map((id) => ({ id, label: optionLabel(id, field as never) })),
       };
     case "person":
       return { _tag: "person", many: false };

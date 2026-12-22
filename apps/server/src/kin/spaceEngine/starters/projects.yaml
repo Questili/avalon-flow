@@ -52,7 +52,7 @@ kinds:
       }
     values:
       hidden: "if(private = 'yes', 'yes', if(blank(client), 'no', client.private))"
-      on_it: "if(lead = me or people has me or count(tasks where owner = me) > 0, 'yes', 'no')"
+      theirs: "if(lead = me or people has me or count(tasks where owner = me) > 0, 'yes', 'no')"
       open_tasks: "count(tasks where finished = 'no')"
       late_tasks: "count(tasks where late = 'yes')"
       done_tasks: "count(tasks where stage = 'done')"
@@ -65,7 +65,7 @@ kinds:
           is: "if(passed = 'yes', 'late', if(late_tasks > 0 or stuck_tasks > 0 or overdue_invoices > 0 or client_quiet = 'yes', 'at risk', 'on track'))",
           late: [late],
         }
-      reason: "if(passed = 'yes', 'Past target day', if(late_tasks > 0, 'Late tasks', if(stuck_tasks > 0, 'Task waiting over a week', if(overdue_invoices > 0, 'Overdue invoice', if(client_quiet = 'yes', 'Client gone quiet', 'On track')))))"
+      reason: "if(passed = 'yes', 'Past target day', if(late_tasks > 0, 'Late tasks', if(stuck_tasks > 0, 'Task waiting over a week', if(overdue_invoices > 0, 'Overdue invoice', if(client_quiet = 'yes', 'Client gone quiet', '')))))"
       give_notice_by: "renews - notice_days"
       brought_in: "count(clients where prospect = 'no')"
       brought_prospects: "count(clients where prospect = 'yes')"
@@ -171,7 +171,7 @@ roles:
   team:
     projects:
       {
-        see: "hidden = 'no' and on_it = 'yes'",
+        see: "hidden = 'no' and theirs = 'yes'",
         show:
           [
             name,
@@ -196,7 +196,7 @@ roles:
       }
     milestones:
       {
-        see: "project.hidden = 'no' and project.on_it = 'yes'",
+        see: "project.hidden = 'no' and project.theirs = 'yes'",
         show: all,
         do: [add, edit, finish, drop, reopen],
       }
@@ -312,6 +312,7 @@ examples:
               beta.ready: 0,
               beta.at_risk: "yes",
               at_risk: 1,
+              late: 0,
             },
         }
       - { refuse: { move: app, by: finish }, because: nothing_open }
@@ -330,10 +331,10 @@ examples:
       - { add: clients, as: orbit, with: { name: Orbit } }
       - { add: projects, as: app, with: { name: Booking app, client: lumen } }
       - { add: tasks, as: t, with: { what: Draw the screens, project: app } }
-      - { expect: { lumen.we_owe: 1, orbit.we_owe: 0 } }
+      - { expect: { lumen.tasks_we_owe: 1, orbit.tasks_we_owe: 0 } }
       - { refuse: { edit: t, with: { client: orbit } }, because: same_client }
       - { refuse: { edit: app, with: { client: orbit } }, because: same_client }
-  - say: A milestone from another project, and a second open project with the same name, are refused.
+  - say: A milestone from another project, and a second open project with the same name, are refused. Once the first is done or dropped, the name is free again.
     today: 2026-12-22
     me: rhea
     steps:
@@ -345,6 +346,10 @@ examples:
           because: same_project,
         }
       - { refuse: { add: projects, with: { name: Website } }, because: unique }
+      - { move: b, by: finish }
+      - { add: projects, as: b2, with: { name: Website } }
+      - { move: b2, by: drop }
+      - { add: projects, with: { name: Website } }
       - { refuse: { edit: a, with: { notice_days: 30 } }, because: renewal_day }
       - { edit: a, with: { notice_days: 30, renews: 2027-03-31 } }
       - { expect: { a.give_notice_by: 2027-03-01 } }
@@ -412,11 +417,18 @@ examples:
         }
       - { move: inv, by: issue, with: { issued: 2026-11-01 } }
       - {
+          add: invoices,
+          as: print,
+          with: { what: Leaflets, project: leaflets, typed_total: 100, due: 2026-12-01 },
+        }
+      - { move: print, by: issue, with: { issued: 2026-11-01 } }
+      - {
           expect:
             {
               signs.overdue_invoices: 1,
               signs.health: at risk,
               signs.reason: Overdue invoice,
+              leaflets.health: at risk,
               at_risk: 0,
             },
         }
@@ -516,7 +528,9 @@ examples:
       - { add: projects, as: hers, with: { name: Hers, lead: zoya, people: [dev] } }
       - { add: tasks, with: { what: Mine, project: held } }
       - { add: tasks, with: { what: Not mine, project: hers, owner: dev } }
-      - { expect: { led.on_it: "yes", named.on_it: "yes", held.on_it: "yes", hers.on_it: "no" } }
+      - {
+          expect: { led.theirs: "yes", named.theirs: "yes", held.theirs: "yes", hers.theirs: "no" },
+        }
   - say: Only owners see a private project, or any project of a private client.
     today: 2026-12-22
     me: rhea
@@ -567,12 +581,7 @@ examples:
       - { move: slip_task, by: made_by_mistake }
       - {
           expect:
-            {
-              web.stuck_tasks: 0,
-              web.health: on track,
-              web.reason: On track,
-              web.done_this_week: 1,
-            },
+            { web.stuck_tasks: 0, web.health: on track, web.reason: "", web.done_this_week: 1 },
         }
       - { day: 2026-12-08 }
       - { expect: { web.stuck_tasks: 0, web.health: on track, web.done_this_week: 1 } }
