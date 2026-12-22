@@ -408,9 +408,12 @@ type Asking = {
   readonly numbers: ReadonlyArray<number>;
   /** How many facts the owner has to hold in mind to work it out. */
   readonly facts: number;
-  /** The story already says the answer. */
+  /** The story's own sentence says the answer, so the question leaves that sentence out. */
   readonly told: boolean;
 };
+
+const numbersIn = (text: string) =>
+  new Set((text.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((one) => Number(one.replaceAll(",", ""))));
 
 const writtenIn = (home: string) => (value: number, money: boolean) =>
   money ? amountText(Math.round(value * 10 ** kinCurrency(home).decimals), home) : String(value);
@@ -446,6 +449,7 @@ function askings(
       const said = Object.entries(given).flatMap(([name, value]) => {
         const type = typeOf(c, kind, name)?.t;
         const word = fieldWord(c.def, kind, name);
+        if (value === null) return [`${word} cleared`];
         if (typeof value !== "number")
           return type === "date"
             ? [`${word} ${dayText(String(value).slice(0, 10))}`]
@@ -481,13 +485,18 @@ function askings(
         part === undefined
           ? `“${figureWord(head)}”`
           : `“${fieldWord(c.def, record!.kind, part)}” on ${nameOf(head)}`;
+      const told = numbersIn(example.say).has(Math.abs(value));
       out.push({
-        ask: [capital(example.say.trim()), ...facts, `What should ${label} say then?`].join("\n"),
+        ask: [
+          ...(told && facts.length ? [] : [capital(example.say.trim())]),
+          ...facts,
+          `What should ${label} say then?`,
+        ].join("\n"),
         value,
         money: type.t === "money",
         numbers: [...numbers],
         facts: facts.length,
-        told: example.say.includes(written(value, type.t === "money")),
+        told,
       });
     }
   }
@@ -496,16 +505,18 @@ function askings(
 
 /**
  * One example as a question that doesn't say what this Space answers. Money comes first, then a
- * number that isn't simply one of those given, then the shortest story.
+ * number that isn't simply one of those given, then the shortest story. Nobody is asked about an
+ * amount below zero while there is anything else to ask.
  */
 export function questionOf(def: Def, c: C, home: string): Question | undefined {
   const written = writtenIn(home);
   const rank = (one: Asking) => [
     one.facts > 0 ? 0 : 1,
-    one.told ? 1 : 0,
+    one.value < 0 ? 1 : 0,
     one.money ? 0 : 1,
     one.value === 0 ? 1 : 0,
     one.numbers.includes(one.value) ? 1 : 0,
+    one.told ? 1 : 0,
     one.facts,
   ];
   const [best] = (def.examples ?? [])
