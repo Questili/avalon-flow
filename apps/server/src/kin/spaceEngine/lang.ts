@@ -2,23 +2,30 @@
 /* oxlint-disable */
 // lang.ts: formulas become ONE typed tree. The in-memory reader (engine.ts) and the SQL writer (sql.ts) both walk it.
 // It knows records, links, stages, posting, dates and currencies as types. It knows no business.
+import { combine } from "./company.ts";
+
 export type T =
-  | { t: "num"; unit?: string; zero?: boolean }
-  | { t: "money"; cur: string }
+  | { t: "num"; unit?: string; zero?: boolean; places?: number }
+  | { t: "money"; cur: string; places?: number }
   | { t: "date"; time: boolean }
   | { t: "choice"; of: string[] }
   | { t: "text" }
   | { t: "person" }
   | { t: "people" }
+  | { t: "texts" }
   | { t: "link"; to: string }
+  | { t: "links"; to: string }
   | { t: "file" }
+  | { t: "files" }
   | { t: "bool" };
+// `places` is how many decimals a number keeps, and how many a money formula has gained past the smallest unit; none is 0.
 // A money type's currency: "home"; "@" this record's own; "@a.b" that of the record reached by those links; "each" a list, one amount per currency.
 export type Node = { ty: T } & (
   | { op: "lit"; v: string | number }
   | { op: "today" }
   | { op: "me" }
   | { op: "stage"; kind: string }
+  | { op: "fact"; kind: string; name: FactName }
   | { op: "field"; kind: string; name: string }
   | { op: "value"; kind: string; name: string }
   | { op: "via"; link: string; to: string; x: Node }
@@ -31,9 +38,10 @@ export type Node = { ty: T } & (
   | { op: "if"; c: Node; a: Node; b: Node }
   | { op: "round"; a: Node }
   | { op: "blank"; a: Node }
+  | { op: "days"; a: Node; b: Node }
   | {
       op: "agg";
-      fn: "sum" | "count";
+      fn: "sum" | "count" | "earliest" | "latest";
       kind: string;
       link?: string;
       item?: Node;
@@ -41,6 +49,8 @@ export type Node = { ty: T } & (
       where?: Node;
     }
 );
+/** What the app keeps about every record, readable like a field unless the kind has a field of that name. */
+export type FactName = "added_by" | "added_at" | "changed_at" | "stage_since";
 export type Step = { up: string; to: string } | { down: string; link: string } | { all: string };
 export type Read = { steps: Step[]; kind: string; name: string };
 export class Problem extends Error {
@@ -53,8 +63,17 @@ export class Problem extends Error {
   }
 }
 
+/** One label, or one for each language. */
+export type Words = string | Record<string, string>;
+export type OnlyIf = { say: string; is: string };
+export type WaitDef = { on: string; by?: string; while?: string; say?: string };
 export type FieldDef = {
   type: string;
+  words?: Words;
+  /** How text is meant: a phone number to call, an address to open. */
+  as?: string;
+  /** Decimals a number keeps. */
+  places?: number;
   need?: boolean;
   start?: string;
   of?: string[];
@@ -71,13 +90,26 @@ export type FieldDef = {
 };
 export type KindDef = {
   title?: string;
+  words?: Record<string, Words>;
+  /** Asked once when a record is added, never again, so it may read today. */
+  only_if?: OnlyIf | Record<string, OnlyIf>;
+  /** Hidden from anyone who can't open what these links point at. */
+  follows?: string | string[];
   posted?: boolean;
   currency?: string;
   fields: Record<string, FieldDef>;
   stages?: Record<string, { locks?: boolean }>;
   moves?: Record<
     string,
-    { from: string[]; to: string; asks?: string[]; tap?: boolean; on?: string }
+    {
+      from: string[];
+      to: string;
+      asks?: string[];
+      tap?: boolean;
+      on?: string;
+      words?: Words;
+      only_if?: OnlyIf | Record<string, OnlyIf>;
+    }
   >;
   values?: Record<string, string>;
   rules?: Record<string, { say: string; is: string }>;
@@ -85,7 +117,7 @@ export type KindDef = {
   same?: string[];
   apart?: { by: string[]; from: string; to: string; where?: string; say?: string };
   done?: string;
-  waits?: { on: string; by?: string; while?: string };
+  waits?: WaitDef | Record<string, WaitDef>;
   repeats?: string;
   prints?: string[];
 };
@@ -103,6 +135,11 @@ export type ListDef = {
 export type Def = {
   space: string;
   name: string;
+  /** Other Spaces' kinds this one reads, and the fields and values it adds to them. */
+  uses?: Record<
+    string,
+    { fields?: Record<string, FieldDef>; values?: Record<string, string> } | null
+  >;
   kinds: Record<string, KindDef>;
   figures?: Record<string, string>;
   roles?: Record<string, Record<string, Grant>>;
@@ -239,7 +276,7 @@ function parse(src: string, place: string): Raw {
     const name = id();
     if (is("(")) {
       i++;
-      if (name === "sum" || name === "count") {
+      if (["sum", "count", "earliest", "latest"].includes(name)) {
         const kind = id();
         let item: string | undefined, on: Raw | undefined, where: Raw | undefined;
         if (is(".")) {
@@ -285,7 +322,17 @@ function parse(src: string, place: string): Raw {
 }
 
 // ---------- the compiled definition ----------
-export type Field = { name: string; ty: T; d: FieldDef; start?: Node };
+/** `from` is the Space that added it to another Space's kind. */
+export type Field = { name: string; ty: T; d: FieldDef; start?: Node; from?: string };
+export type Wait = {
+  name: string;
+  on: string;
+  by?: string;
+  who: Node;
+  until?: Node;
+  while?: Node;
+  say?: string;
+};
 export type Val = { name: string; node: Node; i: number };
 export type Rule = { name: string; say: string; kind: string; node: Node; reads: Read[] };
 export type Uniq = { fields: string[]; where?: Node; say: string; reads: Read[] };
@@ -307,7 +354,13 @@ export type CKind = {
   apart?: Apart;
   same?: string[];
   done?: Node;
-  waits?: { on: string; by?: string; while?: Node };
+  waits: Wait[];
+  /** What must be true at the moment of an add or a move, by "add" or the move's name. */
+  only: Record<string, Rule[]>;
+  follows: string[];
+  facts: Record<string, Node>;
+  /** The Space it belongs to. */
+  space: string;
   part?: { field: string; to: string };
   stages: string[];
   cur: string;
@@ -357,10 +410,36 @@ export const show = (t: T): string =>
               : "a day"
             : t.t === "people"
               ? "a list of people"
+              : t.t === "links"
+              ? `a list of ${t.to}`
+              : t.t === "texts"
+              ? "a list of words"
+              : t.t === "files"
+              ? "a list of files"
               : `a ${t.t === "bool" ? "yes/no test" : t.t}`;
 
-export function compile(def: Def): { c: C; problems: Problem[] } {
-  const problems: Problem[] = [];
+const FACTS: Record<FactName, T> = {
+  added_by: { t: "person" },
+  added_at: { t: "date", time: true },
+  changed_at: { t: "date", time: true },
+  stage_since: { t: "date", time: true },
+};
+const PLACES = 2; // a number field that doesn't say
+const RATIO = 4; // a division that isn't rounded at once
+const MOST_PLACES = 10;
+const AS = ["phone", "email", "address", "web"];
+const placesOf = (t: T) => (t.t === "num" || t.t === "money" ? (t.places ?? 0) : 0);
+const withPlaces = (t: T, places: number): T => {
+  if (t.t !== "num" && t.t !== "money") return t;
+  const { places: _, ...rest } = t;
+  return places ? { ...rest, places } : rest;
+};
+
+/** One Space, or several as one company. A name that clashes or is missing comes back as a problem. */
+export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Problem[] } {
+  const joined = combine(Array.isArray(from) ? from : [from as Def], !Array.isArray(from));
+  const { def, homes, added, uses } = joined;
+  const problems: Problem[] = [...joined.problems];
   const guard = <X>(f: () => X): X | undefined => {
     try {
       return f();
@@ -376,6 +455,13 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
     (() => {
       throw new Problem(place, `There is no kind "${k}".`, near(k, Object.keys(def.kinds)));
     })();
+  /** A Space says which other Spaces' kinds it stands on, so a change there checks it again. */
+  const declared = (space: string | undefined, k: string, place: string) => {
+    if (space && homes.get(k) !== space && !uses.get(space)?.has(k))
+      throw new Problem(place, `${k} belongs to ${homes.get(k)}. Name it under uses first.`, [
+        `uses: { ${k}: {} }`,
+      ]);
+  };
   const kindCur = (k: string, place: string, seen: string[] = []): string => {
     const cur = def.kinds[k].currency;
     if (!cur || cur === "home") return "home";
@@ -395,10 +481,17 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
   const fieldType = (k: string, f: string, d: FieldDef, place: string): T => {
     switch (d.type) {
       case "text":
+        if (d.as !== undefined && !AS.includes(d.as))
+          throw new Problem(place, `Text can't be shown as "${d.as}".`, AS);
+        return { t: d.many ? "texts" : "text" };
       case "serial":
         return { t: "text" };
-      case "number":
-        return { t: "num", unit: d.unit };
+      case "number": {
+        const places = d.places ?? PLACES;
+        if (!Number.isInteger(places) || places < 0 || places > 6)
+          throw new Problem(place, "`places` is a whole number from 0 to 6.");
+        return withPlaces({ t: "num", ...(d.unit ? { unit: d.unit } : {}) }, places);
+      }
       case "money":
         return { t: "money", cur: d.currency === "home" ? "home" : kindCur(k, place) };
       case "date":
@@ -409,7 +502,7 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
       case "person":
         return { t: d.many ? "people" : "person" };
       case "file":
-        return { t: "file" };
+        return { t: d.many ? "files" : "file" };
       case "link":
         if (!d.to || !def.kinds[d.to])
           throw new Problem(
@@ -417,12 +510,9 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
             `This links to "${d.to}", which does not exist.`,
             near(d.to ?? "", Object.keys(def.kinds)),
           );
-        if (d.many)
-          throw new Problem(
-            place,
-            "A link holds one record here. Make a kind that links to both sides.",
-          );
-        return { t: "link", to: d.to };
+        declared(added.get(`${k}.${f}`) ?? homes.get(k), d.to, place);
+        if (d.many && d.part) throw new Problem(place, "A part belongs to one record.");
+        return { t: d.many ? "links" : "link", to: d.to };
       default:
         throw new Problem(place, `There is no field type "${d.type}".`, [
           "text",
@@ -437,11 +527,12 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
         ]);
     }
   };
-  type Scope = { kind?: string; place: string; stack: string[]; dates?: boolean };
+  type Scope = { kind?: string; place: string; stack: string[]; dates?: boolean; space?: string };
   const names = (k: string) => [
     ...(kinds[k].stages.length ? ["stage"] : []),
     ...Object.keys(kinds[k].fields),
     ...Object.keys(def.kinds[k].values ?? {}),
+    ...Object.keys(kinds[k].facts),
   ];
   const valueNode = (k: string, v: string, stack: string[], place: string): Val => {
     const ck = kinds[k],
@@ -457,6 +548,7 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
       kind: k,
       place: `kinds.${k}.values.${v}`,
       stack: [...stack, me],
+      space: added.get(`${k}.${v}`) ?? homes.get(k),
     });
     return (ck.values[v] = { name: v, node, i: Object.keys(def.kinds[k].values!).indexOf(v) });
   };
@@ -466,31 +558,33 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
     if (kinds[k].fields[n]) return { op: "field", kind: k, name: n, ty: kinds[k].fields[n].ty };
     if (def.kinds[k].values?.[n] !== undefined)
       return { op: "value", kind: k, name: n, ty: valueNode(k, n, s.stack, s.place).node.ty };
+    if (kinds[k].facts[n]) return kinds[k].facts[n];
     throw new Problem(s.place, `${k} has no "${n}".`, near(n, names(k)));
   };
   const isZero = (t: T) => t.t === "num" && !!t.zero;
   const same = (a: T, b: T, s: Scope, doing: string): T => {
     if (isZero(a) && (b.t === "money" || b.t === "num"))
-      return b.t === "num" && !b.zero ? b : isZero(b) ? a : b;
+      return b;
     if (isZero(b) && (a.t === "money" || a.t === "num")) return a;
+    const places = Math.max(placesOf(a), placesOf(b));
     if (a.t === "money" && b.t === "money") {
       if (a.cur !== b.cur)
         throw new Problem(s.place, `Can't ${doing} ${show(a)} and ${show(b)}.`, [
           "amounts in one currency",
         ]);
-      return a;
+      return withPlaces(a, places);
     }
     if (a.t === "num" && b.t === "num") {
       if (a.unit && b.unit && a.unit !== b.unit)
         throw new Problem(s.place, `Can't ${doing} ${a.unit} and ${b.unit}.`);
-      return { t: "num", unit: a.unit ?? b.unit };
+      return withPlaces({ t: "num", unit: a.unit ?? b.unit }, places);
     }
     if (a.t === "date" && b.t === "date") return { t: "date", time: a.time && b.time };
     if (a.t === "choice" && b.t === "choice")
       return { t: "choice", of: [...new Set([...a.of, ...b.of])] };
     if ((a.t === "text" && b.t === "choice") || (a.t === "choice" && b.t === "text"))
       return { t: "text" };
-    if (a.t === "link" && b.t === "link" && a.to !== b.to)
+    if ((a.t === "link" || a.t === "links") && a.t === b.t && a.to !== b.to)
       throw new Problem(s.place, `Can't ${doing} ${show(a)} and ${show(b)}.`);
     if (a.t === b.t) return a;
     throw new Problem(
@@ -510,7 +604,14 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
   const type = (r: Raw, s: Scope): Node => {
     switch (r.op) {
       case "num":
-        return { op: "lit", v: r.v, ty: { t: "num", zero: r.v === 0 } };
+        return {
+          op: "lit",
+          v: r.v,
+          ty: withPlaces(
+            { t: "num", ...(r.v === 0 ? { zero: true } : {}) },
+            (String(r.v).split(".")[1] ?? "").length,
+          ),
+        };
       case "str":
         return { op: "lit", v: r.v, ty: { t: "choice", of: [r.v] } };
       case "and":
@@ -544,6 +645,12 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
           );
         if (!b) return lookup(s.kind, a, s);
         const f = kinds[s.kind].fields[a];
+        if (f?.ty.t === "links")
+          throw new Problem(
+            s.place,
+            `"${a}" can hold several records, so it isn't clear whose "${b}" is meant.`,
+            [`${a} has ...`],
+          );
         if (f?.ty.t !== "link")
           throw new Problem(
             s.place,
@@ -565,16 +672,20 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
           link: a,
           to: f.ty.to,
           x,
-          ty: x.ty.t === "money" ? { t: "money", cur: hop(a, x.ty.cur) } : x.ty,
+          ty: x.ty.t === "money" ? { ...x.ty, cur: hop(a, x.ty.cur) } : x.ty,
         };
       }
       case "agg": {
         const ck = kindOf(r.kind, s.place);
+        declared(s.space, r.kind, s.place);
         let link: string | undefined;
         if (s.kind) {
-          const ways = Object.values(ck.fields)
-            .filter((f) => f.ty.t === "link" && f.ty.to === s.kind)
-            .map((f) => f.name);
+          const linking = Object.values(ck.fields).filter(
+            (f) => f.ty.t === "link" && f.ty.to === s.kind,
+          );
+          // A link another Space added later must not make a home formula unclear.
+          const own = linking.filter((f) => !f.from || f.from === s.space);
+          const ways = (own.length ? own : linking).map((f) => f.name);
           if (ways.length !== 1)
             throw new Problem(
               s.place,
@@ -585,16 +696,22 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
             );
           link = ways[0];
         }
-        const inner: Scope = { kind: r.kind, place: s.place, stack: s.stack };
-        if (r.fn === "sum" && !r.item)
+        const inner: Scope = { kind: r.kind, place: s.place, stack: s.stack, space: s.space };
+        const reads = r.fn === "sum" ? ["money", "num"] : ["date"];
+        if (r.fn !== "count" && !r.item)
           throw new Problem(
             s.place,
-            `Say what to add up: sum(${r.kind}.something).`,
-            names(r.kind).filter((n) => ["money", "num"].includes(lookup(r.kind, n, inner).ty.t)),
+            `Say what to ${r.fn === "sum" ? "add up" : "look at"}: ${r.fn}(${r.kind}.something).`,
+            names(r.kind).filter((n) => reads.includes(lookup(r.kind, n, inner).ty.t)),
           );
         const item = r.item ? lookup(r.kind, r.item, inner) : undefined;
-        if (item && !["money", "num"].includes(item.ty.t))
-          throw new Problem(s.place, `Can't add up ${r.kind}.${r.item}: it is ${show(item.ty)}.`);
+        if (item && r.fn !== "count" && !reads.includes(item.ty.t))
+          throw new Problem(
+            s.place,
+            r.fn === "sum"
+              ? `Can't add up ${r.kind}.${r.item}: it is ${show(item.ty)}.`
+              : `"${r.fn}" needs a date, but ${r.kind}.${r.item} is ${show(item.ty)}.`,
+          );
         if (r.on && !s.dates)
           throw new Problem(
             s.place,
@@ -605,7 +722,7 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
         let ty: T = r.fn === "count" ? { t: "num" } : item!.ty;
         if (ty.t === "money" && ty.cur !== "home")
           ty = {
-            t: "money",
+            ...ty,
             cur:
               ty.cur !== "each" && link && (ty.cur === "@" + link || ty.cur.startsWith(`@${link}.`))
                 ? "@" + ty.cur.slice(link.length + 2)
@@ -616,21 +733,24 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
           fn: r.fn,
           kind: r.kind,
           link,
-          item: r.fn === "sum" ? item : undefined,
+          item: r.fn === "count" ? undefined : item,
           on,
           where,
           ty,
         };
       }
       case "call": {
-        const n = { if: 3, round: 1, blank: 1 }[r.fn as "if"];
+        const n = { if: 3, round: 1, blank: 1, days: 2 }[r.fn as "if"];
         if (!n)
           throw new Problem(s.place, `There is no function "${r.fn}".`, [
             "if",
             "round",
             "blank",
+            "days",
             "sum",
             "count",
+            "earliest",
+            "latest",
           ]);
         if (r.args.length !== n)
           throw new Problem(
@@ -646,13 +766,22 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
             b: a[2],
             ty: same(a[1].ty, a[2].ty, s, "choose between"),
           };
+        if (r.fn === "days")
+          return {
+            op: "days",
+            a: want(a[0], "date", s, "The first part of days"),
+            b: want(a[1], "date", s, "The second part of days"),
+            ty: { t: "num", unit: "days" },
+          };
         if (r.fn === "blank") return { op: "blank", a: a[0], ty: { t: "bool" } };
         if (
           (a[0].ty.t !== "money" && a[0].ty.t !== "num") ||
           (a[0].ty.t === "money" && a[0].ty.cur === "each")
         )
           throw new Problem(s.place, `Can't round ${show(a[0].ty)}.`);
-        return { op: "round", a: a[0], ty: a[0].ty };
+        // A division that is rounded at once is done in one step, so nothing is rounded twice.
+        const inner = a[0].op === "bin" && a[0].o === "/" ? { ...a[0], ty: withPlaces(a[0].ty, 0) } : a[0];
+        return { op: "round", a: inner, ty: withPlaces(a[0].ty, 0) };
       }
       case "bin": {
         const a = type(r.a, s),
@@ -668,19 +797,30 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
           const ty = same(a.ty, b.ty, s, o === "+" ? "add" : "subtract");
           if (ty.t !== "money" && ty.t !== "num")
             throw new Problem(s.place, `Can't ${o === "+" ? "add" : "subtract"} ${show(ty)}.`);
-          return { op: "bin", o, a, b, ty: ty.t === "num" ? { t: "num", unit: ty.unit } : ty };
+          return {
+            op: "bin",
+            o,
+            a,
+            b,
+            ty: ty.t === "num" ? withPlaces({ t: "num", unit: ty.unit }, placesOf(ty)) : ty,
+          };
         }
         if ([a, b].some((x) => x.ty.t === "money" && x.ty.cur === "each"))
           throw new Problem(s.place, "Amounts in several currencies can only be listed or added.");
         if (a.ty.t === "money" && b.ty.t === "money") {
           if (o === "*") throw new Problem(s.place, "Can't multiply money by money.");
           same(a.ty, b.ty, s, "divide");
-          return { op: "bin", o, a, b, ty: { t: "num" } };
+          return { op: "bin", o, a, b, ty: { t: "num", places: RATIO } };
         }
-        if (a.ty.t === "money" && b.ty.t === "num") return { op: "bin", o, a, b, ty: a.ty };
+        const places = (o as string) === "*" ? placesOf(a.ty) + placesOf(b.ty) : RATIO;
+        if (places > MOST_PLACES)
+          throw new Problem(s.place, "This gathers too many decimals. Round part of it first.");
+        if (a.ty.t === "money" && b.ty.t === "num")
+          return { op: "bin", o, a, b, ty: withPlaces(a.ty, places) };
         if (a.ty.t === "num" && b.ty.t === "money" && (o as string) === "*")
-          return { op: "bin", o, a, b, ty: b.ty };
-        if (a.ty.t === "num" && b.ty.t === "num") return { op: "bin", o, a, b, ty: { t: "num" } };
+          return { op: "bin", o, a, b, ty: withPlaces(b.ty, places) };
+        if (a.ty.t === "num" && b.ty.t === "num")
+          return { op: "bin", o, a, b, ty: withPlaces({ t: "num" }, places) };
         throw new Problem(
           s.place,
           `Can't ${(o as string) === "*" ? "multiply" : "divide"} ${show(a.ty)} and ${show(b.ty)}.`,
@@ -697,7 +837,8 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
           );
         if (!["=", "!="].includes(r.o) && !["num", "money", "date"].includes(ty.t))
           throw new Problem(s.place, `"${r.o}" needs numbers, money or dates, not ${show(ty)}.`);
-        if (ty.t === "people") throw new Problem(s.place, "Use `has` with a list of people.");
+        if (["people", "texts", "links", "files"].includes(ty.t))
+          throw new Problem(s.place, `Use \`has\` with ${show(ty)}.`);
         if (a.ty.t === "choice" && b.ty.t === "choice")
           for (const [x, y] of [
             [a, b],
@@ -732,18 +873,38 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
             throw new Problem(s.place, `"${x}" is never one of its choices.`, of);
         return { op: "in", not: r.not, a, of: r.of, ty: { t: "bool" } };
       }
-      case "has":
-        return {
-          op: "has",
-          a: want(type(r.a, s), "people", s, "Before `has`"),
-          b: want(type(r.b, s), "person", s, "After `has`"),
-          ty: { t: "bool" },
-        };
+      case "has": {
+        const a = type(r.a, s);
+        const b = type(r.b, s);
+        const one = { people: "person", texts: "text", links: "link", files: "file" }[a.ty.t as "people"];
+        if (!one)
+          throw new Problem(s.place, `Before \`has\` goes a list, but this is ${show(a.ty)}.`);
+        const fits =
+          b.ty.t === one ||
+          (one === "text" && b.ty.t === "choice");
+        if (!fits || (a.ty.t === "links" && (b.ty as { to?: string }).to !== a.ty.to))
+          throw new Problem(s.place, `${show(a.ty)} never holds ${show(b.ty)}.`);
+        return { op: "has", a, b, ty: { t: "bool" } };
+      }
     }
     throw new Error(r.op);
   };
   const formula = (src: unknown, place: string, kind?: string, dates = false) =>
-    type(parse(String(src), place), { kind, place, stack: [], dates });
+    type(parse(String(src), place), {
+      kind,
+      place,
+      stack: [],
+      dates,
+      space: added.get(place) ?? (kind ? homes.get(kind) : undefined),
+    });
+  const checkWords = (w: unknown, place: string) => {
+    const ok = (x: unknown) => typeof x === "string" && !!x.trim() && x.length <= 80;
+    if (w === undefined || ok(w)) return;
+    if (w && typeof w === "object" && Object.values(w).length && Object.values(w).every(ok)) return;
+    problems.push(
+      new Problem(place, "Words are a short label, or one for each language, such as { en: Task }."),
+    );
+  };
 
   for (const [k, d] of Object.entries(def.kinds))
     kinds[k] = {
@@ -754,6 +915,16 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
       rules: [],
       stages: Object.keys(d.stages ?? {}),
       cur: "home",
+      waits: [],
+      only: {},
+      follows: [],
+      space: homes.get(k)!,
+      facts: Object.fromEntries(
+        (Object.keys(FACTS) as FactName[])
+          .filter((n) => !d.fields?.[n] && d.values?.[n] === undefined)
+          .filter((n) => n !== "stage_since" || d.stages)
+          .map((n) => [n, { op: "fact", kind: k, name: n, ty: FACTS[n] } as Node]),
+      ),
     };
   for (const [k, d] of Object.entries(def.kinds)) {
     guard(() => {
@@ -761,7 +932,14 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
     });
     for (const [f, fd] of Object.entries(d.fields))
       guard(() => {
-        kinds[k].fields[f] = { name: f, ty: fieldType(k, f, fd, `kinds.${k}.fields.${f}`), d: fd };
+        checkWords(fd.words, `kinds.${k}.fields.${f}.words`);
+        const from = added.get(`${k}.${f}`);
+        kinds[k].fields[f] = {
+          name: f,
+          ty: fieldType(k, f, fd, `kinds.${k}.fields.${f}`),
+          d: fd,
+          ...(from ? { from } : {}),
+        };
         if (fd.part) kinds[k].part = { field: f, to: fd.to! };
       });
   }
@@ -774,6 +952,34 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
           throw new Problem(place, `${k} has no field "${f}".`, near(f, Object.keys(ck.fields)));
       return list;
     };
+    const once = (from: KindDef["only_if"], step: string, place: string) => {
+      if (!from) return;
+      const several = typeof (from as OnlyIf).is === "string" ? { only_if: from as OnlyIf } : from;
+      ck.only[step] = [];
+      for (const [name, x] of Object.entries(several as Record<string, OnlyIf>))
+        guard(() => {
+          if (typeof x?.say !== "string" || typeof x.is !== "string")
+            throw new Problem(place, "`only_if` needs `say`, the words, and `is`, the test.");
+          const node = want(formula(x.is, place, k), "bool", { place, stack: [] }, "`only_if`");
+          ck.only[step]!.push({ name, say: x.say, kind: k, node, reads: [] });
+        });
+    };
+    once(d.only_if, "add", `${at}.only_if`);
+    for (const [w, words] of Object.entries(d.words ?? {})) {
+      if (!["one", "many", "add"].includes(w))
+        problems.push(
+          new Problem(`${at}.words`, `A kind has no word called "${w}".`, ["one", "many", "add"]),
+        );
+      checkWords(words, `${at}.words.${w}`);
+    }
+    guard(() => {
+      if (!d.follows) return;
+      const place = `${at}.follows`;
+      ck.follows = needs([d.follows].flat(), place);
+      for (const f of ck.follows)
+        if (ck.fields[f].ty.t !== "link")
+          throw new Problem(place, `"${f}" is not a link, so there is nothing to follow.`);
+    });
     for (const f of Object.values(ck.fields))
       if (f.d.start !== undefined)
         guard(() => {
@@ -855,19 +1061,30 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
           "`done`",
         );
       });
-    if (d.waits)
-      guard(() => {
-        const p = `${at}.waits`;
-        if (!d.done) throw new Problem(p, "Say when a record is done, or it waits for ever.");
-        needs([d.waits!.on, ...(d.waits!.by ? [d.waits!.by] : [])], p);
-        if (ck.fields[d.waits!.on].ty.t !== "person")
-          throw new Problem(p, "`on` must be one person.");
-        ck.waits = {
-          on: d.waits!.on,
-          by: d.waits!.by,
-          while: d.waits!.while ? formula(d.waits!.while, p, k) : undefined,
-        };
-      });
+    if (d.waits) {
+      const single = typeof d.waits.on === "string";
+      const several = (single ? { waits: d.waits } : d.waits) as Record<string, WaitDef>;
+      if (!d.done)
+        problems.push(
+          new Problem(`${at}.waits`, "Say when a record is done, or it waits for ever."),
+        );
+      for (const [name, w] of Object.entries(several))
+        guard(() => {
+          const p = single ? `${at}.waits` : `${at}.waits.${name}`;
+          const s = { place: p, stack: [] };
+          if (typeof w?.on !== "string") throw new Problem(p, "Say who it waits `on`.");
+          const who = formula(w.on, p, k);
+          if (who.ty.t !== "person") throw new Problem(p, "`on` must be one person.");
+          ck.waits.push({
+            name,
+            on: w.on,
+            who,
+            ...(w.by ? { by: w.by, until: want(formula(w.by, p, k), "date", s, "`by`") } : {}),
+            ...(w.while ? { while: want(formula(w.while, p, k), "bool", s, "`while`") } : {}),
+            ...(w.say ? { say: w.say } : {}),
+          });
+        });
+    }
     if (d.posted && (d.stages || d.moves))
       problems.push(new Problem(at, "A posted record has no stages. It is added or reversed."));
     for (const [m, x] of Object.entries(d.moves ?? {}))
@@ -877,6 +1094,8 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
           if (!ck.stages.includes(st))
             throw new Problem(p, `There is no stage "${st}".`, near(st, ck.stages));
         needs(x.asks ?? [], p + ".asks");
+        checkWords(x.words, p + ".words");
+        once(x.only_if, m, p + ".only_if");
       });
     for (const f of Object.values(ck.fields))
       if (f.d.type === "serial" && f.d.at && !d.moves?.[f.d.at])
@@ -959,6 +1178,7 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
         if (!x.list) return;
         kindOf(x.list, p);
         const all = names(x.list);
+        const usual = all.filter((n) => !kinds[x.list].facts[n]);
         for (const n of [
           ...(x.show ?? []),
           ...["by", "on", "sort", "total"].flatMap((q) => (x[q] ? [x[q]] : [])),
@@ -975,15 +1195,25 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
                 "`where`",
               )
             : undefined,
-          show: x.show ?? all,
+          show: x.show ?? usual,
           sort: x.sort,
           total: x.total,
         });
       });
+  for (const k of Object.keys(kinds)) {
+    const round = (at: string, seen: string[]): void => {
+      if (seen.includes(at)) throw new Problem(`kinds.${k}.follows`, "These kinds follow each other in a circle.");
+      const ck = kinds[at];
+      const ups = [...ck.follows, ...(ck.part ? [ck.part.field] : [])];
+      for (const f of ups) round((ck.fields[f].ty as { to: string }).to, [...seen, at]);
+    };
+    guard(() => round(k, []));
+  }
   const c: C = { def, kinds, figures, roles, lists };
   if (!problems.length)
     for (const ck of Object.values(kinds)) {
-      for (const r of ck.rules) r.reads = reads(c, r.node, ck.name);
+      for (const r of [...ck.rules, ...Object.values(ck.only).flat()])
+        r.reads = reads(c, r.node, ck.name);
       for (const u of [ck.unique, ck.apart])
         if (u)
           u.reads = [
@@ -996,6 +1226,20 @@ export function compile(def: Def): { c: C; problems: Problem[] } {
               (u as any)[q] ? reads(c, (u as any)[q], ck.name) : [],
             ),
           ];
+      const always = [
+        ...ck.rules.map((r) => [`rules.${r.name}`, r.reads] as const),
+        ["unique", ck.unique?.reads ?? []] as const,
+        [ck.d.apart ? "apart" : "unique", ck.apart?.reads ?? []] as const,
+      ];
+      for (const [name, rs] of always)
+        if (rs.some((r) => r.name === "today"))
+          problems.push(
+            new Problem(
+              `kinds.${ck.name}.${name}`,
+              "A rule can't read today: it would break at midnight with nobody doing anything. Ask it once with `only_if` on the add or the move.",
+              ["only_if"],
+            ),
+          );
     }
   return { c, problems };
 }
@@ -1037,6 +1281,9 @@ export function reads(c: C, n: Node, kind: string, steps: Step[] = [], out: Read
       break;
     case "stage":
       out.push({ steps, kind: n.kind, name: "stage" });
+      break;
+    case "fact":
+      out.push({ steps, kind: n.kind, name: n.name });
       break;
     case "today":
       out.push({ steps, kind: "", name: "today" });

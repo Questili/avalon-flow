@@ -95,8 +95,9 @@ kinds:
       note: { type: text }
       by: { type: person, start: "me" }
     same: [client, contact, how, at]
-    rules:
+    only_if:
       not_ahead: { say: "Log contact after it happens.", is: "at <= today" }
+    rules:
       own_contact:
         {
           say: "That person works somewhere else.",

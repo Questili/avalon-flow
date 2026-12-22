@@ -2,27 +2,33 @@
 /* oxlint-disable */
 // Who can see and do what, checked against today's table (docs/user/kin.md, "Who sees what") and today's app.
 import type { C } from "./lang.ts";
-import { decide, empty, find, seer, type Cmd, type Person, type State } from "./engine.ts";
-const TEAM = "team+task_worker",
-  SALES = `${TEAM}+sales+client_keeper+touch_logger+contact_editor+deal_keeper`;
+import { decide, empty, find, seer, type Cmd, type Who, type State } from "./engine.ts";
+const TEAM = ["team", "task_worker"];
+const SALES = [
+  ...TEAM,
+  "sales",
+  "client_keeper",
+  "touch_logger",
+  "contact_editor",
+  "deal_keeper",
+];
 export function access(c: C) {
   const wrong: string[] = [];
   let n = 0,
-    req = 0,
     s: State = empty(c, "2026-12-22");
-  const P = (name: string, role: string): Person => ({ name, role });
-  const rhea = P("rhea", "owner"),
+  const P = (id: string, roles: string[]): Who => ({ id, owner: !roles.length, roles });
+  const rhea = P("rhea", []),
     dev = P("dev", TEAM),
     zoya = P("zoya", SALES),
     arjun = P("arjun", TEAM),
     nobody = P("nita", TEAM);
   const add = (kind: string, w: Record<string, any>, who = rhea) => {
-    const a = decide(c, s, who, { do: "add", kind, with: w, req: `q${++req}` });
+    const a = decide(c, s, who, [{ do: "add", kind, with: w }]);
     if (!("ok" in a)) throw new Error(`${kind}: ${JSON.stringify(a)}`);
     s = a.state;
     return a.wrote[0].id;
   };
-  const sees = (say: string, who: Person, id: string, want: boolean) => {
+  const sees = (say: string, who: Who, id: string, want: boolean) => {
     n++;
     const f = seer(c, s, who);
     const got = !f || f(find(s, id)!);
@@ -30,12 +36,12 @@ export function access(c: C) {
   };
   const can = (
     say: string,
-    who: Person,
-    cmd: Omit<Cmd, "req"> & { req?: string },
+    who: Who,
+    cmd: Cmd,
     want: boolean,
   ) => {
     n++;
-    const a = decide(c, s, who, { ...cmd, req: `q${++req}` } as Cmd);
+    const a = decide(c, s, who, [cmd]);
     const got = "ok" in a;
     if (got !== want) wrong.push(`${say}: ${JSON.stringify("ok" in a ? "allowed" : a)}`);
   };
@@ -223,8 +229,20 @@ export function access(c: C) {
   );
   {
     n++;
-    const a = decide(c, s, dev, { do: "move", id: app, by: "finish" }) as any;
-    if (/task/i.test(a.no)) wrong.push(`The refusal names what is hidden: ${a.no}`);
+    const say = "The refusal names only what they can open";
+    const a = decide(c, s, dev, [{ do: "move", id: app, by: "finish" }]);
+    const fix = "no" in a ? (a.fix ?? []) : [];
+    if (!fix.includes(api) || fix.includes(vow)) wrong.push(`${say}: ${JSON.stringify(a)}`);
+    n++;
+    // With their own tasks finished, only one they can't open is left: the refusal gives nothing away.
+    const after = decide(
+      c,
+      s,
+      dev,
+      [api, sms, secret, app].map((id): Cmd => ({ do: "move", id, by: "finish" })),
+    );
+    if (!("no" in after) || after.rule !== "hidden" || after.fix || /task/i.test(after.no))
+      wrong.push(`...and nothing hidden: ${JSON.stringify(after)}`);
   }
   {
     n++;
