@@ -107,7 +107,7 @@ export interface KinRowLook {
   /** At the end of the row, never cut. */
   readonly trailing: KinCellLook | null;
   readonly tone: KinLookTone;
-  /** Every kept column in order, for a table. */
+  /** The list's `columns` in order, for a table. */
   readonly cells: ReadonlyArray<KinCellLook>;
   /** What this person may do to this record now. */
   readonly can: ReadonlyArray<KinEngineDoable>;
@@ -143,13 +143,17 @@ export interface KinListLook {
   readonly views: ReadonlyArray<KinListView>;
   /** Enough columns for a table where there is room; rows on a phone. */
   readonly table: boolean;
+  /** What the rows' title shows, for a table's first heading; null when the title is no column. */
+  readonly titleColumn: KinEngineColumn | null;
+  /** The rest, matching each row's `cells`. */
   readonly columns: ReadonlyArray<KinEngineColumn>;
   /** Left out because every record has the same value; said once, above the list. */
   readonly same: ReadonlyArray<KinCellLook>;
   readonly rows: ReadonlyArray<KinRowLook>;
   /** For a board, or grouped rows. Empty when the list has nothing to group by. */
   readonly lanes: ReadonlyArray<KinLaneLook>;
-  readonly can: KinActionsLook;
+  /** Adds one of these. The page's own main button may be the same. */
+  readonly add: KinEngineDoable | null;
   readonly count: number;
   readonly total: string | null;
   readonly empty: string;
@@ -196,20 +200,20 @@ export interface KinRecordLook {
   readonly _tag: "record";
   readonly id: string;
   readonly row: KinEngineRow;
-  /** The level or amount the record is waiting on. */
-  readonly headline: {
-    readonly text: string;
-    readonly lead: KinRowLead;
-    readonly tone: KinLookTone;
-  } | null;
-  /** "7 days late". */
-  readonly late: string | null;
   /** Blank ones this person can't fill are left out. */
   readonly fields: ReadonlyArray<KinCellLook>;
 }
 export type KinBlockLook = KinFiguresLook | KinBarsLook | KinRecordLook | KinListLook;
 export interface KinPageLook {
   readonly title: string;
+  /** On a record's page, under its title: what it is waiting on. */
+  readonly head: {
+    readonly lead: KinRowLead;
+    /** "₹24,000 of ₹59,000 left", or its stage. */
+    readonly text: string | null;
+    /** "7 days late". */
+    readonly late: string | null;
+  } | null;
   /** For the whole page: the thumb button on a phone, and its menu. */
   readonly can: KinActionsLook;
   /** In the order to draw them, which is the engine's and not the definition's. */
