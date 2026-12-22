@@ -1,6 +1,13 @@
-import type { KinBrief, KinBriefSaveInput, KinCheckIn, KinCoveringBrief } from "@t3tools/contracts";
+import {
+  kinWhenParts,
+  type KinBrief,
+  type KinBriefSaveInput,
+  type KinCheckIn,
+  type KinCoveringBrief,
+} from "@t3tools/contracts";
 import { mSource, msg, type M } from "gt-i18n";
 
+import { kinNow } from "./kinNow.ts";
 import { kinClockText, kinZoneLabel } from "./kinTimeZone.ts";
 
 export const KIN_CHECK_INS = {
@@ -83,6 +90,39 @@ export function kinCheckInTime(
 ) {
   const time = kinClockText(at, locale);
   return around && time !== "" ? resolve(msg`Around ${{ time }}`) : time;
+}
+
+// The host opens an "around" time this many minutes early.
+const AROUND_BEFORE = 5;
+/**
+ * Under a check-in's time: "Around 8:15 AM" for a loose one and, moved from `was` to a time today's
+ * run has passed, the day it starts instead.
+ */
+export function kinCheckInTimeHelp(
+  draft: Pick<KinCheckIn, "at" | "days" | "around">,
+  was: string | null,
+  zone: string,
+  now: Date = kinNow(),
+  resolve: M = mSource,
+): string | undefined {
+  if (!CLOCK.test(draft.at)) return undefined;
+  const around = draft.around ? kinCheckInTime(draft.at, true, resolve) : null;
+  const today = kinWhenParts(now, zone);
+  const from = KIN_WEEKDAYS.findIndex(({ short }) => short === today.weekday);
+  const [hour, minute] = draft.at.split(":").map(Number) as [number, number];
+  const opens = hour * 60 + minute - (draft.around ? AROUND_BEFORE : 0);
+  const due = (ahead: number) => {
+    const day = KIN_WEEKDAYS[(from + ahead) % 7]!;
+    return draft.days.includes(day.day) ? day : undefined;
+  };
+  if (draft.at === was || due(0) === undefined || today.hour * 60 + today.minute < opens)
+    return around ?? undefined;
+  const ahead = [1, 2, 3, 4, 5, 6, 7].find((days) => due(days) !== undefined)!;
+  const starts =
+    ahead === 1
+      ? resolve(msg("That time has passed today, so it starts tomorrow."))
+      : resolve(msg`That time has passed today, so it starts on ${{ day: due(ahead)!.long }}.`);
+  return around === null ? starts : `${around}. ${starts}`;
 }
 
 /** "Around 9:30 AM · Weekdays · Chief of staff": the row's one line. */

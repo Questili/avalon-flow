@@ -221,6 +221,8 @@ const couldnt = (lead: string, cause: KinTroubleCause | undefined) =>
     ? `${lead} couldn't start`
     : `${lead} couldn't start: ${KIN_TROUBLE_WHY[cause]}`;
 const GAVE_UP = "It won't try again on its own.";
+// It already did something visible, so Kin never repeats the turn itself.
+const CARRY_ON = "Send a message to have it carry on.";
 const RETRY_SOON = "Trying again in a moment.";
 const RETRY_LATER = `Trying once more in about ${Math.round(LAST_RETRY_MS / 60_000)} minutes.`;
 // Plain words with the lead's name: the inbox shows this as the chat's latest line.
@@ -232,8 +234,8 @@ const failedNotices: Record<
     prefix: "kin-partway",
     body: (lead, cause) =>
       cause === undefined || cause === "unknown"
-        ? `${lead} stopped partway.`
-        : `${lead} stopped partway: ${KIN_TROUBLE_WHY[cause]}.`,
+        ? `${lead} stopped partway. ${CARRY_ON}`
+        : `${lead} stopped partway: ${KIN_TROUBLE_WHY[cause]}. ${CARRY_ON}`,
   },
   retrying: {
     prefix: "kin-retrying",

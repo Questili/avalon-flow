@@ -2010,7 +2010,9 @@ it.effect("an overdue invoice or a long silence with the client puts a project a
     assert.include(yield* health(silentBuild.key), { health: "on_track" });
     yield* TestClock.adjust(14 * DAY);
     const never = yield* health(silentBuild.key);
-    assert.include(never, { health: "at_risk" });
+    // Nothing logged is a gap in the notes, not a sign the project is in trouble.
+    assert.include(never, { health: "on_track" });
+    assert.isUndefined(never.risk);
     assert.deepStrictEqual(never.healthBecause.noContact, { lastContactAt: null, days: 14 });
     // Twenty healthy projects that sort ahead by name don't push a quiet client's out of the summary.
     const busy = yield* Clients.createParty([owner], {
@@ -2035,7 +2037,7 @@ it.effect("an overdue invoice or a long silence with the client puts a project a
     assert.lengthOf(crowded, 20);
     assert.deepInclude(
       crowded.find((one) => one.project.key === silentBuild.key),
-      { health: "at_risk" },
+      { health: "on_track" },
     );
     // Finishing a project is not personal contact.
     const back = yield* Clients.createParty([owner], {
@@ -4811,7 +4813,8 @@ it.effect(
       // must not learn about the client's personal contact log from project health either.
       const hiddenInvoice = yield* Clients.project([who("onLead")], { orgId, key: projectA.key });
       assert.strictEqual(hiddenInvoice.project.healthBecause.overdueInvoices, 0);
-      assert.strictEqual(hiddenInvoice.project.risk?.kind, "contact");
+      assert.isDefined(hiddenInvoice.project.healthBecause.noContact);
+      assert.isUndefined(hiddenInvoice.project.risk);
       // Their own project's page opens, by name; its client's page needs Clients.
       const nameOnly = yield* Clients.project([who("offLead")], { orgId, key: projectB.key });
       assert.strictEqual(nameOnly.project.health, "on_track");

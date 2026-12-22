@@ -512,8 +512,9 @@ Owners can choose manual milestone links, suggestions or automatic links for cle
 matches in **Company details**. You can undo an automatic link on the task.
 
 A project has a lead, a target day, milestones and its tasks. Its page says whether it's on track,
-what's late or stuck, and who's on it. An overdue invoice for it, or no contact with its client
-for longer than their check-in days (`client_checkin_days`, 14 by default), puts it at risk. Only
+what's late or stuck, and who's on it. An overdue invoice for it, or a last logged contact with its
+client longer ago than their check-in days (`client_checkin_days`, 14 by default), puts it at risk;
+a client with no contact logged at all doesn't. Only
 invoices linked to the project count; Avalon Flow never guesses which project an invoice is for.
 The project's people are everyone on it and anyone holding one of its tasks; its lead is one of
 them. The lead is a label that says who to ask first. It gives no extra access. The project's
