@@ -6,7 +6,7 @@ import { placesOf, view, type Rec, type State, type Who } from "./engine.ts";
 import type { C } from "./lang.ts";
 import { fromSql, Query, type Bound, type Names, type Statement } from "./sql.ts";
 import { columnOf, holdsOf, tableOf } from "./store/catalog.ts";
-import { tallied } from "./store/SqlSpaceStore.ts";
+import { tallied } from "./store/answers.ts";
 import type { Raw } from "./types.ts";
 
 type Row = Record<string, unknown>;

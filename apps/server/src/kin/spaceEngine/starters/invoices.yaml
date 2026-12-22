@@ -19,6 +19,7 @@ uses:
       advance_left: "sum(advances.unused)"
   projects:
     values:
+      overdue_invoices: "count(invoices where status = 'overdue')"
       billed: "sum(invoices.total where stage = 'issued')"
       received: "sum(invoices.cash) + sum(invoices.from_advance) + sum(advances.unused)"
       owed: "sum(invoices.owed)"
@@ -40,13 +41,14 @@ kinds:
       bill_to_email: {words: Billing email, type: text, as: email}
       issued: {words: Issued on, type: date}
       due: {words: Due, type: date}
+      days_to_pay: {words: Days to pay, type: number, unit: days, start: "client.terms_days"}
       typed_total: {words: Amount, type: money}
       typed_tax: {words: Tax, type: money}
       tax_percent: {words: Tax rate, type: number, unit: "%", start: "0"}
       looks_after: {words: Looked after by, type: person, start: "me"}
       file: {words: PDF, type: file}
       notes: {words: Notes, type: text, long: true}
-      private: {words: Owners only, type: choice, of: ["yes", "no"], start: "'yes'"}
+      private: {words: Owners only, type: choice, of: ["yes", "no"], start: "'no'"}
       repeat_every: {words: Repeats every, type: choice, of: [month, quarter, year]}
     stages: {draft: {words: Draft}, issued: {words: Issued, locks: true}, void: {words: Void, locks: true}}
     moves:
@@ -60,6 +62,8 @@ kinds:
       restore: {words: Undo void, from: [void], to: issued, tap: true}
       back_to_draft: {words: Back to draft, from: [void], to: draft, tap: true}
     values:
+      hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(client), 'no', client.private)))"
+      on_it: "project.on_it"
       net: "sum(lines.amount)"
       total: "if(count(lines) = 0, if(blank(typed_total), 0, typed_total), net + round(net * tax_percent / 100))"
       tax: "if(count(lines) = 0, if(blank(typed_tax), 0, typed_tax), round(net * tax_percent / 100))"
@@ -70,7 +74,7 @@ kinds:
       settled: "cash + withheld + from_advance + credited"
       owed: "if(stage = 'issued', total - settled, 0)"
       owing: "if(owed > 0, 'yes', 'no')"
-      due_on: "if(blank(due), issued + client.terms_days, due)"
+      due_on: "if(blank(due), issued + days_to_pay, due)"
       late: "if(blank(due_on), 'no', if(due_on < today, 'yes', 'no'))"
       status: "if(stage != 'issued', stage, if(owed = 0, 'paid', if(late = 'yes', 'overdue', if(settled > 0, 'part paid', 'issued'))))"
       overdue: "if(status = 'overdue', owed, 0)"
@@ -116,6 +120,8 @@ kinds:
       proof: {words: Proof, type: file}
     same: [invoice, how, amount, paid_on]
     values:
+      hidden: "invoice.hidden"
+      on_it: "invoice.on_it"
       receipted: "count(receipts where stage != 'void')"
     rules:
       after_issue: {say: "Issue the invoice before recording money on it.", is: "invoice.stage = 'issued'"}
@@ -140,6 +146,9 @@ kinds:
     moves:
       issue: {words: Issue, from: [draft], to: issued, asks: [issued], tap: true}
       void: {words: Void, from: [draft, issued], to: void, tap: true}
+    values:
+      hidden: "invoice.hidden"
+      on_it: "invoice.on_it"
     rules:
       more_than_nothing: {say: "A credit note is more than nothing.", is: "amount > 0"}
       issued_invoice: {say: "Only an issued invoice can be credited.", is: "stage != 'issued' or invoice.stage != 'draft'"}
@@ -162,6 +171,8 @@ kinds:
       proof: {words: Proof, type: file}
     same: [client, amount, paid_on]
     values:
+      hidden: "if(not blank(project) and project.hidden = 'yes', 'yes', client.private)"
+      on_it: "project.on_it"
       times_used: "count(payments where how = 'from advance')"
       unused: "if(times_used = 0, amount, 0)"
       receipted: "count(receipts where stage != 'void')"
@@ -181,6 +192,8 @@ kinds:
       issue: {words: Issue, from: [draft], to: issued, tap: true}
       void: {words: Void, from: [draft, issued], to: void, tap: true}
     values:
+      hidden: "if(blank(payment), advance.hidden, payment.hidden)"
+      on_it: "if(blank(payment), advance.on_it, payment.on_it)"
       paid: "payment.amount"
       in_advance: "advance.amount"
     rules:
@@ -212,7 +225,7 @@ kinds:
       looks_after: {words: Looked after by, type: person, start: "me"}
       file: {words: PDF, type: file}
       notes: {words: Notes, type: text, long: true}
-      private: {words: Owners only, type: choice, of: ["yes", "no"], start: "'yes'"}
+      private: {words: Owners only, type: choice, of: ["yes", "no"], start: "'no'"}
     stages: {draft: {words: Draft}, sent: {words: Sent}, accepted: {words: Accepted}, void: {words: Void, locks: true}}
     moves:
       send: {words: Send, from: [draft], to: sent, asks: [dated, valid_until], tap: true}
@@ -221,6 +234,8 @@ kinds:
       void: {words: Void, from: [draft, sent, accepted], to: void}
       restore: {words: Undo void, from: [void], to: draft}
     values:
+      hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(client), 'no', client.private)))"
+      on_it: "project.on_it"
       net: "sum(quote_lines.amount)"
       total: "if(count(quote_lines) = 0, if(blank(typed_total), 0, typed_total), net + round(net * tax_percent / 100))"
       expired: "if(stage = 'sent' and not blank(valid_until) and valid_until < today, 'yes', 'no')"
@@ -257,15 +272,19 @@ figures:
   advances_left: "sum(advances.unused)"
 roles:
   money_reader:
-    invoices: {see: "private = 'no' and project.on_it = 'yes' and project.hidden = 'no'", show: [number, what, client, project, quote, issued, due, typed_total, typed_tax, tax_percent, notes, stage, status, net, tax, total, owed, private], do: [add, edit]}
-    quotes: {see: "private = 'no' and project.on_it = 'yes' and project.hidden = 'no'", show: [number, what, client, project, dated, valid_until, typed_total, typed_tax, tax_percent, notes, stage, total, private], do: [add, edit]}
+    invoices: {see: "hidden = 'no' and on_it = 'yes'", show: [number, what, client, project, quote, issued, due, days_to_pay, typed_total, typed_tax, tax_percent, notes, stage, status, net, tax, total, cash, withheld, from_advance, credited, settled, owed, owing, due_on, late, overdue, private], do: [add, edit]}
+    payments: {see: "hidden = 'no' and on_it = 'yes'", do: []}
+    advances: {see: "hidden = 'no' and on_it = 'yes'", do: []}
+    credit_notes: {see: "hidden = 'no' and on_it = 'yes'", do: []}
+    receipts: {see: "hidden = 'no' and on_it = 'yes'", do: []}
+    quotes: {see: "hidden = 'no' and on_it = 'yes'", show: [number, what, client, project, dated, valid_until, typed_total, typed_tax, tax_percent, notes, stage, total, private], do: [add, edit]}
   books:
-    invoices: {see: "private = 'no'", do: []}
-    quotes: {see: "private = 'no'", do: []}
-    payments: {see: "invoice.private = 'no'", do: [add, reverse]}
-    advances: {see: all, do: []}
-    receipts: {see: all, do: []}
-    credit_notes: {see: "invoice.private = 'no'", do: []}
+    invoices: {see: "hidden = 'no'", do: []}
+    quotes: {see: "hidden = 'no'", do: []}
+    payments: {see: "hidden = 'no'", do: [add, reverse]}
+    advances: {see: "hidden = 'no'", do: []}
+    receipts: {see: "hidden = 'no'", do: []}
+    credit_notes: {see: "hidden = 'no'", do: []}
 screens:
   home:
     now: {figures: [owed, overdue, "received in this_month", "tax_withheld in this_month"]}

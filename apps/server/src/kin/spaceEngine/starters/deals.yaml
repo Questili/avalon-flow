@@ -70,12 +70,19 @@ figures:
   heard: "count(concerns on heard)"
 roles:
   sales:
-    deals: { see: "hidden = 'no'", show: all, do: [add] }
+    deals:
+      {
+        see: "hidden = 'no'",
+        show: [name, client, expected, keeper, source, campaign, notes, closed_on, lost_reason, stage, result, next_steps, promises, late_steps, date_passed],
+        do: [add],
+      }
+  deal_values:
+    deals: { see: "hidden = 'no'", show: [value, stage, result, closed_on] }
   deal_keeper:
     deals:
       {
         see: "hidden = 'no' and keeper = me",
-        show: [name, client, value, expected, keeper, source, notes, closed_on, lost_reason, stage],
+        show: [name, client, value, expected, keeper, source, notes, closed_on, lost_reason, stage, result],
         do: [edit, to_new, to_in_talks, to_proposal, to_deciding, win, lose, reopen],
       }
 screens:
