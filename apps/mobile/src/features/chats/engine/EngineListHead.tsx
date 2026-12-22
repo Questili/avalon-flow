@@ -21,16 +21,19 @@ import { KinSegmentedControl } from "../components/KinSegmentedControl";
 import { KinTabChips } from "../components/KinTabChips";
 import { useKinTextGrows } from "../components/kinTextGrows";
 import {
+  engineClearSort,
   engineFilterChoices,
   engineFilterOf,
+  engineSortableColumns,
   engineSorted,
   engineToggled,
   engineWithFilter,
 } from "./engineQuery";
 import type { EngineListState } from "./EngineLists";
 
-/** With fewer records than this, looking is quicker than narrowing. */
+/** On a record's own page, fewer sub-records than this are quicker to scan than narrow. */
 const WORTH_NARROWING = 6;
+const USUAL_SORT = "__usual__";
 const DAY_MS = 86_400_000;
 const shift = (day: string, by: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + by * DAY_MS).toISOString().slice(0, 10);
@@ -82,12 +85,14 @@ function FilterChip(props: {
 }) {
   const gt = useGT();
   const { column, query, today } = props;
-  const choices = engineFilterChoices(column, props.list.block.rows, {
-    yes: gt`Yes`,
-    no: gt`No`,
-  });
-  if (choices === null) return null;
   const held = engineFilterOf(query, column.name);
+  const choices = engineFilterChoices(
+    column,
+    props.list.block.rows,
+    { yes: gt`Yes`, no: gt`No` },
+    held?.is?.filter((one): one is string => one !== null),
+  );
+  if (choices === null) return null;
   if (choices.kind === "values") {
     const on = held?.is ?? [];
     const picked = choices.of.filter((one) => on.includes(one.id));
@@ -156,21 +161,67 @@ export function EngineListHead(props: {
   readonly today: string;
   /** Draft pages show what an agent wrote; nothing in them can be asked for again. */
   readonly fixed?: boolean;
+  /** True when this list sits inside a record's page rather than as a Space's own list. */
+  readonly onRecord?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const grows = useKinTextGrows();
   const { list, state, tabs, today } = props;
   const { block } = list;
   const { query, setQuery: change } = state;
   const controls = kinListControls(block);
+  const sortable = engineSortableColumns(controls.sort);
   const changed = Boolean(query.filters?.length) || query.sort !== undefined;
-  const narrows = props.fixed !== true && (changed || list.count >= WORTH_NARROWING);
+  const narrows =
+    props.fixed !== true &&
+    (changed || list.count >= (props.onRecord === true ? WORTH_NARROWING : 2));
   const names: Record<KinListView, string> = {
     rows: gt`List`,
     board: gt`Board`,
     calendar: gt`Calendar`,
   };
-  const sorted = block.columns.find((column) => column.name === query.sort?.name);
+  const sorted = sortable.find((column) => column.name === query.sort?.name);
+  const sortWord = (column: KinEngineColumn, down: boolean) =>
+    column.type._tag === "date"
+      ? down
+        ? gt`${{ field: column.label }}, latest first`
+        : gt`${{ field: column.label }}, earliest first`
+      : column.type._tag === "money" || column.type._tag === "number"
+        ? down
+          ? gt`${{ field: column.label }}, most first`
+          : gt`${{ field: column.label }}, least first`
+        : down
+          ? gt`${{ field: column.label }}, Z to A`
+          : column.label;
+  const sortOptions = [
+    ...(sorted === undefined ? [] : [{ id: USUAL_SORT, title: gt`Usual order`, on: false }]),
+    ...sortable.flatMap((column) =>
+      column.type._tag === "date" || column.type._tag === "money" || column.type._tag === "number"
+        ? [
+            {
+              id: `${column.name}:up`,
+              title: sortWord(column, false),
+              on: query.sort?.name === column.name && !query.sort.down,
+            },
+            {
+              id: `${column.name}:down`,
+              title: sortWord(column, true),
+              on: query.sort?.name === column.name && query.sort.down === true,
+            },
+          ]
+        : [
+            {
+              id: `${column.name}:toggle`,
+              title:
+                query.sort?.name === column.name && query.sort.down
+                  ? sortWord(column, true)
+                  : column.label,
+              on: query.sort?.name === column.name,
+            },
+          ],
+    ),
+  ];
   const { on } = block;
   const from = on === undefined ? undefined : engineFilterOf(query, on)?.from;
   return (
@@ -239,29 +290,35 @@ export function EngineListHead(props: {
               onChange={change}
             />
           ))}
-          <MenuChip
-            title={gt`Sort by`}
-            label={
-              sorted === undefined
-                ? gt`Sort`
-                : query.sort?.down
-                  ? gt`Sorted by ${{ field: sorted.label }}, last first`
-                  : gt`Sorted by ${{ field: sorted.label }}`
-            }
-            selected={sorted !== undefined}
-            options={controls.sort.map((column) => ({
-              id: column.name,
-              title: column.label,
-              on: column.name === query.sort?.name,
-            }))}
-            onPick={(name) => change(engineSorted(query, name))}
-          />
-          {changed ? (
-            <Chip
-              label={gt`Clear`}
-              icon="xmark"
-              onPress={() => change(query.search ? { search: query.search } : {})}
+          {sortable.length === 0 ? null : (
+            <MenuChip
+              title={gt`Sort by`}
+              label={
+                sorted === undefined
+                  ? gt`Sort`
+                  : gt`Sorted by ${{ field: sortWord(sorted, query.sort?.down === true) }}`
+              }
+              selected={sorted !== undefined}
+              options={sortOptions}
+              onPick={(picked) => {
+                if (picked === USUAL_SORT) return change(engineClearSort(query));
+                const [name = "", way] = picked.split(":");
+                if (way === "up") return change(engineSorted(query, name, false));
+                if (way === "down") return change(engineSorted(query, name, true));
+                change(engineSorted(query, name));
+              }}
             />
+          )}
+          {changed ? (
+            <View className="min-h-11 justify-center">
+              <Chip
+                label={gt`Clear`}
+                accessibilityLabel={gt`Clear filters and sort`}
+                icon="xmark"
+                wrap={grows}
+                onPress={() => change(query.search ? { search: query.search } : {})}
+              />
+            </View>
           ) : null}
         </View>
       ) : null}

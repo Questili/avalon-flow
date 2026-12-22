@@ -2,6 +2,7 @@ import { LegendList } from "@legendapp/list/react-native";
 import { kinEngineDay, kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinFormCommand } from "@t3tools/client-runtime/kin/engine/forms";
 import { kinPrintLabel } from "@t3tools/client-runtime/kin/engine/prints";
+import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import type {
   KinListView,
   KinLookContext,
@@ -31,6 +32,7 @@ import { GroupHeading, GroupSlice } from "../../../components/ui/RecordRow";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { TimeMark } from "../../../components/ui/TimeMark";
 import { useContentBottomInset } from "../../../components/ui/useBarInset";
+import { useHardwareBack } from "../../../lib/backHandler";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
 import { AppBar } from "../components/KinAppBar";
@@ -62,6 +64,7 @@ export interface KinEnginePageProps {
   readonly place: EnginePlace | null;
   readonly send: EngineSend;
   readonly onOpen: (row: Pick<KinEngineRow, "id" | "kind">) => void;
+  readonly onOpenFile: (id: string, name: string) => void;
   /** Opens the form for what an act asks. `only` narrows a change to one field. */
   readonly onForm: (doable: KinEngineDoable, row: KinEngineRow | null, only?: string) => void;
   /** Shows another of this Space's own screens in place of this one. */
@@ -104,6 +107,17 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   const [views, setViews] = useState<Readonly<Record<string, KinListView>>>({});
   const [tabs, setTabs] = useState<Readonly<Record<string, string>>>({});
   const bottomInset = useKinBottomInset() + useContentBottomInset();
+  useHardwareBack(holding !== null || acts.answer !== null, () => {
+    if (acts.answer !== null) {
+      if (acts.busy === null) acts.clear();
+      return true;
+    }
+    if (holding !== null) {
+      setHolding(null);
+      return true;
+    }
+    return false;
+  });
   const page: KinEnginePageView = {
     ...props.page,
     blocks: props.page.blocks.map((block) =>
@@ -201,6 +215,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     busy: acts.busy,
     onOpen: (row) => onOpen(row.row),
     onAct: (doable, row) => act(doable, row.row),
+    onToggle: fixed ? null : (row, column, value) => set(row.row, column.label, column.name, value),
     onHold: (list, row) => {
       if (fixed) return;
       kinHaptics.longPress();
@@ -317,6 +332,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
                   : (name, value) => set(block.row, edit.label, name, value),
               onEdit: edit === undefined ? null : (name) => onForm(edit, block.row, name),
               onOpen: (id, kind) => onOpen({ id, kind }),
+              onOpenFile: props.onOpenFile,
             }}
           />
         );
@@ -335,6 +351,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
             zone={zone}
             today={clock.isoDay}
             fixed={draft !== undefined}
+            onRecord={about !== null}
           />
         );
       }
@@ -358,7 +375,13 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           <TimeMark label={gt`Free until ${{ time: kinEngineTime(item.until, context) ?? "" }}`} />
         );
       case "board":
-        return <EngineBoard list={item.list} acts={rowActs} />;
+        return (
+          <EngineBoard
+            list={item.list}
+            acts={rowActs}
+            onShowList={() => setViews((all) => ({ ...all, [item.list.id]: "rows" }))}
+          />
+        );
       case "empty": {
         const state = lists.get(item.list.id);
         if (state === undefined || state.loading) return null;
@@ -431,20 +454,37 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
         );
       case "foot": {
         const state = lists.get(item.list.id);
-        return state === undefined || state.more === null ? null : (
-          <ListSection>
-            <ListActionRow
-              tone="accent"
-              label={gt`Show more ${{ list: item.list.label }}`}
-              loading={state.loading}
-              onPress={state.more}
-            />
-          </ListSection>
+        if (state === undefined || state.more === null) return null;
+        return (
+          <View className="gap-3">
+            {state.failed === null ? null : (
+              <Notice
+                message={state.failed.problem}
+                {...(state.failed.retry
+                  ? { action: { label: m(KIN_RETRY), onPress: state.retry } }
+                  : {})}
+              />
+            )}
+            <ListSection>
+              <ListActionRow
+                tone="accent"
+                label={gt`Show more ${{ list: item.list.label }}`}
+                loading={state.loading}
+                onPress={state.failed === null ? state.more : state.retry}
+              />
+            </ListSection>
+          </View>
         );
       }
     }
   };
   const last = items.at(-1);
+  const trailingFoot =
+    last?.kind === "foot"
+      ? last
+      : last?.kind === "add" && items.at(-2)?.kind === "foot"
+        ? items.at(-2)
+        : undefined;
   const { answer } = acts;
   return (
     <View collapsable={false} className="flex-1 bg-screen">
@@ -474,8 +514,8 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           extraData={{ page, busy: acts.busy, views, tabs, locale }}
           estimatedItemSize={64}
           onEndReached={() => {
-            if (last?.kind !== "foot") return;
-            const state = lists.get(last.list.id);
+            if (trailingFoot?.kind !== "foot") return;
+            const state = lists.get(trailingFoot.list.id);
             if (state !== undefined && !state.loading && state.failed === null) state.more?.();
           }}
           onEndReachedThreshold={0.5}
