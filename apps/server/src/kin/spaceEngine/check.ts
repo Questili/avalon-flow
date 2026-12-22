@@ -1101,7 +1101,7 @@ export function check(
       if (e.pairsLeft) {
         cut = true;
         out.unchecked.push(
-          `Time ran out with ${sl.kinds.join(", ").replaceAll("_", " ")}: ${e.pairsLeft} situations with something new in them were never followed`,
+          `Too much can happen with ${sl.kinds.join(", ").replaceAll("_", " ")} to try it all: ${e.pairsLeft} situations with something new in them were never followed`,
         );
       }
     }
