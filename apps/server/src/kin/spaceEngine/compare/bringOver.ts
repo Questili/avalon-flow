@@ -311,7 +311,8 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
     if (kind === undefined) {
       leave(
         `Entries on the list "${row.registerId}"`,
-        LISTS_WITHOUT_A_SPACE[row.registerId] ?? "The company made this list; it needs its own Space.",
+        LISTS_WITHOUT_A_SPACE[row.registerId] ??
+          "The company made this list; it needs its own Space.",
         row.key,
       );
       continue;
@@ -402,11 +403,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       : undefined;
   const sameCurrency = (row: RecordRow, name: string, money: KinMoney | null, currency: string) => {
     if (money === null || money.currency === currency) return money?.minor ?? null;
-    leave(
-      `${name} in another currency than its record`,
-      "A record holds one currency.",
-      row.key,
-    );
+    leave(`${name} in another currency than its record`, "A record holds one currency.", row.key);
     return null;
   };
   const billTo = (fields: FieldValues) => ({
@@ -431,8 +428,14 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       0,
     );
     const rate = said.tax ?? 0;
-    const oneRate = lines.every(({ line }) => line.taxRate == null || Number(line.taxRate) === rate);
-    if (lines.length === 0 || !oneRate || net + Math.round((net * rate) / 100) !== row.amountMinor) {
+    const oneRate = lines.every(
+      ({ line }) => line.taxRate == null || Number(line.taxRate) === rate,
+    );
+    if (
+      lines.length === 0 ||
+      !oneRate ||
+      net + Math.round((net * rate) / 100) !== row.amountMinor
+    ) {
       leave(
         `Lines of ${kind}s`,
         oneRate
@@ -589,7 +592,11 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
     const notes = row.notes === "" ? null : row.notes;
     for (const key of Object.keys(fields))
       if (!READ[row.registerId]!.includes(key))
-        leave(`"${key}" on ${KIND[row.registerId]}`, "The starter Space has no field for it.", row.key);
+        leave(
+          `"${key}" on ${KIND[row.registerId]}`,
+          "The starter Space has no field for it.",
+          row.key,
+        );
     if (row.registerId !== "work" && row.dueAt !== null && row.dueAllDay === 0)
       leave("The time of a due day", "Only tasks keep a time here; the day came over.", row.key);
     if (row.handedBackId !== null)
@@ -627,7 +634,11 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
           return listed.length > 0 ? listed : single === null ? [] : [single];
         };
         if (row.partyId === null)
-          leave("Contacts with no client", "Brought in, but a contact here names a client.", row.key);
+          leave(
+            "Contacts with no client",
+            "Brought in, but a contact here names a client.",
+            row.key,
+          );
         add(row, row.state === "dropped" ? "left" : "active", {
           name: row.title,
           client: to(row.partyId),
@@ -837,7 +848,11 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       case "credit_notes": {
         const invoice = byKey.get(fieldText(fields, "invoice") ?? "");
         if (invoice === undefined)
-          leave("Credit notes with no invoice", "Brought in, but one here names an invoice.", row.key);
+          leave(
+            "Credit notes with no invoice",
+            "Brought in, but one here names an invoice.",
+            row.key,
+          );
         add(
           row,
           row.state === "open" ? "draft" : row.state === "dropped" ? "void" : "issued",
@@ -989,7 +1004,11 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
   }
   for (const one of touches) {
     if (idOf.get(one.partyId) === undefined) {
-      leave("Contact logged with a client that stays behind", "Its client stays behind too.", one.id);
+      leave(
+        "Contact logged with a client that stays behind",
+        "Its client stays behind too.",
+        one.id,
+      );
       continue;
     }
     part(

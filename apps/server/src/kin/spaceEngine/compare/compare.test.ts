@@ -42,7 +42,10 @@ const orgId = KinOrgId.make("org");
 const ownerId = KinPersonId.make("rhea");
 const at = "2026-04-01T00:00:00.000Z";
 const NOW = Date.parse("2026-12-22T06:00:00.000Z");
-const person = (id: string): KinWorkPrincipal => ({ _tag: "person", personId: KinPersonId.make(id) });
+const person = (id: string): KinWorkPrincipal => ({
+  _tag: "person",
+  personId: KinPersonId.make(id),
+});
 
 const layer = KinImport.layer.pipe(
   Layer.provideMerge(
@@ -107,7 +110,10 @@ const header = {
       amount: true,
       sensitive: true,
       states: ["open", "done", "dropped"],
-      fields: [{ label: "Billing cycle", type: "text" }, { label: "Vendor", type: "text" }],
+      fields: [
+        { label: "Billing cycle", type: "text" },
+        { label: "Vendor", type: "text" },
+      ],
     },
     { list: "vehicles", name: "Vehicles", noun: "Vehicle" },
   ],
@@ -116,24 +122,82 @@ const entry = (list: string, source: string, title: string, rest: object) => ({
   entry: { source, list, title, createdAt: "2026-11-02", ...rest },
 });
 const rows = [
-  { client: { source: "kaveri", name: "Kaveri Foods", terms: "Net 15", gstin: "29ABCDE1234F1Z5", tags: ["food"], cameFrom: "Referral", nickname: "Kaveri", createdAt: "2026-04-02" } },
+  {
+    client: {
+      source: "kaveri",
+      name: "Kaveri Foods",
+      terms: "Net 15",
+      gstin: "29ABCDE1234F1Z5",
+      tags: ["food"],
+      address: "4 Mill Road, Pune",
+      placeOfSupply: "Maharashtra",
+      accountsForTax: true,
+      notes: "Pays late in December",
+      cameFrom: "Referral",
+      nickname: "Kaveri",
+      createdAt: "2026-04-02",
+    },
+  },
   { client: { source: "orbit", name: "Orbit Dental", createdAt: "2026-04-03" } },
   { client: { source: "tide", name: "Tidewell", kind: "prospect", createdAt: "2026-10-03" } },
   { client: { source: "croma", name: "Croma Stores", kind: "vendor", createdAt: "2026-04-03" } },
   { client: { source: "quiet", name: "Quiet Harbour", sensitive: true, createdAt: "2026-04-05" } },
   { client: { source: "gone", name: "Old Mill", state: "dropped", createdAt: "2026-04-05" } },
-  { contact: { source: "k1", client: "kaveri", name: "Asha Rao", role: "Accounts", emails: ["asha@kaveri.example", "bills@kaveri.example"], phones: ["+91 98000 00000"] } },
+  {
+    contact: {
+      source: "k1",
+      client: "kaveri",
+      name: "Asha Rao",
+      role: "Accounts",
+      emails: ["asha@kaveri.example", "bills@kaveri.example"],
+      phones: ["+91 98000 00000"],
+    },
+  },
   { contact: { source: "q1", client: "quiet", name: "Noor Ali", emails: ["noor@quiet.example"] } },
-  { project: { source: "site", name: "Kaveri website", client: "kaveri", target: "2027-02-01", createdAt: "2026-05-01" } },
-  { project: { source: "care", name: "Orbit care plan", client: "orbit", target: "2026-12-10", createdAt: "2026-05-01" } },
+  {
+    project: {
+      source: "site",
+      name: "Kaveri website",
+      client: "kaveri",
+      target: "2027-02-01",
+      createdAt: "2026-05-01",
+    },
+  },
+  {
+    project: {
+      source: "care",
+      name: "Orbit care plan",
+      client: "orbit",
+      target: "2026-12-10",
+      createdAt: "2026-05-01",
+    },
+  },
   { project: { source: "hush", name: "Quiet rebrand", client: "quiet", createdAt: "2026-05-02" } },
   { project: { source: "app", name: "Orbit app", client: "orbit", createdAt: "2026-05-02" } },
   { project: { source: "calm", name: "Office move", createdAt: "2026-05-02" } },
   { client: { source: "dove", name: "Dove Books", createdAt: "2026-05-05" } },
   { project: { source: "dove1", name: "Dove shop", client: "dove", createdAt: "2026-05-05" } },
   { project: { source: "slow", name: "Hiring page", createdAt: "2026-05-06" } },
-  { project: { source: "past", name: "Kaveri menu", client: "kaveri", state: "done", createdAt: "2026-05-02", closedAt: "2026-08-02" } },
-  entry("work", "w1", "Design the menu page", { project: "site", due: "2026-12-20", urgent: true, steps: [{ title: "Sketch", done: true }, { title: "Review", done: false }] }),
+  {
+    project: {
+      source: "past",
+      name: "Kaveri menu",
+      client: "kaveri",
+      state: "done",
+      createdAt: "2026-05-02",
+      closedAt: "2026-08-02",
+    },
+  },
+  entry("work", "w1", "Design the menu page", {
+    project: "site",
+    due: "2026-12-20",
+    urgent: true,
+    notes: "Two pages, one PDF",
+    steps: [
+      { title: "Sketch", done: true },
+      { title: "Review", done: false },
+    ],
+  }),
   entry("work", "w2", "Set up hosting", { project: "site", due: "2027-01-05" }),
   entry("work", "w3", "Call the clinic", { client: "orbit", due: "2026-12-22T04:00:00Z" }),
   entry("work", "w4", "Write the plan", { project: "care", state: "done", closedAt: "2026-12-01" }),
@@ -145,39 +209,261 @@ const rows = [
   entry("work", "w10", "Maybe call Asha", { client: "kaveri", confirmed: false }),
   entry("work", "w11", "Send us the logo", { client: "kaveri", due: "2026-12-18" }),
   entry("vehicles", "v1", "Delivery van", {}),
-  entry("credit_notes", "cn1", "Fewer pages", { state: "waiting", client: "kaveri", date: "2026-12-10", amount: "5000", fields: { invoice: "i9" } }),
-  entry("credit_notes", "cn2", "Not sent yet", { state: "open", client: "kaveri", amount: "700", fields: { invoice: "i9" } }),
-  entry("credit_notes", "cn3", "Taken back", { state: "dropped", client: "kaveri", date: "2026-12-11", amount: "900", fields: { invoice: "i9" } }),
-  entry("invoices", "i9", "Print run", { state: "waiting", client: "kaveri", project: "site", date: "2026-12-03", due: "2027-01-03", amount: "30000", number: "INV/26-27/008", payments: [{ source: "p9", amount: "5000", paidOn: "2026-12-10", creditNote: "cn1" }] }),
-  entry("invoices", "i10", "Signs", { state: "waiting", client: "kaveri", date: "2026-12-04", due: "2027-01-04", amount: "15000", number: "INV/26-27/009" }),
-  entry("invoices", "i11", "Marked paid by hand", { state: "waiting", client: "orbit", date: "2026-11-04", due: "2026-11-20", amount: "7000", number: "INV/26-27/010" }),
-  entry("receipts", "r1", "Advance for signs", { state: "waiting", client: "kaveri", date: "2026-12-02", amount: "15000", payments: [{ source: "p10", amount: "15000", paidOn: "2026-12-02" }] }),
-  entry("receipts", "r2", "Advance, not used yet", { state: "waiting", client: "orbit", date: "2026-11-25", amount: "9000", payments: [{ source: "p11", amount: "9000", paidOn: "2026-11-25" }] }),
-  entry("subscriptions", "s1", "Design tool", { due: "2027-01-05", amount: "4500", fields: { billingCycle: "monthly", vendor: "Figma" } }),
-  entry("expenses", "e8", "Bought twice", { state: "dropped", date: "2026-12-04", amount: "300", category: "office" }),
-  entry("invoices", "i1", "Packaging design", { state: "waiting", client: "kaveri", project: "site", date: "2026-12-01", due: "2026-12-16", amount: "118000", number: "INV/26-27/001", payments: [{ source: "p1", amount: "40000", paidOn: "2026-12-08" }, { source: "p2", amount: "10000", paidOn: "2026-12-08", withheld: true }] }),
-  entry("invoices", "i2", "Care plan", { state: "waiting", client: "orbit", project: "care", date: "2026-11-10", amount: "50000", number: "INV/26-27/002", payments: [{ source: "p3", amount: "50000", paidOn: "2026-11-20" }] }),
-  entry("invoices", "i3", "Clinic app", { state: "waiting", client: "orbit", date: "2026-12-15", due: "2027-01-14", amount: "2000", currency: "USD", number: "INV/26-27/003", payments: [{ source: "p4", amount: "500", currency: "USD", paidOn: "2026-12-18", received: { amount: "41500", currency: "INR" }, rate: "83" }] }),
+  entry("credit_notes", "cn1", "Fewer pages", {
+    state: "waiting",
+    client: "kaveri",
+    date: "2026-12-10",
+    amount: "5000",
+    fields: { invoice: "i9" },
+  }),
+  entry("credit_notes", "cn2", "Not sent yet", {
+    state: "open",
+    client: "kaveri",
+    amount: "700",
+    fields: { invoice: "i9" },
+  }),
+  entry("credit_notes", "cn3", "Taken back", {
+    state: "dropped",
+    client: "kaveri",
+    date: "2026-12-11",
+    amount: "900",
+    fields: { invoice: "i9" },
+  }),
+  entry("invoices", "i9", "Print run", {
+    state: "waiting",
+    client: "kaveri",
+    project: "site",
+    date: "2026-12-03",
+    due: "2027-01-03",
+    amount: "30000",
+    number: "INV/26-27/008",
+    payments: [{ source: "p9", amount: "5000", paidOn: "2026-12-10", creditNote: "cn1" }],
+  }),
+  entry("invoices", "i10", "Signs", {
+    state: "waiting",
+    client: "kaveri",
+    date: "2026-12-04",
+    due: "2027-01-04",
+    amount: "15000",
+    number: "INV/26-27/009",
+  }),
+  entry("invoices", "i11", "Marked paid by hand", {
+    state: "waiting",
+    client: "orbit",
+    date: "2026-11-04",
+    due: "2026-11-20",
+    amount: "7000",
+    number: "INV/26-27/010",
+  }),
+  entry("receipts", "r1", "Advance for signs", {
+    state: "waiting",
+    client: "kaveri",
+    date: "2026-12-02",
+    amount: "15000",
+    payments: [{ source: "p10", amount: "15000", paidOn: "2026-12-02" }],
+  }),
+  entry("receipts", "r2", "Advance, not used yet", {
+    state: "waiting",
+    client: "orbit",
+    date: "2026-11-25",
+    amount: "9000",
+    payments: [{ source: "p11", amount: "9000", paidOn: "2026-11-25" }],
+  }),
+  entry("subscriptions", "s1", "Design tool", {
+    due: "2027-01-05",
+    amount: "4500",
+    fields: { billingCycle: "monthly", vendor: "Figma" },
+  }),
+  entry("expenses", "e8", "Bought twice", {
+    state: "dropped",
+    date: "2026-12-04",
+    amount: "300",
+    category: "office",
+  }),
+  entry("invoices", "i1", "Packaging design", {
+    state: "waiting",
+    client: "kaveri",
+    project: "site",
+    date: "2026-12-01",
+    due: "2026-12-16",
+    amount: "118000",
+    number: "INV/26-27/001",
+    payments: [
+      { source: "p1", amount: "40000", paidOn: "2026-12-08" },
+      { source: "p2", amount: "10000", paidOn: "2026-12-08", withheld: true },
+    ],
+  }),
+  entry("invoices", "i2", "Care plan", {
+    state: "waiting",
+    client: "orbit",
+    project: "care",
+    date: "2026-11-10",
+    amount: "50000",
+    number: "INV/26-27/002",
+    payments: [{ source: "p3", amount: "50000", paidOn: "2026-11-20" }],
+  }),
+  entry("invoices", "i3", "Clinic app", {
+    state: "waiting",
+    client: "orbit",
+    date: "2026-12-15",
+    due: "2027-01-14",
+    amount: "2000",
+    currency: "USD",
+    number: "INV/26-27/003",
+    payments: [
+      {
+        source: "p4",
+        amount: "500",
+        currency: "USD",
+        paidOn: "2026-12-18",
+        received: { amount: "41500", currency: "INR" },
+        rate: "83",
+      },
+    ],
+  }),
   entry("invoices", "i4", "Next phase", { state: "open", client: "kaveri", amount: "75000" }),
-  entry("invoices", "i5", "Rebrand", { state: "waiting", client: "quiet", project: "hush", date: "2026-12-05", due: "2026-12-12", amount: "90000", number: "INV/26-27/004" }),
-  entry("invoices", "i6", "Cancelled work", { state: "dropped", client: "kaveri", date: "2026-10-05", amount: "8000", number: "INV/26-27/005" }),
-  entry("invoices", "i7", "No due day", { state: "waiting", client: "kaveri", date: "2026-12-02", amount: "6000", number: "INV/26-27/006" }),
-  entry("invoices", "i8", "App, first part", { state: "waiting", client: "orbit", project: "app", date: "2026-12-01", due: "2026-12-10", amount: "20000", number: "INV/26-27/007" }),
-  entry("quotes", "q1", "Kaveri site, fixed price", { state: "done", client: "kaveri", project: "site", date: "2026-10-01", amount: "118000" }),
-  entry("quotes", "q2", "Orbit dashboard", { state: "waiting", client: "orbit", date: "2026-12-10", due: "2027-01-09", amount: "354000" }),
-  entry("quotes", "q3", "Old idea", { state: "dropped", client: "orbit", date: "2026-11-10", amount: "1000" }),
-  entry("expenses", "e1", "Design tool", { state: "done", date: "2026-12-04", amount: "4500", category: "software", fields: { vendor: "Figma" } }),
-  entry("expenses", "e2", "Laptop", { state: "open", client: "croma", due: "2026-12-26", amount: "94000", category: "hardware" }),
-  entry("expenses", "e3", "Printer paper", { state: "open", due: "2026-12-19", amount: "2350", category: "office" }),
-  entry("expenses", "e4", "Unused seat", { state: "done", date: "2026-12-06", amount: "-900", category: "software" }),
-  entry("expenses", "e5", "Hosting", { state: "done", project: "site", date: "2026-11-06", amount: "30", currency: "USD", category: "software" }),
-  entry("expenses", "e6", "Flight to Pune", { state: "done", date: "2026-12-09", amount: "8200", category: "travel" }),
-  entry("expenses", "e7", "Rent, a guess", { state: "open", amount: "65000", category: "rent", suggested: true }),
-  { deal: { source: "d1", client: "tide", title: "Tidewell site", stage: "proposal", value: { amount: "450000", currency: "INR" }, expected: "2027-01-15", cameFrom: "Referral" } },
+  entry("invoices", "i5", "Rebrand", {
+    state: "waiting",
+    client: "quiet",
+    project: "hush",
+    date: "2026-12-05",
+    due: "2026-12-12",
+    amount: "90000",
+    number: "INV/26-27/004",
+  }),
+  entry("invoices", "i6", "Cancelled work", {
+    state: "dropped",
+    client: "kaveri",
+    date: "2026-10-05",
+    amount: "8000",
+    number: "INV/26-27/005",
+  }),
+  entry("invoices", "i7", "No due day", {
+    state: "waiting",
+    client: "kaveri",
+    date: "2026-12-02",
+    amount: "6000",
+    number: "INV/26-27/006",
+  }),
+  entry("invoices", "i8", "App, first part", {
+    state: "waiting",
+    client: "orbit",
+    project: "app",
+    date: "2026-12-01",
+    due: "2026-12-10",
+    amount: "20000",
+    number: "INV/26-27/007",
+  }),
+  entry("quotes", "q1", "Kaveri site, fixed price", {
+    state: "done",
+    client: "kaveri",
+    project: "site",
+    date: "2026-10-01",
+    amount: "118000",
+  }),
+  entry("quotes", "q2", "Orbit dashboard", {
+    state: "waiting",
+    client: "orbit",
+    date: "2026-12-10",
+    due: "2027-01-09",
+    amount: "354000",
+  }),
+  entry("quotes", "q3", "Old idea", {
+    state: "dropped",
+    client: "orbit",
+    date: "2026-11-10",
+    amount: "1000",
+  }),
+  entry("expenses", "e1", "Design tool", {
+    state: "done",
+    date: "2026-12-04",
+    amount: "4500",
+    category: "software",
+    fields: {
+      vendor: "Figma",
+      paidWith: "upi",
+      paidBy: "owner",
+      tax: { amount: "686", currency: "INR" },
+    },
+  }),
+  entry("expenses", "e2", "Laptop", {
+    state: "open",
+    client: "croma",
+    due: "2026-12-26",
+    amount: "94000",
+    category: "hardware",
+  }),
+  entry("expenses", "e3", "Printer paper", {
+    state: "open",
+    due: "2026-12-19",
+    amount: "2350",
+    category: "office",
+  }),
+  entry("expenses", "e4", "Unused seat", {
+    state: "done",
+    date: "2026-12-06",
+    amount: "-900",
+    category: "software",
+  }),
+  entry("expenses", "e5", "Hosting", {
+    state: "done",
+    project: "site",
+    date: "2026-11-06",
+    amount: "30",
+    currency: "USD",
+    category: "software",
+  }),
+  entry("expenses", "e6", "Flight to Pune", {
+    state: "done",
+    date: "2026-12-09",
+    amount: "8200",
+    category: "travel",
+  }),
+  entry("expenses", "e7", "Rent, a guess", {
+    state: "open",
+    amount: "65000",
+    category: "rent",
+    suggested: true,
+  }),
+  {
+    deal: {
+      source: "d1",
+      client: "tide",
+      title: "Tidewell site",
+      stage: "proposal",
+      value: { amount: "450000", currency: "INR" },
+      expected: "2027-01-15",
+      cameFrom: "Referral",
+    },
+  },
   { deal: { source: "d2", client: "kaveri", title: "Kaveri app", stage: "new" } },
-  { deal: { source: "d3", client: "quiet", title: "Quiet launch", stage: "in-talks", value: { amount: "90000", currency: "INR" } } },
-  { deal: { source: "d5", client: "kaveri", title: "Kaveri menu cards", stage: "new", value: { amount: "12000", currency: "INR" } } },
-  { deal: { source: "d4", client: "orbit", title: "Orbit refresh", stage: "deciding", value: { amount: "3000", currency: "USD" } } },
+  {
+    deal: {
+      source: "d3",
+      client: "quiet",
+      title: "Quiet launch",
+      stage: "in-talks",
+      value: { amount: "90000", currency: "INR" },
+    },
+  },
+  {
+    deal: {
+      source: "d5",
+      client: "kaveri",
+      title: "Kaveri menu cards",
+      stage: "new",
+      value: { amount: "12000", currency: "INR" },
+    },
+  },
+  {
+    deal: {
+      source: "d4",
+      client: "orbit",
+      title: "Orbit refresh",
+      stage: "deciding",
+      value: { amount: "3000", currency: "USD" },
+    },
+  },
 ];
 
 /** Rhea owns it; Zoya sells; Dev leads the site and sees money; Arjun keeps the books; Tara only works. */
@@ -222,7 +508,22 @@ const seed = Effect.gen(function* () {
     Effect.flatMap(keyOf(title), (key) =>
       records.update(orgId, deal === true ? { ...writer, deal } : writer, key, patch),
     );
-  yield* change("Kaveri website", { owner: person("dev"), fields: { members: ["person:zoya"] } });
+  yield* change("Kaveri website", {
+    owner: person("dev"),
+    notes: "Ship before the fair",
+    fields: {
+      members: ["person:zoya"],
+      repos: ["ambermill/kaveri"],
+      billing: "hourly",
+      billableHours: "12.5",
+      hourlyRate: { minor: 250_000, currency: "INR" },
+      hourlyCap: { minor: 4_000_000, currency: "INR" },
+      startsOn: "2026-05-01",
+      renewsOn: "2027-05-01",
+      noticeDays: "30",
+    },
+  });
+  yield* change("Asha Rao", { fields: { billing: "true" } });
   yield* change("Design the menu page", { owner: person("tara") });
   yield* change("Set up hosting", { owner: person("dev"), fields: { alsoOn: ["person:arjun"] } });
   yield* change("Call the clinic", { owner: person("zoya") });
@@ -258,7 +559,11 @@ const seed = Effect.gen(function* () {
     now: NOW,
   });
   yield* change("Kaveri app", { owner: person("zoya") }, true);
-  yield* change("Kaveri menu cards", { state: "dropped", fields: { lostReason: "Too dear" } }, true);
+  yield* change(
+    "Kaveri menu cards",
+    { state: "dropped", fields: { lostReason: "Too dear" } },
+    true,
+  );
   yield* change("Orbit refresh", { state: "done" }, true);
   yield* records.create(orgId, writer, {
     list: "milestones",
@@ -352,17 +657,14 @@ describe("Space comparison", () => {
         KNOWN.filter(({ is }) => !honest.differences.some((one) => is(one, key))),
         [],
       );
-      assert.deepStrictEqual(honest.lines.length, 50);
-      assert.deepStrictEqual(
-        brought.leftOut.map((one) => `${one.count} ${one.what}`).toSorted(),
-        [
-          '1 Entries on the list "vehicles"',
-          "1 Invoices marked Paid with less than that recorded",
-          "1 Links from a record to a record of any kind",
-          "1 Suggested expenses",
-          "1 The history of each record",
-        ],
-      );
+      assert.deepStrictEqual(honest.lines.length, 60);
+      assert.deepStrictEqual(brought.leftOut.map((one) => `${one.count} ${one.what}`).toSorted(), [
+        '1 Entries on the list "vehicles"',
+        "1 Invoices marked Paid with less than that recorded",
+        "1 Links from a record to a record of any kind",
+        "1 Suggested expenses",
+        "1 The history of each record",
+      ]);
 
       // One amount is off by a rupee. One hidden client opens as another closes: the count agrees.
       const was = new Set(honest.differences.map(lineOf));
