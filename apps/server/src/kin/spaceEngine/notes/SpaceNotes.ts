@@ -30,9 +30,7 @@ import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { parseMentions, type MentionCandidate } from "../../chat/mentions.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import { peopleWhoSee } from "../live/sight.ts";
-import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
-import { stageLabels } from "../service/shapes.ts";
 import { kindWords } from "../service/words.ts";
 import { SpaceEngine, type SpaceAsker } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
@@ -388,15 +386,9 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
       const { one, row, company } = yield* openRecord(people, input.orgId, input.recordId);
       const kindDef = company.c.kinds[row.kind];
       const spaceId = kindDef?.space ?? "";
-      const outline = outlinesFor(company).find((entry) => entry.space === spaceId);
-      const spaceName = outline?.name ?? spaceId;
       const kindWord = kindWords(row.kind, kindDef?.d).one;
       const viewer = yield* openViewer(one, company);
       const title = (yield* viewer.titles([row.id])).get(row.id)?.trim() || row.id;
-      const stage =
-        kindDef === undefined || row.cells.stage === undefined
-          ? undefined
-          : stageLabels(kindDef).find(({ id }) => id === row.stage)?.label;
 
       // Direct chat creation enforces agent reachability and retirement checks.
       const chat = yield* chatService.createDirect(one.person, {
@@ -405,18 +397,14 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
       });
 
       const userMessage = input.message?.trim() ?? "";
-      const contextLines = [
-        `Record: ${title} (${row.id})`,
-        `Space: ${spaceName} (${spaceId}) · ${kindWord}`,
-        ...(stage === undefined ? [] : [`Stage: ${stage}`]),
-      ].join("\n");
+      // Sent as this person's own words, so nothing anyone else wrote may be in it. The agent opens
+      // the record itself, with what this person may see.
+      const about = `this ${kindWord.toLowerCase()} (${row.id})`;
       yield* chatService.send(one.person, {
         chatId: chat.chatId,
         clientMessageId: input.requestId,
         body:
-          userMessage === ""
-            ? `Let's talk through this ${kindWord.toLowerCase()}.\n\n${contextLines}`
-            : `${contextLines}\n\n${userMessage}`,
+          userMessage === "" ? `Let's talk through ${about}.` : `About ${about}:\n\n${userMessage}`,
       });
       return {
         chatId: chat.chatId,
