@@ -1,0 +1,147 @@
+// Turns a broken rule into something a person can act on: which field, or which records, would have to change.
+import type { C, Node, Read, Step } from "./lang.ts";
+import { counted, find, run, type Cx, type Rec, type State } from "./reader.ts";
+import { eyes } from "./sight.ts";
+import type { Who } from "./types.ts";
+
+export const PLAIN = "A rule in this Space doesn't allow this.";
+const MOST = 5;
+
+export type Check = {
+  kind: string;
+  name: string;
+  reads: Read[];
+  say: string;
+  compares: boolean;
+  /** true when it holds; null when a blank means nobody can say. Only true passes. */
+  holds: (x: Cx, r: Rec) => boolean | null;
+  bad: (x: Cx, r: Rec) => boolean;
+  /** The rule's formula, or the clashing records when it compares records of one kind. */
+  node?: Node;
+  clash?: (x: Cx, r: Rec) => Rec[];
+  fields?: string[];
+};
+
+type Blame = Map<string, { rec: Rec; fields: Set<string> }>;
+/** Which records and fields made this formula come out as it did, read off its shape. */
+function blame(x: Cx, n: Node, r: Rec, out: Blame): void {
+  const note = (name?: string) => {
+    let b = out.get(r.id);
+    if (!b) out.set(r.id, (b = { rec: r, fields: new Set() }));
+    if (name) b.fields.add(name);
+  };
+  switch (n.op) {
+    case "field":
+      return note(n.name);
+    case "stage":
+      return note("stage");
+    case "value":
+      return blame(x, x.c.kinds[n.kind]!.values[n.name]!.node, r, out);
+    case "via": {
+      note(n.link);
+      const t = find(x.s, r.f[n.link]);
+      if (t && (!x.see || x.see(t))) blame(x, n.x, t, out);
+      return;
+    }
+    case "and":
+      for (const side of [n.a, n.b]) if (run(x, side, r) !== true) blame(x, side, r, out);
+      return;
+    case "if": {
+      const taken = run(x, n.c, r) === true ? n.a : n.b;
+      return blame(x, taken.op === "lit" ? n.c : taken, r, out);
+    }
+    case "agg":
+      for (const c of counted(x, n, r)) {
+        if (n.item && run(x, n.item, c) === 0) continue;
+        const had = out.get(c.id);
+        out.set(c.id, { rec: c, fields: had?.fields ?? new Set() });
+        if (n.link) out.get(c.id)!.fields.add(n.link);
+        if (n.where) blame(x, n.where, c, out);
+        if (n.item) blame(x, n.item, c, out);
+      }
+      return;
+    case "or":
+    case "bin":
+    case "cmp":
+    case "has":
+    case "days":
+      blame(x, n.a, r, out);
+      return blame(x, n.b, r, out);
+    case "not":
+    case "round":
+    case "blank":
+    case "in":
+      return blame(x, n.a, r, out);
+    default:
+      return;
+  }
+}
+/** Every record met while following a read's steps from this one. */
+export function follow(s: State, r: Rec, steps: ReadonlyArray<Step>, out: Set<string>): void {
+  let now = [r];
+  for (const st of steps) {
+    if ("up" in st) now = now.flatMap((t) => find(s, t.f[st.up]) ?? []);
+    else if ("down" in st)
+      now = now.flatMap((t) => s.by[st.down]!.filter((p) => p.f[st.link] === t.id));
+    else now = s.by[st.all]!;
+    for (const p of now) out.add(p.id);
+  }
+}
+
+export type Sent = { step: number; fields: ReadonlySet<string>; rec: Rec };
+export type Why = { no: string; rule: string; field?: string; fix?: string[]; at?: string };
+/**
+ * What to tell this person about a broken rule. The rule is worked out again over only what they can
+ * see; if that alone breaks it, they get its words and its fix. Otherwise it rests on something hidden,
+ * and they get one plain sentence that says no more.
+ */
+export function explain(
+  c: C,
+  s: State,
+  who: Who,
+  check: Check,
+  rec: Rec,
+  sent: ReadonlyMap<string, Sent>,
+): Why {
+  const hidden: Why = { no: PLAIN, rule: "hidden" };
+  const e = eyes(c, s, who);
+  const view = e.mine(check.reads);
+  if (!view || (e.see && !e.see(rec))) return hidden;
+  const holds = check.holds(view, rec);
+  if (holds === true) return hidden;
+  if (holds === null && view.see) {
+    const met = new Set<string>();
+    for (const read of check.reads) follow(s, rec, read.steps, met);
+    if ([...met].some((id) => !view.see!(find(s, id)!))) return hidden;
+  }
+  const out: Blame = new Map();
+  if (check.node) blame(view, check.node, rec, out);
+  for (const o of check.clash?.(view, rec) ?? [])
+    if (!e.see || e.see(o)) out.set(o.id, { rec: o, fields: new Set() });
+  if (check.fields) out.set(rec.id, { rec, fields: new Set(check.fields) });
+  const editable = (r: Rec, f: string) => {
+    const d = c.kinds[r.kind]!.fields[f]?.d;
+    return !!d && d.type !== "serial";
+  };
+  let field: string | undefined;
+  for (const [id, { fields }] of out) {
+    const mine = sent.get(id);
+    if (!mine) continue;
+    const named = [...fields].filter((f) => editable(mine.rec, f));
+    field ??= named.find((f) => mine.fields.has(f));
+  }
+  const own = out.get(rec.id);
+  if (!field && own && sent.has(rec.id))
+    field = [...own.fields].find((f) => editable(rec, f) && rec.f[f] == null);
+  const fix = [...out.keys()].filter((id) => !sent.has(id) && (!e.see || e.see(find(s, id)!)));
+  // The record the rule sits on is the last thing to point at: its parts or its neighbours are closer.
+  fix.sort((a, b) => Number(a === rec.id) - Number(b === rec.id));
+  if (!fix.length && !field && !sent.has(rec.id)) fix.push(rec.id);
+  return {
+    no: check.say,
+    rule: check.name,
+    at: check.kind,
+    ...(field ? { field } : {}),
+    ...(fix.length ? { fix: fix.slice(0, MOST) } : {}),
+  };
+}

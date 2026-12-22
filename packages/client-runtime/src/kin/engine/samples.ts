@@ -1,3 +1,4 @@
+// oxlint-disable t3code/kin-untranslated-copy, t3code/kin-one-format -- made-up records, never shown to a person
 import {
   kinCurrency,
   type KinEngineBlockView,
@@ -976,8 +977,22 @@ const longNames = page(
           amount(84500.5, "EUR"),
           "2027-01-15",
         ),
-        deal(3, "秋冬コレクションの刺繍見本", "株式会社山田織物", "talking", amount(9800000, "JPY"), "2027-03-31"),
-        deal(4, "معرض الكويت للمنسوجات", "شركة الخليج", "lost", amount(1250.75, "KWD"), "2026-11-30"),
+        deal(
+          3,
+          "秋冬コレクションの刺繍見本",
+          "株式会社山田織物",
+          "talking",
+          amount(9800000, "JPY"),
+          "2027-03-31",
+        ),
+        deal(
+          4,
+          "معرض الكويت للمنسوجات",
+          "شركة الخليج",
+          "lost",
+          amount(1250.75, "KWD"),
+          "2026-11-30",
+        ),
       ],
       count: 212,
       next: "after:4",

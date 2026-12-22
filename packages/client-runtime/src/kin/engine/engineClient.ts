@@ -1,9 +1,16 @@
-import type { EnvironmentId, KinEngineListInput, KinEnginePageInput, KinOrgId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  KinEngineListInput,
+  KinEnginePageInput,
+  KinEnginePageView,
+  KinOrgId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import * as Stream from "effect/Stream";
 
 import type * as EnvironmentRegistry from "../../connection/registry.ts";
+import type * as EnvironmentSupervisor from "../../connection/supervisor.ts";
 import { createEnvironmentSubscriptionAtomFamily } from "../../state/runtime.ts";
 import { createKinQueryAtomFamily, createKinRpcCommand } from "../kinAccess.ts";
 import { kinGuardedRead } from "../kinClient.ts";
@@ -52,9 +59,16 @@ const changesStream = ({ orgId }: { readonly orgId: KinOrgId }) =>
 /** A signed-in viewer is part of what is asked, so nobody is shown what another was sent. */
 export type KinEnginePageAsk = KinEnginePageInput & { readonly viewer: string };
 
-/** The engine's reads and its one write, for both apps. */
-export function makeKinEngineClient<R, ER>(
+/** Pages that stay current: `readPage` asks the host once, and its change stream says when to again. */
+export function makeKinEnginePages<R, ER, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+  readPage: (
+    input: KinEnginePageInput,
+  ) => Effect.Effect<
+    KinEnginePageView,
+    E,
+    AtomRegistry.AtomRegistry | EnvironmentSupervisor.EnvironmentSupervisor
+  >,
 ) {
   const changes = createEnvironmentSubscriptionAtomFamily(runtime, {
     label: "kin:engine:changes",
@@ -63,13 +77,6 @@ export function makeKinEngineClient<R, ER>(
     subscribe: ({ orgId }: { readonly orgId: KinOrgId; readonly viewer: string }) =>
       changesStream({ orgId }),
   });
-  const readSpaces = kinGuardedRead(
-    createKinRpcCommand(runtime, { label: "kin:engine:spaces:read", tag: "kin.engine.spaces" }),
-  );
-  const readPage = kinGuardedRead(
-    createKinRpcCommand(runtime, { label: "kin:engine:page:read", tag: "kin.engine.page" }),
-  );
-
   type PageTarget = { readonly environmentId: EnvironmentId; readonly input: KinEnginePageAsk };
   const keyOf = ({ environmentId, input }: PageTarget) =>
     JSON.stringify([
@@ -120,17 +127,11 @@ export function makeKinEngineClient<R, ER>(
   );
 
   return {
-    engineSpaces: createKinQueryAtomFamily(runtime, {
-      label: "kin:engine:spaces",
-      execute: ({ orgId }: { readonly orgId: KinOrgId; readonly viewer: string }) =>
-        readSpaces({ orgId }),
-      staleTimeMs: 60_000,
-      // Only a definition adds, renames or pauses a Space.
-      refreshTrigger: ({ environmentId, input }) =>
-        definitionsAtom(JSON.stringify([environmentId, input.viewer, input.orgId])),
-    }),
+    /** Moves when a definition is published, renamed or paused, which is all that changes the list. */
+    definitions: (environmentId: EnvironmentId, viewer: string, orgId: KinOrgId) =>
+      definitionsAtom(JSON.stringify([environmentId, viewer, orgId])),
     /** Shows the page last held at once, then a fresh one, and reads again when something changed. */
-    enginePage: createKinQueryAtomFamily(runtime, {
+    page: createKinQueryAtomFamily(runtime, {
       label: "kin:engine:page",
       execute: ({ viewer: _viewer, ...input }: KinEnginePageAsk) => readPage(input),
       staleTimeMs: FRESH_MS,
@@ -140,6 +141,31 @@ export function makeKinEngineClient<R, ER>(
           registry.set(seenAtom(keyOf(target)), page.seq);
         }),
     }),
+  };
+}
+
+/** The engine's reads and its one write, for both apps. */
+export function makeKinEngineClient<R, ER>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+) {
+  const readSpaces = kinGuardedRead(
+    createKinRpcCommand(runtime, { label: "kin:engine:spaces:read", tag: "kin.engine.spaces" }),
+  );
+  const readPage = kinGuardedRead(
+    createKinRpcCommand(runtime, { label: "kin:engine:page:read", tag: "kin.engine.page" }),
+  );
+
+  const pages = makeKinEnginePages(runtime, readPage);
+  return {
+    engineSpaces: createKinQueryAtomFamily(runtime, {
+      label: "kin:engine:spaces",
+      execute: ({ orgId }: { readonly orgId: KinOrgId; readonly viewer: string }) =>
+        readSpaces({ orgId }),
+      staleTimeMs: 60_000,
+      refreshTrigger: ({ environmentId, input }) =>
+        pages.definitions(environmentId, input.viewer, input.orgId),
+    }),
+    enginePage: pages.page,
     engineList: createKinRpcCommand<R, ER, "kin.engine.list", KinEngineListInput>(runtime, {
       label: "kin:engine:list",
       tag: "kin.engine.list",
