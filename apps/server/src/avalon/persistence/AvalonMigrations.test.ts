@@ -6600,6 +6600,7 @@ it.effect("a database from when Avalon was named Kin is converted once, saved te
         yield* sql`SELECT body FROM avalon_search WHERE avalon_search MATCH 'avalon'`,
         [{ body: "## Thresholds\n```avalon\nmargin: 3" }],
       );
+      yield* sql`INSERT INTO avalon_search(avalon_search, rank) VALUES ('integrity-check', 1)`;
 
       // Once: what someone writes afterwards is theirs.
       yield* sql`UPDATE avalon_messages SET body = ${said[0]} WHERE message_id = '0'`;
