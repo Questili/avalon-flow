@@ -292,7 +292,7 @@ export const make = Effect.gen(function* () {
       // Read only: a wrong guess never takes the write lock or leaves a trace.
       const [hit] = yield* sql`SELECT 1 FROM avalon_recovery_codes r WHERE ${live}`;
       if (hit === undefined) return refused;
-      return yield* sql.withTransaction(
+      const redeemed = sql.withTransaction(
         Effect.gen(function* () {
           const now = (yield* DateTime.now).epochMilliseconds;
           // Spent here, so of two redeems of one code exactly one gets a row back.
@@ -311,6 +311,7 @@ export const make = Effect.gen(function* () {
           return { _tag: "signIn", result } as const;
         }),
       );
+      return yield* Option.isSome(auth) ? auth.value.withConnectTrustLock(redeemed) : redeemed;
     },
     Effect.mapError(fail("AvalonRecoveryCodes.redeem")),
   );

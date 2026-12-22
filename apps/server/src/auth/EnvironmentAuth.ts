@@ -1,4 +1,5 @@
 import { authHooks } from "../avalon/auth/authHooks.ts";
+import { reentrantLock } from "../avalon/auth/reentrantLock.ts";
 import { cliAuthHooks } from "../avalon/auth/sessionHooks.ts";
 import {
   AuthAccessTokenType,
@@ -1022,7 +1023,7 @@ export const make = Effect.gen(function* () {
   // T3 Connect credential issuance, DPoP exchanges and device revocation take turns. Two mints
   // at once would open two requests with one code, and a revoke landing between an exchange
   // spending its credential and trusting the key would be undone by that exchange.
-  const connectTrustLock = yield* Semaphore.make(1);
+  const connectTrustLock = reentrantLock(yield* Semaphore.make(1));
 
   // Counts "revoke all others" runs. An exchange or sign-in approval that began before a run
   // issues its session here, under the lock the run holds, so it cannot leave a session behind.
