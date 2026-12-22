@@ -14,6 +14,16 @@ const AS_ALIASES: Readonly<Record<string, ReadonlyArray<string>>> = {
   web: ["website", "web", "url", "link", "site"],
 };
 
+/** What a sheet calls a value of this kind when it says no more; taken only where one field fits. */
+const PLAIN_WORDS: Partial<Record<KinEngineTransferField["kind"], ReadonlyArray<string>>> = {
+  money: ["amount", "total", "value", "price", "cost", "sum", "fee"],
+  date: ["date", "day", "on"],
+  datetime: ["date", "time", "when", "date and time"],
+  person: ["person", "owner", "who", "assignee", "assigned to"],
+  number: ["number", "quantity", "qty", "count"],
+};
+const TITLE_WORDS = ["name", "title", "subject", "description", "what"];
+
 const fieldKindOf = (
   field: CKind["fields"][string],
 ): KinEngineTransferField["kind"] | undefined => {
@@ -213,6 +223,25 @@ export const guessColumns = (
       guessed[index] = true;
       if (!isMultiTarget(byAs)) taken.add(byAs.name);
     }
+  });
+
+  // Last, a plain word such as "Amount", where only one field left could hold it.
+  headers.forEach((header, index) => {
+    if (targets[index] !== "skip") return;
+    const folded = fold(header);
+    const left = fields.filter((field) => !isMultiTarget(field) && !taken.has(field.name));
+    const title = left.find((field) => field.name === kind?.d.title);
+    const alike = left.filter((field) => PLAIN_WORDS[field.kind]?.includes(folded) === true);
+    const only =
+      title !== undefined && TITLE_WORDS.includes(folded)
+        ? title
+        : alike.length === 1
+          ? alike[0]
+          : undefined;
+    if (only === undefined) return;
+    targets[index] = only.name;
+    guessed[index] = true;
+    taken.add(only.name);
   });
 
   return headers.map((header, index) => ({
