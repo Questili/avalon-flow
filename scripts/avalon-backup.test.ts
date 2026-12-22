@@ -57,9 +57,9 @@ sqlite3 "$DB" "CREATE TABLE avalon_sql_migrations (migration_id INTEGER); INSERT
 STATUS="$HOME/.t3/userdata/avalon-backup-status.json"
 export BACKUP_DEVICE=/dev/backup
 backup() { bash "$SCRIPT" --dest "$HOME/backup" --user "$(id -un)" --i-know-dest-is-encrypted >/dev/null; echo "status $?"; }
-for name in avalon kin; do for days in 3 20; do mkdir "$HOME/backup/$name-$(date -d "-$days days" +%F)"; done; done
+for days in 3 20; do mkdir "$HOME/backup/avalon-$(date -d "-$days days" +%F)"; done
 backup
-for name in avalon kin; do for days in 3 20; do [ -d "$HOME/backup/$name-$(date -d "-$days days" +%F)" ] && echo "kept $name $days"; done; done
+for days in 3 20; do [ -d "$HOME/backup/avalon-$(date -d "-$days days" +%F)" ] && echo "kept $days"; done
 good="$(sed -n 's/.*"lastGoodAt":\([0-9]*\).*/\1/p' "$STATUS")"
 sed 's/[0-9]\{13\}/<ms>/g; s/"bytes":[0-9]*/"bytes":<n>/' "$STATUS"
 [ -e "$HOME/backup/avalon-$(date +%F)/userdata/avalon-backup-status.json" ] || echo "not in the backup"
@@ -75,8 +75,7 @@ BACKUP_DEVICE=/dev/data backup
 sed 's/[0-9]\{13\}/<ms>/g; s|"error":".*"|"error":<said>|' "$STATUS"`);
       expect(out, said).toEqual([
         "status 0",
-        "kept avalon 3",
-        "kept kin 3",
+        "kept 3",
         '{"ranAt":<ms>,"ok":true,"lastGoodAt":<ms>,"bytes":<n>,"error":""}',
         "not in the backup",
         "status 1",

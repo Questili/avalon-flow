@@ -82,8 +82,6 @@
           document.getElementById("detail").textContent = detail;
         };
         var link = new URLSearchParams(location.hash.slice(1)).get("link") || "";
-        // Invites sent before the rename.
-        link = link.replace(/^(https:\/\/[^/@?#\\%\s]+)\/kin\/invite#/, "$1/avalon/invite#");
         history.replaceState(null, "", location.pathname);
         // Only a whole https invite page link, so the button never leads anywhere else.
         var invite = null;
@@ -99,7 +97,7 @@
             invite = null;
           }
         }
-        if (/^\/(?:avalon|kin)-oauth\/?$/.test(location.pathname)) {
+        if (/^\/avalon-oauth\/?$/.test(location.pathname)) {
           show(
             "Finish in the Avalon Flow app",
             "This sign-in goes back to the Avalon Flow app on your phone. If the app didn't open, update it and start the sign-in again, or sign in from Avalon Flow on the web.",

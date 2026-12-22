@@ -1,6 +1,6 @@
 # Avalon Flow host
 
-Avalon was named Kin until December 2026. A host set up before then keeps its `kin` account: read "avalon" below as that account, and see [A host from before the rename](#a-host-from-before-the-rename).
+Avalon was named Kin until December 2026. Move a host set up before then once, before its next update: see [A host from before the rename](#a-host-from-before-the-rename).
 
 Runs the Avalon Flow server from a source build on the always-on Linux machine, as the dedicated `avalon` user. Design and reasons: [triggers spec, "Running on the Avalon Flow host"](../../../docs/avalon/specs/triggers.md#running-on-the-avalon-flow-host).
 
@@ -132,7 +132,7 @@ New hosts need no memory repository, deploy key or GitHub login to run leads. Co
 
 **Before upgrading a host that used Git for memory**, stop the server and preserve a separate, protected copy of the full state folder, including the database and each organization's local memory checkout. The database snapshot from `update.sh` alone is not a rollback plan. Check for changes that exist only on GitHub or only in an uncommitted working tree before proceeding.
 
-On first access, the importer reads local `avalon/<encoded-org-id>/memory` snapshots of `main` and `kin/shadow/*`, preferring the commits recorded in SQLite. It also supports plain memory directories, falling back to `memory-read` if the writer directory is absent. It doesn't fetch remote changes or import the full Git history. It records completion in SQLite before retiring the old local checkouts. Copying one back after that won't repeat the import.
+On first access, the importer reads local `~/.t3/userdata/kin/<encoded-org-id>/memory` snapshots of `main` and `kin/shadow/*`, preferring the commits recorded in SQLite. It also supports plain memory directories, falling back to `memory-read` if the writer directory is absent. It doesn't fetch remote changes or import the full Git history. It records completion in SQLite before retiring the old local checkouts. Copying one back after that won't repeat the import.
 
 Keep the protected copy and any old remote history until you've checked the imported rules and items for each organization and tested recovery from a full backup. If import fails, preserve the original checkout and database together for diagnosis. Don't delete the writer or reset the migration marker. On older installations, check `AVALON_MEMORY_REPOSITORIES` before removing it: configured organizations still participate in the startup import of earlier work into Work, and configured GitHub repositories are excluded from watches. The setting doesn't enable Git sync.
 
@@ -293,26 +293,14 @@ To roll back: `ln -sfn ~/avalon-builds/<previous-sha> ~/avalon-current.new && mv
 
 ### A host from before the rename
 
-Until it is moved, such a host refuses every renamed release: its `update.sh` says that origin/main doesn't contain the updater, and changes nothing. Move it once, at a quiet moment. The server restarts on the build it runs now, and `update.sh` then installs the new one.
+Until it is moved, such a host refuses every renamed release: its `update.sh` says that origin/main doesn't contain the updater, and changes nothing. The move happens once and nothing keeps answering to the old names afterwards. Pick a quiet moment, and sign out of the `kin` account first, because the move renames it.
 
 1. As root, make the clone: `git clone --branch main https://github.com/Questili/avalon-flow /root/avalon-ops`, then `git -C /root/avalon-ops checkout -B main <commit>` with the commit the release check passed.
-2. As root: `/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh`. It moves the files, runs `setup.sh` and prints the next command.
-3. As `kin`, run the command it printed. The new build renames the database's tables, settings and key bindings when it first starts. If it isn't healthy, `update.sh` goes back to the old build and the database from before.
-4. If the host has a public address, run `public-address.sh <name>` again as root, so nginx limits the new addresses too. Old addresses keep working: GitHub's webhook, coding agents' MCP address and invite links already sent.
-
-Once the new build has run well for a few days, delete what only the old one used:
-
-```bash
-# As kin
-rm -rf ~/kin-builds ~/.cache/kin-tmp ~/.t3/kin-tools ~/.config/systemd/user/avalon-server.service.d/kin.conf
-git -C ~/t3code worktree prune
-# As root
-systemctl disable --now kin-agent.socket
-rm -f /etc/systemd/system/kin-agent.slice /etc/systemd/system/kin-agent.socket /etc/systemd/system/kin-agent@.service /etc/apparmor.d/kin-agent-bwrap
-systemctl daemon-reload
-userdel kin-agent
-rm -rf /var/lib/kin-agent /opt/kin-agent /etc/kin-agent /root/kin-ops
-```
+2. As root: `/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh`. It stops the server, moves the files, adds the `AVALON_*` settings, renames the `kin` account to `avalon` (its home folder stays `/home/kin`, and `/home/avalon` leads there), runs `setup.sh`, which starts the build you had, and prints the next command. From now on, sign in as `avalon`.
+3. As `avalon`, run the command it printed. When the new build first starts it converts the database once: table names, settings, key bindings, and the figures, playbook blocks and app links inside saved chats and docs. If it isn't healthy, `update.sh` goes back to the old build and the database from before. Charts saved in chats then stay blank until the next update works, because their pages are already converted.
+4. If the host has a public address, run `public-address.sh <name>` again as root, so nginx limits the new addresses.
+5. Tell people what stopped working: their bookmarks and links to `/kin/…` pages, invites not used yet (send new ones), and coding agents set up with the `/kin/you/mcp` address (add them again from Settings). Avalon Flow moves the webhook of a GitHub App it set up by itself. For an App you made by hand, change `/kin/github/hook` to `/avalon/github/hook` on GitHub. Scripts that call the `kin` command need `avalon`.
+6. Once the new build has run well for a few days, as root: `/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --finish`. It deletes the old builds, the old agent sandbox and the `KIN_*` settings, and restarts the server. You can't go back to an old build after this.
 
 The data folder `~/.t3/userdata/kin` stays: the server keeps using that name.
 

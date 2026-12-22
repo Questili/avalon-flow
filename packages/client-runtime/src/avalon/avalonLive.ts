@@ -736,7 +736,7 @@ export function avalonComposerStopTargets(input: {
 
 // The work trail: what each agent is doing, said as plain "-ing" words.
 
-const TOOL_PREFIX = /^(?:mcp__[^_]+(?:_[^_]+)*__|(?:avalon|kin)_)/u;
+const TOOL_PREFIX = /^(?:mcp__[^_]+(?:_[^_]+)*__|avalon_)/u;
 
 /**
  * A tool or step label as the work trail says it: "check_email" or "Check email" reads

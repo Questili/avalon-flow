@@ -32,13 +32,6 @@ it("finds a teammate's join link however it arrives, and nothing else", () => {
   expect(readAvalonJoinLink(link)).toBe(link);
   expect(readAvalonJoinLink(`  Hi Maya, join here: ${link}. See you there!\n`)).toBe(link);
   expect(readAvalonJoinLink(`<${link}>`)).toBe(link);
-  // Invites sent before the rename, as the page and as what it handed the phone app.
-  const old = "https://avalon.example.com/kin/invite#org.invite.secret";
-  expect(readAvalonJoinLink(old)).toBe(link);
-  expect(readAvalonJoinLink(`t3code://kin/join?link=${encodeURIComponent(old)}`)).toBe(link);
-  expect(
-    readAvalonJoinLink(`https://app.avalonflow.app/kin/join#link=${encodeURIComponent(old)}`),
-  ).toBe(link);
   // What the invite page hands the phone app, on the scheme the host names.
   expect(buildAvalonJoinAppLink("avalon", link)).toBe(
     `avalon://avalon/join?link=${encodeURIComponent(link)}`,

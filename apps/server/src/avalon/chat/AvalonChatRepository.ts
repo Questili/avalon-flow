@@ -2073,10 +2073,7 @@ const make = Effect.gen(function* () {
           return yield* new AvalonIdentityBootstrapError({
             message: `Avalon Flow org \`${STORED_ID.defaultOrg}\` exists without owner person \`${STORED_ID.defaultOwner}\`; restore it or recreate the tables.`,
           });
-        const matchesOrgName =
-          org.value.name === input.orgName ||
-          (org.value.name === "Kin" && input.orgName === "Avalon Flow");
-        if (!matchesOrgName || owner.value.handle !== input.ownerHandle)
+        if (org.value.name !== input.orgName || owner.value.handle !== input.ownerHandle)
           yield* Effect.logInfo(
             "Avalon identity configuration differs from stored org name or owner handle; keeping stored identity.",
           );

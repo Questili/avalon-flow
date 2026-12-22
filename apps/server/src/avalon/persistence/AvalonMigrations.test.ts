@@ -34,6 +34,7 @@ import CardTapDeliveries from "./migrations/K237_CardTapDeliveries.ts";
 
 import { assert, describe, it } from "@effect/vitest";
 import { AvalonAgentId, AvalonOrgId, STORED_ID } from "@t3tools/contracts";
+import { avalonDocBlocks } from "@t3tools/shared/avalonDocBlocks";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
@@ -47,6 +48,7 @@ import * as Migrator from "effect/sql/Migrator";
 
 import { migrationManifest, runMigrations } from "../../persistence/Migrations.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
+import { sha256Hex } from "../shortHash.ts";
 import { PreparedJson } from "../connections/Sending.ts";
 import {
   avalonMigrationLoader,
@@ -54,6 +56,7 @@ import {
   runAvalonMigrations,
 } from "./AvalonMigrations.ts";
 import * as AvalonPersistence from "./AvalonPersistence.ts";
+import { renameKinTables } from "./kinRename.ts";
 import { makeMigratedSqliteLayer } from "./migratedSqlite.testkit.ts";
 
 const migrateThrough = (version: number) =>
@@ -6410,4 +6413,83 @@ it.effect(
       assert.isTrue(columns.some(({ name }) => name === "made_by_teammate_id"));
       assert.deepStrictEqual(yield* runAvalonMigrations(), []);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a database from when Avalon was named Kin is converted once, saved text and all", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const folder = yield* fs.makeTempDirectoryScoped({ prefix: "avalon-kin-" });
+    const pageId = `${STORED_ID.attachmentDash}11111111-2222-4333-8444-555555555555-html`;
+    const pageFile = `${folder}/attachments/${pageId}.html`;
+    const page =
+      '<div id="c"></div><script src="/api/kin/visual-lib/echarts.js"></script><script>kin.echarts("#c", { color: window.kin.colors() }); const skin = { save: 1 }; skin.save;</script>';
+    yield* fs.makeDirectory(`${folder}/attachments`);
+    yield* fs.writeFileString(pageFile, page);
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TABLE kin_sql_migrations (migration_id INTEGER, name TEXT)`;
+      yield* sql`CREATE TABLE kin_orgs (org_id TEXT PRIMARY KEY, name TEXT)`;
+      yield* sql`INSERT INTO kin_orgs VALUES (${STORED_ID.defaultOrg}, 'Kin')`;
+      yield* sql`CREATE TABLE kin_messages (message_id TEXT, org_id TEXT REFERENCES kin_orgs(org_id),
+        body TEXT, edits INTEGER DEFAULT 0)`;
+      yield* sql`CREATE TRIGGER kin_message_edited AFTER UPDATE OF body ON kin_messages
+        BEGIN UPDATE kin_messages SET edits = edits + 1 WHERE message_id = NEW.message_id; END`;
+      yield* sql`CREATE TABLE kin_doc_versions (record_id TEXT, body TEXT)`;
+      yield* sql`CREATE TABLE kin_doc_files (attachment_id TEXT, page_sha256 TEXT)`;
+      const said = [
+        "Sales:\n```kin_ui Sales\nfig-1\n```",
+        `See https://h01.example.org/kin/env-1/${STORED_ID.defaultOrg}/files?doc=1`,
+        "Finance's reply couldn't be posted: Kin couldn't post it for a reason it didn't expect.",
+        "My kin_ui talk is about next of Kin, at https://kin.example/kin/about",
+      ];
+      for (const [index, body] of said.entries())
+        yield* sql`INSERT INTO kin_messages (message_id, org_id, body)
+          VALUES (${String(index)}, ${STORED_ID.defaultOrg}, ${body})`;
+      yield* sql`INSERT INTO kin_doc_versions VALUES
+        ('page', ${`# Sales\n\n\`\`\`kin_visual Sales\n${page}\n\`\`\`\n`}),
+        ('playbook', ${"## Thresholds\r\n```kin\r\nstalled_after_days: 3\r\n```"})`;
+      yield* sql`INSERT INTO kin_doc_files VALUES (${pageId}, ${sha256Hex(page)})`;
+
+      yield* renameKinTables();
+      assert.deepStrictEqual(yield* sql`SELECT body, edits FROM avalon_messages`, [
+        { body: "Sales:\n```avalon_ui Sales\nfig-1\n```", edits: 0 },
+        {
+          body: `See https://h01.example.org/avalon/env-1/${STORED_ID.defaultOrg}/files?doc=1`,
+          edits: 0,
+        },
+        {
+          body: "Finance's reply couldn't be posted: Avalon Flow couldn't post it for a reason it didn't expect.",
+          edits: 0,
+        },
+        { body: said[3], edits: 0 },
+      ]);
+      assert.deepStrictEqual(yield* sql`SELECT name FROM avalon_orgs`, [{ name: "Avalon Flow" }]);
+      const [doc, playbook] = yield* sql<{ body: string }>`SELECT body FROM avalon_doc_versions`;
+      assert.strictEqual(
+        playbook?.body,
+        "## Thresholds\r\n```avalon\r\nstalled_after_days: 3\r\n```",
+      );
+      const now = yield* fs.readFileString(pageFile);
+      assert.strictEqual(
+        now,
+        '<div id="c"></div><script src="/api/avalon/visual-lib/echarts.js"></script><script>avalon.echarts("#c", { color: window.avalon.colors() }); const skin = { save: 1 }; skin.save;</script>',
+      );
+      // A doc finds its block's page by this hash.
+      assert.deepStrictEqual(
+        avalonDocBlocks(doc?.body ?? "").map(({ content }) => content),
+        [now],
+      );
+      assert.deepStrictEqual(yield* sql`SELECT page_sha256 AS hash FROM avalon_doc_files`, [
+        { hash: sha256Hex(now) },
+      ]);
+
+      // Once: what someone writes afterwards is theirs.
+      yield* sql`UPDATE avalon_messages SET body = ${said[0]} WHERE message_id = '0'`;
+      yield* renameKinTables();
+      assert.deepStrictEqual(
+        yield* sql`SELECT body, edits FROM avalon_messages WHERE message_id = '0'`,
+        [{ body: said[0], edits: 1 }],
+      );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: `${folder}/statev2.sqlite` })));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

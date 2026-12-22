@@ -12,7 +12,6 @@
 set -euo pipefail
 
 AVALON_USER=avalon
-if [ "$(id -un)" = kin ]; then AVALON_USER=kin; fi # a host set up under the old name
 DEST=""
 ASSUME_ENCRYPTED=0
 KEEP_DAYS=14
@@ -161,13 +160,12 @@ rm -rf "${DEST:?}/$NAME"
 mv "$STAGE/$NAME" "$DEST/$NAME"
 BYTES="$(du -sb "$DEST/$NAME" | cut -f1)"
 
-# Prune by the date in the name; copied files keep their source mtimes. `kin-` is a backup from
-# before the rename.
+# Prune by the date in the name; copied files keep their source mtimes.
 CUTOFF="$(date -d "-$((KEEP_DAYS - 1)) days" +%F)"
-for item in "$DEST"/{avalon,kin}-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*; do
+for item in "$DEST"/avalon-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*; do
   [ -e "$item" ] || continue
-  name="$(basename "$item")"
-  day="${name#*-}"
+  day="$(basename "$item")"
+  day="${day#avalon-}"
   day="${day:0:10}"
   if [[ "$day" < "$CUTOFF" ]]; then rm -rf "$item"; fi
 done

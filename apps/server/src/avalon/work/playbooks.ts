@@ -61,7 +61,7 @@ type Parsed =
 const FENCE = /^\s*(`{3,}|~{3,})\s*(\S*)\s*$/;
 const LINE = /^([a-z][a-z0-9_]*)\s*:\s*(\d+)(?:\s+([a-z]+))?\s*$/;
 
-/** Every `avalon` block's values (`kin` in an older playbook); prose is never read. A key set twice is refused. */
+/** Every `avalon` block's values; prose is never read. A key set twice is refused. */
 const parseAvalonBlocks = (body: string): Parsed => {
   const values = new Map<PlaybookKey, number>();
   const lines = body.split("\n");
@@ -73,7 +73,7 @@ const parseAvalonBlocks = (body: string): Parsed => {
     if (fence === undefined) {
       if (marker !== null) {
         fence = marker[1]!;
-        inAvalon = marker[2] === "avalon" || marker[2] === "kin";
+        inAvalon = marker[2] === "avalon";
         opened = index + 1;
       }
       continue;

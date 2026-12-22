@@ -1444,7 +1444,6 @@ const layerMakeServer = Layer.unwrap(
     const routes = Avalon.recordRoutes(layerMakeRoutes.pipe(Layer.provide(layerLauncher)));
     const layerRoutes = HttpRouter.serve(routes, {
       disableLogger: !config.logWebSocketEvents,
-      middleware: Avalon.oldAddresses,
       routerConfig: HTTP_ROUTER_CONFIG,
     }).pipe(
       withUntracedRequests,

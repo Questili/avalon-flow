@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Updates the Avalon server from source. Run as the avalon user on the Avalon host (`kin` on a host
-# set up under the old name; adopt-kin-host.sh moves its files first):
+# Updates the Avalon server from source. Run as the avalon user on the Avalon host:
 #
 #   ~/t3code/ops/avalon/host/update.sh <commit>      # the commit the release check passed
 #   ~/t3code/ops/avalon/host/update.sh --tip         # origin/main's tip, unchecked
@@ -105,8 +104,8 @@ build_heads() {
   echo "${t3:-0} ${avalon:-0}"
 }
 
-# avalon_rows <database> <sql>: reads Avalon's tables. A database no renamed build has opened yet
-# still has them as kin_*.
+# avalon_rows <database> <sql>: reads Avalon's tables. At the update that converts a host from
+# before the rename, and after going back from it, they are still kin_*.
 avalon_rows() {
   sqlite3 -readonly "$1" "$2" 2>/dev/null || sqlite3 -readonly "$1" "${2//avalon_/kin_}" 2>/dev/null
 }
@@ -628,14 +627,14 @@ deploy() {
 
 main() {
   set -euo pipefail
-  case "$(id -un)" in
-    avalon | kin) ;;
-    *) say "run this as avalon, not $(id -un)."; exit 1 ;;
-  esac
   if [ -e "$HOME/kin-current" ]; then
     say "this host still has its old layout. As root, run adopt-kin-host.sh first (README.md, \"A host from before the rename\")."
     exit 1
   fi
+  case "$(id -un)" in
+    avalon) ;;
+    *) say "run this as avalon, not $(id -un)."; exit 1 ;;
+  esac
   if [ "${1:-}" = "--sync-tools" ]; then
     sync_agent_tools
     say "synced agent tools to $AGENT_TOOLS_DIR."

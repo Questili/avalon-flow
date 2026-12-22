@@ -2,7 +2,6 @@
 # Run from /root/avalon-ops on a dedicated Ubuntu 24.04 host after install.sh.
 PROC_DIR=/proc
 AVALON_USER=avalon
-if ! id -u avalon >/dev/null 2>&1 && id -u kin >/dev/null 2>&1; then AVALON_USER=kin; fi # a host set up under the old name
 SITE=/etc/nginx/sites-enabled/avalon
 LIVE=/etc/letsencrypt/live
 WEBROOT=/var/www/avalon-acme
@@ -111,7 +110,7 @@ map \$binary_remote_addr \$avalon_client {
     default \$binary_remote_addr;
 }
 map \$uri \$avalon_sensitive {
-    ~^/(oauth/|api/auth/|(api/)?(avalon|kin)/invites/|api/(avalon|kin)/recovery/|(avalon|kin)/github/|api/(avalon|kin)/github-app/|api/hooks/|api/guest/|api/t3-connect/|api/peer-link/|api/voice/cloud/openrouter/callback) \$avalon_client;
+    ~^/(oauth/|api/auth/|(api/)?avalon/invites/|api/avalon/recovery/|avalon/github/|api/avalon/github-app/|api/hooks/|api/guest/|api/t3-connect/|api/peer-link/|api/voice/cloud/openrouter/callback) \$avalon_client;
     default "";
 }
 limit_req_zone \$avalon_sensitive zone=avalon_strict:10m rate=10r/s;

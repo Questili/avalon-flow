@@ -1841,7 +1841,7 @@ export const stages = Effect.fn("AvalonDeals.rpc.stages")(function* (
 });
 
 const QUIET_LINE = /^(\s*)deal_quiet_days\s*:\s*\d+(?:\s+[a-z]+)?\s*$/;
-const AVALON_FENCE = /^\s*(`{3,}|~{3,})\s*(?:avalon|kin)\s*$/;
+const AVALON_FENCE = /^\s*(`{3,}|~{3,})\s*avalon\s*$/;
 /** The playbook's text with `deal_quiet_days` set to `days`: its line changed, else one added. */
 export const withQuietDays = (body: string, days: number) => {
   const lines = body.split("\n");

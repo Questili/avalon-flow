@@ -24,7 +24,6 @@ import * as Marking from "./connections/marking.ts";
 export { companyGateway } from "./mcp/companyGateway.ts";
 export { agentScope } from "./fence/scope.ts";
 export { safeGitLayer as safeGit } from "./fence/safeGit.ts";
-export { oldAddresses } from "./fromKin.ts";
 export { recordRoutes } from "./http/routeTable.ts";
 export { layerRoutes } from "./layer.ts";
 

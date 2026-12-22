@@ -5,7 +5,8 @@ in from a spreadsheet, in Avalon Flow itself. Projects, Work entries, entries of
 invoices, dates or any list you define) and payments received come in through one command on the
 machine that hosts Avalon Flow. Only owners import.
 
-A file made while Avalon Flow was called Kin (`"format":"kin-import"`) still imports.
+In a file made while Avalon Flow was called Kin, change `"format":"kin-import"` on the first line to
+`"format":"avalon-import"` before you import it.
 
 ## Clients, contacts and deals from a spreadsheet
 

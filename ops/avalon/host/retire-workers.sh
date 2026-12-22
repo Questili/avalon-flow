@@ -16,7 +16,6 @@ set -euo pipefail
 RETIRED_IN=13ffc91a413d341c6e05d5629d98d6fa120380e7
 HOOKS_RETIRED_IN=48f6111f62205415e34d6e3795ee43deda0af678
 AVALON_USER=avalon
-if ! id -u avalon >/dev/null 2>&1 && id -u kin >/dev/null 2>&1; then AVALON_USER=kin; fi # a host set up under the old name
 AVALON_HOME=/home/$AVALON_USER
 REPO=${AVALON_REPO:-$AVALON_HOME/t3code}
 WORKER_USER=kin-worker

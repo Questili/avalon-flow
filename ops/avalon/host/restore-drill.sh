@@ -15,7 +15,7 @@ drill_main() (
     echo "Usage: restore-drill.sh [--max-days N]" >&2
     exit 2
   fi
-  [[ "$(id -un)" =~ ^(avalon|kin)$ ]] || fail_drill "run as avalon"
+  [ "$(id -un)" = avalon ] || fail_drill "run as avalon"
   export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
   if [ -f "$config" ]; then
     # Read only the destination, never execute a systemd environment file.
@@ -23,7 +23,7 @@ drill_main() (
     dest="${dest%\"}"; dest="${dest#\"}"
     dest="${dest%\'}"; dest="${dest#\'}"
     [[ "$dest" = /* ]] || fail_drill "check AVALON_BACKUP_DEST in backup.env"
-    for file in "$dest"/{avalon,kin}-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/userdata/statev2.sqlite; do
+    for file in "$dest"/avalon-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/userdata/statev2.sqlite; do
       if [ -f "$file" ] && [[ "$file" -nt "$newest" ]]; then newest="$file"; kind=nightly; fi
     done
   fi

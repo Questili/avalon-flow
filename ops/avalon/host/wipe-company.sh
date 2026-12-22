@@ -12,7 +12,6 @@
 
 # Pin fixed paths and clear derived path variables so exported env vars cannot move targets.
 AVALON_USER="avalon"
-if [ "$(id -un)" = kin ]; then AVALON_USER=kin; fi # a host set up under the old name
 LITESTREAM_DIR="/etc/avalon-litestream"
 LITESTREAM_ENV="/etc/avalon-litestream/litestream.env"
 AGENT_IN_DIR="/var/lib/avalon-agent/in"

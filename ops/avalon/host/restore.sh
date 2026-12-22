@@ -274,7 +274,6 @@ restore_main() (
   trap restore_cleanup EXIT
 
   local avalon_user=avalon source_dir="" replace_existing=0 different_company=0 restore_service_env=1 start_after=1
-  if [ "$(id -un)" = kin ]; then avalon_user=kin; fi # a host set up under the old name
   while [ $# -gt 0 ]; do
     case "$1" in
       --replace-existing) replace_existing=1 ;;

@@ -35,7 +35,7 @@ health_main() {
   local json=no separator='{' failed=0 url sha want got version good age newest file modified free
   if [ "${1:-}" = --json ]; then json=yes; shift; fi
   [ "$#" -eq 0 ] || { echo "Usage: health.sh [--json]" >&2; return 2; }
-  [[ "$(id -un)" =~ ^(avalon|kin)$ ]] || { echo "Run health.sh as avalon." >&2; return 2; }
+  [ "$(id -un)" = avalon ] || { echo "Run health.sh as avalon." >&2; return 2; }
   export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
   user_bus
   if [ -n "$(service_problem 2>/dev/null)" ]; then

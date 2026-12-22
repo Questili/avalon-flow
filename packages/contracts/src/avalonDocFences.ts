@@ -2,15 +2,11 @@
 const AVALON_DOC_LANGUAGES = {
   avalon_chart: "chart",
   avalon_visual: "visual",
-  // Docs and messages written before the rename.
-  kin_chart: "chart",
-  kin_visual: "visual",
 } as const;
 /** A chat message's blocks: a doc's, and ```avalon_ui <title>, which a doc never draws. */
 const AVALON_MESSAGE_LANGUAGES = {
   ...AVALON_DOC_LANGUAGES,
   avalon_ui: "ui",
-  kin_ui: "ui",
 } as const;
 
 export interface AvalonDocBlock {

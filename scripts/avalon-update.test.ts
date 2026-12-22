@@ -188,7 +188,7 @@ cd "$HOME"
 mkdir -p .config/kin .config/systemd/user .local/bin .t3/kin-tools/bin .t3/userdata/kin/blobs kin-builds/old kin-update-backups
 ln -s "$HOME/kin-builds/old" kin-current
 printf 'KIN_NODE_VERSION=24.13.1\nKIN_REPO=%s\n' "$HOME/t3code" >.config/kin/kin-server.env
-printf 'export KIN_BACKUP_DEST=/mnt/kin' >.config/kin/backup.env
+mkdir -p drive/kin-2026-12-01 && printf 'export KIN_BACKUP_DEST="%s"' "$HOME/drive" >.config/kin/backup.env
 printf 'KIN_PUBLIC_URL=https://h01.example.org\nKIN_SET=old\nAVALON_SET=new\nOTHER=1\n' >.t3/service.env
 echo '{}' >.t3/userdata/kin-backup-status.json
 touch .config/systemd/user/kin-server.service .config/systemd/user/kin-backup.timer .local/bin/kin
@@ -200,10 +200,16 @@ echo "current $(basename "$(readlink avalon-current)"), tools $(readlink .t3/kin
 ls -d avalon-update-backups .t3/avalon-tools/bin .t3/userdata/avalon-backup-status.json .t3/userdata/kin/blobs
 ls -A .config/avalon .local/bin .config/systemd/user | tr '\n' ' '; echo
 tr '\n' ' ' <.config/avalon/avalon-server.env | sed "s#$HOME#~#"; echo
-tr '\n' ' ' <.config/avalon/backup.env; echo
+tr '\n' ' ' <.config/avalon/backup.env | sed "s#$HOME#~#g"; echo; ls drive
 tr '\n' ' ' <.t3/service.env; echo
 grep -c '^Environment=KIN_' .config/systemd/user/avalon-server.service.d/kin.conf
-grep -c 'disable --now kin-server.service' calls`);
+grep -c 'disable --now kin-server.service' calls
+(set -euo pipefail; finish_home) || echo "not updated yet"
+mkdir -p "avalon-builds/$release" && ln -sfn "$HOME/avalon-builds/$release" avalon-current
+(set -euo pipefail; finish_home) || echo "failed to finish"
+tr '\n' ' ' <.t3/service.env; tr '\n' ' ' <.config/avalon/backup.env | sed "s#$HOME#~#g"; echo
+ls -d kin-builds .t3/kin-tools .config/systemd/user/avalon-server.service.d/kin.conf 2>/dev/null || echo "old build gone"
+tail -n1 calls`);
     expect(out, said).toEqual([
       "main at the release",
       "current old, tools avalon-tools",
@@ -213,10 +219,15 @@ grep -c 'disable --now kin-server.service' calls`);
       "avalon-update-backups",
       ".config/avalon: avalon-server.env backup.env  .config/systemd/user: avalon-server.service.d  .local/bin: ",
       "AVALON_NODE_VERSION=24.13.1 AVALON_REPO=~/t3code ",
-      "export KIN_BACKUP_DEST=/mnt/kin AVALON_BACKUP_DEST=/mnt/kin ",
+      'export KIN_BACKUP_DEST="~/drive" AVALON_BACKUP_DEST="~/drive" ',
+      "avalon-2026-12-01",
       "KIN_PUBLIC_URL=https://h01.example.org KIN_SET=old AVALON_SET=new OTHER=1 AVALON_PUBLIC_URL=https://h01.example.org ",
       "4",
       "2",
+      "not updated yet",
+      'AVALON_SET=new OTHER=1 AVALON_PUBLIC_URL=https://h01.example.org AVALON_BACKUP_DEST="~/drive" ',
+      "old build gone",
+      "--user restart avalon-server",
     ]);
   });
 

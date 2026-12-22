@@ -21,7 +21,7 @@ export const avalonJoinOpenInAppLink = (appScheme: string, joinLink: string): st
 
 /** The app's route for a hosted join link: navigation reads the query, not the fragment. */
 export const avalonJoinFragmentAsQuery = (path: string): string =>
-  path.replace(/^\/?(?:avalon|kin)\/join#(link=[^&#]+)$/, "avalon/join?$1");
+  path.replace(/^\/?avalon\/join#(link=[^&#]+)$/, "avalon/join?$1");
 
 export const avalonLinkCandidates = (text: string): Iterable<string> =>
   text.split(/\s+/).map((word) => word.replace(/^[<("']+|[>)"',.;]+$/g, ""));
@@ -41,11 +41,6 @@ const INVALID = { _tag: "Invalid" } as const;
 
 // Match the raw path and authority: URL otherwise normalizes dot segments and drops empty userinfo.
 const WEB_TARGET = /^https?:\/\/[^/@?#\\%\s]+\/avalon\/invite#([\w.-]+)$/i;
-/** An invite sent before the rename names the old pages; its host answers at the new ones. */
-const currentLink = (link: string): string =>
-  link
-    .replace(/^(https?:\/\/[^/@?#\\%\s]+)\/kin\/(?=(?:invite|join)#)/i, "$1/avalon/")
-    .replace(/^([\w-]+):\/\/kin\/join(?=\?)/i, "$1://avalon/join");
 const SPACE_OR_CONTROL = /[\s\u0000-\u001f\u007f-\u009f]/;
 
 function readWebTarget(raw: string, url: URL): AvalonJoinLinkRead {
@@ -66,8 +61,7 @@ function readWebTarget(raw: string, url: URL): AvalonJoinLinkRead {
 
 function readWrapper(raw: string, url: URL): AvalonJoinLinkRead {
   const hosted = url.protocol === "https:";
-  const wrapped = (hosted ? new URLSearchParams(url.hash.slice(1)) : url.searchParams).get("link");
-  const link = wrapped === null ? null : currentLink(wrapped);
+  const link = (hosted ? new URLSearchParams(url.hash.slice(1)) : url.searchParams).get("link");
   if (
     !(hosted ? HOSTED_WRAPPER : /^[\w-]+:\/\/avalon\/join\?link=[^&#]+$/i).test(raw) ||
     SPACE_OR_CONTROL.test(raw) ||
@@ -88,8 +82,7 @@ export function inspectAvalonJoinLink(
   let links = 0;
   let invite: AvalonJoinLinkRead = NOT_A_LINK;
   const pasted = () => avalonLinkCandidates(text.replace(/([,;>])(?=[a-z][\w+.-]*:\/\/)/gi, "$1 "));
-  for (const given of options?.exact ? [text] : pasted()) {
-    const raw = currentLink(given);
+  for (const raw of options?.exact ? [text] : pasted()) {
     if (!URL.canParse(raw)) continue;
     const url = new URL(raw);
     const web = /^(?:https?|wss?):$/.test(url.protocol);
@@ -117,8 +110,7 @@ export function readAvalonJoinLink(text: string): string | null {
   return read._tag === "Link" ? read.url : null;
 }
 
-export function resolveAvalonInviteTarget(given: string | undefined) {
-  const link = given && currentLink(given);
+export function resolveAvalonInviteTarget(link: string | undefined) {
   if (!link || !URL.canParse(link)) return null;
   const url = new URL(link);
   if (readWebTarget(link, url)._tag !== "Link") return null;
