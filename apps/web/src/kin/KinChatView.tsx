@@ -1396,6 +1396,7 @@ function KinChatFeed(props: {
               pendingRefKey={kinPendingRefKey(environmentId, props.chatId)}
               recipient={props.title}
               textareaRef={composerRef}
+              startsTyping={!covered && props.landOn === null}
               onSend={sendMessage}
               mentionable={session.mentionable}
               onlyWhenNamed={props.onlyWhenNamed}
@@ -1630,6 +1631,16 @@ interface KinComposerMessage {
   readonly replyTo?: KinMessageId | null;
 }
 
+/** A mouse or trackpad is in use, and nobody is typing elsewhere or in a dialog. A phone's keyboard stays down. */
+const cursorIsFree = () => {
+  const held = document.activeElement;
+  return (
+    window.matchMedia("(pointer: fine)").matches &&
+    !(held instanceof HTMLElement && held.matches("input, textarea, select, [contenteditable]")) &&
+    document.querySelector('[role="dialog"], [role="alertdialog"]') === null
+  );
+};
+
 /** How the feed writes into the composer. */
 interface KinComposerHandle {
   /** Puts a message in the reply line over the box, and the caret in the box. */
@@ -1647,6 +1658,8 @@ function KinComposer(props: {
   readonly environmentId: EnvironmentId;
   readonly recipient: string;
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
+  /** The chat was opened to write in, not on one of its messages: the box takes the cursor. */
+  readonly startsTyping: boolean;
   /** False when the outbox didn't keep it, and the words go back in the box. */
   readonly onSend: (message: KinComposerMessage) => Promise<boolean>;
   /** Where a doc section pointed at for this chat waits until it is sent. */
@@ -1716,6 +1729,11 @@ function KinComposer(props: {
     },
   }));
   const pending = composer.context.pendingRef;
+  const [startsTyping] = useState(props.startsTyping);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- once, as the chat opens: only the page as drawn says whether the cursor is free
+  useEffect(() => {
+    if (startsTyping && cursorIsFree()) textareaRef.current?.focus();
+  }, [startsTyping, textareaRef]);
   const pickPhotos = useAtomValue(kinPickPhotosAtom(draftKey));
   const pickedOnArrival = () => appAtomRegistry.set(kinPickPhotosAtom(draftKey), false);
   const [dragOver, setDragOver] = useState(false);

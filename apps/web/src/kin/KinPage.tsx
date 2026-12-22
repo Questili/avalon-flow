@@ -15,6 +15,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinDesktopAlerts } from "./KinDesktopAlerts";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinPhoneBar } from "./KinPhoneBar";
+import { KIN_MAIN_ID } from "./KinSidebar";
 import { KinChatList } from "./KinChatList";
 import { useKinSignedOutHost } from "./kinSignedOutHostState";
 import { KinNewLeadButton, kinNewLeadTarget } from "./KinNewLeadButton";
@@ -134,6 +135,7 @@ export function KinPage() {
   kinWaitingWatcher.start();
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+      <span id={KIN_MAIN_ID} tabIndex={-1} className="outline-none" />
       <KinUpdatedLine otherwise={<KinAlertNotice />} />
       <Outlet />
       <KinPhoneBar />

@@ -1,6 +1,6 @@
 import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
 import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { kinClient } from "./kinClient";
 import { kinHostTarget, useKinHost } from "./useKinHost";
 import { KinComputerAttention } from "./KinSettingsIcon";
@@ -14,13 +14,27 @@ import { KinChatList } from "./KinChatList";
 import { KinNav } from "./KinNav";
 import { KinNewLeadButton } from "./KinNewLeadButton";
 
+export const KIN_MAIN_ID = "kin-main";
+
 /** The app sidebar while Kin is the open list: the same chrome as threads, over Kin's chats. */
 export function KinSidebar() {
   const router = useRouter();
   const m = useMessages();
+  const gt = useGT();
   const attention = useKinComputerAttention(kinClient, kinHostTarget(useKinHost()));
   return (
     <>
+      <a
+        href={`#${KIN_MAIN_ID}`}
+        className="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm font-medium text-foreground ring-2 ring-ring focus:not-sr-only focus:absolute focus:start-2 focus:top-2"
+        onClick={(event) => {
+          // The address stays the page's own: a hash would be one more step for Back.
+          event.preventDefault();
+          document.getElementById(KIN_MAIN_ID)?.focus();
+        }}
+      >
+        {gt`Skip to main content`}
+      </a>
       <SidebarChromeHeader isElectron={hasDesktopWindowChrome} />
       <KinNav />
       <SidebarContent
