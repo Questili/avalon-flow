@@ -108,6 +108,7 @@ it("undoes a move through a two-step path back and returns null when no move goe
       confirm: false,
       to: "done",
       back: { open: "reopen" },
+      backSteps: { doing: ["reopen", "start"] },
     },
     {
       id: "reopen",

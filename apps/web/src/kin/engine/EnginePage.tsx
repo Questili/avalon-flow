@@ -157,12 +157,16 @@ function EngineHeader(props: {
   readonly loading: boolean;
   readonly children?: React.ReactNode;
 }) {
+  const gt = useGT();
+  const label = props.name ?? gt`Space`;
   return (
     <WorkspacePageHeader electron={hasDesktopWindowChrome} className="border-b border-border/70">
-      <WorkspaceBreadcrumb ariaLabel={props.name ?? ""}>
+      <WorkspaceBreadcrumb ariaLabel={label}>
         <WorkspaceBreadcrumbItem current>
           {props.loading ? (
             <Skeleton className="h-4 w-24" />
+          ) : props.name === null ? (
+            <span className="min-w-0 truncate text-muted-foreground">{label}</span>
           ) : (
             <h1 className="min-w-0 truncate">{props.name}</h1>
           )}

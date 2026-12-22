@@ -393,6 +393,8 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         const promised = yield* page("rhea", "tasks", promise);
         assert.notInclude(plain.about?.row.can ?? [], "made_by_mistake");
         assert.include(promised.about?.row.can ?? [], "made_by_mistake");
+        const finish = plain.about?.can.find((one) => one.id === "finish");
+        assert.deepEqual(finish?.backSteps?.doing, ["reopen", "start"]);
       }).pipe(Effect.provide(layer)),
   );
 });

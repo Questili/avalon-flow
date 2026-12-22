@@ -96,6 +96,8 @@ export const KinEngineDoable = Schema.Struct({
   to: Schema.optional(Name),
   /** By the stage it left, the move this person can take it back with at once. */
   back: Schema.optional(Schema.Record(Schema.String, Name)),
+  /** By the stage it left, a short sequence of one-tap moves back when no single move returns. */
+  backSteps: Schema.optional(Schema.Record(Schema.String, Schema.Array(Name))),
 });
 export type KinEngineDoable = typeof KinEngineDoable.Type;
 

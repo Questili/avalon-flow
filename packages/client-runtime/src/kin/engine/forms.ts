@@ -360,10 +360,13 @@ function backPath(
   fromStage: string,
   can: ReadonlyArray<KinEngineDoable>,
 ): ReadonlyArray<string> | null {
-  const backs = move?.back;
-  if (move === undefined || backs === undefined) return null;
-  const direct = backs[fromStage];
+  if (move === undefined) return null;
+  const direct = move.back?.[fromStage];
   if (direct !== undefined) return [direct];
+  const multi = move.backSteps?.[fromStage];
+  if (multi !== undefined && multi.length > 0) return multi;
+  const backs = move.back;
+  if (backs === undefined) return null;
   const steps = can.filter(
     (one) =>
       one.kind === move.kind &&
