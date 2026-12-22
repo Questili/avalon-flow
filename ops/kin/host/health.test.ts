@@ -7,6 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 const HEALTH_SCRIPT = NodePath.resolve(import.meta.dirname, "health.sh");
 const INSTALL_SCRIPT = NodePath.resolve(import.meta.dirname, "install.sh");
+const KIN_CLI_SCRIPT = NodePath.resolve(import.meta.dirname, "kin");
 const SHA = "a".repeat(40);
 
 const BASE_HARNESS = String.raw`
@@ -187,6 +188,9 @@ openssl() { read -r cert; [ "$cert" = certificate ] && [ "$*" = 'x509 -noout -ch
 # With backups configured and healthy (AI account still unsigned)
 mkdir -p "$(dirname "$BACKUP_ENV")" && echo 'KIN_BACKUP_DEST=/backup' >"$BACKUP_ENV"
 echo '{"ok":true,"lastGoodAt":1799996400000}' >"$BACKUP_STATUS"
+(health_main --bootstrap --json); echo "status $?"
+# With backups configured and healthy, without KIN_PUBLIC_URL
+rm -f "$SERVICE_ENV"
 (health_main --bootstrap --json); echo "status $?"`);
 
     const withoutPublic = JSON.parse(out[0]!);
@@ -230,6 +234,17 @@ echo '{"ok":true,"lastGoodAt":1799996400000}' >"$BACKUP_STATUS"
     expect(backedUpDetail).toContain("Settings → Team & agents → AI accounts");
     expect(out[5]).toBe("status 0");
 
+    const withBackupsNoUrl = JSON.parse(out[6]!);
+    const backedUpNoUrlDetail: string = withBackupsNoUrl.readiness.detail;
+    expect(withBackupsNoUrl.backup, said).toMatchObject({ ok: true });
+    expect(withBackupsNoUrl.readiness, said).toMatchObject({ ok: true, value: "ready_to_pair" });
+    expect(backedUpNoUrlDetail).not.toContain("backup.env");
+    expect(backedUpNoUrlDetail).toContain("public-address.sh <dns-name>");
+    expect(backedUpNoUrlDetail).toContain(
+      "auth pairing create --base-url https://<dns-name> --ttl 30m",
+    );
+    expect(out[7]).toBe("status 0");
+
     const missingServiceEnv = NodePath.join(NodeOS.tmpdir(), `kin-nonexistent-${process.pid}.env`);
     const dryUnset = NodeChildProcess.spawnSync("bash", [INSTALL_SCRIPT, "--dry-run", SHA], {
       encoding: "utf8",
@@ -271,5 +286,31 @@ echo '{"ok":true,"lastGoodAt":1799996400000}' >"$BACKUP_STATUS"
     );
     expect(drySet.stdout).not.toContain("public-address.sh");
     expect(drySet.stdout).not.toContain("bin.mjs pair");
+  });
+
+  it("kin wrapper pins execution to KIN_NODE_VERSION via mise when configured", () => {
+    const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-cli-"));
+    try {
+      const binDir = NodePath.join(home, ".local/bin");
+      const cfgDir = NodePath.join(home, ".config/kin");
+      NodeFS.mkdirSync(binDir, { recursive: true });
+      NodeFS.mkdirSync(cfgDir, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(cfgDir, "kin-server.env"), 'KIN_NODE_VERSION="26.14.0"\n');
+      NodeFS.writeFileSync(
+        NodePath.join(binDir, "mise"),
+        '#!/usr/bin/env bash\nprintf "MISE:%s|%s|%s\\n" "$KIN_ENABLED" "$T3CODE_HOME" "$*"\n',
+        { mode: 0o755 },
+      );
+      const result = NodeChildProcess.spawnSync("bash", [KIN_CLI_SCRIPT, "lead", "list"], {
+        encoding: "utf8",
+        env: { HOME: home, PATH: "/usr/bin:/bin", LC_ALL: "C" },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout.trim()).toBe(
+        `MISE:true|${home}/.t3|exec node@26.14.0 -- node ${home}/kin-current/apps/server/dist/bin.mjs kin lead list`,
+      );
+    } finally {
+      NodeFS.rmSync(home, { recursive: true, force: true });
+    }
   });
 });
