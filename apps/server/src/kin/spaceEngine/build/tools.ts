@@ -457,7 +457,9 @@ const runMap = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceMapIn
       ...archived,
       next: map.spaces.length
         ? "Link to these kinds rather than making a second one. Read space_guide before you draft."
-        : "Nothing is built yet. Read space_guide, then space_draft.",
+        : listed.length
+          ? `No Space is live yet; drafts in progress: ${listed.map((one) => one.space).join(", ")}. Call space_map({"space": "${listed[0]!.space}"}) to read one or space_check({"space": "${listed[0]!.space}"}) to check it.`
+          : "Nothing is built yet. Read space_guide, then space_draft.",
     };
   const draft = drafts.find((one) => one.space === input.space);
   const live = company.sources.find((one) => one.space === input.space);
@@ -835,6 +837,16 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
   const { kind } = input;
   if (kind === undefined || !kinds.includes(kind)) {
     const pick = kind ? (near(kind, kinds)[0] ?? kinds[0]) : kinds[0];
+    if (kind !== undefined && !kinds.length)
+      return yield* invalid(
+        `There is no live kind "${kind}" yet (no Space is live for you yet). Call space_map({}) to see live Spaces or drafts.`,
+      );
+    if (kind !== undefined)
+      return yield* invalid(
+        `There is no kind "${kind}" you can open. Available: ${kinds.join(", ")}.${
+          pick ? ` Try space_find({"kind": "${pick}"}).` : ""
+        }`,
+      );
     return yield* invalid(
       `Say which kind: ${kinds.join(", ") || "you can't open any yet"}.${
         pick ? ` Try space_find({"kind": "${pick}"}).` : ""
