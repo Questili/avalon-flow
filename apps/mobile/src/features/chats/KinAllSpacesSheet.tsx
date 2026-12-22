@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
 import { KIN_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/kin/kinNavCopy";
@@ -16,7 +17,7 @@ import { KinGuideLink } from "./components/KinGuideLink";
 import { KinScrollView } from "./components/KinScrollView";
 import { kinAllSpacesModel, kinBarChoiceSymbol, kinSpaceIdOfTab } from "./kinBar";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
-import { useKinEngineSpaces } from "./engine/useKinEngine";
+import { kinEngineShownAtom } from "./engine/useKinEngine";
 import { useKinBar } from "./state/useKinBar";
 import type { KinWorkTarget } from "./state/useKinWork";
 
@@ -35,8 +36,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
     orgId: route.params.orgId,
   };
   const bar = useKinBar(target);
-  const described = useKinEngineSpaces(target);
-  const built = described._tag === "ready" ? described.value.spaces : [];
+  const { drafts, spaces: built } = useAtomValue(kinEngineShownAtom(target));
   const pinnedSet = new Set<string>(bar.tabs);
 
   const pinnedChoices = bar.choices.filter((choice) => pinnedSet.has(choice.id));
@@ -146,6 +146,27 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
               />
             ))}
           </ListSection>
+
+          {drafts.length > 0 ? (
+            <ListSection title={gt`Being built`} footer={gt`Only owners see these.`}>
+              {drafts.map((draft) => (
+                <ListRow
+                  key={draft.draftId}
+                  icon="pencil"
+                  label={draft.name}
+                  {...(draft.changes ? { description: gt`Changes one people already use` } : {})}
+                  onPress={() => {
+                    navigation.goBack();
+                    navigation.navigate("KinEngine", {
+                      ...target,
+                      space: draft.draftId,
+                      draft: draft.draftId,
+                    });
+                  }}
+                />
+              ))}
+            </ListSection>
+          ) : null}
 
           {archived.length > 0 ? (
             <ListSection

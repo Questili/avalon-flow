@@ -341,7 +341,11 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
                 ? gt`Nothing matches “${{ text: query.search }}”`
                 : gt`Nothing matches these filters`
             }
-            detail={gt`Clear them to see everything again.`}
+            detail={
+              query.search
+                ? gt`Clear the search to see everything again.`
+                : gt`Clear them to see everything again.`
+            }
             action={
               <Button
                 tone="secondary"

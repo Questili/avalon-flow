@@ -102,6 +102,8 @@ export type AskInput = typeof AskInput.Type & {
   readonly draft?: string;
   /** A long draft's doc and the version that went up: `draft` is its opening. */
   readonly draftDoc?: KinChoiceCardState["draftDoc"];
+  /** The Space draft a publish card asks about. */
+  readonly spaceDraft?: string;
   /** An agent's open question: it takes taps until the question closes. */
   readonly untilAnswered?: true;
   /**
@@ -174,6 +176,7 @@ export const choiceCardState = (input: AskInput): KinChoiceCardState => {
     ...(input.whileOpen === undefined ? {} : { whileOpen: input.whileOpen }),
     ...(input.draft === undefined ? {} : { draft: input.draft }),
     ...(input.draftDoc === undefined ? {} : { draftDoc: input.draftDoc }),
+    ...(input.spaceDraft === undefined ? {} : { spaceDraft: input.spaceDraft }),
     ...(input.untilAnswered === true ? { untilAnswered: true as const } : {}),
     answer: null,
   };

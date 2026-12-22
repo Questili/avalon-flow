@@ -58,6 +58,7 @@ export const postCards = Effect.fn("SpacePublishCard.post")(function* (
           { ...lead, wakeupId: KinWakeupId.make(lead.wakeupId) },
           {
             chatId,
+            spaceDraft: draftId,
             clientMessageId: `space-publish:${lead.wakeupId}:${checkId}`,
             question: more ? `${card.name}: is this who should see it?` : `Publish ${card.name}?`,
             // The question comes last, right above its answers.

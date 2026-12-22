@@ -5,6 +5,7 @@ import {
   useNavigation,
   type StaticScreenProps,
 } from "@react-navigation/native";
+import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
@@ -23,6 +24,7 @@ import { KinWorkFrame, KinWorkStaleNotice } from "../components/KinWorkPieces";
 import { useKinBottomInset } from "../components/KinScrollView";
 import { useKinListPull } from "../components/useKinListPull";
 import { targetOf } from "../KinWorkFormScreens";
+import { useKinHostAt } from "../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { EngineDraft } from "./EngineDraft";
 import { engineAsksOf, engineFolded } from "./enginePage";
@@ -146,6 +148,7 @@ function LivePage({ target, params }: PageProps) {
   const spaceOf = useKinEngineSpaceOf(target, space);
   const { zone } = useKinWorkZone(target);
   const { send, undo } = useKinEngineSend(target, space);
+  const link = kinHostLink(useKinHostAt(target.environmentId));
   const pull = useKinListPull(false, refresh);
   const focused = useIsFocused();
   const bottom = useKinBottomInset() + useContentBottomInset() + 12;
@@ -209,7 +212,7 @@ function LivePage({ target, params }: PageProps) {
       }
       pull={pull}
       notice={
-        state.stale ? (
+        state.stale || link === "offline" ? (
           <KinWorkStaleNotice environmentId={target.environmentId} onRetry={refresh} />
         ) : undefined
       }

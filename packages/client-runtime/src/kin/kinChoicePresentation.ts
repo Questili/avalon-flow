@@ -108,6 +108,8 @@ export interface KinChoiceCardView {
   readonly addressedTo: KinChoiceCardState["addressedTo"] | null;
   /** A teammate's draft sent up for approval: rendered as a doc is, instead of `detail`. */
   readonly draft: KinChoiceDraftView | null;
+  /** The Space a publish card asks about, while it can still be answered: opens to look round. */
+  readonly spaceDraft: string | null;
   /** Who it asks: only they see Dismiss, and the host decides. */
   readonly awaiting: ReadonlyArray<KinPersonId>;
   /** Set while the person it asked dismissed it without choosing: who, by name then, and when. */
@@ -865,6 +867,7 @@ export function kinChoiceCardView(
       card.draftDoc,
       card.answer !== null && card.outcome?.refused === true,
     ),
+    spaceDraft: card.answer === null ? (card.spaceDraft ?? null) : null,
     options,
     image: card.image === undefined ? null : card.image,
     send,
