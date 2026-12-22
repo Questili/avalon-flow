@@ -283,7 +283,6 @@ export async function startServer(instance: Instance): Promise<InstanceState> {
     KIN_DEV_PUSH_CAPTURE: "1",
     KIN_VERIFY_DIR: instance.meta,
     KIN_DEV_FAKE_GITHUB: fakeGitHub,
-    KIN_DEV_FAKE_SOCIAL: "1",
     // A vendor's tool server answered in-process at an invented host (kin-fake-tools.ts).
     KIN_VERIFY_FAKE_TOOLS: "1",
     // Kin's now follows `kv clock` (see apps/server/src/kin/DevClock.ts).

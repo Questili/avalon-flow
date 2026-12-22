@@ -48,7 +48,6 @@ import {
   mailDeliver,
   mailApprove,
   mailExpire,
-  fakeSocial,
   fakeTools,
   mailSentLines,
   pushSentLines,
@@ -109,7 +108,6 @@ const HELP = `kin-verify [--instance <name>] <command>
                                           then \`as <name> rpc …\` (kin:chat alone is bound to no one);
                                           --web also gives it a browser of the owner's: \`as <name> web …\`
   prompt wait "<text>" [--timeout <s>]    the lines of the agent prompt that holds text (scripted agent)
-  social profile <name> <platform:handle>... [all-profiles] | social past <profileId> '<json>' | social fail-next <accountId> <reason> | social posts
   vendor set '<json>' | vendor calls | vendor url   the fake vendor's tools, its calls, its address
   clock show                              this instance's now, in the company's zone and UTC
   clock set "<mon 09:01|tomorrow 09:30|2026-11-23 09:30>"   move now forward to then (company zone)
@@ -711,7 +709,6 @@ async function clock(instance: Instance, args: Args) {
   let shifted: ReturnType<typeof shiftKinTimes>;
   try {
     shifted = shiftKinTimes(instance, ms);
-    fakeSocial(instance, ["shift", String(ms)]);
   } finally {
     // A refused shift rolls back; the server comes back either way.
     if (wasRunning) await startServer(instance);
@@ -883,9 +880,6 @@ async function main() {
         "mail sent | mail deliver --to --from --subject --body [--thread] [--auth] | mail expire <address> [--back] | mail signin <address>",
       );
     }
-    case "social":
-      // The fake Zernio: profile, past, fail-next, posts, accounts (see kin-fake-social.ts).
-      return console.log(fakeSocial(instance, rest));
     case "vendor":
       // The fake vendor's tool server and its verdicts (see kin-fake-tools.ts).
       return console.log(fakeTools(instance, rest));

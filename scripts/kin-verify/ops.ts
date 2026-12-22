@@ -25,22 +25,6 @@ function fakeMail(instance: Instance, args: ReadonlyArray<string>): string {
   return out.stdout;
 }
 
-/** The dev server's fake Zernio, through the repo's own `kin-fake-social.ts`. */
-export function fakeSocial(instance: Instance, args: ReadonlyArray<string>): string {
-  const out = NodeChildProcess.spawnSync(
-    process.execPath,
-    [
-      NodePath.join(ROOT, "apps", "server", "scripts", "kin-fake-social.ts"),
-      NodePath.join(instance.userdata, "kin-fake-social.json"),
-      ...args,
-    ],
-    { cwd: NodePath.join(ROOT, "apps", "server"), encoding: "utf8" },
-  );
-  if (out.status !== 0)
-    throw new VerifyError(out.stderr.trim().split("\n").at(-1) ?? "fake social failed");
-  return out.stdout.trimEnd();
-}
-
 /** The dev server's fake vendor tool server, through the repo's own `kin-fake-tools.ts`. */
 export function fakeTools(instance: Instance, args: ReadonlyArray<string>): string {
   const out = NodeChildProcess.spawnSync(
