@@ -20,6 +20,7 @@ import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { readMySpaceWaits } from "./query.ts";
+import { liveHolds } from "../../pulse/holds.ts";
 import { sweepOrg, type SweepSummary } from "./sweep.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
@@ -79,8 +80,13 @@ const make = Effect.gen(function* () {
       const [row] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM kin_people
         WHERE org_id = ${orgId} AND person_id = ${person.personId} LIMIT 1`;
       const zone = validZone(row?.zone) ?? (yield* ownerZone(orgId));
-      const moment = timeIn(yield* Clock.currentTimeMillis, zone).slice(0, 16);
-      return yield* readMySpaceWaits({ orgId, who, moment });
+      const now = yield* Clock.currentTimeMillis;
+      return yield* readMySpaceWaits({
+        orgId,
+        who,
+        moment: timeIn(now, zone).slice(0, 16),
+        holds: yield* liveHolds(orgId, now),
+      });
     },
     settled,
     Effect.provideService(SqlClient.SqlClient, sql),

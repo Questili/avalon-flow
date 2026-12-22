@@ -43,6 +43,7 @@ import {
   visibleSpaceWaitFacts,
   WAITS_OVERFLOW,
 } from "../spaceEngine/brief/index.ts";
+import { PRIVATE } from "../spaceEngine/service/shapes.ts";
 import { spaceRecordsHere } from "../spaceEngine/service/SpaceRecords.ts";
 import { isWaitFact, waitOfFact } from "../spaceEngine/waits/facts.ts";
 import { agentQuietUntil } from "../triggers/quietHold.ts";
@@ -212,7 +213,16 @@ const withStored = (
         ? iso(row.firstSeenAt)
         : fact.since,
     handled: hold === undefined ? (snooze ?? handledOf(row, at, fact, reader)) : heldAs(hold),
-    ...(hold === undefined ? {} : { aside: asideView(hold, reader.viewer, reader.personId) }),
+    ...(hold === undefined
+      ? {}
+      : {
+          aside: asideView(
+            // The fact's own title is the one this reader may know.
+            hold.recordId === fact.subject.recordId ? { ...hold, title: fact.subject.title } : hold,
+            reader.viewer,
+            reader.personId,
+          ),
+        }),
   };
 };
 
@@ -327,6 +337,30 @@ const visibleTo = Effect.fn("KinPulse.visibleTo")(function* (
   return [...spaceWaits, ...ownMail];
 });
 
+/** What each of these records is called for all of `people`; one that any of them can't open is left out. */
+const titlesFor = Effect.fn("KinPulse.titlesFor")(function* (
+  orgId: KinOrgId,
+  people: ReadonlyArray<KinPersonId>,
+  ids: ReadonlyArray<string>,
+) {
+  const store = yield* spaceRecordsHere();
+  let shared: ReadonlyMap<string, string> | undefined;
+  for (const personId of people) {
+    const who = yield* store.who(orgId, {
+      id: personId,
+      owner: yield* isOwnerPerson(orgId, personId),
+    });
+    const theirs = yield* store.titles(orgId, who, shared === undefined ? ids : [...shared.keys()]);
+    shared = new Map(
+      [...theirs].map(([id, title]) => [
+        id,
+        shared === undefined || shared.get(id) === title ? title : PRIVATE,
+      ]),
+    );
+  }
+  return shared ?? new Map<string, string>();
+});
+
 /** The facts that need attention as of `at`, for one viewer, filtered by scope. */
 export const read = Effect.fn("KinPulse.read")(function* (input: {
   readonly orgId: KinOrgId;
@@ -364,17 +398,17 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
   const snoozes = personId === undefined ? undefined : yield* factSnoozes(orgId, personId, at);
   const holdReader = { _tag: "people" as const, people: personId === undefined ? [] : [personId] };
   let holds = holdsFor(input.holds ?? (yield* liveHolds(orgId, at)), holdReader);
-  if (input.viewer._tag === "people" && holds.some((hold) => hold.forPersonId !== null)) {
-    const store = yield* spaceRecordsHere();
-    const ids = [...new Set(holds.map((hold) => hold.recordId))];
-    const seen = new Set<string>(ids);
-    for (const viewerId of input.viewer.people) {
-      const owner = yield* isOwnerPerson(orgId, viewerId);
-      const who = yield* store.who(orgId, { id: viewerId, owner });
-      const titles = yield* store.titles(orgId, who, [...seen]);
-      for (const id of seen) if (!titles.has(id)) seen.delete(id);
-    }
-    holds = holds.filter((hold) => hold.forPersonId === null || seen.has(hold.recordId));
+  if (input.viewer._tag === "people" && holds.length > 0) {
+    const seen = yield* titlesFor(
+      orgId,
+      input.viewer.people,
+      holds.map((hold) => hold.recordId),
+    );
+    holds = holds.flatMap((hold) => {
+      const title = seen.get(hold.recordId);
+      if (title !== undefined) return [{ ...hold, title }];
+      return hold.forPersonId === null ? [{ ...hold, title: PRIVATE }] : [];
+    });
   }
   const visible = yield* visibleTo(orgId, input.viewer, sensed, at, zone, personId);
   const asides = new Map(
@@ -973,19 +1007,15 @@ export const aside = Effect.fn("KinPulse.aside")(function* (input: {
 }) {
   const { orgId } = input;
   const record = yield* holdRecord(orgId, input.recordKey);
-  if (input.viewer._tag === "people") {
-    const store = yield* spaceRecordsHere();
-    for (const viewerId of input.viewer.people) {
-      const owner = yield* isOwnerPerson(orgId, viewerId);
-      const who = yield* store.who(orgId, { id: viewerId, owner });
-      const found = yield* store.record(orgId, who, record.recordId);
-      if (found === undefined)
-        return yield* new KinChatError({
-          reason: "not_found",
-          message: `No record ${input.recordKey} here.`,
-        });
-    }
-  }
+  const title =
+    input.viewer._tag === "owner"
+      ? record.title
+      : (yield* titlesFor(orgId, input.viewer.people, [record.recordId])).get(record.recordId);
+  if (title === undefined)
+    return yield* new KinChatError({
+      reason: "not_found",
+      message: `No record ${input.recordKey} here.`,
+    });
   const hold = yield* holdOn({
     ...input,
     recordKey: record.key,
@@ -993,7 +1023,7 @@ export const aside = Effect.fn("KinPulse.aside")(function* (input: {
   });
   return hold === null
     ? null
-    : asideView(hold, input.viewer, holdingReader(input.by, input.holding));
+    : asideView({ ...hold, title }, input.viewer, holdingReader(input.by, input.holding));
 });
 
 const retryDelayMs = (failures: number) =>
