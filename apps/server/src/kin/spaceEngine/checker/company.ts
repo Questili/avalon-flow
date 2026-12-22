@@ -1,6 +1,6 @@
 // company.ts: any company at all, known only by what has been asked about it. A question the facts so far don't
 // answer is answered both ways, one after the other, so what holds every time holds in every company.
-import { inside, type C, type CKind, type Node, type T } from "../lang.ts";
+import { inside, type C, type CKind, type Field, type Node, type T } from "../lang.ts";
 import { DATE_ZERO, feasible, negative, tight, times, plus, UNIT, type Lin } from "./linear.ts";
 import { allReads } from "../sight.ts";
 
@@ -23,8 +23,10 @@ export type Given = {
   readonly c: C;
   /** Kinds whose records have all been finished first. */
   readonly settled: ReadonlySet<string>;
-  /** Whether live records are sure to have this field filled in. */
-  readonly isKept: (kind: string, field: string) => boolean;
+  /** The version whose records are there already, saved while other fields were asked for. */
+  readonly before?: C | undefined;
+  /** What was worked out once about a field or a sum, whatever the company. */
+  readonly known: Map<string, { blank: boolean; below: boolean }>;
   readonly fuel: { left: number };
 };
 
@@ -70,8 +72,19 @@ export const meets = (a: ReadonlySet<string>, b: ReadonlySet<string>) => {
   for (const x of a) if (b.has(x)) return true;
   return false;
 };
-const natures = new WeakMap<C, Map<string, { blank: boolean; below: boolean }>>();
 const ownLaws = new WeakMap<CKind, ReadonlyArray<CKind["rules"][number]>>();
+/** Whether a live record is sure to have this field filled in: always, or at some steps. */
+export const isKept = ({ c, before }: Given, kind: string, name: string): boolean => {
+  const f = c.kinds[kind]!.fields[name]!;
+  if (before?.kinds[kind] && !before.kinds[kind]!.fields[name]?.d.need) return false;
+  return !!f.d.need || (f.d.type === "serial" && !f.d.at);
+};
+const stagesKept = ({ c, before }: Given, kind: string, name: string): ReadonlyArray<string> => {
+  const now = c.kinds[kind]!.fields[name]!.d.need_at ?? [];
+  if (!before?.kinds[kind]) return now;
+  const was = before.kinds[kind]!.fields[name]?.d;
+  return was?.need ? now : now.filter((stage) => was?.need_at?.includes(stage));
+};
 /** Rules true of a record at any moment. A posted record's are asked only as its own kind is added to or reversed. */
 const lawsOf = (c: C, k: CKind) => {
   let had = ownLaws.get(k);
@@ -343,8 +356,41 @@ export class Company {
     const key = `${id}.${name}`;
     if (name === "stage") return { sym: key, of: k.stages };
     const f = k.fields[name]!;
-    if (!this.given.isKept(kind, name) && this.truth(`${key}?`)) return null;
-    return this.typed(key, f.ty, !f.d.signed);
+    if (!isKept(this.given, kind, name) && this.truth(`${key}?`)) return null;
+    return this.typed(key, f.ty, !this.isBelow(k, f));
+  }
+  /** Whether it can hold less than nothing. What the app fills in isn't checked, so its formulas are asked. */
+  private isBelow(k: CKind, f: Field): boolean {
+    const { c, before, known } = this.given;
+    if ((f.ty.t !== "num" && f.ty.t !== "money") || f.d.signed) return true;
+    const key = `${k.name}.${f.name}`;
+    const had = known.get(key);
+    if (had) return had.below;
+    const out = { blank: false, below: true };
+    known.set(key, out);
+    const worked = Object.values(c.kinds).flatMap((from) => [
+      ...(from === k && f.start ? [{ from, node: f.start }] : []),
+      ...(from === k ? Object.values(from.sets).flat() : [])
+        .filter(({ name }) => name === f.name)
+        .map(({ node }) => ({ from, node })),
+      ...Object.values(from.makes)
+        .filter((mk) => mk.kind === k.name)
+        .flatMap((mk) => mk.with)
+        .filter(({ name }) => name === f.name)
+        .map(({ node }) => ({ from, node })),
+    ]);
+    const isUnder = ({ from, node }: (typeof worked)[number]) => {
+      const any = new Company({ ...this.given, settled: new Set() });
+      any.records.set(DRAFT, from.name);
+      return any
+        .every((q) => {
+          const val = q.ev(node, DRAFT, 0);
+          return val === null || (isNum(val) && q.isLeast(val.lin));
+        })
+        .some(({ p, r }) => !r && !p.isRuledOut());
+    };
+    out.below = !!before?.kinds[k.name]?.fields[f.name]?.d.signed || worked.some(isUnder);
+    return out.below;
   }
   private typed(key: string, ty: T, isUnsigned: boolean): Val {
     switch (ty.t) {
@@ -471,9 +517,12 @@ export class Company {
     if (isSym(a) && isSym(b)) return this.isSame(a, b) === (n.o === "=");
     return this.truth(`${nameOf(n)} ${JSON.stringify([a, b])}`);
   }
-  private isWhole(lin: Lin) {
-    const isEven = [...lin.t].every(([key, by]) => !this.places.get(key) && by % UNIT === 0);
-    return isEven && lin.c % UNIT === 0;
+  /** Whether it never has more than this many decimals. */
+  isWhole(lin: Lin, places = 0) {
+    const step = UNIT / 10 ** places;
+    const isEven = ([key, by]: [string, number]) =>
+      (by / 10 ** (this.places.get(key) ?? 0)) % step === 0;
+    return [...lin.t].every(isEven) && lin.c % step === 0;
   }
   private rounded(lin: Lin): Num {
     if (this.isWhole(lin)) return { lin };
@@ -546,8 +595,7 @@ export class Company {
   /** Whether what it adds up can be empty or below nothing, for any record there may be. */
   private nature(n: Agg, o: string) {
     const kind = this.records.get(this.rep(o)) ?? "";
-    const known = natures.get(this.given.c) ?? new Map<string, { blank: boolean; below: boolean }>();
-    natures.set(this.given.c, known);
+    const { known } = this.given;
     const key = `${kind} ${nameOf(n)}`;
     const had = known.get(key);
     if (had) return had;
@@ -696,17 +744,19 @@ export class Company {
     const { c, settled } = this.given;
     const out = [...this.doubts];
     for (const [id, kind] of this.records) {
-      if (this.rep(id) !== id || isNew(id) || id.split(".").length > 3) continue;
+      if (id === DRAFT || this.rep(id) !== id || isNew(id) || id.split(".").length > 3) continue;
       const k = c.kinds[kind];
       if (!k) continue;
       if (settled.has(kind) && id !== "r")
         out.push({ key: `${id} done`, holds: (p) => p.isDone(id, 0) });
-      for (const f of Object.values(k.fields))
-        if (f.d.need_at?.length && this.truths.get(`${id}.${f.name}?`))
+      for (const f of Object.values(k.fields)) {
+        const at = stagesKept(this.given, kind, f.name);
+        if (at.length && this.truths.get(`${id}.${f.name}?`))
           out.push({
             key: `${id}.${f.name} needed`,
-            holds: (p) => !p.isOneOf(p.read(id, "stage", 0) as Sym, f.d.need_at!),
+            holds: (p) => !p.isOneOf(p.read(id, "stage", 0) as Sym, at),
           });
+      }
       for (const r of lawsOf(c, k))
         out.push({ key: `${id} ${r.name}`, holds: (p) => p.ev(r.node, id, 0) === true });
     }
@@ -795,6 +845,8 @@ export class Company {
     }
   }
 }
+/** A record still being filled in, which no rule has been asked about. */
+const DRAFT = "draft";
 const MOST_DOUBTS = 1_500;
 let isInside = 0;
 const told = (v: Val) => (isNum(v) ? keyOf(v.lin) : v);

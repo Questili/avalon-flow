@@ -5,6 +5,7 @@ import {
   Company,
   count,
   footOf,
+  isKept,
   isNum,
   isSym,
   keyOf,
@@ -52,23 +53,20 @@ export type Trap = {
 
 const MOST_PLANS = 90;
 const MOST_ACTS = 5;
+const MOST_PATHS = 12;
 /** Most ways out are plain, so every step is asked about briefly before any is asked about at length. */
 const FUEL = [3_000, 25_000] as const;
 const NONE: ReadonlySet<string> = new Set();
 
 export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
-  const isKept: Given["isKept"] = (kind, name) => {
-    const f = c.kinds[kind]!.fields[name]!;
-    const was = before?.kinds[kind]?.fields[name];
-    if (before?.kinds[kind] && !was?.d.need) return false;
-    return !!f.d.need || (f.d.type === "serial" && !f.d.at);
-  };
   const spent = { tried: 0 };
+  const known: Given["known"] = new Map();
   let fuel: number = FUEL[0];
   const given = (settled: ReadonlySet<string>): Given => ({
     c,
+    before,
     settled,
-    isKept,
+    known,
     fuel: { left: fuel },
   });
   const ends = new Map<string, boolean>();
@@ -204,7 +202,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
           for (const f of Object.values(c.kinds[w.kind]?.fields ?? {})) {
             if (!f.d.need && !f.d.need_at) continue;
             const isWritten = p.writes.some((one) => one.obj === w.obj && one.set.has(f.name));
-            if (!isWritten && isKept(w.kind, f.name)) continue;
+            if (!isWritten && isKept(p.given, w.kind, f.name)) continue;
             const no = must(
               (q) => {
                 const step = q.read(w.obj, "stage", v);
@@ -353,6 +351,10 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
           const val = valueOf(fill, kind.fields[name], `hole ${i} ${name}`);
           if (val === undefined) return { at: i, rank: 0, say: `there is no ${said(name)} for it` };
           given.set(name, val);
+          if (typeof fill === "string" || kind.fields[name]!.d.signed || val === null) continue;
+          if (kind.fields[name]!.ty.t === "date") continue;
+          const no = must((q) => q.isLeast(fill.lin), { say: "it would be less than nothing" });
+          if (no) return no;
         }
         if (act.do === "add") {
           const no = add(kind, act.of, given) ?? saved(v0);
@@ -571,7 +573,9 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
           act.do === "move" ? (kind.d.moves![act.by!]!.asks ?? []) : Object.keys(kind.fields);
         for (const name of names) {
           const f = kind.fields[name]!;
-          if (!foot.has(`${kind.name}.${name}`) || !isOpen(f) || f.d.part) continue;
+          // A move may ask for what only the app fills in otherwise.
+          if (!foot.has(`${kind.name}.${name}`) || f.d.part) continue;
+          if (act.do !== "move" && !isOpen(f)) continue;
           if (act.do === "edit" && !(name in act.fills)) continue;
           for (const fill of answers(f, kind)) if (act.fills[name] !== fill) change(i, name, fill);
         }
@@ -616,7 +620,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
         const isOurs = (key: string) =>
           p.knows(key) || !/[@!#]|^hole |^far$/.test(key.slice(key.lastIndexOf("[") + 1));
         const at = times(rest, -UNIT / by);
-        if (!at || ![...at.t.keys()].every(isOurs)) continue;
+        if (!at || ![...at.t.keys()].every(isOurs) || !from.isWhole(at, placesOf(f?.ty))) continue;
         const key = keyOf(at);
         if (!exact.has(key)) exact.set(key, { lin: at, from });
       }
@@ -654,14 +658,21 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
       return { plan, except: ways.flatMap(({ r }) => r) };
     }
 
-    const moves = Object.keys(k.d.moves ?? {}).filter((by) => isMoveFrom(k, by, stage));
     const isEnd = (by: string) => canEnd(k.name, k.d.moves![by]!.to);
+    /** Moves one after another to where it can be finished, or to a step known to have a way out. */
+    const paths = (from: string, met: ReadonlyArray<string>): string[][] =>
+      Object.keys(k.d.moves ?? {}).flatMap((by) => {
+        const { to } = k.d.moves![by]!;
+        if (!isMoveFrom(k, by, from) || met.includes(to)) return [];
+        if (isEnd(by) || good.has(to)) return [[by]];
+        return met.length < MOST_ACTS ? paths(to, [...met, to]).map((next) => [by, ...next]) : [];
+      });
     const starts: Plan[] = [
       ...(!stage || canEnd(k.name, stage) ? [[]] : []),
-      ...moves
-        .filter((by) => isEnd(by) || good.has(k.d.moves![by]!.to))
-        .sort((a, b) => Number(isEnd(b)) - Number(isEnd(a)))
-        .map((by) => [asking(k, by, "r")]),
+      ...paths(stage, [stage])
+        .sort((a, b) => a.length - b.length || Number(isEnd(b.at(-1)!)) - Number(isEnd(a.at(-1)!)))
+        .slice(0, MOST_PATHS)
+        .map((path) => path.map((by) => asking(k, by, "r"))),
     ];
     type Next = { readonly plan: Plan; readonly left: number; readonly rank: number };
     const lastOf = (plan: Plan) => plan.findLast((a) => a.do === "move" && a.of === "r")?.by ?? "";
@@ -714,7 +725,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
     };
     return (): ReadonlyMap<string, string> | undefined => {
       try {
-        const queue = starts.map((plan) => ({ plan, left: 0, rank: 0 }));
+        const queue = starts.map((plan) => ({ plan, left: plan.length - 1, rank: 0 }));
         const seen = new Set(starts.map(keyOfPlan));
         return isSolved(at(k.name, stage, settled), queue, seen) ? undefined : reasons;
       } catch (e) {
