@@ -128,7 +128,7 @@ name, skills, time zone and working hours, and in **How to talk to me** how you 
 write to you ("short, numbers first, nothing after 8 pm"). Only you can set that line. Agents read
 your profile when they decide who should do something, when to message you and how. An agent nudges you about the same thing at most once a day.
 
-Your **Quiet hours** (22:00 to 07:00 unless you change them) run on your own clock. Messages always
+Your **Quiet hours** run on your own clock. They are off until you set them. Messages always
 arrive in chat right away; quiet hours and a chat's mute only silence the alert (notifications
 arrive without sound during quiet hours). Outside your working hours, and while you are marked
 away, unprompted agent alerts also arrive quietly without ringing; a person's own message to you
@@ -205,15 +205,6 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
 - **Attach files.** Anyone in the company can attach pictures, PDFs and documents in a chat they
   can write in: their chat with an agent, a chat with a teammate, or a group they are in. Only
   people in that chat can open them, and an agent reads them with the access of whoever sent them.
-- **Ask for a picture.** Ask any agent for an image to post or send, such as a social post, a
-  quote card or a one-page infographic, and it designs one in the company's colours, font and logo
-  (from the company profile). It arrives under the reply as a picture you can save, share, attach
-  to an email or use in a social post, and it is kept in Files. Ask for a change ("make the
-  headline bigger") and the new one becomes the next version of the same doc. A picture made for a
-  teammate opens for them, owners, and whoever is in that chat. For a photo-like
-  or illustrated picture, an owner first connects a picture service under **Settings →
-  Connections → Pictures** with the company's own key and a monthly limit; each generated picture
-  counts toward it, whoever asked. Designed pictures need no key and count toward nothing.
 - **Charts and pages an agent builds.** A chart built after an agent read outside content renders
   its own content at once, with no connection outside. If it also needs outside media, a footer
   offers **Load outside content**, which loads it only when you tap; that tap opens it for you
@@ -234,14 +225,10 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   finding the chat. The phone
   unlocks, opens the card and answers it once it reaches your team's Avalon Flow. Something to confirm, and a
   question with more answers, opens the card instead.
-- **It asks once, and says what it will do.** When the default option shows an action to mark a task
-  or list entry done or drop it, Avalon Flow can take it on the day shown if you haven't answered. Avalon Flow tells
-  you what it did and gives you an Undo button. If the agent asks a question for itself without an
-  automatic default, Avalon Flow raises the question once more the next working morning and waits for you.
-  Another agent won't ask you the same thing while it is open. Tap an option to answer. You can
-  also answer in words in the chat it asked in: only that agent takes it from what you wrote,
-  the card says so, and Undo beside it opens the question again. It then waits for your answer with no default, and anything already
-  done from the first answer stands.
+- **It asks, then waits.** Nothing happens until you answer. If you haven't by the day it needs to
+  know, the agent looks again: it waits longer, asks in other words or closes the question. The card
+  stays open for a week after that day. Another agent won't ask you the same thing while it is
+  open. Tap an answer, or answer in words in the chat it asked in.
 - **It remembers.** Ask it to remember something and it keeps it. "Keep this between us" keeps it
   for the owner alone.
 - **It comes back later.** "Remind me Friday at 10" or "check on this in two hours" sets a reminder,
@@ -264,8 +251,8 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   when a pull request is approved and green, it tells you it's ready and you merge it. See
   [Who agents work as](#who-agents-work-as) for what holds it to that.
 
-**Waiting on you** in Chats collects what needs your answer. An agent's open question shows there with
-what happens if you don't answer, and you can answer it right there.
+**Waiting on you** in Chats collects what needs your answer. An agent's open question shows there,
+and you can answer it right there.
 
 ### An agent's page
 
@@ -300,7 +287,6 @@ says), and typing "yes" in the chat doesn't count:
 - sending or replying to an email, or saving a calendar event with another guest, on a shared
   calendar, or on one whose sharing can't be read (an event with no other guest on a calendar only
   you use goes ahead when its tool is set to **Allowed**);
-- posting on any social account, the company's own included;
 - recording what a bank statement shows (see [Bank and card statements](./kin-statements.md));
 - recording money received for a receipt that has no payment yet;
 - changing an agent's character;
@@ -573,17 +559,10 @@ raised each concern and how many of those are still open, won or lost, so you ca
 worries cost you sales. Open a concern to see the deals that raised it. Counts cover only the
 deals you can see.
 
-### Campaigns and marketing lists
+### Tags and where clients came from
 
-A campaign is a project marked **Campaign**. Choose it in **Came from** on a prospect or client,
-and the campaign's page counts the prospects and clients that came from it, their deals and how
-many were won. Give a campaign an **Audience** tag and its list is every contact carrying that tag.
-
-Tags are your company's own words, added to contacts on their client's page; a contact takes up to 20. A tag's list is every contact carrying it, and the Clients list also gives the contacts at the
-clients it shows. A list is worked out again each time you open it, so it's never out of date.
-**Export list** saves it as a CSV file for your mail tool. Lists and results hold only what you can
-see in Clients. Tag lists, campaign results and exports need **Can see Clients**, whether or not
-you lead a project.
+**Tags** on a client or prospect are words to find it by, separated by commas. **Came from** says
+where it started. Both show on its page.
 
 ## Spaces
 
@@ -1019,32 +998,6 @@ row says why and how to fix it.
 
 To try pull requests in a browser on Ubuntu 23.10 or later, run `t3 browser setup` once as root.
 
-### Social media
-
-An agent whose domain is social media (Social) runs your company's accounts and each client's
-through one posting service, [Zernio](https://zernio.com). Each group (your own accounts, or one
-client's) is one Zernio profile with its own key, so one client's posts can never reach another's
-accounts.
-
-To connect a group: in Zernio, make a profile for it and connect its accounts (or connect them later
-with **Send a connect link**), then make an API key limited to that profile. In Avalon Flow, open **Settings →
-Connections → Social accounts → Connect accounts**, pick **Our own accounts** or the client, paste the
-key, tap **Check the key**, look over the accounts it lists, and tap **Connect these accounts**. A key
-that reaches more than one profile is refused. If an account needs reconnecting or the key stops
-working, the row says so; **New key** and **Remove** are beside it. Only owners see this.
-
-Social reads last week's numbers and drafts the week, checking each caption and picture against the
-platform's limits. It puts each group's week on one card in your chat: a preview of every post, a
-**Remove** per post, and one **Confirm**. Nothing is scheduled until you confirm; afterwards each post
-shows Scheduled, then Posted with its link, or Failed with the reason and **Retry**. **Undo** cancels a
-post until 5 minutes before it goes out. On a client's card, **Make a preview to send the client**
-makes a PDF you send them yourself.
-
-With nothing connected, or for what Avalon Flow can't post (a WhatsApp channel, a personal account, a Story
-sticker), Social makes a ready-to-post pack: the caption to copy, the picture to save, and a reminder
-at the time to post it. Ask "how did last week go?" and it answers from the numbers; its Monday
-check-in opens with what worked.
-
 ## Check-ins and the weekly brief
 
 A check-in is an agent's regular round: it looks over what needs attention and tells you what
@@ -1180,7 +1133,7 @@ switches it off. A teammate can't pass one on, and one never opens what another 
 | **Keeps the books**          | See Money, record a payment or undo one, and confirm cards about payments, bills and repayments | Issuing invoices, budgets and sending money     |
 | **Manages people**           | Invite and remove teammates and their devices                                                   | Owners, who is an owner, and these switches     |
 | **Manages agents**           | Create and change agents, their check-ins and the team rules                                    | What agents remember                            |
-| **Manages connections**      | Connect company services and approve their tools, including GitHub and Social                   | Everyone's mail rules and the calls agents made |
+| **Manages connections**      | Connect company services and approve their tools, including GitHub                              | Everyone's mail rules and the calls agents made |
 | **Manages files**            | Organise company files and docs, set who opens a folder, and empty the trash                    | Document templates and **What we sell**         |
 | **Manages company settings** | Company details, time zone, AI limits, goals and numbers to watch; pause and resume the company | The host computer, updates, backups and export  |
 

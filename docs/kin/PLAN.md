@@ -30,7 +30,7 @@ The code is there; nobody has recorded the acceptance passing on the real host a
 
 ## Open
 
-Money, invoices, clients, deals and similar are not built-in features. They belong in Spaces a company defines and creates. (Owner, 22 Dec 2026)
+Only Chats and Files are built in. Everything else, tasks included, belongs in Spaces a company defines and creates. Spaces are being rebuilt from the ground up: governance and verification, building blocks, and the AI that builds them. (Owner, 22 Dec 2026)
 
 | Task                                       | Goal                                        | Acceptance                                                                                                                                                           | Where it stands                                                                                                                                                       |
 | ------------------------------------------ | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
