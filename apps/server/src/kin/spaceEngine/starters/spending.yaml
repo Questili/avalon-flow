@@ -136,7 +136,7 @@ kinds:
       expense: { words: Expense, type: link, to: expenses, need: true }
       how:
         {
-          words: Paid to,
+          words: How,
           type: choice,
           of: [company paid, paid back],
           need: true,
