@@ -1219,6 +1219,24 @@ export const matchRows = (
         why: `This doesn't match what ${partner.name} is owed (${formatMinor(owed, partner.currency)}). Avalon Flow settles a repayment only when it matches.`,
       };
     }
+    // Part of a name, for no more than they are owed, may be a part repayment: as an expense it would count twice.
+    const maybe =
+      row.direction === "debit"
+        ? (input.partners ?? []).find(
+            (one) =>
+              one.currency === input.currency &&
+              personIn(one.name, row.description) >= 0.5 &&
+              one.owed.reduce((sum, each) => sum + BigInt(each.amountMinor), 0n) >=
+                BigInt(row.amountMinor),
+          )
+        : undefined;
+    if (maybe !== undefined) {
+      const owed = maybe.owed.reduce((sum, one) => sum + BigInt(one.amountMinor), 0n);
+      return {
+        action: "later",
+        why: `It may pay back part of what ${maybe.name} is owed (${formatMinor(owed, maybe.currency)}). Avalon Flow settles a repayment only when it matches.`,
+      };
+    }
     const payee = [...(input.partners ?? []), ...(input.payees ?? [])].find(names(row));
     if (payee === undefined) return plain;
     return {

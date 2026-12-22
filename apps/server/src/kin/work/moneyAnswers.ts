@@ -91,7 +91,7 @@ const accountLabel = (statement: Pick<Statement, "kind" | "bank" | "account">) =
 const arrivedCurrency = (sql: SqlClient.SqlClient) => sql`CASE WHEN p.received_minor IS NOT NULL
       AND p.received_currency IS NOT NULL THEN p.received_currency ELSE p.currency END`;
 /** A payment `p`'s money as it reached the bank: what was received, when that is recorded. */
-const arrived = (sql: SqlClient.SqlClient) => sql`CASE WHEN p.received_minor IS NOT NULL
+export const arrived = (sql: SqlClient.SqlClient) => sql`CASE WHEN p.received_minor IS NOT NULL
       AND p.received_currency IS NOT NULL THEN p.received_minor ELSE p.amount_minor END AS minor,
     ${arrivedCurrency(sql)} AS currency`;
 
