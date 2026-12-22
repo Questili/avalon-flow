@@ -698,6 +698,14 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
       };
       p.writes = [];
       for (const plan of won) offer(plan, -1, 0);
+      // The plain ways out are all tried before any that only works at times is looked into.
+      const first = new Map<Plan, Outcome>();
+      for (const { plan, left } of queue) {
+        if (left > 0) continue;
+        const out = run(p, plan);
+        if (!out.no && !out.except.length) return true;
+        first.set(plan, out);
+      }
       // Ranks say nothing between two ways to end, so those take turns.
       const turns = new Map<string, number>();
       const turnOf = (x: Next) => turns.get(lastOf(x.plan)) ?? 0;
@@ -708,7 +716,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
         queue.splice(queue.indexOf(next), 1);
         const { plan } = next;
         turns.set(lastOf(plan), turnOf(next) + 1);
-        const { plan: filled, no, except } = run(p, plan);
+        const { plan: filled, no, except } = first.get(plan) ?? run(p, plan);
         reasons = tried;
         if (no) {
           repair(filled, no);
@@ -747,6 +755,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
   const settled = new Set<string>();
   const good = { finish: new Map<string, Set<string>>(), forward: new Map<string, Set<string>>() };
   const why = new Map<string, ReadonlyMap<string, string>>();
+  const failed = new Set<string>();
   const stagesOf = (k: CKind) => {
     if (!k.stages.length) return [""];
     if (before) return k.stages;
@@ -771,7 +780,10 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
         if (has.has(stage)) continue;
         for (const first of settled.size ? [settled, NONE] : [NONE]) {
           const others = new Set([...first].filter((kind) => kind !== k.name));
+          const key = [law, fuel, k.name, stage, ...[...others].sort(), "/", ...[...has].sort()].join();
+          if (failed.has(key)) continue;
           const no = prover(k, stage, others, has, law === "forward")();
+          if (no) failed.add(key);
           if (no) why.set(`${law} ${k.name}.${stage}`, no);
           else {
             has.add(stage);
