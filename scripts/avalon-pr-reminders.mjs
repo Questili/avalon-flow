@@ -307,7 +307,7 @@ const lessonChecks = [
             .split("\n")
             .map((line) => line.trim())
             .filter((line) =>
-              /(?<=["'`])(?:avalon-[\w-]*(?:retry|notice|card|refus)[\w-]*|(?:dismiss-all|screen):[\w:-]+)(?=["'`:$])|\b(?:systemNoticeId|clientActionId)\s*(?:\(|:)/.test(
+              /(?<=["'`])(?:(?:avalon|kin)-[\w-]*(?:retry|notice|card|refus)[\w-]*|(?:dismiss-all|screen):[\w:-]+)(?=["'`:$])|\b(?:systemNoticeId|clientActionId)\s*(?:\(|:)/.test(
                 line,
               ),
             ),

@@ -1090,13 +1090,9 @@ describe("AvalonGitHubWatch", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect.each([
-    { labels: ["avalon"] },
-    { labels: ["avalon", "Avalon"] },
-    { labels: ["Avalon", "avalon"], newestActor: "triager" },
-  ])(
-    "the %j labels work an issue once; a draft is reviewed when it is ready",
-    ({ labels, newestActor }) => {
+  it.effect.each(["avalon", "Avalon"])(
+    "the %s label works an issue once; a draft is reviewed when it is ready",
+    (label) => {
       const { github, layer } = setup();
       return Effect.gen(function* () {
         const issue = github.openItem({
@@ -1107,14 +1103,7 @@ describe("AvalonGitHubWatch", () => {
           title: "Add CI",
         });
         yield* start(github, { triage: false });
-        for (const [index, label] of labels.entries())
-          github.label({
-            repo: REPO,
-            number: issue,
-            label,
-            actor:
-              index === labels.length - 1 ? (newestActor ?? "invented-owner") : "invented-owner",
-          });
+        github.label({ repo: REPO, number: issue, label, actor: "invented-owner" });
         // Someone with triage may label; it starts nothing, as no one who can write applied it.
         github.world.repos[0]!.roles = { triager: "triage" };
         const triaged = github.openItem({
@@ -1124,12 +1113,7 @@ describe("AvalonGitHubWatch", () => {
           association: "MEMBER",
           title: "Labelled by triage",
         });
-        const triageLabel = labels.at(-1)!;
-        github.label({ repo: REPO, number: triaged, label: triageLabel, actor: "triager" });
-        const otherLabel = triageLabel === "avalon" ? "avalon" : "avalon";
-        github.label({ repo: REPO, number: triaged, label: otherLabel, actor: "invented-owner" });
-        const triagedItem = github.world.items.find((item) => item.number === triaged)!;
-        triagedItem.labels = [triageLabel];
+        github.label({ repo: REPO, number: triaged, label, actor: "triager" });
         const draft = github.openItem({
           repo: REPO,
           pull: true,
@@ -1143,8 +1127,6 @@ describe("AvalonGitHubWatch", () => {
           (yield* events).map((trigger) => trigger.kind),
           ["label"],
         );
-        if (labels.length === 1)
-          github.label({ repo: REPO, number: issue, label: otherLabel, actor: "invented-owner" });
         github.comment({
           repo: REPO,
           number: issue,

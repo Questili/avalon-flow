@@ -1460,7 +1460,7 @@ it.effect("lists every column that holds a person or an agent, so leaving covers
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const tables = yield* sql<{ name: string }>`SELECT name FROM sqlite_master
-      WHERE type = 'table' AND substr(name, 1, 4) = 'avalon_' ORDER BY name`;
+      WHERE type = 'table' AND substr(name, 1, 7) = 'avalon_' ORDER BY name`;
     const found: Record<string, string> = {};
     for (const { name } of tables) {
       const columns = (yield* sql<{ name: string }>`SELECT name FROM pragma_table_info(${name})

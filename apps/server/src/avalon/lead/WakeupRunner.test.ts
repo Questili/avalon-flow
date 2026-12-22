@@ -4870,7 +4870,7 @@ describe("WakeupRunner", () => {
             events.map((row) => row.event_id),
             ["dispatch-live", "dispatch-local"],
           );
-          assert.include(steer.messageId, "avalon-steer");
+          assert.include(steer.messageId, STORED_ID.steerMsg);
           yield* Fiber.join(yield* run());
           assert.include(yield* latest, { sent: "carried", threadId: group.threadId });
           return;

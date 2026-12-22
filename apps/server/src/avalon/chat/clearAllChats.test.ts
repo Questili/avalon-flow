@@ -1673,7 +1673,7 @@ describe("clearing every chat in a company", () => {
         const { orgId, owner, files } = company;
         // The message holds the id in capitals; the expense that keeps it, in another case.
         const upper = files.receipt.toUpperCase();
-        const onRecord = `Avalon-Chat-${files.receipt.slice(STORED_ID.attachmentDash.length)}`;
+        const onRecord = `Kin-Chat-${files.receipt.slice(STORED_ID.attachmentDash.length)}`;
         yield* sql`UPDATE avalon_message_attachments SET attachment_id = ${upper}
           WHERE attachment_id = ${files.receipt}`;
         yield* sql`UPDATE avalon_messages SET attachments_json = replace(attachments_json,

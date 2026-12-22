@@ -240,7 +240,7 @@ export const STOPPED_MEMORY_LOST =
 const isSteerRun = (wakeupId: AvalonWakeupId, run: { readonly userMessageId: string }) =>
   AvalonIdentity.isSteerMessage(wakeupId, run.userMessageId);
 /** The wake-up a run Avalon's server queued belongs to: its own, a steer, a rescue or a nudge. */
-const AVALON_RUN_MESSAGE = /^avalon-(?:wakeup|steer|rescue|nudge)-msg:([^:]+)/;
+const AVALON_RUN_MESSAGE = /^kin-(?:wakeup|steer|rescue|nudge)-msg:([^:]+)/;
 type ActiveWakeups = Map<AvalonWakeupId, AvalonAgentId>;
 
 const belowWakeupLimit = (active: ActiveWakeups, agentId: AvalonAgentId, maxActive: number) =>

@@ -43,26 +43,26 @@ describe("avalon setup.sh agent fence", () => {
     const { status, stdout, stderr } = runSetup([
       "--dry-run",
       "--user",
-      "kintestdry",
+      "avalontestdry",
       "--agent-user",
-      "kinagentdry",
+      "avalonagentdry",
     ]);
     expect(status, stderr).toBe(0);
     expect(stdout).toContain(
       "+ useradd --system --user-group --no-create-home --home-dir /var/lib/avalon-agent --shell",
     );
-    expect(stdout).toContain("kinagentdry");
+    expect(stdout).toContain("avalonagentdry");
     expect(stdout).toContain("+ install -d -m 0755 -o root -g root /var/lib/avalon-agent");
     expect(stdout).toContain(
-      "+ install -d -m 0700 -o kinagentdry -g kinagentdry /var/lib/avalon-agent/work",
+      "+ install -d -m 0700 -o avalonagentdry -g avalonagentdry /var/lib/avalon-agent/work",
     );
     // A run's home lives in its unit's private /tmp, so setup makes no homes/ folder.
     expect(stdout).not.toContain("/var/lib/avalon-agent/homes");
     expect(stdout).toContain(
-      "+ install -d -m 2750 -o kintestdry -g kinagentdry /var/lib/avalon-agent/in",
+      "+ install -d -m 2750 -o avalontestdry -g avalonagentdry /var/lib/avalon-agent/in",
     );
     expect(stdout).toContain(
-      "+ install -d -m 2750 -o kintestdry -g kinagentdry /var/lib/avalon-agent/tools",
+      "+ install -d -m 2750 -o avalontestdry -g avalonagentdry /var/lib/avalon-agent/tools",
     );
     expect(stdout).toContain("/opt/avalon-agent");
     expect(stdout).toContain("/etc/avalon-agent/version");
@@ -79,34 +79,40 @@ describe("avalon setup.sh agent fence", () => {
     expect(versionInstall).toBeGreaterThan(
       stdout.indexOf("+ systemctl enable --now avalon-agent.socket"),
     );
-    expect(stdout).toContain("agent user kinagentdry exists, no login, no extra groups");
+    expect(stdout).toContain("agent user avalonagentdry exists, no login, no extra groups");
     expect(stdout).toContain("agent folders owned correctly (/var/lib/avalon-agent)");
     expect(stdout).toContain(
-      "agent runner socket listening (/run/avalon-agent/runner.sock, kintestdry only)",
+      "agent runner socket listening (/run/avalon-agent/runner.sock, avalontestdry only)",
     );
     expect(stdout).toMatch(/sandbox tools installed \(bubblewrap.*socat; ripgrep\)/);
     expect(stdout).toMatch(/sandbox can start here \(AppArmor: .*; nested sandboxes refused\)/);
     expect(stdout).toContain(
-      "fence self-test: an agent run can't read ~kintestdry/.t3 or another job's folder, can't reach this computer's services, reaches Avalon's MCP port and the internet, can't start a sandbox of its own",
+      "fence self-test: an agent run can't read ~avalontestdry/.t3 or another job's folder, can't reach this computer's services, reaches Avalon's MCP port and the internet, can't start a sandbox of its own",
     );
     expect(stdout).toContain("Dry run: nothing was changed.");
   });
 
   it("refuses root, matching user, invalid usernames, and non-dedicated existing accounts for --agent-user", () => {
-    const asRoot = runSetup(["--dry-run", "--user", "kintestdry", "--agent-user", "root"]);
+    const asRoot = runSetup(["--dry-run", "--user", "avalontestdry", "--agent-user", "root"]);
     expect(asRoot.status).toBe(1);
     expect(asRoot.stderr).toContain("Refusing:");
 
-    const sameUser = runSetup(["--dry-run", "--user", "kintestdry", "--agent-user", "kintestdry"]);
+    const sameUser = runSetup([
+      "--dry-run",
+      "--user",
+      "avalontestdry",
+      "--agent-user",
+      "avalontestdry",
+    ]);
     expect(sameUser.status).toBe(1);
     expect(sameUser.stderr).toContain("must be different");
 
-    const badName = runSetup(["--dry-run", "--user", "kintestdry", "--agent-user", "bad;name"]);
+    const badName = runSetup(["--dry-run", "--user", "avalontestdry", "--agent-user", "bad;name"]);
     expect(badName.status).toBe(1);
     expect(badName.stderr).toContain("not a valid Linux username");
 
     if (HostProcess.Platform.defaultValue() === "linux") {
-      const nobody = runSetup(["--dry-run", "--user", "kintestdry", "--agent-user", "nobody"]);
+      const nobody = runSetup(["--dry-run", "--user", "avalontestdry", "--agent-user", "nobody"]);
       expect(nobody.status).toBe(1);
       expect(nobody.stderr).toContain("Refusing:");
     }

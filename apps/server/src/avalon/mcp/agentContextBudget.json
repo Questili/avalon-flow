@@ -57,7 +57,7 @@
       "schema": 809
     },
     "company_sections": {
-      "desc": 568,
+      "desc": 571,
       "schema": 625
     },
     "dates_query": {
@@ -69,11 +69,11 @@
       "schema": 46
     },
     "doc_create": {
-      "desc": 1097,
+      "desc": 1108,
       "schema": 1541
     },
     "doc_edit": {
-      "desc": 770,
+      "desc": 781,
       "schema": 1005
     },
     "doc_history": {
@@ -86,7 +86,7 @@
     },
     "doc_move": {
       "desc": 350,
-      "schema": 820
+      "schema": 823
     },
     "files_list": {
       "desc": 315,
@@ -96,11 +96,26 @@
       "desc": 186,
       "schema": 108
     },
-    "files_make_folder": { "desc": 66, "schema": 117 },
-    "files_rename": { "desc": 50, "schema": 105 },
-    "files_move": { "desc": 76, "schema": 105 },
-    "files_trash": { "desc": 59, "schema": 73 },
-    "files_restore": { "desc": 79, "schema": 73 },
+    "files_make_folder": {
+      "desc": 66,
+      "schema": 117
+    },
+    "files_rename": {
+      "desc": 50,
+      "schema": 105
+    },
+    "files_move": {
+      "desc": 76,
+      "schema": 105
+    },
+    "files_trash": {
+      "desc": 59,
+      "schema": 73
+    },
+    "files_restore": {
+      "desc": 79,
+      "schema": 73
+    },
     "files_save": {
       "desc": 442,
       "schema": 449
@@ -142,7 +157,7 @@
       "schema": 271
     },
     "avalon_chat_search": {
-      "desc": 321,
+      "desc": 324,
       "schema": 125
     },
     "avalon_computer": {
@@ -158,7 +173,7 @@
       "schema": 178
     },
     "avalon_connection_key": {
-      "desc": 512,
+      "desc": 515,
       "schema": 125
     },
     "avalon_connection_note": {
@@ -178,8 +193,8 @@
       "schema": 851
     },
     "avalon_document": {
-      "desc": 1205,
-      "schema": 1247
+      "desc": 1217,
+      "schema": 1250
     },
     "avalon_github_comment": {
       "desc": 356,
@@ -211,7 +226,7 @@
     },
     "avalon_hand_off": {
       "desc": 1622,
-      "schema": 738
+      "schema": 741
     },
     "avalon_issue": {
       "desc": 1406,
@@ -246,14 +261,17 @@
       "schema": 206
     },
     "avalon_relay": {
-      "desc": 883,
+      "desc": 886,
       "schema": 768
     },
     "avalon_schedule": {
       "desc": 859,
       "schema": 959
     },
-    "avalon_schedule_control": { "desc": 137, "schema": 152 },
+    "avalon_schedule_control": {
+      "desc": 137,
+      "schema": 152
+    },
     "avalon_send": {
       "desc": 93,
       "schema": 927
@@ -267,7 +285,7 @@
       "schema": 176
     },
     "avalon_ui": {
-      "desc": 1917,
+      "desc": 1929,
       "schema": 68
     },
     "avalon_visual": {
@@ -335,11 +353,11 @@
       "schema": 133
     },
     "numbers_watch": {
-      "desc": 398,
+      "desc": 401,
       "schema": 1196
     },
     "payment_record": {
-      "desc": 1268,
+      "desc": 1274,
       "schema": 858
     },
     "people_read": {
@@ -372,7 +390,7 @@
     },
     "record_assign": {
       "desc": 558,
-      "schema": 943
+      "schema": 946
     },
     "record_comment": {
       "desc": 343,
@@ -380,7 +398,7 @@
     },
     "record_create": {
       "desc": 3005,
-      "schema": 4452
+      "schema": 4455
     },
     "record_get": {
       "desc": 230,
@@ -396,7 +414,7 @@
     },
     "record_update": {
       "desc": 1454,
-      "schema": 4028
+      "schema": 4031
     },
     "records_query": {
       "desc": 1021,
@@ -433,7 +451,7 @@
   },
   "avalonLeadPromptBytes": {
     "ownerReply": 1709,
-    "setUp": 3312,
+    "setUp": 3315,
     "checkIn": 3721,
     "pulse": 3761,
     "scheduled": 4009,

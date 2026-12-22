@@ -23,7 +23,7 @@ drill_main() (
     dest="${dest%\"}"; dest="${dest#\"}"
     dest="${dest%\'}"; dest="${dest#\'}"
     [[ "$dest" = /* ]] || fail_drill "check AVALON_BACKUP_DEST in backup.env"
-    for file in "$dest"/avalon-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/userdata/statev2.sqlite; do
+    for file in "$dest"/{avalon,kin}-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/userdata/statev2.sqlite; do
       if [ -f "$file" ] && [[ "$file" -nt "$newest" ]]; then newest="$file"; kind=nightly; fi
     done
   fi

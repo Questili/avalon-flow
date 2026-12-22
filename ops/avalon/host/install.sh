@@ -23,6 +23,11 @@ if [ "${#support}" -gt 254 ] || ! [[ "$support" =~ ^[A-Za-z0-9_.+-]+@[A-Za-z0-9-
   echo "The support address must be a plain email address, like support@avalonflow.com." >&2
   exit 2
 fi
+if id kin >/dev/null 2>&1 && ! id avalon >/dev/null 2>&1; then
+  echo "This host was set up as Kin and has its data under the kin account. Don't install beside it:" >&2
+  echo "follow \"A host from before the rename\" in ops/avalon/host/README.md." >&2
+  exit 1
+fi
 repo=https://github.com/Questili/avalon-flow
 root=/root/avalon-ops
 host="$root/ops/avalon/host"
