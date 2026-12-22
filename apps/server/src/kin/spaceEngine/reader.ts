@@ -150,12 +150,19 @@ const dayNumber = (d: string) => Date.parse(`${d.slice(0, 10)}T00:00:00Z`) / 864
 /**
  * The currency a record's money is in, following the path the type names. It belongs to the amount,
  * so whoever may read the amount may know it, also when the record it comes from is hidden or undone.
+ * With `see`, only as far as somebody can open the records on the way.
  */
-export const curAt = (s: State, r: Rec | undefined, path: string): string | null => {
+export const curAt = (
+  s: State,
+  r: Rec | undefined,
+  path: string,
+  see?: (r: Rec) => boolean,
+): string | null => {
   let at = r;
   for (const link of path.slice(1).split(".").filter(Boolean)) {
     if (!at) return null;
     at = find(s, at.f[link]);
+    if (at && see && !see(at)) return null;
   }
   return at ? at.cur : null;
 };

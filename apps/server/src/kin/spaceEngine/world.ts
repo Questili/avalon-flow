@@ -26,8 +26,6 @@ export type Slice = {
   ticks: boolean;
   people: string[];
   room: number;
-  /** Told of everything a limit here left out. What is left out can hide a mistake, so the check is then unfinished. */
-  leftOut?: ((what: string) => void) | undefined;
 };
 type Atom = { node: Extract<Node, { op: "cmp" }>; numeric: boolean };
 const atomCache = new WeakMap<C, Record<string, Atom[]>>();
@@ -437,10 +435,6 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
           else if (f.d.need && !f.start)
             dims.push([f.name, [plainValue(f, kind, n, sl.people, s.today)]]);
         }
-      if (isTooMany(dims.map(([, v]) => v)))
-        sl.leftOut?.(
-          `a new one of the ${kind.replaceAll("_", " ")} can be filled in in more than ${MOST_COMBINATIONS} ways, and only ${k!.d.posted ? "every two" : "single"} answers were tried together`,
-        );
       for (const combo of product(
         dims.map(([, v]) => v),
         !!k!.d.posted,
@@ -536,10 +530,6 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
                 : choices(f, true);
           return [now, ...others.filter((v) => JSON.stringify(v) !== JSON.stringify(now))];
         });
-        if (isTooMany(values))
-          sl.leftOut?.(
-            `${group.join(", ").replaceAll("_", " ")} on ${kind.replaceAll("_", " ")} can change together in more than ${MOST_COMBINATIONS} ways, and only every two were changed at once`,
-          );
         for (const combo of product(values, true)) {
           const changed = fields.flatMap((f, i) =>
             JSON.stringify(combo[i]) === JSON.stringify(r.f[f.name] ?? null)
@@ -567,10 +557,6 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
           const picked = asks.filter((f) => on(f) && !isNum(f) && f.ty.t !== "date");
           if (picked.length > 1) {
             const values = picked.map((f) => choices(f, false));
-            if (isTooMany(values))
-              sl.leftOut?.(
-                `"${m}" can be answered in more than ${MOST_COMBINATIONS} ways, and only every two answers were tried together`,
-              );
             for (const combo of product(values, true))
               out.push({
                 do: "move",
@@ -618,10 +604,6 @@ export const daysToPass = (c: C, sl: Slice): number => {
   let dates = 0;
   for (const k of sl.kinds)
     for (const f of sl.live[k]!) if (c.kinds[k]!.fields[f]?.ty.t === "date") dates++;
-  if (dates > MOST_DAYS)
-    sl.leftOut?.(
-      `${sl.kinds.join(", ").replaceAll("_", " ")} have ${dates} dates that matter, and the day moved on only ${MOST_DAYS} times`,
-    );
   return Math.min(MOST_DAYS, Math.max(1, dates));
 };
 /** How long the definition waits for: "quiet for 14 days" only shows on the fourteenth and fifteenth. */

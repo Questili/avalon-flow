@@ -15,7 +15,7 @@ import {
   type Who,
 } from "../engine.ts";
 import { type Rec } from "../reader.ts";
-import { allReads, grantOf, standsOnFull } from "../sight.ts";
+import { allReads, grantOf, standsOnFull, topKind } from "../sight.ts";
 import type { RoleProof } from "./roleProof.ts";
 
 const J = JSON.stringify;
@@ -134,21 +134,31 @@ export function* leaks(
     const k = cmd.do === "add" ? cmd.kind : cmd.id.slice(0, cmd.id.lastIndexOf(":"));
     if (!grantOf(c, role, k) || (cmd.do !== "add" && !see(find(s, cmd.id)!))) continue;
     const p = engine.decide(s, who, cmd);
-    if ("no" in p && p.rule === "role") continue;
     const q = engine.decide(bare, who, cmd);
     if ("ok" in p && "ok" in q) {
       const [made, other] = [p.wrote[0]!, q.wrote[0]!];
-      const eye = eyes(c, p.state, who);
-      for (const f of Object.keys(c.kinds[k]!.fields)) {
-        if (f in ("with" in cmd ? (cmd.with ?? {}) : {}) || J(made.f[f]) === J(other.f[f]))
-          continue;
-        if (fieldFor(eye, made, f) === undefined) continue;
+      const [eye, less] = [eyes(c, p.state, who), eyes(c, q.state, who)];
+      // Whether it is theirs to open afterwards may rest on something hidden, which the card says.
+      if (eye.see!(made) !== less.see!(other) && proof.access.has(topKind(c, k))) continue;
+      // Something their own act opens to them counts from then on, as their access says.
+      const opened = Object.values(s.by)
+        .flat()
+        .some((r) => !see(r) && eye.see!(find(p.state, r.id)!));
+      for (const f of [
+        ...Object.keys(c.kinds[k]!.fields),
+        ...(opened ? [] : Object.keys(c.kinds[k]!.values)),
+      ]) {
+        const v = c.kinds[k]!.values[f];
+        if (v && (grantOf(c, role, k)?.full.has(f) || isFull(v.node, k))) continue;
+        const [now, then] = [fieldFor(eye, made, f), fieldFor(less, other, f)];
+        if (now === undefined || J(now) === J(then)) continue;
         yield {
           law: "told",
           at: `roles.${role}.${k}.${f}`,
-          why: `The app fills in ${f} as ${J(made.f[f])} for ${role}, and would fill in ${J(other.f[f])} if the hidden records didn't exist.`,
+          why: `After this ${role} sees ${f} as ${J(now)}, and would see ${J(then ?? null)} if the hidden records didn't exist.`,
           by: cmd,
         };
+        break;
       }
     }
     const said = (x: Answer) => ("ok" in x ? "ok" : "ask" in x ? `ask ${x.ask}` : x.no);
@@ -156,25 +166,30 @@ export function* leaks(
     const isHidden = (x: Answer) => "no" in x && x.rule === "hidden";
     if ("no" in p && "no" in q && (isHidden(p) || isHidden(q))) continue;
     // A new one of theirs may be theirs to open only because of something hidden, which the card says.
-    if ("no" in q && q.rule === "role" && proof.access.has(k)) continue;
+    if ("no" in q && q.rule === "role" && proof.access.has(topKind(c, k))) continue;
     const refusals = [p, q].flatMap((x, i) => {
       if (!("no" in x)) return [];
       // A hidden refusal names no rule, so the owner's answer to the same request does.
       const named = isHidden(x)
         ? engine.decide(i ? bare : s, { id: who.id, owner: true, roles: [] }, cmd)
         : x;
-      return "no" in named
-        ? [`${named.at}.${named.rule}`]
-        : x.at && c.kinds[x.at]?.unique?.takesOver
-          ? [`${x.at}.unique`]
-          : [];
+      if ("no" in named) return [{ name: `${named.at ?? k}.${named.rule}`, rule: named.rule }];
+      return x.at && c.kinds[x.at]?.unique?.takesOver
+        ? [{ name: `${x.at}.unique`, rule: "unique" }]
+        : [];
     });
-    if (refusals.length && refusals.every((name) => proof.rests.has(name))) continue;
+    const act = cmd.do === "move" ? cmd.by : cmd.do;
+    // Of two refusals the one asked first is the one that came out differently.
+    const asked = ({ rule }: { rule: string }) =>
+      rule === "needs" ? 0 : c.kinds[k]!.only[act]?.some((r) => r.name === rule) ? 1 : 2;
+    const first = Math.min(...refusals.map(asked));
+    const turned = refusals.filter((r) => asked(r) === first).map((r) => r.name);
+    if (turned.length && turned.every((name) => proof.rests.has(name))) continue;
     yield isHidden(p) || isHidden(q)
       ? {
           law: "told",
           at: `roles.${role}.${k}`,
-          why: `A refusal by ${refusals.join()} rests on hidden records and is not on the card.`,
+          why: `A refusal by ${refusals.map((r) => r.name).join()} rests on hidden records and is not on the card.`,
           by: cmd,
         }
       : {
