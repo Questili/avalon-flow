@@ -702,6 +702,8 @@ export class Company {
   private others(n: Agg, id: string, w: Write, j: number) {
     let [isUp, isDown, isNone] = [true, true, true];
     for (const { p, r } of this.every((x) => {
+      // They may ask about this very sum, and so on without end.
+      x.doubts = [];
       const q = x.one(n, id);
       if (w.kind === n.kind) x.assume(!x.isRecord(q, w.obj));
       const [was, is] = [x.brings(n, q, id, j - 1), x.brings(n, q, id, j)];
@@ -816,8 +818,9 @@ export class Company {
       });
     for (const [key, { n, o }] of this.leaves) {
       if (this.nature(n, o).below) continue;
+      const isOf = (q: string) => !n.link || this.rep(`${q}.${n.link}`) === this.rep(o);
       for (const [q, kind] of this.records)
-        if (kind === n.kind && this.rep(q) === q && !isNew(q))
+        if (kind === n.kind && this.rep(q) === q && !isNew(q) && isOf(q))
           out.push({
             key: `${key} has ${q}`,
             holds: (p) => {
