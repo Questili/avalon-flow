@@ -6,6 +6,7 @@ import * as Path from "effect/Path";
 import * as PathFilter from "effect/PathFilter";
 import * as Tar from "tar";
 
+import { unsafeHandoffEntry } from "../../avalon/handoffEntry.ts";
 import { MAX_HANDOFF_BUNDLE_BYTES } from "./HandoffGit.ts";
 
 const MAX_ENTRIES = 10_000;
@@ -157,6 +158,7 @@ export const unpack = Effect.fn("HandoffScratch.unpack")(function* (file: string
         if (
           !("type" in entry) ||
           (entry.type !== "File" && entry.type !== "Directory") ||
+          unsafeHandoffEntry(name, entry) ||
           ((entry.mode ?? 0) & 0o7000) !== 0 ||
           relative.split("/").some(invalidName) ||
           paths.has(relative) ||

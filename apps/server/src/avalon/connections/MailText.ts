@@ -81,8 +81,9 @@ const frameOf = (tag: string, attributes: string, parent?: Frame): Frame => {
 export const htmlToText = (html: string) => {
   const stack: Frame[] = [];
   const output: string[] = [];
+  // An unclosed comment runs to the end, as in a browser; rescanning from each would take minutes.
   const tokens =
-    /<!--[\s\S]*?-->|<![^>]*>|<(\/?)([a-z][\w:-]*)\b((?:[^"'<>]|"[^"]*"|'[^']*')*)>|[^<]+|</gi;
+    /<!--[\s\S]*?(?:-->|$)|<![^>]*(?:>|$)|<(\/?)([a-z][\w:-]*)\b((?:[^"'<>]|"[^"]*"|'[^']*')*)>|[^<]+|</gi;
   for (const match of html.matchAll(tokens)) {
     const parent = stack.at(-1);
     const tag = match[2]?.toLowerCase();

@@ -52,5 +52,203 @@
     "reason": "Used only in the browser, to read a book's chapter. That text comes from TextDecoder, which never yields a lone surrogate.",
     "assessedAt": "2026-12-22",
     "revisitIf": "parse5 8.1.1 or later is in use, or text that wasn't decoded from bytes reaches it."
+  },
+  {
+    "advisory": "GHSA-3wwj-8j6r-q339",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Links only: HandoffScratch.unpack refuses every entry that isn't a plain file or folder before anything is written. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-4pf9-5fpx-xmr6",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Links only: HandoffScratch.unpack refuses every entry that isn't a plain file or folder before anything is written. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-6wwr-g865-f46r",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Links only: HandoffScratch.unpack refuses every entry that isn't a plain file or folder before anything is written. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-gvrf-jx37-rjv5",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Links only: HandoffScratch.unpack refuses every entry that isn't a plain file or folder before anything is written. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-hqgx-p3r3-2cfg",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Links only: HandoffScratch.unpack refuses every entry that isn't a plain file or folder before anything is written. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-jmj2-9c5q-vw73",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Links only: HandoffScratch.unpack refuses every entry that isn't a plain file or folder before anything is written. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-mhqm-9wj8-w7r4",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Links only: HandoffScratch.unpack refuses every entry that isn't a plain file or folder before anything is written. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-343g-5v7x-x325",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Link targets and very long names only: avalon/handoffEntry.ts refuses any entry that carries either, before tar reserves its paths (handoffEntry.test.ts). tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-5qxq-cgm8-6j7r",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Link targets and very long names only: avalon/handoffEntry.ts refuses any entry that carries either, before tar reserves its paths (handoffEntry.test.ts). tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-7c32-79xj-j3jp",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Link targets and very long names only: avalon/handoffEntry.ts refuses any entry that carries either, before tar reserves its paths (handoffEntry.test.ts). tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-98v3-7xjr-fg83",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Link targets and very long names only: avalon/handoffEntry.ts refuses any entry that carries either, before tar reserves its paths (handoffEntry.test.ts). tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-ffhw-4r4q-5cwv",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Link targets and very long names only: avalon/handoffEntry.ts refuses any entry that carries either, before tar reserves its paths (handoffEntry.test.ts). tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-xm6h-2993-3ch9",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Link targets and very long names only: avalon/handoffEntry.ts refuses any entry that carries either, before tar reserves its paths (handoffEntry.test.ts). tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-25mm-r35j-6hgm",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Synchronous extraction only: the server extracts asynchronously. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-72fp-85cc-g945",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Compressed archives only: the server refuses anything but an uncompressed archive of at most 50 MiB before tar reads it. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-9239-v992-p74f",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Compressed archives only: the server refuses anything but an uncompressed archive of at most 50 MiB before tar reads it. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-9hmx-4f52-v64x",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Compressed archives only: the server refuses anything but an uncompressed archive of at most 50 MiB before tar reads it. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-mpg7-vg3p-wc3m",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Misread names and sizes only: the filter checks the name, type and size tar ends up with, refuses a NUL in a name and a total over 50 MiB, and the written files must match the accepted names. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-ph3c-p786-j4rp",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Misread names and sizes only: the filter checks the name, type and size tar ends up with, refuses a NUL in a name and a total over 50 MiB, and the written files must match the accepted names. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-qv2w-fc3h-pm27",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Misread names and sizes only: the filter checks the name, type and size tar ends up with, refuses a NUL in a name and a total over 50 MiB, and the written files must match the accepted names. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-rgjp-p5j7-w36x",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Misread names and sizes only: the filter checks the name, type and size tar ends up with, refuses a NUL in a name and a total over 50 MiB, and the written files must match the accepted names. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
+  },
+  {
+    "advisory": "GHSA-wpwg-r92p-fjjh",
+    "package": "tar",
+    "version": "7.5.22",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Misread names and sizes only: the filter checks the name, type and size tar ends up with, refuses a NUL in a name and a total over 50 MiB, and the written files must match the accepted names. tar runs in one place, HandoffScratch.unpack, on an archive from a machine the owner linked.",
+    "assessedAt": "2026-12-23",
+    "revisitIf": "A second use of tar, a change to HandoffScratch.unpack's filter, or upstream moving to tar 8."
   }
 ]

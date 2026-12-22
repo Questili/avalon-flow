@@ -39,7 +39,9 @@ it.each(["small", "default"] as const)("gives a %s chip a touch area at least 44
   expect(DRAWN[size] + reach(slop, "top") + reach(slop, "bottom")).toBeGreaterThanOrEqual(44);
 });
 
-// Every row of small tappable chips that wraps, anywhere in the app.
+// T3 spaces its own sheet's wrapped rows closer than ours; its layout stays as T3 draws it.
+const T3_ROWS = new Set(["features/threads/ComposerAddSecretSheet.tsx"]);
+// Every other row of small tappable chips that wraps, anywhere in the app.
 const src = NodeURL.fileURLToPath(new URL("../..", import.meta.url));
 const wrappingRows = (function walk(dir: string): string[] {
   return NodeFS.readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -50,6 +52,7 @@ const wrappingRows = (function walk(dir: string): string[] {
         : [],
   );
 })(src).flatMap((file) => {
+  if (T3_ROWS.has(NodePath.relative(src, file))) return [];
   const text = NodeFS.readFileSync(file, "utf8");
   return [...text.matchAll(/<Chip\b/g)].flatMap((match) => {
     const props = text.slice(match.index, text.indexOf("/>", match.index));

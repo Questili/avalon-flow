@@ -8,6 +8,7 @@ import * as Path from "effect/Path";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { readContained } from "../containedFile.ts";
 import { readPdfPages } from "../work/statements/statementFiles.ts";
+import { otherDocumentText } from "./otherDocuments.ts";
 import type { Stored } from "./stored.ts";
 
 const TEXT_CHARS = 16_000;
@@ -22,13 +23,14 @@ const mimeTypes = new Set([
   "application/json",
 ]);
 
-const isOffice = (kind: OfficePreviewKind | null) =>
+const isOffice = (kind: OfficePreviewKind | null): kind is "docx" | "xlsx" | "pptx" =>
   kind === "docx" || kind === "xlsx" || kind === "pptx";
 /** The most bytes Files reads of a PDF, an Office file, or any other text-bearing file. */
 export const readByteCap = (kind: OfficePreviewKind | null, pdf: boolean) =>
   pdf ? PDF_BYTES : isOffice(kind) ? OFFICE_BYTES : TEXT_BYTES;
 
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
+const unreadable = invalid("Avalon Flow couldn't read text in that document.");
 
 /** Stored bytes, read only inside their own store; a legacy copy may share its bytes as a hard link. */
 export const load = Effect.fn("AvalonFiles.loadContents")(function* (file: CopyRef) {
@@ -93,6 +95,13 @@ export const makeDocumentReader = Effect.gen(function* () {
   }).pipe(Effect.map(Option.all));
   return Effect.fn("AvalonFiles.documentText")(
     function* (kind: OfficePreviewKind, bytes: Uint8Array) {
+      if (!isOffice(kind)) {
+        const read = yield* Effect.tryPromise({
+          try: () => otherDocumentText(kind, bytes),
+          catch: () => unreadable,
+        });
+        return read.trim() ? read : yield* unreadable;
+      }
       if (Option.isNone(services)) return yield* invalid("Document reading isn't available here.");
       const { documents, fs, path } = services.value;
       const dir = yield* fs.makeTempDirectoryScoped({ prefix: "avalon-files-read-" });
@@ -100,13 +109,7 @@ export const makeDocumentReader = Effect.gen(function* () {
       yield* fs.writeFile(name, bytes);
       const extracted = yield* documents.ensure(name);
       const text = extracted === undefined ? "" : yield* fs.readFileString(extracted);
-      // documentTextWorker emits just this marker if an archive limit stops it before any text.
-      if (
-        isOffice(kind) &&
-        text === "\n\n[Extracted text truncated at document extraction limits.]"
-      )
-        return yield* invalid("That Office file is too large to unpack here.");
-      if (!text.trim()) return yield* invalid("Avalon Flow couldn't read text in that document.");
+      if (!text.trim()) return yield* unreadable;
       return text;
     },
     Effect.scoped,

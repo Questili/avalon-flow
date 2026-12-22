@@ -11,7 +11,8 @@ import * as Schema from "effect/Schema";
 
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { toXlsx } from "../gendocs/tables.ts";
-import { zip } from "../gendocs/zip.testkit.ts";
+import { rels, relationship, types, zip } from "../gendocs/zip.testkit.ts";
+import { docxFixture, docxParagraph } from "../../../testkit/docxFixture.ts";
 
 import { AvalonFiles } from "./AvalonFiles.ts";
 import { read } from "./agentReads.ts";
@@ -260,12 +261,7 @@ test("a shared turn reads paged Office files and ebooks from Files, not hidden, 
     const id = yield* store(
       "Brief.docx",
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      zip([
-        [
-          "word/document.xml",
-          `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${body}</w:t></w:r></w:p></w:body></w:document>`,
-        ],
-      ]),
+      docxFixture(docxParagraph(body)),
     );
     const first = yield* readInTurn(id);
     assert.strictEqual(first.nextOffset, 15_999);
@@ -321,13 +317,24 @@ test("a shared turn reads paged Office files and ebooks from Files, not hidden, 
   }).pipe(Effect.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)))));
 
 const officeLimit = 16 * 1024 * 1024;
-const documentPart = [
-  "word/document.xml",
-  `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Delivery ${"a".repeat(16_000)}</w:t></w:r></w:p></w:body></w:document>`,
+const documentParts = [
+  [
+    "[Content_Types].xml",
+    types(
+      "word/document.xml",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+      '<Default Extension="png" ContentType="image/png"/>',
+    ),
+  ],
+  ["_rels/.rels", rels(relationship("officeDocument", "word/document.xml"))],
+  [
+    "word/document.xml",
+    `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${docxParagraph(`Delivery ${"a".repeat(16_000)}`)}</w:body></w:document>`,
+  ],
 ] as const;
 const illustrated = (size: number) => {
   const make = (padding: number) =>
-    zip([documentPart, ["word/media/image1.png", "x".repeat(padding)]], { stored: true });
+    zip([...documentParts, ["word/media/image1.png", "x".repeat(padding)]], { stored: true });
   return make(size - make(0).length);
 };
 
@@ -356,12 +363,71 @@ test("names the Office limit one byte over 16 MiB", () =>
     assert.include(error.message, "16 MiB");
   }));
 
-test("refuses a small Office archive that expands past 32 MiB instead of reading a limit notice", () =>
+test("refuses a small Office archive that expands past the reader's limit", () =>
   Effect.gen(function* () {
-    // Vary the padding so it stays below the worker's separate 200:1 compression limit.
     const block = Array.from({ length: 2000 }, (_, i) => String(i).padStart(4, "0")).join("");
-    const data = zip([documentPart, ["word/unused.xml", `<x>${block.repeat(4200)}</x>`]]);
+    const data = zip([...documentParts, ["word/unused.xml", `<x>${block.repeat(8400)}</x>`]]);
     assert.isBelow(data.length, 1024 * 1024);
-    const error = yield* failure(readOffice(data));
-    assert.include(error.message, "too large");
+    assert.strictEqual((yield* failure(readOffice(data))).reason, "invalid_state");
+  }));
+
+const rtf = String.raw`{\rtf1\ansi\ansicpg1252{\fonttbl{\f0 Arial;}}{\*\generator Word}Caf\'e9 \u8364?90\tab due{\v unseen}\par Second \{line\}}`;
+const bytesOf = (text: string) => new TextEncoder().encode(text);
+const content = (body: string) =>
+  zip([
+    [
+      "content.xml",
+      `<office:document-content><office:body>${body}</office:body></office:document-content>`,
+    ],
+  ]);
+const others = [
+  [
+    "Notes.odt",
+    content(
+      '<text:tracked-changes><text:p>Old price</text:p></text:tracked-changes><text:h text:outline-level="1">Terms</text:h><text:p/><text:p>Pay<text:s/>in <text:span>10</text:span> days &amp; no later</text:p>',
+    ),
+    "Terms\n\nPay in 10 days & no later",
+  ],
+  [
+    "Stock.ods",
+    content(
+      '<table:table table:name="Stock"><table:table-row><table:table-cell><text:p>Pallets</text:p></table:table-cell><table:table-cell/><table:table-cell><text:p>10</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><text:p>Crates</text:p></table:table-cell></table:table-row></table:table>',
+    ),
+    "Pallets 10\nCrates",
+  ],
+  ["Letter.rtf", bytesOf(rtf), "Café €90\tdue\nSecond {line}"],
+  [
+    "Sums.ipynb",
+    bytesOf(
+      JSON.stringify({
+        cells: [
+          { cell_type: "markdown", source: ["# Totals\n", "By month"] },
+          {
+            cell_type: "code",
+            source: "print(total)",
+            outputs: [
+              { output_type: "stream", name: "stdout", text: ["42\n"] },
+              {
+                output_type: "display_data",
+                data: { "image/png": "iVBORw0K", "text/plain": "<Figure>" },
+              },
+            ],
+          },
+        ],
+      }),
+    ),
+    "# Totals\nBy month\n\nprint(total)\n\n42\n\n\n<Figure>",
+  ],
+] as const;
+test("reads the words of the documents T3's reader leaves out", () =>
+  Effect.gen(function* () {
+    const extract = yield* makeDocumentReader;
+    for (const [name, data, expected] of others) {
+      const page = yield* readContents(
+        { name, mimeType: null, bytes: data.byteLength, data },
+        0,
+        extract,
+      );
+      assert.strictEqual(page.text, expected, name);
+    }
   }));

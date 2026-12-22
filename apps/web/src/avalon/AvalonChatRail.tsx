@@ -120,7 +120,8 @@ export function useAvalonChatRail(
   const shown = items.length >= AVALON_RAIL_MIN_ITEMS && gutter >= 1;
   // The measuring layer stays so a pane that widens brings the rail back.
   const rail = (
-    <div ref={measure} className="pointer-events-none absolute inset-0">
+    // The rail's hit area sizes itself to this layer.
+    <div ref={measure} className="pointer-events-none absolute inset-0 @container-size">
       {!shown || scrollNode === null ? null : (
         <TimelineMinimap
           // A rail that just came back reads its place again.

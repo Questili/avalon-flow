@@ -1265,8 +1265,7 @@ function AvalonChatFeed(props: {
       <p className="sr-only" aria-live="polite" aria-atomic="true">
         {heard.line}
       </p>
-      {/* The rail's hit area sizes itself to this container. */}
-      <div className="relative flex min-h-0 flex-1 flex-col @container-size">
+      <div className="relative flex min-h-0 flex-1 flex-col">
         <LegendList<AvalonChatRow>
           ref={listRef}
           data={rows}

@@ -20,9 +20,10 @@ const labelWidth = (label: string, size: number) =>
     return sum + ((index < 0 ? 1000 : ADVANCE[index]!) / 1000) * size + 0.65;
   }, 0);
 
-// Five tabs on a 360dp phone, 8dp apart; the label floor is the bar's standard 12dp.
+// Five tabs on a 360dp phone, 8dp apart. A label starts at the bar's standard 12dp at normal text
+// size, so one that fits there is never shrunk toward T3's 9sp floor.
 const SLOT = (360 - 8 * 4) / 5;
-const FLOOR = 12;
+const STANDARD = 12;
 const TABS = {
   chats: "1cddd78588e82fc5",
   pulls: "266afba0a5935799",
@@ -36,7 +37,7 @@ const NO_SHORTER = new Set(["de:settings", "sv:settings", "ru:settings", "pl:iss
 const LOCALES = ["de", "en", "es", "fr", "ja", "ko", "pl", "pt-BR", "ru", "sv", "zh"];
 
 describe("Android tab labels", () => {
-  it.each(LOCALES)("%s: every label fits one line at the 12dp floor", (locale) => {
+  it.each(LOCALES)("%s: every label fits one line at the standard 12dp", (locale) => {
     const catalog = JSON.parse(read(`../../../i18n/translations/${locale}.json`)) as Record<
       string,
       unknown
@@ -45,9 +46,10 @@ describe("Android tab labels", () => {
       const label = catalog[key];
       expect(typeof label, `${locale}:${tab}`).toBe("string");
       if (NO_SHORTER.has(`${locale}:${tab}`)) continue;
-      expect(labelWidth(label as string, FLOOR), `${locale}:${tab} "${label}"`).toBeLessThanOrEqual(
-        SLOT,
-      );
+      expect(
+        labelWidth(label as string, STANDARD),
+        `${locale}:${tab} "${label}"`,
+      ).toBeLessThanOrEqual(SLOT);
     }
   });
 
@@ -55,9 +57,8 @@ describe("Android tab labels", () => {
     const kotlin = read(
       "../../../../modules/t3-native-controls/android/src/main/java/expo/modules/t3nativecontrols/T3WorkspaceNavigationModule.kt",
     );
-    expect(kotlin).toContain("label = { tabLabel(tab) }");
-    const label = kotlin.slice(kotlin.indexOf("private fun tabLabel"));
-    expect(label).toMatch(/maxLines = 1,\s+overflow = TextOverflow\.Ellipsis/);
-    expect(label).toMatch(/TextAutoSize\.StepBased\(\s+minFontSize = smallest\.sp/);
+    const label = kotlin.slice(kotlin.indexOf("tabTitle(tab),"));
+    expect(label).toMatch(/^[^}]*?TextAutoSize\.StepBased\(\s*minFontSize = 9\.sp/);
+    expect(label).toMatch(/^[^}]*?maxLines = 1,\s+overflow = TextOverflow\.Ellipsis/);
   });
 });

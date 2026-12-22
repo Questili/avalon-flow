@@ -158,7 +158,6 @@ describe("the Avalon web app's settings", () => {
           "font-smoothing",
           "interface-font",
           "math-rendering",
-          "minimap-system-audio",
           "panel-animations",
           "setting-appearance-contrast",
           "setting-glass-opacity",
@@ -175,6 +174,7 @@ describe("the Avalon web app's settings", () => {
         "/settings/general": [
           "language",
           "quit-confirmation",
+          "telemetry",
           "time-format",
           "usage-limits-show-used",
         ],

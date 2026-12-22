@@ -34,6 +34,8 @@ export const AVALON_CODING_SETTING_ROWS: ReadonlySet<string> = new Set([
   "notifications",
   "thread-notifications",
   "in-app-notifications",
+  "notifications-only-when-needed",
+  "host-request-notifications",
   "sidebar",
   "project-grouping",
   "project-order",
@@ -51,6 +53,7 @@ export const AVALON_CODING_SETTING_ROWS: ReadonlySet<string> = new Set([
   "terminal-font",
   "separate-fonts",
   "html-preview-width",
+  "shared-panel-width",
   "sidebar-row-layout",
   // Providers: its page in the Avalon web app is account sign-in alone (`AvalonProvidersPage`)
   "text-generators",

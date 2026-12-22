@@ -61,7 +61,13 @@ const harness = Effect.gen(function* () {
     VALUES ('owner', ${orgId}, 'owner', 'Owner', ${at}, 'owner'),
       ('co', ${orgId}, 'co', 'Co', ${at}, 'co_owner'),
       ('mate', ${orgId}, 'mate', 'Mate', ${at}, 'member')`;
-  const login = yield* make({ AVALON_FAKE_GH: state, HOME: home, XDG_CONFIG_HOME: home }).pipe(
+  const login = yield* make({
+    AVALON_FAKE_GH: state,
+    HOME: home,
+    XDG_CONFIG_HOME: home,
+    // The test setup points git's global config at nothing.
+    GIT_CONFIG_GLOBAL: `${home}/.gitconfig`,
+  }).pipe(
     Effect.provide(
       Layer.mergeAll(
         Layer.succeed(AvalonGhTool, {
