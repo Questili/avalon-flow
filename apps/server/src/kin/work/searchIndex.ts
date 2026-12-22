@@ -1,6 +1,5 @@
-import { KIN_SENSITIVE_FIELDS, type KinDocKind, KinRecordKey } from "@t3tools/contracts";
+import { KIN_SENSITIVE_FIELDS, type KinDocKind } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 /**
@@ -9,28 +8,6 @@ import * as SqlClient from "effect/sql/SqlClient";
  * of the fields that are sensitive whatever its label. Labels are read at query time, so changing
  * one needs no reindex. `kin_search_rows` gives each row an INTEGER PRIMARY KEY, which VACUUM keeps.
  */
-
-const isRecordKey = Schema.is(KinRecordKey);
-
-export const keysOfSearch = (text: string): ReadonlyArray<KinRecordKey> => {
-  const parts = /^#?([a-z][a-z0-9]*)(?:(?:-| +)(\d+))?$/i.exec(text.trim());
-  if (parts === null) return [];
-  const prefix = parts[1]!.toUpperCase();
-  const number = parts[2];
-  if (number !== undefined) {
-    const key = `${prefix}-${number}`;
-    return isRecordKey(key) ? [key] : [];
-  }
-  // A company's prefix can itself end in digits. Without a separator, try each valid split.
-  const tail = prefix.search(/\d+$/);
-  if (tail === -1) return [];
-  const keys: Array<KinRecordKey> = [];
-  for (let split = tail; split < prefix.length; split++) {
-    const key = `${prefix.slice(0, split)}-${prefix.slice(split)}`;
-    if (isRecordKey(key)) keys.push(key);
-  }
-  return keys;
-};
 
 const sensitiveField = (sql: SqlClient.SqlClient) =>
   sql.or([
@@ -89,21 +66,6 @@ export const searchIndexed = Effect.fn("KinSearch.indexed")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kin_search'`;
   return rows.length > 0;
-});
-
-export const indexStoredSteps = Effect.fn("KinSearch.indexStoredSteps")(function* (orgId: string) {
-  if (!(yield* searchIndexed())) return;
-  const sql = yield* SqlClient.SqlClient;
-  // Only the legacy public rows lacking their current checklist suffix need a rewrite.
-  yield* sql`UPDATE kin_search SET body = body || ' ' || steps.text
-    FROM (
-      SELECT m.id, ${stepText(sql)} AS text
-      FROM kin_records r JOIN kin_search_rows m ON m.org_id = r.org_id
-        AND m.record_id = r.record_id AND m.part = 'public'
-      WHERE r.org_id = ${orgId} AND r.register_id = 'work' AND r.steps_json IS NOT NULL
-    ) steps
-    WHERE kin_search.rowid = steps.id AND steps.text != ''
-      AND substr(kin_search.body, -(length(steps.text) + 1)) != ' ' || steps.text`;
 });
 
 /** Rewrites one entry's rows from what is stored now: call it inside the write's transaction. */

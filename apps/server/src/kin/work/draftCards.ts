@@ -32,7 +32,7 @@ import { platformLabel } from "../textLimits.ts";
 import { draftOnCard, isLongDraft } from "./draftOpening.ts";
 import type { Lead } from "./leadWork.ts";
 import { iso, unavailable } from "./recordRows.ts";
-import { docHomeEntry, docOpen } from "../docs/access.ts";
+import { docOpen } from "../docs/access.ts";
 import { turnThreadSql } from "../lead/turnThread.ts";
 
 const DOC_CARD_ID = "kin-doc:";
@@ -187,7 +187,7 @@ export const sendUp = Effect.fn("KinDraftCards.sendUp")(
       version: number | null;
       body: string | null;
     }>`SELECT r.key, r.title,
-      COALESCE(${docHomeEntry(sql, "party_id")}, r.party_id) AS "partyId",
+      r.party_id AS "partyId",
       r.state, v.version, v.body
     FROM kin_docs r
     LEFT JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id

@@ -12,10 +12,10 @@ import {
   type KinDocVersion,
   type KinDocVersionKind,
   type KinOrgId,
-  type KinRecordKey,
   KinPersonId,
   type KinRecordRelation,
   type KinWorkPrincipal,
+  KinRecordKey,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -40,12 +40,11 @@ import {
 } from "./docBody.ts";
 import { keepDocFiles } from "./docFiles.ts";
 import { draftOnCard } from "../work/draftOpening.ts";
-import { KinRecords, type Writer } from "../work/KinRecords.ts";
+import type { Writer } from "../work/KinRecords.ts";
 import { fieldText, parseFields } from "../work/lists.ts";
 import { guardPlaybook } from "../work/playbooks.ts";
 import {
   actorOf,
-  inheritedSensitive,
   iso,
   principal,
   type RecordRow,
@@ -54,13 +53,9 @@ import {
 } from "../work/recordRows.ts";
 import {
   KIN_OWNER_LEVEL,
-  inProject,
   MONEY_DOC_KINDS,
   PICTURE_DOC_ORIGIN,
-  projectOpensFor,
-  projectsOn,
   viewerOfPeople,
-  viewVisible,
   type KinViewer,
 } from "../work/teamView.ts";
 import { SensitiveRefusal } from "../work/sensitiveReads.ts";
@@ -72,6 +67,7 @@ import {
   docSeenBy,
   docVisible,
 } from "./access.ts";
+import { linksTo, recordNamed, recordsHeld, recordsOpen } from "./homes.ts";
 import { indexDoc } from "./search.ts";
 import {
   createDoc,
@@ -439,39 +435,39 @@ const onlyOwnerFiles = new KinChatError({
   message: "Only the owner can file this document",
 });
 
+type Filed = Pick<RecordRow, "recordId" | "partyId" | "projectId">;
+/**
+ * What this person's filing of these docs turns on: the projects they may change among those the docs
+ * are in and `into`, and the docs an agent wrote at their ask.
+ */
 export const projectFilingOf = Effect.fn("KinDocs.projectFilingOf")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
+  rows: ReadonlyArray<Filed>,
+  into?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const projects = yield* sql<{
-    recordId: string;
-    key: KinRecordKey;
-    partyId: string | null;
-    state: RecordRow["state"];
-  }>`SELECT r.record_id AS "recordId", r.key, r.party_id AS "partyId", r.state
-      FROM kin_records r JOIN kin_people p ON p.org_id = r.org_id AND p.person_id = ${personId}
-      WHERE r.org_id = ${orgId} AND ${projectOpensFor(sql, personId)} AND p.removed_at IS NULL
-        AND NOT ${inheritedSensitive(sql)}
-      ORDER BY r.record_id`;
+  const open = yield* recordsHeld(orgId, personId, [...rows.map((row) => row.projectId), into]);
   // An agent's unfiled doc is theirs when the server recorded them as its turn's asker.
   const asked = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId" FROM kin_docs
       WHERE org_id = ${orgId} AND project_id IS NULL AND party_id IS NULL
         AND created_by_kind = 'agent' AND asked_by_person_id = ${personId}
       ORDER BY record_id`;
-  return { personId, projects, asked: new Set(asked.map((row) => row.recordId)) };
+  // A doc filed under a client goes only to a project of that client.
+  const fits = new Set<string>();
+  if (into !== undefined)
+    for (const { partyId } of rows)
+      if (partyId !== null && (yield* linksTo(orgId, into, partyId))) fits.add(partyId);
+  return { personId, open, into, fits, asked: new Set(asked.map((row) => row.recordId)) };
 });
 
 export type ProjectFiling = Effect.Success<ReturnType<typeof projectFilingOf>>;
 
-export const projectFilingAllowed = (
-  row: RecordRow,
-  filing: ProjectFiling | undefined,
-  destination?: string,
-) => {
+/** Whether this person may file the doc in the project asked about, or with none, in some project. */
+export const projectFilingAllowed = (row: RecordRow, filing: ProjectFiling | undefined) => {
   if (filing === undefined) return false;
   const kind = kindOf(row);
-  const { personId, projects, asked } = filing;
+  const { personId, open, into, fits, asked } = filing;
   const draftFor = fieldText(parseFields(row.fieldsJson), "draftFor");
   if (
     row.state === "dropped" ||
@@ -489,18 +485,9 @@ export const projectFilingAllowed = (
     row.createdByKind === "person"
       ? row.createdById === personId
       : row.createdByKind === "agent" && asked.has(row.recordId);
-  if (
-    row.projectId === null
-      ? row.partyId !== null || !theirs
-      : !projects.some((project) => project.recordId === row.projectId)
-  )
+  if (row.projectId === null ? row.partyId !== null || !theirs : !open.has(row.projectId))
     return false;
-  return projects.some(
-    (project) =>
-      project.state === "open" &&
-      (destination === undefined || project.recordId === destination) &&
-      (row.partyId === null || project.partyId === row.partyId),
-  );
+  return into === undefined || (open.has(into) && (row.partyId === null || fits.has(row.partyId)));
 };
 
 export const toDocRow = (
@@ -593,7 +580,7 @@ const insertVersion = Effect.fn("KinDocs.insertVersion")(function* (
       ${file === undefined ? null : yield* encodeFile(file)}, ${file?.attachmentId ?? null},
       ${file?.workerId ?? null}, ${outsideSource})`;
   // What a doc's versions are (mail, a made file, an owner-only turn) is part of where it is.
-  yield* liveScopes(sql).followRecordFacts(orgId, [recordId]);
+  yield* liveScopes(sql).followDocFacts(orgId, [recordId]);
   yield* (yield* KinDocFiling).written(orgId, recordId);
 });
 
@@ -1047,7 +1034,8 @@ const handAuthorRefusal = Effect.fn("KinDocs.handAuthorRefusal")(function* (
   if (ownerLevel) return undefined;
   if (row.projectId === null || kindOf(row) === "playbook" || row.originKey === OFFERINGS_ORIGIN)
     return notHandEditor;
-  if (!(yield* inProject(orgId, personId, row.projectId))) return notHandEditor;
+  if (!(yield* recordsHeld(orgId, personId, [row.projectId])).has(row.projectId))
+    return notHandEditor;
   return (yield* docMoneyDocsOf(orgId, [row.recordId])).size === 0 ? undefined : moneyDocOwners;
 });
 
@@ -1358,7 +1346,10 @@ export const move = Effect.fn("KinDocs.move")(function* (
           if (
             patch.projectId == null ||
             Object.keys(patch).some((field) => field !== "projectId") ||
-            !projectFilingAllowed(row, yield* projectFilingOf(orgId, personId), patch.projectId)
+            !projectFilingAllowed(
+              row,
+              yield* projectFilingOf(orgId, personId, [row], patch.projectId),
+            )
           )
             return yield* onlyOwnerFiles;
         }
@@ -1428,14 +1419,27 @@ const special = (row: Pick<RecordRow, "originKey">) =>
 const deletableBy = (
   row: Deletable,
   ownerLevel: boolean,
-  on: ReadonlyArray<{ readonly recordId: string }>,
+  on: ReadonlySet<string>,
   money: ReadonlySet<string> = new Set(),
 ) =>
   !special(row) &&
   (ownerLevel ||
     (kindOf(row) !== "playbook" &&
       !money.has(row.recordId) &&
-      on.some((project) => project.recordId === row.projectId)));
+      row.projectId !== null &&
+      on.has(row.projectId)));
+
+/** The projects of these docs this person can open. */
+const projectsOf = (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  rows: ReadonlyArray<Pick<RecordRow, "projectId">>,
+) =>
+  recordsOpen(
+    orgId,
+    viewerOfPeople([personId]),
+    rows.map((row) => row.projectId),
+  ).pipe(Effect.map((open) => new Set(open.keys())));
 
 /** Which Files actions this viewer may run on each doc (`retitleByHand`, `fileRefusal`, `deleteRefusal`). */
 export const docFileActions = Effect.fn("KinDocs.docFileActions")(function* (
@@ -1467,8 +1471,8 @@ export const docFileActions = Effect.fn("KinDocs.docFileActions")(function* (
       if (special(row)) result.set(row.recordId, { rename: true, move: true, trash: false });
     return result;
   }
-  const on = yield* projectsOn(orgId, one);
-  const filing = yield* projectFilingOf(orgId, one);
+  const filing = yield* projectFilingOf(orgId, one, rows);
+  const on = new Set(filing.open.keys());
   const money = yield* docMoneyDocsOf(
     orgId,
     rows.map((row) => row.recordId),
@@ -1479,7 +1483,7 @@ export const docFileActions = Effect.fn("KinDocs.docFileActions")(function* (
       row.projectId !== null &&
       kindOf(row) !== "playbook" &&
       !money.has(row.recordId) &&
-      on.some((project) => project.recordId === row.projectId);
+      on.has(row.projectId);
     const move = projectFilingAllowed(row, filing);
     const trash = deletableBy(row, false, on, money);
     if (!rename || !move || !trash) result.set(row.recordId, { rename, move, trash });
@@ -1497,7 +1501,8 @@ export const deletableDocs = Effect.fn("KinDocs.deletableDocs")(function* (
   const [one, ...more] = ownerLevel ? [] : viewer.people;
   if (!ownerLevel && (one === undefined || more.length > 0)) return new Set<string>();
   const canOrganise = ownerLevel || (one !== undefined && (yield* hasFiles(orgId, one)));
-  const on = canOrganise || one === undefined ? [] : yield* projectsOn(orgId, one);
+  const on =
+    canOrganise || one === undefined ? new Set<string>() : yield* projectsOf(orgId, one, rows);
   const money = canOrganise
     ? new Set<string>()
     : yield* docMoneyDocsOf(
@@ -1523,7 +1528,9 @@ const deleteRefusal = Effect.fn("KinDocs.deleteRefusal")(function* (
   if (special(row)) return notDeletable(row);
   if (ownerLevel) return undefined;
   if ((yield* docMoneyDocsOf(orgId, [row.recordId])).size > 0) return moneyDocOwners;
-  return deletableBy(row, false, yield* projectsOn(orgId, personId)) ? undefined : notDeleter;
+  return deletableBy(row, false, yield* projectsOf(orgId, personId, [row]))
+    ? undefined
+    : notDeleter;
 });
 
 /**
@@ -1563,7 +1570,7 @@ export const deleteByHand = Effect.fn("KinDocs.deleteByHand")(function* (
 export type Filing =
   | { readonly _tag: "company" }
   | { readonly _tag: "client"; readonly partyId: string }
-  | { readonly _tag: "project"; readonly projectId: string; readonly partyId: string | null }
+  | { readonly _tag: "project"; readonly projectId: string }
   | { readonly _tag: "unfiled" };
 
 /**
@@ -1581,7 +1588,7 @@ export const fileRefusal = Effect.fn("KinDocs.fileRefusal")(function* (
   const row = yield* docRow(orgId, ref, ownerLevel ? KIN_OWNER_LEVEL : viewerOfPeople([personId]));
   if (ownerLevel || (yield* hasFiles(orgId, personId))) return undefined;
   return filing._tag === "project" &&
-    projectFilingAllowed(row, yield* projectFilingOf(orgId, personId), filing.projectId)
+    projectFilingAllowed(row, yield* projectFilingOf(orgId, personId, [row], filing.projectId))
     ? undefined
     : onlyOwnerFiles;
 });
@@ -1612,7 +1619,7 @@ export const fileByHand = Effect.fn("KinDocs.fileByHand")(function* (
           : filing._tag === "client"
             ? { partyId: filing.partyId, projectId: null }
             : filing._tag === "project"
-              ? { partyId: filing.partyId, projectId: filing.projectId }
+              ? { projectId: filing.projectId }
               : { partyId: null, projectId: null, company: false },
       );
     }),
@@ -1622,7 +1629,7 @@ export const fileByHand = Effect.fn("KinDocs.fileByHand")(function* (
 /** Who deleted each of these docs and when: the latest change that moved it to `dropped`. */
 export const deletedOf = docDeletedOf;
 
-/** Links a doc and entries or other docs both ways, so each shows the other. */
+/** Links a doc to records and other docs. Two docs link both ways, so each shows the other. */
 export const link = Effect.fn("KinDocs.link")(function* (
   orgId: KinOrgId,
   writer: Writer,
@@ -1632,7 +1639,6 @@ export const link = Effect.fn("KinDocs.link")(function* (
 ) {
   return yield* transaction(
     Effect.gen(function* () {
-      const records = yield* Effect.serviceOption(KinRecords);
       const row = yield* docRow(orgId, ref, writerSees(writer));
       const sees = writerSees(writer);
       const linked: Array<{
@@ -1642,24 +1648,18 @@ export const link = Effect.fn("KinDocs.link")(function* (
         readonly sensitive: boolean;
       }> = [];
       for (const key of targets) {
-        const otherDoc = yield* getDocByKey(orgId, key);
-        const other =
-          otherDoc !== undefined
-            ? otherDoc
-            : Option.isSome(records)
-              ? yield* records.value.get(orgId, key)
-              : undefined;
-        const visible =
-          other !== undefined &&
-          (sees._tag !== "people" ||
-            (otherDoc !== undefined
-              ? yield* docVisible(orgId, sees.people, other.recordId)
-              : yield* viewVisible(orgId, sees.people, other.recordId)));
-        if (other === undefined || !visible)
+        const doc = yield* getDocByKey(orgId, key);
+        if (
+          doc !== undefined &&
+          sees._tag === "people" &&
+          !(yield* docVisible(orgId, sees.people, doc.recordId))
+        )
           return yield* new KinChatError({
             reason: "not_found",
-            message: `No entry or doc ${key.slice(0, 40)}. Nothing was linked.`,
+            message: `No record or doc ${key.slice(0, 40)}. Nothing was linked.`,
           });
+        const named = doc === undefined ? yield* recordNamed(orgId, sees, key) : undefined;
+        const other = doc ?? { ...named!, key: KinRecordKey.make(named!.recordId) };
         if (other.recordId === row.recordId)
           return yield* new KinChatError({
             reason: "invalid_state",
@@ -1671,24 +1671,17 @@ export const link = Effect.fn("KinDocs.link")(function* (
           relation,
         });
         const back =
-          otherDoc !== undefined
-            ? yield* linkDoc(orgId, writer, other.recordId, {
-                kind: "record",
-                target: row.recordId,
-                relation: "relates",
-              })
-            : Option.isSome(records)
-              ? yield* records.value.link(orgId, writer, other.recordId, {
-                  kind: "record",
-                  target: row.recordId,
-                  relation: "relates",
-                })
-              : false;
+          doc !== undefined &&
+          (yield* linkDoc(orgId, writer, doc.recordId, {
+            kind: "record",
+            target: row.recordId,
+            relation: "relates",
+          }));
         linked.push({
           key: other.key,
           title: other.title,
           added: there || back,
-          sensitive: other.sensitive === 1 || other.inheritedSensitive === 1,
+          sensitive: doc !== undefined && (doc.sensitive === 1 || doc.inheritedSensitive === 1),
         });
       }
       return linked;

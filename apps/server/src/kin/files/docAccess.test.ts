@@ -40,19 +40,8 @@ const sorted = (keys: Iterable<DocKey>) =>
   [...keys].toSorted((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
 const keys = (...numbers: ReadonlyArray<number>) => numbers.map((n) => `D-${n}` as DocKey);
 
-/** What each person read on main, Files never on: the Docs rule. */
-const MAIN: Record<Persona, ReadonlyArray<DocKey>> = {
-  owner: DOC_KEYS,
-  coOwner: DOC_KEYS,
-  lead: keys(1, 2, 3, 4, 8, 9, 10, 11),
-  member: keys(1, 2, 3, 4, 7, 8, 9, 10, 11, 15),
-  memberNoClients: keys(1, 2, 3, 4, 5, 8, 9, 10, 11),
-  memberNoFiles: keys(4, 6),
-  projectPerson: keys(1, 2, 3, 4, 8, 9, 10, 11),
-  teammate: keys(1, 2, 3, 8, 9, 10, 11),
-};
 /**
- * What each reads now, by the one rule: every doc but what is labelled (D-12, D-13, each draft its
+ * What each reads, by the one rule: every doc but what is labelled (D-12, D-13, each draft its
  * own, D-7 Meera's priced draft), money without Money (D-8 opens to Tara alone), and mail from a
  * mailbox not theirs (D-9 the company's, D-15 Meera's own).
  */
@@ -74,13 +63,11 @@ describe("Files is the one rule for docs", () => {
     Effect.gen(function* () {
       const t = yield* setup;
       yield* seedCompany(`${t.stateDir}/attachments`);
-      const before = new Map<Persona, ReadonlySet<DocKey>>();
-      for (const persona of PERSONAS) before.set(persona, yield* docsSeen(persona, "main"));
       // Before the move no doc has a Files item: each opens as its home folder will, so the move
       // itself changes nobody's sight.
       for (const persona of PERSONAS)
         assert.deepStrictEqual(
-          sorted(yield* docsSeen(persona, "now")),
+          sorted(yield* docsSeen(persona)),
           sorted(NOW[persona]),
           `${persona} before the move`,
         );
@@ -88,9 +75,7 @@ describe("Files is the one rule for docs", () => {
       assert.strictEqual(yield* t.files.syncDocs(orgId), 0);
 
       for (const persona of PERSONAS) {
-        const was = before.get(persona)!;
-        const now = yield* docsSeen(persona, "now");
-        assert.deepStrictEqual(sorted(was), sorted(MAIN[persona]), `${persona} on main`);
+        const now = yield* docsSeen(persona);
         assert.deepStrictEqual(sorted(now), sorted(NOW[persona]), `${persona} now`);
         // Nothing labelled, and no company mail, opens to anyone below the owner level.
         assert.deepStrictEqual(
@@ -131,7 +116,7 @@ describe("Files is the one rule for docs", () => {
         WHERE org_id = ${orgId} AND record_id = 'd3'`;
       // Who sees what by the doc rule, with the old-way filing in place, before the move runs.
       const before = new Map<Persona, ReadonlySet<DocKey>>();
-      for (const persona of PERSONAS) before.set(persona, yield* docsSeen(persona, "now"));
+      for (const persona of PERSONAS) before.set(persona, yield* docsSeen(persona));
       // A run stopped halfway: some docs done, the rest not yet.
       for (const id of ["d1", "d2", "d4", "d5"]) assert.isTrue(yield* t.files.syncDoc(orgId, id));
 
@@ -199,7 +184,7 @@ describe("Files is the one rule for docs", () => {
       // Nobody sees a doc after the move they did not see before it, nor loses one: the doc
       // refiled to the company after it was mirrored goes home, as the same people read it there.
       for (const persona of PERSONAS) {
-        const now = yield* docsSeen(persona, "now");
+        const now = yield* docsSeen(persona);
         const was = before.get(persona)!;
         assert.deepStrictEqual(
           sorted([...now].filter((key) => !was.has(key))),

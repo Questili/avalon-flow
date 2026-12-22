@@ -33,6 +33,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import type * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 
+import { liveScopes } from "../access/liveScopes.ts";
 import { settledSignals } from "../hashedLive.ts";
 import type { PendingUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { sha256Hex, shortHash } from "../shortHash.ts";
@@ -59,7 +60,9 @@ import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { holds } from "../people/handoverRows.ts";
 import { docOpenBelowOwner, docSeenBy } from "../docs/access.ts";
 import { docFileActions } from "../docs/docs.ts";
-import { fileOpen, KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
+import { currentRecordId } from "../spaceEngine/service/chatRefs.ts";
+import { fileOpen } from "./fileSight.ts";
+import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { iso } from "../work/recordRows.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import { recordBlobRef, withBlobRefGuard } from "../storage/BlobRefs.ts";
@@ -1492,6 +1495,8 @@ export function build(
       "make",
     );
     yield* run(draft.steps);
+    const record = roleRecord(role);
+    if (record !== undefined) yield* liveScopes(sql).openWithRecord(orgId, record);
     return made.fileId;
   });
   const initializeTree = Effect.fn("KinFiles.initializeTree")(function* (orgId: KinOrgId) {
@@ -1557,14 +1562,14 @@ export function build(
     }
     return out;
   });
-  /** The live folder Kin files a client's or project's work in, by the record's key. */
+  /** The live folder Kin files a client's or project's work in, by the record's id or old key. */
   const filedFolder = Effect.fn("KinFiles.filedFolder")(function* (orgId: KinOrgId, key: string) {
-    const [record] = yield* sql<{ recordId: string; registerId: string }>`SELECT
-        record_id AS "recordId", register_id AS "registerId" FROM kin_records
-      WHERE org_id = ${orgId} AND key = ${key} AND register_id IN ('clients', 'projects')`;
-    if (record === undefined) return undefined;
-    const role = `${record.registerId === "clients" ? "client" : "project"}:${record.recordId}`;
-    return (yield* roleRow(orgId, role))?.fileId;
+    const id = yield* currentRecordId(orgId, key).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    if (id === undefined) return undefined;
+    return ((yield* roleRow(orgId, `project:${id}`)) ?? (yield* roleRow(orgId, `client:${id}`)))
+      ?.fileId;
   });
   const trashRevision = (rows: ReadonlyArray<Row>) =>
     sha256Hex(

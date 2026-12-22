@@ -6,11 +6,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import { movedToSpaces, scopesNamed } from "../access/KinScopes.testkit.ts";
+import { keepRecord } from "../access/studio.testkit.ts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import { servedWsRpcGroup } from "../rpcHandlers.ts";
 import * as Docs from "../docs/docs.ts";
 import * as OwnerDocs from "../docs/ownerDocs.ts";
-import { teamGuard, viewerOfPeople } from "../work/teamView.ts";
+import { viewerOfPeople } from "../work/teamView.ts";
 import { people } from "./docSeed.testkit.ts";
 import { agentOn, flowTest, seedFlow } from "./docFlows.testkit.ts";
 import * as DocItems from "./docItems.ts";
@@ -109,7 +110,7 @@ describe("The one-time move", () => {
         yield* files.syncDocs(orgId);
         const sql = yield* SqlClient.SqlClient;
         // Refiled the way a host with Files off left it: the doc moved, its file never told.
-        yield* sql`UPDATE kin_docs SET project_id = 'p1', party_id = 'c1'
+        yield* sql`UPDATE kin_docs SET project_id = 'projects:1', party_id = 'clients:1'
         WHERE org_id = ${orgId} AND key = 'D-14'`;
         assert.strictEqual(yield* folderOf("D-14"), "Clients › Quay lights");
         // Both projects open to the same people, so it goes to its new home.
@@ -119,19 +120,6 @@ describe("The one-time move", () => {
         yield* files.syncDocs(orgId);
         assert.deepStrictEqual(yield* counts, once);
       }),
-  );
-
-  flowTest("leaves every doc where it is when its client and project move to a Space", () =>
-    Effect.gen(function* () {
-      const { files } = yield* seedFlow;
-      yield* files.syncDocs(orgId);
-      yield* movedToSpaces(orgId, { c1: "clients:1", p1: "projects:1", p2: "projects:2" });
-      yield* files.syncDocs(orgId);
-      yield* files.sweep(orgId);
-      assert.strictEqual(yield* folderOf("D-3"), "Clients › Harbourline");
-      assert.strictEqual(yield* folderOf("D-4"), "Clients › Harbourline › Harbour refit");
-      assert.strictEqual(yield* folderOf("D-14"), "Clients › Quay lights");
-    }),
   );
 
   flowTest("follows a refile at once, and never lets more people in than before", () =>
@@ -173,9 +161,8 @@ describe("A doc's write files it before it returns", () => {
         assert.strictEqual((yield* OwnerDocs.get(nora, { orgId, key: key("D-1") })).key, "D-1");
         yield* files.get(orgId, agentOn("memberNoClients"), { id: handbook });
         // To a client labelled the owners': her doc page, her Files and her turns lose it at once.
-        yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${rhea}
-        WHERE org_id = ${orgId} AND record_id = 'c1'`;
-        yield* Docs.move(orgId, writer, { key: "D-1" }, { partyId: "c1" });
+        yield* keepRecord(orgId, "clients:1");
+        yield* Docs.move(orgId, writer, { key: "D-1" }, { partyId: "clients:1" });
         assert.strictEqual(yield* folderOf("D-1"), "Clients › Harbourline");
         assert.strictEqual(
           (yield* failure(OwnerDocs.get(nora, { orgId, key: key("D-1") }))).reason,
@@ -455,14 +442,14 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
       assert.strictEqual(yield* folderOf("D-4"), "Clients › Harbourline › Harbour refit");
 
       const [harbourline] = yield* sql<{ id: string }>`SELECT file_id AS id FROM kin_files
-        WHERE org_id = ${orgId} AND role = 'client:c1'`;
+        WHERE org_id = ${orgId} AND role = 'client:clients:1'`;
       const moved = yield* DocItems.move(
         orgId,
         owner,
         [(yield* itemOf("D-2")).fileId],
         harbourline!.id,
       );
-      assert.strictEqual((yield* titleOf("D-2")).partyId, "c1");
+      assert.strictEqual((yield* titleOf("D-2")).partyId, "clients:1");
       assert.strictEqual(yield* folderOf("D-2"), "Clients › Harbourline");
       if (moved._tag !== "changed") return assert.fail("moved");
       // Back to Unfiled lets in more people than the client's folder did: asked first, then done.
@@ -470,7 +457,7 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
       if (asked._tag !== "wider") return assert.fail("asked");
       assert.strictEqual(
         (yield* titleOf("D-2")).partyId,
-        "c1",
+        "clients:1",
         "nothing changes before the answer",
       );
       yield* DocItems.undo(orgId, owner, moved.batchId, asked.planId);
@@ -536,7 +523,6 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
       Effect.gen(function* () {
         const { files } = yield* seedFlow;
         yield* files.syncDocs(orgId);
-        const sql = yield* SqlClient.SqlClient;
 
         // Item 1: teammate on Company/Unfiled docs gets can={rename:false,move:false,trash:false};
         // project lead on their own project doc has all three allowed (can omitted).
@@ -592,8 +578,7 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
         );
 
         // A doc under a sensitive client still stays sensitiveInherited (not undoable from the doc).
-        yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${rhea}
-          WHERE org_id = ${orgId} AND record_id = 'c1'`;
+        yield* keepRecord(orgId, "clients:1");
         const inheritedDoc = yield* OwnerDocs.get(asPerson(rhea), { orgId, key: key("D-3") });
         assert.isTrue(inheritedDoc.sensitiveInherited);
       }),
@@ -626,29 +611,6 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
           )).reason,
           "not_allowed",
         );
-        // F3: a task held by the teammate that the owner marked "Only me" — plain teammate cannot unmark it.
-        yield* sql`INSERT OR IGNORE INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
-          VALUES ('sess:meera', ${orgId}, ${people.member}, 1)`;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
-            owner_kind, owner_id, created_by_kind, created_by_id, fields_json,
-            sensitive, marked_by_person_id, origin_key, created_at, updated_at)
-          VALUES (${orgId}, 't-f3', 'work', 'T-99', 'Review lease', 'open',
-            'person', ${people.member}, 'person', ${rhea}, '{}', 1, ${rhea}, 'seed:t-f3', 1, 1),
-            (${orgId}, 't-f3-hidden', 'work', 'T-100', 'Board note', 'open',
-            'person', ${rhea}, 'person', ${rhea}, '{}', 1, ${rhea}, 'seed:t-f3-hidden', 1, 1)`;
-        const f3Row = { recordId: "t-f3", key: "T-99" };
-        const hiddenTask = { recordId: "t-f3-hidden", key: "T-100" };
-        assert.strictEqual(
-          (yield* failure(
-            teamGuard(orgId, people.member, {
-              row: f3Row,
-              changes: true,
-              input: { sensitive: false },
-            }),
-          )).reason,
-          "not_allowed",
-        );
-
         // Give the teammate the Files handover.
         yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
           VALUES (${orgId}, ${people.member}, 'files', ${rhea}, 0)`;
@@ -698,23 +660,6 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
         assert.strictEqual(
           (yield* failure(
             OwnerDocs.label(asPerson(people.member), { orgId, key: key("D-13"), sensitive: false }),
-          )).reason,
-          "not_found",
-        );
-
-        // F3: Files holder can lower someone else's "Only me" label on a visible task, never on an unseen one.
-        yield* teamGuard(orgId, people.member, {
-          row: f3Row,
-          changes: true,
-          input: { sensitive: false },
-        });
-        assert.strictEqual(
-          (yield* failure(
-            teamGuard(orgId, people.member, {
-              row: hiddenTask,
-              changes: true,
-              input: { sensitive: false },
-            }),
           )).reason,
           "not_found",
         );

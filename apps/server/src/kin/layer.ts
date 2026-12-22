@@ -54,7 +54,6 @@ import {
 } from "./work/cardAnswers.ts";
 import { requireRefreshObserver } from "./chat/KinRefreshHub.ts";
 import { KinIdentity, KinNewCompanyCountryUnset } from "./chat/KinIdentity.ts";
-import { indexStoredSteps } from "./work/searchIndex.ts";
 import { seedPlaybooks } from "./work/playbookSeeds.ts";
 import { seedCharacters, splitCharacters } from "./lead/characters.ts";
 import { closeSubject } from "./open/closeSubject.ts";
@@ -95,6 +94,7 @@ import * as EgressGuard from "./connections/EgressGuard.ts";
 import * as DevClock from "./DevClock.ts";
 import * as McpGateway from "./connections/McpGateway.ts";
 
+import { followSpaces } from "./access/followSpaces.ts";
 import { nameOrgScopes } from "./access/KinScopes.ts";
 import * as KinNumbers from "./numbers/KinNumbers.ts";
 import * as KinShell from "./shell/KinShell.ts";
@@ -146,9 +146,12 @@ const enabled = Layer.effect(
         Effect.logWarning("Kin could not name access scopes", Cause.pretty(cause)),
       ),
     );
-    yield* indexStoredSteps(owner.orgId).pipe(
+    yield* followSpaces(owner.orgId).pipe(
       Effect.provide(services),
-      Effect.catch((error) => Effect.logWarning("Kin could not index saved task steps", error)),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin stopped following who opens records", Cause.pretty(cause)),
+      ),
+      Effect.forkIn(yield* Effect.scope),
     );
     // A failed seed leaves Kin running; the next start tries the missing ones again.
     yield* seedPlaybooks(owner.orgId, owner.personId).pipe(

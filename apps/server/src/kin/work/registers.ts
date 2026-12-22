@@ -31,7 +31,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { liveScopes } from "../access/liveScopes.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
@@ -641,7 +640,7 @@ export const teamListChange = <
 /**
  * Once `teamListChange` is stored. Sharing touches no entry: those made before stay as hidden as
  * they were. Closing a list that is sensitive again labels every entry and takes it off the team
- * (`team_shared`), so its scope is the owners' (`followListFacts`, the caller's). True when it
+ * (`team_shared`). True when it
  * closed.
  */
 export const followTeamChange = Effect.fn("KinRegisters.followTeamChange")(function* (
@@ -1883,8 +1882,6 @@ export const defineList = Effect.fn("KinRegisters.defineList")(function* (
       WHERE org_id = ${orgId} AND register_id = ${proposal.id}`;
     closed = yield* followTeamChange(orgId, def, next);
     shared = next.team !== def.team;
-    // Opened to the team, or its fields relabelled: its entries are where the list now puts them.
-    yield* liveScopes(sql).followListFacts(orgId, [proposal.id]);
   }
   if (proposal.section === true && by !== undefined)
     yield* KinShell.showList(orgId, proposal.id, proposal.dock, by);

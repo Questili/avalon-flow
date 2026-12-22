@@ -34,7 +34,7 @@ import { DREAM_LEFT_OUT_PREFIX } from "../dreaming/checkDream.ts";
 import * as Kin from "../layer.ts";
 import { dormantLeadDependencies } from "../lead/layer.testkit.ts";
 import { makeKinHandlers } from "../rpcHandlers.ts";
-import { KinRecords } from "../work/KinRecords.ts";
+import * as Docs from "../docs/docs.ts";
 import * as OwnerDocs from "../docs/ownerDocs.ts";
 import { KinMemoryChanges, type KinMemoryUndo } from "./MemoryChanges.ts";
 import { authorise, fingerprint, suggest } from "./sensitivity.ts";
@@ -657,7 +657,6 @@ it.effect("a search while memory can't be read fails as unavailable, never as no
     const kin = yield* Kin.KinServer;
     const services = Option.getOrThrow(kin.services);
     const memory = Context.get(services, KinMemoryChanges);
-    const records = Context.get(services, KinRecords);
     yield* pairSession(session.sessionId);
     const [owner] = yield* Context.get(services, KinIdentity).resolve(session);
     assert.isDefined(owner);
@@ -683,19 +682,18 @@ it.effect("a search while memory can't be read fails as unavailable, never as no
     assert.deepStrictEqual(yield* memory.search([teammate], input), []);
     assert.deepStrictEqual(yield* memory.search([owner], { ...input, text: "  " }), []);
 
-    const { row } = yield* records.create(
+    const { row } = yield* Docs.create(
       orgId,
+      { actor: { _tag: "person", personId: owner.personId }, via: "owner" },
+      {},
       {
-        actor: { _tag: "person", personId: owner.personId },
-        via: "owner",
-        askedBy: owner.personId,
-      },
-      {
-        originKey: "invented-terms",
         title: "Invented terms",
+        body: "Invented.",
+        summary: "Created",
         owner: { _tag: "person", personId: owner.personId },
+        originKey: "invented-terms",
       },
-    );
+    ).pipe(Effect.provide(services));
     const searchInput = { ...input, everything: true as const };
     const result = yield* OwnerDocs.search([owner], searchInput).pipe(Effect.provide(services));
     assert.deepStrictEqual(

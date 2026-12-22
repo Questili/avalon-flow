@@ -80,7 +80,8 @@ import {
   turnAllTypedByPerson,
 } from "../lead/OutsideContent.ts";
 import { companyMoney, countryFirst, homeCurrency } from "./companyProfile.ts";
-import { indexRecord, indexRecords, keysOfSearch } from "./searchIndex.ts";
+import { keysOfSearch } from "../docs/search.ts";
+import { indexRecord, indexRecords } from "./searchIndex.ts";
 import { SensitiveRefusal } from "./sensitiveReads.ts";
 import { TapHandover } from "./tapHandover.ts";
 import {
@@ -1276,9 +1277,6 @@ const make = Effect.gen(function* () {
     const [change] = yield* sql<{ seq: number }>`INSERT INTO kin_record_changes
       ${sql.insert(values)} RETURNING seq`;
     const seq = change?.seq ?? 0;
-    // Every write to an entry passes here: it, and what follows its label, is in the scope it
-    // has by what it is now before anything after this reads who sees it.
-    yield* scopes.followRecordFacts(orgId, team?.scope ?? [row.recordId]);
     // What the agent's turn had read from outside when it wrote this, for the entry's sheet.
     const turnOutside =
       writer.actor._tag !== "agent"
@@ -2870,7 +2868,6 @@ const make = Effect.gen(function* () {
             return yield* unavailable;
           yield* sql`INSERT INTO kin_records ${sql.insert(records)}`;
           const ids = records.map((one) => one.record_id);
-          yield* scopes.followRecordFacts(orgId, ids);
           // Replay one by one if these writes move a teammate's per-entry sequence.
           if ((yield* teamPairs(orgId, ids).pipe(provideSql)).length > 0) return yield* unavailable;
           const changes = yield* sql<{ recordId: string; seq: number }>`

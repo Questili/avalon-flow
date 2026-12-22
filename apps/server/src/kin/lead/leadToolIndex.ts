@@ -86,7 +86,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   doc_link: "Link a doc to entries (W-12) or docs (D-3)",
   doc_move: "Re-file a doc, change its kind or owner, or trash it",
   doc_rewrite: "Replace most or all of a doc's body",
-  docs_search: "Search docs, tasks, clients, contacts, deals",
+  docs_search: "Search docs by words or key",
   files_list: "List or search Files, or the bin",
   files_make_folder: "Make a folder in Files",
   files_move: "Move a file or folder to another folder",

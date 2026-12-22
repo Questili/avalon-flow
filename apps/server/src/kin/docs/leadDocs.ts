@@ -12,7 +12,6 @@ import {
   KinPersonId,
   KinRecordId,
   KinRecordKey,
-  KinSearchKind,
   KinWakeupId,
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
@@ -51,7 +50,7 @@ import { privateTo } from "../connections/privateTurn.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import { DOC_BODY_MAX, outlineOf, sectionsOf, WHOLE_DOC } from "./docBody.ts";
 import * as Docs from "./docs.ts";
-import { docOpenBelowOwner, docViewSees } from "./access.ts";
+import { docOpenBelowOwner } from "./access.ts";
 import { startOfferings } from "../work/offerings.ts";
 import {
   admitted,
@@ -60,32 +59,22 @@ import {
   leadTool,
   namer,
   Project,
-  refOrNull,
   resolveWho,
   retryKey,
-  unseenOf,
   viewOf,
   viewWriter,
   Who,
   writerFor,
 } from "../work/leadWork.ts";
+import { DRAFT_OWN_CHAT_ONLY, TEAM_REFUSED } from "./guard.ts";
+import { recordNamed, recordsOpen } from "./homes.ts";
+import { searchDocs } from "./search.ts";
 import { iso, type RecordRow, unavailable } from "../work/recordRows.ts";
 import { docCardId, draftCardOf } from "../work/draftCards.ts";
 import { holdCharacterCard } from "../lead/characterCard.ts";
 import { isLongDraft } from "../work/draftOpening.ts";
-import { search } from "../work/search.ts";
-import { placeOfList } from "../shell/sections.ts";
-import { bankTextShown } from "../work/recordReads.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
-import {
-  DRAFT_OWN_CHAT_ONLY,
-  KIN_OWNER_LEVEL,
-  PICTURE_DOC_ORIGIN,
-  placesOffNote,
-  TEAM_REFUSED,
-  viewSees,
-  viewerOfPeople,
-} from "../work/teamView.ts";
+import { KIN_OWNER_LEVEL, PICTURE_DOC_ORIGIN, viewerOfPeople } from "../work/teamView.ts";
 import { TurnEvent } from "../lead/eventIds.ts";
 
 /** The doc tools' inputs, results and the one call each makes. Model-facing text is in `mcp/docTools.ts`. */
@@ -279,11 +268,8 @@ export const LinkResult = Schema.Struct({
 });
 export const SearchInput = Schema.Struct({
   text: KinToolText(200),
-  kinds: Schema.optional(Schema.Array(KinSearchKind).check(Schema.isMaxLength(5))).annotate({
-    description: "work, clients, contacts, projects, docs. Leave out for all.",
-  }),
   closed: Schema.optional(Schema.Boolean).annotate({
-    description: "Include done, dropped and archived ones.",
+    description: "Include deleted ones.",
   }),
   limit: Schema.optional(
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(20)),
@@ -291,14 +277,11 @@ export const SearchInput = Schema.Struct({
 });
 const WIDENED = "Nothing has every word, so these have some of them.";
 export const SearchResult = Schema.Struct({
-  /** Said when no entry has every word and the hits share only some. */
+  /** Said when no doc has every word and the hits share only some. */
   widened: Schema.optional(Schema.String),
-  /** A place this turn's person doesn't have keeps hits or details out: say it as written. */
-  placeNote: Schema.optional(Schema.String),
   hits: Schema.Array(
     Schema.Struct({
       key: Schema.String,
-      kind: Schema.String,
       title: Schema.String,
       snippet: Schema.String,
       section: Schema.optional(Schema.Struct({ id: Schema.String, title: Schema.String })),
@@ -532,57 +515,25 @@ export const shown = Effect.fn("KinDocTools.shown")(function* (
   );
 });
 
-/**
- * The one open project a doc the agent left unfiled is plainly for, among those everyone behind
- * the turn sees: the project its linked entries are all in, the one its title names by key or
- * full name, else its client's only open project. Anything less certain stays unfiled.
- */
-const projectFor = Effect.fn("KinDocTools.projectFor")(function* (
+/** A record the turn names, as everyone behind it may open it; `null` clears one. */
+const homeNamed = Effect.fn("KinDocTools.homeNamed")(function* (
   lead: Lead,
-  input: typeof CreateInput.Type,
-  partyId: string | undefined,
+  said: string | null | undefined,
 ) {
-  const sql = yield* SqlClient.SqlClient;
+  if (said === undefined || said === null) return said;
+  return (yield* recordNamed(lead.orgId, yield* viewerOfTurn(lead), said)).recordId;
+});
+const viewerOfTurn = Effect.fn("KinDocTools.viewer")(function* (lead: Lead) {
   const team = yield* viewOf(lead);
-  const projects = yield* sql<{
-    recordId: string;
-    key: string;
-    title: string;
-    partyId: string | null;
-  }>`
-    SELECT r.record_id AS "recordId", r.key, r.title, r.party_id AS "partyId" FROM kin_records r
-    WHERE r.org_id = ${lead.orgId} AND r.register_id = 'projects'
-      AND r.state NOT IN ('done', 'dropped')
-      AND ${team === undefined ? sql`1 = 1` : viewSees(sql, team.people)}
-    ORDER BY r.key LIMIT 500`;
-  const only = (rows: ReadonlyArray<{ readonly recordId: string }>) =>
-    rows.length === 1 ? rows[0]!.recordId : undefined;
-  if (input.links !== undefined && input.links.length > 0) {
-    const linked = yield* sql<{ projectId: string | null }>`SELECT DISTINCT
-        CASE WHEN r.register_id = 'projects' THEN r.record_id ELSE r.project_id END AS "projectId"
-      FROM kin_records r WHERE r.org_id = ${lead.orgId} AND r.key IN ${sql.in(input.links)}
-        AND ${team === undefined ? sql`1 = 1` : viewSees(sql, team.people)}
-      UNION
-      SELECT r.project_id FROM kin_docs r
-      WHERE r.org_id = ${lead.orgId} AND r.key IN ${sql.in(input.links)}
-        AND ${team === undefined ? sql`1 = 1` : docViewSees(sql, team.people)}
-      ORDER BY 1`;
-    const ids = new Set(linked.map((row) => row.projectId));
-    const found = only(projects.filter((row) => ids.has(row.recordId)));
-    if (found !== undefined && ids.size === 1) return found;
-  }
-  const title = input.title.toLowerCase();
-  const named = only(
-    projects.filter(
-      (row) =>
-        new RegExp(`\\b${row.key}\\b`, "i").test(input.title) ||
-        (row.title.length >= 4 && title.includes(row.title.toLowerCase())),
-    ),
-  );
-  if (named !== undefined) return named;
-  return partyId === undefined
-    ? undefined
-    : only(projects.filter((row) => row.partyId === partyId));
+  return team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople(team.people);
+});
+/** Of the records a doc is filed under, those someone behind the turn can't open. */
+const unseenHomes = Effect.fn("KinDocTools.unseenHomes")(function* (
+  lead: Lead,
+  ids: ReadonlyArray<string | null>,
+) {
+  const open = yield* recordsOpen(lead.orgId, yield* viewerOfTurn(lead), ids);
+  return new Set(ids.filter((id): id is string => id !== null && !open.has(id)));
 });
 
 const OFFERINGS_OWNERS =
@@ -756,12 +707,8 @@ const runCreate = Effect.fnUntraced(function* (lead: Lead, input: typeof CreateI
       ? (input.links ?? [])
       : [...new Set([KinRecordKey.make(headStart.key), ...(input.links ?? [])])];
   const owner = yield* resolveWho(lead, input.owner ?? "you");
-  const partyId = yield* refOrNull(lead, input.client, "clients");
-  const projectId =
-    (yield* refOrNull(lead, input.project, "projects")) ??
-    (input.project === undefined && input.company !== true
-      ? yield* projectFor(lead, input, partyId ?? undefined)
-      : undefined);
+  const partyId = yield* homeNamed(lead, input.client);
+  const projectId = yield* homeNamed(lead, input.project);
   const sql = yield* SqlClient.SqlClient;
   const filing = {
     title: input.title,
@@ -935,7 +882,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof ReadInput
       `${row.key} has no version ${input.version}; it is at ${latest.version}.`,
     );
   const name = yield* namer(lead);
-  const unseen = yield* unseenOf(lead, [row.partyId, row.projectId]);
+  const unseen = yield* unseenHomes(lead, [row.partyId, row.projectId]);
   const parts = sectionsOf(version.body);
   const asked =
     input.sections === undefined
@@ -1127,8 +1074,8 @@ const mayDelete = Effect.fn("KinDocTools.mayDelete")(
 const runMove = Effect.fnUntraced(function* (lead: Lead, input: typeof MoveInput.Type) {
   const context = yield* writeContext(lead, "doc_move", input);
   if (input.archived === true) yield* mayDelete(lead, input.key, context.answered);
-  const partyId = yield* refOrNull(lead, input.client, "clients");
-  const projectId = yield* refOrNull(lead, input.project, "projects");
+  const partyId = yield* homeNamed(lead, input.client);
+  const projectId = yield* homeNamed(lead, input.project);
   const owner = input.owner === undefined ? undefined : yield* resolveWho(lead, input.owner);
   const { row } = yield* Docs.move(lead.orgId, context.writer, input, {
     ...(partyId === undefined ? {} : { partyId }),
@@ -1140,7 +1087,7 @@ const runMove = Effect.fnUntraced(function* (lead: Lead, input: typeof MoveInput
     ...(input.archived === undefined ? {} : { archived: input.archived }),
   });
   const name = yield* namer(lead);
-  const unseen = yield* unseenOf(lead, [row.partyId, row.projectId]);
+  const unseen = yield* unseenHomes(lead, [row.partyId, row.projectId]);
   return {
     key: row.key,
     title: row.title,
@@ -1174,37 +1121,15 @@ export const link = leadTool("KinDocTools.link", runLink);
 
 const runSearch = Effect.fnUntraced(function* (lead: Lead, input: typeof SearchInput.Type) {
   const team = yield* viewOf(lead);
-  const { hits, widened } = yield* search(lead.orgId, {
+  const { hits, widened } = yield* searchDocs(lead.orgId, {
     text: input.text,
-    kinds: input.kinds,
     closed: input.closed,
     limit: input.limit ?? 10,
     viewer: team === undefined ? "owner" : "team",
     scope: team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople(team.people),
     widen: true,
-    // A deal reads as a Work entry; any seat may name one, as record_get reads it.
-    deals: input.kinds === undefined || input.kinds.length === 0 || input.kinds.includes("work"),
   });
-  yield* bankTextShown(
-    lead,
-    hits.map((hit) => hit.key),
-  );
-  // The kinds asked for; a search of every kind says so only when it found nothing.
-  const asked =
-    input.kinds !== undefined && input.kinds.length > 0
-      ? input.kinds
-      : hits.length === 0
-        ? (["invoices", "clients"] as const)
-        : [];
-  const places = asked.flatMap((kind) => {
-    const place = placeOfList(kind);
-    return place === undefined ? [] : [place];
-  });
-  const placeNote =
-    team === undefined || places.length === 0
-      ? undefined
-      : yield* placesOffNote(lead.orgId, team.people, places);
-  const docs = hits.flatMap((hit) => (hit.kind === "docs" ? [hit.recordId] : []));
+  const docs = hits.map((hit) => hit.recordId);
   const sourceViewer = yield* sourceViewerForTurn(lead, team === undefined);
   const docOutside = new Map<string, string>();
   if (docs.length > 0) {
@@ -1248,12 +1173,10 @@ const runSearch = Effect.fnUntraced(function* (lead: Lead, input: typeof SearchI
   }
   return {
     ...(widened ? { widened: WIDENED } : {}),
-    ...(placeNote === undefined ? {} : { placeNote }),
     hits: hits.map((hit) => {
       const afterReading = docOutside.get(hit.recordId);
       return {
         key: hit.key,
-        kind: hit.kind,
         title: hit.title,
         snippet: hit.snippet,
         ...(hit.section === undefined ? {} : { section: hit.section }),

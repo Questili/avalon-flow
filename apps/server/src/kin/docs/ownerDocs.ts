@@ -29,6 +29,7 @@ import {
   KinRecordId,
   KinRecordKey,
   type KinSearchInput,
+  type KinSearchKind,
   kinSlimDocRow,
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
@@ -38,6 +39,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { linksInto } from "../access/recordLinks.ts";
 import { KinDocFiling } from "../files/docFiling.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { makeDocument } from "../gendocs/make.ts";
@@ -50,14 +52,20 @@ import * as Docs from "./docs.ts";
 import {
   docClientMoneySeen,
   docHomeGone,
-  docHomeNow,
   docInheritedSensitive,
   docOwnMoneyDraft,
   docPictureOrigin,
   docSeenBy,
 } from "./access.ts";
+import { recordNamed, recordsOpen } from "./homes.ts";
 import { docLookedAt } from "./looks.ts";
-import { docKindWords } from "./search.ts";
+import {
+  docKindWords,
+  docSearchIndexed,
+  type DocSearchHit,
+  keysOfSearch,
+  searchDocs,
+} from "./search.ts";
 import { docLinkedFromOf, docLinksOf, docSeq, docsSeq, selectDocs, updateDoc } from "./store.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
 import { fieldText, parseFields } from "../work/lists.ts";
@@ -69,7 +77,6 @@ import {
 } from "../work/offerings.ts";
 import {
   asViewer,
-  inList,
   millis,
   ownerAtSave,
   ownerOnly,
@@ -90,18 +97,17 @@ import {
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 import { holds } from "../people/handoverRows.ts";
-import { EVERY_RECORD_KIND, search as runSearch } from "../work/search.ts";
-import { keysOfSearch, searchIndexed } from "../work/searchIndex.ts";
 import {
   KIN_OWNER_LEVEL,
   MONEY_DOC_KINDS,
   stableBinding,
   keyedViewer,
   teamSeq,
-  teamVisible,
   viewerOfPeople,
   type KinViewer,
 } from "../work/teamView.ts";
+
+const asJson = (value: unknown) => JSON.stringify(value);
 
 /**
  * What people's clients read and do in Docs: read, compare, restore and search. The owner and
@@ -184,9 +190,9 @@ const docRowOf = (
     : doc;
 };
 
-const filingOf = (orgId: KinOrgId, viewer: KinViewer) =>
+const filingOf = (orgId: KinOrgId, viewer: KinViewer, rows: ReadonlyArray<RecordRow>) =>
   viewer._tag === "people" && viewer.people.length === 1 && viewer.people[0] !== undefined
-    ? Docs.projectFilingOf(orgId, viewer.people[0])
+    ? Docs.projectFilingOf(orgId, viewer.people[0], rows)
     : Effect.undefined;
 
 type Marks = Effect.Success<ReturnType<typeof marksOf>>;
@@ -212,13 +218,9 @@ const unseenClients = Effect.fn("KinDocs.unseenClients")(function* (
   rows: ReadonlyArray<{ readonly partyId: string | null }>,
 ) {
   const ids = rows.flatMap((row) => (row.partyId === null ? [] : [row.partyId]));
-  const hidden = new Set<string>();
-  if (viewer._tag === "ownerLevel" || ids.length === 0) return hidden;
-  for (const person of viewer.people) {
-    const seen = yield* teamVisible(orgId, person, ids);
-    for (const id of ids) if (!seen.has(id)) hidden.add(id);
-  }
-  return hidden;
+  if (viewer._tag === "ownerLevel" || ids.length === 0) return new Set<string>();
+  const open = yield* recordsOpen(orgId, viewer, ids);
+  return new Set(ids.filter((id) => !open.has(id)));
 });
 
 const badCursor = new KinChatError({
@@ -363,7 +365,7 @@ const detailOf = Effect.fn("KinDocs.detail")(function* (
     !(yield* ownerLevelRecordInherited(orgId, row.recordId));
   const baseRow = docRowOf(row, latest, now, {
     hidden: yield* unseenClients(orgId, viewer, [row]),
-    filing: yield* filingOf(orgId, viewer),
+    filing: yield* filingOf(orgId, viewer, [row]),
     marks: yield* marksOf(orgId, viewer, [row]),
     sourceViewer,
   });
@@ -398,11 +400,12 @@ const listWhere = Effect.fn("KinDocs.listWhere")(function* (
   const partyId =
     input.party === undefined
       ? undefined
-      : (yield* inList(input.orgId, input.party, "clients")).recordId;
+      : (yield* recordNamed(input.orgId, viewer, input.party)).recordId;
   const projectId =
     input.project === undefined
       ? undefined
-      : (yield* inList(input.orgId, input.project, "projects")).recordId;
+      : (yield* recordNamed(input.orgId, viewer, input.project)).recordId;
+  const within = partyId === undefined ? [] : yield* linksInto(input.orgId, partyId);
   const text = input.text?.trim().toLowerCase() ?? "";
   const keys = keysOfSearch(text);
   return sql.and([
@@ -411,14 +414,16 @@ const listWhere = Effect.fn("KinDocs.listWhere")(function* (
     input.archived === true ? sql`r.state = 'dropped'` : sql`r.state != 'dropped'`,
     ...(partyId === undefined
       ? []
-      : [sql`r.party_id IN (${partyId}, ${docHomeNow(sql, partyId)})`]),
+      : [
+          // Its projects' docs are its own too.
+          sql`(r.party_id = ${partyId} OR r.project_id IN (
+            SELECT value FROM json_each(${asJson(within)})))`,
+        ]),
     // A client's money docs reach a teammate only with the Money switch, or as her own draft.
     ...(partyId === undefined || viewer._tag === "ownerLevel"
       ? []
       : viewer.people.map((person) => docClientMoneySeen(sql, person))),
-    ...(projectId === undefined
-      ? []
-      : [sql`r.project_id IN (${projectId}, ${docHomeNow(sql, projectId)})`]),
+    ...(projectId === undefined ? [] : [sql`r.project_id = ${projectId}`]),
     ...(input.owner === undefined
       ? []
       : [sql`r.owner_kind = ${input.owner._tag} AND r.owner_id = ${principalId(input.owner)}`]),
@@ -496,7 +501,7 @@ export const list = Effect.fn("KinDocs.list")(
     const filing =
       input.archived === true || rows.length === 0
         ? undefined
-        : yield* filingOf(input.orgId, viewer);
+        : yield* filingOf(input.orgId, viewer, rows);
     const drafts =
       viewer._tag === "ownerLevel" ? yield* draftsOf(input.orgId, rows) : new Map<string, string>();
     return {
@@ -755,23 +760,21 @@ export const startWhatWeSell = Effect.fn("KinDocs.startWhatWeSell")(
   Effect.catchTags({ SqlError: () => unavailable }),
 );
 
-/** At most this many remembered items lead a search; entries fill the rest. */
+/** At most this many remembered items lead a search; docs fill the rest. */
 const MEMORY_HITS = 5;
+
+/** Docs, and what is remembered when asked for `everything`. Spaces have a search of their own. */
 export const search = Effect.fn("KinDocs.search")(
   function* (people: ReadonlyArray<PersonIdentity>, input: KinSearchInput, offset = 0) {
     const now = yield* Clock.currentTimeMillis;
     const limit = offset + (input.limit ?? 20);
-    const asked = input.kinds ?? [];
-    const recordKinds = asked.filter((kind) => kind !== "memory");
-    const everything = input.everything === true;
-    const allLists = everything && asked.length === 0;
-    const { viewer, refused } = allLists
-      ? yield* placeRefusals(people, input.orgId)
-      : { viewer: yield* viewerOf(people, input.orgId), refused: undefined };
+    const asks = (kind: KinSearchKind) =>
+      input.kinds === undefined || input.kinds.length === 0 || input.kinds.includes(kind);
+    const viewer = yield* viewerOf(people, input.orgId);
     const team = viewer.teammate ? viewer.person.personId : undefined;
     // Memory is the owner level's alone: a teammate's search never reads it.
     const memory =
-      everything && team === undefined && (asked.length === 0 || asked.includes("memory"))
+      input.everything === true && team === undefined && asks("memory")
         ? yield* Effect.serviceOption(KinMemoryChanges).pipe(
             Effect.flatMap((changes) =>
               changes._tag === "None"
@@ -785,42 +788,27 @@ export const search = Effect.fn("KinDocs.search")(
             Effect.orElseSucceed(() => null),
           )
         : [];
-    const memoryHits = memory ?? [];
-    const deals = input.deals === true || recordKinds.length === 0 || recordKinds.includes("work");
-    const found =
-      asked.length > 0 && recordKinds.length === 0
-        ? { hits: [], indexed: yield* searchIndexed(), keyedCount: 0 }
-        : yield* runSearch(input.orgId, {
-            text: input.text,
-            kinds:
-              recordKinds.length > 0 ? recordKinds : everything ? EVERY_RECORD_KIND : undefined,
-            closed: input.closed,
-            limit,
-            viewer: team === undefined ? "owner" : "team",
-            scope: team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople([team]),
-            deals,
-            allKeys: allLists,
-            bankTransactions: allLists && refused?.money === false,
-          });
-    const recordHits = found.hits.map((hit) => ({
+    const found = asks("docs")
+      ? yield* searchDocs(input.orgId, {
+          text: input.text,
+          closed: input.closed,
+          limit,
+          viewer: team === undefined ? "owner" : "team",
+          scope: team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople([team]),
+        })
+      : { hits: [], indexed: yield* docSearchIndexed() };
+    const keyed = found.hits.filter((hit) => hit.keyed);
+    const worded = found.hits.filter((hit) => !hit.keyed);
+    const shown = ({ keyed: _, updatedAt, ...hit }: DocSearchHit) => ({
+      ...hit,
       recordId: hit.recordId as never,
-      key: hit.key,
-      kind: hit.kind,
-      ...(hit.bankTransaction === true ? { bankTransaction: true as const } : {}),
       title: hit.title as never,
-      snippet: hit.snippet,
-      ...(hit.section === undefined
-        ? {}
-        : { section: { id: hit.section.id, title: hit.section.title } }),
-      ...(hit.client === undefined ? {} : { client: KinRecordKey.make(hit.client) }),
-      sensitive: hit.sensitive,
-      closed: hit.closed,
-      updatedAt: iso(hit.updatedAt),
-    }));
+      updatedAt: iso(updatedAt),
+    });
     return {
       hits: [
-        ...recordHits.slice(0, found.keyedCount),
-        ...memoryHits.map((hit) => ({
+        ...keyed.map(shown),
+        ...(memory ?? []).map((hit) => ({
           recordId: KinRecordId.make(`memory:${hit.itemId}`),
           key: hit.itemId,
           kind: "memory" as const,
@@ -830,7 +818,7 @@ export const search = Effect.fn("KinDocs.search")(
           closed: false,
           updatedAt: iso(hit.recordedAt),
         })),
-        ...recordHits.slice(found.keyedCount),
+        ...worded.map(shown),
       ].slice(offset, limit),
       indexed: found.indexed,
       asOf: iso(now),

@@ -6,9 +6,10 @@ import * as Logger from "effect/Logger";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import { addRecord, editRecord, holdRoles, keepRecord } from "../access/studio.testkit.ts";
 import * as Docs from "../docs/docs.ts";
 import * as OwnerDocs from "../docs/ownerDocs.ts";
-import { seenBy, viewerOfPeople } from "../work/teamView.ts";
+import { viewerOfPeople } from "../work/teamView.ts";
 import { people } from "./docSeed.testkit.ts";
 import { flowTest, seedFlow } from "./docFlows.testkit.ts";
 import FileChains from "../persistence/migrations/K291_FileChains.ts";
@@ -79,19 +80,9 @@ describe("Files replacing Docs: the review's harms", () => {
         const sql = yield* SqlClient.SqlClient;
         const holder = people.member;
         const other = people.teammate;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at, state,
-          sensitive, team_shared)
-        VALUES (${orgId}, 'task-own', 'work', 'T-9', 'Salary talk', 'person', ${holder}, 'person',
-          ${holder}, 'test:t9', 1, 1, 'doing', 0, 0)`;
-        const seesTask = (personId: KinPersonId) =>
-          sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_records r
-          WHERE r.org_id = ${orgId} AND r.record_id = 'task-own'
-            AND ${seenBy(sql, viewerOfPeople([personId]))}`.pipe(
-            Effect.map(([row]) => row!.n === 1),
-          );
-        assert.deepStrictEqual([yield* seesTask(holder), yield* seesTask(other)], [true, false]);
-        const folder = yield* files.folderFor(orgId, "task:task-own");
+        for (const person of [holder, other]) yield* holdRoles(orgId, person, ["crew"]);
+        const task = yield* addRecord(orgId, "tasks", { title: "Salary talk", holder });
+        const folder = yield* files.folderFor(orgId, `task:${task}`);
         const saved = yield* files.saveForAgent(
           orgId,
           Effect.succeed(agentFor(holder)),
@@ -125,12 +116,11 @@ describe("Files replacing Docs: the review's harms", () => {
           ),
           "nobody saves into a folder they can't see",
         );
-        // The holder labels their own task: still theirs, still nobody else's.
-        yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${holder}
-        WHERE org_id = ${orgId} AND record_id = 'task-own'`;
-        assert.deepStrictEqual(yield* reach(holder), [true, true, true, true]);
-        assert.deepStrictEqual(yield* reach(other), [false, false, false, false]);
-        // Made for a labelled task, its folder carries no owners' mark of Kin's own.
+        // Handed on, it goes with the task at once.
+        yield* editRecord(orgId, task, { holder: other });
+        assert.deepStrictEqual(yield* reach(holder), [false, false, false, false]);
+        assert.deepStrictEqual(yield* reach(other), [true, true, true, true]);
+        // Its folder carries no owners' mark of Kin's own.
         const [mark] = yield* sql<{ audience: string | null }>`SELECT audience FROM kin_files
         WHERE org_id = ${orgId} AND file_id = ${folder}`;
         assert.isNull(mark!.audience);
@@ -146,7 +136,7 @@ describe("Files replacing Docs: the review's harms", () => {
         yield* doc({ id: "draft-lena", key: "D-40", by: lead, fields: { draftFor: lead } });
         yield* files.syncDoc(orgId, "draft-lena");
         const before = yield* fileOf("draft-lena");
-        const project = yield* files.folderFor(orgId, "project:p1");
+        const project = yield* files.folderFor(orgId, "project:projects:1");
         const moved = yield* DocItems.move(orgId, tap(lead), [before.fileId], project);
         assert.strictEqual(moved._tag, "changed");
         const after = yield* fileOf("draft-lena");
@@ -186,7 +176,7 @@ describe("Files replacing Docs: the review's harms", () => {
       });
       yield* files.syncDoc(orgId, "draft-tara");
       const before = yield* fileOf("draft-tara");
-      const project = yield* files.folderFor(orgId, "project:p2");
+      const project = yield* files.folderFor(orgId, "project:projects:2");
       // Tara leads no project: Docs refuses, and nothing in Files changed.
       assert.isFalse(
         yield* outcome(DocItems.move(orgId, tap(people.teammate), [before.fileId], project)),
@@ -207,10 +197,9 @@ describe("Files replacing Docs: the review's harms", () => {
             Effect.map((seen) => Object.keys(people).filter((_, n) => seen[n])),
           );
         // Harbourline is labelled: its folder is the owners', Company everyone's.
-        yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${rhea}
-        WHERE org_id = ${orgId} AND record_id = 'c1'`;
+        yield* keepRecord(orgId, "clients:1");
         // Filed in the client, then refiled in Docs to Company: Company would let in more.
-        yield* doc({ id: "wide", key: "D-42", by: rhea, party: "c1" });
+        yield* doc({ id: "wide", key: "D-42", by: rhea, party: "clients:1" });
         yield* files.syncDoc(orgId, "wide");
         const wide = yield* fileOf("wide");
         const wideReaders = yield* readersOf("D-42");
@@ -224,12 +213,12 @@ describe("Files replacing Docs: the review's harms", () => {
         yield* doc({ id: "narrow", key: "D-43", by: rhea, fields: { home: "company" } });
         yield* files.syncDoc(orgId, "narrow");
         const narrowReaders = yield* readersOf("D-43");
-        yield* sql`UPDATE kin_docs SET party_id = 'c1', fields_json = '{}'
+        yield* sql`UPDATE kin_docs SET party_id = 'clients:1', fields_json = '{}'
         WHERE org_id = ${orgId} AND record_id = 'narrow'`;
         yield* files.syncDocs(orgId);
         assert.strictEqual(
           (yield* fileOf("narrow")).parentId,
-          yield* files.folderFor(orgId, "client:c1"),
+          yield* files.folderFor(orgId, "client:clients:1"),
           "narrower",
         );
         assert.deepStrictEqual(yield* readersOf("D-43"), wideReaders);
@@ -259,15 +248,21 @@ describe("Files replacing Docs: the review's harms", () => {
           id: "old",
           key: "D-45",
           by: rhea,
-          party: "c1",
-          project: "p1",
+          party: "clients:1",
+          project: "projects:1",
           state: "dropped",
         });
         // As K291 records them on the day of the move.
         yield* sql`INSERT OR IGNORE INTO kin_files_trash_kept (org_id, record_id)
         SELECT org_id, record_id FROM kin_docs WHERE state = 'dropped'`;
         // One deleted since, by a person: Trash's 30 days are for that one.
-        yield* doc({ id: "since", key: "D-46", by: rhea, project: "p1", party: "c1" });
+        yield* doc({
+          id: "since",
+          key: "D-46",
+          by: rhea,
+          project: "projects:1",
+          party: "clients:1",
+        });
         yield* files.syncDocs(orgId);
         yield* DocItems.trash(orgId, tap(rhea), [(yield* fileOf("since")).fileId]);
         const trash = yield* files.list(orgId, tap(rhea), { view: "trash" });
@@ -299,7 +294,7 @@ describe("Files replacing Docs: the review's harms", () => {
       Effect.gen(function* () {
         const { files } = yield* seedFlow;
         const sql = yield* SqlClient.SqlClient;
-        yield* doc({ id: "gone", key: "D-47", by: rhea, party: "c1", state: "dropped" });
+        yield* doc({ id: "gone", key: "D-47", by: rhea, party: "clients:1", state: "dropped" });
         yield* sql`INSERT OR IGNORE INTO kin_files_trash_kept (org_id, record_id)
         SELECT org_id, record_id FROM kin_docs WHERE state = 'dropped'`;
         yield* files.syncDocs(orgId);
@@ -329,7 +324,7 @@ describe("Files replacing Docs: the review's harms", () => {
       Effect.gen(function* () {
         const { files } = yield* seedFlow;
         const sql = yield* SqlClient.SqlClient;
-        yield* doc({ id: "terms", key: "D-48", by: rhea, party: "c1" });
+        yield* doc({ id: "terms", key: "D-48", by: rhea, party: "clients:1" });
         const stamp =
           'conn-mail {"r":[{"k":"mail","id":"conn-mail","from":"Lena Rao <lena@brightwell.example>","subject":"Terms"}]}';
         const url = "https://brightwell-terms.example/accept";
@@ -357,7 +352,7 @@ describe("Files replacing Docs: the review's harms", () => {
           "an outside address in it opens for no turn",
         );
         // A newer version mirrored onto a clean file: the mark comes with its bytes too.
-        yield* doc({ id: "later", key: "D-57", by: rhea, party: "c1" });
+        yield* doc({ id: "later", key: "D-57", by: rhea, party: "clients:1" });
         yield* files.syncDoc(orgId, "later");
         const laterId = (yield* fileOf("later")).fileId;
         assert.isUndefined((yield* files.get(orgId, tap(rhea), { id: laterId })).item.untrusted);
@@ -435,9 +430,9 @@ describe("Files replacing Docs: the review's harms", () => {
   flowTest("R7 P3-2: a teammate can't trash the folder Kin files a client's docs in", () =>
     Effect.gen(function* () {
       const { files } = yield* seedFlow;
-      yield* doc({ id: "c-doc", key: "D-53", by: rhea, party: "c1" });
+      yield* doc({ id: "c-doc", key: "D-53", by: rhea, party: "clients:1" });
       yield* files.syncDoc(orgId, "c-doc");
-      const folder = yield* files.folderFor(orgId, "client:c1");
+      const folder = yield* files.folderFor(orgId, "client:clients:1");
       assert.isFalse(yield* outcome(files.trash(orgId, tap(people.teammate), [folder])));
       assert.strictEqual((yield* fileOf("c-doc")).audience, null, "its doc is as it was");
     }),
@@ -448,7 +443,7 @@ describe("Files replacing Docs: the review's harms", () => {
       Effect.gen(function* () {
         const { files } = yield* seedFlow;
         const sql = yield* SqlClient.SqlClient;
-        yield* doc({ id: "mirrored", key: "D-54", by: rhea, party: "c1" });
+        yield* doc({ id: "mirrored", key: "D-54", by: rhea, party: "clients:1" });
         yield* files.syncDoc(orgId, "mirrored");
         const fileId = (yield* fileOf("mirrored")).fileId;
         // As main left it: the newest version carries Docs' mark, the file none.
@@ -479,7 +474,7 @@ describe("Files replacing Docs: the review's harms", () => {
     Effect.gen(function* () {
       const { files } = yield* seedFlow;
       const sql = yield* SqlClient.SqlClient;
-      const top = yield* files.folderFor(orgId, "client:c1");
+      const top = yield* files.folderFor(orgId, "client:clients:1");
       const box = yield* files.makeFolder(orgId, tap(rhea), top, "Box");
       if (box._tag !== "changed") return assert.fail("box");
       const inner = yield* files.makeFolder(orgId, tap(rhea), box.items[0]!.id, "Inner");
@@ -502,13 +497,19 @@ describe("Files replacing Docs: the review's harms", () => {
       Effect.gen(function* () {
         const { files } = yield* seedFlow;
         const sql = yield* SqlClient.SqlClient;
-        yield* doc({ id: "turn-kept", key: "D-55", by: rhea, party: "c1", project: "p1" });
+        yield* doc({
+          id: "turn-kept",
+          key: "D-55",
+          by: rhea,
+          party: "clients:1",
+          project: "projects:1",
+        });
         // Written in an owners-only turn: open to the project's people only while filed there.
         yield* sql`UPDATE kin_doc_versions SET audience = 'owner_only'
           WHERE org_id = ${orgId} AND record_id = 'turn-kept'`;
         yield* files.syncDoc(orgId, "turn-kept");
         assert.isTrue(yield* opens(people.member, "D-55"), "Meera on P-1 reads it in the project");
-        const client = yield* files.folderFor(orgId, "client:c1");
+        const client = yield* files.folderFor(orgId, "client:clients:1");
         const fileId = (yield* fileOf("turn-kept")).fileId;
         let moved = yield* DocItems.move(orgId, tap(rhea), [fileId], client);
         if (moved._tag === "wider")
@@ -527,9 +528,9 @@ describe("Files replacing Docs: the review's harms", () => {
     () =>
       Effect.gen(function* () {
         const { files } = yield* seedFlow;
-        yield* doc({ id: "c-doc2", key: "D-56", by: rhea, party: "c1" });
+        yield* doc({ id: "c-doc2", key: "D-56", by: rhea, party: "clients:1" });
         yield* files.syncDoc(orgId, "c-doc2");
-        const client = yield* files.folderFor(orgId, "client:c1");
+        const client = yield* files.folderFor(orgId, "client:clients:1");
         // Clients, the folder the client's folder sits in.
         const clients = (yield* files.own.chainOf(orgId, client)).at(-2)!.fileId;
         const made = yield* files.makeFolder(orgId, tap(people.teammate), clients, "Old work");
@@ -550,9 +551,21 @@ describe("Files replacing Docs: the review's harms", () => {
         const { files } = yield* seedFlow;
         const sql = yield* SqlClient.SqlClient;
         // A client doc the owner labelled; a project doc its lead labelled herself.
-        yield* doc({ id: "c-label", key: "D-50", by: rhea, party: "c1" });
-        yield* doc({ id: "p-label", key: "D-51", by: people.lead, party: "c1", project: "p1" });
-        yield* doc({ id: "p-plain", key: "D-52", by: rhea, party: "c1", project: "p1" });
+        yield* doc({ id: "c-label", key: "D-50", by: rhea, party: "clients:1" });
+        yield* doc({
+          id: "p-label",
+          key: "D-51",
+          by: people.lead,
+          party: "clients:1",
+          project: "projects:1",
+        });
+        yield* doc({
+          id: "p-plain",
+          key: "D-52",
+          by: rhea,
+          party: "clients:1",
+          project: "projects:1",
+        });
         yield* sql`UPDATE kin_docs SET sensitive = 1, marked_by_person_id = ${rhea}
           WHERE org_id = ${orgId} AND record_id = 'c-label'`;
         yield* sql`UPDATE kin_docs SET sensitive = 1, marked_by_person_id = ${people.lead}
@@ -581,7 +594,7 @@ describe("Files replacing Docs: the review's harms", () => {
         assert.isTrue(
           yield* outcome(
             files.get(orgId, tap(people.member), {
-              id: yield* files.folderFor(orgId, "client:c1"),
+              id: yield* files.folderFor(orgId, "client:clients:1"),
             }),
           ),
         );
@@ -650,8 +663,8 @@ describe("Files replacing Docs: the review's harms", () => {
           id: "draft-p1",
           key: "D-60",
           by: lead,
-          party: "c1",
-          project: "p1",
+          party: "clients:1",
+          project: "projects:1",
           fields: { draftFor: lead },
         });
         yield* files.syncDoc(orgId, "draft-p1");
@@ -680,8 +693,8 @@ describe("Files replacing Docs: the review's harms", () => {
       id: "draft-p1",
       key: "D-60",
       by: people.lead,
-      party: "c1",
-      project: "p1",
+      party: "clients:1",
+      project: "projects:1",
       fields: { draftFor: people.lead },
     });
     yield* files.syncDoc(orgId, "draft-p1");
@@ -733,7 +746,7 @@ describe("Files replacing Docs: the review's harms", () => {
     Effect.gen(function* () {
       const { files } = yield* seedFlow;
       const sql = yield* SqlClient.SqlClient;
-      const folder = yield* files.folderFor(orgId, "client:c1");
+      const folder = yield* files.folderFor(orgId, "client:clients:1");
       const save = (personId: KinPersonId, key: string, body: string) =>
         files.saveForAgent(
           orgId,

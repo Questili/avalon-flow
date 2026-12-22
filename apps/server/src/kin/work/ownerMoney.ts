@@ -32,8 +32,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
-import { liveScopes } from "../access/liveScopes.ts";
-
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { readableFrom } from "../chat/sharing.ts";
@@ -381,8 +379,6 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
         const closed = yield* followTeamChange(input.orgId, def, next);
         if (archivedAt !== def.archivedAt || closed)
           yield* (yield* KinRefreshObserver).touch(input.orgId, "shell");
-        // Opened to the team or closed again: its entries are where the list now puts them.
-        yield* liveScopes(sql).followListFacts(input.orgId, [def.id]);
         yield* (yield* KinRefreshObserver).touch(input.orgId, "workLists");
         if (teamMoved) yield* announceTeamChange(input.orgId);
       }
