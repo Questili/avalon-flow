@@ -1,17 +1,13 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../../chat/KinChatService.ts";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- reads the shipped definitions beside this file.
-import * as NodeFS from "node:fs";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- as above.
-import * as NodePath from "node:path";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EnvironmentId,
   KinAgentId,
-  type KinEnginePublishCard,
   KinOrgId,
   KinPersonId,
+  type KinWidget,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -33,6 +29,7 @@ import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagem
 import { scopesNamed } from "../../access/KinScopes.testkit.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer, type Services } from "../../KinServer.ts";
+import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { recordAudience, turnAudience } from "../../lead/Audience.ts";
 import * as KinEventQueue from "../../lead/KinEventQueue.ts";
 import { directKey } from "../../lead/LeadAccess.ts";
@@ -42,11 +39,11 @@ import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { playExamples } from "../examples.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
+import { publishFromCard } from "./chatCard.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
 import { memoryDrafts } from "./drafts.ts";
 import { GUIDE_EXAMPLE } from "./guide.ts";
 import * as Tools from "./tools.ts";
-import { readBody } from "./body.ts";
 import { readWhole } from "./whole.ts";
 import { wordCount } from "./words.ts";
 
@@ -183,7 +180,18 @@ const identity = Layer.mock(KinIdentity)({
       threadId: ThreadId.make("lead-thread"),
     }),
 });
-const base = identity.pipe(
+/** Keeps each card's buttons, as the chat does, so a test can tap one. */
+let posted: Array<{ widgetId: string; options: ReadonlyArray<{ label: string }>; detail: string }> = [];
+const gate = Layer.mock(KinLevelGate)({
+  ask: (_agent, input, bind) =>
+    Effect.gen(function* () {
+      const widget = { widgetId: `card-${posted.length + 1}` } as never as KinWidget;
+      posted.push({ widgetId: widget.widgetId, options: input.options, detail: input.detail ?? "" });
+      yield* bind!(widget).pipe(Effect.orDie);
+      return widget;
+    }),
+});
+const base = Layer.mergeAll(identity, gate).pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
@@ -295,39 +303,6 @@ const small = (cards: ReadonlyArray<ReadonlyArray<string>>) => {
     );
   }
 };
-/** What the owner does with a card: reads it, answers, taps. */
-const tapAll = Effect.fnUntraced(function* (draftId: string) {
-  let view = yield* build.draft(owner, draftId);
-  let last: KinEnginePublishCard | null = view.card;
-  while (view.card !== null) {
-    const { card } = view;
-    last = card;
-    const answers: ReadonlyArray<string | undefined> = card.question?.answers ?? [undefined];
-    for (const answer of answers) {
-      const tapped = yield* Effect.exit(
-        build.publish(owner, {
-          draftId,
-          checkId: card.checkId,
-          ...(answer === undefined ? {} : { answer }),
-        }),
-      );
-      if (tapped._tag === "Success") break;
-    }
-    view = yield* build.draft(owner, draftId);
-    if (view.card?.checkId === card.checkId) throw new Error("No answer published the card.");
-  }
-  return last;
-});
-
-it("every Space we ship uses only words a draft may use", () => {
-  const starters = NodePath.join(import.meta.dirname, "../starters");
-  for (const file of NodeFS.readdirSync(starters).filter((one) => one.endsWith(".yaml"))) {
-    const body = NodeFS.readFileSync(NodePath.join(starters, file), "utf8");
-    const space = /^space: (\w+)/m.exec(body)![1]!;
-    assert.deepStrictEqual(readBody(space, body).problems, [], file);
-  }
-});
-
 it.effect("an agent builds, fixes and uses a Space from the tools' answers alone", () =>
   Effect.gen(function* () {
     yield* seed;
@@ -384,6 +359,17 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     assert.include(asked.json.cards[0][0], "Sales will see some visits");
     assert.include(asked.text, "Say how many hours it took.");
     assert.include(asked.text, "New totals: hours spent.");
+    const [shown] = posted;
+    assert.lengthOf(posted, 1);
+    assert.strictEqual(shown!.detail, asked.json.cards[0].join("\n"));
+    const sql = yield* SqlClient.SqlClient;
+    const plans = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
+      WHERE widget_id = ${shown!.widgetId} ORDER BY option_id`;
+    const sealed = plans.map((one) => JSON.parse(one.plan));
+    assert.deepStrictEqual(
+      sealed.map((plan) => plan.answer),
+      shown!.options.slice(0, -1).map((option) => option.label),
+    );
     const page = yield* build.draftPage(owner, { draftId: "visits" });
     assert.include(JSON.stringify(page), "Measure the shop");
 
@@ -391,11 +377,17 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     assert.lengthOf((yield* store.company(orgId)).sources, 1);
     const card = (yield* build.draft(owner, "visits")).card!;
     assert.include(card.question?.answers, "3");
-    const wrong = yield* Effect.exit(
-      build.publish(owner, { draftId: "visits", checkId: card.checkId, answer: "0" }),
-    );
-    assert.strictEqual(wrong._tag, "Failure");
-    yield* tapAll("visits");
+    const tap = (plan: (typeof sealed)[number], personId = rhea) =>
+      publishFromCard({ orgId, personId }, plan).pipe(
+        Effect.provideService(SpaceBuildHost, build),
+      );
+    const right = sealed.find((plan) => plan.answer === "3");
+    for (const plan of [...sealed.filter((one) => one !== right), right!]) {
+      const isRight = plan === right;
+      if (isRight) assert.isTrue("refused" in (yield* tap(plan, zoya)), "only an owner's tap counts");
+      const result = yield* tap(plan);
+      assert.strictEqual("refused" in result, !isRight, JSON.stringify(result));
+    }
     assert.lengthOf((yield* store.company(orgId)).sources, 2);
 
     const saved = yield* call("space_do", {

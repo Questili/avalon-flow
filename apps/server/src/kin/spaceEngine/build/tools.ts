@@ -20,6 +20,7 @@ import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagem
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
 import { chatAsker } from "../../lead/Audience.ts";
+import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { shortHash } from "../../shortHash.ts";
 import { chiefRequest } from "../../spaces/chief.ts";
@@ -29,6 +30,7 @@ import { rightsOf, type Rights } from "../service/rights.ts";
 import type { Cmd, Company, FigureAsk, ListAsk } from "../types.ts";
 import { treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
+import { postCards } from "./chatCard.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
 import { commandsOf, figureText, shownRows } from "./records.ts";
 import { defsOf } from "./whole.ts";
@@ -90,7 +92,7 @@ export const SpaceDraftInput = Schema.Struct({
   }),
   set: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)).annotate({
     description:
-      'Small changes by place: {"kinds.loans.fields.note": {"type": "text"}, "figures.late": "count(loans where late = \'yes\')"}. The place is what a problem names.',
+      'Small changes by place: {"kinds.loans.fields.note": {"type": "text"}, "figures.late": "count(loans where late = \'yes\')"}. The place is what a problem names; lists count from 1.',
   }),
   clear: Schema.optional(Schema.Array(Schema.String)).annotate({
     description: 'Places to take away: ["kinds.loans.rules.enough"].',
@@ -428,12 +430,13 @@ const runPublishAsk = Effect.fnUntraced(function* (
   lead: Lead,
   input: typeof SpacePublishAskInput.Type,
 ) {
-  const { build, asker } = yield* builderOf(lead, "space_publish_ask", input);
+  const { build, orgId, asker } = yield* builderOf(lead, "space_publish_ask", input);
   const { cards } = yield* build.askToPublish(asker, input.space);
+  yield* postCards(lead, orgId, cards);
   return {
     asked: true as const,
     cards: cards.map((card) => card.lines),
-    next: `The card is on the draft in Spaces, for an owner to tap. Nothing is live until then. ${
+    next: `${cards.length > 1 ? "The cards are" : "The card is"} in this chat, for an owner to tap. Nothing is live until then. ${
       cards.some((card) => card.question !== undefined)
         ? "It asks them one question; don't tell them the answer. "
         : ""
@@ -512,13 +515,14 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
 const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInput.Type) {
   const { build, orgId, asker } = yield* turnOf(lead, "space_do", input);
   const { store } = build;
-  const { c } = yield* store.company(orgId);
+  const company = yield* store.company(orgId);
+  const { c } = company;
   const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
   const { commands, taps } = yield* commandsOf(
     store,
     orgId,
     who,
-    c,
+    company,
     input.commands as ReadonlyArray<Cmd>,
   );
   if (taps.length) return { ok: false as const, say: `Nothing was saved. ${taps.join(" ")}` };
@@ -584,6 +588,7 @@ const shared = {
     McpInvocationContext,
     ThreadManagementService,
     KinIdentity,
+    KinLevelGate,
     SqlClient.SqlClient,
   ],
 };
