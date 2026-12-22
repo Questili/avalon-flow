@@ -11,6 +11,8 @@ import {
   type KinEngineCard,
   type KinEngineTransferApplied,
   type KinEngineTransferApplyInput,
+  type KinEngineStatementTable,
+  type KinEngineStatementTableInput,
   type KinEngineTransferCheck,
   type KinEngineTransferCheckInput,
   type KinEngineTransferMapping,
@@ -22,6 +24,7 @@ import {
   type KinEngineTransferUndone,
   type KinImportDateFormat,
 } from "@t3tools/contracts";
+import * as Redacted from "effect/Redacted";
 import { useGT, useLocale } from "gt-react";
 import {
   CheckIcon,
@@ -85,6 +88,13 @@ const undoRpc = createKinRpcCommand(connectionAtomRuntime, {
   tag: "kin.engine.transfer.undo",
 });
 
+const statementRpc = createKinRpcCommand(connectionAtomRuntime, {
+  label: "kin:engine:statementTable",
+  tag: "kin.engine.statementTable",
+});
+/** Files only a bank's statement reader opens; everything else is read as rows of text. */
+const STATEMENT_FILE = /\.(?:pdf|xlsx?)$/iu;
+
 const CURRENCIES = [...KIN_CURRENCY_CODES];
 
 type CallResult<T> =
@@ -104,6 +114,9 @@ export interface EngineImportRunner {
   readonly undo: (
     input: KinEngineTransferUndoInput,
   ) => Promise<CallResult<KinEngineTransferUndone>>;
+  readonly statement: (
+    input: KinEngineStatementTableInput,
+  ) => Promise<CallResult<KinEngineStatementTable>>;
 }
 
 const settleCall = async <T,>(
@@ -132,8 +145,17 @@ export function useEngineImportRunner(target: KinWorkTarget): EngineImportRunner
     label: "kin:engine:transfer:undo",
     reportFailure: false,
   });
+  const runStatement = useAtomCommand(statementRpc, {
+    label: "kin:engine:statementTable",
+    reportFailure: false,
+  });
 
   return {
+    statement: (input) =>
+      settleCall(
+        runStatement({ environmentId: target.environmentId, input }),
+        "Couldn't read this statement.",
+      ),
     check: (input) =>
       settleCall(
         runCheck({ environmentId: target.environmentId, input }),
@@ -197,6 +219,14 @@ export function EngineImportPanel(props: {
   const [undoAsk, setUndoAsk] = useState<{ readonly batch: string; readonly label: string } | null>(
     null,
   );
+  /** A statement that opens with a password, kept here only until it is read. */
+  const [locked, setLocked] = useState<{
+    readonly name: string;
+    readonly data: string;
+    readonly wrong: boolean;
+  } | null>(null);
+  const [password, setPassword] = useState("");
+  const [said, setSaid] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
 
   const fileInput = useRef<HTMLInputElement>(null);
@@ -231,6 +261,9 @@ export function EngineImportPanel(props: {
   const resetSession = () => {
     setSource(null);
     setSourceLabel("");
+    setLocked(null);
+    setPassword("");
+    setSaid(null);
     setChecked(null);
     setMapping(null);
     setEdits({});
@@ -280,20 +313,9 @@ export function EngineImportPanel(props: {
     }
   };
 
-  const handleFile = async (file: File) => {
-    const tooBig = kinImportTooBig(file.size);
-    if (tooBig !== null) {
-      setProblem(tooBig);
-      return;
-    }
-    const data = kinImportBase64(new Uint8Array(await file.arrayBuffer()));
-    const nextSource: KinEngineTransferSource = {
-      _tag: "file",
-      name: file.name.slice(0, 200),
-      data,
-    };
+  const checkNew = async (nextSource: KinEngineTransferSource, label: string) => {
     setSource(nextSource);
-    setSourceLabel(file.name);
+    setSourceLabel(label);
     setEdits({});
     setSkipRows([]);
     setLinks({});
@@ -310,28 +332,53 @@ export function EngineImportPanel(props: {
     });
   };
 
+  const handleFile = async (file: File) => {
+    const tooBig = kinImportTooBig(file.size);
+    if (tooBig !== null) {
+      setProblem(tooBig);
+      return;
+    }
+    const data = kinImportBase64(new Uint8Array(await file.arrayBuffer()));
+    const name = file.name.slice(0, 200);
+    setLocked(null);
+    setSaid(null);
+    await (STATEMENT_FILE.test(name)
+      ? readStatement(name, data)
+      : checkNew({ _tag: "file", name, data }, name));
+  };
+
+  /** The bank's rows as a table, which is then mapped and checked like any other. */
+  const readStatement = async (name: string, data: string, opens?: string) => {
+    setBusy("checking");
+    setProblem(null);
+    const outcome = await runner.statement({
+      orgId: props.target.orgId,
+      name,
+      data,
+      ...(opens === undefined ? {} : { password: Redacted.make(opens) }),
+    });
+    setBusy(null);
+    setPassword("");
+    if (!outcome.ok) {
+      setProblem(outcome.problem);
+      return;
+    }
+    if (outcome.value._tag === "password") {
+      setLocked({ name, data, wrong: outcome.value.wrong });
+      return;
+    }
+    setLocked(null);
+    setSaid(outcome.value.said);
+    await checkNew({ _tag: "paste", text: outcome.value.csv }, name);
+  };
+
   const handlePasteCheck = async () => {
     if (pasteText.trim() === "") {
       setProblem(gt`Paste spreadsheet rows with a header line first.`);
       return;
     }
-    const nextSource: KinEngineTransferSource = { _tag: "paste", text: pasteText };
-    setSource(nextSource);
-    setSourceLabel(gt`Pasted rows`);
-    setEdits({});
-    setSkipRows([]);
-    setLinks({});
-    setLookAlikes({});
-    setApplied(null);
-    setUndone(null);
-    await runCheck({
-      nextSource,
-      nextMapping: undefined,
-      nextEdits: {},
-      nextSkipRows: [],
-      nextLinks: {},
-      nextLookAlikes: {},
-    });
+    setSaid(null);
+    await checkNew({ _tag: "paste", text: pasteText }, gt`Pasted rows`);
   };
 
   const updateMapping = (nextMapping: KinEngineTransferMapping) => {
@@ -596,7 +643,7 @@ export function EngineImportPanel(props: {
           >
             <Toggle value="file">
               <UploadIcon />
-              {gt`Upload CSV`}
+              {gt`Upload a file`}
             </Toggle>
             <Toggle value="paste">
               <ClipboardPasteIcon />
@@ -604,7 +651,45 @@ export function EngineImportPanel(props: {
             </Toggle>
           </ToggleGroup>
 
-          {inputMode === "file" ? (
+          {inputMode === "file" && locked !== null ? (
+            <form
+              className="flex flex-col gap-2"
+              data-engine-import-password
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (password !== "" && busy === null)
+                  void readStatement(locked.name, locked.data, password);
+              }}
+            >
+              <label htmlFor="engine-import-password" className="text-sm text-foreground">
+                {locked.wrong
+                  ? gt`That password didn't open ${{ file: locked.name }}. Check it and type it once more.`
+                  : gt`${{ file: locked.name }} opens with a password. It is used once and not kept.`}
+              </label>
+              <Input
+                id="engine-import-password"
+                type="password"
+                autoComplete="off"
+                maxLength={128}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+              <div className="flex gap-2">
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!props.online || busy !== null || password === ""}
+                  aria-busy={busy === "checking"}
+                >
+                  {busy === "checking" ? <Spinner /> : null}
+                  {gt`Open it`}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={resetSession}>
+                  {gt`Choose another file`}
+                </Button>
+              </div>
+            </form>
+          ) : inputMode === "file" ? (
             <div
               className={cn(
                 "flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed px-4 py-8 text-center transition-colors",
@@ -625,18 +710,18 @@ export function EngineImportPanel(props: {
               <UploadIcon className="size-5 text-muted-foreground" />
               <div className="flex flex-col gap-1">
                 <p className="text-sm font-medium text-foreground">
-                  {gt`Drop a CSV file here, or choose one`}
+                  {gt`Drop a CSV file or a bank statement here, or choose one`}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {gt`First row must be column headers. Nothing is saved until every row checks out.`}
+                  {gt`A CSV needs column headers in its first row. A statement can be a PDF or an Excel file from the bank. Nothing is saved until every row checks out.`}
                 </p>
               </div>
               <input
                 ref={fileInput}
                 type="file"
-                accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
+                accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,.pdf,.xls,.xlsx"
                 className="sr-only"
-                aria-label={gt`Choose a CSV file`}
+                aria-label={gt`Choose a file`}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   event.target.value = "";
@@ -685,6 +770,11 @@ export function EngineImportPanel(props: {
         </SpaceSurface>
       ) : (
         <div className="flex flex-col gap-5" data-engine-import-review>
+          {said === null ? null : (
+            <Alert variant="info">
+              <AlertDescription className="wrap-anywhere">{said}</AlertDescription>
+            </Alert>
+          )}
           <SpaceSurface className="flex flex-wrap items-center justify-between gap-3 p-4">
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-foreground">
@@ -1258,7 +1348,7 @@ export function EngineImportSheet(props: {
               {gt`Import into ${{ name: props.space.name }}`}
             </SheetTitle>
             <SheetDescription>
-              {gt`Upload a CSV file or paste rows from a spreadsheet.`}
+              {gt`Upload a CSV file or a bank statement, or paste rows from a spreadsheet.`}
             </SheetDescription>
           </SheetHeader>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-8">

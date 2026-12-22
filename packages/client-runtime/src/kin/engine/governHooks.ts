@@ -1,6 +1,10 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type {
   KinEngineArchived,
+  KinEngineFeed,
+  KinEngineFeedItemInput,
+  KinEngineFeedPlan,
+  KinEngineFeedTurnInput,
   KinEngineNote,
   KinEnginePeople,
   KinEngineVersion,
@@ -21,6 +25,10 @@ type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
 interface SpaceVersions {
   readonly name: string;
   readonly versions: ReadonlyArray<KinEngineVersion>;
+}
+interface SpaceFeeds {
+  readonly feeds: ReadonlyArray<KinEngineFeed>;
+  readonly senders: ReadonlyArray<string>;
 }
 interface NotesPage {
   readonly notes: ReadonlyArray<KinEngineNote>;
@@ -216,5 +224,74 @@ export function makeKinEngineGovernHooks<R, ER>(
     };
   }
 
-  return { useKinEnginePeople, useKinEngineVersions, useKinEngineNotes, useKinEngineArchive };
+  /** Mail that becomes records of a Space: what is set up, trying a plan, and the mail it took. */
+  function useKinEngineFeeds(target: KinScreenTarget, space: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useKinLiveScope(target);
+    const atom: Read<SpaceFeeds> =
+      viewer === null
+        ? waiting
+        : client.engineFeeds({ environmentId, input: { orgId, space, viewer } });
+    const feeds = kinWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    const { run, ...sending } = useSending(environmentId);
+    const may = useAtomValue(client.engineFeedTurn.permissionAtom(environmentId));
+    const send = { environmentId };
+    return {
+      feeds,
+      refresh,
+      may,
+      ...sending,
+      tryOut: (plan: KinEngineFeedPlan) =>
+        run(() =>
+          runKinCommand(app.registry, client.engineFeedTry, { ...send, input: { orgId, plan } }),
+        ),
+      save: async (plan: KinEngineFeedPlan, feedId?: string) => {
+        const saved = await run(() =>
+          runKinCommand(app.registry, client.engineFeedSave, {
+            ...send,
+            input: { orgId, plan, ...(feedId === undefined ? {} : { feedId }) },
+          }),
+        );
+        refresh();
+        return saved;
+      },
+      /** `mark` names the plan the owner was looking at: the host refuses if it has changed. */
+      turn: async (change: Omit<KinEngineFeedTurnInput, "orgId">) => {
+        const turned = await run(() =>
+          runKinCommand(app.registry, client.engineFeedTurn, {
+            ...send,
+            input: { orgId, ...change },
+          }),
+        );
+        refresh();
+        return turned;
+      },
+      items: (feedId: string, before?: string) =>
+        run(() =>
+          runKinCommand(app.registry, client.engineFeedItems, {
+            ...send,
+            input: { orgId, feedId, ...(before === undefined ? {} : { before }) },
+          }),
+        ),
+      item: async (change: Omit<KinEngineFeedItemInput, "orgId">) => {
+        const done = await run(() =>
+          runKinCommand(app.registry, client.engineFeedItem, {
+            ...send,
+            input: { orgId, ...change },
+          }),
+        );
+        refresh();
+        return done;
+      },
+    };
+  }
+
+  return {
+    useKinEnginePeople,
+    useKinEngineVersions,
+    useKinEngineNotes,
+    useKinEngineArchive,
+    useKinEngineFeeds,
+  };
 }
