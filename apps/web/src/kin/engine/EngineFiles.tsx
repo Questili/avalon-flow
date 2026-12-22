@@ -262,7 +262,12 @@ export function EngineFiles(props: {
           </Button>
         )
       ) : (
-        <div className="flex min-h-9 flex-wrap items-center gap-1.5">
+        <div className="relative flex min-h-9 flex-wrap items-center gap-1.5">
+          {over === null ? null : (
+            <span className="pointer-events-none absolute inset-0 z-1 flex items-center bg-background text-xs text-foreground">
+              {m(full ? KIN_ENGINE_FILES.dropReplaces : KIN_ENGINE_FILES.drop)}
+            </span>
+          )}
           <input
             ref={input}
             type="file"
@@ -292,9 +297,6 @@ export function EngineFiles(props: {
             disabled={busy}
             onPick={(part) => void give([part])}
           />
-          {over === null ? null : (
-            <span className="text-xs text-muted-foreground">{m(KIN_ENGINE_FILES.drop)}</span>
-          )}
         </div>
       )}
     </div>

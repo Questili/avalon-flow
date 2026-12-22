@@ -305,7 +305,16 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
         return raw?._tag === "bars" ? <EngineBars key={block.id} block={raw} /> : null;
       }
       case "record":
-        return <EngineRecordFields key={block.id} look={block} host={host} kit={kit} acts={acts} />;
+        return (
+          <EngineRecordFields
+            key={block.id}
+            look={block}
+            edits={page.about?.can.some((one) => one.id === "edit") === true}
+            host={host}
+            kit={kit}
+            acts={acts}
+          />
+        );
       case "list":
         return list(block, narrow);
       case "tabs":

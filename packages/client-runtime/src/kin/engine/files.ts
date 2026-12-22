@@ -12,6 +12,7 @@ export const KIN_ENGINE_FILES = {
   upload: msg("Upload"),
   fromFiles: msg("Pick from Files"),
   drop: msg("Drop to add it here"),
+  dropReplaces: msg("Drop to replace it"),
   uploading: (count: number) =>
     msg`${plural(
       { count },

@@ -121,6 +121,8 @@ function EngineRecordFiles(props: {
 /** The record's own fields, read as values and changed where they stand. */
 export function EngineRecordFields(props: {
   readonly look: KinRecordLook;
+  /** This person may change this record; which fields, each column says. */
+  readonly edits: boolean;
   readonly host: EngineHost;
   readonly kit: ReturnType<typeof useEngineKit>;
   readonly acts: EngineActs;
@@ -133,7 +135,7 @@ export function EngineRecordFields(props: {
   const plain = (some: ReadonlyArray<Field>) =>
     some.filter((one) => one.column.type._tag !== "file");
   const shown = plain(all ? every : look.fields);
-  const mayEdit = look.row.can.includes("edit") && host.online && host.may;
+  const mayEdit = props.edits && host.online && host.may;
   const kit = props.kit(every.map((one) => [one, look.row.cells[one.name]] as const));
   const row: KinSpaceRow = {
     key: look.row.id,

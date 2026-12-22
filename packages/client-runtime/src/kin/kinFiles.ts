@@ -428,6 +428,8 @@ function kinFileTrashLine(
   resolve: M = mSource,
 ) {
   const who = kinFileByName(trashed.by, names, resolve);
+  if (trashed.onRecord === true)
+    return resolve(msg`Moved to Trash by ${{ who }} · kept while a record uses it`);
   const days = trashed.daysLeft;
   if (days === undefined) return resolve(msg`Moved to Trash by ${{ who }} · kept until deleted`);
   return resolve(
@@ -521,11 +523,19 @@ export function kinFileActions(
 export function kinFileOwnersOnlySwitch(
   item: Pick<
     KinFileItem,
-    "doc" | "trashed" | "parentId" | "audience" | "narrower" | "ownersFixed" | "role" | "untrusted"
+    | "doc"
+    | "trashed"
+    | "parentId"
+    | "audience"
+    | "narrower"
+    | "ownersFixed"
+    | "role"
+    | "untrusted"
+    | "bySpace"
   >,
   resolve: M = mSource,
 ): { readonly checked: boolean; readonly off: string | null } | null {
-  if (item.trashed !== undefined || item.parentId === null) return null;
+  if (item.trashed !== undefined || item.parentId === null || item.bySpace === true) return null;
   if (item.doc !== undefined && item.narrower !== true) return null;
   // The host refuses to lift its own mark: no switch there, as with Kin's own folders.
   const kinMark =
