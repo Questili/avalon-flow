@@ -24,6 +24,7 @@ import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { shortHash } from "../../shortHash.ts";
 import { chiefRequest } from "../../spaces/chief.ts";
+import { homeCurrency } from "../../work/companyProfile.ts";
 import { admitted, leadTool, viewOf, type Lead } from "../../work/leadWork.ts";
 import type { Def, FieldDef } from "../lang.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
@@ -36,6 +37,7 @@ import { commandsOf, figureText, shownRows } from "./records.ts";
 import { defsOf } from "./whole.ts";
 import { capital, manyOf } from "./words.ts";
 
+const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
 
@@ -278,7 +280,7 @@ const builderOf = Effect.fn("SpaceEngineTools.builder")(function* (
 const fieldLine = (name: string, field: FieldDef) =>
   `${name}: ${[
     field.type === "link"
-      ? `link to ${field.to}`
+      ? `link to ${field.to}${field.many ? ", several" : ""}`
       : field.type === "choice"
         ? `one of ${(field.of ?? []).join(", ")}`
         : `${field.type}${field.many ? ", several" : ""}${field.unit ? ` in ${field.unit}` : ""}`,
@@ -298,7 +300,8 @@ const mapOf = (company: Company, rights: Rights, only?: string) => {
       if (held === undefined || !rights.opens(kind)) return [];
       const fields = Object.values(held.fields).filter((field) => rights.reads(kind, field.name));
       for (const field of fields)
-        if (field.ty.t === "link") links.push(`${kind}.${field.name} → ${field.ty.to}`);
+        if (field.ty.t === "link" || field.ty.t === "links")
+          links.push(`${kind}.${field.name} → ${field.ty.to}`);
       const acts = held.d.posted
         ? ["add", "reverse"]
         : ["add", "edit", ...Object.keys(held.d.moves ?? {})];
@@ -438,7 +441,7 @@ const runPublishAsk = Effect.fnUntraced(function* (
   input: typeof SpacePublishAskInput.Type,
 ) {
   const { build, orgId, asker } = yield* builderOf(lead, "space_publish_ask", input);
-  const { cards } = yield* build.askToPublish(asker, input.space);
+  const { cards } = yield* build.askToPublish(asker, input.space, yield* homeCurrency(orgId));
   yield* postCards(lead, orgId, cards);
   return {
     asked: true as const,
@@ -470,7 +473,8 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
       return yield* invalid(
         `There is no figure "${input.figure}" you can open. There are ${open.map((one) => one.replace("__", ".")).join(", ") || "none"}.`,
       );
-    return { figure: input.figure, value: figureText(c, name, answer.value) };
+    const value = figureText(c, name, answer.value, yield* homeCurrency(orgId));
+    return { figure: input.figure, value };
   }
   if (input.id !== undefined) {
     const row = yield* store.record(orgId, who, input.id);
@@ -545,7 +549,7 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
   });
   const done = yield* store.act(orgId, who, {
     // The same call sent twice in one turn is one act.
-    requestId: `agent-${shortHash(JSON.stringify([lead.wakeupId, commands]), 32)}`,
+    requestId: `agent-${shortHash(toJson([lead.wakeupId, commands]), 32)}`,
     via: `turn:${lead.wakeupId}`,
     commands,
   });

@@ -7,7 +7,7 @@ kinds:
     words: {one: Item, many: Items}
     fields:
       name: {type: text, need: true}
-      owned: {type: number, need: true, start: "1"}
+      owned: {type: number, places: 0, need: true, start: "1"}
     unique: [name]
     values:
       lent: "sum(loans.how_many where stage = 'out')"
@@ -21,11 +21,15 @@ kinds:
       what_for: {type: text, need: true}
       item: {type: link, to: items, need: true}
       holder: {type: person, need: true, start: "me"}
-      how_many: {type: number, need: true, start: "1"}
+      how_many: {type: number, places: 0, need: true, start: "1"}
       back_by: {type: date, need: true}
+      photos: {type: file, many: true}
     stages: {out: {}, returned: {locks: true}}
     moves:
-      give_back: {from: [out], to: returned}
+      give_back:
+        from: [out]
+        to: returned
+        only_if: {say: "Whoever has it gives it back.", is: "holder = me"}
     values:
       late: "if(stage = 'out' and back_by < today, 'yes', 'no')"
     done: "stage = 'returned'"
@@ -55,7 +59,7 @@ examples:
       - {expect: {camera.free: 2, late: 0, lent_now: 0}}
 `;
 
-export const GUIDE = `A Space is one YAML definition: the records people keep, what is worked out from them, what is refused, who sees what, and the pages. The app draws it. You never write code or choose a look.
+export const GUIDE = `A Space is one YAML definition: the records people keep, what is worked out from them, what is refused, who sees what, and the pages. The app draws it. You never write code or choose a look. A key this page doesn't name is refused.
 
 Before you draft
 1. space_map shows what the company has. Link to a kind that exists; never make a second one.
@@ -63,20 +67,22 @@ Before you draft
 3. Tell them one short story with real numbers and ask if the answer is right. That story becomes an example.
 
 Parts
-kinds: records. Ids are small letters and _, and are unique in the whole company. title names the field that names a record. words says what people call it.
-fields: type is text, number (unit), money, date (time: true for a time), choice (of: [a, b]), person, link (to: kind), file, or serial (pattern: "S-{0000}", at: the move that gives the number). many: true holds several. need: true must be filled. start is a formula. part: true on a link makes the record belong to its parent.
+kinds: records. Ids are small letters and _, and are unique in the whole company. title names the field that names a record. words: {one, many, add} is what people call it.
+fields: type is text (as: phone, email, address or web), number (unit; places: decimals kept, 2 unless you say), money, date (time: true for a time), choice (of: [a, b]), person, link (to: kind), file, or serial (pattern: "S-{0000}", at: the move that gives the number). many: true holds several, on text, person, link and file. need: true must be filled. start is a formula. words is its label. part: true on a link makes the record belong to its parent.
 stages and moves: where a record can be and the only ways between. locks: true stops edits. asks: [field] must be filled to move. tap: true needs a person.
 posted: true: facts that are added or reversed, never edited, such as a payment or a stock count. No stages. Refunds are their own record.
 values: a formula for each record. figures: a formula for the whole Space, given a date with "on" to split by period, as in "sum(payments.amount on paid_on)".
-rules: {say, is}. True after every save; say is what people read when it isn't. Rules can't read today. only_if: {say, is} on a kind or a move is asked once, when adding or moving, and may.
+rules: {name: {say, is}}. True after every save; say is what people read when it isn't. A rule can't read today.
+only_if: {say, is}, or several named ones, on a kind or on a move. Asked once, when adding or making that move, so it may read today.
 unique: [fields] refuses a second one. same: [fields] on a posted kind asks if it is the one already there.
-done: when nothing more is needed. waits: {on: person field, by: date field} reminds that person.
+done: when nothing more is needed. waits: {on: person field, by: date field, while: test, say: words} reminds that person until it is done, so it needs done. For several, name each: waits: {approve: {on: checker}, pay: {on: payer, by: due}}.
+follows: a link, or a list of them. Whoever can't open the linked record can't open this one.
 uses: name another Space's kind here before you link to it or read it: uses: {clients: {}}. uses: {clients: {fields: {...}, values: {...}}} adds to it, never needed ones. Only its own Space sets its roles, rules and stages.
-roles: for each kind, see (all, or a test), show ([fields], or everything), do ([add, edit, reverse, or a move]). What isn't listed isn't seen. Owners see and do everything.
+roles: for each kind, see (all, or a test), show ([fields], or all), do ([add, edit, reverse, or a move]). What isn't listed isn't seen. Owners see and do everything.
 screens: home, and one for a kind with of: kind. Blocks: figures, list (where, show, by, on, sort, total; as: rows, board, calendar), record, buttons. "late in this_month" and "paid by month" split a figure that has "on".
-examples: say, today, me, steps: add, edit, move, reverse, expect, refuse with because (the rule's name, or unique, locked, needs, from).
+examples: say, today, me, steps: add, edit, move, reverse, together (a list of steps saved at once), expect, refuse with because (the rule's or only_if's name; only_if when it has none; or unique, locked, needs, from).
 
-Formulas: names, one step through a link (item.name), + - * /, = != < <= > >=, and or not, in ('a', 'b'), has, if(test, a, b), round(), blank(), sum(kind.field where ...), count(kind where ...), earliest(kind.date), latest(kind.date), days(a, b), today, me, and added_by, added_at, changed_at, stage_since on any record. Text is in single quotes. Many linked records are only read with sum or count. Blank is not zero. Amounts in different currencies don't add.
+Formulas: names, one step through a link (item.name), + - * /, = != < <= > >=, and or not, in ('a', 'b'), has, if(test, a, b), round(), blank(), sum(kind.field where ...), count(kind where ...), earliest(kind.date), latest(kind.date), days(a, b) for the days from a to b, today, me, and on any record added_by, added_at, changed_at and, with stages, stage_since. Text is in single quotes. Many linked records are only read with sum, count, earliest or latest. Blank is not zero. Amounts in different currencies don't add.
 
 Then: space_draft until it answers with no problems, space_check, and space_publish_ask. Only an owner's own tap publishes.
 

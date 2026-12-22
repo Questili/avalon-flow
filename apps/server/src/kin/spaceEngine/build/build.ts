@@ -336,6 +336,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     sides: { def: Def; c: C },
     checkId: string,
     look: ReadonlyArray<NeedsLook>,
+    home: string,
   ) => {
     const isNew = !state.company.sources.some((one) => one.space === state.draft.space);
     const before: Side = { c: state.company.c, def: state.company.c.def };
@@ -344,7 +345,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       after: { c: sides.c, def: sides.c.def },
       look,
     });
-    const question = questionOf(sides.def, sides.c);
+    const question = questionOf(sides.def, sides.c, home);
     return {
       right: question?.right,
       cards: groups.map((lines, at): KinEnginePublishCard => ({
@@ -359,7 +360,12 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     };
   };
 
-  const askToPublish = Effect.fn("SpaceBuild.ask")(function* (asker: Asker, space: string) {
+  const askToPublish = Effect.fn("SpaceBuild.ask")(function* (
+    asker: Asker,
+    space: string,
+    /** The currency the company keeps its books in. */
+    home: string,
+  ) {
     const state = yield* loaded(asker, space);
     const had = state.draft.check;
     if (state.problems.length || state.def === undefined || state.c === undefined)
@@ -376,7 +382,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       );
     const who: Who = { id: asker.personId, owner: true, roles: [] };
     const look = yield* needsLook(state, state.c, who);
-    const { cards, right } = cardsOf(state, { def: state.def, c: state.c }, had.checkId, look);
+    const sides = { def: state.def, c: state.c };
+    const { cards, right } = cardsOf(state, sides, had.checkId, look, home);
     const draft: SpaceDraft = {
       ...state.draft,
       asked: {

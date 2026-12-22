@@ -94,22 +94,20 @@ export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
     });
   const { orgId, personId } = tap;
   const asker = { orgId, personId, owner: yield* ownerLevel(orgId, personId) };
-  return yield* build
-    .publish(asker, {
+  return yield* Effect.gen(function* () {
+    const card = yield* build.publish(asker, {
       draftId: plan.draftId,
       checkId: plan.checkId,
       ...(plan.answer === undefined ? {} : { answer: plan.answer }),
-    })
-    .pipe(
-      Effect.flatMap((card) =>
-        Effect.map(build.draft(asker, plan.draftId), (draft) =>
-          draft.card === null
-            ? { title: `${card.name} is live`, text: "Open it from Spaces." }
-            : { title: "Noted", text: "One more card to read, then it goes live." },
-        ),
-      ),
-      Effect.catchTag("KinChatError", (error) =>
+    });
+    const draft = yield* build.draft(asker, plan.draftId);
+    return draft.card === null
+      ? { title: `${card.name} is live`, text: "Open it from Spaces." }
+      : { title: "Noted", text: "One more card to read, then it goes live." };
+  }).pipe(
+    Effect.catchTags({
+      KinChatError: (error) =>
         Effect.succeed({ title: "Not published", text: error.message, refused: true as const }),
-      ),
-    );
+    }),
+  );
 });

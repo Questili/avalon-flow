@@ -170,7 +170,7 @@ const client = McpSchema.McpServerClient.of({
   },
   getClient: Effect.die("unused"),
 });
-const identity = Layer.mock(KinIdentity)({
+const identity = Layer.succeed(KinIdentity, {
   owner: { _tag: "person" as const, orgId, personId: rhea },
   isAgentThread: () => true,
   isLeadThread: () => true,
@@ -182,35 +182,32 @@ const identity = Layer.mock(KinIdentity)({
       ownerPersonId: rhea,
       threadId: ThreadId.make("lead-thread"),
     }),
-});
+} as unknown as KinIdentity["Service"]);
 /** Keeps each card's buttons, as the chat does, so a test can tap one. */
 let posted: Array<{ widgetId: string; options: ReadonlyArray<{ label: string }>; detail: string }> =
   [];
-const gate = Layer.mock(KinLevelGate)({
-  ask: (_agent, input, bind) =>
-    Effect.gen(function* () {
-      const widget = { widgetId: `card-${posted.length + 1}` } as never as KinWidget;
-      posted.push({
-        widgetId: widget.widgetId,
-        options: input.options,
-        detail: input.detail ?? "",
-      });
-      yield* bind!(widget).pipe(Effect.orDie);
-      return widget;
-    }),
-});
+const ask: KinLevelGate["Service"]["ask"] = (_agent, input, bind) =>
+  Effect.gen(function* () {
+    const widget = { widgetId: `card-${posted.length + 1}` } as never as KinWidget;
+    posted.push({
+      widgetId: widget.widgetId,
+      options: input.options,
+      detail: input.detail ?? "",
+    });
+    yield* bind!(widget).pipe(Effect.orDie);
+    return widget;
+  });
+const gate = Layer.succeed(KinLevelGate, { ask } as unknown as KinLevelGate["Service"]);
+const getThreadShell: ThreadManagementService["Service"]["getThreadShell"] = (id) =>
+  Effect.succeed({ ...liveThreadShell(id), providerInstanceId: ProviderInstanceId.make("claude") });
 const base = Layer.mergeAll(identity, gate).pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(
-    Layer.mock(ThreadManagementService)({
-      getThreadShell: (id) =>
-        Effect.succeed({
-          ...liveThreadShell(id),
-          providerInstanceId: ProviderInstanceId.make("claude"),
-        }),
-    }),
+    Layer.succeed(ThreadManagementService, {
+      getThreadShell,
+    } as unknown as ThreadManagementService["Service"]),
   ),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-space-build-" })),
@@ -351,7 +348,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
       "kinds.visits.fields.client",
       "roles.sales.visits.do",
     ]);
-    const fit = (place: string): string =>
+    const offered = (place: string): string =>
       first.json.problems.find((one: { place: string }) => one.place === place).fits[0];
     const early = yield* call("space_publish_ask", { space: "visits" });
     assert.isTrue(early.failed || /problems/.test(early.text), early.text);
@@ -359,9 +356,9 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
       space: "visits",
       rev: first.json.rev,
       set: {
-        "kinds.visits.fields.client.to": fit("kinds.visits.fields.client"),
-        "figures.hours_spent": `sum(visits.${fit("figures.hours_spent")} where stage = 'done')`,
-        "roles.sales.visits.do": ["add", "edit", fit("roles.sales.visits.do")],
+        "kinds.visits.fields.client.to": offered("kinds.visits.fields.client"),
+        "figures.hours_spent": `sum(visits.${offered("figures.hours_spent")} where stage = 'done')`,
+        "roles.sales.visits.do": ["add", "edit", offered("roles.sales.visits.do")],
       },
     });
     assert.isTrue(fixed.json.ok, fixed.text);
@@ -392,7 +389,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     // Nothing is live before the owner's tap, and a wrong answer doesn't publish.
     assert.lengthOf((yield* store.company(orgId)).sources, 1);
     const card = (yield* build.draft(owner, "visits")).card!;
-    assert.include(card.question?.answers, "3");
+    assert.include(card.question!.answers, "3");
     const tap = (plan: (typeof sealed)[number], personId = rhea) =>
       publishFromCard({ orgId, personId }, plan).pipe(Effect.provideService(SpaceBuildHost, build));
     const right = sealed.find((plan) => plan.answer === "3");
