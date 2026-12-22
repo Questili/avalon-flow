@@ -143,6 +143,7 @@ export default Effect.gen(function* () {
     at INTEGER NOT NULL,
     PRIMARY KEY (org_id, request_id)
   ) STRICT, WITHOUT ROWID`;
+  yield* sql`CREATE INDEX IF NOT EXISTS kin_engine_requests_at ON kin_engine_requests (at)`;
 
   // Links from a field that holds several records, in the order they were given.
   yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_links (

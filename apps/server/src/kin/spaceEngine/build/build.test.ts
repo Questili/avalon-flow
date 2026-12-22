@@ -2072,7 +2072,7 @@ it.effect(
         const rev = (was?.rev ?? 0) + 1;
         yield* drafts.save(
           { orgId, space: "visits", body, rev, by: rhea, at: 0, keepBoth: [] },
-          was?.rev ?? 0,
+          was,
         );
         const opened = yield* own.draft(asker, "visits");
         assert.isNotEmpty(opened.problems, `body ${n}`);

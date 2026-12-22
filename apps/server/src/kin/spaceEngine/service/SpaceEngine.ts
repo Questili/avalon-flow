@@ -34,7 +34,6 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -56,6 +55,7 @@ import {
   type Drawing,
 } from "./pageBuilder.ts";
 import { SpaceRecords } from "./SpaceRecords.ts";
+import { settledAs } from "../settled.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
@@ -224,26 +224,13 @@ export class SpaceEngine extends Context.Service<
   }
 >()("t3/kin/spaceEngine/service/SpaceEngine") {}
 
-const isChatError = Schema.is(KinChatError);
 /** The same words whether it isn't there or isn't theirs, so a refusal says nothing about which. */
 const notTheirs = new KinChatError({ reason: "not_found", message: "You can't open this." });
 const ownersOnly = new KinChatError({
   reason: "not_allowed",
   message: "Only an owner can pause a Space.",
 });
-const unavailable = new KinChatError({
-  reason: "unavailable",
-  message: "This didn't load. Try again.",
-});
-const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.tapError((error) =>
-      isChatError(error)
-        ? Effect.void
-        : Effect.logWarning("Space engine read or write failed", { error: String(error) }),
-    ),
-    Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
-  );
+const settled = settledAs("Space engine read or write failed");
 
 const make = Effect.gen(function* () {
   const store = yield* SpaceRecords;
