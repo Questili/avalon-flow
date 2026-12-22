@@ -70,7 +70,7 @@ import { cardTapText, DRAFT_NOTHING_NOW, draftWakeText, isDraftWake } from "../p
 import { inheritPrivacy, privateTo } from "../connections/privateTurn.ts";
 import { inheritCarried, readablePrivately } from "../connections/privateCarry.ts";
 import { isEveningCheckIn, isMorningCheckIn, wantsWeekly } from "../pulse/weekly.ts";
-import { issuedNumber } from "../work/recordRows.ts";
+import { issuedNumber, sensitiveNow } from "../work/recordRows.ts";
 import { billTurn } from "../work/billTurn.ts";
 import {
   entriesShown,
@@ -433,7 +433,9 @@ export class KinLeadPrompt extends Context.Service<
             recordId: string;
             body: string;
             outsideSource: string | null;
-          }>`SELECT r.record_id AS "recordId", v.body, v.outside_source AS "outsideSource"
+            sensitive: number;
+          }>`SELECT r.record_id AS "recordId", v.body, v.outside_source AS "outsideSource",
+            ${sensitiveNow(sql)} AS sensitive
           FROM kin_records r
           JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
             AND v.version = ${ref.version}
@@ -444,13 +446,14 @@ export class KinLeadPrompt extends Context.Service<
           if (docs === null)
             return `${quote(QUOTE_LABELS.docSection, named, true)}\n\nAvalon Flow couldn't read this version of the document this turn, so don't say it is gone or guess what it says.`;
           const [doc] = docs;
-          if (doc !== undefined && doc.outsideSource !== null) {
-            yield* markLabelledRead({ orgId, agentId }, "doc", doc.recordId).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.ignore,
-            );
-            // Its words were written after an outside read: the turn that shows them is outside-read.
-            yield* markOutside({ orgId, wakeupId }, doc.outsideSource, undefined, "wakeup").pipe(
+          if (doc !== undefined)
+            yield* Effect.gen(function* () {
+              if (doc.sensitive) yield* sensitiveShown({ orgId, wakeupId });
+              if (doc.outsideSource === null) return;
+              yield* markLabelledRead({ orgId, agentId }, "doc", doc.recordId).pipe(Effect.ignore);
+              // Its words were written after an outside read: the turn that shows them is outside-read.
+              yield* markOutside({ orgId, wakeupId }, doc.outsideSource, undefined, "wakeup");
+            }).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
               Effect.mapError(
                 (cause) =>
@@ -461,7 +464,6 @@ export class KinLeadPrompt extends Context.Service<
                   }),
               ),
             );
-          }
           const text =
             doc === undefined
               ? undefined

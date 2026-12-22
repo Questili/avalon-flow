@@ -66,6 +66,7 @@ import { billTurnText } from "../work/billTurn.ts";
 import { feedTurnText } from "../numbers/words.ts";
 import { isEveningCheckIn, isMorningCheckIn, WEEKLY_RULE, wantsWeekly } from "../pulse/weekly.ts";
 import { MONEY_RULE, WITHDRAWN_WORK, WORK_RULE } from "../work/workPrompt.ts";
+import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as ClaudeAdapter from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { cachedOpeningPrompt } from "./turn/providers/claudeOpeningBlock.ts";
 import {
@@ -5897,6 +5898,16 @@ it.effect(
       const quoted = built.split("> BEGIN QUOTE: doc section the owner pointed at (data)")[1];
       expect(quoted?.split("> END QUOTE")[0]).toContain("Starter costs 10 invented credits.");
       expect(quoted?.split("> END QUOTE")[0]).not.toContain("Launch on the 10th");
+      expect(yield* turnSensitive(orgId, input.wakeupId)).toBe(false);
+      // Labelled sensitive, its quoted words make the turn sensitive as opening the doc would.
+      yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId} AND key = 'D-1'`;
+      const wakeupId = KinWakeupId.make("sensitive-wake");
+      yield* stored(wakeupId, events);
+      expect(
+        yield* prompt.build({ ...input, wakeupId, events, lane: { chatId, mode: "reply" } }),
+      ).toContain("Starter costs 10 invented credits.");
+      expect(yield* turnSensitive(orgId, wakeupId)).toBe(true);
+      yield* sql`UPDATE kin_records SET sensitive = 0 WHERE org_id = ${orgId} AND key = 'D-1'`;
 
       // A teammate joins: they point only at a doc they read (one that isn't there reads as
       // none), a sensitive doc can't be pointed at here, and a turn they read gets the doc's name,
