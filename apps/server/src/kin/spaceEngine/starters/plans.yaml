@@ -161,7 +161,7 @@ kinds:
     asks: [number, at, value, source]
     fields:
       number: { words: Number, type: link, to: numbers, need: true }
-      at: { words: Recorded at, type: date, time: true, need: true }
+      at: { words: Recorded at, type: date, time: true, need: true, suggest: "now" }
       value: { words: Value, type: number, need: true, signed: true }
       source: { words: Source, type: text }
     same: [number, at, value]

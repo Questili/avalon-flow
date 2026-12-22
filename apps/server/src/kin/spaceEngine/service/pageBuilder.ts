@@ -378,7 +378,7 @@ const readList = Effect.fnUntraced(function* (
     about.stage !== null &&
     c.kinds[about.kind]!.d.stages?.[about.stage]?.locks === true;
   const draw = (lookup: Lookup): KinEngineListBlock => {
-    const asking = { c, rights, me: room.who.id, today: room.today, lookup };
+    const asking = { c, rights, me: room.who.id, today: room.today, now: room.now, lookup };
     const add = spec.withAdd ? addDoable(asking, spec.kind, about) : undefined;
     const can: ReadonlyArray<KinEngineDoable> = [
       ...(add === undefined ? [] : [add]),
@@ -555,7 +555,7 @@ const openPage = Effect.fnUntraced(function* (room: Room, input: PageInput) {
 const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lookup: Lookup) => {
   const { c, rights } = room;
   const kind = c.kinds[about.kind]!;
-  const asking = { c, rights, me: room.who.id, today: room.today, lookup };
+  const asking = { c, rights, me: room.who.id, today: room.today, now: room.now, lookup };
   const adds = buttons
     .filter((button) => button.startsWith("add "))
     .flatMap((button) => addDoable(asking, button.slice(4), about) ?? []);
@@ -675,6 +675,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
           rights: room.rights,
           me: room.who.id,
           today: room.today,
+          now: room.now,
           lookup,
         };
         const adds = buttons

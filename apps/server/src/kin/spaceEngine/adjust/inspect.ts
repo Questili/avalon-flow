@@ -95,7 +95,8 @@ export function pinnedInCompany(company: C, ownSpace: string): Pinned {
     for (const sets of Object.values(kind.sets))
       for (const item of sets) inspectNode(item.node, other ? prefix : "Filled in by a step");
     for (const field of Object.values(kind.fields)) {
-      if (field.start) inspectNode(field.start, other ? prefix : "Used as a starting value");
+      for (const node of [field.start, field.suggest])
+        if (node) inspectNode(node, other ? prefix : "Used as a starting value");
       for (const stage of field.d.need_at ?? [])
         pin(stages, `${kind.name}:${stage}`, "Requires fields at this step");
       if (field.d.at) {

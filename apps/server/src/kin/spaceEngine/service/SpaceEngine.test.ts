@@ -370,6 +370,27 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("offers what the record a form opens on says, and keeps nothing nobody chose", () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const typed_total = { minor: 100_000, currency: "INR" };
+      const made = yield* act("rhea", [
+        { do: "add", kind: "invoices", as: "bill", with: { what: "Site", client, typed_total } },
+        { do: "move", id: "$bill", by: "issue", with: { issued: TODAY } },
+      ]);
+      const bill = idOf(made, "bill");
+      const { about } = yield* page("rhea", "invoices", bill);
+      const pay = about?.can.find((one) => one.kind === "payments");
+      const offered = (name: string) => pay?.asks.find((one) => one.name === name)?.start;
+      assert.deepEqual(offered("amount"), { _tag: "money", amounts: [typed_total] });
+      assert.strictEqual(offered("paid_on"), TODAY);
+      const blank = yield* act("rhea", [
+        { do: "add", kind: "payments", with: { invoice: bill, how: "cash", paid_on: TODAY } },
+      ]);
+      assert.notStrictEqual(blank._tag, "done");
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect(
     "omits moves already ruled out by visible fields while keeping them where they fit",
     () =>

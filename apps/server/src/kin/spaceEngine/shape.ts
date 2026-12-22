@@ -32,6 +32,7 @@ const FIELD: Shape = {
     need_at: "names",
     auto: "flag",
     start: "formula",
+    suggest: "formula",
     of: "options",
     to: "text",
     part: "flag",
