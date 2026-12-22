@@ -12,6 +12,7 @@ import { curAt, decide, empty, eyes, find, run, view, type Rec, type State } fro
 import { ANY, type C, type T } from "../lang.ts";
 import type { Cmd, Outcome, Raw, RawRow, Source, SpaceStore, Who } from "../types.ts";
 import { makeSqlSpaceStore } from "./SqlSpaceStore.ts";
+import { withReadSession } from "./readSession.ts";
 
 const NOW = "2026-12-22T10:05";
 const ROOT = NodePath.resolve(import.meta.dirname, "..");
@@ -636,4 +637,106 @@ it.effect("tells a listener what it missed and then each change, once", () =>
       ],
     );
   }).pipe(Effect.provide(onDisk)),
+);
+
+it.effect(
+  "shares one materialized pass per read session with exact parity, indexes, and temp cleanup",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* newStore;
+      const sql = yield* SqlClient.SqlClient;
+      yield* published(store, "org", COMPANIES.work!);
+      const indexes = yield* sql<{ name: string; sql: string | null }>`SELECT name, sql
+        FROM sqlite_master WHERE type = 'index'`;
+      assert.isTrue(indexes.some((i) => i.name === "kin_engine_ids_kind_id"));
+      assert.isTrue(indexes.some((i) => i.sql?.includes("WHERE gone_at IS NULL")));
+
+      const [client] = wrote(
+        yield* act(store, "org", "c1", [{ do: "add", kind: "clients", with: { name: "Kaveri" } }]),
+      );
+      const invoices: Array<string> = [];
+      for (let b = 0; b < 5; b += 1) {
+        const added = wrote(
+          yield* act(
+            store,
+            "org",
+            `inv-${b}`,
+            Array.from({ length: 42 }, (_, j) => ({
+              do: "add" as const,
+              kind: "invoices",
+              with: {
+                what: `Work ${b}-${j}`,
+                client: client!.id,
+                currency: j % 7 === 0 ? "USD" : "INR",
+                typed_total: (1000 + j) * 100,
+                due: "2026-12-10",
+                private: j === 0 ? "yes" : "no",
+              },
+            })),
+          ),
+        );
+        invoices.push(...added.map((w) => w.id));
+      }
+      const issued = invoices.filter((_, i) => i % 5 !== 0);
+      yield* act(
+        store,
+        "org",
+        "issue",
+        issued.map((id) => ({ do: "move", id, by: "issue", with: { issued: "2026-12-01" } })),
+      );
+      yield* act(
+        store,
+        "org",
+        "pay",
+        issued.slice(0, 40).map((id) => ({
+          do: "add",
+          kind: "payments",
+          with: { invoice: id, how: "cash", amount: 500 * 100, paid_on: "2026-12-15" },
+        })),
+      );
+
+      const snapshot = (who: Who) =>
+        Effect.all({
+          open: store.list("org", who, { kind: "invoices", list: "invoices__home.open", size: 10 }),
+          drafts: store.list("org", who, {
+            kind: "invoices",
+            list: "invoices__home.drafts",
+            size: 10,
+          }),
+          paid: store.list("org", who, { kind: "invoices", list: "invoices__home.paid", size: 10 }),
+          all: store.list("org", who, { kind: "invoices", list: "invoices__home.all", size: 10 }),
+          owed: store.figure("org", who, { name: "invoices__owed" }),
+          overdue: store.figure("org", who, { name: "invoices__overdue" }),
+          received: store.figure("org", who, { name: "invoices__received", by: "month" }),
+        });
+
+      const books: Who = { id: "ana", owner: false, roles: ["books"] };
+      for (const who of [owner, books]) {
+        const direct = yield* snapshot(who);
+        const shared = yield* withReadSession(sql, snapshot(who));
+        assert.deepStrictEqual(shared, direct);
+      }
+      // Private invoices (5 total: 1 per batch of 42) stay hidden from `books`.
+      const ownerAll = yield* withReadSession(
+        sql,
+        store.list("org", owner, { kind: "invoices", list: "invoices__home.all", size: 1 }),
+      );
+      const booksAll = yield* withReadSession(
+        sql,
+        store.list("org", books, { kind: "invoices", list: "invoices__home.all", size: 1 }),
+      );
+      assert.strictEqual(ownerAll?.count, 210);
+      assert.strictEqual(booksAll?.count, 205);
+
+      yield* withReadSession(
+        sql,
+        Effect.andThen(
+          store.list("org", owner, { kind: "invoices", list: "invoices__home.open", size: 1 }),
+          Effect.fail("boom"),
+        ),
+      ).pipe(Effect.flip);
+      const leftover = yield* sql<{ name: string }>`SELECT name FROM sqlite_temp_master
+        WHERE name LIKE '_kin_pass_%'`;
+      assert.deepStrictEqual(leftover, []);
+    }).pipe(Effect.provide(memory)),
 );

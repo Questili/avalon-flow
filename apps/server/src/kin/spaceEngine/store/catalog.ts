@@ -2,7 +2,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ANY, type C, type CKind, type Field } from "../lang.ts";
+import { ANY, type C, type CKind, type Field, type Node } from "../lang.ts";
 import { placesOf } from "../reader.ts";
 import type { Names } from "../sql.ts";
 import type { Raw } from "../types.ts";
@@ -197,6 +197,97 @@ const comparedFields = (k: CKind) => [
   ...(k.same ? [k.same] : []),
 ];
 
+const walkAggs = (node: Node, visit: (n: Extract<Node, { op: "agg" }>) => void): void => {
+  switch (node.op) {
+    case "agg":
+      visit(node);
+      if (node.item) walkAggs(node.item, visit);
+      if (node.where) walkAggs(node.where, visit);
+      if (node.on) walkAggs(node.on, visit);
+      break;
+    case "and":
+    case "or":
+    case "bin":
+    case "cmp":
+    case "has":
+    case "days":
+      walkAggs(node.a, visit);
+      walkAggs(node.b, visit);
+      break;
+    case "not":
+    case "round":
+    case "blank":
+    case "in":
+      walkAggs(node.a, visit);
+      break;
+    case "if":
+      walkAggs(node.c, visit);
+      walkAggs(node.a, visit);
+      walkAggs(node.b, visit);
+      break;
+    case "via":
+      walkAggs(node.x, visit);
+      break;
+  }
+};
+
+/** Plain fields sorted on or ranged by date in generated SQL, so live queries can seek them. */
+const readIndexedFields = (c: C): ReadonlyMap<string, ReadonlySet<string>> => {
+  const byKind = new Map<string, Set<string>>();
+  const add = (kind: string, field: string) => {
+    const f = c.kinds[kind]?.fields[field];
+    if (!f || f.d.many || f.ty.t === "link" || f.ty.t === "links") return;
+    let set = byKind.get(kind);
+    if (!set) byKind.set(kind, (set = new Set()));
+    set.add(field);
+  };
+  for (const list of c.lists) {
+    if (list.sort) add(list.kind, list.sort);
+  }
+  for (const figure of Object.values(c.figures)) {
+    walkAggs(figure.node, (agg) => {
+      if (agg.on?.op === "field") add(agg.kind, agg.on.name);
+    });
+  }
+  return byKind;
+};
+
+/** Creates the indexes generated SQL reads, without touching rows. */
+export const ensureIndexes = Effect.fn("SpaceStore.ensureIndexes")(function* (
+  c: C,
+  catalog: Catalog,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql.unsafe(
+    `CREATE INDEX IF NOT EXISTS kin_engine_ids_kind_id ON kin_engine_ids (kind, id)`,
+  );
+  const readFields = readIndexedFields(c);
+  for (const k of Object.values(c.kinds)) {
+    const table = catalog.get(k.name);
+    if (!table) continue;
+    const tName = tableOf(table.kind);
+    for (const fields of comparedFields(k)) {
+      const columns = fields.map((name) => columnOf(table.live.get(name)!.field));
+      if (columns.length === 0) continue;
+      yield* sql.unsafe(
+        `CREATE INDEX IF NOT EXISTS ${tName}_eq_${columns.join("_")} ON ${tName} (${columns.join(", ")})`,
+      );
+    }
+    if (k.stages.length > 0)
+      yield* sql.unsafe(
+        `CREATE INDEX IF NOT EXISTS ${tName}_stage_live ON ${tName} (stage) WHERE gone_at IS NULL`,
+      );
+    for (const field of readFields.get(k.name) ?? []) {
+      const column = table.live.get(field);
+      if (!column) continue;
+      const col = columnOf(column.field);
+      yield* sql.unsafe(
+        `CREATE INDEX IF NOT EXISTS ${tName}_${col}_live ON ${tName} (${col}) WHERE gone_at IS NULL`,
+      );
+    }
+  }
+});
+
 /**
  * Makes the tables fit a definition, inside the caller's transaction. Nothing is ever dropped: a
  * kind or field that leaves is retired with its data, and comes back with it.
@@ -269,15 +360,6 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: strin
   }
 
   const catalog = yield* readCatalog(org);
-  for (const k of kinds) {
-    const table = catalog.get(k.name)!;
-    for (const fields of comparedFields(k)) {
-      const columns = fields.map((name) => columnOf(table.live.get(name)!.field));
-      if (columns.length === 0) continue;
-      yield* sql.unsafe(
-        `CREATE INDEX IF NOT EXISTS ${tableOf(table.kind)}_eq_${columns.join("_")} ON ${tableOf(table.kind)} (${columns.join(", ")})`,
-      );
-    }
-  }
+  yield* ensureIndexes(c, catalog);
   return catalog;
 });
