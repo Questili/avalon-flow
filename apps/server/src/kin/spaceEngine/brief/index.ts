@@ -11,7 +11,7 @@ export {
   latestSpaceChangeSeq,
   spaceWaitSenses,
   visibleSpaceWaitFacts,
-  waitKey,
+  WAITS_OVERFLOW,
   type PersonMorningBrief,
   type WeeklySpaceBrief,
 } from "./brief.ts";
@@ -22,9 +22,3 @@ export {
   type SpaceBriefFigure,
   type SpaceBriefFigureGroup,
 } from "./figures.ts";
-export {
-  readSharedSpaceWaits,
-  readSpaceWaits,
-  spaceStoreForBrief,
-  type SpaceWaitItem,
-} from "./waits.ts";

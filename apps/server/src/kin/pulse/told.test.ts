@@ -19,8 +19,7 @@ import { addLead, fixture, orgId, seed } from "../triggers/routines.testkit.ts";
 import { queueCheckIn } from "./checkIn.ts";
 import { leftGiven, leftKind } from "./leftForCheckIn.ts";
 import * as KinPulse from "./KinPulse.ts";
-import { morningMoneyLines } from "./morningMoney.ts";
-import { UNREADABLE_BANK_ALERTS_KEY } from "./senses/bank.ts";
+import { bankBriefLine, UNREADABLE_BANK_ALERTS_KEY } from "./senses/bank.ts";
 import {
   factSig,
   lateReminders,
@@ -31,7 +30,6 @@ import {
   untold,
 } from "./told.ts";
 import * as BankSenders from "../work/statements/bankSenders.ts";
-import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
 
 // Invented facts only.
 const HOUR = 3_600_000;
@@ -202,12 +200,7 @@ it.effect.each([
     const factKeys = yield* toldBy(orgId, [eventId]);
     const body =
       row.bank || row.sending === true
-        ? (yield* morningMoneyLines({
-            orgId,
-            now: MONDAY,
-            viewer: KIN_OWNER_LEVEL,
-            offeredFacts: factKeys,
-          }))[0]
+        ? (yield* KinPulse.sense(orgId, MONDAY)).flatMap((one) => bankBriefLine(one) ?? [])[0]
         : row.body;
     if (row.sending === true)
       assert.strictEqual(
@@ -221,7 +214,7 @@ it.effect.each([
       ...(body === undefined ? {} : { body }),
     });
     if (row.bank || row.sending === true)
-      yield* sql`UPDATE kin_messages SET client_message_id = ${`kin-money:${wakeupId}`}
+      yield* sql`UPDATE kin_messages SET client_message_id = ${`kin-spaces:${wakeupId}`}
         WHERE org_id = ${orgId} AND message_id = ${messageId}`;
     yield* sql`UPDATE kin_wakeups SET thread_id = 'thread-fixture'
       WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
@@ -300,15 +293,6 @@ it.effect.each([
     if (row.sending === true) {
       assert.isFalse(offered.has(senderFact));
       yield* sql`UPDATE kin_bank_senders SET state = 'declined' WHERE org_id = ${orgId} AND address = ${address}`;
-      assert.deepStrictEqual(
-        yield* morningMoneyLines({
-          orgId,
-          now: MONDAY,
-          viewer: KIN_OWNER_LEVEL,
-          offeredFacts: new Set([senderFact]),
-        }),
-        [],
-      );
     }
     // Told, it is closed; a check-in that posted nothing leaves it for the next one.
     assert.strictEqual(offered.has(leftKey), row.left === true && row.body === undefined);

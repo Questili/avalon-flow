@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import {
-  KIN_MONEY_SECTION,
+  KIN_SPACES_SECTION,
   kinAsPage,
   kinPageGist,
   kinPageShape,
@@ -24,27 +24,27 @@ it("removes top-level figures but leaves an example inside a longer fence", () =
 
 it.each([
   [
-    "into its own Money section, however it is headed",
-    "## Needs you\n- A card waits.\n\nCash:\n- Nothing new.\n\n## Coming up\n- A call.",
-    "## Needs you\n- A card waits.\n\nCash:\n- Nothing new.\n- Avalon Flow's line.\n\n## Coming up\n- A call.",
+    "into its own section, however it is headed",
+    "## Needs you\n- A card waits.\n\nFigures:\n- Nothing new.\n\n## Coming up\n- A call.",
+    "## Needs you\n- A card waits.\n\nFigures:\n- Nothing new.\n- Avalon Flow's line.\n\n## Coming up\n- A call.",
   ],
   [
     "as a section after Needs you when it has none",
     "## Needs you\n- A card waits.\n\n## Clients\n- Quiet.",
-    "## Needs you\n- A card waits.\n\n## Money\n\n- Avalon Flow's line.\n\n## Clients\n- Quiet.",
+    "## Needs you\n- A card waits.\n\n## From your Spaces\n\n- Avalon Flow's line.\n\n## Clients\n- Quiet.",
   ],
   [
     "first when it has neither, after its greeting",
     "Good morning, Rhea.\n\n## Clients\n- Quiet.",
-    "Good morning, Rhea.\n\n## Money\n\n- Avalon Flow's line.\n\n## Clients\n- Quiet.",
+    "Good morning, Rhea.\n\n## From your Spaces\n\n- Avalon Flow's line.\n\n## Clients\n- Quiet.",
   ],
   [
     "never into a heading inside a code block",
-    "## Needs you\n- A card waits.\n\n```md\n## Money\n```",
-    "## Needs you\n- A card waits.\n\n```md\n## Money\n```\n\n## Money\n\n- Avalon Flow's line.",
+    "## Needs you\n- A card waits.\n\n```md\n## From your Spaces\n```",
+    "## Needs you\n- A card waits.\n\n```md\n## From your Spaces\n```\n\n## From your Spaces\n\n- Avalon Flow's line.",
   ],
 ])("puts Kin's own lines in a page %s", (_, page, placed) => {
-  expect(kinPageWithLines(page, KIN_MONEY_SECTION, ["Avalon Flow's line."])).toBe(placed);
+  expect(kinPageWithLines(page, KIN_SPACES_SECTION, ["Avalon Flow's line."])).toBe(placed);
 });
 
 it.each([
@@ -127,7 +127,7 @@ it.each<{
   {
     name: "a check-in's inline labels",
     body: "Money: Orbit owes €1,200.\n\nWork: Two reviews wait.",
-    page: "## Money\nOrbit owes €1,200.\n\n## Work\nTwo reviews wait.",
+    page: "## From your Spaces\nOrbit owes €1,200.\n\n## Work\nTwo reviews wait.",
     underToday: false,
   },
   {

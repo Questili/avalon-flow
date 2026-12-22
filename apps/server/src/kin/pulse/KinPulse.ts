@@ -39,10 +39,12 @@ import { shortHash } from "../shortHash.ts";
 import {
   isOwnerPerson,
   latestSpaceChangeSeq,
-  spaceStoreForBrief,
   spaceWaitSenses,
   visibleSpaceWaitFacts,
+  WAITS_OVERFLOW,
 } from "../spaceEngine/brief/index.ts";
+import { spaceRecordsHere } from "../spaceEngine/service/SpaceRecords.ts";
+import { isWaitFact, waitOfFact } from "../spaceEngine/waits/facts.ts";
 import { agentQuietUntil } from "../triggers/quietHold.ts";
 import { postCountryAsk } from "../work/countryAsk.ts";
 import { dayIn } from "../work/money.ts";
@@ -52,7 +54,6 @@ import { alertsOnMail } from "../work/statements/alertMail.ts";
 import { draftWakes } from "./draftWake.ts";
 import { factCards } from "./factCards.ts";
 import { handledOf, storedRows, type StoredRow } from "./factState.ts";
-import { tellHolder } from "./holderNotice.ts";
 import {
   asideOf,
   asideView,
@@ -78,15 +79,7 @@ import {
 import { iso, type SenseContext, type SensedFact } from "./senses/shared.ts";
 import { systemSenses } from "./senses/system.ts";
 import { DAY_MS } from "./thresholds.ts";
-import {
-  agentParty,
-  checkInHandling,
-  entryForHolder,
-  forHolder,
-  markCounted,
-  markTold,
-  untold,
-} from "./told.ts";
+import { agentParty, checkInHandling, markTold, untold } from "./told.ts";
 
 const FINANCE_DOMAIN = "finance";
 /** How long "I've got it" with no date holds a fact. */
@@ -317,17 +310,20 @@ const visibleTo = Effect.fn("KinPulse.visibleTo")(function* (
             fact.actor.personId === viewer.people[0],
         );
   if (viewer.people.length === 0) return ownMail;
-  const allowedKeys = new Set(
-    sensed.filter((fact) => fact.key.startsWith("space_wait:")).map((fact) => fact.key),
+  const among = new Set(
+    sensed.filter((fact) => isWaitFact(fact.key)).map((fact) => waitOfFact(fact.key)),
   );
-  if (allowedKeys.size === 0) return ownMail;
+  const countRest = sensed.some((fact) => fact.key === WAITS_OVERFLOW);
+  if (among.size === 0 && !countRest) return ownMail;
   // Re-evaluated strictly through every reader's own Space sight so no hidden title or record leaks.
-  const spaceWaits = (yield* visibleSpaceWaitFacts({
+  const spaceWaits = yield* visibleSpaceWaitFacts({
     orgId,
     people: viewer.people,
     at,
     zone,
-  })).filter((fact) => allowedKeys.has(fact.key));
+    among,
+    countRest,
+  });
   return [...spaceWaits, ...ownMail];
 });
 
@@ -369,7 +365,7 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
   const holdReader = { _tag: "people" as const, people: personId === undefined ? [] : [personId] };
   let holds = holdsFor(input.holds ?? (yield* liveHolds(orgId, at)), holdReader);
   if (input.viewer._tag === "people" && holds.some((hold) => hold.forPersonId !== null)) {
-    const store = yield* spaceStoreForBrief();
+    const store = yield* spaceRecordsHere();
     const ids = [...new Set(holds.map((hold) => hold.recordId))];
     const seen = new Set<string>(ids);
     for (const viewerId of input.viewer.people) {
@@ -380,13 +376,13 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
     }
     holds = holds.filter((hold) => hold.forPersonId === null || seen.has(hold.recordId));
   }
+  const visible = yield* visibleTo(orgId, input.viewer, sensed, at, zone, personId);
   const asides = new Map(
-    sensed.flatMap((fact) => {
+    visible.flatMap((fact) => {
       const hold = asideOf(fact, holds, holdReader);
       return hold === undefined ? [] : [[fact.key, hold] as const];
     }),
   );
-  const visible = yield* visibleTo(orgId, input.viewer, sensed, at, zone, personId);
   const scoped = visible.filter(
     (fact) =>
       (input.factKeys === undefined || input.factKeys.has(fact.key)) &&
@@ -443,181 +439,6 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
 
 /** What each org's last tick sensed, hashed: the server's own memory, gone on restart. */
 const lastSensed = new Map<KinOrgId, string>();
-
-/**
- * Overdue and due-today Space waits reach whoever holds them, once (`kin_pulse_told`).
- */
-const tellHolders = Effect.fn("KinPulse.tellHolders")(function* (
-  ctx: SenseContext,
-  facts: ReadonlyArray<SensedFact>,
-  stored: ReadonlyMap<string, StoredRow>,
-  holds: ReadonlyArray<Hold>,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const queue = yield* KinEventQueue.KinEventQueue;
-  const { orgId, at, zone } = ctx;
-  const due = facts.flatMap((sensed): Array<KinPulseFact> => {
-    const {
-      yours: _yours,
-      quietForMs: _quietForMs,
-      section: _section,
-      hideNumber: _hideNumber,
-      overflow: _overflow,
-      extraSection: _extraSection,
-      paymentChoice: _paymentChoice,
-      ...fact
-    } = sensed;
-    const open = { ...fact, handled: handledOf(stored.get(fact.key), at, sensed) };
-    return open.handled === null &&
-      (forHolder(open, at, zone) || entryForHolder(open, at, zone)) &&
-      asideOf(fact, holds, { _tag: "owner" }) === undefined
-      ? [open]
-      : [];
-  });
-  const personIds = [
-    ...new Set(due.flatMap((fact) => (fact.actor._tag === "person" ? [fact.actor.personId] : []))),
-  ];
-  const present = new Set<string>();
-  for (let start = 0; start < personIds.length; start += 500)
-    for (const row of yield* sql<{ personId: string }>`SELECT person_id AS "personId"
-      FROM kin_people WHERE org_id = ${orgId} AND removed_at IS NULL
-        AND person_id IN ${sql.in(personIds.slice(start, start + 500))} ORDER BY person_id`)
-      present.add(row.personId);
-  const parties = new Map<string, { agentId: KinAgentId; facts: Array<KinPulseFact> }>();
-  for (const fact of due) {
-    const party =
-      fact.actor._tag === "agent"
-        ? { to: agentParty(fact.actor.agentId), agentId: fact.actor.agentId }
-        : fact.actor._tag === "person" && present.has(fact.actor.personId) && ctx.chief
-          ? { to: fact.actor.personId, agentId: ctx.chief }
-          : undefined;
-    if (party === undefined) continue;
-    if (
-      fact.actor._tag === "person" &&
-      asideOf(fact, holds, { _tag: "people", people: [fact.actor.personId] }) !== undefined
-    )
-      continue;
-    const entry = parties.get(party.to) ?? { agentId: party.agentId, facts: [] };
-    entry.facts.push(fact);
-    parties.set(party.to, entry);
-  }
-  const [chiefOwner] =
-    ctx.chief === undefined || personIds.length === 0
-      ? []
-      : yield* sql<{ personId: string }>`SELECT owner_person_id AS "personId" FROM kin_agents
-          WHERE org_id = ${orgId} AND agent_id = ${ctx.chief} ORDER BY agent_id`;
-  const told: Array<{ readonly agentId: KinAgentId; readonly to: string; readonly key: string }> =
-    [];
-  const wakes = new Map<KinAgentId, Array<{ to: string; facts: ReadonlyArray<KinPulseFact> }>>();
-  for (const [to, entry] of parties) {
-    const tell = yield* untold({
-      orgId,
-      personId: to,
-      facts: entry.facts,
-      at,
-      zone,
-      anyState: true,
-    });
-    if (tell.length === 0) continue;
-    if (to.startsWith("agent:") || to === chiefOwner?.personId) {
-      wakes.set(entry.agentId, [...(wakes.get(entry.agentId) ?? []), { to, facts: tell }]);
-      continue;
-    }
-    const personId = KinPersonId.make(to);
-    const carried =
-      tell.length === entry.facts.length
-        ? tell
-        : yield* untold({
-            orgId,
-            personId: to,
-            facts: entry.facts,
-            at,
-            zone,
-            anyState: true,
-            carried: true,
-          });
-    const visible = yield* visibleTo(
-      orgId,
-      { _tag: "people", people: [personId] },
-      carried,
-      at,
-      zone,
-      personId,
-    );
-    const visibleByKey = new Map(visible.map((fact) => [fact.key, fact]));
-    const heard = carried.flatMap((fact) => {
-      const seen = visibleByKey.get(fact.key);
-      return seen === undefined ? [] : [{ ...seen, handled: null as KinPulseFact["handled"] }];
-    });
-    const fresh = new Set(tell.map((fact) => fact.key));
-    if (!heard.some((fact) => fresh.has(fact.key))) continue;
-    const notice = yield* tellHolder({
-      ctx,
-      personId,
-      agentId: entry.agentId,
-      facts: heard,
-      unnamed: [],
-    });
-    if (notice === undefined) continue;
-    const { noticeId, counted } = notice;
-    const only = new Set(counted.map((fact) => fact.key));
-    yield* markTold({
-      orgId,
-      personId: to,
-      eventId: noticeId,
-      facts: heard.filter((fact) => !only.has(fact.key)),
-      at,
-      zone,
-    });
-    yield* markCounted({ orgId, personId: to, eventId: noticeId, facts: counted, at, zone });
-    for (const fact of heard)
-      if (!only.has(fact.key)) told.push({ agentId: entry.agentId, to, key: fact.key });
-  }
-  for (const [agentId, groups] of wakes) {
-    let room = 50;
-    const batch = groups.flatMap(({ to, facts: some }) => {
-      const taken = some.slice(0, room);
-      room -= taken.length;
-      return taken.length === 0 ? [] : [{ to, facts: taken }];
-    });
-    const dedupeKey = `holders:${agentId}:${at}`;
-    const eventId = KinEventId.make(`pulse-${shortHash(`${orgId}\0${dedupeKey}`, 32)}`);
-    const queued = yield* queue
-      .enqueue(
-        yield* decodeEvent({
-          _tag: "pulse",
-          orgId,
-          eventId,
-          agentId,
-          receivedAt: DateTime.formatIso(iso(at)),
-          dedupeKey,
-          provenance: { _tag: "system" },
-          factKeys: batch.flatMap((group) => group.facts.map((fact) => fact.key)),
-        }),
-        yield* agentQuietUntil(orgId, agentId, at).pipe(
-          Effect.map((notBefore) => (notBefore === undefined ? undefined : { notBefore })),
-        ),
-      )
-      .pipe(
-        Effect.map((result) => !result.duplicate),
-        Effect.catchTags({
-          KinEventQueueUnknownAgent: () => Effect.succeed(false),
-          KinEventQueueRetiredAgent: () => Effect.succeed(false),
-        }),
-      );
-    if (!queued) continue;
-    for (const group of batch) {
-      yield* markTold({ orgId, personId: group.to, eventId, facts: group.facts, at, zone });
-      for (const fact of group.facts) told.push({ agentId, to: group.to, key: fact.key });
-      if (!group.to.startsWith("agent:")) continue;
-      const [owner] = yield* sql<{ personId: string }>`SELECT owner_person_id AS "personId"
-        FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${agentId} ORDER BY agent_id`;
-      if (owner !== undefined)
-        yield* markTold({ orgId, personId: owner.personId, eventId, facts: group.facts, at, zone });
-    }
-  }
-  return told;
-});
 
 const settleNotices = Effect.fn("KinPulse.settleNotices")(function* (
   orgId: KinOrgId,
@@ -853,13 +674,7 @@ export const tick = Effect.fn("KinPulse.tick")(function* (
           WHERE org_id = ${orgId} AND fact_key = ${fact.key}`;
         woken.push(fact.key);
       }
-      // Person morning briefs first, so holder notices after them don't repeat named waits.
-      const pages = yield* morningPages({
-        ctx,
-        open: facts.filter((fact) => handledOf(stored.get(fact.key), at, fact) === null),
-        holds,
-      });
-      const told = yield* tellHolders(ctx, facts, stored, holds);
+      const pages = yield* morningPages({ ctx, holds });
       const open = facts.flatMap((sensed): Array<KinPulseFact> => {
         const {
           yours: _yours,
@@ -907,7 +722,6 @@ export const tick = Effect.fn("KinPulse.tick")(function* (
         facts: facts.length,
         cleared: cleared.length,
         woken,
-        told,
         pages,
         drafted,
       };
@@ -1160,7 +974,7 @@ export const aside = Effect.fn("KinPulse.aside")(function* (input: {
   const { orgId } = input;
   const record = yield* holdRecord(orgId, input.recordKey);
   if (input.viewer._tag === "people") {
-    const store = yield* spaceStoreForBrief();
+    const store = yield* spaceRecordsHere();
     for (const viewerId of input.viewer.people) {
       const owner = yield* isOwnerPerson(orgId, viewerId);
       const who = yield* store.who(orgId, { id: viewerId, owner });

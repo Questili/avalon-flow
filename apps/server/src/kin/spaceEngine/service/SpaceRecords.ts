@@ -2,6 +2,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { KinOrgId } from "@t3tools/contracts";
 
@@ -37,6 +38,22 @@ const make = Effect.gen(function* () {
       return { ...(yield* store.company(org)), seq: last?.seq ?? 0 };
     }),
   });
+});
+
+const readers = new WeakMap<SqlClient.SqlClient, SpaceStore>();
+/**
+ * The host's store, for code that runs with only the database, such as the pulse. Without the
+ * layer, one reader is kept for each database, so its Spaces are compiled once and not per read.
+ */
+export const spaceRecordsHere = Effect.fn("SpaceRecords.here")(function* () {
+  const provided = yield* Effect.serviceOption(SpaceRecords);
+  if (Option.isSome(provided)) return provided.value;
+  const sql = yield* SqlClient.SqlClient;
+  const kept = readers.get(sql);
+  if (kept !== undefined) return kept;
+  const store = yield* make;
+  readers.set(sql, store);
+  return store;
 });
 
 /** The one place the host chooses its store. */

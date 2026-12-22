@@ -23,7 +23,7 @@ const lateReminder = (fact: KinPulseFact, zone: string) =>
 const unitMs = (unit: string) => (unit === "hours" ? HOUR_MS : unit === "days" ? DAY_MS : 0);
 
 /** An item coming due (`*:soon=<day>`), told once on its day. */
-export const entryDueSoon = (fact: Pick<KinPulseFact, "sense" | "key">) =>
+const entryDueSoon = (fact: Pick<KinPulseFact, "sense" | "key">) =>
   fact.sense === "entry_late" && fact.key.includes(":soon=");
 const comingDue = (fact: KinPulseFact) => entryDueSoon(fact) || fact.key.includes(":soon=");
 
@@ -46,15 +46,6 @@ const dueToday = (fact: KinPulseFact, at: number, zone: string) => {
   const ms = unitMs(fact.measure.unit);
   return ms > 0 && dayIn(at + Math.max(0, fact.measure.value) * ms, zone) === dayIn(at, zone);
 };
-
-/** A Space wait its holder must hear of: overdue, due today, or waiting without a date. */
-export const entryForHolder = (fact: KinPulseFact, at: number, zone: string) =>
-  fact.sense === "entry_check" ||
-  (fact.sense === "entry_late" && (!entryDueSoon(fact) || dueToday(fact, at, zone)));
-
-/** What a holder must hear of: active Space waits overdue, due today, or open. */
-export const forHolder = (fact: KinPulseFact, at: number, zone: string) =>
-  entryForHolder(fact, at, zone);
 
 export const SHELL_QUIET_EVENT_PREFIX = "shell:quiet:";
 
@@ -121,8 +112,6 @@ export const untold = Effect.fn("KinPulse.untold")(function* (input: {
   readonly anyState?: boolean | undefined;
   /** A pending or failed event does not stand in for a quiet delivery marker. */
   readonly deliveredOnly?: true;
-  /** What a notice counted earlier today is untold too: a notice going out anyway carries it. */
-  readonly carried?: true;
 }) {
   if (input.facts.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
@@ -152,7 +141,7 @@ export const untold = Effect.fn("KinPulse.untold")(function* (input: {
       ORDER BY key, told_at DESC, seq DESC`;
     for (const row of rows) {
       if (row.sig.startsWith("counted:")) {
-        if (input.carried !== true && row.sig === countedToday)
+        if (row.sig === countedToday)
           told.set(row.key, (told.get(row.key) ?? new Set()).add(row.sig));
         continue;
       }
@@ -183,6 +172,31 @@ export const untold = Effect.fn("KinPulse.untold")(function* (input: {
         : fact,
     ];
   });
+});
+
+/**
+ * Which of `keys` this person was told, whatever it was worded on, or had counted for them today:
+ * what a reminder that comes once must not say again.
+ */
+export const toldKeys = Effect.fn("KinPulse.toldKeys")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly personId: string;
+  readonly keys: ReadonlyArray<string>;
+  readonly at: number;
+  readonly zone: string;
+}) {
+  const told = new Set<string>();
+  const sql = yield* SqlClient.SqlClient;
+  for (let start = 0; start < input.keys.length; start += 500)
+    for (const { key } of yield* sql<{ key: string }>`SELECT DISTINCT t.fact_key AS key
+      FROM kin_pulse_told t
+        LEFT JOIN kin_events e ON e.org_id = t.org_id AND e.event_id = t.event_id
+      WHERE t.org_id = ${input.orgId} AND t.person_id = ${input.personId}
+        AND t.fact_key IN ${sql.in(input.keys.slice(start, start + 500))}
+        AND (e.state IS NULL OR e.state <> 'failed')
+        AND (t.sig NOT GLOB 'counted:*' OR t.sig = ${countedSig(input.at, input.zone)})`)
+      told.add(key);
+  return told;
 });
 
 /** A wake's late-task facts that entered a new band after an earlier delivery. */
@@ -286,7 +300,7 @@ const checkInSaid = (
   sql<{ text: string; automated: number }>`WITH posts AS (
       SELECT m.message_id, m.widget_id, m.body,
         (COALESCE(m.client_message_id, '') GLOB '*kin-page:' || w.wakeup_id
-          OR COALESCE(m.client_message_id, '') GLOB '*kin-money:' || w.wakeup_id) AS automated
+          OR COALESCE(m.client_message_id, '') GLOB '*kin-spaces:' || w.wakeup_id) AS automated
       FROM kin_wakeups w JOIN kin_messages m ON m.org_id = w.org_id AND m.author_agent_id = w.agent_id
       WHERE w.org_id = ${input.orgId} AND w.wakeup_id = ${input.wakeupId}
         AND m.chat_id = ${input.chatId} AND m.author_kind = 'agent' AND m.status = 'posted'

@@ -7,9 +7,8 @@ import { addDate, nextMonth } from "../engine.ts";
 import type { T } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { readable } from "../service/words.ts";
-import type { Company, Raw, SpaceStore, Who } from "../types.ts";
-import { yaml } from "../yaml.ts";
-import { spaceStoreForBrief } from "./waits.ts";
+import { spaceRecordsHere } from "../service/SpaceRecords.ts";
+import type { Company, Raw, Who } from "../types.ts";
 
 export interface BriefFigureSpec {
   readonly space: string;
@@ -77,30 +76,16 @@ const screenBlockFigures = (screen: Record<string, unknown> | undefined): Readon
 
 /**
  * Figures each live, non-paused Space marks for briefs:
- * 1) Explicit `brief` (top-level list or `{ figures }`), `screens.brief`, or `screens.home.brief`.
+ * 1) Explicit `screens.brief` or `screens.home.brief`.
  * 2) Otherwise, the Space's `screens.home` headline figure blocks.
  */
 export const markedBriefFigures = (company: Company): ReadonlyArray<BriefFigureSpec> => {
   const outlines = outlinesFor(company);
-  const rawBySpace = new Map<string, Record<string, unknown>>();
-  for (const source of company.sources) {
-    const parsed = yaml(source.body) as Record<string, unknown> | undefined;
-    if (parsed && typeof parsed.space === "string") rawBySpace.set(parsed.space, parsed);
-  }
   const specs: Array<BriefFigureSpec> = [];
   for (const outline of outlines) {
     if (company.paused.has(outline.space)) continue;
-    const raw = rawBySpace.get(outline.space);
-    let chosen: ReadonlyArray<string> | undefined;
-    if (raw !== undefined && "brief" in raw) {
-      const brief = raw.brief;
-      chosen =
-        stringList(brief) ??
-        (typeof brief === "object" && brief !== null
-          ? stringList((brief as { figures?: unknown }).figures)
-          : undefined) ??
-        [];
-    } else if ("brief" in outline.screens) {
+    let chosen: ReadonlyArray<string>;
+    if ("brief" in outline.screens) {
       chosen = screenBlockFigures(outline.screens.brief);
     } else if (
       outline.screens.home !== undefined &&
@@ -178,27 +163,23 @@ const formatFigureValue = (
 
 /**
  * Reads owner-only Space figures marked for the brief. Non-owners always receive `[]`.
- * Zero values are omitted unless `includeZero` is true, so empty Spaces stay quiet.
+ * Zero is left out, so empty Spaces stay quiet.
  */
 export const readSpaceBriefFigures = Effect.fn("SpaceBrief.readFigures")(function* (input: {
   readonly orgId: string;
   readonly who: Who;
   readonly at: number;
   readonly zone: string;
-  readonly home?: string | undefined;
   readonly mode: "morning" | "weekly";
-  readonly includeZero?: boolean | undefined;
-  readonly store?: SpaceStore | undefined;
-  readonly company?: Company | undefined;
 }) {
   if (!input.who.owner) return [] as ReadonlyArray<SpaceBriefFigureGroup>;
-  const store = input.store ?? (yield* spaceStoreForBrief());
-  const company = input.company ?? (yield* store.company(input.orgId));
+  const store = yield* spaceRecordsHere();
+  const company = yield* store.company(input.orgId);
   if (company.sources.length === 0) return [] as ReadonlyArray<SpaceBriefFigureGroup>;
   const specs = markedBriefFigures(company);
   if (specs.length === 0) return [] as ReadonlyArray<SpaceBriefFigureGroup>;
   const today = timeIn(input.at, input.zone).slice(0, 10);
-  const home = input.home ?? (yield* homeCurrency(input.orgId as KinOrgId));
+  const home = yield* homeCurrency(input.orgId as KinOrgId);
   const locale = yield* textLocale(input.orgId as KinOrgId);
   const bySpace = new Map<
     string,
@@ -212,6 +193,8 @@ export const readSpaceBriefFigures = Effect.fn("SpaceBrief.readFigures")(functio
     const effectivePeriod =
       spec.period ?? (input.mode === "weekly" && fig.dated ? "last_week" : undefined);
     const span = effectivePeriod === undefined ? undefined : PERIODS[effectivePeriod]?.(today);
+    // A total of all time must never stand under the name of a period this can't work out.
+    if (effectivePeriod !== undefined && span === undefined) continue;
     const answer = yield* store.figure(input.orgId, input.who, {
       name: fullName,
       ...span,
@@ -219,7 +202,7 @@ export const readSpaceBriefFigures = Effect.fn("SpaceBrief.readFigures")(functio
     if (answer === undefined) continue;
     const formatted = formatFigureValue(fig.node.ty, answer.value, home, locale);
     if (formatted === undefined) continue;
-    if (formatted.isZero && input.includeZero !== true) continue;
+    if (formatted.isZero) continue;
     const group = bySpace.get(spec.space) ?? {
       space: spec.space,
       spaceName: spec.spaceName,

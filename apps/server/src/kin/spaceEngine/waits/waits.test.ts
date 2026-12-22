@@ -8,7 +8,6 @@ import {
   KinOrgId,
   KinPersonId,
   type KinEngineCommand,
-  type KinOpenEvent,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -19,11 +18,13 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
+import { KinIdentity } from "../../chat/KinIdentity.ts";
 import * as KinChat from "../../chat/layer.ts";
 import * as KinOpen from "../../open/KinOpen.ts";
 import * as OpenPeople from "../../open/people.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
+import * as KinPulse from "../../pulse/KinPulse.ts";
 import { personHoldNow } from "../../triggers/quietHold.ts";
 import { compile, type Def } from "../lang.ts";
 import { decide, empty, type Cmd, type Who } from "../engine.ts";
@@ -32,9 +33,9 @@ import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
 import { view } from "../view.ts";
 import { yaml } from "../yaml.ts";
-import { readVisibleWaits, viewerWho } from "./query.ts";
-import { ensureWaitTables, sweepOrg, waitPhase } from "./remind.ts";
+import { readSpaceWaits } from "./query.ts";
 import * as SpaceWaits from "./service.ts";
+import { sweepOrg } from "./sweep.ts";
 
 const orgId = KinOrgId.make("org");
 const rhea = KinPersonId.make("rhea");
@@ -81,6 +82,38 @@ roles:
 screens:
   home:
     open: { list: bookings, where: "stage = 'booked'", show: [patient, doctor, slot] }
+`;
+
+const TRIPS_YAML = `
+space: clinic
+name: Trips
+kinds:
+  trips:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      guide: { type: person, need: true }
+    stages:
+      open: {}
+      over: {}
+    values:
+      leaves: "earliest(stops.day)"
+    done: "stage = 'over'"
+    waits: { on: guide, by: leaves }
+  stops:
+    fields:
+      trip: { type: link, to: trips, need: true }
+      day: { type: date, need: true }
+      hidden: { type: choice, of: ["yes", "no"], start: "'no'" }
+roles:
+  front_desk:
+    trips: { see: all, show: [name, guide, leaves, stage] }
+    stops: { see: "hidden = 'no'", show: [trip, day] }
+  doctor_role:
+    trips: { see: all, show: [name, guide, leaves, stage] }
+screens:
+  home:
+    open: { list: trips, show: [name, guide, leaves] }
 `;
 
 describe("view.ts visibleWaits (viewer sight)", () => {
@@ -256,6 +289,14 @@ roles:
   });
 });
 
+/** The seeded company is this host's own: the live list answers no one else's. */
+const identity = Layer.effect(
+  KinIdentity,
+  Effect.map(KinIdentity, (host) =>
+    KinIdentity.of({ ...host, owner: { _tag: "person", orgId, personId: rhea } }),
+  ),
+);
+
 const makeLayer = () => {
   const base = KinChat.layerWithWork.pipe(
     Layer.provideMerge(KinPersistence.layer),
@@ -263,7 +304,7 @@ const makeLayer = () => {
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-waits-" })),
     Layer.provideMerge(NodeServices.layer),
   );
-  return Layer.mergeAll(SpaceEngine.layer, SpaceWaits.layer).pipe(
+  return Layer.mergeAll(SpaceEngine.layer, SpaceWaits.layer, identity).pipe(
     Layer.provideMerge(SpaceRecords.layer),
     Layer.provideMerge(base),
   );
@@ -306,7 +347,7 @@ const seedOrg = Effect.fn("test.seedOrg")(function* (extraYaml?: string, include
     checkId: "check-1",
     by: rhea,
   });
-  assert.isTrue(published.ok);
+  assert.isTrue(published.ok, JSON.stringify(published));
 
   if (includeStarters) {
     yield* store.setRoles(orgId, {
@@ -425,14 +466,14 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         assert.isUndefined(zoyaWaits.items[0]!.by);
 
         // SQL parity check with multi-role viewer Dev (front_desk + doctor_role): Bina's `slot` stays hidden!
-        const devAllVisible = yield* readVisibleWaits({
+        const devAllVisible = yield* readSpaceWaits({
           orgId,
-          who: yield* viewerWho(orgId, { id: dev, owner: false }),
+          who: yield* (yield* SpaceRecords.SpaceRecords).who(orgId, { id: dev, owner: false }),
           moment: "2026-12-22T10:00",
         });
         const bina = devAllVisible.find((row) => row.title === "Bina");
         assert.isDefined(bina);
-        assert.isUndefined(bina?.by);
+        assert.isNull(bina!.by);
 
         // Nita has no roles -> zero waits, nothing leaked.
         const nitaWaits = yield* waits.waits(as(nita), orgId);
@@ -469,7 +510,6 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
     () =>
       Effect.gen(function* () {
         yield* seedOrg(CLINIC_YAML);
-        yield* ensureWaitTables();
 
         const added = yield* actAs(rhea, [
           {
@@ -490,7 +530,6 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
 
         // 2 days before (Dec 22): too early for Dec 24 booking.
         const dayMinus2 = Date.UTC(2026, 11, 22, 10, 0);
-        assert.strictEqual(waitPhase("2026-12-24", dayMinus2, "UTC"), undefined);
         assert.deepStrictEqual(yield* sweepOrg(orgId, dayMinus2), {
           reminded: 0,
           doneNotified: 0,
@@ -623,7 +662,6 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
     () =>
       Effect.gen(function* () {
         yield* seedOrg(CLINIC_YAML);
-        yield* ensureWaitTables();
 
         // 1. Dev adds and finishes his own task -> no done notice to Dev.
         const own = yield* actAs(dev, [
@@ -717,16 +755,149 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
   );
 
   it.effect(
+    "is the one reminder: in the person's day, by the dates they may see, and never twice",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seedOrg(TRIPS_YAML);
+        yield* sql`UPDATE kin_people SET morning_json = '{"at":"09:00","days":[1,2,3,4,5],"on":true}',
+          quiet_hours_json = '{"from":"22:00","to":"09:10"}'
+          WHERE org_id = ${orgId} AND person_id = ${zoya}`;
+        yield* sql`UPDATE kin_people SET morning_json = '{"at":"09:00","days":[1],"on":false}'
+          WHERE org_id = ${orgId} AND person_id = ${dev}`;
+        const night = Date.UTC(2026, 11, 22, 2, 0);
+        yield* actAs(rhea, [
+          { do: "add", kind: "trips", as: "t", with: { name: "Goa", guide: dev } },
+          // Dev may not see this stop, so its earlier day must not be what he is reminded by.
+          { do: "add", kind: "stops", with: { trip: "$t", day: "2026-12-22", hidden: "yes" } },
+          { do: "add", kind: "stops", with: { trip: "$t", day: "2026-12-24" } },
+          { do: "add", kind: "tasks", with: { what: "Send deck", owner: dev, due: "2026-12-22" } },
+          { do: "add", kind: "tasks", with: { what: "Call Ira", owner: dev, due: "2026-12-23" } },
+          { do: "add", kind: "tasks", with: { what: "Book hall", owner: zoya, due: "2026-12-22" } },
+          { do: "add", kind: "tasks", with: { what: "Pay rent", owner: zoya, due: "2026-12-23" } },
+        ]);
+
+        // No quiet hours are set, and still nobody is written to at two in the morning.
+        assert.strictEqual((yield* sweepOrg(orgId, night)).reminded, 0);
+        yield* KinPulse.tick(orgId, night);
+        assert.deepStrictEqual(yield* noticesFor(dev), []);
+
+        // In the day it is one message for both, and the pulse adds none of its own.
+        const morning = Date.UTC(2026, 11, 22, 9, 1);
+        yield* TestClock.setTime(morning);
+        assert.strictEqual((yield* sweepOrg(orgId, morning)).reminded, 2);
+        yield* KinPulse.tick(orgId, morning);
+        assert.strictEqual((yield* sweepOrg(orgId, morning + 60_000)).reminded, 0);
+        const [both, ...more] = yield* noticesFor(dev);
+        assert.lengthOf(more, 0);
+        assert.strictEqual(
+          both!.body,
+          "2 things are waiting on you:\n- Send deck (Tasks) is due today.\n- Call Ira (Tasks) is due tomorrow.",
+        );
+        // Zoya's page waits for her quiet hours to end, then says both, and no reminder does.
+        assert.deepStrictEqual(yield* noticesFor(zoya), []);
+        const after = Date.UTC(2026, 11, 22, 9, 11);
+        yield* TestClock.setTime(after);
+        yield* sweepOrg(orgId, after);
+        yield* KinPulse.tick(orgId, after);
+        yield* sweepOrg(orgId, after + 60_000);
+        const zoyas = yield* noticesFor(zoya);
+        assert.lengthOf(zoyas, 1);
+        assert.include(zoyas[0]!.body, "Needs you:");
+        assert.include(zoyas[0]!.body, "Pay rent");
+
+        // Dev's own date for the trip is the 24th: he hears of it on the 23rd, as due tomorrow.
+        yield* sweepOrg(orgId, morning + DAY_MS);
+        const bodies = (yield* noticesFor(dev)).map((note) => note.body).join("\n");
+        assert.include(bodies, "Goa (Trips) is due tomorrow.");
+        assert.notInclude(bodies, "Goa (Trips) is due today.");
+        assert.notInclude(bodies, "Goa (Trips) is past due");
+      }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect(
+    "tells the asker each time theirs is finished, by whom, and never of what was done before",
+    () =>
+      Effect.gen(function* () {
+        yield* seedOrg(CLINIC_YAML);
+        const told = Effect.fnUntraced(function* (at: number) {
+          const before = (yield* noticesFor(rhea)).length;
+          yield* sweepOrg(orgId, at);
+          return (yield* noticesFor(rhea)).slice(before).map((note) => note.body);
+        });
+        const old = yield* actAs(rhea, [
+          { do: "add", kind: "tasks", as: "old", with: { what: "Old work", owner: dev } },
+        ]);
+        const oldId = old.wrote.find((one) => one.as === "old")!.id;
+        yield* actAs(dev, [{ do: "move", id: oldId, by: "finish" }]);
+        // What was finished before anyone looked is not news.
+        assert.deepStrictEqual(yield* told(BASE_MS), []);
+
+        // Reopened and finished again is told again, even when both happen at once.
+        yield* actAs(rhea, [{ do: "move", id: oldId, by: "reopen" }]);
+        yield* sweepOrg(orgId, BASE_MS + 60_000);
+        yield* actAs(dev, [{ do: "move", id: oldId, by: "finish" }]);
+        assert.deepStrictEqual(yield* told(BASE_MS + 120_000), ["Dev finished Old work (Tasks)."]);
+        yield* actAs(rhea, [{ do: "move", id: oldId, by: "reopen" }]);
+        yield* sweepOrg(orgId, BASE_MS + 180_000);
+        yield* actAs(dev, [{ do: "move", id: oldId, by: "finish" }]);
+        assert.deepStrictEqual(yield* told(BASE_MS + 240_000), ["Dev finished Old work (Tasks)."]);
+
+        // A bill sent and paid between two looks, while Rhea herself is busy elsewhere.
+        yield* (yield* SpaceRecords.SpaceRecords).setRoles(orgId, {
+          space: "invoices",
+          person: dev,
+          roles: ["books"],
+          by: rhea,
+        });
+        const made = yield* actAs(rhea, [
+          {
+            do: "add",
+            kind: "invoices",
+            as: "inv",
+            with: { what: "Design sprint", typed_total: { minor: 50_000, currency: "INR" } },
+          },
+          { do: "move", id: "$inv", by: "issue", with: { issued: "2026-12-22" } },
+        ]);
+        const invoice = made.wrote.find((one) => one.as === "inv")!.id;
+        yield* sweepOrg(orgId, BASE_MS + 300_000);
+        yield* actAs(dev, [
+          {
+            do: "add",
+            kind: "payments",
+            with: {
+              invoice,
+              how: "cash",
+              amount: { minor: 50_000, currency: "INR" },
+              paid_on: "2026-12-22",
+            },
+          },
+        ]);
+        yield* actAs(rhea, [
+          {
+            do: "add",
+            kind: "bookings",
+            with: { patient: "Asha", doctor: dev, slot: "2026-12-30" },
+          },
+        ]);
+        // At night it waits; in the morning it is told, and Rhea's own work is not taken for it.
+        assert.deepStrictEqual(yield* told(Date.UTC(2026, 11, 22, 23, 30)), []);
+        const paid = yield* told(Date.UTC(2026, 11, 23, 9, 0));
+        assert.lengthOf(paid, 1);
+        assert.match(paid[0]!, /^Dev finished INV\/.* \(Invoices\)\.$/);
+      }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect(
     "pushes live KinOpenPeople stream updates when Space waits are added and finished",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
           yield* seedOrg(CLINIC_YAML, false);
-          const events = yield* Queue.unbounded<KinOpenEvent>();
-          yield* OpenPeople.subscribe(as(dev), { orgId }).pipe(
-            Stream.runForEach((event) => Queue.offer(events, event)),
-            Effect.forkScoped,
-          );
+          // A stream that is refused or breaks ends this queue, so the test fails and never waits.
+          const events = yield* Stream.toQueue(OpenPeople.subscribe(as(dev), { orgId }), {
+            capacity: "unbounded",
+          });
           const first = yield* Queue.take(events);
           assert.strictEqual(first._tag, "snapshot");
           if (first._tag !== "snapshot") return;

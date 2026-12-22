@@ -72,6 +72,7 @@ figures:
   out_now: "count(loans where stage = 'out')"
   deposits_held: "sum(loans.deposit where stage = 'out' and not blank(deposit))"
   internal_only: "count(loans)"
+  due_back: "count(loans on back_by)"
 roles:
   crew:
     loans:
@@ -82,7 +83,7 @@ screens:
   home:
     now: { figures: [out_now, deposits_held, internal_only] }
   brief:
-    summary: { figures: [out_now, deposits_held] }
+    summary: { figures: [out_now, deposits_held, due_back in this_quarter] }
 examples: []
 `,
   },
@@ -150,7 +151,7 @@ const publishSpaces = (
       checkId: "brief-test",
       by: OWNER,
     });
-    assert.isTrue(published.ok);
+    assert.isTrue(published.ok, JSON.stringify(published));
     return store;
   });
 
@@ -221,7 +222,7 @@ describe("spaceEngine/brief", () => {
         const marked = markedBriefFigures(company);
         assert.deepEqual(
           marked.map((one) => `${one.space}.${one.name}`),
-          ["kit.out_now", "kit.deposits_held"],
+          ["kit.out_now", "kit.deposits_held", "kit.due_back"],
         );
 
         const ownerWho = { id: OWNER, owner: true, roles: [] };
@@ -281,6 +282,9 @@ describe("spaceEngine/brief", () => {
           ["out_now", "deposits_held"],
         );
 
+        // A period it can't work out is left out, never shown as the total of all time.
+        assert.notInclude(JSON.stringify(ownerMorning.figureGroups), "quarter");
+
         // 2. Teammate morning brief sees ONLY visible waits, never hidden records or owner figures.
         const devMorning = yield* buildPersonMorning({
           orgId,
@@ -294,6 +298,15 @@ describe("spaceEngine/brief", () => {
         assert.include(devMorning.needsYou[0]!.line, "Tripod A");
         assert.strictEqual(devMorning.comingUp.length, 1);
         assert.include(devMorning.comingUp[0]!.line, "Boom Mic");
+        // The day is the one written on the record, wherever they are.
+        const farEast = yield* buildPersonMorning({
+          orgId,
+          personId: DEV,
+          owner: false,
+          at: MORNING_AT,
+          zone: "Pacific/Kiritimati",
+        });
+        assert.include(farEast.comingUp[0]!.line, "Fri 25 Dec");
         assert.isEmpty(devMorning.figureGroups);
         assert.notInclude(JSON.stringify(devMorning), "HIDDEN");
         assert.notInclude(JSON.stringify(devMorning), "999");

@@ -3,14 +3,13 @@ import {
   type KinOrgId,
   KinPersonId as PersonId,
   type KinPulseFact,
-  KinRecordId,
 } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { addDays } from "../dayText.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { validZone } from "../runtime/NotificationPolicy.ts";
 import { shortHash } from "../shortHash.ts";
@@ -18,16 +17,17 @@ import {
   buildPersonMorning,
   formatMorningSections,
   hasLiveSpaces,
-  waitKey,
   type SpaceBriefFigureGroup,
 } from "../spaceEngine/brief/index.ts";
+import { waitFact } from "../spaceEngine/waits/facts.ts";
+import { personHoldNow } from "../triggers/quietHold.ts";
 import { storedWorkHours } from "../triggers/quietHours.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { asideRecords, type Hold } from "./holds.ts";
 import { noticeHolder } from "./holderNotice.ts";
-import type { SenseContext, SensedFact } from "./senses/shared.ts";
+import type { SenseContext } from "./senses/shared.ts";
 import { HOUR_MS } from "./thresholds.ts";
-import { markCounted, markTold, untold } from "./told.ts";
+import { markCounted, markTold, toldKeys, untold } from "./told.ts";
 
 /**
  * A person's own morning brief, written by Avalon Flow from live Spaces at the start of their day:
@@ -142,6 +142,28 @@ export const pageMinuteSince = Effect.fn("KinPulse.pageMinuteSince")(function* (
   });
 });
 
+/** After its minute, how long a reminder waits for the page that will say the same. */
+const PAGE_GRACE_MS = 15 * 60_000;
+
+/** Whether this person's morning page is about to go, so what it names isn't sent beside it. */
+export const pageComing = Effect.fn("KinPulse.pageComing")(function* (
+  orgId: KinOrgId,
+  personId: string,
+  zone: string,
+  at: number,
+) {
+  const [person] = yield* pageReaders(orgId, personId);
+  const due =
+    person === undefined
+      ? undefined
+      : morningStart(morningOf(person.hours, person.morning), zone, at);
+  if (due === undefined || at - due.start >= PAGE_GRACE_MS) return false;
+  const sql = yield* SqlClient.SqlClient;
+  const sent = yield* sql`SELECT 1 FROM kin_pulse_told WHERE org_id = ${orgId}
+    AND person_id = ${personId} AND fact_key = ${morningKey(due.day)} LIMIT 1`;
+  return sent.length === 0;
+});
+
 /** One morning page's body: only sections with something to say. */
 export const morningBody = (sections: {
   readonly needsYou: ReadonlyArray<string>;
@@ -156,7 +178,6 @@ export const morningBody = (sections: {
  */
 export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input: {
   readonly ctx: SenseContext;
-  readonly open?: ReadonlyArray<SensedFact>;
   readonly holds: ReadonlyArray<Hold>;
 }) {
   const { ctx } = input;
@@ -173,6 +194,9 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
     const [done] = yield* sql`SELECT 1 FROM kin_pulse_told WHERE org_id = ${orgId}
       AND person_id = ${person.personId} AND fact_key = ${morningKey(day)} LIMIT 1`;
     if (done !== undefined) continue;
+    // Their own page minute may lie outside their hours; quiet hours and being away still stand.
+    const hold = yield* personHoldNow(orgId, PersonId.make(person.personId), at);
+    if (hold !== undefined && (hold !== "off" || person.morning === null)) continue;
 
     const personId = PersonId.make(person.personId);
     const owner = yield* ownerLevel(orgId, personId);
@@ -187,49 +211,25 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
         : yield* asideRecords({ orgId, holds: input.holds, personId, recordIds });
 
     const activeNeeds = brief.needsYou.filter(({ item }) => !held.has(item.id));
-    const activeComing = brief.comingUp.filter(({ item }) => !held.has(item.id));
 
-    const waitFacts = activeNeeds.map(({ item, line }): KinPulseFact => {
-      const base = waitKey(item);
-      const key = item.state === "today" ? `${base}:soon=${item.by?.slice(0, 10) ?? ""}` : base;
-      return {
-        sense: item.state === "open" ? "entry_check" : "entry_late",
-        family: "work",
-        key,
-        subject: {
-          kind: "record",
-          key: item.id,
-          title: item.title,
-          recordId: KinRecordId.make(item.id),
-        },
-        scope: {},
-        since: DateTime.makeUnsafe(at),
-        ...(item.state === "late"
-          ? {
-              measure: {
-                value: Math.max(1, (item.daysOverdue ?? 0) * 24),
-                unit: "hours" as const,
-                threshold: 24,
-                from: { _tag: "default" as const },
-              },
-            }
-          : item.state === "today"
-            ? {
-                measure: {
-                  value: 0,
-                  unit: "hours" as const,
-                  threshold: 24,
-                  from: { _tag: "default" as const },
-                },
-              }
-            : {}),
-        consequence: line,
-        actor: { _tag: "person", personId },
-        sensitive: false,
-        wake: "brief",
-        handled: null,
-      };
+    const factOf = ({ item, line }: (typeof brief.needsYou)[number]): KinPulseFact => ({
+      ...waitFact(item, at, zone, line),
+      handled: null,
     });
+    const waitFacts = activeNeeds.map(factOf);
+    // What is due tomorrow is told once: here, or by the reminder if that went first.
+    const tomorrow = addDays(day, 1);
+    const coming = brief.comingUp
+      .filter(({ item }) => !held.has(item.id))
+      .map((one) => ({ ...one, fact: factOf(one) }));
+    const heard = yield* toldKeys({
+      orgId,
+      personId,
+      keys: coming.map(({ fact }) => fact.key),
+      at,
+      zone,
+    });
+    const activeComing = coming.filter(({ fact }) => !heard.has(fact.key));
 
     const freshKeys = new Set(
       (yield* untold({
@@ -243,13 +243,6 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
     );
     const untoldNeeds = activeNeeds.filter((_, index) => freshKeys.has(waitFacts[index]!.key));
     const untoldFacts = waitFacts.filter((fact) => freshKeys.has(fact.key));
-
-    if (untoldNeeds.length === 0 && activeComing.length === 0 && brief.figureGroups.length === 0) {
-      yield* sql`INSERT INTO kin_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)
-        VALUES (${orgId}, ${personId}, ${morningKey(day)}, 'none', ${day}, ${at})
-        ON CONFLICT DO NOTHING`;
-      continue;
-    }
 
     const body = morningBody({
       needsYou: untoldNeeds.map((one) => one.line),
@@ -270,7 +263,6 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
       body,
       key: shortHash(`${orgId}\0${personId}\0morning\0${day}`, 32),
       form: "brief",
-      onlyIfFree: true,
     });
     if (messageId === undefined) continue;
     yield* sql`INSERT INTO kin_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)
@@ -280,7 +272,14 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
       orgId,
       personId,
       eventId: messageId,
-      facts: untoldFacts.slice(0, SHOWN),
+      // Named as coming tomorrow, so no reminder says it again today.
+      facts: [
+        ...untoldFacts.slice(0, SHOWN),
+        ...activeComing
+          .slice(0, SHOWN)
+          .filter(({ item }) => item.by?.slice(0, 10) === tomorrow)
+          .map(({ fact }) => fact),
+      ],
       at,
       zone,
     });

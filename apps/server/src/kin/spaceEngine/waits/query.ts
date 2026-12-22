@@ -1,58 +1,89 @@
 import type { KinEngineWaitItem, KinEngineWaitsResult } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { parse } from "yaml";
 
-import { compile, type C, type CKind, type Def, type Node, type Wait } from "../lang.ts";
-import { heldIn, withHeldRoles } from "../roles.ts";
-import { outlinesFor, type SpaceOutline } from "../service/compose.ts";
+import { DAY_MS } from "../../durations.ts";
+import { ANY, type C, type CKind, type Node, type Wait } from "../lang.ts";
+import { outlinesFor } from "../service/compose.ts";
+import { PRIVATE } from "../service/shapes.ts";
+import { spaceRecordsHere } from "../service/SpaceRecords.ts";
 import { kindWords } from "../service/words.ts";
 import * as Sight from "../sight.ts";
-import { Query, type Names, type Statement } from "../sql.ts";
+import { Query, type Statement } from "../sql.ts";
 import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
-import type { Source, Who } from "../types.ts";
+import type { Company, SpaceStore, Who } from "../types.ts";
 
 type Lens = { readonly id: string; readonly only: Sight.Lens };
 const SHOWN: Lens = { id: "shown", only: new Map() };
+/** The company's own truth, for deciding whether something is so. Never for words a person reads. */
+export const EVERYTHING: Who = { id: "", owner: true, roles: [] };
 
-export type LiveSpaces = {
-  readonly c: C;
-  readonly sources: ReadonlyArray<Source>;
-  readonly definition: number;
-  readonly paused: ReadonlySet<string>;
-  readonly outlines: ReadonlyArray<SpaceOutline>;
-  readonly catalog: Catalog;
-  readonly names: Names;
-  readonly currencies: ReadonlyArray<string>;
-};
-
-export type ActiveWaitRow = {
+/** One record waiting on one person, as `who` may know it. */
+export interface SpaceWaitItem {
   readonly space: string;
   readonly spaceName: string;
   readonly kind: string;
   readonly kindLabel: string;
-  readonly recordId: string;
+  readonly id: string;
   readonly wait: string;
   readonly title: string;
-  readonly addedBy: string;
-  readonly rev: number;
-  readonly who: string | null;
-  readonly by: string | undefined;
+  readonly holder: string;
+  readonly by: string | null;
   readonly say: string | undefined;
-};
+  readonly state: "late" | "today" | "coming" | "open";
+  readonly daysOverdue: number | null;
+}
 
-const compiledCaches = new WeakMap<
-  SqlClient.SqlClient,
-  Map<string, { readonly definition: number; readonly live: Omit<LiveSpaces, "currencies"> }>
->();
-const cacheFor = (sql: SqlClient.SqlClient) => {
-  let map = compiledCaches.get(sql);
-  if (map === undefined) {
-    map = new Map();
-    compiledCaches.set(sql, map);
+const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const decodeIds = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
+
+const catalogs = new WeakMap<C, Catalog>();
+/** What every statement here needs, read in one picture of the database. */
+const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: SpaceStore) {
+  const sql = yield* SqlClient.SqlClient;
+  const company = yield* store.company(orgId);
+  let catalog = catalogs.get(company.c);
+  if (catalog === undefined) {
+    catalog = yield* readCatalog(orgId);
+    catalogs.set(company.c, catalog);
   }
-  return map;
+  const used = yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
+    WHERE org_id = ${orgId} ORDER BY code`;
+  return {
+    c: company.c,
+    company,
+    catalog,
+    names: namesOf(catalog),
+    currencies: used.map((one) => one.code),
+  };
+});
+type Room = Effect.Success<ReturnType<typeof roomFor>>;
+
+const inOnePicture = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    NodeSqliteClient.readOnly(sql.withTransaction(effect)),
+  );
+
+/** The live kinds whose records can wait on someone, leaving out paused Spaces. */
+const waitingKinds = (company: Company, catalog: Catalog) => {
+  const spaces = new Map(outlinesFor(company).map((outline) => [outline.space, outline.name]));
+  return Object.values(company.c.kinds).flatMap((kind) =>
+    kind.waits.length === 0 ||
+    kind.done === undefined ||
+    company.paused.has(kind.space) ||
+    !catalog.has(kind.name)
+      ? []
+      : [
+          {
+            kind,
+            done: kind.done,
+            spaceName: spaces.get(kind.space) ?? kind.space,
+            kindLabel: kindWords(kind.name, kind.d as never).one,
+          },
+        ],
+  );
 };
 
 const lensFor = (
@@ -74,197 +105,300 @@ const lensFor = (
 };
 
 /**
- * Builds the viewer-scoped SQL for one `waits` rule on one kind, matching `visibleWaits` in
- * `view.ts`. Returns `undefined` when this viewer may not read the kind, `done`, `while` or `on`.
+ * Starts a statement over one kind's records that `who` can open, with `needs` readable on each.
+ * Undefined when they may not read one of them. `may` reads what they might not be shown: null.
  */
-export function buildWaitStatement(
-  c: C,
-  names: Names,
+const over = (
+  room: Room,
   who: Who,
   moment: string,
-  currencies: ReadonlyArray<string>,
   kind: CKind,
-  wait: Wait,
-  options?: { readonly onlyWho?: string | undefined; readonly recordId?: string | undefined },
-): Statement | undefined {
-  if (!kind.done) return undefined;
+  needs: ReadonlyArray<Node | undefined>,
+  may: ReadonlyArray<Node | undefined>,
+  ids: ReadonlyArray<string> | undefined,
+) => {
+  const { c, names } = room;
   if (!who.owner && Sight.grantsOf(c, who, kind.name).length === 0) return undefined;
-  const doneHave = lensFor(c, who, kind.done, kind.name);
-  const whoHave = lensFor(c, who, wait.who, kind.name);
-  const whileHave = wait.while ? lensFor(c, who, wait.while, kind.name) : { lens: undefined };
-  if (!doneHave || !whoHave || !whileHave) return undefined;
-
-  const q = new Query(c, names, who, moment, currencies);
-  const untilHave = wait.until ? lensFor(c, who, wait.until, kind.name) : undefined;
-  const titleField = kind.d.title;
-  const titleNode = titleField === undefined ? undefined : q.node(kind.name, titleField);
-  const titleHave = titleNode ? lensFor(c, who, titleNode, kind.name) : undefined;
-
-  const needs: Array<{ readonly node: Node; readonly lens: Lens | undefined }> = [
-    { node: kind.done, lens: doneHave.lens },
-    { node: wait.who, lens: whoHave.lens },
-    ...(wait.while ? [{ node: wait.while, lens: whileHave.lens }] : []),
-    ...(wait.until && untilHave ? [{ node: wait.until, lens: untilHave.lens }] : []),
-    ...(titleNode && titleHave ? [{ node: titleNode, lens: titleHave.lens }] : []),
-  ];
   const mine = who.owner ? undefined : SHOWN;
+  const lenses = new Map<Node, Lens | undefined>();
+  for (const node of needs) {
+    const have = node && lensFor(c, who, node, kind.name);
+    if (node && !have) return undefined;
+    if (node && have) lenses.set(node, have.lens);
+  }
+  for (const node of may) {
+    const have = node && lensFor(c, who, node, kind.name);
+    if (node && have) lenses.set(node, have.lens);
+  }
+  const q = new Query(c, names, who, moment, room.currencies);
   const src = q.from(
     kind.name,
     (a) => [
       q.live(kind.name, a, mine),
-      doneHave.lens && doneHave.lens !== mine && q.live(kind.name, a, doneHave.lens),
-      whoHave.lens && whoHave.lens !== mine && q.live(kind.name, a, whoHave.lens),
-      whileHave.lens && whileHave.lens !== mine && q.live(kind.name, a, whileHave.lens),
-      options?.recordId !== undefined &&
-        `${a}.rid = (SELECT rid FROM kin_engine_ids WHERE kind = ${q.bind(names.kind(kind.name))} AND id = ${q.bind(options.recordId)})`,
+      ...needs.map((node) => {
+        const lens = node && lenses.get(node);
+        return lens && lens !== mine && q.live(kind.name, a, lens);
+      }),
+      ids !== undefined &&
+        `${a}.rid IN (SELECT rid FROM kin_engine_ids WHERE kind = ${q.bind(names.kind(kind.name))} AND id IN (SELECT value FROM json_each(${q.bind(encodeIds(ids))})))`,
     ],
-    needs,
+    [...lenses].map(([node, lens]) => ({ node, lens })),
   );
   const at = src.place;
-  const whoExpr = q.expr(wait.who, at, { lens: whoHave.lens });
-  const conds = [
-    `COALESCE(${q.expr(kind.done, at, { lens: doneHave.lens })}, 0) <> 1`,
-    ...(wait.while ? [`COALESCE(${q.expr(wait.while, at, { lens: whileHave.lens })}, 0) = 1`] : []),
-    ...(options?.onlyWho !== undefined ? [`${whoExpr} = ${q.bind(options.onlyWho)}`] : []),
-  ];
-  const byExpr =
-    !wait.until || !untilHave
-      ? "NULL"
-      : untilHave.lens && untilHave.lens !== mine
-        ? `(CASE WHEN ${q.live(kind.name, at.a, untilHave.lens)} THEN ${q.expr(wait.until, at, { lens: untilHave.lens })} END)`
-        : q.expr(wait.until, at, { lens: untilHave.lens });
-  const titleExpr =
-    !titleNode || !titleHave
-      ? "NULL"
-      : titleHave.lens && titleHave.lens !== mine
-        ? `(CASE WHEN ${q.live(kind.name, at.a, titleHave.lens)} THEN ${q.output(titleNode, at, { lens: titleHave.lens })} END)`
-        : q.output(titleNode, at, { lens: titleHave.lens });
-
-  return q.done(
-    `${src.with}SELECT (SELECT id FROM kin_engine_ids WHERE rid = ${at.a}.rid) AS id, ${at.a}.added_by AS added_by, ${at.a}.rev AS rev, ${whoExpr} AS who, ${byExpr} AS by_val, ${titleExpr} AS title ${src.from} AND ${conds.join(" AND ")}`,
-  );
-}
-
-/** Loads compiled live Spaces and table catalog for one org, cached by its `definition` number. */
-export const loadLiveSpaces = Effect.fn("SpaceWaits.loadLiveSpaces")(function* (orgId: string) {
-  const sql = yield* SqlClient.SqlClient;
-  const [company] = yield* sql<{ definition: number }>`SELECT definition
-    FROM kin_engine_companies WHERE org_id = ${orgId}`;
-  if (company === undefined) return undefined;
-  const used = yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
-    WHERE org_id = ${orgId} ORDER BY code`;
-  const currencies = used.map((one) => one.code);
-  const cache = cacheFor(sql);
-  const cached = cache.get(orgId);
-  if (cached !== undefined && cached.definition === company.definition)
-    return { ...cached.live, currencies };
-  const spaces = yield* sql<Source & { paused: number }>`SELECT s.space, v.version, v.body, s.paused
-    FROM kin_engine_spaces s JOIN kin_engine_versions v
-      ON v.org_id = s.org_id AND v.space = s.space AND v.version = s.live
-    WHERE s.org_id = ${orgId} ORDER BY s.space`;
-  if (spaces.length === 0) return undefined;
-  const sources = spaces.map(({ space, version, body }) => ({ space, version, body }));
-  const compiled = compile(sources.map((source) => parse(source.body) as Def));
-  if (compiled.problems.length > 0) return undefined;
-  const c = withHeldRoles(compiled.c);
-  const catalog = yield* readCatalog(orgId);
-  const outlines = outlinesFor({ c, sources });
-  const live = {
-    c,
-    sources,
-    definition: company.definition,
-    paused: new Set(spaces.filter((one) => one.paused === 1).map((one) => one.space)),
-    outlines,
-    catalog,
-    names: namesOf(catalog),
+  const shownIf = (node: Node, text: (lens: Lens | undefined) => string) => {
+    const lens = lenses.get(node);
+    return lens && lens !== mine
+      ? `(CASE WHEN ${q.live(kind.name, at.a, lens)} THEN ${text(lens)} END)`
+      : text(lens);
   };
-  cache.set(orgId, { definition: company.definition, live });
-  return { ...live, currencies };
-});
-
-/** Resolves a person's Space roles for `orgId`. */
-export const viewerWho = Effect.fn("SpaceWaits.viewerWho")(function* (
-  orgId: string,
-  person: { readonly id: string; readonly owner: boolean },
-) {
-  if (person.owner) return { id: person.id, owner: true, roles: [] } satisfies Who;
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ space: string; role: string }>`SELECT r.space, r.role
-    FROM kin_engine_roles r JOIN kin_engine_spaces s
-      ON s.org_id = r.org_id AND s.space = r.space
-    WHERE r.org_id = ${orgId} AND r.person = ${person.id} ORDER BY r.space, r.role`;
   return {
-    id: person.id,
-    owner: false,
-    roles: rows.map((row) => heldIn(row.space, row.role)),
-  } satisfies Who;
+    q,
+    a: at.a,
+    /** A formula every record here can answer. */
+    is: (node: Node) => q.expr(node, at, { lens: lenses.get(node) }),
+    /** A formula some of these records don't show them: null there. */
+    maybe: (node: Node | undefined) =>
+      node === undefined || !lenses.has(node)
+        ? "NULL"
+        : shownIf(node, (lens) => q.expr(node, at, { lens })),
+    words: (node: Node | undefined) =>
+      node === undefined || !lenses.has(node)
+        ? "NULL"
+        : shownIf(node, (lens) => q.output(node, at, { lens })),
+    select: (columns: string, conditions: ReadonlyArray<string | false>): Statement =>
+      q.done(
+        `${src.with}SELECT ${columns} ${src.from}${conditions
+          .filter((one) => one !== false)
+          .map((one) => ` AND ${one}`)
+          .join("")}`,
+      ),
+  };
+};
+
+const run = <Row extends object>(statement: Statement) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    sql.unsafe<Row>(statement.text, statement.values as ReadonlyArray<unknown>),
+  );
+const idOf = (a: string) => `(SELECT id FROM kin_engine_ids WHERE rid = ${a}.rid)`;
+
+/** One `waits` rule over one kind, as `visibleWaits` in `view.ts` works it out for one record. */
+const waitingOver = (
+  room: Room,
+  who: Who,
+  moment: string,
+  kind: CKind,
+  wait: Wait,
+  title: Node | undefined,
+  ids?: ReadonlyArray<string>,
+) => {
+  const src = over(
+    room,
+    who,
+    moment,
+    kind,
+    [kind.done, wait.who, wait.while],
+    [wait.until, title],
+    ids,
+  );
+  if (src === undefined) return undefined;
+  const holder = src.is(wait.who);
+  return {
+    ...src,
+    holder,
+    open: [
+      `COALESCE(${src.is(kind.done!)}, 0) <> 1`,
+      wait.while !== undefined && `COALESCE(${src.is(wait.while)}, 0) = 1`,
+      `${holder} IS NOT NULL`,
+    ],
+  };
+};
+
+const daysBetween = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+const standing = (
+  by: string | null,
+  moment: string,
+): Pick<SpaceWaitItem, "state" | "daysOverdue"> => {
+  if (by === null) return { state: "open", daysOverdue: null };
+  const today = moment.slice(0, 10);
+  if (by < moment.slice(0, by.length))
+    return { state: "late", daysOverdue: Math.max(0, daysBetween(by.slice(0, 10), today)) };
+  return { state: by.slice(0, 10) === today ? "today" : "coming", daysOverdue: null };
+};
+
+/** What people and agents are called, by id. */
+export const peopleNames = Effect.fn("SpaceWaits.peopleNames")(function* (
+  orgId: string,
+  ids: ReadonlyArray<string>,
+) {
+  if (ids.length === 0) return new Map<string, string>();
+  const sql = yield* SqlClient.SqlClient;
+  const asked = encodeIds(ids);
+  const rows = yield* sql<{ id: string; name: string }>`
+    SELECT person_id AS id, display_name AS name FROM kin_people
+      WHERE org_id = ${orgId} AND person_id IN (SELECT value FROM json_each(${asked}))
+    UNION ALL
+    SELECT agent_id AS id, display_name AS name FROM kin_agents
+      WHERE org_id = ${orgId} AND agent_id IN (SELECT value FROM json_each(${asked}))`;
+  return new Map(rows.map(({ id, name }) => [id, name]));
 });
 
-/** All active waits visible to `who` across live, unpaused Spaces. */
-export const readVisibleWaits = Effect.fn("SpaceWaits.readVisibleWaits")(function* (input: {
+type Titled = { readonly raw: string | number | null; readonly holds: string | undefined };
+const mentions = ({ raw, holds }: Titled): ReadonlyArray<string> => {
+  if (typeof raw !== "string") return [];
+  if (holds === "link" || holds === "person") return [raw];
+  if (holds !== "links" && holds !== "people") return [];
+  const several = decodeIds(raw);
+  return several._tag === "Some" ? several.value : [];
+};
+/** Turns titles as stored into words this viewer may read: another record's own title, or a name. */
+const readTitles = Effect.fn("SpaceWaits.titles")(function* (
+  store: SpaceStore,
+  orgId: string,
+  who: Who,
+  titled: ReadonlyArray<Titled>,
+) {
+  const linked = titled.filter((one) => one.holds === "link" || one.holds === "links");
+  const named = titled.filter((one) => one.holds === "person" || one.holds === "people");
+  const records = [...new Set(linked.flatMap(mentions))];
+  const titles =
+    records.length === 0
+      ? new Map<string, string>()
+      : new Map(yield* store.titles(orgId, who, records));
+  const names = yield* peopleNames(orgId, [...new Set(named.flatMap(mentions))]);
+  return (one: Titled, kindLabel: string) => {
+    const ids = mentions(one);
+    const words =
+      one.holds === "link" || one.holds === "links"
+        ? ids.map((id) => titles.get(id) ?? PRIVATE).join(", ")
+        : one.holds === "person" || one.holds === "people"
+          ? ids.map((id) => names.get(id) ?? "Someone").join(", ")
+          : one.raw === null
+            ? ""
+            : String(one.raw).trim();
+    return words || kindLabel;
+  };
+});
+
+/**
+ * Every record waiting on someone that `who` may know of, in Spaces that are live and not paused.
+ * The one reader of `waits`: Waiting on you, reminders, briefs and check-ins all ask it.
+ */
+export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
   readonly orgId: string;
   readonly who: Who;
+  /** Now, on the clock it is read by: `2026-12-22T10:05`. */
   readonly moment: string;
-  readonly onlyWho?: string | undefined;
-  readonly recordId?: string | undefined;
-  readonly live?: LiveSpaces | undefined;
+  /** Only what waits on this person. */
+  readonly on?: string | undefined;
+  /** Only what is due by the end of this day, so nothing without a date. */
+  readonly dueBy?: string | undefined;
+  readonly ids?: ReadonlyArray<string> | undefined;
+  readonly kinds?: ReadonlySet<string> | undefined;
 }) {
-  const live = input.live ?? (yield* loadLiveSpaces(input.orgId));
-  if (live === undefined) return [] as ReadonlyArray<ActiveWaitRow>;
-  const sql = yield* SqlClient.SqlClient;
-  const spaceNameOf = new Map(live.outlines.map((outline) => [outline.space, outline.name]));
-  const rows: Array<ActiveWaitRow> = [];
-  for (const kind of Object.values(live.c.kinds)) {
-    if (kind.waits.length === 0 || kind.done === undefined) continue;
-    if (live.paused.has(kind.space)) continue;
-    if (!live.catalog.has(kind.name)) continue;
-    const spaceName = spaceNameOf.get(kind.space) ?? kind.space;
-    const kindLabel = kindWords(kind.name, kind.d as never).one;
-    for (const wait of kind.waits) {
-      const statement = buildWaitStatement(
-        live.c,
-        live.names,
-        input.who,
-        input.moment,
-        live.currencies,
-        kind,
-        wait,
-        {
-          ...(input.onlyWho === undefined ? {} : { onlyWho: input.onlyWho }),
-          ...(input.recordId === undefined ? {} : { recordId: input.recordId }),
-        },
-      );
-      if (statement === undefined) continue;
-      const found = yield* sql.unsafe<{
-        id: string;
-        added_by: string;
-        rev: number;
-        who: string | null;
-        by_val: string | null;
-        title: string | number | null;
-      }>(statement.text, statement.values as ReadonlyArray<unknown>);
-      for (const one of found) {
-        const by = typeof one.by_val === "string" && one.by_val.length > 0 ? one.by_val : undefined;
-        const titleText =
-          one.title === null || one.title === undefined ? "" : String(one.title).trim();
-        rows.push({
-          space: kind.space,
-          spaceName,
-          kind: kind.name,
-          kindLabel,
-          recordId: one.id,
-          wait: wait.name,
-          title: titleText,
-          addedBy: one.added_by,
-          rev: one.rev,
-          who: typeof one.who === "string" && one.who.length > 0 ? one.who : null,
-          by,
-          say: wait.say,
-        });
+  const { orgId, who, moment } = input;
+  const store = yield* spaceRecordsHere();
+  return yield* inOnePicture(
+    Effect.gen(function* () {
+      const room = yield* roomFor(orgId, store);
+      const found: Array<Omit<SpaceWaitItem, "title"> & { readonly titled: Titled }> = [];
+      for (const { kind, spaceName, kindLabel } of waitingKinds(room.company, room.catalog)) {
+        if (input.kinds !== undefined && !input.kinds.has(kind.name)) continue;
+        for (const wait of kind.waits) {
+          if (input.dueBy !== undefined && wait.until === undefined) continue;
+          const titleField = kind.d.title;
+          const title =
+            titleField === undefined
+              ? undefined
+              : new Query(room.c, room.names, who, moment, room.currencies).node(
+                  kind.name,
+                  titleField,
+                );
+          const src = waitingOver(room, who, moment, kind, wait, title, input.ids);
+          if (src === undefined) continue;
+          const by = src.maybe(wait.until);
+          const rows = yield* run<{
+            id: string;
+            holder: string;
+            due: string | null;
+            title: string | number | null;
+          }>(
+            src.select(
+              `${idOf(src.a)} AS id, ${src.holder} AS holder, ${by} AS due, ${src.words(title)} AS title`,
+              [
+                ...src.open,
+                input.on !== undefined && `${src.holder} = ${src.q.bind(input.on)}`,
+                input.dueBy !== undefined && `substr(${by}, 1, 10) <= ${src.q.bind(input.dueBy)}`,
+              ],
+            ),
+          );
+          for (const row of rows) {
+            const due = row.due === "" ? null : row.due;
+            found.push({
+              space: kind.space,
+              spaceName,
+              kind: kind.name,
+              kindLabel,
+              id: row.id,
+              wait: wait.name,
+              holder: row.holder,
+              by: due,
+              say: wait.say,
+              ...standing(due, moment),
+              titled: { raw: row.title, holds: title?.ty.t },
+            });
+          }
+        }
       }
+      const words = yield* readTitles(
+        store,
+        orgId,
+        who,
+        found.map((one) => one.titled),
+      );
+      return found.map(({ titled, ...item }): SpaceWaitItem => ({
+        ...item,
+        title: words(titled, item.kindLabel),
+      }));
+    }),
+  );
+});
+
+/**
+ * What is due by `dueBy` that every one of `viewers` may know in the same way, for words they all
+ * read. A date or title one of them can't see is left out for all.
+ */
+export const readSharedSpaceWaits = Effect.fn("SpaceWaits.readShared")(function* (input: {
+  readonly orgId: string;
+  readonly viewers: ReadonlyArray<Who>;
+  readonly moment: string;
+  readonly dueBy: string;
+  readonly on?: string | undefined;
+}) {
+  // Every owner sees the same, so one stands for all, and goes last: the others know of less.
+  const viewers = [
+    ...input.viewers.filter((who) => !who.owner),
+    ...input.viewers.filter((who) => who.owner).slice(0, 1),
+  ];
+  let shared: ReadonlyArray<SpaceWaitItem> | undefined;
+  for (const who of viewers) {
+    const seen: ReadonlyArray<SpaceWaitItem> = yield* readSpaceWaits({
+      ...input,
+      who,
+      ...(shared === undefined ? {} : { ids: [...new Set(shared.map((item) => item.id))] }),
+    });
+    if (shared === undefined) shared = seen;
+    else {
+      const theirs = new Map(seen.map((item) => [`${item.id}\0${item.wait}`, item]));
+      shared = shared.flatMap((item) => {
+        const other = theirs.get(`${item.id}\0${item.wait}`);
+        if (other === undefined || other.by !== item.by || other.holder !== item.holder) return [];
+        return [other.title === item.title ? item : { ...item, title: item.kindLabel }];
+      });
     }
+    if (shared.length === 0) return [];
   }
-  return rows;
+  return shared ?? [];
 });
 
 const orderItems = (a: KinEngineWaitItem, b: KinEngineWaitItem) =>
@@ -275,172 +409,191 @@ const orderItems = (a: KinEngineWaitItem, b: KinEngineWaitItem) =>
   (a.recordId < b.recordId ? -1 : a.recordId > b.recordId ? 1 : 0) ||
   (a.wait < b.wait ? -1 : a.wait > b.wait ? 1 : 0);
 
-/** Records waiting on `who` across every live, unpaused Space, formatted for Waiting on you and badges. */
-export const readMySpaceWaits = Effect.fn("SpaceWaits.readMySpaceWaits")(function* (input: {
+/** What waits on `who` in every live Space, for Waiting on you and the badges. */
+export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (input: {
   readonly orgId: string;
   readonly who: Who;
   readonly moment: string;
 }) {
-  const today = input.moment.slice(0, 10);
-  const raw = yield* readVisibleWaits({
-    orgId: input.orgId,
-    who: input.who,
-    moment: input.moment,
-    onlyWho: input.who.id,
-  });
-  const bySpace: Record<string, number> = {};
-  const seenRecordsBySpace = new Map<string, Set<string>>();
-  let lateCount = 0;
-  const items: Array<KinEngineWaitItem> = [];
-  for (const row of raw) {
-    const late = row.by !== undefined && row.by < input.moment.slice(0, row.by.length);
-    const dueToday = row.by !== undefined && !late && row.by.slice(0, 10) === today;
-    if (late) lateCount += 1;
-    const set = seenRecordsBySpace.get(row.space) ?? new Set<string>();
-    set.add(row.recordId);
-    seenRecordsBySpace.set(row.space, set);
-    items.push({
-      space: row.space,
-      spaceName: row.spaceName,
-      kind: row.kind,
-      kindLabel: row.kindLabel,
-      recordId: row.recordId,
-      wait: row.wait,
-      title: row.title || row.kindLabel,
-      ...(row.say === undefined ? {} : { say: row.say }),
-      ...(row.by === undefined ? {} : { by: row.by }),
-      late,
-      dueToday,
-    });
-  }
-  items.sort(orderItems);
-  for (const [space, records] of seenRecordsBySpace) bySpace[space] = records.size;
+  const mine = yield* readSpaceWaits({ ...input, on: input.who.id });
+  const items = mine
+    .map((one): KinEngineWaitItem => ({
+      space: one.space,
+      spaceName: one.spaceName,
+      kind: one.kind,
+      kindLabel: one.kindLabel,
+      recordId: one.id,
+      wait: one.wait,
+      title: one.title,
+      ...(one.say === undefined ? {} : { say: one.say }),
+      ...(one.by === null ? {} : { by: one.by }),
+      late: one.state === "late",
+      dueToday: one.state === "today",
+    }))
+    .toSorted(orderItems);
+  const bySpace = Map.groupBy(items, (item) => item.space);
   return {
     asOf: input.moment,
     total: items.length,
-    late: lateCount,
-    bySpace,
+    late: items.filter((item) => item.late).length,
+    bySpace: Object.fromEntries(
+      [...bySpace].map(([space, some]) => [space, new Set(some.map((one) => one.recordId)).size]),
+    ),
     items,
   } satisfies KinEngineWaitsResult;
 });
 
-/** Checks if `recordId` is currently live and `done = true` under full company sight, returning metadata. */
-export const readRecordDoneState = Effect.fn("SpaceWaits.readRecordDoneState")(function* (input: {
-  readonly orgId: string;
-  readonly live: LiveSpaces;
-  readonly kindName: string;
-  readonly recordId: string;
-  readonly moment: string;
-}) {
-  const { live, kindName, recordId, moment } = input;
-  const kind = live.c.kinds[kindName];
-  if (kind === undefined || kind.done === undefined || !live.catalog.has(kindName))
-    return undefined;
-  const owner: Who = { id: "", owner: true, roles: [] };
-  const q = new Query(live.c, live.names, owner, moment, live.currencies);
-  const titleField = kind.d.title;
-  const titleNode = titleField === undefined ? undefined : q.node(kindName, titleField);
-  const src = q.from(
-    kindName,
-    (a) => [
-      `${a}.gone_at IS NULL`,
-      `${a}.rid = (SELECT rid FROM kin_engine_ids WHERE kind = ${q.bind(live.names.kind(kindName))} AND id = ${q.bind(recordId)})`,
-    ],
-    [
-      { node: kind.done, lens: undefined },
-      ...(titleNode ? [{ node: titleNode, lens: undefined }] : []),
-    ],
+/** Who anything with a date waits on, and in which kinds, in the company's own truth. */
+export const readWaitHolders = Effect.fn("SpaceWaits.holders")(function* (
+  orgId: string,
+  moment: string,
+) {
+  const store = yield* spaceRecordsHere();
+  return yield* inOnePicture(
+    Effect.gen(function* () {
+      const room = yield* roomFor(orgId, store);
+      const holders = new Map<string, Set<string>>();
+      for (const { kind } of waitingKinds(room.company, room.catalog))
+        for (const wait of kind.waits) {
+          if (wait.until === undefined) continue;
+          const src = waitingOver(room, EVERYTHING, moment, kind, wait, undefined);
+          if (src === undefined) continue;
+          const rows = yield* run<{ holder: string }>(
+            src.select(`DISTINCT ${src.holder} AS holder`, src.open),
+          );
+          for (const { holder } of rows)
+            holders.set(holder, (holders.get(holder) ?? new Set()).add(kind.name));
+        }
+      return holders;
+    }),
   );
-  const at = src.place;
-  const titleExpr = titleNode ? q.output(titleNode, at, {}) : "NULL";
-  const statement = q.done(
-    `${src.with}SELECT ${at.a}.rid AS rid, ${at.a}.rev AS rev, ${at.a}.added_by AS added_by, COALESCE(${q.expr(kind.done, at, {})}, 0) AS is_done, ${titleExpr} AS title ${src.from}`,
+});
+
+export interface OpenRecord {
+  readonly id: string;
+  readonly kind: string;
+  readonly addedBy: string;
+}
+/**
+ * Every record of a kind that waits on people and isn't done, in the company's own truth. `looked`
+ * has the kinds that covers, with the names of their waits: a record of any other kind is paused
+ * or gone from the definition, not finished.
+ */
+export const readOpenRecords = Effect.fn("SpaceWaits.open")(function* (
+  orgId: string,
+  moment: string,
+) {
+  const store = yield* spaceRecordsHere();
+  return yield* inOnePicture(
+    Effect.gen(function* () {
+      const room = yield* roomFor(orgId, store);
+      const open = new Map<string, OpenRecord>();
+      const looked = new Map<string, ReadonlyArray<string>>();
+      for (const { kind, done } of waitingKinds(room.company, room.catalog)) {
+        const src = over(room, EVERYTHING, moment, kind, [done], [], undefined);
+        if (src === undefined) continue;
+        looked.set(
+          kind.name,
+          kind.waits.map((wait) => wait.name),
+        );
+        const rows = yield* run<{ id: string; addedBy: string }>(
+          src.select(`${idOf(src.a)} AS id, ${src.a}.added_by AS "addedBy"`, [
+            `COALESCE(${src.is(done)}, 0) <> 1`,
+          ]),
+        );
+        for (const row of rows) open.set(row.id, { ...row, kind: kind.name });
+      }
+      return { open, looked, kinds: new Set(Object.keys(room.c.kinds)) };
+    }),
   );
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql.unsafe<{
-    rid: number;
-    rev: number;
-    added_by: string;
-    is_done: number;
-    title: string | number | null;
-  }>(statement.text, statement.values as ReadonlyArray<unknown>);
-  if (row === undefined) return undefined;
-  const spaceName =
-    live.outlines.find((outline) => outline.space === kind.space)?.name ?? kind.space;
-  const kindLabel = kindWords(kind.name, kind.d as never).one;
-  return {
-    rid: row.rid,
-    rev: row.rev,
-    addedBy: row.added_by,
-    done: row.is_done === 1,
-    title: row.title === null || row.title === undefined ? "" : String(row.title).trim(),
-    space: kind.space,
-    spaceName,
-    kind: kind.name,
-    kindLabel,
-  };
 });
 
 /**
- * Checks if `who` can open `recordId` of `kindName` and observe `done = true` within their own
- * sight, returning their visible title (never leaks hidden records, titles, or completion state).
+ * Of `ids`, all of one kind, those `who` can open and may know are done, with their titles. Asked
+ * as `EVERYTHING` it says which are done; a removed record is in neither answer.
  */
-export const readVisibleRecordTitle = Effect.fn("SpaceWaits.readVisibleRecordTitle")(
-  function* (input: {
-    readonly live: LiveSpaces;
-    readonly who: Who;
-    readonly kindName: string;
-    readonly recordId: string;
-    readonly moment: string;
-  }) {
-    const { live, who, kindName, recordId, moment } = input;
-    const kind = live.c.kinds[kindName];
-    if (kind === undefined || kind.done === undefined || !live.catalog.has(kindName))
-      return undefined;
-    if (!who.owner && Sight.grantsOf(live.c, who, kindName).length === 0) return undefined;
-    const doneHave = lensFor(live.c, who, kind.done, kindName);
-    if (!doneHave) return undefined;
-    const q = new Query(live.c, live.names, who, moment, live.currencies);
-    const titleField = kind.d.title;
-    const titleNode = titleField === undefined ? undefined : q.node(kindName, titleField);
-    const titleHave = titleNode ? lensFor(live.c, who, titleNode, kindName) : undefined;
-    const mine = who.owner ? undefined : SHOWN;
-    const src = q.from(
-      kindName,
-      (a) => [
-        q.live(kindName, a, mine),
-        doneHave.lens && doneHave.lens !== mine && q.live(kindName, a, doneHave.lens),
-        `${a}.rid = (SELECT rid FROM kin_engine_ids WHERE kind = ${q.bind(live.names.kind(kindName))} AND id = ${q.bind(recordId)})`,
-      ],
-      [
-        { node: kind.done, lens: doneHave.lens },
-        ...(titleNode && titleHave ? [{ node: titleNode, lens: titleHave.lens }] : []),
-      ],
-    );
-    const at = src.place;
-    const titleExpr =
-      !titleNode || !titleHave
-        ? "NULL"
-        : titleHave.lens && titleHave.lens !== mine
-          ? `(CASE WHEN ${q.live(kindName, at.a, titleHave.lens)} THEN ${q.output(titleNode, at, { lens: titleHave.lens })} END)`
-          : q.output(titleNode, at, { lens: titleHave.lens });
-    const statement = q.done(
-      `${src.with}SELECT ${titleExpr} AS title ${src.from} AND COALESCE(${q.expr(kind.done, at, { lens: doneHave.lens })}, 0) = 1`,
-    );
-    const sql = yield* SqlClient.SqlClient;
-    const [row] = yield* sql.unsafe<{ title: string | number | null }>(
-      statement.text,
-      statement.values as ReadonlyArray<unknown>,
-    );
-    if (row === undefined) return undefined;
-    const kindLabel = kindWords(kind.name, kind.d as never).one;
-    const text = row.title === null || row.title === undefined ? "" : String(row.title).trim();
-    return text || kindLabel;
-  },
-);
-
-/** Runs `readMySpaceWaits` inside a read-only transaction if called standalone. */
-export const readMySpaceWaitsReadOnly = (input: Parameters<typeof readMySpaceWaits>[0]) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) =>
-    NodeSqliteClient.readOnly(sql.withTransaction(readMySpaceWaits(input))),
+export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
+  readonly orgId: string;
+  readonly who: Who;
+  readonly moment: string;
+  readonly kind: string;
+  readonly ids: ReadonlyArray<string>;
+}) {
+  const { orgId, who, moment } = input;
+  const store = yield* spaceRecordsHere();
+  return yield* inOnePicture(
+    Effect.gen(function* () {
+      const room = yield* roomFor(orgId, store);
+      const asked = waitingKinds(room.company, room.catalog).find(
+        (one) => one.kind.name === input.kind,
+      );
+      const done = new Map<string, { readonly title: string; readonly spaceName: string }>();
+      if (asked === undefined || input.ids.length === 0) return done;
+      const titleField = asked.kind.d.title;
+      const title =
+        titleField === undefined
+          ? undefined
+          : new Query(room.c, room.names, who, moment, room.currencies).node(
+              input.kind,
+              titleField,
+            );
+      const src = over(room, who, moment, asked.kind, [asked.done], [title], input.ids);
+      if (src === undefined) return done;
+      const rows = yield* run<{ id: string; title: string | number | null }>(
+        src.select(`${idOf(src.a)} AS id, ${src.words(title)} AS title`, [
+          `COALESCE(${src.is(asked.done)}, 0) = 1`,
+        ]),
+      );
+      const titled = rows.map((row) => ({ raw: row.title, holds: title?.ty.t }));
+      const words = yield* readTitles(store, orgId, who, titled);
+      for (const [at, row] of rows.entries())
+        done.set(row.id, {
+          title: words(titled[at]!, asked.kindLabel),
+          spaceName: asked.spaceName,
+        });
+      return done;
+    }),
   );
+});
+
+/**
+ * The newest change after `after` to a record that links to `id`, such as the payment that settled
+ * a bill, so a finished record can say whose change finished it.
+ */
+export const readLinkedChange = Effect.fn("SpaceWaits.linkedChange")(function* (
+  orgId: string,
+  kind: string,
+  id: string,
+  after: number,
+) {
+  const store = yield* spaceRecordsHere();
+  const sql = yield* SqlClient.SqlClient;
+  return yield* inOnePicture(
+    Effect.gen(function* () {
+      const { c, names, catalog } = yield* roomFor(orgId, store);
+      const [record] = yield* sql<{ rid: number }>`SELECT rid FROM kin_engine_ids
+        WHERE org_id = ${orgId} AND id = ${id}`;
+      if (record === undefined) return undefined;
+      const linking = Object.values(c.kinds).flatMap((one) =>
+        !catalog.has(one.name)
+          ? []
+          : Object.values(one.fields).flatMap(({ name, ty }) =>
+              ty.t === "link" && (ty.to === kind || ty.to === ANY)
+                ? [
+                    `SELECT rid FROM ${names.table(one.name)} WHERE ${names.column(one.name, name)} = ?1`,
+                  ]
+                : [],
+            ),
+      );
+      const [change] = yield* sql.unsafe<{ by: string; id: string }>(
+        `SELECT c.by_id AS "by", i.id FROM kin_engine_changes c JOIN kin_engine_ids i ON i.rid = c.rid
+          WHERE c.org_id = ?2 AND c.seq > ?3 AND c.rid IN (${[
+            "SELECT from_rid FROM kin_engine_links WHERE to_rid = ?1",
+            ...linking,
+          ].join(" UNION ALL ")}) ORDER BY c.seq DESC LIMIT 1`,
+        [record.rid, orgId, after],
+      );
+      return change;
+    }),
+  );
+});

@@ -31,6 +31,26 @@ export type Overflow = {
 
 const title = (count: number, plural: string) => `${count} more ${plural} not listed`;
 
+/** The fact that says how many `plural` were left out of what the pulse lists. */
+export const overflowFact = (input: {
+  readonly key: string;
+  readonly count: number;
+  readonly plural: string;
+  readonly at: number;
+}): SensedFact => ({
+  sense: "sense_overflow",
+  family: "work",
+  key: input.key,
+  subject: { kind: "overflow", key: input.key, title: title(input.count, input.plural) },
+  scope: {},
+  since: iso(input.at),
+  consequence: "Open the full list to see them.",
+  measure: { value: input.count, unit: "count", threshold: 10, from: { _tag: "default" } },
+  actor: { _tag: "owner" },
+  sensitive: false,
+  wake: "brief",
+});
+
 export const cappedRows = Effect.fn("KinPulse.cappedRows")(function* <Row extends object>(
   ctx: SenseContext,
   facts: Array<SensedFact>,
@@ -53,17 +73,9 @@ export const cappedRows = Effect.fn("KinPulse.cappedRows")(function* <Row extend
       ? undefined
       : { plural: kind.plural, access: kind.access, omitted };
   facts.push({
-    sense: "sense_overflow",
+    ...overflowFact({ key, count, plural: kind.plural, at: ctx.at }),
     family: kind.access === "money" || kind.access === "system" ? kind.access : "work",
-    key,
-    subject: { kind: "overflow", key, title: title(count, kind.plural) },
-    scope: {},
-    since: iso(ctx.at),
-    consequence: "Open the full list to see them.",
-    measure: { value: count, unit: "count", threshold: 10, from: { _tag: "default" } },
-    actor: { _tag: "owner" },
     sensitive: members === undefined,
-    wake: "brief",
     ...(section === null ? {} : { section }),
     ...(kind.also === undefined ? {} : { extraSection: kind.also }),
     ...(members === undefined ? {} : { overflow: members }),

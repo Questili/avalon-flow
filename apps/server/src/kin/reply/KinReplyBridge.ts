@@ -16,6 +16,7 @@ import {
   KinEvent,
   kinAsPage,
   kinIsPage,
+  KIN_SPACES_SECTION,
   kinPageWithLines,
   kinPageSections,
   kinPageShape,
@@ -948,7 +949,7 @@ const make = Effect.gen(function* () {
     slot: Slot,
     input: {
       readonly body: string;
-      readonly money?: ReadonlyArray<string>;
+      readonly lines?: ReadonlyArray<string>;
     },
     ordinal: number,
   ) {
@@ -1146,7 +1147,7 @@ const make = Effect.gen(function* () {
       }
       const brief = yield* briefIn(wake, ["checkin-morning", "checkin-weekly"]);
       if (brief === undefined) return;
-      // Kin's page carries the company's money: only for a turn only the owner level reads.
+      // Kin's page carries what the company's Spaces say: only for a turn only the owner level reads.
       if (
         (yield* effectiveAudience(wake).pipe(Effect.provideService(SqlClient.SqlClient, sql))) !==
         "owner_only"
@@ -1169,31 +1170,27 @@ const make = Effect.gen(function* () {
       }
       // Each morning but the figures' day, which lists them, Avalon Flow's Space brief lines go on the page.
       if (brief.figures !== 1) {
-        const briefSection = {
-          title: "From your Spaces",
-          match: /^(from your spaces|figures|money|cash)$/i,
-        } as const;
         const lines = yield* briefLinesForChat({
           orgId: wake.orgId,
           chatId: wake.lane.chatId,
           now: yield* Clock.currentTimeMillis,
           said: kinPageSections(slot.body)
-            .filter(({ title }) => title !== null && briefSection.match.test(title.trim()))
+            .filter(({ title }) => title !== null && KIN_SPACES_SECTION.match.test(title.trim()))
             .map(({ markdown }) => markdown)
             .join("\n"),
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         if (lines.length === 0) return;
-        const page = kinPageWithLines(slot.body, briefSection, lines);
+        const page = kinPageWithLines(slot.body, KIN_SPACES_SECTION, lines);
         if (page.length <= REPLY_PART_CHARS) {
-          const result = yield* store(wake, slot, { body: page, money: lines }, -1);
+          const result = yield* store(wake, slot, { body: page, lines }, -1);
           if (result._tag === "posted") return;
           if (result.reason !== "not_found") {
             wake.withheld = { ...result, auxiliary: true };
             return;
           }
         }
-        const section = kinPageWithLines("", briefSection, lines);
-        const result = yield* deliver(wake, `kin-money:${wake.wakeupId}`, [section], -1);
+        const section = kinPageWithLines("", KIN_SPACES_SECTION, lines);
+        const result = yield* deliver(wake, `kin-spaces:${wake.wakeupId}`, [section], -1);
         if (result._tag === "withheld") wake.withheld = { ...result, auxiliary: true };
         return;
       }
