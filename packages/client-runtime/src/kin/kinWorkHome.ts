@@ -197,6 +197,7 @@ export type KinNeedsYouOpen =
   | { readonly type: "task"; readonly key: KinRecordKey }
   | { readonly type: "list"; readonly open: KinListOpen }
   | { readonly type: "money" }
+  | { readonly type: "space"; readonly space: string; readonly recordId: string }
   /** An ask whose card is in a chat the viewer isn't in (a co-owner's owner-level ask). */
   | { readonly type: "ask"; readonly askId: KinAskId }
   | {
@@ -208,7 +209,7 @@ export type KinNeedsYouOpen =
 
 export interface KinNeedsYouRow {
   readonly id: string;
-  readonly kind: "task" | "money" | "waiting";
+  readonly kind: "task" | "money" | "waiting" | "space";
   readonly title: string;
   readonly detail: string;
   readonly asking?: string | null;

@@ -57,7 +57,8 @@ import { getMobileUniwindThemeName } from "../../lib/mobileThemeRuntime";
 import { KinSpaceTab } from "./KinSpacesScreen";
 import { KinDock, kinDockClearance, type KinDockProps } from "./components/KinDock";
 import { KinBrandMark } from "./components/KinBrandMark";
-import { useKinTasksNeedsYou } from "./state/useKinAttention";
+import { kinOpenSpaceCounts } from "@t3tools/client-runtime/kin/engine/waits";
+import { useKinOpen, useKinTasksNeedsYou } from "./state/useKinAttention";
 import { KinPlace } from "./KinWorkScreen";
 import { KinTabContext, kinTabFoot } from "./components/KinTab";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
@@ -413,10 +414,13 @@ function KinHomeTabs(props: {
 
 /** The dock, with unread messages counted on Chats and what Needs you holds on Tasks (`useKinTasksNeedsYou`). */
 function KinBadgedDock(props: KinWorkTarget & KinDockProps) {
-  const count = useKinTasksNeedsYou({ environmentId: props.environmentId, orgId: props.orgId });
+  const target = { environmentId: props.environmentId, orgId: props.orgId };
+  const count = useKinTasksNeedsYou(target);
+  const spaceCounts = kinOpenSpaceCounts(useKinOpen(target));
   const badges = kinDockBadges({
     base: props.badges,
     tasksNeedsYou: count,
+    spaceCounts,
   });
   return (
     <KinDock

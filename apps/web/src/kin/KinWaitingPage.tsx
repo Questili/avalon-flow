@@ -71,8 +71,9 @@ import {
 } from "./space/surfaces";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinHostAt, useKinInbox } from "./useKinHost";
-import { useKinInboxShown } from "./useKinSidebarAttention";
+import { useKinInboxShown, useKinOpenSpaceWaits } from "./useKinSidebarAttention";
 import type { KinWorkTarget } from "./useKinWork";
+import { EngineWaitsSection } from "./engine/EngineWaitsSection";
 
 const OFFLINE_COPY = {
   title: KIN_HOST_OFFLINE,
@@ -104,6 +105,7 @@ function useKinWaitingView(
   const held = useKinInbox();
   const { host, retry, reread } = held;
   const state = useKinInboxShown(held.state, props);
+  const spaceWaits = useKinOpenSpaceWaits(props);
   const signedOut = useKinSignedOutHost(host);
   const nowMs = useNowMinuteMs();
   const [inPlace, setInPlace] = useState<KinWaitingItem | null>(null);
@@ -125,8 +127,8 @@ function useKinWaitingView(
     (item) => item.reason === "question" && item.personId === viewerPersonId,
   ).length;
   const offerDismiss = dismissAll.allowed && questions > 0;
-  const heading =
-    waiting.length > 0 ? `${KIN_WAITING_TITLE} · ${waiting.length}` : KIN_WAITING_TITLE;
+  const waitingTotal = waiting.length + spaceWaits.total;
+  const heading = waitingTotal > 0 ? `${KIN_WAITING_TITLE} · ${waitingTotal}` : KIN_WAITING_TITLE;
 
   const isGroupStalled = (group: KinWaitsForGroup) =>
     group.items.some((item) => {
@@ -151,6 +153,8 @@ function useKinWaitingView(
     directory,
     viewerPersonId,
     waiting,
+    spaceWaits,
+    waitingTotal,
     orderedWaitsFor,
     chats,
     banner,
@@ -182,6 +186,7 @@ function KinWaitingDismissMenu(props: {
 
 function KinWaitingContent(props: {
   readonly environmentId: KinWorkTarget["environmentId"];
+  readonly orgId: KinWorkTarget["orgId"];
   readonly view: ReturnType<typeof useKinWaitingView>;
   readonly doneRef: React.RefObject<HTMLParagraphElement | null>;
   readonly showHeading?: boolean;
@@ -203,6 +208,8 @@ function KinWaitingContent(props: {
     directory,
     viewerPersonId,
     waiting,
+    spaceWaits,
+    waitingTotal,
     orderedWaitsFor,
     chats,
     banner,
@@ -211,7 +218,8 @@ function KinWaitingContent(props: {
     totalWaitsFor,
   } = view;
   const hasBelow = props.hasBelowItems === true;
-  const empty = waiting.length === 0 && orderedWaitsFor.length === 0;
+  const empty =
+    waiting.length === 0 && spaceWaits.items.length === 0 && orderedWaitsFor.length === 0;
 
   if (signedOut !== null) {
     return (
@@ -299,11 +307,11 @@ function KinWaitingContent(props: {
         </Empty>
       ) : (
         <>
-          {!empty && props.showHeading === true && waiting.length > 0 ? (
+          {!empty && props.showHeading === true && waitingTotal > 0 ? (
             <SpaceHeading
               className="px-1"
               title={KIN_WAITING_TITLE}
-              count={waiting.length}
+              count={waitingTotal}
               aside={offerDismiss ? <KinWaitingDismissMenu onAsk={dismissAll.ask} /> : undefined}
             />
           ) : null}
@@ -392,6 +400,12 @@ function KinWaitingContent(props: {
               })}
             </ul>
           ) : null}
+          <EngineWaitsSection
+            environmentId={environmentId}
+            orgId={props.orgId}
+            items={spaceWaits.items}
+            nowMs={nowMs}
+          />
           {orderedWaitsFor.length > 0 ? (
             <section className="flex flex-col gap-2">
               <SpaceHeading
@@ -476,6 +490,7 @@ export function KinWaitingBody(
     view.signedOut === null &&
     view.state._tag === "ready" &&
     view.waiting.length === 0 &&
+    view.spaceWaits.items.length === 0 &&
     view.orderedWaitsFor.length === 0 &&
     props.hasBelowItems !== true;
   // Narrow, the chat list follows, so a caught-up page takes only the room `above` needs.
@@ -503,6 +518,7 @@ export function KinWaitingBody(
           <div className={cn("contents", wideOnly && "max-md:hidden")}>
             <KinWaitingContent
               environmentId={props.environmentId}
+              orgId={props.orgId}
               view={view}
               doneRef={doneRef}
               {...(props.showHeading === undefined ? {} : { showHeading: props.showHeading })}
@@ -546,6 +562,7 @@ export function KinWaitingPage(props: KinWorkTarget) {
         >
           <KinWaitingContent
             environmentId={props.environmentId}
+            orgId={props.orgId}
             view={view}
             doneRef={doneRef}
             emptyDescription={gt`Nothing is waiting on you right now.`}

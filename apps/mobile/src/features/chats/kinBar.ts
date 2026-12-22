@@ -135,11 +135,19 @@ export function kinAllSpacesAccessState(input: {
 export function kinDockBadges(input: {
   readonly base?: Partial<Readonly<Record<KinDockTab, string>>>;
   readonly tasksNeedsYou: number | null;
+  readonly spaceCounts?: Readonly<Record<string, number>> | undefined;
 }): Partial<Readonly<Record<KinDockTab, string>>> {
-  const next: Partial<Record<KinDockTab, string>> = { ...input.base };
+  const next: Partial<Record<string, string>> = { ...input.base };
   const tasksBadge = kinAttentionBadge(input.tasksNeedsYou ?? 0);
   if (tasksBadge !== null) next.tasks = tasksBadge;
-  return next;
+  for (const [space, count] of Object.entries(input.spaceCounts ?? {})) {
+    const badge = kinAttentionBadge(count);
+    if (badge === null) continue;
+    const key = kinPrimarySpace(space) ?? `space:${space}`;
+    if (key === "tasks" && tasksBadge !== null) continue;
+    next[key] = badge;
+  }
+  return next as Partial<Readonly<Record<KinDockTab, string>>>;
 }
 
 export interface KinAllSpaceRow {

@@ -5,6 +5,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 
 import { kinAccessMeAtom, kinOwnerLevelAtom } from "../kinAccess.ts";
+import { kinOpenSpaceWaitsSummary, type KinOpenSpaceWaitsSummary } from "../engine/waits.ts";
 import {
   kinAttentionShown,
   kinInboxScreenWithOpen,
@@ -124,5 +125,9 @@ export function makeKinOpenBadgeHooks<R, ER>(app: KinHookApp<R, ER>) {
     return known ?? (last.key === key ? last.count : null);
   }
 
-  return { useKinInboxShown, useKinTasksNeedsYou };
+  function useKinOpenSpaceWaits(target: KinScreenTarget | null): KinOpenSpaceWaitsSummary {
+    return kinOpenSpaceWaitsSummary(useKinOpenValue(target));
+  }
+
+  return { useKinInboxShown, useKinTasksNeedsYou, useKinOpenSpaceWaits };
 }

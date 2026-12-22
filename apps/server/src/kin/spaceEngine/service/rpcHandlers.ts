@@ -9,6 +9,7 @@ import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
 import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
+import { SpaceWaits } from "../waits/service.ts";
 
 const group = RpcGroup.make(...KinEngineRpcs);
 const disabled = new KinChatError({
@@ -118,6 +119,10 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     "kin.engine.bringBack": Effect.fn("SpaceEngine.rpc.bringBack")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
       return yield* build.bringBack(asker, input);
+    }),
+    "kin.engine.waits": Effect.fn("SpaceEngine.rpc.waits")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceWaits).waits(people, input.orgId);
     }),
   });
 });

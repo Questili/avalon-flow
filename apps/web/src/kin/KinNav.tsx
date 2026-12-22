@@ -54,7 +54,7 @@ import { EngineArchivedSpaces } from "./engine/EngineArchived";
 import { kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { KinNavBarMenu, KinNavPinMenu, useKinNavPins } from "./KinNavPins";
 import { kinSpaceLucide } from "./kinSpaceIcon";
-import { useKinTasksNeedsYou } from "./useKinSidebarAttention";
+import { useKinOpenSpaceWaits, useKinTasksNeedsYou } from "./useKinSidebarAttention";
 import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinSeesClients } from "./useKinOwnerLevel";
@@ -101,6 +101,7 @@ function KinNavList(props: KinWorkTarget) {
   const m = useMessages();
   const places = useKinDestinations(props);
   const waitingCount = useAtomValue(kinInboxWaitingCountAtom(environmentId));
+  const spaceWaits = useKinOpenSpaceWaits(props);
   // The same number as Tasks' Needs you heading, as the phone's dock badge reads it.
   const tasksNeedYou = useKinTasksNeedsYou(props);
   const shell = useKinShell(environmentId);
@@ -113,7 +114,7 @@ function KinNavList(props: KinWorkTarget) {
   const current = kinListShownAt(pathname) === "kin" ? kinDestinationAt(pathname) : null;
   const openSpace = /^\/kin\/[^/]+\/[^/]+\/space\/([^/?#]+)/.exec(pathname)?.[1] ?? null;
 
-  const waitingBadge = kinAttentionBadge(waitingCount);
+  const waitingBadge = kinAttentionBadge(waitingCount + spaceWaits.total);
   const waitingRow: KinNavRow = {
     id: "waiting",
     icon: BellIcon,
@@ -239,6 +240,7 @@ function KinNavList(props: KinWorkTarget) {
   });
   const built = engine.spaces.map((space): KinNavRow => ({
     ...engineRow(space),
+    ...needs(spaceWaits.bySpace[space.space] ?? 0),
     ...(todays.has(space.name)
       ? { mark: gt({ context: "beside a Space that will replace the one of the same name" })`New` }
       : {}),

@@ -1,0 +1,576 @@
+// Loaded first: the chat and trigger modules import each other.
+import "../../chat/KinChatService.ts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import { KinAgentId, KinOrgId, KinPersonId, type KinEngineCommand } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+
+import { ServerConfig } from "../../../config.ts";
+import * as KinChat from "../../chat/layer.ts";
+import * as KinOpen from "../../open/KinOpen.ts";
+import * as KinPersistence from "../../persistence/KinPersistence.ts";
+import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
+import { personHoldNow } from "../../triggers/quietHold.ts";
+import { compile, type Def } from "../lang.ts";
+import { decide, empty, type Cmd, type Who } from "../engine.ts";
+import * as SpaceEngine from "../service/SpaceEngine.ts";
+import * as SpaceRecords from "../service/SpaceRecords.ts";
+import { starterSources } from "../starters/starters.ts";
+import { view } from "../view.ts";
+import { yaml } from "../yaml.ts";
+import { readVisibleWaits, viewerWho } from "./query.ts";
+import { ensureWaitTables, sweepOrg, waitPhase } from "./remind.ts";
+import * as SpaceWaits from "./service.ts";
+
+const orgId = KinOrgId.make("org");
+const rhea = KinPersonId.make("rhea");
+const dev = KinPersonId.make("dev");
+const zoya = KinPersonId.make("zoya");
+const nita = KinPersonId.make("nita");
+const chief = KinAgentId.make("chief");
+const TODAY = "2026-12-22";
+const DAY_MS = 86_400_000;
+const BASE_MS = Date.UTC(2026, 11, 22, 10, 0); // 2026-12-22T10:00Z
+
+const CLINIC_YAML = `
+space: clinic
+name: Clinic
+kinds:
+  bookings:
+    title: patient
+    words: { one: Booking, many: Bookings, add: New booking }
+    fields:
+      patient: { words: Patient, type: text, need: true }
+      doctor: { words: Doctor, type: person, need: true, start: me }
+      slot: { words: Slot, type: date }
+      hidden_note: { words: Private note, type: choice, of: ["yes", "no"], start: "'no'" }
+    stages:
+      booked: { words: Booked }
+      seen: { words: Seen }
+    moves:
+      finish: { words: Mark seen, from: [booked], to: seen }
+    done: "stage = 'seen'"
+    waits: { on: doctor, by: slot, say: "See patient" }
+roles:
+  front_desk:
+    bookings:
+      see: "hidden_note = 'no'"
+      show: [patient, doctor, stage]
+      do: [add]
+  doctor_role:
+    bookings:
+      see: "doctor = me and hidden_note = 'no'"
+      show: [patient, doctor, slot, stage]
+      do: [finish]
+screens:
+  home:
+    open: { list: bookings, where: "stage = 'booked'", show: [patient, doctor, slot] }
+`;
+
+describe("view.ts visibleWaits (viewer sight)", () => {
+  const def = yaml(CLINIC_YAML) as unknown as Def;
+  const { c, problems } = compile(def);
+  assert.deepStrictEqual(problems, []);
+
+  const owner: Who = { id: "rhea", owner: true, roles: [] };
+  const desk: Who = { id: "zoya", owner: false, roles: ["front_desk"] };
+  const doc: Who = { id: "dev", owner: false, roles: ["doctor_role"] };
+  const both: Who = { id: "dev", owner: false, roles: ["front_desk", "doctor_role"] };
+
+  const apply = (cmds: ReadonlyArray<Cmd>) => {
+    const out = decide(c, empty(c, TODAY), owner, cmds);
+    if (!("ok" in out)) throw new Error(JSON.stringify(out));
+    return out.state;
+  };
+
+  it("never leaks hidden records, hidden due dates, or cross-role fields through view.waits", () => {
+    const s = apply([
+      {
+        do: "add",
+        kind: "bookings",
+        with: { patient: "Asha", doctor: "dev", slot: "2026-12-23" },
+      },
+      {
+        do: "add",
+        kind: "bookings",
+        with: { patient: "Bina", doctor: "zoya", slot: "2026-12-24" },
+      },
+      {
+        do: "add",
+        kind: "bookings",
+        with: { patient: "Secret", doctor: "dev", slot: "2026-12-23", hidden_note: "yes" },
+      },
+    ]);
+
+    // Owner sees all three waits with their due dates.
+    assert.deepStrictEqual(
+      view(c, s, owner).waits.map((w) => [w.id, w.who, w.by]),
+      [
+        ["bookings:1", "dev", "2026-12-23"],
+        ["bookings:2", "zoya", "2026-12-24"],
+        ["bookings:3", "dev", "2026-12-23"],
+      ],
+    );
+
+    // Front desk sees Asha & Bina (not Secret), and `slot` is hidden from front_desk so `by` is null.
+    assert.deepStrictEqual(
+      view(c, s, desk).waits.map((w) => [w.id, w.who, w.by]),
+      [
+        ["bookings:1", "dev", null],
+        ["bookings:2", "zoya", null],
+      ],
+    );
+
+    // Doctor sees only his non-hidden booking, with `slot`.
+    assert.deepStrictEqual(
+      view(c, s, doc).waits.map((w) => [w.id, w.who, w.by]),
+      [["bookings:1", "dev", "2026-12-23"]],
+    );
+
+    // Holding BOTH roles: sees Bina via front_desk, but doctor_role's `slot` must NOT leak onto Bina!
+    assert.deepStrictEqual(
+      view(c, s, both).waits.map((w) => [w.id, w.who, w.by]),
+      [
+        ["bookings:1", "dev", "2026-12-23"],
+        ["bookings:2", "zoya", null],
+      ],
+    );
+  });
+
+  it("omits waits when `done`, `while`, or `on` depends on a field the viewer cannot see", () => {
+    const restrictedYaml = `
+space: desk
+name: Desk
+kinds:
+  items:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      assignee: { type: person }
+      flag: { type: choice, of: ["yes", "no"], start: "'yes'" }
+      due: { type: date }
+    stages:
+      open: {}
+      closed: {}
+    done: "stage = 'closed'"
+    waits:
+      main: { on: assignee, by: due, while: "flag = 'yes'" }
+roles:
+  no_who:
+    items: { see: all, show: [name, stage, flag, due] }
+  no_while:
+    items: { see: all, show: [name, stage, assignee, due] }
+  no_done:
+    items: { see: all, show: [name, assignee, flag, due] }
+`;
+    const compiled = compile(yaml(restrictedYaml) as unknown as Def);
+    assert.deepStrictEqual(compiled.problems, []);
+    const res = decide(compiled.c, empty(compiled.c, TODAY), owner, [
+      {
+        do: "add",
+        kind: "items",
+        with: { name: "Check", assignee: "dev", due: "2026-12-23" },
+      },
+    ]);
+    assert.isTrue("ok" in res);
+    if (!("ok" in res)) return;
+    assert.lengthOf(view(compiled.c, res.state, owner).waits, 1);
+    for (const role of ["no_who", "no_while", "no_done"]) {
+      assert.deepStrictEqual(
+        view(compiled.c, res.state, { id: "dev", owner: false, roles: [role] }).waits,
+        [],
+        `role ${role} must not see waits built on hidden fields`,
+      );
+    }
+  });
+});
+
+const makeLayer = () => {
+  const base = KinChat.layerWithWork.pipe(
+    Layer.provideMerge(KinPersistence.layer),
+    Layer.provideMerge(makeMigratedSqliteLayer()),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-waits-" })),
+    Layer.provideMerge(NodeServices.layer),
+  );
+  return Layer.mergeAll(SpaceEngine.layer, SpaceWaits.layer).pipe(
+    Layer.provideMerge(SpaceRecords.layer),
+    Layer.provideMerge(base),
+  );
+};
+
+const as = (person: KinPersonId) => [{ _tag: "person" as const, orgId, personId: person }];
+
+const seedOrg = Effect.fn("test.seedOrg")(function* (extraYaml?: string) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* TestClock.setTime(BASE_MS);
+  const stamp = "2026-12-01T00:00:00.000Z";
+  yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Ambermill', ${stamp})`;
+  yield* sql`INSERT INTO kin_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
+      dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+    VALUES (${orgId}, 'UTC', '08:30', '18:00', '02:00', 0, 1, '09:00', '[]')`;
+  for (const [person, access] of [
+    [rhea, "owner"],
+    [dev, "member"],
+    [zoya, "member"],
+    [nita, "member"],
+  ] as const)
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES (${person}, ${orgId}, ${person}, ${person[0]!.toUpperCase() + person.slice(1)}, ${stamp}, ${access})`;
+  yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+    VALUES (${chief}, ${orgId}, 'Chief', 'lead', ${rhea}, ${stamp})`;
+  yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+    VALUES ('chat-chief', ${orgId}, 'team_group', 0, ${stamp})`;
+  yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json,
+      worker_projects_json, owner_chat_id, domain)
+    VALUES (${chief}, ${orgId}, 'Chief', 0, '{}', '[]', 'chat-chief', 'chief-of-staff')`;
+
+  const store = yield* SpaceRecords.SpaceRecords;
+  const sources = [
+    ...starterSources(),
+    ...(extraYaml === undefined ? [] : [{ space: "clinic", version: 1, body: extraYaml }]),
+  ];
+  const published = yield* store.publish(orgId, {
+    sources,
+    over: 0,
+    checkId: "check-1",
+    by: rhea,
+  });
+  assert.isTrue(published.ok);
+
+  yield* store.setRoles(orgId, {
+    space: "tasks",
+    person: dev,
+    roles: ["team", "task_worker"],
+    by: rhea,
+  });
+  yield* store.setRoles(orgId, {
+    space: "tasks",
+    person: zoya,
+    roles: ["team", "task_worker"],
+    by: rhea,
+  });
+  if (extraYaml !== undefined) {
+    yield* store.setRoles(orgId, {
+      space: "clinic",
+      person: dev,
+      roles: ["front_desk", "doctor_role"],
+      by: rhea,
+    });
+    yield* store.setRoles(orgId, {
+      space: "clinic",
+      person: zoya,
+      roles: ["front_desk"],
+      by: rhea,
+    });
+  }
+});
+
+let reqCounter = 0;
+const actAs = Effect.fn("test.actAs")(function* (
+  person: KinPersonId,
+  commands: ReadonlyArray<KinEngineCommand>,
+) {
+  const engine = yield* SpaceEngine.SpaceEngine;
+  const out = yield* engine.act(as(person), {
+    orgId,
+    requestId: `req-${(reqCounter += 1)}`,
+    commands,
+  });
+  assert.strictEqual(out._tag, "done", JSON.stringify(out));
+  if (out._tag !== "done") throw new Error(JSON.stringify(out));
+  return out;
+});
+
+const noticesFor = Effect.fn("test.noticesFor")(function* (personId: KinPersonId) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{ messageId: string; body: string }>`SELECT m.message_id AS "messageId",
+      m.body
+    FROM kin_messages m
+    JOIN kin_chat_members cm ON cm.org_id = m.org_id AND cm.chat_id = m.chat_id
+    WHERE m.org_id = ${orgId} AND cm.principal_kind = 'person' AND cm.person_id = ${personId}
+      AND m.author_kind = 'system' AND m.status = 'posted'
+    ORDER BY m.rowid ASC`;
+});
+
+describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () => {
+  it.effect(
+    "feeds Waiting on you, KinOpen counts, and per-Space badges across live Spaces without leaks",
+    () =>
+      Effect.gen(function* () {
+        yield* seedOrg(CLINIC_YAML);
+        yield* actAs(rhea, [
+          {
+            do: "add",
+            kind: "tasks",
+            with: { what: "Send deck", owner: dev, due: "2026-12-20" },
+          },
+          {
+            do: "add",
+            kind: "tasks",
+            with: { what: "Private review", owner: rhea, due: "2026-12-22", private: "yes" },
+          },
+          {
+            do: "add",
+            kind: "bookings",
+            with: { patient: "Asha", doctor: dev, slot: "2026-12-23" },
+          },
+          {
+            do: "add",
+            kind: "bookings",
+            with: { patient: "Bina", doctor: zoya, slot: "2026-12-24" },
+          },
+          {
+            do: "add",
+            kind: "bookings",
+            with: { patient: "Hidden VIP", doctor: dev, slot: "2026-12-22", hidden_note: "yes" },
+          },
+        ]);
+
+        const waits = yield* SpaceWaits.SpaceWaits;
+
+        // Dev sees his late task + his visible clinic booking (NOT Hidden VIP, NOT Rhea's private task).
+        const devWaits = yield* waits.waits(as(dev), orgId);
+        assert.strictEqual(devWaits.total, 2);
+        assert.strictEqual(devWaits.late, 1);
+        assert.deepStrictEqual(devWaits.bySpace, { tasks: 1, clinic: 1 });
+        assert.deepStrictEqual(
+          devWaits.items.map((item) => [item.space, item.title, item.late, item.by]),
+          [
+            ["tasks", "Send deck", true, "2026-12-20"],
+            ["clinic", "Asha", false, "2026-12-23"],
+          ],
+        );
+
+        // Zoya has front_desk (which hides `slot`): she sees Bina waiting on her with NO leaked due date!
+        const zoyaWaits = yield* waits.waits(as(zoya), orgId);
+        assert.strictEqual(zoyaWaits.total, 1);
+        assert.deepStrictEqual(zoyaWaits.bySpace, { clinic: 1 });
+        assert.strictEqual(zoyaWaits.items[0]!.title, "Bina");
+        assert.isUndefined(zoyaWaits.items[0]!.by);
+
+        // SQL parity check with multi-role viewer Dev (front_desk + doctor_role): Bina's `slot` stays hidden!
+        const devAllVisible = yield* readVisibleWaits({
+          orgId,
+          who: yield* viewerWho(orgId, { id: dev, owner: false }),
+          moment: "2026-12-22T10:00",
+        });
+        const bina = devAllVisible.find((row) => row.title === "Bina");
+        assert.isDefined(bina);
+        assert.isUndefined(bina?.by);
+
+        // Nita has no roles -> zero waits, nothing leaked.
+        const nitaWaits = yield* waits.waits(as(nita), orgId);
+        assert.strictEqual(nitaWaits.total, 0);
+        assert.deepStrictEqual(nitaWaits.bySpace, {});
+
+        // KinOpen integrates Space waits into counts.needsYou, counts.spaceWaits, counts.spaces, and rows!
+        const devOpen = yield* KinOpen.compute({
+          orgId,
+          viewer: { personId: dev, ownerLevel: false },
+          at: BASE_MS,
+        });
+        assert.strictEqual(devOpen.counts.spaceWaits, 2);
+        assert.deepStrictEqual(devOpen.counts.spaces, { tasks: 1, clinic: 1 });
+        assert.isAtLeast(devOpen.counts.needsYou, 2);
+        assert.deepStrictEqual(
+          devOpen.rows.flatMap((row) =>
+            row.item._tag === "spaceWait" ? [row.item.wait.title] : [],
+          ),
+          ["Send deck", "Asha"],
+        );
+
+        // Pausing Clinic removes its waiting records from Waiting on you and badges immediately.
+        const engine = yield* SpaceEngine.SpaceEngine;
+        yield* engine.pause(as(rhea), { orgId, space: "clinic", paused: true });
+        const afterPause = yield* waits.waits(as(dev), orgId);
+        assert.strictEqual(afterPause.total, 1);
+        assert.deepStrictEqual(afterPause.bySpace, { tasks: 1 });
+      }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect(
+    "reminds before, on, and when late once each across restarts and clock changes, and tells whoever asked when done",
+    () =>
+      Effect.gen(function* () {
+        yield* seedOrg(CLINIC_YAML);
+        yield* ensureWaitTables();
+
+        const added = yield* actAs(rhea, [
+          {
+            do: "add",
+            kind: "bookings",
+            as: "b1",
+            with: { patient: "Asha", doctor: dev, slot: "2026-12-24" },
+          },
+          // Hidden `slot` for Zoya (front_desk): must NEVER send a reminder leaking `slot`!
+          {
+            do: "add",
+            kind: "bookings",
+            as: "b2",
+            with: { patient: "Bina", doctor: zoya, slot: "2026-12-23" },
+          },
+        ]);
+        const bookingId = added.wrote.find((w) => w.as === "b1")!.id;
+
+        // 2 days before (Dec 22): too early for Dec 24 booking.
+        const dayMinus2 = Date.UTC(2026, 11, 22, 10, 0);
+        assert.strictEqual(waitPhase("2026-12-24", dayMinus2, "UTC"), undefined);
+        assert.deepStrictEqual(yield* sweepOrg(orgId, dayMinus2), {
+          reminded: 0,
+          doneNotified: 0,
+        });
+        assert.lengthOf(yield* noticesFor(dev), 0);
+        assert.lengthOf(yield* noticesFor(zoya), 0);
+
+        // 1 day before (Dec 23): reminds Dev ONCE ("due tomorrow"). Zoya still gets nothing (slot hidden).
+        const dayBefore = Date.UTC(2026, 11, 23, 10, 0);
+        assert.deepStrictEqual(yield* sweepOrg(orgId, dayBefore), {
+          reminded: 1,
+          doneNotified: 0,
+        });
+        // Re-sweeping (e.g. after a restart) sends nothing more!
+        assert.deepStrictEqual(yield* sweepOrg(orgId, dayBefore + 60_000), {
+          reminded: 0,
+          doneNotified: 0,
+        });
+        let devNotes = yield* noticesFor(dev);
+        assert.lengthOf(devNotes, 1);
+        assert.include(devNotes[0]!.body, "Asha (Clinic) is due tomorrow.");
+        assert.include(devNotes[0]!.body, "See patient.");
+        assert.lengthOf(yield* noticesFor(zoya), 0);
+
+        // Push-about key is recorded for withdrawal once the record is done.
+        const sql = yield* SqlClient.SqlClient;
+        const about = yield* sql<{ key: string }>`SELECT key FROM kin_push_about
+          WHERE org_id = ${orgId} AND ref = ${devNotes[0]!.messageId}`;
+        assert.deepStrictEqual(
+          about.map((row) => row.key),
+          [`engine-wait:${bookingId}:waits`],
+        );
+
+        // On the day (Dec 24): reminds Dev ONCE ("due today").
+        const dayOn = Date.UTC(2026, 11, 24, 9, 0);
+        assert.deepStrictEqual(yield* sweepOrg(orgId, dayOn), {
+          reminded: 1,
+          doneNotified: 0,
+        });
+        assert.deepStrictEqual(yield* sweepOrg(orgId, dayOn + 3_600_000), {
+          reminded: 0,
+          doneNotified: 0,
+        });
+        devNotes = yield* noticesFor(dev);
+        assert.lengthOf(devNotes, 2);
+        assert.include(devNotes[1]!.body, "Asha (Clinic) is due today.");
+
+        // Clock jumps BACKWARD to Dec 23 after "on" was already sent: must NOT re-send "before" or "on"!
+        assert.deepStrictEqual(yield* sweepOrg(orgId, dayBefore), {
+          reminded: 0,
+          doneNotified: 0,
+        });
+        assert.lengthOf(yield* noticesFor(dev), 2);
+
+        // Late (Dec 25): reminds Dev ONCE ("past due").
+        const dayLate = Date.UTC(2026, 11, 25, 9, 0);
+        assert.deepStrictEqual(yield* sweepOrg(orgId, dayLate), {
+          reminded: 1,
+          doneNotified: 0,
+        });
+        // Subsequent days, restarts, or backward clock jumps NEVER remind again!
+        assert.deepStrictEqual(yield* sweepOrg(orgId, dayLate + 3 * DAY_MS), {
+          reminded: 0,
+          doneNotified: 0,
+        });
+        assert.deepStrictEqual(yield* sweepOrg(orgId, dayBefore), {
+          reminded: 0,
+          doneNotified: 0,
+        });
+        devNotes = yield* noticesFor(dev);
+        assert.lengthOf(devNotes, 3);
+        assert.include(devNotes[2]!.body, "Asha (Clinic) is past due");
+
+        // Verify quiet hours policy integration: during Dev's quiet hours, personHoldNow reports "quiet".
+        yield* sql`UPDATE kin_people SET quiet_hours_json = ${JSON.stringify({ from: "22:00", to: "07:00" })}
+          WHERE org_id = ${orgId} AND person_id = ${dev}`;
+        assert.strictEqual(
+          yield* personHoldNow(orgId, dev, Date.UTC(2026, 11, 25, 23, 0)),
+          "quiet",
+        );
+
+        // Dev finishes the booking -> Rhea (who asked/added it) is told ONCE!
+        yield* actAs(dev, [{ do: "move", id: bookingId, by: "finish" }]);
+        assert.deepStrictEqual(yield* sweepOrg(orgId, dayLate + 60_000), {
+          reminded: 0,
+          doneNotified: 1,
+        });
+        // Never twice across restarts or clock changes!
+        assert.deepStrictEqual(yield* sweepOrg(orgId, dayLate + 120_000), {
+          reminded: 0,
+          doneNotified: 0,
+        });
+        assert.deepStrictEqual(yield* sweepOrg(orgId, dayBefore), {
+          reminded: 0,
+          doneNotified: 0,
+        });
+        const rheaNotes = yield* noticesFor(rhea);
+        assert.lengthOf(rheaNotes, 1);
+        assert.strictEqual(rheaNotes[0]!.body, "Dev finished Asha (Clinic).");
+      }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect(
+    "never sends a done notice to the person who finished it or to an asker who lost sight",
+    () =>
+      Effect.gen(function* () {
+        yield* seedOrg(CLINIC_YAML);
+        yield* ensureWaitTables();
+
+        // 1. Dev adds and finishes his own task -> no done notice to Dev.
+        const own = yield* actAs(dev, [
+          { do: "add", kind: "tasks", as: "self", with: { what: "Own chore", owner: dev } },
+        ]);
+        const selfId = own.wrote.find((w) => w.as === "self")!.id;
+        yield* sweepOrg(orgId, BASE_MS);
+        yield* actAs(dev, [{ do: "move", id: selfId, by: "finish" }]);
+        assert.deepStrictEqual(yield* sweepOrg(orgId, BASE_MS + 60_000), {
+          reminded: 0,
+          doneNotified: 0,
+        });
+        assert.lengthOf(yield* noticesFor(dev), 0);
+
+        // 2. Zoya adds a task for Dev, Rhea marks it private (hiding it from Zoya), Dev finishes it -> Zoya gets NO notice!
+        const priv = yield* actAs(zoya, [
+          { do: "add", kind: "tasks", as: "secret", with: { what: "Salary check", owner: dev } },
+        ]);
+        const secretId = priv.wrote.find((w) => w.as === "secret")!.id;
+        yield* sweepOrg(orgId, BASE_MS + 120_000);
+        yield* actAs(rhea, [{ do: "edit", id: secretId, with: { private: "yes" } }]);
+        yield* actAs(dev, [{ do: "move", id: secretId, by: "finish" }]);
+        assert.deepStrictEqual(yield* sweepOrg(orgId, BASE_MS + 180_000), {
+          reminded: 0,
+          doneNotified: 0,
+        });
+        assert.lengthOf(yield* noticesFor(zoya), 0);
+
+        // 3. Fast add -> finish between sweeps (never seen open by sweep): still notifies asker Rhea once!
+        const fast = yield* actAs(rhea, [
+          { do: "add", kind: "tasks", as: "quick", with: { what: "Quick fix", owner: dev } },
+        ]);
+        const quickId = fast.wrote.find((w) => w.as === "quick")!.id;
+        yield* actAs(dev, [{ do: "move", id: quickId, by: "finish" }]);
+        assert.deepStrictEqual(yield* sweepOrg(orgId, BASE_MS + 240_000), {
+          reminded: 0,
+          doneNotified: 1,
+        });
+        assert.deepStrictEqual(yield* sweepOrg(orgId, BASE_MS + 300_000), {
+          reminded: 0,
+          doneNotified: 0,
+        });
+        const rheaNotes = yield* noticesFor(rhea);
+        assert.lengthOf(rheaNotes, 1);
+        assert.strictEqual(rheaNotes[0]!.body, "Dev finished Quick fix (Tasks).");
+      }).pipe(Effect.provide(makeLayer())),
+  );
+});

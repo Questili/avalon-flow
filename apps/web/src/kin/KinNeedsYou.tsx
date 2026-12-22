@@ -106,6 +106,7 @@ const ICON: Record<KinNeedsYouRow["kind"], LucideIcon> = {
   task: CircleCheckIcon,
   money: BanknoteIcon,
   waiting: CircleAlertIcon,
+  space: ClockIcon,
 };
 
 /** Where a Needs-you row goes: the task over the list, a list, Money, or a chat. */
@@ -451,6 +452,12 @@ function KinNeedsBlock(
     else if (to.type === "list") props.onOpenList(to.open);
     else if (to.type === "money") props.onOpenMoney(row.id === "attention:money");
     else if (to.type === "ask") setAsk(to.askId);
+    else if (to.type === "space")
+      void navigate({
+        to: "/kin/$environmentId/$orgId/engine/$space",
+        params: { environmentId, orgId, space: to.space },
+        search: { record: to.recordId },
+      });
     else
       void navigate({
         to: "/kin/$environmentId/$orgId/$chatId",

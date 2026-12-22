@@ -2,4 +2,5 @@ import { makeKinOpenBadgeHooks } from "@t3tools/client-runtime/kin/react/kinOpen
 
 import { kinHookApp } from "./kinHookApp";
 
-export const { useKinInboxShown, useKinTasksNeedsYou } = makeKinOpenBadgeHooks(kinHookApp);
+export const { useKinInboxShown, useKinTasksNeedsYou, useKinOpenSpaceWaits } =
+  makeKinOpenBadgeHooks(kinHookApp);

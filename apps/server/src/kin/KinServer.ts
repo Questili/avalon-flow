@@ -49,6 +49,7 @@ import type { KinFiles } from "./files/KinFiles.ts";
 
 import type { SpaceBuilding, SpaceEngine } from "./spaceEngine/service/SpaceEngine.ts";
 import type { SpaceRecords } from "./spaceEngine/service/SpaceRecords.ts";
+import type { SpaceWaits } from "./spaceEngine/waits/service.ts";
 import type { KinNumbers } from "./numbers/KinNumbers.ts";
 import type { KinWhy } from "./agentReasons/KinWhy.ts";
 import type { Operations } from "./operations/Operations.ts";
@@ -70,6 +71,7 @@ export type Services =
   | SpaceBuilding
   | SpaceEngine
   | SpaceRecords
+  | SpaceWaits
   | KinFiles
   | KinScheduled
   | KinIdentity
