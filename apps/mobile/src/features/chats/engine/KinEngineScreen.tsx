@@ -5,17 +5,32 @@ import {
   useNavigation,
   type StaticScreenProps,
 } from "@react-navigation/native";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
-import type { KinEngineDoable, KinEnginePageView, KinEngineRow } from "@t3tools/contracts";
+import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
+import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  ChatAttachmentId,
+  type KinEngineDoable,
+  type KinEnginePageView,
+  type KinEngineRow,
+} from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 
+import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { Notice } from "../../../components/ui/Notice";
 import { useContentBottomInset } from "../../../components/ui/useBarInset";
+import { downloadAndShareAttachment } from "../../../lib/attachmentDownload";
+import { assetEnvironment } from "../../../state/assets";
+import { usePreparedConnection } from "../../../state/session";
+import { useAtomQueryRunner } from "../../../state/use-atom-query-runner";
 import { KinLoadFailed } from "../components/KinLoadFailed";
 import { KinSkeletonStatus, KinWorkRowSkeletons } from "../components/KinSkeletons";
 import { KinTabChips } from "../components/KinTabChips";
@@ -154,6 +169,60 @@ function LivePage({ target, params }: PageProps) {
   const bottom = useKinBottomInset() + useContentBottomInset() + 12;
   const done = useAtomValue(kinEngineDoneAtom);
   const gt = useGT();
+  const m = useMessages();
+  const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
+    refresh: true,
+    reportFailure: false,
+  });
+  const prepared = usePreparedConnection(target.environmentId);
+  const httpBaseUrl = Option.isSome(prepared) ? prepared.value.httpBaseUrl : null;
+  const openFile = (id: string, name: string) => {
+    if (/^F-[1-9]\d{0,9}$/.test(id)) {
+      navigation.dispatch(StackActions.push("KinFile", { ...target, file: id, name }));
+      return;
+    }
+    if (httpBaseUrl === null) {
+      Dialog.alert(gt`Could not open file`, m(KIN_CHECK_CONNECTION));
+      return;
+    }
+    void (async () => {
+      const mimeType = /\.pdf$/i.test(name) ? "application/pdf" : "application/octet-stream";
+      const result = await createAssetUrl({
+        environmentId: target.environmentId,
+        input: {
+          resource: {
+            _tag: "attachment",
+            attachmentId: ChatAttachmentId.make(id),
+            fileName: name,
+            mimeType,
+          },
+        },
+      });
+      if (result._tag === "Failure") {
+        const message =
+          errorDisplayMessage(squashAtomCommandFailure(result), m) ?? gt`The file is unavailable.`;
+        Dialog.alert(gt`Could not open file`, message);
+        return;
+      }
+      const url = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
+      if (url === null) {
+        Dialog.alert(gt`Could not open file`, gt`The file could not be opened.`);
+        return;
+      }
+      const shared = await settlePromise(() =>
+        downloadAndShareAttachment({
+          url,
+          attachment: { name, mimeType },
+          signal: new AbortController().signal,
+        }),
+      );
+      if (shared._tag === "Failure") {
+        const message =
+          errorDisplayMessage(squashAtomCommandFailure(shared), m) ?? gt`The file is unavailable.`;
+        Dialog.alert(gt`Could not open file`, message);
+      }
+    })();
+  };
   const onScreen = (next: string) => navigation.setParams({ screen: next } as never);
   if (state._tag !== "ready") {
     const card =
@@ -218,6 +287,7 @@ function LivePage({ target, params }: PageProps) {
       }
       onBack={() => navigation.goBack()}
       onOpen={open}
+      onOpenFile={openFile}
       onForm={(doable, row, only) => {
         const about = page.about?.row;
         // A list's row carries only the columns it shows, so a change starts from the whole record.
@@ -232,6 +302,7 @@ function LivePage({ target, params }: PageProps) {
           space: page.space.space,
           doable: formOf(page, doable, only),
           row,
+          ...(about === undefined ? {} : { about }),
           ...(stage === undefined ? {} : { stage }),
           ...(became === undefined ? {} : { became }),
           ...(currency === undefined ? {} : { currency }),
@@ -312,6 +383,7 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
       onOpen={(row) =>
         navigation.dispatch(StackActions.push("KinEngineRecord", { ...params, record: row.id }))
       }
+      onOpenFile={nothing}
       onForm={nothing}
     />
   );

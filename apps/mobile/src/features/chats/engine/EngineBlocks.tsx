@@ -115,6 +115,7 @@ export interface EngineFieldActs {
   /** Opens the form on one field. */
   readonly onEdit: ((name: string) => void) | null;
   readonly onOpen: (id: string, kind: string) => void;
+  readonly onOpenFile: (id: string, name: string) => void;
 }
 
 function Field(props: {
@@ -123,6 +124,7 @@ function Field(props: {
   readonly acts: EngineFieldActs;
 }) {
   const gt = useGT();
+  const { fontScale } = useWindowDimensions();
   const { cell, acts } = props;
   const { type } = cell.column;
   const changes = cell.column.editable && acts.onSet !== null;
@@ -148,7 +150,8 @@ function Field(props: {
         onPick={(next) => acts.onSet?.(cell.name, next)}
       />
     );
-  const beside = value.length <= FITS_BESIDE && !value.includes("\n");
+  const limit = fontScale >= 1.3 ? 10 : FITS_BESIDE;
+  const beside = value.length <= limit && !value.includes("\n");
   const words = {
     label: cell.label,
     ...(value === "" ? {} : beside ? { detail: value } : { description: value }),
@@ -159,6 +162,9 @@ function Field(props: {
     type._tag === "link" && part.id !== null
       ? [{ id: part.id, text: part.text, kind: type.kind }]
       : [],
+  );
+  const files = cell.parts.flatMap((part) =>
+    type._tag === "file" && part.id !== null ? [{ id: part.id, text: part.text }] : [],
   );
   return (
     <>
@@ -171,12 +177,41 @@ function Field(props: {
             label={index === 0 ? cell.label : one.text}
             {...(index > 0
               ? {}
-              : one.text.length <= FITS_BESIDE
+              : one.text.length <= limit
                 ? { detail: one.text }
                 : { description: one.text })}
             onPress={() => acts.onOpen(one.id, one.kind)}
           />
         ))
+      ) : files.length > 0 ? (
+        <>
+          {files.map((one, index) => (
+            <ListRow
+              key={one.id}
+              icon="doc"
+              label={index === 0 ? cell.label : one.text}
+              {...(index > 0
+                ? {}
+                : one.text.length <= limit
+                  ? { detail: one.text }
+                  : { description: one.text })}
+              onPress={() => acts.onOpenFile(one.id, one.text)}
+            />
+          ))}
+          {edit === null ? null : (
+            <ListActionRow
+              icon="plus"
+              tone="accent"
+              label={
+                type._tag === "file" && type.many
+                  ? gt`Add file`
+                  : gt`Change ${{ field: cell.label }}`
+              }
+              disabled={acts.busy}
+              onPress={() => edit(cell.name)}
+            />
+          )}
+        </>
       ) : edit !== null ? (
         <ListRow
           {...words}
@@ -267,10 +302,13 @@ export function EngineRecord(props: {
   readonly acts: EngineFieldActs;
 }) {
   const { record, acts } = props;
-  if (record.fields.length === 0) return null;
+  const shown = record.fields.filter(
+    (cell) => cell.text !== null || (cell.column.editable && acts.onEdit !== null),
+  );
+  if (shown.length === 0) return null;
   return (
     <ListSection>
-      {record.fields.map((cell) => (
+      {shown.map((cell) => (
         <Field key={cell.name} cell={cell} raw={record.row.cells[cell.name] ?? null} acts={acts} />
       ))}
     </ListSection>

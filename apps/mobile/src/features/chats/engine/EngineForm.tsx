@@ -10,7 +10,7 @@ import {
 import type { KinLookContext } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import type { KinEngineDoable, KinEngineFormField, KinEngineRow } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type ScrollViewInstance, View } from "react-native";
 
 import { FitSheet } from "../../../components/ui/FitSheet";
@@ -19,7 +19,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
-import { EngineFormField, type EngineChoices } from "./EngineFormFields";
+import { EngineFormField, type EngineChoices, type EngineFileUpload } from "./EngineFormFields";
 import { EngineAnswerBody } from "./EngineSheets";
 import { engineCurrencyOf } from "./enginePage";
 import type { EngineBefore } from "./engineUndo";
@@ -34,6 +34,8 @@ export interface EngineFormProps {
   /** What is being done, with every field it asks for. */
   readonly doable: KinEngineDoable;
   readonly row: KinEngineRow | null;
+  /** The record whose page opened this form, so a new part doesn't re-ask its parent link. */
+  readonly about?: KinEngineRow | undefined;
   /** The stage a move takes the record from, and what the one it goes to is called. */
   readonly stage?: string | undefined;
   readonly became?: string | undefined;
@@ -41,8 +43,10 @@ export interface EngineFormProps {
   readonly currency: string | null;
   readonly context: KinLookContext;
   readonly choices: EngineChoices;
+  readonly uploadFile?: EngineFileUpload | undefined;
   readonly send: EngineSend;
   readonly onTyped: (typed: boolean) => void;
+  readonly onBusy?: (busy: boolean) => void;
   readonly onClose: () => void;
   /** Saved: the sheet closes without asking about what was typed. */
   readonly onSaved: () => void;
@@ -59,6 +63,11 @@ export function EngineForm(props: EngineFormProps) {
   const [checked, setChecked] = useState(false);
   const acts = useEngineActs(props.send);
   const busy = acts.busy !== null;
+  const reportBusy = useEffectEvent((next: boolean) => props.onBusy?.(next));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports saving state to the parent screen so Android back cannot pop the sheet mid-request
+  useEffect(() => {
+    reportBusy(busy);
+  }, [busy]);
   const currency = engineCurrencyOf(doable, row, draft["currency"]) ?? props.currency ?? undefined;
   const typing = {
     currency,
@@ -71,7 +80,7 @@ export function EngineForm(props: EngineFormProps) {
   const problemOf = (name: string) =>
     refusal?.field === name ? refusal.say : checked && !sent.ok ? sent.problems[name] : undefined;
   const [all, setAll] = useState(false);
-  const { first, later: rest } = kinFormParts(doable, kinFormStart(doable, row));
+  const { first, later: rest } = kinFormParts(doable, kinFormStart(doable, row), props.about);
   // A problem is never left behind the fold.
   const open = all || rest.some((field) => problemOf(field.name) !== undefined);
   // "Record payment · ₹10,000": the question before saving repeats the one amount in it.
@@ -168,8 +177,10 @@ export function EngineForm(props: EngineFormProps) {
         }
         context={context}
         choices={props.choices}
+        uploadFile={props.uploadFile}
         onChange={(value) => {
           setDraft((held) => ({ ...held, [field.name]: value }));
+          if (answer?._tag === "same") acts.clear();
           props.onTyped(true);
         }}
       />
@@ -209,6 +220,7 @@ export function EngineForm(props: EngineFormProps) {
             if (answer._tag !== "same") return;
             void acts.keepBoth().then((done) => {
               if (done) props.onSaved();
+              else setShow({ field: null });
             });
           }}
         />

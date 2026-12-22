@@ -4,7 +4,7 @@ import type {
   KinLookTone,
   KinRowLook,
 } from "@t3tools/client-runtime/kin/engine/lookTypes";
-import type { KinEngineDoable } from "@t3tools/contracts";
+import type { KinEngineColumn, KinEngineDoable } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -17,6 +17,7 @@ import { RecordRow, type RecordRowTone } from "../../../components/ui/RecordRow"
 import { KinAvatar } from "../components/KinAvatar";
 import { KinTick } from "../components/KinTick";
 import { KinWorkStateSymbol } from "../components/KinWorkStateSymbol";
+import { engineToggleColumn } from "./enginePage";
 
 const ROW_TONES: Partial<Record<KinLookTone, RecordRowTone>> = { late: "late", near: "soon" };
 const isText = (text: string | null): text is string => text !== null && text !== "";
@@ -26,6 +27,10 @@ export interface EngineRowActs {
   readonly busy: string | null;
   readonly onOpen: (row: KinRowLook) => void;
   readonly onAct: (doable: KinEngineDoable, row: KinRowLook) => void;
+  /** Toggles a checklist-style yes/no column in place; null on paused or draft pages. */
+  readonly onToggle:
+    | ((row: KinRowLook, column: KinEngineColumn, value: string | boolean) => void)
+    | null;
   /** Held, or its button pressed: everything that can be done to it. */
   readonly onHold: (list: KinListLook, row: KinRowLook) => void;
 }
@@ -43,14 +48,24 @@ export function EngineRow(props: {
   const { list, row, acts } = props;
   const { lead } = row;
   const busy = acts.busy === row.id;
-  const done = row.tone === "done";
+  const toggleCol = engineToggleColumn(list);
+  const toggleRaw = toggleCol === null ? undefined : row.row.cells[toggleCol.name];
+  const toggled = toggleCol !== null && (toggleRaw === true || toggleRaw === "yes");
+  const canToggle =
+    toggleCol !== null &&
+    toggleCol.editable &&
+    acts.onToggle !== null &&
+    row.row.can.includes("edit");
+  const done = row.tone === "done" || toggled;
   const holdable = row.can.length > 0;
-  const toned: KinCellLook | undefined = row.second.find(
+  const secondCells =
+    toggleCol === null ? row.second : row.second.filter((cell) => cell.name !== toggleCol.name);
+  const toned: KinCellLook | undefined = secondCells.find(
     (cell) => ROW_TONES[cell.tone] !== undefined && cell.text !== null,
   );
   const said =
     (lead._tag === "level" || lead._tag === "stage") &&
-    !row.second.some((cell) => cell.text === lead.text)
+    !secondCells.some((cell) => cell.text === lead.text)
       ? { text: lead.text, tone: ROW_TONES[lead.tone] }
       : null;
   const mark =
@@ -61,16 +76,27 @@ export function EngineRow(props: {
         : undefined;
   const line = [
     said !== null && said.text !== mark?.text ? said.text : null,
-    ...row.second.filter((cell) => cell !== toned).map((cell) => cell.text),
+    ...secondCells.filter((cell) => cell !== toned).map((cell) => cell.text),
   ]
     .filter(isText)
     .join(" · ");
   const run = lead._tag === "tick" ? lead.run : null;
   const symbol = <KinWorkStateSymbol state={done ? "done" : "open"} late={row.tone === "late"} />;
+  const spoken =
+    toggleCol === null
+      ? row.spoken
+      : [toggled ? toggleCol.label : gt`Not ${{ label: toggleCol.label.toLowerCase() }}`, row.title]
+          .filter(Boolean)
+          .join(", ");
+  const toggleNext = () => {
+    if (toggleCol === null || acts.onToggle === null) return;
+    const next = toggleCol.type._tag === "yesno" ? !toggled : toggled ? "no" : "yes";
+    acts.onToggle(row, toggleCol, next);
+  };
   return (
     <RecordRow
       title={row.title}
-      accessibilityLabel={row.spoken}
+      accessibilityLabel={spoken}
       separated={props.separated}
       done={done}
       busy={busy}
@@ -91,7 +117,26 @@ export function EngineRow(props: {
                 </KinTick>
               ),
           }
-        : {})}
+        : toggleCol !== null
+          ? {
+              tick: canToggle ? (
+                <KinTick
+                  className="justify-center"
+                  label={
+                    toggled
+                      ? gt`Undo ${{ action: toggleCol.label }}: ${{ title: row.title }}`
+                      : gt`${{ action: toggleCol.label }}: ${{ title: row.title }}`
+                  }
+                  disabled={busy}
+                  onPress={toggleNext}
+                >
+                  {symbol}
+                </KinTick>
+              ) : (
+                <View className="min-h-12 justify-center">{symbol}</View>
+              ),
+            }
+          : {})}
       {...(lead._tag === "picture" && lead.people[0] !== undefined
         ? {
             lead: (
@@ -137,7 +182,11 @@ export function EngineRow(props: {
 }
 
 /** Lanes on a phone: unfinished ones first, and the other finished ones behind a row in the last. */
-export function EngineBoard(props: { readonly list: KinListLook; readonly acts: EngineRowActs }) {
+export function EngineBoard(props: {
+  readonly list: KinListLook;
+  readonly acts: EngineRowActs;
+  readonly onShowList?: () => void;
+}) {
   const gt = useGT();
   const { list, acts } = props;
   const [unfolded, setUnfolded] = useState(false);
@@ -168,10 +217,18 @@ export function EngineBoard(props: { readonly list: KinListLook; readonly acts: 
               ))
             )}
             {lane.rows.length < lane.count && lane.rows.length > 0 ? (
-              <ListRowLayout
-                label={gt`${{ count: lane.count - lane.rows.length }} more in the list view`}
-                disabled
-              />
+              props.onShowList === undefined ? (
+                <ListRowLayout
+                  label={gt`${{ count: lane.count - lane.rows.length }} more in the list view`}
+                  disabled
+                />
+              ) : (
+                <ListActionRow
+                  label={gt`${{ count: lane.count - lane.rows.length }} more in the list view`}
+                  tone="accent"
+                  onPress={props.onShowList}
+                />
+              )
             ) : null}
             {!unfolded && folded.length > 0 && index === lanes.length - 1 ? (
               <ListActionRow
