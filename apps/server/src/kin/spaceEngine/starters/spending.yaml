@@ -89,7 +89,7 @@ kinds:
           is: "blank(repeat_every) or not blank(due)",
         }
     done: "stage = 'void' or (to_pay = 0 and owed_back = 0)"
-    waits: { on: looks_after, by: due }
+    waits: { on: "if(blank(looks_after), added_by, looks_after)", by: due }
     repeats: due
   money_out:
     posted: true
@@ -147,7 +147,7 @@ kinds:
       next_charge: "if(stage = 'active', amount, 0)"
       renewing: "if(stage = 'active' and not blank(renews) and renews >= today and renews <= today + 30, 'yes', 'no')"
     done: "stage = 'cancelled'"
-    waits: { on: used_by, by: renews }
+    waits: { on: "if(blank(used_by), added_by, used_by)", by: renews }
 figures:
   spent: "sum(money_out.amount on paid_on)"
   left_bank: "sum(money_out.left_bank on paid_on where not blank(left_bank))"
@@ -182,6 +182,7 @@ roles:
             payback,
             owed_back,
           ],
+        in_full: [owed_back, status],
       }
   money_reader:
     expenses:

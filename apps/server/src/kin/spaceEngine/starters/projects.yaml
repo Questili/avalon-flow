@@ -56,7 +56,8 @@ kinds:
       done_tasks: "count(tasks where stage = 'done')"
       passed: "if(stage != 'open' or blank(target), 'no', if(target < today, 'yes', 'no'))"
       stuck_tasks: "count(tasks where stage = 'waiting' and stage_since < today - 7)"
-      health: "if(passed = 'yes', 'late', if(late_tasks > 0 or stuck_tasks > 0 or overdue_invoices > 0 or (not blank(client) and client.gone_quiet = 'yes'), 'at risk', 'on track'))"
+      client_quiet: "if(blank(client.gone_quiet), 'no', client.gone_quiet)"
+      health: "if(passed = 'yes', 'late', if(late_tasks > 0 or stuck_tasks > 0 or overdue_invoices > 0 or client_quiet = 'yes', 'at risk', 'on track'))"
       give_notice_by: "renews - notice_days"
       brought_in: "count(clients where prospect = 'no')"
       brought_prospects: "count(clients where prospect = 'yes')"
@@ -79,7 +80,7 @@ kinds:
           is: "blank(notice_days) or not blank(renews)",
         }
     done: "stage != 'open'"
-    waits: { on: lead, by: target }
+    waits: { on: "if(blank(lead), added_by, lead)", by: target }
   milestones:
     title: name
     words: { one: Milestone, many: Milestones, add: Add milestone }

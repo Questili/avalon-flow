@@ -100,7 +100,7 @@ kinds:
       by: { words: Logged by, type: person, start: "me" }
     same: [client, contact, how, at]
     only_if:
-      not_ahead: { say: "Log contact after it happens.", is: "at <= today" }
+      not_ahead: { say: "Log contact after it happens.", is: "at <= now" }
     rules:
       own_contact:
         {
@@ -137,6 +137,7 @@ roles:
             open_projects,
             open_deals,
           ],
+        in_full: [standing],
         do: [add],
       }
     contacts:
