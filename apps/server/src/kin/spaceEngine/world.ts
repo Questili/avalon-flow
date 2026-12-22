@@ -26,6 +26,10 @@ export type Slice = {
   ticks: boolean;
   people: string[];
   room: number;
+  /** Holds several of everything at once; the worlds after it, with the same kinds, hold several of one. */
+  whole?: boolean;
+  /** Answers worth telling apart, by `kind.field`. Without it every answer is tried. */
+  answers?: ReadonlyMap<string, ReadonlyArray<string>>;
   /** Told of everything a limit here left out. What is left out can hide a mistake, so the check is then unfinished. */
   leftOut?: ((what: string) => void) | undefined;
 };
@@ -93,12 +97,13 @@ export function closure(c: C, from: string[]): string[] {
   }
   return Object.keys(c.kinds).filter((k) => out.has(k));
 }
+const MOST_COUNTED = 5;
 export function slice(
   c: C,
   name: string,
   kinds: string[],
   extra: { node: Node; kind: string }[] = [],
-  people = ["ana"],
+  people?: string[],
   room = 0,
 ): Slice {
   const live: Slice["live"] = Object.fromEntries(kinds.map((k) => [k, new Set<string>()])),
@@ -134,9 +139,23 @@ export function slice(
       });
   for (const f of Object.values(c.figures)) touch(f.node, "");
   for (const x of extra) touch(x.node, x.kind);
-  for (const k of kinds) limit[k]! += room;
-  return { name, kinds, limit, live, ticks, people, room };
+  const counts = countsTo(c);
+  const meets = meeting(c);
+  for (const k of kinds) {
+    if (meets.has(k)) limit[k] = Math.max(2, limit[k]!);
+    // One more than the number a rule names, or the rule is never met. Past a few, an example has to show it.
+    if (counts[k]) limit[k] = Math.max(limit[k]!, Math.min(counts[k], MOST_COUNTED));
+    limit[k]! += room;
+  }
+  const who = people ?? (tellsPeopleApart(c, kinds) ? ["ana", "ben"] : ["ana"]);
+  return { name, kinds, limit, live, ticks, people: who, room };
 }
+/** Several of one kind at a time, one of every other: what a world can hold and still be gone through. */
+export const severals = ({ kinds, limit, room }: Slice): Slice["limit"][] => {
+  const more = kinds.filter((k) => limit[k]! > 1 + room);
+  if (more.length < 2) return [limit];
+  return more.map((k) => Object.fromEntries(kinds.map((o) => [o, o === k ? limit[o]! : 1 + room])));
+};
 /** Judge each kind in the smallest world that holds what it reads. A world inside another is dropped. */
 export function slices(c: C, room = 0): Slice[] {
   const kindsIn = (n: Node, k: string) =>
@@ -174,14 +193,15 @@ export function slices(c: C, room = 0): Slice[] {
       const all = slice(c, ks.join("+"), ks, [], undefined, room);
       // A page can only lie about a list that has more than one row.
       for (const l of c.lists) if (l.total && all.limit[l.kind] === 1 + room) all.limit[l.kind]!++;
-      const more = ks.filter((k) => all.limit[k]! > 1 + room);
-      return more.length < 2
-        ? [all]
-        : more.map((k) => ({
-            ...all,
-            name: `${all.name} (several ${k})`,
-            limit: Object.fromEntries(ks.map((o) => [o, o === k ? all.limit[o]! : 1 + room])),
-          }));
+      const ways = severals(all);
+      // Everything at once first. Only when that is too much is it split.
+      const whole =
+        ways.length > 1 ? [{ ...all, name: `${all.name} (several of all)`, whole: true }] : [];
+      const split = ways.map((limit) => {
+        const many = ks.find((k) => ways.length > 1 && limit[k]! > 1 + room);
+        return { ...all, limit, ...(many ? { name: `${all.name} (several ${many})` } : {}) };
+      });
+      return [...whole, ...split];
     });
 }
 
@@ -200,7 +220,8 @@ export function tellsPeopleApart(c: C, kinds: string[]): boolean {
       inValues(c, n, (m) => {
         if ((m.op === "cmp" || m.op === "has") && (isPerson(m.a) || isPerson(m.b))) does = true;
       });
-    const named = [...(k.unique?.fields ?? []), ...(k.apart?.by ?? []), ...(k.same ?? [])];
+    // "Is it the same one?" is always answered truthfully here, so what it compares decides nothing.
+    const named = [...(k.unique?.fields ?? []), ...(k.apart?.by ?? [])];
     if (named.some((f) => ["person", "people"].includes(k.fields[f]!.ty.t))) does = true;
   }
   return does;
@@ -263,6 +284,15 @@ export function reachOf(c: C, kind: string): string[] {
   }
   return Object.keys(c.kinds).filter((k) => out.has(k));
 }
+/** Kinds that none of these worlds holds together with everything whose rules can stop them. */
+export const beyond = (c: C, sls: ReadonlyArray<Slice>): string[] =>
+  Object.values(c.kinds)
+    .filter((k) => k.done && sls.some((sl) => sl.kinds.includes(k.name)))
+    .map((k) => k.name)
+    .filter((name) => {
+      const all = reachOf(c, name);
+      return !sls.some((sl) => all.every((o) => sl.kinds.includes(o)));
+    });
 /** What these worlds, taken together, are too small for. */
 export function shortOf(c: C, sls: ReadonlyArray<Slice>): string[] {
   const out = new Set<string>();
@@ -290,14 +320,6 @@ export function shortOf(c: C, sls: ReadonlyArray<Slice>): string[] {
     if (several.length > 1 && !same.some((sl) => several.every((k) => sl.limit[k]! > 1)))
       out.add(`several of ${words(several)} were never tried at the same time`);
   }
-  for (const k of Object.values(c.kinds)) {
-    if (!k.done || !sls.some((sl) => sl.kinds.includes(k.name))) continue;
-    const all = reachOf(c, k.name);
-    if (!sls.some((sl) => all.every((o) => sl.kinds.includes(o))))
-      out.add(
-        `${words([k.name])} were never tried together with everything whose rules can stop them: ${words(all)}`,
-      );
-  }
   return [...out];
 }
 
@@ -308,7 +330,13 @@ const plainText = (f: Field, kind: string, n: number): string => {
   if (f.d.as === "web") return `https://example.com/${kind}/${n}`;
   return `${kind} ${f.name} ${n}`;
 };
-const plainValue = (f: Field, kind: string, n: number, people: string[], today: string): any => {
+export const plainValue = (
+  f: Field,
+  kind: string,
+  n: number,
+  people: string[],
+  today: string,
+): any => {
   switch (f.ty.t) {
     case "num":
       return 1;
@@ -337,7 +365,6 @@ const plainValue = (f: Field, kind: string, n: number, people: string[], today: 
   }
 };
 const isNum = (f: Field) => f.ty.t === "num" || f.ty.t === "money";
-const MOST_EDGES = 4;
 /** Tries two amounts, sees how far each comparison is from tipping, and returns the amounts that sit on the edge and just past it. */
 function edges(c: C, s: State, sl: Slice, make: (x: number) => Cmd, f: Field): number[] {
   const [x1, x2] = f.ty.t === "money" ? [10000, 20000] : [10, 20],
@@ -374,16 +401,12 @@ function edges(c: C, s: State, sl: Slice, make: (x: number) => Cmd, f: Field): n
     got.add(w);
     got.add(w + 1);
   });
-  const near = [...got].sort((p, q) => p - q).slice(0, MOST_EDGES);
-  if (got.size > MOST_EDGES)
-    sl.leftOut?.(
-      `only the ${MOST_EDGES} smallest limits an amount can meet were tried for ${f.name}`,
-    );
+  const near = [...got].sort((p, q) => p - q);
   // What fits may also come in parts.
   const part = near.length && f.ty.t === "money" ? Math.floor(near[0]! / 2) : 0;
   return part > 0 ? [part, ...near] : near;
 }
-const MOST_COMBINATIONS = 64;
+const MOST_COMBINATIONS = 512;
 const isTooMany = (xs: unknown[][]) => xs.reduce((n, x) => n * x.length, 1) > MOST_COMBINATIONS;
 /** Every combination, or past a limit the first one with each single part, or each pair, swapped. */
 const product = <X>(xs: X[][], pairs: boolean): X[][] => {
@@ -412,6 +435,30 @@ export const blanks = (k: CKind, r: Rec): Field[] => {
     (f) => isBlank(r.f[f.name]) && f.d.type !== "serial" && !f.d.auto && isNeeded(f),
   );
 };
+const togetherOf = new WeakMap<CKind, string[][]>();
+/** Fields of a record that one formula reads together: changing one alone may be refused where changing both is not. */
+const readTogether = (c: C, k: CKind): string[][] => {
+  const had = togetherOf.get(k);
+  if (had) return had;
+  const groups = new Map<string, string[]>();
+  const add = (names: Iterable<string>) => {
+    const group = [...new Set(names)].filter((name) => {
+      const f = k.fields[name];
+      return f && !f.d.part && f.d.type !== "serial";
+    });
+    if (group.length > 1) groups.set(group.toSorted().join(), group);
+  };
+  for (const n of governing(k))
+    add(allReads(c, n, k.name).flatMap((r) => (r.steps.length ? [] : [r.name])));
+  if (k.unique) add(k.unique.fields);
+  if (k.apart) add(k.apart.reads.flatMap((r) => (r.steps.length ? [] : [r.name])));
+  const all = [...groups.values()];
+  const out = all.filter(
+    (g) => !all.some((o) => o !== g && o.length > g.length && g.every((f) => o.includes(f))),
+  );
+  togetherOf.set(k, out);
+  return out;
+};
 /** Every command worth trying next in this state. */
 export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
   const out: Cmd[] = [];
@@ -424,7 +471,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
     const choices = (f: Field, alsoBlank: boolean): any[] => {
       const v: any[] =
         f.ty.t === "choice"
-          ? [...f.ty.of]
+          ? [...(sl.answers?.get(`${kind}.${f.name}`) ?? f.ty.of)]
           : f.ty.t === "person"
             ? [...sl.people]
             : f.ty.t === "people"
@@ -551,6 +598,37 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
           ])
             if (v !== (r.f[f.name] ?? null))
               out.push({ do: "edit", id: r.id, with: { [f.name]: v } });
+      for (const group of readTogether(c, k!)) {
+        const fields = group.map((name) => k!.fields[name]!).filter(on);
+        if (fields.length < 2) continue;
+        const values = fields.map((f): any[] => {
+          const now = r.f[f.name] ?? null;
+          const others =
+            f.ty.t === "link"
+              ? [
+                  ...(s.by[f.ty.to] ?? []).filter((o) => !o.undone).map((o) => o.id),
+                  ...(f.d.need ? [] : [null]),
+                ]
+              : f.ty.t === "date"
+                ? [f.ty.time ? s.today + "T10:00" : s.today, ...(f.d.need ? [] : [null])]
+                : choices(f, true);
+          return [now, ...others.filter((v) => JSON.stringify(v) !== JSON.stringify(now))];
+        });
+        if (isTooMany(values))
+          sl.leftOut?.(
+            `${group.join(", ").replaceAll("_", " ")} on ${kind.replaceAll("_", " ")} can change together in more than ${MOST_COMBINATIONS} ways, and only every two were changed at once`,
+          );
+        for (const combo of product(values, true)) {
+          const changed = fields.flatMap((f, i) =>
+            JSON.stringify(combo[i]) === JSON.stringify(r.f[f.name] ?? null)
+              ? []
+              : [[f.name, combo[i]] as const],
+          );
+          // One field alone is offered above, with every edge.
+          if (changed.length > 1)
+            out.push({ do: "edit", id: r.id, with: Object.fromEntries(changed) });
+        }
+      }
       for (const [m, d] of Object.entries(k!.d.moves ?? {}))
         if (d.from.includes(r.stage)) {
           const asks = (d.asks ?? []).map((a) => k!.fields[a]!).filter((f) => f.ty.t !== "link"),
@@ -564,6 +642,21 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
             );
           out.push({ do: "move", id: r.id, by: m, with: w });
           if (d.asks?.length) out.push({ do: "move", id: r.id, by: m });
+          const picked = asks.filter((f) => on(f) && !isNum(f) && f.ty.t !== "date");
+          if (picked.length > 1) {
+            const values = picked.map((f) => choices(f, false));
+            if (isTooMany(values))
+              sl.leftOut?.(
+                `"${m}" can be answered in more than ${MOST_COMBINATIONS} ways, and only every two answers were tried together`,
+              );
+            for (const combo of product(values, true))
+              out.push({
+                do: "move",
+                id: r.id,
+                by: m,
+                with: { ...w, ...Object.fromEntries(picked.map((f, i) => [f.name, combo[i]])) },
+              });
+          }
           for (const f of asks)
             if (on(f))
               for (const v of f.ty.t === "date"

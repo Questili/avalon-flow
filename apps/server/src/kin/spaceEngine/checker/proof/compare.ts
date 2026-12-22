@@ -36,14 +36,11 @@ export function spacesOf(one: Case): Def[] {
 export function compare(one: Case): Compared {
   const defs = spacesOf(one);
   const { found, states } = reference(defs, one.bounds);
-  const report = fullCheck(
-    {
-      sources: defs.map((d) => ({ space: d.space, version: 1, body: JSON.stringify(d) })),
-      before: [],
-      depth: "full",
-    },
-    { workMs: 120_000 },
-  );
+  const report = fullCheck({
+    sources: defs.map((d) => ({ space: d.space, version: 1, body: JSON.stringify(d) })),
+    before: [],
+    depth: "full",
+  });
   const plain = (place: string) =>
     defs.reduce((at, d) => at.replace(`${d.space}: `, "").replace(`${d.space}__`, ""), place);
   const isAt = (place: string, f: Finding) => {

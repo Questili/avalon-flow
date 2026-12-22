@@ -16,16 +16,14 @@ import { ENGINE_ID } from "./engineId.ts";
 import { readWorkerLine, type WorkerInput } from "./protocol.ts";
 
 export type CheckerLimits = {
-  /** How long the checker may spend looking. It then reports what it didn't reach. */
-  readonly workMs: number;
-  /** When the process is stopped, whatever it is doing. */
+  /** Against a hang only: how much is looked at is counted in situations. Stopped here, there is no answer at all. */
   readonly timeoutMs: number;
   readonly heapMb: number;
   readonly residentMb: number;
 };
 export const CHECKER_LIMITS: Record<CheckAsk["depth"], CheckerLimits> = {
-  quick: { workMs: 5_000, timeoutMs: 30_000, heapMb: 1_024, residentMb: 1_536 },
-  full: { workMs: 480_000, timeoutMs: 660_000, heapMb: 3_072, residentMb: 4_096 },
+  quick: { timeoutMs: 30_000, heapMb: 1_024, residentMb: 1_536 },
+  full: { timeoutMs: 660_000, heapMb: 3_072, residentMb: 4_096 },
 };
 const OUTPUT_BYTES = 8 * 1024 * 1024;
 
@@ -63,7 +61,7 @@ const askProcess = Effect.fn("KinSpaceEngine.askChecker")(function* (
   const environment = yield* HostProcess.Environment;
   const started = performance.now();
   const decoder = new TextDecoder();
-  const input: WorkerInput = { ask, workMs: limits.workMs };
+  const input: WorkerInput = { ask };
   let pending = "";
   let report: CheckReport | undefined;
   const read = (chunk: Uint8Array) => {

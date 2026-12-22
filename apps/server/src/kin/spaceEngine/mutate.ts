@@ -337,26 +337,20 @@ export function unnoticed(
   refused: ReadonlyMap<string, Seen[]>,
   opts: {
     readonly onBreak?: (done: number, of: number) => void;
-    readonly late?: () => boolean;
     /** Leaves out the parts of a company that are live as they are. */
     readonly asksAbout?: (at: string) => boolean;
     /** Also write the missing examples, answered as the definition answers today. */
     readonly draft?: boolean;
   } = {},
-): { found: Unnoticed[]; tried: number; caught: number; cut: boolean; drafts: Example[] } {
+): { found: Unnoticed[]; tried: number; caught: number; drafts: Example[] } {
   const { c } = compile(def);
   const asksAbout = opts.asksAbout ?? (() => true);
   const all = breaks(c).filter((b) => asksAbout(b.at));
   const open = new Map<string, Unnoticed & { says: string[]; more: number }>();
   const drafts: Example[] = [];
   let caught = 0;
-  let cut = false;
   for (const [i, b] of all.entries()) {
     opts.onBreak?.(i, all.length);
-    if (opts.late?.()) {
-      cut = true;
-      break;
-    }
     const d = broken(def, b);
     const told = (examples: Example[] | undefined) =>
       playExamples(d, { ...c.def, examples: examples ?? [] }).length > 0;
@@ -406,5 +400,5 @@ export function unnoticed(
       };
     },
   );
-  return { found, tried: all.length, caught, cut, drafts };
+  return { found, tried: all.length, caught, drafts };
 }

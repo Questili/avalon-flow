@@ -2,8 +2,17 @@
 //
 // Leaving a rule out only lets more happen, so whatever never goes wrong in the cut never goes wrong in the whole.
 // What does go wrong in the cut is played again in the whole company; the rule that refuses it there is then put in.
-import { checksOf, topKind, type Check, type Rec } from "../engine.ts";
-import { inside, reads, type C, type CKind, type Node, type Read, type Rule } from "../lang.ts";
+import { checksOf, kindOfId, topKind, type Check, type Cmd } from "../engine.ts";
+import {
+  inside,
+  reads,
+  type C,
+  type CKind,
+  type Field,
+  type Node,
+  type Read,
+  type Rule,
+} from "../lang.ts";
 
 /** `add`, a move's name, or `edit:` and the field, after the kind and a dot. */
 export type Act = string;
@@ -129,10 +138,15 @@ function askedAt(
     for (const name of [f, "changed_at"]) watch(name, () => false);
     more.push(...lockVars(c, kind));
     if (k.fields[f]?.d.need_at?.length) more.push(`${kind}.stage`);
+  } else if (step === "reverse") {
+    // A reversed record is gone from every sum it was in; its own rules are not asked again.
+    for (const name of ["#", ...facts, ...Object.keys(k.fields)])
+      watch(name, (ch, steps) => ch.kind === kind && !steps.length);
   } else {
     const move = k.d.moves![step]!;
     const at = { stage: move.to, isNew: false };
-    for (const name of ["stage", ...facts, ...(move.asks ?? [])])
+    const filled = (k.sets[step] ?? []).map((one) => one.name);
+    for (const name of ["stage", ...facts, ...(move.asks ?? []), ...filled])
       watch(name, (ch, steps) => ch.kind === kind && !steps.length && holdsAnyway(c, ch, at));
     more.push(`${kind}.stage`);
     for (const f of Object.values(k.fields))
@@ -168,8 +182,23 @@ export function coneOf(c: C, asked: Asked, from?: Cone): Cone {
       for (const r of name.endsWith("?") ? onlyReads(name) : byName.get(name)!.reads)
         vars.add(varOf(r));
     for (const v of vars) {
-      const field = v === "today" ? undefined : c.kinds[kindOfVar(v)]!.fields[nameOfVar(v)];
-      if (field?.d.type === "serial" && field.d.at) vars.add(`${kindOfVar(v)}.stage`);
+      if (v === "today") continue;
+      const k = c.kinds[kindOfVar(v)]!;
+      const field = k.fields[nameOfVar(v)];
+      if (field?.d.type === "serial" && field.d.at) vars.add(`${k.name}.stage`);
+      // What a move fills in is as the move says, as long as there are moves in it at all.
+      if (vars.has(`${k.name}.stage`))
+        for (const set of Object.values(k.sets).flat())
+          if (set.name === nameOfVar(v)) for (const w of varsOf(c, set.node, k.name)) vars.add(w);
+      // An amount in the currency of what it links to is read through that link.
+      const cur = field?.ty.t === "money" ? field.ty.cur : "";
+      let at: CKind | undefined = k;
+      for (const link of cur.startsWith("@") ? cur.slice(1).split(".").filter(Boolean) : []) {
+        const ty: Field["ty"] | undefined = at?.fields[link]?.ty;
+        if (!at || ty?.t !== "link") break;
+        vars.add(`${at.name}.${link}`);
+        at = c.kinds[ty.to];
+      }
     }
   }
   return { vars, checks, acts, done };
@@ -298,6 +327,90 @@ const grouped = <X>(xs: ReadonlyArray<X>, by: (x: X) => string): Map<X, X> => {
   return out;
 };
 
+const standIns = new WeakMap<C, Map<string, string[]>>();
+/** For each choice, one answer for every group of answers no formula in the company can tell apart. */
+export function choicesThatDiffer(c: C): Map<string, string[]> {
+  const had = standIns.get(c);
+  if (had) return had;
+  const roots: Root[] = Object.values(c.figures).map((f) => ({ kind: "", node: f.node }));
+  for (const k of Object.values(c.kinds)) {
+    const nodes = [
+      ...Object.values(k.values).map((v) => v.node),
+      ...[...k.rules, ...Object.values(k.only).flat()].map((r) => r.node),
+      ...k.waits.flatMap((w) => [w.who, w.until, w.while]),
+      ...Object.values(k.fields).map((f) => f.start),
+      ...Object.values(k.sets)
+        .flat()
+        .map((one) => one.node),
+      k.done,
+      k.unique?.where,
+      k.apart?.from,
+      k.apart?.to,
+      k.apart?.where,
+    ];
+    for (const node of nodes) if (node) roots.push({ kind: k.name, node });
+  }
+  const all = rootsIn(c, roots);
+  const out = new Map<string, string[]>();
+  for (const k of Object.values(c.kinds)) {
+    const own = all.filter((r) => r.kind === k.name).map((r) => r.node);
+    for (const f of Object.values(k.fields)) {
+      if (f.ty.t !== "choice") continue;
+      if (k.unique?.fields.includes(f.name) || k.apart?.by.includes(f.name)) continue;
+      const by = grouped(f.ty.of, (v) => own.map((n) => residue(c, n, f.name, v)).join("|"));
+      out.set(`${k.name}.${f.name}`, [...new Set(by.values())]);
+    }
+  }
+  standIns.set(c, out);
+  return out;
+}
+
+/** What finishing a record can depend on: every step that could help, with every rule the whole company asks at each. */
+export function finishCone(c: C, kind: string): Cone {
+  let cone = coneOf(c, { done: [kind] });
+  // Fields of the record itself are not changed by adding another of its kind.
+  const fromOthers = new Set<string>();
+  const note = (rs: ReadonlyArray<Read>, isOwn: boolean) => {
+    for (const r of rs)
+      if (r.name !== "today" && (!isOwn || r.steps.length)) fromOthers.add(r.kind);
+  };
+  note(reads(c, c.kinds[kind]!.done!, kind), true);
+  const byName = new Map(checksOf(c).all.map((ch) => [checkName(ch), ch]));
+  for (let had = -1; had !== cone.acts.size + cone.vars.size + fromOthers.size;) {
+    had = cone.acts.size + cone.vars.size + fromOthers.size;
+    const acts = new Set<Act>();
+    for (const v of cone.vars) {
+      if (v === "today") continue;
+      const k = c.kinds[kindOfVar(v)]!;
+      const name = nameOfVar(v);
+      if (!k.d.posted && k.fields[name] && !k.fields[name].d.part)
+        acts.add(`${k.name}.edit:${name}`);
+      for (const [step, move] of Object.entries(k.d.moves ?? {})) {
+        const isSet = k.sets[step]?.some((one) => one.name === name);
+        if (name === "stage" || isSet || move.asks?.includes(name)) acts.add(`${k.name}.${step}`);
+      }
+      if (k.name !== kind || fromOthers.has(kind)) acts.add(`${k.name}.add`);
+    }
+    for (const act of acts)
+      if (act.endsWith(".add"))
+        for (const f of Object.values(c.kinds[kindOfVar(act)]!.fields))
+          if (f.ty.t === "link" && f.d.need && c.kinds[f.ty.to] && f.ty.to !== kind)
+            acts.add(`${f.ty.to}.add`);
+    cone = coneOf(c, { acts }, cone);
+    for (const name of cone.checks)
+      if (!name.endsWith("?")) {
+        const check = byName.get(name)!;
+        note(check.reads, check.kind === kind && !check.compares);
+        if (check.kind !== kind)
+          note(
+            check.reads.filter((r) => r.kind === kind && r.steps.some((s) => !("up" in s))),
+            false,
+          );
+      }
+  }
+  return cone;
+}
+
 export type Cut = {
   readonly c: C;
   readonly cone: Cone;
@@ -329,7 +442,11 @@ export function cutTo(c: C, cone: Cone, wanted: Wanted): Cut {
   const live: Record<string, Set<string>> = Object.fromEntries(kinds.map((k) => [k, new Set()]));
   for (const v of cone.vars) if (v !== "today") live[kindOfVar(v)]?.add(nameOfVar(v));
   const within = (rs: ReadonlyArray<Read>) =>
-    rs.every((r) => r.name === "today" || r.name === "#" || !!live[r.kind]?.has(r.name));
+    rs.every((r) => {
+      // Without days passing, a rule about today would refuse what the whole company allows tomorrow.
+      if (r.name === "today") return cone.vars.has("today");
+      return r.name === "#" ? !!live[r.kind] : !!live[r.kind]?.has(r.name);
+    });
   const roots: Root[] = [...(wanted.roots ?? [])];
   const cut: Record<string, CKind> = {};
   for (const name of kinds) {
@@ -362,8 +479,8 @@ export function cutTo(c: C, cone: Cone, wanted: Wanted): Cut {
         .map((f) => {
           const { need_at, ...d } = f.d;
           const start =
-            f.start && (!has.has(f.name) || within(reads(c, f.start, name))) ? f.start : undefined;
-          if (start && has.has(f.name)) roots.push({ kind: name, node: start });
+            f.start && has.has(f.name) && within(reads(c, f.start, name)) ? f.start : undefined;
+          if (start) roots.push({ kind: name, node: start });
           const { start: _start, ...rest } = f;
           return [
             f.name,
@@ -375,12 +492,30 @@ export function cutTo(c: C, cone: Cone, wanted: Wanted): Cut {
           ];
         }),
     );
+    const sets: CKind["sets"] = {};
+    for (const [step, all] of Object.entries(steps ? k.sets : {})) {
+      const kept = all.filter((one) => has.has(one.name));
+      if (!kept.length) continue;
+      sets[step] = kept;
+      for (const one of kept) roots.push({ kind: name, node: one.node });
+    }
+    const moves = Object.fromEntries(
+      Object.entries(k.d.moves ?? {}).map(([step, { asks, ...move }]) => {
+        const kept = asks?.filter((f) => fields[f]);
+        return [step, kept?.length ? { ...move, asks: kept } : move];
+      }),
+    );
     const { unique: _u, apart: _a, same: _s, done: _d, ...rest } = k;
     cut[name] = {
       ...rest,
       // Without its stage, a kind keeps its first one and nothing about it is ever locked.
-      d: steps ? k.d : { ...k.d, stages: {}, moves: {} },
+      d: steps ? { ...k.d, moves } : { ...k.d, stages: {}, moves: {} },
       fields,
+      sets,
+      // A value that reads something cut away can't be worked out here.
+      values: Object.fromEntries(
+        Object.entries(k.values).filter(([, v]) => within(reads(c, v.node, name))),
+      ),
       rules,
       only,
       waits,
@@ -483,14 +618,11 @@ function sameOnes(
   return out;
 }
 
-/** The act a request amounts to, for each thing it sets that this cone keeps. */
-export function actsOf(
-  cut: Cut,
-  cmd: { do: string; id?: string; kind?: string; by?: string; with?: object },
-): Act[] {
+/** What a request does: it adds, it moves, or it changes these fields. */
+export function actsOf(cmd: Cmd): Act[] {
   if (cmd.do === "add") return [`${cmd.kind}.add`];
-  const kind = cmd.id!.slice(0, cmd.id!.lastIndexOf(":"));
+  const kind = kindOfId(cmd.id);
   if (cmd.do === "move") return [`${kind}.${cmd.by}`];
-  return Object.keys(cmd.with ?? {}).map((f) => `${kind}.edit:${f}`);
+  if (cmd.do === "reverse") return [`${kind}.reverse`];
+  return Object.keys(cmd.with).map((f) => `${kind}.edit:${f}`);
 }
-export type { Rec };

@@ -15,7 +15,6 @@ export type Parity = {
   readonly answers: number;
   readonly ms: number;
   readonly differ?: string;
-  readonly cut: boolean;
 };
 const MOST_RECORDS = 200;
 const RIDS = Array.from({ length: MOST_RECORDS }, (_, i) => i + 1);
@@ -201,10 +200,8 @@ export function parity(
   c: C,
   states: ReadonlyArray<State>,
   {
-    late = () => false,
     twist = (text) => text,
   }: {
-    readonly late?: () => boolean;
     /** Rewrites the database's questions, to show that a wrong one is noticed. */
     readonly twist?: (text: string) => string;
   } = {},
@@ -221,13 +218,12 @@ export function parity(
   const asked = new Map<string, ReturnType<typeof questions>>();
   let screens = 0;
   let answers = 0;
-  const end = (more: { differ?: string; cut: boolean }): Parity => {
+  const end = (more: { differ?: string } = {}): Parity => {
     store.db.close();
     return { screens, answers, ms: performance.now() - started, ...more };
   };
   const all = (q: Statement) => store.all({ ...q, text: twist(q.text) });
   for (const s of states) {
-    if (late()) return end({ cut: true });
     const ids = Object.values(s.by)
       .flat()
       .map((r) => r.id);
@@ -246,11 +242,10 @@ export function parity(
       );
       if (at)
         return end({
-          cut: false,
           differ: `${who.owner ? "owner" : who.roles.join(" and ")}, ${at}: the checker says ${JSON.stringify(memory[at])}, the database ${JSON.stringify(database[at])}, with ${ids.join(", ") || "no records"}.`,
         });
     }
     store.db.exec("ROLLBACK");
   }
-  return end({ cut: false });
+  return end();
 }

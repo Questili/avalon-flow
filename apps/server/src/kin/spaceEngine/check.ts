@@ -9,6 +9,8 @@ import {
   cx,
   decide as realDecide,
   draft,
+  eyes,
+  fieldFor,
   find,
   follow,
   put,
@@ -31,6 +33,7 @@ import {
   type View,
 } from "./engine.ts";
 import {
+  beyond,
   blanks,
   closure,
   commands,
@@ -38,7 +41,9 @@ import {
   likeness,
   outline,
   OWNER,
+  plainValue,
   say,
+  severals,
   shortOf,
   slice,
   slices,
@@ -49,6 +54,18 @@ import {
   type Slice,
 } from "./world.ts";
 import { empty } from "./engine.ts";
+import {
+  actsOf,
+  choicesThatDiffer,
+  coneOf,
+  cutTo,
+  finishCone,
+  isWithin,
+  kindsOf,
+  lockVars,
+  type Cone,
+  type Cut,
+} from "./checker/cone.ts";
 import { touchedBy, type Touched } from "./checker/touched.ts";
 export const LAWS = {
   paging: "A total ignores paging",
@@ -79,7 +96,8 @@ export type Fault =
 export type Limits = {
   states: number;
   deep: number;
-  ms: number;
+  /** Situations all searches for a way to finish may go through together. */
+  search: number;
   room: number;
   alike: number;
   undos: number;
@@ -118,13 +136,21 @@ export type Seen = { s: State; steps: () => string[]; path: () => Array<Cmd> | u
 export const QUICK: Limits = {
     states: 3000,
     deep: 1500,
-    ms: 1000,
+    search: 60_000,
     room: 0,
     alike: 1,
     undos: 1,
     ticks: 1,
   },
-  FULL: Limits = { states: 400000, deep: 20000, ms: 120000, room: 0, alike: 1, undos: 1, ticks: 1 };
+  FULL: Limits = {
+    states: 400000,
+    deep: 20000,
+    search: 600_000,
+    room: 0,
+    alike: 1,
+    undos: 1,
+    ticks: 1,
+  };
 type Nd = {
   s: State;
   prev: number;
@@ -144,6 +170,8 @@ const filledBy = (k: C["kinds"][string], move: string) => [
   ...(k.sets[move] ?? []).map((one) => one.name),
 ];
 const MOST_TRAITS = 1024;
+const MOST_ROUNDS = 12;
+const MOST_STOPS = 2;
 const NOBODY = {
   id: "",
   kind: "",
@@ -177,24 +205,42 @@ const addUp1 = (vs: any[]): any =>
       )
     : vs.reduce((a, b) => a + (b ?? 0), 0);
 
-export function check(
-  def: Def | ReadonlyArray<Def>,
-  opts: {
-    before?: Def | ReadonlyArray<Def>;
-    /** Only what these parts take part in is tried. The rest is live as it is and was checked then. */
-    touched?: Touched;
-    /** Skips what each role sees, for a caller who only wants the situations reached. */
-    withoutRoles?: boolean;
-    limits?: Partial<Limits>;
-    faults?: Fault[];
-    onStep?: (say: string) => void;
-  } = {},
-): Report {
+type CheckOpts = {
+  before?: Def | ReadonlyArray<Def>;
+  /** Only what these parts take part in is tried. The rest is live as it is and was checked then. */
+  touched?: Touched;
+  /** Skips what each role sees, for a caller who only wants the situations reached. */
+  withoutRoles?: boolean;
+  limits?: Partial<Limits>;
+  faults?: Fault[];
+  onStep?: (say: string) => void;
+};
+type Played = Cmd | { do: "day"; to: string };
+/** Whether what these kinds start can be finished, asked in a cut of the company. */
+type FinishAsk = { readonly cut: Cut; readonly cap: number };
+/** Something wrong in a cut. It is a fault only once the whole company gets there too. */
+type Suspect = Found & { readonly id: string; readonly cmds: ReadonlyArray<Played> };
+type FinishAnswer = {
+  readonly suspects: ReadonlyArray<Suspect>;
+  readonly unchecked: ReadonlyArray<string>;
+  readonly states: number;
+  readonly combos: number;
+  readonly alike: number;
+  readonly most: number;
+};
+
+export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Report {
+  return checkIn(compile(def), opts) as Report;
+}
+function checkIn(
+  { c, problems }: { c: C; problems: Problem[] },
+  opts: CheckOpts,
+  finishAsk?: FinishAsk,
+): Report | FinishAnswer {
   const t0 = performance.now(),
     lim = { ...QUICK, ...opts.limits },
     fault = new Set(opts.faults ?? []),
     ms: Record<string, number> = {};
-  const { c, problems } = compile(def);
   const out: Report = {
     problems,
     found: [],
@@ -215,14 +261,15 @@ export function check(
   };
   ms.types = ms.total = performance.now() - t0;
   if (problems.length) return out;
-  let share = 0.5;
-  let until = Infinity;
+  // Limits count situations, never seconds: the same company gets the same answer on any machine.
+  let searchLeft = lim.search;
+  let searchFloor = 0;
+  const isSpent = () => searchLeft <= searchFloor;
   /** What a limit left out. None of it was looked at, so none of it can be called right. */
   const leftOut = (what: string) => {
     const line = `Not everything was tried: ${what}.`;
     if (!out.unchecked.includes(line)) out.unchecked.push(line);
   };
-  const late = () => performance.now() > Math.min(until, t0 + lim.ms * share); // each part of the check gets its share of the time
 
   // The engine, or an engine with one seeded fault. The faults show that each law can fail.
   const decide = (s: State, who: Who, cmd: Cmd): Answer => {
@@ -265,10 +312,19 @@ export function check(
   };
 
   const seenFault = new Set<string>();
-  const report = (law: Law, at: string, why: string, steps: () => string[]) => {
+  const suspects: Suspect[] = [];
+  const report = (
+    law: Law,
+    at: string,
+    why: string,
+    steps: () => string[],
+    how?: { id: string; cmds: () => Played[] },
+  ) => {
     const k = law + at;
     if (seenFault.has(k)) return;
     seenFault.add(k);
+    if (finishAsk && how)
+      suspects.push({ law, at, why, steps: steps(), id: how.id, cmds: how.cmds() });
     out.found.push({ law, at, why, steps: steps() });
   };
   const used = new Set<string>(),
@@ -442,7 +498,8 @@ export function check(
     }
   };
 
-  function explore(sl: Slice, cap: number, starts?: Start[], quiet = false) {
+  /** `quiet` judges no single situation. `bare` judges no step either: it only finds what can come about. */
+  function explore(sl: Slice, cap: number, starts?: Start[], quiet = false, bare = false) {
     const nodes: Nd[] = [],
       index = new Map<string, number>(),
       twins = new Map<string, number>(),
@@ -454,11 +511,11 @@ export function check(
       paired = new Uint8Array(MOST_TRAITS * MOST_TRAITS),
       x0 = starts ?? [{ s: empty(c, TODAY), pre: [] }],
       pre = new Map<number, string[]>();
-    const figs = Object.entries(c.figures).filter(([, f]) =>
+    const figs = Object.entries(bare ? {} : c.figures).filter(([, f]) =>
       allReads(c, f.node, "").every((r) => !r.kind || sl.kinds.includes(r.kind)),
     );
     const tms = terms.filter(
-        (t) => sl.kinds.includes(t.node.kind) && (!t.kind || sl.kinds.includes(t.kind)),
+        (t) => !bare && sl.kinds.includes(t.node.kind) && (!t.kind || sl.kinds.includes(t.kind)),
       ),
       dts = dated.filter((t) => sl.kinds.includes(t.node.kind));
     const trail = (i: number, last?: string) => {
@@ -467,6 +524,11 @@ export function check(
       for (; nodes[j]?.cmd; j = nodes[j]!.prev)
         o.unshift(say(c, nodes[nodes[j]!.prev]!.s, nodes[j]!.cmd!));
       return [...(pre.get(j) ?? []), ...o];
+    };
+    const played = (i: number): Played[] => {
+      const cmds: Played[] = [];
+      for (let j = i; nodes[j]?.cmd; j = nodes[j]!.prev) cmds.unshift(nodes[j]!.cmd!);
+      return cmds;
     };
     const path = (i: number): Cmd[] | undefined => {
       const cmds: Cmd[] = [];
@@ -596,8 +658,7 @@ export function check(
       ;
       (ni < novel.length || fi < fresh.length || si < stale.length) &&
       // The cap is on look-alikes; what is new is followed for longer.
-      nodes.length < (ni < novel.length ? 4 * cap : fi < fresh.length ? 2 * cap : cap) &&
-      !(turns % 16 === 0 && late());
+      nodes.length < (ni < novel.length ? 4 * cap : fi < fresh.length ? 2 * cap : cap);
       turns++
     ) {
       const isOver = nodes.length >= cap;
@@ -625,6 +686,13 @@ export function check(
         if ("ask" in a) {
           return;
         }
+        const link = (to: number) => {
+          if (to === at) return;
+          nodes[to]![cmd.do === "reverse" ? "back" : "from"].push(at);
+          if (goesOnward(n!.s, cmd)) nodes[to]!.onward.push(at);
+        };
+        const undone = n!.undos + Number(cmd.do === "reverse");
+        if (bare) return link(visit(a.state, at, cmd, n!.depth + 1, n!.ticks, undone));
         const kind = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
         used.add(cmd.do === "move" ? `${kind}.${cmd.by}` : `${kind}.${cmd.do}`);
         if (cmd.do === "add")
@@ -707,18 +775,7 @@ export function check(
             if ("no" in b) bit.add(`${b.at ?? kind}.${b.rule}`);
           }
         }
-        const to = visit(
-          a.state,
-          at,
-          cmd,
-          n!.depth + 1,
-          n!.ticks,
-          n!.undos + (cmd.do === "reverse" ? 1 : 0),
-        );
-        if (to !== at) {
-          nodes[to]![cmd.do === "reverse" ? "back" : "from"].push(at);
-          if (goesOnward(n!.s, cmd)) nodes[to]!.onward.push(at);
-        }
+        link(visit(a.state, at, cmd, n!.depth + 1, n!.ticks, undone));
       };
       for (const cmd of commands(c, n!.s, sl)) {
         if (cmd.do === "reverse" && n!.undos >= lim.undos) continue;
@@ -751,6 +808,7 @@ export function check(
       nodes,
       trail,
       path,
+      played,
       full,
       sl,
       index,
@@ -801,14 +859,15 @@ export function check(
               }
         };
       spread([...good]);
+      let stops = 0;
       for (const i of open) {
         if (good.has(i) || (starts !== undefined && i >= starts)) continue;
         const rec = find(nodes[i]!.s, id)!;
         const where = `kinds.${rec.kind}${rec.stage ? `.stages.${rec.stage}` : ".done"}`;
         if (onward && seenFault.has("finish" + where)) break;
-        if (late()) {
+        if (isSpent()) {
           out.unchecked.push(
-            `${LAWS[law]}: time ran out with states of ${kindOfId(id)} left to try`,
+            `${LAWS[law]}: too much to search, so there are situations of ${kindOfId(id)} left to try`,
           );
           return;
         }
@@ -850,13 +909,15 @@ export function check(
                 : "no order of steps we tried finishes it"
             }.`,
             () => e.trail(i),
+            { id, cmds: () => e.played(i) },
           );
           break;
         } else {
           out.unchecked.push(
             `${LAWS[law]}: a search from one state of ${kindOfId(id)} hit its limit`,
           );
-          break;
+          // Another situation may be quicker to settle; a few that are not say enough.
+          if (++stops >= MOST_STOPS) break;
         }
       }
     }
@@ -983,14 +1044,30 @@ export function check(
     const m = sway(kindOfId(id));
     sl = {
       ...sl,
+      answers: choicesThatDiffer(c),
       limit: Object.fromEntries(sl.kinds.map((k) => [k, Math.max(sl.limit[k]!, s.by[k]!.length)])),
     }; // room for two more, counted from what is already there
     if (seek(s, id, sl, m.near, true, () => false, onward) === "no") return "no";
-    // First with this record and what hangs on it alone, then with everything else that could matter.
-    const alone = seek(s, id, sl, m.far, false, known, onward, true);
+    // First with this record and what hangs on it alone, and nobody new, then with everything else that could matter.
+    const named = sl.people.filter((who) =>
+      Object.values(s.by)
+        .flat()
+        .some((r) =>
+          Object.values(r.f).some((v) => v === who || (Array.isArray(v) && v.includes(who))),
+        ),
+    );
+    const few = { ...sl, people: named.length ? named : sl.people.slice(0, 1) };
+    const alone = seek(s, id, few, m.far, false, known, onward, true);
     if (alone === "yes") return "yes";
-    const wide = seek(s, id, sl, m.far, false, known, onward);
-    return wide === "cut" && alone === "no" && !late() ? "no" : wide;
+    const wide = seek(s, id, few, m.far, false, known, onward);
+    if (wide === "yes" || isSpent()) return wide;
+    const without = wide === "cut" && alone === "no" ? "no" : wide;
+    if (few.people.length === sl.people.length) return without;
+    // Then with somebody new, who may be the one it takes. If that is too much to go through, what was gone through stands.
+    const withNew = seek(s, id, sl, m.far, false, known, onward, true);
+    if (withNew === "yes") return "yes";
+    const all = seek(s, id, sl, m.far, false, known, onward);
+    return all === "cut" ? without : all;
   }
   function seek(
     s: State,
@@ -1007,8 +1084,7 @@ export function check(
       stages = new Set<string>();
     const seen = new Set([likeness(c, s, sl)]),
       q: { s: State; d: number }[][] = [[{ s, d: 0 }]];
-    let n = 0,
-      turns = 0;
+    let n = 0;
     for (;;) {
       const b = q.findIndex((x) => x?.length);
       if (b < 0) return "no";
@@ -1016,6 +1092,8 @@ export function check(
       const near = around(a, id),
         nexts: State[] = commands(c, a, sl, 2).flatMap((cmd) => {
           if (!matters(cmd, m, a, near, id) || !touches(cmd, a, near)) return [];
+          // In a cut, a step may only help if every rule the whole company asks about it is in there.
+          if (finishAsk && !actsOf(cmd).every((act) => finishAsk.cut.cone.acts.has(act))) return [];
           if (onward && !goesOnward(a, cmd)) return [];
           if (alone && !hangsOn(cmd, a, id)) return [];
           if (loose) {
@@ -1045,9 +1123,10 @@ export function check(
         stages.add(step);
         const at = 3 * ps.filter((p) => run(x, p, r) !== true).length + d + 1 + (fresh ? 0 : 2);
         (q[at] ??= []).push({ s: t, d: d + 1 });
+        searchLeft--;
         if (++n > (loose ? 300 : alone ? 2000 : lim.deep)) return "cut";
       }
-      if (++turns % 8 === 0 && late()) return "cut";
+      if (isSpent()) return "cut";
     }
   }
 
@@ -1063,7 +1142,7 @@ export function check(
         );
         let found = false;
         for (const [i, id] of sample(from, 3)) {
-          if (found || late()) break;
+          if (found) break;
           type P = { s: State; d: number; steps: string[] };
           const seen = new Set<string>(),
             q: P[][] = [[{ s: nodes[i]!.s, d: 0, steps: [] }]];
@@ -1092,32 +1171,41 @@ export function check(
                 next,
               );
             }
-            if (late()) break;
           }
         }
       }
     return out2;
   }
 
+  if (finishAsk) return answerFinish(finishAsk);
   // 1. Every law except the readers', world by world.
   let t = performance.now();
   const touched = opts.touched;
-  const sls = slices(c, lim.room)
+  const offered = slices(c, lim.room)
       .filter((sl) => !touched || sl.kinds.some((kind) => touched.kinds.has(kind)))
       .map((sl) => ({ ...sl, leftOut })),
+    sls: Slice[] = [],
     done: ReturnType<typeof explore>[] = [];
-  const each = Math.ceil(lim.states / sls.length);
-  for (const what of shortOf(c, sls)) leftOut(what);
-  out.together = Math.max(0, ...sls.flatMap((sl) => Object.values(sl.limit)));
-  for (const [i, sl] of sls.entries()) {
-    // Every world gets a fair part of what is left, so a large one can't use up the others' time.
-    until = performance.now() + (t0 + lim.ms * share - performance.now()) / (sls.length - i);
+  const each = Math.ceil(lim.states / Math.max(1, offered.filter((sl) => !sl.whole).length));
+  const goneThrough = new Set<string>();
+  for (const sl of offered) {
+    if (goneThrough.has(sl.kinds.join())) continue;
     opts.onStep?.(
       `Trying what people could do with ${sl.kinds.join(", ").replaceAll("_", " ")}: ${grouped(out.states)} situations so far`,
     );
-    const e = explore(sl, each);
+    // What a try at everything at once left out is left out only until the split worlds are tried.
+    const said = out.unchecked.length;
+    const e = explore(sl, sl.whole ? Math.ceil(each / 4) : each);
+    if (sl.whole) {
+      if (e.outlinesLeft) {
+        out.unchecked.length = said;
+        continue;
+      }
+      goneThrough.add(sl.kinds.join());
+    }
+    sls.push(sl);
     done.push(e);
-    for (let i = 0, last = e; i < 4 && !late(); i++) {
+    for (let i = 0, last = e; i < 4; i++) {
       const starts = unlock(last);
       if (!starts.length) break;
       done.push((last = explore(sl, Math.ceil(each / 4), starts)));
@@ -1141,13 +1229,19 @@ export function check(
       statesLeft: e.left,
     });
   }
-  until = Infinity;
+  const wide = new Set(beyond(c, sls));
+  for (const what of shortOf(c, sls)) leftOut(what);
+  out.together = Math.max(0, ...sls.flatMap((sl) => Object.values(sl.limit)));
   ms.explore = performance.now() - t;
   t = performance.now();
-  share = 0.75;
   opts.onStep?.("Making sure everything that starts can be finished");
-  for (const e of done) finishing(e, "finish");
-  for (const e of done) finishing(e, "forward");
+  // Every world gets a fair part of what is left to search, so a large one can't use up the others'.
+  const laws = (["finish", "forward"] as const).flatMap((law) => done.map((e) => ({ law, e })));
+  for (const [i, { law, e }] of laws.entries()) {
+    searchFloor = searchLeft - Math.ceil(searchLeft / (laws.length - i));
+    finishing(e, law);
+  }
+  finishInCuts([...wide]);
   ms.finish = performance.now() - t;
   t = performance.now();
   // 2. Totals and pages.
@@ -1233,11 +1327,7 @@ export function check(
     }
     return out;
   };
-  let runsLeft = Object.values(c.roles).reduce(
-    (n, grants) => n + 1 + Object.values(grants).filter((g) => g.see).length,
-    0,
-  );
-  share = 1; // 4. What each role sees and is told, against a world where the hidden records don't exist.
+  // 4. What each role sees and is told, against a world where the hidden records don't exist.
   for (const role of opts.withoutRoles ? [] : Object.keys(c.roles)) {
     const own = Object.entries(c.roles[role]!),
       who: Who = { id: "ana", owner: false, roles: [role] };
@@ -1253,10 +1343,7 @@ export function check(
       ...own.map(([k]) => k),
       ...extra.flatMap((x) => allReads(c, x.node, x.kind).map((r) => r.kind)).filter(Boolean),
     ]);
-    if (touched && !ks.some((kind) => touched.kinds.has(kind))) {
-      runsLeft -= 1 + own.filter(([, g]) => g.see).length;
-      continue;
-    }
+    if (touched && !ks.some((kind) => touched.kinds.has(kind))) continue;
     opts.onStep?.(`Checking what ${role.replaceAll("_", " ")} can see and is told`);
     const sl = slice(c, role, ks, extra, own.some(([, g]) => g.see) ? ["ana", "ben"] : ["ana"], 0);
     for (const k of ks) sl.limit[k] = 1;
@@ -1347,12 +1434,6 @@ export function check(
         );
     // One of everything first, then two of each kind the role sees only some of: one theirs, one hidden.
     sl.leftOut = leftOut;
-    for (const g of Object.keys(c.roles[role]!))
-      for (const f of c.roles[role]![g]!.do.has("add") ? Object.values(c.kinds[g]!.fields) : [])
-        if (f.start && allReads(c, f.start, g).some((x) => x.steps.length))
-          leftOut(
-            `what the app fills in as ${f.name} when ${role} adds one of the ${g} was not compared`,
-          );
     const worlds = [
       sl,
       ...own.filter(([, g]) => g.see).map(([k]) => ({ ...sl, limit: { ...sl.limit, [k]: 2 } })),
@@ -1374,14 +1455,7 @@ export function check(
         leftOut(
           `${grouped(e.outlinesLeft)} combinations were found and never followed for what ${role.replaceAll("_", " ")} can see`,
         );
-      const until = performance.now() + (lim.ms * share - (performance.now() - t0)) / runsLeft--;
-      for (const [tried, n] of order.entries()) {
-        if (performance.now() > until) {
-          out.unchecked.push(
-            `${LAWS.hidden}: time ran out for ${role.replaceAll("_", " ")} with ${grouped(order.length - tried)} situations left to look at`,
-          );
-          break;
-        }
+      for (const n of order) {
         const see = seer(c, n.s, who)!;
         const holds = heldUp(role, n.s, see);
         const bare: State = {
@@ -1446,7 +1520,7 @@ export function check(
                 steps,
               );
           }
-        for (const cmd of commands(c, n.s, sl)) {
+        for (const cmd of commands(c, n.s, w, 1)) {
           const k = kindOfRule(cmd),
             g = grantOf(c, role, k);
           if (!g || (cmd.do !== "add" && !see(find(n.s, cmd.id)!))) continue;
@@ -1454,6 +1528,22 @@ export function check(
           if ("no" in p && p.rule === "role") continue;
           const q = decide(bare, who, cmd);
           const cls = (x: Answer) => ("ok" in x ? "ok" : "ask" in x ? "ask " + x.ask : x.no);
+          if ("ok" in p && "ok" in q) {
+            const made = p.wrote[0]!;
+            const eye = eyes(c, p.state, who);
+            for (const f of Object.values(c.kinds[k]!.fields)) {
+              const [mine, theirs] = [made.f[f.name], q.wrote[0]!.f[f.name]];
+              if (f.name in ("with" in cmd ? (cmd.with ?? {}) : {}) || J(mine) === J(theirs))
+                continue;
+              if (fieldFor(eye, made, f.name) === undefined) continue;
+              report(
+                "told",
+                `roles.${role}.${k}.${f.name}`,
+                `The app fills in ${f.name} as ${J(mine)} for ${role}, and would fill in ${J(theirs)} if the hidden records didn't exist.`,
+                () => [...steps(), say(c, n.s, cmd)],
+              );
+            }
+          }
           if (cls(p) === cls(q)) continue;
           out.exercised.told++;
           const hides = (q: Answer) => "no" in q && q.rule === "hidden";
@@ -1475,6 +1565,159 @@ export function check(
               () => [...steps(), say(c, n.s, cmd)],
             );
         }
+      }
+    }
+  }
+  function answerFinish({ cut, cap }: FinishAsk): FinishAnswer {
+    const base = slice(c, "finishing", cut.kinds);
+    const ticks = cut.cone.vars.has("today");
+    const unread = new Set<string>();
+    let [states, combos, alike, most] = [0, 0, 0, 0];
+    const whole = explore(
+      { ...base, live: cut.live, ticks, leftOut },
+      Math.ceil(cap / 4),
+      undefined,
+      true,
+      true,
+    );
+    const limits = whole.outlinesLeft ? severals(base) : [base.limit];
+    for (const limit of limits) {
+      const sl: Slice = { ...base, limit, live: cut.live, ticks, leftOut };
+      const e = explore(sl, cap, undefined, true, true);
+      states += e.nodes.length;
+      combos += e.outlinesLeft;
+      alike += e.left;
+      most = Math.max(most, ...Object.values(limit));
+      for (const law of ["finish", "forward"] as const) {
+        searchFloor = searchLeft - Math.ceil(lim.search / (2 * limits.length));
+        finishing(e, law);
+      }
+    }
+    if (limits.length > 1) unread.add("several of each kind were never tried at the same time");
+    return {
+      suspects,
+      unchecked: [
+        ...out.unchecked,
+        ...[...unread].map((what) => `Not everything was tried: ${what}.`),
+      ],
+      states,
+      combos,
+      alike,
+      most,
+    };
+  }
+  /** Plays what was done in a cut in the whole company, filling in what the cut left out. */
+  function replay(
+    cmds: ReadonlyArray<Played>,
+  ): { s: State; steps: string[] } | { refused: Cmd; by: Answer } {
+    let s = empty(c, TODAY);
+    const steps: string[] = [];
+    for (const asked of cmds) {
+      const cmd = asked.do === "day" ? asked : filledIn(s, asked);
+      steps.push(say(c, s, cmd));
+      if (cmd.do === "day") {
+        s = Object.assign({}, s, { today: cmd.to });
+        continue;
+      }
+      const a = act(s, cmd);
+      if (!("ok" in a)) return { refused: cmd, by: a };
+      s = a.state;
+    }
+    return { s, steps };
+  }
+  function filledIn(s: State, asked: Cmd): Cmd {
+    if (asked.do === "reverse") return asked;
+    const given: Record<string, unknown> = {};
+    const cmd = () => ({ ...asked, with: { ...asked.with, ...given } }) as Cmd;
+    const k = c.kinds[kindOfRule(asked)]!;
+    for (;;) {
+      const a = act(s, cmd());
+      if (!("no" in a) || a.rule !== "needs" || !a.field || a.field in given) return cmd();
+      const f = k.fields[a.field]!;
+      given[a.field] =
+        f.ty.t === "link"
+          ? s.by[f.ty.to]?.find((r) => !r.undone)?.id
+          : plainValue(f, k.name, (s.n[k.name] ?? 0) + 1, ["ana"], s.today);
+    }
+  }
+  /** What a cut has to hold as well, once the whole company refused something it allowed. */
+  function missingFrom(refused: Cmd, by: Answer): { checks?: string[]; vars?: string[] } {
+    if (!("no" in by)) return {};
+    const kind = kindOfRule(refused);
+    const step = refused.do === "move" ? refused.by : refused.do;
+    if (by.rule === "locked") return { vars: lockVars(c, kind) };
+    if (by.rule === "from") return { vars: [`${kind}.stage`] };
+    if (!by.at) return {};
+    const isAtStep = by.at === kind && c.kinds[kind]!.only[step]?.some((x) => x.name === by.rule);
+    return { checks: [isAtStep ? `${kind}.${step}?` : `${by.at}.${by.rule}`] };
+  }
+  /** Kinds that other kinds' rules can stop, each in a cut that holds all of those. */
+  function finishInCuts(kinds: string[]) {
+    const cones: { kinds: string[]; cone: Cone }[] = [];
+    for (const kind of kinds) {
+      const cone = finishCone(c, kind);
+      if (touched && !kindsOf(c, cone).some((k) => touched.kinds.has(k))) continue;
+      const like = cones.find((x) => isWithin({ ...cone, done: x.cone.done }, x.cone));
+      if (like) {
+        like.kinds.push(kind);
+        like.cone = coneOf(c, { done: [kind] }, like.cone);
+      } else cones.push({ kinds: [kind], cone });
+    }
+    for (const { kinds: asked, cone: first } of cones) {
+      const words = asked.join(", ").replaceAll("_", " ");
+      opts.onStep?.(`Making sure ${words} can be finished whatever else is there`);
+      let cone = first;
+      const settled = new Set<string>();
+      for (let round = 0; ; round++) {
+        const cut = cutTo(c, cone, {});
+        const answer = checkIn(
+          { c: cut.c, problems: [] },
+          { limits: { ...lim, search: Math.ceil(lim.search / 4) } },
+          { cut, cap: each },
+        ) as FinishAnswer;
+        const more = { checks: [] as string[], vars: [] as string[] };
+        let unsettled: Suspect | undefined;
+        for (const x of answer.suspects) {
+          if (settled.has(x.law + x.at)) continue;
+          const back = replay(x.cmds);
+          if ("refused" in back) {
+            const lacks = missingFrom(back.refused, back.by);
+            more.checks.push(...(lacks.checks ?? []));
+            more.vars.push(...(lacks.vars ?? []));
+            unsettled ??= x;
+            continue;
+          }
+          const sl = slice(c, "whole", kindsOf(c, cone));
+          if (reach(back.s, x.id, sl, () => false, x.law === "forward") === "no") {
+            settled.add(x.law + x.at);
+            report(x.law, x.at, x.why, () => back.steps);
+          } else unsettled ??= x;
+        }
+        const next = coneOf(c, more, cone);
+        if (!isWithin(next, cone) && round < MOST_ROUNDS) {
+          cone = next;
+          continue;
+        }
+        out.states += answer.states;
+        out.together = Math.max(out.together, answer.most);
+        out.worlds.push({
+          name: `finishing ${words}`,
+          states: answer.states,
+          whole: !answer.combos && !answer.alike,
+          outlines: 0,
+          outlinesLeft: answer.combos,
+          statesLeft: answer.alike,
+        });
+        for (const line of answer.unchecked) out.unchecked.push(`${words}: ${line}`);
+        if (unsettled)
+          leftOut(
+            `${unsettled.id} looked impossible to finish in part of the company, and that could not be shown or ruled out in all of it (${unsettled.steps.join("; ")})`,
+          );
+        if (answer.combos)
+          leftOut(
+            `${grouped(answer.combos)} combinations were found and never followed for whether ${words} can be finished whatever else is there`,
+          );
+        break;
       }
     }
   }
@@ -1502,7 +1745,6 @@ export function check(
   ms.roles = performance.now() - t;
   t = performance.now();
   // 5. The version that is live now, with records in it, then this one.
-  share = 1.5;
   if (opts.before) {
     opts.onStep?.("Moving the records you have now to the new version");
     const old = compile(opts.before);
@@ -1515,7 +1757,7 @@ export function check(
         moved?.kinds.size === 0
           ? undefined
           : check(opts.before, {
-              limits: { ...lim, ms: Math.max(300, lim.ms / 3) },
+              limits: lim,
               withoutRoles: true,
               ...(moved ? { touched: moved } : {}),
             });
@@ -1572,6 +1814,8 @@ export function check(
             ...new Set([...[...kinds.values()].map((xs) => xs[0]!), ...sample(starts, 250)]),
           ],
           e = explore(sl, seeds.length + Math.max(400, Math.ceil(lim.states / 20)), seeds, true);
+        searchLeft = Math.ceil(lim.search / sls.length);
+        searchFloor = 0;
         finishing(e, "version", seeds.length);
       }
     }
