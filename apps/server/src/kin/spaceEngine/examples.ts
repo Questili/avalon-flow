@@ -1,5 +1,3 @@
-// @ts-nocheck -- ported from the prototype; its owner removes this line before the engine merges.
-/* oxlint-disable */
 // Runs a definition's own stories through decide() and the formula reader.
 import { compile, type C, type Def, type Node } from "./lang.ts";
 import {
@@ -52,8 +50,7 @@ export function playExamples(c: C, def: Def = c.def): string[] {
         if (st.as) now[st.as] = st.add;
         return cmd;
       }
-      if (st.edit)
-        return { do: "edit", id: idOf(st.edit), with: vals(kindOf(st.edit), st.with) };
+      if (st.edit) return { do: "edit", id: idOf(st.edit), with: vals(kindOf(st.edit), st.with) };
       if (st.move)
         return { do: "move", id: idOf(st.move), by: st.by, with: vals(kindOf(st.move), st.with) };
       return { do: "reverse", id: idOf(st.reverse) };

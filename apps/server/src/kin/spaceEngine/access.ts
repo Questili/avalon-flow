@@ -1,17 +1,8 @@
-// @ts-nocheck -- ported from the prototype; its owner removes this line before the engine merges.
-/* oxlint-disable */
 // Who can see and do what, checked against today's table (docs/user/kin.md, "Who sees what") and today's app.
 import type { C } from "./lang.ts";
 import { decide, empty, find, seer, type Cmd, type Who, type State } from "./engine.ts";
 const TEAM = ["team", "task_worker"];
-const SALES = [
-  ...TEAM,
-  "sales",
-  "client_keeper",
-  "touch_logger",
-  "contact_editor",
-  "deal_keeper",
-];
+const SALES = [...TEAM, "sales", "client_keeper", "touch_logger", "contact_editor", "deal_keeper"];
 export function access(c: C) {
   const wrong: string[] = [];
   let n = 0,
@@ -34,12 +25,7 @@ export function access(c: C) {
     const got = !f || f(find(s, id)!);
     if (got !== want) wrong.push(`${say}: ${got ? "seen" : "hidden"}`);
   };
-  const can = (
-    say: string,
-    who: Who,
-    cmd: Cmd,
-    want: boolean,
-  ) => {
+  const can = (say: string, who: Who, cmd: Cmd, want: boolean) => {
     n++;
     const a = decide(c, s, who, [cmd]);
     const got = "ok" in a;

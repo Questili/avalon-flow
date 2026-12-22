@@ -1,5 +1,3 @@
-// @ts-nocheck -- ported from the prototype; its owner removes this line before the engine merges.
-/* oxlint-disable */
 // lang.ts: formulas become ONE typed tree. The in-memory reader (engine.ts) and the SQL writer (sql.ts) both walk it.
 // It knows records, links, stages, posting, dates and currencies as types. It knows no business.
 import { combine } from "./company.ts";
@@ -411,12 +409,12 @@ export const show = (t: T): string =>
             : t.t === "people"
               ? "a list of people"
               : t.t === "links"
-              ? `a list of ${t.to}`
-              : t.t === "texts"
-              ? "a list of words"
-              : t.t === "files"
-              ? "a list of files"
-              : `a ${t.t === "bool" ? "yes/no test" : t.t}`;
+                ? `a list of ${t.to}`
+                : t.t === "texts"
+                  ? "a list of words"
+                  : t.t === "files"
+                    ? "a list of files"
+                    : `a ${t.t === "bool" ? "yes/no test" : t.t}`;
 
 const FACTS: Record<FactName, T> = {
   added_by: { t: "person" },
@@ -563,8 +561,7 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
   };
   const isZero = (t: T) => t.t === "num" && !!t.zero;
   const same = (a: T, b: T, s: Scope, doing: string): T => {
-    if (isZero(a) && (b.t === "money" || b.t === "num"))
-      return b;
+    if (isZero(a) && (b.t === "money" || b.t === "num")) return b;
     if (isZero(b) && (a.t === "money" || a.t === "num")) return a;
     const places = Math.max(placesOf(a), placesOf(b));
     if (a.t === "money" && b.t === "money") {
@@ -780,7 +777,8 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
         )
           throw new Problem(s.place, `Can't round ${show(a[0].ty)}.`);
         // A division that is rounded at once is done in one step, so nothing is rounded twice.
-        const inner = a[0].op === "bin" && a[0].o === "/" ? { ...a[0], ty: withPlaces(a[0].ty, 0) } : a[0];
+        const inner =
+          a[0].op === "bin" && a[0].o === "/" ? { ...a[0], ty: withPlaces(a[0].ty, 0) } : a[0];
         return { op: "round", a: inner, ty: withPlaces(a[0].ty, 0) };
       }
       case "bin": {
@@ -876,12 +874,12 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
       case "has": {
         const a = type(r.a, s);
         const b = type(r.b, s);
-        const one = { people: "person", texts: "text", links: "link", files: "file" }[a.ty.t as "people"];
+        const one = { people: "person", texts: "text", links: "link", files: "file" }[
+          a.ty.t as "people"
+        ];
         if (!one)
           throw new Problem(s.place, `Before \`has\` goes a list, but this is ${show(a.ty)}.`);
-        const fits =
-          b.ty.t === one ||
-          (one === "text" && b.ty.t === "choice");
+        const fits = b.ty.t === one || (one === "text" && b.ty.t === "choice");
         if (!fits || (a.ty.t === "links" && (b.ty as { to?: string }).to !== a.ty.to))
           throw new Problem(s.place, `${show(a.ty)} never holds ${show(b.ty)}.`);
         return { op: "has", a, b, ty: { t: "bool" } };
@@ -902,7 +900,10 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
     if (w === undefined || ok(w)) return;
     if (w && typeof w === "object" && Object.values(w).length && Object.values(w).every(ok)) return;
     problems.push(
-      new Problem(place, "Words are a short label, or one for each language, such as { en: Task }."),
+      new Problem(
+        place,
+        "Words are a short label, or one for each language, such as { en: Task }.",
+      ),
     );
   };
 
@@ -1202,7 +1203,8 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
       });
   for (const k of Object.keys(kinds)) {
     const round = (at: string, seen: string[]): void => {
-      if (seen.includes(at)) throw new Problem(`kinds.${k}.follows`, "These kinds follow each other in a circle.");
+      if (seen.includes(at))
+        throw new Problem(`kinds.${k}.follows`, "These kinds follow each other in a circle.");
       const ck = kinds[at];
       const ups = [...ck.follows, ...(ck.part ? [ck.part.field] : [])];
       for (const f of ups) round((ck.fields[f].ty as { to: string }).to, [...seen, at]);

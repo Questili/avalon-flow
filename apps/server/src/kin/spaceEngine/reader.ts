@@ -366,4 +366,3 @@ function many(n: Extract<Node, { op: "agg" }>): Fn {
     return bag;
   };
 }
-
