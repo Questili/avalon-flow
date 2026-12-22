@@ -341,6 +341,7 @@
     "apps/mobile/src/features/threads/SecretRequestCard.tsx",
     "apps/mobile/src/features/threads/ThreadComposer.tsx",
     "apps/mobile/src/features/threads/ThreadFeed.tsx",
+    "apps/mobile/src/features/threads/ThreadMarkdownImage.test.tsx",
     "apps/mobile/src/features/threads/ThreadMarkdownImage.tsx",
     "apps/mobile/src/features/threads/floating-working-control.tsx",
     "apps/mobile/src/features/threads/floating-working-status.ts",
