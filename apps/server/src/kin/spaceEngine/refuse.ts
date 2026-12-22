@@ -89,7 +89,14 @@ export function follow(s: State, r: Rec, steps: ReadonlyArray<Step>, out: Set<st
 }
 
 export type Sent = { step: number; fields: ReadonlySet<string>; rec: Rec };
-export type Why = { no: string; rule: string; field?: string; fix?: string[]; at?: string };
+export type Why = {
+  no: string;
+  rule: string;
+  field?: string;
+  fix?: string[];
+  at?: string;
+  step?: number;
+};
 /**
  * What to tell this person about a broken rule. The rule is worked out again over only what they can
  * see; if that alone breaks it, they get its words and its fix. Otherwise it rests on something hidden,
@@ -123,12 +130,18 @@ export function explain(
     const d = c.kinds[r.kind]!.fields[f]?.d;
     return !!d && d.type !== "serial";
   };
+  // Of what they sent, a plain value is likelier to be the slip than the link that led to the rule.
   let field: string | undefined;
+  let step: number | undefined;
+  let plain = false;
   for (const [id, { fields }] of out) {
     const mine = sent.get(id);
-    if (!mine) continue;
-    const named = [...fields].filter((f) => editable(mine.rec, f));
-    field ??= named.find((f) => mine.fields.has(f));
+    if (!mine || plain) continue;
+    const named = [...fields].filter((f) => editable(mine.rec, f) && mine.fields.has(f));
+    const best = named.find((f) => c.kinds[mine.rec.kind]!.fields[f]!.ty.t !== "link");
+    plain = !!best;
+    const pick = best ?? (field ? undefined : named[0]);
+    if (pick) [field, step] = [pick, mine.step];
   }
   const own = out.get(rec.id);
   if (!field && own && sent.has(rec.id))
@@ -142,6 +155,7 @@ export function explain(
     rule: check.name,
     at: check.kind,
     ...(field ? { field } : {}),
+    ...(step === undefined ? {} : { step }),
     ...(fix.length ? { fix: fix.slice(0, MOST) } : {}),
   };
 }

@@ -66,8 +66,7 @@ export type Eyes = {
 };
 export function eyes(c: C, s: State, who: Who): Eyes {
   const open = cx(c, s, who.id);
-  if (who.owner)
-    return { c, who, open, see: undefined, through: () => [], mine: () => open };
+  if (who.owner) return { c, who, open, see: undefined, through: () => [], mine: () => open };
   const seen = new Map<string, ReadonlyArray<CGrant>>();
   const through = (r: Rec): ReadonlyArray<CGrant> => {
     const had = seen.get(r.id);

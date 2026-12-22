@@ -1,10 +1,12 @@
 // decide(): what a request would write, or why not. Pure and in memory. It reads any compiled
 // definition and knows no business.
-import type { C, CKind, Node, Read, Rule, Step } from "./lang.ts";
+import { ANY, type C, type CKind, type Node, type Read, type Rule, type Step } from "./lang.ts";
 import {
   cx,
   find,
-  HOME,
+  addDate,
+  DECIMALS,
+  homeOf,
   kindOfId,
   run,
   type Cell,
@@ -99,7 +101,10 @@ export function checksOf(c: C) {
         };
       });
       const own = a.reads.filter((r) => !r.steps.length && k.fields[r.name]).map((r) => r.name);
-      all.push({ ...check, fields: [...new Set([...own.filter((f) => !a.by.includes(f)), ...own])] });
+      all.push({
+        ...check,
+        fields: [...new Set([...own.filter((f) => !a.by.includes(f)), ...own])],
+      });
     }
   }
   const when = new Map<string, Watch[]>();
@@ -174,29 +179,30 @@ export const put = (s: State, r: Rec, fresh: boolean): State => ({
 });
 /** Gives the numbers the app counts out itself, on adding or at the move that asks for one. */
 const serials = (k: CKind, s: State, r: Rec, at: string | undefined): [State, Rec] => {
-  let state = s;
-  let rec = r;
-  for (const f of Object.values(k.fields)) {
-    if (f.d.type !== "serial" || f.d.at !== at || rec.f[f.name] != null) continue;
-    const key = `${k.name}.${f.name}`;
-    const n = (state.n[key] ?? 0) + 1;
-    state = { ...state, n: { ...state.n, [key]: n } };
-    const text = (f.d.pattern ?? "{0}")
-      .replace("{year}", state.today.slice(0, 4))
-      .replace(/\{(0+)\}/, (_, zeros: string) => String(n).padStart(zeros.length, "0"));
-    rec = { ...rec, f: { ...rec.f, [f.name]: text } };
+  const due = Object.values(k.fields).filter(
+    (f) => f.d.type === "serial" && f.d.at === at && r.f[f.name] == null,
+  );
+  if (!due.length) return [s, r];
+  const n = { ...s.n };
+  const f = { ...r.f };
+  for (const { name, d } of due) {
+    const key = `${k.name}.${name}`;
+    const next = (n[key] ?? 0) + 1;
+    n[key] = next;
+    f[name] = (d.pattern ?? "{0}")
+      .replace("{year}", s.today.slice(0, 4))
+      .replace(/\{(0+)\}/, (_, zeros: string) => String(next).padStart(zeros.length, "0"));
   }
-  return [state, rec];
+  return [
+    { ...s, n },
+    { ...r, f },
+  ];
 };
 
-// ---------- does a value fit its field ----------
 const BIGGEST = 10 ** 15;
 const DAY = /^\d{4}-\d\d-\d\d$/;
 const MOMENT = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/;
-const real = (d: string) => {
-  const t = new Date(`${d.length > 10 ? d : `${d}T00:00`}:00Z`);
-  return !Number.isNaN(t.getTime()) && t.toISOString().startsWith(d);
-};
+const real = (d: string) => addDate(d, 0, "days") === d;
 const AS: Record<string, [RegExp, string]> = {
   email: [/^\S+@\S+\.\S+$/, "This needs an email address."],
   phone: [/^(?=(?:\D*\d){5})[\d\s()+\-.x]+$/, "This needs a phone number."],
@@ -224,7 +230,7 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
   const link = (x: Cell) => {
     const t = find(s, x);
     const to = ty.t === "link" || ty.t === "links" ? ty.to : "";
-    return t && t.kind === to && !t.undone && may(t) ? undefined : NONE;
+    return t && (t.kind === to || to === ANY) && !t.undone && may(t) ? undefined : NONE;
   };
   switch (ty.t) {
     case "num":
@@ -259,7 +265,6 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
   }
 };
 
-// ---------- one command ----------
 const moment = (s: State) => s.now ?? `${s.today}T00:00`;
 /** The record that makes this one read-only: itself, or one it is part of. */
 const lockedBy = (c: C, s: State, r: Rec | undefined): Rec | undefined => {
@@ -351,12 +356,14 @@ export function draft(
   if (cmd.do === "add") {
     if (currency !== undefined && k.cur !== "@")
       return no("This takes its currency from elsewhere.", "type", "currency");
+    if (currency !== undefined && !(String(currency) in DECIMALS))
+      return no("This needs a currency's three letters, such as INR.", "type", "currency");
     now = {
       id: `${kind}:${(s.n[kind] ?? 0) + 1}`,
       kind,
       rev: 1,
       stage: k.stages[0] ?? "",
-      cur: typeof currency === "string" ? currency : HOME,
+      cur: typeof currency === "string" ? currency : homeOf(s),
       f: { ...vals },
       by: who.id,
       at: stamp,
@@ -405,7 +412,6 @@ export function draft(
   return { s1, was, now, see: e.see, act: cmd.do === "move" ? cmd.by : cmd.do } as Drafted;
 }
 
-// ---------- a whole request ----------
 /** Swaps "$name" for the record an earlier command of this request added under that name. */
 function named(c: C, cmd: Cmd, names: Record<string, string>): Cmd | No {
   const lost = (v: string, field?: string): No => ({
@@ -436,10 +442,7 @@ function named(c: C, cmd: Cmd, names: Record<string, string>): Cmd | No {
   }
   return { ...out, with: given } as Cmd;
 }
-const refusal = (step: number, no: No & { at?: string }): Refusal & { at?: string } => ({
-  ...no,
-  step,
-});
+const refusal = (step: number, no: No & { at?: string; step?: number }) => ({ step, ...no });
 
 /**
  * All of a request or none of it. Each command sees the ones before it. Every rule is asked once, at

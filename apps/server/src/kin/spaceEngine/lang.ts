@@ -1,11 +1,13 @@
-// @ts-nocheck -- ported from the prototype; its owner removes this line before the engine merges.
-/* oxlint-disable */
 // lang.ts: formulas become ONE typed tree. The in-memory reader (engine.ts) and the SQL writer (sql.ts) both walk it.
 // It knows records, links, stages, posting, dates and currencies as types. It knows no business.
 import { combine } from "./company.ts";
+import { near, parse, Problem, type Plain } from "./parse.ts";
+import { shapeProblems } from "./shape.ts";
+
+export { Problem } from "./parse.ts";
 
 export type T =
-  | { t: "num"; unit?: string; zero?: boolean; places?: number }
+  | { t: "num"; unit?: string | undefined; zero?: boolean; places?: number }
   | { t: "money"; cur: string; places?: number }
   | { t: "date"; time: boolean }
   | { t: "choice"; of: string[] }
@@ -43,25 +45,16 @@ export type Node = { ty: T } & (
       op: "agg";
       fn: "sum" | "count" | "earliest" | "latest";
       kind: string;
-      link?: string;
-      item?: Node;
-      on?: Node;
-      where?: Node;
+      link?: string | undefined;
+      item?: Node | undefined;
+      on?: Node | undefined;
+      where?: Node | undefined;
     }
 );
 /** What the app keeps about every record, readable like a field unless the kind has a field of that name. */
 export type FactName = "added_by" | "added_at" | "changed_at" | "stage_since";
 export type Step = { up: string; to: string } | { down: string; link: string } | { all: string };
 export type Read = { steps: Step[]; kind: string; name: string };
-export class Problem extends Error {
-  place: string;
-  fits: string[];
-  constructor(place: string, say: string, fits: string[] = []) {
-    super(say);
-    this.place = place;
-    this.fits = fits;
-  }
-}
 
 /** One label, or one for each language. */
 export type Words = string | Record<string, string>;
@@ -122,8 +115,12 @@ export type KindDef = {
   prints?: string[];
 };
 export type Grant = { see: string; show?: string | string[]; do?: string[] };
-export type ListDef = {
-  list: string;
+/** One block of a screen: a list, some figures, some buttons or a record's own fields. */
+export type Block = {
+  figures?: string[];
+  buttons?: string[];
+  record?: string[];
+  list?: string;
   where?: string;
   show?: string[];
   as?: string[];
@@ -143,185 +140,10 @@ export type Def = {
   kinds: Record<string, KindDef>;
   figures?: Record<string, string>;
   roles?: Record<string, Record<string, Grant>>;
-  screens?: Record<string, Record<string, unknown>>;
+  screens?: Record<string, Record<string, unknown> | null>;
   examples?: { say: string; today: string; me?: string; steps: Record<string, any>[] }[];
 };
 
-// ---------- text to a plain tree ----------
-type Raw = { op: string; [k: string]: any };
-function parse(src: string, place: string): Raw {
-  const toks: { k: string; v: string }[] = [];
-  const re =
-    /\s*(?:('(?:[^'])*')|(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z_0-9]*)|(<=|>=|!=|[=<>+\-*/(),.]))/y;
-  let at = 0;
-  while (src.slice(at).trim()) {
-    re.lastIndex = at;
-    const m = re.exec(src);
-    if (!m)
-      throw new Problem(place, `Can't read "${src.slice(at).trim().slice(0, 20)}" in: ${src}`);
-    toks.push(
-      m[1] !== undefined
-        ? { k: "str", v: m[1].slice(1, -1) }
-        : m[2] !== undefined
-          ? { k: "num", v: m[2] }
-          : m[3] !== undefined
-            ? { k: "id", v: m[3] }
-            : { k: "sym", v: m[4] },
-    );
-    at = re.lastIndex;
-  }
-  let i = 0;
-  const is = (v: string) => toks[i] && toks[i].k !== "str" && toks[i].v === v;
-  const take = (v: string) => {
-    if (!is(v))
-      throw new Problem(
-        place,
-        `Expected "${v}" ${toks[i] ? `before "${toks[i].v}"` : "at the end"} in: ${src}`,
-      );
-    i++;
-  };
-  const id = () => {
-    if (toks[i]?.k !== "id") throw new Problem(place, `Expected a name in: ${src}`);
-    return toks[i++].v;
-  };
-  const or = (): Raw => {
-    let a = and();
-    while (is("or")) {
-      i++;
-      a = { op: "or", a, b: and() };
-    }
-    return a;
-  };
-  const and = (): Raw => {
-    let a = not();
-    while (is("and")) {
-      i++;
-      a = { op: "and", a, b: not() };
-    }
-    return a;
-  };
-  const not = (): Raw => {
-    if (is("not")) {
-      i++;
-      return { op: "not", a: not() };
-    }
-    return cmp();
-  };
-  const cmp = (): Raw => {
-    const a = add();
-    for (const o of ["<=", ">=", "!=", "=", "<", ">"])
-      if (is(o)) {
-        i++;
-        return { op: "cmp", o, a, b: add() };
-      }
-    if (is("has")) {
-      i++;
-      return { op: "has", a, b: add() };
-    }
-    let neg = false;
-    if (is("not") && toks[i + 1]?.v === "in") {
-      neg = true;
-      i++;
-    }
-    if (is("in")) {
-      i++;
-      take("(");
-      const of: string[] = [];
-      do {
-        if (toks[i]?.k !== "str") throw new Problem(place, `"in" needs quoted choices in: ${src}`);
-        of.push(toks[i++].v);
-      } while (is(",") && ++i);
-      take(")");
-      return { op: "in", not: neg, a, of };
-    }
-    return a;
-  };
-  const add = (): Raw => {
-    let a = mul();
-    while (is("+") || is("-")) {
-      const o = toks[i++].v;
-      a = { op: "bin", o, a, b: mul() };
-    }
-    return a;
-  };
-  const mul = (): Raw => {
-    let a = prim();
-    while (is("*") || is("/")) {
-      const o = toks[i++].v;
-      a = { op: "bin", o, a, b: prim() };
-    }
-    return a;
-  };
-  const prim = (): Raw => {
-    const t = toks[i];
-    if (!t) throw new Problem(place, `The formula ends too soon: ${src}`);
-    if (is("(")) {
-      i++;
-      const x = or();
-      take(")");
-      return x;
-    }
-    if (is("-")) {
-      i++;
-      return { op: "bin", o: "-", a: { op: "num", v: 0 }, b: prim() };
-    }
-    if (t.k === "num") {
-      i++;
-      return { op: "num", v: Number(t.v) };
-    }
-    if (t.k === "str") {
-      i++;
-      return { op: "str", v: t.v };
-    }
-    const name = id();
-    if (is("(")) {
-      i++;
-      if (["sum", "count", "earliest", "latest"].includes(name)) {
-        const kind = id();
-        let item: string | undefined, on: Raw | undefined, where: Raw | undefined;
-        if (is(".")) {
-          i++;
-          item = id();
-        }
-        if (is("on")) {
-          i++;
-          on = prim();
-        }
-        if (is("where")) {
-          i++;
-          where = or();
-        }
-        take(")");
-        return { op: "agg", fn: name, kind, item, on, where };
-      }
-      const args = [or()];
-      while (is(",")) {
-        i++;
-        args.push(or());
-      }
-      take(")");
-      return { op: "call", fn: name, args };
-    }
-    const parts = [name];
-    while (is(".")) {
-      i++;
-      parts.push(id());
-    }
-    return { op: "name", parts };
-  };
-  const x = or();
-  if (i < toks.length)
-    throw new Problem(
-      place,
-      `Left over: "${toks
-        .slice(i)
-        .map((t) => t.v)
-        .join(" ")}" in: ${src}`,
-    );
-  return x;
-}
-
-// ---------- the compiled definition ----------
 /** `from` is the Space that added it to another Space's kind. */
 export type Field = { name: string; ty: T; d: FieldDef; start?: Node; from?: string };
 export type Wait = {
@@ -335,12 +157,12 @@ export type Wait = {
 };
 export type Val = { name: string; node: Node; i: number };
 export type Rule = { name: string; say: string; kind: string; node: Node; reads: Read[] };
-export type Uniq = { fields: string[]; where?: Node; say: string; reads: Read[] };
+export type Uniq = { fields: string[]; where?: Node | undefined; say: string; reads: Read[] };
 export type Apart = {
   by: string[];
   from: Node;
   to: Node;
-  where?: Node;
+  where?: Node | undefined;
   say: string;
   reads: Read[];
 };
@@ -350,7 +172,7 @@ export type CKind = {
   fields: Record<string, Field>;
   values: Record<string, Val>;
   rules: Rule[];
-  unique?: Uniq;
+  unique?: Uniq | undefined;
   apart?: Apart;
   same?: string[];
   done?: Node;
@@ -365,14 +187,14 @@ export type CKind = {
   stages: string[];
   cur: string;
 };
-export type CGrant = { see?: Node; show?: Set<string>; do: Set<string> };
+export type CGrant = { see?: Node | undefined; show?: Set<string> | undefined; do: Set<string> };
 export type CList = {
   id: string;
   kind: string;
-  where?: Node;
+  where?: Node | undefined;
   show: string[];
-  sort?: string;
-  total?: string;
+  sort?: string | undefined;
+  total?: string | undefined;
 };
 export type C = {
   def: Def;
@@ -382,19 +204,6 @@ export type C = {
   lists: CList[];
 };
 
-const near = (want: string, names: string[]) => {
-  const d = (a: string, b: string) => {
-    let p = Array.from({ length: b.length + 1 }, (_, j) => j);
-    for (let i = 1; i <= a.length; i++) {
-      const c = [i];
-      for (let j = 1; j <= b.length; j++)
-        c[j] = Math.min(c[j - 1] + 1, p[j] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      p = c;
-    }
-    return p[b.length];
-  };
-  return [...names].sort((a, b) => d(want, a) - d(want, b)).slice(0, 6);
-};
 export const show = (t: T): string =>
   t.t === "money"
     ? `money (${t.cur === "home" ? "home currency" : t.cur === "each" ? "several currencies" : t.cur === "@" ? "this record's currency" : `currency of ${t.cur.slice(1)}`})`
@@ -411,12 +220,12 @@ export const show = (t: T): string =>
             : t.t === "people"
               ? "a list of people"
               : t.t === "links"
-              ? `a list of ${t.to}`
-              : t.t === "texts"
-              ? "a list of words"
-              : t.t === "files"
-              ? "a list of files"
-              : `a ${t.t === "bool" ? "yes/no test" : t.t}`;
+                ? `a list of ${t.to}`
+                : t.t === "texts"
+                  ? "a list of words"
+                  : t.t === "files"
+                    ? "a list of files"
+                    : `a ${t.t === "bool" ? "yes/no test" : t.t}`;
 
 const FACTS: Record<FactName, T> = {
   added_by: { t: "person" },
@@ -427,6 +236,8 @@ const FACTS: Record<FactName, T> = {
 const PLACES = 2; // a number field that doesn't say
 const RATIO = 4; // a division that isn't rounded at once
 const MOST_PLACES = 10;
+/** What `to` says when a link may point at anything. */
+export const ANY = "any record";
 const AS = ["phone", "email", "address", "web"];
 const placesOf = (t: T) => (t.t === "num" || t.t === "money" ? (t.places ?? 0) : 0);
 const withPlaces = (t: T, places: number): T => {
@@ -437,7 +248,14 @@ const withPlaces = (t: T, places: number): T => {
 
 /** One Space, or several as one company. A name that clashes or is missing comes back as a problem. */
 export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Problem[] } {
-  const joined = combine(Array.isArray(from) ? from : [from as Def], !Array.isArray(from));
+  const alone = !Array.isArray(from);
+  const defs: ReadonlyArray<Def> = alone ? [from as Def] : (from as ReadonlyArray<Def>);
+  const slips = defs.flatMap((d) => shapeProblems(d, alone));
+  // Nothing in a misshapen definition can be trusted, so its names aren't looked up yet.
+  return slips.length ? { c: build([], alone).c, problems: slips } : build(defs, alone);
+}
+function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Problem[] } {
+  const joined = combine(defs, alone);
   const { def, homes, added, uses } = joined;
   const problems: Problem[] = [...joined.problems];
   const guard = <X>(f: () => X): X | undefined => {
@@ -463,15 +281,17 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
       ]);
   };
   const kindCur = (k: string, place: string, seen: string[] = []): string => {
-    const cur = def.kinds[k].currency;
+    const cur = def.kinds[k]!.currency;
     if (!cur || cur === "home") return "home";
     if (cur === "own") return "@";
-    const to = def.kinds[k].fields[cur]?.to;
+    const to = def.kinds[k]!.fields[cur]?.to;
     if (!to || !def.kinds[to])
       throw new Problem(place, `"${cur}" is not a link, so ${k} can't take its currency from it.`, [
         "home",
         "own",
-        ...Object.keys(def.kinds[k].fields).filter((f) => def.kinds[k].fields[f].type === "link"),
+        ...Object.keys(def.kinds[k]!.fields).filter(
+          (f) => def.kinds[k]!.fields[f]!.type === "link",
+        ),
       ]);
     if (seen.includes(k)) throw new Problem(place, `The currency of ${k} is defined by itself.`);
     return hop(cur, kindCur(to, place, [...seen, k]));
@@ -504,6 +324,10 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
       case "file":
         return { t: d.many ? "files" : "file" };
       case "link":
+        if (d.to === ANY) {
+          if (d.many || d.part) throw new Problem(place, "A link to any record holds just one.");
+          return { t: "link", to: ANY };
+        }
         if (!d.to || !def.kinds[d.to])
           throw new Problem(
             place,
@@ -527,15 +351,21 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
         ]);
     }
   };
-  type Scope = { kind?: string; place: string; stack: string[]; dates?: boolean; space?: string };
+  type Scope = {
+    kind?: string | undefined;
+    place: string;
+    stack: string[];
+    dates?: boolean;
+    space?: string | undefined;
+  };
   const names = (k: string) => [
-    ...(kinds[k].stages.length ? ["stage"] : []),
-    ...Object.keys(kinds[k].fields),
-    ...Object.keys(def.kinds[k].values ?? {}),
-    ...Object.keys(kinds[k].facts),
+    ...(kinds[k]!.stages.length ? ["stage"] : []),
+    ...Object.keys(kinds[k]!.fields),
+    ...Object.keys(def.kinds[k]!.values ?? {}),
+    ...Object.keys(kinds[k]!.facts),
   ];
   const valueNode = (k: string, v: string, stack: string[], place: string): Val => {
-    const ck = kinds[k],
+    const ck = kinds[k]!,
       have = ck.values[v];
     if (have) return have;
     const me = `${k}.${v}`;
@@ -544,27 +374,26 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
         place,
         `These formulas go round in a circle: ${[...stack.slice(stack.indexOf(me)), me].join(" → ")}.`,
       );
-    const node = type(parse(def.kinds[k].values![v], `kinds.${k}.values.${v}`), {
+    const node = type(parse(String(def.kinds[k]!.values![v]), `kinds.${k}.values.${v}`), {
       kind: k,
       place: `kinds.${k}.values.${v}`,
       stack: [...stack, me],
       space: added.get(`${k}.${v}`) ?? homes.get(k),
     });
-    return (ck.values[v] = { name: v, node, i: Object.keys(def.kinds[k].values!).indexOf(v) });
+    return (ck.values[v] = { name: v, node, i: Object.keys(def.kinds[k]!.values!).indexOf(v) });
   };
   const lookup = (k: string, n: string, s: Scope): Node => {
-    if (n === "stage" && kinds[k].stages.length)
-      return { op: "stage", kind: k, ty: { t: "choice", of: kinds[k].stages } };
-    if (kinds[k].fields[n]) return { op: "field", kind: k, name: n, ty: kinds[k].fields[n].ty };
-    if (def.kinds[k].values?.[n] !== undefined)
+    if (n === "stage" && kinds[k]!.stages.length)
+      return { op: "stage", kind: k, ty: { t: "choice", of: kinds[k]!.stages } };
+    if (kinds[k]!.fields[n]) return { op: "field", kind: k, name: n, ty: kinds[k]!.fields[n]!.ty };
+    if (def.kinds[k]!.values?.[n] !== undefined)
       return { op: "value", kind: k, name: n, ty: valueNode(k, n, s.stack, s.place).node.ty };
-    if (kinds[k].facts[n]) return kinds[k].facts[n];
+    if (kinds[k]!.facts[n]) return kinds[k]!.facts[n];
     throw new Problem(s.place, `${k} has no "${n}".`, near(n, names(k)));
   };
   const isZero = (t: T) => t.t === "num" && !!t.zero;
   const same = (a: T, b: T, s: Scope, doing: string): T => {
-    if (isZero(a) && (b.t === "money" || b.t === "num"))
-      return b;
+    if (isZero(a) && (b.t === "money" || b.t === "num")) return b;
     if (isZero(b) && (a.t === "money" || a.t === "num")) return a;
     const places = Math.max(placesOf(a), placesOf(b));
     if (a.t === "money" && b.t === "money") {
@@ -601,7 +430,7 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
       );
     return n;
   };
-  const type = (r: Raw, s: Scope): Node => {
+  const type = (r: Plain, s: Scope): Node => {
     switch (r.op) {
       case "num":
         return {
@@ -629,7 +458,7 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
           ty: { t: "bool" },
         };
       case "name": {
-        const [a, b, more] = r.parts as string[];
+        const [a, b, more] = r.parts as [string, string?, string?];
         if (more)
           throw new Problem(
             s.place,
@@ -644,7 +473,7 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
             Object.keys(def.kinds).map((k) => `count(${k})`),
           );
         if (!b) return lookup(s.kind, a, s);
-        const f = kinds[s.kind].fields[a];
+        const f = kinds[s.kind]!.fields[a];
         if (f?.ty.t === "links")
           throw new Problem(
             s.place,
@@ -661,10 +490,15 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
               ? [`sum(${a}.${b})`, `count(${a})`]
               : near(
                   a,
-                  Object.values(kinds[s.kind].fields)
+                  Object.values(kinds[s.kind]!.fields)
                     .filter((x) => x.ty.t === "link")
                     .map((x) => x.name),
                 ),
+          );
+        if (f.ty.to === ANY)
+          throw new Problem(
+            s.place,
+            `"${a}" can point at any kind of record, so nothing can be read through it.`,
           );
         const x = lookup(f.ty.to, b, s);
         return {
@@ -757,7 +591,7 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
             s.place,
             `${r.fn} takes ${n} part${n > 1 ? "s" : ""}, not ${r.args.length}.`,
           );
-        const a = r.args.map((x: Raw) => type(x, s)) as Node[];
+        const a = r.args.map((x) => type(x, s)) as [Node, Node, Node];
         if (r.fn === "if")
           return {
             op: "if",
@@ -780,13 +614,24 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
         )
           throw new Problem(s.place, `Can't round ${show(a[0].ty)}.`);
         // A division that is rounded at once is done in one step, so nothing is rounded twice.
-        const inner = a[0].op === "bin" && a[0].o === "/" ? { ...a[0], ty: withPlaces(a[0].ty, 0) } : a[0];
+        const inner =
+          a[0].op === "bin" && a[0].o === "/" ? { ...a[0], ty: withPlaces(a[0].ty, 0) } : a[0];
         return { op: "round", a: inner, ty: withPlaces(a[0].ty, 0) };
       }
       case "bin": {
+        const share =
+          r.o === "*" ? [r.a, r.b].find((x) => x.op === "bin" && x.o === "/") : undefined;
+        if (share?.op === "bin") {
+          // a / b * c is worked out as a * c / b, so the division is the only step that rounds.
+          const other = share === r.a ? r.b : r.a;
+          if (type(share.a, s).ty.t !== "money" || type(other, s).ty.t !== "money") {
+            const top: Plain = { op: "bin", o: "*", a: share.a, b: other };
+            return type({ op: "bin", o: "/", a: top, b: share.b }, s);
+          }
+        }
         const a = type(r.a, s),
           b = type(r.b, s),
-          o = r.o as "+";
+          o = r.o;
         if (o === "+" || o === "-") {
           if (a.ty.t === "date" && b.ty.t === "num") {
             const units = a.ty.time ? ["min", "hours", "days"] : ["days"];
@@ -812,18 +657,18 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
           same(a.ty, b.ty, s, "divide");
           return { op: "bin", o, a, b, ty: { t: "num", places: RATIO } };
         }
-        const places = (o as string) === "*" ? placesOf(a.ty) + placesOf(b.ty) : RATIO;
+        const places = o === "*" ? placesOf(a.ty) + placesOf(b.ty) : RATIO;
         if (places > MOST_PLACES)
           throw new Problem(s.place, "This gathers too many decimals. Round part of it first.");
         if (a.ty.t === "money" && b.ty.t === "num")
           return { op: "bin", o, a, b, ty: withPlaces(a.ty, places) };
-        if (a.ty.t === "num" && b.ty.t === "money" && (o as string) === "*")
+        if (a.ty.t === "num" && b.ty.t === "money" && o === "*")
           return { op: "bin", o, a, b, ty: withPlaces(b.ty, places) };
         if (a.ty.t === "num" && b.ty.t === "num")
           return { op: "bin", o, a, b, ty: withPlaces({ t: "num" }, places) };
         throw new Problem(
           s.place,
-          `Can't ${(o as string) === "*" ? "multiply" : "divide"} ${show(a.ty)} and ${show(b.ty)}.`,
+          `Can't ${o === "*" ? "multiply" : "divide"} ${show(a.ty)} and ${show(b.ty)}.`,
         );
       }
       case "cmp": {
@@ -876,18 +721,17 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
       case "has": {
         const a = type(r.a, s);
         const b = type(r.b, s);
-        const one = { people: "person", texts: "text", links: "link", files: "file" }[a.ty.t as "people"];
+        const one = { people: "person", texts: "text", links: "link", files: "file" }[
+          a.ty.t as "people"
+        ];
         if (!one)
           throw new Problem(s.place, `Before \`has\` goes a list, but this is ${show(a.ty)}.`);
-        const fits =
-          b.ty.t === one ||
-          (one === "text" && b.ty.t === "choice");
+        const fits = b.ty.t === one || (one === "text" && b.ty.t === "choice");
         if (!fits || (a.ty.t === "links" && (b.ty as { to?: string }).to !== a.ty.to))
           throw new Problem(s.place, `${show(a.ty)} never holds ${show(b.ty)}.`);
         return { op: "has", a, b, ty: { t: "bool" } };
       }
     }
-    throw new Error(r.op);
   };
   const formula = (src: unknown, place: string, kind?: string, dates = false) =>
     type(parse(String(src), place), {
@@ -902,7 +746,10 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
     if (w === undefined || ok(w)) return;
     if (w && typeof w === "object" && Object.values(w).length && Object.values(w).every(ok)) return;
     problems.push(
-      new Problem(place, "Words are a short label, or one for each language, such as { en: Task }."),
+      new Problem(
+        place,
+        "Words are a short label, or one for each language, such as { en: Task }.",
+      ),
     );
   };
 
@@ -928,23 +775,23 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
     };
   for (const [k, d] of Object.entries(def.kinds)) {
     guard(() => {
-      kinds[k].cur = kindCur(k, `kinds.${k}.currency`);
+      kinds[k]!.cur = kindCur(k, `kinds.${k}.currency`);
     });
     for (const [f, fd] of Object.entries(d.fields))
       guard(() => {
         checkWords(fd.words, `kinds.${k}.fields.${f}.words`);
         const from = added.get(`${k}.${f}`);
-        kinds[k].fields[f] = {
+        kinds[k]!.fields[f] = {
           name: f,
           ty: fieldType(k, f, fd, `kinds.${k}.fields.${f}`),
           d: fd,
           ...(from ? { from } : {}),
         };
-        if (fd.part) kinds[k].part = { field: f, to: fd.to! };
+        if (fd.part) kinds[k]!.part = { field: f, to: fd.to! };
       });
   }
   for (const [k, d] of Object.entries(def.kinds)) {
-    const ck = kinds[k],
+    const ck = kinds[k]!,
       at = `kinds.${k}`;
     const needs = (list: string[], place: string) => {
       for (const f of list)
@@ -976,9 +823,11 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
       if (!d.follows) return;
       const place = `${at}.follows`;
       ck.follows = needs([d.follows].flat(), place);
-      for (const f of ck.follows)
-        if (ck.fields[f].ty.t !== "link")
-          throw new Problem(place, `"${f}" is not a link, so there is nothing to follow.`);
+      for (const f of ck.follows) {
+        const ty = ck.fields[f]!.ty;
+        if (ty.t !== "link" || ty.to === ANY)
+          throw new Problem(place, `"${f}" is not a link to one kind, so it can't be followed.`);
+      }
     });
     for (const f of Object.values(ck.fields))
       if (f.d.start !== undefined)
@@ -1017,7 +866,7 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
         };
       });
     // `lasts` on a date turns `unique` into "no two overlap": the same check as `apart`.
-    const span = ck.unique?.fields.find((f) => ck.fields[f].d.lasts);
+    const span = ck.unique?.fields.find((f) => ck.fields[f]!.d.lasts);
     if (span)
       guard(() => {
         const p = `${at}.unique`,
@@ -1025,7 +874,7 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
         ck.apart = {
           by: u.fields.filter((f) => f !== span),
           from: formula(span, p, k),
-          to: formula(`${span} + ${ck.fields[span].d.lasts}`, p, k),
+          to: formula(`${span} + ${ck.fields[span]!.d.lasts}`, p, k),
           where: u.where,
           say: u.say,
           reads: [],
@@ -1097,6 +946,12 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
         checkWords(x.words, p + ".words");
         once(x.only_if, m, p + ".only_if");
       });
+    if (d.title && !names(k).includes(d.title))
+      problems.push(
+        new Problem(`${at}.title`, `${k} has no "${d.title}".`, near(d.title, names(k))),
+      );
+    if (d.repeats && ck.fields[d.repeats]?.ty.t !== "date")
+      problems.push(new Problem(`${at}.repeats`, "`repeats` names the date field that moves on."));
     for (const f of Object.values(ck.fields))
       if (f.d.type === "serial" && f.d.at && !d.moves?.[f.d.at])
         problems.push(
@@ -1131,7 +986,7 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
       guard(() => {
         const p = `roles.${r}.${k}`,
           ck = kindOf(k, p),
-          d = def.kinds[k];
+          d = def.kinds[k]!;
         const can = [
           ...(d.posted ? ["add", "reverse"] : ["add", "edit"]),
           ...Object.keys(d.moves ?? {}),
@@ -1139,12 +994,14 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
         for (const x of g.do ?? [])
           if (!can.includes(x))
             throw new Problem(p + ".do", `${k} has nothing called "${x}".`, near(x, can));
+        if (typeof g.show === "string" && g.show !== "all")
+          throw new Problem(p + ".show", "`show` is all, or a list of names.", ["all"]);
         if (Array.isArray(g.show))
           for (const x of g.show)
             if (!names(k).includes(x))
               throw new Problem(p + ".show", `${k} has no "${x}".`, near(x, names(k)));
         if (ck.part) throw new Problem(p, `${k} are part of ${ck.part.to} and follow them.`);
-        roles[r][k] = {
+        roles[r]![k] = {
           see:
             g.see === "all"
               ? undefined
@@ -1155,20 +1012,47 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
       });
   }
   const lists: CList[] = [];
-  for (const [scr, blocks] of Object.entries(def.screens ?? {}))
-    for (const [b, x] of Object.entries(blocks as Record<string, any>))
+  const checkBlock = (x: Block, of: string | undefined, p: string) => {
+    for (const n of x.record ?? [])
+      if (!of || !names(of).includes(n))
+        throw new Problem(
+          p,
+          of ? `${of} has no "${n}".` : "Say which kind this screen is `of` to show a record.",
+          of ? near(n, names(of)) : [],
+        );
+    const moves = of ? ["edit", "reverse", ...Object.keys(def.kinds[of]!.moves ?? {})] : [];
+    const prints = Object.values(def.kinds).flatMap((k) => k.prints ?? []);
+    for (const button of x.buttons ?? []) {
+      const [verb, what = "", more] = button.split(" ");
+      if ((verb === "add" || verb === "read") && what && !more) kindOf(what, p);
+      else if (verb === "print" && prints.includes(what) && !more) continue;
+      else if (!moves.includes(button))
+        throw new Problem(p, `Nothing here is called "${button}".`, [
+          ...near(button, moves).slice(0, 3),
+          "add a kind",
+          "read a kind",
+        ]);
+    }
+  };
+  for (const [scr, blocks] of Object.entries(def.screens ?? {})) {
+    const of = typeof blocks?.of === "string" ? blocks.of : undefined;
+    if (of) guard(() => kindOf(of, `screens.${scr}.of`));
+    for (const [b, block] of Object.entries(blocks ?? {}))
       guard(() => {
         const p = `screens.${scr}.${b}`;
-        if (typeof x !== "object") return;
+        const x = block as Block | string | null;
+        if (b === "of" || x === null) return;
+        if (typeof x === "string") throw new Problem(p, "This needs a block, such as a list.");
+        checkBlock(x, of && kinds[of] ? of : undefined, p);
         for (const f of x.figures ?? []) {
           const m = /^(\w+)(?: (in|by) (\w+))?$/.exec(f);
-          if (!m || !(def.figures ?? {})[m[1]])
+          if (!m || !(def.figures ?? {})[m[1]!])
             throw new Problem(
               p,
               `There is no figure "${f}".`,
               near(f, Object.keys(def.figures ?? {})),
             );
-          if (m[2] && figures[m[1]] && !figures[m[1]].dated)
+          if (m[2] && figures[m[1]!]?.dated === false)
             throw new Problem(
               p,
               `"${m[1]}" has a part with no date, so it can't be split by period.`,
@@ -1176,12 +1060,12 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
             );
         }
         if (!x.list) return;
-        kindOf(x.list, p);
+        const listed = kindOf(x.list, p);
         const all = names(x.list);
-        const usual = all.filter((n) => !kinds[x.list].facts[n]);
+        const usual = all.filter((n) => !listed.facts[n]);
         for (const n of [
           ...(x.show ?? []),
-          ...["by", "on", "sort", "total"].flatMap((q) => (x[q] ? [x[q]] : [])),
+          ...[x.by, x.on, x.sort, x.total].flatMap((q) => q ?? []),
         ])
           if (!all.includes(n)) throw new Problem(p, `${x.list} has no "${n}".`, near(n, all));
         lists.push({
@@ -1200,12 +1084,14 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
           total: x.total,
         });
       });
+  }
   for (const k of Object.keys(kinds)) {
     const round = (at: string, seen: string[]): void => {
-      if (seen.includes(at)) throw new Problem(`kinds.${k}.follows`, "These kinds follow each other in a circle.");
-      const ck = kinds[at];
+      if (seen.includes(at))
+        throw new Problem(`kinds.${k}.follows`, "These kinds follow each other in a circle.");
+      const ck = kinds[at]!;
       const ups = [...ck.follows, ...(ck.part ? [ck.part.field] : [])];
-      for (const f of ups) round((ck.fields[f].ty as { to: string }).to, [...seen, at]);
+      for (const f of ups) round((ck.fields[f]!.ty as { to: string }).to, [...seen, at]);
     };
     guard(() => round(k, []));
   }
@@ -1244,20 +1130,44 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
   return { c, problems };
 }
 
+/** The formulas directly inside this one. */
+export const inside = (n: Node): Node[] => {
+  switch (n.op) {
+    case "via":
+      return [n.x];
+    case "agg":
+      return [n.item, n.on, n.where].flatMap((x) => x ?? []);
+    case "if":
+      return [n.c, n.a, n.b];
+    case "bin":
+    case "cmp":
+    case "has":
+    case "and":
+    case "or":
+    case "days":
+      return [n.a, n.b];
+    case "in":
+    case "not":
+    case "round":
+    case "blank":
+      return [n.a];
+    default:
+      return [];
+  }
+};
 export function walk(n: Node, f: (n: Node) => void) {
   f(n);
-  for (const k of ["a", "b", "c", "x", "item", "on", "where"] as const) {
-    const m = (n as any)[k];
-    if (m && typeof m === "object" && "op" in m) walk(m, f);
-  }
+  for (const m of inside(n)) walk(m, f);
 }
 /** True when every amount in it comes from posted records, however it is filtered. */
 function onlyPosted(kinds: Record<string, CKind>, n: Node): boolean {
   switch (n.op) {
     case "agg":
-      return n.fn === "sum" && !!kinds[n.kind].d.posted;
+      return n.fn === "sum" && !!kinds[n.kind]!.d.posted;
     case "value":
-      return !!kinds[n.kind].values[n.name] && onlyPosted(kinds, kinds[n.kind].values[n.name].node);
+      return (
+        !!kinds[n.kind]!.values[n.name] && onlyPosted(kinds, kinds[n.kind]!.values[n.name]!.node)
+      );
     case "bin":
       return onlyPosted(kinds, n.a) && onlyPosted(kinds, n.b);
     case "round":
@@ -1289,7 +1199,7 @@ export function reads(c: C, n: Node, kind: string, steps: Step[] = [], out: Read
       out.push({ steps, kind: "", name: "today" });
       break;
     case "value":
-      reads(c, c.kinds[n.kind].values[n.name].node, n.kind, steps, out);
+      reads(c, c.kinds[n.kind]!.values[n.name]!.node, n.kind, steps, out);
       break;
     case "via":
       out.push({ steps, kind, name: n.link });
@@ -1302,10 +1212,7 @@ export function reads(c: C, n: Node, kind: string, steps: Step[] = [], out: Read
       break;
     }
     default:
-      for (const k of ["a", "b", "c"] as const) {
-        const m = (n as any)[k];
-        if (m && typeof m === "object") reads(c, m, kind, steps, out);
-      }
+      for (const m of inside(n)) reads(c, m, kind, steps, out);
   }
   return out;
 }
