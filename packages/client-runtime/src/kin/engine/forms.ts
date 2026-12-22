@@ -183,11 +183,12 @@ export function kinFieldSent(
       return { ok: true, value: { minor: minus ? -minor : minor, currency: typed } };
     }
     case "date":
-      if (field.type.time)
-        return TIME.test(text) && isCalendarDay(text.slice(0, 10))
-          ? { ok: true, value: text }
-          : problem(COPY.badTime);
-      return isCalendarDay(text) ? { ok: true, value: text } : problem(COPY.badDate);
+      // A day on its own is any time that day, also where a time may be given.
+      if (isCalendarDay(text)) return { ok: true, value: text };
+      if (!field.type.time) return problem(COPY.badDate);
+      return TIME.test(text) && isCalendarDay(text.slice(0, 10))
+        ? { ok: true, value: text }
+        : problem(COPY.badTime);
     case "text": {
       if (field.type.many !== true) return { ok: true, value: text };
       const texts = kinTextsTyped(text);
