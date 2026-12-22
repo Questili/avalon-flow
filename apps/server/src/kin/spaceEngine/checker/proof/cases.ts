@@ -970,11 +970,6 @@ kinds:
     ],
     bounds: { most: { orders: 1 } },
     faults: [],
-    gap: {
-      is: "false alarm",
-      because:
-        "Whether a move is of use is judged from new records only. It also asks for an example at a stage no example can reach.",
-    },
   },
   {
     name: "night_shift",

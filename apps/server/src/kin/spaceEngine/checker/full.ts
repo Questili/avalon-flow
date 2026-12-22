@@ -131,12 +131,12 @@ export function fullCheck(
       ...looked.reached.slice(0, depth.early),
       ...sample(looked.reached.slice(depth.early), depth.spread),
     ];
-    const open = unnoticed(
-      defs,
-      seen,
-      looked.refused,
-      touched ? { asksAbout: (at) => touched.places.has(at.split(".").slice(0, 2).join(".")) } : {},
-    );
+    const open = unnoticed(defs, seen, looked.refused, {
+      liveOnly: looked.liveOnly,
+      ...(touched
+        ? { asksAbout: (at: string) => touched.places.has(at.split(".").slice(0, 2).join(".")) }
+        : {}),
+    });
     for (const x of open.found) add(x.at, x.say, x.steps);
   } else
     stopped("The examples were not tested with planted mistakes, because some are already wrong.");

@@ -339,6 +339,8 @@ export function unnoticed(
     readonly onBreak?: (done: number, of: number) => void;
     /** Leaves out the parts of a company that are live as they are. */
     readonly asksAbout?: (at: string) => boolean;
+    /** `kind.stage` that no example can reach, because only records of the live version are there. */
+    readonly liveOnly?: ReadonlySet<string>;
     /** Also write the missing examples, answered as the definition answers today. */
     readonly draft?: boolean;
   } = {},
@@ -390,7 +392,11 @@ export function unnoticed(
         steps: where.steps,
       });
   }
-  const found = [...unshownStages(c).filter((x) => asksAbout(x.at)), ...open.values()].map(
+  const canShow = ({ at: place }: Unnoticed) => {
+    const [, kind, , stage] = place.split(".");
+    return asksAbout(place) && !opts.liveOnly?.has(`${kind}.${stage}`);
+  };
+  const found = [...unshownStages(c).filter(canShow), ...open.values()].map(
     ({ at: place, say, steps, ...rest }) => {
       const more = "more" in rest ? (rest.more as number) : 0;
       return {

@@ -125,6 +125,8 @@ export type Report = {
   alike: number;
   ms: Record<string, number>;
   reached: Seen[];
+  /** `kind.stage` where only records of the live version can be. No example can start there. */
+  liveOnly: Set<string>;
   /** What each rule refused, as it would have been. */
   refused: Map<string, Seen[]>;
   worlds: {
@@ -264,6 +266,7 @@ function checkIn(
     alike: 0,
     ms,
     reached: [],
+    liveOnly: new Set(),
     refused: new Map(),
     worlds: [],
   };
@@ -1278,6 +1281,8 @@ function checkIn(
   t = performance.now();
   // 3. Parts nobody can use.
   const dead: [string, string][] = [];
+  /** Moves no new record can make. They may be the way out for the ones live now, so those are asked first. */
+  const forLive: [string, string][] = [];
   for (const k of Object.values(c.kinds)) {
     if (touched && !touched.places.has(`kinds.${k.name}`)) continue;
     if (!sls.some((s) => s.kinds.includes(k.name))) continue;
@@ -1286,7 +1291,8 @@ function checkIn(
       continue;
     }
     for (const m of Object.keys(k.d.moves ?? {}))
-      if (!used.has(`${k.name}.${m}`))
+      if (!used.has(`${k.name}.${m}`) && opts.before) forLive.push([k.name, m]);
+      else if (!used.has(`${k.name}.${m}`))
         dead.push([`kinds.${k.name}.moves.${m}`, `"${m}" can never happen.`]);
     if (k.d.posted)
       for (const f of Object.values(k.fields))
@@ -1753,6 +1759,7 @@ function checkIn(
   }
   ms.roles = performance.now() - t;
   t = performance.now();
+  const liveStates: State[] = [];
   // 5. The version that is live now, with records in it, then this one.
   if (opts.before) {
     opts.onStep?.("Moving the records you have now to the new version");
@@ -1774,6 +1781,7 @@ function checkIn(
       if (was?.unchecked.length)
         leftOut("not every situation the live version can be in was moved to the new one");
       const from = was?.reached ?? [];
+      liveStates.push(...from.map((x) => x.s));
       const starts: Start[] = [];
       for (const { s } of from) {
         let ok = true;
@@ -1824,12 +1832,36 @@ function checkIn(
             ...new Set([...[...kinds.values()].map((xs) => xs[0]!), ...sample(starts, 250)]),
           ],
           e = explore(sl, seeds.length + Math.max(400, Math.ceil(lim.states / 20)), seeds, true);
+        if (e.outlinesLeft)
+          leftOut(
+            `${grouped(e.outlinesLeft)} combinations that records live now can come to in the new version, for ${sl.kinds.join(", ").replaceAll("_", " ")}`,
+          );
         searchLeft = Math.ceil(lim.search / sls.length);
         searchFloor = 0;
         finishing(e, "version", seeds.length);
       }
     }
     ms.version = performance.now() - t;
+  }
+  for (const [kind, move] of forLive) {
+    if (used.has(`${kind}.${move}`)) continue;
+    const at = `kinds.${kind}.moves.${move}`;
+    if (cut)
+      out.unchecked.push(`${LAWS.dead}: ${at} was never seen working before the world was cut`);
+    else report("dead", at, `"${move}" can never happen.`, () => []);
+  }
+  if (!cut) {
+    const stagesOf = (states: State[]) =>
+      new Set(states.flatMap((s) => Object.values(s.by).flat()).map((r) => `${r.kind}.${r.stage}`));
+    const now = stagesOf(done.flatMap((e) => e.nodes.map((n) => n.s)));
+    for (const place of stagesOf(liveStates)) {
+      const [kind, stage] = place.split(".") as [string, string];
+      if (now.has(place) || !c.kinds[kind]?.stages.includes(stage)) continue;
+      out.liveOnly.add(place);
+      notice(
+        `New ${kind.replaceAll("_", " ")} can't get to "${stage}" any more. The ones there now stay until someone moves them on.`,
+      );
+    }
   }
   out.reached = done.flatMap((e) =>
     e.nodes.map((n, i) => ({ s: n.s, steps: () => e.trail(i), path: () => e.path(i) })),
