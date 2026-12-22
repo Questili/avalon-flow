@@ -587,6 +587,8 @@ export interface KinRecentView {
   /** "Recent" for the bank's own lines; "Recorded in Kin" when there are none. */
   readonly title: string;
   readonly rows: ReadonlyArray<{
+    /** Its place in the list: two payments on one invoice share a `key`. */
+    readonly id: string;
     readonly key: KinRecordKey;
     readonly title: string;
     /** "Paid INV-0405 · Today", "Unexplained · Yesterday". */
@@ -608,10 +610,11 @@ export function kinRecentView(cash: KinCash, now: Date): KinRecentView | null {
     .find((one) => one !== null);
   return {
     title: bank ? KIN_MONEY_HOME.recent : KIN_MONEY_HOME.recorded,
-    rows: rows.map((one) => {
+    rows: rows.map((one, index) => {
       const day = capital(dayLabel(one.day, now, cash.timeZone));
       const unexplained = one.state === "unexplained";
       return {
+        id: `${one.key}:${index}`,
         key: one.key,
         title: one.title,
         line: `${unexplained ? KIN_MONEY_HOME.unexplained : one.line} · ${day}`,

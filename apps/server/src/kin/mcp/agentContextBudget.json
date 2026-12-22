@@ -5,7 +5,7 @@
     "owner": 11950,
     "confined": 11939
   },
-  "kinSharedInstructionsHash": "f24f70348292c6805f9eacb51c4e40b54afdc6d08e60608b82639560b574a308",
+  "kinSharedInstructionsHash": "7a891d3ec98fd75db76ef50eb76f5767d7c5c1edcb4e7032929c1ebaebd34640",
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
@@ -53,7 +53,7 @@
       "schema": 75
     },
     "company_profile": {
-      "desc": 1035,
+      "desc": 1088,
       "schema": 836
     },
     "company_sections": {
@@ -178,7 +178,7 @@
       "schema": 851
     },
     "kin_document": {
-      "desc": 1205,
+      "desc": 1315,
       "schema": 1247
     },
     "kin_github_comment": {

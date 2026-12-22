@@ -1,6 +1,7 @@
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
 import { KinFoldText } from "../components/KinFold";
+import { KinFeedReveal } from "../components/kinFeedReveal";
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
@@ -38,7 +39,18 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
-import { Fragment, memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  memo,
+  use,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ComponentRef,
+  type ReactNode,
+} from "react";
 import { AccessibilityInfo, AppState, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
@@ -566,6 +578,40 @@ function SendFold(props: { readonly send: NonNullable<KinChoiceCardView["send"]>
   );
 }
 
+/** A labelled field on a mail card, kept above the chat's keyboard while it is typed in and grows. */
+function SendField({
+  label,
+  className,
+  ...input
+}: ComponentProps<typeof TextInput> & { readonly label: string; readonly className: string }) {
+  const reveal = use(KinFeedReveal);
+  const box = useRef<ComponentRef<typeof View>>(null);
+  const [typing, setTyping] = useState(false);
+  const show = () => {
+    if (box.current !== null) reveal(box.current);
+  };
+  return (
+    <View ref={box} className={className} onLayout={typing ? show : undefined}>
+      <Text textRole="caption" className="text-foreground-muted">
+        {label}
+      </Text>
+      <TextInput
+        {...input}
+        onFocus={() => {
+          setTyping(true);
+          show();
+        }}
+        onBlur={() => setTyping(false)}
+        className={
+          input.multiline
+            ? "max-h-44 min-h-16 font-sans text-base text-foreground"
+            : "min-h-11 min-w-0 flex-1 font-sans text-base text-foreground"
+        }
+      />
+    </View>
+  );
+}
+
 /**
  * A mail card's To, Cc, Subject and Body, editable in place; its files go as drawn. Sending sends
  * the mail as it stands here; the host checks every field and says what it refused.
@@ -582,42 +628,34 @@ function SendEditor(props: {
   const to = gt({ context: "email recipient field" })`To`;
   const subject = gt({ context: "email subject field" })`Subject`;
   const line = (name: "to" | "cc" | "subject", label: string, address: boolean) => (
-    <View className="flex-row items-center gap-2 rounded-xl bg-subtle px-3">
-      <Text textRole="caption" className="text-foreground-muted">
-        {label}
-      </Text>
-      <TextInput
-        accessibilityLabel={label}
-        accessibilityHint={address ? addresses : undefined}
-        value={draft[name]}
-        editable={!busy}
-        autoCapitalize={address ? "none" : "sentences"}
-        autoCorrect={!address}
-        keyboardType={address ? "email-address" : "default"}
-        onChangeText={(value) => props.onChange({ ...draft, [name]: value })}
-        className="min-h-11 min-w-0 flex-1 font-sans text-base text-foreground"
-      />
-    </View>
+    <SendField
+      label={label}
+      className="flex-row items-center gap-2 rounded-xl bg-subtle px-3"
+      accessibilityLabel={label}
+      accessibilityHint={address ? addresses : undefined}
+      value={draft[name]}
+      editable={!busy}
+      autoCapitalize={address ? "none" : "sentences"}
+      autoCorrect={!address}
+      keyboardType={address ? "email-address" : "default"}
+      onChangeText={(value) => props.onChange({ ...draft, [name]: value })}
+    />
   );
   return (
     <View className="gap-2">
       {line("to", to, true)}
       {line("cc", gt({ context: "email copy-to field" })`Cc`, true)}
       {line("subject", subject, false)}
-      <View className="gap-1 rounded-xl bg-subtle px-3 py-2">
-        <Text textRole="caption" className="text-foreground-muted">
-          {gt({ context: "email body field" })`Message`}
-        </Text>
-        <TextInput
-          accessibilityLabel={gt`Mail message`}
-          value={draft.body}
-          editable={!busy}
-          multiline
-          textAlignVertical="top"
-          onChangeText={(body) => props.onChange({ ...draft, body })}
-          className="max-h-44 min-h-16 font-sans text-base text-foreground"
-        />
-      </View>
+      <SendField
+        label={gt({ context: "email body field" })`Message`}
+        className="gap-1 rounded-xl bg-subtle px-3 py-2"
+        accessibilityLabel={gt`Mail message`}
+        value={draft.body}
+        editable={!busy}
+        multiline
+        textAlignVertical="top"
+        onChangeText={(body) => props.onChange({ ...draft, body })}
+      />
       {props.problem === null ? null : (
         <Text
           accessibilityRole="alert"
@@ -1393,15 +1431,13 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
         )}
         {openForViewer && declining ? (
           <View className="flex-row flex-wrap items-center gap-2">
-            <Text textRole="footnote" className="text-foreground-muted">
-              {prompt}
-            </Text>
-            <TextInput
+            <SendField
+              label={prompt}
+              className="w-full flex-row items-center gap-2 rounded-xl bg-subtle px-3"
               accessibilityLabel={prompt}
               value={why ?? ""}
               editable={!busy}
               placeholder={messages(KIN_CHOICE_INLINE_COPY.whyHint)}
-              className="min-h-11 min-w-24 flex-1 rounded-xl bg-subtle px-3 font-sans text-base text-foreground"
               onChangeText={setWhy}
               onSubmitEditing={submit}
               returnKeyType="send"

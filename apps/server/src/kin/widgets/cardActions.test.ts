@@ -5863,9 +5863,9 @@ it.effect("a Confirm refused for its sent-mail tick redraws that card once, with
         subject: "Invoice",
         to: ["ravi@lumen.example"],
       };
-      // A company mailbox's card is an ask: its Confirm runs a sealed plan, so it has no yes.
+      // A company mailbox's card is an ask: its Send runs a sealed plan, so it has no yes.
       const confirmOf = (widget: { readonly state: unknown }) =>
-        card(widget).options.find((option) => option.label === "Confirm")!.optionId;
+        card(widget).options.find((option) => option.label === "Send")!.optionId;
       const press = (
         who: { readonly _tag: "person"; readonly personId: KinPersonId },
         widgetId: string,

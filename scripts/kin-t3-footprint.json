@@ -692,6 +692,8 @@
     "packages/shared/src/imageDimensions.ts",
     "packages/shared/src/keybindings.ts",
     "packages/shared/src/markdownHast.ts",
+    "packages/shared/src/markdownPipeline.test.ts",
+    "packages/shared/src/markdownPipeline.ts",
     "packages/shared/src/mobileTheme.ts",
     "packages/shared/src/nodeRuntime.ts",
     "packages/shared/src/nodeSqliteClient.ts",
