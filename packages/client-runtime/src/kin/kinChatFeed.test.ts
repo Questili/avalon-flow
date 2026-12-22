@@ -613,6 +613,16 @@ describe("rows", () => {
       { key: "W-7", kind: "task", label: "Open task" },
       null,
     ]);
+    // It reads by the task's name; the key only opens it.
+    expect(
+      systemRows([
+        handed(10, "A teammate gave you W-7 Sample logo files, due Fri 20 Nov."),
+        handed(11, "A teammate gave you 2 tasks:\n• W-8 Sample a\n• W-9 Sample b"),
+      ]).map((row) => (row.type === "system" ? row.text : undefined)),
+    ).toEqual([
+      "A teammate gave you Sample logo files, due Fri 20 Nov.",
+      "A teammate gave you 2 tasks:\n• Sample a\n• Sample b",
+    ]);
     // The no-agent notice leads with its heading and offers the way to Agents.
     const noAgent = {
       ...notice(6, "kin-no-lead:o1:since:1"),
