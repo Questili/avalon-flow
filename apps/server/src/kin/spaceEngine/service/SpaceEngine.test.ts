@@ -19,7 +19,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../../config.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
+import budget from "../../kinWireBudget.json" with { type: "json" };
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
+import { wireBytes } from "../../wireBudget.testkit.ts";
 import { makeMemoryStore } from "./memoryStore.ts";
 import * as SpaceEngine from "./SpaceEngine.ts";
 import { SpaceRecords } from "./SpaceRecords.ts";
@@ -192,6 +194,33 @@ describe("SpaceEngine", () => {
       ]);
       assert.include(refused, { _tag: "refused", step: 1 });
       assert.deepEqual(yield* page("rhea", "clients"), before);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps a page of 40 rows inside its wire budget", () =>
+    Effect.gen(function* () {
+      const { app } = yield* seed;
+      yield* act(
+        "rhea",
+        Array.from({ length: 45 }, (_, at) => ({
+          do: "add" as const,
+          kind: "tasks",
+          with: { what: `Invented task ${at}`, owner: "rhea", project: app, due: "2027-01-10" },
+        })),
+      );
+      const view = yield* page("rhea", "tasks");
+      const [list] = view.blocks.filter((block) => block._tag === "list");
+      assert.lengthOf(list?._tag === "list" ? list.rows : [], 40);
+      const measured = {
+        "engine.home.bytes": wireBytes(KinEnginePageView, view),
+        "engine.home.list.bytes": wireBytes(KinEngineListBlock, list),
+        "engine.record.bytes": wireBytes(
+          KinEnginePageView,
+          yield* page("rhea", "projects", app),
+        ),
+      };
+      for (const [key, bytes] of Object.entries(measured))
+        assert.isAtMost(bytes, budget[key as keyof typeof measured], JSON.stringify(measured));
     }).pipe(Effect.provide(layer)),
   );
 
