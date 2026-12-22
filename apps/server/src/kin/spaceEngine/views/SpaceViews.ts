@@ -102,39 +102,9 @@ type SavedRow = {
   readonly updated_at: number;
 };
 
-const ensureTables = Effect.fn("SpaceViews.ensureTables")(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_saved_views (
-    org_id TEXT NOT NULL,
-    view_id TEXT NOT NULL,
-    space TEXT NOT NULL,
-    screen TEXT NOT NULL,
-    block TEXT NOT NULL,
-    owner_id TEXT NOT NULL,
-    shared INTEGER NOT NULL DEFAULT 0 CHECK (shared IN (0, 1)),
-    name TEXT NOT NULL,
-    spec TEXT NOT NULL,
-    updated_at INTEGER NOT NULL,
-    PRIMARY KEY (org_id, view_id)
-  ) STRICT, WITHOUT ROWID`;
-  yield* sql`CREATE INDEX IF NOT EXISTS kin_engine_saved_views_place
-    ON kin_engine_saved_views (org_id, space, screen, block)`;
-  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_view_choices (
-    org_id TEXT NOT NULL,
-    person_id TEXT NOT NULL,
-    space TEXT NOT NULL,
-    screen TEXT NOT NULL,
-    block TEXT NOT NULL,
-    choice TEXT NOT NULL,
-    updated_at INTEGER NOT NULL,
-    PRIMARY KEY (org_id, person_id, space, screen, block)
-  ) STRICT, WITHOUT ROWID`;
-});
-
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const withSql = Effect.provideService(SqlClient.SqlClient, sql);
-  yield* ensureTables();
 
   const run = (statement: Statement) =>
     sql.unsafe<Row>(statement.text, statement.values as ReadonlyArray<unknown>);
@@ -312,6 +282,7 @@ const make = Effect.gen(function* () {
       const name = input.name.trim();
       const serialized = encodeSpec(input.spec);
       let id = input.id;
+      let ownerId: string = asker.who.id;
       if (id !== undefined) {
         const [existing] = yield* sql<{
           owner_id: string;
@@ -330,8 +301,11 @@ const make = Effect.gen(function* () {
           return yield* notTheirs;
         if (existing.shared === 1 && !asker.who.owner) return yield* ownersOnly;
         if (existing.shared === 0 && existing.owner_id !== asker.who.id) return yield* notTheirs;
+        // Kept from everyone else, it is whoever did that who still has it.
+        if (input.shared) ownerId = existing.owner_id;
         yield* sql`UPDATE kin_engine_saved_views
-          SET name = ${name}, shared = ${input.shared ? 1 : 0}, spec = ${serialized}, updated_at = ${now}
+          SET name = ${name}, shared = ${input.shared ? 1 : 0}, owner_id = ${ownerId},
+            spec = ${serialized}, updated_at = ${now}
           WHERE org_id = ${asker.org} AND view_id = ${id}`;
       } else {
         id = `view_${SecureRandom.uuidV4Unsafe().replaceAll("-", "").slice(0, 16)}`;
@@ -340,13 +314,13 @@ const make = Effect.gen(function* () {
           VALUES (${asker.org}, ${id}, ${input.space}, ${input.screen}, ${input.block},
             ${asker.who.id}, ${input.shared ? 1 : 0}, ${name}, ${serialized}, ${now})`;
       }
-      const people = yield* asker.people([asker.who.id]);
-      const ownerName = people.get(asker.who.id);
+      const people = yield* asker.people([ownerId]);
+      const ownerName = people.get(ownerId);
       return {
         id,
         name,
         shared: input.shared,
-        ownerId: asker.who.id,
+        ownerId,
         ...(ownerName === undefined ? {} : { ownerName }),
         spec: input.spec,
         canEdit: true,

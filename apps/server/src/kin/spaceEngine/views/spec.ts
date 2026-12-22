@@ -24,16 +24,15 @@ import {
   isPast,
   mentioned,
   nameOf,
-  PRIVATE,
   recordDoables,
   standing,
   titleOf,
   typeIn,
-  valueType,
   type Lookup,
 } from "../service/shapes.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
-import { kindWords, labelOf, readable } from "../service/words.ts";
+import { groupsOf } from "../service/groups.ts";
+import { kindWords, labelOf } from "../service/words.ts";
 import type { Company, ListAnswer, Raw, RawRow } from "../types.ts";
 
 type BlockDef = {
@@ -79,7 +78,6 @@ const PICK = "pick.";
 const LINKED = "linked.";
 const ALL_MODES: ReadonlyArray<KinEngineViewMode> = ["rows", "board", "calendar", "table"];
 const GROUPABLE = new Set(["choice", "person", "link", "bool", "date"]);
-const NOT_SHOWN = "private";
 
 export const openViewRoom = Effect.fn("SpaceViews.openRoom")(function* (asker: SpaceAsker) {
   const company = yield* asker.store.company(asker.org);
@@ -321,6 +319,8 @@ const sortable = (room: ViewRoom, kindName: string, name: string): boolean => {
   if (!ty || !room.rights.reads(kindName, name)) return false;
   if (isLong(kind, name)) return false;
   // Sorting by linked ids leaks which records share a link this person can't open.
+  // Amounts in several currencies have no one size to put them in order by.
+  if (ty.t === "money" && ty.cur === "each") return false;
   return !["link", "links", "file", "files", "people", "texts"].includes(ty.t);
 };
 
@@ -498,7 +498,7 @@ export const drawViewListBlock = Effect.fn("SpaceViews.drawBlock")(function* (
     ...totalCell(answer.total),
     ...(answer.groups && group !== undefined
       ? {
-          groups: formatGroups(room, spec.kind, group, answer.groups, lookup).map(
+          groups: groupsOf(c, spec.kind, group, answer.groups, lookup).map(
             ({ total: sum, ...one }) => ({ ...one, ...totalCell(sum) }),
           ),
         }
@@ -510,61 +510,5 @@ export const drawViewListBlock = Effect.fn("SpaceViews.drawBlock")(function* (
   };
   return block;
 });
-
-type GroupRow = NonNullable<ListAnswer["groups"]>[number];
-type FormattedGroup = {
-  readonly value: string;
-  readonly label: string;
-  readonly count: number;
-  readonly total?: Raw;
-};
-
-function formatGroups(
-  room: ViewRoom,
-  kindName: string,
-  name: string,
-  groups: ReadonlyArray<GroupRow>,
-  lookup: Lookup,
-): ReadonlyArray<FormattedGroup> {
-  const held = room.c.kinds[kindName]!;
-  const type = typeIn(held, name)!;
-  const shown = valueType(type, held, name);
-  const options = shown._tag === "choice" ? shown.of : [];
-  const out: Array<FormattedGroup> = [];
-  let hidden = 0;
-  for (const { value, count, total } of groups) {
-    const id = value === null ? "" : String(value);
-    if (type.t === "link" && id !== "" && !lookup.titles.has(id)) {
-      hidden += count;
-      continue;
-    }
-    const label =
-      id === ""
-        ? "None"
-        : type.t === "bool"
-          ? id === "true"
-            ? "Yes"
-            : "No"
-          : type.t === "date"
-            ? id
-            : (lookup.titles.get(id) ??
-              options.find((option) => option.id === id)?.label ??
-              (type.t === "person" ? (lookup.people.get(id) ?? "Someone") : readable(id)));
-    out.push({ value: id, label, count, ...(total === undefined ? {} : { total }) });
-  }
-  if (hidden > 0) out.push({ value: NOT_SHOWN, label: PRIVATE, count: hidden });
-  if (type.t === "date") {
-    return out.toSorted((a, b) =>
-      a.value === "" ? 1 : b.value === "" ? -1 : a.value.localeCompare(b.value),
-    );
-  }
-  const place = (one: FormattedGroup) => {
-    if (one.value === "") return Number.MAX_SAFE_INTEGER;
-    if (type.t === "bool") return one.value === "true" ? 0 : 1;
-    const at = options.findIndex((option) => option.id === one.value);
-    return at === -1 ? Number.MAX_SAFE_INTEGER - 1 : at;
-  };
-  return out.toSorted((a, b) => place(a) - place(b));
-}
 
 export type CleanViewSpec = KinEngineViewSpec;

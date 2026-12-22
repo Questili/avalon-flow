@@ -441,7 +441,7 @@ export type KinChatServiceShape = {
       readonly chatId: KinChatId;
       readonly messageId: KinMessageId;
       readonly body: string;
-      readonly money?: ReadonlyArray<string>;
+      readonly lines?: ReadonlyArray<string>;
       /** An earlier turn's message: joined only while nothing but Kin's lines came after it. */
       readonly onlyIfLast?: true;
     },

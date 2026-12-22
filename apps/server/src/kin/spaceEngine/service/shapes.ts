@@ -52,7 +52,7 @@ export const valueType = (type: T, kind?: CKind, name?: string): KinEngineValueT
         ...(type.places === undefined ? {} : { places: type.places }),
       };
     case "money":
-      return { _tag: "money" };
+      return { _tag: "money", ...(type.cur === "each" ? { mixed: true } : {}) };
     case "date":
       return { _tag: "date", time: type.time };
     case "choice":
