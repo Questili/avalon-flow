@@ -27,6 +27,7 @@ import { isPausedFor } from "../service/pageBuilder.ts";
 import { rightsOf } from "../service/rights.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { kindWords, labelOf as wordLabel, optionLabel, readable } from "../service/words.ts";
+import { maySet } from "../sight.ts";
 import type { Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { treeOf } from "./body.ts";
 import { SpaceBuildHost } from "./build.ts";
@@ -240,8 +241,11 @@ const normalizeCommands = Effect.fn("SpaceActCard.normalize")(function* (
       );
     if (cmd.do === "add" && cmd.as !== undefined) {
       made.set(cmd.as, kind);
-      const ownCur = typeof cmd.with.currency === "string" ? cmd.with.currency : home;
-      addedCurrencies.set(cmd.as, ownCur);
+      const ownCur = typeof cmd.with.currency === "string" ? cmd.with.currency : null;
+      addedCurrencies.set(
+        cmd.as,
+        linkCurrency(held.cur, ownCur, cmd.with, rows, addedCurrencies, home),
+      );
     }
     if (!parse || !("with" in cmd) || cmd.with === undefined) {
       out.push(cmd);
@@ -718,12 +722,14 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
       const held = c.kinds[cmd.kind]!;
       const noun = kindWords(cmd.kind, held.d).one;
       const title = addedTitleOf(c, cmd.kind, cmd.with);
-      const currency =
-        typeof cmd.with.currency === "string"
-          ? cmd.with.currency
-          : held.cur === "home"
-            ? home
-            : null;
+      const currency = linkCurrency(
+        held.cur,
+        typeof cmd.with.currency === "string" ? cmd.with.currency : null,
+        cmd.with,
+        rows,
+        addedCurrencies,
+        home,
+      );
       const heading =
         title === undefined ? `Add ${noun.toLowerCase()}` : `Add ${noun.toLowerCase()}: ${title}`;
       const fieldRows: Array<{ label: string; value: string; was?: string }> = [];
@@ -982,6 +988,14 @@ const hasKindRights = (c: C, who: Who, commands: ReadonlyArray<SpaceActCmd>): bo
     }
     const act = cmd.do === "move" ? cmd.by : cmd.do;
     if (!rights.opens(kind) || !rights.may(kind, act)) return false;
+    if (cmd.do === "add" || cmd.do === "edit") {
+      const names = Object.keys(cmd.with).filter((name) => name !== "currency");
+      const grants = who.roles.flatMap((role) => c.roles[role]?.[kind] ?? []);
+      const allowed = grants.some(
+        (grant) => grant.do.has(act) && names.every((name) => maySet(c, grant, kind, name)),
+      );
+      if (!allowed) return false;
+    }
   }
   return true;
 };

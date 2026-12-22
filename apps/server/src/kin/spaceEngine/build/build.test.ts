@@ -911,5 +911,124 @@ roles:
       const [stored] = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
         WHERE widget_id = ${payCard.widget.widgetId}`;
       assert.strictEqual(JSON.parse(stored!.plan).kind, "space_act");
+
+      // 8. Field-level role guard + wider-sight tapper + multi-command $alias batch with @link currency.
+      const MULTI_CUR = `space: quotes
+name: Quotes
+kinds:
+  quotes:
+    title: name
+    currency: own
+    words: {one: Quote, many: Quotes}
+    fields:
+      name: {type: text, need: true}
+      note: {type: text}
+      margin: {type: money}
+    stages: {draft: {words: Draft}, sent: {words: Sent, locks: true}}
+    moves:
+      send: {words: Send, from: [draft], to: sent, tap: true}
+    done: "stage = 'sent'"
+  quote_lines:
+    title: item
+    currency: quote
+    words: {one: Line, many: Lines}
+    fields:
+      quote: {type: link, to: quotes, part: true, need: true}
+      item: {type: text, need: true}
+      price: {type: money, need: true}
+roles:
+  writer:
+    quotes: {see: all, show: [name, note], do: [add, edit]}
+`;
+      const multiStore = makeMemoryStore({
+        sources: [{ space: "quotes", version: 1, body: MULTI_CUR }],
+        today: () => "2026-12-22",
+        home: "INR",
+      });
+      const multiBuild = makeSpaceBuild({
+        store: multiStore,
+        drafts: memoryDrafts(),
+        engine: ENGINE_ID,
+        people: () =>
+          Effect.succeed([
+            { id: rhea, name: "Rhea", owner: true, here: true },
+            { id: zoya, name: "Zoya", owner: false, here: true },
+          ]),
+        check: (ask) =>
+          Stream.make({ _tag: "finished" as const, checkId: "mc-1", report: fullCheck(ask) }),
+      });
+      const withMulti = Effect.provideService(SpaceBuildHost, multiBuild);
+      yield* multiStore.setRoles(orgId, {
+        space: "quotes",
+        person: zoya,
+        roles: ["writer"],
+        by: rhea,
+      });
+
+      // Multi-command $alias batch: add USD quote + child line (@quote currency) + tap: true send move.
+      const batchCard = yield* postActCard(actLead, orgId, {
+        askerId: rhea,
+        commands: [
+          { do: "add", kind: "quotes", as: "q", with: { name: "US Launch", currency: "USD" } },
+          {
+            do: "add",
+            kind: "quote_lines",
+            with: { quote: "$q", item: "Design", price: "250.00" },
+          },
+          { do: "move", id: "$q", by: "send" },
+        ],
+        parse: true,
+      }).pipe(withMulti);
+      assert.include(batchCard.prepared.detail, "Price: $250");
+      assert.include(batchCard.prepared.detail, "Draft → Sent");
+      const batchDone = yield* actFromCard(
+        { orgId, personId: rhea, widgetId: batchCard.widget.widgetId },
+        batchCard.prepared.plan,
+      ).pipe(withMulti);
+      assert.strictEqual(batchDone.title, "Done");
+
+      // Teammate with `writer` (may edit `note`, cannot see/edit `margin`) draws an edit on `note`;
+      // owner (wider sight: sees `margin` and `stage`) taps it cleanly with zero false stale diff.
+      const rheaMultiWho = yield* multiStore.who(orgId, { id: rhea, owner: true });
+      const draftQ = yield* multiStore.act(orgId, rheaMultiWho, {
+        requestId: "seed-q2",
+        via: "app",
+        commands: [
+          {
+            do: "add",
+            kind: "quotes",
+            with: { name: "EU Launch", note: "v1", margin: 9000, currency: "EUR" },
+          },
+        ],
+      });
+      assert.isTrue("ok" in draftQ);
+      const q2Id = "ok" in draftQ ? draftQ.wrote[0]!.id : "";
+
+      const zoyaCard = yield* postActCard(actLead, orgId, {
+        askerId: zoya,
+        commands: [{ do: "edit", id: q2Id, with: { note: "v2" } }],
+      }).pipe(withMulti);
+      const ownerTapsZoyaCard = yield* actFromCard(
+        { orgId, personId: rhea, widgetId: zoyaCard.widget.widgetId },
+        zoyaCard.prepared.plan,
+      ).pipe(withMulti);
+      assert.strictEqual(ownerTapsZoyaCard.title, "Done", ownerTapsZoyaCard.text);
+
+      // Owner draws an edit on hidden `margin`; then edits `note` underneath; Zoya taps ->
+      // refused at permission check (`not_allowed`), never leaking `note` or closing the card!
+      const marginCard = yield* postActCard(actLead, orgId, {
+        askerId: rhea,
+        commands: [{ do: "edit", id: q2Id, with: { margin: 12000 } }],
+      }).pipe(withMulti);
+      yield* multiStore.act(orgId, rheaMultiWho, {
+        requestId: "mutate-q2-note",
+        via: "app",
+        commands: [{ do: "edit", id: q2Id, with: { note: "v3" } }],
+      });
+      const zoyaMarginDenied = yield* actFromCard(
+        { orgId, personId: zoya, widgetId: marginCard.widget.widgetId },
+        marginCard.prepared.plan,
+      ).pipe(withMulti, Effect.flip);
+      assert.propertyVal(zoyaMarginDenied, "reason", "not_allowed");
     }).pipe(Effect.provide(layer)),
 );
