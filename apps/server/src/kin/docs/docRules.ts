@@ -55,6 +55,12 @@ export const docHomeEntry = (sql: SqlClient.SqlClient, home: DocHome) =>
       WHERE i.org_id = r.org_id AND i.id = r.${sql.literal(home)}
       ORDER BY m.old_id LIMIT 1))`;
 
+/** The id entry `was` has had in its Space since the move; null when it never moved. */
+export const docHomeNow = (sql: SqlClient.SqlClient, was: string | Statement.Fragment) =>
+  sql`(SELECT i.id FROM kin_engine_moved m
+    JOIN kin_engine_ids i ON i.org_id = m.org_id AND i.rid = m.rid
+    WHERE m.org_id = r.org_id AND m.old_id = ${was})`;
+
 const homeGone = (sql: SqlClient.SqlClient, home: DocHome) =>
   sql`(r.${sql.literal(home)} IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM kin_records gx

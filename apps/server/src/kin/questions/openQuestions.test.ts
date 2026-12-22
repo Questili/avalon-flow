@@ -29,7 +29,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
-import { scopesNamed } from "../access/KinScopes.testkit.ts";
+import { movedToSpaces, scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -4400,6 +4400,31 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
         key: namedBack.key,
         version: 1,
       });
+
+      // Its client moves to a Space while it waits: refused as any changed draft, the card keeps
+      // its client, and the owner still finds the doc under that client. Below the owner level it
+      // stays shut, for the old entry can't say who may open the record now.
+      yield* sql`UPDATE kin_questions SET state = 'answered' WHERE org_id = ${orgId}
+        AND state = 'open'`;
+      asked = yield* turnIn("And the winter note.");
+      const winter = yield* file("Winter note", long(3000, 1900), "mail");
+      const winterCard = yield* cardOf(winter.key);
+      yield* press(winterCard.widgetId);
+      yield* movedToSpaces(orgId, { rec_harbourline: "clients:1" });
+      yield* handEdit(winter.key, long(3100, 1900));
+      yield* tapRefused(winter.key, (yield* openFor(winter.key)).questionId);
+      assert.deepStrictEqual(
+        (yield* cardOf(winter.key)).state.draft.client,
+        winterCard.state.draft.client,
+      );
+      const underClient = yield* OwnerDocs.list([owner], {
+        orgId,
+        party: KinRecordKey.make("C-7"),
+      });
+      assert.deepInclude(underClient.docs.find((doc) => doc.key === winter.key)?.party, {
+        title: "Harbourline Hotels",
+      });
+      assert.strictEqual((yield* Effect.flip(press(winterCard.widgetId))).reason, "not_found");
     }).pipe(Effect.provide(layer)),
   ),
 );

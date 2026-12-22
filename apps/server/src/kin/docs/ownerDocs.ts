@@ -50,6 +50,7 @@ import * as Docs from "./docs.ts";
 import {
   docClientMoneySeen,
   docHomeGone,
+  docHomeNow,
   docInheritedSensitive,
   docOwnMoneyDraft,
   docPictureOrigin,
@@ -408,12 +409,16 @@ const listWhere = Effect.fn("KinDocs.listWhere")(function* (
     sql`r.org_id = ${stableBinding(sql, input.orgId)}`,
     docSeenBy(sql, viewer),
     input.archived === true ? sql`r.state = 'dropped'` : sql`r.state != 'dropped'`,
-    ...(partyId === undefined ? [] : [sql`r.party_id = ${partyId}`]),
+    ...(partyId === undefined
+      ? []
+      : [sql`r.party_id IN (${partyId}, ${docHomeNow(sql, partyId)})`]),
     // A client's money docs reach a teammate only with the Money switch, or as her own draft.
     ...(partyId === undefined || viewer._tag === "ownerLevel"
       ? []
       : viewer.people.map((person) => docClientMoneySeen(sql, person))),
-    ...(projectId === undefined ? [] : [sql`r.project_id = ${projectId}`]),
+    ...(projectId === undefined
+      ? []
+      : [sql`r.project_id IN (${projectId}, ${docHomeNow(sql, projectId)})`]),
     ...(input.owner === undefined
       ? []
       : [sql`r.owner_kind = ${input.owner._tag} AND r.owner_id = ${principalId(input.owner)}`]),

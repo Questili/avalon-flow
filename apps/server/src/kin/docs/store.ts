@@ -52,6 +52,7 @@ import {
 } from "../work/teamView.ts";
 import {
   docFilesKeptToOwners,
+  docHomeEntry,
   docInheritedSensitive,
   docSeenBy,
   docTeammateReaders,
@@ -130,8 +131,8 @@ export const selectDocs = (sql: SqlClient.SqlClient) => sql`SELECT
     (${docInheritedSensitive(sql)} OR ${docFilesKeptToOwners(sql)}) AS "inheritedSensitive",
     0 AS working, NULL AS "pullUrl"
   FROM kin_docs r
-  LEFT JOIN kin_records pa ON pa.org_id = r.org_id AND pa.record_id = r.party_id
-  LEFT JOIN kin_records pj ON pj.org_id = r.org_id AND pj.record_id = r.project_id`;
+  LEFT JOIN kin_records pa ON pa.org_id = r.org_id AND pa.record_id = ${docHomeEntry(sql, "party_id")}
+  LEFT JOIN kin_records pj ON pj.org_id = r.org_id AND pj.record_id = ${docHomeEntry(sql, "project_id")}`;
 
 export const getDocByKey = Effect.fn("KinDocsStore.byKey")(function* (
   orgId: KinOrgId,
