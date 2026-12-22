@@ -1,0 +1,667 @@
+import {
+  formatKinMoney,
+  formatKinWhen,
+  KIN_TEXT_LOCALE,
+  type KinEngineHistoryActor,
+  type KinEngineHistoryEntry,
+  type KinEngineHistoryFieldChange,
+  type KinEngineHistoryVia,
+  type KinEngineUndoResult,
+} from "@t3tools/contracts";
+
+import type { C, CKind, T } from "../lang.ts";
+import { rightsOf } from "../service/rights.ts";
+import { isLong, PRIVATE, stageLabels, titleOf, typeIn } from "../service/shapes.ts";
+import { kindWords, labelOf, optionLabel, readable } from "../service/words.ts";
+import type { Change, Cmd, Raw, RawRow, Who } from "../types.ts";
+
+/** How long a person's own last act can be undone on the server. */
+export const UNDO_WINDOW_MS = 60_000;
+
+export type HistoryLookup = {
+  readonly titles: ReadonlyMap<string, string>;
+  readonly people: ReadonlyMap<string, string>;
+  readonly wakeups: ReadonlyMap<string, { readonly agentId: string; readonly name: string }>;
+  readonly keys: ReadonlyMap<string, string>;
+  readonly home: string;
+};
+
+export type ParsedVia =
+  | { readonly kind: "direct" }
+  | { readonly kind: "turn"; readonly wakeupId: string; readonly forPersonId?: string }
+  | { readonly kind: "agent"; readonly agentId: string; readonly forPersonId?: string }
+  | { readonly kind: "coding_agent"; readonly sessionId: string }
+  | { readonly kind: "undo"; readonly targetSeq?: number }
+  | { readonly kind: "for"; readonly forPersonId: string }
+  | { readonly kind: "other"; readonly raw: string };
+
+const FOR_SUFFIX = /:for:([^:]+)$/;
+
+export const parseVia = (raw: string): ParsedVia => {
+  const trimmed = raw.trim();
+  if (trimmed === "" || trimmed === "rpc" || trimmed === "app" || trimmed === "example")
+    return { kind: "direct" };
+  if (trimmed === "undo") return { kind: "undo" };
+  if (trimmed.startsWith("undo:")) {
+    const seq = Number(trimmed.slice(5));
+    return Number.isSafeInteger(seq) && seq >= 0
+      ? { kind: "undo", targetSeq: seq }
+      : { kind: "undo" };
+  }
+  const forMatch = FOR_SUFFIX.exec(trimmed);
+  const forPersonId = forMatch?.[1];
+  const head = forMatch ? trimmed.slice(0, forMatch.index) : trimmed;
+  if (head.startsWith("turn:") && head.length > 5) {
+    return {
+      kind: "turn",
+      wakeupId: head.slice(5),
+      ...(forPersonId === undefined ? {} : { forPersonId }),
+    };
+  }
+  if (head.startsWith("agent:") && head.length > 6) {
+    return {
+      kind: "agent",
+      agentId: head.slice(6),
+      ...(forPersonId === undefined ? {} : { forPersonId }),
+    };
+  }
+  if (head.startsWith("key:") && head.length > 4)
+    return { kind: "coding_agent", sessionId: head.slice(4) };
+  if (head.startsWith("for:") && head.length > 4)
+    return { kind: "for", forPersonId: head.slice(4) };
+  return { kind: "other", raw: trimmed };
+};
+
+const idsIn = (value: Raw | undefined): ReadonlyArray<string> =>
+  Array.isArray(value)
+    ? value.filter((one): one is string => typeof one === "string")
+    : typeof value === "string"
+      ? [value]
+      : [];
+
+/** Every id mentioned in already viewer-filtered changes, so lookups run once per page. */
+export const collectHistoryRefs = (
+  c: C,
+  items: ReadonlyArray<{ readonly row: RawRow; readonly change: Change }>,
+) => {
+  const records = new Set<string>();
+  const people = new Set<string>();
+  const wakeups = new Set<string>();
+  const keys = new Set<string>();
+
+  for (const { row, change } of items) {
+    records.add(row.id);
+    if (change.by) people.add(change.by);
+    const parsed = parseVia(change.via);
+    if (parsed.kind === "turn") {
+      wakeups.add(parsed.wakeupId);
+      if (parsed.forPersonId) people.add(parsed.forPersonId);
+    } else if (parsed.kind === "agent") {
+      people.add(parsed.agentId);
+      if (parsed.forPersonId) people.add(parsed.forPersonId);
+    } else if (parsed.kind === "coding_agent") {
+      keys.add(parsed.sessionId);
+    } else if (parsed.kind === "for") {
+      people.add(parsed.forPersonId);
+    }
+    const kind = c.kinds[row.kind];
+    if (!kind) continue;
+    const titleField = kind.d.title;
+    if (titleField !== undefined) {
+      const t = typeIn(kind, titleField)?.t;
+      const v = row.cells[titleField];
+      if (t === "link" || t === "links") for (const id of idsIn(v)) records.add(id);
+      if (t === "person" || t === "people") for (const id of idsIn(v)) people.add(id);
+    }
+    for (const side of [change.was, change.became]) {
+      for (const [name, value] of Object.entries(side)) {
+        const t = typeIn(kind, name)?.t;
+        if (t === "link" || t === "links") for (const id of idsIn(value)) records.add(id);
+        else if (t === "person" || t === "people") for (const id of idsIn(value)) people.add(id);
+      }
+    }
+  }
+  return { records, people, wakeups, keys };
+};
+
+const DAY_RE = /^(\d{4})-(\d\d)-(\d\d)$/;
+const MOMENT_RE = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/;
+
+const formatDateValue = (value: string): string => {
+  const day = DAY_RE.exec(value);
+  if (day) {
+    const ms = Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]), 12, 0);
+    return formatKinWhen(ms, "dateYear", { zone: "UTC", locale: KIN_TEXT_LOCALE });
+  }
+  const moment = MOMENT_RE.exec(value);
+  if (moment) {
+    const ms = Date.UTC(
+      Number(moment[1]),
+      Number(moment[2]) - 1,
+      Number(moment[3]),
+      Number(moment[4]),
+      Number(moment[5]),
+    );
+    return formatKinWhen(ms, "dateTimeYear", { zone: "UTC", locale: KIN_TEXT_LOCALE });
+  }
+  return value;
+};
+
+const fieldLabel = (kind: CKind | undefined, name: string): string => {
+  if (name === "stage") return "Stage";
+  const from = kind?.d.fields[name] ?? kind?.d.values?.[name];
+  const words = typeof from === "object" ? (from as { words?: unknown }) : undefined;
+  return labelOf(name, words);
+};
+
+const stageLabel = (kind: CKind | undefined, stage: string): string => {
+  if (!kind) return readable(stage);
+  return stageLabels(kind).find((one) => one.id === stage)?.label ?? readable(stage);
+};
+
+const formatTypedValue = (
+  kind: CKind | undefined,
+  name: string,
+  type: T | undefined,
+  value: Raw | undefined,
+  currency: string | null,
+  lookup: HistoryLookup,
+): string | null => {
+  if (value === null || value === undefined) return null;
+  if (Array.isArray(value) && value.length === 0) return null;
+  if (typeof value === "string" && value === "") return null;
+
+  if (name === "stage" && typeof value === "string") return stageLabel(kind, value);
+  if (!type) {
+    if (typeof value === "boolean") return value ? "Yes" : "No";
+    if (Array.isArray(value)) return value.join(", ");
+    if (typeof value === "object")
+      return Object.entries(value)
+        .map(([code, minor]) => formatKinMoney(minor, code))
+        .join(", ");
+    return String(value);
+  }
+  switch (type.t) {
+    case "choice":
+      return typeof value === "string"
+        ? optionLabel(value, kind?.d.fields[name] as never)
+        : String(value);
+    case "bool":
+      return value ? "Yes" : "No";
+    case "money": {
+      if (typeof value === "number")
+        return formatKinMoney(value, type.cur === "home" ? lookup.home : (currency ?? lookup.home));
+      if (typeof value === "object" && !Array.isArray(value)) {
+        const parts = Object.entries(value)
+          .filter(([, minor]) => minor !== 0)
+          .map(([code, minor]) => formatKinMoney(minor, code));
+        return parts.length > 0 ? parts.join(", ") : formatKinMoney(0, lookup.home);
+      }
+      return String(value);
+    }
+    case "num": {
+      const formatted =
+        typeof value === "number" && type.places !== undefined
+          ? value.toFixed(type.places)
+          : String(value);
+      return type.unit ? `${formatted} ${type.unit}` : formatted;
+    }
+    case "date":
+      return typeof value === "string" ? formatDateValue(value) : String(value);
+    case "person":
+    case "people":
+      return idsIn(value)
+        .map((id) => lookup.people.get(id) ?? "Someone")
+        .join(", ");
+    case "link":
+    case "links":
+      return idsIn(value)
+        .map((id) => lookup.titles.get(id) ?? PRIVATE)
+        .join(", ");
+    case "file":
+    case "files": {
+      const count = idsIn(value).length;
+      return count === 1 ? "1 file" : `${count} files`;
+    }
+    case "texts":
+      return idsIn(value).join(", ");
+    default:
+      return String(value);
+  }
+};
+
+const joinLabels = (labels: ReadonlyArray<string>): string => {
+  if (labels.length === 0) return "";
+  if (labels.length === 1) return labels[0]!;
+  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`;
+  return `${labels[0]}, ${labels[1]} and ${labels.length - 2} more`;
+};
+
+const isLongDiff = (
+  kind: CKind | undefined,
+  name: string,
+  from: string | null,
+  to: string | null,
+) =>
+  (kind !== undefined && isLong(kind, name)) ||
+  (from !== null && (from.length > 80 || from.includes("\n"))) ||
+  (to !== null && (to.length > 80 || to.includes("\n")));
+
+/**
+ * Formats one logged change for a specific viewer. Returns undefined when the change only touched
+ * fields this viewer can't see (so it is neither shown nor counted).
+ */
+export const buildHistoryEntry = (input: {
+  readonly c: C;
+  readonly who: Who;
+  readonly row: RawRow;
+  readonly own: boolean;
+  readonly change: Change;
+  readonly lookup: HistoryLookup;
+}): KinEngineHistoryEntry | undefined => {
+  const { c, who, row, own, change, lookup } = input;
+  const kind = c.kinds[row.kind];
+  const words = kind
+    ? kindWords(kind.name, kind.d as never)
+    : { one: readable(row.kind), many: readable(row.kind) };
+  const oneLower = words.one.toLowerCase();
+  const title = lookup.titles.get(row.id) ?? (kind ? titleOf(c, row, lookup) : words.one);
+
+  const keys = [...new Set([...Object.keys(change.was), ...Object.keys(change.became)])];
+  const changes: Array<KinEngineHistoryFieldChange> = [];
+  const defaultStage = kind?.stages[0];
+
+  for (const name of keys) {
+    if (!who.owner && !(name in row.cells)) continue;
+    const type = kind ? typeIn(kind, name) : undefined;
+    const from = formatTypedValue(kind, name, type, change.was[name], row.currency, lookup);
+    const to = formatTypedValue(kind, name, type, change.became[name], row.currency, lookup);
+    if (from === to) continue;
+    // Skip the automatic starting stage on record creation so the summary stays concise.
+    if (change.op === "add" && name === "stage" && change.became[name] === defaultStage) continue;
+    changes.push({
+      field: name,
+      label: fieldLabel(kind, name),
+      from,
+      to,
+      ...(isLongDiff(kind, name, from, to) ? { long: true } : {}),
+    });
+  }
+
+  // Hidden-field-only edits and moves leave no visible diff, so they must disappear completely.
+  if ((change.op === "edit" || change.op === "move") && changes.length === 0) return undefined;
+
+  const parsedVia = parseVia(change.via);
+  const actor: KinEngineHistoryActor | null = change.by
+    ? { id: change.by, name: lookup.people.get(change.by) ?? "Someone" }
+    : null;
+  let forWhom: KinEngineHistoryActor | undefined;
+  let via: KinEngineHistoryVia | undefined;
+
+  if (parsedVia.kind === "turn") {
+    const wake = lookup.wakeups.get(parsedVia.wakeupId);
+    via = {
+      kind: "agent",
+      ...(wake?.agentId ? { id: wake.agentId } : {}),
+      name: wake?.name ?? "an agent",
+    };
+    if (parsedVia.forPersonId && parsedVia.forPersonId !== change.by)
+      forWhom = {
+        id: parsedVia.forPersonId,
+        name: lookup.people.get(parsedVia.forPersonId) ?? "Someone",
+      };
+  } else if (parsedVia.kind === "agent") {
+    via = {
+      kind: "agent",
+      id: parsedVia.agentId,
+      name: lookup.people.get(parsedVia.agentId) ?? "an agent",
+    };
+    if (parsedVia.forPersonId && parsedVia.forPersonId !== change.by)
+      forWhom = {
+        id: parsedVia.forPersonId,
+        name: lookup.people.get(parsedVia.forPersonId) ?? "Someone",
+      };
+  } else if (parsedVia.kind === "coding_agent") {
+    via = {
+      kind: "coding_agent",
+      id: parsedVia.sessionId,
+      name: lookup.keys.get(parsedVia.sessionId) ?? "Coding agent",
+    };
+  } else if (parsedVia.kind === "undo") {
+    via = { kind: "undo", name: "Undo" };
+  } else if (parsedVia.kind === "for") {
+    if (parsedVia.forPersonId !== change.by)
+      forWhom = {
+        id: parsedVia.forPersonId,
+        name: lookup.people.get(parsedVia.forPersonId) ?? "Someone",
+      };
+  } else if (parsedVia.kind === "other") {
+    via = { kind: "other", name: readable(parsedVia.raw) };
+  }
+
+  const targetRef = title && title !== words.one ? `${oneLower} “${title}”` : oneLower;
+  const stageChange = changes.find((one) => one.field === "stage");
+
+  let summary: string;
+  if (via?.kind === "undo") {
+    if (change.op === "reverse")
+      summary = own ? `Undid adding this ${oneLower}` : `Undid adding ${targetRef}`;
+    else if (stageChange?.to)
+      summary = own
+        ? `Undid move, back to ${stageChange.to}`
+        : `Undid move on ${targetRef}, back to ${stageChange.to}`;
+    else summary = own ? "Undid last change" : `Undid a change on ${targetRef}`;
+  } else if (change.op === "add") {
+    summary = own ? `Added this ${oneLower}` : `Added ${targetRef}`;
+  } else if (change.op === "reverse") {
+    summary = own ? `Reversed this ${oneLower}` : `Reversed ${targetRef}`;
+  } else if (change.op === "move" && stageChange?.to) {
+    const moved =
+      stageChange.from !== null
+        ? `from ${stageChange.from} to ${stageChange.to}`
+        : `to ${stageChange.to}`;
+    summary = own ? `Moved ${moved}` : `Moved ${targetRef} ${moved}`;
+  } else {
+    const what = joinLabels(changes.map((one) => one.label));
+    summary = own ? `Changed ${what}` : `Changed ${what} on ${targetRef}`;
+  }
+
+  return {
+    seq: change.seq,
+    at: change.at,
+    record: { id: row.id, kind: row.kind, title, one: words.one, own },
+    op: change.op,
+    who: actor,
+    ...(forWhom === undefined ? {} : { forWhom }),
+    ...(via === undefined ? {} : { via }),
+    summary,
+    changes: change.op === "reverse" ? [] : changes,
+  };
+};
+
+type UndoRefusalReason = Extract<KinEngineUndoResult, { readonly _tag: "refused" }>["reason"];
+
+export type UndoPlan =
+  | {
+      readonly ok: true;
+      readonly commands: ReadonlyArray<Cmd>;
+      readonly say: string;
+      readonly seq: number;
+      readonly until: number;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: UndoRefusalReason;
+      readonly say: string;
+      readonly isMine: boolean;
+      readonly withinWindow: boolean;
+      readonly seq: number;
+      readonly until: number;
+    };
+
+const hasVisibleKeys = (who: Who, row: RawRow, change: Change): boolean =>
+  Object.keys({ ...change.was, ...change.became }).some((name) => who.owner || name in row.cells);
+
+/**
+ * Decides whether a person's own latest change on a record can be undone right now, and builds
+ * the exact commands to send through `store.act` (or the plain-word reason why not).
+ */
+export const planUndo = (input: {
+  readonly c: C;
+  readonly who: Who;
+  readonly row: RawRow;
+  readonly latest: Change | undefined;
+  readonly nowMs: number;
+  readonly requestedSeq?: number | undefined;
+}): UndoPlan => {
+  const { c, who, row, latest, nowMs, requestedSeq } = input;
+  const none = (
+    reason: UndoRefusalReason,
+    say: string,
+    opts: { isMine?: boolean; withinWindow?: boolean; seq?: number; until?: number } = {},
+  ): UndoPlan => ({
+    ok: false,
+    reason,
+    say,
+    isMine: opts.isMine ?? false,
+    withinWindow: opts.withinWindow ?? false,
+    seq: opts.seq ?? 0,
+    until: opts.until ?? 0,
+  });
+
+  if (latest === undefined) return none("nothing", "There is nothing to undo.");
+
+  const until = latest.at + UNDO_WINDOW_MS;
+  const isMine = latest.by === who.id;
+  const withinWindow = nowMs - latest.at <= UNDO_WINDOW_MS;
+  const parsed = parseVia(latest.via);
+
+  if (requestedSeq !== undefined && latest.seq !== requestedSeq) {
+    if (isMine)
+      return none("superseded", "You made another change after that, so it can't be undone.", {
+        isMine: false,
+        withinWindow,
+        seq: latest.seq,
+        until,
+      });
+    const visible = hasVisibleKeys(who, row, latest);
+    return none(
+      "superseded",
+      visible
+        ? "Someone else changed this after you, so it can't be undone."
+        : "This changed after your edit, so it can't be undone.",
+      { isMine: false, withinWindow, seq: latest.seq, until },
+    );
+  }
+
+  if (!isMine)
+    return none("not_yours", "You can only undo your own last change.", {
+      isMine: false,
+      withinWindow,
+      seq: latest.seq,
+      until,
+    });
+
+  if (parsed.kind === "undo")
+    return none("nothing", "That change was already undone.", {
+      isMine: false,
+      withinWindow,
+      seq: latest.seq,
+      until,
+    });
+
+  if (!withinWindow)
+    return none("expired", "Too much time has passed to undo this.", {
+      isMine: true,
+      withinWindow: false,
+      seq: latest.seq,
+      until,
+    });
+
+  const kind = c.kinds[row.kind];
+  if (!kind)
+    return none("rule", "This Space changed since then, so it can't be undone.", {
+      isMine: true,
+      withinWindow: true,
+      seq: latest.seq,
+      until,
+    });
+
+  const words = kindWords(kind.name, kind.d as never);
+  const oneLower = words.one.toLowerCase();
+  const manyLower = words.many.toLowerCase();
+  const rights = rightsOf(c, who);
+
+  if (latest.op === "reverse")
+    return none("posted", `A reversed ${oneLower} can't be put back. Add a new one instead.`, {
+      isMine: true,
+      withinWindow: true,
+      seq: latest.seq,
+      until,
+    });
+
+  if (latest.op === "add") {
+    if (kind.d.posted) {
+      if (!who.owner && !rights.may(kind.name, "reverse"))
+        return none("not_allowed", `You don't have permission to reverse this ${oneLower}.`, {
+          isMine: true,
+          withinWindow: true,
+          seq: latest.seq,
+          until,
+        });
+      return {
+        ok: true,
+        commands: [{ do: "reverse", id: row.id }],
+        say: `Undid adding this ${oneLower}.`,
+        seq: latest.seq,
+        until,
+      };
+    }
+    return none("rule", `New ${manyLower} can't be deleted with Undo.`, {
+      isMine: true,
+      withinWindow: true,
+      seq: latest.seq,
+      until,
+    });
+  }
+
+  const changedFieldNames = Object.keys(latest.was).filter((name) => name !== "stage");
+  for (const name of changedFieldNames) {
+    const field = kind.fields[name];
+    if (!field)
+      return none("rule", "This Space changed since that edit, so it can't be undone.", {
+        isMine: true,
+        withinWindow: true,
+        seq: latest.seq,
+        until,
+      });
+    if (field.d.type === "serial" && latest.was[name] === null && latest.became[name] != null)
+      return none("rule", "This already has a number assigned, so it can't be undone.", {
+        isMine: true,
+        withinWindow: true,
+        seq: latest.seq,
+        until,
+      });
+    if (field.d.part)
+      return none("rule", "This stays attached to its parent, so it can't be undone.", {
+        isMine: true,
+        withinWindow: true,
+        seq: latest.seq,
+        until,
+      });
+  }
+
+  if (latest.op === "edit") {
+    if (kind.d.posted)
+      return none("posted", `A posted ${oneLower} can't be edited.`, {
+        isMine: true,
+        withinWindow: true,
+        seq: latest.seq,
+        until,
+      });
+    const restore: Record<string, unknown> = {};
+    for (const name of changedFieldNames) {
+      if (kind.fields[name]!.d.auto) continue;
+      restore[name] = latest.was[name] ?? null;
+    }
+    if (Object.keys(restore).length === 0)
+      return none("nothing", "There is nothing to undo.", {
+        isMine: true,
+        withinWindow: true,
+        seq: latest.seq,
+        until,
+      });
+    return {
+      ok: true,
+      commands: [{ do: "edit", id: row.id, rev: row.rev, with: restore }],
+      say: "Undid last change.",
+      seq: latest.seq,
+      until,
+    };
+  }
+
+  // latest.op === "move"
+  const wasStage = typeof latest.was.stage === "string" ? latest.was.stage : undefined;
+  const nowStage =
+    row.stage ?? (typeof latest.became.stage === "string" ? latest.became.stage : undefined);
+  if (wasStage === undefined || nowStage === undefined)
+    return none("rule", "This move can't be undone.", {
+      isMine: true,
+      withinWindow: true,
+      seq: latest.seq,
+      until,
+    });
+
+  const fromLabel = stageLabel(kind, wasStage);
+  const toLabel = stageLabel(kind, nowStage);
+  const candidates = Object.entries(kind.d.moves ?? {}).filter(
+    ([, move]) => move.from.includes(nowStage) && move.to === wasStage,
+  );
+  if (candidates.length === 0)
+    return none("rule", `Once moved to ${toLabel}, this can't go back to ${fromLabel}.`, {
+      isMine: true,
+      withinWindow: true,
+      seq: latest.seq,
+      until,
+    });
+
+  const permitted = candidates.filter(([moveId]) => who.owner || rights.may(kind.name, moveId));
+  if (permitted.length === 0)
+    return none("not_allowed", `You don't have permission to move this back to ${fromLabel}.`, {
+      isMine: true,
+      withinWindow: true,
+      seq: latest.seq,
+      until,
+    });
+
+  // Prefer a move that needs no extra fields and isn't gated by a tap flag.
+  const sorted = permitted.toSorted(([, a], [, b]) => {
+    const aScore = (a.asks?.length ?? 0) * 2 + (a.tap ? 1 : 0);
+    const bScore = (b.asks?.length ?? 0) * 2 + (b.tap ? 1 : 0);
+    return aScore - bScore;
+  });
+
+  const [backMoveId, backMove] = sorted[0]!;
+  const moveWith: Record<string, unknown> = {};
+  for (const asked of backMove.asks ?? []) {
+    const prior = asked in latest.was ? latest.was[asked] : row.cells[asked];
+    if (prior === null || prior === undefined) {
+      return none("rule", `Moving back to ${fromLabel} needs ${fieldLabel(kind, asked)} first.`, {
+        isMine: true,
+        withinWindow: true,
+        seq: latest.seq,
+        until,
+      });
+    }
+    moveWith[asked] = prior;
+  }
+
+  const setByBack = new Set((kind.sets[backMoveId] ?? []).map((one) => one.name));
+  const askedByBack = new Set(backMove.asks ?? []);
+  const restore: Record<string, unknown> = {};
+  for (const name of changedFieldNames) {
+    if (askedByBack.has(name) || setByBack.has(name) || kind.fields[name]!.d.auto) continue;
+    restore[name] = latest.was[name] ?? null;
+  }
+
+  const commands: Array<Cmd> = [
+    {
+      do: "move",
+      id: row.id,
+      rev: row.rev,
+      by: backMoveId,
+      ...(Object.keys(moveWith).length > 0 ? { with: moveWith } : {}),
+    },
+    ...(Object.keys(restore).length > 0
+      ? [{ do: "edit" as const, id: row.id, with: restore }]
+      : []),
+  ];
+
+  return {
+    ok: true,
+    commands,
+    say: `Moved back to ${fromLabel}.`,
+    seq: latest.seq,
+    until,
+  };
+};

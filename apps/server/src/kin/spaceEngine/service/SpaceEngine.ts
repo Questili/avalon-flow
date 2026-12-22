@@ -10,6 +10,8 @@ import {
   type KinEngineDraftRole,
   type KinEngineDraftStudio,
   type KinEngineDraftView,
+  type KinEngineHistoryInput,
+  type KinEngineHistoryPage,
   type KinEngineListBlock,
   type KinEngineListInput,
   type KinEngineNote,
@@ -17,6 +19,8 @@ import {
   type KinEnginePageView,
   type KinEnginePeople,
   type KinEngineStarter,
+  type KinEngineUndoInput,
+  type KinEngineUndoResult,
   type KinEngineVersion,
   type KinOrgId,
 } from "@t3tools/contracts";
@@ -36,6 +40,7 @@ import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import type { Cmd } from "../types.ts";
 import { withReadSession } from "../store/readSession.ts";
+import { makeSpaceHistory } from "../history/service.ts";
 import {
   drawList,
   drawPage,
@@ -189,6 +194,11 @@ export class SpaceEngine extends Context.Service<
       input: KinEngineActInput,
       via?: string,
     ) => Answer<KinEngineActResult>;
+    readonly history: (
+      people: People,
+      input: KinEngineHistoryInput,
+    ) => Answer<KinEngineHistoryPage>;
+    readonly undo: (people: People, input: KinEngineUndoInput) => Answer<KinEngineUndoResult>;
     readonly changes: (
       people: People,
       input: { readonly orgId: KinOrgId; readonly after: number },
@@ -225,6 +235,7 @@ const make = Effect.gen(function* () {
   const store = yield* SpaceRecords;
   const sql = yield* SqlClient.SqlClient;
   const withSql = Effect.provideService(SqlClient.SqlClient, sql);
+  const recordHistory = makeSpaceHistory();
 
   const namesIn = (orgId: KinOrgId): Drawing["people"] =>
     Effect.fn("SpaceEngine.names")(function* (ids) {
@@ -365,7 +376,22 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
-  return SpaceEngine.of({ asker, spaces, page, list, act, changes, pause });
+  const history = Effect.fn("SpaceEngine.history")(
+    function* (people: People, input: KinEngineHistoryInput) {
+      return yield* recordHistory.history(yield* asker(people, input.orgId), input);
+    },
+    settled,
+    withSql,
+  );
+  const undo = Effect.fn("SpaceEngine.undo")(
+    function* (people: People, input: KinEngineUndoInput) {
+      return yield* recordHistory.undo(yield* asker(people, input.orgId), input);
+    },
+    settled,
+    withSql,
+  );
+
+  return SpaceEngine.of({ asker, spaces, page, list, act, history, undo, changes, pause });
 });
 
 export const layer = Layer.effect(SpaceEngine, make);

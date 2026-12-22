@@ -77,6 +77,14 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
       const { engine, people } = yield* services;
       return yield* engine.act(people, input);
     }),
+    "kin.engine.history": Effect.fn("SpaceEngine.rpc.history")(function* (input) {
+      const { engine, people } = yield* services;
+      return yield* engine.history(people, input);
+    }),
+    "kin.engine.undo": Effect.fn("SpaceEngine.rpc.undo")(function* (input) {
+      const { engine, people } = yield* services;
+      return yield* engine.undo(people, input);
+    }),
     "kin.engine.changes": (input) =>
       Stream.unwrap(Effect.map(services, ({ engine, people }) => engine.changes(people, input))),
     "kin.engine.pause": Effect.fn("SpaceEngine.rpc.pause")(function* (input) {

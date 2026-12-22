@@ -1,0 +1,404 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import {
+  KinEngineActInput,
+  KinEngineHistoryPage,
+  KinEngineUndoResult,
+  type KinEngineActResult,
+  type KinEngineCommand,
+  KinOrgId,
+  KinPersonId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+
+import { ServerConfig } from "../../../config.ts";
+import * as KinPersistence from "../../persistence/KinPersistence.ts";
+import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
+import { makeMemoryStore } from "../service/memoryStore.ts";
+import * as SpaceEngine from "../service/SpaceEngine.ts";
+import * as SpaceRecords from "../service/SpaceRecords.ts";
+import { starterSources } from "../starters/starters.ts";
+import { UNDO_WINDOW_MS } from "./describe.ts";
+
+const orgId = KinOrgId.make("org");
+const TODAY = "2026-12-22";
+const BASE_MS = 1_797_919_200_000;
+const sources = starterSources();
+const readAct = Schema.decodeEffect(KinEngineActInput);
+const sendHistory = Schema.encodeEffect(KinEngineHistoryPage);
+const sendUndo = Schema.encodeEffect(KinEngineUndoResult);
+
+const database = KinPersistence.layer.pipe(
+  Layer.provideMerge(makeMigratedSqliteLayer()),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-space-history-" })),
+  Layer.provideMerge(NodeServices.layer),
+);
+
+let clockMs = BASE_MS;
+
+const makeMemoryLayer = () => {
+  const inMemory = Layer.sync(SpaceRecords.SpaceRecords, () =>
+    makeMemoryStore({ sources, today: () => TODAY, now: () => clockMs }),
+  );
+  return SpaceEngine.layer.pipe(Layer.provideMerge(inMemory), Layer.provideMerge(database));
+};
+
+const advance = (ms: number) =>
+  Effect.gen(function* () {
+    clockMs += ms;
+    yield* TestClock.adjust(`${ms} millis`);
+  });
+
+const databaseLayer = SpaceEngine.layer.pipe(
+  Layer.provideMerge(SpaceRecords.layer),
+  Layer.provideMerge(database),
+);
+
+const as = (name: string) => [{ _tag: "person" as const, orgId, personId: KinPersonId.make(name) }];
+
+let reqSeq = 0;
+const nextReq = (prefix = "req") => `${prefix}-${(reqSeq += 1)}`;
+
+const act = Effect.fnUntraced(function* (
+  name: string,
+  commands: ReadonlyArray<KinEngineCommand>,
+  via?: string,
+) {
+  const engine = yield* SpaceEngine.SpaceEngine;
+  const input = yield* readAct({ orgId, requestId: nextReq("act"), commands });
+  return yield* engine.act(as(name), input, via);
+});
+
+const idOf = (result: KinEngineActResult, alias: string) => {
+  if (result._tag !== "done") throw new Error(JSON.stringify(result));
+  return result.wrote.find((one) => one.as === alias)!.id;
+};
+
+const seed = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const at = `${TODAY}T00:00:00.000Z`;
+  clockMs = BASE_MS;
+  yield* TestClock.setTime(BASE_MS);
+  yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Ambermill', ${at})`;
+  yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+    VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
+      ('dev', ${orgId}, 'dev', 'Dev', ${at}, NULL),
+      ('nita', ${orgId}, 'nita', 'Nita', ${at}, NULL)`;
+  yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+    VALUES ('chat-1', ${orgId}, 'direct', 'rhea:chief', 0, ${at})`;
+  yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+    VALUES ('chief', ${orgId}, 'Chief of Staff', 'lead', 'rhea', ${at})`;
+  yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level, level_since, models_json, worker_projects_json, owner_chat_id)
+    VALUES ('chief', ${orgId}, 'Chief of Staff', 'L1', ${BASE_MS}, '{}', '[]', 'chat-1')`;
+  yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids)
+    VALUES ('wake-1', ${orgId}, 'chief', 'test', ${BASE_MS}, 'completed', '[]')`;
+  yield* sql`INSERT INTO kin_tasks_keys (session_id, org_id, person_id, label, created_at, expires_at)
+    VALUES ('key-1', ${orgId}, 'dev', 'Work laptop', ${BASE_MS}, ${BASE_MS + 86_400_000})`;
+
+  const store = yield* SpaceRecords.SpaceRecords;
+  const company = yield* store.company(orgId);
+  if (company.sources.length === 0) {
+    const published = yield* store.publish(orgId, {
+      sources,
+      over: company.definition,
+      checkId: "check",
+      by: "rhea",
+    });
+    assert.isTrue(published.ok);
+  }
+  for (const person of ["dev", "nita"]) {
+    yield* store.setRoles(orgId, {
+      space: "tasks",
+      person,
+      roles: ["team", "task_worker"],
+      by: "rhea",
+    });
+    yield* store.setRoles(orgId, { space: "projects", person, roles: ["team"], by: "rhea" });
+  }
+
+  const made = yield* act("rhea", [
+    { do: "add", kind: "clients", as: "client", with: { name: "HIDDEN Lumen" } },
+    {
+      do: "add",
+      kind: "projects",
+      as: "project",
+      with: { name: "Booking app", client: "$client", lead: "dev", value: 98765432 },
+    },
+    {
+      do: "add",
+      kind: "tasks",
+      as: "task",
+      with: { what: "Build the API", owner: "dev", project: "$project", due: "2026-12-20" },
+    },
+    {
+      do: "add",
+      kind: "tasks",
+      as: "secret_task",
+      with: { what: "HIDDEN pay review", project: "$project", private: "yes" },
+    },
+  ]);
+
+  return {
+    client: idOf(made, "client"),
+    project: idOf(made, "project"),
+    task: idOf(made, "task"),
+    secretTask: idOf(made, "secret_task"),
+  };
+});
+
+describe.each(["memory", "database"] as const)("SpaceHistory over %s store", (kept) => {
+  const layer = () => (kept === "memory" ? makeMemoryLayer() : databaseLayer);
+
+  it.effect(
+    "shows plain-word history on a record and what sits under it, hiding secret fields and records from non-owners",
+    () =>
+      Effect.gen(function* () {
+        const { client, project, task, secretTask } = yield* seed;
+        const engine = yield* SpaceEngine.SpaceEngine;
+
+        // Owner edits a hidden field (`value`) on the project and a hidden private task under it.
+        yield* advance(1_000);
+        yield* act("rhea", [{ do: "edit", id: project, with: { value: 55555500 } }]);
+        yield* advance(1_000);
+        yield* act("rhea", [{ do: "edit", id: secretTask, with: { what: "HIDDEN pay review 2" } }]);
+        // Agent acts for Rhea on the visible task; Rhea acts for Dev; Dev acts via a coding agent key.
+        yield* advance(1_000);
+        yield* act("rhea", [{ do: "edit", id: task, with: { due: "2026-12-28" } }], "turn:wake-1");
+        yield* advance(1_000);
+        yield* act("rhea", [{ do: "edit", id: task, with: { due: "2026-12-29" } }], "for:dev");
+        yield* advance(1_000);
+        yield* act("dev", [{ do: "move", id: task, by: "finish" }], "key:key-1");
+
+        // Owner sees everything on the project (own + both tasks, including value and secret task).
+        const rheaPage = yield* engine.history(as("rhea"), { orgId, record: project, limit: 50 });
+        yield* sendHistory(rheaPage);
+        assert.isTrue(rheaPage.entries.some((e) => e.record.id === secretTask));
+        assert.isTrue(rheaPage.entries.some((e) => e.changes.some((c) => c.field === "value")));
+
+        // Dev sees the project and the visible task under it, NEVER the hidden `value` edit,
+        // NEVER the secret task, and NEVER the hidden client name or id.
+        const devPage = yield* engine.history(as("dev"), { orgId, record: project, limit: 50 });
+        yield* sendHistory(devPage);
+        const text = JSON.stringify(devPage);
+        for (const leaked of ["HIDDEN", "55555500", "98765432", `"${client}"`, `"${secretTask}"`])
+          assert.notInclude(text, leaked);
+
+        // Newest entry is Dev's move via coding agent; next is Rhea acting for Dev; then via Chief of Staff.
+        const [first, second, third] = devPage.entries;
+        assert.strictEqual(first?.record.id, task);
+        assert.strictEqual(first?.record.own, false);
+        assert.strictEqual(first?.who?.name, "Dev");
+        assert.deepEqual(first?.via, {
+          kind: "coding_agent",
+          id: "key-1",
+          name: "Work laptop",
+        });
+        assert.include(first?.summary ?? "", "Build the API");
+
+        assert.strictEqual(second?.record.id, task);
+        assert.strictEqual(second?.who?.name, "Rhea");
+        assert.deepEqual(second?.forWhom, { id: "dev", name: "Dev" });
+        assert.strictEqual(second?.changes[0]?.from, "28 Dec 2026");
+        assert.strictEqual(second?.changes[0]?.to, "29 Dec 2026");
+
+        assert.strictEqual(third?.record.id, task);
+        assert.strictEqual(third?.who?.name, "Rhea");
+        assert.deepEqual(third?.via, {
+          kind: "agent",
+          id: "chief",
+          name: "Chief of Staff",
+        });
+        assert.strictEqual(third?.changes[0]?.from, "20 Dec 2026");
+        assert.strictEqual(third?.changes[0]?.to, "28 Dec 2026");
+
+        // Pagination: limit 2 returns 2 entries + exact count of remaining visible entries (not hidden ones).
+        const page1 = yield* engine.history(as("dev"), { orgId, record: project, limit: 2 });
+        assert.lengthOf(page1.entries, 2);
+        assert.strictEqual(page1.older, devPage.entries.length - 2);
+        assert.isDefined(page1.next);
+        const page2 = yield* engine.history(as("dev"), {
+          orgId,
+          record: project,
+          limit: 50,
+          before: page1.next,
+        });
+        assert.deepEqual(
+          [...page1.entries, ...page2.entries].map((e) => e.seq),
+          devPage.entries.map((e) => e.seq),
+        );
+        assert.isUndefined(page2.next);
+        assert.isUndefined(page2.older);
+
+        // Nita cannot open the task or project: identical not_found error.
+        const err = yield* Effect.flip(engine.history(as("nita"), { orgId, record: task }));
+        assert.strictEqual(err.message, "You can't open this.");
+      }).pipe(Effect.provide(layer())),
+  );
+
+  it.effect(
+    "undoes one's own last move or edit within the short window, and refuses with plain reasons when rules or timing forbid",
+    () =>
+      Effect.gen(function* () {
+        const { project, task, secretTask } = yield* seed;
+        const engine = yield* SpaceEngine.SpaceEngine;
+
+        // Dev marks task done.
+        yield* advance(1_000);
+        const moved = yield* act("dev", [{ do: "move", id: task, by: "finish" }]);
+        assert.strictEqual(moved._tag, "done");
+
+        // History offers Undo to Dev (allowed) and NOT to Rhea.
+        const devHist = yield* engine.history(as("dev"), { orgId, record: task });
+        assert.isTrue(devHist.undo?.allowed);
+        const rheaHist = yield* engine.history(as("rhea"), { orgId, record: task });
+        assert.isUndefined(rheaHist.undo);
+
+        // Rhea cannot undo Dev's change.
+        const notHers = yield* engine.undo(as("rhea"), {
+          orgId,
+          requestId: nextReq("undo"),
+          record: task,
+        });
+        yield* sendUndo(notHers);
+        assert.include(notHers, { _tag: "refused", reason: "not_yours" });
+
+        // Dev undoes his move -> task returns to its earlier stage, and retrying the same requestId is idempotent.
+        const undoReq = nextReq("undo");
+        const undone = yield* engine.undo(as("dev"), {
+          orgId,
+          requestId: undoReq,
+          record: task,
+        });
+        yield* sendUndo(undone);
+        assert.strictEqual(undone._tag, "undone");
+        const replayed = yield* engine.undo(as("dev"), {
+          orgId,
+          requestId: undoReq,
+          record: task,
+        });
+        assert.strictEqual(replayed._tag, "undone");
+
+        // Trying to undo again with a new request says it was already undone.
+        const again = yield* engine.undo(as("dev"), {
+          orgId,
+          requestId: nextReq("undo"),
+          record: task,
+        });
+        assert.include(again, { _tag: "refused", reason: "nothing" });
+
+        // Dev edits due date, then clock advances past the undo window -> expired.
+        yield* advance(2_000);
+        yield* act("dev", [{ do: "edit", id: task, with: { due: "2026-12-30" } }]);
+        yield* advance(UNDO_WINDOW_MS + 5_000);
+        const expired = yield* engine.undo(as("dev"), {
+          orgId,
+          requestId: nextReq("undo"),
+          record: task,
+        });
+        assert.include(expired, { _tag: "refused", reason: "expired" });
+
+        // Issuing an invoice assigns a serial number and has no move back to draft -> refused with why.
+        const invMade = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "invoices",
+            as: "inv",
+            with: { what: "Audit", typed_total: { minor: 50_000, currency: "INR" } },
+          },
+        ]);
+        const inv = idOf(invMade, "inv");
+        yield* act("rhea", [{ do: "move", id: inv, by: "issue", with: { issued: TODAY } }]);
+        const invHist = yield* engine.history(as("rhea"), { orgId, record: inv });
+        assert.strictEqual(invHist.undo?.allowed, false);
+        assert.isDefined(invHist.undo?.why);
+        const invUndo = yield* engine.undo(as("rhea"), {
+          orgId,
+          requestId: nextReq("undo"),
+          record: inv,
+        });
+        assert.include(invUndo, { _tag: "refused", reason: "rule" });
+
+        // Posted payment: undoing its add reverses it when allowed!
+        const payMade = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "payments",
+            as: "pay",
+            with: {
+              invoice: inv,
+              how: "cash",
+              amount: { minor: 50_000, currency: "INR" },
+              paid_on: TODAY,
+            },
+          },
+        ]);
+        const pay = idOf(payMade, "pay");
+        const payUndoReq = nextReq("undo");
+        const payUndone = yield* engine.undo(as("rhea"), {
+          orgId,
+          requestId: payUndoReq,
+          record: pay,
+        });
+        assert.strictEqual(payUndone._tag, "undone");
+        // Retrying the same requestId after reversal stays idempotent.
+        const payReplay = yield* engine.undo(as("rhea"), {
+          orgId,
+          requestId: payUndoReq,
+          record: pay,
+        });
+        assert.strictEqual(payReplay._tag, "undone");
+
+        // Hidden superseding edit on project: Dev edits, Rhea edits hidden `value`, Dev's undo is
+        // refused as superseded without naming Rhea or the hidden field.
+        yield* advance(1_000);
+        const devEdit = yield* act("dev", [
+          { do: "edit", id: project, with: { name: "Booking app v2" } },
+        ]);
+        if (devEdit._tag !== "done") throw new Error(JSON.stringify(devEdit));
+        yield* advance(1_000);
+        yield* act("rhea", [{ do: "edit", id: project, with: { value: 77777700 } }]);
+        const superseded = yield* engine.undo(as("dev"), {
+          orgId,
+          requestId: nextReq("undo"),
+          record: project,
+          seq: devEdit.seq,
+        });
+        assert.include(superseded, { _tag: "refused", reason: "superseded" });
+        assert.notInclude(JSON.stringify(superseded), "77777700");
+        assert.notInclude(JSON.stringify(superseded), "Rhea");
+
+        // Cross-Space rule refusal on undo: once every task is done and the project is finished,
+        // undoing finishing the task is refused by the finished project's rule.
+        yield* advance(1_000);
+        assert.strictEqual(
+          (yield* act("rhea", [{ do: "move", id: secretTask, by: "finish" }]))._tag,
+          "done",
+        );
+        assert.strictEqual(
+          (yield* act("rhea", [{ do: "move", id: task, by: "finish" }]))._tag,
+          "done",
+        );
+        assert.strictEqual(
+          (yield* act("rhea", [{ do: "move", id: project, by: "finish" }]))._tag,
+          "done",
+        );
+        const blockedHist = yield* engine.history(as("rhea"), { orgId, record: task });
+        assert.strictEqual(blockedHist.undo?.allowed, false);
+        assert.strictEqual(blockedHist.undo?.why, "Finish or drop its open tasks first.");
+        const blockedUndo = yield* engine.undo(as("rhea"), {
+          orgId,
+          requestId: nextReq("undo"),
+          record: task,
+        });
+        assert.include(blockedUndo, {
+          _tag: "refused",
+          reason: "rule",
+          say: "Finish or drop its open tasks first.",
+        });
+      }).pipe(Effect.provide(layer())),
+  );
+});
