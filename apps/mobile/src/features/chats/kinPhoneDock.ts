@@ -58,14 +58,16 @@ export interface KinPhoneDockLayout<Card extends KinPhoneSpaceCard = KinPhoneSpa
 
 /**
  * Builds the phone dock: Chats, Files, Waiting, then up to two of the person's chosen Spaces.
- * Without a saved choice, the first two active Spaces stand in; any Space the host no longer
- * lists leaves the dock at once. A chosen Space that went inside another shows as the one that
+ * Without a saved choice, the first two of `start` stand in; any Space the host no longer lists
+ * leaves the dock at once. A chosen Space that went inside another shows as the one that
  * holds it, and as itself again when it comes out.
  */
 export function kinPhoneDockLayout<Card extends KinPhoneSpaceCard>(input: {
   readonly spaces: readonly Card[];
   /** Null follows the default order; an empty array pins no Spaces. */
   readonly chosen: readonly string[] | null;
+  /** The default order, from `kinBarOrder`. */
+  readonly start: readonly string[];
   readonly files?: boolean;
 }): KinPhoneDockLayout<Card> {
   const cards = new Map<string, Card>();
@@ -74,20 +76,11 @@ export function kinPhoneDockLayout<Card extends KinPhoneSpaceCard>(input: {
   }
   const available = kinSpacePlaces([...cards.values()]);
   const pinnedSpaces: string[] = [];
-  if (input.chosen === null) {
-    const active = available.filter((card) => !card.paused);
-    const paused = available.filter((card) => card.paused);
-    for (const card of [...active, ...paused]) {
-      if (pinnedSpaces.length >= KIN_PHONE_DOCK_MAX_SPACES) break;
-      pinnedSpaces.push(card.space);
-    }
-  } else {
-    for (const id of input.chosen) {
-      if (pinnedSpaces.length >= KIN_PHONE_DOCK_MAX_SPACES) break;
-      const place = kinPlaceOf(available, id);
-      if (place !== undefined && !pinnedSpaces.includes(place.space)) {
-        pinnedSpaces.push(place.space);
-      }
+  for (const id of input.chosen ?? input.start) {
+    if (pinnedSpaces.length >= KIN_PHONE_DOCK_MAX_SPACES) break;
+    const place = kinPlaceOf(available, id);
+    if (place !== undefined && !pinnedSpaces.includes(place.space)) {
+      pinnedSpaces.push(place.space);
     }
   }
   const pinnedSet = new Set(pinnedSpaces);

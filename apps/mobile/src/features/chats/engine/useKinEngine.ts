@@ -1,3 +1,4 @@
+import { makeKinBarOrder } from "@t3tools/client-runtime/kin/engine/barOrder";
 import { makeKinEngineHooks } from "@t3tools/client-runtime/kin/engine/hooks";
 import type { KinCellPart } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import { kinPicked } from "@t3tools/client-runtime/kin/engine/picks";
@@ -33,6 +34,7 @@ export const {
   useKinEnginePage,
   useKinEngineSpaces,
 } = hooks;
+export const kinBarOrderAtom = makeKinBarOrder(kinClient, kinEngineShownAtom);
 
 const recordRead = createKinRpcCommand(runtime, {
   label: "kin:engine:moved",

@@ -10,7 +10,7 @@ import { BellIcon, FolderIcon, type LucideIcon, MessagesSquareIcon } from "lucid
 import { useSidebar } from "../components/ui/sidebar";
 import { cn } from "../lib/utils";
 import { engineIcon } from "./engine/engineIcon";
-import { kinEngineShownAtom } from "./engine/kinEngineHooks";
+import { kinBarOrderAtom, kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { orderEngineSpaces, useKinEngineNavPrefs } from "./kinEngineNavPrefs";
 import { kinInboxUnreadAtom, kinInboxWaitingCountAtom } from "./kinListSwitch";
 import { useKinDestinations } from "./useKinDestinations";
@@ -35,7 +35,9 @@ interface ShellTab {
   readonly badge?: { readonly text: string; readonly label: string; readonly urgent: boolean };
 }
 
-/** Narrow-screen bottom bar: Chats, Waiting, top Spaces in the person's order, and Files. */
+const BAR_SPACES = 2;
+
+/** Narrow-screen bottom bar: Chats, Waiting, the person's first Spaces, and Files. */
 export function KinShellPhoneBar() {
   const gt = useGT();
   const { isMobile } = useSidebar();
@@ -64,7 +66,14 @@ function KinShellPhoneTabs(target: KinScreenTarget) {
   const { prefs } = useKinEngineNavPrefs(target);
 
   const ordered = orderEngineSpaces(kinSpacePlaces(engine.spaces), prefs);
-  const topSpaces = ordered.visible.slice(0, 2);
+  const start = useAtomValue(kinBarOrderAtom(target));
+  // Their own order wins. Until they make one, the bar starts with what waits on them most.
+  const first =
+    prefs.order.length > 0
+      ? ordered.visible
+      : (start ?? []).flatMap((space) => ordered.visible.find((one) => one.space === space) ?? []);
+  const topSpaces = first.slice(0, BAR_SPACES);
+  const unknown = prefs.order.length === 0 && start === null;
   const engineAt = /^\/kin\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
   const isWaiting = /^\/kin\/[^/]+\/[^/]+\/waiting(?:$|[/?#])/.test(pathname);
   const isFiles = /^\/kin\/[^/]+\/[^/]+\/(?:files|docs)(?:$|[/?#])/.test(pathname);
@@ -76,7 +85,7 @@ function KinShellPhoneTabs(target: KinScreenTarget) {
 
   const unreadBadge = kinAttentionBadge(unread);
   const waitingBadge = kinAttentionBadge(waiting + spaceWaits.total);
-  const tabs: ShellTab[] = [
+  const tabs: ReadonlyArray<ShellTab | null> = [
     {
       id: "chats",
       label: gt`Chats`,
@@ -109,6 +118,8 @@ function KinShellPhoneTabs(target: KinScreenTarget) {
             },
           }),
     },
+    // Room for them until what waits is known, so no other tab moves when they come.
+    ...(unknown ? ordered.visible.slice(0, BAR_SPACES).map(() => null) : []),
     ...topSpaces.map((place): ShellTab => {
       const waits = kinAttentionBadge(kinPlaceCount(place, spaceWaits.bySpace));
       return {
@@ -150,7 +161,9 @@ function KinShellPhoneTabs(target: KinScreenTarget) {
       : []),
   ];
 
-  return tabs.map((tab) => {
+  return tabs.map((tab, at) => {
+    // oxlint-disable-next-line react/no-array-index-key -- an empty place has nothing else to go by.
+    if (tab === null) return <span key={`empty:${at}`} aria-hidden className="min-w-0 flex-1" />;
     const Icon = tab.icon;
     const ariaLabel = tab.badge === undefined ? undefined : `${tab.label}, ${tab.badge.label}`;
     return (

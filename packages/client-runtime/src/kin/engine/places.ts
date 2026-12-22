@@ -54,6 +54,30 @@ export const kinPlaceCount = (
   counts: Readonly<Record<string, number>>,
 ) => place.spaces.reduce((sum, card) => sum + (counts[card.space] ?? 0), 0);
 
+/**
+ * Which places a bottom bar takes first until its person chooses: the most waiting on them, then the
+ * one that holds more Spaces, then the list's own order. Paused ones come last. Places in `held` keep
+ * the order they had, so finishing something never moves a tab under a thumb.
+ */
+export function kinBarOrder<C extends Card>(
+  places: ReadonlyArray<KinSpacePlace<C>>,
+  counts: Readonly<Record<string, number>>,
+  held: ReadonlyArray<string> = [],
+): ReadonlyArray<string> {
+  const kept = held.filter((space) => places.some((place) => place.space === space));
+  const fresh = places
+    .filter((place) => !kept.includes(place.space))
+    .sort(
+      (a, b) =>
+        Number(a.paused) - Number(b.paused) ||
+        kinPlaceCount(b, counts) - kinPlaceCount(a, counts) ||
+        b.spaces.length - a.spaces.length,
+    );
+  return fresh.length === 0 && kept.length === held.length
+    ? held
+    : [...kept, ...fresh.map((place) => place.space)];
+}
+
 /** The Spaces to be found inside it, as people read them. Null for a Space by itself. */
 export function kinPlaceParts(
   place: Pick<KinSpacePlace<Card>, "spaces">,
