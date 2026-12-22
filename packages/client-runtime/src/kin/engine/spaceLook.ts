@@ -603,10 +603,13 @@ function barsLook(
         return { key, size, text: kinCellText(figure.type, cell, context) ?? "" };
       });
       const most = Math.max(...sizes.map((one) => Math.abs(one.size)), 0);
+      const base =
+        figure.from === undefined || figure.from === figure.label
+          ? figure.label
+          : `${figure.from}: ${figure.label}`;
       return {
         name: currency === null ? figure.name : `${figure.name}:${currency}`,
-        label:
-          scales.length > 1 && currency !== null ? `${figure.label}, ${currency}` : figure.label,
+        label: scales.length > 1 && currency !== null ? `${base}, ${currency}` : base,
         total: kinCellText(figure.type, figure.value, context),
         bars: sizes.map((one) => {
           const label = MONTH.test(one.key) ? kinMonthLabel(one.key, true) : one.key;

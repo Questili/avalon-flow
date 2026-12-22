@@ -19,10 +19,16 @@ import type { C, Def } from "../lang.ts";
 import { heldIn } from "../roles.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawPage, drawSpaces } from "../service/pageBuilder.ts";
-import type { CheckAsk, Company, Source, SpaceStore, Who } from "../types.ts";
+import type { CheckAsk, Company, Source, SpaceNote, SpaceStore, Who } from "../types.ts";
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { cardLines, questionOf, type NeedsLook, type Say, type Side } from "./card.ts";
+import {
+  appendCountInCards,
+  COUNT_IN_YES,
+  countInCandidates,
+  includeInComposite,
+} from "./countIn.ts";
 import type { DraftCheck, DraftStore, SpaceDraft } from "./drafts.ts";
 import { playInto } from "./played.ts";
 import { secondKinds } from "./reuse.ts";
@@ -536,7 +542,28 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const sides = { def: state.def, c: state.c };
     const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
     const people = yield* peopleOf(state, state.def);
-    const { cards, right } = cardsOf(state, sides, had.checkId, look, people, home);
+    const { cards: baseCards, right } = cardsOf(state, sides, had.checkId, look, people, home);
+    const defs = defsOf(state.sources);
+    const candidates =
+      state.draft.back === undefined
+        ? countInCandidates({
+            company: state.company,
+            draft: state.draft,
+            beside: state.beside,
+            c: state.c,
+            defs,
+          })
+        : [];
+    const { cards, countIn } = appendCountInCards({
+      cards: baseCards,
+      candidates,
+      draftId: state.draft.space,
+      draftName: listed([
+        sides.def.name,
+        ...state.beside.map(({ space }) => defs.get(space)?.name ?? space),
+      ]),
+      checkId: had.checkId,
+    });
     const draft: SpaceDraft = {
       ...state.draft,
       asked: {
@@ -545,6 +572,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         cards,
         tapped: [],
         ...(right === undefined ? {} : { answer: right }),
+        ...(countIn.length === 0 ? {} : { countIn }),
       },
     };
     if (!(yield* drafts.save(draft, draft.rev))) return yield* invalid(MOVED);
@@ -580,12 +608,24 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const waiting = asked.cards.find((one) => !asked.tapped.includes(one.checkId));
     if (waiting !== undefined && waiting !== card && !asked.tapped.includes(card.checkId))
       return yield* invalid("Read the first card before this one.");
-    if (card.question !== undefined && input.answer !== asked.answer)
+    const countChoice = asked.countIn?.find((one) => one.checkId === card.checkId);
+    if (countChoice !== undefined) {
+      if (input.answer === undefined || !card.question?.answers.includes(input.answer))
+        return yield* invalid("Answer the question on the card first.");
+    } else if (card.question !== undefined && input.answer !== asked.answer)
       return yield* invalid(
         input.answer === undefined ? "Answer the question on the card first." : DIFFERENT_ANSWER,
       );
     const tapped = [...new Set([...asked.tapped, card.checkId])];
-    if (!(yield* drafts.save({ ...draft, asked: { ...asked, tapped } }, draft.rev)))
+    const countIn = asked.countIn?.map((one) =>
+      one.checkId === card.checkId ? { ...one, included: input.answer === COUNT_IN_YES } : one,
+    );
+    if (
+      !(yield* drafts.save(
+        { ...draft, asked: { ...asked, tapped, ...(countIn === undefined ? {} : { countIn }) } },
+        draft.rev,
+      ))
+    )
       return yield* invalid(MOVED);
     if (asked.cards.some((one) => !tapped.includes(one.checkId))) {
       const pretend = makeMemoryStore({
@@ -597,21 +637,44 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         ? yield* invalid(MOVED)
         : { ...shown, version: live?.version ?? 0 };
     }
+    let finalSources = state.sources;
+    const notes: Array<SpaceNote> = [
+      {
+        did: "published",
+        space: draft.space,
+        version: state.sources.find((one) => one.space === draft.space)!.version,
+        said: asked.cards.flatMap((one) => one.lines),
+        ...(draft.back === undefined ? {} : { backTo: draft.back }),
+      },
+    ];
+    const chosen = (countIn ?? []).filter((one) => one.included === true);
+    if (chosen.length > 0 && state.c !== undefined) {
+      const updated = new Map<string, Source>();
+      for (const choice of chosen) {
+        const host = finalSources.find((one) => one.space === choice.host);
+        const next = host && includeInComposite(host, choice.kinds, state.c);
+        if (next === undefined) continue;
+        updated.set(next.space, next);
+        notes.push({
+          did: "published",
+          space: next.space,
+          version: next.version,
+          said: [`Included ${card.name}.`],
+        });
+      }
+      if (updated.size > 0) {
+        finalSources = finalSources.map((one) => updated.get(one.space) ?? one);
+        const checked = compileSources(finalSources);
+        if (checked.problems.length > 0) return yield* invalid(checked.problems[0]!.message);
+      }
+    }
     const done = yield* store.publish(asker.orgId, {
-      sources: state.sources,
+      sources: finalSources,
       over: company.definition,
       checkId: asked.checkId,
       by: asker.personId,
       ...(input.why === undefined ? {} : { why: input.why }),
-      notes: [
-        {
-          did: "published",
-          space: draft.space,
-          version: state.sources.find((one) => one.space === draft.space)!.version,
-          said: asked.cards.flatMap((one) => one.lines),
-          ...(draft.back === undefined ? {} : { backTo: draft.back }),
-        },
-      ],
+      notes,
       holds: state.returning,
     });
     if (!done.ok) return yield* invalid(done.say);
@@ -632,10 +695,20 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     if (state.problems.length || state.def === undefined)
       return yield* invalid("Fix the draft's problems to see its page.");
     const { sources } = state;
-    const today = (state.def.examples?.at(-1)?.today ?? "2026-01-01").slice(0, 10);
+    const defs = defsOf(sources);
+    const used = Object.keys(state.def.uses ?? {});
+    const examples =
+      (state.def.examples?.length ?? 0) > 0
+        ? state.def.examples!
+        : [...defs.values()].flatMap((def) =>
+            def.space !== state.def!.space && used.some((kind) => def.kinds[kind] !== undefined)
+              ? (def.examples?.slice(0, 1) ?? [])
+              : [],
+          );
+    const today = (examples.at(-1)?.today ?? "2026-01-01").slice(0, 10);
     const { orgId, home = KIN_DEFAULT_HOME_CURRENCY } = asker;
     const pretend = makeMemoryStore({ sources, today: () => today, home });
-    yield* playInto(pretend, orgId, state.def, home);
+    yield* playInto(pretend, orgId, { ...state.def, examples }, home);
     const page = yield* drawPage(
       {
         store: pretend,

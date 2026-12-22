@@ -6,7 +6,7 @@ import { spaceLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
 import { mSource } from "gt-react-native";
 import { expect, it } from "vite-plus/test";
 
-import { enginePageItems } from "./enginePage";
+import { engineCharts, enginePageItems } from "./enginePage";
 
 it("puts every record of every sample page on the phone once, under keys of its own", () => {
   for (const [name, page] of Object.entries(KIN_ENGINE_SAMPLES)) {
@@ -60,4 +60,15 @@ it("shows one of the lists that share a place, with every one of them a tap away
   expect(lists()).toContainEqual([mine.id, both]);
   expect(lists().flat()).not.toContain(team.id);
   expect(lists({ [mine.id]: team.id })).toContainEqual([team.id, both]);
+});
+
+it("names the source Space on cross-Space bar charts", () => {
+  const bars = KIN_ENGINE_SAMPLES.invoiceList.blocks.find((block) => block._tag === "bars");
+  if (bars?._tag !== "bars") throw new Error("no bars");
+  const charts = engineCharts(
+    { ...bars, series: bars.series.map((one) => ({ ...one, from: "Invoices" })) },
+    (key) => key,
+  );
+  expect(charts[0]?.title).toContain("Invoices:");
+  expect(charts[0]?.series[0]?.name).toContain("Invoices:");
 });

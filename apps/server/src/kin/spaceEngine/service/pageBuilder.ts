@@ -79,6 +79,8 @@ type ListSpec = {
   readonly list?: CList | undefined;
   readonly linked?: { readonly field: string; readonly to: string } | undefined;
   readonly from?: string | undefined;
+  /** Added by the engine for reverse links, so hidden while empty. */
+  readonly auto?: boolean | undefined;
   readonly insteadOf?: string | undefined;
   readonly size: number;
   readonly withAdd: boolean;
@@ -132,12 +134,34 @@ type Room = Effect.Success<ReturnType<typeof begin>>;
 const homeOf = (room: Room, kind: string) =>
   room.outlines.find((outline) => outline.kinds.includes(kind));
 
-const cardOf = (room: Room, outline: SpaceOutline): KinEngineCard | undefined => {
-  const kinds = outline.kinds.filter((kind) => room.rights.opens(kind));
-  if (kinds.length === 0 && !room.who.owner) return;
+const figureRef = (space: string, written: string) => {
+  const [head = "", how, period = ""] = written.split(" ");
+  const dot = head.indexOf(".");
+  const fromSpace = dot === -1 ? space : head.slice(0, dot);
+  const name = dot === -1 ? head : head.slice(dot + 1);
+  return { fromSpace, name, key: `${fromSpace}__${name}`, how, period };
+};
+
+const buttonOpen = (room: Room, button: string, ofKind: string | undefined) => {
+  const [verb, what = ""] = button.split(" ");
+  if (verb === "add") return Object.hasOwn(room.c.kinds, what) && room.rights.may(what, "add");
+  if (verb === "read") return Object.hasOwn(room.c.kinds, what) && room.rights.opens(what);
+  if (verb === "print") return true;
+  return ofKind !== undefined && room.rights.may(ofKind, button);
+};
+
+const cardOf = (
+  room: Room,
+  outline: SpaceOutline,
+  extraKinds: ReadonlyArray<string> = [],
+): KinEngineCard | undefined => {
+  const own = outline.kinds.filter((kind) => room.rights.opens(kind));
   const screens = Object.entries(outline.screens).filter(
     ([name, screen]) => screen.of === undefined && blocksOf(room, outline, name).length > 0,
   );
+  if (own.length === 0 && (outline.kinds.length > 0 || screens.length === 0) && !room.who.owner)
+    return;
+  const kinds = [...new Set([...own, ...extraKinds.filter((kind) => room.rights.opens(kind))])];
   return {
     space: outline.space,
     name: outline.name,
@@ -157,20 +181,32 @@ const cardOf = (room: Room, outline: SpaceOutline): KinEngineCard | undefined =>
 };
 
 /** A screen's blocks this person has something in. */
-const blocksOf = (room: Room, outline: SpaceOutline, screen: string) =>
-  Object.entries(outline.screens[screen] ?? {}).flatMap(([name, held]) => {
-    if (typeof held !== "object" || held === null) return [];
+const blocksOf = (room: Room, outline: SpaceOutline, screen: string) => {
+  const raw = outline.screens[screen] ?? {};
+  const ofKind = typeof raw.of === "string" ? raw.of : undefined;
+  return Object.entries(raw).flatMap(([name, held]) => {
+    if (name === "of" || name === "words" || typeof held !== "object" || held === null) return [];
     const block = held as BlockDef;
     const id = `${screen}.${name}`;
     const list = room.c.lists.find((one) => one.id === `${outline.space}__${id}`);
     if (block.list !== undefined && (list === undefined || !room.rights.list(list))) return [];
     if (
       block.figures !== undefined &&
-      !block.figures.some((one) => room.rights.figure(`${outline.space}__${one.split(" ")[0]}`))
+      !block.figures.some((one) => room.rights.figure(figureRef(outline.space, one).key))
+    )
+      return [];
+    if (block.buttons !== undefined && !block.buttons.some((one) => buttonOpen(room, one, ofKind)))
+      return [];
+    if (
+      block.list === undefined &&
+      block.figures === undefined &&
+      block.buttons === undefined &&
+      block.record === undefined
     )
       return [];
     return [{ id, name, block, list }];
   });
+};
 
 const linksTo = (room: Room, kind: string, to: string) =>
   Object.values(room.c.kinds[kind]!.fields).filter(
@@ -181,6 +217,7 @@ const linksTo = (room: Room, kind: string, to: string) =>
 
 const specOf = (
   room: Room,
+  outline: SpaceOutline,
   held: ReturnType<typeof blocksOf>[number],
   about: RawRow | undefined,
 ): ListSpec | undefined => {
@@ -189,6 +226,8 @@ const specOf = (
   const field = about && linksTo(room, list.kind, about.kind)[0]?.name;
   if (field !== undefined && !room.rights.reads(list.kind, field)) return;
   const words = room.c.kinds[list.kind]!;
+  const source = homeOf(room, list.kind);
+  const from = source !== undefined && source.space !== outline.space ? source.name : undefined;
   return {
     id,
     kind: list.kind,
@@ -205,6 +244,7 @@ const specOf = (
       : { insteadOf: `${id.slice(0, id.lastIndexOf("."))}.${block.instead_of}` }),
     list,
     ...(field === undefined ? {} : { linked: { field, to: about!.id } }),
+    ...(from === undefined ? {} : { from }),
     size: isPast(room.c, list) ? SHORT_PAGE : FIRST_PAGE,
     withAdd: about !== undefined,
   };
@@ -253,6 +293,7 @@ const linkedSpecs = (
           views: ["rows"],
           linked: { field: field.name, to: about.id },
           from: homeOf(room, kind)?.name ?? many,
+          auto: true,
           size: SHORT_PAGE,
           withAdd: true,
         };
@@ -453,12 +494,12 @@ const rowView = (
 };
 
 const readFigure = Effect.fnUntraced(function* (room: Room, space: string, written: string) {
-  const [name = "", how, period = ""] = written.split(" ");
-  const figure = room.c.figures[`${space}__${name}`];
-  if (figure === undefined || !room.rights.figure(`${space}__${name}`)) return;
+  const { fromSpace, name, key, how, period } = figureRef(space, written);
+  const figure = room.c.figures[key];
+  if (figure === undefined || !room.rights.figure(key)) return;
   const span = how === "in" ? PERIODS[period]?.(room.today) : undefined;
   const answer = yield* room.store.figure(room.org, room.who, {
-    name: `${space}__${name}`,
+    name: key,
     ...span,
     ...(how === "by" ? { by: "month" as const } : {}),
   });
@@ -466,9 +507,14 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
   const type = figure.node.ty;
   const cell = (value: Raw) =>
     cellOf(type, value, null, { titles: new Map(), people: new Map(), home: room.home });
+  const source =
+    fromSpace === space
+      ? undefined
+      : room.outlines.find((outline) => outline.space === fromSpace)?.name;
   const drawn: KinEngineFigure = {
     name: written,
     label: readable(name),
+    ...(source === undefined ? {} : { from: source }),
     type: valueType(type),
     value: cell(answer.value),
     ...(how === "in" ? { period: readable(period) } : {}),
@@ -589,7 +635,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   if (opened === undefined) return;
   const { outline, screen, about } = opened;
   const held = blocksOf(room, outline, screen);
-  const written = held.flatMap((one) => specOf(room, one, about) ?? []);
+  const written = held.flatMap((one) => specOf(room, outline, one, about) ?? []);
   const lead =
     written.find((spec) => mentionsMe(spec.list?.where)) ??
     written.find((spec) => room.c.kinds[spec.kind]!.waits.length > 0) ??
@@ -609,7 +655,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   for (const spec of [...specs, ...linked]) {
     const read = yield* readList(room, spec, about);
     // A list the engine added says nothing while it is empty.
-    if (read === undefined || (spec.from !== undefined && read.count === 0)) continue;
+    if (read === undefined || (spec.auto === true && read.count === 0)) continue;
     seen ||= read.count > 0;
     const past = spec.list !== undefined && isPast(room.c, spec.list);
     const rank = waits(spec) ? RANK.waiting : past ? RANK.past : RANK.list;
@@ -637,7 +683,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
 
   // Lists that leave some out can all be empty in a Space that is in use.
   if (about === undefined)
-    for (const kind of outline.kinds) {
+    for (const kind of new Set([...outline.kinds, ...specs.map((spec) => spec.kind)])) {
       if (seen) break;
       const spec = pickSpec(room, kind);
       const read = spec && (yield* readList(room, { ...spec, size: 1 }, undefined));
@@ -709,13 +755,18 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
           ...found,
           titles: new Map([...found.titles, [about.id, titleOf(room.c, about, found)]]),
         };
+  const shownKinds = [
+    ...specs.map((spec) => spec.kind),
+    ...buttons.filter((button) => button.startsWith("add ")).map((button) => button.slice(4)),
+  ];
+  const spaceCard = cardOf(room, outline, outline.kinds.length === 0 ? shownKinds : [])!;
   const page: KinEnginePageView = {
-    space: cardOf(room, outline)!,
+    space: spaceCard,
     screen: {
       id: screen,
       title:
         about === undefined
-          ? (cardOf(room, outline)!.screens.find((one) => one.id === screen)?.label ?? outline.name)
+          ? (spaceCard.screens.find((one) => one.id === screen)?.label ?? outline.name)
           : titleOf(room.c, about, lookup),
     },
     seq: room.company.seq ?? 0,
@@ -754,7 +805,9 @@ const listSpec = Effect.fnUntraced(function* (
   const opened = yield* openPage(room, input);
   if (opened === undefined) return;
   const { outline, screen, about } = opened;
-  const specs = blocksOf(room, outline, screen).flatMap((one) => specOf(room, one, about) ?? []);
+  const specs = blocksOf(room, outline, screen).flatMap(
+    (one) => specOf(room, outline, one, about) ?? [],
+  );
   const all = about === undefined ? specs : [...specs, ...linkedSpecs(room, about, specs)];
   const spec = all.find((one) => one.id === input.block);
   return spec && { spec, about };

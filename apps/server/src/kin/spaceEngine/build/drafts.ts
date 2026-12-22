@@ -3,6 +3,8 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import type { CountInChoice } from "./countIn.ts";
+
 /** The check a draft last had, and exactly what it was a check of. */
 export type DraftCheck = {
   readonly checkId: string;
@@ -33,6 +35,8 @@ export type SpaceDraft = {
     readonly by: string;
     readonly cards: ReadonlyArray<KinEnginePublishCard>;
     readonly answer?: string;
+    /** Composite Spaces the owner was asked whether to include this draft in. */
+    readonly countIn?: ReadonlyArray<CountInChoice>;
     /** Cards tapped so far, by their own ids. */
     readonly tapped: ReadonlyArray<string>;
   };

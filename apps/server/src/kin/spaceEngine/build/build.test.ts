@@ -646,3 +646,284 @@ roles:
     ["Changes only words or how pages are laid out."],
   ]);
 });
+
+it.effect(
+  "checks and publishes a uses+screens Space, then asks whether a new matching Space should count in it",
+  () =>
+    Effect.gen(function* () {
+      const org = KinOrgId.make("org-together");
+      const rheaAsker = { orgId: org, personId: rhea, owner: true };
+      const bills = `space: bills
+name: Bills
+kinds:
+  bills:
+    title: vendor
+    words: {one: Bill, many: Bills}
+    fields:
+      vendor: {type: text, need: true}
+      amount: {type: money, need: true}
+      due: {type: date, need: true}
+    stages: {open: {}, paid: {locks: true}}
+    moves:
+      pay: {from: [open], to: paid}
+    rules:
+      positive: {say: "Amount must be above zero.", is: "amount > 0"}
+    done: "stage = 'paid'"
+figures:
+  owed: "sum(bills.amount where stage = 'open')"
+roles: {}
+screens:
+  home:
+    now: {figures: [owed]}
+    open: {list: bills, where: "stage = 'open'", show: [vendor, due, amount], sort: due, total: amount}
+examples:
+  - say: One open bill of 500 is owed until paid.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {refuse: {add: bills, with: {vendor: Power, amount: 0, due: 2026-12-30}}, because: positive}
+      - {add: bills, as: b, with: {vendor: Power, amount: 500, due: 2026-12-30}}
+      - {expect: {owed: 500, b.done: false}}
+      - {move: b, by: pay}
+      - {expect: {owed: 0, b.done: true}}
+`;
+      const dues = `space: dues
+name: Dues
+kinds:
+  dues:
+    title: filing
+    words: {one: Due, many: Dues}
+    fields:
+      filing: {type: text, need: true}
+      tax: {type: money, need: true}
+      deadline: {type: date, need: true}
+    stages: {open: {}, settled: {locks: true}}
+    moves:
+      settle: {from: [open], to: settled}
+    rules:
+      positive: {say: "Tax must be above zero.", is: "tax > 0"}
+    done: "stage = 'settled'"
+figures:
+  left: "sum(dues.tax where stage = 'open')"
+roles: {}
+screens:
+  home:
+    now: {figures: [left]}
+    open: {list: dues, where: "stage = 'open'", show: [filing, deadline, tax], sort: deadline, total: tax}
+examples:
+  - say: One open due of 300 is left until settled.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {refuse: {add: dues, with: {filing: GST, tax: 0, deadline: 2026-12-30}}, because: positive}
+      - {add: dues, as: d, with: {filing: GST, tax: 300, deadline: 2026-12-30}}
+      - {expect: {left: 300, d.done: false}}
+      - {move: d, by: settle}
+      - {expect: {left: 0, d.done: true}}
+`;
+      const store = makeMemoryStore({
+        sources: [
+          { space: "bills", version: 1, body: bills },
+          { space: "dues", version: 1, body: dues },
+        ],
+        today: () => "2026-12-22",
+      });
+      const localBuild = makeSpaceBuild({
+        store,
+        drafts: memoryDrafts(),
+        engine: ENGINE_ID,
+        people: () => Effect.succeed([{ id: rhea, name: "Rhea", owner: true, here: true }]),
+        check: (ask) =>
+          Stream.make({
+            _tag: "finished" as const,
+            checkId: `chk-${ask.sources.length}-${ask.sources.map((s) => `${s.space}@${s.version}`).join(",")}`,
+            report: fullCheck(ask),
+          }),
+      });
+
+      // Missing `uses` for a cross-Space figure or list is refused honestly.
+      const missingUses = `space: home_money
+name: Money home
+screens:
+  home:
+    now: {figures: [bills.owed]}
+`;
+      const bad = yield* localBuild.draftSave(rheaAsker, {
+        space: "home_money",
+        body: missingUses,
+      });
+      assert.isNotEmpty(bad.problems);
+      assert.include(bad.problems[0]!.say, "uses");
+
+      // A Space with ONLY `uses:` and `screens:` drafts cleanly, previews, passes fullCheck, and publishes.
+      const composite = `space: home_money
+name: Money home
+uses:
+  bills: {}
+  dues: {}
+screens:
+  home:
+    now: {figures: [bills.owed, dues.left]}
+    bills: {list: bills, where: "stage = 'open'", show: [vendor, due, amount], sort: due, total: amount}
+    dues: {list: dues, where: "stage = 'open'", show: [filing, deadline, tax], sort: deadline, total: tax}
+`;
+      const saved = yield* localBuild.draftSave(rheaAsker, {
+        space: "home_money",
+        body: composite,
+      });
+      assert.deepStrictEqual(saved.problems, []);
+      const preview = yield* localBuild.draftPage(rheaAsker, { draftId: "home_money" });
+      assert.strictEqual(preview.space.space, "home_money");
+      assert.isUndefined(preview.unused);
+      const checked = yield* Stream.runCollect(localBuild.check(rheaAsker, "home_money"));
+      const finalStep = [...checked].at(-1);
+      assert.strictEqual(finalStep?._tag, "finished");
+      if (finalStep?._tag === "finished") assert.strictEqual(finalStep.report.result, "passed");
+      const askedComposite = yield* localBuild.askToPublish(rheaAsker, "home_money");
+      assert.lengthOf(askedComposite.cards, 1);
+      const liveComposite = yield* localBuild.publish(rheaAsker, {
+        draftId: "home_money",
+        checkId: askedComposite.cards[0]!.checkId,
+      });
+      assert.strictEqual(liveComposite.space, "home_money");
+
+      // A new Space with money + date asks whether it should count in Money home.
+      const leases = `space: leases
+name: Studio leases
+kinds:
+  leases:
+    title: place
+    words: {one: Lease, many: Leases}
+    fields:
+      place: {type: text, need: true}
+      landlord: {type: text}
+      rent: {type: money, need: true}
+      renews: {type: date, need: true}
+    stages: {active: {}, ended: {locks: true}}
+    moves:
+      end: {from: [active], to: ended}
+    rules:
+      positive: {say: "Rent must be above zero.", is: "rent > 0"}
+    done: "stage = 'ended'"
+roles: {}
+screens:
+  home:
+    all: {list: leases, show: [place, renews, rent], sort: renews, total: rent}
+examples:
+  - say: A studio lease closes cleanly.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {refuse: {add: leases, with: {place: Loft, rent: 0, renews: 2026-12-30}}, because: positive}
+      - {add: leases, as: e, with: {place: Loft, rent: 1200, renews: 2026-12-30}}
+      - {expect: {e.done: false}}
+      - {move: e, by: end}
+      - {expect: {e.done: true}}
+`;
+      const retainers = `space: retainers
+name: Retainers
+kinds:
+  retainers:
+    title: client_name
+    words: {one: Retainer, many: Retainers}
+    fields:
+      client_name: {type: text, need: true}
+      scope: {type: text}
+      monthly_fee: {type: money, need: true}
+      bill_on: {type: date, need: true}
+    stages: {live: {}, paused: {locks: true}}
+    moves:
+      stop: {from: [live], to: paused}
+    rules:
+      positive: {say: "Fee must be above zero.", is: "monthly_fee > 0"}
+    done: "stage = 'paused'"
+roles: {}
+screens:
+  home:
+    all: {list: retainers, show: [client_name, bill_on, monthly_fee], sort: bill_on, total: monthly_fee}
+examples:
+  - say: A retainer stops cleanly.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {refuse: {add: retainers, with: {client_name: Lumen, monthly_fee: 0, bill_on: 2026-12-30}}, because: positive}
+      - {add: retainers, as: e, with: {client_name: Lumen, monthly_fee: 2400, bill_on: 2026-12-30}}
+      - {expect: {e.done: false}}
+      - {move: e, by: stop}
+      - {expect: {e.done: true}}
+`;
+      // Answering "No, keep it separate" leaves Money home unchanged at version 1.
+      yield* localBuild.draftSave(rheaAsker, { space: "leases", body: leases });
+      yield* Stream.runDrain(localBuild.check(rheaAsker, "leases"));
+      const leasesAsked = yield* localBuild.askToPublish(rheaAsker, "leases");
+      const leasesCountCard = leasesAsked.cards.find((card) =>
+        card.question?.ask.includes("count in Money home"),
+      );
+      assert.isDefined(leasesCountCard);
+      assert.deepStrictEqual(leasesCountCard?.question?.answers, [
+        "Yes, include it",
+        "No, keep it separate",
+      ]);
+      for (const card of leasesAsked.cards)
+        yield* localBuild.publish(rheaAsker, {
+          draftId: "leases",
+          checkId: card.checkId,
+          ...(card === leasesCountCard ? { answer: "No, keep it separate" } : {}),
+        });
+      const afterNo = (yield* store.company(org)).sources.find((s) => s.space === "home_money");
+      assert.strictEqual(afterNo?.version, 1);
+      assert.notInclude(afterNo?.body ?? "", "leases");
+
+      // Answering "Yes, include it" atomically adds the new Space to Money home (version 2).
+      yield* localBuild.draftSave(rheaAsker, { space: "retainers", body: retainers });
+      yield* Stream.runDrain(localBuild.check(rheaAsker, "retainers"));
+      const retainersAsked = yield* localBuild.askToPublish(rheaAsker, "retainers");
+      const retainersCountCard = retainersAsked.cards.find((card) =>
+        card.question?.ask.includes("count in Money home"),
+      );
+      assert.isDefined(retainersCountCard);
+      for (const card of retainersAsked.cards)
+        yield* localBuild.publish(rheaAsker, {
+          draftId: "retainers",
+          checkId: card.checkId,
+          ...(card === retainersCountCard ? { answer: "Yes, include it" } : {}),
+        });
+      const afterYes = (yield* store.company(org)).sources.find((s) => s.space === "home_money");
+      assert.strictEqual(afterYes?.version, 2);
+      assert.include(afterYes?.body ?? "", "retainers");
+
+      // A Space without money does NOT ask whether to count in Money home.
+      const notes = `space: notes
+name: Notes
+kinds:
+  notes:
+    title: what
+    words: {one: Note, many: Notes}
+    fields:
+      what: {type: text, need: true}
+    stages: {open: {}, archived: {locks: true}}
+    moves:
+      archive: {from: [open], to: archived}
+    done: "stage = 'archived'"
+roles: {}
+screens:
+  home:
+    all: {list: notes, show: [what]}
+examples:
+  - say: A note can be archived.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {add: notes, as: n, with: {what: Hello}}
+      - {expect: {n.done: false}}
+      - {move: n, by: archive}
+      - {expect: {n.done: true}}
+`;
+      yield* localBuild.draftSave(rheaAsker, { space: "notes", body: notes });
+      yield* Stream.runDrain(localBuild.check(rheaAsker, "notes"));
+      const notesAsked = yield* localBuild.askToPublish(rheaAsker, "notes");
+      assert.isUndefined(
+        notesAsked.cards.find((card) => card.question?.ask.includes("count in Money home")),
+      );
+    }),
+);

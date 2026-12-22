@@ -264,15 +264,19 @@ export function engineCharts(
           : [],
       ),
     );
+    const name =
+      figure.from === undefined || figure.from === figure.label
+        ? figure.label
+        : `${figure.from}: ${figure.label}`;
     if (currencies.size === 0)
       return [
         {
           ...shared,
-          title: figure.label,
+          title: name,
           unit: { kind: "count" },
           series: [
             {
-              name: figure.label,
+              name,
               values: parts.map(({ value }) => (typeof value === "number" ? value : null)),
             },
           ],
@@ -280,11 +284,11 @@ export function engineCharts(
       ];
     return [...currencies].filter(isKinCurrency).map((currency) => ({
       ...shared,
-      title: currencies.size > 1 ? `${figure.label} · ${currency}` : figure.label,
+      title: currencies.size > 1 ? `${name} · ${currency}` : name,
       unit: { kind: "money", currency },
       series: [
         {
-          name: figure.label,
+          name,
           values: parts.map(({ value }) =>
             typeof value === "object" && value?._tag === "money"
               ? (value.amounts.find((amount) => amount.currency === currency)?.minor ?? 0)
