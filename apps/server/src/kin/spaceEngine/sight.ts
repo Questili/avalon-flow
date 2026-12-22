@@ -33,12 +33,12 @@ export const allReads = (c: C, n: Node, kind: string): Read[] => {
 };
 const directOf = new WeakMap<Node, Read[]>();
 /** What a formula names itself. A value it names is one read, whatever that value stands on. */
-const directReads = (c: C, n: Node, kind: string): Read[] => {
+export const directReads = (c: C, n: Node, kind: string): Read[] => {
   let r = directOf.get(n);
   if (!r) directOf.set(n, (r = reads(c, n, kind, [], [], false)));
   return r;
 };
-const isLink = (r: Read) => {
+export const isLink = (r: Read) => {
   const last = r.steps.at(-1);
   return r.name === "#" || (!!last && "down" in last && last.link === r.name);
 };

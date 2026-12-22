@@ -5,9 +5,7 @@ name: Plans
 uses:
   clients: {}
   projects: {}
-  invoices:
-    values:
-      days_late: "if(status = 'overdue', days(due_on, today), 0)"
+  invoices: {}
   payments: {}
   advances: {}
   expenses: {}

@@ -182,7 +182,7 @@ const filledBy = (k: C["kinds"][string], move: string) => [
 const MOST_TRAITS = 1024;
 const MOST_ROUNDS = 4;
 const MOST_STOPS = 2;
-/** Situations looked at for a role whose view is already shown to be safe. */
+/** Situations looked at through the eyes of a role, whose view the formulas have already settled. */
 const FEW = 400;
 const NOBODY = {
   id: "",
@@ -1348,9 +1348,16 @@ function checkIn(
             .map((v) => ({ node: c.kinds[k]!.values[v]!.node, kind: k }))
         : []),
     ]);
+    // Parts are never named in a role, and what a move fills in is read by nothing that governs.
+    const theirs = Object.values(c.kinds).filter((k) => grantOf(c, role, k.name));
+    const filling = theirs.flatMap((k) =>
+      Object.values(k.sets).flatMap((sets) => sets.map(({ node }) => ({ node, kind: k.name }))),
+    );
     const ks = closure(c, [
-      ...own.map(([k]) => k),
-      ...extra.flatMap((x) => allReads(c, x.node, x.kind).map((r) => r.kind)).filter(Boolean),
+      ...theirs.map((k) => k.name),
+      ...[...extra, ...filling]
+        .flatMap((x) => allReads(c, x.node, x.kind).map((r) => r.kind))
+        .filter(Boolean),
     ]);
     if (touched && !ks.some((kind) => touched.kinds.has(kind))) continue;
     const proof = proveRole(c, role, checksOf(c).when);
@@ -1378,6 +1385,12 @@ function checkIn(
         notice(
           `Which ${k} ${role} can open depends on ${from.join(", ")} they may not be able to open`,
         );
+    for (const { law, at, why } of proof.holes) report(law, at, why, () => []);
+    for (const line of proof.copies) notice(line);
+    if (proof.unshown.size)
+      notice(
+        `A refusal can tell ${role} one yes or no about fields they aren't shown: ${[...proof.unshown].join(", ")}`,
+      );
     if (proof.rests.size)
       notice(
         `A refusal can tell ${role} one yes or no about records they can't open: ${[...proof.rests].join(", ")}`,
@@ -1393,35 +1406,24 @@ function checkIn(
           `${role}'s list ${l.id} is filtered by something worked out from ${hiddenKinds(role, l.where, l.kind)} they can't open`,
         );
     // One of everything first, then two of each kind the role sees only some of: one theirs, one hidden.
-    sl.leftOut = leftOut;
     const worlds = [
       sl,
       ...own.filter(([, g]) => g.see).map(([k]) => ({ ...sl, limit: { ...sl.limit, [k]: 2 } })),
     ];
-    // What the formulas already show needs no search. A few situations are still looked at, so a fault in the
-    // engine itself has a chance to show.
-    const isShown = !fault.size && !proof.holes.length;
+    // The formulas have settled it: what they can't show safe is a problem above. A few situations are still looked
+    // at, so a fault in the engine itself has a chance to show, and all of them when a fault was put there.
     const wouldTry = Math.max(600, Math.ceil(lim.states / 10 / worlds.length));
     const mostLooks = Math.ceil(lim.looks / roleWorlds);
-    if (isShown) sl.leftOut = () => {};
+    sl.leftOut = () => {};
     for (const w of worlds) {
-      const e = explore(w, isShown ? Math.min(FEW, wouldTry) : wouldTry, undefined, true);
+      const e = explore(w, fault.size ? wouldTry : Math.min(FEW, wouldTry), undefined, true);
       // What is new comes first, so running out of time costs look-alikes before anything else.
       const isNovel = new Set(e.novel);
       const order = [
         ...e.novel.map((i) => e.nodes[i]!),
         ...e.nodes.filter((_, i) => !isNovel.has(i)),
       ];
-      const most = isShown ? Math.min(FEW, mostLooks) : mostLooks;
-      const why = proof.holes.join("; ");
-      if (e.outlinesLeft && !isShown)
-        leftOut(
-          `${grouped(e.outlinesLeft)} combinations were found and never followed for what ${role.replaceAll("_", " ")} can see (${why})`,
-        );
-      if (order.length > most && !isShown)
-        leftOut(
-          `${grouped(order.length - most)} situations were found and not looked at through the eyes of ${role.replaceAll("_", " ")} (${why})`,
-        );
+      const most = fault.size ? mostLooks : Math.min(FEW, mostLooks);
       for (const n of order.slice(0, most)) {
         const bare = withoutHidden(c, role, n.s, who);
         if (!bare) continue;

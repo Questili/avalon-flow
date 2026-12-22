@@ -125,21 +125,22 @@ export function* leaks(
     const k = cmd.do === "add" ? cmd.kind : cmd.id.slice(0, cmd.id.lastIndexOf(":"));
     if (!grantOf(c, role, k) || (cmd.do !== "add" && !see(find(s, cmd.id)!))) continue;
     const p = engine.decide(s, who, cmd);
-    if ("no" in p && p.rule === "role") continue;
     const q = engine.decide(bare, who, cmd);
     if ("ok" in p && "ok" in q) {
       const [made, other] = [p.wrote[0]!, q.wrote[0]!];
-      const eye = eyes(c, p.state, who);
-      for (const f of Object.keys(c.kinds[k]!.fields)) {
-        if (f in ("with" in cmd ? (cmd.with ?? {}) : {}) || J(made.f[f]) === J(other.f[f]))
-          continue;
-        if (fieldFor(eye, made, f) === undefined) continue;
+      const [eye, less] = [eyes(c, p.state, who), eyes(c, q.state, who)];
+      for (const f of [...Object.keys(c.kinds[k]!.fields), ...Object.keys(c.kinds[k]!.values)]) {
+        const v = c.kinds[k]!.values[f];
+        if (v && (grantOf(c, role, k)?.full.has(f) || isFull(v.node, k))) continue;
+        const [now, then] = [fieldFor(eye, made, f), fieldFor(less, other, f)];
+        if (now === undefined || J(now) === J(then)) continue;
         yield {
           law: "told",
           at: `roles.${role}.${k}.${f}`,
-          why: `The app fills in ${f} as ${J(made.f[f])} for ${role}, and would fill in ${J(other.f[f])} if the hidden records didn't exist.`,
+          why: `After this ${role} sees ${f} as ${J(now)}, and would see ${J(then ?? null)} if the hidden records didn't exist.`,
           by: cmd,
         };
+        break;
       }
     }
     const said = (x: Answer) => ("ok" in x ? "ok" : "ask" in x ? `ask ${x.ask}` : x.no);
@@ -154,7 +155,7 @@ export function* leaks(
       const named = isHidden(x)
         ? engine.decide(i ? bare : s, { id: who.id, owner: true, roles: [] }, cmd)
         : x;
-      return "no" in named ? [`${named.at}.${named.rule}`] : [];
+      return "no" in named ? [`${named.at ?? k}.${named.rule}`] : [];
     });
     if (refusals.length && refusals.every((name) => proof.rests.has(name))) continue;
     yield isHidden(p) || isHidden(q)

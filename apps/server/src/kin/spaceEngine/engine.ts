@@ -1,6 +1,15 @@
 // decide(): what a request would write, or why not. Pure and in memory. It reads any compiled
 // definition and knows no business.
-import { ANY, type C, type CKind, type Node, type Read, type Rule, type Step } from "./lang.ts";
+import {
+  ANY,
+  type C,
+  type CKind,
+  type Field,
+  type Node,
+  type Read,
+  type Rule,
+  type Step,
+} from "./lang.ts";
 import {
   cx,
   curAt,
@@ -16,8 +25,8 @@ import {
   type Rec,
   type State,
 } from "./reader.ts";
-import { explain, type Check, type Sent } from "./refuse.ts";
-import { eyes, maySet, topKind, type Eyes } from "./sight.ts";
+import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
+import { canHave, eyes, maySet, topKind, type Eyes } from "./sight.ts";
 import type { Cmd, Refusal, Who } from "./types.ts";
 
 export * from "./reader.ts";
@@ -347,6 +356,14 @@ export function draft(
   const k = c.kinds[kind];
   const was = cmd.do === "add" ? undefined : find(s, cmd.id);
   if (!k || (cmd.do !== "add" && (!was || !may(was)))) return no(NONE, "not found");
+  // Before who may add here is asked, or a hidden parent would be answered differently from a missing one.
+  const parent = cmd.do === "add" && k.part?.field;
+  if (
+    parent &&
+    !who.owner &&
+    fits(k, s, parent, (cmd.with?.[parent] ?? null) as Cell, may) === NONE
+  )
+    return no(NONE, "not found", parent);
   const denied = allowed(c, s, e, cmd, kind, was, made);
   if (denied) return denied;
   const { currency, ...vals } = (cmd.do === "reverse" ? {} : (cmd.with ?? {})) as Record<
@@ -384,6 +401,9 @@ export function draft(
       changed: stamp,
       since: stamp,
     };
+    // Whether they may change the parent was asked of the one they named.
+    if (parent && !who.owner && vals[parent] == null)
+      return no(`Fill in ${parent} first.`, "needs", parent);
     const x = cx(c, s, who.id);
     for (const f of Object.values(k.fields))
       if (f.start && !(f.name in vals)) now.f[f.name] = run(x, f.start, now);
@@ -420,14 +440,17 @@ export function draft(
       [s1, now] = serials(k, s1, now, cmd.by);
     }
   }
-  for (const f of Object.values(k.fields)) {
-    const v = now.f[f.name];
-    if (
-      (f.d.need || f.d.need_at?.includes(now.stage)) &&
-      (v == null || (Array.isArray(v) && !v.length))
-    )
-      return no(`Fill in ${f.name} first.`, "needs", f.name);
-  }
+  const isEmpty = ({ d, name }: Field) => {
+    const v = now.f[name];
+    return (
+      (d.need || d.need_at?.includes(now.stage)) && (v == null || (Array.isArray(v) && !v.length))
+    );
+  };
+  // One they can fill in comes first. One they aren't shown is never named.
+  const empties = Object.values(k.fields).filter(isEmpty);
+  const known = empties.find((f) => canHave(c, who, kind, f.name));
+  if (known) return no(`Fill in ${known.name} first.`, "needs", known.name);
+  if (empties.length) return no(PLAIN, "hidden");
   return { s1, was, now, see: e.see, act: cmd.do === "move" ? cmd.by : cmd.do } as Drafted;
 }
 
@@ -491,8 +514,13 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       if (ty.t !== "money")
         return refusal(step, { no: "This isn't an amount.", rule: "type", field });
       const kept = ty.cur === "home" ? homeOf(d.s1) : curAt(d.s1, now, ty.cur);
-      if (kept !== null && kept !== currency)
-        return refusal(step, { no: `This is kept in ${kept}.`, rule: "currency", field });
+      if (kept !== null && kept !== currency) {
+        const may = (r: Rec) => !see || made.has(r.id) || see(r);
+        // A currency taken from a record they can't open is that record's to tell.
+        return ty.cur !== "home" && curAt(d.s1, now, ty.cur, may) === null
+          ? refusal(step, { no: PLAIN, rule: "hidden" })
+          : refusal(step, { no: `This is kept in ${kept}.`, rule: "currency", field });
+      }
     }
     if (cmd.do === "add" && k.same) {
       const like = s.by[now.kind]!.filter(

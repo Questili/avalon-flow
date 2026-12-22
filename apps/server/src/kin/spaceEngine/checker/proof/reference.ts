@@ -21,6 +21,7 @@ import {
   type Cell,
   type Cmd,
   type State,
+  type View,
   type Who,
 } from "../../engine.ts";
 
@@ -140,11 +141,11 @@ function askers(c: C, bounds: Bounds, wide = false) {
       : (chosen ?? filled(f.ty, s));
     return f.d.need ? given : [...given, null];
   };
-  return (s: State, most: Readonly<Record<string, number>>): Cmd[] => {
+  const all = (s: State, most: Readonly<Record<string, number>>): Cmd[] => {
     const out: Cmd[] = [];
     for (const k of Object.values(c.kinds)) {
       const open = Object.values(k.fields).filter((f) => f.d.type !== "serial" && !f.d.auto);
-      const all = (fields: ReadonlyArray<Field>, left: boolean) =>
+      const eachOf = (fields: ReadonlyArray<Field>, left: boolean) =>
         product(
           fields.map((f) => [
             f.name,
@@ -152,14 +153,14 @@ function askers(c: C, bounds: Bounds, wide = false) {
           ]),
         );
       if (s.by[k.name]!.length < (most[k.name] ?? 0))
-        for (const given of all(open, true)) out.push({ do: "add", kind: k.name, with: given });
+        for (const given of eachOf(open, true)) out.push({ do: "add", kind: k.name, with: given });
       for (const r of s.by[k.name]!) {
         if (r.undone) continue;
         if (k.d.posted) {
           out.push({ do: "reverse", id: r.id });
           continue;
         }
-        for (const given of all(
+        for (const given of eachOf(
           open.filter((f) => !f.d.part),
           false,
         )) {
@@ -170,7 +171,7 @@ function askers(c: C, bounds: Bounds, wide = false) {
         }
         for (const [by, move] of Object.entries(k.d.moves ?? {}))
           if (move.from.includes(r.stage))
-            for (const given of all(
+            for (const given of eachOf(
               (move.asks ?? []).map((f) => k.fields[f]!),
               false,
             ))
@@ -179,6 +180,7 @@ function askers(c: C, bounds: Bounds, wide = false) {
     }
     return out;
   };
+  return { all, valuesOf };
 }
 
 const told = (did: Did): string => {
@@ -225,9 +227,9 @@ export function reference(
 ): Searched {
   const { c, problems } = compile(def);
   if (problems.length) throw new Error(problems.map((p) => `${p.place}: ${p.message}`).join("\n"));
-  const every = askers(c, bounds);
+  const every = askers(c, bounds).all;
   // Fewer values may hide a fault, but must never invent one: a way out may use any.
-  const anything = askers(c, bounds, true);
+  const anything = askers(c, bounds, true).all;
   const mostStates = bounds.states ?? 60_000;
   const kinds = Object.values(c.kinds);
   const readsFacts = formulasOf(c)
@@ -488,6 +490,7 @@ function readers(
   report: (law: RefLaw, at: string, say: string, steps: () => string[]) => void,
   trail: (i: number, last?: Did) => string[],
 ) {
+  const could = askers(c, bounds).valuesOf;
   const names = Object.keys(c.roles);
   const holdings = names.flatMap((a, i) => [[a], ...names.slice(i + 1).map((b) => [a, b])]);
   for (const roles of holdings) {
@@ -539,23 +542,84 @@ function readers(
             () => trail(i, cmd),
           );
         } else if ("ok" in a && "ok" in b) {
-          // What the app filled in by itself, as this person then reads it.
-          const id = a.wrote[0]!.id;
-          const row = (x: State) => view(c, x, who).records[kind]?.find((r) => r.id === id) ?? {};
-          const [x, y] = [row(a.state), row(b.state)];
-          const start = row(s);
-          const other = row(bare);
-          for (const f of Object.keys(c.kinds[kind]!.fields))
+          compareAfter(by, a.state, b.state, full, less, who, () => trail(i, cmd));
+        }
+      }
+    }
+    changedFields(roles, by, who);
+  }
+
+  /** What the person reads once both have done the same thing: a field first, for what is worked out from it follows. */
+  function compareAfter(
+    by: string,
+    one: State,
+    two: State,
+    before: View,
+    without: View,
+    who: Who,
+    steps: () => string[],
+  ) {
+    const [x, y] = [view(c, one, who), view(c, two, who)];
+    const row = (v: View, kind: string, id: Cell | undefined) =>
+      v.records[kind]?.find((r) => r.id === id) ?? {};
+    let isField = false;
+    for (const group of ["fields", "values"] as const)
+      for (const [kind, rows] of Object.entries(x.records))
+        for (const now of rows)
+          for (const f of Object.keys(c.kinds[kind]![group]))
             if (
-              JSON.stringify(x[f]) !== JSON.stringify(y[f]) &&
-              JSON.stringify(start[f]) === JSON.stringify(other[f])
-            )
+              !(group === "values" && isField) &&
+              JSON.stringify(now[f]) !== JSON.stringify(row(y, kind, now.id)[f]) &&
+              JSON.stringify(row(before, kind, now.id)[f]) ===
+                JSON.stringify(row(without, kind, now.id)[f])
+            ) {
+              isField ||= group === "fields";
               report(
                 "told",
                 `roles.${by}.${kind}.${f}`,
-                `The app fills in ${JSON.stringify(x[f])} with the hidden records, ${JSON.stringify(y[f])} without.`,
-                () => trail(i, cmd),
+                `They then read ${JSON.stringify(now[f])}, or ${JSON.stringify(row(y, kind, now.id)[f])} had the hidden part been otherwise.`,
+                steps,
               );
+            }
+  }
+  /** The same company with one field they aren't shown holding something else, on a record they open. */
+  function changedFields(roles: ReadonlyArray<string>, by: string, who: Who) {
+    for (const [i, { s }] of seen.entries()) {
+      const see = seer(c, s, who)!;
+      const full = view(c, s, who);
+      const seenOnes = JSON.stringify([full.records, full.figures, full.lists, full.months]);
+      for (const r of Object.values(s.by).flat()) {
+        if (r.undone || !see(r)) continue;
+        const row = full.records[r.kind]!.find((one) => one.id === r.id)!;
+        for (const f of Object.values(c.kinds[r.kind]!.fields)) {
+          if (f.name in row || f.d.type === "serial") continue;
+          for (const v of could(c.kinds[r.kind]!, f, s)) {
+            if (JSON.stringify(v) === JSON.stringify(r.f[f.name] ?? null)) continue;
+            const rec = { ...r, f: { ...r.f, [f.name]: v } };
+            const other: State = {
+              ...s,
+              by: { ...s.by, [r.kind]: s.by[r.kind]!.map((o) => (o.id === r.id ? rec : o)) },
+            };
+            const less = view(c, other, who);
+            // A value or an access that is written to stand on the field shows it openly.
+            if (JSON.stringify([less.records, less.figures, less.lists, less.months]) !== seenOnes)
+              continue;
+            for (const cmd of every(s, bounds.most)) {
+              if (cmd.do !== "add" && !see(find(s, cmd.id)!)) continue;
+              const [a, b] = [act(c, s, who, cmd), act(c, other, who, cmd)];
+              const answer = (x: Answer) =>
+                "ok" in x ? "Yes." : "no" in x ? x.no : "The same one?";
+              if (answer(a) !== answer(b))
+                report(
+                  "told",
+                  `roles.${by}.${r.kind}.${f.name}`,
+                  `"${answer(a)}" with ${JSON.stringify(r.f[f.name] ?? null)} in it, "${answer(b)}" with ${JSON.stringify(v)}, and ${roles.join(" and ")} never shows it.`,
+                  () => trail(i, cmd),
+                );
+              else if ("ok" in a && "ok" in b)
+                compareAfter(by, a.state, b.state, full, less, who, () => trail(i, cmd));
+            }
+          }
         }
       }
     }
