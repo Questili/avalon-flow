@@ -1,4 +1,9 @@
-import { KinChatError, KinEngineRpcs, type KinOrgId } from "@t3tools/contracts";
+import {
+  KinChatError,
+  KinEngineAdjustRpcs,
+  KinEngineRpcs,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -10,7 +15,7 @@ import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
 import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
 
-const group = RpcGroup.make(...KinEngineRpcs);
+const group = RpcGroup.make(...KinEngineRpcs, ...KinEngineAdjustRpcs);
 const disabled = new KinChatError({
   reason: "disabled",
   message: "Avalon Flow is not running on this host.",
@@ -118,6 +123,22 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     "kin.engine.bringBack": Effect.fn("SpaceEngine.rpc.bringBack")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
       return yield* build.bringBack(asker, input);
+    }),
+    "kin.engine.adjustRead": Effect.fn("SpaceEngine.rpc.adjustRead")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.adjustRead(asker, input);
+    }),
+    "kin.engine.adjustPreview": Effect.fn("SpaceEngine.rpc.adjustPreview")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.adjustPreview(asker, input);
+    }),
+    "kin.engine.adjustApply": Effect.fn("SpaceEngine.rpc.adjustApply")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.adjustApply(asker, input);
+    }),
+    "kin.engine.adjustUndo": Effect.fn("SpaceEngine.rpc.adjustUndo")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.adjustUndo(asker, input);
     }),
   });
 });

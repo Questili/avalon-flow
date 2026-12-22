@@ -3,6 +3,8 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import type { AdjustPlan } from "../adjust/migrate.ts";
+
 /** The check a draft last had, and exactly what it was a check of. */
 export type DraftCheck = {
   readonly checkId: string;
@@ -27,6 +29,8 @@ export type SpaceDraft = {
   readonly keepBoth: ReadonlyArray<string>;
   /** It is this earlier version again, word for word. Any edit makes it an ordinary draft. */
   readonly back?: number;
+  /** Record moves planned by Settings for removed steps or choices. Cleared by any other edit. */
+  readonly adjust?: AdjustPlan;
   readonly check?: DraftCheck;
   readonly asked?: {
     readonly checkId: string;

@@ -1,5 +1,11 @@
 import { useGT } from "gt-react";
-import { EllipsisIcon, HistoryIcon, PauseIcon, UsersRoundIcon } from "lucide-react";
+import {
+  EllipsisIcon,
+  HistoryIcon,
+  PauseIcon,
+  SlidersHorizontalIcon,
+  UsersRoundIcon,
+} from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -13,12 +19,13 @@ import {
 } from "../../components/ui/sheet";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { useKinOwnerLevel } from "../useKinOwnerLevel";
+import { EngineAdjust } from "./EngineAdjust";
 import type { EngineManagePartProps } from "./engineHost";
 import { EngineManagePeople } from "./EngineManagePeople";
 import { EngineManageStatus } from "./EngineManageStatus";
 import { EngineManageVersions } from "./EngineManageVersions";
 
-const PARTS = ["people", "versions", "status"] as const;
+const PARTS = ["people", "settings", "versions", "status"] as const;
 type Part = (typeof PARTS)[number];
 
 /** A Space's own menu, for whoever runs the company; nothing at all for everyone else. */
@@ -38,6 +45,7 @@ function OwnersMenu(props: EngineManagePartProps) {
   };
   const names: Record<Part, string> = {
     people: gt({ context: "tab, who can open a Space" })`People`,
+    settings: gt({ context: "tab, edit a Space's words, steps, choices and fields" })`Settings`,
     versions: gt({ context: "tab, a Space's published versions" })`Versions`,
     status: gt({ context: "tab, whether a Space is on, paused or archived" })`Status`,
   };
@@ -61,6 +69,10 @@ function OwnersMenu(props: EngineManagePartProps) {
           <MenuItem onClick={() => show("people")}>
             <UsersRoundIcon />
             {gt`Who can open it`}
+          </MenuItem>
+          <MenuItem onClick={() => show("settings")}>
+            <SlidersHorizontalIcon />
+            {gt`Settings`}
           </MenuItem>
           <MenuItem onClick={() => show("versions")}>
             <HistoryIcon />
@@ -100,6 +112,8 @@ function OwnersMenu(props: EngineManagePartProps) {
           >
             {part === "people" ? (
               <EngineManagePeople {...props} />
+            ) : part === "settings" ? (
+              <EngineAdjust {...props} />
             ) : part === "versions" ? (
               <EngineManageVersions {...props} />
             ) : (
