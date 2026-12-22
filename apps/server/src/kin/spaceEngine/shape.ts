@@ -173,6 +173,7 @@ const DEF: Shape = {
   keys: {
     space: "text",
     name: "text",
+    holds: "names",
     uses: { map: KIND }, // What it may not add is refused by name in company.ts.
     kinds: { map: KIND },
     figures: { map: "formula" },

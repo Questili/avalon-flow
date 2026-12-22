@@ -20,6 +20,7 @@ client or a task is. If one ever has to, the design has failed.
 | Rule, `only_if` | A rule holds after every save on every record touched; `only_if` is asked once when adding or making a move.                                             |
 | `waits`         | Who a record waits on, until when, and while what holds. Ranked first on pages and checked so nothing waits on nobody (notifications are not wired yet). |
 | Role            | What its holders see, are shown and may do. Nothing listed means nothing seen.                                                                           |
+| `holds`         | The Spaces kept inside this one, as tabs in one place.                                                                                                   |
 | Example         | A short story with the answers the owner expects.                                                                                                        |
 
 ## Decisions, and why
@@ -52,6 +53,12 @@ an id alone shows that two tasks share a client.
 **The apps draw with their own components.** A definition can't choose a colour, a size or a layout.
 `spaceLook` turns a page into roles such as "main button" and "late", and each app maps those to the
 components it already has, so a Space looks like the rest of the app on iPhone, Android and web.
+
+**A Space inside another is only a place to find it.** `holds` groups whole Spaces under one row with
+tabs. It changes no record, role or rule, so an owner moves one without a check. Where a part is
+drawn is worked out from the live, unpaused holder and never stored on the part: pausing or
+archiving the holder gives its parts their own rows back, and nothing can strand them. Addresses
+stay those of the part, so every link keeps working wherever it sits. One level only.
 
 ## Spaces used together
 

@@ -120,6 +120,10 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
       const { build, asker } = yield* building(input.orgId);
       return yield* build.people(asker, input);
     }),
+    "kin.engine.place": Effect.fn("SpaceEngine.rpc.place")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.place(asker, input);
+    }),
     "kin.engine.setRole": Effect.fn("SpaceEngine.rpc.setRole")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
       return yield* build.setRole(asker, input);

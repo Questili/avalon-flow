@@ -177,6 +177,8 @@ export type Block = {
 export type Def = {
   space: string;
   name: string;
+  /** Other Spaces kept in this one's place, in tab order. Each stays a whole Space of its own. */
+  holds?: string[];
   /** Other Spaces' kinds this one reads, and the fields and values it adds to them. */
   uses?: Record<
     string,
@@ -1763,18 +1765,23 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           ...[x.by, x.on, x.sort, x.total].flatMap((q) => q ?? []),
         ])
           if (!all.includes(n)) throw new Problem(p, `${x.list} has no "${n}".`, near(n, all));
-        const typeOf = (name: string): T =>
+        // A value that is wrong itself has no type, and is named at its own place.
+        const typeOf = (name: string): T | undefined =>
           name === "stage"
             ? { t: "choice", of: listed.stages }
-            : (listed.fields[name] ?? listed.values[name]?.node ?? listed.facts[name]!).ty;
+            : (listed.fields[name] ?? listed.values[name]?.node ?? listed.facts[name])?.ty;
         const isList = (ty: T) => ["people", "texts", "links", "files"].includes(ty.t);
         const fitting = (key: "sort" | "total" | "on", needs: string, fits: (ty: T) => boolean) => {
           const name = x[key];
-          if (name === undefined || fits(typeOf(name))) return;
+          const ty = name === undefined ? undefined : typeOf(name);
+          if (!ty || fits(ty)) return;
           throw new Problem(
             `${p}.${key}`,
-            `\`${key}\` needs ${needs}, but ${name} is ${show(typeOf(name))}.`,
-            all.filter((n) => fits(typeOf(n))),
+            `\`${key}\` needs ${needs}, but ${name} is ${show(ty)}.`,
+            all.filter((n) => {
+              const other = typeOf(n);
+              return !!other && fits(other);
+            }),
           );
         };
         fitting("total", "a number or money", (ty) => ty.t === "num" || ty.t === "money");
@@ -1927,8 +1934,9 @@ export function reads(
       out.push({ steps, kind: n.kind, name: "stage" });
       break;
     case "currency": {
-      if (n.cur === "home") break;
+      // Even the company's own currency is blank when the record it is asked of isn't there.
       out.push({ steps, kind: n.kind, name: "#" });
+      if (n.cur === "home") break;
       let atKind = n.kind;
       const curSteps: Step[] = [...steps];
       for (const link of n.cur.startsWith("@") ? n.cur.slice(1).split(".").filter(Boolean) : []) {

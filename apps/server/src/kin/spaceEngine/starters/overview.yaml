@@ -2,6 +2,7 @@
 # Holds no records of its own: every block is read with the viewer's rights in the Space it comes from.
 space: overview
 name: Money
+holds: [invoices, spending, bank]
 uses:
   accounts: {}
   statements: {}

@@ -136,9 +136,15 @@ export type KinPulseHandled = typeof KinPulseHandled.Type;
  * A record set aside: nothing about it, and for a client or project nothing under it, is told or
  * asked until `until` (null: until someone lifts it). A teammate's own (`mine`) hides it for them.
  */
+const AsideRecord = Schema.Union([
+  KinRecordKey,
+  // A record in a Space, by its id: `tasks:4`.
+  Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]*:[1-9]\d*$/), Schema.isMaxLength(120)),
+]);
+
 export const KinPulseAside = Schema.Struct({
   record: Schema.Struct({
-    key: KinRecordKey,
+    key: AsideRecord,
     title: Schema.String.check(Schema.isMaxLength(280)),
   }),
   /** `all`: the record and everything under it (a client or project); `only`: that record. */
@@ -344,7 +350,7 @@ export type KinPulseHandleInput = typeof KinPulseHandleInput.Type;
 /** `kin.pulse.aside`: set a record aside, or lift the hold on it, as the person asking. */
 export const KinPulseAsideInput = Schema.Struct({
   orgId: KinOrgId,
-  record: KinRecordKey,
+  record: AsideRecord,
   action: Schema.Literals(["set", "lift", "resume_team"]),
   /** For `set`: until the start of this day in the owner's time zone; absent, until lifted. */
   until: Schema.optional(KinDay),

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { ATTACK_CASES } from "./attackCases.ts";
 import { compare, outcome } from "./compare.ts";
 
-/** Real faults found by exhaustive reference search that fullCheck currently passes. */
+/** Shapes found by attacking the check. Each `gap` says what still gets past it. */
 describe("checker attacks beside an exhaustive search", () => {
   it.each(ATTACK_CASES.map((one) => [`${one.name}: ${one.gap?.is ?? "right"}`, one] as const))(
     "%s",

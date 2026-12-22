@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
+import {
+  kinPlaceCount,
+  kinSpacePlaces,
+  type KinSpacePlace,
+} from "@t3tools/client-runtime/kin/engine/places";
 import { KIN_WAITING_TITLE } from "@t3tools/client-runtime/kin/kinInboxModel";
 import { KIN_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/kin/kinNavCopy";
 import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
@@ -31,6 +36,7 @@ import {
 } from "../components/ui/sidebar";
 import { cn } from "../lib/utils";
 import { EngineArchivedSpaces } from "./engine/EngineArchived";
+import { EnginePlaceItems } from "./engine/EnginePlace";
 import { NewSpaceDialog } from "./engine/build/NewSpaceDialog";
 import { kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { KinEngineSpaceMenu, KinEngineSpacesArrangeMenu } from "./KinEngineNavMenu";
@@ -166,34 +172,41 @@ function KinNavList(props: KinWorkTarget) {
     waitingRow,
   ];
 
-  const ordered = orderEngineSpaces(engine.spaces, navPrefs.prefs);
-  const visibleIds = ordered.visible.map((space) => space.space);
+  const ordered = orderEngineSpaces(kinSpacePlaces(engine.spaces), navPrefs.prefs);
 
   const moveSpace = (spaceId: string, name: string, delta: -1 | 1) => {
-    navPrefs.move(visibleIds, spaceId, delta);
+    navPrefs.move(ordered.visible, spaceId, delta);
     setAnnouncement(delta < 0 ? gt`Moved ${{ name }} up` : gt`Moved ${{ name }} down`);
   };
 
   const makeLiveRow = (
-    space: { readonly space: string; readonly name: string; readonly paused?: boolean },
+    space: Pick<KinSpacePlace, "space" | "name"> &
+      Partial<Pick<KinSpacePlace, "paused" | "spaces" | "opens">>,
     options: { readonly index?: number; readonly hidden?: boolean } = {},
   ): KinNavRow => {
     const paused = space.paused === true;
-    const waits = kinAttentionBadge(spaceWaits.bySpace[space.space] ?? 0);
+    const opens = space.opens ?? space.space;
+    const waits = kinAttentionBadge(
+      kinPlaceCount({ spaces: space.spaces ?? [] }, spaceWaits.bySpace),
+    );
     const isHidden = options.hidden === true;
     const index = options.index ?? -1;
     const canMoveUp = !isHidden && index > 0;
-    const canMoveDown = !isHidden && index >= 0 && index < visibleIds.length - 1;
+    const canMoveDown = !isHidden && index >= 0 && index < ordered.visible.length - 1;
     return {
       id: `engine:${space.space}`,
       icon: kinSpaceLucide(space.space),
       name: space.name,
-      active: engineAt?.[1] === space.space && engineAt[2] === undefined,
+      active:
+        engineAt !== null &&
+        engineAt[2] === undefined &&
+        (engineAt[1] === space.space ||
+          space.spaces?.some((one) => one.space === engineAt[1]) === true),
       link: (
         <Link
           activeOptions={ONLY_HERE}
           to="/kin/$environmentId/$orgId/engine/$space"
-          params={{ environmentId, orgId, space: space.space }}
+          params={{ environmentId, orgId, space: opens }}
         />
       ),
       data: {
@@ -222,6 +235,7 @@ function KinNavList(props: KinWorkTarget) {
               <KinEngineSpaceMenu
                 name={space.name}
                 hidden={isHidden}
+                place={<EnginePlaceItems row target={props} space={space.space} />}
                 canMoveUp={canMoveUp}
                 canMoveDown={canMoveDown}
                 onMoveUp={() => moveSpace(space.space, space.name, -1)}
