@@ -46,7 +46,7 @@ export function LiveEngineDraft(
     readonly main: boolean;
     readonly onOpen: (record: string | null) => void;
     readonly onLive: () => void;
-    /** The revision Settings just made, checked as soon as it is here. Null from anywhere else. */
+    /** Opened from Settings: the revision they just made, checked by itself, or 0. */
     readonly made: number | null;
     readonly onSettings: () => void;
   },

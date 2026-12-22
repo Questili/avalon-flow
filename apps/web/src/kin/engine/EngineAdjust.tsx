@@ -42,7 +42,6 @@ import { kinHookApp } from "../kinHookApp";
 import { SPACE_VARS, SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { EngineManagePartProps } from "./engineHost";
 import { intoView, ManageGap, ManageNotice } from "./engineManageParts";
-import { useOpenEngineDraft } from "./EngineManageVersions";
 import { useOpenSettingsDraft } from "./engineSettingsDraft";
 import { kinEngineHooks } from "./kinEngineHooks";
 
@@ -311,8 +310,7 @@ export function EngineAdjust(props: EngineManagePartProps) {
   const { target, space, online } = props;
   const gt = useGT();
   const adjust = useKinEngineAdjust(target, space.space);
-  const openWaiting = useOpenEngineDraft(target);
-  const openMade = useOpenSettingsDraft(target);
+  const openDraft = useOpenSettingsDraft(target);
   const [lastUndo, setLastUndo] = useState<{
     readonly version: number;
     readonly backTo: number;
@@ -341,7 +339,7 @@ export function EngineAdjust(props: EngineManagePartProps) {
           toastManager.add({ type: "success", title: gt`Undid display changes` });
         }
       }}
-      onOpenDraft={() => openWaiting(space.space)}
+      onOpenDraft={() => openDraft(space.space, 0)}
       onPreview={adjust.preview}
       onApply={async (version, patch, overDraft) => {
         const done = await adjust.apply(version, patch, overDraft);
@@ -351,7 +349,7 @@ export function EngineAdjust(props: EngineManagePartProps) {
           return true;
         }
         setLastUndo(null);
-        openMade(space.space, done.draft.rev);
+        openDraft(space.space, done.draft.rev);
         return true;
       }}
     />

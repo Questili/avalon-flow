@@ -6,14 +6,14 @@ import type { KinWorkTarget } from "../useKinWork";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
-    /** The revision Settings just made of this draft. Its page checks it, and leads back there. */
+    /** Settings opened this draft: the revision they just made, or 0. Its page leads back there. */
     kinEngineDraftMade?: number;
     /** The Space opens with its settings beside it. */
     kinEngineSettings?: boolean;
   }
 }
 
-/** Opens the draft Settings made, or the one that waits when it made none. */
+/** Opens a draft from Settings. The revision they just made is then checked by itself. */
 export function useOpenSettingsDraft({ environmentId, orgId }: KinWorkTarget) {
   const navigate = useNavigate();
   return (space: string, made: number) =>

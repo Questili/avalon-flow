@@ -1703,3 +1703,63 @@ examples:
       );
     }),
 );
+
+it.effect(
+  "a draft whose text can't be read is a draft with a problem, and leaves the rest alone",
+  () =>
+    Effect.gen(function* () {
+      const drafts = memoryDrafts();
+      const own = makeSpaceBuild({
+        store: makeMemoryStore({ sources: [], today: () => "2026-12-22" }),
+        drafts,
+        engine: ENGINE_ID,
+        people: () => Effect.succeed([]),
+        check: () => Stream.empty,
+      });
+      const asker = { orgId, personId: rhea, owner: true };
+      const good = (space: string) => `space: ${space}\nname: Stock\nkinds: {}\n`;
+      yield* own.draftSave(asker, { space: "stock", body: good("stock") });
+      const bodies = [
+        "space: visits\nname: Visits\nkinds: *nope\n",
+        "space: visits\nname: *Important*\n",
+        "space: visits\n*nope : 1\n",
+        "space: visits\nname: &a Visits\nkinds: {}\nfigures: { x: *a }\n",
+        "space: visits\nname: Visits\nkinds:\n",
+        "space: visits\nname: Visits\nuses: 3\nkinds: 4\nroles: [1]\nscreens: x\nexamples: 5\n",
+        "space: visits\nkinds: { visits: }\n",
+        "*nope",
+        "",
+        "[".repeat(100_000),
+      ];
+      for (const [n, body] of bodies.entries()) {
+        // Saved before this was looked at, as some already are.
+        const was = yield* drafts.get(orgId, "visits");
+        const rev = (was?.rev ?? 0) + 1;
+        yield* drafts.save(
+          { orgId, space: "visits", body, rev, by: rhea, at: 0, keepBoth: [] },
+          was?.rev ?? 0,
+        );
+        const opened = yield* own.draft(asker, "visits");
+        assert.isNotEmpty(opened.problems, `body ${n}`);
+        assert.strictEqual(opened.body, body);
+        const saved = yield* own.draftSave(asker, { space: "visits", body });
+        assert.isNotEmpty(saved.problems, `body ${n}`);
+        assert.sameMembers(
+          (yield* own.draftCards(asker)).map((card) => card.draftId),
+          ["stock", "visits"],
+        );
+        assert.isEmpty((yield* own.draft(asker, "stock")).problems);
+        const patched = yield* own.patch(asker, { space: "visits", set: { name: "Visits" } });
+        assert.isTrue(patched.saved || patched.problems.length > 0);
+      }
+      const star = yield* own.draftSave(asker, { space: "visits", body: bodies[1]! });
+      assert.include(star.problems[0]?.place, "line 2");
+      assert.include(star.problems[0]?.say, "*Important*");
+      const mended = yield* own.patch(asker, {
+        space: "visits",
+        set: { name: "Visits", kinds: {} },
+      });
+      assert.isTrue(mended.saved);
+      assert.isEmpty(mended.problems);
+    }),
+);
