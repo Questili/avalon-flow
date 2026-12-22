@@ -3,22 +3,12 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
-import { sha256Hex } from "../../shortHash.ts";
-import type { BroughtOver, LeftOut } from "../compare/bringOver.ts";
+import type { LeftOut } from "../compare/bringOver.ts";
 import { ensureNotesSchema } from "../notes/store.ts";
 
-/**
- * Comments become notes on the record they were on, removed ones as removed; what a record said
- * that no field holds becomes one note under them, by the owner who moved the company.
- */
-export const carryNotes = Effect.fn("SpaceMovein.carryNotes")(function* (input: {
-  readonly orgId: KinOrgId;
-  readonly by: string;
-  readonly now: number;
-  readonly brought: BroughtOver;
-}) {
+/** Comments become notes on the record they were on, removed ones as removed. */
+export const carryNotes = Effect.fn("SpaceMovein.carryNotes")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
-  const { orgId, brought } = input;
   yield* ensureNotesSchema();
   const moved = `(SELECT i.id FROM kin_engine_moved m JOIN kin_engine_ids i
     ON i.org_id = m.org_id AND i.rid = m.rid
@@ -35,16 +25,6 @@ export const carryNotes = Effect.fn("SpaceMovein.carryNotes")(function* (input: 
     SELECT f.org_id, f.attachment_id, f.comment_id, n.record_id FROM kin_record_comment_files f
     JOIN kin_engine_record_notes n ON n.org_id = f.org_id AND n.note_id = f.comment_id
     WHERE f.org_id = ${orgId}`;
-  for (const [oldId, lines] of brought.told) {
-    const recordId = brought.idOf.get(oldId)!;
-    const body = `Kept from before the move to Spaces:\n${lines.join("\n")}`;
-    yield* sql`INSERT INTO kin_engine_record_notes (org_id, note_id, record_id, seq, author_kind,
-        author_id, body, request_hash, created_at)
-      VALUES (${orgId}, ${`enote_${sha256Hex(`${orgId}\nmovein\n${oldId}`).slice(0, 24)}`},
-        ${recordId}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM kin_engine_record_notes
-          WHERE org_id = ${orgId} AND record_id = ${recordId}),
-        'person', ${input.by}, ${body}, ${sha256Hex(body)}, ${input.now})`;
-  }
 });
 
 /** What about comments and the old screens' own state the owner has to say yes to losing sight of. */

@@ -13,7 +13,6 @@ import * as KinEventQueue from "../../lead/KinEventQueue.ts";
 import * as KinRecords from "../../work/KinRecords.ts";
 import { bringOver, momentIn, type Brought, type LeftOut } from "../compare/bringOver.ts";
 import { compile, type C, type Def } from "../lang.ts";
-import { starterSources } from "../starters/starters.ts";
 import {
   columnOf,
   fitTables,
@@ -48,43 +47,8 @@ import { startQuietly } from "./quiet.ts";
 import { ensureMoveinTable, readMoveinRecord, type MoveinRecord } from "./schema.ts";
 import { type RoleGiven, verifyTransfer, type VerificationReport } from "./verify.ts";
 
-/** Insertion order so parent rows exist before child foreign keys; nullable cross-cycles patch in pass 2. */
-const KIND_ORDER = [
-  "clients",
-  "contacts",
-  "projects",
-  "milestones",
-  "deals",
-  "concerns",
-  "tasks",
-  "steps",
-  "touches",
-  "quotes",
-  "quote_lines",
-  "invoices",
-  "lines",
-  "credit_notes",
-  "advances",
-  "payments",
-  "receipts",
-  "expenses",
-  "money_out",
-  "subscriptions",
-  "accounts",
-  "statements",
-  "bank_lines",
-  "explanations",
-] as const;
-
-const orderOf = (kind: string) => {
-  const index = (KIND_ORDER as ReadonlyArray<string>).indexOf(kind);
-  return index === -1 ? KIND_ORDER.length : index;
-};
-
-/** Maps each starter role name to the Space that defines it. */
-const starterRoleSpaces = (
-  sources: ReadonlyArray<Source>,
-): ReadonlyMap<string, ReadonlyArray<string>> => {
+/** The Spaces that define each role name. */
+const roleSpaces = (sources: ReadonlyArray<Source>): ReadonlyMap<string, ReadonlyArray<string>> => {
   const out = new Map<string, Array<string>>();
   for (const source of sources) {
     const def = parse(source.body) as Def;
@@ -144,7 +108,6 @@ export type Transferred = {
   readonly historyEntries: number;
   /** Old changes whose words don't come back to one exact value; the kept rows hold the words. */
   readonly wordsOnly: number;
-  readonly notesWritten: number;
   readonly lateAlready: number;
   readonly rolesAssigned: number;
   readonly repointed: Pick<Repointed, "columns" | "inside">;
@@ -187,7 +150,7 @@ const insertRecords = Effect.fn("SpaceMovein.insertRecords")(function* (input: {
 }) {
   const sql = yield* SqlClient.SqlClient;
   const moment = momentIn(input.zone);
-  const sorted = [...input.records].toSorted((a, b) => orderOf(a.kind) - orderOf(b.kind));
+  const sorted = input.records;
   const rids = new Map<string, number>();
 
   // Pass 1: allocate rids in kin_engine_ids first so forward references can be checked cleanly.
@@ -284,10 +247,11 @@ const giveRoles = Effect.fn("SpaceMovein.giveRoles")(function* (input: {
   readonly by: string;
   readonly now: number;
   readonly definition: number;
+  readonly sources: ReadonlyArray<Source>;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const { orgId, by, now } = input;
-  const spacesOf = starterRoleSpaces(starterSources());
+  const spacesOf = roleSpaces(input.sources);
   const members = yield* sql<{
     id: string;
     clients: number;
@@ -380,8 +344,8 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   yield* ensureKeptTables();
   yield* ensureKeysTable();
 
-  const brought = yield* bringOver(orgId, { whole: true });
-  const sources = [...starterSources(), ...brought.ownSpaces];
+  const brought = yield* bringOver(orgId);
+  const { sources } = brought;
   const { c, problems } = compiled(sources);
   if (problems.length > 0)
     return yield* new MoveinError({
@@ -432,10 +396,10 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
       yield* sql`INSERT INTO kin_engine_keys (org_id, key, rid)
         VALUES (${orgId}, ${normalizeKey(rec.from.key)}, ${rids.get(rec.id)!})`;
   const repointed = yield* repoint(orgId, tables);
-  yield* carryNotes({ orgId, by: input.by, now, brought });
+  yield* carryNotes(orgId);
 
   const counts = count(brought.records);
-  const numbers = new Map(Object.entries(brought.serialCounters ?? {}));
+  const numbers = new Map(Object.entries(brought.serialCounters));
   for (const rec of brought.records)
     numbers.set(
       rec.kind,
@@ -451,12 +415,13 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
       VALUES (${orgId}, ${source.space}, ${source.version}, ${source.body}, 'movein', ${input.by},
         'Moved from the old lists', ${now})`;
     yield* sql`INSERT INTO kin_engine_spaces (org_id, space, live, paused)
-      VALUES (${orgId}, ${source.space}, ${source.version}, 0)`;
+      VALUES (${orgId}, ${source.space}, ${source.version},
+        ${brought.paused.includes(source.space) ? 1 : 0})`;
     yield* sql`INSERT INTO kin_engine_changes (org_id, at, by_id, via, op, definition, became)
       VALUES (${orgId}, ${now}, ${input.by}, 'movein', 'publish', ${definition},
         ${encodeJson({ did: "published", space: source.space, version: source.version, said: ["Moved from the old lists."] })})`;
   }
-  const roles = yield* giveRoles({ orgId, by: input.by, now, definition });
+  const roles = yield* giveRoles({ orgId, by: input.by, now, definition, sources });
   const lateAlready = yield* startQuietly({
     orgId,
     now,
@@ -487,12 +452,11 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     movedAt: now,
     definition,
     spaces: sources.map((one) => one.space),
-    ownSpaces: brought.ownSpaces.map((one) => one.space),
+    ownSpaces: brought.ownSpaces,
     counts,
     totalRecords: brought.records.length,
     historyEntries: history.entries.length,
     wordsOnly: history.wordsOnly,
-    notesWritten: brought.told.size,
     lateAlready,
     rolesAssigned: roles.length,
     repointed: { columns: repointed.columns, inside: repointed.inside },
