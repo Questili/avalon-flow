@@ -115,8 +115,12 @@ export type KindDef = {
   prints?: string[];
 };
 export type Grant = { see: string; show?: string | string[]; do?: string[] };
-export type ListDef = {
-  list: string;
+/** One block of a screen: a list, some figures, some buttons or a record's own fields. */
+export type Block = {
+  figures?: string[];
+  buttons?: string[];
+  record?: string[];
+  list?: string;
   where?: string;
   show?: string[];
   as?: string[];
@@ -136,7 +140,7 @@ export type Def = {
   kinds: Record<string, KindDef>;
   figures?: Record<string, string>;
   roles?: Record<string, Record<string, Grant>>;
-  screens?: Record<string, Record<string, unknown>>;
+  screens?: Record<string, Record<string, unknown> | null>;
   examples?: { say: string; today: string; me?: string; steps: Record<string, any>[] }[];
 };
 
@@ -232,6 +236,8 @@ const FACTS: Record<FactName, T> = {
 const PLACES = 2; // a number field that doesn't say
 const RATIO = 4; // a division that isn't rounded at once
 const MOST_PLACES = 10;
+/** What `to` says when a link may point at anything. */
+export const ANY = "any record";
 const AS = ["phone", "email", "address", "web"];
 const placesOf = (t: T) => (t.t === "num" || t.t === "money" ? (t.places ?? 0) : 0);
 const withPlaces = (t: T, places: number): T => {
@@ -318,6 +324,10 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       case "file":
         return { t: d.many ? "files" : "file" };
       case "link":
+        if (d.to === ANY) {
+          if (d.many || d.part) throw new Problem(place, "A link to any record holds just one.");
+          return { t: "link", to: ANY };
+        }
         if (!d.to || !def.kinds[d.to])
           throw new Problem(
             place,
@@ -484,6 +494,11 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
                     .filter((x) => x.ty.t === "link")
                     .map((x) => x.name),
                 ),
+          );
+        if (f.ty.to === ANY)
+          throw new Problem(
+            s.place,
+            `"${a}" can point at any kind of record, so nothing can be read through it.`,
           );
         const x = lookup(f.ty.to, b, s);
         return {
@@ -798,9 +813,11 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       if (!d.follows) return;
       const place = `${at}.follows`;
       ck.follows = needs([d.follows].flat(), place);
-      for (const f of ck.follows)
-        if (ck.fields[f]!.ty.t !== "link")
-          throw new Problem(place, `"${f}" is not a link, so there is nothing to follow.`);
+      for (const f of ck.follows) {
+        const ty = ck.fields[f]!.ty;
+        if (ty.t !== "link" || ty.to === ANY)
+          throw new Problem(place, `"${f}" is not a link to one kind, so it can't be followed.`);
+      }
     });
     for (const f of Object.values(ck.fields))
       if (f.d.start !== undefined)
@@ -919,6 +936,12 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         checkWords(x.words, p + ".words");
         once(x.only_if, m, p + ".only_if");
       });
+    if (d.title && !names(k).includes(d.title))
+      problems.push(
+        new Problem(`${at}.title`, `${k} has no "${d.title}".`, near(d.title, names(k))),
+      );
+    if (d.repeats && ck.fields[d.repeats]?.ty.t !== "date")
+      problems.push(new Problem(`${at}.repeats`, "`repeats` names the date field that moves on."));
     for (const f of Object.values(ck.fields))
       if (f.d.type === "serial" && f.d.at && !d.moves?.[f.d.at])
         problems.push(
@@ -961,6 +984,8 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         for (const x of g.do ?? [])
           if (!can.includes(x))
             throw new Problem(p + ".do", `${k} has nothing called "${x}".`, near(x, can));
+        if (typeof g.show === "string" && g.show !== "all")
+          throw new Problem(p + ".show", "`show` is all, or a list of names.", ["all"]);
         if (Array.isArray(g.show))
           for (const x of g.show)
             if (!names(k).includes(x))
@@ -977,11 +1002,38 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       });
   }
   const lists: CList[] = [];
-  for (const [scr, blocks] of Object.entries(def.screens ?? {}))
-    for (const [b, x] of Object.entries(blocks as Record<string, any>))
+  const checkBlock = (x: Block, of: string | undefined, p: string) => {
+    for (const n of x.record ?? [])
+      if (!of || !names(of).includes(n))
+        throw new Problem(
+          p,
+          of ? `${of} has no "${n}".` : "Say which kind this screen is `of` to show a record.",
+          of ? near(n, names(of)) : [],
+        );
+    const moves = of ? ["edit", "reverse", ...Object.keys(def.kinds[of]!.moves ?? {})] : [];
+    const prints = Object.values(def.kinds).flatMap((k) => k.prints ?? []);
+    for (const button of x.buttons ?? []) {
+      const [verb, what = "", more] = button.split(" ");
+      if ((verb === "add" || verb === "read") && what && !more) kindOf(what, p);
+      else if (verb === "print" && prints.includes(what) && !more) continue;
+      else if (!moves.includes(button))
+        throw new Problem(p, `Nothing here is called "${button}".`, [
+          ...near(button, moves).slice(0, 3),
+          "add a kind",
+          "read a kind",
+        ]);
+    }
+  };
+  for (const [scr, blocks] of Object.entries(def.screens ?? {})) {
+    const of = typeof blocks?.of === "string" ? blocks.of : undefined;
+    if (of) guard(() => kindOf(of, `screens.${scr}.of`));
+    for (const [b, block] of Object.entries(blocks ?? {}))
       guard(() => {
         const p = `screens.${scr}.${b}`;
-        if (!x || typeof x !== "object") return;
+        const x = block as Block | string | null;
+        if (b === "of" || x === null) return;
+        if (typeof x === "string") throw new Problem(p, "This needs a block, such as a list.");
+        checkBlock(x, of && kinds[of] ? of : undefined, p);
         for (const f of x.figures ?? []) {
           const m = /^(\w+)(?: (in|by) (\w+))?$/.exec(f);
           if (!m || !(def.figures ?? {})[m[1]!])
@@ -998,12 +1050,12 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             );
         }
         if (!x.list) return;
-        kindOf(x.list, p);
+        const listed = kindOf(x.list, p);
         const all = names(x.list);
-        const usual = all.filter((n) => !kinds[x.list]!.facts[n]);
+        const usual = all.filter((n) => !listed.facts[n]);
         for (const n of [
           ...(x.show ?? []),
-          ...["by", "on", "sort", "total"].flatMap((q) => (x[q] ? [x[q]] : [])),
+          ...[x.by, x.on, x.sort, x.total].flatMap((q) => q ?? []),
         ])
           if (!all.includes(n)) throw new Problem(p, `${x.list} has no "${n}".`, near(n, all));
         lists.push({
@@ -1022,6 +1074,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           total: x.total,
         });
       });
+  }
   for (const k of Object.keys(kinds)) {
     const round = (at: string, seen: string[]): void => {
       if (seen.includes(at))
