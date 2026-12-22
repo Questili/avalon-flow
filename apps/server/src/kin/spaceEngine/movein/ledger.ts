@@ -137,6 +137,7 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
   kin_push_about: { is: "stays", names: { ref: "inside", key: "inside" } },
   kin_scopes: { is: "stays", names: { ref_id: "id" } },
   kin_shadow_entries: { is: "stays", names: { entry_id: "own" } },
+  kin_event_outside: { is: "stays", names: { event_id: "inside" } },
   kin_widgets: { is: "stays", names: { state_json: "inside" } },
   kin_workers: { is: "stays", names: { project_id: "own" } },
   ...each(
@@ -148,7 +149,7 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
      kin_client_builds kin_company_profile kin_company_settings kin_connection_calls
      kin_connection_cursors kin_connection_tools kin_connection_turn_spend kin_connections
      kin_cursor kin_deferral_runs kin_discussions kin_dream_charges kin_dream_runs
-     kin_event_outside kin_executions kin_file_copies kin_file_plans kin_floor_grants
+     kin_executions kin_file_copies kin_file_plans kin_floor_grants
      kin_floor_notices kin_floor_runs kin_gate_hits kin_github_agent_pulls kin_github_branch_guards
      kin_github_handled kin_github_owner_uses kin_github_repo_prefs kin_github_watch kin_grants
      kin_handoffs kin_handovers kin_helper_batches kin_helpers kin_host_status kin_kept_files

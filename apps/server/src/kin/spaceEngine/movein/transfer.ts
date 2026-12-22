@@ -42,6 +42,7 @@ import {
   type Repointed,
 } from "./keep.ts";
 import { oldTables, unnamed } from "./ledger.ts";
+import { carryMarks, outsideMarks } from "./marks.ts";
 import { carryNotes, leftBeside } from "./notes.ts";
 import { startQuietly } from "./quiet.ts";
 import { ensureMoveinTable, readMoveinRecord, type MoveinRecord } from "./schema.ts";
@@ -400,7 +401,8 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     yield* sql`INSERT INTO kin_engine_currencies (org_id, code) VALUES (${orgId}, ${code})
       ON CONFLICT DO NOTHING`;
 
-  const history = yield* planHistory({ orgId, c, catalog, brought });
+  const marks = yield* outsideMarks(orgId);
+  const history = yield* planHistory({ orgId, c, catalog, brought, marks });
   const rids = yield* insertRecords({
     orgId,
     c,
@@ -411,6 +413,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     revs: history.revs,
   });
   yield* writeHistory({ orgId, definition, catalog, rids, history });
+  const marked = yield* carryMarks(orgId, brought, marks);
 
   // A statement stays the app's own row under its own id; its record is made from it.
   const statements = new Set(
@@ -473,6 +476,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     tables,
     repointed,
     history,
+    marked,
     roles,
     foreignKeysBefore,
   });

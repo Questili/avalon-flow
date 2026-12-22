@@ -31,10 +31,12 @@ import { readProfile } from "../../work/companyProfile.ts";
 import * as KinImport from "../../work/KinImport.ts";
 import * as KinRecords from "../../work/KinRecords.ts";
 import { logTouch } from "../../work/touches.ts";
+import { outsideIn } from "../build/outside.ts";
 import { check } from "../check.ts";
 import type { Def } from "../lang.ts";
 import { readCatalog } from "../store/catalog.ts";
 import { columnsOf, fieldsOf } from "../store/load.ts";
+import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import * as KinChat from "../../chat/layer.ts";
 import { heldFiles } from "../../chat/keptFiles.ts";
 import { sweepOrg } from "../waits/remind.ts";
@@ -413,6 +415,18 @@ const seedWhatIsEasyToLose = Effect.fnUntraced(function* (rows: {
           { field: "confirmed", from: "false", to: "true" },
           { field: "team", from: "false", to: "true" },
         ])})`;
+  // Two entries an agent wrote after reading a mail; a person has since rewritten the second.
+  yield* sql`INSERT INTO kin_record_changes (seq, org_id, record_id, rev, at, actor_kind, actor_id,
+      via, kind, fields_json)
+    VALUES (9001, ${orgId}, ${projRow.recordId}, 93, ${NOW - 5 * DAY}, 'agent', 'agent-chief', 'lead',
+        'updated', ${JSON.stringify([{ field: "notes", from: null, to: "Pay the new account" }])}),
+      (9002, ${orgId}, ${privTaskRow.recordId}, 94, ${NOW - 5 * DAY}, 'agent', 'agent-chief', 'lead',
+        'updated', ${JSON.stringify([{ field: "notes", from: null, to: "Pay this too" }])})`;
+  yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+    VALUES (${orgId}, ${`record-change:${projRow.recordId}:9001`}, 'a mail'),
+      (${orgId}, ${`record-change:${privTaskRow.recordId}:9002`}, 'a mail')`;
+  yield* sql`UPDATE kin_records SET outside_cleared_seq = 9002
+    WHERE org_id = ${orgId} AND record_id = ${privTaskRow.recordId}`;
   yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.trip', 'Pune, March',
       '$.deposit', json('{"minor":5000,"currency":"INR"}'))
     WHERE org_id = ${orgId} AND record_id = ${expRow.recordId}`;
@@ -514,6 +528,13 @@ const whatIsThere = Effect.gen(function* () {
   const chats = yield* sql<{ id: string; task: string | null; team: string | null }>`SELECT
       chat_id AS id, task_record_id AS task, team_id AS team FROM kin_chats
     WHERE chat_id IN ('chat-inv', 'chat-task-1') ORDER BY chat_id`;
+  const store = yield* makeSqlSpaceStore({
+    moment: () => Effect.succeed("2026-12-22T12:00"),
+    home: () => Effect.succeed("INR"),
+  });
+  const outside = (id: string | undefined) =>
+    outsideIn(store, orgId, { id: ownerId, owner: true, roles: [] }, id === undefined ? [] : [id]);
+  const site = yield* find("projects", "name", "Kaveri website");
   const [first] = yield* sql<{ behind: number }>`SELECT (SELECT MAX(seq) FROM kin_engine_changes)
       - last_seq AS behind FROM kin_engine_wait_cursor`.pipe(Effect.orElseSucceed(() => []));
   return {
@@ -537,6 +558,7 @@ const whatIsThere = Effect.gen(function* () {
     budget: budget?.cells.limit,
     van: van?.cells.name,
     behind: first?.behind,
+    outside: [yield* outside(site?.id), yield* outside(secret?.id)],
     wanted: { kaveri: kaveri?.id, invoice: invoice?.id, task: task?.id, secret: secret?.id },
   };
 });
@@ -566,6 +588,7 @@ const asItWas = ({ wanted }: There): Omit<There, "wanted"> => ({
   budget: 1_000_050,
   van: "Delivery van",
   behind: 0,
+  outside: [["a mail"], []],
 });
 
 /** A folder for one test's databases, gone when it ends. */

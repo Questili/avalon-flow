@@ -180,6 +180,8 @@ export const planHistory = Effect.fn("SpaceMovein.planHistory")(function* (input
   readonly c: C;
   readonly catalog: Catalog;
   readonly brought: BroughtOver;
+  /** Old entries that hold words from outside the company. */
+  readonly marks: ReadonlyMap<string, string>;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const { brought, catalog, c } = input;
@@ -224,9 +226,23 @@ export const planHistory = Effect.fn("SpaceMovein.planHistory")(function* (input
       rec.from.key !== null && brought.idOf.get(rec.from.recordId) === rec.id
         ? (old.get(rec.from.recordId) ?? [])
         : [];
+    const named = new Set(
+      log.flatMap((change) =>
+        Option.getOrElse(decodeDiffs(change.fields), () => []).map((diff) =>
+          fieldNamed(rec.kind, diff.field),
+        ),
+      ),
+    );
     for (const [index, change] of log.entries()) {
       const was: Record<string, Raw> = {};
       const became: Record<string, Raw> = {};
+      // The mark on outside words holds through what the history says was written, so a marked
+      // record's first entry says all of it, with what the old log never named.
+      if (index === 0 && input.marks.has(rec.from.recordId))
+        for (const column of table.live.values()) {
+          const value = rec.cells[column.name] ?? null;
+          if (value !== null && !named.has(column.name)) became[String(column.field)] = value;
+        }
       for (const diff of Option.getOrElse(decodeDiffs(change.fields), () => [])) {
         if (diff.field === "state" || diff.field === "stage") {
           const stage = (text: string | null) =>

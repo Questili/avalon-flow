@@ -7,6 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinIdentity, type PersonIdentity } from "../../chat/KinIdentity.ts";
 import { keysIn } from "../../chat/messageLinks.ts";
+import { outsideIn } from "../build/outside.ts";
 import { type BroughtOver, momentIn } from "../compare/bringOver.ts";
 import { compareCompany, type Difference, stateOf } from "../compare/compare.ts";
 import { checksOf, cx, run } from "../engine.ts";
@@ -91,6 +92,8 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   readonly tables: ReadonlyArray<OldTable>;
   readonly repointed: Repointed;
   readonly history: OldHistory;
+  /** Records holding words from outside, which agents must go on not trusting. */
+  readonly marked: ReadonlyArray<string>;
   readonly roles: ReadonlyArray<RoleGiven>;
   readonly foreignKeysBefore: number;
 }) {
@@ -276,6 +279,12 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   if (oldLog!.n !== input.history.fromOldChanges)
     past.push(`${oldLog!.n} old changes, ${input.history.fromOldChanges} carried`);
   say("History: who did what, when, in order", input.history.entries.length, past);
+
+  const trusted: Array<string> = [];
+  for (const id of input.marked)
+    if ((yield* outsideIn(store, orgId, owner, [id])).length === 0)
+      trusted.push(`${id} holds words from outside and nothing says so any more`);
+  say("Words from outside are still marked", input.marked.length, trusted);
 
   const [comments] = yield* sql<{ old: number; kept: number; files: number; notes: number }>`SELECT
       (SELECT COUNT(*) FROM kin_record_comments c JOIN kin_engine_moved m
