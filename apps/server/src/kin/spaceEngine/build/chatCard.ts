@@ -18,6 +18,21 @@ import { sealPlans } from "../../widgets/cardPlans.ts";
 import type { Lead } from "../../work/leadWork.ts";
 import { DIFFERENT_ANSWER, SpaceBuildHost } from "./build.ts";
 
+/** Publish cards of one draft nobody has answered yet: a new ask replaces them. */
+const unanswered = Effect.fn("SpacePublishCard.unanswered")(function* (
+  orgId: KinOrgId,
+  chatId: KinChatId,
+  draftId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ id: string }>`SELECT DISTINCT p.widget_id AS id
+    FROM kin_card_plans p JOIN kin_widgets w USING (org_id, chat_id, widget_id)
+    WHERE p.org_id = ${orgId} AND p.chat_id = ${chatId} AND w.closed_at IS NULL
+      AND json_extract(p.plan_json, '$.kind') = 'space_publish'
+      AND json_extract(p.plan_json, '$.draftId') = ${draftId}`;
+  return rows.map((row) => row.id);
+});
+
 /** Puts each publish card in the chat that asked, its buttons sealed to this draft and this check. */
 export const postCards = Effect.fn("SpacePublishCard.post")(function* (
   lead: Lead,
@@ -29,14 +44,17 @@ export const postCards = Effect.fn("SpacePublishCard.post")(function* (
   const sql = yield* SqlClient.SqlClient;
   const gate = yield* KinLevelGate;
   const chatId = KinChatId.make(chat.chatId);
-  yield* sql.withTransaction(
+  const [first] = cards;
+  if (first === undefined) return;
+  const older = yield* unanswered(orgId, chatId, first.draftId);
+  const posted = yield* sql.withTransaction(
     Effect.forEach(cards, (card, at) =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
         const { draftId, checkId, question } = card;
         const answers = question?.answers ?? [];
         const more = at < cards.length - 1;
-        yield* gate.ask(
+        return yield* gate.ask(
           { ...lead, wakeupId: KinWakeupId.make(lead.wakeupId) },
           {
             chatId,
@@ -73,6 +91,8 @@ export const postCards = Effect.fn("SpacePublishCard.post")(function* (
       }),
     ),
   );
+  const replaced = older.filter((id) => !posted.some((widget) => widget.widgetId === id));
+  if (replaced.length) yield* gate.closeReplaced(lead, replaced, posted[0]?.widgetId);
 });
 
 /** An owner's tap on that card. A tap that no longer fits publishes nothing and says why. */
