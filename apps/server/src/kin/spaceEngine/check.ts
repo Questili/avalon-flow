@@ -149,6 +149,10 @@ const filledBy = (k: C["kinds"][string], move: string) => [
 const MOST_TRAITS = 1024;
 /** Situations gone through in a world even when everything in it has been seen at work. */
 const ENOUGH = 400;
+/** Ways to fill one in that are tried before going without it. */
+const FURNISHING = 60;
+/** A rule may name a number up to this, and as many are added to see it refuse one more. */
+const MOST_COUNTED = 200;
 /** Situations looked at for a role whose view is already shown to be safe. */
 const FEW = 40;
 const NOBODY = {
@@ -184,7 +188,8 @@ const addUp1 = (vs: any[]): any =>
       )
     : vs.reduce((a, b) => a + (b ?? 0), 0);
 
-type Start = { s: State; pre: string[] };
+/** `cmds` is how it came about from nothing, when that is known. */
+type Start = { s: State; pre: string[]; cmds?: Cmd[] };
 type Term = { at: string; node: Extract<Node, { op: "agg" }>; kind: string };
 type CheckOpts = {
   before?: Def | ReadonlyArray<Def>;
@@ -304,22 +309,23 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   const used = new Set<string>(),
     bit = new Set<string>(),
     moved = new Set<string>();
-  playExamples(c, c.def, (rule) => bit.add(rule));
   // What the examples show working need not be found again: a rule about thirty steps never fits a small world.
-  for (const ex of c.def.examples ?? []) {
-    const kindOf = new Map<string, string>();
-    for (const asked of ex.steps as Array<Record<string, any>>)
-      for (const st of asked.together ?? [asked]) {
-        if (st.add && st.as) kindOf.set(st.as, st.add);
-        if (st.move && kindOf.has(st.move)) {
-          const mk = c.kinds[kindOf.get(st.move)!]?.makes[st.by];
-          if (st.as && mk) kindOf.set(st.as, mk.kind);
-          used.add(`${kindOf.get(st.move)}.${st.by}`);
-        }
-        for (const [name, value] of Object.entries(st.expect ?? {}))
-          if (c.figures[name.split(" ")[0]!] && value) moved.add(name.split(" ")[0]!);
+  playExamples(c, c.def, {
+    refused: (rule) => bit.add(rule),
+    done: (cmds, wrote) => {
+      for (const cmd of cmds) if (cmd.do === "move") used.add(`${kindOfId(cmd.id)}.${cmd.by}`);
+      for (const one of wrote) {
+        if (one.rev > 1) continue;
+        used.add(`${one.kind}.add`);
+        for (const f of Object.values(c.kinds[one.kind]!.fields))
+          if (f.ty.t === "choice") used.add(`${one.kind}.${f.name}=${one.f[f.name]}`);
       }
-  }
+    },
+  });
+  for (const ex of c.def.examples ?? [])
+    for (const st of ex.steps as Array<Record<string, any>>)
+      for (const [name, value] of Object.entries(st.expect ?? {}))
+        if (c.figures[name.split(" ")[0]!] && value) moved.add(name.split(" ")[0]!);
 
   const terms: Term[] = [],
     dated: Term[] = [];
@@ -340,7 +346,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   for (const [at, from, kind] of topKinds)
     for (const node of topAggs(from)) {
       if (node.fn === "sum" && c.kinds[node.kind]!.d.posted) terms.push({ at, node, kind });
-      if (node.on && !kind) dated.push({ at, node, kind });
+      if (node.on && !node.from && !kind) dated.push({ at, node, kind });
     }
 
   /** `unique` over links alone says how many a thing may have. With an amount or a day in it, it says two real events can't be alike. */
@@ -450,7 +456,8 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
       traitIds = new Map<string, number>(),
       paired = new Uint8Array(MOST_TRAITS * MOST_TRAITS),
       x0 = starts ?? [{ s: empty(c, TODAY), pre: [] }],
-      pre = new Map<number, string[]>();
+      pre = new Map<number, string[]>(),
+      begun = new Map<number, Cmd[]>();
     const days = sl.ticks ? Math.max(lim.ticks, daysToPass(c, sl)) : 0;
     out.days = Math.max(out.days, days);
     const figs = Object.entries(c.figures).filter(([, f]) =>
@@ -471,7 +478,8 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
         const cmd = nodes[j]!.cmd!;
         if (cmd.do !== "day") cmds.unshift(cmd);
       }
-      return pre.get(j)?.length ? undefined : cmds;
+      const from = begun.get(j);
+      return from ? [...from, ...cmds] : pre.get(j)?.length ? undefined : cmds;
     };
     const onState = (i: number) => {
       const { s } = nodes[i]!,
@@ -565,7 +573,9 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     };
     for (const x of x0) {
       const i = visit(x.s, -1, undefined, 0, 0, 0);
-      if (!pre.has(i)) pre.set(i, x.pre);
+      if (pre.has(i)) continue;
+      pre.set(i, x.pre);
+      if (x.cmds) begun.set(i, x.cmds);
     }
     const alikeTried = new Set<string>();
     let at = 0,
@@ -760,13 +770,76 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
       ? links.some((l) => near.has(l as string))
       : !s.by[cmd.kind]!.some((r) => !r.undone);
   };
+  /** One of everything, each linked to what is there already: most of what people do needs that first. */
+  function furnished(sl: Slice): Required<Start>[] {
+    let s = empty(c, TODAY);
+    const pre: string[] = [];
+    const cmds: Cmd[] = [];
+    const missing = new Set(sl.kinds);
+    for (let had = -1; had !== missing.size;) {
+      had = missing.size;
+      for (const kind of missing) {
+        const tries = commands(c, s, { ...sl, kinds: [kind] }).filter((cmd) => cmd.do === "add");
+        for (const cmd of tries.slice(0, FURNISHING)) {
+          const a = act(s, cmd);
+          if ("no" in a) bit.add(`${a.at ?? kind}.${a.rule}`);
+          if (!("ok" in a)) continue;
+          pre.push(say(c, s, cmd));
+          cmds.push(cmd);
+          s = a.state;
+          used.add(`${kind}.add`);
+          for (const w of a.wrote) missing.delete(w.kind);
+          break;
+        }
+      }
+    }
+    return cmds.length ? [{ s, pre, cmds }] : [];
+  }
+  /** Adds more and more of what a rule counts, up to the number it names: no small world holds thirty-one steps. */
+  function overfill(sl: Slice, from: State) {
+    for (const kind of sl.kinds)
+      for (const rule of c.kinds[kind]!.rules) {
+        if (bit.has(`${kind}.${rule.name}`)) continue;
+        const named: number[] = [];
+        const counted = new Set<string>();
+        const look = (n: Node) =>
+          walk(n, (m) => {
+            if (m.op === "lit" && typeof m.v === "number") named.push(m.v);
+            if (m.op === "agg" && m.fn === "count") counted.add(m.kind);
+            if (m.op === "value") look(c.kinds[m.kind]!.values[m.name]!.node);
+          });
+        look(rule.node);
+        const most = Math.max(0, ...named.filter((n) => n <= MOST_COUNTED)) + 1;
+        for (const child of counted) {
+          let s = from;
+          const roomy = { ...sl, kinds: [child], limit: { ...sl.limit, [child]: most + 1 } };
+          for (let i = 0; i < most && !bit.has(`${kind}.${rule.name}`); i++) {
+            const added = commands(c, s, roomy)
+              .filter((cmd) => cmd.do === "add")
+              .slice(0, FURNISHING)
+              .find((cmd) => {
+                const a = act(s, cmd);
+                if ("ok" in a) s = a.state;
+                else if ("no" in a) bit.add(`${a.at ?? child}.${a.rule}`);
+                return "ok" in a;
+              });
+            if (!added) break;
+          }
+        }
+      }
+  }
   /** Looks for a way to make a move nobody has made yet, then hands the state after it back to the explorer. */
   function unlock(e: ReturnType<typeof explore>): Start[] {
     const { nodes, sl } = e,
       out2: Start[] = [];
-    for (const k of sl.kinds)
-      for (const [m, d] of Object.entries(c.kinds[k]!.d.moves ?? {})) {
-        if (used.has(`${k}.${m}`)) continue;
+    for (const k of sl.kinds) {
+      const moves = Object.entries(c.kinds[k]!.d.moves ?? {});
+      const stood = new Set(nodes.flatMap((n) => n.s.by[k]!.map((r) => r.stage)));
+      const wanted = moves.filter(([m]) => !used.has(`${k}.${m}`));
+      for (const [m, d] of moves) {
+        // One already seen in an example is made again when it leads to where a missing one begins.
+        const isOnTheWay = !stood.has(d.to) && wanted.some(([, one]) => one.from.includes(d.to));
+        if (used.has(`${k}.${m}`) && !isOnTheWay) continue;
         const from = nodes.flatMap((n, i) =>
           n.s.by[k]!.filter((r) => d.from.includes(r.stage)).map((r) => [i, r.id] as const),
         );
@@ -804,6 +877,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
           }
         }
       }
+    }
     return out2;
   }
 
@@ -874,10 +948,18 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   // 2. Small worlds, to see every part at work and to hold the engine itself to what was shown.
   const kindsIn = (n: Node, kind: string) =>
     allReads(c, n, kind).flatMap((r) => (r.kind ? [r.kind] : []));
+  /** What its rules may ask a link to be, or not to be. */
+  const linkedInRules = (k: CKind) =>
+    k.rules.flatMap((r) =>
+      r.reads.flatMap((read) => {
+        const ty = c.kinds[read.kind]?.fields[read.name]?.ty;
+        return ty?.t === "link" ? [ty.to] : [];
+      }),
+    );
   const sets = [
     ...Object.values(c.kinds)
       .filter((k) => !touched || touched.kinds.has(k.name))
-      .map((k) => [k.name]),
+      .map((k) => [k.name, ...linkedInRules(k)]),
     ...Object.entries(c.figures)
       .filter(([f]) => !touched || touched.places.has(`figures.${f}`))
       .map(([, { node }]) => kindsIn(node, "")),
@@ -940,13 +1022,16 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
       `Trying what people could do with ${sl.kinds.join(", ").replaceAll("_", " ")}: ${grouped(out.states)} situations so far`,
     );
     const isLeft = () => unseen().some((x) => x.of.every((kind) => sl.kinds.includes(kind)));
-    const e = explore(sl, each, { isLeft });
+    const ready = furnished(sl);
+    const starts = [{ s: empty(c, TODAY), pre: [], cmds: [] }, ...ready];
+    const e = explore(sl, each, { starts, isLeft });
     done.push(e);
     for (let i = 0, last = e; i < 3 && isLeft(); i++) {
       const starts = unlock(last);
       if (!starts.length) break;
       done.push((last = explore(sl, Math.ceil(each / 4), { starts, isLeft })));
     }
+    if (ready[0] && isLeft()) overfill(sl, ready[0].s);
     out.worlds.push({ name: sl.name, states: e.nodes.length, whole: e.full });
   }
   out.together = Math.max(0, ...sls.flatMap((sl) => Object.values(sl.limit)));
@@ -1049,18 +1134,19 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     // What the formulas already show needs no search. A few situations are still looked at, so a fault in the
     // engine itself has a chance to show.
     const isShown = !fault.size && !proof.holes.length;
+    const few = Math.ceil(FEW / worlds.length);
     const wouldTry = Math.max(600, Math.ceil(lim.states / 10 / worlds.length));
     const mostLooks = Math.ceil(lim.looks / roleWorlds);
     if (isShown) sl.leftOut = () => {};
     for (const w of worlds) {
-      const e = explore(w, isShown ? Math.min(FEW, wouldTry) : wouldTry, { quiet: true });
+      const e = explore(w, isShown ? few : wouldTry, { quiet: true });
       // What is new comes first, so running out of time costs look-alikes before anything else.
       const isNovel = new Set(e.novel);
       const order = [
         ...e.novel.map((i) => e.nodes[i]!),
         ...e.nodes.filter((_, i) => !isNovel.has(i)),
       ];
-      const most = isShown ? Math.min(FEW, mostLooks) : mostLooks;
+      const most = isShown ? few : mostLooks;
       const why = proof.holes.join("; ");
       if (e.outlinesLeft && !isShown)
         leftOut(

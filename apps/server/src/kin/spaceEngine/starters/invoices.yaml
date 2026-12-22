@@ -41,7 +41,7 @@ kinds:
       bill_to_tax_number: { words: Tax number, type: text }
       bill_to_place: { words: Place of supply, type: text }
       bill_to_email: { words: Billing email, type: text, as: email }
-      issued: { words: Issued on, type: date }
+      issued: { words: Issued on, type: date, need_at: [issued] }
       due: { words: Due, type: date }
       days_to_pay: { words: Days to pay, type: number, unit: days, start: "client.terms_days" }
       typed_total: { words: Amount, type: money }
@@ -69,7 +69,7 @@ kinds:
       file_under:
         { words: Move to a project, from: [issued], to: issued, asks: [project], tap: true }
       void: { words: Void, from: [draft, issued], to: void, tap: true }
-      restore: { words: Undo void, from: [void], to: issued, tap: true }
+      restore: { words: Undo void, from: [void], to: previous, tap: true }
       back_to_draft: { words: Back to draft, from: [void], to: draft, tap: true }
     values:
       hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(client), 'no', client.private)))"

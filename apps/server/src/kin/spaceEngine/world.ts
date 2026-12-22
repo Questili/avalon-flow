@@ -267,7 +267,7 @@ export const plainValue = (
     case "choice":
       return f.ty.of[0];
     case "date":
-      return f.ty.time ? today + "T10:00" : today;
+      return f.ty.time ? today + "T00:00" : today;
     case "text":
       return plainText(f, kind, n);
     case "texts":
