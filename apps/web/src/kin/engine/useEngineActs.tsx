@@ -1,6 +1,8 @@
+import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import {
   kinFormCommand,
+  kinFormParts,
   kinFormStart,
   kinRefusal,
   kinRowCurrency,
@@ -17,16 +19,17 @@ import type {
   KinEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
+import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import { KinSettingsDialog, KinSettingsFormDialog } from "../settings/KinSettingsControls";
 import { toastKinDone } from "../kinUndoToast";
 import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "../space/surfaces";
 import type { DrawnKit } from "../space/listParts";
-import { EngineField, linkOptions } from "./EngineForm";
+import { EngineField } from "./EngineForm";
 import type { EngineHost } from "./engineHost";
 
 type Same = Extract<KinEngineActResult, { readonly _tag: "same" }>;
@@ -42,6 +45,7 @@ interface Asking {
 export function useEngineActs(input: {
   readonly host: EngineHost;
   readonly kit: DrawnKit;
+  readonly space: string;
   readonly lists: ReadonlyArray<KinEngineListBlock>;
   readonly columns: (kind: string) => ReadonlyArray<KinEngineColumn>;
   /** The record this page is about, whose currency a new record's amounts are read in. */
@@ -96,7 +100,10 @@ export function useEngineActs(input: {
           asking={asking}
           host={host}
           kit={input.kit}
-          lists={input.lists}
+          space={input.space}
+          seen={input.lists.flatMap((list) =>
+            list.kind === asking.can.kind ? list.columns.map((one) => one.name) : [],
+          )}
           currency={kinRowCurrency(asking.row ?? input.about) ?? host.currency}
           onClose={() => setAsking(null)}
         />
@@ -122,7 +129,9 @@ function EngineFormDialog(props: {
   readonly asking: Asking;
   readonly host: EngineHost;
   readonly kit: DrawnKit;
-  readonly lists: ReadonlyArray<KinEngineListBlock>;
+  readonly space: string;
+  /** What the page's lists show of these records. */
+  readonly seen: ReadonlyArray<string>;
   readonly currency: string | undefined;
   readonly onClose: () => void;
 }) {
@@ -131,6 +140,8 @@ function EngineFormDialog(props: {
   const gt = useGT();
   const m = useMessages();
   const start = kinFormStart(can, row);
+  const parts = kinFormParts(can, start, props.seen);
+  const [more, setMore] = useState(false);
   const [typed, setTyped] = useState<KinEngineDraft>({});
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -142,11 +153,16 @@ function EngineFormDialog(props: {
   const problems = tried && !made.ok ? made.problems : {};
   const refusal = answer?._tag === "refused" ? kinRefusal(answer, can, m) : null;
   const same = answer?._tag === "same" ? answer : null;
-  const focus = (name: string) =>
-    body.current
-      ?.querySelector<HTMLElement>(`[data-engine-field="${CSS.escape(name)}"]`)
-      ?.querySelector<HTMLElement>("input, textarea, button")
-      ?.focus();
+  /** Opens "More details" first when that is where the field waits. */
+  const focus = (name: string) => {
+    if (parts.later.some((field) => field.name === name)) setMore(true);
+    requestAnimationFrame(() =>
+      body.current
+        ?.querySelector<HTMLElement>(`[data-engine-field="${CSS.escape(name)}"]`)
+        ?.querySelector<HTMLElement>("input, textarea, button")
+        ?.focus(),
+    );
+  };
   const send = async (commands: ReadonlyArray<KinEngineCommand>) => {
     setBusy(true);
     setSent(commands);
@@ -199,7 +215,7 @@ function EngineFormDialog(props: {
       onClose={props.onClose}
     >
       <div ref={body} className="flex flex-col gap-3 empty:hidden">
-        {can.asks.map((field, at) => (
+        {(more ? [...parts.first, ...parts.later] : parts.first).map((field, at) => (
           <EngineField
             key={field.name}
             field={field}
@@ -209,19 +225,31 @@ function EngineFormDialog(props: {
             busy={busy}
             first={at === 0}
             kit={kit}
-            options={
-              field.type._tag === "person"
-                ? host.people
-                : field.type._tag === "link"
-                  ? linkOptions(props.lists, field.type.kind)
-                  : []
-            }
+            people={host.people}
+            target={host.target}
+            space={props.space}
             onChange={(next) => {
               setTyped((held) => ({ ...held, [field.name]: next }));
               if (answer !== null) setAnswer(null);
             }}
           />
         ))}
+        {more || parts.later.length === 0 ? null : (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="self-start"
+            disabled={busy}
+            onClick={() => {
+              const [next] = parts.later;
+              if (next !== undefined) focus(next.name);
+            }}
+          >
+            <PlusIcon />
+            {m(KIN_ENGINE_COPY.moreDetails)}
+          </Button>
+        )}
       </div>
       {refusal === null ? null : <Refusal answer={refusal} onOpen={open} />}
       {same === null ? null : <LooksTheSame answer={same} onOpen={open} />}

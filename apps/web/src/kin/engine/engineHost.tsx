@@ -1,6 +1,6 @@
 import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import type { KinEngineListPlace } from "@t3tools/client-runtime/kin/engine/hooks";
-import { KIN_LIST_QUERY } from "@t3tools/client-runtime/kin/engine/lists";
+import { KIN_LIST_QUERY, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import type { KinEngineCommand, KinEngineListBlock, KinEngineRow } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 
@@ -19,6 +19,8 @@ export interface EngineListReadProps {
   readonly place: KinEngineListPlace;
   readonly block: KinEngineListBlock;
   readonly seq: number;
+  /** What it opens narrowed to, such as the words typed in the tab beside it. */
+  readonly start?: KinListQuery | undefined;
   readonly children: (read: EngineListRead) => ReactNode;
 }
 
@@ -43,7 +45,9 @@ export interface EngineHost {
 
 /** A list the host narrows, sorts, groups and pages. */
 export function LiveListRead(props: EngineListReadProps) {
-  return props.children(useKinEngineList(props.target, props.place, props.block, props.seq));
+  return props.children(
+    useKinEngineList(props.target, props.place, props.block, props.seq, props.start),
+  );
 }
 
 /** A list as its page has it, where nothing can be asked again: a draft's made-up records. */

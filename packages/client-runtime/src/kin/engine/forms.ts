@@ -115,6 +115,45 @@ export const kinFormMissing = (
 ): ReadonlyArray<string> =>
   doable.asks.filter((field) => field.need && blank(draft[field.name])).map((field) => field.name);
 
+const FEW = 5;
+export interface KinFormParts {
+  /** What the form opens with. */
+  readonly first: ReadonlyArray<KinEngineFormField>;
+  /** Behind "More details". */
+  readonly later: ReadonlyArray<KinEngineFormField>;
+}
+/**
+ * A form opens with what it needs and what its Space says comes first; a change also with what the
+ * record already holds. When a Space says nothing, the fields its lists show come first.
+ */
+export function kinFormParts(
+  doable: KinEngineDoable,
+  start: KinEngineDraft,
+  /** What the page's lists show of these records, in their order. */
+  seen: ReadonlyArray<string> = [],
+): KinFormParts {
+  const { asks } = doable;
+  const said = asks.some((field) => field.first === true);
+  const own = asks.filter(
+    (field) =>
+      field.need || field.first === true || (doable.id === "edit" && !blank(start[field.name])),
+  );
+  const place = (field: KinEngineFormField) => {
+    const at = seen.indexOf(field.name);
+    return at === -1 ? seen.length : at;
+  };
+  const fill = said
+    ? []
+    : asks
+        .filter((field) => !own.includes(field))
+        .sort((a, b) => place(a) - place(b))
+        .slice(0, Math.max(0, FEW - own.length));
+  const first = asks.filter((field) => own.includes(field) || fill.includes(field));
+  const later = asks.filter((field) => !first.includes(field));
+  // One field behind a step costs more than it saves.
+  return later.length < 2 ? { first: asks, later: [] } : { first, later };
+}
+
 type Read =
   | { readonly ok: true; readonly value: SentValue }
   | { readonly ok: false; readonly problem: string };

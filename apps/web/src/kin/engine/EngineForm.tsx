@@ -1,7 +1,7 @@
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import type { KinDraftValue } from "@t3tools/client-runtime/kin/engine/forms";
 import type { SpaceOption } from "@t3tools/client-runtime/kin/kinSpaceFields";
-import type { KinEngineFormField, KinEngineListBlock } from "@t3tools/contracts";
+import type { KinEngineFormField, KinSpaceField } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { useId } from "react";
 
@@ -16,25 +16,33 @@ import {
 import { Switch } from "../../components/ui/switch";
 import { Textarea } from "../../components/ui/textarea";
 import type { DrawnKit } from "../space/listParts";
-import { SpacePicker } from "../space/SpacePicker";
+import { OptionList, SpacePicker } from "../space/SpacePicker";
 import { PersonValue } from "../space/values";
+import type { KinWorkTarget } from "../useKinWork";
+import { useKinEngineOptions } from "./kinEngineHooks";
 
-/** Records a link may point at: the ones already on this page. */
-export const linkOptions = (
-  lists: ReadonlyArray<KinEngineListBlock>,
-  kind: string,
-): ReadonlyArray<SpaceOption> => {
-  const found = new Map<string, string>();
-  for (const list of lists)
-    for (const row of list.rows) {
-      if (row.kind === kind) found.set(row.id, row.title);
-      for (const cell of Object.values(row.cells))
-        if (cell !== null && typeof cell === "object" && cell._tag === "links")
-          for (const one of cell.to)
-            if (one.id !== null && one.id.startsWith(`${kind}:`)) found.set(one.id, one.title);
-    }
-  return [...found].map(([id, name]) => ({ id, name }));
-};
+/** Records a link may point at, found on the host by name. */
+function LinkOptions(props: {
+  readonly target: KinWorkTarget;
+  readonly space: string;
+  readonly kind: string;
+  readonly many: boolean;
+  readonly field: KinSpaceField;
+  readonly kit: DrawnKit;
+  readonly held: ReadonlyArray<SpaceOption>;
+  readonly onChange: (next: ReadonlyArray<SpaceOption>) => void;
+}) {
+  const { held, onChange } = props;
+  return (
+    <OptionList
+      kit={props.kit}
+      field={props.field}
+      held={held}
+      result={useKinEngineOptions(props.target, props.space, props.kind)}
+      onChange={(next) => onChange(props.many ? [...held, ...next] : next)}
+    />
+  );
+}
 
 const INPUT_TYPE = { phone: "tel", email: "email", web: "url", address: "text" } as const;
 
@@ -48,7 +56,10 @@ export function EngineField(props: {
   readonly busy: boolean;
   readonly first: boolean;
   readonly kit: DrawnKit;
-  readonly options: ReadonlyArray<SpaceOption>;
+  readonly people: ReadonlyArray<SpaceOption>;
+  readonly target: KinWorkTarget;
+  /** The Space the form belongs to. */
+  readonly space: string;
   readonly onChange: (draft: KinDraftValue) => void;
 }) {
   const { field, kit, problem: said, onChange } = props;
@@ -81,29 +92,45 @@ export function EngineField(props: {
     input = (
       <Switch {...control} checked={props.draft === true} onCheckedChange={(on) => onChange(on)} />
     );
-  else if (picks)
+  else if (picks) {
+    const asked: KinSpaceField = {
+      name: field.name,
+      label: field.label,
+      kind: "link",
+      writes: true,
+      ...(type._tag === "file" ? { attachment: true as const } : {}),
+    };
     input = (
       <SpacePicker
         kit={kit}
-        field={{
-          name: field.name,
-          label: field.label,
-          kind: "link",
-          writes: true,
-          ...(type._tag === "file" ? { attachment: true as const } : {}),
-        }}
+        field={asked}
         held={held}
         disabled={props.busy}
         onChange={(next) => hold(type.many ? next : next.slice(-1))}
         many={type.many}
-        {...(type._tag === "file" ? {} : { options: props.options })}
+        {...(type._tag === "person" ? { options: props.people } : {})}
+        {...(type._tag === "link"
+          ? {
+              renderFind: (one) => (
+                <LinkOptions
+                  {...one}
+                  kit={kit}
+                  field={asked}
+                  target={props.target}
+                  space={props.space}
+                  kind={type.kind}
+                  many={type.many}
+                />
+              ),
+            }
+          : {})}
       />
     );
-  else if (type._tag === "choice" || type._tag === "person") {
+  } else if (type._tag === "choice" || type._tag === "person") {
     const items =
       type._tag === "choice"
         ? type.of.map((one) => ({ value: one.id, label: one.label }))
-        : props.options.map((one) => ({ value: one.id, label: one.name }));
+        : props.people.map((one) => ({ value: one.id, label: one.name }));
     const value = type._tag === "choice" ? text : (held[0]?.id ?? "");
     const picked =
       items.find((one) => one.value === value) ??

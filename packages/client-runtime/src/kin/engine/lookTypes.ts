@@ -203,6 +203,15 @@ export interface KinRecordLook {
   /** Blank ones this person can't fill are left out. */
   readonly fields: ReadonlyArray<KinCellLook>;
 }
+/**
+ * Lists of the same records side by side, such as Mine and Team: one shows at a time, under one
+ * search. The first is how the page opens.
+ */
+export interface KinTabsLook {
+  readonly _tag: "tabs";
+  readonly id: string;
+  readonly lists: ReadonlyArray<KinListLook>;
+}
 export type KinBlockLook = KinFiguresLook | KinBarsLook | KinRecordLook | KinListLook;
 export interface KinPageLook {
   readonly title: string;

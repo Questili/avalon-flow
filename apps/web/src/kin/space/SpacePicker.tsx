@@ -80,11 +80,20 @@ type Props = {
   /** The choices, when they aren't read from today's lists; `many` keeps what is held. */
   options?: readonly SpaceOption[];
   many?: boolean;
+  /** The search and what it finds, when the choices come from somewhere else. */
+  renderFind?: (props: {
+    held: readonly SpaceOption[];
+    onChange: (options: readonly SpaceOption[]) => void;
+  }) => React.ReactNode;
 };
 export function SpacePicker(props: Props) {
   const { kit, field, held, disabled, onChange } = props;
   const [open, setOpen] = useState(false);
   const Choices = props.options === undefined ? Options : GivenOptions;
+  const pick = (next: readonly SpaceOption[]) => {
+    setOpen(false);
+    onChange(next);
+  };
   return (
     <div className="flex w-full min-w-0 flex-col items-start gap-1">
       {held.map((one) => (
@@ -121,14 +130,10 @@ export function SpacePicker(props: Props) {
               : kit.m(copy.search)}
         </Button>
       )}
-      {open && !disabled && (
-        <Choices
-          {...props}
-          onChange={(next) => {
-            setOpen(false);
-            onChange(next);
-          }}
-        />
+      {!open || disabled ? null : props.renderFind === undefined ? (
+        <Choices {...props} onChange={pick} />
+      ) : (
+        props.renderFind({ held, onChange: pick })
       )}
     </div>
   );
@@ -163,13 +168,19 @@ function GivenOptions(props: Props) {
 }
 
 /** The search box and what it finds. */
-function OptionList({
+export function OptionList({
   kit,
   field,
   held,
   onChange,
   result,
-}: Props & { readonly result: ReturnType<typeof useKinSpaceOptions> }) {
+}: Pick<Props, "field" | "held" | "onChange"> & {
+  readonly kit: Pick<FieldKit, "m">;
+  readonly result: Pick<
+    ReturnType<typeof useKinSpaceOptions>,
+    "text" | "setText" | "options" | "more" | "retry"
+  >;
+}) {
   const choices = result.options?.filter((option) => !held.some((one) => one.id === option.id));
   return (
     <div className="flex w-full min-w-0 flex-col gap-1">

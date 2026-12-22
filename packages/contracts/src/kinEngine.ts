@@ -78,6 +78,8 @@ export const KinEngineFormField = Schema.Struct({
   need: Schema.Boolean,
   start: Schema.optional(KinEngineCell),
   signed: Schema.optional(Schema.Boolean),
+  /** Shown as the form opens, beside what it needs; the rest wait behind "More details". */
+  first: Schema.optional(Schema.Boolean),
 });
 export type KinEngineFormField = typeof KinEngineFormField.Type;
 
@@ -147,7 +149,7 @@ export const KinEngineListBlock = Schema.TaggedStruct("list", {
   /** The first is how it opens. */
   views: Schema.Array(Schema.Literals(["rows", "board", "calendar"])),
   columns: Schema.Array(KinEngineColumn),
-  /** What a board groups by; only a stage or a field this person may set. */
+  /** What a board groups by; only a stage or a field this person may set. Always a column too. */
   by: Schema.optional(Name),
   /** What a calendar places records on, and what sizes them. */
   on: Schema.optional(Name),

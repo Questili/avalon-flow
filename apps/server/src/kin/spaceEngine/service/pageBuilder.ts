@@ -342,7 +342,9 @@ const readList = Effect.fnUntraced(function* (
       label: spec.label,
       kind: spec.kind,
       views: views.length === 0 ? ["rows"] : views,
-      columns: show.map((name) => columnOf(c, rights, spec.kind, name)),
+      columns: [...new Set([...show, ...(by === undefined ? [] : [by])])].map((name) =>
+        columnOf(c, rights, spec.kind, name),
+      ),
       ...(by === undefined ? {} : { by }),
       ...(on === undefined ? {} : { on }),
       ...(lasts === undefined ? {} : { lasts }),
