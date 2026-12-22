@@ -702,7 +702,11 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
         for (const next of repairs(plan, no)) offer(next, plan.length - no.at + 1, no.rank);
       };
       p.writes = [];
-      for (const plan of won) offer(plan, -1, 0);
+      for (const plan of won) {
+        const i = queue.findIndex((x) => keyOfPlan(x.plan) === keyOfPlan(plan));
+        if (i < 0) offer(plan, -1, 0);
+        else queue[i] = { plan: queue[i]!.plan, left: -1, rank: 0 };
+      }
       // The plain ways out are all tried before any that only works at times is looked into.
       const first = new Map<Plan, Outcome>();
       const isPlain = ({ left }: Next) => left < 0 || (isFirst && left === 0);
