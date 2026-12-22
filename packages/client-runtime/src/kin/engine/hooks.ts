@@ -1,12 +1,13 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type {
+  KinEngineCard,
   KinEngineCommand,
   KinEngineListBlock,
   KinEnginePageInput,
   KinEnginePageView,
   KinEngineRow,
 } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { type AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useMemo, useState } from "react";
 
 import { makeKinLiveHooks, type KinHookApp } from "../react/kinHookApp.ts";
@@ -44,6 +45,7 @@ interface HeldRows {
   readonly key: string;
   readonly rows: ReadonlyArray<KinEngineRow>;
 }
+type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
 const NONE: ReadonlySet<string> = new Set();
 /** What a read holds now, without keeping it going. */
 const heldAtom = Atom.family(<A>(source: Atom.Atom<A>) =>
@@ -60,7 +62,7 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
   function useKinEngineSpaces(target: KinScreenTarget) {
     const { environmentId, orgId } = target;
     const scope = useKinLiveScope(target);
-    const atom =
+    const atom: Read<{ readonly spaces: ReadonlyArray<KinEngineCard> }> =
       scope.viewer === null
         ? scope.atom
         : client.engineSpaces({ environmentId, input: { orgId, viewer: scope.viewer } });
@@ -75,13 +77,13 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
   function useKinEnginePage(target: KinScreenTarget, ask: Omit<KinEnginePageInput, "orgId">) {
     const { environmentId, orgId } = target;
     const scope = useKinLiveScope(target);
-    const atom =
+    const atom: Read<KinEnginePageView> =
       scope.viewer === null
         ? scope.atom
         : client.enginePage({ environmentId, input: { ...ask, orgId, viewer: scope.viewer } });
     const result = useAtomValue(scope.active ? atom : heldAtom(atom));
     return {
-      ...kinWorkReadState<KinEnginePageView>(result),
+      ...kinWorkReadState(result),
       refresh: useAtomRefresh(atom),
     };
   }

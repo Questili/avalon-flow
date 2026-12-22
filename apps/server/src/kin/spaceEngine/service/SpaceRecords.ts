@@ -9,7 +9,7 @@ import { makeMemoryStore } from "./memoryStore.ts";
 
 /** Where every company's Space records live on this host. */
 export class SpaceRecords extends Context.Service<SpaceRecords, SpaceStore>()(
-  "t3/kin/spaceEngine/SpaceRecords",
+  "t3/kin/spaceEngine/service/SpaceRecords",
 ) {}
 
 /** The one place the host chooses its store. In memory, so nothing outlives a restart yet. */

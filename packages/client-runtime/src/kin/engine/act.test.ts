@@ -40,8 +40,8 @@ describe("a tap", () => {
 });
 
 describe("a form", () => {
-  const { can } = KIN_ENGINE_SAMPLES.invoiceRecord.about;
-  const payment = can.find((one) => one.id === "add")!;
+  const about = KIN_ENGINE_SAMPLES.invoiceRecord.about!;
+  const payment = about.can.find((one) => one.id === "add")!;
 
   it("opens at what is owed and sends minor units and ids", () => {
     const start = kinFormStart(payment);
@@ -63,7 +63,7 @@ describe("a form", () => {
   });
 
   it("keeps both by naming the records it isn't", () => {
-    const like = [KIN_ENGINE_SAMPLES.invoiceRecord.about.row];
+    const like = [about.row];
     expect(kinSameChoices({ _tag: "same", step: 0, like }, pay).both).toEqual([
       { ...pay[0], notSameAs: ["invoices:41"] },
     ]);
