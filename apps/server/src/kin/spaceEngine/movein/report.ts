@@ -1,7 +1,9 @@
 import { formatKinMoney } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import type { LeftOut } from "../compare/left.ts";
 import type { TransferResult } from "./transfer.ts";
+import { SIGHT } from "./verify.ts";
 
 const KIND_LABELS: Readonly<Record<string, string>> = {
   touches: "Contacts logged with clients",
@@ -23,9 +25,18 @@ const labelOf = (kind: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 const SHOWN = 40;
+/** A list longer than this is cut in what is printed, and says so. */
+const MANY = 50;
 const some = (all: ReadonlyArray<string>, most = SHOWN) => [
   ...all.slice(0, most),
   ...(all.length > most ? [`and ${all.length - most} more (--json lists them all)`] : []),
+];
+
+const GROUPS: ReadonlyArray<readonly [LeftOut["group"], string]> = [
+  ["first", "Best finished before the move:"],
+  ["stays", "Stays behind:"],
+  ["changed", "Came over, but not quite as it was:"],
+  ["sight", "Someone will see less:"],
 ];
 
 /** How a rehearsal or the move went, in words for the company's owner. */
@@ -80,33 +91,30 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
   if (result.ownSpaces.length > 0)
     lines.push(
       "",
-      `Your own lists are Spaces of their own now: ${result.ownSpaces.map(labelOf).join(", ")}. Only owners can open them until you share them.`,
-    );
-  if (result.notesWritten > 0)
-    lines.push(
-      "",
-      `${result.notesWritten} records said something no field holds. It is in a note on each.`,
-    );
-  if (result.wordsOnly > 0)
-    lines.push(
-      `${result.wordsOnly} old changes were to something a Space has no field for, or can't be read back exactly. The history says who and when; the old words are kept, but no screen shows them.`,
+      `Your own lists are Spaces of their own now: ${result.ownSpaces.map(labelOf).join(", ")}. The same people can open them as before.`,
     );
   if (result.lateAlready > 0)
     lines.push(
       `${result.lateAlready} things were late already. Nobody is reminded of those again; they show as late.`,
     );
-  const inside = Object.entries(result.repointed.inside);
-  if (inside.length > 0)
+  const inside = Object.values(result.repointed.inside).reduce((a, b) => a + b, 0);
+  if (inside > 0)
     lines.push(
-      "",
-      "Old text and cards that name a record by its old id, left as written:",
-      ...inside.map(([place, n]) => `  ${place}: ${n}`),
+      `${inside} old messages, cards and notices name something by the id it had. They are left as written, and still open it.`,
     );
   if (result.leftOut.length === 0) lines.push("", "Nothing stays behind.");
-  else {
-    lines.push("", "Stays behind, or needs you to know:");
-    for (const item of result.leftOut)
-      lines.push(`  ${item.count} ${item.what} (${some(item.keys, 8).join(", ")}). ${item.why}`);
+  for (const [group, heading] of GROUPS) {
+    const items = result.leftOut.filter((one) => one.group === group);
+    if (items.length === 0) continue;
+    lines.push("", heading);
+    for (const item of items)
+      lines.push(
+        `  ${item.what}: ${item.count}. ${item.why}`,
+        ...item.names.slice(0, MANY).map((name) => `    ${name}`),
+        ...(item.names.length > MANY
+          ? [`    and ${item.names.length - MANY} more. Add --json to see every name.`]
+          : []),
+      );
   }
   if (verification.toFix.length > 0) {
     lines.push("", "Moved as they were, but the next change to them will ask for a fix:");
@@ -118,6 +126,11 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
     lines.push(`  ${check.ok ? "Same" : "DIFFERENT"}: ${check.name} (${check.checked})`);
   if (!verification.ok)
     lines.push("", "Differences:", ...some(verification.mismatches).map((one) => `  ${one}`));
+  if (verification.checks.some((one) => one.name === SIGHT && !one.ok))
+    lines.push(
+      "",
+      "Nobody may read more after the move than before. For each one above, mark it for owners only, or let that person open what it belongs to. Then rehearse again.",
+    );
   if (result.dryRun && verification.ok)
     lines.push(
       "",

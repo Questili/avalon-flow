@@ -201,15 +201,16 @@ describe("a correct Space", () => {
     expect(report).toMatchObject({ result: "passed", problems: [] });
   });
 
-  it("draws every page the examples lead to, also where a formula answers with no words", () => {
+  it("draws every page the examples lead to, also with a link to any record or a formula with no words", () => {
     const body = `space: kit
 name: Kit
 kinds:
   things:
     title: name
-    fields: { name: { type: text, need: true }, n: { type: number, places: 0 } }
+    fields: { name: { type: text, need: true }, n: { type: number, places: 0 }, about: { type: link, to: any record } }
     values: { state: "if(n > 5, 'much', '')" }
 roles: { hand: { things: { see: all, show: all, do: [add] } } }
+screens: { home: { do: { buttons: [add things] } } }
 examples:
   - say: One thing.
     today: 2026-12-22
@@ -217,6 +218,25 @@ examples:
 `;
     const def = yaml(body) as unknown as Def;
     expect(undrawn([{ space: "kit", version: 1, body }], [def])).toEqual([]);
+  });
+
+  it("tries a record that has to be linked to any other", () => {
+    const { worlds } = check({
+      space: "kit",
+      name: "Kit",
+      kinds: {
+        notes: {
+          title: "name",
+          fields: {
+            name: { type: "text", need: true },
+            about: { type: "link", to: "any record", need: true },
+          },
+        },
+        things: { title: "name", fields: { name: { type: "text", need: true } } },
+      },
+    } as unknown as Def);
+    // Nothing, a thing, and a note about it.
+    expect(worlds.map((one) => one.states)).toContain(3);
   });
 
   it("says a value stands on every record when what it is worked out from does", () => {

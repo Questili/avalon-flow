@@ -172,7 +172,7 @@ export function EngineHead(props: {
                   one.tone === "late" ? KIN_TASK_LEAD_TONE.late : "text-foreground",
                 )}
               >
-                <Amount text={one.text ?? ""} />
+                {one.role === "amount" ? <Amount text={one.text ?? ""} /> : one.text}
               </dd>
             </div>
           ))}

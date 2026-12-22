@@ -111,10 +111,11 @@ kinds:
     posted: true
     title: note
     words: { one: Contact made, many: Contact made, add: Log contact }
-    asks: [client, contact, how, at, note]
+    asks: [client, contact, spoke, how, at, note]
     fields:
       client: { words: Client, type: link, to: clients, need: true }
       contact: { words: Who, type: link, to: contacts }
+      spoke: { words: Spoken to by, type: person }
       how: { words: How, type: choice, of: [call, meeting, email, message, other], need: true }
       at: { words: When, type: date, time: true, need: true, suggest: "now" }
       note: { words: Note, type: text }
@@ -151,7 +152,14 @@ roles:
             standing,
             looks_after,
             source,
+            campaign,
             tags,
+            terms,
+            terms_days,
+            address,
+            gstin,
+            tax_number,
+            place_of_supply,
             notes,
             check_in_days,
             private,
@@ -264,7 +272,8 @@ screens:
         total: owed,
       }
     people: { words: Contacts, list: contacts, show: [name, job, emails, phones, billing] }
-    history: { words: Contact log, list: touches, show: [at, how, contact, note, by], sort: -at }
+    history:
+      { words: Contact log, list: touches, show: [at, how, contact, spoke, note, by], sort: -at }
 examples:
   - say: You add Orbit Dental, log a call, and ask Zoya for a quote. Orbit can't be closed until that task is finished.
     today: 2026-12-22

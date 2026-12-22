@@ -1,5 +1,5 @@
 // world.ts: builds small worlds from any definition: which records, values, people, days and edges to try.
-import { reads, walk, type C, type CKind, type Field, type Node } from "./lang.ts";
+import { ANY, reads, walk, type C, type CKind, type Field, type Node } from "./lang.ts";
 import {
   addDate,
   allReads,
@@ -87,13 +87,21 @@ const formulasOf = (k: CKind): Node[] => [
   ...Object.values(k.values).map((v) => v.node),
   ...governing(k),
 ];
+const needsLink = (k: CKind) =>
+  Object.values(k.fields).some((f) => f.ty.t === "link" && (f.d.need === true || f.d.part));
+/** The kind a link is tried with. One to any record takes the plainest: one that needs no other. */
+export const linkedKind = (c: C, to: string): CKind => {
+  if (to !== ANY) return c.kinds[to]!;
+  const all = Object.values(c.kinds);
+  return all.find((one) => !needsLink(one) && !one.d.posted) ?? all[0]!;
+};
 /** The records a kind can't be judged without: what its rules read, and what it must link to. */
 export function closure(c: C, from: string[]): string[] {
   const out = new Set(from);
   for (const k of out) {
     const ck = c.kinds[k];
     for (const f of Object.values(ck!.fields))
-      if (f.ty.t === "link" && (f.d.need || f.d.part)) out.add(f.ty.to);
+      if (f.ty.t === "link" && (f.d.need || f.d.part)) out.add(linkedKind(c, f.ty.to).name);
     for (const mk of Object.values(ck!.makes)) {
       out.add(mk.kind);
       if (mk.parts) {
@@ -419,7 +427,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
         links = fs.filter((f) => f.ty.t === "link" && (f.d.need || on(f)));
       const dims: [string, any[]][] = [];
       for (const f of links) {
-        const to = (f.ty as { to: string }).to;
+        const to = linkedKind(c, (f.ty as { to: string }).to).name;
         dims.push([
           f.name,
           [
@@ -473,7 +481,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
           empty.map((f) => [
             f.name,
             f.ty.t === "link"
-              ? (s.by[f.ty.to]?.find((o) => !o.undone)?.id ?? null)
+              ? (s.by[linkedKind(c, f.ty.to).name]?.find((o) => !o.undone)?.id ?? null)
               : plainValue(f, kind, n, sl.people, s.today),
           ]),
         );
@@ -481,7 +489,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
         out.push(give({}));
         for (const f of empty.filter(on))
           for (const v of f.ty.t === "link"
-            ? (s.by[f.ty.to] ?? []).filter((o) => !o.undone).map((o) => o.id)
+            ? (s.by[linkedKind(c, f.ty.to).name] ?? []).filter((o) => !o.undone).map((o) => o.id)
             : isNum(f)
               ? edges(c, s, sl, (x) => give({ [f.name]: x }), f)
               : f.ty.t === "date"
@@ -509,7 +517,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
       for (const f of Object.values(k!.fields))
         if (f.ty.t === "link" && on(f) && !f.d.part)
           for (const v of [
-            ...(s.by[f.ty.to] ?? []).filter((o) => !o.undone).map((o) => o.id),
+            ...(s.by[linkedKind(c, f.ty.to).name] ?? []).filter((o) => !o.undone).map((o) => o.id),
             ...(f.d.need ? [] : [null]),
           ])
             if (v !== (r.f[f.name] ?? null))
@@ -522,7 +530,9 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
           const others =
             f.ty.t === "link"
               ? [
-                  ...(s.by[f.ty.to] ?? []).filter((o) => !o.undone).map((o) => o.id),
+                  ...(s.by[linkedKind(c, f.ty.to).name] ?? [])
+                    .filter((o) => !o.undone)
+                    .map((o) => o.id),
                   ...(f.d.need ? [] : [null]),
                 ]
               : f.ty.t === "date"
