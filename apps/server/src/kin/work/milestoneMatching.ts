@@ -8,10 +8,10 @@ import {
   isRowDone,
   recordTitle,
   resolveRecordRef,
-  spaceStore,
   systemWho,
   whoFor,
 } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import type { Who } from "../spaceEngine/types.ts";
 
 type LinkViewer =

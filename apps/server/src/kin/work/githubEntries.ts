@@ -5,9 +5,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 import {
   findSpaceRecordsWithUrl,
   movesForEvent,
-  spaceStore,
   systemWho,
 } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 
 const GITHUB_ISSUE_URL_RE = /https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/issues\/([1-9][0-9]*)/gi;
 

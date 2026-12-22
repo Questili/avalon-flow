@@ -231,6 +231,10 @@ it.effect("a key outlives its person's idle devices, and ends only by its own da
     const people = yield* People.KinPeople;
     const sessions = yield* SessionStore;
     yield* TestClock.adjust("1 day");
+    // Removed, a call admitted before removal reaches nothing.
+    const arjunKey = yield* admitted((yield* TasksKeys.issue(arjun.app, { orgId })).secret);
+    yield* people.removeAccess(rhea.app, { orgId, personId: arjun.personId });
+    assert.strictEqual(yield* reason(spaceMap(arjunKey, {})), "not_allowed");
     const key = yield* admitted((yield* TasksKeys.issue(zoya.app, { orgId })).secret);
     yield* TestClock.adjust("29 days");
     yield* TestClock.adjust("12 hours");
@@ -240,10 +244,6 @@ it.effect("a key outlives its person's idle devices, and ends only by its own da
     // Past its 30-day expiry it ends at once.
     yield* TestClock.adjust("1 day");
     assert.strictEqual(yield* reason(spaceMap(key, {})), "not_allowed");
-    // Removed, a call admitted before removal reaches nothing.
-    const arjunKey = yield* admitted((yield* TasksKeys.issue(arjun.app, { orgId })).secret);
-    yield* people.removeAccess(rhea.app, { orgId, personId: arjun.personId });
-    assert.strictEqual(yield* reason(spaceMap(arjunKey, {})), "not_allowed");
   }).pipe(Effect.provide(layer)),
 );
 

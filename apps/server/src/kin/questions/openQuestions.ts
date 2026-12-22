@@ -65,11 +65,10 @@ import {
   recordTitle,
   resolveRecordForViewer,
   resolveRecordRef,
-  spaceStore,
   systemWho,
   unreadableRecordInText,
 } from "../spaceEngine/service/chatRefs.ts";
-import type { SpaceStore } from "../spaceEngine/types.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import {
   dayWord,
   defaultDue,
@@ -1623,7 +1622,6 @@ type SettleDeps = {
   readonly queue: Pick<KinEventQueue.KinEventQueue["Service"], "enqueue">;
   /** Runs a default's own action; without it such a default waits for its person. */
   readonly records?: KinRecords["Service"] | undefined;
-  readonly store?: SpaceStore | undefined;
 };
 
 /**

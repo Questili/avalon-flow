@@ -1,20 +1,14 @@
 import { KinChatError, KinOrgId, type KinPersonId } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
-import { homeCurrency } from "../../work/companyProfile.ts";
-import { timeIn } from "../../work/money.ts";
-import { ownerZone } from "../../work/recordRows.ts";
 import { kindOfId } from "../engine.ts";
 import type { C, CKind, Field, Node } from "../lang.ts";
 import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
-import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
-import type { Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
-import { SpaceRecords } from "./SpaceRecords.ts";
+import type { Company, Raw, RawRow, Who } from "../types.ts";
+import { spaceStore } from "./SpaceRecords.ts";
 import { kindWords } from "./words.ts";
 
 /** Any Space record, named by its Space, kind and id. */
@@ -47,33 +41,6 @@ export const extractSpaceRecordIds = (text: string): ReadonlyArray<string> => [
 export const extractSerialTokens = (text: string): ReadonlyArray<string> => [
   ...new Set(Array.from(text.matchAll(SERIAL_IN_TEXT_RE), (m) => m[0]!)),
 ];
-
-const fallbackStores = new WeakMap<SqlClient.SqlClient, SpaceStore>();
-
-/**
- * The company's SpaceStore: uses `SpaceRecords` when provided in context, else creates a
- * SqlSpaceStore over the active `SqlClient` so every chat, question, trigger and GitHub path reads
- * and writes the same `kin_engine_*` tables without needing `KinRecords`.
- */
-export const spaceStore = Effect.fn("SpaceChatRefs.store")(function* () {
-  const provided = yield* Effect.serviceOption(SpaceRecords);
-  if (Option.isSome(provided)) return provided.value;
-  const sql = yield* SqlClient.SqlClient;
-  const cached = fallbackStores.get(sql);
-  if (cached !== undefined) return cached;
-  const moment = Effect.fn("SpaceChatRefs.moment")(
-    function* (org: string) {
-      const zone = yield* ownerZone(KinOrgId.make(org));
-      return timeIn(yield* Clock.currentTimeMillis, zone).slice(0, 16);
-    },
-    Effect.provideService(SqlClient.SqlClient, sql),
-  );
-  const home = (org: string) =>
-    homeCurrency(KinOrgId.make(org)).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-  const created = yield* makeSqlSpaceStore({ moment, home });
-  fallbackStores.set(sql, created);
-  return created;
-});
 
 export const systemWho = (id = "system"): Who => ({ id, owner: true, roles: [] });
 

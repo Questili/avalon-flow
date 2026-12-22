@@ -55,12 +55,12 @@ import {
   recordParticipantIds,
   recordTitle,
   resolveRecordForViewer,
-  spaceStore,
   systemWho,
   whoFor,
   type SpaceRecordRef,
   type ViewedRecord,
 } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { migrateTaskCommentsForRecord } from "./taskCommentCarryOver.ts";
 
 const isKinChatError = Schema.is(KinChatError);

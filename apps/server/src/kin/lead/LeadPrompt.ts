@@ -72,7 +72,6 @@ import { inheritCarried, readablePrivately } from "../connections/privateCarry.t
 import { isEveningCheckIn, isMorningCheckIn, wantsWeekly } from "../pulse/weekly.ts";
 import { issuedNumber, sensitiveNow } from "../work/recordRows.ts";
 import { billTurn } from "../bills/billTurn.ts";
-import { SpaceRecords } from "../spaceEngine/service/SpaceRecords.ts";
 import {
   entriesShown,
   heldSensitiveMarks,
@@ -286,11 +285,6 @@ export class KinLeadPrompt extends Context.Service<
         const chat = yield* Chat.KinChatRepository;
         const cache = yield* MemoryCache.MemoryCache;
         const sql = yield* SqlClient.SqlClient;
-        const spaceRecords = yield* Effect.serviceOption(SpaceRecords);
-        const withSpaceRecords = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-          Option.isSome(spaceRecords)
-            ? effect.pipe(Effect.provideService(SpaceRecords, spaceRecords.value))
-            : effect;
         const contextRegistry = yield* makeLeadContextRegistry(providers).pipe(Effect.orDie);
         // A reminder or scheduled task's memory item, from the trigger view its fire read.
         // As its run makes it: a tap may have moved it to Monday since memory set its due.
@@ -1169,7 +1163,6 @@ export class KinLeadPrompt extends Context.Service<
               fromOwner = false;
               const turn = yield* billTurn(orgId, event).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
-                withSpaceRecords,
                 Effect.catch((cause) =>
                   Effect.logWarning("Kin bills unreadable", cause).pipe(Effect.as(undefined)),
                 ),
@@ -1633,7 +1626,6 @@ export class KinLeadPrompt extends Context.Service<
             if (event._tag === "bills.read") {
               const turn = yield* billTurn(input.orgId, event).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
-                withSpaceRecords,
                 Effect.mapError(
                   (cause) =>
                     new KinLeadPromptError({

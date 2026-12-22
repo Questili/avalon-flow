@@ -37,7 +37,6 @@ import { KinServer } from "../KinServer.ts";
 import { turnChat } from "../lead/Audience.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { ENGINEERING_DOMAIN, liveLead } from "../lead/orgLeads.ts";
-import { SpaceRecords } from "../spaceEngine/service/SpaceRecords.ts";
 import { githubClosed } from "../work/githubEntries.ts";
 import { agentPostLines, signed } from "./agentMark.ts";
 import { headKey, receiptOf } from "./boundReview.ts";
@@ -1334,7 +1333,6 @@ export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const api = yield* KinGitHubApi;
   const queue = yield* KinEventQueue.KinEventQueue;
-  const spaceRecords = yield* Effect.serviceOption(SpaceRecords);
   // Loaded at build: static imports of these close an import cycle through Kin's leads.
   const { KinChatService } = yield* Effect.promise(() => import("../chat/KinChatService.ts"));
   const { closeQuestionsAbout } = yield* Effect.promise(
@@ -1978,9 +1976,6 @@ export const make = Effect.gen(function* () {
         number: current.number,
         item: "pull_request",
       }).pipe(
-        Option.isSome(spaceRecords)
-          ? Effect.provideService(SpaceRecords, spaceRecords.value)
-          : (effect) => effect,
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.catchCause((cause) =>
           Effect.logWarning("Kin couldn't close Space records for a merge", { cause }),

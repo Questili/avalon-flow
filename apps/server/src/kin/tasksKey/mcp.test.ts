@@ -30,7 +30,8 @@ import { SpaceBuildHost } from "../spaceEngine/build/build.ts";
 import { SpaceRecords } from "../spaceEngine/service/SpaceRecords.ts";
 import { sealPlans } from "../widgets/cardPlans.ts";
 import * as KinTasksKeyMcp from "./mcp.ts";
-import { layer, team } from "./tasksKey.testkit.ts";
+import { spaceDo } from "./spaces.ts";
+import { admitted, layer, team } from "./tasksKey.testkit.ts";
 import * as TasksKeys from "./TasksKeys.ts";
 
 const decodeTools = Schema.decodeUnknownSync(
@@ -181,7 +182,7 @@ figures:
 
 const WORKLOG_YAML = `space: worklog
 name: Worklog
-uses: {vault: {}}
+uses: {secrets: {}}
 kinds:
   items:
     title: title
@@ -231,7 +232,9 @@ examples:
     me: rhea
     steps:
       - {add: loans, as: one, with: {item: Tripod}}
+      - {expect: {one.done: false}}
       - {move: one, by: return_it}
+      - {expect: {one.done: true}}
 `;
 
 const publishSpaces = Effect.fn("test.publishSpaces")(function* (orgId: KinOrgId, by: string) {
@@ -276,7 +279,7 @@ it.effect(
       const spacesTools = decodeTools(yield* spacesClient.request("tools/list", {})).result.tools;
       assert.sameMembers(
         spacesTools.map((t) => t.name),
-        ["list_people", "space_do", "space_find", "space_map", "space_read"],
+        ["list_people", "space_do", "space_find", "space_map"],
       );
       // Calling chat or building tools on a spaces-only key sees them as unknown.
       const missing = yield* spacesClient.request("tools/call", {
@@ -459,13 +462,13 @@ it.effect(
       assert.isDefined(ownerZ1.fields.margin);
 
       const ownerRead = decodeToolResult(
-        yield* owner.request("tools/call", { name: "space_read", arguments: { id: zoyaItemId } }),
+        yield* owner.request("tools/call", { name: "space_find", arguments: { id: zoyaItemId } }),
       ).body as {
-        record: { fields: Record<string, string> };
-        parts: Array<{ kind: string; count: number; rows: Array<{ title: string }> }>;
+        rows: Array<{ fields: Record<string, string> }>;
+        parts: Array<{ title: string }>;
       };
-      assert.include(ownerRead.record.fields.secret_ref, "Board Reserve");
-      assert.strictEqual(ownerRead.parts[0]?.count, 1);
+      assert.include(ownerRead.rows[0]!.fields.secret_ref, "Board Reserve");
+      assert.lengthOf(ownerRead.parts, 1);
 
       const ownerNotes = decodeToolResult(
         yield* owner.request("tools/call", {
@@ -576,36 +579,38 @@ it.effect(
       // Direct read by hidden record id matches nonexistent id identically!
       const readHidden = decodeToolResult(
         yield* teammate.request("tools/call", {
-          name: "space_read",
+          name: "space_find",
           arguments: { id: rheaItemId },
         }),
       );
       const readMissing = decodeToolResult(
         yield* teammate.request("tools/call", {
-          name: "space_read",
+          name: "space_find",
           arguments: { id: "items_doesnotexist" },
         }),
       );
       assert.isTrue(readHidden.isError);
-      assert.strictEqual(readHidden.text, readMissing.text);
+      assert.strictEqual(
+        (readHidden.text ?? "").replace(rheaItemId, "X"),
+        (readMissing.text ?? "").replace("items_doesnotexist", "X"),
+      );
 
       // Reading her own record hides the vault link title, strips hidden fields, and lists her part!
       const memberRead = decodeToolResult(
         yield* teammate.request("tools/call", {
-          name: "space_read",
+          name: "space_find",
           arguments: { id: zoyaItemId },
         }),
       ).body as {
-        record: { fields: Record<string, string> };
-        parts: Array<{ kind: string; count: number; rows: Array<{ title: string }> }>;
+        rows: Array<{ fields: Record<string, string> }>;
+        parts: Array<{ title: string }>;
       };
-      assert.strictEqual(memberRead.record.fields.secret_ref, "one you can't open");
+      assert.strictEqual(memberRead.rows[0]!.fields.secret_ref, "one you can't open");
       assert.notInclude(JSON.stringify(memberRead), "Board Reserve");
       assert.notInclude(JSON.stringify(memberRead), "classified-alpha");
       assert.notInclude(JSON.stringify(memberRead), "Hidden executive note");
-      assert.strictEqual(memberRead.parts[0]?.count, 1);
       assert.deepStrictEqual(
-        memberRead.parts[0]?.rows.map((r) => r.title),
+        memberRead.parts.map((r) => r.title),
         ["Public note on alpha"],
       );
 
@@ -700,7 +705,8 @@ it.effect(
         }),
       ).body as { ok: false; say: string };
       assert.isFalse(tapRefused.ok);
-      assert.include(tapRefused.say, "own tap");
+      assert.include(tapRefused.say, "waits for a person's tap");
+      assert.include(tapRefused.say, "Nothing was saved");
 
       // Revoking Zoya's Space role takes effect immediately on her existing key.
       assert.isTrue(
@@ -775,14 +781,16 @@ it.effect(
       );
       const widgetId = KinWidgetId.make("w-space-pub");
       const messageId = KinMessageId.make("m-space-pub");
-      yield* sql`INSERT INTO kin_messages (org_id, chat_id, message_id, seq, author_kind, author_agent_id, kind, body, status, created_at)
-        VALUES (${orgId}, ${direct.chatId}, ${messageId}, 1, 'agent', ${agentId}, 'text', 'Publish Loans?', 'posted', ${at})`;
-      yield* sql`INSERT INTO kin_widgets (org_id, chat_id, widget_id, message_id, type, state_json, revision, created_at, updated_at)
-        VALUES (${orgId}, ${direct.chatId}, ${widgetId}, ${messageId}, 'choice',
+      yield* sql`INSERT INTO kin_messages (org_id, chat_id, message_id, seq, author_kind, author_agent_id, author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES (${orgId}, ${direct.chatId}, ${messageId}, 1, 'agent', ${agentId}, ${rhea.personId}, 'chief-thread',
+          (SELECT member_id FROM kin_chat_members WHERE chat_id = ${direct.chatId} AND agent_id = ${agentId}),
+          'member', 'text', 'Publish Loans?', '[]', 'posted', ${at})`;
+      yield* sql`INSERT INTO kin_widgets (org_id, chat_id, widget_id, message_id, widget_class, type, state_json, revision, awaiting_json, updated_at)
+        VALUES (${orgId}, ${direct.chatId}, ${widgetId}, ${messageId}, 'native', 'choice',
           ${JSON.stringify({ question: "Publish Loans?", options: [{ optionId: "option-1", label: "Publish" }] })},
-          1, ${at}, ${at})`;
+          1, '[]', ${at})`;
       yield* sql`INSERT INTO kin_waiting (org_id, waiting_id, person_id, chat_id, message_id, widget_id, reason, created_at)
-        VALUES (${orgId}, ${KinWaitingId.make("wait-1")}, ${rhea.personId}, ${direct.chatId}, ${messageId}, ${widgetId}, 'confirm', ${at})`;
+        VALUES (${orgId}, ${KinWaitingId.make("wait-1")}, ${rhea.personId}, ${direct.chatId}, ${messageId}, ${widgetId}, 'decision', ${at})`;
       yield* sealPlans({
         orgId,
         chatId: KinChatId.make(direct.chatId),
@@ -811,6 +819,49 @@ it.effect(
       );
       assert.isTrue(refused.isError);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a key revoked while its write is under way leaves nothing behind", () =>
+  Effect.gen(function* () {
+    const { orgId, rhea } = yield* team;
+    yield* publishSpaces(orgId, rhea.personId);
+    const store = yield* SpaceRecords;
+    const build = yield* SpaceBuildHost;
+    if (build === undefined) return yield* Effect.die("no Space tools");
+    const { key, secret } = yield* TasksKeys.issue(rhea.app, { orgId, reach: "everything" });
+    const holder = yield* admitted(secret);
+    const add = [{ do: "add" as const, kind: "items", with: { title: "Late entry" } }];
+    let inside = false;
+    const watched = {
+      ...build,
+      store: {
+        ...store,
+        act: (...args: Parameters<typeof store.act>) =>
+          store.act(...args).pipe(
+            Effect.tap((done) =>
+              Effect.sync(() => {
+                inside = "ok" in done;
+              }),
+            ),
+            Effect.andThen(Effect.die("the server stopped after the write")),
+          ),
+      },
+    } as unknown as typeof build;
+    yield* spaceDo(holder, { commands: add }).pipe(
+      Effect.provideService(SpaceBuildHost, watched),
+      Effect.exit,
+    );
+    assert.isTrue(inside);
+    const who = { id: rhea.personId, owner: true, roles: [] };
+    assert.strictEqual((yield* store.list(orgId, who, { kind: "items" }))?.count, 0);
+
+    yield* TasksKeys.revoke(rhea.app, { orgId, sessionId: key.sessionId });
+    assert.strictEqual(
+      (yield* Effect.flip(spaceDo(holder, { commands: add }))).reason,
+      "not_allowed",
+    );
+    assert.strictEqual((yield* store.list(orgId, who, { kind: "items" }))?.count, 0);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("company stop switch and key revocation refuse an open MCP session at once", () =>

@@ -33,9 +33,9 @@ import {
   isRecordDone,
   isSpaceRecordId,
   resolveRecordRef,
-  spaceStore,
   unreadableRecordInText,
 } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople, type KinViewer } from "../work/teamView.ts";

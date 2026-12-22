@@ -31,6 +31,15 @@ import { KinServer, type Services } from "../KinServer.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
 import { registerToolkit } from "../mcp/registerToolkit.ts";
 import { toolCallAround, toolVisibility } from "../mcp/toolPolicy.ts";
+import {
+  SpaceCheckInput,
+  SpaceCheckResult,
+  SpaceDoResult,
+  SpaceDraftInput,
+  SpaceDraftResult,
+  SpaceGuideResult,
+  SpaceMapInput,
+} from "../spaceEngine/build/tools.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
 import * as Chat from "./chat.ts";
 import { listPeople } from "./people.ts";
@@ -106,7 +115,7 @@ export const TasksKeyToolkit = Toolkit.make(
     ...shared,
     description:
       "What this company keeps in the Spaces this person can open: each Space, its kinds, fields, links, stages, figures and what the person may do. Start here before reading or changing records. Read-only.",
-    parameters: Spaces.KeySpaceMapInput,
+    parameters: SpaceMapInput,
     success: Spaces.KeySpaceMapResult,
   })
     .annotate(Tool.Readonly, true)
@@ -116,20 +125,9 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("space_find", {
     ...shared,
     description:
-      "Find records in a Space, or read a figure, strictly in this person's sight. count covers only matching records they can open. Pass next back as cursor for the next page. Read-only.",
+      "Find records in a Space, read one by id with its parts and history, or read a figure, strictly in this person's sight. count covers only matching records they can open. Pass next back as cursor for the next page. Read-only.",
     parameters: Spaces.KeySpaceFindInput,
     success: Spaces.KeySpaceFindResult,
-  })
-    .annotate(Tool.Readonly, true)
-    .annotate(Tool.Destructive, false)
-    .annotate(Tool.Idempotent, true)
-    .annotate(Tool.OpenWorld, false),
-  Tool.make("space_read", {
-    ...shared,
-    description:
-      "Read one Space record by its id, in this person's sight: its visible fields, stage, what moves or edits they may do on it, and its visible parts. One they can't open is not found. Read-only.",
-    parameters: Spaces.KeySpaceReadInput,
-    success: Spaces.KeySpaceReadResult,
   })
     .annotate(Tool.Readonly, true)
     .annotate(Tool.Destructive, false)
@@ -138,9 +136,9 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("space_do", {
     ...shared,
     description:
-      "Add, edit or move records in a Space as this person, by their rules and sight. All commands are saved or none. A refusal says why: pass it on, don't work round it. Moves marked for a person's tap, and posted kinds, stay in Avalon Flow.",
+      "Add, edit, move or reverse records in a Space as this person, by their rules and sight. All commands are saved or none. A refusal says why: pass it on, don't work round it. What waits for a person's tap, posted money included, they do in Avalon Flow.",
     parameters: Spaces.KeySpaceDoInput,
-    success: Spaces.KeySpaceDoResult,
+    success: SpaceDoResult,
   })
     .annotate(Tool.Readonly, false)
     .annotate(Tool.Destructive, false)
@@ -150,7 +148,7 @@ export const TasksKeyToolkit = Toolkit.make(
     ...shared,
     description:
       "For owners and co-owners: one page on how to write a Space definition, with a full example. Read it once before space_draft. Read-only.",
-    success: Spaces.KeySpaceGuideResult,
+    success: SpaceGuideResult,
   })
     .annotate(Tool.Readonly, true)
     .annotate(Tool.Destructive, false)
@@ -160,8 +158,8 @@ export const TasksKeyToolkit = Toolkit.make(
     ...shared,
     description:
       "For owners and co-owners: save or update a Space draft. Live Spaces and records stay unchanged until an owner publishes in Avalon Flow. Send body for a whole YAML definition, or set and clear for parts.",
-    parameters: Spaces.KeySpaceDraftInput,
-    success: Spaces.KeySpaceDraftResult,
+    parameters: SpaceDraftInput,
+    success: SpaceDraftResult,
   })
     .annotate(Tool.Readonly, false)
     .annotate(Tool.Destructive, false)
@@ -171,8 +169,8 @@ export const TasksKeyToolkit = Toolkit.make(
     ...shared,
     description:
       "For owners and co-owners: run the full check on a Space draft (its examples and a search for ways it could go wrong). If it answers checking, run it again. Publishing still needs an owner's tap in Avalon Flow.",
-    parameters: Spaces.KeySpaceCheckInput,
-    success: Spaces.KeySpaceCheckResult,
+    parameters: SpaceCheckInput,
+    success: SpaceCheckResult,
   })
     .annotate(Tool.Readonly, true)
     .annotate(Tool.Destructive, false)
@@ -341,7 +339,7 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("ask_agent", {
     ...shared,
     description:
-      "Send a message to one of Avalon Flow's agents (a name from list_people), as the person, in their own chat with it; it starts that agent's turn as their message would, and the chat shows it came from their coding agent. Use the returned turnId with get_agent_reply to read its answer. To read or change Space records, use space_map, space_find, space_read and space_do directly.",
+      "Send a message to one of Avalon Flow's agents (a name from list_people), as the person, in their own chat with it; it starts that agent's turn as their message would, and the chat shows it came from their coding agent. Use the returned turnId with get_agent_reply to read its answer. To read or change Space records, use space_map, space_find and space_do directly.",
     parameters: Schema.Struct({
       agent: PersonName.annotate({ description: "The agent's name, as list_people gives it." }),
       text: KinTrimmedText.check(Schema.isMinLength(1), Schema.isMaxLength(8_000)).pipe(
@@ -374,7 +372,6 @@ export const TASKS_KEY_TOOLS = Object.keys(TasksKeyToolkit.tools);
 const SPACES_ONLY_TOOLS = new Set<string>([
   "space_map",
   "space_find",
-  "space_read",
   "space_do",
   "list_people",
 ] satisfies ReadonlyArray<keyof typeof TasksKeyToolkit.tools>);
@@ -387,11 +384,11 @@ const OWNER_BUILD_TOOLS = new Set<string>([
 
 /** Standing instructions for a spaces-only coding-agent key: names only the tools it actually has. */
 export const SPACES_ONLY_INSTRUCTIONS =
-  "Avalon Flow (called Kin until December 2026), Spaces-only key for the person this key belongs to: every tool acts as them with exactly their sight in the company's Spaces, and what it writes is marked as from their coding agent. Start with space_map to see the Spaces, kinds, fields, figures and moves they can use; use space_find and space_read to look up records and figures; use list_people to name teammates; and use space_do to add, edit or move records within their rules. This key cannot open chats, message agents, answer cards, or draft or check Spaces; for those, the person needs an everything key or Avalon Flow. Never manage keys or people, change roles or handovers, publish Spaces, or enter a connection secret.";
+  "Avalon Flow (called Kin until December 2026), Spaces-only key for the person this key belongs to: every tool acts as them with exactly their sight in the company's Spaces, and what it writes is marked as from their coding agent. Start with space_map to see the Spaces, kinds, fields, figures and moves they can use; use space_find to look up records and figures; use list_people to name teammates; and use space_do to add, edit or move records within their rules. This key cannot open chats, message agents, answer cards, or draft or check Spaces; for those, the person needs an everything key or Avalon Flow. Never manage keys or people, change roles or handovers, publish Spaces, or enter a connection secret.";
 
 /** Standing instructions for an everything-reach coding-agent key: who it acts as, and what it can't. */
 export const EVERYTHING_KEY_INSTRUCTIONS =
-  "Avalon Flow (called Kin until December 2026), as the person this key belongs to: every tool acts as them, with exactly what they can see and do in Avalon Flow, and what it writes is marked as from their coding agent. Start with space_map to see the Spaces, kinds, fields, figures and moves they can use; use space_find, space_read and space_do to read and work with records. Owners and co-owners can also draft and check Spaces with space_guide, space_draft and space_check, though publishing always requires an owner's tap in Avalon Flow. Name people and agents as list_people gives them; use list_chats, read_chat and send_message for teammate or group chats, ask_agent and get_agent_reply for agents, and list_needs_you for cards waiting on the person. Only if this key was made to answer cards, use answer_card for cards that include an id and revision. Secret cards, Space publishing, role changes, and signed approvals always stay in Avalon Flow. Never manage keys or people, change roles or handovers, or enter a connection secret.";
+  "Avalon Flow (called Kin until December 2026), as the person this key belongs to: every tool acts as them, with exactly what they can see and do in Avalon Flow, and what it writes is marked as from their coding agent. Start with space_map to see the Spaces, kinds, fields, figures and moves they can use; use space_find and space_do to read and work with records. Owners and co-owners can also draft and check Spaces with space_guide, space_draft and space_check, though publishing always requires an owner's tap in Avalon Flow. Name people and agents as list_people gives them; use list_chats, read_chat and send_message for teammate or group chats, ask_agent and get_agent_reply for agents, and list_needs_you for cards waiting on the person. Only if this key was made to answer cards, use answer_card for cards that include an id and revision. Secret cards, Space publishing, role changes, and signed approvals always stay in Avalon Flow. Never manage keys or people, change roles or handovers, or enter a connection secret.";
 
 // Capture the registered name, not arguments or response text. Count the handler's
 // exit before MCP turns a declared KinChatError into a successful protocol response.
@@ -450,11 +447,6 @@ const handlers = McpToolAccess.toLayer(TasksKeyToolkit, {
   space_find: McpToolAccess.reads(
     Effect.fn("KinTasksKeyTools.spaceFind")((input) =>
       asHolder((holder) => Spaces.spaceFind(holder, input)),
-    ),
-  ),
-  space_read: McpToolAccess.reads(
-    Effect.fn("KinTasksKeyTools.spaceRead")((input) =>
-      asHolder((holder) => Spaces.spaceRead(holder, input)),
     ),
   ),
   space_do: McpToolAccess.reads(

@@ -35,10 +35,10 @@ import {
   recordTitle,
   resolveRecordForViewer,
   resolveRecordRef,
-  spaceStore,
   systemWho,
   whoFor,
 } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { kindWords, readable } from "../spaceEngine/service/words.ts";
 import { readProfile, type TextClock } from "../work/companyProfile.ts";
 import { formatMoney, timeIn } from "../work/money.ts";

@@ -84,7 +84,6 @@ import { chatShared } from "../chat/sharing.ts";
 import { privateDirectChat } from "../scheduled/personal.ts";
 import { askerOf, directChatWith } from "../triggers/deferralOrigin.ts";
 import { writeQueuedApproval } from "../questions/sentUpDraft.ts";
-import { SpaceRecords } from "../spaceEngine/service/SpaceRecords.ts";
 import * as Bills from "../bills/bills.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
@@ -436,7 +435,6 @@ const make = Effect.gen(function* () {
         Effect.provideService(KinChatHub, chatHub.value),
         Effect.provide(billFiles.value),
         Effect.provideService(KinRefreshObserver, refresh),
-        withSpaceRecords,
         Effect.catchCause((cause) =>
           Effect.logWarning("Kin couldn't settle a bills turn", { cause }),
         ),
@@ -571,11 +569,6 @@ const make = Effect.gen(function* () {
   const records = yield* Effect.serviceOption(KinRecords);
   const chatRepository = yield* Effect.serviceOption(Repository.KinChatRepository);
   const chatHub = yield* Effect.serviceOption(KinChatHub);
-  const spaceRecords = yield* Effect.serviceOption(SpaceRecords);
-  const withSpaceRecords = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Option.isSome(spaceRecords)
-      ? effect.pipe(Effect.provideService(SpaceRecords, spaceRecords.value))
-      : effect;
   /** A batch's card redrawn (`bills/bills.ts`); a card that can't be is no reason to stop a turn. */
   const onCards = <E>(
     effect: Effect.Effect<void, E, SqlClient.SqlClient | Repository.KinChatRepository | KinChatHub>,
@@ -586,7 +579,6 @@ const make = Effect.gen(function* () {
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(Repository.KinChatRepository, chatRepository.value),
           Effect.provideService(KinChatHub, chatHub.value),
-          withSpaceRecords,
           Effect.catchCause((cause) =>
             Effect.logWarning("Kin couldn't redraw a bills card", { cause }),
           ),
@@ -2582,7 +2574,6 @@ const make = Effect.gen(function* () {
                 Effect.provideService(Repository.KinChatRepository, chatRepository.value),
                 Effect.provideService(KinChatHub, chatHub.value),
                 Effect.provideService(KinRefreshObserver, refresh),
-                withSpaceRecords,
                 provideSql,
               );
               events = prepared.filter((event) => event !== undefined);

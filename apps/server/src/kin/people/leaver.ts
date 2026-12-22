@@ -30,10 +30,10 @@ import {
   editablePersonFields,
   isRowDone,
   kindCountLabel,
-  spaceStore,
   systemWho,
   whoFor,
 } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import type { C, CKind } from "../spaceEngine/lang.ts";
 import type { Cmd, RawRow } from "../spaceEngine/types.ts";
 import { ScopedMemoryStore } from "../storage/ScopedMemoryStore.ts";

@@ -16,6 +16,22 @@ export class SpaceRecords extends Context.Service<SpaceRecords, SpaceStore>()(
   "t3/kin/spaceEngine/service/SpaceRecords",
 ) {}
 
+const stores = new WeakMap<SqlClient.SqlClient, SpaceStore>();
+
+/**
+ * The one store over this database, for the host and for any code already holding its client.
+ * One each, because a store remembers compiled definitions and tells its watchers what changed.
+ */
+export const spaceStore = Effect.fn("SpaceRecords.store")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const had = stores.get(sql);
+  if (had !== undefined) return had;
+  const made = yield* make;
+  const first = stores.get(sql) ?? made;
+  stores.set(sql, first);
+  return first;
+});
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const moment = Effect.fn("SpaceRecords.moment")(
@@ -28,7 +44,7 @@ const make = Effect.gen(function* () {
   const home = (org: string) =>
     homeCurrency(KinOrgId.make(org)).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   const store = yield* makeSqlSpaceStore({ moment, home });
-  return SpaceRecords.of({
+  return {
     ...store,
     // Read before anything else, so a page never claims to have seen more than it has.
     company: Effect.fn("SpaceRecords.company")(function* (org) {
@@ -36,8 +52,7 @@ const make = Effect.gen(function* () {
         FROM kin_engine_changes WHERE org_id = ${org}`;
       return { ...(yield* store.company(org)), seq: last?.seq ?? 0 };
     }),
-  });
+  } satisfies SpaceStore;
 });
 
-/** The one place the host chooses its store. */
-export const layer = Layer.effect(SpaceRecords, make);
+export const layer = Layer.effect(SpaceRecords, spaceStore());

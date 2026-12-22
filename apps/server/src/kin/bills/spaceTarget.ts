@@ -1,12 +1,11 @@
 import { KinChatError, type KinOrgId, KinPersonId, type KinSignedMoney } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import { parse } from "yaml";
 
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import type { C, CKind } from "../spaceEngine/lang.ts";
-import { SpaceRecords } from "../spaceEngine/service/SpaceRecords.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import type { Cmd, RawRow, Source, Who } from "../spaceEngine/types.ts";
 import { fold } from "../work/nameMatch.ts";
 
@@ -153,7 +152,7 @@ const targetFromKind = (kind: CKind, sources: ReadonlyArray<Source>): BillTarget
 };
 
 export const findBillTarget = Effect.fn("KinBills.findBillTarget")(function* (orgId: KinOrgId) {
-  const store = yield* SpaceRecords;
+  const store = yield* spaceStore();
   const company = yield* store.company(orgId);
   const kinds = Object.values(company.c.kinds).toSorted(
     (a, b) => a.space.localeCompare(b.space) || a.name.localeCompare(b.name),
@@ -183,7 +182,7 @@ export const requireBillTarget = Effect.fn("KinBills.requireBillTarget")(functio
 });
 
 export const whoFor = Effect.fn("KinBills.whoFor")(function* (orgId: KinOrgId, personId: string) {
-  const store = yield* SpaceRecords;
+  const store = yield* spaceStore();
   const owner = yield* ownerLevel(orgId, KinPersonId.make(personId));
   return yield* store.who(orgId, { id: personId, owner });
 });
@@ -199,7 +198,7 @@ export const requireBillPerson = Effect.fn("KinBills.requireBillPerson")(functio
 ) {
   const person = people.find((candidate) => candidate.orgId === orgId);
   if (person === undefined) return yield* notAllowed("You can't add bills here.");
-  const store = yield* SpaceRecords;
+  const store = yield* spaceStore();
   const owner = yield* ownerLevel(orgId, person.personId);
   const who = yield* store.who(orgId, { id: person.personId, owner });
   if (owner) return { person, who };
@@ -226,9 +225,7 @@ export const checkBillCurrency = (
 };
 
 export const billCategories = Effect.fn("KinBills.billCategories")(function* (orgId: KinOrgId) {
-  const store = yield* Effect.serviceOption(SpaceRecords);
-  if (Option.isNone(store)) return [];
-  const found = yield* findBillTarget(orgId).pipe(Effect.provideService(SpaceRecords, store.value));
+  const found = yield* findBillTarget(orgId);
   return found._tag === "ready" ? (found.target.categoryField?.choices ?? []) : [];
 });
 
@@ -279,7 +276,7 @@ export const readSpaceRecords = Effect.fn("KinBills.readSpaceRecords")(function*
 ) {
   const result = new Map<string, BillRecordBrief>();
   if (target === undefined || ids.length === 0) return result;
-  const store = yield* SpaceRecords;
+  const store = yield* spaceStore();
   const unique = [...new Set(ids.filter((id) => !id.startsWith("bill:") && id.includes(":")))];
   for (const id of unique) {
     const row = yield* store.record(orgId, who, id);
@@ -294,7 +291,7 @@ export const largestInBillTarget = Effect.fn("KinBills.largestInBillTarget")(fun
   target: BillTarget,
   currency: string,
 ) {
-  const store = yield* SpaceRecords;
+  const store = yield* spaceStore();
   let cursor: string | undefined;
   let pages = 0;
   while (pages < 5) {
@@ -328,7 +325,7 @@ export const sameInSpace = Effect.fn("KinBills.sameInSpace")(function* (
 ) {
   const payee = fold(vendor);
   if (payee === "") return [] as ReadonlyArray<BillRecordBrief>;
-  const store = yield* SpaceRecords;
+  const store = yield* spaceStore();
   const matches: Array<BillRecordBrief> = [];
   let cursor: string | undefined;
   let pages = 0;
@@ -376,7 +373,7 @@ export const createBillRecord = Effect.fn("KinBills.createBillRecord")(function*
     readonly notSameAs?: ReadonlyArray<string> | undefined;
   },
 ) {
-  const store = yield* SpaceRecords;
+  const store = yield* spaceStore();
   const fields: Record<string, unknown> = {
     ...(target.cur === "@" ? { currency: input.money.currency } : {}),
     [target.amountField]: { minor: input.money.minor, currency: input.money.currency },
@@ -454,7 +451,7 @@ export const canVoidBillRecord = Effect.fn("KinBills.canVoidBillRecord")(functio
   record: { readonly recordId: string; readonly rev: number },
 ) {
   if (target.voidMove === undefined) return false;
-  const store = yield* SpaceRecords;
+  const store = yield* spaceStore();
   const outcome = yield* store.act(orgId, who, {
     requestId: `dry:void:${record.recordId}:${record.rev}`,
     via: "bills.check",
@@ -474,7 +471,7 @@ export const voidBillRecord = Effect.fn("KinBills.voidBillRecord")(function* (
 ) {
   if (target.voidMove === undefined)
     return yield* invalid(`Records in ${target.spaceName} can't be voided here.`);
-  const store = yield* SpaceRecords;
+  const store = yield* spaceStore();
   const outcome = yield* store.act(orgId, who, {
     requestId,
     via,

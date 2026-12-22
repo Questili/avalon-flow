@@ -29,10 +29,10 @@ import {
   primaryHolder,
   recordTitle,
   resolveRecordForViewer,
-  spaceStore,
   systemWho,
   whoFor,
 } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { readCatalog } from "../spaceEngine/store/catalog.ts";
 import type { CKind } from "../spaceEngine/lang.ts";
 import type { Cmd, Raw, RawRow, SpaceStore } from "../spaceEngine/types.ts";

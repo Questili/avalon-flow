@@ -7,9 +7,9 @@ import {
   primaryHolder,
   recordParticipantIds,
   resolveRecordForViewer,
-  spaceStore,
   systemWho,
 } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import type { CKind } from "../spaceEngine/lang.ts";
 import type { RawRow } from "../spaceEngine/types.ts";
 

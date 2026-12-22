@@ -80,7 +80,7 @@ import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 import { directChatWith } from "../triggers/deferralOrigin.ts";
 import { personNamed } from "../people/personNamed.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
-import { SpaceRecords } from "../spaceEngine/service/SpaceRecords.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import type { Who } from "../spaceEngine/types.ts";
 import { cutBillPage } from "./billCutter.ts";
 import { isPdf, mimeOf } from "../files/declaredType.ts";
@@ -826,24 +826,13 @@ const shownState = (
 
 const recordsById = Effect.fn("KinBills.recordsById")(function* (
   orgId: KinOrgId,
-  who: Who | undefined,
+  who: Who,
   ids: ReadonlyArray<string>,
 ) {
   if (ids.length === 0) return new Map<string, BillRecordBrief>();
-  const space = yield* Effect.serviceOption(SpaceRecords);
-  const target =
-    Option.isSome(space) && who !== undefined
-      ? yield* findBillTarget(orgId).pipe(
-          Effect.provideService(SpaceRecords, space.value),
-          Effect.map((found) => (found._tag === "ready" ? found.target : undefined)),
-        )
-      : undefined;
-  const result =
-    Option.isSome(space) && who !== undefined
-      ? yield* readSpaceRecords(orgId, who, target, ids).pipe(
-          Effect.provideService(SpaceRecords, space.value),
-        )
-      : new Map<string, BillRecordBrief>();
+  const found = yield* findBillTarget(orgId);
+  const target = found._tag === "ready" ? found.target : undefined;
+  const result = yield* readSpaceRecords(orgId, who, target, ids);
   const billRefs = [...new Set(ids.filter((id) => id.startsWith("bill:")))];
   if (billRefs.length === 0) return result;
   const hashes = billRefs.map((ref) => ref.slice(5));
@@ -852,12 +841,7 @@ const recordsById = Effect.fn("KinBills.recordsById")(function* (
     WHERE b.org_id = ${orgId} AND b.sha256 IN ${sql.in(hashes)}`;
   const home = yield* homeCurrency(orgId);
   const keptIds = rows.flatMap((row) => (row.recordId === null ? [] : [row.recordId]));
-  const keptMap =
-    keptIds.length === 0 || Option.isNone(space) || who === undefined
-      ? new Map<string, BillRecordBrief>()
-      : yield* readSpaceRecords(orgId, who, target, keptIds).pipe(
-          Effect.provideService(SpaceRecords, space.value),
-        );
+  const keptMap = yield* readSpaceRecords(orgId, who, target, keptIds);
   for (const row of rows) {
     const ref = `bill:${row.sha256}`;
     if (row.recordId !== null) {
@@ -1116,10 +1100,7 @@ const refreshCard = Effect.fn("KinBills.refreshCard")(function* (
   const now = yield* Clock.currentTimeMillis;
   const all = yield* batchRows(orgId, batchId, { includeCut: true });
   const rows = all.filter((row) => row.cut === 0);
-  const space = yield* Effect.serviceOption(SpaceRecords);
-  const viewer = Option.isSome(space)
-    ? yield* whoFor(orgId, stored.addedBy).pipe(Effect.provideService(SpaceRecords, space.value))
-    : undefined;
+  const viewer = yield* whoFor(orgId, stored.addedBy);
   const records = yield* recordsById(
     orgId,
     viewer,
@@ -1859,7 +1840,7 @@ export const addFromMessage = Effect.fn("KinBills.addFromMessage")(function* (in
     return yield* invalid("That message has no bills from a person.");
   const personId = found.value.author.personId;
   const target = yield* requireBillTarget(input.orgId);
-  const company = yield* (yield* SpaceRecords).company(input.orgId);
+  const company = yield* (yield* spaceStore()).company(input.orgId);
   const who = yield* whoFor(input.orgId, personId);
   if (!canAddToKind(company.c, who, target.kind))
     return yield* new KinChatError({
@@ -2033,7 +2014,7 @@ const billSpeaker = Effect.fn("KinBills.billSpeaker")(function* (
     });
   if (source.owner !== 1) {
     const found = yield* findBillTarget(turn.orgId);
-    const company = yield* (yield* SpaceRecords).company(turn.orgId);
+    const company = yield* (yield* spaceStore()).company(turn.orgId);
     const who = yield* whoFor(turn.orgId, source.personId);
     if (found._tag !== "ready" || !canAddToKind(company.c, who, found.target.kind))
       return yield* new KinChatError({
