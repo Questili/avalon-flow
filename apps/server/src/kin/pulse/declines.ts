@@ -8,7 +8,7 @@ import { typedSql } from "../chat/keySent.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { NUDGE_PREFIX } from "../reply/promises.ts";
 import { ensureNotesSchema } from "../spaceEngine/notes/store.ts";
-import { spaceRecordsHere } from "../spaceEngine/service/SpaceRecords.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { EVERYTHING, readSpaceWaits } from "../spaceEngine/waits/query.ts";
 import { timeIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
@@ -48,7 +48,7 @@ const standingOf = Effect.fn("KinDeclines.standing")(function* (
   recordId: string,
   at: number,
 ) {
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   const waits = yield* readSpaceWaits({
     orgId,
     who: EVERYTHING,

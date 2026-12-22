@@ -12,6 +12,7 @@ import { endedBy } from "../memory/frontMatter.ts";
 import * as Memory from "../memory/Memory.ts";
 import { reaching } from "../memory/sensitivity.ts";
 import { listDef, sensitiveKeys } from "../work/registers.ts";
+import { docSeenBy } from "../docs/access.ts";
 import { KIN_OWNER_LEVEL, seenBy, viewerOfPeople } from "../work/teamView.ts";
 import { CHAT_ANSWER_TAGS, effectiveAudience, peopleBehind, turnChat } from "./Audience.ts";
 import {
@@ -299,8 +300,8 @@ export const findStoredWebAddress = Effect.fn("KinOutsideContent.findStoredWebAd
       SELECT v.body,
         CASE WHEN v.actor_kind = 'person' THEN 1 ELSE 0 END AS "personTyped"
       FROM kin_doc_versions v
-      JOIN kin_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
-      WHERE v.org_id = ${turn.orgId} AND r.register_id = 'docs'
+      JOIN kin_docs r ON r.org_id = v.org_id AND r.record_id = v.record_id
+      WHERE v.org_id = ${turn.orgId}
         AND v.outside_source IS NULL
         AND COALESCE(v.wakeup_id, '') <> ${turn.wakeupId}
         AND (
@@ -308,7 +309,7 @@ export const findStoredWebAddress = Effect.fn("KinOutsideContent.findStoredWebAd
           OR (v.actor_kind = 'agent' AND ${earlierClean("v.wakeup_id")})
         )
         AND instr(lower(v.body), ${host}) > 0
-        AND ${seenBy(sql, viewer)}`;
+        AND ${docSeenBy(sql, viewer)}`;
     for (const row of docVersions) {
       const found = matchText(row.body, row.personTyped === 1);
       if (found !== undefined) return found;

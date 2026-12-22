@@ -1,7 +1,7 @@
 import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import { spaceRecordsHere } from "../service/SpaceRecords.ts";
+import { spaceStore } from "../service/SpaceRecords.ts";
 import type { Cmd } from "../engine.ts";
 
 /** An invented Space where jobs wait on people. A hidden job is seen by owners only. */
@@ -41,7 +41,7 @@ export const publishJobs = Effect.fn("test.publishJobs")(function* (
   by: string,
   roles: Readonly<Record<string, "hand" | "crew">> = {},
 ) {
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   const { definition } = yield* store.company(orgId);
   const published = yield* store.publish(orgId, {
     sources: [{ space: "jobs", version: 1, body: JOBS }],
@@ -60,7 +60,7 @@ const act = Effect.fn("test.actOnJobs")(function* (
   by: string,
   commands: ReadonlyArray<Cmd>,
 ) {
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   const out = yield* store.act(
     orgId,
     { id: by, owner: true, roles: [] },

@@ -27,8 +27,9 @@ import {
   useKinEnginePage,
   useKinEngineSend,
   useKinEngineSpaceOf,
-  useKinEngineSpaces,
 } from "./engine/useKinEngine";
+import { useEngineManageMenuItems } from "./engine/govern/useKinEngineGovern";
+import { useEnginePlace, type EngineAt } from "./engine/useEnginePlace";
 import { useEngineOpenFile } from "./engine/useEngineOpenFile";
 import { useKinHostAt } from "./state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "./state/useKinWork";
@@ -47,28 +48,32 @@ function editFormOf(page: KinEnginePageView, doable: KinEngineDoable, only: stri
 }
 
 /**
- * One dynamic Space drawn directly as a tab of the phone dock. Keeps screen selection inside the
- * tab and pushes records onto the root stack so Back returns where the person left off.
+ * One dynamic Space, with any it holds, drawn directly as a tab of the phone dock. Keeps the page
+ * chosen inside the tab and pushes records onto the root stack so Back returns where the person left off.
  */
 export function KinHomeSpaceTab(props: {
   readonly target: KinWorkTarget;
+  /** The place this tab is: a Space by itself, or what holds others. */
   readonly space: string;
+  /** The Space it opens on: the tab's own, or one it holds. */
+  readonly opens: string;
   readonly title: string;
 }) {
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
   const tab = useKinTab();
-  const { target, space } = props;
-  const [screen, setScreen] = useState<string | undefined>(undefined);
+  const { target } = props;
+  const [asked, setAsked] = useState<EngineAt>({ space: props.opens });
+  const { at, name, bar } = useEnginePlace(target, asked, setAsked, props.space);
+  const { space, screen } = at;
   const { refresh, ...state } = useKinEnginePage(target, {
     space,
     ...(screen === undefined ? {} : { screen }),
   });
-  const spaces = useKinEngineSpaces(target);
   const spaceOf = useKinEngineSpaceOf(target, space);
   const { zone } = useKinWorkZone(target);
-  const { send, undo } = useKinEngineSend(target, space);
+  const { send } = useKinEngineSend(target, space);
   const link = kinHostLink(useKinHostAt(target.environmentId));
   const pull = useKinListPull(false, refresh);
   const focused = useIsFocused();
@@ -76,23 +81,16 @@ export function KinHomeSpaceTab(props: {
   const toastBottom = useKinBottomInset() + useContentBottomInset() + bottomClearance + 12;
   const done = useAtomValue(kinEngineDoneAtom);
   const openFile = useEngineOpenFile(target);
+  const manage = useEngineManageMenuItems(
+    target,
+    state._tag === "ready" ? state.value.space : null,
+  );
 
   if (state._tag !== "ready") {
-    const card =
-      spaces._tag === "ready" ? spaces.value.spaces.find((one) => one.space === space) : undefined;
-    const title = card?.name ?? props.title;
     return (
-      <KinWorkFrame title={title}>
-        {card === undefined || card.screens.length < 2 ? null : (
-          <KinTabChips
-            label={gt`Pages in ${{ space: card.name }}`}
-            tabs={card.screens.map((one, index) => ({
-              id: one.id,
-              label: one.label,
-              selected: screen === undefined ? index === 0 : one.id === screen,
-              onPress: () => setScreen(one.id),
-            }))}
-          />
+      <KinWorkFrame title={name ?? props.title}>
+        {bar === null || bar.tabs.length === 0 ? null : (
+          <KinTabChips label={bar.label} tabs={bar.tabs} />
         )}
         {state._tag === "loading" ? (
           <KinSkeletonStatus label={gt`Loading`}>
@@ -136,7 +134,8 @@ export function KinHomeSpaceTab(props: {
         zone={zone}
         place={{ target, record: undefined }}
         send={send}
-        onScreen={setScreen}
+        bar={bar}
+        manage={manage}
         over={
           done === null ||
           !focused ||
@@ -146,7 +145,7 @@ export function KinHomeSpaceTab(props: {
               key={done.at}
               text={done.text}
               bottom={toastBottom}
-              onUndo={done.back === null ? null : () => void undo(done.back!)}
+              onUndo={done.back}
               onDismiss={dismissKinEngineDone}
             />
           )

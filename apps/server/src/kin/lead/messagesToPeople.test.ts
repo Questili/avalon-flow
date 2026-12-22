@@ -1,4 +1,4 @@
-import { spaceRecordsHere } from "../spaceEngine/service/SpaceRecords.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { addJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "./layer.testkit.ts";
@@ -1510,7 +1510,7 @@ it.effect(
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
             access, time_zone)
           VALUES ('priya', ${orgId}, 'priya', 'Priya Rao', ${at}, 'member', 'UTC')`;
-        yield* (yield* spaceRecordsHere()).setRoles(orgId, {
+        yield* (yield* spaceStore()).setRoles(orgId, {
           space: "jobs",
           person: "priya",
           roles: ["crew"],

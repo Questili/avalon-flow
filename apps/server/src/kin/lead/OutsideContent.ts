@@ -2368,24 +2368,26 @@ export const markLabelledRecordsShown = Effect.fn("KinOutsideContent.markLabelle
       ...(keys.length === 0 ? [] : [sql`r.key IN ${sql.in(keys)}`]),
     ];
     const matched = yield* sql<{ recordId: string; key: string; registerId: string }>`
+      SELECT r.record_id AS "recordId", r.key, 'docs' AS "registerId"
+      FROM kin_docs r
+      WHERE r.org_id = ${turn.orgId} AND ${sql.or(named)}
+        AND EXISTS (
+          SELECT 1 FROM kin_doc_versions v
+          WHERE v.org_id = r.org_id AND v.record_id = r.record_id
+            AND v.outside_source IS NOT NULL
+            AND v.version = (SELECT MAX(w.version) FROM kin_doc_versions w
+              WHERE w.org_id = v.org_id AND w.record_id = v.record_id)
+        )
+      UNION ALL
       SELECT r.record_id AS "recordId", r.key, r.register_id AS "registerId"
       FROM kin_records r
       WHERE r.org_id = ${turn.orgId} AND ${sql.or(named)}
-        AND (
-          (r.register_id = 'docs' AND EXISTS (
-            SELECT 1 FROM kin_doc_versions v
-            WHERE v.org_id = r.org_id AND v.record_id = r.record_id
-              AND v.outside_source IS NOT NULL
-              AND v.version = (SELECT MAX(w.version) FROM kin_doc_versions w
-                WHERE w.org_id = v.org_id AND w.record_id = v.record_id)
-          ))
-          OR EXISTS (
-            SELECT 1 FROM kin_record_changes c
-            JOIN kin_event_outside o ON o.org_id = c.org_id
-              AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq
-            WHERE c.org_id = r.org_id AND c.record_id = r.record_id
-              AND c.actor_kind = 'agent' AND c.seq > COALESCE(r.outside_cleared_seq, 0)
-          )
+        AND EXISTS (
+          SELECT 1 FROM kin_record_changes c
+          JOIN kin_event_outside o ON o.org_id = c.org_id
+            AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq
+          WHERE c.org_id = r.org_id AND c.record_id = r.record_id
+            AND c.actor_kind = 'agent' AND c.seq > COALESCE(r.outside_cleared_seq, 0)
         )`;
     for (const row of matched)
       yield* markLabelledRead(turn, row.registerId === "docs" ? "doc" : "record", row.recordId);

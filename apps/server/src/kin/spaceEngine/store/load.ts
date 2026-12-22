@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { allReads, checksOf, grantsOf, kindOfId, type Rec } from "../engine.ts";
+import { allReads, checksOf, grantsOf, kindOfId, whole, type Rec } from "../engine.ts";
 import { ANY, type C, type Node, type Read, type Step } from "../lang.ts";
 import type { Cmd, Raw, Who } from "../types.ts";
 import { columnOf, tableOf, type Catalog, type KindTable } from "./catalog.ts";
@@ -13,6 +13,13 @@ type Values = Map<string, Set<string>>;
 type Fresh = { readonly kind: string; readonly values: Values };
 
 const BLANK = JSON.stringify(null);
+const isSaid = (value: unknown): value is { readonly minor: number; readonly currency: string } =>
+  typeof value === "object" &&
+  value !== null &&
+  !Array.isArray(value) &&
+  "minor" in value &&
+  "currency" in value;
+const kindOf = (id: string) => (id.includes(":") ? kindOfId(id) : "");
 
 export const columnsOf = (table: KindTable) =>
   [...table.live.values()].map((column) => {
@@ -47,6 +54,7 @@ export class Loader {
   readonly #whole = new Set<string>();
   readonly #given = new Map<string, Values>();
   readonly #fresh = new Map<string, Fresh>();
+  readonly #unknown = new Set<string>();
 
   readonly sql: SqlClient.SqlClient;
   readonly org: string;
@@ -72,7 +80,7 @@ export class Loader {
   ): Reads<ReadonlyArray<string>> {
     const table = this.#table(kind);
     const rows = yield* this.sql.unsafe<Record<string, unknown>>(
-      `SELECT t.rid, t.rev, t.stage, t.cur, t.added_by, t.added_at, t.changed_at, t.stage_since, t.gone_at, (SELECT id FROM kin_engine_ids WHERE rid = t.rid) AS id${columnsOf(
+      `SELECT t.rid, t.rev, t.stage, t.cur, t.added_by, t.added_at, t.changed_at, t.stage_since, t.prev_stage, t.anchor_day, t.repeated, t.gone_at, (SELECT id FROM kin_engine_ids WHERE rid = t.rid) AS id${columnsOf(
         table,
       )
         .map((column) => `, ${column}`)
@@ -95,6 +103,9 @@ export class Loader {
             at: row.added_at as string,
             changed: row.changed_at as string,
             since: row.stage_since as string,
+            ...(row.prev_stage ? { prevStage: String(row.prev_stage) } : {}),
+            ...(row.anchor_day != null ? { anchorDay: Number(row.anchor_day) } : {}),
+            ...(row.repeated ? { repeated: true } : {}),
             ...(row.gone_at === null ? {} : { undone: String(row.gone_at) }),
           },
         });
@@ -105,7 +116,7 @@ export class Loader {
     const wanted = [...new Set(ids)].filter(
       (id) => !this.recs.has(id) && !this.#fresh.has(id) && !this.#missing.has(id),
     );
-    for (const [kind, some] of Map.groupBy(wanted, kindOfId)) {
+    for (const [kind, some] of Map.groupBy(wanted, kindOf)) {
       for (const id of some) this.#missing.add(id);
       const table = this.catalog.get(kind);
       if (!table || !this.c.kinds[kind]) continue;
@@ -229,10 +240,7 @@ export class Loader {
   }
   /** What deciding whether the asker may open these records reads. */
   *#sight(ids: Iterable<string>): Reads<void> {
-    for (const [kind, some] of Map.groupBy(
-      ids,
-      (id) => this.#fresh.get(id)?.kind ?? kindOfId(id),
-    )) {
+    for (const [kind, some] of Map.groupBy(ids, (id) => this.#fresh.get(id)?.kind ?? kindOf(id))) {
       let now: Ids = new Set(some);
       let at = this.c.kinds[kind];
       while (at) {
@@ -253,16 +261,18 @@ export class Loader {
     const table = this.#table(kind);
     for (const field of fields) {
       const held = new Set([...ids].flatMap((id) => [...this.#holds(id, field)]));
-      const unknown = [...ids].some((id) => this.#holds(id, field).size === 0);
+      const unknown = [...ids].some(
+        (id) => this.#unknown.has(`${id}\0${field}`) || this.#holds(id, field).size === 0,
+      );
       const column = table.live.get(field)!;
       if (unknown || column.holds === "list" || column.holds === "links") continue;
       const at = `t.${columnOf(column.field)}`;
-      const unit = column.holds === "number" ? 10 ** column.places : 1;
       const some = JSON.stringify(
         [...held].flatMap((text) => {
           const value = JSON.parse(text) as unknown;
           if (value === null) return [];
-          return typeof value === "number" ? [Math.round(value * unit)] : [value];
+          const plain = isSaid(value) ? value.minor : value;
+          return typeof plain === "number" ? [whole(plain, column.places)] : [plain];
         }),
       );
       const is =
@@ -305,12 +315,23 @@ export class Loader {
       for (const [name, value] of Object.entries(("with" in cmd && cmd.with) || {})) {
         if (!k.fields[name]) continue;
         if (!values.has(name)) values.set(name, new Set());
-        values.get(name)!.add(JSON.stringify(named(value) ?? null));
+        const plain = isSaid(value) ? value.minor : value;
+        values.get(name)!.add(JSON.stringify(named(plain) ?? null));
       }
       if (cmd.do === "add")
         for (const field of Object.values(k.fields))
           if (!field.start && !values.has(field.name) && field.d.type !== "serial")
             values.set(field.name, new Set([BLANK]));
+      if (cmd.do === "move") {
+        const step = k.d.moves?.[cmd.by];
+        for (const name of [
+          ...(k.sets[cmd.by] ?? []).map((one) => one.name),
+          ...(step?.clears ?? []),
+        ])
+          this.#unknown.add(`${id}\0${name}`);
+        for (const field of Object.values(k.fields))
+          if (field.d.type === "serial") this.#unknown.add(`${id}\0${field.name}`);
+      }
     }
     const touched = new Set(idOf.filter((_, at) => kindAt(at)));
     for (const [at, cmd] of commands.entries()) {
@@ -338,7 +359,7 @@ export class Loader {
 
     const linked = new Set<string>();
     for (const id of touched) {
-      const kind = this.#fresh.get(id)?.kind ?? kindOfId(id);
+      const kind = this.#fresh.get(id)?.kind ?? kindOf(id);
       for (const field of Object.values(c.kinds[kind]!.fields))
         if (field.ty.t === "link" || field.ty.t === "links")
           for (const to of this.#links(id, field.name)) linked.add(to);
@@ -352,19 +373,26 @@ export class Loader {
     const { all, when } = checksOf(c);
     const judge = (check: number, ids: Ids) => {
       const key = String(check);
-      judged.set(key, new Set([...(judged.get(key) ?? []), ...ids]));
+      const had = judged.get(key);
+      if (had) for (const id of ids) had.add(id);
+      else judged.set(key, new Set(ids));
     };
     for (const [at, cmd] of commands.entries()) {
       const k = kindAt(at);
       if (!k) continue;
       const self = new Set([idOf[at]!]);
+      const sets = cmd.do === "move" ? (k.sets[cmd.by] ?? []) : [];
+      for (const one of sets) yield* this.#formula(self, one.node, k.name);
       const changed =
         cmd.do === "add" || cmd.do === "reverse"
           ? ["stage", ...Object.keys(k.fields), ...Object.keys(k.facts)]
           : [
-              ...(cmd.do === "move" ? ["stage", "stage_since"] : []),
+              ...(cmd.do === "move"
+                ? ["stage", "stage_since", ...(k.d.moves?.[cmd.by]?.clears ?? [])]
+                : []),
               "changed_at",
               ...Object.keys(cmd.with ?? {}),
+              ...sets.map((one) => one.name),
               ...Object.values(k.fields).flatMap((f) => (f.d.type === "serial" ? [f.name] : [])),
             ];
       if (cmd.do === "add")
@@ -376,8 +404,65 @@ export class Loader {
         }
       const step = cmd.do === "move" ? cmd.by : cmd.do;
       for (const rule of k.only[step] ?? []) yield* this.#follow(self, rule.reads);
+      if (cmd.do === "move" && k.makes[cmd.by]) {
+        const mk = k.makes[cmd.by]!;
+        const target = c.kinds[mk.kind]!;
+        for (const { node } of mk.with) yield* this.#formula(self, node, k.name);
+        if (mk.link) {
+          yield* this.#childrenOf(mk.kind, mk.link, self);
+          yield* this.#sight(this.#linking(mk.kind, mk.link, self));
+        }
+        const madeId = `${mk.kind}:made ${at}`;
+        const madeValues: Values = new Map();
+        this.#fresh.set(madeId, { kind: mk.kind, values: madeValues });
+        if (cmd.as !== undefined) as.set(`$${cmd.as}`, madeId);
+        const madeSelf = new Set([madeId]);
+        for (const [n, check] of all.entries()) if (check.kind === mk.kind) judge(n, madeSelf);
+        for (const field of Object.values(target.fields))
+          if (field.start) yield* this.#formula(madeSelf, field.start, mk.kind);
+        for (const rule of target.only.add ?? []) yield* this.#follow(madeSelf, rule.reads);
+        for (const name of [
+          "#",
+          "stage",
+          ...Object.keys(target.fields),
+          ...Object.keys(target.facts),
+        ])
+          for (const { check, steps, from } of when.get(`${mk.kind}.${name}`) ?? []) {
+            if (c.kinds[check.kind]!.d.posted && check.kind !== mk.kind) continue;
+            judge(all.indexOf(check), yield* this.#back(madeSelf, steps, from));
+          }
+        if (target.unique || target.apart) yield* this.#all(mk.kind);
+        if (mk.parts) {
+          const partKind = c.kinds[mk.parts.to]!;
+          yield* this.#childrenOf(mk.parts.from, mk.parts.fromField, self);
+          const srcParts = this.#linking(mk.parts.from, mk.parts.fromField, self);
+          for (const { node } of mk.parts.with) yield* this.#formula(srcParts, node, mk.parts.from);
+          const partId = `${mk.parts.to}:made ${at}`;
+          this.#fresh.set(partId, { kind: mk.parts.to, values: new Map() });
+          const partSelf = new Set([partId]);
+          for (const [n, check] of all.entries())
+            if (check.kind === mk.parts!.to) judge(n, partSelf);
+          for (const rule of partKind.only.add ?? []) yield* this.#follow(partSelf, rule.reads);
+          if (partKind.unique || partKind.apart) yield* this.#all(mk.parts.to);
+        }
+      }
+      if (k.repeat?.every && (cmd.do === "move" || cmd.do === "edit")) {
+        if (k.repeat.when) yield* this.#formula(self, k.repeat.when, k.name);
+        const repId = `${k.name}:rep ${at}`;
+        this.#fresh.set(repId, { kind: k.name, values: new Map() });
+        if (cmd.do === "move" && cmd.as !== undefined && !k.makes[cmd.by])
+          as.set(`$${cmd.as}`, repId);
+        const repSelf = new Set([repId]);
+        for (const [n, check] of all.entries()) if (check.kind === k.name) judge(n, repSelf);
+        for (const rule of k.only.add ?? []) yield* this.#follow(repSelf, rule.reads);
+        if (k.unique || k.apart) yield* this.#all(k.name);
+      }
       if (cmd.do === "add" && k.same) {
-        yield* this.#alike(self, k.name, k.same);
+        yield* this.#alike(self, k.name, k.same.fields);
+        if (k.same.where) {
+          yield* this.#follow(self, k.same.reads);
+          yield* this.#follow(this.#of(k.name), k.same.reads);
+        }
         yield* this.#sight(this.#of(k.name));
       }
     }
@@ -388,6 +473,16 @@ export class Loader {
       if (check.compares) {
         yield* this.#alike(ids, k.name, check.name === "apart" ? k.apart!.by : k.unique!.fields);
         yield* this.#follow(this.#of(k.name), check.reads);
+        if (check.name === "unique" && k.unique?.takesOver) {
+          const allOf = this.#of(k.name);
+          for (const { name } of k.unique.takesOver)
+            for (const { check: wCheck, steps, from } of when.get(`${k.name}.${name}`) ?? []) {
+              if (c.kinds[wCheck.kind]!.d.posted && wCheck.kind !== k.name) continue;
+              const hit = yield* this.#back(allOf, steps, from);
+              yield* this.#follow(hit, wCheck.reads);
+            }
+          yield* this.#sight(allOf);
+        }
       } else yield* this.#follow(ids, check.reads);
     }
     // A refusal names only records the asker can open, so that has to be known for each of them.

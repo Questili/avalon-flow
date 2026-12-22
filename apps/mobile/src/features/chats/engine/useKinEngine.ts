@@ -184,11 +184,14 @@ export const kinEngineDoneAtom = Atom.make<
   | (KinWorkTarget & {
       readonly text: string;
       /** Null once taking it back was refused; `text` then says why. */
-      readonly back: ReadonlyArray<KinEngineCommand> | null;
+      readonly back: (() => void) | null;
       readonly at: number;
     })
   | null
 >(null).pipe(Atom.keepAlive);
+/** Says what was just done, and offers the way back when there is one. */
+export const sayKinEngineDone = (target: KinWorkTarget, text: string, back: (() => void) | null) =>
+  registry.set(kinEngineDoneAtom, { ...target, text, back, at: Date.now() });
 export const dismissKinEngineDone = () => registry.set(kinEngineDoneAtom, null);
 
 /** Sends what a person does, and keeps the way back for the page to offer. */
@@ -212,6 +215,11 @@ export function useKinEngineSend(target: KinWorkTarget, space: string) {
     });
     return page.ok ? engineMoveBack(before.stage, page.value) : null;
   };
+  const undo = async (back: ReadonlyArray<KinEngineCommand>) => {
+    const said = await act(back);
+    if (said._tag === "done") return dismissKinEngineDone();
+    sayKinEngineDone(target, said._tag === "same" ? "" : said.say, null);
+  };
   const send: EngineSend = async (commands, before) => {
     const said = await act(commands);
     const [command] = commands;
@@ -220,26 +228,9 @@ export function useKinEngineSend(target: KinWorkTarget, space: string) {
     // The change is saved either way, so nothing waits for its way back to be worked out.
     void backOf(command, before, said).then((back) => {
       if (back === null) return;
-      registry.set(kinEngineDoneAtom, {
-        ...target,
-        text: `${before.title}: ${before.label}`,
-        back: [back],
-        at: Date.now(),
-      });
+      sayKinEngineDone(target, `${before.title}: ${before.label}`, () => void undo([back]));
     });
     return said;
   };
-  return {
-    send,
-    undo: async (back: ReadonlyArray<KinEngineCommand>) => {
-      const said = await act(back);
-      if (said._tag === "done") return dismissKinEngineDone();
-      registry.set(kinEngineDoneAtom, {
-        ...target,
-        text: said._tag === "same" ? "" : said.say,
-        back: null,
-        at: Date.now(),
-      });
-    },
-  };
+  return { send };
 }

@@ -1,17 +1,26 @@
 import { assert } from "@effect/vitest";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import { SessionStore } from "../../auth/SessionStore.ts";
 import { layerAuthTest, pairSession } from "../auth/ProofKeySessions.testkit.ts";
-import * as ChatService from "../chat/KinChatService.ts";
-import { environment as chatEnvironment } from "../chat/TaskCard.testkit.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
+import * as ChatService from "../chat/KinChatService.ts";
 import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
+import { environment as chatEnvironment } from "../chat/TaskCard.testkit.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as People from "../people/KinPeople.ts";
+import { makeSpaceBuild, SpaceBuildHost } from "../spaceEngine/build/build.ts";
+import { sqlDrafts } from "../spaceEngine/build/drafts.ts";
+import { peopleIn } from "../spaceEngine/build/layer.ts";
+import { ENGINE_ID } from "../spaceEngine/checker/engineId.ts";
+import { fullCheck } from "../spaceEngine/checker/full.ts";
+import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import * as Records from "../work/KinRecords.ts";
 import * as TasksKeys from "./TasksKeys.ts";
 
@@ -26,8 +35,31 @@ const identities = KinIdentity.layer.pipe(
   ),
   Layer.provideMerge(Repository.layer),
 );
+
+const spaceBuildLayer = Layer.effectContext(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const drafts = yield* sqlDrafts;
+    const build = makeSpaceBuild({
+      people: (orgId) => peopleIn(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      store,
+      drafts,
+      check: (ask) =>
+        Stream.make({
+          _tag: "finished" as const,
+          checkId: `check-${ENGINE_ID}`,
+          report: fullCheck(ask),
+        }),
+      engine: ENGINE_ID,
+    });
+    return Context.make(SpaceBuildHost, build);
+  }),
+).pipe(Layer.provideMerge(SpaceRecords.layer));
+
 export const layerAt = (dir: string | { readonly prefix: string }) =>
   People.layer.pipe(
+    Layer.provideMerge(spaceBuildLayer),
     Layer.provideMerge(ChatService.layer),
     Layer.provideMerge(Records.layer),
     Layer.provideMerge(KinEventQueue.layer),
@@ -37,6 +69,7 @@ export const layerAt = (dir: string | { readonly prefix: string }) =>
     Layer.provideMerge(chatEnvironment),
   );
 export const layer = layerAt({ prefix: "kin-tasks-key-" });
+
 /** The owner signed in on a paired device, and Zoya and Arjun on the phones their invites made. */
 export const team = Effect.gen(function* () {
   const people = yield* People.KinPeople;

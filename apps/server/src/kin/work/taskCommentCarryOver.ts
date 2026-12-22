@@ -6,7 +6,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { KEY_SENT_STORED } from "../chat/keySent.ts";
 import { shortHash } from "../shortHash.ts";
-import { personSeesRecord } from "./recordSight.ts";
+import {
+  canPersonSeeRecord,
+  recordParticipantIds,
+  resolveRecordForViewer,
+  systemWho,
+} from "../spaceEngine/service/chatRefs.ts";
 
 type CommentRow = {
   readonly orgId: string;
@@ -19,30 +24,11 @@ type CommentRow = {
   readonly filesJson: string;
   readonly createdAt: number;
   readonly codingAgentKey: string | null;
-  readonly ownerKind: "person" | "agent";
-  readonly ownerId: string;
-  readonly askedBy: string | null;
-  readonly markedBy: string | null;
-  readonly taskFieldsJson: string;
 };
 
 type StoredAttachment = { readonly id?: unknown };
 
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
-
-const parseAlsoOnPeople = (fieldsJson: string): ReadonlyArray<string> => {
-  try {
-    const parsed = JSON.parse(fieldsJson) as { readonly alsoOn?: unknown };
-    if (!Array.isArray(parsed.alsoOn)) return [];
-    return parsed.alsoOn.flatMap((entry) =>
-      typeof entry === "string" && entry.startsWith("person:")
-        ? [entry.slice("person:".length)]
-        : [],
-    );
-  } catch {
-    return [];
-  }
-};
 
 const encodeAttachmentsJson = Schema.encodeSync(
   Schema.fromJsonString(Schema.Array(Schema.Unknown)),
@@ -58,43 +44,58 @@ const parseAttachments = (filesJson: string): ReadonlyArray<StoredAttachment> =>
 };
 
 /**
- * Moves any remaining standing comments on `recordId` into its newly created discussion chat.
- * Safe to call repeatedly; lives in `work/` so runtime code never imports a migration.
+ * Moves any standing comments on a Space record into its newly created discussion chat.
+ * Reads membership and visibility from the live Space engine; safe to call repeatedly.
  */
 export const migrateTaskCommentsForRecord = Effect.fn("KinTaskCommentCarryOver.migrateRecord")(
   function* (orgId: KinOrgId, recordId: string, chatId: KinChatId) {
     const sql = yield* SqlClient.SqlClient;
-    const hasCommentsTable = yield* sql`SELECT 1 FROM sqlite_master
+    const hasEngineNotes = yield* sql`SELECT 1 FROM sqlite_master
+      WHERE type = 'table' AND name = 'kin_engine_record_notes'`;
+    const hasLegacyNotes = yield* sql`SELECT 1 FROM sqlite_master
       WHERE type = 'table' AND name = 'kin_record_comments'`;
-    if (hasCommentsTable.length === 0) return;
+    if (hasEngineNotes.length === 0 && hasLegacyNotes.length === 0) return;
 
-    const commentColumns = yield* sql<{ name: string }>`PRAGMA table_info(kin_record_comments)`;
-    const hasCodingKey = commentColumns.some(({ name }) => name === "coding_agent_key");
-    const comments = yield* sql<CommentRow>`SELECT
-        c.org_id AS "orgId",
-        c.comment_id AS "commentId",
-        c.record_id AS "recordId",
-        c.seq AS seq,
-        c.author_kind AS "authorKind",
-        c.author_id AS "authorId",
-        c.body AS body,
-        c.files_json AS "filesJson",
-        c.created_at AS "createdAt",
-        ${hasCodingKey ? sql`c.coding_agent_key` : sql`NULL`} AS "codingAgentKey",
-        r.owner_kind AS "ownerKind",
-        r.owner_id AS "ownerId",
-        COALESCE(r.asked_by_person_id,
-          CASE WHEN r.created_by_kind = 'person' THEN r.created_by_id END,
-          r.assigned_by_person_id) AS "askedBy",
-        r.marked_by_person_id AS "markedBy",
-        r.fields_json AS "taskFieldsJson"
-      FROM kin_record_comments c
-      JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-      WHERE c.org_id = ${orgId} AND c.record_id = ${recordId}
-        AND r.register_id = 'work'
-        AND c.removed_at IS NULL
-        AND c.comment_id NOT GLOB 'pnote_*'
-      ORDER BY c.created_at ASC, c.seq ASC`;
+    const comments: Array<CommentRow> = [];
+    if (hasEngineNotes.length > 0) {
+      const engineRows = yield* sql<CommentRow>`SELECT
+          n.org_id AS "orgId",
+          n.note_id AS "commentId",
+          n.record_id AS "recordId",
+          n.seq AS seq,
+          n.author_kind AS "authorKind",
+          n.author_id AS "authorId",
+          n.body AS body,
+          n.files_json AS "filesJson",
+          n.created_at AS "createdAt",
+          NULL AS "codingAgentKey"
+        FROM kin_engine_record_notes n
+        WHERE n.org_id = ${orgId} AND n.record_id = ${recordId}
+          AND n.removed_at IS NULL
+        ORDER BY n.created_at ASC, n.seq ASC`;
+      comments.push(...engineRows);
+    }
+    if (comments.length === 0 && hasLegacyNotes.length > 0) {
+      const commentColumns = yield* sql<{ name: string }>`PRAGMA table_info(kin_record_comments)`;
+      const hasCodingKey = commentColumns.some(({ name }) => name === "coding_agent_key");
+      const legacyRows = yield* sql<CommentRow>`SELECT
+          c.org_id AS "orgId",
+          c.comment_id AS "commentId",
+          c.record_id AS "recordId",
+          c.seq AS seq,
+          c.author_kind AS "authorKind",
+          c.author_id AS "authorId",
+          c.body AS body,
+          c.files_json AS "filesJson",
+          c.created_at AS "createdAt",
+          ${hasCodingKey ? sql`c.coding_agent_key` : sql`NULL`} AS "codingAgentKey"
+        FROM kin_record_comments c
+        WHERE c.org_id = ${orgId} AND c.record_id = ${recordId}
+          AND c.removed_at IS NULL
+          AND c.comment_id NOT GLOB 'pnote_*'
+        ORDER BY c.created_at ASC, c.seq ASC`;
+      comments.push(...legacyRows);
+    }
     if (comments.length === 0) return;
 
     const first = comments[0]!;
@@ -102,12 +103,15 @@ export const migrateTaskCommentsForRecord = Effect.fn("KinTaskCommentCarryOver.m
     const firstAtIso = iso(first.createdAt);
     const lastAtIso = iso(last.createdAt);
 
+    const viewed = yield* resolveRecordForViewer(orgId, systemWho(), recordId);
     const commentAuthors = new Set<string>();
     const candidatePeople = new Set<string>();
-    if (first.ownerKind === "person") candidatePeople.add(first.ownerId);
-    if (first.askedBy !== null) candidatePeople.add(first.askedBy);
-    if (first.markedBy !== null) candidatePeople.add(first.markedBy);
-    for (const pid of parseAlsoOnPeople(first.taskFieldsJson)) candidatePeople.add(pid);
+    if (viewed !== undefined) {
+      for (const id of recordParticipantIds(viewed.cKind, viewed.row)) candidatePeople.add(id);
+    }
+    const [maker] = yield* sql<{ madeBy: string }>`SELECT made_by AS "madeBy" FROM kin_engine_ids
+      WHERE org_id = ${orgId} AND id = ${recordId} LIMIT 1`;
+    if (maker !== undefined) candidatePeople.add(maker.madeBy);
     for (const comment of comments) {
       if (comment.authorKind === "person") {
         candidatePeople.add(comment.authorId);
@@ -134,7 +138,7 @@ export const migrateTaskCommentsForRecord = Effect.fn("KinTaskCommentCarryOver.m
       const isOwnerLevel = person.access === "owner" || person.access === "co_owner";
       const sees =
         isOwnerLevel ||
-        (yield* personSeesRecord(orgId, KinPersonId.make(person.personId), recordId));
+        (yield* canPersonSeeRecord(orgId, KinPersonId.make(person.personId), recordId));
       if (sees) {
         visibleActivePeople.push({ personId: person.personId, ownerLevel: isOwnerLevel });
         visibleActiveSet.add(person.personId);
@@ -344,7 +348,7 @@ export const migrateTaskCommentsForRecord = Effect.fn("KinTaskCommentCarryOver.m
     }
 
     if (skipped > 0) {
-      yield* Effect.logWarning("Kin skipped unmappable deferred task comments", {
+      yield* Effect.logWarning("Kin skipped unmappable deferred record comments", {
         orgId,
         recordId,
         skipped,

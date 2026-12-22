@@ -3,8 +3,8 @@ import { type KinPersonId, KinRecordKey } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Docs from "../work/docs.ts";
-import * as OwnerDocs from "../work/ownerDocs.ts";
+import * as Docs from "../docs/docs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
 import { KIN_OWNER_LEVEL, keyedViewer, viewerOfPeople } from "../work/teamView.ts";
 import { people } from "./docSeed.testkit.ts";
 import { flowTest, seedFlow } from "./docFlows.testkit.ts";
@@ -23,7 +23,7 @@ const itemOf = Effect.fn("test.itemOf")(function* (docKey: string) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ fileId: string; audience: string | null; parentId: string }>`SELECT
       f.file_id AS "fileId", f.audience, f.parent_id AS "parentId"
-    FROM kin_files f JOIN kin_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+    FROM kin_files f JOIN kin_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
     WHERE f.org_id = ${orgId} AND r.key = ${docKey}`;
   return row!;
 });
@@ -113,7 +113,7 @@ describe("Files replacing Docs: the access review's harms", () => {
       // An agent's doc from the owner's own chat, filed under a client and never shared.
       yield* sql`UPDATE kin_doc_versions SET actor_kind = 'agent', actor_id = 'finance',
           audience = 'owner_only' WHERE org_id = ${orgId} AND record_id = 'd3'`;
-      yield* sql`UPDATE kin_records SET team_shared = 0 WHERE org_id = ${orgId} AND key = 'D-3'`;
+      yield* sql`UPDATE kin_docs SET team_shared = 0 WHERE org_id = ${orgId} AND key = 'D-3'`;
       yield* files.syncDocs(orgId);
       const team = [people.lead, people.member, people.teammate];
       const before: Array<KinPersonId> = [];
@@ -140,7 +140,7 @@ describe("Files replacing Docs: the access review's harms", () => {
       const { files } = yield* seedFlow;
       const sql = yield* SqlClient.SqlClient;
       // a: a doc whose project is gone.
-      yield* sql`UPDATE kin_records SET project_id = 'gone', team_shared = 1
+      yield* sql`UPDATE kin_docs SET project_id = 'gone', team_shared = 1
         WHERE org_id = ${orgId} AND key = 'D-14'`;
       // c: a made file whose record can't be read as one.
       yield* sql`UPDATE kin_doc_versions SET file_json = '{"source":{"kind":"mail"}}'

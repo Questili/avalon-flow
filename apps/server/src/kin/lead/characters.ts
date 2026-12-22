@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { KinChatService } from "../chat/KinChatServiceKey.ts";
-import * as Docs from "../work/docs.ts";
+import * as Docs from "../docs/docs.ts";
 import type { Writer } from "../work/KinRecords.ts";
 import { type CharacterMoney, defaultCharacterFor, shippedLines } from "./characterDefaults.ts";
 import { companyMoney } from "../work/companyProfile.ts";
@@ -153,8 +153,8 @@ const system: Writer = { actor: { _tag: "system" }, via: "import" };
 export const seedCharacters = Effect.fn("KinCharacters.seed")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
   const have = new Set(
-    (yield* sql<{ originKey: string }>`SELECT origin_key AS "originKey" FROM kin_records
-        WHERE org_id = ${orgId} AND register_id = 'docs' AND origin_key LIKE ${`${ORIGIN}%`}
+    (yield* sql<{ originKey: string }>`SELECT origin_key AS "originKey" FROM kin_docs
+        WHERE org_id = ${orgId} AND origin_key LIKE ${`${ORIGIN}%`}
         ORDER BY origin_key`).map((row) => row.originKey),
   );
   let made = 0;
@@ -213,7 +213,7 @@ const stored = (orgId: KinOrgId, agentId?: string) =>
     SqlClient.SqlClient,
     (sql) => sql<Stored>`SELECT l.agent_id AS "agentId", l.name, l.domain, r.key, v.body, v.version
     FROM kin_leads l JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
-    JOIN kin_records r ON r.org_id = l.org_id AND r.register_id = 'docs'
+    JOIN kin_docs r ON r.org_id = l.org_id
       AND r.origin_key = ${ORIGIN} || l.agent_id AND r.state <> 'dropped'
     JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
       AND v.version = (SELECT MAX(w.version) FROM kin_doc_versions w

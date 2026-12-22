@@ -19,7 +19,7 @@ import { outsideRead } from "../lead/OutsideContent.ts";
 import { shortHash } from "../shortHash.ts";
 import { ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
 import { PRIVATE } from "../spaceEngine/service/shapes.ts";
-import { spaceRecordsHere } from "../spaceEngine/service/SpaceRecords.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { EVERYTHING } from "../spaceEngine/waits/query.ts";
 import { dayIn } from "../work/money.ts";
 import type { ToolNamer } from "../work/toolNames.ts";
@@ -90,7 +90,7 @@ export const spaceTitles = Effect.fn("KinHolds.spaceTitles")(function* (
   ids: ReadonlyArray<string>,
 ) {
   if (ids.length === 0) return new Map<string, string>();
-  return yield* (yield* spaceRecordsHere()).titles(orgId, EVERYTHING, [...new Set(ids)]);
+  return yield* (yield* spaceStore()).titles(orgId, EVERYTHING, [...new Set(ids)]);
 });
 
 /** What each of these records is called for all of `people`; one that any of them can't open is left out. */
@@ -99,7 +99,7 @@ export const titlesFor = Effect.fn("KinHolds.titlesFor")(function* (
   people: ReadonlyArray<KinPersonId>,
   ids: ReadonlyArray<string>,
 ) {
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   const owners = yield* ownerLevelPeople(orgId);
   let shared: ReadonlyMap<string, string> | undefined;
   for (const personId of people) {

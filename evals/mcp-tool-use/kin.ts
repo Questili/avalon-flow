@@ -106,8 +106,8 @@ import {
 import { microsoftMail } from "../../apps/server/src/kin/connections/Microsoft.ts";
 import { readLine } from "../../apps/server/src/kin/connections/ConnectionRows.ts";
 import { resultText } from "../../apps/server/src/kin/connections/ResultText.ts";
-import { outlineOf, sectionsOf, WHOLE_DOC } from "../../apps/server/src/kin/work/docBody.ts";
-import { privateNowLine } from "../../apps/server/src/kin/work/docs.ts";
+import { outlineOf, sectionsOf, WHOLE_DOC } from "../../apps/server/src/kin/docs/docBody.ts";
+import { privateNowLine } from "../../apps/server/src/kin/docs/docs.ts";
 import { parseRecipe } from "../../apps/server/src/kin/gendocs/recipe.ts";
 import { STARTER_FILES } from "../../apps/server/src/kin/gendocs/starter.ts";
 import { encoded, quote } from "../../apps/server/src/kin/lead/quote.ts";
@@ -170,9 +170,9 @@ import {
 } from "../../apps/server/src/kin/featureMap/placeTool.ts";
 import { KinFilesReadToolkit } from "../../apps/server/src/kin/files/mcp/readTools.ts";
 import { KinFilesSaveToolkit } from "../../apps/server/src/kin/files/mcp/saveTool.ts";
-import { KinDocsToolkit } from "../../apps/server/src/kin/work/mcp/docTools.ts";
+import { KinDocsToolkit } from "../../apps/server/src/kin/docs/mcp/docTools.ts";
 import { KinDocumentToolkit } from "../../apps/server/src/kin/gendocs/mcp.ts";
-import { draftNote, pictureNote } from "../../apps/server/src/kin/work/leadDocs.ts";
+import { draftNote, pictureNote } from "../../apps/server/src/kin/docs/leadDocs.ts";
 import { APPROVED_TURN_TEXT } from "../../apps/server/src/kin/questions/sentUpDraft.ts";
 import {
   APPROVED_REFUSAL,

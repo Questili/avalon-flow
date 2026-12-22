@@ -53,7 +53,7 @@ kinds:
           to: lost,
           asks: [lost_reason, closed_on],
         }
-      reopen: { words: Reopen, from: [won, lost], to: new }
+      reopen: { words: Reopen, from: [won, lost], to: previous, clears: [closed_on, lost_reason] }
     values:
       result: "if(stage in ('won', 'lost'), stage, 'open')"
       hidden: "if(private = 'yes', 'yes', client.private)"
@@ -169,6 +169,7 @@ screens:
         sort: closed_on,
       }
     months: { words: Won and lost by month, figures: ["won by month", "lost by month"], as: bars }
+    concerns: { words: What we hear most, figures: ["heard by about"], as: bars }
   deal:
     of: deals
     top:
@@ -187,6 +188,7 @@ screens:
             lost_reason,
             notes,
           ],
+        lead: [value, expected],
       }
     do: { buttons: [win, lose, reopen, add tasks, add projects] }
     heard: { words: What we hear, list: concerns, show: [about, heard], sort: heard }
@@ -323,7 +325,18 @@ examples:
             },
         }
       - { move: d, by: reopen }
-      - { expect: { d.done: false, won: 0, won_value: 0, lost: 0 } }
+      - {
+          expect:
+            {
+              d.stage: deciding,
+              d.closed_on: null,
+              d.lost_reason: null,
+              d.done: false,
+              won: 0,
+              won_value: 0,
+              lost: 0,
+            },
+        }
       - { move: d, by: win, with: { closed_on: 2026-12-22 } }
       - {
           expect:
@@ -378,7 +391,7 @@ examples:
       - { expect: { a.date_passed: "no" } }
       - { add: concerns, with: { deal: b, about: The price } }
       - { add: concerns, with: { deal: b, about: The colour, heard: 2026-12-01 } }
-      - { expect: { heard: 2 } }
+      - { expect: { heard: 2, "heard by about": { "The colour": 1, "The price": 1 } } }
   - say: Only owners see a private deal, or any deal with a private client.
     today: 2026-12-22
     me: rhea

@@ -45,7 +45,7 @@ import { signedIn } from "../people/signedIn.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import { AskDraftInput, choiceCardState } from "../widgets/choiceCard.ts";
-import { DOC_BODY_MAX } from "../work/docBody.ts";
+import { DOC_BODY_MAX } from "../docs/docBody.ts";
 import { DRAFT_TEXT_MAX, draftOpening, OPENING_MAX } from "../work/draftOpening.ts";
 import { personSees, unreadableBy, viewVisible } from "../work/teamView.ts";
 import { declinedAsked } from "../work/unconfirmedFacts.ts";
@@ -80,6 +80,7 @@ import {
 } from "./openQuestions.ts";
 import { defaultDue, namedDue, normaliseAbout, normaliseIntent, raiseAt } from "./rules.ts";
 import { typedBy } from "../chat/keySent.ts";
+import { currentNames } from "../spaceEngine/service/chatRefs.ts";
 
 /** What an agent asks someone outside the chat: `kin_ask`'s card, with no default or actions. */
 export const AskPersonInput = Schema.Struct({
@@ -666,7 +667,7 @@ const ask = Effect.fn("KinQuestions.ask")(function* (
       const direct = yield* chat
         .createDirect({ _tag: "person", orgId, personId: target.id }, { orgId, agentId })
         .pipe(Effect.mapError(() => unreached));
-      const about = normaliseAbout(input.about);
+      const about = yield* currentNames(orgId, normaliseAbout(input.about));
       const intent = normaliseIntent(input.intent);
       if (intent === "" && about.length === 0)
         return yield* refuse(
@@ -730,7 +731,13 @@ const ask = Effect.fn("KinQuestions.ask")(function* (
         if (yield* mayReadChat(turn, row.chatId)) return true;
         return row.forChatId !== null && (yield* mayReadChat(turn, row.forChatId));
       });
-      const repeat = open.find((row) => askedAgain({ intent, about }, row));
+      let repeat: (typeof open)[number] | undefined;
+      for (const row of open) {
+        const named = yield* currentNames(orgId, row.about);
+        if (!askedAgain({ intent, about }, { intent: row.intent, about: named })) continue;
+        repeat = row;
+        break;
+      }
       if (repeat !== undefined) {
         const canRead = yield* readable(repeat);
         const outside = canRead ? yield* openQuestionOutsideStamp(orgId, repeat) : undefined;

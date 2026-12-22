@@ -15,7 +15,11 @@ import { KIN_ENGINE_WAITS_RPC_SCOPES, KinEngineWaitsRpcs } from "./kinEngineWait
 import { KinRequestId } from "./kinSchemas.ts";
 
 export * from "./kinEngineHistory.ts";
-import { KIN_ENGINE_TRIGGER_RPC_SCOPES, KinEngineTriggerRpcs } from "./kinEngineTriggers.ts";
+import {
+  KIN_ENGINE_TRIGGER_RPC_SCOPES,
+  KinEngineNeed,
+  KinEngineTriggerRpcs,
+} from "./kinEngineTriggers.ts";
 
 /**
  * Spaces that a definition describes: the host works out a page for one person, and every app
@@ -140,8 +144,10 @@ export type KinEngineRow = typeof KinEngineRow.Type;
 export const KinEngineFacts = Schema.Struct({
   /** Only added and reversed: a ledger. */
   posted: Schema.optional(Schema.Boolean),
-  /** The kind waits on someone, and this one untapped move from its first stage finishes it. */
+  /** The move its list offers as a circle to tap. */
   tick: Schema.optional(Name),
+  /** The yes or no its list ticks in place. */
+  check: Schema.optional(Name),
   /** A rule bounds what is left of a whole. */
   level: Schema.optional(Schema.Struct({ left: Name, of: Name })),
   /** When it is waited for. */
@@ -208,6 +214,8 @@ export const KinEngineBlockView = Schema.Union([
     id: BlockId,
     columns: Schema.Array(KinEngineColumn),
     row: KinEngineRow,
+    /** The columns the page leads with, under the record's name. */
+    lead: Schema.optional(Schema.Array(Name)),
   }),
   KinEngineListBlock,
 ]);
@@ -229,6 +237,8 @@ export const KinEngineCard = Schema.Struct({
     }),
   ),
   paused: Schema.Boolean,
+  /** The Space it is a part of now. Someone who can open only the part still reads this name. */
+  inside: Schema.optional(Schema.Struct({ space: Name, name: Words })),
 });
 export type KinEngineCard = typeof KinEngineCard.Type;
 
@@ -372,6 +382,16 @@ export const KinEngineCheckProgress = Schema.Union([
 ]);
 export type KinEngineCheckProgress = typeof KinEngineCheckProgress.Type;
 
+/** What a Space can do once it is live, in plain lines. */
+export const KinEngineCan = Schema.Struct({
+  sees: Words,
+  /** What it does by itself, one line each. */
+  itself: Schema.Array(Words),
+  /** Outside apps it works with. Empty when it connects to nothing. */
+  connects: Schema.Array(KinEngineNeed),
+});
+export type KinEngineCan = typeof KinEngineCan.Type;
+
 /** What an owner reads before the tap. Written by the host from the definition, never by an agent. */
 export const KinEnginePublishCard = Schema.Struct({
   draftId: Schema.String,
@@ -381,6 +401,8 @@ export const KinEnginePublishCard = Schema.Struct({
   backTo: Schema.optional(NonNegativeInt),
   /** Access first, at most five lines. */
   lines: Schema.Array(Words).check(Schema.isMaxLength(5)),
+  /** On the last card: all this Space can do, with nothing left out. */
+  can: Schema.optional(KinEngineCan),
   question: Schema.optional(Schema.Struct({ ask: Words, answers: Schema.Array(Words) })),
   /** When there is more than fits one card: a tap on any but the last only says it was read. */
   part: Schema.optional(Schema.Struct({ at: NonNegativeInt, of: NonNegativeInt })),
@@ -477,6 +499,13 @@ export const KinEngineArchived = Schema.Struct({
 });
 export type KinEngineArchived = typeof KinEngineArchived.Type;
 
+/** Where a Space is now, and where it was among the ones beside it: place it there to undo it. */
+export const KinEnginePlaced = Schema.Struct({
+  into: Schema.NullOr(Name),
+  was: Schema.NullOr(Schema.Struct({ space: Name, at: NonNegativeInt })),
+});
+export type KinEnginePlaced = typeof KinEnginePlaced.Type;
+
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 const OneSpace = Schema.Struct({ orgId: KinOrgId, space: Name });
 /** There is a draft that was never published, and going back would write over it. */
@@ -538,6 +567,17 @@ export const KinEngineRpcs = [
   Rpc.make("kin.engine.pause", {
     payload: Schema.Struct({ orgId: KinOrgId, space: Name, paused: Schema.Boolean }),
     success: KinEngineCard,
+    error,
+  }),
+  /** Keeps a Space inside another, as one of its tabs, or takes it out. Changes nobody's access. */
+  Rpc.make("kin.engine.place", {
+    payload: Schema.Struct({
+      ...OneSpace.fields,
+      into: Schema.NullOr(Name),
+      /** Its turn among what is there; last when absent. */
+      at: Schema.optional(NonNegativeInt),
+    }),
+    success: KinEnginePlaced,
     error,
   }),
   Rpc.make("kin.engine.people", { payload: OneSpace, success: KinEnginePeople, error }),
@@ -613,6 +653,7 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.check": AuthKinChatScope,
   "kin.engine.publish": AuthKinChatScope,
   "kin.engine.pause": AuthKinChatScope,
+  "kin.engine.place": AuthKinChatScope,
   "kin.engine.people": AuthKinChatScope,
   "kin.engine.setRole": AuthKinChatScope,
   "kin.engine.versions": AuthKinChatScope,

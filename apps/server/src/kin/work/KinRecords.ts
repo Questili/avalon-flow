@@ -190,7 +190,6 @@ import {
 } from "./reimbursement.ts";
 import { withArticle } from "../article.ts";
 import { get as shellOf, sectionName } from "../shell/KinShell.ts";
-import { automaticMilestone } from "./milestoneMatching.ts";
 import { anchorOf, nextDates } from "./repeat.ts";
 import {
   dismissedHold,
@@ -1773,7 +1772,7 @@ const make = Effect.gen(function* () {
     writes: ReadonlySet<string>,
     view: Writer["view"],
   ) {
-    // A person's row with a turn is Kin carrying out that turn's confirmed ask (`markQuotesSent`).
+    // A person's row with a turn is Kin carrying out that turn's confirmed ask.
     const rows = yield* sql<{ seq: number; at: number; actorId: string; fieldsJson: string }>`
       SELECT seq, at, actor_id AS "actorId", fields_json AS "fieldsJson" FROM kin_record_changes
       WHERE org_id = ${orgId} AND record_id = ${row.recordId} AND actor_kind = 'person'
@@ -2427,20 +2426,6 @@ const make = Effect.gen(function* () {
       const badStart = checkInitialState(def, state);
       if (badStart !== undefined) return yield* badStart;
     }
-    if (
-      list === "work" &&
-      projectId !== null &&
-      project?.state === "open" &&
-      !isClosed(state) &&
-      input.fields?.milestone === undefined &&
-      options.repeat === undefined
-    ) {
-      const match = yield* automaticMilestone(orgId, projectId, input.title).pipe(provideSql);
-      if (match !== undefined) {
-        fields.milestone = match;
-        fields.automaticMilestone = "true";
-      }
-    }
     const waitingOn = state === "waiting" ? (input.waitingOn ?? null) : null;
     const givenAway =
       !(writer.actor._tag === "agent" && samePrincipal(writer.actor, input.owner)) &&
@@ -2586,6 +2571,9 @@ const make = Effect.gen(function* () {
     input: CreateInput,
     options: InsertOptions,
   ) {
+    // Docs are kept in Files' own tables: an entry here would be a doc no one could open.
+    if (input.list === "docs")
+      return yield* invalid("Docs are made in Files, not as an entry. Use doc_create.");
     if (input.list === "credit_notes" && writer.creditNote !== true)
       return yield* invalid(
         "A credit note starts from its invoice: open the invoice and choose Credit note.",
@@ -4126,7 +4114,7 @@ const make = Effect.gen(function* () {
             (row.state !== state && (row.state === "dropped" || state === "dropped")))
         ) {
           // Bills uses KinRecords to settle and keep; don't load the chat stack during module init.
-          const { refreshForExpense } = yield* Effect.promise(() => import("./bills.ts"));
+          const { refreshForExpense } = yield* Effect.promise(() => import("../bills/bills.ts"));
           yield* refreshForExpense(orgId, row.recordId).pipe(provideSql);
         }
         if (directoryChanged || changesIndirectRows) yield* pruneDiscussions(orgId);

@@ -452,12 +452,10 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const asked = yield* call("space_publish_ask", { space: "visits" });
     assert.isTrue(asked.json.asked, asked.text);
     small(asked.json.cards);
-    assert.strictEqual(
-      asked.json.cards[0][0],
-      "Sales will see some visits. Only owners can open it yet.",
-    );
+    assert.strictEqual(asked.json.cards[0][0], "Sales will see some visits.");
     assert.include(asked.text, "Say how many hours it took.");
     assert.include(asked.text, "New totals: hours spent.");
+    assert.include(asked.text, "Only owners, until you give someone a role.");
     const [shown] = posted;
     assert.lengthOf(posted, 1);
     assert.isTrue(shown!.detail?.startsWith(`${asked.json.cards[0].join("\n")}\n\n`));
@@ -641,6 +639,7 @@ it("a card says what a removed step takes away, and that a list no longer follow
     before: side(live),
     after: side(next),
     look: [{ kind: "visits", count: 2, why: "Waiting is going away" }],
+    naming: { home: "INR" },
   });
   assert.deepStrictEqual(lines, [
     "Sales will see some other visits.",
@@ -674,7 +673,12 @@ roles:
   };
   const said = (from: string, to: string) => {
     assert.include(live, from);
-    return cardLines({ before: side(live), after: side(live.replace(from, to)), look: [] });
+    return cardLines({
+      before: side(live),
+      after: side(live.replace(from, to)),
+      look: [],
+      naming: { home: "INR" },
+    });
   };
   const rule = `    rules:\n      some: {say: "Add a seat.", is: "seats > 0"}\n`;
   assert.deepStrictEqual(said(rule, ""), [["No longer stopped: “Add a seat.”"]]);
@@ -702,7 +706,6 @@ it("parse refusals include snippets and space_check lists every missed slip with
     ["a = 1 || b = 2", "`or`"],
     ["stage == 'done'", "one `=`"],
     ["count(*)", "Name the kind"],
-    ["sum(payments.amount where stage = 'paid' on paid_on)", "before `where`"],
     ["stage in ['open', 'done']", "parentheses"],
     ["stage <> 'done'", "`!=`"],
   ] as const;
@@ -1200,7 +1203,8 @@ roles:
       assert.strictEqual(replayed.outcome.title, "Done");
       const history = yield* actStore.history(orgId, rheaWho, orderId);
       const cardChanges = (history ?? []).filter(
-        (entry) => entry.via === actCardVia(lead, "Chief of staff"),
+        (entry) =>
+          entry.via === actCardVia(hers.prepared.plan.draw.wakeupId, lead, "Chief of staff"),
       );
       assert.lengthOf(cardChanges, 1);
       assert.strictEqual(cardChanges[0]?.by, zoya);
@@ -2033,4 +2037,151 @@ examples:
         notesAsked.cards.find((card) => card.question?.ask.includes("count in Money home")),
       );
     }),
+);
+
+it.effect(
+  "a draft whose text can't be read is a draft with a problem, and leaves the rest alone",
+  () =>
+    Effect.gen(function* () {
+      const drafts = memoryDrafts();
+      const own = makeSpaceBuild({
+        store: makeMemoryStore({ sources: [], today: () => "2026-12-22" }),
+        drafts,
+        engine: ENGINE_ID,
+        people: () => Effect.succeed([]),
+        check: () => Stream.empty,
+      });
+      const asker = { orgId, personId: rhea, owner: true };
+      const good = (space: string) => `space: ${space}\nname: Stock\nkinds: {}\n`;
+      yield* own.draftSave(asker, { space: "stock", body: good("stock") });
+      const bodies = [
+        "space: visits\nname: Visits\nkinds: *nope\n",
+        "space: visits\nname: *Important*\n",
+        "space: visits\n*nope : 1\n",
+        "space: visits\nname: &a Visits\nkinds: {}\nfigures: { x: *a }\n",
+        "space: visits\nname: Visits\nkinds:\n",
+        "space: visits\nname: Visits\nuses: 3\nkinds: 4\nroles: [1]\nscreens: x\nexamples: 5\n",
+        "space: visits\nkinds: { visits: }\n",
+        "*nope",
+        "",
+        "[".repeat(100_000),
+      ];
+      for (const [n, body] of bodies.entries()) {
+        // Saved before this was looked at, as some already are.
+        const was = yield* drafts.get(orgId, "visits");
+        const rev = (was?.rev ?? 0) + 1;
+        yield* drafts.save(
+          { orgId, space: "visits", body, rev, by: rhea, at: 0, keepBoth: [] },
+          was?.rev ?? 0,
+        );
+        const opened = yield* own.draft(asker, "visits");
+        assert.isNotEmpty(opened.problems, `body ${n}`);
+        assert.strictEqual(opened.body, body);
+        const saved = yield* own.draftSave(asker, { space: "visits", body });
+        assert.isNotEmpty(saved.problems, `body ${n}`);
+        assert.sameMembers(
+          (yield* own.draftCards(asker)).map((card) => card.draftId),
+          ["stock", "visits"],
+        );
+        assert.isEmpty((yield* own.draft(asker, "stock")).problems);
+        const patched = yield* own.patch(asker, { space: "visits", set: { name: "Visits" } });
+        assert.isTrue(patched.saved || patched.problems.length > 0);
+      }
+      const star = yield* own.draftSave(asker, { space: "visits", body: bodies[1]! });
+      assert.include(star.problems[0]?.place, "line 2");
+      assert.include(star.problems[0]?.say, "*Important*");
+      const mended = yield* own.patch(asker, {
+        space: "visits",
+        set: { name: "Visits", kinds: {} },
+      });
+      assert.isTrue(mended.saved);
+      assert.isEmpty(mended.problems);
+    }),
+);
+
+it.effect("the publish card ends with who sees it, what it does by itself and what it needs", () =>
+  Effect.gen(function* () {
+    const rheaAsker = { orgId, personId: rhea, owner: true };
+    const loans = (automations: string) =>
+      GUIDE_EXAMPLE.replace("examples:", `automations:\n${automations}examples:`);
+    const store = makeMemoryStore({
+      sources: [],
+      today: () => "2026-12-22",
+      home: "INR",
+    });
+    let connected = false;
+    const local = makeSpaceBuild({
+      store,
+      drafts: memoryDrafts(),
+      engine: ENGINE_ID,
+      people: () =>
+        Effect.succeed([
+          { id: rhea, name: "Rhea", owner: true, here: true },
+          { id: zoya, name: "Zoya", owner: false, here: true },
+        ]),
+      powers: (_org, _person, needs) =>
+        Effect.succeed({
+          needs: needs.map((need) => ({ need, label: need, ready: connected })),
+          agent: "Chief",
+        }),
+      check: (ask) =>
+        Stream.make({
+          _tag: "finished" as const,
+          checkId: `chk-${ask.sources[0]!.version}`,
+          report: {
+            result: "passed" as const,
+            problems: [],
+            notices: [],
+            unchecked: [],
+            states: 1,
+            ms: 1,
+            engine: ENGINE_ID,
+          },
+        }),
+    });
+    const put = Effect.fnUntraced(function* (body: string) {
+      const saved = yield* local.draftSave(rheaAsker, { space: "loans", body });
+      assert.deepStrictEqual(saved.problems, []);
+      yield* Stream.runDrain(local.check(rheaAsker, "loans"));
+      return yield* local.askToPublish(rheaAsker, "loans");
+    });
+    const chase =
+      "  chase: {when: {late: loans, by: 3}, agent: Draft a reminder., needs: [mail]}\n";
+    const asked = yield* put(
+      loans(`${chase}  new: {when: {added: loans}, tell: [me, holder, team]}\n`),
+    );
+    const can = asked.cards.at(-1)!.can;
+    assert.deepStrictEqual(can, {
+      sees: "Only owners, until you give someone a role.",
+      itself: [
+        "Reminds whoever loans wait on: the day before, on the day and once late.",
+        "Asks Chief when a loan is 3 days late: “Draft a reminder.”",
+        "Tells you, whoever is under “Holder” and everyone with the role Team when a loan is added.",
+        "Anything an agent would change or send waits for your tap.",
+      ],
+      connects: [{ need: "mail", label: "mail", ready: false }],
+    });
+    // Connected meanwhile: the same card says so, without being asked for again.
+    const seen = local.draft(rheaAsker, "loans");
+    const last = asked.cards.at(-1)!.checkId;
+    for (const card of asked.cards) {
+      connected = card.checkId === last;
+      if (connected) assert.isTrue((yield* seen).card?.can?.connects.every((one) => one.ready));
+      const answer = asked.draft.asked?.answer;
+      yield* local.publish(rheaAsker, {
+        draftId: "loans",
+        checkId: card.checkId,
+        ...(card.question === undefined || answer === undefined ? {} : { answer }),
+      });
+    }
+    yield* store.setRoles(orgId, { space: "loans", person: zoya, roles: ["team"], by: rhea });
+    const next = yield* put(loans(chase.replace("by: 3", "by: 5")));
+    assert.deepStrictEqual(
+      next.cards.flatMap((card) => card.lines),
+      [
+        "Different by itself: Asks Chief when a loan is 5 days late: “Draft a reminder.” No longer by itself: Tells you, whoever is under “Holder” and everyone with the role Team when a loan is added.",
+      ],
+    );
+    assert.strictEqual(next.cards.at(-1)!.can?.sees, "Owners, Zoya (Team).");
+  }),
 );

@@ -5,6 +5,8 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import type {
+  KinEngineStatementTable,
+  KinEngineStatementTableInput,
   KinEngineTransferApplied,
   KinEngineTransferApplyInput,
   KinEngineTransferCheck,
@@ -33,6 +35,7 @@ export interface EngineImportCalls {
   readonly apply: Call<KinEngineTransferApplyInput, KinEngineTransferApplied>;
   readonly runs: Call<KinEngineTransferRunsInput, KinEngineTransferRunsPage>;
   readonly undo: Call<KinEngineTransferUndoInput, KinEngineTransferUndone>;
+  readonly statement: Call<KinEngineStatementTableInput, KinEngineStatementTable>;
 }
 export type EngineExportCall = Call<KinEngineTransferExportInput, KinEngineTransferExport>;
 
@@ -52,11 +55,14 @@ export function useEngineImportCalls({ environmentId }: KinWorkTarget): EngineIm
   const apply = useAtomCommand(client.apply, QUIET);
   const runs = useAtomCommand(client.runs, QUIET);
   const undo = useAtomCommand(client.undo, QUIET);
+  const statement = useAtomCommand(client.statement, QUIET);
   return {
     check: (input) => settled(check({ environmentId, input }), "Couldn't check this file."),
     apply: (input) => settled(apply({ environmentId, input }), "Couldn't finish the import."),
     runs: (input) => settled(runs({ environmentId, input }), "Couldn't load earlier imports."),
     undo: (input) => settled(undo({ environmentId, input }), "Couldn't undo this import."),
+    statement: (input) =>
+      settled(statement({ environmentId, input }), "Couldn't read this statement."),
   };
 }
 

@@ -59,9 +59,16 @@ import type { KinRecords } from "../work/KinRecords.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { readableBy } from "../chat/sharing.ts";
 import { unreadableBy } from "../work/teamView.ts";
-import { allLists } from "../work/registers.ts";
 import { leadNamer } from "../work/toolNames.ts";
-import { declinedAsked } from "../work/unconfirmedFacts.ts";
+import {
+  currentNames,
+  kindCarriesMoney,
+  recordTitle,
+  resolveRecordForViewer,
+  resolveRecordRef,
+  systemWho,
+} from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import {
   dayWord,
   defaultDue,
@@ -222,18 +229,19 @@ export const readQuestion = Effect.fn("KinQuestions.read")(function* (
   return raw === undefined ? undefined : toRow(raw);
 });
 
-/** Whether any of `about` is an entry in a list that carries amounts: an invoice, quote, expense. */
+/** Whether any of `about` is a Space record whose kind carries a money field or value. */
 const aboutMoney = Effect.fn("KinQuestions.aboutMoney")(function* (
   orgId: KinOrgId,
   about: ReadonlyArray<string>,
 ) {
   if (about.length === 0) return false;
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ listId: string }>`SELECT DISTINCT register_id AS "listId"
-    FROM kin_records WHERE org_id = ${orgId} AND key IN ${sql.in(about)} ORDER BY register_id`;
-  if (rows.length === 0) return false;
-  const lists = yield* allLists(orgId);
-  return rows.some((row) => lists.get(row.listId)?.amount === true);
+  const store = yield* spaceStore();
+  const company = yield* store.company(orgId);
+  for (const refInput of about) {
+    const ref = yield* resolveRecordRef(orgId, refInput, company);
+    if (ref !== undefined && kindCarriesMoney(ref.cKind)) return true;
+  }
+  return false;
 });
 
 /** "already asked by Finance on Monday: “…”. Default “Draft it” on Wednesday." */
@@ -319,9 +327,15 @@ export const planAsk = Effect.fn("KinQuestions.planAsk")(function* (input: {
     input.by === undefined ? undefined : namedDue(input.by, input.now, clock.zone, clock.work);
   if (named !== undefined && "refused" in named) return yield* refuse(named.refused);
   const dueAt = named?.at ?? defaultDue(input.now, clock.zone, clock.work);
-  const about = normaliseAbout(input.about);
+  const said = normaliseAbout(input.about);
+  const about = yield* currentNames(input.orgId, said);
   if (input.ownerLevelAsked !== true) {
-    const hold = yield* holdOverAbout({ orgId: input.orgId, at: input.now, keys: about, personId });
+    const hold = yield* holdOverAbout({
+      orgId: input.orgId,
+      at: input.now,
+      keys: [...new Set([...said, ...about])],
+      personId,
+    });
     if (hold !== undefined)
       return yield* refuse(
         refusalText(hold, yield* leadNamer(input.orgId, input.agentId), clock.zone),
@@ -338,7 +352,12 @@ export const planAsk = Effect.fn("KinQuestions.planAsk")(function* (input: {
   const intent = normaliseIntent(input.intent);
   if (seen === undefined) {
     for (const open of yield* openFor(input.orgId, personId))
-      if (repeats({ intent, about }, open)) {
+      if (
+        repeats(
+          { intent, about },
+          { intent: open.intent, about: yield* currentNames(input.orgId, open.about) },
+        )
+      ) {
         const outside = yield* openQuestionOutsideStamp(input.orgId, open);
         return yield* refuse(alreadyAsked(open, input.now, clock.zone, outside));
       }
@@ -346,16 +365,6 @@ export const planAsk = Effect.fn("KinQuestions.planAsk")(function* (input: {
       const text = yield* dismissedRepeat({ ...input, personId, intent, about }, clock.zone);
       if (text !== undefined) return yield* refuse(text);
     }
-    const no =
-      input.wakeupId === undefined
-        ? undefined
-        : yield* declinedAsked(
-            { orgId: input.orgId, agentId: input.agentId, wakeupId: input.wakeupId },
-            personId,
-            about,
-            [input.question, input.detail, ...input.labels],
-          );
-    if (no !== undefined) return yield* refuse(`${no} Nothing was asked.`);
   }
   const plain = label !== null && input.acts === undefined;
   const wording = plain
@@ -604,20 +613,24 @@ const approvedTooLate = Effect.fn("KinQuestions.approvedTooLate")(function* (
   if (row?.draft == null || !(yield* draftMoved(input.orgId, row.draft))) return undefined;
   yield* sql`UPDATE kin_questions SET state = 'withdrawn', closed_at = ${input.now}
     WHERE org_id = ${input.orgId} AND question_id = ${row.questionId} AND state = 'open'`;
-  // Sent again, it goes up as the doc is now: its title and client too (`draftCards.sendUp`).
+  // Sent again, it goes up as the doc is now: its title and who it is for too (`draftCards.sendUp`).
   const [doc] =
     row.draft.doc === undefined
       ? []
-      : yield* sql<{
-          title: string;
-          clientId: string | null;
-          clientKey: string | null;
-          clientTitle: string | null;
-        }>`SELECT r.title, c.record_id AS "clientId", c.key AS "clientKey",
-          c.title AS "clientTitle"
-        FROM kin_records r LEFT JOIN kin_records c ON c.org_id = r.org_id
-          AND c.record_id = r.party_id AND c.register_id = 'clients'
-        WHERE r.org_id = ${input.orgId} AND r.record_id = ${row.draft.doc.recordId}`;
+      : yield* sql<{ title: string; partyId: string | null }>`SELECT title, party_id AS "partyId"
+        FROM kin_docs WHERE org_id = ${input.orgId} AND record_id = ${row.draft.doc.recordId}`;
+  const party =
+    doc?.partyId == null
+      ? undefined
+      : yield* resolveRecordForViewer(input.orgId, systemWho(), doc.partyId);
+  const docNow = doc && {
+    title: doc.title,
+    client: party && {
+      recordId: KinRecordId.make(party.id),
+      key: KinRecordKey.make(party.id),
+      title: recordTitle(party.cKind, party.row),
+    },
+  };
   if (row.forChatId !== null)
     for (const { widgetId } of yield* draftCardsAbout(
       input.orgId,
@@ -629,21 +642,7 @@ const approvedTooLate = Effect.fn("KinQuestions.approvedTooLate")(function* (
         orgId: input.orgId,
         widgetId,
         changed: { at: iso(input.now) },
-        ...(doc === undefined
-          ? {}
-          : {
-              now: {
-                title: doc.title,
-                client:
-                  doc.clientId === null || doc.clientKey === null || doc.clientTitle === null
-                    ? undefined
-                    : {
-                        recordId: KinRecordId.make(doc.clientId),
-                        key: KinRecordKey.make(doc.clientKey),
-                        title: doc.clientTitle,
-                      },
-              },
-            }),
+        ...(docNow === undefined ? {} : { now: docNow }),
       });
   return {
     title: DRAFT_MOVED,
@@ -1117,7 +1116,7 @@ const dismissedRepeat = Effect.fn("KinQuestions.dismissedRepeat")(function* (
   // The kin_ask handler keys each call by its wake-up followed by the input hash.
   const wakeupId = input.key.slice(0, input.key.lastIndexOf(":"));
   for (const row of rows) {
-    const about = row.about.split(" ");
+    const about = yield* currentNames(input.orgId, row.about === "" ? [] : row.about.split(" "));
     if (
       !repeats(input, { intent: row.intent, about }) &&
       !(

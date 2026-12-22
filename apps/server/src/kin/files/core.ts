@@ -57,14 +57,9 @@ import type { FilingPlan } from "../widgets/cardPlans.ts";
 import { writtenByEarlierCleanTurn } from "../lead/outsideLabels.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { holds } from "../people/handoverRows.ts";
-import { docFileActions } from "../work/docs.ts";
-import {
-  docOpenBelowOwner,
-  fileOpen,
-  KIN_OWNER_LEVEL,
-  seenBy,
-  viewerOfPeople,
-} from "../work/teamView.ts";
+import { docOpenBelowOwner, docSeenBy } from "../docs/access.ts";
+import { docFileActions } from "../docs/docs.ts";
+import { fileOpen, KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { iso } from "../work/recordRows.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import { recordBlobRef, withBlobRefGuard } from "../storage/BlobRefs.ts";
@@ -3936,8 +3931,8 @@ export function build(
       docsViewer === null
         ? [{ total: 0 }]
         : yield* sql<{ total: number }>`SELECT COALESCE(SUM(r.rev), 0) AS total
-            FROM kin_records r
-            WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND ${seenBy(sql, docsViewer)}`;
+            FROM kin_docs r
+            WHERE r.org_id = ${orgId} AND ${docSeenBy(sql, docsViewer)}`;
     return `${latest.changes[0]?.id ?? ""}:${viewer.all ? (all?.seq ?? 0) : 0}:${docs?.total ?? 0}`;
   });
   const changes = (orgId: KinOrgId, actor: FilesActor) =>

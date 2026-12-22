@@ -85,7 +85,7 @@ import { privateDirectChat } from "../scheduled/personal.ts";
 import { askerOf, directChatWith } from "../triggers/deferralOrigin.ts";
 import { writeQueuedApproval } from "../questions/sentUpDraft.ts";
 import { stillWanted, TRIGGER_WAKE } from "../spaceEngine/triggers/wake.ts";
-import * as Bills from "../work/bills.ts";
+import * as Bills from "../bills/bills.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 import * as KinBudget from "./KinBudget.ts";
@@ -570,7 +570,7 @@ const make = Effect.gen(function* () {
   const records = yield* Effect.serviceOption(KinRecords);
   const chatRepository = yield* Effect.serviceOption(Repository.KinChatRepository);
   const chatHub = yield* Effect.serviceOption(KinChatHub);
-  /** A batch's card redrawn (`work/bills.ts`); a card that can't be is no reason to stop a turn. */
+  /** A batch's card redrawn (`bills/bills.ts`); a card that can't be is no reason to stop a turn. */
   const onCards = <E>(
     effect: Effect.Effect<void, E, SqlClient.SqlClient | Repository.KinChatRepository | KinChatHub>,
   ) =>

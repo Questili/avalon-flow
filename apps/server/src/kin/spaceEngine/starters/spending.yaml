@@ -105,6 +105,24 @@ kinds:
           say: "Pay partner back",
         }
     repeats: due
+    takes:
+      {
+        bills:
+          {
+            title: what,
+            amount: amount,
+            day: bought,
+            from: vendor,
+            file: receipt,
+            tax: tax,
+            category: category,
+            payer: funded_by,
+            payback: payback,
+            notes: notes,
+            owner: looks_after,
+            void_move: void,
+          },
+      }
   money_out:
     posted: true
     title: paid_on
@@ -176,6 +194,11 @@ figures:
   subscriptions_a_month: "sum(subscriptions.a_month)"
   subscriptions_a_year: "sum(subscriptions.a_year)"
   renewing: "sum(subscriptions.next_charge on renews where not blank(renews))"
+automations:
+  renewals:
+    when: { due: subscriptions, within: 14 }
+    tell: [me, used_by]
+    say: "Keep it, or cancel it before it charges again?"
 roles:
   books:
     expenses: { see: "hidden = 'no'", do: [] }
@@ -311,6 +334,7 @@ screens:
             receipt,
             notes,
           ],
+        lead: [amount, status],
       }
     do: { buttons: [add money_out, void, restore] }
     paid:

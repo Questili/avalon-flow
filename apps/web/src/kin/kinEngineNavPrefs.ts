@@ -115,11 +115,8 @@ export function useKinEngineNavPrefs(target: KinScreenTarget | null) {
   };
   return {
     prefs,
-    move: (visibleIds: ReadonlyArray<string>, space: string, delta: -1 | 1) =>
-      update((current) => ({
-        ...current,
-        order: moveEngineSpace(visibleIds, space, delta),
-      })),
+    move: (visible: ReadonlyArray<Ordered>, space: string, delta: -1 | 1) =>
+      update((current) => ({ ...current, order: savedOrder(current, visible, space, delta) })),
     hide: (space: string) => update((current) => hideEngineSpace(current, space)),
     unhide: (space: string) => update((current) => unhideEngineSpace(current, space)),
     resetOrder: () => update((current) => resetEngineSpaceOrder(current)),
@@ -127,8 +124,18 @@ export function useKinEngineNavPrefs(target: KinScreenTarget | null) {
   };
 }
 
+/** A row, with the Spaces kept in it when it holds others. */
+type Ordered = {
+  readonly space: string;
+  readonly spaces?: ReadonlyArray<{ readonly space: string }> | undefined;
+};
+const idsIn = (item: Ordered): ReadonlyArray<string> => [
+  item.space,
+  ...(item.spaces ?? []).map((one) => one.space),
+];
+
 /** Splits live Spaces into visible (in the person's order) and hidden, never keeping stale ids. */
-export function orderEngineSpaces<T extends { readonly space: string }>(
+export function orderEngineSpaces<T extends Ordered>(
   spaces: ReadonlyArray<T>,
   prefs: KinEngineNavPrefs,
 ): {
@@ -138,9 +145,15 @@ export function orderEngineSpaces<T extends { readonly space: string }>(
 } {
   const hiddenSet = new Set(prefs.hidden);
   const rank = new Map(prefs.order.map((id, index) => [id, index]));
+  // A row that now holds Spaces this person had placed stands where the first of them did.
+  const rankOf = (item: T) =>
+    rank.get(item.space) ??
+    idsIn(item)
+      .flatMap((id) => rank.get(id) ?? [])
+      .toSorted((a, b) => a - b)[0];
   const byOrder = (a: T, b: T) => {
-    const ra = rank.get(a.space);
-    const rb = rank.get(b.space);
+    const ra = rankOf(a);
+    const rb = rankOf(b);
     if (ra !== undefined && rb !== undefined) return ra - rb;
     if (ra !== undefined) return -1;
     if (rb !== undefined) return 1;
@@ -169,6 +182,18 @@ export function moveEngineSpace(
   copy[nextIndex] = space;
   copy[index] = neighbor;
   return copy;
+}
+
+/** Keeps every place ever saved, so a Space that leaves another, or comes back, has one. */
+export function savedOrder(
+  current: KinEngineNavPrefs,
+  visible: ReadonlyArray<Ordered>,
+  space: string,
+  delta: -1 | 1,
+): ReadonlyArray<string> {
+  const rows = new Map(visible.map((item) => [item.space, idsIn(item)]));
+  const moved = moveEngineSpace([...rows.keys()], space, delta);
+  return dedupe([...moved.flatMap((id) => rows.get(id) ?? [id]), ...current.order]);
 }
 
 export function hideEngineSpace(prefs: KinEngineNavPrefs, space: string): KinEngineNavPrefs {

@@ -92,6 +92,13 @@ kinds:
           while: "not blank(give_notice_by)",
           say: "Contract renewal notice due",
         }
+      renewal:
+        {
+          on: "if(blank(lead), added_by, lead)",
+          by: renews,
+          while: "blank(give_notice_by)",
+          say: "Contract renews",
+        }
       quiet:
         {
           on: "if(blank(lead), added_by, lead)",
@@ -108,6 +115,7 @@ kinds:
     title: name
     words: { one: Milestone, many: Milestones, add: Add milestone }
     asks: [project, name, due]
+    tick: finish
     fields:
       name: { words: Name, type: text, need: true }
       project: { words: Project, type: link, to: projects, need: true }
@@ -144,6 +152,15 @@ figures:
   open: "count(projects where stage = 'open')"
   late: "count(projects where health = 'late' and stage = 'open')"
   at_risk: "count(projects where health = 'at risk' and stage = 'open')"
+automations:
+  notice:
+    when: { due: projects, wait: notice, within: 14 }
+    tell: [me, lead]
+    say: "Carry on with it, or give notice in time?"
+  renewals:
+    when: { due: projects, wait: renewal, within: 14 }
+    tell: [me, lead]
+    say: "Agree what comes next before it renews."
 roles:
   team:
     projects:
@@ -236,6 +253,7 @@ screens:
             note_for_tasks,
             repos,
           ],
+        lead: [health, target],
       }
     do: { buttons: [add tasks, add milestones, finish, drop, reopen] }
     milestones:

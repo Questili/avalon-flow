@@ -20,13 +20,20 @@ import { kindOf } from "../chat/messageLinks.ts";
 import { type TextClock, textLocale } from "../work/companyProfile.ts";
 import { isClosed, ownerZone, parseChanges } from "../work/recordRows.ts";
 import { type KinViewer, seenBy } from "../work/teamView.ts";
-import { ALONG, changeOf, changeSql, isState, millisOf, otherEnd, type Row } from "./changeRows.ts";
+import { everyChange } from "../docs/history.ts";
+import {
+  ALONG,
+  changeOf,
+  changeSeen,
+  changeSql,
+  isState,
+  millisOf,
+  otherEnd,
+  type Row,
+} from "./changeRows.ts";
 
-type TurnRow = Omit<Row, "seq"> & {
-  readonly seq: number | null;
-  readonly messageId: string;
-  readonly total: number;
-  readonly agentId: string | null;
+type TurnRow = Row & {
+  readonly agentId: string;
   readonly namesJson: string | null;
   readonly filedUnder: string | null;
   readonly partyKey: string | null;
@@ -117,10 +124,8 @@ const whatOf = (
   return unique.length === 0 ? "changed" : unique.join(", ");
 };
 
-const visibleChange = (sql: SqlClient.SqlClient, viewer: KinViewer) => sql`
-  EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = c.org_id
-    AND r.record_id = c.record_id AND ${seenBy(sql, viewer)})
-  AND ${changeSql(sql, viewer).listed}`;
+const visibleChange = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
+  sql`${changeSeen(sql, viewer)} AND ${changeSql(sql, viewer).listed}`;
 
 export const hasTurnChanges = Effect.fn("KinAgentChanges.hasTurnChanges")(function* (
   viewer: KinViewer,
@@ -129,10 +134,11 @@ export const hasTurnChanges = Effect.fn("KinAgentChanges.hasTurnChanges")(functi
   agentId: AgentId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [change] = yield* sql`SELECT 1 FROM kin_record_changes c
-    WHERE c.org_id = ${orgId} AND c.wakeup_id = ${wakeupId}
-      AND c.actor_kind = 'agent' AND c.actor_id = ${agentId} AND ${visibleChange(sql, viewer)}
-    LIMIT 1`;
+  const [change] = yield* sql`SELECT 1 FROM ${everyChange(
+    sql,
+    sql`org_id = ${orgId} AND wakeup_id = ${wakeupId} AND actor_kind = 'agent'
+      AND actor_id = ${agentId}`,
+  )} c WHERE ${visibleChange(sql, viewer)} LIMIT 1`;
   return change !== undefined;
 });
 
@@ -151,7 +157,12 @@ export const turnChanges = Effect.fn("KinAgentChanges.turn")(function* (
   const change = changeSql(sql, viewer);
   const toOf = (field: string) => sql`(SELECT json_extract(f.value, '$.to')
     FROM json_each(c.fields_json) f WHERE json_extract(f.value, '$.field') = ${field} LIMIT 1)`;
-  const rows = yield* sql<TurnRow>`WITH m AS (
+  // Each reply's changes are picked first: one statement for both nests deeper than SQLite takes.
+  const picked = yield* sql<{
+    readonly messageId: string;
+    readonly seq: number | null;
+    readonly total: number;
+  }>`WITH m AS (
         SELECT reply.message_id, reply.source_wakeup_id AS wakeup_id, reply.author_agent_id AS agent_id
         FROM kin_messages reply WHERE reply.org_id = ${orgId} AND reply.message_id IN ${sql.in(messageIds)}
           AND reply.author_kind = 'agent' AND reply.source_wakeup_id IS NOT NULL AND reply.body <> ''
@@ -165,13 +176,22 @@ export const turnChanges = Effect.fn("KinAgentChanges.turn")(function* (
               AND m.silent = 1 AND ${isContinuation(sql, "m")}
               AND ${replyGroupKeySql(sql, "m")} = ${replyGroupKeySql(sql, "reply")}
           )),
+      logged AS MATERIALIZED (SELECT * FROM ${everyChange(
+        sql,
+        sql`org_id = ${orgId} AND wakeup_id IN (SELECT wakeup_id FROM m)`,
+      )}),
       picked AS (SELECT m.message_id, c.seq,
           COUNT(c.seq) OVER (PARTITION BY m.message_id) AS total,
           ROW_NUMBER() OVER (PARTITION BY m.message_id ORDER BY c.seq) AS n
-        FROM m LEFT JOIN kin_record_changes c ON c.org_id = ${orgId}
-          AND c.wakeup_id = m.wakeup_id AND c.actor_kind = 'agent' AND c.actor_id = m.agent_id
+        FROM m LEFT JOIN logged c ON c.wakeup_id = m.wakeup_id AND c.actor_kind = 'agent' AND c.actor_id = m.agent_id
           AND ${visibleChange(sql, viewer)})
-      SELECT p.message_id AS "messageId", p.total, c.actor_id AS "agentId", ${change.columns},
+      SELECT message_id AS "messageId", seq, total FROM picked WHERE n <= ${KIN_TURN_CHANGES_SHOWN}
+      ORDER BY message_id, seq`;
+  const seqs = picked.flatMap((one) => (one.seq === null ? [] : [one.seq]));
+  const rows = new Map(
+    (seqs.length === 0
+      ? []
+      : yield* sql<TurnRow>`SELECT c.actor_id AS "agentId", ${change.columns},
         (SELECT json_group_object(json_extract(f.value, '$.to'),
             COALESCE(pp.display_name, aa.display_name))
           FROM json_each(c.fields_json) f
@@ -189,25 +209,24 @@ export const turnChanges = Effect.fn("KinAgentChanges.turn")(function* (
           AND r.record_id = (SELECT x.party_id FROM kin_records x WHERE x.org_id = c.org_id
             AND x.record_id = c.record_id AND x.register_id = 'contacts')
           AND ${seenBy(sql, viewer)}) AS "partyKey"
-      FROM picked p
-      LEFT JOIN kin_record_changes c ON c.org_id = ${orgId} AND c.seq = p.seq
+      FROM ${everyChange(sql, sql`org_id = ${orgId} AND seq IN ${sql.in(seqs)}`)} c
       LEFT JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-      ${otherEnd(sql)}
-      WHERE p.n <= ${KIN_TURN_CHANGES_SHOWN}
-      ORDER BY p.message_id, p.seq`;
-  const dated = rows.some(
-    (row) =>
-      row.seq !== null &&
-      parseChanges(row.fieldsJson).some((one) => one.field === "due" || one.field === "date"),
+      LEFT JOIN kin_docs d ON d.org_id = c.org_id AND d.record_id = c.record_id
+      ${otherEnd(sql)}`
+    ).map((row) => [row.seq, row] as const),
+  );
+  const dated = [...rows.values()].some((row) =>
+    parseChanges(row.fieldsJson).some((one) => one.field === "due" || one.field === "date"),
   );
   const clock: TextClock = dated
     ? { zone: yield* ownerZone(orgId), locale: yield* textLocale(orgId) }
     : { zone: "UTC", locale: KIN_TEXT_LOCALE };
   const undoable = viewer._tag === "ownerLevel";
-  for (const row of rows) {
-    const receipt = receipts.get(row.messageId) ?? { count: row.total, items: [], more: 0 };
-    if (row.seq !== null && row.agentId !== null) {
-      const made = changeOf({ ...row, seq: row.seq });
+  for (const { messageId, seq, total } of picked) {
+    const receipt = receipts.get(messageId) ?? { count: total, items: [], more: 0 };
+    const row = seq === null ? undefined : rows.get(seq);
+    if (row !== undefined) {
+      const made = changeOf(row);
       const item: KinTurnChange = {
         key: made.key,
         kind: kindOf(made.registerId),
@@ -223,12 +242,12 @@ export const turnChanges = Effect.fn("KinAgentChanges.turn")(function* (
         undoable: undoable && made.undo,
         undone: made.undone === true,
       };
-      receipts.set(row.messageId, {
+      receipts.set(messageId, {
         ...receipt,
         items: [...receipt.items, item],
         more: receipt.count - receipt.items.length - 1,
       });
-    } else receipts.set(row.messageId, receipt);
+    } else receipts.set(messageId, receipt);
   }
   return receipts;
 });

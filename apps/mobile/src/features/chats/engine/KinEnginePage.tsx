@@ -56,6 +56,7 @@ import {
 } from "./enginePage";
 import { engineStageOf, type EngineBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
+import type { EnginePlaceBar } from "./useEnginePlace";
 import { useEngineSearch } from "./useEngineSearch";
 
 export interface KinEnginePageProps {
@@ -69,8 +70,8 @@ export interface KinEnginePageProps {
   readonly onOpenFile: (id: string, name: string) => void;
   /** Opens the form for what an act asks. `only` narrows a change to one field. */
   readonly onForm: (doable: KinEngineDoable, row: KinEngineRow | null, only?: string) => void;
-  /** Shows another of this Space's own screens in place of this one. */
-  readonly onScreen: (screen: string) => void;
+  /** The tabs over the page, and the name of the Space that holds this one. */
+  readonly bar: EnginePlaceBar | null;
   /** Opens the A4 PDF print sheet for this record. */
   readonly onPrint?: ((option: KinEnginePrintOption) => void) | undefined;
   /** Takes out a list as it is narrowed now, or everything here when it names none. */
@@ -162,7 +163,11 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     look,
     { day: (day) => kinEngineDay(day, context), undated: gt`No date` },
     `${clock.isoDay}T${two(clock.hour)}:${two(clock.minute)}`,
-    { picked: tabs, searching: typed.trim() !== "" },
+    {
+      picked: tabs,
+      searching: typed.trim() !== "",
+      narrowed: (id) => Boolean(lists.get(id)?.query.filters?.length),
+    },
   );
 
   const typeOf = (name: string) =>
@@ -328,7 +333,6 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     props.place !== null &&
     page.blocks.some((block) => block._tag === "list");
   const bar = useEngineSearch(page.space.name, typed, search);
-  const { screens } = page.space;
 
   const draw = (item: EngineItem) => {
     switch (item.kind) {
@@ -484,14 +488,14 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
       }
       case "add":
         return fixed ? null : (
-          <ListSection>
+          <GroupSlice first={item.first} last={item.last}>
             <ListActionRow
               icon="plus"
               tone="accent"
               label={item.doable.label}
               onPress={() => act(item.doable, null)}
             />
-          </ListSection>
+          </GroupSlice>
         );
       case "foot": {
         const state = lists.get(item.list.id);
@@ -532,7 +536,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
       <AppBar
         title={
           about === null
-            ? look.title
+            ? (props.bar?.title ?? look.title)
             : (page.space.kinds.find((one) => one.kind === about.row.kind)?.one ?? look.title)
         }
         actions={kinTabActions(tab, actions)}
@@ -587,18 +591,8 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           }
           ListHeaderComponent={
             <View className="gap-3 px-4 pb-1">
-              {about === null && screens.length > 1 ? (
-                <KinTabChips
-                  label={gt`Pages in ${{ space: page.space.name }}`}
-                  tabs={screens.map((one) => ({
-                    id: one.id,
-                    label: one.label,
-                    selected: one.id === page.screen.id,
-                    onPress: () => {
-                      if (one.id !== page.screen.id) props.onScreen(one.id);
-                    },
-                  }))}
-                />
+              {about === null && props.bar !== null && props.bar.tabs.length > 0 ? (
+                <KinTabChips label={props.bar.label} tabs={props.bar.tabs} />
               ) : null}
               {draft}
               {props.notice}
@@ -612,7 +606,13 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           }
           renderItem={({ item, index }) => (
             <View
-              className={index === 0 && item.kind === "head" ? "px-4 pb-2" : SPACING[item.kind]}
+              className={
+                index === 0 && item.kind === "head"
+                  ? "px-4 pb-2"
+                  : item.kind === "add" && item.first
+                    ? "px-4 pt-4"
+                    : SPACING[item.kind]
+              }
               // Rows stay where they are from the moment a finger reaches for one.
               {...(item.kind === "row" || item.kind === "board" ? { onTouchStart: hold } : {})}
             >
@@ -680,6 +680,6 @@ const SPACING: Record<EngineItem["kind"], string> = {
   free: "px-4",
   board: "pt-1",
   empty: "px-4",
-  add: "px-4 pt-3",
+  add: "px-4",
   foot: "px-4 pt-3",
 };

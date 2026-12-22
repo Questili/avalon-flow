@@ -2,6 +2,7 @@ import type { KinAgentId, KinChatId, KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { everyChange } from "../docs/history.ts";
 import * as KinSpaces from "../spaces/KinSpaces.ts";
 import { cutText } from "../text.ts";
 import { parseChanges } from "../work/recordRows.ts";
@@ -157,12 +158,16 @@ export const recentChanges = Effect.fn("KinLeadPrompt.recentChanges")(function* 
     title: string;
     kind: string;
     fieldsJson: string;
-  }>`SELECT c.wakeup_id AS "wakeupId", c.at, r.key, r.title, c.kind, c.fields_json AS "fieldsJson"
-    FROM kin_record_changes c
-    JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-    WHERE c.org_id = ${input.orgId} AND c.actor_kind = 'agent' AND c.actor_id = ${input.agentId}
-      AND c.at >= ${since}
-      AND (c.chat_id = ${input.chatId} OR c.chat_id IS NULL)
+  }>`SELECT c.wakeup_id AS "wakeupId", c.at, COALESCE(r.key, d.key) AS key,
+      COALESCE(r.title, d.title) AS title, c.kind, c.fields_json AS "fieldsJson"
+    FROM ${everyChange(
+      sql,
+      sql`org_id = ${input.orgId} AND actor_kind = 'agent' AND actor_id = ${input.agentId}
+        AND at >= ${since} AND (chat_id = ${input.chatId} OR chat_id IS NULL)`,
+    )} c
+    LEFT JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
+    LEFT JOIN kin_docs d ON d.org_id = c.org_id AND d.record_id = c.record_id
+    WHERE COALESCE(r.key, d.key) IS NOT NULL
     ORDER BY c.seq DESC LIMIT ${CHANGES}`;
   const turns: Array<string | null> = [];
   const combined = [...rows, ...(yield* setupChanges(input))].toSorted((a, b) => b.at - a.at);

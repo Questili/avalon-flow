@@ -2,10 +2,9 @@
 # Matches today's lists "invoices", "quotes", "credit_notes", "receipts" and the payments on them.
 # What today does and this file can't say is in the Money ledger (Gaps), never quietly left out.
 #
-# Two things differ from today on purpose, and the ledger says so:
+# One thing differs from today on purpose, and the ledger says so:
 #   refund  Today money given back to a client can only be a payment taken back or an expense.
 #           Design A's `refund` keeps both dates true.
-#   number  Today's series is INV/26-27/001. No pattern token gives the company's own year (Word 3).
 space: invoices
 name: Invoices
 uses:
@@ -32,7 +31,7 @@ kinds:
     currency: own
     asks: [client, what, typed_total, tax_percent, due]
     fields:
-      number: { words: Number, type: serial, pattern: "INV/{year}/{000}", at: issue }
+      number: { words: Number, type: serial, pattern: "INV/{company_year}/{000}", at: issue }
       what: { words: For, type: text, need: true }
       client: { words: Client, type: link, to: clients }
       project: { words: Project, type: link, to: projects }
@@ -42,7 +41,7 @@ kinds:
       bill_to_tax_number: { words: Tax number, type: text }
       bill_to_place: { words: Place of supply, type: text }
       bill_to_email: { words: Billing email, type: text, as: email }
-      issued: { words: Issued on, type: date }
+      issued: { words: Issued on, type: date, need_at: [issued] }
       due: { words: Due, type: date }
       days_to_pay: { words: Days to pay, type: number, unit: days, start: "client.terms_days" }
       typed_total: { words: Amount, type: money }
@@ -70,8 +69,7 @@ kinds:
       file_under:
         { words: Move to a project, from: [issued], to: issued, asks: [project], tap: true }
       void: { words: Void, from: [draft, issued], to: void, tap: true }
-      restore: { words: Undo void, from: [void], to: issued, tap: true }
-      back_to_draft: { words: Back to draft, from: [void], to: draft, tap: true }
+      restore: { words: Undo void, from: [void], to: previous, tap: true }
     values:
       hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(client), 'no', client.private)))"
       on_it: "project.on_it"
@@ -90,6 +88,7 @@ kinds:
       status: "if(stage != 'issued', stage, if(owed = 0, 'paid', if(late = 'yes', 'overdue', if(settled > 0, 'part paid', 'issued'))))"
       overdue: "if(status = 'overdue', owed, 0)"
       days_late: "if(status = 'overdue', days(due_on, today), 0)"
+      same_state: "if(blank(bill_to_place) or blank(company.state), 'no', if(bill_to_place = company.state, 'yes', 'no'))"
     rules:
       not_overpaid:
         {
@@ -97,15 +96,10 @@ kinds:
           is: "stage != 'issued' or settled <= total",
         }
       has_amount: { say: "Set an amount before issuing.", is: "stage != 'issued' or total > 0" }
-      numbered:
-        {
-          say: "This was never issued. Put it back to draft.",
-          is: "stage != 'issued' or not blank(number)",
-        }
       void_keeps_cash:
         {
           say: "Take the payments back or give the money back first.",
-          is: "stage != 'void' or (cash = 0 and from_advance = 0)",
+          is: "stage = 'issued' or (cash = 0 and from_advance = 0)",
         }
       tax_fits:
         {
@@ -194,7 +188,7 @@ kinds:
     currency: invoice
     asks: [invoice, amount, reason]
     fields:
-      number: { words: Number, type: serial, pattern: "CN/{year}/{000}", at: issue }
+      number: { words: Number, type: serial, pattern: "CN/{company_year}/{000}", at: issue }
       invoice: { words: Invoice, type: link, to: invoices, need: true }
       amount: { words: Amount, type: money, need: true }
       reason: { words: Reason, type: text }
@@ -251,7 +245,7 @@ kinds:
     words: { one: Receipt, many: Receipts, add: Make receipt }
     asks: [payment, advance]
     fields:
-      number: { words: Number, type: serial, pattern: "RCT/{year}/{000}", at: issue }
+      number: { words: Number, type: serial, pattern: "RCT/{company_year}/{000}", at: issue }
       payment: { words: Payment, type: link, to: payments }
       advance: { words: Advance, type: link, to: advances }
       dated: { words: Dated, type: date, start: "today" }
@@ -299,7 +293,7 @@ kinds:
     currency: own
     asks: [client, what, typed_total, tax_percent, valid_until]
     fields:
-      number: { words: Number, type: serial, pattern: "QT/{year}/{000}", at: send }
+      number: { words: Number, type: serial, pattern: "QT/{company_year}/{000}", at: send }
       what: { words: For, type: text, need: true }
       client: { words: Client, type: link, to: clients }
       project: { words: Project, type: link, to: projects }
@@ -330,6 +324,39 @@ kinds:
       not_accepted: { words: Not accepted after all, from: [accepted], to: sent }
       void: { words: Void, from: [draft, sent, accepted], to: void }
       restore: { words: Undo void, from: [void], to: draft }
+      make_invoice:
+        words: Make invoice
+        from: [draft, sent, accepted]
+        to: accepted
+        tap: true
+        makes:
+          kind: invoices
+          link: quote
+          once: true
+          with:
+            what: what
+            client: client
+            project: project
+            bill_to_name: bill_to_name
+            bill_to_address: bill_to_address
+            bill_to_tax_number: bill_to_tax_number
+            bill_to_place: bill_to_place
+            bill_to_email: bill_to_email
+            typed_total: typed_total
+            typed_tax: typed_tax
+            tax_percent: tax_percent
+            looks_after: looks_after
+            notes: notes
+            private: private
+          parts:
+            from: quote_lines
+            to: lines
+            with:
+              what: what
+              code: code
+              qty: qty
+              unit: unit
+              rate: rate
     values:
       hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(client), 'no', client.private)))"
       on_it: "project.on_it"
@@ -373,6 +400,12 @@ figures:
   quotes_waiting: "count(quotes where stage = 'sent')"
   quotes_waiting_worth: "sum(quotes.total where stage = 'sent')"
   advances_left: "sum(advances.unused)"
+automations:
+  late: { when: { late: invoices }, tell: me }
+  chase:
+    when: { late: invoices, by: 10 }
+    agent: "Read what was last said about this invoice. If a reminder makes sense now, draft a short, polite one to the client and show it to me."
+    needs: [mail]
 roles:
   money_reader:
     invoices:
@@ -554,21 +587,9 @@ screens:
             file,
             notes,
           ],
+        lead: [owed, status, due_on],
       }
-    do:
-      {
-        buttons:
-          [
-            issue,
-            add payments,
-            add credit_notes,
-            print invoice,
-            correct,
-            void,
-            restore,
-            back_to_draft,
-          ],
-      }
+    do: { buttons: [issue, add payments, add credit_notes, print invoice, correct, void, restore] }
     lines:
       { words: Line items, list: lines, show: [what, code, qty, unit, rate, amount], total: amount }
     paid:
@@ -585,8 +606,13 @@ screens:
       {
         record:
           [what, client, project, stage, dated, valid_until, expired, total, invoiced, file, notes],
+        lead: [total, valid_until],
       }
-    do: { buttons: [send, accept, not_accepted, add invoices, print quotation, void, restore] }
+    do:
+      {
+        buttons:
+          [send, accept, not_accepted, make_invoice, add invoices, print quotation, void, restore],
+      }
     lines:
       {
         words: Line items,
@@ -1027,8 +1053,7 @@ examples:
       - { refuse: { move: empty, by: issue, with: { issued: 2026-12-22 } }, because: has_amount }
       - { edit: empty, with: { typed_total: 10 } }
       - { move: empty, by: void }
-      - { refuse: { move: empty, by: restore }, because: numbered }
-      - { move: empty, by: back_to_draft }
+      - { move: empty, by: restore }
       - { expect: { empty.stage: draft } }
   - say: Something due today isn't late yet, and a quote still holds on its last day.
     today: 2026-12-22
@@ -1422,3 +1447,45 @@ examples:
           with: { invoice: newer, how: cash, amount: 200, arrived: 200, paid_on: 2026-12-22 },
         }
       - { expect: { orbit.oldest_overdue: null, orbit.days_overdue: 0 } }
+  - say: Turning an accepted quote into an invoice copies its lines and currency once, and refuses a second time.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: nw, with: { name: Northwind Robotics } }
+      - { add: quotes, as: q, with: { currency: USD, what: Robot UI, client: nw, tax_percent: 10 } }
+      - { add: quote_lines, with: { quote: q, what: Design, qty: 2, rate: 500 } }
+      - { add: quote_lines, with: { quote: q, what: Build, qty: 1, rate: 1000 } }
+      - { move: q, by: send, with: { dated: 2026-12-20, valid_until: 2027-01-20 } }
+      - { move: q, by: accept }
+      - { move: q, by: make_invoice, as: inv }
+      - {
+          expect:
+            {
+              inv.stage: draft,
+              inv.net: 2000,
+              inv.total: 2200,
+              q.invoiced: 1,
+              q.left_to_invoice: "no",
+            },
+        }
+      - { refuse: { move: q, by: make_invoice }, because: once }
+  - say: An April-year company in Karnataka numbers invoices by its company year and spots same-state supply.
+    today: 2026-12-22
+    me: rhea
+    company: { year_start_month: 4, state: Karnataka }
+    steps:
+      - {
+          add: invoices,
+          as: a,
+          with: { what: Local work, bill_to_place: Karnataka, typed_total: 1000 },
+        }
+      - {
+          add: invoices,
+          as: b,
+          with: { what: Out of state, bill_to_place: Maharashtra, typed_total: 1000 },
+        }
+      - { move: a, by: issue, with: { issued: 2026-12-22 } }
+      - { expect: { a.number: "INV/26-27/001", a.same_state: "yes", b.same_state: "no" } }
+      - { day: 2027-04-02 }
+      - { move: b, by: issue, with: { issued: 2027-04-02 } }
+      - { expect: { b.number: "INV/27-28/001" } }

@@ -29,7 +29,7 @@ import { liveLimits } from "../lead/Reach.ts";
 import { shellFor } from "../shell/listSections.ts";
 import * as Spaces from "../spaces/KinSpaces.ts";
 import { KIN_NO_QUIET_HOURS } from "../triggers/quietHours.ts";
-import * as BillSenders from "./billMail/billSenders.ts";
+import * as BillSenders from "../bills/billMail/billSenders.ts";
 import * as ChatPromises from "./chatPromises.ts";
 import { iso, readOwnerZone } from "./recordRows.ts";
 import * as BankSenderRows from "./statements/bankSenderRows.ts";

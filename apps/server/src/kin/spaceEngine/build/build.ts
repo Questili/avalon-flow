@@ -4,7 +4,9 @@ import {
   type KinEngineCheckProgress,
   type KinEngineCheckReport,
   type KinEngineDraftCard,
+  type KinEngineCan,
   type KinEngineDraftView,
+  type KinEngineNeed,
   type KinEnginePublishCard,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -14,16 +16,18 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { migrationNeedsLook, runMigration, type AdjustPlan } from "../adjust/migrate.ts";
+import { migrationNeedsLook, movingFor, onceMoved, type AdjustPlan } from "../adjust/migrate.ts";
 import { makeSpaceAdjust } from "../adjust/service.ts";
 import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
+import { near } from "../parse.ts";
 import { heldIn } from "../roles.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawPage, drawSpaces } from "../service/pageBuilder.ts";
 import type { CheckAsk, Company, Source, SpaceNote, SpaceStore, Who } from "../types.ts";
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
+import { canOf, needsOf } from "./can.ts";
 import { cardLines, questionOf, type NeedsLook, type Say, type Side } from "./card.ts";
 import {
   appendCountInCards,
@@ -32,6 +36,7 @@ import {
   includeInComposite,
 } from "./countIn.ts";
 import type { DraftCheck, DraftStore, SpaceDraft } from "./drafts.ts";
+import { placeSays } from "./place.ts";
 import { playInto } from "./played.ts";
 import { secondKinds } from "./reuse.ts";
 import { defsOf, neededDrafts, readWhole, withoutSpace } from "./whole.ts";
@@ -52,6 +57,15 @@ export type BuildDeps = {
   readonly drafts: DraftStore;
   /** Everyone who is or was in the company. */
   readonly people: (orgId: string) => Effect.Effect<ReadonlyArray<CompanyPerson>, SqlError>;
+  /** Which connected apps these name are there for this person, and what the company's agent is called. */
+  readonly powers?: (
+    orgId: string,
+    personId: string,
+    needs: ReadonlyArray<string>,
+  ) => Effect.Effect<
+    { readonly needs: ReadonlyArray<KinEngineNeed>; readonly agent: string | undefined },
+    SqlError
+  >;
   /** Runs in its own process. The last item is always the report. */
   readonly check: (ask: CheckAsk) => Stream.Stream<KinEngineCheckProgress>;
   /** Changes whenever the engine or the checker does. */
@@ -165,6 +179,21 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           ),
       ),
     );
+    const known = new Set([...whole.sources, ...kept].map((one) => one.space));
+    const strangers = [draft, ...beside].flatMap((one) =>
+      (defs.get(one.space)?.holds ?? [])
+        .filter((part) => !known.has(part))
+        .map((part) =>
+          problem(
+            "holds",
+            `There is no Space called "${part}".`,
+            near(
+              part,
+              [...known].filter((space) => space !== one.space),
+            ),
+          ),
+        ),
+    );
     const second = [draft, ...beside].flatMap((one) => {
       const def = defs.get(one.space);
       return def === undefined
@@ -183,7 +212,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       sources: whole.sources,
       ...(whole.def === undefined ? {} : { def: whole.def }),
       ...(whole.c === undefined ? {} : { c: whole.c }),
-      problems: [...archived, ...second, ...whole.problems],
+      problems: [...archived, ...second, ...strangers, ...whole.problems],
       returning:
         draft.back !== undefined ||
         [draft, ...beside].some((one) => kept.some((was) => was.space === one.space && !was.live)),
@@ -375,6 +404,17 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     );
   });
 
+  const plannedFor = (asker: Asker, { draft, company }: DraftState) =>
+    draft.adjust === undefined
+      ? Effect.undefined
+      : movingFor({
+          store,
+          orgId: asker.orgId,
+          who: { id: asker.personId, owner: true, roles: [] },
+          company,
+          plan: draft.adjust,
+        });
+
   const check = (
     asker: Asker,
     space: string,
@@ -392,8 +432,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
             return def === undefined ? [] : moneyNeedsExample(def, c, company.c);
           });
           if (unagreed.length) return Stream.make(failed(state, unagreed));
+          const planned = yield* plannedFor(asker, state);
+          if (planned?.ok === false)
+            return Stream.make(failed(state, [problem(`space.${state.draft.space}`, planned.say)]));
           if (state.returning || company.sources.length > 0) {
-            const misfits = yield* store.misfits(asker.orgId, state.sources);
+            const misfits = yield* store.misfits(asker.orgId, state.sources, planned?.moving);
             if (misfits.length)
               return Stream.make(
                 failed(
@@ -410,32 +453,19 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               checkId: had.checkId,
               report: had.report,
             });
-          if (state.draft.adjust !== undefined) {
-            const dry = yield* runMigration({
-              store,
-              orgId: asker.orgId,
-              who: { id: asker.personId, owner: true, roles: [] },
-              company: state.company,
-              plan: state.draft.adjust,
-              requestId: `adjust-check:${state.draft.space}:${state.draft.rev}`,
-              dry: true,
-            });
-            if (!dry.ok)
-              return Stream.make(failed(state, [problem(`space.${state.draft.space}`, dry.say)]));
-          }
-          const hasRemovals =
-            state.draft.adjust !== undefined &&
-            (state.draft.adjust.removedStages.length > 0 ||
-              state.draft.adjust.removedChoices.length > 0);
+          const before =
+            state.draft.adjust === undefined
+              ? { sources: company.sources, problems: [] }
+              : onceMoved(company, state.draft.space, state.draft.adjust);
+          if (before.problems.length) return Stream.make(failed(state, before.problems));
           const asking = deps
             .check({
               sources: state.sources,
-              // An earlier version, or a Settings migration with chosen destinations, moves or
-              // validates today's records directly rather than failing for removed steps/choices.
+              // An earlier version is held to today's records directly, looked at above.
               before:
-                state.draft.back !== undefined || hasRemovals
-                  ? withoutSpace(state.company.sources, state.draft.space)
-                  : state.company.sources,
+                state.draft.back === undefined
+                  ? before.sources
+                  : withoutSpace(company.sources, state.draft.space),
               depth: "full",
             })
             .pipe(
@@ -523,9 +553,48 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         long: `${listed(who.map((one) => one.name))} will have ${roleWord(role)} again.`,
         short: `${who.length} ${who.length === 1 ? "person gets" : "people get"} ${roleWord(role)} back.`,
       }));
-    const isNew = !state.company.sources.some((one) => one.space === space);
-    const line = "Only owners can open it yet.";
-    return isNew && Object.keys(def.roles ?? {}).length ? [{ long: line, short: line }] : [];
+    return [];
+  });
+
+  const powersOf = (asker: Asker, needs: ReadonlyArray<string>) =>
+    deps.powers?.(asker.orgId, asker.personId, needs) ??
+    Effect.succeed({
+      needs: needs.map((need): KinEngineNeed => ({ need, label: need, ready: false })),
+      agent: undefined,
+    });
+
+  /** All these Spaces can do once live, for the end of the last card. */
+  const canNow = Effect.fn("SpaceBuild.can")(function* (state: DraftState, c: C, asker: Asker) {
+    const spaces = [state.draft, ...state.beside].map((one) => one.space);
+    const defs = defsOf(state.sources);
+    const everyone = yield* deps.people(asker.orgId);
+    const held = (yield* store.held(asker.orgId)).flatMap((one) => {
+      const them = everyone.find((person) => person.id === one.person);
+      return spaces.includes(one.space) &&
+        defs.get(one.space)?.roles?.[one.role] !== undefined &&
+        them?.here &&
+        !them.owner
+        ? [{ name: them.name, role: one.role }]
+        : [];
+    });
+    const { needs, agent } = yield* powersOf(
+      asker,
+      needsOf(c.automations.filter((one) => spaces.includes(one.space))),
+    );
+    const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
+    return { agent, can: canOf({ c, spaces, people: held, home, needs, agent }) };
+  });
+
+  /** The view with its card as things stand: an app may have been connected since it was asked for. */
+  const viewNow = Effect.fn("SpaceBuild.viewNow")(function* (asker: Asker, state: DraftState) {
+    const seen = view(state);
+    const can = seen.card?.can;
+    if (!seen.card || can === undefined || can.connects.length === 0) return seen;
+    const { needs } = yield* powersOf(
+      asker,
+      can.connects.map((one) => one.need),
+    );
+    return { ...seen, card: { ...seen.card, can: { ...can, connects: needs } } };
   });
 
   const cardsOf = (
@@ -535,6 +604,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     look: ReadonlyArray<NeedsLook>,
     people: ReadonlyArray<Say>,
     home: string,
+    { can, agent }: { readonly can: KinEngineCan; readonly agent: string | undefined },
   ) => {
     const { back } = state.draft;
     const isNew = !state.company.sources.some((one) => one.space === state.draft.space);
@@ -546,6 +616,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       after: { c: sides.c, def: sides.c.def },
       look,
       people,
+      places: placeSays(state.company.sources, state.sources),
+      naming: { home, agent },
     });
     // An owner agreed to an earlier version's examples when it first went live.
     const question = back === undefined ? questionOf(sides.def, sides.c, home) : undefined;
@@ -561,6 +633,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         ...(back === undefined ? {} : { backTo: back }),
         lines: [...lines],
         ...(groups.length === 1 ? {} : { part: { at: at + 1, of: groups.length } }),
+        ...(at === groups.length - 1 ? { can } : {}),
         ...(question !== undefined && at === groups.length - 1
           ? { question: { ask: question.ask, answers: question.answers } }
           : {}),
@@ -588,7 +661,15 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const sides = { def: state.def, c: state.c };
     const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
     const people = yield* peopleOf(state, state.def);
-    const { cards: baseCards, right } = cardsOf(state, sides, had.checkId, look, people, home);
+    const { cards: baseCards, right } = cardsOf(
+      state,
+      sides,
+      had.checkId,
+      look,
+      people,
+      home,
+      yield* canNow(state, state.c, asker),
+    );
     const defs = defsOf(state.sources);
     const candidates =
       state.draft.back === undefined
@@ -643,8 +724,10 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const live = company.sources.find((one) => one.space === draft.space);
     const asked = askedNow(state);
     if (asked === undefined) {
+      // Told by the body alone, since the tap is written down only after the new version is live.
       const repeated =
-        draft.asked?.tapped.includes(input.checkId) === true && live?.body === draft.body;
+        draft.asked?.cards.some((one) => one.checkId === input.checkId) === true &&
+        live?.body === draft.body;
       const liveCard = repeated ? yield* spaceCard(store, asker, draft.space) : undefined;
       if (liveCard !== undefined) return liveCard;
       return yield* invalid(MOVED);
@@ -687,7 +770,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         did: "published",
         space: draft.space,
         version: state.sources.find((one) => one.space === draft.space)!.version,
-        said: asked.cards.flatMap((one) => one.lines),
+        // The first version's lines say nothing of these: they are all under "By itself".
+        said: asked.cards.flatMap((one) => [
+          ...one.lines,
+          ...(live === undefined ? (one.can?.itself ?? []) : []),
+        ]),
         ...(draft.back === undefined ? {} : { backTo: draft.back }),
       },
     ];
@@ -712,18 +799,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         if (checked.problems.length > 0) return yield* invalid(checked.problems[0]!.message);
       }
     }
-    if (draft.adjust !== undefined) {
-      const migrated = yield* runMigration({
-        store,
-        orgId: asker.orgId,
-        who: { id: asker.personId, owner: true, roles: [] },
-        company,
-        plan: draft.adjust,
-        requestId: `adjust-publish:${draft.space}:${asked.checkId}`,
-        dry: false,
-      });
-      if (!migrated.ok) return yield* invalid(migrated.say);
-    }
+    const planned = yield* plannedFor(asker, state);
+    if (planned?.ok === false) return yield* invalid(planned.say);
     const done = yield* store.publish(asker.orgId, {
       sources: finalSources,
       over: company.definition,
@@ -732,6 +809,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       ...(input.why === undefined ? {} : { why: input.why }),
       notes,
       holds: state.returning || company.sources.length > 0,
+      ...(planned === undefined ? {} : { moving: planned.moving }),
     });
     if (!done.ok) return yield* invalid(done.say);
     yield* drafts.save(answered, draft.rev);
@@ -829,6 +907,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       ),
     /** `kin.engine.people`, and the rest an owner needs once a Space is live. */
     people: (...args: Parameters<typeof govern.people>) => kept(govern.people(...args)),
+    /** `kin.engine.place` */
+    place: (...args: Parameters<typeof govern.place>) => kept(govern.place(...args)),
     setRole: (...args: Parameters<typeof govern.setRole>) => kept(govern.setRole(...args)),
     versions: (...args: Parameters<typeof govern.versions>) => kept(govern.versions(...args)),
     goBack: (...args: Parameters<typeof govern.goBack>) => kept(govern.goBack(...args)),
@@ -867,7 +947,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         ),
       ),
     /** `kin.engine.draft` */
-    draft: (asker: Asker, draftId: string) => kept(Effect.map(loaded(asker, draftId), view)),
+    draft: (asker: Asker, draftId: string) =>
+      kept(Effect.flatMap(loaded(asker, draftId), (state) => viewNow(asker, state))),
     /** `kin.engine.draftPage` */
     draftPage: (...args: Parameters<typeof draftPage>) => kept(draftPage(...args)),
     /** `kin.engine.check` */

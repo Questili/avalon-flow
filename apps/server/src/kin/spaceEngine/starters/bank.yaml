@@ -52,7 +52,7 @@ kinds:
       }
     moves:
       confirm: { words: Confirm, from: [to_check, undone], to: confirmed, tap: true }
-      undo: { words: Undo, from: [confirmed], to: undone, tap: true }
+      undo: { words: Undo, from: [to_check, confirmed], to: undone, tap: true }
     values:
       moved: "sum(bank_lines.net)"
       off_by: "closing - opening - moved"

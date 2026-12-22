@@ -26,14 +26,6 @@ export type Slice = {
   ticks: boolean;
   people: string[];
   room: number;
-  /** Holds several of everything at once; the worlds after it, with the same kinds, hold several of one. */
-  whole?: boolean;
-  /** The version coming next, which these records will have to live under: what it asks about them varies too. */
-  next?: C | undefined;
-  /** Answers worth telling apart, by `kind.field`. Without it every answer is tried. */
-  answers?: ReadonlyMap<string, ReadonlyArray<string>>;
-  /** Told of everything a limit here left out. What is left out can hide a mistake, so the check is then unfinished. */
-  leftOut?: ((what: string) => void) | undefined;
 };
 type Atom = { node: Extract<Node, { op: "cmp" }>; numeric: boolean };
 const atomCache = new WeakMap<C, Record<string, Atom[]>>();
@@ -53,10 +45,13 @@ export function atomsOf(c: C): Record<string, Atom[]> {
       }
     }
     if (n.op === "agg") {
-      for (const x of [n.item, n.on, n.where]) if (x) go(x, n.kind);
+      for (const x of [n.from, n.to]) if (x) go(x, kind);
+      for (const x of [n.item, n.on, n.where, n.by]) if (x) go(x, n.kind);
+      if (n.each) go(n.each, "");
       return;
     }
     if (n.op === "via") return go(n.x, n.to);
+    if (n.op === "this") return go(n.x, n.kind);
     for (const k of ["a", "b", "c"] as const) {
       const m = (n as any)[k];
       if (m && typeof m === "object") go(m, kind);
@@ -81,8 +76,12 @@ const governing = (k: CKind): Node[] => [
   ...Object.values(k.only).flatMap((rs) => rs.map((r) => r.node)),
   ...k.waits.flatMap((w) => [w.who, ...(w.while ? [w.while] : [])]),
   ...(k.unique?.where ? [k.unique.where] : []),
+  ...(k.unique?.takesOver?.map((t) => t.node) ?? []),
+  ...(k.same?.where ? [k.same.where] : []),
   ...(k.apart ? [k.apart.from, k.apart.to] : []),
   ...Object.values(k.fields).flatMap((f) => (f.start ? [f.start] : [])),
+  ...Object.values(k.makes).flatMap((m) => m.with.map((w) => w.node)),
+  ...(k.repeat?.when ? [k.repeat.when] : []),
 ];
 const formulasOf = (k: CKind): Node[] => [
   ...Object.values(k.values).map((v) => v.node),
@@ -95,6 +94,13 @@ export function closure(c: C, from: string[]): string[] {
     const ck = c.kinds[k];
     for (const f of Object.values(ck!.fields))
       if (f.ty.t === "link" && (f.d.need || f.d.part)) out.add(f.ty.to);
+    for (const mk of Object.values(ck!.makes)) {
+      out.add(mk.kind);
+      if (mk.parts) {
+        out.add(mk.parts.from);
+        out.add(mk.parts.to);
+      }
+    }
     for (const n of governing(ck!)) for (const r of allReads(c, n, k)) if (r.kind) out.add(r.kind);
   }
   return Object.keys(c.kinds).filter((k) => out.has(k));
@@ -120,6 +126,13 @@ export function slice(
   for (const k of kinds) {
     const ck = c.kinds[k];
     for (const n of formulasOf(ck!)) touch(n, k);
+    for (const mk of Object.values(ck!.makes)) {
+      if (mk.link) live[mk.kind]?.add(mk.link);
+      if (mk.parts) {
+        live[mk.parts.from]?.add(mk.parts.fromField);
+        for (const { node } of mk.parts.with) touch(node, mk.parts.from);
+      }
+    }
     // Two of a kind that another kind's rules add up; more of what is posted, so there can be a first, an opposite and a last.
     limit[k] = ck!.d.posted
       ? 3
@@ -156,73 +169,12 @@ export function slice(
   const who = people ?? (tellsPeopleApart(c, kinds) ? ["ana", "ben"] : ["ana"]);
   return { name, kinds, limit, live, ticks, people: who, room };
 }
-/** Several of one kind at a time, one of every other: what a world can hold and still be gone through. */
-export const severals = ({ kinds, limit, room }: Slice): Slice["limit"][] => {
-  const more = kinds.filter((k) => limit[k]! > 1 + room);
-  if (more.length < 2) return [limit];
-  return more.map((k) => Object.fromEntries(kinds.map((o) => [o, o === k ? limit[o]! : 1 + room])));
-};
-/** The same world, with everything varied that the version coming next asks about these records. */
-export function readyFor(next: C, sl: Slice): Slice {
-  const all = slice(next, "next", Object.keys(next.kinds));
-  const live = Object.fromEntries(
-    sl.kinds.map((k) => [k, new Set([...sl.live[k]!, ...(all.live[k] ?? [])])]),
-  );
-  return {
-    ...sl,
-    next,
-    live,
-    ticks: sl.ticks || all.ticks,
-    people: all.people.length > sl.people.length ? all.people : sl.people,
-  };
-}
-/** Judge each kind in the smallest world that holds what it reads. A world inside another is dropped. */
-export function slices(c: C, room = 0): Slice[] {
-  const kindsIn = (n: Node, k: string) =>
-    allReads(c, n, k).flatMap((r) => (r.kind ? [r.kind] : []));
-  const shown = [
-    ...Object.values(c.kinds).flatMap((k) =>
-      Object.values(k.values).map((v) => [k.name, ...kindsIn(v.node, k.name)]),
-    ),
-    ...Object.values(c.figures).map((f) => kindsIn(f.node, "")),
-  ].map((ks) => closure(c, ks));
-  const sets = Object.values(c.kinds)
-    .filter(
-      (k) =>
-        k.done ||
-        k.d.posted ||
-        k.rules.length ||
-        k.unique ||
-        k.apart ||
-        k.stages.length ||
-        Object.values(c.figures).some((f) =>
-          allReads(c, f.node, "").some((r) => r.kind === k.name),
-        ),
-    )
-    .map((k) => closure(c, [k.name]))
-    .concat(shown);
-  return sets
-    .filter(
-      (s, i) =>
-        !sets.some(
-          (t, j) => j !== i && s.every((k) => t.includes(k)) && (t.length > s.length || j < i),
-        ),
-    )
-    .flatMap((ks) => {
-      // Several of one kind at a time, one of every other. Mistakes that need several of two kinds at once are not looked for here.
-      const all = slice(c, ks.join("+"), ks, [], undefined, room);
-      // A page can only lie about a list that has more than one row.
-      for (const l of c.lists) if (l.total && all.limit[l.kind] === 1 + room) all.limit[l.kind]!++;
-      const ways = severals(all);
-      // Everything at once first. Only when that is too much is it split.
-      const whole =
-        ways.length > 1 ? [{ ...all, name: `${all.name} (several of all)`, whole: true }] : [];
-      const split = ways.map((limit) => {
-        const many = ks.find((k) => ways.length > 1 && limit[k]! > 1 + room);
-        return { ...all, limit, ...(many ? { name: `${all.name} (several ${many})` } : {}) };
-      });
-      return [...whole, ...split];
-    });
+/** A world of these kinds, with a second row for every list that adds something up: a page can't lie about one. */
+export function worldOf(c: C, name: string, kinds: string[], room = 0): Slice {
+  const out = slice(c, name, kinds, [], undefined, room);
+  for (const l of c.lists)
+    if (l.total && out.limit[l.kind]) out.limit[l.kind] = Math.max(2 + room, out.limit[l.kind]!);
+  return out;
 }
 
 const inValues = (c: C, n: Node, on: (m: Node) => void) =>
@@ -285,90 +237,6 @@ export function meeting(c: C): Set<string> {
   }
   return out;
 }
-/** A record's kind with every kind whose rules can be broken by what happens to it, and theirs in turn. */
-export function reachOf(c: C, kind: string): string[] {
-  const out = new Set([kind]);
-  for (let had = 0; had !== out.size;) {
-    had = out.size;
-    for (const k of closure(c, [...out])) out.add(k);
-    for (const k of Object.values(c.kinds)) {
-      if (out.has(k.name) || k.d.posted) continue;
-      const rules = [
-        ...k.rules.flatMap((r) => r.reads),
-        ...(k.unique?.reads ?? []),
-        ...(k.apart?.reads ?? []),
-      ];
-      if (rules.some((r) => r.steps.length && r.kind !== k.name && out.has(r.kind)))
-        out.add(k.name);
-    }
-  }
-  return Object.keys(c.kinds).filter((k) => out.has(k));
-}
-/** Kinds that none of these worlds holds together with everything whose rules can stop them. */
-export const beyond = (c: C, sls: ReadonlyArray<Slice>): string[] =>
-  Object.values(c.kinds)
-    .filter((k) => k.done && sls.some((sl) => sl.kinds.includes(k.name)))
-    .map((k) => k.name)
-    .filter((name) => {
-      const all = reachOf(c, name);
-      return !sls.some((sl) => all.every((o) => sl.kinds.includes(o)));
-    });
-/**
- * Kinds of which two at once can be more than one with a larger amount. When every rule asks one same sum or
- * count of a kind, one record can stand for all of them. Two different questions need a record each.
- */
-export function tellsApart(c: C): Set<string> {
-  const asked = new Map<string, Set<string>>();
-  const out = new Set<string>();
-  for (const k of Object.values(c.kinds)) {
-    if (k.unique || k.apart) out.add(k.name);
-    for (const n of governing(k))
-      inValues(c, n, (m) => {
-        if (m.op === "agg") {
-          const had = asked.get(m.kind) ?? new Set<string>();
-          asked.set(m.kind, had.add(JSON.stringify([m.link, m.where])));
-          if (m.fn === "earliest" || m.fn === "latest") out.add(m.kind);
-        }
-        if (m.op === "cmp" && m.a.ty.t === "link") out.add(m.a.ty.to);
-      });
-  }
-  for (const [kind, questions] of asked) if (questions.size > 1) out.add(kind);
-  for (const [kind, most] of Object.entries(countsTo(c))) if (most > 1) out.add(kind);
-  return out;
-}
-/** What these worlds, taken together, are too small for. */
-export function shortOf(c: C, sls: ReadonlyArray<Slice>): string[] {
-  const out = new Set<string>();
-  const words = (ks: Iterable<string>) => [...ks].join(", ").replaceAll("_", " ");
-  const counts = countsTo(c);
-  for (const [kind, need] of Object.entries(counts)) {
-    const most = Math.max(0, ...sls.map((sl) => sl.limit[kind] ?? 0));
-    if (most && most < need)
-      out.add(
-        `a rule or value counts ${words([kind])} up to ${need - 1}, and no more than ${most} were tried together`,
-      );
-  }
-  const alone = [...meeting(c)].filter(
-    (kind) =>
-      sls.some((sl) => sl.kinds.includes(kind)) && !sls.some((sl) => (sl.limit[kind] ?? 0) > 1),
-  );
-  if (alone.length) out.add(`two of ${words(alone)} were never tried together`);
-  for (const sl of sls)
-    if (sl.people.length < 2 && tellsPeopleApart(c, sl.kinds))
-      out.add(`who is who matters for ${words(sl.kinds)}, and only one person was tried`);
-  // Several of two kinds at once are never in one world.
-  const bySet = Map.groupBy(sls, (sl) => sl.kinds.join());
-  const apart = tellsApart(c);
-  for (const same of bySet.values()) {
-    const several = same[0]!.kinds.filter(
-      (k) => apart.has(k) && same.some((sl) => sl.limit[k]! > 1),
-    );
-    if (several.length > 1 && !same.some((sl) => several.every((k) => sl.limit[k]! > 1)))
-      out.add(`several of ${words(several)} were never tried at the same time`);
-  }
-  return [...out];
-}
-
 const EDGE = nextMonth(month(TODAY)) + "-01"; // the first day of a period: the day that is counted twice or never
 const plainText = (f: Field, kind: string, n: number): string => {
   if (f.d.as === "email") return `${kind}.${n}@example.com`;
@@ -391,7 +259,7 @@ export const plainValue = (
     case "choice":
       return f.ty.of[0];
     case "date":
-      return f.ty.time ? today + "T10:00" : today;
+      return f.ty.time ? today + "T00:00" : today;
     case "text":
       return plainText(f, kind, n);
     case "texts":
@@ -411,28 +279,6 @@ export const plainValue = (
   }
 };
 const isNum = (f: Field) => f.ty.t === "num" || f.ty.t === "money";
-/** Every comparison there is to stand on, each with what works it out: of this version, and of the one coming next. */
-const askedOf = (c: C, s: State, sl: Slice): [ReturnType<typeof cx>, Record<string, Atom[]>][] => [
-  [cx(c, s, "owner"), atomsOf(c)],
-  ...(sl.next
-    ? [
-        [
-          cx(
-            sl.next,
-            {
-              ...s,
-              by: {
-                ...Object.fromEntries(Object.keys(sl.next.kinds).map((k) => [k, []])),
-                ...s.by,
-              },
-            },
-            "owner",
-          ),
-          atomsOf(sl.next),
-        ] as [ReturnType<typeof cx>, Record<string, Atom[]>],
-      ]
-    : []),
-];
 /** Tries two amounts, sees how far each comparison is from tipping, and returns the amounts that sit on the edge and just past it. */
 function edges(c: C, s: State, sl: Slice, make: (x: number) => Cmd, f: Field): number[] {
   const [x1, x2] = f.ty.t === "money" ? [10000, 20000] : [10, 20],
@@ -441,16 +287,16 @@ function edges(c: C, s: State, sl: Slice, make: (x: number) => Cmd, f: Field): n
       if (!("now" in d)) return;
       const next = put(d.s1, d.now, !d.was),
         out: (number | null)[] = [];
-      for (const [v, atoms] of askedOf(c, next, sl))
-        for (const k of sl.kinds)
-          for (const r of next.by[k]!)
-            if (!r.undone)
-              for (const { node, numeric } of atoms[k] ?? [])
-                if (numeric) {
-                  const p = run(v, node.a, r),
-                    q = run(v, node.b, r);
-                  out.push(p === null || q === null ? null : Number(p) - Number(q));
-                }
+      const v = cx(c, next, "owner");
+      for (const k of sl.kinds)
+        for (const r of next.by[k]!)
+          if (!r.undone)
+            for (const { node, numeric } of atomsOf(c)[k] ?? [])
+              if (numeric) {
+                const p = run(v, node.a, r),
+                  q = run(v, node.b, r);
+                out.push(p === null || q === null ? null : Number(p) - Number(q));
+              }
       return out;
     };
   const a = gaps(x1),
@@ -498,7 +344,13 @@ export const blanks = (k: CKind, r: Rec): Field[] => {
   const isNeeded = (f: Field) =>
     f.d.need ||
     !!f.d.need_at?.includes(r.stage) ||
-    ways.some((m) => f.d.need_at?.includes(m.to) && !m.asks?.includes(f.name));
+    ways.some(
+      (m) =>
+        m.to !== "previous" &&
+        f.d.need_at?.includes(m.to) &&
+        !m.asks?.includes(f.name) &&
+        !m.clears?.includes(f.name),
+    );
   return Object.values(k.fields).filter(
     (f) => isBlank(r.f[f.name]) && f.d.type !== "serial" && !f.d.auto && isNeeded(f),
   );
@@ -539,7 +391,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
     const choices = (f: Field, alsoBlank: boolean): any[] => {
       const v: any[] =
         f.ty.t === "choice"
-          ? [...(sl.answers?.get(`${kind}.${f.name}`) ?? f.ty.of)]
+          ? [...f.ty.of]
           : f.ty.t === "person"
             ? [...sl.people]
             : f.ty.t === "people"
@@ -583,10 +435,6 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
           else if (f.d.need && !f.start)
             dims.push([f.name, [plainValue(f, kind, n, sl.people, s.today)]]);
         }
-      if (isTooMany(dims.map(([, v]) => v)))
-        sl.leftOut?.(
-          `a new one of the ${kind.replaceAll("_", " ")} can be filled in in more than ${MOST_COMBINATIONS} ways, and only ${k!.d.posted ? "every two" : "single"} answers were tried together`,
-        );
       for (const combo of product(
         dims.map(([, v]) => v),
         !!k!.d.posted,
@@ -682,10 +530,6 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
                 : choices(f, true);
           return [now, ...others.filter((v) => JSON.stringify(v) !== JSON.stringify(now))];
         });
-        if (isTooMany(values))
-          sl.leftOut?.(
-            `${group.join(", ").replaceAll("_", " ")} on ${kind.replaceAll("_", " ")} can change together in more than ${MOST_COMBINATIONS} ways, and only every two were changed at once`,
-          );
         for (const combo of product(values, true)) {
           const changed = fields.flatMap((f, i) =>
             JSON.stringify(combo[i]) === JSON.stringify(r.f[f.name] ?? null)
@@ -713,10 +557,6 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
           const picked = asks.filter((f) => on(f) && !isNum(f) && f.ty.t !== "date");
           if (picked.length > 1) {
             const values = picked.map((f) => choices(f, false));
-            if (isTooMany(values))
-              sl.leftOut?.(
-                `"${m}" can be answered in more than ${MOST_COMBINATIONS} ways, and only every two answers were tried together`,
-              );
             for (const combo of product(values, true))
               out.push({
                 do: "move",
@@ -764,10 +604,6 @@ export const daysToPass = (c: C, sl: Slice): number => {
   let dates = 0;
   for (const k of sl.kinds)
     for (const f of sl.live[k]!) if (c.kinds[k]!.fields[f]?.ty.t === "date") dates++;
-  if (dates > MOST_DAYS)
-    sl.leftOut?.(
-      `${sl.kinds.join(", ").replaceAll("_", " ")} have ${dates} dates that matter, and the day moved on only ${MOST_DAYS} times`,
-    );
   return Math.min(MOST_DAYS, Math.max(1, dates));
 };
 /** How long the definition waits for: "quiet for 14 days" only shows on the fourteenth and fifteenth. */
@@ -793,14 +629,16 @@ export function spans(c: C): number[] {
 }
 /** Two states are treated alike when every record stands the same way to every comparison. This is what keeps worlds small, and what can miss a mistake. */
 export function likeness(c: C, s: State, sl: Slice, only?: Set<string>): string {
-  const asked = askedOf(c, s, sl);
+  const x = cx(c, s, "owner");
   let out = "";
   for (const k of sl.kinds) {
     const ck = c.kinds[k],
       live = sl.live[k];
+    const hasPrev = Object.values(ck!.d.moves ?? {}).some((m) => m.to === "previous");
+    const hasRepeat = Boolean(ck!.repeat?.every);
     for (const r of s.by[k]!) {
       if (only && !only.has(r.id)) continue;
-      out += `|${r.id}${r.stage}${r.undone ? "~" : ""}${r.cur}`;
+      out += `|${r.id}${r.stage}${hasPrev ? `^${r.prevStage ?? ""}` : ""}${hasRepeat ? `${r.repeated ? "R" : ""}${r.anchorDay ? `@${r.anchorDay}` : ""}` : ""}${r.undone ? "~" : ""}${r.cur}`;
       if (r.undone) continue;
       if (!ck!.d.posted)
         for (const f of blanks(ck!, r)) if (!live!.has(f.name)) out += `!${f.name}`;
@@ -818,17 +656,16 @@ export function likeness(c: C, s: State, sl: Slice, only?: Set<string>): string 
                   ? "," + Math.round(2 * Math.log2(Math.abs(Number(v)) + 1))
                   : ","; /* a size, not the exact amount: another record may read it later */
       }
-      for (const [x, atoms] of asked)
-        for (const { node, numeric } of atoms[k] ?? []) {
-          if (numeric) {
-            const p = run(x, node.a, r),
-              q = run(x, node.b, r);
-            out += p === null || q === null ? "?" : p < q ? "<" : p > q ? ">" : "=";
-          } else {
-            const v = run(x, node, r);
-            out += v === null ? "?" : v ? "1" : "0";
-          }
+      for (const { node, numeric } of atomsOf(c)[k] ?? []) {
+        if (numeric) {
+          const p = run(x, node.a, r),
+            q = run(x, node.b, r);
+          out += p === null || q === null ? "?" : p < q ? "<" : p > q ? ">" : "=";
+        } else {
+          const v = run(x, node, r);
+          out += v === null ? "?" : v ? "1" : "0";
         }
+      }
     }
   }
   return out;

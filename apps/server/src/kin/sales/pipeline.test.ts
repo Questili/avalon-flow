@@ -43,7 +43,8 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Deals from "../work/deals.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as LeadClients from "../work/leadClients.ts";
-import * as LeadDocs from "../work/leadDocs.ts";
+import * as LeadDocs from "../docs/leadDocs.ts";
+import { createDoc } from "../docs/store.ts";
 import * as LeadWork from "../work/leadWork.ts";
 import { dayIn, formatMoney } from "../work/money.ts";
 import * as Clients from "../work/ownerClients.ts";
@@ -1691,20 +1692,17 @@ it.effect(
           (${orgId}, 'touch-key', ${client.row.recordId}, 3, 'other',
             'Key touch https://key-touch.example/exfil', 'person', ${ownerId}, 'key:sess:1', 3)`;
 
-      const cleanDoc = yield* records.create(orgId, ownerWriter, {
-        list: "docs",
+      const cleanDoc = yield* createDoc(orgId, ownerWriter, {
         title: "Clean Doc",
         owner: { _tag: "person", personId: ownerId },
         originKey: "test-doc-clean",
       });
-      const keyedDoc = yield* records.create(orgId, ownerWriter, {
-        list: "docs",
+      const keyedDoc = yield* createDoc(orgId, ownerWriter, {
         title: "Keyed Doc",
         owner: { _tag: "person", personId: ownerId },
         originKey: "test-doc-keyed",
       });
-      const systemDoc = yield* records.create(orgId, ownerWriter, {
-        list: "docs",
+      const systemDoc = yield* createDoc(orgId, ownerWriter, {
         title: "System Doc",
         owner: { _tag: "person", personId: ownerId },
         originKey: "test-doc-system",

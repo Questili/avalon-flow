@@ -42,6 +42,7 @@ import {
   kinPhoneDockActiveReplace,
   kinPhoneDockBadges,
   kinPhoneDockLayout,
+  kinPhoneTabNow,
   kinPhoneDockMutate,
   normalizeKinPhoneCachedDock,
 } from "./kinPhoneDock";
@@ -835,6 +836,39 @@ describe("dynamic Spaces phone shell dock", () => {
     expect(chosen.pinnedSpaces).toEqual(["repairs", "clinic"]);
   });
 
+  it("keeps a chosen Space on the bar as what holds it, with one badge, and as itself once out", () => {
+    const inside = { space: "front", name: "Front" };
+    const held = [
+      { space: "front", name: "Front", paused: false },
+      { space: "clinic", name: "Clinic", paused: false, inside },
+      { space: "stock", name: "Stock", paused: true, inside },
+      { space: "repairs", name: "Repairs", paused: false },
+    ];
+    const chosen = ["stock", "clinic", "repairs"];
+    const layout = kinPhoneDockLayout({ spaces: held, chosen });
+    expect(layout.pinnedSpaces).toEqual(["front", "repairs"]);
+    expect(layout.titles).toEqual({ "engine:front": "Front", "engine:repairs": "Repairs" });
+    expect(layout.unpinnedSpaces).toEqual([]);
+    expect(kinPhoneTabNow("engine:clinic", layout.places)).toBe("engine:front");
+    expect(kinPhoneTabNow("files", layout.places)).toBe("files");
+    expect(
+      kinPhoneDockBadges({
+        unread: null,
+        waitingCount: 0,
+        spaceCounts: { clinic: 2, stock: 1 },
+        places: layout.places,
+      }),
+    ).toEqual({ "engine:front": "3" });
+
+    // Someone who can open one part still finds it under the holder's name.
+    const one = kinPhoneDockLayout({ spaces: [held[1]!], chosen: null });
+    expect(one.tabs.slice(3)).toEqual(["engine:front"]);
+    expect(one.places[0]).toMatchObject({ name: "Front", opens: "clinic" });
+
+    const out = held.map(({ space, name, paused }) => ({ space, name, paused }));
+    expect(kinPhoneDockLayout({ spaces: out, chosen }).pinnedSpaces).toEqual(["stock", "clinic"]);
+  });
+
   it("toggles, replaces, reorders, and resets chosen Spaces safely", () => {
     expect(
       kinPhoneDockMutate({
@@ -943,7 +977,8 @@ describe("dynamic Spaces phone shell dock", () => {
       kinPhoneDockBadges({
         unread: "5",
         waitingCount: 120,
-        spaceCounts: { clinic: 4, stock: 0, Bad: 9 },
+        spaceCounts: { clinic: 4, stock: 0, gone: 9 },
+        places: kinPhoneDockLayout({ spaces, chosen: null }).places,
       }),
     ).toEqual({
       chats: "5",

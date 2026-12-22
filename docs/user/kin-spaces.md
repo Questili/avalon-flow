@@ -61,6 +61,32 @@ key); press and hold a row on a phone for quick moves.
   as payments or stock counts) and tap-only steps still wait for you in the Space. Agents don't read
   or change these Spaces in group chats, because each person sees different records.
 
+## Keep Spaces together
+
+One Space can hold others and be one place for them: one row in the sidebar, one tab on the phone's
+bottom bar and one badge that adds up, with the parts as tabs at the top. An owner opens **⋯** on a
+Space and chooses **Move into…** or **Take out**, or asks the Chief of staff.
+
+Each part keeps its own records, roles and versions, and moving it changes nobody's access. Someone
+who can open only one part finds that one tab. A Space that is already inside another can't hold
+Spaces of its own.
+
+## What a Space does by itself
+
+A Space can watch its own records: when one is added, reaches a step, is due soon or is late, or
+when a figure passes a limit, it tells the people you name or asks your agent to do something. Say
+it when you ask for the Space ("tell me two weeks before a contract renews"), or later. The
+starting Spaces already watch late invoices, renewals and late tasks.
+
+The publish card lists every one in words, and ends with who sees the Space, what it does by itself
+and what it connects to. If something it needs isn't connected, such as mail, **Connect** is right
+there. You can publish first: what needs it waits until then.
+
+Each one acts as the owner who published it, with that owner's access, and anything an agent would
+change or send still waits for a tap. To see what each has done, or switch one off without changing
+the Space, open **⋯ → What it does by itself**. What you switch off stays off when the Space
+changes.
+
 ## Who sees what
 
 - **Owners** see and do everything in every Space.
@@ -90,6 +116,7 @@ your tap, and publishes as a new version so you can always move forward again.
 ## Pause, archive and bring back
 
 - **Pause** makes a Space read-only for people and agents until an owner turns it back on.
+  Spaces inside it stay on and get rows of their own until it is back. Archiving does the same.
 - **Archive** hides it from everyone while keeping its records, versions and roles. A Space can't be
   archived while another live Space uses its kinds—archive that one first, or pause this one.
 - **Bring back** restores records and roles (naming who gets which role back). If nothing beside it

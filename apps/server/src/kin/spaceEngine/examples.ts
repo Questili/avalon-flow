@@ -1,4 +1,5 @@
 // Runs a definition's own stories through decide() and the formula reader.
+import type { CompanyDetails } from "./companyDetails.ts";
 import type { C, Def, Node, T } from "./lang.ts";
 import {
   curAt,
@@ -10,6 +11,8 @@ import {
   homeOf,
   isDone,
   addDate,
+  byField,
+  byMonth,
   nextMonth,
   kindOfId,
   run,
@@ -57,24 +60,30 @@ type Step = {
   as?: string;
   by?: string;
   with?: Given;
+  notSameAs?: string[];
   /** The story goes on from this later day, or moment. */
   day?: string;
   /** Several steps saved as one request. */
   together?: Step[];
   expect?: Record<string, unknown>;
   refuse?: Step;
+  ask?: Step;
   because?: string;
 };
 type Example = NonNullable<Def["examples"]>[number];
 
-/** Told of each rule a story shows refusing, by the kind it sits on and its name. */
-type OnRefused = (rule: string) => void;
-function playOne(c: C, ex: Example, story: number, onRefused?: OnRefused): string[] {
+/** Told of each rule a story shows refusing, by the kind it sits on and its name, and of all it shows happening. */
+type Seen = {
+  refused?: (rule: string) => void;
+  done?: (cmds: ReadonlyArray<Cmd>, wrote: ReadonlyArray<Rec>) => void;
+};
+function playOne(c: C, ex: Example, story: number, seen?: Seen): string[] {
   const wrong: string[] = [];
   // `today` is a day, or a moment when the hour matters.
   let s: State = {
     ...empty(c, ex.today.slice(0, 10)),
     ...(ex.today.length > 10 ? { now: ex.today } : {}),
+    ...(ex.company ? { company: ex.company as CompanyDetails } : {}),
   };
   const home = homeOf(s);
   const ids: Record<string, string> = {};
@@ -113,11 +122,28 @@ function playOne(c: C, ex: Example, story: number, onRefused?: OnRefused): strin
       if (st.add) {
         const made = values(st.add, st.with);
         if (st.as) now.set(st.as, { kind: st.add, given: st.with ?? {} });
-        return { do: "add", kind: st.add, with: made, ...(st.as ? { as: st.as } : {}) };
+        return {
+          do: "add",
+          kind: st.add,
+          with: made,
+          ...(st.as ? { as: st.as } : {}),
+          ...(st.notSameAs ? { notSameAs: st.notSameAs.map(ref) } : {}),
+        };
       }
       const { id, kind, rec } = known(st.edit ?? st.move ?? st.reverse ?? "");
       if (st.edit) return { do: "edit", id, with: values(kind, st.with, rec) };
-      if (st.move) return { do: "move", id, by: st.by ?? "", with: values(kind, st.with, rec) };
+      if (st.move) {
+        const mk = c.kinds[kind]?.makes[st.by ?? ""];
+        if (st.as && mk) now.set(st.as, { kind: mk.kind, given: {} });
+        else if (st.as && c.kinds[kind]?.repeat?.every) now.set(st.as, { kind, given: {} });
+        return {
+          do: "move",
+          id,
+          by: st.by ?? "",
+          ...(st.as ? { as: st.as } : {}),
+          with: values(kind, st.with, rec),
+        };
+      }
       return { do: "reverse", id };
     });
   };
@@ -128,13 +154,26 @@ function playOne(c: C, ex: Example, story: number, onRefused?: OnRefused): strin
         ? written(ty.cur === "each" ? v : { [currency]: v as number }, home)
         : major(ty, v, currency);
     const [label = "", when] = name.split(" in ");
-    const [first = "", field] = label.split(".");
+    const [base = "", splitBy] = label.split(" by ");
+    const [first = "", field] = base.split(".");
     const x = cx(c, s, who.id);
     if (!field) {
       const figure = c.figures[first];
       if (!figure) return undefined;
       const span = when === undefined ? {} : period(when);
       if (!span || (when !== undefined && !figure.dated)) return undefined;
+      if (splitBy !== undefined) {
+        const raw =
+          splitBy === "month"
+            ? byMonth({ ...x, ...span }, figure.node)
+            : byField({ ...x, ...span }, figure.node, splitBy);
+        const mapped: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(raw)) {
+          if (k === "" || v === null || v === 0) continue;
+          mapped[k] = told(figure.node.ty, v, home);
+        }
+        return mapped as unknown as Cell;
+      }
       return told(figure.node.ty, run({ ...x, ...span }, figure.node), home);
     }
     const r = find(s, ids[first]);
@@ -180,15 +219,26 @@ function playOne(c: C, ex: Example, story: number, onRefused?: OnRefused): strin
         }
         continue;
       }
-      const a = answer(st.refuse ?? st);
+      if (st.ask) {
+        const a = answer(st.ask);
+        if (!("ask" in a))
+          wrong.push(
+            `${at}: expected to ask if it is the same one, but got ${"ok" in a ? "allowed" : `refused (${a.rule})`}`,
+          );
+        continue;
+      }
+      const asked = st.refuse ?? st;
+      const cmds = request(asked.together ?? [asked]);
+      const a = decide(c, s, who, cmds);
       if (st.refuse) {
         if (!("no" in a))
           wrong.push(`${at}: allowed, but the story says it is refused (${st.because})`);
         else if (a.rule !== st.because)
           wrong.push(`${at}: refused by ${a.rule}, the story says ${st.because}`);
-        else if (a.at) onRefused?.(`${a.at}.${a.rule}`);
+        else if (a.at) seen?.refused?.(`${a.at}.${a.rule}`);
       } else if ("ok" in a) {
         s = a.state;
+        seen?.done?.(cmds, a.wrote);
         Object.assign(ids, a.names);
       } else {
         const why = "no" in a ? `refused (${a.rule}: ${a.no})` : "asked if it is the same one";
@@ -201,5 +251,5 @@ function playOne(c: C, ex: Example, story: number, onRefused?: OnRefused): strin
   return wrong;
 }
 /** Everything in the definition's stories that didn't come out as written. */
-export const playExamples = (c: C, def: Def = c.def, onRefused?: OnRefused): string[] =>
-  (def.examples ?? []).flatMap((ex, n) => playOne(c, ex, n + 1, onRefused));
+export const playExamples = (c: C, def: Def = c.def, seen?: Seen): string[] =>
+  (def.examples ?? []).flatMap((ex, n) => playOne(c, ex, n + 1, seen));

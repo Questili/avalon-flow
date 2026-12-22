@@ -3,6 +3,7 @@ import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
 import {
+  byField,
   byMonth,
   curAt,
   decide,
@@ -21,6 +22,7 @@ import {
   type State,
 } from "../engine.ts";
 import { compileSources } from "../company.ts";
+import type { CompanyDetails } from "../companyDetails.ts";
 import type { C } from "../lang.ts";
 import { takeBack } from "../takeBack.ts";
 import { requestKey } from "../store/requestKey.ts";
@@ -113,11 +115,12 @@ const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
   };
 };
 
-const compared = (a: Raw | undefined, b: Raw | undefined) => {
-  if (a === b) return 0;
-  if (a == null) return -1;
-  if (b == null) return 1;
-  return a < b ? -1 : 1;
+/** Blanks come last whichever way it goes. */
+const compared = (a: Raw | undefined, b: Raw | undefined, way: 1 | -1) => {
+  if (a === b || (a == null && b == null)) return 0;
+  if (a == null) return 1;
+  if (b == null) return -1;
+  return a < b ? -way : way;
 };
 
 const totalOf = (c: C, kind: string, name: string, rows: ReadonlyArray<RawRow>): Raw => {
@@ -185,7 +188,7 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
   const sort = ask.sort ?? (list?.sort === undefined ? undefined : { name: list.sort });
   if (sort) {
     const way = "down" in sort && sort.down ? -1 : 1;
-    rows = rows.toSorted((a, b) => way * compared(a.cells[sort.name], b.cells[sort.name]));
+    rows = rows.toSorted((a, b) => compared(a.cells[sort.name], b.cells[sort.name], way));
   }
   const total = list?.total;
   const totals = (some: ReadonlyArray<RawRow>) =>
@@ -245,6 +248,7 @@ export const makeMemoryStore = (options: {
   readonly now?: () => number;
   /** The currency the company keeps its books in. */
   readonly home?: string;
+  readonly company?: () => CompanyDetails;
 }): SpaceStore => {
   const rooms = new Map<string, Room>();
   const roomOf = (org: string): Room => {
@@ -278,6 +282,7 @@ export const makeMemoryStore = (options: {
       today: day.slice(0, 10),
       ...(day.length > 10 ? { now: day } : {}),
       ...(options.home === undefined ? {} : { home: options.home }),
+      ...(options.company === undefined ? {} : { company: options.company() }),
     };
     return room;
   };
@@ -323,7 +328,7 @@ export const makeMemoryStore = (options: {
     return PubSub.publish(room.moved, { seq: room.seq, kinds: [], definition: true });
   };
 
-  return {
+  const store: SpaceStore = {
     company: (org) =>
       Effect.sync(() => {
         const room = roomOf(org);
@@ -375,10 +380,25 @@ export const makeMemoryStore = (options: {
             ? mine
             : { ...mine, from: ask.from ?? "0000-01-01", to: ask.before ?? "9999-12-31" };
         if (ask.by === undefined) return { value: run(period, figure.node) };
-        const months = byMonth(period, figure.node);
+        if (ask.by === "month") {
+          const months = byMonth(period, figure.node);
+          return {
+            value: run(period, figure.node),
+            parts: Object.entries(months)
+              .filter(([key]) => key !== "")
+              .map(([key, held]) => ({ key, value: held })),
+          };
+        }
+        const splitMine = eyes(c, room.state, who).mineSplit(figure.node, ask.by);
+        if (splitMine === undefined) return;
+        const splitPeriod =
+          ask.from === undefined && ask.before === undefined
+            ? splitMine
+            : { ...splitMine, from: ask.from ?? "0000-01-01", to: ask.before ?? "9999-12-31" };
+        const split = byField(splitPeriod, figure.node, ask.by);
         return {
           value: run(period, figure.node),
-          parts: Object.entries(months)
+          parts: Object.entries(split)
             .filter(([key]) => key !== "")
             .map(([key, held]) => ({ key, value: held })),
         };
@@ -470,6 +490,12 @@ export const makeMemoryStore = (options: {
         return no("Something else was published first. Check this again.");
       const { c, problems } = compileSources(ask.sources);
       if (problems.length > 0) return no(problems[0]!.message);
+      if (ask.moving?.commands.length) {
+        const { who, via, commands } = ask.moving;
+        const requestId = `moving:${room.company.definition}`;
+        const moved = yield* store.act(org, who, { requestId, via, commands });
+        if ("no" in moved) return no(moved.no);
+      }
       for (const { space, version, body } of ask.sources) {
         const had = room.versions.get(space) ?? [];
         if (had.some((one) => one.version === version)) continue;
@@ -498,7 +524,13 @@ export const makeMemoryStore = (options: {
       return { ok: true as const, definition: room.company.definition };
     }),
     // Drafts are drawn over made-up records, which nothing has to fit.
-    misfits: () => Effect.succeed([]),
+    misfits: (org, _sources, moving) =>
+      Effect.sync(() => {
+        if (moving === undefined) return [];
+        const { company, state } = roomOf(org);
+        const answer = decide(company.c, state, moving.who, moving.commands);
+        return "no" in answer ? [{ place: "the records", say: answer.no }] : [];
+      }),
     kept: (org) =>
       Effect.sync(() => {
         const room = roomOf(org);
@@ -555,4 +587,5 @@ export const makeMemoryStore = (options: {
         }),
       ),
   };
+  return store;
 };

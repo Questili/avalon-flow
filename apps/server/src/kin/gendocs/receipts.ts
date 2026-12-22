@@ -821,7 +821,7 @@ export const listReceipts = Effect.fn("KinReceipts.listReceipts")(function* (
       AND i.register_id <> ${RECEIPTS}
     LEFT JOIN kin_issued_numbers inum ON inum.org_id = i.org_id AND inum.record_id = i.record_id
     LEFT JOIN kin_records p ON p.org_id = r.org_id AND p.record_id = r.party_id
-    LEFT JOIN kin_records d ON d.org_id = r.org_id AND d.record_id = (
+    LEFT JOIN kin_docs d ON d.org_id = r.org_id AND d.record_id = (
       SELECT v.record_id FROM kin_doc_jobs j
       JOIN kin_doc_versions v ON v.org_id = j.org_id AND v.worker_id = j.worker_id
       WHERE j.org_id = r.org_id AND j.entry_record_id = r.record_id AND j.recipe = 'receipt'

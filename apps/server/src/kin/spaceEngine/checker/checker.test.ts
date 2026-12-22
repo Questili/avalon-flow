@@ -181,7 +181,7 @@ describe("a correct Space", () => {
     expect(report).toMatchObject({ result: "passed", problems: [] });
   });
 
-  it("is unfinished, not passed, when a limit left something out", () => {
+  it("does not pass while a rule never refused anything", () => {
     const def = kennel();
     def.kinds.payments!.fields = {
       ...def.kinds.payments!.fields,
@@ -198,8 +198,8 @@ describe("a correct Space", () => {
     };
     def.examples = [];
     const report = fullCheck(askAbout("kennel", def, "full"));
-    expect(report.unchecked.join(" ")).toContain("more than 512 ways");
-    expect(report.result).not.toBe("passed");
+    expect(report.problems.map((one) => one.place)).toContain("kennel.kinds.payments.rules.odd");
+    expect(report.result).toBe("failed");
   });
 });
 

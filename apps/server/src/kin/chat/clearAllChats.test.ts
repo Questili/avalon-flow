@@ -42,7 +42,8 @@ import * as ServerOwnership from "../../serverOwnership.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { managedRoots, runClearAllChats } from "../cli/chatsCommand.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
-import * as Bills from "../work/bills.ts";
+import * as Bills from "../bills/bills.ts";
+import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { chatColumns, knownChatColumn, runClearInTransaction } from "./clearAllChats.ts";
 import { CARD_POINTERS, MESSAGE_POINTERS } from "./clearedRefs.ts";
@@ -550,7 +551,6 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
     ["test-tasks", "TTA"],
     ["test-bills", "TBI"],
     ["test-invoices", "TIN"],
-    ["test-docs", "TDO"],
     ["work", "WK"],
   ] as const)
     yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
@@ -597,7 +597,19 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
     fields: { receipt: [receipt.id], note: "airport" },
   });
   yield* record("invoice-1", "test-invoices", "Invoice for Invented Client", { amount: 90_000 });
-  yield* record("doc-1", "test-docs", "Quarterly report");
+  yield* row("kin_docs", {
+    org_id: orgId,
+    record_id: "doc-1",
+    key: "DOC-1",
+    title: "Quarterly report",
+    owner_kind: "person",
+    owner_id: owner.personId,
+    created_by_kind: "person",
+    created_by_id: owner.personId,
+    origin_key: "test:doc-1",
+    created_at: at,
+    updated_at: at,
+  });
   yield* sql`INSERT INTO kin_record_payments (org_id, payment_id, record_id, amount_minor, currency,
       paid_on, origin_key, created_at, created_by_kind, created_by_id)
     VALUES (${orgId}, 'pay-1', 'invoice-1', 90000, 'USD', '2026-01-04', 'card:w-pay', ${at},
@@ -837,11 +849,20 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
   });
   // A picture made in the launch group and not shared with Docs: its image opens for whom the
   // reply it was posted on does.
-  yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-    VALUES (${orgId}, 'docs', 'docs', 'DOC', ${at})`;
-  yield* record("picture-1", "docs", "Launch poster");
-  yield* sql`UPDATE kin_records SET origin_key = 'picture:launch-poster', team_shared = 0
-    WHERE record_id = 'picture-1'`;
+  yield* row("kin_docs", {
+    org_id: orgId,
+    record_id: "picture-1",
+    key: "D-POSTER",
+    title: "Launch poster",
+    owner_kind: "person",
+    owner_id: owner.personId,
+    created_by_kind: "person",
+    created_by_id: owner.personId,
+    origin_key: "picture:launch-poster",
+    created_at: at,
+    updated_at: at,
+    team_shared: 0,
+  });
   yield* row("kin_doc_versions", {
     org_id: orgId,
     record_id: "picture-1",
@@ -1380,10 +1401,10 @@ describe("clearing every chat in a company", () => {
         // there, and only while the picture's own rule lets her (a label takes it away).
         assert.deepStrictEqual(opensBefore[files.poster], [true, true, false]);
         assert.deepStrictEqual(opensAfter[files.poster], [true, true, false]);
-        yield* sql`UPDATE kin_records SET sensitive = 1 WHERE record_id = 'picture-1'`;
+        yield* sql`UPDATE kin_docs SET sensitive = 1 WHERE record_id = 'picture-1'`;
         assert.isFalse(yield* service.attachmentReadable(tara, files.poster));
         assert.isTrue(yield* service.attachmentReadable(owner, files.poster));
-        yield* sql`UPDATE kin_records SET sensitive = 0 WHERE record_id = 'picture-1'`;
+        yield* sql`UPDATE kin_docs SET sensitive = 0 WHERE record_id = 'picture-1'`;
         assert.deepStrictEqual(opensAfter[files.receipt], [true, false, false]);
         assert.deepStrictEqual(opensAfter[files.avatar], [true, true, true]);
         assert.deepStrictEqual(opensAfter[files.chatOnly], [false, false, false]);
@@ -1478,7 +1499,12 @@ describe("clearing every chat in a company", () => {
         }
         const readAgain = Bills.readAgain([owner], { orgId, sha256: "sha-bill" }).pipe(
           Effect.provideService(Identity.KinIdentity, company.identity),
-          Effect.provide(Layer.provideMerge(KinRecords.layer, KinEventQueue.layer)),
+          Effect.provide(
+            Layer.merge(
+              Layer.provideMerge(KinRecords.layer, KinEventQueue.layer),
+              SpaceRecords.layer,
+            ),
+          ),
         );
         assert.deepStrictEqual(yield* readAgain, { queued: 0 });
         assert.deepStrictEqual(
@@ -1547,10 +1573,9 @@ describe("clearing every chat in a company", () => {
         });
         const image = sketch.attachments![0]!.id;
         const versionFile = "kin-chat-5ce7c401-0000-4000-8000-000000000f11-png";
-        yield* row("kin_records", {
+        yield* row("kin_docs", {
           org_id: orgId,
           record_id: "picture-2",
-          register_id: "docs",
           key: "D-SKETCH",
           title: "Gate sketch",
           owner_kind: "person",
@@ -1609,7 +1634,7 @@ describe("clearing every chat in a company", () => {
         assert.deepStrictEqual(yield* opens(tara), [false, false]);
         yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${tara.personId}`;
         // A label of the owner's takes it from her, as the picture's own rule says.
-        yield* sql`UPDATE kin_records SET sensitive = 1 WHERE record_id = 'picture-2'`;
+        yield* sql`UPDATE kin_docs SET sensitive = 1 WHERE record_id = 'picture-2'`;
         assert.deepStrictEqual(yield* opens(tara), [false, false]);
       }).pipe(Effect.provide(layer)),
   );

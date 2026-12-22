@@ -33,7 +33,7 @@ import { iso } from "../dayText.ts";
 export const KIN_TASKS_KEY_SUBJECT = "kin-coding-agent";
 // The old endpoint refuses the new subject, so rolling back can't widen a tasks key.
 const subjectForReach = {
-  tasks: "kin-coding-agent-tasks",
+  spaces: "kin-coding-agent-spaces",
   everything: KIN_TASKS_KEY_SUBJECT,
 } satisfies Record<KinTasksKeyReach, string>;
 // As with reach, the immutable session subject records the choice. Old hosts refuse this subject.
@@ -41,7 +41,7 @@ const answersSubject = "kin-coding-agent-cards";
 const subjectOf = (reach: KinTasksKeyReach, answerCards: boolean) =>
   reach === "everything" && answerCards ? answersSubject : subjectForReach[reach];
 const reachOf = (subject: string): KinTasksKeyReach =>
-  subject === subjectForReach.tasks ? "tasks" : "everything";
+  subject === subjectForReach.spaces ? "spaces" : "everything";
 const KEY_TTL = Duration.days(30);
 // Last use is a time to show, not an audit log: one write a minute per key is plenty.
 const LAST_USE_STEP_MS = 60_000;
@@ -114,7 +114,7 @@ const liveKeys = Effect.fn("KinTasksKeys.liveKeys")(function* (
       k.created_at AS "createdAt", k.expires_at AS "expiresAt", k.last_used_at AS "lastUsedAt", a.subject
     FROM kin_tasks_keys k JOIN auth_sessions a ON a.session_id = k.session_id
     WHERE k.org_id = ${orgId} AND k.person_id = ${personId}
-      AND a.subject IN (${subjectForReach.tasks}, ${subjectForReach.everything}, ${answersSubject})
+      AND a.subject IN (${subjectForReach.spaces}, ${subjectForReach.everything}, ${answersSubject})
       AND a.revoked_at IS NULL AND ${liveKeyRow(sql, now)}
     ORDER BY k.created_at, k.session_id`;
   return rows.map(({ subject, ...row }) => ({
@@ -163,7 +163,7 @@ export const issue = Effect.fn("KinTasksKeys.issue")(function* (
   const sql = yield* SqlClient.SqlClient;
   const refresh = yield* KinRefreshObserver;
   const label = input.label ?? "Coding agent";
-  const reach = input.reach ?? "tasks";
+  const reach = input.reach ?? "spaces";
   const answerCards = reach === "everything" && input.answerCards === true;
   const origin = yield* publicAddress();
   return yield* Effect.gen(function* () {

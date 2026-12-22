@@ -191,10 +191,7 @@ it.effect("a role opens one Space, on an open page, until it is taken or they le
       checkId: "check-0",
       by: "rhea",
     });
-    assert.include(
-      (yield* publishBody("orders", ORDERS)).join(" "),
-      "Only owners can open it yet.",
-    );
+    yield* publishBody("orders", ORDERS);
     const heard = yield* Queue.unbounded<boolean>();
     const live = yield* SpaceLive.SpaceLive;
     const listening = yield* live.live(as("dev"), { orgId }).pipe(
@@ -387,5 +384,108 @@ it.effect("goes back and forward without losing a payment, and archives and retu
     assert.strictEqual(yield* opens("dev", "orders"), "Success");
     assert.deepEqual(yield* received(), before);
     assert.strictEqual((yield* cells(first!)).how, "Card");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("one Space holds others: moved, undone, and back on their own when it stops", () =>
+  Effect.gen(function* () {
+    const { store, engine, build, publishBody, saidBy, opens } = yield* started;
+    const HOME = `space: work\nname: Work\nuses: {clients: {}}\nscreens:\n  home:\n    all: {list: clients, show: [name]}\n`;
+    yield* store.publish(orgId, {
+      sources: [
+        { space: "clients", version: 1, body: CLIENTS },
+        { space: "work", version: 1, body: `# Kept words\n${HOME}` },
+      ],
+      over: 0,
+      checkId: "check-0",
+      by: "rhea",
+    });
+    yield* publishBody("orders", ORDERS);
+    const seen = (name: string) =>
+      Effect.map(engine.spaces(as(name), orgId), ({ spaces }) =>
+        spaces.map((one) => (one.inside ? `${one.inside.space}/${one.space}` : one.space)),
+      );
+    const refused = (...args: Parameters<typeof build.place>) =>
+      Effect.map(Effect.flip(build.place(...args)), (one) => one.message);
+
+    // Orders goes in, then clients before it is asked for twice, inside itself, or a level down.
+    assert.deepEqual(yield* build.place(rhea, { space: "orders", into: "work" }), {
+      into: "work",
+      was: null,
+    });
+    yield* build.place(rhea, { space: "clients", into: "work" });
+    assert.deepEqual(yield* seen("rhea"), ["work", "work/orders", "work/clients"]);
+    // Taking the first one out and undoing it puts it back first.
+    const { was } = yield* build.place(rhea, { space: "orders", into: null });
+    assert.deepEqual(was, { space: "work", at: 0 });
+    assert.sameMembers(yield* seen("rhea"), ["orders", "work", "work/clients"]);
+    yield* build.place(rhea, { space: "orders", into: was!.space, at: was!.at });
+    assert.deepEqual(yield* seen("rhea"), ["work", "work/orders", "work/clients"]);
+    const body = (yield* store.company(orgId)).sources.find((one) => one.space === "work")!.body;
+    assert.include(body, "# Kept words");
+    assert.include(body, "holds: [ orders, clients ]");
+    assert.include(yield* refused(rhea, { space: "orders", into: "work" }), "already inside Work");
+    assert.include(yield* refused(rhea, { space: "work", into: "work" }), "inside itself");
+    assert.include(
+      yield* refused(rhea, { space: "work", into: "clients" }),
+      "holds Orders and Clients",
+    );
+    assert.include(yield* refused(by("dev", false), { space: "orders", into: null }), "owner");
+    // The same said by the check when it is written by hand.
+    const says = Effect.fnUntraced(function* (holds: string, of = HOME, space = "work") {
+      const { problems } = yield* build.draftSave(rhea, { space, body: `${of}holds: ${holds}\n` });
+      return problems.map((one) => `${one.place}: ${one.say}`).join(" ");
+    });
+    assert.include(yield* says("[work]"), "holds: Work can't be inside itself.");
+    assert.include(yield* says("[orders, orders]"), "holds: Orders is here twice.");
+    assert.include(yield* says("[ordrs]"), 'holds: There is no Space called "ordrs".');
+    const second = HOME.replace("space: work", "space: desk").replace("name: Work", "name: Desk");
+    assert.include(yield* says("[orders]", second, "desk"), "already inside");
+    assert.include(yield* says("[work]", second, "desk"), "Work holds other Spaces");
+    assert.strictEqual((yield* saidBy("desk")).result, "failed");
+
+    // A role in one part shows that part, under the holder's name, and nothing of the rest.
+    const { version } = yield* build.people(rhea, "orders");
+    yield* build.setRole(rhea, {
+      space: "orders",
+      version,
+      role: "sales",
+      person: "dev",
+      has: true,
+    });
+    assert.deepEqual(yield* seen("dev"), ["work/orders"]);
+    assert.deepEqual(yield* seen("zoya"), []);
+    assert.strictEqual(yield* opens("dev", "clients"), "Failure");
+
+    // Paused or archived, the holder keeps nobody waiting: its parts are rows of their own.
+    const ask = yield* build.propose(rhea, "work", { do: "pause" });
+    assert.include(ask.detail, "Orders and Clients stay on and get rows of their own.");
+    yield* engine.pause(as("rhea"), { orgId, space: "work", paused: true });
+    assert.deepEqual(yield* seen("dev"), ["orders"]);
+    assert.include(yield* refused(rhea, { space: "orders", into: "work" }), "Work is paused");
+    yield* engine.pause(as("rhea"), { orgId, space: "work", paused: false });
+    assert.deepEqual(yield* seen("dev"), ["work/orders"]);
+    yield* build.archive(rhea, "work");
+    assert.sameMembers(yield* seen("rhea"), ["clients", "orders"]);
+    assert.strictEqual((yield* build.bringBack(rhea, { space: "work" }))._tag, "live");
+    assert.deepEqual(yield* seen("dev"), ["work/orders"]);
+    // A part put away comes back to its tab.
+    yield* build.archive(rhea, "orders");
+    assert.deepEqual(yield* seen("rhea"), ["work", "work/clients"]);
+    assert.strictEqual((yield* build.bringBack(rhea, { space: "orders" }))._tag, "live");
+    assert.deepEqual(yield* seen("rhea"), ["work", "work/orders", "work/clients"]);
+
+    // An agent's card, tapped by the owner, and the way back.
+    const out = yield* build.propose(rhea, "orders", { do: "take_out" });
+    assert.strictEqual(out.question, "Take Orders out of Work?");
+    yield* build.manage(rhea, "orders", out.version, { do: "take_out" });
+    assert.sameMembers(yield* seen("rhea"), ["work", "work/clients", "orders"]);
+    yield* build.manage(rhea, "orders", out.version, { do: "move_into", into: "work" });
+    assert.deepEqual(yield* seen("dev"), ["work/orders"]);
+    assert.include(
+      (yield* build.notes(rhea, { space: "work" })).notes.map((one) => one.say).join(" "),
+      "Published version",
+    );
+    assert.strictEqual((yield* build.people(rhea, "orders")).version, version, "parts keep theirs");
   }).pipe(Effect.provide(layer)),
 );

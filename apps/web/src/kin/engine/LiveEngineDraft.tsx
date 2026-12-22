@@ -1,12 +1,16 @@
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { KinEngineDraftView, KinEnginePageView } from "@t3tools/contracts";
+import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import { ArrowLeftIcon } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
 
+import { Button } from "../../components/ui/button";
 import { toastManager } from "../../components/ui/toast";
 import { retryKinAccess } from "../kinClient";
 import { useKinAskChief } from "../kinNavSpaces";
+import { openKinSettings } from "../kinSettingsAddress";
 import { KinWorkNotice } from "../KinWorkParts";
 import { useNowMinuteMs } from "../useKinClock";
 import { useKinHostAt } from "../useKinHost";
@@ -32,6 +36,7 @@ import {
 import { EngineDraftFrame } from "./EngineDraft";
 import { StillListRead, type EngineHost, type EngineListReadProps } from "./engineHost";
 import { EnginePage, type EnginePageState } from "./EnginePage";
+import { useCheckOnArrival } from "./engineSettingsDraft";
 import { useKinEngineDraft } from "./kinEngineHooks";
 
 /** A Space being built: interactive sample preview as any role, live diff, check progress and publish card. */
@@ -43,6 +48,9 @@ export function LiveEngineDraft(
     readonly main: boolean;
     readonly onOpen: (record: string | null) => void;
     readonly onLive: () => void;
+    /** Opened from Settings: the revision they just made, checked by itself, or 0. */
+    readonly made: number | null;
+    readonly onSettings: () => void;
   },
 ) {
   const { environmentId, orgId, draftId, record } = props;
@@ -91,6 +99,7 @@ export function LiveEngineDraft(
   const tryReset = useKinEngineDraftTryReset(target, draftId);
   const publish = useKinEnginePublish(target);
   const askChief = useKinAskChief(target);
+  const router = useRouter();
   const now = useNowMinuteMs();
   const currency = useKinHomeCurrency(target);
 
@@ -131,6 +140,19 @@ export function LiveEngineDraft(
       studioRead.refresh();
     }
   }, [pulse, read, studioRead, gt]);
+
+  const handleCheck = () => {
+    setStartedCheckHere(true);
+    publish.clear();
+    read.check();
+  };
+  useCheckOnArrival({
+    made: owner ? props.made : null,
+    draft: view,
+    online,
+    refresh: read.refresh,
+    check: handleCheck,
+  });
 
   if (!owner || draft._tag === "refused") {
     return (
@@ -225,12 +247,6 @@ export function LiveEngineDraft(
     }
   };
 
-  const handleCheck = () => {
-    setStartedCheckHere(true);
-    publish.clear();
-    read.check();
-  };
-
   const handlePublish = async (
     card: NonNullable<KinEngineDraftView["card"]>,
     answer: string | undefined,
@@ -258,6 +274,12 @@ export function LiveEngineDraft(
         notice={
           view === null ? null : (
             <div className="flex flex-col gap-3">
+              {props.made === null || view.live === true ? null : (
+                <Button size="sm" variant="ghost" className="self-start" onClick={props.onSettings}>
+                  <ArrowLeftIcon />
+                  {gt`Back to settings`}
+                </Button>
+              )}
               <EngineDraftFrame
                 draft={view}
                 studio={studio}
@@ -306,6 +328,7 @@ export function LiveEngineDraft(
                         )
                 }
                 onOpenLive={props.onLive}
+                onConnect={() => openKinSettings(router.history, "connections")}
                 onPublish={(card, answer, why) => void handlePublish(card, answer, why)}
               />
 

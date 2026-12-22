@@ -4,11 +4,26 @@ import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
 import { access } from "./access.ts";
+import { check, QUICK } from "./check.ts";
+import { proveRole } from "./checker/roleProof.ts";
 import { compileSources } from "./company.ts";
-import { decide, empty, run, cx, view, type Answer, type State, type Who } from "./engine.ts";
+import {
+  checksOf,
+  decide,
+  empty,
+  run,
+  cx,
+  view,
+  type Answer,
+  type State,
+  type Who,
+} from "./engine.ts";
 import { playExamples } from "./examples.ts";
 import { compile, type C, type Def } from "./lang.ts";
+import { anyDefinition } from "./fixtures/anyDefinition.ts";
+import { parity } from "./parity.ts";
 import type { Cmd } from "./types.ts";
+import { yaml } from "./yaml.ts";
 
 const HERE = import.meta.dirname;
 const starter = (space: string) => ({
@@ -56,8 +71,10 @@ const starters = NodeFS.readdirSync(`${HERE}/starters`)
   .map((f) => f.slice(0, -".yaml".length));
 describe("the shipped Spaces as one company", () => {
   const { c, problems } = compileSources(starters.map(starter));
-  it("includes the four that run the work", () => {
-    expect(starters).toEqual(expect.arrayContaining(["clients", "deals", "projects", "tasks"]));
+  it("includes the four that run the work and plans", () => {
+    expect(starters).toEqual(
+      expect.arrayContaining(["clients", "deals", "plans", "projects", "tasks"]),
+    );
   });
   it("compiles and plays every story", () => {
     expect(problems.map((p) => `${p.place}: ${p.message}`)).toEqual([]);
@@ -213,6 +230,355 @@ describe("the language", () => {
     expect(said(SHOP.replace("as: email", "as: fax"))).toContain('"fax"');
     expect(said(SHOP.replace("many: Orders", "lots: Orders"))).toContain('"lots"');
   });
+  it("supports dated sums, this., currency comparisons, first/last and grouped sums with SQL parity", () => {
+    const def = `
+space: sums
+name: Sums
+kinds:
+  budgets:
+    title: category
+    currency: own
+    fields:
+      category: { type: choice, of: [travel, meals], need: true }
+      month: { type: date, need: true }
+      month_ends: { type: date, need: true }
+      limit: { type: money, need: true }
+    values:
+      spent: "sum(bills.amount on paid_on from this.month to this.month_ends where category = this.category and currency = this.currency)"
+      level: "if(spent >= limit, 'over', 'ok')"
+  bills:
+    currency: own
+    fields:
+      category: { type: choice, of: [travel, meals], need: true }
+      paid_on: { type: date }
+      amount: { type: money, need: true }
+      advance: { type: link, to: advances }
+      secret: { type: choice, of: ["yes", "no"], start: "'no'" }
+    rules:
+      whole_advance:
+        say: "Use the whole advance in the same currency."
+        is: "blank(advance) or (currency = advance.currency and amount = advance.amount)"
+  advances:
+    posted: true
+    currency: own
+    fields:
+      amount: { type: money, need: true }
+  invoices:
+    title: what
+    currency: own
+    fields:
+      what: { type: text, need: true }
+    values:
+      net: "sum(lines.amount)"
+      tax_by_rate: "sum(lines.amount by tax_rate as round(amount * tax_rate / 100))"
+      half_tax: "sum(lines.amount by tax_rate as round(amount * tax_rate / 200))"
+  lines:
+    currency: invoice
+    fields:
+      invoice: { type: link, to: invoices, need: true, part: true }
+      qty: { type: number, need: true, start: "1" }
+      rate: { type: money, need: true }
+      tax_rate: { type: number, unit: "%", start: "0" }
+    values:
+      amount: "round(qty * rate)"
+  numbers:
+    title: name
+    fields:
+      name: { type: text, need: true }
+    values:
+      now: "last(readings.value on at)"
+      first_seen: "first(readings.value on at)"
+  readings:
+    posted: true
+    fields:
+      number: { type: link, to: numbers, need: true }
+      at: { type: date, time: true }
+      value: { type: number, signed: true }
+      secret: { type: choice, of: ["yes", "no"], start: "'no'" }
+figures:
+  last_week: "sum(bills.amount on paid_on from today - 7 to today)"
+  newest_reading: "last(readings.value on at)"
+roles:
+  staff:
+    budgets: { see: all, show: all }
+    bills: { see: "secret = 'no'", show: all }
+    advances: { see: all, show: all }
+    invoices: { see: all, show: all }
+    numbers: { see: all, show: all }
+    readings: { see: "secret = 'no'", show: all }
+screens:
+  home:
+    now: { figures: [last_week, newest_reading] }
+    b: { list: budgets, show: [category, spent, level] }
+    i: { list: invoices, show: [what, net, tax_by_rate, half_tax] }
+    n: { list: numbers, show: [name, now, first_seen] }
+`;
+    const c2 = company(def);
+    let s = empty(c2, TODAY);
+    const states: State[] = [s];
+    const putOne = (kind: string, w: Record<string, unknown>) => {
+      s = saved(decide(c2, s, owner, [add(kind, w)]));
+      states.push(s);
+      return s.by[kind]!.at(-1)!.id;
+    };
+    putOne("budgets", {
+      category: "travel",
+      month: "2026-12-01",
+      month_ends: "2026-12-31",
+      limit: 1000000,
+    });
+    const aUsd = putOne("advances", { currency: "USD", amount: 10000 });
+    const aInr = putOne("advances", { amount: 500000 });
+    expect(
+      decide(c2, s, owner, [
+        add("bills", { category: "travel", paid_on: "2026-12-10", amount: 10000, advance: aUsd }),
+      ]),
+    ).toMatchObject({ rule: "whole_advance" });
+    putOne("bills", { category: "travel", paid_on: "2026-12-10", amount: 500000, advance: aInr });
+    putOne("bills", {
+      category: "travel",
+      currency: "USD",
+      paid_on: "2026-12-15",
+      amount: 10000,
+      advance: aUsd,
+    });
+    putOne("bills", {
+      category: "travel",
+      paid_on: "2026-12-20",
+      amount: 600000,
+      secret: "yes",
+    });
+    const inv = putOne("invoices", { what: "Mixed rates" });
+    for (const rate of [3335, 3335, 3335]) putOne("lines", { invoice: inv, rate, tax_rate: 5 });
+    putOne("lines", { invoice: inv, rate: 10000, tax_rate: 18 });
+    expect(value(c2, s, inv, "net")).toBe(20005);
+    expect(value(c2, s, inv, "tax_by_rate")).toBe(2300);
+    expect(value(c2, s, inv, "half_tax")).toBe(1150);
+    const num = putOne("numbers", { name: "Followers" });
+    putOne("readings", { number: num, at: "2026-12-10T10:00", value: 1200 });
+    putOne("readings", { number: num, at: "2026-12-03T10:00", value: 900 });
+    putOne("readings", { number: num, at: "2026-12-10T10:00", value: 1250, secret: "yes" });
+    putOne("readings", { number: num, at: null, value: 9999 });
+    expect(value(c2, s, num, "now")).toBe(1250);
+    expect(value(c2, s, num, "first_seen")).toBe(900);
+    expect(parity(c2, states).differ).toBeUndefined();
+
+    // Teaching refusals for malformed uses of each new word.
+    expect(
+      said(
+        def.replace(
+          "on paid_on from this.month to this.month_ends",
+          "from this.month to this.month_ends",
+        ),
+      ),
+    ).toContain("needs `on`");
+    expect(said(def.replace("to this.month_ends", ""))).toContain('Expected "to"');
+    expect(said(def.replace("spent >= limit", "spent >= this.limit"))).toContain(
+      'Write "limit" directly here',
+    );
+    expect(said(def.replace("currency = advance.currency and ", ""))).toContain("currency");
+    expect(said(def.replace("last(readings.value on at)", "last(readings.value)"))).toContain(
+      "needs `on`",
+    );
+    expect(
+      said(def.replace("by tax_rate as round(amount * tax_rate / 100)", "by tax_rate")),
+    ).toContain('Expected "as"');
+  });
+  it("never lets roleProof or the checker treat planted leaks in the new words as safe", () => {
+    const leaks = [
+      `
+space: l1
+name: L1
+kinds:
+  boxes:
+    fields:
+      starts: { type: date, need: true }
+      ends: { type: date, need: true }
+      tag: { type: choice, of: [a, b], need: true }
+      filled: { type: number, places: 0, start: "count(notes on day from starts to ends where tag = this.tag)" }
+  notes:
+    fields:
+      day: { type: date, need: true }
+      tag: { type: choice, of: [a, b], need: true }
+      secret: { type: choice, of: ["yes", "no"], start: "'no'" }
+roles:
+  viewer:
+    boxes: { see: all, show: all, do: [add] }
+    notes: { see: "secret = 'no'", show: all }
+`,
+      `
+space: l4
+name: L4
+kinds:
+  vaults:
+    currency: own
+    fields: { secret: { type: choice, of: ["yes", "no"], start: "'no'" } }
+  slips:
+    currency: vault
+    fields:
+      vault: { type: link, to: vaults, need: true }
+      copied: { type: text }
+    stages: { open: {}, done: {} }
+    moves:
+      finish: { from: [open], to: done, sets: { copied: "currency" } }
+roles:
+  viewer:
+    vaults: { see: "secret = 'no'", show: all }
+    slips: { see: all, show: all, do: [finish] }
+`,
+      `
+space: l5
+name: L5
+kinds:
+  boxes:
+    fields:
+      tag: { type: choice, of: [a, b], need: true }
+      copied: { type: number, start: "last(readings.value on at where tag = this.tag)" }
+  readings:
+    fields:
+      tag: { type: choice, of: [a, b], need: true }
+      at: { type: date, need: true }
+      value: { type: number, need: true }
+      secret: { type: choice, of: ["yes", "no"], start: "'no'" }
+roles:
+  viewer:
+    boxes: { see: all, show: all, do: [add] }
+    readings: { see: "secret = 'no'", show: all }
+`,
+      `
+space: l7
+name: L7
+kinds:
+  boxes:
+    fields:
+      tag: { type: choice, of: [a, b], need: true }
+      copied: { type: money, start: "sum(items.amount where tag = this.tag by rate as round(amount * rate / 100))" }
+  items:
+    fields:
+      tag: { type: choice, of: [a, b], need: true }
+      amount: { type: money, need: true }
+      rate: { type: number, need: true }
+      secret: { type: choice, of: ["yes", "no"], start: "'no'" }
+roles:
+  viewer:
+    boxes: { see: all, show: all, do: [add] }
+    items: { see: "secret = 'no'", show: all }
+`,
+    ];
+    for (const src of leaks) {
+      const def = yaml(src) as unknown as Def;
+      const compiled = compile(def);
+      expect(compiled.problems).toEqual([]);
+      expect(
+        proveRole(compiled.c, "viewer", checksOf(compiled.c).when).holes.length,
+      ).toBeGreaterThan(0);
+      expect(check(def, { limits: QUICK }).found.some((f) => f.law === "told")).toBe(true);
+    }
+  });
+});
+
+describe("what a Space does by itself", () => {
+  const jobs = (automations: string, more = "") => `
+space: jobs
+name: Jobs
+kinds:
+  jobs:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      holder: { type: person, need: true }
+      due_on: { type: date }
+      size: { type: number }
+    stages: { open: {}, done: {} }
+    moves: { finish: { from: [open], to: done } }
+    done: stage = 'done'
+    waits: { on: holder, by: due_on }
+  lines:
+    title: what
+    fields:
+      job: { type: link, to: jobs, part: true, need: true }
+      what: { type: text }
+figures: { size: sum(jobs.size) }
+roles:
+  crew: { jobs: { see: all } }
+  mates: { jobs: { see: holder = me } }
+  guests: {}
+${more}
+automations:
+${automations}`;
+
+  it("reads what to watch and whom to tell or ask", () => {
+    const { automations } = company(
+      jobs(`
+  ready: { when: { moved: jobs, to: done }, tell: [me, crew, holder], say: Look at it. }
+  chase: { when: { late: jobs, by: 10 }, agent: Draft a reminder., needs: [Mail] }
+  soon: { when: { due: jobs, within: 7 }, tell: me }
+  big: { when: { figure: size, above: 40 }, tell: [me, crew] }`),
+    );
+    expect(automations).toEqual([
+      {
+        name: "ready",
+        space: "jobs",
+        when: { on: "moved", kind: "jobs", to: "done" },
+        does: { tell: ["me", "crew", "holder"], say: "Look at it." },
+      },
+      {
+        name: "chase",
+        space: "jobs",
+        when: { on: "late", kind: "jobs", days: 10 },
+        does: { agent: "Draft a reminder.", needs: ["mail"] },
+      },
+      {
+        name: "soon",
+        space: "jobs",
+        when: { on: "late", kind: "jobs", days: -7 },
+        does: { tell: ["me"] },
+      },
+      {
+        name: "big",
+        space: "jobs",
+        when: { on: "figure", figure: "size", side: "above", limit: 40 },
+        does: { tell: ["me", "crew"] },
+      },
+    ]);
+  });
+
+  it.each([
+    [
+      "{ when: { added: job }, tell: me }",
+      'jobs: automations.a.when.added: This Space has no kind "job"',
+    ],
+    ["{ when: { added: lines }, tell: me }", "Watch jobs."],
+    ["{ when: { moved: jobs, to: closed }, tell: me }", 'There is no stage "closed"'],
+    ["{ when: { added: jobs, late: jobs }, tell: me }", "Say one thing to watch"],
+    ["{ when: { added: jobs, by: 3 }, tell: me }", "`by` doesn't go with `added`"],
+    ["{ when: { due: jobs }, tell: me }", "Say how many days before"],
+    ["{ when: { late: lines }, tell: me }", "Nothing says when one of the lines is due"],
+    ["{ when: { late: jobs }, tell: holder }", "already reminds whoever it waits on"],
+    ["{ when: { figure: size }, tell: me }", "Say `above` or `below`"],
+    ["{ when: { figure: size, above: 1, in: today }, tell: me }", "no date"],
+    ["{ when: { figure: size, above: 1 }, tell: mates }", "can't open all the jobs"],
+    ["{ when: { added: jobs }, tell: guests }", "guests can't open jobs"],
+    ["{ when: { added: jobs }, tell: size }", '"size" on jobs is not a person'],
+    ["{ when: { added: jobs }, tell: boss }", 'Nobody here is called "boss"'],
+    ["{ when: { added: jobs }, tell: me, agent: Do it. }", "one of the two"],
+    ["{ when: { added: jobs }, tell: me, needs: [mail] }", "Telling people needs no other app"],
+  ])("says what is wrong with %s", (one, words) => {
+    expect(said(jobs(`  a: ${one}`))).toContain(words);
+  });
+
+  it("refuses two that would say the same thing twice, and more than anyone could follow", () => {
+    expect(
+      said(
+        jobs("  a: { when: { added: jobs }, tell: me }\n  b: { when: { added: jobs }, tell: me }"),
+      ),
+    ).toContain('the same as "a"');
+    const many = Array.from(
+      { length: 21 },
+      (_, n) => `  a${n}: { when: { late: jobs, by: ${n + 2} }, tell: me }`,
+    );
+    expect(said(jobs(many.join("\n")))).toContain("may have 20 automations, and this has 21");
+  });
 });
 
 describe("one request", () => {
@@ -362,5 +728,166 @@ ${more}
       ),
     ).toContain("already has a kind");
     expect(said(extra("    fields: {}"))).toContain('No Space has a kind "visits"');
+  });
+});
+
+describe("the database and the checker's reader", () => {
+  const some = Array.from({ length: 8 }, (_, seed) => ({ seed, c: anyDefinition(seed) }));
+  it("answer alike for definitions and records made up at random", () => {
+    for (const { seed, c } of some)
+      expect(`${seed}: ${parity(c, [], { seed }).differ ?? "alike"}`).toBe(`${seed}: alike`);
+  });
+  const plants: ReadonlyArray<readonly [string, (text: string) => string]> = [
+    ["a count that is one too many", (t) => t.replaceAll("COUNT(*)", "(COUNT(*) + 1)")],
+    [
+      "an amount too large to be exact",
+      (t) => t.replaceAll(/9007199254740992|4503599627370497/g, "9007199254740992000"),
+    ],
+    [
+      "money whose currency nobody can tell",
+      (t) =>
+        t
+          .replaceAll(" AND COUNT(*) = COUNT(k)", "")
+          .replaceAll(/ FILTER \(WHERE _?k IS NOT NULL\)/g, ""),
+    ],
+    ["a last day left out", (t) => t.replaceAll("<= substr(", "< substr(")],
+    ["records with no date left out", (t) => t.replaceAll(" UNION SELECT NULL", "")],
+    ["undone records counted", (t) => t.replaceAll(/x\d+\.gone_at IS NULL/g, "1")],
+    ["a division rounded wrongly", (t) => t.replaceAll("2 * abs(", "abs(")],
+    ["the older of two on one day", (t) => t.replaceAll("rid DESC LIMIT 1", "rid ASC LIMIT 1")],
+    ["a question the database can't answer", (t) => t.replaceAll("SUM(", "SUMM(")],
+  ];
+  it.each(plants)("differ once planted with %s", (_, twist) => {
+    expect(some.some(({ seed, c }) => parity(c, [], { seed, twist }).differ)).toBe(true);
+  });
+});
+
+describe("text and names nobody expected", () => {
+  const OPEN = `space: open
+name: Open
+kinds:
+  people:
+    title: name
+    currency: own
+    fields:
+      name: { type: text, need: true }
+      mail: { type: text, as: email }
+      tags: { type: text, many: true }
+      owed: { type: money }
+  calls:
+    title: about
+    fields: { about: { type: text }, whom: { type: link, to: people } }
+figures: { owed: "sum(people.owed)" }
+`;
+  const c = company(OPEN);
+  const said1 = (cmd: Cmd) => {
+    const answer = decide(c, empty(c, TODAY), owner, [cmd]);
+    return "no" in answer ? answer.no : "ok" in answer ? "ok" : "ask";
+  };
+  const addOne = (fields: Record<string, unknown>) =>
+    said1({ do: "add", kind: "people", with: { name: "Ana", ...fields } });
+
+  it("reads a long address as fast as a short one", () => {
+    // With a pattern that goes back over the text, this takes hours.
+    expect(addOne({ mail: "@.".repeat(20_000) })).toBe("This needs an email address.");
+    expect(addOne({ mail: "ana@mail.orbit.co" })).toBe("ok");
+    expect(addOne({ mail: "ana@orbit" })).toBe("This needs an email address.");
+    expect(addOne({ mail: "ana@orbit.co, bo@orbit.co" })).toBe("This needs an email address.");
+  });
+  it("never names the currency of a record they can't open", () => {
+    const c = company(`space: books
+name: Books
+kinds:
+  deals:
+    title: name
+    currency: own
+    fields: { name: { type: text, need: true } }
+  notes:
+    title: name
+    currency: deal
+    fields: { name: { type: text, need: true }, deal: { type: link, to: deals, need: true }, amount: { type: money } }
+roles:
+  clerk:
+    notes: { see: all, show: [name, amount], do: [edit] }
+  seller:
+    deals: { see: all, show: all, do: [] }
+    notes: { see: all, show: all, do: [edit] }
+`);
+    const made = decide(c, empty(c, "2026-12-22"), { id: "rhea", owner: true, roles: [] }, [
+      { do: "add", kind: "deals", as: "d", with: { name: "Shop", currency: "USD" } },
+      { do: "add", kind: "notes", with: { name: "First", deal: "$d", amount: 100 } },
+    ]);
+    if (!("ok" in made)) throw new Error(JSON.stringify(made));
+    const edit = (role: string) =>
+      decide(c, made.state, { id: "ana", owner: false, roles: [role] }, [
+        { do: "edit", id: "notes:1", with: { amount: { minor: 200, currency: "EUR" } } },
+      ]);
+    expect(edit("seller")).toMatchObject({ no: "This is kept in USD.", rule: "currency" });
+    expect(edit("clerk")).toMatchObject({ rule: "hidden" });
+    expect(JSON.stringify(edit("clerk"))).not.toContain("USD");
+  });
+  it("takes no currency there isn't", () => {
+    for (const currency of ["constructor", "__proto__", "toString", "XXX"])
+      expect(addOne({ currency })).toContain("three letters");
+  });
+  it("refuses names every object has, like any other unknown name", () => {
+    for (const name of ["constructor", "toString", "valueOf", "__proto__"]) {
+      const odd = Object.fromEntries([[name, "x"]]);
+      expect(said1({ do: "add", kind: name, with: { name: "x" } })).toBe("Not found.");
+      expect(said1({ do: "edit", id: `${name}:1`, with: { name: "x" } })).toBe("Not found.");
+      expect(said1({ do: "move", id: `${name}:1`, by: name })).toBe("Not found.");
+      expect(said1({ do: "add", kind: "people", with: { name: "x", ...odd } })).not.toBe("ok");
+      expect(said1({ do: "add", kind: "calls", with: { whom: `${name}:1` } })).toBe("Not found.");
+      for (const text of [`sum(${name}.owed)`, `sum(people.${name})`, `count(${name})`])
+        expect(said(OPEN.replace("sum(people.owed)", text))).toMatch(/no|not/i);
+      expect(said(OPEN.replace("to: people", `to: ${name}`))).toContain("does not exist");
+    }
+  });
+  it("says how much text fits, and takes that much", () => {
+    expect(addOne({ name: "x".repeat(50_000) })).toBe("ok");
+    expect(addOne({ name: "x".repeat(50_001) })).toBe(
+      "This is too long. Up to 50,000 characters fit here.",
+    );
+    expect(addOne({ tags: ["x".repeat(50_001)] })).toContain("Up to 50,000 characters");
+    expect(addOne({ tags: Array.from({ length: 501 }, String) })).toBe(
+      "This is too many. Up to 500 fit here.",
+    );
+  });
+  it("refuses a formula that doubles with every step before it runs out of memory", () => {
+    const grown = (steps: number, end: string) => `space: grown
+name: Grown
+kinds:
+  things:
+    posted: true
+    title: name
+    fields: { name: { type: text }, n: { type: number }, up: { type: link, to: things }, by: { type: link, to: things } }
+    values:
+      v0: "n + n"
+${Array.from({ length: steps }, (_, i) => `      v${i + 1}: "${end === "links" ? `up.v${i} + by.v${i}` : `v${i} + v${i}`}"`).join("\n")}
+${end === "rule" || end === "links" ? `    rules: { small: { say: Too big., is: "v${steps} < 5" } }` : ""}
+${end === "figure" ? `figures: { all_of: "sum(things.v${steps})" }` : ""}
+${end === "role" ? `roles: { staff: { things: { see: "v${steps} < 5" } } }` : ""}
+`;
+    for (const end of ["rule", "links", "figure", "role"]) {
+      expect(said(grown(40, end))).toContain("works through too much");
+      expect(company(grown(8, end)).kinds.things).toBeDefined();
+    }
+  });
+  it("reads a formula of divisions inside divisions once, and refuses values stacked too high", () => {
+    const things = (values: string[]) => `space: grown
+name: Grown
+kinds:
+  things:
+    title: name
+    fields: { name: { type: text }, n: { type: number } }
+    values:
+${values.map((v, i) => `      v${i}: "${v}"`).join("\n")}
+`;
+    // Typed twice at each level, this takes hours.
+    expect(said(things(["(".repeat(38) + "n" + " / 2 * 3)".repeat(38)]))).toBe("");
+    const stacked = (high: number) =>
+      things(Array.from({ length: high }, (_, i) => (i ? `v${i - 1} + 1` : "n + 1")));
+    expect(said(stacked(90))).toBe("");
+    expect(said(stacked(400))).toContain("too many times");
   });
 });

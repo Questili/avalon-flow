@@ -30,8 +30,8 @@ import { dayIn, timeIn } from "../work/money.ts";
 import { moneyViewer } from "../work/ownerMoney.ts";
 import { endOfDay, fieldDateAt, owedInvoices, ownerZone } from "../work/recordRows.ts";
 import { viewSees } from "../work/teamView.ts";
-import { spaceRecordsHere } from "../spaceEngine/service/SpaceRecords.ts";
-import { waitKey, waitOfFact } from "../spaceEngine/waits/facts.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { recordOfWait, waitKey } from "../spaceEngine/waits/facts.ts";
 import { readMySpaceWaits } from "../spaceEngine/waits/query.ts";
 
 /**
@@ -277,7 +277,7 @@ export const sources = Effect.fn("KinOpen.sources")(function* (input: {
   const [personRow] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM kin_people
     WHERE org_id = ${orgId} AND person_id = ${viewer.personId} LIMIT 1`;
   const zone = validZone(personRow?.zone) ?? (yield* ownerZone(orgId));
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   const who = yield* store.who(orgId, { id: viewer.personId, owner: viewer.ownerLevel });
   const spaceWaits = yield* readMySpaceWaits({
     orgId,
@@ -287,10 +287,10 @@ export const sources = Effect.fn("KinOpen.sources")(function* (input: {
   });
   // What waits on them has a row of its own, so the pulse's fact about it is not a second one.
   const listed = new Set(
-    spaceWaits.items.map((one) => waitKey({ space: one.space, id: one.recordId, wait: one.wait })),
+    spaceWaits.items.map((one) => recordOfWait(waitKey({ ...one, id: one.recordId }))),
   );
   return {
-    facts: facts.filter((fact) => fact.handled === null && !listed.has(waitOfFact(fact.key))),
+    facts: facts.filter((fact) => fact.handled === null && !listed.has(recordOfWait(fact.key))),
     covered,
     invoiceFact: facts.some((fact) => fact.key.startsWith("invoice_overdue:")),
     ...waiting,

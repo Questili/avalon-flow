@@ -53,7 +53,7 @@
     "apps/server/src/kin/triggers/KinTriggerStore.test.ts",
     "apps/server/src/kin/work/allDayZone.test.ts",
     "apps/server/src/kin/work/assignNotices.test.ts",
-    "apps/server/src/kin/work/bills.test.ts",
+    "apps/server/src/kin/bills/bills.test.ts",
     "apps/server/src/kin/work/listNew.test.ts",
     "apps/server/src/kin/work/moneyLists.test.ts",
     "apps/server/src/kin/work/statements/moneyInCheck.test.ts",
@@ -285,7 +285,7 @@
     "apps/server/src/kin/chat/TaskCardUpdater.test.ts",
     "apps/server/src/kin/host/sessionUpkeep.test.ts",
     "apps/server/src/kin/lead/LeadMemory.test.ts",
-    "apps/server/src/kin/work/docs.test.ts",
+    "apps/server/src/kin/docs/docs.test.ts",
     "apps/web/src/kin/KinConnections.browser.test.tsx",
     "apps/web/src/kin/KinNeedsYou.browser.test.tsx",
     "apps/web/src/kin/KinSinceLookedLine.browser.test.tsx"

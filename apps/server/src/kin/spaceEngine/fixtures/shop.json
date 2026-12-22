@@ -296,7 +296,7 @@
         "sort": "on_hand"
       },
       "weeks": {
-        "figures": ["takings by week"],
+        "figures": ["takings by month"],
         "as": "bars"
       }
     },

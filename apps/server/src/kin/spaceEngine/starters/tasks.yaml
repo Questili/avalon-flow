@@ -11,6 +11,7 @@ kinds:
     title: what
     words: { one: Task, many: Tasks, add: New task }
     asks: [what, owner, due]
+    tick: finish
     fields:
       what: { words: Task, type: text, need: true }
       type: { words: Kind, type: choice, of: [task, issue, promise, meeting], start: "'task'" }
@@ -103,11 +104,12 @@ kinds:
           while: "suggested = 'no' and stage = 'doing' and changed_at < today - 3",
           say: "No update for 3 days",
         }
-    repeats: due
+    repeats: { on: due, every: repeat_every, when: "stage = 'done'" }
   steps:
     title: what
     words: { one: Step, many: Steps, add: Add step }
     asks: [task, what]
+    tick: ticked
     fields:
       task: { words: Task, type: link, to: tasks, need: true, part: true }
       what: { words: Step, type: text, need: true }
@@ -116,6 +118,8 @@ figures:
   open: "count(tasks where finished = 'no' and suggested = 'no')"
   late: "count(tasks where late = 'yes')"
   to_confirm: "count(tasks where finished = 'no' and suggested = 'yes')"
+automations:
+  late: { when: { late: tasks, wait: due }, tell: asked_by }
 roles:
   team:
     tasks:
@@ -135,6 +139,7 @@ roles:
             side,
             owner,
             due,
+            repeat_every,
             urgent,
             notes,
             why,
@@ -240,6 +245,7 @@ screens:
             notes,
             why,
           ],
+        lead: [due],
       }
     do: { buttons: [keep, finish, start, wait, drop, reopen] }
     steps: { words: Steps, list: steps, show: [what, ticked] }
@@ -269,7 +275,7 @@ examples:
       - { move: idea, by: keep }
       - { expect: { open: 1, to_confirm: 0 } }
       - { refuse: { move: idea, by: keep }, because: only_if }
-  - say: A task can't repeat without a due date, and only a promise can be a mistake.
+  - say: A task can't repeat without a due date, and only a promise can be a mistake. Finishing a monthly task due on the 31st makes the next one on the 28th of February, then back to the 31st of March.
     today: 2026-12-22
     me: rhea
     steps:
@@ -279,6 +285,10 @@ examples:
         }
       - { add: tasks, as: rent, with: { what: Pay rent, repeat_every: month, due: 2027-01-31 } }
       - { refuse: { move: rent, by: made_by_mistake }, because: only_if }
+      - { move: rent, by: finish, as: feb_rent }
+      - { expect: { feb_rent.due: 2027-02-28, feb_rent.stage: open, open: 1 } }
+      - { move: feb_rent, by: finish, as: mar_rent }
+      - { expect: { mar_rent.due: 2027-03-31, mar_rent.stage: open, open: 1 } }
       - { add: tasks, as: bug, with: { what: Login crash, type: issue } }
       - { refuse: { move: bug, by: made_by_mistake }, because: only_if }
       - { add: tasks, as: call, with: { what: Kickoff, type: meeting } }

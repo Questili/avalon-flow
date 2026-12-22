@@ -24,7 +24,7 @@ import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
 import { classify, type ArrivalHeaders } from "../arrivals/classify.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
-import { spaceRecordsHere } from "../spaceEngine/service/SpaceRecords.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { addJob, editJob, finishJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import { clearStopRequest } from "../lead/KinStop.ts";
 import { markOutside, snapshotSource, storedStamp } from "../lead/OutsideContent.ts";
@@ -326,7 +326,7 @@ const seedDecline = Effect.fn("test.seedDecline")(function* (recipient = zoya) {
       VALUES (${`member-${person}`}, ${orgId}, ${chat}, 'person', ${person}, NULL, 'member', ${stamp}),
         (${`lead-${person}`}, ${orgId}, ${chat}, 'agent', NULL, ${chief}, 'member', ${stamp})`;
   }
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   for (const [person, role] of [
     [zoya, "hand"],
     [arjun, "crew"],

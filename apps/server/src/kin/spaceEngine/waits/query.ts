@@ -7,9 +7,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { DAY_MS } from "../../durations.ts";
 import { holdsFor, type Hold } from "../../pulse/holds.ts";
 import { ANY, type C, type CKind, type Node, type Wait } from "../lang.ts";
+import { companyFacts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { PRIVATE } from "../service/shapes.ts";
-import { spaceRecordsHere } from "../service/SpaceRecords.ts";
+import { spaceStore } from "../service/SpaceRecords.ts";
 import { kindWords } from "../service/words.ts";
 import * as Sight from "../sight.ts";
 import { Query, type Statement } from "../sql.ts";
@@ -33,7 +34,8 @@ export interface SpaceWaitItem {
   readonly holder: string;
   readonly by: string | null;
   readonly say: string | undefined;
-  readonly state: "late" | "today" | "coming" | "open";
+  /** `open` waits with no day of its own; `undated` could have one and doesn't yet. */
+  readonly state: "late" | "today" | "coming" | "open" | "undated";
   readonly daysOverdue: number | null;
 }
 
@@ -58,6 +60,7 @@ const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: Sp
     catalog,
     names: namesOf(catalog),
     currencies: used.map((one) => one.code),
+    facts: yield* companyFacts(orgId),
   };
 });
 type Room = Effect.Success<ReturnType<typeof roomFor>>;
@@ -131,7 +134,7 @@ const over = (
     const have = node && lensFor(c, who, node, kind.name);
     if (node && have) lenses.set(node, have.lens);
   }
-  const q = new Query(c, names, who, moment, room.currencies);
+  const q = new Query(c, names, who, moment, room.currencies, room.facts);
   const src = q.from(
     kind.name,
     (a) => [
@@ -298,7 +301,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
   readonly kinds?: ReadonlySet<string> | undefined;
 }) {
   const { orgId, who, moment } = input;
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   return yield* inOnePicture(
     Effect.gen(function* () {
       const room = yield* roomFor(orgId, store);
@@ -311,13 +314,15 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
           const title =
             titleField === undefined
               ? undefined
-              : new Query(room.c, room.names, who, moment, room.currencies).node(
+              : new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(
                   kind.name,
                   titleField,
                 );
           const src = waitingOver(room, who, moment, kind, wait, title, input.ids);
           if (src === undefined) continue;
           const by = src.maybe(wait.until);
+          // Someone who can't read the day still has it waiting on them.
+          const mayHaveDay = by !== "NULL";
           const rows = yield* run<{
             id: string;
             holder: string;
@@ -345,7 +350,9 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
               holder: row.holder,
               by: due,
               say: wait.say,
-              ...standing(due, moment),
+              ...(due === null && mayHaveDay
+                ? { state: "undated" as const, daysOverdue: null }
+                : standing(due, moment)),
               titled: { raw: row.title, holds: title?.ty.t },
             });
           }
@@ -361,52 +368,6 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
         ...item,
         title: words(titled, item.kindLabel),
       }));
-    }),
-  );
-});
-
-/** Of one kind, what is past its date now as far as `who` sees, and passes `also`, in SQL. */
-export const readLateWaits = Effect.fn("SpaceWaits.late")(function* (input: {
-  readonly orgId: string;
-  readonly who: Who;
-  readonly moment: string;
-  readonly kind: string;
-  readonly wait?: string | undefined;
-  readonly ids?: ReadonlyArray<string> | undefined;
-  readonly also: (
-    row: { readonly id: string; readonly by: string; readonly wait: string },
-    bind: (value: string) => string,
-  ) => string | false;
-}) {
-  const { orgId, who, moment } = input;
-  const store = yield* spaceRecordsHere();
-  return yield* inOnePicture(
-    Effect.gen(function* () {
-      const room = yield* roomFor(orgId, store);
-      const found: Array<{ readonly id: string; readonly by: string; readonly wait: string }> = [];
-      for (const { kind } of waitingKinds(room.company, room.catalog)) {
-        if (kind.name !== input.kind) continue;
-        for (const wait of kind.waits) {
-          if (wait.until === undefined || (input.wait !== undefined && wait.name !== input.wait))
-            continue;
-          const src = waitingOver(room, who, moment, kind, wait, undefined, input.ids);
-          if (src === undefined) continue;
-          const bind = (value: string) => src.q.bind(value);
-          const id = idOf(src.a);
-          const by = src.maybe(wait.until);
-          const rows = yield* run<{ id: string; by: string }>(
-            src.select(`${id} AS id, ${by} AS by`, [
-              ...src.open,
-              `${by} <> '' AND ${by} < substr(${bind(moment)}, 1, length(${by}))`,
-              input.also({ id, by, wait: wait.name }, bind),
-            ]),
-          );
-          for (const row of rows) found.push({ ...row, wait: wait.name });
-        }
-      }
-      return found.toSorted((a, b) =>
-        a.by < b.by ? -1 : a.by > b.by ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
-      );
     }),
   );
 });
@@ -456,7 +417,12 @@ const orderItems = (a: KinEngineWaitItem, b: KinEngineWaitItem) =>
   (a.recordId < b.recordId ? -1 : a.recordId > b.recordId ? 1 : 0) ||
   (a.wait < b.wait ? -1 : a.wait > b.wait ? 1 : 0);
 
-/** What waits on `who` in every live Space, for Waiting on you and the badges, but for what is set aside. */
+const NEEDS_THEM_NOW: ReadonlySet<SpaceWaitItem["state"]> = new Set(["late", "today", "open"]);
+
+/**
+ * What waits on `who` now in every live Space, for Waiting on you and the badges, but for what is
+ * set aside. What is due later stays in its Space until its day comes.
+ */
 export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (input: {
   readonly orgId: string;
   readonly who: Who;
@@ -466,9 +432,9 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
   const reader = { _tag: "people" as const, people: [input.who.id] };
   const held = new Set(holdsFor(input.holds, reader).map((hold) => hold.recordId));
   const mine = (yield* readSpaceWaits({ ...input, on: input.who.id })).filter(
-    (one) => !held.has(one.id),
+    (one) => NEEDS_THEM_NOW.has(one.state) && !held.has(one.id),
   );
-  const items = mine
+  const every = mine
     .map((one): KinEngineWaitItem => ({
       space: one.space,
       spaceName: one.spaceName,
@@ -483,14 +449,17 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
       dueToday: one.state === "today",
     }))
     .toSorted(orderItems);
+  // One record is one row however many things it waits for: the most pressing, then what else.
+  const items = [...Map.groupBy(every, (item) => item.recordId).values()].map((some) => {
+    const says = [...new Set(some.flatMap((one) => one.say ?? []))];
+    return says.length < 2 ? some[0]! : { ...some[0]!, say: says.join(" · ") };
+  });
   const bySpace = Map.groupBy(items, (item) => item.space);
   return {
     asOf: input.moment,
     total: items.length,
     late: items.filter((item) => item.late).length,
-    bySpace: Object.fromEntries(
-      [...bySpace].map(([space, some]) => [space, new Set(some.map((one) => one.recordId)).size]),
-    ),
+    bySpace: Object.fromEntries([...bySpace].map(([space, some]) => [space, some.length])),
     items,
   } satisfies KinEngineWaitsResult;
 });
@@ -500,7 +469,7 @@ export const readWaitHolders = Effect.fn("SpaceWaits.holders")(function* (
   orgId: string,
   moment: string,
 ) {
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   return yield* inOnePicture(
     Effect.gen(function* () {
       const room = yield* roomFor(orgId, store);
@@ -535,7 +504,7 @@ export const readOpenRecords = Effect.fn("SpaceWaits.open")(function* (
   orgId: string,
   moment: string,
 ) {
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   return yield* inOnePicture(
     Effect.gen(function* () {
       const room = yield* roomFor(orgId, store);
@@ -572,7 +541,7 @@ export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
   readonly ids: ReadonlyArray<string>;
 }) {
   const { orgId, who, moment } = input;
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   return yield* inOnePicture(
     Effect.gen(function* () {
       const room = yield* roomFor(orgId, store);
@@ -585,7 +554,7 @@ export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
       const title =
         titleField === undefined
           ? undefined
-          : new Query(room.c, room.names, who, moment, room.currencies).node(
+          : new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(
               input.kind,
               titleField,
             );
@@ -618,7 +587,7 @@ export const readLinkedChange = Effect.fn("SpaceWaits.linkedChange")(function* (
   id: string,
   after: number,
 ) {
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   const sql = yield* SqlClient.SqlClient;
   return yield* inOnePicture(
     Effect.gen(function* () {

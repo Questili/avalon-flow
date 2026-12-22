@@ -105,7 +105,7 @@ export const headStarts = Effect.fn("KinPulse.headStarts")(function* (
         COALESCE(json_extract(v.file_json, '$.draft'), 0) AS draft
       FROM kin_doc_jobs j
       JOIN kin_doc_versions v ON v.org_id = j.org_id AND v.worker_id = j.worker_id
-      JOIN kin_records d ON d.org_id = v.org_id AND d.record_id = v.record_id
+      JOIN kin_docs d ON d.org_id = v.org_id AND d.record_id = v.record_id
       WHERE j.org_id = ${orgId} AND j.entry_record_id IN ${sql.in(fileIds)}
         AND v.file_json IS NOT NULL AND d.state <> 'dropped'
       ORDER BY j.entry_record_id, v.created_at DESC, v.version DESC`)

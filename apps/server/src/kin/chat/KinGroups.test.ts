@@ -1091,10 +1091,8 @@ it.effect(
         ["kin-chat-mail-company", "D-21"],
         ["kin-chat-mail-personal", "D-22"],
       ] as const)
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-            owner_id, created_by_kind, origin_key, created_at, updated_at)
-          VALUES (${orgId}, ${id}, 'docs', ${key}, 'Report', 'agent', ${tech}, 'agent',
-            ${`made:${id}`}, 0, 0)`;
+        yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, ${id}, ${key}, 'Report', 'agent', ${tech}, 'agent', ${`made:${id}`}, 0, 0)`;
       yield* sql`PRAGMA foreign_keys = ON`;
       assert.isTrue(yield* chats.attachmentReadable([owner], "kin-chat-docfile"));
       for (const who of [priya, sam])
@@ -1116,10 +1114,8 @@ it.effect(
       yield* posted(1, "kin-chat-picimg");
       yield* posted(2, "kin-chat-picimg-2");
       yield* sql`PRAGMA foreign_keys = OFF`;
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, created_by_kind, origin_key, created_at, updated_at)
-        VALUES (${orgId}, 'pic-record', 'docs', 'D-9', 'Quote card', 'agent', ${tech}, 'agent',
-          ${`picture:${tech}:k`}, 0, 0)`;
+      yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, 'pic-record', 'D-9', 'Quote card', 'agent', ${tech}, 'agent', ${`picture:${tech}:k`}, 0, 0)`;
       const drawn = (version: number, audience: string, file: string) =>
         sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, title, kind,
             summary, operations_json, actor_kind, actor_id, via, origin_key, created_at,

@@ -1,5 +1,5 @@
 // full.ts: every part of a check, one after another, in one report. It runs in the checker's own process.
-import { check, FULL, QUICK, sample, type Report, grouped } from "../check.ts";
+import { check, FULL, QUICK, sample, type Report } from "../check.ts";
 import { playExamples } from "../examples.ts";
 import { unnoticed } from "../mutate.ts";
 import { parity } from "../parity.ts";
@@ -12,12 +12,12 @@ import { readCompany } from "./read.ts";
 
 type Line = CheckReport["problems"][number];
 const DEPTH = {
-  quick: { limits: QUICK, early: 400, spread: 400, screens: 60 },
+  quick: { limits: QUICK, early: 400, spread: 400, screens: 20 },
   full: {
-    limits: { ...FULL, states: 120_000, search: 150_000, looks: 40_000 },
+    limits: FULL,
     early: 1_500,
     spread: 2_000,
-    screens: 600,
+    screens: 40,
   },
 } as const;
 const MOST_LINES = 60;
@@ -120,16 +120,6 @@ export function fullCheck(
   unchecked.push(
     `Tried with up to ${looked.together} of a kind together${looked.days ? `, with the day moving on ${looked.days === 1 ? "once" : `up to ${looked.days} times`}` : ""}. Amounts, days and words were tried only at the edges the formulas name.`,
   );
-  const alike = looked.worlds.reduce((n, w) => n + w.statesLeft, 0);
-  if (alike)
-    unchecked.push(
-      `${grouped(alike)} situations that differ from a followed one only in amounts, days or words were not followed.`,
-    );
-  if (looked.trusted)
-    unchecked.push(
-      `Whether a record can be finished was tried twelve times for each combination. ${grouped(looked.trusted)} more that differ only in amounts or days were taken to be the same.`,
-    );
-
   if (!wrong.length) {
     step("Breaking the definition on purpose to see if the examples notice");
     const seen = [

@@ -6,10 +6,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import { scopesNamed } from "../access/KinScopes.testkit.ts";
+import { movedToSpaces, scopesNamed } from "../access/KinScopes.testkit.ts";
 import { servedWsRpcGroup } from "../rpcHandlers.ts";
-import * as Docs from "../work/docs.ts";
-import * as OwnerDocs from "../work/ownerDocs.ts";
+import * as Docs from "../docs/docs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
 import { teamGuard, viewerOfPeople } from "../work/teamView.ts";
 import { people } from "./docSeed.testkit.ts";
 import { agentOn, flowTest, seedFlow } from "./docFlows.testkit.ts";
@@ -34,7 +34,7 @@ const itemOf = Effect.fn("test.itemOf")(function* (docKey: string) {
     trashedBy: string | null;
   }>`SELECT f.file_id AS "fileId", f.name, f.doc_version AS "docVersion",
       f.trashed_at AS "trashedAt", f.audience, f.trashed_by_id AS "trashedBy"
-    FROM kin_files f JOIN kin_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+    FROM kin_files f JOIN kin_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
     WHERE f.org_id = ${orgId} AND r.key = ${docKey}`;
   return row!;
 });
@@ -60,8 +60,7 @@ const counts = Effect.gen(function* () {
 /** Every Docs row and version, as one string: the move must leave them byte for byte. */
 const docsStore = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const records =
-    yield* sql`SELECT * FROM kin_records WHERE register_id = 'docs' ORDER BY record_id`;
+  const records = yield* sql`SELECT * FROM kin_docs ORDER BY record_id`;
   const versions = yield* sql`SELECT * FROM kin_doc_versions ORDER BY record_id, version`;
   return JSON.stringify([records, versions]);
 });
@@ -76,8 +75,8 @@ describe("The one-time move", () => {
           r.key, COUNT(f.file_id) AS n, MAX(f.doc_version) AS held,
           (SELECT MAX(v.version) FROM kin_doc_versions v WHERE v.org_id = r.org_id
             AND v.record_id = r.record_id) AS latest
-        FROM kin_records r LEFT JOIN kin_files f ON f.org_id = r.org_id AND f.record_id = r.record_id
-        WHERE r.org_id = ${orgId} AND r.register_id = 'docs' GROUP BY r.key ORDER BY r.key`;
+        FROM kin_docs r LEFT JOIN kin_files f ON f.org_id = r.org_id AND f.record_id = r.record_id
+        WHERE r.org_id = ${orgId} GROUP BY r.key ORDER BY r.key`;
       for (const doc of perDoc)
         if (doc.key === "D-12") assert.strictEqual(doc.n, 0, "an agent's character stays out");
         else {
@@ -110,7 +109,7 @@ describe("The one-time move", () => {
         yield* files.syncDocs(orgId);
         const sql = yield* SqlClient.SqlClient;
         // Refiled the way a host with Files off left it: the doc moved, its file never told.
-        yield* sql`UPDATE kin_records SET project_id = 'p1', party_id = 'c1'
+        yield* sql`UPDATE kin_docs SET project_id = 'p1', party_id = 'c1'
         WHERE org_id = ${orgId} AND key = 'D-14'`;
         assert.strictEqual(yield* folderOf("D-14"), "Clients › Quay lights");
         // Both projects open to the same people, so it goes to its new home.
@@ -120,6 +119,19 @@ describe("The one-time move", () => {
         yield* files.syncDocs(orgId);
         assert.deepStrictEqual(yield* counts, once);
       }),
+  );
+
+  flowTest("leaves every doc where it is when its client and project move to a Space", () =>
+    Effect.gen(function* () {
+      const { files } = yield* seedFlow;
+      yield* files.syncDocs(orgId);
+      yield* movedToSpaces(orgId, { c1: "clients:1", p1: "projects:1", p2: "projects:2" });
+      yield* files.syncDocs(orgId);
+      yield* files.sweep(orgId);
+      assert.strictEqual(yield* folderOf("D-3"), "Clients › Harbourline");
+      assert.strictEqual(yield* folderOf("D-4"), "Clients › Harbourline › Harbour refit");
+      assert.strictEqual(yield* folderOf("D-14"), "Clients › Quay lights");
+    }),
   );
 
   flowTest("follows a refile at once, and never lets more people in than before", () =>
@@ -199,7 +211,7 @@ describe("A doc's write files it before it returns", () => {
           "not_found",
         );
         const [behind] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_files f
-        JOIN kin_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+        JOIN kin_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
         WHERE f.org_id = ${orgId} AND (f.trashed_at IS NOT NULL) <> (r.state = 'dropped')`;
         assert.strictEqual(behind!.n, 0);
         assert.strictEqual(yield* files.syncDocs(orgId), 0);
@@ -256,8 +268,8 @@ describe("A doc's write files it before it returns", () => {
           sql<{ actorKind: string; actorId: string | null; batchId: string }>`SELECT
             actor_kind AS "actorKind", actor_id AS "actorId", batch_id AS "batchId"
           FROM kin_file_changes WHERE org_id = ${orgId} AND seq > ${mark}
-            AND (batch_id = ${batchId} OR source_key IN ('doc:' || (SELECT record_id FROM kin_records
-              WHERE org_id = ${orgId} AND key = 'D-1'), 'doc:' || (SELECT record_id FROM kin_records
+            AND (batch_id = ${batchId} OR source_key IN ('doc:' || (SELECT record_id FROM kin_docs
+              WHERE org_id = ${orgId} AND key = 'D-1'), 'doc:' || (SELECT record_id FROM kin_docs
               WHERE org_id = ${orgId} AND key = 'D-4')))
             AND undone_in IS NULL`;
         const theirs = Effect.fn("test.theirs")(function* (personId: string, batchId: string) {
@@ -384,7 +396,7 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
       const sql = yield* SqlClient.SqlClient;
       const titleOf = Effect.fn("test.title")(function* (k: string) {
         const [row] = yield* sql<{ title: string; state: string; partyId: string | null }>`SELECT
-            title, state, party_id AS "partyId" FROM kin_records WHERE org_id = ${orgId} AND key = ${k}`;
+            title, state, party_id AS "partyId" FROM kin_docs WHERE org_id = ${orgId} AND key = ${k}`;
         return row!;
       });
 
@@ -409,10 +421,10 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
       assert.strictEqual((yield* titleOf("D-4")).state, "open");
       assert.isNull((yield* itemOf("D-4")).trashedAt);
       // A quote filed there is the owner level's, even to someone on the project who sees Money.
-      const [kind] = yield* sql<{ category: string | null }>`SELECT category FROM kin_records
+      const [kind] = yield* sql<{ category: string | null }>`SELECT category FROM kin_docs
         WHERE org_id = ${orgId} AND key = 'D-4'`;
       const quote = (category: string | null, money: number) =>
-        sql`UPDATE kin_records SET category = ${category} WHERE org_id = ${orgId} AND key = 'D-4'`.pipe(
+        sql`UPDATE kin_docs SET category = ${category} WHERE org_id = ${orgId} AND key = 'D-4'`.pipe(
           Effect.andThen(
             sql`UPDATE kin_people SET sees_money = ${money} WHERE person_id = ${people.member}`,
           ),

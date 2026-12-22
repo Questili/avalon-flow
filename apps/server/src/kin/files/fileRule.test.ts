@@ -40,11 +40,11 @@ describe("the one rule for files", () => {
       yield* files.folderFor(orgId, "task:t-marked");
       yield* files.folderFor(orgId, "project:p2");
       const [d1] = yield* sql<{ fileId: string }>`SELECT f.file_id AS "fileId" FROM kin_files f
-        JOIN kin_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+        JOIN kin_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
         WHERE f.org_id = ${orgId} AND r.key = 'D-1'`;
       yield* files.label(orgId, tap(rhea), d1!.fileId, "owners");
       const [d4] = yield* sql<{ fileId: string }>`SELECT f.file_id AS "fileId" FROM kin_files f
-        JOIN kin_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+        JOIN kin_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
         WHERE f.org_id = ${orgId} AND r.key = 'D-4'`;
       yield* DocItems.trash(orgId, tap(rhea), [d4!.fileId]);
 

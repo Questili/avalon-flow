@@ -27,21 +27,21 @@ import { KinFigureTile } from "../KinSpaceFigures";
 import { KinChart } from "../widgets/KinChart";
 import { engineCharts } from "./enginePage";
 
-const ON_A_PHONE = 3;
+const ACROSS = 3;
+const AT_FIRST = 6;
 
-/** The first three across the top; the rest wait behind one row. Large text gives each its own line. */
+/** Two short rows of numbers; the rest a tap away. Large text gives each its own line. */
 export function EngineFigures(props: { readonly figures: KinFiguresLook }) {
   const gt = useGT();
   const { fontScale } = useWindowDimensions();
   const [all, setAll] = useState(false);
   const { items } = props.figures;
-  const shown = all ? items : items.slice(0, ON_A_PHONE);
-  const stacks = fontScale >= 1.3;
-  const rows = stacks
-    ? shown.map((one) => [one])
-    : Array.from({ length: Math.ceil(shown.length / ON_A_PHONE) }, (_, row) =>
-        shown.slice(row * ON_A_PHONE, (row + 1) * ON_A_PHONE),
-      );
+  const shown = all || items.length === AT_FIRST + 1 ? items : items.slice(0, AT_FIRST);
+  // Four stand two by two: one alone under three reads as left over.
+  const across = fontScale >= 1.3 ? 1 : shown.length === 4 ? 2 : ACROSS;
+  const rows = Array.from({ length: Math.ceil(shown.length / across) }, (_, row) =>
+    shown.slice(row * across, (row + 1) * across),
+  );
   return (
     <View className="gap-3">
       {rows.map((row) => (
@@ -50,28 +50,31 @@ export function EngineFigures(props: { readonly figures: KinFiguresLook }) {
             <View key={figure.name} className="min-w-0 flex-1">
               <KinFigureTile
                 name={[
-                  figure.from === null || figure.from === figure.label
-                    ? figure.label
-                    : `${figure.from}: ${figure.label}`,
-                  figure.period,
+                  figure.from === null ? figure.label : `${figure.from}: ${figure.label}`,
+                  figure.period?.toLocaleLowerCase(),
                 ]
                   .filter(Boolean)
-                  .join(", ")}
+                  .join(" ")}
                 value={figure.each.length > 1 ? figure.each.join("\n") : (figure.text ?? "–")}
                 spoken={figure.spoken}
               />
             </View>
           ))}
+          {/* A short last row keeps the columns above it. */}
+          {Array.from({ length: across - row.length }, (_, at) => (
+            <View key={at} className="flex-1" />
+          ))}
         </View>
       ))}
       {items.length > shown.length ? (
-        <ListSection>
-          <ListActionRow
-            tone="accent"
+        <View className="flex-row px-1">
+          <Button
+            tone="text"
+            size="compact"
             label={gt`${{ count: items.length - shown.length }} more`}
             onPress={() => setAll(true)}
           />
-        </ListSection>
+        </View>
       ) : null}
     </View>
   );
@@ -271,6 +274,31 @@ export function EngineHead(props: {
             {props.title}
           </Text>
         )}
+        {head === null || head.key.length === 0 ? null : (
+          <View className="flex-row flex-wrap gap-x-6 gap-y-2 pt-1">
+            {head.key.map((one) => (
+              <View
+                key={one.name}
+                accessible
+                accessibilityLabel={`${one.label}, ${one.text ?? ""}`}
+              >
+                <Text
+                  textRole="title"
+                  className={
+                    one.tone === "late"
+                      ? "font-t3-semibold tabular-nums text-danger-foreground"
+                      : "font-t3-semibold tabular-nums text-foreground"
+                  }
+                >
+                  {one.text}
+                </Text>
+                <Text textRole="caption" className="text-foreground-muted">
+                  {one.label}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
         {stage !== null || head === null || head.text === null ? null : (
           <Text textRole="body" className="font-t3-medium tabular-nums text-foreground">
             {head.text}
@@ -308,16 +336,27 @@ export function EngineRecord(props: {
   readonly record: KinRecordLook;
   readonly acts: EngineFieldActs;
 }) {
+  const gt = useGT();
+  const [all, setAll] = useState(false);
   const { record, acts } = props;
-  const shown = record.fields.filter(
-    (cell) => cell.text !== null || (cell.column.editable && acts.onEdit !== null),
-  );
-  if (shown.length === 0) return null;
+  const readable = (cell: KinCellLook) =>
+    cell.text !== null || (cell.column.editable && acts.onEdit !== null);
+  const folded = record.folded.filter(readable);
+  const shown = [...record.fields.filter(readable), ...(all ? folded : [])];
+  if (shown.length === 0 && folded.length === 0) return null;
   return (
     <ListSection>
       {shown.map((cell) => (
         <Field key={cell.name} cell={cell} raw={record.row.cells[cell.name] ?? null} acts={acts} />
       ))}
+      {folded.length === 0 ? null : (
+        <ListActionRow
+          icon={all ? "chevron.up" : "chevron.down"}
+          tone="accent"
+          label={all ? gt`Fewer details` : gt`More details`}
+          onPress={() => setAll(!all)}
+        />
+      )}
     </ListSection>
   );
 }

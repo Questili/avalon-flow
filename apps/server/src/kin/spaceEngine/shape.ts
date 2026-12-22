@@ -51,12 +51,27 @@ const FIELD: Shape = {
   },
   need: ["type"],
 };
+const MAKES: Shape = {
+  keys: {
+    kind: "text",
+    link: "text",
+    once: "flag",
+    with: { map: "formula" },
+    parts: {
+      keys: { from: "text", to: "text", with: { map: "formula" } },
+      need: ["from", "to", "with"],
+    },
+  },
+  need: ["kind"],
+};
 const MOVE: Shape = {
   keys: {
     from: "names",
     to: "text",
     asks: "names",
+    clears: "names",
     sets: { map: "formula" },
+    makes: MAKES,
     tap: "flag",
     on: "text",
     words: WORDS,
@@ -75,25 +90,45 @@ const KIND: Shape = {
     stages: { map: { keys: { locks: "flag", words: WORDS } } },
     moves: { map: MOVE },
     asks: "names",
+    tick: "text",
     values: { map: "formula" },
     rules: { map: TEST },
     only_if: ONLY_IF,
     unique: {
       either: [
         "names",
-        { keys: { fields: "names", where: "formula", say: "text" }, need: ["fields"] },
+        {
+          keys: { fields: "names", where: "formula", say: "text", takes_over: { map: "formula" } },
+          need: ["fields"],
+        },
       ],
-      say: "a list of fields, or `fields`, `where` and `say`",
+      say: "a list of fields, or `fields`, `where`, `say` and `takes_over`",
     },
     apart: {
       keys: { by: "names", from: "formula", to: "formula", where: "formula", say: "text" },
       need: ["by", "from", "to"],
     },
-    same: "names",
+    same: {
+      either: [
+        "names",
+        { keys: { fields: "names", where: "formula", say: "text" }, need: ["fields"] },
+      ],
+      say: "a list of fields, or `fields`, `where` and `say`",
+    },
     done: "formula",
     waits: { either: [WAIT, { map: WAIT }], say: "`on` and `by`, or named ones" },
-    repeats: "text",
+    repeats: {
+      either: [
+        "text",
+        {
+          keys: { on: "text", every: "text", when: "formula" },
+          need: ["on", "every"],
+        },
+      ],
+      say: "a date field, or `on`, `every`, and optional `when`",
+    },
     prints: "names",
+    takes: { map: { map: "text" } },
   },
 };
 const BLOCK: Shape = {
@@ -109,6 +144,7 @@ const BLOCK: Shape = {
     figures: "names",
     buttons: "names",
     record: "names",
+    lead: "names",
     instead_of: "text",
     words: WORDS,
   },
@@ -121,6 +157,7 @@ const STEP_KEYS: Record<string, Shape> = {
   as: "text",
   by: "text",
   with: { keys: {} },
+  notSameAs: "names",
   expect: { keys: {} },
   because: "text",
 };
@@ -132,12 +169,39 @@ const STEP: Shape = {
     day: "text",
     together: TOGETHER,
     refuse: { keys: { ...STEP_KEYS, together: TOGETHER } },
+    ask: { keys: { ...STEP_KEYS, together: TOGETHER } },
   },
+};
+const AUTOMATION: Shape = {
+  keys: {
+    when: {
+      keys: {
+        added: "text",
+        moved: "text",
+        to: "text",
+        late: "text",
+        by: "number",
+        due: "text",
+        within: "number",
+        wait: "text",
+        figure: "text",
+        above: "number",
+        below: "number",
+        in: "text",
+      },
+    },
+    tell: { either: ["text", "names"], say: "`me`, a role or a person's field, or a list of them" },
+    say: "text",
+    agent: "text",
+    needs: "names",
+  },
+  need: ["when"],
 };
 const DEF: Shape = {
   keys: {
     space: "text",
     name: "text",
+    holds: "names",
     uses: { map: KIND }, // What it may not add is refused by name in company.ts.
     kinds: { map: KIND },
     figures: { map: "formula" },
@@ -155,9 +219,16 @@ const DEF: Shape = {
       },
     },
     screens: { map: { map: { either: ["text", BLOCK], say: "a block" } } },
+    automations: { map: AUTOMATION },
     examples: {
       list: {
-        keys: { say: "text", today: "text", me: "text", steps: { list: STEP } },
+        keys: {
+          say: "text",
+          today: "text",
+          me: "text",
+          company: { keys: {} },
+          steps: { list: STEP },
+        },
         need: ["say", "today", "steps"],
       },
     },

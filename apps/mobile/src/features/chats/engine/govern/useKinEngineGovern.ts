@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { makeKinEngineGovernHooks } from "@t3tools/client-runtime/kin/engine/governHooks";
+import { kinPlacesFor, kinSpacePlaces } from "@t3tools/client-runtime/kin/engine/places";
 import type { EnvironmentId, KinEngineCard } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 
@@ -8,11 +9,22 @@ import type { AppBarMenuItem } from "../../../../components/ui/AppBar.types";
 import { kinOwnerLevelAtom } from "../../state/kinChatOnly";
 import { kinHookApp } from "../../state/kinHookApp";
 import type { KinWorkTarget } from "../../state/useKinWork";
-import { engineDefinitions, kinEngineShownAtom } from "../useKinEngine";
+import {
+  dismissKinEngineDone,
+  engineDefinitions,
+  kinEngineShownAtom,
+  sayKinEngineDone,
+} from "../useKinEngine";
 import { governMenuEntries, type GovernPart } from "./governState";
 
-export const { useKinEnginePeople, useKinEngineVersions, useKinEngineNotes, useKinEngineArchive } =
-  makeKinEngineGovernHooks(kinHookApp, { engineDefinitions });
+export const {
+  useKinEnginePeople,
+  useKinEngineVersions,
+  useKinEngineNotes,
+  useKinEngineArchive,
+  useKinEnginePlace,
+  useKinEngineAutomations,
+} = makeKinEngineGovernHooks(kinHookApp, { engineDefinitions });
 
 /** Whether the viewer runs this company (owner or co-owner), including on an offline owner phone. */
 export const useKinEngineOwner = (environmentId: EnvironmentId): boolean =>
@@ -35,6 +47,60 @@ export function useOpenEngineDraft(target: KinWorkTarget) {
   };
 }
 
+/** An owner's "Move into…" and "Take out" for one Space. The page then offers the way back. */
+function useEnginePlaceItems(
+  target: KinWorkTarget,
+  space: string | undefined,
+): ReadonlyArray<AppBarMenuItem> {
+  const gt = useGT();
+  const { may, place } = useKinEnginePlace(target);
+  const { spaces } = useAtomValue(kinEngineShownAtom(target));
+  const card = spaces.find((one) => one.space === space);
+  if (!may || card === undefined) return [];
+  const say = (text: string, back: (() => void) | null) => sayKinEngineDone(target, text, back);
+  const move = async (into: { readonly space: string; readonly name: string } | null) => {
+    const done = await place(card.space, into?.space ?? null);
+    if (!done.ok) return say(done.problem, null);
+    const { was } = done.value;
+    say(
+      into === null
+        ? gt`${{ name: card.name }} has its own place now`
+        : gt`${{ name: card.name }} is in ${{ place: into.name }} now`,
+      () =>
+        void place(card.space, was?.space ?? null, was?.at).then((back) =>
+          back.ok ? dismissKinEngineDone() : say(back.problem, null),
+        ),
+    );
+  };
+  const into = kinPlacesFor(kinSpacePlaces(spaces), card.space);
+  return [
+    ...(into.length === 0
+      ? []
+      : [
+          {
+            id: "place:into",
+            title: gt({ context: "menu, keeps a Space inside another" })`Move into…`,
+            icon: "folder",
+            items: into.map((one) => ({
+              id: `place:into:${one.space}`,
+              title: one.name,
+              onPress: () => void move(one),
+            })),
+          },
+        ]),
+    ...(card.inside === undefined
+      ? []
+      : [
+          {
+            id: "place:out",
+            title: gt`Take out of ${{ place: card.inside.name }}`,
+            icon: "arrow.up.right",
+            onPress: () => void move(null),
+          },
+        ]),
+  ];
+}
+
 /** Owner-only Space management items for a live Space's overflow menu; empty for everyone else. */
 export function useEngineManageMenuItems(
   target: KinWorkTarget,
@@ -44,6 +110,7 @@ export function useEngineManageMenuItems(
   const gt = useGT();
   const owner = useKinEngineOwner(target.environmentId);
   const entries = governMenuEntries(owner, space);
+  const places = useEnginePlaceItems(target, space?.space);
   if (entries.length === 0 || space === null) return [];
   const open = (part: GovernPart) =>
     navigation.dispatch(
@@ -57,14 +124,18 @@ export function useEngineManageMenuItems(
     );
   const titles = {
     people: gt`Who can open it`,
+    automations: gt`What it does by itself`,
     versions: gt`Versions`,
     pause: gt`Pause or archive`,
     resume: gt`Turn on or archive`,
   };
-  return entries.map((entry) => ({
-    id: entry.id,
-    title: titles[entry.kind],
-    icon: entry.icon,
-    onPress: () => open(entry.part),
-  }));
+  return [
+    ...entries.map((entry) => ({
+      id: entry.id,
+      title: titles[entry.kind],
+      icon: entry.icon,
+      onPress: () => open(entry.part),
+    })),
+    ...places,
+  ];
 }

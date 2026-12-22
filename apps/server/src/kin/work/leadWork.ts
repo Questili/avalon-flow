@@ -139,6 +139,8 @@ import {
   largestIn,
   parseAmount,
 } from "./money.ts";
+import { docVisible } from "../docs/access.ts";
+import { getDocByKey } from "../docs/store.ts";
 import { KEY_SENT_STORED, isKeySent } from "../chat/keySent.ts";
 import { projectNoteOf, standingProjectNote } from "./recordComments.ts";
 import {
@@ -3162,7 +3164,15 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
   const team = yield* viewOf(lead);
   const byExactKey = yield* records.get(lead.orgId, input.key);
   const found = byExactKey ?? (yield* byNumber(lead.orgId, input.key));
-  if (found === undefined) return yield* notFound(input.key);
+  if (found === undefined) {
+    const doc = yield* getDocByKey(lead.orgId, input.key);
+    if (
+      doc !== undefined &&
+      (team === undefined || (yield* docVisible(lead.orgId, team.people, doc.recordId)))
+    )
+      return yield* isDoc(input.key);
+    return yield* notFound(input.key);
+  }
   const viewer = team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople(team.people);
   const access =
     team === undefined ? undefined : yield* recordFieldAccess(lead.orgId, viewer, found.recordId);
@@ -4926,7 +4936,15 @@ const updateCore = Effect.fnUntraced(function* (lead: Lead, key: string, asked: 
   const owned = { ...(yield* writerFor(lead)), sourceEventId: asked.sourceEventId };
   const writer = team === undefined ? owned : viewWriter(owned, team);
   const before = yield* records.get(lead.orgId, key);
-  if (before === undefined) return yield* notFound(key);
+  if (before === undefined) {
+    const doc = yield* getDocByKey(lead.orgId, key);
+    if (
+      doc !== undefined &&
+      (team === undefined || (yield* docVisible(lead.orgId, team.people, doc.recordId)))
+    )
+      return yield* isDoc(key);
+    return yield* notFound(key);
+  }
   const input = timeIsDue(
     listOf(before.registerId),
     asked.category === undefined ? before.category : asked.category,

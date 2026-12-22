@@ -52,6 +52,7 @@ import * as KinToolGate from "../../mcp/KinToolGate.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { scopesNamed } from "../../access/KinScopes.testkit.ts";
+import { actCardVia } from "../build/actCard.ts";
 import { stampWritten } from "../build/outside.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { makeKinEngineHandlers } from "../service/rpcHandlers.ts";
@@ -602,7 +603,10 @@ describe("SpaceTriggers", () => {
         const told = (yield* noticesIn(ownChat)).slice(1);
         assert.lengthOf(told, 3);
         for (const one of told) {
-          assert.include(one.body, "is paused. Rhea set this and is no longer an owner.");
+          assert.include(
+            one.body,
+            "is switched off. Rhea switched this on and is no longer an owner.",
+          );
           assert.notInclude(one.body, "After demotion");
         }
         const own = { orgId, triggerId: tellOwner.triggerId, paused: false };
@@ -620,8 +624,17 @@ describe("SpaceTriggers", () => {
         const ownerTrig = listed.triggers.find((one) => one.triggerId === tellOwner.triggerId)!;
         assert.strictEqual(ownerTrig.state, "paused");
         assert.include(ownerTrig.pausedWhy ?? "", "left");
-        const back = yield* triggers.pause(as(KinPersonId.make("coowner")), own).pipe(Effect.flip);
-        assert.include(back.message, "has left");
+        // Another owner switches one on: from then on it acts as them, if it can work for them.
+        const coowner = as(KinPersonId.make("coowner"));
+        const gone = yield* triggers.pause(coowner, own).pipe(Effect.flip);
+        assert.include(gone.message, "isn't in this company");
+        const back = yield* triggers.pause(coowner, {
+          orgId,
+          triggerId: tellZoya.triggerId,
+          paused: false,
+        });
+        assert.strictEqual(back.madeBy.name, "CoOwner");
+        assert.strictEqual(back.state, "active");
       }).pipe(Effect.provide(baseLayer)),
   );
 
@@ -821,12 +834,12 @@ describe("SpaceTriggers", () => {
         const rested = yield* triggers.runs(as(rhea), { orgId, triggerId: late.triggerId });
         assert.deepStrictEqual(
           rested.runs.map((one) => one.summary),
-          ["1 became late while Equipment Loans was off. Nobody was told."],
+          ["1 came up while this was waiting. Nobody was told."],
         );
         yield* TestClock.adjust(`${2 * DAY_MS} millis`);
         yield* triggers.tickOrg(orgId);
         const [dolly] = yield* noticesIn(ownChat);
-        assert.include(dolly!.body, "loan “Dolly” is late (due 2026-12-25)");
+        assert.include(dolly!.body, "loan “Dolly” is late (due 25 Dec)");
 
         const { definition } = yield* store.company(orgId);
         const pub = yield* store.publish(orgId, {
@@ -849,7 +862,7 @@ describe("SpaceTriggers", () => {
         const gone = listed.find((one) => one.triggerId === step.triggerId)!;
         assert.strictEqual(gone.state, "paused");
         assert.include(gone.pausedWhy ?? "", 'has no step "out"');
-        assert.include((yield* noticesIn(ownChat)).at(-1)!.body, "is paused");
+        assert.include((yield* noticesIn(ownChat)).at(-1)!.body, "is switched off");
         assert.strictEqual(listed.find((one) => one.triggerId === late.triggerId)!.state, "active");
       }).pipe(Effect.provide(baseLayer)),
   );
@@ -1091,6 +1104,178 @@ describe("SpaceTriggers", () => {
         "Pulse turn must be refused from creating triggers",
       );
     }).pipe(Effect.provide(fullLayer)),
+  );
+
+  const publishLoans = Effect.fnUntraced(function* (
+    version: number,
+    automations: string,
+    by: KinPersonId = rhea,
+  ) {
+    const store = yield* SpaceRecords.SpaceRecords;
+    const { definition } = yield* store.company(orgId);
+    const pub = yield* store.publish(orgId, {
+      sources: [{ space: "loans", version, body: `${LOANS_YAML}automations:\n${automations}` }],
+      over: definition,
+      checkId: `check-${version}`,
+      by,
+      notes: [{ did: "published", space: "loans", version, said: [] }],
+    });
+    assert.isTrue(pub.ok, JSON.stringify(pub));
+  });
+  const lend = (item: string, more: Record<string, string> = {}, via?: string) =>
+    writeLoan(rhea, true, [{ do: "add", kind: "loans", with: { item, ...more } }], via);
+
+  it.effect(
+    "what a Space brings works from the moment it is published, as whoever published it",
+    () =>
+      Effect.gen(function* () {
+        yield* seedCompany();
+        const sql = yield* SqlClient.SqlClient;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const triggers = yield* SpaceTriggers.SpaceTriggers;
+        const NEW = "  new: { when: { added: loans }, tell: [me, staff], say: Check the kit. }\n";
+        const SOON = "  soon: { when: { due: loans, within: 3 }, tell: holder }\n";
+        yield* publishLoans(2, NEW + SOON);
+        // Added before the first tick: it counts, since the Space was live already.
+        yield* lend("Crane", { due: "2027-01-10", holder: "zoya" });
+        yield* lend("Safe", { private: "yes" });
+        yield* triggers.tickOrg(orgId);
+        yield* triggers.tickOrg(orgId);
+        assert.deepStrictEqual(
+          (yield* noticesIn(ownChat)).map((one) => one.body),
+          [
+            "Equipment Loans: new loan “Crane”.\nCheck the kit.",
+            "Equipment Loans: new loan “Safe”.\nCheck the kit.",
+          ],
+        );
+        // Zoya's role hides owners' loans, so she hears of one and the runs say why not the other.
+        assert.lengthOf(yield* noticesIn(zoyaChat), 1);
+        const listed = (yield* triggers.list(as(rhea), { orgId, space: "loans" })).triggers;
+        const one = (part: string) => listed.find((row) => row.part === part)!;
+        assert.strictEqual(
+          one("new").name,
+          "Tell Rhea and everyone with the role Staff when a loan is added",
+        );
+        assert.strictEqual(
+          one("soon").name,
+          "Tell whoever is under “Holder” 3 days before a loan is due",
+        );
+        const runs = yield* triggers.runs(as(rhea), { orgId, triggerId: one("new").triggerId });
+        assert.deepStrictEqual(runs.runs.map((run) => run.summary).toSorted(), [
+          "Equipment Loans: new loan “Crane”. Told Rhea and Zoya.",
+          "Equipment Loans: new loan “Safe”. Told Rhea. Not told: Zoya can't open this record.",
+        ]);
+
+        // Three days before, in the day and not at midnight.
+        yield* TestClock.setTime(Date.parse("2027-01-07T01:00:00.000Z"));
+        yield* triggers.tickOrg(orgId);
+        assert.lengthOf(yield* noticesIn(zoyaChat), 1);
+        yield* TestClock.setTime(Date.parse("2027-01-07T10:00:00.000Z"));
+        yield* triggers.tickOrg(orgId);
+        assert.include((yield* noticesIn(zoyaChat)).at(-1)!.body, "loan “Crane” is due on 10 Jan");
+
+        // Switched off here it stays off through the next version; only the Space can take it out.
+        const off = { orgId, triggerId: one("new").triggerId };
+        yield* triggers.pause(as(rhea), { ...off, paused: true });
+        const kept = yield* triggers.remove(as(rhea), off).pipe(Effect.flip);
+        assert.include(kept.message, "comes with the Space");
+        const coowner = KinPersonId.make("coowner");
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${coowner}, ${orgId}, 'coowner', 'CoOwner', ${`${DAY_1}T00:00:00.000Z`}, 'co_owner')`;
+        yield* publishLoans(3, NEW, coowner);
+        yield* lend("Dolly");
+        yield* triggers.tickOrg(orgId);
+        assert.lengthOf(yield* noticesIn(ownChat), 2);
+        const after = (yield* triggers.list(as(rhea), { orgId, includeRemoved: true })).triggers;
+        assert.deepStrictEqual(
+          after.map((row) => [row.part, row.state, row.madeBy.name]).toSorted(),
+          [
+            ["new", "paused", "CoOwner"],
+            ["soon", "removed", "Rhea"],
+          ],
+        );
+        // Whoever switches it on is who it acts as from then on.
+        const on = yield* triggers.pause(as(rhea), { ...off, paused: false });
+        assert.strictEqual(on.madeBy.name, "Rhea");
+        yield* store.pause(orgId, "loans", true, rhea);
+        yield* triggers.tickOrg(orgId);
+        assert.lengthOf(yield* noticesIn(ownChat), 2);
+      }).pipe(Effect.provide(baseLayer)),
+  );
+
+  it.effect("one that needs an app waits for it without failing, then starts from there", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const sql = yield* SqlClient.SqlClient;
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      yield* publishLoans(
+        2,
+        "  thank: { when: { added: loans }, agent: Draft a thank you note., needs: [mail] }\n",
+      );
+      yield* triggers.tickOrg(orgId);
+      yield* lend("Crane");
+      yield* triggers.tickOrg(orgId);
+      const [waiting] = (yield* triggers.list(as(rhea), { orgId })).triggers;
+      assert.deepStrictEqual(waiting!.needs, [{ need: "mail", label: "mail", ready: false }]);
+      assert.strictEqual(waiting!.state, "active");
+      assert.lengthOf(yield* queuedEvents(), 0);
+      const runs = triggers.runs(as(rhea), { orgId, triggerId: waiting!.triggerId });
+      assert.lengthOf((yield* runs).runs, 0);
+
+      yield* sql`INSERT INTO kin_connections (connection_id, org_id, preset, label, kind, url,
+          url_host, auth, reach, state, created_at, updated_at)
+        VALUES ('mailbox', ${orgId}, 'google', 'Mail', 'builtin', NULL, 'mail.invalid', 'oauth',
+          'closed', 'active', 0, 0)`;
+      yield* triggers.tickOrg(orgId);
+      yield* lend("Dolly");
+      yield* triggers.tickOrg(orgId);
+      assert.deepStrictEqual((yield* runs).runs.map((run) => run.summary).toSorted(), [
+        "1 came up while this was waiting. Nobody was told.",
+        "Equipment Loans: new loan “Dolly”. Asked the agent.",
+      ]);
+      const [event] = yield* queuedEvents();
+      assert.include(event!.json, "Draft a thank you note.");
+      assert.include(event!.json, "Dolly");
+    }).pipe(Effect.provide(baseLayer)),
+  );
+
+  it.effect("a file of records is not news one by one, and a tapped card can't start a loop", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const sql = yield* SqlClient.SqlClient;
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      yield* publishLoans(
+        2,
+        `  look: { when: { added: loans }, agent: Look at it. }
+  late: { when: { late: loans }, tell: me }
+`,
+      );
+      yield* triggers.tickOrg(orgId);
+      yield* lend("Old one", { due: "2026-12-01", holder: "zoya" }, "import:file-1");
+      yield* lend("Older one", { due: "2026-11-01", holder: "zoya" }, "import:file-1");
+      yield* triggers.tickOrg(orgId);
+      assert.lengthOf(yield* queuedEvents(), 0);
+      assert.lengthOf(yield* noticesIn(ownChat), 0);
+      const listed = (yield* triggers.list(as(rhea), { orgId })).triggers;
+      const look = listed.find((row) => row.part === "look")!;
+      const said = triggers.runs(as(rhea), { orgId, triggerId: look.triggerId });
+      assert.deepStrictEqual(
+        (yield* said).runs.map((run) => run.summary),
+        ["2 came in all at once. Nobody was told."],
+      );
+
+      yield* lend("Crane");
+      yield* triggers.tickOrg(orgId);
+      const [event] = yield* queuedEvents();
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
+        VALUES ('wake-c', ${orgId}, ${lead}, ${leadThreadId}, 'test', 0, 'running', ${JSON.stringify([event!.eventId])}, 'owner_only')`;
+      yield* sql`UPDATE kin_events SET state = 'claimed', wakeup_id = 'wake-c' WHERE event_id = ${event!.eventId}`;
+      // The agent proposed another loan and Rhea tapped its card: she wrote it, the automation led to it.
+      yield* lend("Spare", {}, actCardVia("wake-c", lead, "Chief"));
+      yield* triggers.tickOrg(orgId);
+      assert.lengthOf(yield* queuedEvents(), 1);
+      assert.include((yield* said).runs.map((run) => run.summary).join(), "round in a loop");
+    }).pipe(Effect.provide(baseLayer)),
   );
 
   it.effect("registers with Scheduler and serves kin.engine.trigger* RPC handlers for owners", () =>

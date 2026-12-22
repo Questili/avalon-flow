@@ -37,7 +37,6 @@ import { KinServer } from "../KinServer.ts";
 import { turnChat } from "../lead/Audience.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { ENGINEERING_DOMAIN, liveLead } from "../lead/orgLeads.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import { githubClosed } from "../work/githubEntries.ts";
 import { agentPostLines, signed } from "./agentMark.ts";
 import { headKey, receiptOf } from "./boundReview.ts";
@@ -1334,7 +1333,6 @@ export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const api = yield* KinGitHubApi;
   const queue = yield* KinEventQueue.KinEventQueue;
-  const records = yield* Effect.serviceOption(KinRecords);
   // Loaded at build: static imports of these close an import cycle through Kin's leads.
   const { KinChatService } = yield* Effect.promise(() => import("../chat/KinChatService.ts"));
   const { closeQuestionsAbout } = yield* Effect.promise(
@@ -1971,17 +1969,16 @@ export const make = Effect.gen(function* () {
     if (read.commentsIncomplete) tally.later = true;
     let current: ThreadSnapshot = read.thread;
     const at = `${current.repo.toLowerCase()}#${current.number}`;
-    if (current.item === "pull" && read.merged && Option.isSome(records))
+    if (current.item === "pull" && read.merged)
       yield* githubClosed({
         orgId,
         repo: current.repo,
         number: current.number,
         item: "pull_request",
       }).pipe(
-        Effect.provideService(KinRecords, records.value),
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.catchCause((cause) =>
-          Effect.logWarning("Kin couldn't close Work entries for a merge", { cause }),
+          Effect.logWarning("Kin couldn't close Space records for a merge", { cause }),
         ),
       );
     // A question about it stops waiting; its asker learns as of any closed question, unwoken.

@@ -95,7 +95,7 @@ import {
 import * as Numbers from "../gendocs/numbering.ts";
 import * as AsksKit from "../questions/KinAsks.testkit.ts";
 import * as KinRecords from "./KinRecords.ts";
-import * as LeadDocs from "./leadDocs.ts";
+import * as LeadDocs from "../docs/leadDocs.ts";
 import * as LeadMoney from "./leadMoney.ts";
 import * as LeadWork from "./leadWork.ts";
 import * as RecordReads from "./recordReads.ts";
@@ -113,9 +113,9 @@ import { entrySensitive } from "../gendocs/facts.ts";
 import { entriesShown, sensitiveShown } from "./sensitiveReads.ts";
 import { KinWorkToolkit } from "./mcp/tools.ts";
 import { handlers as workHandlers } from "./mcp/handlers.ts";
-import * as Docs from "./docs.ts";
+import * as Docs from "../docs/docs.ts";
 import * as OwnerClients from "./ownerClients.ts";
-import * as OwnerDocs from "./ownerDocs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
 import * as OwnerMoney from "./ownerMoney.ts";
 import * as OwnerWork from "./ownerWork.ts";
 import { makeKinWorkHandlers } from "./rpcHandlers.ts";
@@ -129,7 +129,6 @@ import * as ChatHub from "../chat/KinChatHub.ts";
 import { agentChanges, ownerLevelUndoAgentChange } from "../lead/agentChanges.ts";
 import { turnChanges } from "../lead/turnChanges.ts";
 import { buildWorkSection } from "./workPrompt.ts";
-import { markQuotesSent } from "../connections/Sending.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { traceSqlRouting } from "../../persistence/testkit/SqliteRouting.ts";
 import { indexStoredSteps } from "./searchIndex.ts";
@@ -2172,68 +2171,6 @@ const keptForPerson = [
         /^Nothing changed on W-1: Owner changed its project \(value not shown\) on Wed 11 Nov, 10:01\. /,
       );
       assert.include(yield* scene.records.get(orgId, "W-1"), { projectId: hidden });
-    }),
-  ),
-  row(
-    "a confirmed send marking a quote Sent, and keeping an agent's suggestion, is Kin's, not a person's; their own later change is",
-    Effect.gen(function* () {
-      const scene = yield* asked();
-      yield* scene.sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
-          created_at, definition_json)
-        VALUES (${orgId}, 'quotes', 'Quotes', 'QT', 0, 0, ${JSON.stringify(presetDefinition("quotes", "INR"))})`;
-      const { row: quote } = yield* scene.records.create(orgId, scene.ownerWrites, {
-        list: "quotes",
-        originKey: "quote",
-        title: "Invented Acme design work",
-        owner: { _tag: "person", personId: ownerId },
-        amount: { minor: 300_000_00, currency: "INR" },
-        confirmed: false,
-      });
-      const ask = yield* scene.say("Mail QT-1 to Invented Acme and mark it accepted once sent");
-      yield* scene.wake();
-      yield* scene.later;
-      yield* markQuotesSent(scene.records, {
-        orgId,
-        personId: ownerId,
-        wakeupId: "wake-1",
-        attachments: [
-          {
-            key: "DOC-1",
-            recordId: "rec-doc",
-            version: 1,
-            attachmentId: "att-1",
-            sha256: "0",
-            name: "QT-1.pdf",
-            mimeType: "application/pdf",
-            bytes: 1,
-            label: null,
-            entryRecordId: quote.recordId,
-            entryRev: quote.rev,
-          },
-        ],
-      });
-      const state = Effect.map(scene.records.get(orgId, "QT-1"), (row) => row!.state);
-      assert.strictEqual(yield* state, "waiting");
-      assert.strictEqual((yield* scene.records.get(orgId, "QT-1"))!.confirmed, 1);
-      const accept = Effect.suspend(() =>
-        LeadWork.update(scopeOf(lead), { key: "QT-1", sourceEventId: ask, state: "done" }),
-      );
-      yield* accept;
-      assert.strictEqual(yield* state, "done");
-      for (const [writes, name, to] of [
-        [scene.mateWrites, "Mate", "open"],
-        [scene.ownerWrites, "Owner", "waiting"],
-      ] as const) {
-        yield* scene.later;
-        yield* scene.records.update(orgId, writes, "QT-1", { state: to });
-        refusedAs(
-          yield* Effect.flip(accept),
-          new RegExp(
-            `^Nothing changed on QT-1: ${name} changed its state \\(value not shown\\) on `,
-          ),
-        );
-        assert.strictEqual(yield* state, to);
-      }
     }),
   ),
   ...(["the owner", "the agent"] as const).map((who) =>
@@ -7210,7 +7147,8 @@ it.effect("a member sees a place only while it is on, and nothing of it while it
       ).pipe(Effect.map(({ row }) => row));
     const shared = yield* doc("handbook");
     const secret = yield* doc("salaries", true);
-    yield* OwnerWork.share([owner], { orgId, keys: [shared.key], shared: true });
+    yield* sql`UPDATE kin_docs SET team_shared = 1 WHERE record_id = ${shared.recordId}`;
+    yield* scopesNamed(orgId);
 
     // Everything off, as every teammate already here: refused at the door, no trace inside.
     // Docs are Files', everyone's: the labelled one stays out, by its label alone.
@@ -9284,7 +9222,9 @@ it.effect("a record lists what links to it, of what the reader sees, newest firs
         originKey: "brief",
       },
     )).row;
-    yield* OwnerWork.share([owner], { orgId, keys: [doc.key], shared: true });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_docs SET team_shared = 1 WHERE record_id = ${doc.recordId}`;
+    yield* scopesNamed(orgId);
     const theirs = yield* ownerTask("their task", { owner: { _tag: "person", personId: mateId } });
     const mine = yield* ownerTask("owner's task");
     const both = yield* ownerTask("linked both ways");
@@ -9303,7 +9243,6 @@ it.effect("a record lists what links to it, of what the reader sees, newest firs
       detail.linkedFromMore,
     ];
     // An issued number goes with the link, both ways round.
-    const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.number', 'AM/7')
       WHERE record_id = ${mine.recordId}`;
     yield* scopesNamed(orgId);
@@ -9320,13 +9259,10 @@ it.effect("a record lists what links to it, of what the reader sees, newest firs
     assert.deepStrictEqual(from(seen), [[[theirs.key, theirs.recordId, undefined]], undefined]);
     assert.notInclude(JSON.stringify(seen), "owner's task");
     // The task's sheet reads the same way round: the doc is in its links, and nothing links to it.
-    yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.number', 'AM/8')
-      WHERE record_id = ${doc.recordId}`;
-    yield* scopesNamed(orgId);
     const task = yield* OwnerWork.get([owner], { orgId, key: theirs.key });
     assert.deepStrictEqual(
-      [task.links.map((link) => [link.record?.key, link.number]), task.linkedFrom],
-      [[[doc.key, "AM/8"]], undefined],
+      [task.links.map((link) => link.record?.key), task.linkedFrom],
+      [[doc.key], undefined],
     );
 
     for (let n = 0; n < 60; n++) yield* linkTo(yield* ownerTask(`linker ${n}`), mine.recordId);
@@ -10245,7 +10181,8 @@ it.effect(
       const second = before.filter((change) => change.kind === "linked")[2]!;
       yield* ownerLevelUndoAgentChange({ orgId, agentId: lead, seq: second.seq, by: ownerId });
       const left = yield* sql<{ key: string; n: number }>`SELECT o.key, count(*) AS n
-        FROM kin_record_links l JOIN kin_records d ON d.org_id = l.org_id AND d.key = ${notes.key}
+        FROM (SELECT * FROM kin_record_links UNION ALL SELECT * FROM kin_doc_links) l
+        JOIN kin_docs d ON d.org_id = l.org_id AND d.key = ${notes.key}
         JOIN kin_records o ON o.org_id = l.org_id
           AND ((l.record_id = d.record_id AND l.target = o.record_id)
             OR (l.target = d.record_id AND l.record_id = o.record_id))
@@ -10271,7 +10208,7 @@ it.effect(
         { reason: "invalid_state" },
       );
       // A teammate reads only what they see: the doc and the task they hold, the rest unnamed.
-      yield* sql`UPDATE kin_records SET team_shared = 1 WHERE org_id = ${orgId} AND key = ${notes.key}`;
+      yield* sql`UPDATE kin_docs SET team_shared = 1 WHERE org_id = ${orgId} AND key = ${notes.key}`;
       yield* scopesNamed(orgId);
       yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
       yield* scopesNamed(orgId);

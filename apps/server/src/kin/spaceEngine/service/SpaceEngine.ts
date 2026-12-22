@@ -23,6 +23,7 @@ import {
   type KinEnginePageInput,
   type KinEnginePageView,
   type KinEnginePeople,
+  type KinEnginePlaced,
   type KinEngineStarter,
   type KinEngineUndoInput,
   type KinEngineUndoResult,
@@ -96,6 +97,10 @@ export class SpaceBuilding extends Context.Service<
       },
     ) => Answer<KinEngineCard>;
     readonly people: (asker: SpaceAsker, input: OneSpace) => Answer<KinEnginePeople>;
+    readonly place: (
+      asker: SpaceAsker,
+      input: OneSpace & { readonly into: string | null; readonly at?: number | undefined },
+    ) => Answer<KinEnginePlaced>;
     readonly setRole: (
       asker: SpaceAsker,
       input: OneSpace & {

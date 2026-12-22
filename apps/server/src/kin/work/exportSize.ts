@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { personReads } from "../chat/sharing.ts";
 import { ownerExportTotals } from "../files/visibility.ts";
-import { docFileGone } from "./teamView.ts";
+import { docFileGone as kinDocFileGone } from "../docs/docRules.ts";
 
 // Leave room for JSON, ZIP headers, directory entries and changes between issuing and opening a link.
 const MAX_BYTES = 3.5 * 1024 ** 3;
@@ -29,11 +29,11 @@ export const checkExportSize = Effect.fn("KinExport.checkSize")(function* (
   const files = yield* ownerExportTotals(orgId, personId);
   const [other] = yield* sql<{ bytes: number; entries: number }>`
     WITH docs AS (
-      SELECT r.record_id, v.body_kind, length(CAST(v.body AS BLOB)) AS bodyBytes, v.file_json FROM kin_records r
+      SELECT r.record_id, v.body_kind, length(CAST(v.body AS BLOB)) AS bodyBytes, v.file_json FROM kin_docs r
       LEFT JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
         AND v.version = (SELECT max(version) FROM kin_doc_versions d
           WHERE d.org_id = r.org_id AND d.record_id = r.record_id)
-      WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND NOT ${docFileGone(sql)}
+      WHERE r.org_id = ${orgId} AND NOT ${kinDocFileGone(sql)}
         AND coalesce(json_extract(v.file_json, '$.source.privateTo'), ${personId}) = ${personId}
     ), chat AS (
       SELECT kin_messages.message_id, kin_messages.chat_id, attachments_json, length(CAST(body AS BLOB)) AS bodyBytes
