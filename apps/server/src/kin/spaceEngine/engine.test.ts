@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Fixtures are read while tests are being listed.
+import * as NodeFS from "node:fs";
 
 import { describe, expect, it } from "vite-plus/test";
 
@@ -12,7 +13,7 @@ import type { Cmd } from "./types.ts";
 const HERE = import.meta.dirname;
 const starter = (space: string) => ({
   space,
-  body: readFileSync(`${HERE}/starters/${space}.yaml`, "utf8"),
+  body: NodeFS.readFileSync(`${HERE}/starters/${space}.yaml`, "utf8"),
 });
 const owner: Who = { id: "rhea", owner: true, roles: [] };
 const person = (...roles: string[]): Who => ({ id: "zoya", owner: false, roles });
@@ -50,8 +51,14 @@ const value = (c: C, s: State, id: string, name: string, me = "rhea") => {
   );
 };
 
-describe("the four work Spaces as one company", () => {
-  const { c, problems } = compileSources(["clients", "projects", "tasks", "deals"].map(starter));
+const starters = NodeFS.readdirSync(`${HERE}/starters`)
+  .filter((f) => f.endsWith(".yaml"))
+  .map((f) => f.slice(0, -".yaml".length));
+describe("the shipped Spaces as one company", () => {
+  const { c, problems } = compileSources(starters.map(starter));
+  it("includes the four that run the work", () => {
+    expect(starters).toEqual(expect.arrayContaining(["clients", "deals", "projects", "tasks"]));
+  });
   it("compiles and plays every story", () => {
     expect(problems.map((p) => `${p.place}: ${p.message}`)).toEqual([]);
     expect(playExamples(c)).toEqual([]);
@@ -65,10 +72,10 @@ describe("the four work Spaces as one company", () => {
   });
 });
 
-it.each(readdirSync(`${HERE}/fixtures`).filter((f) => f.endsWith(".json")))(
+it.each(NodeFS.readdirSync(`${HERE}/fixtures`).filter((f) => f.endsWith(".json")))(
   "%s plays its own story",
   (file) => {
-    const def = JSON.parse(readFileSync(`${HERE}/fixtures/${file}`, "utf8")) as Def;
+    const def = JSON.parse(NodeFS.readFileSync(`${HERE}/fixtures/${file}`, "utf8")) as Def;
     const { c, problems } = compile(def);
     expect(problems).toEqual([]);
     expect(playExamples(c)).toEqual([]);
@@ -155,13 +162,15 @@ describe("the language", () => {
       kinds: {
         n: {
           fields: { a: { type: "number", places: 3, signed: true } },
-          values: { r: "round(a * 100)", h: "round(a / 2)" },
+          values: { r: "round(a * 100)", h: "round(a / 2)", y: "round(a / 7 * 365)" },
         },
       },
     });
     const n = world(exact, [add("n", { a: 1.005 }), add("n", { a: -1.005 }), add("n", { a: 5 })]);
     expect([1, 2].map((i) => value(exact, n, `n:${i}`, "r"))).toEqual([101, -101]);
     expect(value(exact, n, "n:3", "h")).toBe(3);
+    expect(value(exact, world(exact, [add("n", { a: 70000 })]), "n:1", "y")).toBe(3650000);
+    expect(value(exact, world(exact, [add("n", { a: 100000 })]), "n:1", "y")).toBe(5214286);
     expect(decide(c, s, owner, [add("orders", { tax: 1.25 })])).toMatchObject({ field: "tax" });
   });
   it("reads who added a record, when, and the first and last linked day", () => {

@@ -17,7 +17,7 @@ export function access(c: C) {
     const a = decide(c, s, who, [{ do: "add", kind, with: w }]);
     if (!("ok" in a)) throw new Error(`${kind}: ${JSON.stringify(a)}`);
     s = a.state;
-    return a.wrote[0].id;
+    return a.wrote[0]!.id;
   };
   const sees = (say: string, who: Who, id: string, want: boolean) => {
     n++;

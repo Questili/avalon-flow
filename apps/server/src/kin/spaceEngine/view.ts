@@ -1,5 +1,5 @@
 // What one person sees: figures, lists, records and what waits. The checker compares this with the database's answer.
-import { type C, type CKind, type Node } from "./lang.ts";
+import { inside, type C, type CKind, type Node } from "./lang.ts";
 import {
   curAt,
   merge,
@@ -11,7 +11,7 @@ import {
   type Rec,
   type State,
 } from "./reader.ts";
-import { allReads, eyes, fieldFor, grantsOf, listOpen, namedFor } from "./sight.ts";
+import { allReads, canHave, eyes, fieldFor, grantsOf, listOpen, namedFor } from "./sight.ts";
 import type { Who } from "./types.ts";
 
 export const month = (d: string) => d.slice(0, 7);
@@ -23,12 +23,7 @@ type Agg = Extract<Node, { op: "agg" }>;
 const aggsOf = new WeakMap<Node, Agg[]>();
 const outer = (n: Node, out: Agg[]): Agg[] => {
   if (n.op === "agg") out.push(n);
-  else {
-    if ("c" in n) outer(n.c, out);
-    if ("a" in n) outer(n.a, out);
-    if ("b" in n) outer(n.b, out);
-    if ("x" in n) outer(n.x, out);
-  }
+  else for (const m of inside(n)) outer(m, out);
   return out;
 };
 /** The outermost sums and counts of a formula: the ones a period cuts. */
@@ -124,7 +119,7 @@ export function view(
       count: rows.length,
       rows: rows.slice(0, page).map((r) => cells(r, l.show)),
     };
-    if (l.total) {
+    if (l.total && canHave(c, who, l.kind, l.total)) {
       const vs = rows.map((r) => [r, fieldFor(e, r, l.total!)] as [Rec, Cell]);
       if (!vs.some(([, v]) => v === undefined)) list.total = totalOf(c, s, l.kind, l.total, vs);
     }
