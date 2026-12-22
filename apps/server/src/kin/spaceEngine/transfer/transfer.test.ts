@@ -449,4 +449,160 @@ describe("SpaceTransfer", () => {
         assert.notInclude(devListExport.files[0]!.csv, "HIDDEN");
       }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect(
+    "handles multi-currency linked inheritance, ambiguous date formats, stage moves, permissions, and paused Spaces",
+    () =>
+      Effect.gen(function* () {
+        const seeded = yield* seed;
+        const transfer = yield* SpaceTransfer.SpaceTransfer;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const store = yield* SpaceRecords.SpaceRecords;
+
+        // 1. Multi-currency invoice (USD) + payment inheriting USD from the invoice while `arrived` stays home currency (INR).
+        const madeInv = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "invoices",
+            as: "inv",
+            with: {
+              currency: "USD",
+              what: "Design sprint",
+              client: seeded.orbit,
+              typed_total: { minor: 100_000, currency: "USD" },
+              due: "2026-12-30",
+            },
+          },
+          { do: "move", id: "$inv", by: "issue", with: { issued: "2026-12-01" } },
+        ]);
+        const invId = madeInv.wrote.find((w) => w.as === "inv")!.id;
+        const rheaWho = yield* store.who(orgId, { id: "rhea", owner: true });
+        const invRec = yield* store.record(orgId, rheaWho, invId);
+        const invNumber = String(invRec!.cells.number);
+
+        const payCsv = [
+          "Invoice,How,Amount,Reached the bank,Paid on",
+          `${invNumber},cash,500,41500,03/12/2026`,
+        ].join("\n");
+        const payCheck1 = yield* transfer.check(as("rhea"), {
+          orgId,
+          space: "invoices",
+          kind: "payments",
+          source: { _tag: "paste", text: payCsv },
+        });
+        // 03/12/2026 is ambiguous between DMY and MDY, so it asks for dateFormat.
+        assert.isFalse(payCheck1.ready);
+        assert.isTrue(payCheck1.asks.dateFormat);
+
+        const payCheck2 = yield* transfer.check(as("rhea"), {
+          orgId,
+          space: "invoices",
+          kind: "payments",
+          source: { _tag: "paste", text: payCsv },
+          mapping: { ...payCheck1.mapping, dateFormat: "dmy" },
+        });
+        assert.isTrue(payCheck2.ready, JSON.stringify(payCheck2.problems));
+        const payApplied = yield* transfer.apply(as("rhea"), {
+          orgId,
+          space: "invoices",
+          kind: "payments",
+          batch: payCheck2.batch,
+          fingerprint: payCheck2.fingerprint,
+          requestId: nextReq(),
+          source: { _tag: "paste", text: payCsv },
+          mapping: payCheck2.mapping,
+        });
+        assert.strictEqual(payApplied.added, 1);
+        const savedPay = yield* store.record(orgId, rheaWho, payApplied.ids[0]!);
+        assert.strictEqual(savedPay!.cells.paid_on, "2026-12-03");
+        assert.deepStrictEqual(savedPay!.cells.amount, { USD: 50_000 });
+        assert.strictEqual(savedPay!.cells.arrived, 4_150_000);
+
+        // 2. Stage move on import: import a task directly into "In progress" (`doing`).
+        const taskCsv = ["Task,Assigned to,Stage", "Prepare deck,Dev Patel,In progress"].join("\n");
+        const taskCheck = yield* transfer.check(as("rhea"), {
+          orgId,
+          space: "tasks",
+          kind: "tasks",
+          source: { _tag: "paste", text: taskCsv },
+        });
+        assert.isTrue(taskCheck.ready, JSON.stringify(taskCheck.problems));
+        const taskApplied = yield* transfer.apply(as("rhea"), {
+          orgId,
+          space: "tasks",
+          kind: "tasks",
+          batch: taskCheck.batch,
+          fingerprint: taskCheck.fingerprint,
+          requestId: nextReq(),
+          source: { _tag: "paste", text: taskCsv },
+          mapping: taskCheck.mapping,
+        });
+        const savedTask = yield* store.record(orgId, rheaWho, taskApplied.ids[0]!);
+        assert.strictEqual(savedTask!.stage, "doing");
+
+        // 3. Permissions & paused Space: teammate `dev` imports own client, sees only own run, cannot undo rhea's batch.
+        const rheaClientCheck = yield* transfer.check(as("rhea"), {
+          orgId,
+          space: "clients",
+          kind: "clients",
+          source: { _tag: "paste", text: "Name\nRhea Added Co" },
+        });
+        const rheaClientBatch = yield* transfer.apply(as("rhea"), {
+          orgId,
+          space: "clients",
+          kind: "clients",
+          batch: rheaClientCheck.batch,
+          fingerprint: rheaClientCheck.fingerprint,
+          requestId: nextReq(),
+          source: { _tag: "paste", text: "Name\nRhea Added Co" },
+          mapping: rheaClientCheck.mapping,
+        });
+
+        const devClientCheck = yield* transfer.check(as("dev"), {
+          orgId,
+          space: "clients",
+          kind: "clients",
+          source: { _tag: "paste", text: "Name\nDev Added Co" },
+        });
+        assert.isTrue(devClientCheck.ready, JSON.stringify(devClientCheck.problems));
+        const devClientBatch = yield* transfer.apply(as("dev"), {
+          orgId,
+          space: "clients",
+          kind: "clients",
+          batch: devClientCheck.batch,
+          fingerprint: devClientCheck.fingerprint,
+          requestId: nextReq(),
+          source: { _tag: "paste", text: "Name\nDev Added Co" },
+          mapping: devClientCheck.mapping,
+        });
+
+        const devRuns = yield* transfer.runs(as("dev"), { orgId, space: "clients" });
+        assert.deepStrictEqual(
+          devRuns.runs.map((r) => r.batch),
+          [devClientBatch.batch],
+        );
+
+        // Dev cannot undo Rhea's batch.
+        const forbiddenUndo = yield* Effect.exit(
+          transfer.undo(as("dev"), { orgId, batch: rheaClientBatch.batch }),
+        );
+        assert.strictEqual(forbiddenUndo._tag, "Failure");
+
+        // Dev can undo own batch.
+        const devUndone = yield* transfer.undo(as("dev"), { orgId, batch: devClientBatch.batch });
+        assert.strictEqual(devUndone.removed, 1);
+
+        // Paused Space refuses import check.
+        yield* engine.pause(as("rhea"), { orgId, space: "clients", paused: true });
+        const pausedCheck = yield* Effect.exit(
+          transfer.check(as("rhea"), {
+            orgId,
+            space: "clients",
+            kind: "clients",
+            source: { _tag: "paste", text: "Name\nWhile Paused Co" },
+          }),
+        );
+        assert.strictEqual(pausedCheck._tag, "Failure");
+      }).pipe(Effect.provide(testLayer)),
+  );
 });

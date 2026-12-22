@@ -222,10 +222,12 @@ const normalizeRawForLookAlike = (
 ): {
   readonly id: string;
   readonly title: string;
+  readonly stage: string | null;
   readonly cells: Readonly<Record<string, Raw>>;
 } => ({
   id: row.id,
   title: titleOf(c, row, lookup),
+  stage: row.stage,
   cells: row.cells,
 });
 
@@ -371,12 +373,21 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   };
 
   const candidatesByKind = new Map<string, ReadonlyArray<LinkCandidate>>();
+  const currencyByRecordId = new Map<string, string>();
   for (const [targetKind, rows] of visibleByKind) {
     candidatesByKind.set(
       targetKind,
       rows.map((r) => ({ id: r.id, key: r.id, name: titleOf(c, r, lookup) })),
     );
+    for (const r of rows) {
+      if (r.currency !== null && r.currency !== "") currencyByRecordId.set(r.id, r.currency);
+    }
   }
+  // Resolve link fields before money fields so linked-currency fields inherit their target's currency.
+  const orderedFields = [
+    ...fields.filter((f) => f.kind === "link" || f.kind === "links"),
+    ...fields.filter((f) => f.kind !== "link" && f.kind !== "links"),
+  ];
 
   const existingOwn = (visibleByKind.get(input.kind) ?? []).map((r) =>
     normalizeRawForLookAlike(c, r, lookup),
@@ -432,6 +443,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     let rowHasAsk = false;
     let rowCurrency: string | undefined;
     let rowStageMove: string | undefined;
+    let rowTargetStage: string | null = kind.stages[0] ?? null;
 
     // 1. Read row currency first if mapped so money fields use it.
     if (
@@ -463,8 +475,8 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       rowValues.currency = effectiveMapping.currency;
     }
 
-    // 2. Parse every mapped or edited field.
-    for (const field of fields) {
+    // 2. Parse every mapped or edited field (links first so dependent money fields inherit currency).
+    for (const field of orderedFields) {
       if (field.name === "currency") continue;
       const hasMappedCol = colsFor(field.name).length > 0;
       const hasEdit = edits[rowKey]?.[field.name] !== undefined;
@@ -530,6 +542,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
             });
           } else {
             rowStageMove = moveName;
+            rowTargetStage = match.id;
           }
         }
         continue;
@@ -595,10 +608,25 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
           break;
         }
         case "money": {
+          const homeCurrency = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
+          const curRule = defField.ty.t === "money" ? defField.ty.cur : undefined;
+          const linkField =
+            curRule !== undefined && curRule.startsWith("@")
+              ? curRule.slice(1).split(".")[0]
+              : undefined;
+          const inheritedCurrency =
+            curRule === "home"
+              ? homeCurrency
+              : linkField
+                ? typeof rowValues[linkField] === "string"
+                  ? currencyByRecordId.get(rowValues[linkField] as string)
+                  : undefined
+                : undefined;
           const parsed = parseMoneyValue(raw, {
-            currency: effectiveMapping.currency,
-            rowCurrency,
-            fallbackCurrency: asker.home ?? KIN_DEFAULT_HOME_CURRENCY,
+            currency:
+              curRule === "home" ? homeCurrency : (inheritedCurrency ?? effectiveMapping.currency),
+            rowCurrency: curRule === "home" ? homeCurrency : (inheritedCurrency ?? rowCurrency),
+            fallbackCurrency: homeCurrency,
             decimalMark: effectiveMapping.decimalMark,
             signed: defField.d.signed,
           });
@@ -895,7 +923,8 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
             if (hits.length > 0) {
               matchedExisting = hits.slice(0, 5).map((h) => ({ id: h.id, title: h.title }));
               reason = kind.unique.say;
-              uniqueBlock = true;
+              uniqueBlock =
+                kind.unique.where === undefined || hits.some((h) => h.stage === rowTargetStage);
             }
           }
         }

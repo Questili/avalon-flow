@@ -824,6 +824,29 @@ export function EngineImportPanel(props: {
             </SpaceSurface>
           ) : null}
 
+          {checked.asks.decimalMark === true && mapping !== null ? (
+            <SpaceSurface className="flex flex-col gap-3 p-4">
+              <SpaceHeading title={gt`Decimal separator`} />
+              <p className="text-sm text-muted-foreground">
+                {gt`Choose how numbers in this file mark decimals.`}
+              </p>
+              <ToggleGroup
+                variant="segmented"
+                aria-label={gt`Decimal mark`}
+                value={mapping.decimalMark === undefined ? [] : [mapping.decimalMark]}
+                onValueChange={(values) => {
+                  const next = values[0];
+                  if (next === "." || next === ",") {
+                    updateMapping({ ...mapping, decimalMark: next });
+                  }
+                }}
+              >
+                <Toggle value=".">{gt`Dot (1,234.50)`}</Toggle>
+                <Toggle value=",">{gt`Comma (1.234,50)`}</Toggle>
+              </ToggleGroup>
+            </SpaceSurface>
+          ) : null}
+
           {checked.asks.links.length === 0 ? null : (
             <SpaceSurface className="flex flex-col gap-3 p-4" data-engine-import-links>
               <SpaceHeading
