@@ -6,6 +6,7 @@ import { parity } from "../parity.ts";
 import { touchedBy } from "./touched.ts";
 import type { CheckAsk, CheckReport } from "../types.ts";
 import { changesBetween } from "./changes.ts";
+import { undrawn } from "./pages.ts";
 import { ENGINE_ID } from "./engineId.ts";
 import { MOST_LINES, type Step } from "./protocol.ts";
 import { readCompany } from "./read.ts";
@@ -82,7 +83,7 @@ export function fullCheck(
   };
   const { c, defs } = now;
   const live = ask.before.length ? readCompany(ask.before, []) : undefined;
-  of = 7 + Object.keys(c.kinds).length + Object.keys(c.roles).length;
+  of = 8 + Object.keys(c.kinds).length + Object.keys(c.roles).length;
 
   step("Playing the examples");
   const wrong = playExamples(c);
@@ -107,7 +108,7 @@ export function fullCheck(
     notices.push(
       `${asLive.join(", ").replaceAll("_", " ")}: unchanged since they went live, so they were tried only together with what changed.`,
     );
-  if (touched) of = 7 + touched.kinds.size + Object.keys(c.roles).length;
+  if (touched) of = 8 + touched.kinds.size + Object.keys(c.roles).length;
   const looked: Report = check(defs, {
     ...(touched ? { touched } : {}),
     limits: depth.limits,
@@ -158,6 +159,8 @@ export function fullCheck(
       "engine",
       `The database answers differently from the checker. This is a fault in the app, not in the Space. ${compared.differ}`,
     );
+  step("Drawing the pages the examples lead to");
+  for (const { at, say } of undrawn(ask.sources, [defs].flat())) add(at, say);
   notices.push(CANNOT_KNOW);
   done = of;
   return report();

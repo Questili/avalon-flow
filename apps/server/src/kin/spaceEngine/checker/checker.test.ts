@@ -13,8 +13,10 @@ import { load, PLANTS } from "../plants.ts";
 import { starterSources } from "../starters/starters.ts";
 import { waysOut } from "./wayOut.ts";
 import type { CheckAsk } from "../types.ts";
+import { yaml } from "../yaml.ts";
 import { changesBetween } from "./changes.ts";
 import { fullCheck } from "./full.ts";
+import { undrawn } from "./pages.ts";
 import { CASES } from "./proof/cases.ts";
 import { spacesOf } from "./proof/compare.ts";
 import { CHECKER_LIMITS, checkSpaces, type CheckerLimits } from "./process.ts";
@@ -197,6 +199,24 @@ describe("a correct Space", () => {
   it("passes a full check", () => {
     const report = fullCheck(askAbout("kennel", kennel(), "full"));
     expect(report).toMatchObject({ result: "passed", problems: [] });
+  });
+
+  it("draws every page the examples lead to, also where a formula answers with no words", () => {
+    const body = `space: kit
+name: Kit
+kinds:
+  things:
+    title: name
+    fields: { name: { type: text, need: true }, n: { type: number, places: 0 } }
+    values: { state: "if(n > 5, 'much', '')" }
+roles: { hand: { things: { see: all, show: all, do: [add] } } }
+examples:
+  - say: One thing.
+    today: 2026-12-22
+    steps: [{ add: things, with: { name: Rope, n: 4 } }]
+`;
+    const def = yaml(body) as unknown as Def;
+    expect(undrawn([{ space: "kit", version: 1, body }], [def])).toEqual([]);
   });
 
   it("says a value stands on every record when what it is worked out from does", () => {
