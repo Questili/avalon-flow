@@ -22,7 +22,7 @@ const always = (c: C, kind: string, holds: (p: Company) => boolean): boolean | u
 
 /** Every record that brings something to it has the day it is counted on, so it is in one period and no other. */
 export const hasItsDay = (c: C, n: Agg): boolean | undefined =>
-  always(c, n.kind, (p) => {
+  always(withFilled(c, false), n.kind, (p) => {
     if (n.where && p.ev(n.where, "r", 0) !== true) return true;
     if (p.ev(n.on!, "r", 0) !== null) return true;
     const it = n.fn === "sum" ? p.ev(n.item!, "r", 0) : undefined;
@@ -53,19 +53,16 @@ export const movedBy = (c: C, n: Agg, kind: string): ReadonlyArray<string> => {
   });
 };
 
-/** Fields that are filled in as a record begins and that nothing but a person ever empties again. */
-const begun = (c: C): C => {
-  const isFilled = (k: CKind, name: string): boolean => {
+/**
+ * The same company, with each field marked as needed at the steps where it is always filled in: a move that asks for it
+ * needs an answer, and a locked step keeps it. `trusting` takes it that nobody empties a field that began filled in.
+ */
+const filledIn = (c: C, trusting: boolean): C => {
+  const isSet = (kind: string, node: Node) => !!always(c, kind, (p) => p.ev(node, "r", 0) !== null);
+  const filledAt = (k: CKind, name: string): string[] => {
     const f = k.fields[name]!;
-    if (!f.start || !always(c, k.name, (p) => p.ev(f.start!, "r", 0) !== null)) return false;
-    const emptied = Object.values(k.d.moves ?? {}).some((move) => move.clears?.includes(name));
-    const written = Object.values(c.kinds).flatMap((from) => [
-      ...(from === k
-        ? [...Object.values(k.sets).flat(), ...(k.unique?.takesOver ?? [])].map((w) => ({
-            from,
-            w,
-          }))
-        : []),
+    const elsewhere = Object.values(c.kinds).flatMap((from) => [
+      ...(from === k ? (k.unique?.takesOver ?? []).map((w) => ({ from, w })) : []),
       ...Object.values(from.makes).flatMap((mk) => [
         ...(mk.kind === k.name ? mk.with.map((w) => ({ from, w })) : []),
         ...(mk.parts?.to === k.name
@@ -73,28 +70,58 @@ const begun = (c: C): C => {
           : []),
       ]),
     ]);
-    return (
-      !emptied &&
-      written.every(
-        ({ from, w }) =>
-          w.name !== name || always(c, from.name, (p) => p.ev(w.node, "r", 0) !== null),
-      )
+    if (elsewhere.some(({ from, w }) => w.name === name && !isSet(from.name, w.node))) return [];
+    const begins = trusting && !!f.start && isSet(k.name, f.start);
+    const at = new Set(
+      k.stages.filter(
+        (stage, i) => (i > 0 || begins) && (trusting || k.d.stages?.[stage]?.locks === true),
+      ),
     );
+    const fills = Object.entries(k.d.moves ?? {}).map(([by, move]) => {
+      const set = k.sets[by]?.find((one) => one.name === name);
+      const isGiven = !!move.asks?.includes(name) || (!!set && isSet(k.name, set.node));
+      return { move, isGiven, isKept: !set && !move.clears?.includes(name) };
+    });
+    for (let had = -1; had !== at.size;) {
+      had = at.size;
+      for (const { move, isGiven, isKept } of fills)
+        if (!isGiven && !(isKept && move.from.every((stage) => at.has(stage))))
+          for (const stage of move.to === "previous" ? k.stages : [move.to]) at.delete(stage);
+    }
+    return [...at];
   };
   const kinds = Object.entries(c.kinds).map(([name, k]) => {
-    const fields = Object.entries(k.fields).map(([at, f]) => [
-      at,
-      !isKept(given(c), name, at) && isFilled(k, at) ? { ...f, d: { ...f.d, need: true } } : f,
-    ]);
+    const fields = Object.entries(k.fields).map(([of, f]) => {
+      const at = isKept(given(c), name, of) ? [] : filledAt(k, of);
+      const isWhole = !k.stages.length && trusting && !!f.start && isSet(k.name, f.start);
+      return [
+        of,
+        at.length || isWhole
+          ? {
+              ...f,
+              d: isWhole
+                ? { ...f.d, need: true }
+                : { ...f.d, need_at: [...(f.d.need_at ?? []), ...at] },
+            }
+          : f,
+      ];
+    });
     return [name, { ...k, fields: Object.fromEntries(fields) }];
   });
   return { ...c, kinds: Object.fromEntries(kinds) };
+};
+const filled = new WeakMap<C, Map<boolean, C>>();
+const withFilled = (c: C, trusting: boolean): C => {
+  const had = filled.get(c) ?? new Map<boolean, C>();
+  filled.set(c, had);
+  const is = had.get(trusting) ?? filledIn(c, trusting);
+  had.set(trusting, is);
+  return is;
 };
 /** Whether each wait always waits on someone: "always", or "unless cleared" when only a person emptying the field ends that. */
 export function holdersOf(
   c: C,
 ): (kind: string, wait: Wait) => "always" | "unless cleared" | "unsure" | "no" {
-  let filled: C | undefined;
   const isHeld = (of: C, kind: string, w: Wait) =>
     always(
       of,
@@ -105,8 +132,8 @@ export function holdersOf(
         p.ev(w.who, "r", 0) !== null,
     );
   return (kind, w) => {
-    if (isHeld(c, kind, w)) return "always";
-    const is = isHeld((filled ??= begun(c)), kind, w);
+    if (isHeld(withFilled(c, false), kind, w)) return "always";
+    const is = isHeld(withFilled(c, true), kind, w);
     return is ? "unless cleared" : is === undefined ? "unsure" : "no";
   };
 }

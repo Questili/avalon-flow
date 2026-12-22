@@ -582,19 +582,7 @@ screens:
             notes,
           ],
       }
-    do:
-      {
-        buttons:
-          [
-            issue,
-            add payments,
-            add credit_notes,
-            print invoice,
-            correct,
-            void,
-            restore,
-          ],
-      }
+    do: { buttons: [issue, add payments, add credit_notes, print invoice, correct, void, restore] }
     lines:
       { words: Line items, list: lines, show: [what, code, qty, unit, rate, amount], total: amount }
     paid:
