@@ -1034,6 +1034,14 @@ function checkIn(
     cmd.do === "add"
       ? Object.values(cmd.with).includes(id)
       : cmd.id === id || Object.values(find(s, cmd.id)!.f).includes(id);
+  /** A record held here by one it links to may be moved to a new one, when nothing else there is free to take it. */
+  const mayTakeIn = (kind: string, s: State, near: Set<string>) =>
+    s.by[kind]!.filter((r) => !r.undone).length < 2 &&
+    [...near].some((id) =>
+      Object.values(c.kinds[kindOfId(id)]!.fields).some(
+        (f) => f.ty.t === "link" && f.ty.to === kind && !f.d.part && find(s, id)!.f[f.name] != null,
+      ),
+    );
   const touches = (cmd: Cmd, s: State, near: Set<string>): boolean => {
     if (cmd.do !== "add") return near.has(cmd.id);
     const links = Object.values(c.kinds[cmd.kind]!.fields)
@@ -1042,7 +1050,7 @@ function checkIn(
       .filter(Boolean);
     return links.length
       ? links.some((l) => near.has(l as string))
-      : !s.by[cmd.kind]!.some((r) => !r.undone);
+      : !s.by[cmd.kind]!.some((r) => !r.undone) || mayTakeIn(cmd.kind, s, near);
   };
   /** Can this one record still be finished? Reversing something that truly happened is not a way to finish.
    *  First with every rule ignored: if even that fails, nothing can. Then for real, using only commands that could matter. */

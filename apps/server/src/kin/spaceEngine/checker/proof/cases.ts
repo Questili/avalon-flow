@@ -896,11 +896,6 @@ kinds:
     ],
     bounds: { most: { shelves: 2, jars: 1 } },
     faults: [],
-    gap: {
-      is: "false alarm",
-      because:
-        "Looking for a way to finish, it never adds a second record of a kind that links to nothing.",
-    },
   },
   {
     name: "rowing_boat",
@@ -988,10 +983,5 @@ kinds:
     ],
     bounds: { most: { shifts: 1 }, days: 1 },
     faults: [],
-    gap: {
-      is: "false alarm",
-      because:
-        "A move that asks for a day is given today or the first of next month, never a day that is over.",
-    },
   },
 ];

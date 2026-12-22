@@ -702,7 +702,9 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
           for (const f of asks)
             if (on(f))
               for (const v of f.ty.t === "date"
-                ? [f.ty.time ? EDGE + "T10:00" : EDGE]
+                ? [EDGE, addDate(s.today, -1, "days")!].map((day) =>
+                    f.ty.t === "date" && f.ty.time ? day + "T10:00" : day,
+                  )
                 : isNum(f)
                   ? edges(
                       c,
