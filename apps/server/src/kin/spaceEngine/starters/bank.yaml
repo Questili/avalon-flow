@@ -115,14 +115,14 @@ kinds:
         }
       note: { words: Note, type: text }
       by: { words: Answered by, type: person, auto: true, start: "me" }
-    # One line may have paid several invoices, each its own answer; an answer with no payment stands alone.
-    unique:
+    same:
       {
-        fields: [line],
-        where: "blank(money_in) and blank(money_out)",
-        say: "This line already has an answer. Take it back first.",
+        fields: [line, money_in, money_out],
+        where: "not blank(money_in) or not blank(money_out)",
+        say: "This line is already matched to that payment.",
       }
     rules:
+      # One line may have paid several invoices, each its own answer. An answer with no payment stands alone.
       answered_once:
         {
           say: "This line already has an answer. Take it back first.",
@@ -486,3 +486,41 @@ examples:
       - { add: explanations, with: { line: in_line, money_in: paid, sort: payment received } }
       - { add: explanations, with: { line: out_line, money_out: rent_paid, sort: expense } }
       - { expect: { in_line.answer: explained, out_line.answer: explained } }
+  - say: One transfer of ₹900 paid two invoices, so the line is matched to both payments. It can't be called charges as well.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
+      - { add: invoices, as: packs, with: { what: Packs, client: kaveri, typed_total: 400 } }
+      - { add: invoices, as: signs, with: { what: Signs, client: kaveri, typed_total: 500 } }
+      - { move: packs, by: issue, with: { issued: 2026-12-01 } }
+      - { move: signs, by: issue, with: { issued: 2026-12-01 } }
+      - {
+          add: payments,
+          as: p1,
+          with:
+            { invoice: packs, how: money received, amount: 400, arrived: 400, paid_on: 2026-12-08 },
+        }
+      - {
+          add: payments,
+          as: p2,
+          with:
+            { invoice: signs, how: money received, amount: 500, arrived: 500, paid_on: 2026-12-08 },
+        }
+      - { add: accounts, as: current, with: { name: Current, opened_on: 2026-12-01 } }
+      - {
+          add: statements,
+          as: dec,
+          with:
+            { account: current, starts: 2026-12-01, ends: 2026-12-18, opening: 0, closing: 900 },
+        }
+      - {
+          add: bank_lines,
+          as: l,
+          with: { statement: dec, day: 2026-12-08, what: KAVERI FOODS, direction: in, amount: 900 },
+        }
+      - { add: explanations, with: { line: l, money_in: p1 } }
+      - { add: explanations, with: { line: l, money_in: p2 } }
+      - { expect: { l.answers: 2, l.loose_answers: 0, l.answer: explained } }
+      - { refuse: { add: explanations, with: { line: l, sort: charges } }, because: answered_once }
+      - { expect: { l.answers: 2, l.loose_answers: 0 } }

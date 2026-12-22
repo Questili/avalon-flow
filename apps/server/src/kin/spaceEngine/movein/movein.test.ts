@@ -325,7 +325,7 @@ const seedCompany = Effect.gen(function* () {
     kind: "call",
     at: NOW - 2 * 86_400_000,
     note: "Reviewed packaging draft",
-    personId: null,
+    personId: "dev",
     by: { kind: "person", id: "zoya" },
     originKey: "movein:touch:1",
     now: NOW,
@@ -782,6 +782,25 @@ const seedForMistakes = Effect.gen(function* () {
     FROM kin_records WHERE org_id = ${orgId} AND key = 'M-1'`;
   yield* sql`INSERT INTO kin_number_series (org_id, register_id, series, last_seq)
     VALUES (${orgId}, 'invoices', '26-27', 72)`;
+  // The invoice's PDF is a doc the app made, linked to it one way only; so is the task's brief.
+  for (const [id, key, title, origin] of [
+    ["rec_docpdf", "D-70", "Invoice INV/26-27/070", "recipe:invoice:INV-70"],
+    ["rec_docbrief", "D-71", "Kick-off brief", "hand:brief"],
+  ] as const)
+    yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id,
+        created_by_kind, origin_key, created_at, updated_at)
+      VALUES (${orgId}, ${id}, ${key}, ${title}, 'person', ${ownerId}, 'person', ${origin}, ${NOW}, ${NOW})`;
+  yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, title, kind, summary,
+      operations_json, actor_kind, via, origin_key, created_at, file_attachment_id)
+    VALUES (${orgId}, 'rec_docpdf', 1, 'file', 'Invoice', 'created', 'Issued', '[]', 'person', 'owner',
+      'hand:pdf', ${NOW}, 'att_inv_070')`;
+  yield* sql`INSERT INTO kin_doc_jobs (org_id, worker_id, agent_id, wakeup_id, mode, recipe_commit,
+      entry_record_id, inputs_sha256, sensitive, doc_origin, worktree_path, branch, audience, created_at)
+    VALUES (${orgId}, 'job-70', 'finance', 'wake', 'document', 'x', ${idOf("INV-70")}, 'x', 1,
+      'recipe:invoice:INV-70', '', '', 'owner_only', ${NOW})`;
+  yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, label, created_at)
+    VALUES (${orgId}, ${idOf("INV-70")}, 'record', 'rec_docpdf', 'relates', '', ${NOW}),
+      (${orgId}, ${idOf("W-70")}, 'record', 'rec_docbrief', 'source', '', ${NOW})`;
   yield* scopesNamed(orgId);
 });
 
@@ -932,6 +951,11 @@ const MISTAKES: Readonly<Record<string, Mistake>> = {
     cells.at = "2026-12-19T11:30";
     cells.by = "dev";
   }),
+  "contact made: who of us spoke": cell("touches", "spoke", "zoya"),
+  "invoice: the PDF the app made": cell("invoices", "file", null, dollars),
+  "table: a record's link to a doc": db(
+    "DELETE FROM kin_doc_links WHERE record_id = 'rec_docbrief'",
+  ),
   "step: ticked the wrong way": cell("steps", "ticked", "no", (rec) => rec.cells.ticked === "yes"),
   "step: on another task": cell("steps", "task", "tasks:2"),
   "step: its words": cell("steps", "what", "zzz"),

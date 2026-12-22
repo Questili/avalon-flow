@@ -286,6 +286,8 @@ const LINKED: Record<string, string> = {
   evidence: "proof",
   attempt: "proof",
 };
+/** The doc holds the link from now on, and it can only say the two go together. */
+const LINKED_DOC: Record<string, string> = { ...LINKED, parent: "part of" };
 const AMOUNTS = new Set([
   "invoices",
   "quotes",
@@ -519,12 +521,17 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
   const jobDocs = yield* sql<{ entryId: string; attachmentId: string }>`SELECT
       j.entry_record_id AS "entryId", v.file_attachment_id AS "attachmentId"
     FROM kin_doc_jobs j
-    JOIN kin_records d ON d.org_id = j.org_id AND d.origin_key = j.doc_origin
+    JOIN kin_docs d ON d.org_id = j.org_id AND d.origin_key = j.doc_origin
     JOIN kin_doc_versions v ON v.org_id = d.org_id AND v.record_id = d.record_id
     WHERE j.org_id = ${orgId} AND j.entry_record_id IS NOT NULL
       AND v.file_attachment_id IS NOT NULL
     ORDER BY v.version ASC`;
   for (const one of jobDocs) docFiles.set(one.entryId, one.attachmentId);
+  const docNames = new Map(
+    (yield* sql<{ id: string; name: string }>`SELECT record_id AS id,
+        COALESCE(NULLIF(trim(title), ''), key) AS name
+      FROM kin_docs WHERE org_id = ${orgId}`).map((one) => [one.id, one.name]),
+  );
   const payments = yield* sql<Payment>`SELECT p.payment_id AS id, p.record_id AS "recordId",
       p.amount_minor AS minor, p.currency, p.paid_on AS "paidOn", p.note,
       p.origin_key AS "originKey", p.created_at AS "createdAt", p.created_by_kind AS "byKind",
@@ -642,7 +649,6 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
     ownRows.set(register, { kind, rows: [] });
   }
   for (const row of rows) {
-    if (row.registerId === "docs") continue;
     if (row.confirmed === 0 && row.registerId !== "work") {
       leave("suggestions", row);
       continue;
@@ -1720,7 +1726,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       },
       {
         client: to(one.partyId),
-        contact: to(one.personId, byRecord.get(one.partyId)),
+        spoke: one.personId,
         how: one.kind,
         at: moment(one.at),
         note: one.note || null,
@@ -2126,6 +2132,12 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
     }
     const engineId = idOf.get(row.recordId);
     if (engineId === undefined) continue;
+    const doc = link.kind === "record" ? docNames.get(link.target) : undefined;
+    if (doc !== undefined) {
+      const said = says === "" || says === doc ? LINKED_DOC[link.relation] : says;
+      if (said !== undefined) leave("link_words", row, ` to ${doc}, "${said}"`);
+      continue;
+    }
     if (row.registerId === bankRegisterId) {
       if (link.kind === "record")
         leave("link_rest", row, ` to ${titleOf.get(link.target) ?? "something deleted"}`);

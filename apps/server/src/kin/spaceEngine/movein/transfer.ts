@@ -42,7 +42,7 @@ import {
 } from "./keep.ts";
 import { oldTables, unnamed } from "./ledger.ts";
 import { carryMarks, outsideMarks } from "./marks.ts";
-import { carryNotes, leftBeside } from "./notes.ts";
+import { carryDocLinks, carryNotes, leftBeside } from "./notes.ts";
 import { startQuietly } from "./quiet.ts";
 import { ensureMoveinTable, readMoveinRecord, type MoveinRecord } from "./schema.ts";
 import { readBack } from "./readBack.ts";
@@ -371,6 +371,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   const names = yield* readNames(orgId, tables);
   const repointed = yield* repoint(orgId, tables);
   yield* carryNotes(orgId);
+  yield* carryDocLinks(orgId);
 
   const counts = count(brought.records);
   const numbers = new Map(Object.entries(brought.serialCounters));

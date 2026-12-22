@@ -334,7 +334,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         ([key, value]) => value !== null && !right(key, value),
       );
       oddOf.set(id, odd);
-      if (odd.some(([, value]) => !plainOne(value)) && register !== "docs") tellLater.add(id);
+      if (odd.some(([, value]) => !plainOne(value))) tellLater.add(id);
       const names = new Set(odd.map(([key]) => key));
       return [
         id,
@@ -356,12 +356,39 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       : (KIND[String(row.register_id)] ?? kindOfList(String(row.register_id)));
   /** Whether an entry goes over: a suggestion, a document and one of a list that is gone don't. */
   const goes = (row: Row | undefined): row is Row => {
-    if (row === undefined || row.register_id === "docs") return false;
+    if (row === undefined) return false;
     if (row.confirmed === 0 && row.register_id !== "work") return false;
     return row.register_id === bankId || kindOf(row) !== undefined;
   };
+  const docs = new Map(
+    (yield* all("kin_docs", "record_id")).map((one) => [String(one.record_id), one]),
+  );
+  const alive = new Map([
+    ...[...docs.keys()].map((id) => [id, "a doc"] as const),
+    ...(yield* all("kin_people", "person_id")).map(
+      (one) => [String(one.person_id), "a person"] as const,
+    ),
+    ...(yield* all("kin_agents", "agent_id")).map(
+      (one) => [String(one.agent_id), "an agent"] as const,
+    ),
+  ]);
+  /** An id nothing came over for. One that is a doc, a person or an agent was only looked for in the wrong place. */
+  const lost = (target: unknown, id: string) => {
+    const still = alive.get(String(target));
+    if (still === undefined) tell("link_lost", id);
+    else wrong.push(`${id} names ${still}, ${String(target)}, and the move took it for an entry`);
+  };
+  const docLinks: Array<{ readonly doc: string; readonly record: string }> = [];
+  const heldByDoc = (link: Row) => {
+    const doc = link.kind === "record" ? docs.get(String(link.target)) : undefined;
+    if (doc === undefined) return false;
+    docLinks.push({ doc: String(link.target), record: String(link.record_id) });
+    const says = String(link.label ?? "").trim();
+    const plain = says === "" || says === (String(doc.title).trim() || doc.key);
+    if (!plain || link.relation !== "relates") tell("link_words", String(link.record_id));
+    return true;
+  };
   for (const row of rows.filter((one): boolean => !goes(one))) {
-    if (row.register_id === "docs") continue;
     tell(row.confirmed === 0 ? "suggestions" : "list_gone", String(row.record_id));
   }
 
@@ -389,7 +416,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
   const made = new Map(
     (yield* sql<{ id: string; file: string }>`SELECT j.entry_record_id AS id,
         v.file_attachment_id AS file
-      FROM kin_doc_jobs j JOIN kin_records d ON d.org_id = j.org_id AND d.origin_key = j.doc_origin
+      FROM kin_doc_jobs j JOIN kin_docs d ON d.org_id = j.org_id AND d.origin_key = j.doc_origin
       JOIN kin_doc_versions v ON v.org_id = d.org_id AND v.record_id = d.record_id
       WHERE j.org_id = ${orgId} AND j.entry_record_id IS NOT NULL
         AND v.file_attachment_id IS NOT NULL ORDER BY v.version`).map((one) => [one.id, one.file]),
@@ -543,7 +570,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
     const link = (record: unknown, loud = true): Value => {
       if (record == null) return null;
       if (goes(at.get(String(record)))) return { ref: String(record) };
-      if (loud) tell("link_lost", id);
+      if (loud) lost(record, id);
       return null;
     };
     const more = (words: string, key: string, value: unknown, ...from: ReadonlyArray<string>) => {
@@ -1253,7 +1280,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
           "fields.payment",
         );
         if (advance === undefined && !onInvoice && one.text("payment") !== null)
-          tell("link_lost", id);
+          lost(one.text("payment"), id);
         const invoice = one.text("invoice");
         if (invoice === "" || (invoice !== null && paidOn?.key === invoice))
           one.claim("became", ["fields.invoice"]);
@@ -1471,9 +1498,10 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         lines.push(plain ? target : `${says}: ${target}`);
         continue;
       }
+      if (heldByDoc(to)) continue;
       const other = at.get(target);
       if (!goes(other)) {
-        tell("link_lost", id);
+        lost(target, id);
         continue;
       }
       if (says !== "" && says !== other.key && says !== other.title) tell("link_words", id);
@@ -1730,8 +1758,6 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
   for (const one of yield* all("kin_client_touches", "created_at, touch_id")) {
     const client = main.get(String(one.party_id));
     if (client === undefined) continue;
-    const contact = at.get(String(one.person_id));
-    if (one.person_id !== null && !goes(contact)) tell("link_lost", client.row);
     want(
       {
         kind: "touches",
@@ -1749,7 +1775,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       },
       {
         client: [{ ref: client }, []],
-        contact: [goes(contact) ? { ref: String(one.person_id) } : null, ["touches"]],
+        spoke: [one.person_id!, ["touches"]],
         how: [one.kind!, ["touches"]],
         at: [moment(Number(one.at)), ["touches"]],
         note: [one.note || null, ["touches"]],
@@ -1766,7 +1792,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
   for (const one of yield* all("kin_money_budgets", "budget_id")) {
     const id = String(one.budget_id);
     tell("budgets_monthly", id);
-    if (one.project_id !== null && !goes(at.get(String(one.project_id)))) tell("link_lost", id);
+    if (one.project_id !== null && !goes(at.get(String(one.project_id)))) lost(one.project_id, id);
     want(
       {
         kind: "budgets",
@@ -1886,7 +1912,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         to.kind === "url" || to.kind === "pull_request" ? [String(to.target)] : [],
       );
       for (const to of links.get(one.id) ?? [])
-        if (to.kind !== "url" && to.kind !== "pull_request")
+        if (to.kind !== "url" && to.kind !== "pull_request" && !heldByDoc(to))
           tell(to.kind === "record" ? "link_rest" : "link_source", one.id);
       if (webs.length > 0) one.more("Links", "links", webs, "webLinks");
       one.claim("worked out", ["sensitive"]);
@@ -1949,7 +1975,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       ) {
         const field = ownField("explanations", "Paid for", "paid_for");
         const id = String(target.record_id);
-        if (!goes(target)) tell("link_lost", id);
+        if (!goes(target)) lost(id, id);
         else if (field === undefined) wrong.push(`${line.name}: what it paid for is held nowhere`);
         else
           answer.cells.set(field.name, {
@@ -2155,8 +2181,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
     " ",
   );
   for (const [register, { row, def }] of registers) {
-    if (row.built_in !== 0 || register === bankId || register === "goals" || register === "docs")
-      continue;
+    if (row.built_in !== 0 || register === bankId || register === "goals") continue;
     const starter = KIND[register];
     if (starter !== undefined) {
       const words = c.kinds[starter]!.d.words;
@@ -2216,7 +2241,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       ? []
       : (kindOfList(register) ?? []),
   );
-  return { archived, wants, told, wrong, stageFor, dealAt, home, zone };
+  return { archived, wants, told, wrong, docLinks, stageFor, dealAt, home, zone };
 });
 export type OldWorld = Effect.Success<ReturnType<typeof readOld>>;
 

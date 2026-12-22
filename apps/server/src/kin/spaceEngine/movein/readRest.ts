@@ -89,6 +89,26 @@ export const namesNow = Effect.fn("SpaceMovein.namesNow")(function* (
   return { checked, wrong } satisfies Checked;
 });
 
+/** Each link an old entry had to a doc, now on the doc. */
+export const docLinksNow = Effect.fn("SpaceMovein.docLinksNow")(function* (
+  orgId: KinOrgId,
+  old: OldWorld,
+  back: Back,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const there = new Set(
+    (yield* sql<{ doc: string; to: string }>`SELECT record_id AS doc, target AS "to"
+      FROM kin_doc_links WHERE org_id = ${orgId} AND kind = 'record'`).map(
+      (one) => `${one.doc} ${one.to}`,
+    ),
+  );
+  const became = new Map(old.wants.map((want) => [want.old, back.idOf(want)]));
+  const wrong = old.docLinks.flatMap(({ doc, record }) =>
+    there.has(`${doc} ${became.get(record)}`) ? [] : [`The doc ${doc} no longer names ${record}`],
+  );
+  return { checked: old.docLinks.length, wrong } satisfies Checked;
+});
+
 /** The count every number goes on from, worked out again from the old series and the numbers used. */
 export const countersNow = Effect.fn("SpaceMovein.countersNow")(function* (input: {
   readonly orgId: KinOrgId;

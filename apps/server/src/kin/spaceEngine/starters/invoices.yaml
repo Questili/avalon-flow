@@ -1417,7 +1417,21 @@ examples:
           with: { client: orbit, project: site, amount: 20, paid_on: 2026-12-10 },
         }
       - { add: advances, as: a4, with: { client: orbit, amount: 30, paid_on: 2026-12-10 } }
-      - { expect: { a1.hidden: "yes", a2.hidden: "yes", a3.hidden: "no", a4.hidden: "no" } }
+      - {
+          add: advances,
+          as: a5,
+          with: { client: orbit, amount: 40, paid_on: 2026-12-10, private: "yes" },
+        }
+      - {
+          expect:
+            {
+              a1.hidden: "yes",
+              a2.hidden: "yes",
+              a3.hidden: "no",
+              a4.hidden: "no",
+              a5.hidden: "yes",
+            },
+        }
       - { move: theirs, by: issue, with: { issued: 2026-12-10 } }
       - { move: plain, by: issue, with: { issued: 2026-12-10 } }
       - {
@@ -1435,6 +1449,14 @@ examples:
       - { add: receipts, as: r3, with: { advance: a1 } }
       - { add: receipts, as: r4, with: { advance: a3 } }
       - {
+          add: payments,
+          as: p3,
+          with: { invoice: plain, how: money received, amount: 20, paid_on: 2026-12-10 },
+        }
+      - { add: receipts, as: r5, with: { payment: p3, private: "yes" } }
+      - { add: credit_notes, as: c1, with: { invoice: plain, amount: 5, private: "yes" } }
+      - { add: credit_notes, as: c2, with: { invoice: plain, amount: 5 } }
+      - {
           expect:
             {
               p1.hidden: "yes",
@@ -1443,6 +1465,9 @@ examples:
               r2.hidden: "no",
               r3.hidden: "yes",
               r4.hidden: "no",
+              r5.hidden: "yes",
+              c1.hidden: "yes",
+              c2.hidden: "no",
             },
         }
   - say: The client pays part, keeps back tax and uses an advance. Only money that reaches the bank asks for a bank amount.

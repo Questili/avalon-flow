@@ -24,7 +24,14 @@ import type { SpaceStore, Who } from "../types.ts";
 import { readBack } from "./readBack.ts";
 import type { OldWorld } from "./readOld.ts";
 import { readPast } from "./readPast.ts";
-import { countersNow, namesNow, type readNames, spacesNow, totalsNow } from "./readRest.ts";
+import {
+  countersNow,
+  docLinksNow,
+  namesNow,
+  type readNames,
+  spacesNow,
+  totalsNow,
+} from "./readRest.ts";
 import { compareSight } from "./sight.ts";
 import type { OldHistory } from "./history.ts";
 import { keptDiffers, type Repointed } from "./keep.ts";
@@ -157,6 +164,8 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   const back = yield* readBack({ orgId, c, catalog, old });
   const names = yield* namesNow(input.names, old, back);
   say("Each chat, file, pin and match names the record it named", names.checked, names.wrong);
+  const onDocs = yield* docLinksNow(orgId, old, back);
+  say("Each link to a doc is on the doc", onDocs.checked, onDocs.wrong);
   say("Every old entry, read a second way, against every new record", back.checked, back.wrong);
   const past = yield* readPast({ orgId, c, catalog, old, back, marked: new Set(input.marked) });
   say("History: who did what, when, in order, against the old log", past.checked, past.wrong);

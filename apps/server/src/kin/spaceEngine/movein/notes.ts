@@ -7,6 +7,19 @@ import { leftovers, type Topic } from "../compare/left.ts";
 import { ensureNotesSchema } from "../notes/store.ts";
 
 /** Comments become notes on the record they were on, removed ones as removed. */
+/** A record can't point at a doc, so a link to one is held by the doc, which shows it from there. */
+export const carryDocLinks = Effect.fn("SpaceMovein.carryDocLinks")(function* (orgId: KinOrgId) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_doc_links (org_id, record_id, kind, target, relation, created_at)
+    SELECT l.org_id, l.target, 'record', i.id, 'relates', l.created_at
+    FROM kin_record_links l
+    JOIN kin_docs d ON d.org_id = l.org_id AND d.record_id = l.target
+    JOIN kin_engine_moved m ON m.org_id = l.org_id AND m.old_id = l.record_id
+    JOIN kin_engine_ids i ON i.org_id = m.org_id AND i.rid = m.rid
+    WHERE l.org_id = ${orgId} AND l.kind = 'record'
+    ON CONFLICT DO NOTHING`;
+});
+
 export const carryNotes = Effect.fn("SpaceMovein.carryNotes")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
   yield* ensureNotesSchema();
@@ -49,15 +62,14 @@ export const leftBeside = Effect.fn("SpaceMovein.leftBeside")(function* (
     "outside_comments",
     sql`SELECT c.comment_id AS id, ${entry} AS name FROM kin_record_comments c
       JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-      WHERE c.org_id = ${orgId} AND c.outside_source IS NOT NULL AND r.register_id <> 'docs'
-        AND c.removed_at IS NULL`,
+      WHERE c.org_id = ${orgId} AND c.outside_source IS NOT NULL AND c.removed_at IS NULL`,
   );
   yield* ask(
     "comments_left",
     sql`SELECT c.comment_id AS id, COALESCE(${entry}, 'an entry that is gone') AS name
       FROM kin_record_comments c
       LEFT JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-      WHERE c.org_id = ${orgId} AND COALESCE(r.register_id, '') <> 'docs' AND c.record_id NOT IN
+      WHERE c.org_id = ${orgId} AND c.record_id NOT IN
         (SELECT old_id FROM kin_engine_moved WHERE org_id = ${orgId})`,
   );
   // By now a hold names its record by the new id, and one on anything else still by the old.

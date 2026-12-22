@@ -134,7 +134,7 @@ kinds:
           need: true,
           start: "'about'",
         }
-      record: { words: Record, type: link, to: any record, need: true }
+      record: { words: Record, type: link, to: any record }
 figures:
   open: "count(tasks where finished = 'no' and suggested = 'no')"
   late: "count(tasks where late = 'yes')"

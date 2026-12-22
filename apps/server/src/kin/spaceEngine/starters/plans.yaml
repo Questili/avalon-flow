@@ -1121,6 +1121,8 @@ examples:
       - { expect: { visits.stale: "no", seats.stale: "yes", stale_numbers: 1 } }
       - { day: 2026-12-23 }
       - { expect: { visits.stale: "yes", stale_numbers: 2 } }
+      - { move: seats, by: drop }
+      - { expect: { seats.stale: "no", stale_numbers: 1 } }
   - say: The bank's closing balance comes from the newest statement you confirmed. November closed at ₹60,000. December's ₹55,000 counts once you confirm it, and stops counting if you undo it.
     today: 2026-12-22
     me: rhea
