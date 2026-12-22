@@ -36,6 +36,8 @@ jobs:
           sparse-checkout: |
             /scripts/avalon-pr-reminders.mjs
             /scripts/avalon-footprint-ownership.ts
+            /scripts/kin-pr-reminders.mjs
+            /scripts/kin-footprint-ownership.ts
           sparse-checkout-cone-mode: false
       # `persist-credentials: false` fails here: its cleanup runs `git submodule foreach`,
       # which stops at the vendored gitlinks under .repos (no .gitmodules entry).
@@ -59,12 +61,16 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           GIT_TERMINAL_PROMPT: "0"
         run: |
-          if [[ ! -f scripts/avalon-pr-reminders.mjs ]]; then
+          checker=scripts/avalon-pr-reminders.mjs
+          # Until the rename from Kin is on the base branch, its checker has the old name. Once it is,
+          # this line and the two kin-* paths above can go.
+          [[ -f "$checker" ]] || checker=scripts/kin-pr-reminders.mjs
+          if [[ ! -f "$checker" ]]; then
             echo "::error::PR reminders is not installed on the base branch yet. The rollout PR must be reviewed and merged before requiring this check."
             exit 1
           fi
           git fetch --no-tags --filter=blob:none origin "$PR_HEAD"
-          node scripts/avalon-pr-reminders.mjs "$(git rev-parse HEAD)" "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/avalon-pr-reminders.json"
+          node "$checker" "$(git rev-parse HEAD)" "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/avalon-pr-reminders.json"
       - name: Update reminder labels
         if: ${{ !cancelled() && (steps.check.outcome == 'success' || steps.check.outcome == 'failure') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0

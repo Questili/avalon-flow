@@ -103,3 +103,10 @@ targetRules = ["generic-api-key"]
 regexTarget = "line"
 paths = ['''^infra/relay/testkit/story/Crypto\.ts$''']
 regexes = ['''cloudMintPrivateKey = ed25519\.privateKey''']
+
+[[allowlists]]
+description = "One invented Sentry key, in the test that proves the page never shows it"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/web/src/avalon/AvalonConnections\.browser\.test\.tsx$''']
+regexes = ['''^sntr-invented-0d9c2b7e41$''']
