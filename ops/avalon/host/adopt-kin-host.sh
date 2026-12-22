@@ -154,6 +154,10 @@ finish_home() {
 
 finish() {
   id -u avalon >/dev/null 2>&1 || die "there is no avalon account; run this without --finish first."
+  # The clone this runs from may still be the old one, and then nothing else could run setup.sh.
+  if [ -e /root/kin-ops ] && { [ ! -d /root/avalon-ops ] || [[ "$SCRIPT_DIR/" == /root/kin-ops/* ]]; }; then
+    die "clone this repository to /root/avalon-ops and run it from there (README.md, \"A host from before the rename\")."
+  fi
   in_home avalon finish_home
   if [ -f /etc/systemd/system/kin-agent.socket ]; then systemctl disable --now kin-agent.socket; fi
   rm -f /etc/systemd/system/kin-agent.{slice,socket} /etc/systemd/system/kin-agent@.service \
