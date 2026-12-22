@@ -28,7 +28,7 @@ import { salesRules } from "../sales/instructions.ts";
 import { salesRulesFor } from "../sales/seat.ts";
 import { companyMoney } from "../work/companyProfile.ts";
 import * as KinRecords from "../work/KinRecords.ts";
-import * as Docs from "../work/docs.ts";
+import * as Docs from "../docs/docs.ts";
 import { choiceCardState } from "../widgets/choiceCard.ts";
 import { type CharacterMoney, defaultCharacterFor, shippedLines } from "./characterDefaults.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
@@ -294,7 +294,7 @@ const versionsOf = (agentId: string) =>
     SqlClient.SqlClient,
     (sql) => sql<{ version: number; summary: string; body: string }>`SELECT v.version,
         v.summary, v.body FROM kin_doc_versions v
-      JOIN kin_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
+      JOIN kin_docs r ON r.org_id = v.org_id AND r.record_id = v.record_id
       WHERE r.org_id = ${orgId} AND r.origin_key = ${`kin-character:${agentId}`}
       ORDER BY v.version`,
   );
@@ -426,7 +426,7 @@ it.effect(
         SELECT org_id, record_id, 2, body_kind, ${planted}, title, 'edited', 'From a mail', '[]', 1,
           'agent', ${growth}, 'lead', 'planted', created_at + 1, 'conn-mail'
         FROM kin_doc_versions WHERE org_id = ${orgId} AND version = 1 AND record_id = (
-          SELECT record_id FROM kin_records WHERE org_id = ${orgId} AND key = ${doc!.key})`;
+          SELECT record_id FROM kin_docs WHERE org_id = ${orgId} AND key = ${doc!.key})`;
       assert.notInclude((yield* characters(orgId, growth))[0]!.body, planted);
       // A later clean turn can't build on it unseen either; the owner's own words are carried.
       assert.isTrue(Docs.isHeld(yield* edit("held-2")));

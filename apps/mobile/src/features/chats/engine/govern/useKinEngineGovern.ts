@@ -23,6 +23,7 @@ export const {
   useKinEngineNotes,
   useKinEngineArchive,
   useKinEnginePlace,
+  useKinEngineAutomations,
 } = makeKinEngineGovernHooks(kinHookApp, { engineDefinitions });
 
 /** Whether the viewer runs this company (owner or co-owner), including on an offline owner phone. */
@@ -123,6 +124,7 @@ export function useEngineManageMenuItems(
     );
   const titles = {
     people: gt`Who can open it`,
+    automations: gt`What it does by itself`,
     versions: gt`Versions`,
     pause: gt`Pause or archive`,
     resume: gt`Turn on or archive`,

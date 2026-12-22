@@ -2,6 +2,7 @@ import { cutText, plural } from "../text.ts";
 import { pauseMailRulesFor } from "../arrivals/ruleLifecycle.ts";
 import {
   KinCardAsker,
+  KinChatError,
   KinChatId,
   type KinChoiceOutcome,
   KinEventId,
@@ -21,24 +22,38 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
-import { sharedChatOf } from "../triggers/deferralOrigin.ts";
-
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { DAY_MS } from "../durations.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { noticeHolder } from "../pulse/holderNotice.ts";
+import {
+  editablePersonFields,
+  everyRow,
+  isRowDone,
+  kindCountLabel,
+  systemWho,
+  whoFor,
+} from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import type { C, CKind } from "../spaceEngine/lang.ts";
+import type { Cmd, RawRow } from "../spaceEngine/types.ts";
+import { ScopedMemoryStore } from "../storage/ScopedMemoryStore.ts";
+import { sharedChatOf } from "../triggers/deferralOrigin.ts";
+import { scheduleState } from "../triggers/scheduleLive.ts";
 import type { LeaverPlan } from "../widgets/cardPlans.ts";
-import { handOverLeaver, LEAVER_OWNERS_ONLY, type LeaverHeld, leaverHeld } from "../work/deals.ts";
 import { isOwnerLevelSql } from "./KinAccess.ts";
 import * as Handovers from "./KinHandovers.ts";
-import { scheduleState } from "../triggers/scheduleLive.ts";
-import { ScopedMemoryStore } from "../storage/ScopedMemoryStore.ts";
 
 /*
- * When someone who looked after clients leaves: one card for the owner level, in the owner's chat
- * with the Chief of staff, with "Give them to…" one person or "Leave them as they are". The owner
- * or any co-owner answers it once. Everything said here is Kin's own words, never an agent's.
+ * When someone who holds open records in any Space leaves: one card for the owner level, in the
+ * owner's chat with the Chief of staff, with "Give them to…" one person or "Leave them as they
+ * are". The owner or any co-owner answers it once. Everything said here is Avalon Flow's own words.
  */
+
+const LEAVER_OWNERS_ONLY = new KinChatError({
+  reason: "not_allowed",
+  message: "Only an owner can hand over what someone who left looked after.",
+});
 
 /** One option per person who could take them, and Leave: a choice card holds eight. */
 const RECEIVERS_SHOWN = 7;
@@ -47,21 +62,151 @@ const LEAVE = "Leave them as they are";
 /** The longest a host ask may live (`KinAsks.open`); one that runs out comes back (`leaverCardsAgain`). */
 const ASK_LIFE_MS = 30 * DAY_MS;
 
-/** "4 open deals, 7 prospects, 2 clients and 5 follow-ups": only the kinds there are. */
-const heldText = (held: LeaverHeld) => {
-  const parts = [
-    held.deals > 0 ? plural(held.deals, "open deal", "open deals") : null,
-    held.prospects > 0 ? plural(held.prospects, "prospect", "prospects") : null,
-    held.clients > 0 ? plural(held.clients, "client", "clients") : null,
-    held.followUps > 0 ? plural(held.followUps, "follow-up", "follow-ups") : null,
-    held.promises > 0 ? plural(held.promises, "promise", "promises") : null,
-  ].filter((part) => part !== null);
+type KindHeld = {
+  readonly space: string;
+  readonly kind: string;
+  readonly label: string;
+  readonly count: number;
+};
+
+type LeaverRecord = {
+  readonly space: string;
+  readonly kind: string;
+  readonly cKind: CKind;
+  readonly row: RawRow;
+  readonly patch: Readonly<Record<string, unknown>>;
+};
+
+/** "4 deals, 2 clients and 5 tasks": only the kinds there are, named from each Space's `words`. */
+const heldText = (held: ReadonlyArray<KindHeld>) => {
+  const parts = held.filter((one) => one.count > 0).map((one) => one.label);
   return parts.length < 2
     ? (parts[0] ?? "nothing open")
     : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 };
-const recordCount = (held: LeaverHeld) =>
-  held.deals + held.prospects + held.clients + held.followUps + held.promises;
+const recordCount = (held: ReadonlyArray<KindHeld>) =>
+  held.reduce((sum, one) => sum + one.count, 0);
+
+const summarizeHeld = (
+  c: C,
+  records: ReadonlyArray<Pick<LeaverRecord, "space" | "kind">>,
+): ReadonlyArray<KindHeld> => {
+  const counts = new Map<string, { space: string; kind: string; count: number }>();
+  for (const rec of records) {
+    const entry = counts.get(rec.kind) ?? { space: rec.space, kind: rec.kind, count: 0 };
+    entry.count += 1;
+    counts.set(rec.kind, entry);
+  }
+  return [...counts.values()]
+    .toSorted((a, b) => a.space.localeCompare(b.space) || a.kind.localeCompare(b.kind))
+    .map((entry) => ({
+      ...entry,
+      label: kindCountLabel(c, entry.kind, entry.count),
+    }));
+};
+
+/** Every unfinished record in a running Space that names `personId` in a field people can change. */
+const findLeaverRecords = Effect.fn("KinLeaver.findRecords")(function* (
+  orgId: KinOrgId,
+  fromPersonId: string,
+  toPersonId?: string,
+) {
+  const store = yield* spaceStore();
+  const company = yield* store.company(orgId);
+  const found = new Map<string, LeaverRecord>();
+  for (const cKind of Object.values(company.c.kinds)) {
+    if (company.paused.has(cKind.space) || cKind.d.posted) continue;
+    for (const field of editablePersonFields(cKind)) {
+      const rows = yield* everyRow(orgId, systemWho(), {
+        kind: cKind.name,
+        filters: [{ name: field.name, is: [fromPersonId] }],
+      });
+      for (const row of rows) {
+        if (isRowDone(cKind, row)) continue;
+        const value = row.cells[field.name];
+        const given =
+          toPersonId === undefined
+            ? {}
+            : {
+                [field.name]: Array.isArray(value)
+                  ? [...new Set(value.map((one) => (one === fromPersonId ? toPersonId : one)))]
+                  : toPersonId,
+              };
+        found.set(row.id, {
+          space: cKind.space,
+          kind: cKind.name,
+          cKind,
+          row,
+          patch: { ...found.get(row.id)?.patch, ...given },
+        });
+      }
+    }
+  }
+  return { company, records: [...found.values()] };
+});
+
+/** Hands over every unfinished record held by `from` across every live Space to `to`. */
+export const handOverLeaverSpaces = Effect.fn("KinLeaver.handOverSpaces")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly by: KinPersonId;
+  readonly from: KinPersonId;
+  readonly to: KinPersonId;
+}) {
+  const store = yield* spaceStore();
+  const { company, records } = yield* findLeaverRecords(input.orgId, input.from, input.to);
+  if (records.length === 0) {
+    return { moved: [], given: [], left: [] } satisfies Record<string, ReadonlyArray<KindHeld>>;
+  }
+  const actor = yield* whoFor(input.orgId, input.by);
+  const commands: ReadonlyArray<Cmd> = records.map((rec) => ({
+    do: "edit",
+    id: rec.row.id,
+    rev: rec.row.rev,
+    with: rec.patch,
+  }));
+  const batchId = `leaver-handover:${input.from}:${input.to}:${yield* Clock.currentTimeMillis}`;
+  const batch = yield* store.act(input.orgId, actor, {
+    requestId: batchId,
+    via: "leaver",
+    commands,
+  });
+
+  let succeeded: ReadonlyArray<LeaverRecord> = [];
+  if ("ok" in batch) {
+    succeeded = records;
+  } else {
+    // If one record hits a Space rule (for example a unique constraint), still hand over every other record.
+    const each: Array<LeaverRecord> = [];
+    for (const rec of records) {
+      const outcome = yield* store.act(input.orgId, actor, {
+        requestId: `${batchId}:${rec.row.id}`,
+        via: "leaver",
+        commands: [{ do: "edit", id: rec.row.id, rev: rec.row.rev, with: rec.patch }],
+      });
+      if ("ok" in outcome) each.push(rec);
+    }
+    succeeded = each;
+  }
+
+  const toWho = yield* whoFor(input.orgId, input.to);
+  const open = yield* store.titles(
+    input.orgId,
+    toWho,
+    succeeded.map((rec) => rec.row.id),
+  );
+  return {
+    moved: summarizeHeld(company.c, succeeded),
+    given: summarizeHeld(
+      company.c,
+      succeeded.filter((rec) => open.has(rec.row.id)),
+    ),
+    /** What a rule of its Space kept in the leaver's name. */
+    left: summarizeHeld(
+      company.c,
+      records.filter((rec) => !succeeded.includes(rec)),
+    ),
+  };
+});
 
 /** The card's button and the line under it, for each answer. */
 export const leaverShown = (plan: Pick<LeaverPlan, "personName" | "to">) =>
@@ -76,7 +221,7 @@ export const leaverShown = (plan: Pick<LeaverPlan, "personName" | "to">) =>
       };
 
 /**
- * In the removal's transaction: when `gone` looked after anything a hand-over moves, one card for
+ * In the removal's transaction: when `gone` looked after anything in any live Space, one card for
  * the owner level. A card that can't be posted is logged and never fails the removal. `expired`
  * counts this removal's asks that ran out, so the card offered again has a key of its own.
  */
@@ -87,19 +232,24 @@ export const leaverCards = Effect.fn("KinLeaver.cards")(function* (input: {
   readonly expired?: number;
 }) {
   const { orgId, gone, removedAt } = input;
-  const held = yield* leaverHeld(orgId, gone.personId);
+  const { company, records } = yield* findLeaverRecords(orgId, gone.personId);
+  const held = summarizeHeld(company.c, records);
   if (recordCount(held) === 0) return;
   const sql = yield* SqlClient.SqlClient;
   const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
   if (lead === undefined) return;
-  // Whoever could hold them, the one who already looks after the most first.
+  const spaces = [...new Set(records.map((rec) => rec.space))];
+  // Active teammates who can hold them: owner-level or holding a role in one of those Spaces.
   const receivers = yield* sql<{ personId: string; name: string }>`SELECT p.person_id AS
       "personId", p.display_name AS name FROM kin_people p
     WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND p.person_id != ${gone.personId}
-      AND (${sql.literal(isOwnerLevelSql("p"))} OR p.sees_clients = 1)
-    ORDER BY (SELECT COUNT(*) FROM kin_records r WHERE r.org_id = p.org_id
-        AND r.owner_kind = 'person' AND r.owner_id = p.person_id AND r.state = 'open'
-        AND r.register_id IN ('clients', 'deals')) DESC, p.display_name, p.person_id`;
+      AND (${sql.literal(isOwnerLevelSql("p"))}
+        OR EXISTS (SELECT 1 FROM kin_engine_roles r
+          WHERE r.org_id = p.org_id AND r.person = p.person_id AND r.space IN ${sql.in(spaces)}))
+    ORDER BY (SELECT COUNT(DISTINCT r.space) FROM kin_engine_roles r
+        WHERE r.org_id = p.org_id AND r.person = p.person_id AND r.space IN ${sql.in(spaces)}) DESC,
+      CASE WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 0 ELSE 1 END,
+      p.display_name, p.person_id`;
   const shown = receivers.slice(0, RECEIVERS_SHOWN);
   const plans = [...shown.map((one) => ({ personId: one.personId, name: one.name })), null].map(
     (to) =>
@@ -121,8 +271,6 @@ export const leaverCards = Effect.fn("KinLeaver.cards")(function* (input: {
         ]
       : []),
   ].join(" ");
-  // One card for the owner level, in the owner's chat with the lead: the owner or any co-owner
-  // answers it. Kin asks it itself, so it wakes no agent; coming back moots it by the name.
   yield* (yield* KinChatService)
     .openHostAsk({
       source: "host",
@@ -211,7 +359,6 @@ export const leaverBack = Effect.fn("KinLeaver.back")(function* (
   chat: BackChat,
 ) {
   const name = gone.displayName;
-  // Its ask ends as no longer needed; a card from before asks closes saying they came back.
   yield* chat.mootAsks({
     orgId,
     reason: {
@@ -234,8 +381,8 @@ export const leaverBack = Effect.fn("KinLeaver.back")(function* (
 
 /**
  * A tap on the card, in the tap's transaction: the owner level only, and only while that removal
- * stands. Give moves it all (`handOverLeaver`) and tells whoever takes it once; Leave changes
- * nothing. Either closes every other copy with what was chosen.
+ * stands. Give moves every open record across every Space and tells whoever takes them once; Leave
+ * changes nothing. Either closes every other copy with what was chosen.
  */
 export const runLeaver = Effect.fn("KinLeaver.run")(function* (
   tap: {
@@ -272,7 +419,8 @@ export const runLeaver = Effect.fn("KinLeaver.run")(function* (
     return yield* settle(back, back);
   }
   if (plan.to === null) {
-    const held = yield* leaverHeld(orgId, KinPersonId.make(plan.personId));
+    const { company, records } = yield* findLeaverRecords(orgId, plan.personId);
+    const held = summarizeHeld(company.c, records);
     const text =
       recordCount(held) === 0
         ? `Nothing open is left in ${gone}'s name.`
@@ -283,7 +431,11 @@ export const runLeaver = Effect.fn("KinLeaver.run")(function* (
     );
   }
   const to = KinPersonId.make(plan.to.personId);
-  const { moved: held, given } = yield* handOverLeaver({
+  const {
+    moved: held,
+    given,
+    left,
+  } = yield* handOverLeaverSpaces({
     orgId,
     by: tap.personId,
     from: KinPersonId.make(plan.personId),
@@ -292,6 +444,14 @@ export const runLeaver = Effect.fn("KinLeaver.run")(function* (
   const [named] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
     WHERE org_id = ${orgId} AND person_id = ${to}`;
   const toName = named?.name ?? plan.to.name;
+  const kept =
+    recordCount(left) === 0
+      ? ""
+      : ` ${heldText(left)} couldn't be changed by the rules of their Space, so they stay in ${gone}'s name.`;
+  if (recordCount(held) === 0 && kept !== "") {
+    const none = { title: "Nothing moved", text: kept.trim() };
+    return yield* settle(none, none);
+  }
   if (recordCount(held) === 0) {
     const none = {
       title: "Nothing to give",
@@ -313,7 +473,7 @@ export const runLeaver = Effect.fn("KinLeaver.run")(function* (
       });
   }
   const title = cutText(`Given to ${toName}`, 120);
-  const after = " To move one on, change who looks after it on its page.";
+  const after = `${kept} To move one on, change who looks after it on its page.`;
   return yield* settle(
     {
       title,
@@ -349,7 +509,6 @@ export const leaverChatOwn = Effect.fn("KinLeaver.chatOwn")(function* (input: {
   const memoryStore = yield* Effect.serviceOption(ScopedMemoryStore);
   if (Option.isSome(memoryStore)) {
     yield* memoryStore.value.deleteScope(orgId, privateScope);
-    // Memory saved private to them (`private_to`) goes too, with every version that held it.
     const store = memoryStore.value;
     const admitted = new Set([KIN_SCOPE_COMPANY]);
     const theirs = new RegExp(`^private_to: ["']?${RegExp.escape(gone.personId)}["']?$`, "m");
@@ -377,8 +536,6 @@ export const leaverChatOwn = Effect.fn("KinLeaver.chatOwn")(function* (input: {
     yield* sql`DELETE FROM kin_memory_slots WHERE org_id = ${orgId} AND scope_id = ${privateScope}`;
   }
   const at = DateTime.formatIso(DateTime.makeUnsafe(removedAt));
-  // Open cards, and a stopped deferral's closed card still offering Start again, which can't
-  // run for someone who has left.
   const cards = yield* sql<{ widgetId: string }>`SELECT widget_id AS "widgetId" FROM kin_widgets
     WHERE org_id = ${orgId}
       AND ((closed_at IS NULL AND type IN ('reminder', 'scheduled_task', 'deferral'))

@@ -44,7 +44,7 @@ import {
   WAITS_OVERFLOW,
 } from "../spaceEngine/brief/index.ts";
 import { PRIVATE } from "../spaceEngine/service/shapes.ts";
-import { spaceRecordsHere } from "../spaceEngine/service/SpaceRecords.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { isWaitFact, waitOfFact } from "../spaceEngine/waits/facts.ts";
 import { agentQuietUntil } from "../triggers/quietHold.ts";
 import { postCountryAsk } from "../work/countryAsk.ts";
@@ -343,7 +343,7 @@ const titlesFor = Effect.fn("KinPulse.titlesFor")(function* (
   people: ReadonlyArray<KinPersonId>,
   ids: ReadonlyArray<string>,
 ) {
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   let shared: ReadonlyMap<string, string> | undefined;
   for (const personId of people) {
     const who = yield* store.who(orgId, {

@@ -15,6 +15,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Radio, RadioGroup } from "../../components/ui/radio-group";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
+import { DraftCan } from "./build/DraftCan";
 import { DraftChangesCard } from "./build/DraftChangesCard";
 import { DraftCheckProgress } from "./build/DraftCheckProgress";
 import { DraftProblemsCard } from "./build/DraftProblemsCard";
@@ -48,6 +49,8 @@ export function EngineDraftFrame(props: {
   /** Hands a worked-example disagreement to the Chief of staff. */
   readonly onClarifyAnswer: ((question: string, chosen: string | undefined) => void) | null;
   readonly onOpenLive: () => void;
+  /** Opens Connections, for an app this Space needs. */
+  readonly onConnect: () => void;
   readonly onPublish: (
     card: KinEnginePublishCard,
     answer: string | undefined,
@@ -160,6 +163,7 @@ export function EngineDraftFrame(props: {
           statesChecked={report?.states}
           problem={props.problem}
           onClarifyAnswer={props.onClarifyAnswer}
+          onConnect={props.onConnect}
           onPublish={props.onPublish}
         />
       ) : (
@@ -218,6 +222,7 @@ export function EnginePublish(props: {
     | ((question: string, chosen: string | undefined) => void)
     | null
     | undefined;
+  readonly onConnect: () => void;
   readonly onPublish: (
     card: KinEnginePublishCard,
     answer: string | undefined,
@@ -287,6 +292,8 @@ export function EnginePublish(props: {
           </RadioGroup>
         </div>
       )}
+
+      {card.can === undefined ? null : <DraftCan can={card.can} onConnect={props.onConnect} />}
 
       {!props.first && last ? (
         <div className="flex flex-col gap-1.5">

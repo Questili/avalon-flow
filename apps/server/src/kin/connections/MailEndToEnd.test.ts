@@ -82,11 +82,11 @@ import * as ChatService from "../chat/KinChatService.ts";
 import * as Floor from "../floor/KinFloor.ts";
 import * as BillFiles from "../chat/KinAttachmentStore.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
-import * as Bills from "../work/bills.ts";
+import * as Bills from "../bills/bills.ts";
 import { confirm as confirmWork } from "../work/ownerWork.ts";
-import { readSince } from "../work/billMail/billCatchUp.ts";
-import * as BillSenders from "../work/billMail/billSenders.ts";
-import { readBillMail } from "../work/billMail/billMailReads.ts";
+import { readSince } from "../bills/billMail/billCatchUp.ts";
+import * as BillSenders from "../bills/billMail/billSenders.ts";
+import { readBillMail } from "../bills/billMail/billMailReads.ts";
 import { moneySummary } from "../work/moneyViews.ts";
 import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
@@ -114,8 +114,9 @@ import { weeklyFigures } from "../pulse/weekly.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
 import { askTurnText, KinAsks } from "../questions/KinAsks.ts";
+import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import * as KinRecords from "../work/KinRecords.ts";
-import { personSees } from "../work/teamView.ts";
+import { docOpen } from "../docs/access.ts";
 import { alertsOnMail } from "../work/statements/alertMail.ts";
 import * as BankAlertReader from "../work/statements/BankAlertReader.ts";
 import { unreadableBankAlerts } from "../pulse/senses/bank.ts";
@@ -375,7 +376,7 @@ const layerFor = <R>(fake: FakeMail, gates: Gates, gate: GateLayer<R>, cards: Ar
           (gates.alertRead ?? Effect.void).pipe(Effect.andThen(fixtureBankAlertReader.read(mail))),
       }),
     ),
-    Layer.provideMerge(Layer.merge(Connections.layer, KinRecords.layer)),
+    Layer.provideMerge(Layer.mergeAll(Connections.layer, KinRecords.layer, SpaceRecords.layer)),
     Layer.provideMerge(gate),
     Layer.provideMerge(gatedSecrets(gates)),
     Layer.provide(McpGateway.layer),
@@ -499,17 +500,15 @@ const seed = Effect.gen(function* () {
   yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
     VALUES (${orgId}, 'clients', 'Clients', 'C', 0), (${orgId}, 'contacts', 'Contacts', 'CT', 0),
       (${orgId}, 'invoices', 'Invoices', 'INV', 0), (${orgId}, 'docs', 'Docs', 'DOC', 0)`;
-  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-      owner_id, created_by_kind, origin_key, created_at, updated_at, party_id, fields_json,
-      amount_minor, currency)
-    VALUES (${orgId}, 'rec_lumen', 'clients', 'C-1', 'Lumen Studio', 'person', ${owner}, 'person',
+  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, party_id, fields_json, amount_minor, currency)
+        VALUES (${orgId}, 'rec_lumen', 'clients', 'C-1', 'Lumen Studio', 'person', ${owner}, 'person',
         'c1', 0, 0, NULL, '{}', NULL, NULL),
-      (${orgId}, 'rec_ravi', 'contacts', 'CT-1', 'Ravi Menon', 'person', ${owner}, 'person',
+          (${orgId}, 'rec_ravi', 'contacts', 'CT-1', 'Ravi Menon', 'person', ${owner}, 'person',
         'ct1', 0, 0, 'rec_lumen', '{"email":"Ravi@Lumen.example"}', NULL, NULL),
-      (${orgId}, 'rec_inv', 'invoices', 'INV-1', 'Lumen Studio: November', 'person', ${owner},
-        'person', 'inv', 0, 0, 'rec_lumen', '{}', 5900000, 'INR'),
-      (${orgId}, 'rec_doc', 'docs', 'DOC-1', 'Invoice INV/26-27/001', 'person', ${owner},
-        'person', 'doc', 0, 0, NULL, '{}', NULL, NULL)`;
+          (${orgId}, 'rec_inv', 'invoices', 'INV-1', 'Lumen Studio: November', 'person', ${owner},
+        'person', 'inv', 0, 0, 'rec_lumen', '{}', 5900000, 'INR')`;
+  yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, party_id, fields_json)
+        VALUES (${orgId}, 'rec_doc', 'DOC-1', 'Invoice INV/26-27/001', 'person', ${owner}, 'person', 'doc', 0, 0, NULL, '{}')`;
   yield* sql`INSERT INTO kin_doc_jobs (org_id, worker_id, agent_id, wakeup_id, mode, recipe,
       recipe_commit, entry_record_id, inputs_sha256, number, sensitive, doc_origin,
       worktree_path, branch, chat_id, audience, created_at)
@@ -724,6 +723,7 @@ type Env =
   | KinConnections
   | KinIdentity
   | KinRecords.KinRecords
+  | SpaceRecords.SpaceRecords
   | BillFiles.KinAttachmentStore
   | ChatService.KinChatService
   | KinEventQueue.KinEventQueue
@@ -10228,8 +10228,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${member}`;
         yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
           VALUES ('mate-session', ${orgId}, ${member}, 0)`;
-        yield* sql`UPDATE kin_registers SET next_number = 2
-          WHERE org_id = ${orgId} AND register_id = 'docs'`;
+        yield* sql`INSERT INTO kin_doc_sequences (org_id, next_number)
+          VALUES (${orgId}, 2) ON CONFLICT (org_id) DO UPDATE SET next_number = 2`;
         fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
         yield* connectOwn(fake, member, MEERA);
         const mail = fake.deliver({
@@ -10247,8 +10247,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           attachmentId: "part:1",
         });
         const seen = (person: string) =>
-          sql<{ seen: number }>`SELECT ${personSees(sql, KinPersonId.make(person))} AS seen
-            FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'docs'
+          sql<{ seen: number }>`SELECT ${docOpen(sql, KinPersonId.make(person))} AS seen
+            FROM kin_docs r WHERE r.org_id = ${orgId}
               AND r.origin_key LIKE 'mail-attachment:%'`.pipe(
             Effect.map((rows) => rows.map((row) => row.seen)),
           );
@@ -10284,8 +10284,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           ])
             yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
               VALUES (${session}, ${orgId}, ${person}, 0)`;
-          yield* sql`UPDATE kin_registers SET next_number = 2
-            WHERE org_id = ${orgId} AND register_id = 'docs'`;
+          yield* sql`INSERT INTO kin_doc_sequences (org_id, next_number)
+          VALUES (${orgId}, 2) ON CONFLICT (org_id) DO UPDATE SET next_number = 2`;
           const { stateDir, attachmentsDir } = yield* ServerConfig;
           const files = yield* makeFiles({ stateDir, attachmentsDir }).pipe(
             Effect.provide(BlobStore.layer(BlobStore.hostBlobsDir(stateDir))),
@@ -10344,7 +10344,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const fileOf = (key: string) =>
             Effect.gen(function* () {
               const [doc] = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId"
-                FROM kin_records WHERE org_id = ${orgId} AND key = ${key}`;
+                FROM kin_docs WHERE org_id = ${orgId} AND key = ${key}`;
               yield* files.syncDoc(orgId, doc!.recordId, undefined, true);
               const [item] = yield* sql<{ fileId: string }>`SELECT file_id AS "fileId"
                 FROM kin_files WHERE org_id = ${orgId} AND record_id = ${doc!.recordId}`;
@@ -10373,10 +10373,10 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const studio = deliver("Studio");
           assert.include(
             yield* save(member, studio),
-            '"key":"DOC-3","title":"Studio.txt","created":true',
+            '"key":"D-3","title":"Studio.txt","created":true',
           );
-          const company = yield* fileOf("DOC-2");
-          const hers = yield* fileOf("DOC-3");
+          const company = yield* fileOf("D-2");
+          const hers = yield* fileOf("D-3");
           // The owners find the company's copy in From mail, as any other saved attachment.
           assert.deepStrictEqual(yield* inFromMail, ["Studio.txt"]);
           // Hers opens for her, in Recent and to her agent; the owners see both; Zoya neither.
@@ -10420,14 +10420,14 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           // Her save again is her same file.
           assert.include(
             yield* save(member, studio),
-            '"key":"DOC-3","title":"Studio.txt","created":false',
+            '"key":"D-3","title":"Studio.txt","created":false',
           );
           // Zoya, holding it too, gets her own copy of the same attachment, not Meera's.
           assert.include(
             yield* save(KinPersonId.make("zoya"), studio),
-            '"key":"DOC-4","title":"Studio.txt","created":true',
+            '"key":"D-4","title":"Studio.txt","created":true',
           );
-          const zoyas = yield* fileOf("DOC-4");
+          const zoyas = yield* fileOf("D-4");
           assert.deepStrictEqual(
             [yield* opens("zoya", zoyas), yield* opens("zoya", hers), yield* opens(member, zoyas)],
             [true, false, false],
@@ -10444,15 +10444,15 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           });
           assert.include(
             yield* save(member, kiln),
-            '"key":"DOC-6","title":"Kiln.txt","created":true',
+            '"key":"D-6","title":"Kiln.txt","created":true',
           );
           assert.include(
             yield* save(member, kiln),
-            '"key":"DOC-6","title":"Kiln.txt","created":false',
+            '"key":"D-6","title":"Kiln.txt","created":false',
           );
-          assert.isTrue(yield* opens(member, yield* fileOf("DOC-6")));
+          assert.isTrue(yield* opens(member, yield* fileOf("D-6")));
           assert.lengthOf(
-            yield* sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId}
+            yield* sql`SELECT 1 FROM kin_docs WHERE org_id = ${orgId}
               AND origin_key LIKE 'mail-attachment:%'`,
             5,
           );
@@ -11974,10 +11974,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, n]);
           const attachmentId = `kin-00000000-0000-4000-8000-0000000000b${n}-png`;
           yield* fs.writeFile(`${attachmentsDir}/${attachmentId}.png`, png);
-          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title,
-              owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at)
-            VALUES (${orgId}, ${`rec_report${n}`}, 'docs', ${key}, ${`Report ${n}`}, 'agent',
-              ${lead}, 'agent', ${`report:${n}`}, 0, 0)`;
+          yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, ${`rec_report${n}`}, ${key}, ${`Report ${n}`}, 'agent', ${lead}, 'agent', ${`report:${n}`}, 0, 0)`;
           const file = {
             attachmentId,
             name: `report-${n}.png`,
@@ -12329,10 +12327,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
     const planDoc = (files: Effect.Success<typeof withFiles>["files"], id: string) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-            owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json, team_shared)
-          VALUES (${orgId}, 'rec_plan', 'docs', 'DOC-5', 'Site plan', 'person', ${member}, 'person',
-            'plan', 0, 0, '{}', 1)`;
+        yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json, team_shared)
+        VALUES (${orgId}, 'rec_plan', 'DOC-5', 'Site plan', 'person', ${member}, 'person', 'plan', 0, 0, '{}', 1)`;
         yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, file_json,
             title, kind, summary, operations_json, actor_kind, via, origin_key, created_at)
           SELECT org_id, 'rec_plan', 1, body_kind,
@@ -12501,15 +12497,13 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const { put } = yield* withFiles;
-          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-              owner_id, created_by_kind, origin_key, created_at, updated_at, party_id, fields_json,
-              amount_minor, currency)
-            VALUES (${orgId}, 'rec_acme', 'clients', 'C-2', 'Acme', 'person', ${owner}, 'person',
+          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, party_id, fields_json, amount_minor, currency)
+        VALUES (${orgId}, 'rec_acme', 'clients', 'C-2', 'Acme', 'person', ${owner}, 'person',
                 'c2', 0, 0, NULL, '{}', NULL, NULL),
-              (${orgId}, 'rec_inv2', 'invoices', 'INV-2', 'Acme: November', 'person', ${owner},
-                'person', 'inv2', 0, 0, 'rec_acme', '{}', 100000, 'INR'),
-              (${orgId}, 'rec_doc2', 'docs', 'DOC-3', 'Invoice INV/26-27/002', 'person', ${owner},
-                'person', 'doc2', 0, 0, NULL, '{}', NULL, NULL)`;
+          (${orgId}, 'rec_inv2', 'invoices', 'INV-2', 'Acme: November', 'person', ${owner},
+                'person', 'inv2', 0, 0, 'rec_acme', '{}', 100000, 'INR')`;
+          yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, party_id, fields_json)
+        VALUES (${orgId}, 'rec_doc2', 'DOC-3', 'Invoice INV/26-27/002', 'person', ${owner}, 'person', 'doc2', 0, 0, NULL, '{}')`;
           yield* sql`INSERT INTO kin_doc_jobs (org_id, worker_id, agent_id, wakeup_id, mode, recipe,
               recipe_commit, entry_record_id, inputs_sha256, number, sensitive, doc_origin,
               worktree_path, branch, chat_id, audience, created_at)
@@ -12549,10 +12543,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
         const attachmentId = "kin-00000000-0000-4000-8000-0000000000aa-png";
         yield* fs.writeFile(`${attachmentsDir}/${attachmentId}.png`, png);
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-            owner_id, created_by_kind, origin_key, created_at, updated_at)
-          VALUES (${orgId}, 'rec_pic', 'docs', 'DOC-2', 'Lumen launch', 'agent', ${lead}, 'agent',
-            'picture:lead:launch', 0, 0)`;
+        yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, 'rec_pic', 'DOC-2', 'Lumen launch', 'agent', ${lead}, 'agent', 'picture:lead:launch', 0, 0)`;
         const file = {
           attachmentId,
           name: "lumen-launch.png",

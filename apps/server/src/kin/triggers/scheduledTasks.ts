@@ -48,7 +48,6 @@ import { askerOf, cardChatFor, sharedChatOf, wordsReadable } from "./deferralOri
 import * as KinTriggerInbox from "./KinTriggerInbox.ts";
 import { makeNativeTap } from "./nativeTap.ts";
 import * as KinSchedules from "./kinSchedules.ts";
-import { makeFeeds } from "../numbers/feeds.ts";
 import { pauseTriggers } from "./KinTriggerStore.ts";
 import { MINUTE_MS } from "../durations.ts";
 
@@ -394,11 +393,6 @@ const make = Effect.gen(function* () {
   >();
   const reconcile = Effect.fn("KinScheduledTasks.drain")(
     function* (orgId: KinOrgId) {
-      // A feed the owner confirmed on a numbers card gets its schedule here, once.
-      yield* makeFeeds(orgId, schedules).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.catch((cause) => Effect.logWarning("Kin numbers feeds not made", { orgId, cause })),
-      );
       // Pause, resume and delete take effect before Run now is handed to the handler.
       yield* schedules
         .applyTaps(orgId)

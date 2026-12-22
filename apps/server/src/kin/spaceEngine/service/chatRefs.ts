@@ -1,0 +1,596 @@
+import { KinChatError, KinOrgId, type KinPersonId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import type { PersonIdentity } from "../../chat/KinIdentity.ts";
+import { ownerLevel } from "../../people/KinAccess.ts";
+import { kindOfId } from "../engine.ts";
+import type { C, CKind, Field, Node } from "../lang.ts";
+import { movedRecord } from "../movein/keep.ts";
+import { hasKeysTable, normalizeKey } from "../search/keys.ts";
+import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
+import type { Company, ListAsk, Raw, RawRow, Who } from "../types.ts";
+import { rightsOf } from "./rights.ts";
+import { spaceStore } from "./SpaceRecords.ts";
+import { kindWords } from "./words.ts";
+
+/** Any Space record, named by its Space, kind and id. */
+export type SpaceRecordRef = {
+  readonly space: string;
+  readonly kind: string;
+  readonly id: string;
+};
+
+export type ResolvedRecord = SpaceRecordRef & {
+  readonly cKind: CKind;
+};
+
+export type ViewedRecord = ResolvedRecord & {
+  readonly row: RawRow;
+};
+
+/** Canonical Space record id: `<kind>:<number>`, such as `tasks:1` or `bookings:42`. */
+export const SPACE_RECORD_ID_RE = /^[a-z][a-z0-9_]*:[1-9]\d*$/;
+const SPACE_RECORD_ID_IN_TEXT_RE = /(?<![a-z0-9_:])([a-z][a-z0-9_]*:[1-9]\d*)(?![a-z0-9_:])/g;
+const OLD_RECORD_ID_IN_TEXT_RE = /(?<!\w)rec_[0-9a-z]+(?!\w)/g;
+const SERIAL_IN_TEXT_RE =
+  /(?<![\w/-])(?:[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}|[A-Z0-9-]+(?:\/[A-Z0-9-]+)+)(?![\w/-])/gi;
+
+export const isSpaceRecordId = (value: string): boolean => SPACE_RECORD_ID_RE.test(value.trim());
+
+/** Record ids in text, with those written before the company moved to Spaces. */
+export const extractSpaceRecordIds = (text: string): ReadonlyArray<string> => [
+  ...new Set([
+    ...Array.from(text.matchAll(SPACE_RECORD_ID_IN_TEXT_RE), (m) => m[1]!),
+    ...Array.from(text.matchAll(OLD_RECORD_ID_IN_TEXT_RE), (m) => m[0]),
+  ]),
+];
+
+export const extractSerialTokens = (text: string): ReadonlyArray<string> => [
+  ...new Set(Array.from(text.matchAll(SERIAL_IN_TEXT_RE), (m) => m[0]!)),
+];
+
+export const systemWho = (id = "system"): Who => ({ id, owner: true, roles: [] });
+
+export const whoFor = Effect.fn("SpaceChatRefs.whoFor")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId | string,
+) {
+  const store = yield* spaceStore();
+  const owner = yield* ownerLevel(orgId, personId as KinPersonId);
+  return yield* store.who(orgId, { id: personId, owner });
+});
+
+/** Resolves an active person identity in `orgId` without importing legacy `spaces/KinSpaces.ts`. */
+export const activePersonIn = Effect.fn("SpaceChatRefs.activePersonIn")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+) {
+  const person = people.find((one) => one.orgId === orgId);
+  if (person === undefined) {
+    return yield* new KinChatError({
+      reason: "not_allowed",
+      message: "You are not a member of this company.",
+    });
+  }
+  const sql = yield* SqlClient.SqlClient;
+  const [here] = yield* sql`SELECT 1 AS here FROM kin_people
+    WHERE org_id = ${orgId} AND person_id = ${person.personId} AND removed_at IS NULL`;
+  if (here === undefined) {
+    return yield* new KinChatError({
+      reason: "not_allowed",
+      message: "Your access to this company has ended.",
+    });
+  }
+  return person;
+});
+
+/**
+ * The id a record has now, for one said in any form that names it for good: its own id, or the id
+ * or short key it had before the company moved to Spaces. It gives no access.
+ */
+export const currentRecordId = Effect.fn("SpaceChatRefs.currentRecordId")(function* (
+  orgId: KinOrgId,
+  said: string,
+) {
+  const name = said.trim();
+  if (isSpaceRecordId(name)) return name;
+  const moved = yield* movedRecord(orgId, name);
+  if (moved !== undefined || !(yield* hasKeysTable())) return moved;
+  const sql = yield* SqlClient.SqlClient;
+  const [kept] = yield* sql<{ id: string }>`SELECT i.id FROM kin_engine_keys k
+    JOIN kin_engine_ids i ON i.org_id = k.org_id AND i.rid = k.rid
+    WHERE k.org_id = ${orgId} AND k.key = ${normalizeKey(name)}`;
+  return kept?.id;
+});
+
+/** The same names with every record under the id it has now, so two lists can be compared. */
+export const currentNames = Effect.fn("SpaceChatRefs.currentNames")(function* (
+  orgId: KinOrgId,
+  names: ReadonlyArray<string>,
+) {
+  const now = yield* Effect.forEach(names, (name) =>
+    Effect.map(currentRecordId(orgId, name), (id) => id ?? name),
+  );
+  return [...new Set(now)];
+});
+
+/** Resolves a `{space, kind, id}` ref, any id or key a record has or had, or a serial field value. */
+export const resolveRecordRef = Effect.fn("SpaceChatRefs.resolveRef")(function* (
+  orgId: KinOrgId,
+  input: string | SpaceRecordRef,
+  givenCompany?: Company,
+) {
+  const store = yield* spaceStore();
+  const company = givenCompany ?? (yield* store.company(orgId));
+  const said = typeof input === "string" ? input.trim() : input.id.trim();
+  if (said === "") return undefined;
+  const raw = (yield* currentRecordId(orgId, said)) ?? said;
+
+  if (isSpaceRecordId(raw)) {
+    const kind = typeof input === "string" ? kindOfId(raw) : input.kind;
+    const cKind = company.c.kinds[kind];
+    if (cKind === undefined) return undefined;
+    if (typeof input !== "string" && cKind.space !== input.space) return undefined;
+    const sql = yield* SqlClient.SqlClient;
+    const [exists] = yield* sql<{ id: string }>`SELECT id FROM kin_engine_ids
+      WHERE org_id = ${orgId} AND id = ${raw} LIMIT 1`;
+    if (exists === undefined) return undefined;
+    return { space: cKind.space, kind, id: raw, cKind };
+  }
+
+  // Serial field lookup across every live kind that defines a serial field.
+  const sql = yield* SqlClient.SqlClient;
+  const catalog = yield* readCatalog(orgId);
+  const needle = raw.toLowerCase();
+  for (const cKind of Object.values(company.c.kinds)) {
+    const table = catalog.get(cKind.name);
+    if (table === undefined) continue;
+    for (const field of Object.values(cKind.fields)) {
+      if (field.d.type !== "serial") continue;
+      const col = table.live.get(field.name);
+      if (col === undefined) continue;
+      const [found] = yield* sql.unsafe<{ id: string }>(
+        `SELECT i.id AS id FROM ${tableOf(table.kind)} t
+         JOIN kin_engine_ids i ON i.rid = t.rid
+         WHERE i.org_id = ? AND t.gone_at IS NULL AND lower(t.${columnOf(col.field)}) = ?
+         LIMIT 1`,
+        [orgId, needle],
+      );
+      if (found !== undefined) {
+        return { space: cKind.space, kind: cKind.name, id: found.id, cKind };
+      }
+    }
+  }
+  return undefined;
+});
+
+/** Resolves a record and loads it strictly through the viewer's SQL (`store.record`). */
+export const resolveRecordForViewer = Effect.fn("SpaceChatRefs.resolveForViewer")(function* (
+  orgId: KinOrgId,
+  who: Who,
+  input: string | SpaceRecordRef,
+  givenCompany?: Company,
+) {
+  const store = yield* spaceStore();
+  const company = givenCompany ?? (yield* store.company(orgId));
+  const ref = yield* resolveRecordRef(orgId, input, company);
+  if (ref === undefined) return undefined;
+  const row = yield* store.record(orgId, who, ref.id);
+  if (row === undefined) return undefined;
+  return { ...ref, row };
+});
+
+/** True iff `personId` can open `refOrId` right now under the live Space definitions and roles. */
+export const canPersonSeeRecord = Effect.fn("SpaceChatRefs.canPersonSee")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId | string,
+  refOrId: string | SpaceRecordRef,
+) {
+  const who = yield* whoFor(orgId, personId);
+  const viewed = yield* resolveRecordForViewer(orgId, who, refOrId);
+  return viewed !== undefined;
+});
+
+/** The record's human title from its definition's `title` field, falling back to its id. */
+export const recordTitle = (cKind: CKind, row: Pick<RawRow, "id" | "cells">): string => {
+  const field = cKind.d.title;
+  if (field !== undefined) {
+    const value = row.cells[field];
+    if (typeof value === "string" && value.trim() !== "") return value.trim();
+    if (typeof value === "number") return String(value);
+  }
+  return row.id;
+};
+
+/** All person/agent ids named in any `person` or `people` field of `row`. */
+export const recordParticipantIds = (
+  cKind: CKind,
+  row: Pick<RawRow, "cells">,
+): ReadonlyArray<string> => {
+  const ids = new Set<string>();
+  for (const field of Object.values(cKind.fields)) {
+    const value = row.cells[field.name];
+    if (field.ty.t === "person" && typeof value === "string" && value.trim() !== "") {
+      ids.add(value.trim());
+    } else if (field.ty.t === "people" && Array.isArray(value)) {
+      for (const entry of value) {
+        if (typeof entry === "string" && entry.trim() !== "") ids.add(entry.trim());
+      }
+    }
+  }
+  return [...ids];
+};
+
+/** Editable `person` and `people` fields on `cKind` (excludes `auto` fields). */
+export const editablePersonFields = (cKind: CKind): ReadonlyArray<Field> =>
+  Object.values(cKind.fields).filter(
+    (field) => !field.d.auto && (field.ty.t === "person" || field.ty.t === "people"),
+  );
+
+/** The primary single-person field that holds a record: `waits[0].on` if it names a field, else first editable `person` field. */
+export const primaryHolderField = (cKind: CKind): Field | undefined => {
+  for (const wait of cKind.waits) {
+    const direct = cKind.fields[wait.on];
+    if (direct !== undefined && direct.ty.t === "person") return direct;
+  }
+  return Object.values(cKind.fields).find((field) => !field.d.auto && field.ty.t === "person");
+};
+
+export const primaryHolder = (cKind: CKind, row: Pick<RawRow, "cells">): string | null => {
+  const field = primaryHolderField(cKind);
+  if (field === undefined) return null;
+  const value = row.cells[field.name];
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+};
+
+/** True when any field or worked-out value on `cKind` is money. */
+export const kindCarriesMoney = (cKind: CKind): boolean =>
+  Object.values(cKind.fields).some((field) => field.ty.t === "money") ||
+  Object.values(cKind.values).some((value) => value.node.ty.t === "money");
+
+/**
+ * Evaluates a kind's `done` formula against a loaded `RawRow`. For `value` nodes, evaluates the
+ * value's own formula against `row` first (so probing a candidate `stage` updates stage-derived
+ * values like `finished` or `result`), falling back to the SQL-computed cell in `row.cells`.
+ */
+const evalRowExpr = (
+  node: Node,
+  row: Pick<RawRow, "stage"> & { readonly cells: RawRow["cells"] | undefined },
+  cKind: CKind,
+  visiting = new Set<string>(),
+): Raw | undefined => {
+  switch (node.op) {
+    case "lit":
+      return node.v;
+    case "stage":
+      return row.stage;
+    case "field":
+      return row.cells === undefined ? undefined : (row.cells[node.name] ?? null);
+    case "value": {
+      const def = cKind.values[node.name];
+      if (def !== undefined && !visiting.has(node.name)) {
+        const next = new Set(visiting);
+        next.add(node.name);
+        const computed = evalRowExpr(def.node, row, cKind, next);
+        if (computed !== undefined) return computed;
+      }
+      return row.cells === undefined ? undefined : (row.cells[node.name] ?? null);
+    }
+    case "blank": {
+      const value = evalRowExpr(node.a, row, cKind, visiting);
+      if (value === undefined) return undefined;
+      return value === null || value === "" || (Array.isArray(value) && value.length === 0);
+    }
+    case "not": {
+      const value = evalRowExpr(node.a, row, cKind, visiting);
+      return typeof value === "boolean" ? !value : undefined;
+    }
+    case "and": {
+      const a = evalRowExpr(node.a, row, cKind, visiting);
+      const b = evalRowExpr(node.b, row, cKind, visiting);
+      if (a === false || b === false) return false;
+      return a === true && b === true ? true : undefined;
+    }
+    case "or": {
+      const a = evalRowExpr(node.a, row, cKind, visiting);
+      const b = evalRowExpr(node.b, row, cKind, visiting);
+      if (a === true || b === true) return true;
+      return a === false && b === false ? false : undefined;
+    }
+    case "if": {
+      const c = evalRowExpr(node.c, row, cKind, visiting);
+      return typeof c === "boolean"
+        ? evalRowExpr(c ? node.a : node.b, row, cKind, visiting)
+        : undefined;
+    }
+    case "in": {
+      const value = evalRowExpr(node.a, row, cKind, visiting);
+      if (value === undefined) return undefined;
+      const found = typeof value === "string" && node.of.includes(value);
+      return node.not ? !found : found;
+    }
+    case "cmp": {
+      const a = evalRowExpr(node.a, row, cKind, visiting);
+      const b = evalRowExpr(node.b, row, cKind, visiting);
+      if (a === undefined || b === undefined) return undefined;
+      if (a === null || b === null) {
+        if (node.o === "=") return a === b;
+        if (node.o === "!=") return a !== b;
+        return false;
+      }
+      if (node.o === "=") return a === b;
+      if (node.o === "!=") return a !== b;
+      if (node.o === "<") return a < b;
+      if (node.o === "<=") return a <= b;
+      if (node.o === ">") return a > b;
+      return a >= b;
+    }
+    default:
+      return undefined;
+  }
+};
+
+/** True when `row` satisfies `cKind.done` (if defined). Reversed records are not returned by `store.record` and count as done. */
+export const isRowDone = (cKind: CKind, row: RawRow | undefined): boolean => {
+  if (row === undefined) return true;
+  if (cKind.done === undefined) return false;
+  return evalRowExpr(cKind.done, row, cKind) === true;
+};
+
+/** Whether being in `stage` finishes a record, whatever its fields say: void does, issued needn't. */
+export const stageFinishes = (cKind: CKind, stage: string): boolean =>
+  cKind.done !== undefined && evalRowExpr(cKind.done, { stage, cells: undefined }, cKind) === true;
+
+/** Checks whether a record is reversed or satisfies its kind's `done` formula. */
+export const isRecordDone = Effect.fn("SpaceChatRefs.isRecordDone")(function* (
+  orgId: KinOrgId,
+  refOrId: string | SpaceRecordRef,
+  givenCompany?: Company,
+) {
+  const store = yield* spaceStore();
+  const company = givenCompany ?? (yield* store.company(orgId));
+  const ref = yield* resolveRecordRef(orgId, refOrId, company);
+  if (ref === undefined) return false;
+  const row = yield* store.record(orgId, systemWho(), ref.id);
+  return isRowDone(ref.cKind, row);
+});
+
+/**
+ * Finds moves on `cKind` declared with `on: eventName` (for example `on: merged`) whose `from`
+ * stages allow moving from `stage`.
+ */
+export const movesForEvent = (
+  cKind: CKind,
+  stage: string | null,
+  eventName: string,
+): ReadonlyArray<string> => {
+  const moves = cKind.d.moves;
+  if (moves === undefined || stage === null) return [];
+  const matched: Array<string> = [];
+  for (const [name, move] of Object.entries(moves)) {
+    if (move.on === eventName && move.from.includes(stage)) matched.push(name);
+  }
+  return matched;
+};
+
+const MONEY_FACTORS = [1, 100, 1000];
+
+/**
+ * What in `text` tells this person of a record they can't open, or undefined: its id, key or
+ * number, its title when they can open others of its kind, or a figure that is one of its amounts.
+ * Words that came from `askedBy` meet only records all of them can open, so no answer depends on
+ * one they can't.
+ */
+export const hiddenInText = Effect.fn("SpaceChatRefs.hiddenInText")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId | string,
+  text: string,
+  {
+    figures = [],
+    askedBy = [],
+  }: { readonly figures?: ReadonlyArray<number>; readonly askedBy?: ReadonlyArray<string> } = {},
+) {
+  const store = yield* spaceStore();
+  const company = yield* store.company(orgId);
+  const { c } = company;
+  if (Object.keys(c.kinds).length === 0) return undefined;
+  const who = yield* whoFor(orgId, personId);
+  if (who.owner) return undefined;
+  const askers = yield* Effect.forEach(askedBy, (id) => whoFor(orgId, id));
+  const counts = Effect.fnUntraced(function* (id: string) {
+    for (const asker of askers)
+      if ((yield* store.record(orgId, asker, id)) === undefined) return false;
+    return true;
+  });
+
+  for (const token of [...extractSpaceRecordIds(text), ...extractSerialTokens(text)]) {
+    const ref = yield* resolveRecordRef(orgId, token, company);
+    if (ref === undefined) continue;
+    const seen = yield* store.record(orgId, who, ref.id);
+    const said =
+      seen !== undefined &&
+      ((yield* currentRecordId(orgId, token)) !== undefined ||
+        Object.values(seen.cells).some(
+          (cell) => typeof cell === "string" && cell.toLowerCase() === token.toLowerCase(),
+        ));
+    if (!said && (yield* counts(ref.id))) return `${token} is something they can't see`;
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+  const catalog = yield* readCatalog(orgId);
+  const opens = rightsOf(c, who).opens;
+  const folded = text.toLowerCase().replace(/\s+/g, " ");
+  const amounts = [...new Set(figures.flatMap((n) => MONEY_FACTORS.map((by) => n * by)))];
+  for (const cKind of Object.values(c.kinds)) {
+    const table = catalog.get(cKind.name);
+    if (table === undefined) continue;
+    const from = `FROM ${tableOf(table.kind)} t JOIN kin_engine_ids i ON i.rid = t.rid
+      WHERE i.org_id = ? AND t.gone_at IS NULL`;
+    const titled = cKind.d.title === undefined ? undefined : table.live.get(cKind.d.title);
+    if (titled?.holds === "text" && opens(cKind.name)) {
+      const title = `t.${columnOf(titled.field)}`;
+      const named = yield* sql.unsafe<{ id: string }>(
+        `SELECT i.id ${from} AND length(${title}) >= 6 AND instr(?, lower(${title})) > 0`,
+        [orgId, folded],
+      );
+      for (const { id } of named)
+        if ((yield* store.record(orgId, who, id)) === undefined && (yield* counts(id)))
+          return "it names a private record they can't see";
+    }
+    if (amounts.length === 0) continue;
+    for (const field of Object.values(cKind.fields)) {
+      const column = field.ty.t === "money" ? table.live.get(field.name) : undefined;
+      if (column === undefined) continue;
+      const same = yield* sql.unsafe<{ id: string }>(
+        `SELECT i.id ${from} AND t.${columnOf(column.field)} IN (${amounts.map(() => "?").join(", ")})`,
+        [orgId, ...amounts.map((n) => n * 10 ** column.places)],
+      );
+      for (const { id } of same) {
+        const seen = yield* store.record(orgId, who, id);
+        if (seen?.cells[field.name] == null && (yield* counts(id)))
+          return "it carries a figure that is a sum they may not see";
+      }
+    }
+  }
+  return undefined;
+});
+
+/**
+ * Every email address `who` can read in `as: "email"` fields on `row`, on records it links to, and
+ * on records that link to those.
+ */
+export const emailsForRecord = Effect.fn("SpaceChatRefs.emailsForRecord")(function* (
+  orgId: KinOrgId,
+  who: Who,
+  { cKind, row }: ViewedRecord,
+  givenCompany?: Company,
+) {
+  const store = yield* spaceStore();
+  const company = givenCompany ?? (yield* store.company(orgId));
+  const emails = new Set<string>();
+  const collectFrom = (kind: CKind, cells: Readonly<Record<string, Raw>>) => {
+    for (const field of Object.values(kind.fields)) {
+      if (field.d.as !== "email") continue;
+      const value = cells[field.name];
+      if (typeof value === "string" && value.trim() !== "") {
+        emails.add(value.trim().toLowerCase());
+      } else if (Array.isArray(value)) {
+        for (const item of value) {
+          if (typeof item === "string" && item.trim() !== "") {
+            emails.add(item.trim().toLowerCase());
+          }
+        }
+      }
+    }
+  };
+  collectFrom(cKind, row.cells);
+  // Follow outgoing links one hop (and two hops for parent -> sibling contact records).
+  const linkedIds = new Set<string>();
+  for (const field of Object.values(cKind.fields)) {
+    if (field.ty.t !== "link" && field.ty.t !== "links") continue;
+    const value = row.cells[field.name];
+    if (typeof value === "string" && isSpaceRecordId(value)) linkedIds.add(value);
+    else if (Array.isArray(value)) {
+      for (const item of value)
+        if (typeof item === "string" && isSpaceRecordId(item)) linkedIds.add(item);
+    }
+  }
+  const expanded = new Set<string>(linkedIds);
+  for (const id of linkedIds) {
+    const targetKind = company.c.kinds[kindOfId(id)];
+    if (targetKind === undefined) continue;
+    const targetRow = yield* store.record(orgId, who, id);
+    if (targetRow === undefined) continue;
+    collectFrom(targetKind, targetRow.cells);
+    for (const field of Object.values(targetKind.fields)) {
+      if (field.ty.t !== "link") continue;
+      const value = targetRow.cells[field.name];
+      if (typeof value === "string" && isSpaceRecordId(value)) expanded.add(value);
+    }
+  }
+  // Also check any kind with `as: "email"` fields that links to any of the linked records (e.g. contacts of a party).
+  for (const otherKind of Object.values(company.c.kinds)) {
+    const hasEmail = Object.values(otherKind.fields).some((field) => field.d.as === "email");
+    if (!hasEmail) continue;
+    for (const field of Object.values(otherKind.fields)) {
+      if (field.ty.t !== "link") continue;
+      for (const targetId of expanded) {
+        if (field.ty.to !== kindOfId(targetId)) continue;
+        for (const candidate of yield* everyRow(orgId, who, {
+          kind: otherKind.name,
+          linked: { field: field.name, to: targetId },
+        })) {
+          if (!isRowDone(otherKind, candidate)) collectFrom(otherKind, candidate.cells);
+        }
+      }
+    }
+  }
+  return [...emails];
+});
+
+/** Every row an ask matches, however many pages that takes. */
+export const everyRow = Effect.fn("SpaceChatRefs.everyRow")(function* (
+  orgId: KinOrgId,
+  who: Who,
+  ask: Omit<ListAsk, "size" | "cursor">,
+) {
+  const store = yield* spaceStore();
+  const rows: Array<RawRow> = [];
+  let cursor: string | undefined;
+  do {
+    const page = yield* store.list(orgId, who, {
+      ...ask,
+      size: 200,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    rows.push(...(page?.rows ?? []));
+    cursor = page?.next;
+  } while (cursor !== undefined);
+  return rows;
+});
+
+/** Every live Space record with this web address in one of its text fields. */
+export const findSpaceRecordsWithUrl = Effect.fn("SpaceChatRefs.findWithUrl")(function* (
+  orgId: KinOrgId,
+  url: string,
+  givenCompany?: Company,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const store = yield* spaceStore();
+  const company = givenCompany ?? (yield* store.company(orgId));
+  const address = url.trim();
+  // The same words in the same order, so one lookup finds the few that can hold it.
+  const phrase = `"${address.replace(/^https?:\/\//i, "").replaceAll('"', " ")}"`;
+  const hits = yield* sql<{ id: string }>`SELECT DISTINCT i.id AS id
+    FROM kin_engine_words w
+    JOIN kin_engine_words_of o ON o.word_id = w.rowid
+    JOIN kin_engine_ids i ON i.rid = o.rid
+    WHERE o.org_id = ${orgId} AND kin_engine_words MATCH ${phrase}
+    ORDER BY i.id`;
+  // The address ends there: /pull/7 is not /pull/70.
+  const exact = new RegExp(`${RegExp.escape(address)}(?![\\w-])`, "i");
+  const matched: Array<ViewedRecord> = [];
+  for (const { id } of hits) {
+    const kind = kindOfId(id);
+    const cKind = company.c.kinds[kind];
+    if (cKind === undefined) continue;
+    const row = yield* store.record(orgId, systemWho(), id);
+    if (row === undefined) continue;
+    const held = Object.values(cKind.fields).some(
+      (field) =>
+        (field.ty.t === "text" || field.ty.t === "texts") &&
+        [row.cells[field.name]].flat().some((one) => typeof one === "string" && exact.test(one)),
+    );
+    if (held) matched.push({ space: cKind.space, kind, id, cKind, row });
+  }
+  return matched;
+});
+
+/** Plain label for a kind in counts: `3 tasks`, `1 booking`, using the definition's `words`. */
+export const kindCountLabel = (c: C, kind: string, count: number): string => {
+  const cKind = c.kinds[kind];
+  const words = kindWords(kind, cKind?.d);
+  const noun = (count === 1 ? words.one : words.many).toLowerCase();
+  return `${count} ${noun}`;
+};

@@ -20,6 +20,7 @@ import { sealPlans } from "../../widgets/cardPlans.ts";
 import type { Lead } from "../../work/leadWork.ts";
 import type { Cmd } from "../types.ts";
 import { prepareActCard } from "./actCard.ts";
+import { canText } from "./can.ts";
 import { DIFFERENT_ANSWER, SpaceBuildHost } from "./build.ts";
 import type { ManageChange } from "./govern.ts";
 
@@ -56,7 +57,7 @@ export const postCards = Effect.fn("SpacePublishCard.post")(function* (
     Effect.forEach(cards, (card, at) =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
-        const { draftId, checkId, question, backTo } = card;
+        const { draftId, checkId, question, backTo, can } = card;
         const what =
           backTo === undefined
             ? `Publish ${card.name}?`
@@ -71,9 +72,11 @@ export const postCards = Effect.fn("SpacePublishCard.post")(function* (
             clientMessageId: `space-publish:${lead.wakeupId}:${checkId}`,
             question: more ? `${card.name}: is this who should see it?` : what,
             // The question comes last, right above its answers.
-            detail: [card.lines.join("\n"), ...(question === undefined ? [] : [question.ask])].join(
-              "\n\n",
-            ),
+            detail: [
+              card.lines.join("\n"),
+              ...(can === undefined ? [] : [canText(can)]),
+              ...(question === undefined ? [] : [question.ask]),
+            ].join("\n\n"),
             options: [
               ...(answers.length
                 ? answers.map((label) => ({ label }))

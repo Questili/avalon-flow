@@ -10,7 +10,6 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
-  AuthSessionId,
   KIN_CHOICE_CARD_ACTION,
   KinChatError,
   KinChatId,
@@ -42,7 +41,6 @@ import { LISTS } from "../work/lists.ts";
 import { PRESET_IDS } from "../work/registers.ts";
 import { BUILT_IN_LISTS } from "../work/sensitiveReads.ts";
 import * as OwnerWork from "../work/ownerWork.ts";
-import { getMine } from "../tasksKey/tasks.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinRecords from "../work/KinRecords.ts";
@@ -884,18 +882,6 @@ test("a task never names a file kept from its teammates: a second save, or a sav
       return ["Margins", "Visits", first.id, inside.id].filter((one) => text.includes(one));
     };
     const meeraPeople = [{ _tag: "person" as const, orgId, personId: meera }];
-    const holder = { orgId, personId: meera, sessionId: AuthSessionId.make("meera-key") };
-    // Meera signed in, with a live coding agent key of her own.
-    yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
-      VALUES ('meera-app', 'meera', '[]', 'bearer-access-token', '2026-11-01T00:00:00.000Z',
-          '2099-01-01T00:00:00.000Z'),
-        ('meera-key', 'kin-coding-agent', '[]', 'bearer-access-token', '2026-11-01T00:00:00.000Z',
-          '2099-01-01T00:00:00.000Z')`;
-    yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
-      VALUES ('meera-app', ${orgId}, ${meera}, 0)`;
-    yield* sql`INSERT INTO kin_tasks_keys (session_id, org_id, person_id, label, created_at,
-        expires_at, made_by_session_id)
-      VALUES ('meera-key', ${orgId}, ${meera}, 'Invented terminal', 0, 4070908800000, 'meera-app')`;
     const records = Layer.mergeAll(
       KinRecords.layer,
       Layer.mock(KinLevelGate)({}),
@@ -907,7 +893,6 @@ test("a task never names a file kept from its teammates: a second save, or a sav
       for (const key of ["W-1", "W-3"]) {
         assert.deepStrictEqual(leaks(yield* OwnerWork.get(meeraPeople, { orgId, key })), [], key);
         assert.deepStrictEqual(leaks(yield* LeadWork.get(turn.scope, { key })), [], key);
-        assert.deepStrictEqual(leaks(yield* getMine(holder, key)), [], key);
       }
     }).pipe(Effect.provide(records));
   }));

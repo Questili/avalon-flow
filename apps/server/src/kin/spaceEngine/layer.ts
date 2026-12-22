@@ -1,6 +1,7 @@
 import * as Layer from "effect/Layer";
 
 import * as SpaceBuild from "./build/layer.ts";
+import * as SpaceFeeds from "./feeds/SpaceFeeds.ts";
 import * as SpaceNotes from "./notes/SpaceNotes.ts";
 import * as SpacePrints from "./prints/SpacePrints.ts";
 import * as SpaceSearch from "./search/SpaceSearch.ts";
@@ -30,4 +31,5 @@ export const chatLayer = Layer.mergeAll(
   SpacePrints.layer,
   SpaceWaits.layer,
   SpaceTriggers.layer,
+  SpaceFeeds.layer,
 );

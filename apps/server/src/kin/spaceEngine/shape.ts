@@ -127,6 +127,7 @@ const KIND: Shape = {
       say: "a date field, or `on`, `every`, and optional `when`",
     },
     prints: "names",
+    takes: { map: { map: "text" } },
   },
 };
 const BLOCK: Shape = {
@@ -169,6 +170,31 @@ const STEP: Shape = {
     ask: { keys: { ...STEP_KEYS, together: TOGETHER } },
   },
 };
+const AUTOMATION: Shape = {
+  keys: {
+    when: {
+      keys: {
+        added: "text",
+        moved: "text",
+        to: "text",
+        late: "text",
+        by: "number",
+        due: "text",
+        within: "number",
+        wait: "text",
+        figure: "text",
+        above: "number",
+        below: "number",
+        in: "text",
+      },
+    },
+    tell: { either: ["text", "names"], say: "`me`, a role or a person's field, or a list of them" },
+    say: "text",
+    agent: "text",
+    needs: "names",
+  },
+  need: ["when"],
+};
 const DEF: Shape = {
   keys: {
     space: "text",
@@ -191,6 +217,7 @@ const DEF: Shape = {
       },
     },
     screens: { map: { map: { either: ["text", BLOCK], say: "a block" } } },
+    automations: { map: AUTOMATION },
     examples: {
       list: {
         keys: {

@@ -38,6 +38,7 @@ import { DEFAULT_STAGES, stagesOf } from "../work/dealStages.ts";
 import { dayIn, formatMoneyPlain } from "../work/money.ts";
 import { principalOfText } from "../work/projectSpine.ts";
 import { labelledNow, owedInvoices, ownerZone, startOfDay } from "../work/recordRows.ts";
+import { docSeenBy } from "../docs/access.ts";
 import {
   allSeeClients,
   crmSeenBy,
@@ -176,13 +177,19 @@ const stillDue = Effect.fnUntraced(function* (
           AND ${proposalWaits(sql, "k", at)}
           AND (c.person_id IS NULL OR c.person_id = ${personId})) AS carded,
       -- Only a doc they can open counts as its first piece.
-      (SELECT MAX(l.created_at) FROM kin_record_links l
-        WHERE l.org_id = r.org_id AND l.kind = 'record'
-          AND (l.record_id = r.record_id OR l.target = r.record_id)
-          AND (CASE WHEN l.record_id = r.record_id THEN l.target ELSE l.record_id END) IN (
-            SELECT r.record_id FROM kin_records r WHERE r.org_id = ${orgId}
-              AND r.register_id = 'docs' AND r.state <> 'dropped' AND ${seenBy(sql, viewer)})
-      ) AS "linkedAt"
+      (SELECT MAX(created_at) FROM (
+        SELECT l.created_at FROM kin_record_links l
+        WHERE l.org_id = r.org_id AND l.kind = 'record' AND l.record_id = r.record_id
+          AND l.target IN (SELECT d.record_id FROM kin_docs d WHERE d.org_id = ${orgId}
+            AND d.state <> 'dropped' AND EXISTS (SELECT 1 FROM kin_docs r WHERE r.org_id = d.org_id
+              AND r.record_id = d.record_id AND ${docSeenBy(sql, viewer)}))
+        UNION ALL
+        SELECT l.created_at FROM kin_doc_links l
+        WHERE l.org_id = r.org_id AND l.kind = 'record' AND l.target = r.record_id
+          AND l.record_id IN (SELECT d.record_id FROM kin_docs d WHERE d.org_id = ${orgId}
+            AND d.state <> 'dropped' AND EXISTS (SELECT 1 FROM kin_docs r WHERE r.org_id = d.org_id
+              AND r.record_id = d.record_id AND ${docSeenBy(sql, viewer)}))
+      )) AS "linkedAt"
     FROM kin_records r
     JOIN kin_people p ON p.org_id = r.org_id AND p.person_id = ${personId}
       AND p.removed_at IS NULL
@@ -307,13 +314,19 @@ const stillAhead = Effect.fnUntraced(function* (
       (SELECT f.first_seen_at FROM kin_pulse_facts f WHERE f.org_id = m.org_id
         AND f.fact_key = ${factKey} AND f.subject_record_id = m.record_id
         AND f.cleared_at IS NULL) AS since,
-      (SELECT MAX(l.created_at) FROM kin_record_links l
-        WHERE l.org_id = m.org_id AND l.kind = 'record'
-          AND (l.record_id = m.record_id OR l.target = m.record_id)
-          AND (CASE WHEN l.record_id = m.record_id THEN l.target ELSE l.record_id END) IN (
-            SELECT r.record_id FROM kin_records r WHERE r.org_id = ${orgId}
-              AND r.register_id = 'docs' AND r.state <> 'dropped' AND ${seenBy(sql, viewer)})
-      ) AS "linkedAt"
+      (SELECT MAX(created_at) FROM (
+        SELECT l.created_at FROM kin_record_links l
+        WHERE l.org_id = m.org_id AND l.kind = 'record' AND l.record_id = m.record_id
+          AND l.target IN (SELECT d.record_id FROM kin_docs d WHERE d.org_id = ${orgId}
+            AND d.state <> 'dropped' AND EXISTS (SELECT 1 FROM kin_docs r WHERE r.org_id = d.org_id
+              AND r.record_id = d.record_id AND ${docSeenBy(sql, viewer)}))
+        UNION ALL
+        SELECT l.created_at FROM kin_doc_links l
+        WHERE l.org_id = m.org_id AND l.kind = 'record' AND l.target = m.record_id
+          AND l.record_id IN (SELECT d.record_id FROM kin_docs d WHERE d.org_id = ${orgId}
+            AND d.state <> 'dropped' AND EXISTS (SELECT 1 FROM kin_docs r WHERE r.org_id = d.org_id
+              AND r.record_id = d.record_id AND ${docSeenBy(sql, viewer)}))
+      )) AS "linkedAt"
     FROM kin_records m
     JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = ${personId}
       AND p.removed_at IS NULL
@@ -1406,13 +1419,14 @@ const proposal = Effect.fnUntraced(function* (
   const client = row.client === null ? {} : { client: row.client };
   if (input.plan) {
     const docs = yield* sql<{ key: string; title: string }>`SELECT r.key, r.title
-      FROM kin_records r
-      WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND r.state <> 'dropped'
-        AND (r.project_id = ${recordId} OR r.record_id IN (SELECT
-          CASE WHEN l.record_id = ${recordId} THEN l.target ELSE l.record_id END
-          FROM kin_record_links l WHERE l.org_id = ${orgId} AND l.kind = 'record'
-            AND (l.record_id = ${recordId} OR l.target = ${recordId})))
-        AND ${seenBy(sql, viewer)}
+      FROM kin_docs r
+      WHERE r.org_id = ${orgId} AND r.state <> 'dropped'
+        AND (r.project_id = ${recordId}
+          OR r.record_id IN (SELECT l.target FROM kin_record_links l
+            WHERE l.org_id = ${orgId} AND l.kind = 'record' AND l.record_id = ${recordId})
+          OR r.record_id IN (SELECT l.record_id FROM kin_doc_links l
+            WHERE l.org_id = ${orgId} AND l.kind = 'record' AND l.target = ${recordId}))
+        AND ${docSeenBy(sql, viewer)}
       ORDER BY r.key LIMIT ${PREP_OPEN}`;
     const names = yield* namesOf(orgId);
     const members = [

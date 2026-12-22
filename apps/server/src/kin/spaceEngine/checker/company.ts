@@ -264,7 +264,8 @@ export class Company {
       known: ReadonlyMap<string, V>,
       meet: (key: string, had: V, to: string) => void,
     ) => {
-      for (const [key, had] of [...known]) {
+      const before = Array.from(known);
+      for (const [key, had] of before) {
         const to = key.replace(spoken, `$1${now}`);
         if (to !== key) meet(key, had, to);
       }

@@ -132,7 +132,7 @@ export const kinLintOverrides = [
       "apps/server/src/kin/work/projectSpine.ts",
       "apps/server/src/kin/work/leadSpine.ts",
       "apps/server/src/kin/work/leadWork.ts",
-      "apps/server/src/kin/work/leadDocs.ts",
+      "apps/server/src/kin/docs/leadDocs.ts",
       "apps/server/src/kin/work/leadClients.ts",
       "apps/server/src/kin/work/leadMoney.ts",
       "apps/server/src/kin/work/owner*.ts",

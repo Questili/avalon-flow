@@ -20,7 +20,7 @@ import {
 } from "../../../attachmentStore.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
-import { billPhotoForModel } from "../../work/billPhotoForModel.ts";
+import { billPhotoForModel } from "../../bills/billPhotoForModel.ts";
 import { readPdfPages } from "../../work/statements/statementFiles.ts";
 import { PDF_PAGE_IMAGES, type PageBudget, renderPdfPages } from "./pdfPageImages.ts";
 

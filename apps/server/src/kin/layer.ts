@@ -39,7 +39,7 @@ import * as KinHostCare from "./host/KinHostCare.ts";
 import * as LevelControl from "./levels/LevelControl.ts";
 import * as MemoryChanges from "./memory/MemoryChanges.ts";
 import * as KinImport from "./work/KinImport.ts";
-import * as Bills from "./work/bills.ts";
+import * as Bills from "./bills/bills.ts";
 import * as KinRecords from "./work/KinRecords.ts";
 import * as ReferenceRates from "./work/referenceRates.ts";
 import { KinChatHub } from "./chat/KinChatHub.ts";

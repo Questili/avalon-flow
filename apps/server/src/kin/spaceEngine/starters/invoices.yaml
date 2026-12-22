@@ -400,6 +400,12 @@ figures:
   quotes_waiting: "count(quotes where stage = 'sent')"
   quotes_waiting_worth: "sum(quotes.total where stage = 'sent')"
   advances_left: "sum(advances.unused)"
+automations:
+  late: { when: { late: invoices }, tell: me }
+  chase:
+    when: { late: invoices, by: 10 }
+    agent: "Read what was last said about this invoice. If a reminder makes sense now, draft a short, polite one to the client and show it to me."
+    needs: [mail]
 roles:
   money_reader:
     invoices:

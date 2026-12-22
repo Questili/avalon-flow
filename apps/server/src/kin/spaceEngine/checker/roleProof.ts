@@ -42,6 +42,7 @@ const KIND_WORDS = {
   waits: "read as a value",
   repeats: "adds, fills in, refuses",
   prints: "names a page",
+  takes: "maps what the app files here to fields",
 } as const satisfies Record<keyof KindDef, string>;
 const MOVE_WORDS = {
   from: "refuses",

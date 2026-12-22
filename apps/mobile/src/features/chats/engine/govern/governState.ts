@@ -8,7 +8,7 @@ import type {
   KinEngineVersion,
 } from "@t3tools/contracts";
 
-export const GOVERN_PARTS = ["people", "versions", "status"] as const;
+export const GOVERN_PARTS = ["people", "automations", "versions", "status"] as const;
 export type GovernPart = (typeof GOVERN_PARTS)[number];
 
 export const parseGovernPart = (part: string | undefined): GovernPart =>
@@ -85,8 +85,8 @@ export function governGoneArchiveState(input: {
 export interface GovernMenuEntry {
   readonly id: string;
   readonly part: GovernPart;
-  readonly icon: "person.2" | "clock" | "play" | "pause";
-  readonly kind: "people" | "versions" | "pause" | "resume";
+  readonly icon: "person.2" | "bolt.circle" | "clock" | "play" | "pause";
+  readonly kind: "people" | "automations" | "versions" | "pause" | "resume";
 }
 
 /** Owner-only overflow entries for a live Space (still offered when paused so it can be resumed). */
@@ -97,6 +97,12 @@ export function governMenuEntries(
   if (!owner || space === null) return [];
   return [
     { id: "govern:people", part: "people", icon: "person.2", kind: "people" },
+    {
+      id: "govern:automations",
+      part: "automations",
+      icon: "bolt.circle",
+      kind: "automations",
+    },
     { id: "govern:versions", part: "versions", icon: "clock", kind: "versions" },
     {
       id: "govern:status",

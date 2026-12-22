@@ -21,7 +21,14 @@ import { aboutOf, noteAbout } from "../push/pushAbout.ts";
 import { factsStand } from "../pulse/factState.ts";
 import { reservedByCheckIn } from "../pulse/leftForCheckIn.ts";
 import { settleStranded } from "../pulse/told.ts";
-import { heldGivenBody, isGivenHeld, TASK_NEWS } from "../work/assignNotices.ts";
+import {
+  isRowDone,
+  primaryHolder,
+  recordParticipantIds,
+  recordTitle,
+  resolveRecordForViewer,
+  whoFor,
+} from "../spaceEngine/service/chatRefs.ts";
 import { makeTriggerPipeline, type SourceEvent } from "../runtime/TriggerPipeline.ts";
 import {
   ANSWERS_WITHIN_MS,
@@ -40,7 +47,71 @@ export const HELD_ID = "kin-held:";
  * follows. Posted already, so it is never a chat line; their banner waits for the hours' end.
  */
 export const DM_NEWS = "kin-dm-news:";
+const TASK_NEWS = "kin-task-news:";
+const GIVEN_HELD = "kin-given:";
+const PARTICIPANT_HELD = "kin-part:";
+const isGivenHeld = (kind: string) =>
+  kind.startsWith(GIVEN_HELD) || kind.startsWith(PARTICIPANT_HELD);
 const decodeRelay = Schema.decodeUnknownOption(Schema.fromJsonString(KinMessageRelay));
+
+/** Parses `<prefix><recordId>:<rev>:<rest>` safely when `<recordId>` itself contains `:` (e.g. `tasks:1`). */
+const parseHeldRecordKind = (kind: string, prefix: string) => {
+  const rest = kind.slice(prefix.length);
+  const spaceMatch = /^([a-z][a-z0-9_]*:[1-9]\d*):(\d+):(.*)$/.exec(rest);
+  if (spaceMatch !== null) {
+    return { recordId: spaceMatch[1]!, tail: spaceMatch[3]! };
+  }
+  const [recordId = "", , ...tail] = rest.split(":");
+  return { recordId, tail: tail.join(":") };
+};
+
+/**
+ * Renders held record-assignment lines for `personId` as one message from the live Space engine,
+ * omitting any record that is now closed, hidden from them, or no longer theirs.
+ */
+const heldGivenBody = Effect.fn("KinQuiet.heldGivenBody")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  kinds: ReadonlyArray<string>,
+) {
+  const who = yield* whoFor(orgId, personId);
+  const byGiver = new Map<string, Array<string>>();
+  const seen = new Set<string>();
+  for (const kind of kinds) {
+    if (kind.startsWith(PARTICIPANT_HELD)) {
+      const { recordId, tail } = parseHeldRecordKind(kind, PARTICIPANT_HELD);
+      const [change = "", ...nameParts] = tail.split(":");
+      const by = nameParts.join(":") || "Someone";
+      const dedupe = `${recordId}:${change}`;
+      if (seen.has(dedupe)) continue;
+      const rec = yield* resolveRecordForViewer(orgId, who, recordId);
+      if (rec === undefined || isRowDone(rec.cKind, rec.row)) continue;
+      const participants = recordParticipantIds(rec.cKind, rec.row);
+      if (change === "putOn" && !participants.includes(personId)) continue;
+      seen.add(dedupe);
+      const title = recordTitle(rec.cKind, rec.row);
+      const line =
+        change === "putOn"
+          ? `${by} added you to ${title}.`
+          : change === "tookOff"
+            ? `${by} removed you from ${title}.`
+            : `${by} left ${title}.`;
+      byGiver.set(by, [...(byGiver.get(by) ?? []), line]);
+      continue;
+    }
+    const { recordId, tail: by } = parseHeldRecordKind(kind, GIVEN_HELD);
+    if (seen.has(recordId)) continue;
+    seen.add(recordId);
+    const rec = yield* resolveRecordForViewer(orgId, who, recordId);
+    if (rec === undefined || isRowDone(rec.cKind, rec.row)) continue;
+    if (primaryHolder(rec.cKind, rec.row) !== personId) continue;
+    const title = recordTitle(rec.cKind, rec.row);
+    const giver = by || "Someone";
+    byGiver.set(giver, [...(byGiver.get(giver) ?? []), `${giver} gave you ${title}.`]);
+  }
+  if (byGiver.size === 0) return undefined;
+  return [...byGiver.values()].flat().join("\n");
+});
 
 /**
  * Posts every held line now due, oldest first, one message per chat and kind. The message id

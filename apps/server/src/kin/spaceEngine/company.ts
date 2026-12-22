@@ -81,7 +81,8 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
           `"${name}" can't be a name. Use small letters and _, and put what people read under words.`,
         );
   };
-  const def: Required<Def> = {
+  // Automations stay with the Space that wrote them; lang.ts reads each Space's own.
+  const def: Required<Omit<Def, "automations">> = {
     space: alone ? (defs[0]?.space ?? "") : "company",
     name: alone ? (defs[0]?.name ?? "") : "Company",
     holds: [],

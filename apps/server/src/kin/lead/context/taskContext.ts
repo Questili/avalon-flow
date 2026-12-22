@@ -2,6 +2,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { docSeenBy } from "../../docs/access.ts";
 import { fieldList, parseFields } from "../../work/lists.ts";
 import { stepsOf } from "../../work/recordRows.ts";
 import { entriesShown } from "../../work/sensitiveReads.ts";
@@ -58,12 +59,16 @@ export const taskContext: LeadContextProvider = {
         SELECT r.key, r.title FROM kin_records r WHERE r.org_id = ${orgId}
           AND r.record_id = ${task.projectId} AND r.register_id = 'projects' AND ${seenBy(sql, viewer)}`;
       const links = yield* sql<{ kind: string; target: string }>`
-        SELECT l.kind, CASE WHEN l.kind = 'record' THEN r.key ELSE l.target END AS target
-        FROM kin_record_links l LEFT JOIN kin_records r
-          ON l.kind = 'record' AND r.org_id = l.org_id AND r.record_id = l.target
+        SELECT kind, shown AS target FROM (
+        SELECT l.kind, l.target, l.created_at, CASE WHEN l.kind = 'record' THEN COALESCE(
+            (SELECT r.key FROM kin_records r WHERE r.org_id = l.org_id AND r.record_id = l.target
+              AND ${seenBy(sql, viewer)}),
+            (SELECT r.key FROM kin_docs r WHERE r.org_id = l.org_id AND r.record_id = l.target
+              AND ${docSeenBy(sql, viewer)})) ELSE l.target END AS shown
+        FROM kin_record_links l
         WHERE l.org_id = ${orgId} AND l.record_id = ${task.recordId}
-          AND (l.kind IN ('pull_request','url') OR (r.record_id IS NOT NULL AND ${seenBy(sql, viewer)}))
-        ORDER BY l.created_at DESC, l.target LIMIT 6`;
+          AND l.kind IN ('pull_request','url','record'))
+        WHERE shown IS NOT NULL ORDER BY created_at DESC, target LIMIT 6`;
       const keys = [
         task.key,
         ...(project ? [project.key] : []),

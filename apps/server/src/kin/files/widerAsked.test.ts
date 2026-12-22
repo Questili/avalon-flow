@@ -144,10 +144,10 @@ describe("one person's own mail", () => {
         yield* files.syncDocs(orgId);
         // D-15 was saved from Meera's own mailbox; here it is the owner's own.
         yield* sql`UPDATE kin_doc_versions SET file_json = json_set(file_json, '$.source.privateTo', ${rhea})
-        WHERE org_id = ${orgId} AND record_id = (SELECT record_id FROM kin_records
+        WHERE org_id = ${orgId} AND record_id = (SELECT record_id FROM kin_docs
           WHERE org_id = ${orgId} AND key = 'D-15')`;
         const [mail] = yield* sql<{ id: string }>`SELECT f.file_id AS id FROM kin_files f
-        JOIN kin_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+        JOIN kin_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
         WHERE f.org_id = ${orgId} AND r.key = 'D-15'`;
         const [company] = yield* sql<{ id: string }>`SELECT file_id AS id FROM kin_files
         WHERE org_id = ${orgId} AND role = 'company'`;

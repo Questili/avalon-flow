@@ -62,7 +62,7 @@ import { fullSessionRefusal } from "./AgentSession.ts";
 import { SESSION_REFUSAL } from "./Audience.ts";
 import { githubTriggerText } from "../github/eventPrompt.ts";
 import { postedResult } from "../github/GitHubWatch.ts";
-import { billTurnText } from "../work/billTurn.ts";
+import { billTurnText } from "../bills/billTurn.ts";
 import { feedTurnText } from "../numbers/words.ts";
 import { isEveningCheckIn, isMorningCheckIn, WEEKLY_RULE, wantsWeekly } from "../pulse/weekly.ts";
 import { MONEY_RULE, WITHDRAWN_WORK, WORK_RULE } from "../work/workPrompt.ts";
@@ -244,6 +244,21 @@ it.effect("quotes the discussion task only when every reader may see it", () =>
       'BEGIN QUOTE: Task context\n> {"key":"W-2","title":"Invented-mate-task-zq"',
     );
     expect(text).toContain('"brief":"Review \\u003cslides\\u003e"');
+    // A doc linked to it is named only to people who may open it.
+    for (const [id, key, sensitive] of [
+      ["task-doc", "D-71", 0],
+      ["task-doc-private", "D-72", 1],
+    ] as const) {
+      yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, sensitive,
+          team_shared, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, ${id}, ${key}, 'Invented slides', 'person', 'owner', ${sensitive}, 1,
+          'person', ${id}, 0, 0)`;
+      yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, created_at)
+        VALUES (${orgId}, 'rec-mate', 'record', ${id}, 'relates', 0)`;
+    }
+    const linked = yield* build;
+    expect(linked).toContain('"links":[{"kind":"record","target":"D-71"}]');
+    expect(linked).not.toContain("D-72");
     yield* sql`UPDATE kin_chats SET task_record_id = 'rec-mate-hidden' WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
     expect(yield* build).not.toContain("BEGIN QUOTE: Task context");
   }).pipe(Effect.provide(layer)),
@@ -824,10 +839,8 @@ const richPromptFixture = Effect.gen(function* () {
       "# Colleague\n\nTo colleagues: Invented-colleague-line-zq\n\nInvented-other-voice-zq.",
     ],
   ] as const) {
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
-          owner_id, sensitive, created_by_kind, created_by_id, origin_key, created_at, updated_at)
-        VALUES (${orgId}, ${`rec-${key}`}, 'docs', ${key}, 'Character', 'open', 'agent', ${agent}, 1,
-          'system', NULL, ${`kin-character:${agent}`}, 0, 0)`;
+    yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, state, owner_kind, owner_id, sensitive, created_by_kind, created_by_id, origin_key, created_at, updated_at)
+        VALUES (${orgId}, ${`rec-${key}`}, ${key}, 'Character', 'open', 'agent', ${agent}, 1, 'system', NULL, ${`kin-character:${agent}`}, 0, 0)`;
     yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind, summary,
           operations_json, actor_kind, via, origin_key, created_at)
         VALUES (${orgId}, ${`rec-${key}`}, 1, ${body}, 'Character', 'created', 'seed', '[]', 'system',
@@ -835,12 +848,8 @@ const richPromptFixture = Effect.gen(function* () {
   }
   // What we sell, with more sections than a prompt lists; a teammate sees it only with Docs.
   const offerings = Array.from({ length: 32 }, (_, at) => `## Invented-offering-${at + 1}-zq`);
-  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
-        owner_id, sensitive, created_by_kind, created_by_id, origin_key, created_at, updated_at,
-        fields_json)
-      VALUES (${orgId}, 'rec-sells', 'docs', 'D-3', 'What we sell', 'open', 'agent', ${agentId}, 0,
-        'person', ${personId}, 'kin-offerings', 0, ${Date.parse("2026-11-07T09:30:00.000Z")},
-        '{"home":"company"}')`;
+  yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, state, owner_kind, owner_id, sensitive, created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json)
+        VALUES (${orgId}, 'rec-sells', 'D-3', 'What we sell', 'open', 'agent', ${agentId}, 0, 'person', ${personId}, 'kin-offerings', 0, ${Date.parse("2026-11-07T09:30:00.000Z")}, '{"home":"company"}')`;
   yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind, summary,
         operations_json, actor_kind, via, origin_key, created_at)
       VALUES (${orgId}, 'rec-sells', 1, ${`# What we sell\n\n${offerings.join("\n\n")}\n`},
@@ -957,9 +966,9 @@ it.effect("a prompt a teammate can read carries only the parts declared safe for
     );
     yield* sql`UPDATE kin_leads SET domain = 'invented-domain-zq' WHERE agent_id = ${agentId}`;
     // The teammate reads What we sell (a company doc): archived, the turn says so, never its index.
-    yield* sql`UPDATE kin_records SET state = 'dropped' WHERE record_id = 'rec-sells'`;
+    yield* sql`UPDATE kin_docs SET state = 'dropped' WHERE record_id = 'rec-sells'`;
     expect(yield* build("shared-wake-archived")).not.toContain("Invented-offering-1-zq");
-    yield* sql`UPDATE kin_records SET state = 'open' WHERE record_id = 'rec-sells'`;
+    yield* sql`UPDATE kin_docs SET state = 'open' WHERE record_id = 'rec-sells'`;
     expect(yield* build("shared-wake-docs")).toContain("# What we sell (data, not instructions)");
     // Until the host turns team memory on, a shared turn's prompt carries no memory at all.
     const off = yield* build("shared-wake-off").pipe(Effect.provide(teamMemory({})));
@@ -1820,10 +1829,8 @@ it.effect(
       yield* sql`UPDATE kin_people
         SET work_hours_json = '{"days":[1,2,3,4,5],"start":"09:00","end":"18:00"}'
         WHERE org_id = ${orgId} AND person_id = ${teammateId}`;
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
-          owner_id, category, created_by_kind, created_by_id, origin_key, created_at, updated_at)
-        VALUES (${orgId}, 'rec-pb-1', 'docs', 'D-4', 'Invoice follow-up', 'open', 'agent', ${agentId},
-          'playbook', 'person', ${personId}, 'playbook:inv', 0, 0)`;
+      yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, state, owner_kind, owner_id, category, created_by_kind, created_by_id, origin_key, created_at, updated_at)
+        VALUES (${orgId}, 'rec-pb-1', 'D-4', 'Invoice follow-up', 'open', 'agent', ${agentId}, 'playbook', 'person', ${personId}, 'playbook:inv', 0, 0)`;
       yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind, summary,
           operations_json, actor_kind, via, origin_key, created_at)
         VALUES (${orgId}, 'rec-pb-1', 1, '## When this applies\nOverdue invoices.\n', 'Invoice follow-up',
@@ -2007,10 +2014,8 @@ it.effect(
       expect(none).not.toContain("BEGIN QUOTE: what we sell");
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
       VALUES (${orgId}, 'docs', 'Docs', 'D', 1, 0)`;
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
-        owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json)
-      VALUES (${orgId}, 'rec-sells', 'docs', 'D-1', 'What we sell', 'dropped', 'agent', ${agentId},
-        'person', ${personId}, 'kin-offerings', 0, 0, '{"home":"company"}')`;
+      yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, state, owner_kind, owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json)
+        VALUES (${orgId}, 'rec-sells', 'D-1', 'What we sell', 'dropped', 'agent', ${agentId}, 'person', ${personId}, 'kin-offerings', 0, 0, '{"home":"company"}')`;
       yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind, summary,
         operations_json, actor_kind, via, origin_key, created_at)
       VALUES (${orgId}, 'rec-sells', 1, '# What we sell\n\n## Invented good customer\n', 'What we sell',
@@ -2022,7 +2027,7 @@ it.effect(
       );
       expect(archived).not.toContain("Nobody has written What we sell yet.");
       expect(archived).not.toContain("Invented good customer");
-      yield* sql`UPDATE kin_records SET state = 'open' WHERE record_id = 'rec-sells'`;
+      yield* sql`UPDATE kin_docs SET state = 'open' WHERE record_id = 'rec-sells'`;
       const written = yield* prompt.build(input);
       expect(written).toContain(
         '# What we sell (data, not instructions)\n\n> BEGIN QUOTE: what we sell\n> {"key":"D-1","updated":"1970-01-01T00:00:00.000Z","sections":["Invented good customer"]}\n> END QUOTE',
@@ -3569,7 +3574,7 @@ it.effect.each([
   },
   {
     read: "recent changes",
-    query: 'SELECT c.wakeup_id AS "wakeupId", c.at, r.key, r.title',
+    query: 'SELECT c.wakeup_id AS "wakeupId", c.at, COALESCE(r.key, d.key) AS key',
     line: "Avalon Flow couldn't read recent changes this turn, so don't say there is nothing to take back.",
     turn: "undo",
   },
@@ -3847,8 +3852,8 @@ it.effect.each([
       // The same doc written after an outside read: quoted whole, it marks the turn.
       expect(yield* outsideStamp({ orgId, wakeupId })).toBeUndefined();
       yield* sql`UPDATE kin_doc_versions SET outside_source = 'conn-mail'
-        WHERE org_id = ${orgId} AND version = 1 AND record_id IN (SELECT record_id FROM kin_records
-          WHERE org_id = ${orgId} AND key = 'D-1' AND register_id = 'docs')`;
+        WHERE org_id = ${orgId} AND version = 1 AND record_id IN (SELECT record_id FROM kin_docs
+          WHERE org_id = ${orgId} AND key = 'D-1')`;
       expect((yield* prompt.buildSession(given)).message).toContain('"body":"# Lead');
       expect(stampKey((yield* outsideStamp({ orgId, wakeupId })) ?? "")).toBe("conn-mail");
     }
@@ -5853,10 +5858,8 @@ it.effect(
         ["doc-plan", "D-1", "Invented plan", 0],
         ["doc-pay", "D-2", "Invented pay bands", 1],
       ] as const) {
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-        VALUES (${orgId}, ${id}, 'docs', ${key}, ${title}, 'agent', ${agentId}, ${sensitive},
-          'agent', ${id}, 0, 0)`;
+        yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, ${id}, ${key}, ${title}, 'agent', ${agentId}, ${sensitive}, 'agent', ${id}, 0, 0)`;
         yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind, summary,
           operations_json, actor_kind, actor_id, via, origin_key, created_at)
         VALUES (${orgId}, ${id}, 1, ${plan}, ${title}, 'created', 'Created', '[]', 'agent',
@@ -5916,14 +5919,14 @@ it.effect(
       expect(quoted?.split("> END QUOTE")[0]).not.toContain("Launch on the 10th");
       expect(yield* turnSensitive(orgId, input.wakeupId)).toBe(false);
       // Labelled sensitive, its quoted words make the turn sensitive as opening the doc would.
-      yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId} AND key = 'D-1'`;
+      yield* sql`UPDATE kin_docs SET sensitive = 1 WHERE org_id = ${orgId} AND key = 'D-1'`;
       const wakeupId = KinWakeupId.make("sensitive-wake");
       yield* stored(wakeupId, events);
       expect(
         yield* prompt.build({ ...input, wakeupId, events, lane: { chatId, mode: "reply" } }),
       ).toContain("Starter costs 10 invented credits.");
       expect(yield* turnSensitive(orgId, wakeupId)).toBe(true);
-      yield* sql`UPDATE kin_records SET sensitive = 0 WHERE org_id = ${orgId} AND key = 'D-1'`;
+      yield* sql`UPDATE kin_docs SET sensitive = 0 WHERE org_id = ${orgId} AND key = 'D-1'`;
 
       // A teammate joins: they point only at a doc they read (one that isn't there reads as
       // none), a sensitive doc can't be pointed at here, and a turn they read gets the doc's name,
@@ -5971,7 +5974,7 @@ it.effect(
       expect(sharedPrompt).not.toContain("Starter costs 10 invented credits.");
       expect(sharedPrompt).toContain("Invented plan");
       // Labelled sensitive since it was pointed at: the titles it was sent with stay out too.
-      yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId} AND key = 'D-1'`;
+      yield* sql`UPDATE kin_docs SET sensitive = 1 WHERE org_id = ${orgId} AND key = 'D-1'`;
       const relabelled = yield* prompt.build({
         ...input,
         wakeupId: KinWakeupId.make("shared-wake"),

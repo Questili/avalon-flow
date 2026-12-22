@@ -14,8 +14,9 @@ import {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { sectionsOf } from "./docBody.ts";
-import { latestOf } from "./docs.ts";
+import { docSeenBy } from "../docs/access.ts";
+import { sectionsOf } from "../docs/docBody.ts";
+import { latestOf } from "../docs/docs.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { fieldList, fieldText, isMoney, parseFields, type FieldValues } from "./lists.ts";
 import { homeCurrency } from "./companyProfile.ts";
@@ -225,10 +226,10 @@ export const specChangesOf = Effect.fn("KinProjectSpine.specChanges")(function* 
   });
   if (anchored.length === 0) return [];
   const docs = yield* sql<{ recordId: string; key: string; title: string }>`
-    SELECT r.record_id AS "recordId", r.key, r.title FROM kin_records r
-    WHERE r.org_id = ${orgId} AND r.register_id = 'docs'
+    SELECT r.record_id AS "recordId", r.key, r.title FROM kin_docs r
+    WHERE r.org_id = ${orgId}
       AND r.key IN ${sql.in([...new Set(anchored.map((one) => one.doc))])}
-      AND ${seenBy(sql, viewer)}
+      AND ${docSeenBy(sql, viewer)}
     ORDER BY r.key`;
   const latest = yield* latestOf(
     orgId,

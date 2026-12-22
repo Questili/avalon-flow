@@ -137,7 +137,10 @@ const install = (w: World) =>
       const lines = Object.entries(w.playbook).flatMap(([key, value]) =>
         value === null ? [] : [`${key}: ${value}`],
       );
-      yield* row(id("D-1"), "docs", "D-1", { category: "playbook" });
+      yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, category,
+          created_by_kind, created_by_id, origin_key, created_at, updated_at)
+        VALUES (${orgId}, ${id("D-1")}, 'D-1', 'How we work', 'person', ${id("owner")}, 'playbook',
+          'person', ${id("owner")}, ${id("D-1")}, 0, 0)`;
       yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
           summary, operations_json, actor_kind, actor_id, via, origin_key, created_at)
         VALUES (${orgId}, ${id("D-1")}, 1, ${`# How we work\n\n\`\`\`kin\n${lines.join("\n")}\n\`\`\`\n`},

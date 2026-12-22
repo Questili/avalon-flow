@@ -9,6 +9,7 @@ import { isKeyRequest } from "../chat/keySent.ts";
 import { confirmedOf, PreparedJson } from "../connections/Sending.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 import { cutAt } from "../work/draftOpening.ts";
+import { docSensitiveNow } from "../docs/docRules.ts";
 import { sensitiveNow } from "../work/recordRows.ts";
 
 /** Each side of an edit is given whole up to this; a longer one is cut and says so. */
@@ -162,10 +163,9 @@ export const draftEdits = Effect.fn("DreamMaterial.draftEdits")(function* (
       v.actor_id AS "actorId", v.body_kind AS "bodyKind", v.created_at AS "createdAt", p.handle,
       v.origin_key AS "originKey", v.restored_from AS "restoredFrom",
       ${sql.literal(ownerLevelSql("v.org_id", "v.actor_id"))} AS level,
-      ${sensitiveNow(sql)} AS private, COALESCE(from_versions.value, 0) AS "fromVersion"
+      ${docSensitiveNow(sql)} AS private, COALESCE(from_versions.value, 0) AS "fromVersion"
     FROM kin_doc_versions v
-    JOIN kin_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
-      AND r.register_id = 'docs'
+    JOIN kin_docs r ON r.org_id = v.org_id AND r.record_id = v.record_id
     LEFT JOIN kin_people p ON p.org_id = v.org_id AND p.person_id = v.actor_id
       AND v.actor_kind = 'person'
     LEFT JOIN from_versions ON from_versions.key = v.record_id

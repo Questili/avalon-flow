@@ -6,7 +6,7 @@ import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinAgentId, KinChatError, KinChatId, KinOrgId, KinPersonId } from "./kinChat.ts";
 
 /**
- * Triggers for dynamic Spaces: when a record is added, reaches a step, becomes late, or a figure
+ * What Spaces do by themselves, called automations where people read it: when a record is added, reaches a step, becomes late, or a figure
  * crosses a threshold, tell a person or chat, or wake an agent with that record.
  */
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
@@ -34,6 +34,8 @@ export const KinEngineTriggerWhen = Schema.Union([
     kind: Name,
     /** When a kind waits in more than one way, name which wait; omit for any. */
     wait: Schema.optional(Name),
+    /** Only once it is this many days late; below zero, this many days before it is due. */
+    days: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: -365, maximum: 365 }))),
   }),
   Schema.TaggedStruct("figure", {
     /** Figure name as "space.figure" or "figure" within the trigger's Space. */
@@ -58,8 +60,14 @@ export const KinEngineTriggerAction = Schema.Union([
     chatId: KinChatId,
     say: Schema.optional(Words.check(Schema.isMaxLength(400))),
   }),
+  /** From a Space's own definition: `me`, its roles, and people the record names. */
+  Schema.TaggedStruct("tell_them", {
+    who: Schema.Array(Name).check(Schema.isMinLength(1)),
+    say: Schema.optional(Words.check(Schema.isMaxLength(400))),
+  }),
   Schema.TaggedStruct("agent_turn", {
-    agentId: KinAgentId,
+    /** Omit for the agent that looks after the company. */
+    agentId: Schema.optional(KinAgentId),
     chatId: Schema.optional(KinChatId),
     say: Words.check(Schema.isMaxLength(800)),
   }),
@@ -69,6 +77,15 @@ export type KinEngineTriggerAction = typeof KinEngineTriggerAction.Type;
 export const KinEngineTriggerState = Schema.Literals(["active", "paused", "removed"]);
 export type KinEngineTriggerState = typeof KinEngineTriggerState.Type;
 
+/** A connected app an automation can't work without, and whether there is one now. */
+export const KinEngineNeed = Schema.Struct({
+  /** As the definition names it: mail, calendar, or what the connection is called. */
+  need: Words,
+  label: Words,
+  ready: Schema.Boolean,
+});
+export type KinEngineNeed = typeof KinEngineNeed.Type;
+
 export const KinEngineTrigger = Schema.Struct({
   triggerId: TriggerId,
   space: Name,
@@ -76,7 +93,12 @@ export const KinEngineTrigger = Schema.Struct({
   when: KinEngineTriggerWhen,
   action: KinEngineTriggerAction,
   state: KinEngineTriggerState,
+  /** Whoever switched it on last. It acts as them and has their access. */
   madeBy: Schema.Struct({ id: KinPersonId, name: Words }),
+  /** Its name in the Space's definition. It comes and goes with the Space, and can only be switched off. */
+  part: Schema.optional(Name),
+  /** While one of these isn't ready it waits, and nothing is told or lost as a failure. */
+  needs: Schema.Array(KinEngineNeed),
   pausedWhy: Schema.NullOr(Schema.String),
   runCount: NonNegativeInt,
   lastRanAt: Schema.NullOr(NonNegativeInt),

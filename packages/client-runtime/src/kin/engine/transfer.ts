@@ -1,5 +1,6 @@
 import type {
   KinEngineCard,
+  KinEngineStatementTableInput,
   KinEngineTransferApplyInput,
   KinEngineTransferCheckInput,
   KinEngineTransferExport,
@@ -37,6 +38,12 @@ export function makeKinEngineTransferClient<R, ER>(
       runtime,
       { label: "kin:engine:transfer:undo", tag: "kin.engine.transfer.undo" },
     ),
+    statement: createKinRpcCommand<
+      R,
+      ER,
+      "kin.engine.statementTable",
+      KinEngineStatementTableInput
+    >(runtime, { label: "kin:engine:statementTable", tag: "kin.engine.statementTable" }),
     exportCsv: createKinRpcCommand<
       R,
       ER,

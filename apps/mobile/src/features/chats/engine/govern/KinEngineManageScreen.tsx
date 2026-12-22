@@ -14,12 +14,14 @@ import { useKinHostAt } from "../../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../../state/useKinWork";
 import { useKinEngineSpaces } from "../useKinEngine";
 import { EngineArchivedBody } from "./EngineArchived";
+import { EngineGovernAutomations } from "./EngineGovernAutomations";
 import { EngineGovernPeople } from "./EngineGovernPeople";
 import { EngineGovernStatus } from "./EngineGovernStatus";
 import { EngineGovernVersions } from "./EngineGovernVersions";
 import { governManageSurface, parseGovernPart, type GovernPart } from "./governState";
 import {
   useKinEngineArchive,
+  useKinEngineAutomations,
   useKinEngineNotes,
   useKinEngineOwner,
   useKinEnginePeople,
@@ -100,6 +102,7 @@ function ManageBody(props: {
 
   const spaces = useKinEngineSpaces(target);
   const peopleState = useKinEnginePeople(target, space);
+  const automationsState = useKinEngineAutomations(target, space);
   const versionsState = useKinEngineVersions(target, space);
   const archiveState = useKinEngineArchive(target);
   const notesState = useKinEngineNotes(target, space);
@@ -123,6 +126,7 @@ function ManageBody(props: {
 
   const refreshAll = () => {
     if (part === "people") peopleState.refresh();
+    else if (part === "automations") automationsState.refresh();
     else if (part === "versions") versionsState.refresh();
     else {
       peopleState.refresh();
@@ -172,6 +176,10 @@ function ManageBody(props: {
   const options = [
     { value: "people" as const, label: gt({ context: "tab, who can open a Space" })`People` },
     {
+      value: "automations" as const,
+      label: gt({ context: "tab, what a Space does by itself" })`Automations`,
+    },
+    {
       value: "versions" as const,
       label: gt({ context: "tab, a Space's published versions" })`Versions`,
     },
@@ -204,6 +212,14 @@ function ManageBody(props: {
           zone={zone}
           online={online}
           state={peopleState}
+          onProblem={scrollToTop}
+        />
+      ) : part === "automations" ? (
+        <EngineGovernAutomations
+          target={target}
+          zone={zone}
+          online={online}
+          state={automationsState}
           onProblem={scrollToTop}
         />
       ) : part === "versions" ? (

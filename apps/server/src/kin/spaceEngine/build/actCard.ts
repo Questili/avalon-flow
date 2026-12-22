@@ -59,9 +59,9 @@ export type ActStaleCheck =
   | { readonly ok: true }
   | { readonly ok: false; readonly why: string; readonly text: string };
 
-/** History `via` value recording the agent that proposed the tapped act card. */
-export const actCardVia = (agentId: string, agentName: string) =>
-  `card:${agentId}:${agentName.trim() || agentId}`;
+/** History `via` value recording the turn and the agent that proposed the tapped act card. */
+export const actCardVia = (wakeupId: string, agentId: string, agentName: string) =>
+  `card:${wakeupId}:${agentId}:${agentName.trim() || agentId}`;
 
 /** Deterministic request id for a card tap so tapping twice acts once. */
 export const actCardRequestId = (widgetId: string, commands: ReadonlyArray<SpaceActCmd>) =>
@@ -745,7 +745,7 @@ export const runActPlan = Effect.fn("SpaceActCard.run")(function* (
   const who = yield* store.who(tap.orgId, { id: tap.personId, owner: tap.owner });
   const outcome = yield* store.act(tap.orgId, who, {
     requestId: actCardRequestId(tap.widgetId, plan.commands),
-    via: actCardVia(plan.draw.agentId, plan.agentName),
+    via: actCardVia(plan.draw.wakeupId, plan.draw.agentId, plan.agentName),
     commands: plan.commands,
   });
   if ("ok" in outcome) {

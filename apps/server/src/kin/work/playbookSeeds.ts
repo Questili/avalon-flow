@@ -2,7 +2,7 @@ import { kinCharacterSeat, type KinOrgId, type KinPersonId } from "@t3tools/cont
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Docs from "./docs.ts";
+import * as Docs from "../docs/docs.ts";
 
 /** The default playbooks: short, plain and meant to be changed. Kin writes them once per company. */
 export const PLAYBOOK_SEEDS = [
@@ -229,8 +229,8 @@ export const seedPlaybooks = Effect.fn("KinPlaybooks.seed")(function* (
   owner: KinPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const made = yield* sql<{ originKey: string }>`SELECT origin_key AS "originKey" FROM kin_records
-    WHERE org_id = ${orgId} AND register_id = 'docs' AND origin_key LIKE ${`${SEED_ORIGIN}%`}
+  const made = yield* sql<{ originKey: string }>`SELECT origin_key AS "originKey" FROM kin_docs
+    WHERE org_id = ${orgId} AND origin_key LIKE ${`${SEED_ORIGIN}%`}
     ORDER BY origin_key`;
   const have = new Set(made.map((row) => row.originKey));
   let count = 0;
