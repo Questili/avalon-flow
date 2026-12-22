@@ -1,6 +1,6 @@
 // decide(): what a request would write, or why not. Pure and in memory. It reads any compiled
 // definition and knows no business.
-import type { C, CKind, Node, Read, Rule, Step } from "./lang.ts";
+import { ANY, type C, type CKind, type Node, type Read, type Rule, type Step } from "./lang.ts";
 import {
   cx,
   find,
@@ -230,7 +230,7 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
   const link = (x: Cell) => {
     const t = find(s, x);
     const to = ty.t === "link" || ty.t === "links" ? ty.to : "";
-    return t && t.kind === to && !t.undone && may(t) ? undefined : NONE;
+    return t && (t.kind === to || to === ANY) && !t.undone && may(t) ? undefined : NONE;
   };
   switch (ty.t) {
     case "num":
