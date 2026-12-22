@@ -385,6 +385,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       const offered = (name: string) => pay?.asks.find((one) => one.name === name)?.start;
       assert.deepEqual(offered("amount"), { _tag: "money", amounts: [typed_total] });
       assert.strictEqual(offered("paid_on"), TODAY);
+      assert.isUndefined(about?.can.find((one) => one.id === "add" && one.kind === "lines"));
       const blank = yield* act("rhea", [
         { do: "add", kind: "payments", with: { invoice: bill, how: "cash", paid_on: TODAY } },
       ]);

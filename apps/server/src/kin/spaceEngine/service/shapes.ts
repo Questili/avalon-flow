@@ -283,11 +283,17 @@ const askedFirst = (kind: CKind) => {
 export const addDoable = (
   asking: Asking,
   kindName: string,
-  about?: Pick<RawRow, "id" | "kind"> & Partial<Pick<RawRow, "cells" | "currency">>,
+  about?: Pick<RawRow, "id" | "kind"> & Partial<Pick<RawRow, "cells" | "currency" | "stage">>,
 ): KinEngineDoable | undefined => {
   const { c, rights } = asking;
   const kind = c.kinds[kindName];
   if (kind === undefined || !rights.may(kindName, "add")) return;
+  // Nothing can be added to a record whose step locks its parts.
+  if (
+    about?.kind === kind.part?.to &&
+    c.kinds[about?.kind ?? ""]?.d.stages?.[about?.stage ?? ""]?.locks
+  )
+    return;
   const first = askedFirst(kind);
   // What a later step needs is asked by the move that gets there.
   const fields = Object.values(kind.fields)
