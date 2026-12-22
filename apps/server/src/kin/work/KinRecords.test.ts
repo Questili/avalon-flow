@@ -76,7 +76,6 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { taskNewsBanner } from "./assignNotices.ts";
 import { importWork } from "./importWork.ts";
 import { countryChosenLine, newCompanyProfileJson } from "./companyProfile.ts";
-import { buildStartedSection } from "../lead/startedSection.ts";
 import {
   ADDRESS_IN_TITLE,
   followsOutsideRead,
@@ -777,11 +776,6 @@ it.effect(
       assert.strictEqual(changed?.title, masked);
       assert.include(changed?.changes.join("\n"), `notes → Invented: rates at ${ADDRESS_IN_TITLE}`);
       assert.notInclude(changed?.changes.join("\n"), "example");
-      const started = yield* buildStartedSection({ orgId, agentId: lead, now: Date.parse(at) });
-      assert.strictEqual(
-        started?.assignedToOthers.find((entry) => entry.key === key)?.title,
-        masked,
-      );
       assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "p14-wake" }));
       const [stored] = yield* sql<{ title: string }>`SELECT title FROM kin_records
         WHERE org_id = ${orgId} AND key = ${key}`;

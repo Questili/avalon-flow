@@ -52,7 +52,7 @@ import { environment } from "../chat/TaskCard.testkit.ts";
 import * as Kin from "../layer.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import { sharedToolAllowed } from "../lead/SharedTools.ts";
-import { destination, ownerOnlyChat, turnAudience, turnPeople } from "../lead/Audience.ts";
+import { ownerOnlyChat, turnAudience, turnPeople } from "../lead/Audience.ts";
 import { KinStop } from "../lead/KinStop.ts";
 import { liveScopes } from "../access/liveScopes.ts";
 import * as OfflineCatchUp from "../host/offlineCatchUp.ts";
@@ -970,13 +970,6 @@ it.effect(
           limit: 10,
         });
         assert.isTrue(afterAgent.messages.some((m) => m.body === "CI checks passed on the patch."));
-        yield* ctx.sql`UPDATE kin_events SET tag = 'record.changed', json = ${JSON.stringify({ recordId: task.recordId })}
-          WHERE org_id = ${ctx.orgId} AND wakeup_id = ${wakeupId}`;
-        assert.isTrue(yield* sharedToolAllowed(turn, "kin_chat_post", { task: task.key }));
-        assert.isFalse(yield* sharedToolAllowed(turn, "kin_chat_read", { task: task.key }));
-        assert.isFalse(yield* sharedToolAllowed(turn, "kin_widget_upsert", { task: task.key }));
-        assert.strictEqual(yield* destination(turn, sent.chat, true), "allowed");
-        assert.strictEqual(yield* destination(turn, sent.chat), "elsewhere");
       }),
     ),
 );

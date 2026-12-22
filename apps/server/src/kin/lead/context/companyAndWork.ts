@@ -12,7 +12,7 @@ import { ownerZone } from "../../work/recordRows.ts";
 import { sensitiveShown } from "../../work/sensitiveReads.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "../../work/teamView.ts";
 import { turnPeople } from "../Audience.ts";
-import { markLabelledRecordsShown, standingTitle } from "../OutsideContent.ts";
+import { markLabelledDocsShown, standingTitle } from "../OutsideContent.ts";
 import { CHIEF_OF_STAFF_SET_UP, seatOf } from "../characterDefaults.ts";
 import { quote } from "../quote.ts";
 import { STARTED_RULE, buildStartedSection, relaysFor } from "../startedSection.ts";
@@ -59,7 +59,7 @@ export const companyAndWorkProviders: ReadonlyArray<LeadContextProvider> = [
         const key = line.split(" ")[0];
         return key ? [key] : [];
       });
-      const afterOutside = yield* markLabelledRecordsShown(
+      const afterOutside = yield* markLabelledDocsShown(
         { orgId: ctx.orgId, agentId: ctx.agentId },
         { keys },
       ).pipe(
@@ -121,7 +121,7 @@ export const companyAndWorkProviders: ReadonlyArray<LeadContextProvider> = [
       if (offerings._tag === "hidden") return [];
       const afterOutside =
         offerings._tag === "index"
-          ? yield* markLabelledRecordsShown(
+          ? yield* markLabelledDocsShown(
               { orgId: ctx.orgId, agentId: ctx.agentId },
               { keys: [offerings.index.key] },
             ).pipe(

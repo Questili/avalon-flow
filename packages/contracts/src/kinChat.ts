@@ -1018,7 +1018,7 @@ export const KIN_TASK_PROGRESS_MAX = 200;
 export const KIN_TASK_STEER_MAX = 2000;
 
 export const KinTaskCardState = Schema.Struct({
-  workKey: Schema.optional(KinRefKey),
+  workKey: Schema.optional(KinRecordName),
   workRecordId: Schema.optional(TrimmedNonEmptyString),
   progress: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(KIN_TASK_PROGRESS_MAX))),
   taskId: NodeId,

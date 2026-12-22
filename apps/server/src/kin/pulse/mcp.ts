@@ -48,7 +48,7 @@ import { ownerZone, startOfDay } from "../work/recordRows.ts";
 import { dayIn } from "../work/money.ts";
 import { leadNamer } from "../work/toolNames.ts";
 import { asideLine, subjectText, wordOf } from "./holds.ts";
-import { markLabelledRecordsShown } from "../lead/OutsideContent.ts";
+import { markLabelledDocsShown } from "../lead/OutsideContent.ts";
 import * as KinPulse from "./KinPulse.ts";
 import { nudge } from "./nudge.ts";
 
@@ -227,7 +227,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseRead
     withAside: true,
   });
   if (read.facts.length > 0) {
-    yield* markLabelledRecordsShown(lead, {
+    yield* markLabelledDocsShown(lead, {
       recordIds: read.facts.flatMap((fact) =>
         fact.subject.recordId === undefined ? [] : [fact.subject.recordId],
       ),

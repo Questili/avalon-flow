@@ -2307,12 +2307,12 @@ export const standingTitle = (title: string, afterOutside: boolean) => {
 };
 
 /**
- * Records read-backs for any outside-labelled records or docs whose titles/snippets were shown to
- * an agent in a prompt section (Work, Pulse, Playbooks, What we sell, events) or tool result.
+ * Records read-backs for any outside-labelled docs whose titles/snippets were shown to
+ * an agent in a prompt section (Playbooks, What we sell, events) or tool result.
  * Never writes `kin_wakeup_outside_reads`, so the turn stays unmarked (0c-label only). Returns the
  * ids and keys of those records, whose titles the section shows through `standingTitle`.
  */
-export const markLabelledRecordsShown = Effect.fn("KinOutsideContent.markLabelledRecordsShown")(
+export const markLabelledDocsShown = Effect.fn("KinOutsideContent.markLabelledDocsShown")(
   function* (
     turn: Pick<Turn, "orgId" | "agentId">,
     shown: {
@@ -2328,8 +2328,8 @@ export const markLabelledRecordsShown = Effect.fn("KinOutsideContent.markLabelle
       ...(recordIds.length === 0 ? [] : [sql`r.record_id IN ${sql.in(recordIds)}`]),
       ...(keys.length === 0 ? [] : [sql`r.key IN ${sql.in(keys)}`]),
     ];
-    const matched = yield* sql<{ recordId: string; key: string; registerId: string }>`
-      SELECT r.record_id AS "recordId", r.key, 'docs' AS "registerId"
+    const matched = yield* sql<{ recordId: string; key: string }>`
+      SELECT r.record_id AS "recordId", r.key
       FROM kin_docs r
       WHERE r.org_id = ${turn.orgId} AND ${sql.or(named)}
         AND EXISTS (
@@ -2338,20 +2338,8 @@ export const markLabelledRecordsShown = Effect.fn("KinOutsideContent.markLabelle
             AND v.outside_source IS NOT NULL
             AND v.version = (SELECT MAX(w.version) FROM kin_doc_versions w
               WHERE w.org_id = v.org_id AND w.record_id = v.record_id)
-        )
-      UNION ALL
-      SELECT r.record_id AS "recordId", r.key, r.register_id AS "registerId"
-      FROM kin_records r
-      WHERE r.org_id = ${turn.orgId} AND ${sql.or(named)}
-        AND EXISTS (
-          SELECT 1 FROM kin_record_changes c
-          JOIN kin_event_outside o ON o.org_id = c.org_id
-            AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq
-          WHERE c.org_id = r.org_id AND c.record_id = r.record_id
-            AND c.actor_kind = 'agent' AND c.seq > COALESCE(r.outside_cleared_seq, 0)
         )`;
-    for (const row of matched)
-      yield* markLabelledRead(turn, row.registerId === "docs" ? "doc" : "record", row.recordId);
+    for (const row of matched) yield* markLabelledRead(turn, "doc", row.recordId);
     return new Set(matched.flatMap((row) => [row.recordId, row.key]));
   },
 );

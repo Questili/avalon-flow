@@ -18,7 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { sentMail, type SentMail } from "../connections/Sending.ts";
 import { DAY_MS } from "../durations.ts";
 import { cappedText, encoded } from "../lead/quote.ts";
-import { markLabelledRecordsShown, standingTitle } from "../lead/OutsideContent.ts";
+import { markLabelledDocsShown, standingTitle } from "../lead/OutsideContent.ts";
 import { tracked } from "../lead/tracked.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 import { dayIn, timeIn } from "../work/money.ts";
@@ -191,7 +191,7 @@ export const buildPulseSection = Effect.fn("KinLeadPrompt.pulse")(function* (inp
     shown,
     zone,
   );
-  const afterOutside = yield* markLabelledRecordsShown(
+  const afterOutside = yield* markLabelledDocsShown(
     { orgId: input.orgId, agentId: input.agentId },
     {
       recordIds: shown.flatMap((fact) =>

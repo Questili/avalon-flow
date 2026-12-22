@@ -93,7 +93,6 @@ import { closeQuestion, recordTextQuestion } from "../questions/openQuestions.ts
 import { askPerson } from "../questions/askPerson.ts";
 import { DECLINED_WINDOW_MS, declinedRequests } from "./declinedSection.ts";
 import * as Reach from "./Reach.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import * as LeadDocs from "../docs/leadDocs.ts";
 import { forwardEventId, routeShown } from "./routeCard.ts";
 import { type CardDraw, type RelayPlan, type RoutePlan, sealPlans } from "../widgets/cardPlans.ts";
@@ -927,68 +926,6 @@ it.effect.each([true, false])(
 
 // Run 4: the morning check-in told the owner "Finance will send the reminder once you confirm",
 // and could not hand the overdue fact to Finance. From a check-in, a fact goes to the agent who acts.
-// Chief of staff puts Tech lead on the owner's task and then hands it the same brief: being put
-// on it already wakes Tech lead with the task, so the hand-off passes nothing and says why.
-it.effect("a hand-off to an agent this turn put on a task passes nothing more", () =>
-  run(({ ctx, handoff }) =>
-    Effect.gen(function* () {
-      const { sql, orgId, owner } = ctx;
-      const records = Context.get(ctx.services, KinRecords);
-      const { row } = yield* records.create(
-        orgId,
-        { actor: owner, via: "owner" },
-        { originKey: "owner:ci", title: "Invented: fix CI on the app repo", owner: owner },
-      );
-      yield* records.update(
-        orgId,
-        {
-          actor: { _tag: "agent", agentId: chief },
-          via: "lead",
-          askedBy: owner.personId,
-          wakeupId: "chief-wake",
-        },
-        row.key,
-        { fields: { alsoOn: [`agent:${tech}`] } },
-      );
-      const input = {
-        to: "Tech lead",
-        request: "Find why CI is red.",
-        sourceEventId: "ask-event",
-        wantsAnswer: false,
-      };
-      assert.deepStrictEqual(yield* handoff.handOff(scopeFor(chief), input), {
-        passed: false,
-        note: Handoff.alreadyOnIt("Tech lead", ["Invented: fix CI on the app repo"]),
-      });
-      assert.lengthOf(yield* passedOn(sql, orgId, tech), 0);
-      assert.lengthOf(yield* sql`SELECT 1 FROM kin_handoffs WHERE org_id = ${orgId}`, 0);
-      // Taken off it again, and given another task to hold: that one is what they already have.
-      const chiefWrites = {
-        actor: { _tag: "agent" as const, agentId: chief },
-        via: "lead" as const,
-        askedBy: owner.personId,
-        wakeupId: "chief-wake",
-      };
-      yield* records.update(orgId, chiefWrites, row.key, { fields: { alsoOn: [] } });
-      const { row: held } = yield* records.create(orgId, chiefWrites, {
-        originKey: "lead:ci-held",
-        title: "Invented: pin the CI image",
-        owner: { _tag: "agent", agentId: tech },
-      });
-      assert.deepStrictEqual(yield* handoff.handOff(scopeFor(chief), input), {
-        passed: false,
-        note: Handoff.alreadyOnIt("Tech lead", ["Invented: pin the CI image"]),
-      });
-      // Once they hold and are on neither, the hand-off goes as any other.
-      yield* records.update(orgId, chiefWrites, held.key, { owner });
-      assert.deepStrictEqual(yield* handoff.handOff(scopeFor(chief), input), {
-        to: "Tech lead",
-        passed: true,
-      });
-    }),
-  ),
-);
-
 it.effect("a check-in passes a fact to the agent who acts on it, once, in Kin's words", () =>
   run(({ ctx, handoff }) =>
     Effect.gen(function* () {
@@ -2346,14 +2283,6 @@ it.effect("the started section counts what it doesn't list and says where to rea
             created_at, route_state)
           VALUES (${orgId}, ${`handed-${i}`}, ${chief}, ${tech}, ${`handed-event-${i}`},
             ${Date.UTC(1970, 0, 1, 11, 0, i)}, 'passed')`;
-      yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${orgId}, 'work', 'Work', 'W', 1, 0)`;
-      for (let i = 0; i < 10; i += 1)
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
-            owner_kind, owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at,
-            fields_json, rev)
-          VALUES (${orgId}, ${`given-${i}`}, 'work', ${`W-${100 + i}`}, ${`Given ${i}`}, 'open',
-            'person', ${owner.personId}, 'agent', ${chief}, ${`given-${i}`}, 0, 0, '{}', ${i + 1})`;
       for (let i = 0; i < 23; i += 1) {
         yield* message(`relay-${i}`, { kind: "sent_by", agentId: chief, personId: "zoya" });
         yield* sql`INSERT INTO kin_waiting (waiting_id, org_id, person_id, chat_id, message_id,
@@ -2368,12 +2297,10 @@ it.effect("the started section counts what it doesn't list and says where to rea
       });
       assert.lengthOf(started!.tasks, 8);
       assert.lengthOf(started!.handoffs, 5);
-      assert.lengthOf(started!.assignedToOthers, 8);
       assert.lengthOf(started!.relays ?? [], 20);
       assert.deepStrictEqual(started!.more, [
         "3 more tasks not listed (2 not finished): task_status reads each by its task: t-2 (working), t-1 (working), t-0 (done).",
         "2 more passed on to Tech lead in the last day, not listed: 2 unknown.",
-        '2 more open entries you gave Owner, not listed: records_query with owner "Owner" and open true lists them.',
         `3 more passed on to Owner since 1970-01-01 (3 open), not listed: kin_chat_read with chatId "${chiefChat}" shows them.`,
       ]);
     }),

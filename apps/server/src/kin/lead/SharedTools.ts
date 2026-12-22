@@ -18,7 +18,6 @@ import {
   chatAsker,
   effectiveAudience,
   SHARED_REFUSAL,
-  taskWokeTurn,
   turnChat,
   turnHolds,
 } from "./Audience.ts";
@@ -82,16 +81,9 @@ const chatArgument = Effect.fnUntraced(function* (turn: Turn, args: unknown) {
   return task === undefined && typeof explicit === "string" ? explicit : undefined;
 });
 
-/** A task post opens the discussion in the gate transaction, which rechecks the wake there. */
 const inTurnChat: Condition = Effect.fnUntraced(function* (turn, args) {
   const chatId = yield* chatArgument(turn, args);
-  if (chatId !== undefined && (yield* turnChat(turn))?.chatId === chatId) return true;
-  const task = field(args, "task");
-  return (
-    field(args, "chatId") === undefined &&
-    typeof task === "string" &&
-    (yield* taskWokeTurn(turn, { key: task }))
-  );
+  return chatId !== undefined && (yield* turnChat(turn))?.chatId === chatId;
 });
 
 /** A message in the chat the turn answers; `ownMessages.ts` checks the rest inside the change. */

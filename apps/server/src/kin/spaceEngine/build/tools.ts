@@ -19,6 +19,7 @@ import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
+import { mailboxPerson } from "../../connections/turnMailbox.ts";
 import { KinServer } from "../../KinServer.ts";
 import { chatAsker, turnChat } from "../../lead/Audience.ts";
 import { KinLevelGate } from "../../lead/LevelGate.ts";
@@ -343,13 +344,14 @@ export type SpaceTurn = {
   readonly chief: boolean;
   /** The agent turn to mark with outside words it reads and writes; null for a coding key. */
   readonly wakeupId: string | null;
-  /** Nobody asked: this owner's own Space trigger woke the agent. */
+  /** Nobody asked: a trigger, a check-in or a reminder woke the agent. */
   readonly woken: boolean;
 };
 
 /**
  * Who asked, and what they may do. The agent has their access and nothing of its own. A turn an
- * owner's Space trigger started counts as theirs, for reading and for offering a change.
+ * owner's Space trigger started, or one in a person's own chat that nobody asked for (a check-in,
+ * a reminder), counts as theirs, for reading and for offering a change.
  */
 const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   lead: Lead,
@@ -360,7 +362,7 @@ const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   const build = yield* hostOf;
   if (build === undefined) return yield* refuse(ENGINE_OFF);
   const asked = yield* chatAsker(lead);
-  const personId = asked ?? (yield* triggerMaker(lead));
+  const personId = asked ?? (yield* triggerMaker(lead)) ?? (yield* mailboxPerson(lead));
   const orgId = KinOrgId.make(lead.orgId);
   if (personId === null)
     return yield* refuse("I read and change Spaces for one person at a time. Ask me yourself.");

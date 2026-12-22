@@ -16,6 +16,9 @@ import { EVERYTHING } from "../spaceEngine/waits/query.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { agentChanges } from "./changeRows.ts";
 import { dayRecord, QUIET_DAY, shownDay } from "./dayRecord.ts";
+import { waitingFor } from "./KinLeadProvision.ts";
+import { webAddressForFetch } from "./OutsideContent.ts";
+import { loads } from "./peopleRead.ts";
 import { turnChanges } from "./turnChanges.ts";
 import { changedLately } from "./undoSection.ts";
 
@@ -36,10 +39,13 @@ kinds:
       title: { type: text, need: true }
       shelf: { type: text }
       private: { type: choice, of: ["yes", "no"], start: "'no'" }
+      held: { type: person }
+      due: { type: date }
     stages: { open: {}, fixed: {} }
     moves:
       complete: { from: [open], to: fixed }
     done: "stage = 'fixed'"
+    waits: { on: held, by: due }
 roles:
   bench:
     repairs: { see: "private = 'no'", show: all, do: [add, edit, complete] }
@@ -183,5 +189,84 @@ it.effect("an agent's page lists its Space changes, undone from the record and n
       }),
       [],
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("what an agent or person holds is counted from Spaces, each reader's own", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const owner = yield* whoFor(orgId, "rhea");
+    const add = (requestId: string, fields: Record<string, string>) =>
+      store.act(orgId, owner, {
+        requestId,
+        via: "rpc",
+        commands: [{ do: "add", kind: "repairs", with: fields }],
+      });
+    yield* add("h1", { title: "Late lamp", held: agentId, due: "2026-12-20" });
+    yield* add("h2", { title: "Private lamp", held: agentId, due: "2026-12-24", private: "yes" });
+    yield* add("h3", { title: "Someday lamp", held: agentId });
+    yield* add("h4", { title: "Mate's lamp", held: mate, due: "2026-12-24" });
+    const held = yield* loads(orgId, NOW);
+    assert.deepInclude(held(agentId), { open: 3, late: 1, dueThisWeek: 2 });
+    assert.deepInclude(held(mate), { open: 1, late: 0, dueThisWeek: 1 });
+    const titles = (reader: KinPersonId) =>
+      Effect.map(waitingFor(orgId, reader, agentId), (rows) => rows.map((one) => one.row.title));
+    assert.deepStrictEqual(yield* titles(KinPersonId.make("rhea")), [
+      "Late lamp",
+      "Private lamp",
+      "Someday lamp",
+    ]);
+    assert.deepStrictEqual(yield* titles(mate), ["Late lamp", "Someday lamp"]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a turn that read outside text opens an address a person kept in a Space, only", () =>
+  Effect.gen(function* () {
+    const { open, hidden } = yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const owner = yield* whoFor(orgId, "rhea");
+    yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json,
+        worker_projects_json, owner_chat_id)
+      VALUES (${agentId}, ${orgId}, 'Bench', 0, '{}', '[]', ${chatId})`;
+    yield* sql`INSERT INTO kin_agent_threads (org_id, agent_id, thread_id, started_at)
+      VALUES (${orgId}, ${agentId}, 'thread', ${at})`;
+    yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+        status, event_ids, audience)
+      VALUES ('now', ${orgId}, ${agentId}, 'thread', 'test', 0, 'running', '[]', 'owner_only'),
+        ('mail', ${orgId}, ${agentId}, 'thread', 'test', 0, 'completed', '[]', 'owner_only'),
+        ('clean', ${orgId}, ${agentId}, 'thread', 'test', 0, 'completed', '[]', 'owner_only')`;
+    yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, member_id, principal_kind, person_id,
+        role, joined_at) VALUES (${orgId}, ${chatId}, 'mate-in', 'person', ${mate}, 'member', ${at})`;
+    yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, source, read_at)
+      VALUES (${orgId}, 'mail', 'mail', 0)`;
+    const turn = { orgId, agentId, wakeupId: "now" };
+    const shelve = (requestId: string, via: string, id: string, shelf: string) =>
+      Effect.map(
+        store.act(orgId, owner, {
+          requestId,
+          via,
+          commands: [{ do: "edit", id, with: { shelf } }],
+        }),
+        (done) => assert.isTrue("ok" in done && done.ok, JSON.stringify(done)),
+      );
+    const opens = (address: string) =>
+      Effect.map(
+        webAddressForFetch(turn, address, { outside: true }),
+        (found) => found._tag === "open",
+      );
+    yield* shelve("w1", "rpc", open, "See https://parts.example.test/lathe");
+    assert.isTrue(yield* opens("https://parts.example.test/lathe"));
+    yield* shelve("w2", "turn:mail", open, "See https://bad.example.test/lathe");
+    assert.isFalse(yield* opens("https://bad.example.test/lathe"));
+    assert.isFalse(yield* opens("https://parts.example.test/lathe"));
+    yield* shelve("w3", "feed:mail", open, "See https://feed.example.test/lathe");
+    assert.isFalse(yield* opens("https://feed.example.test/lathe"));
+    yield* shelve("w4", "turn:clean", open, "See https://clean.example.test/lathe");
+    assert.isTrue(yield* opens("https://clean.example.test/lathe"));
+    // One the people reading this turn can't open says nothing, not even that it is kept.
+    yield* shelve("w5", "rpc", hidden, "See https://safe.example.test/lathe");
+    assert.isFalse(yield* opens("https://safe.example.test/lathe"));
   }).pipe(Effect.provide(layer)),
 );
