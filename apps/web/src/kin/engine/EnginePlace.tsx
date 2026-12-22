@@ -5,6 +5,7 @@ import {
   type KinPlaceTab,
 } from "@t3tools/client-runtime/kin/engine/places";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
+import { KIN_UNDO_MS } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import { FolderInputIcon, FolderOutputIcon } from "lucide-react";
@@ -55,7 +56,7 @@ export function EnginePlaceTabs(props: {
       ref={line}
       aria-label={gt`Pages in ${{ space: place.name }}`}
       className={cn(
-        "shrink-0 overflow-x-auto border-b border-border/70 px-3 py-2 scrollbar-none sm:px-6",
+        "shrink-0 overflow-x-auto border-b border-border/70 px-3 py-2 scrollbar-none sm:px-5",
         props.className,
       )}
       data-engine-place-tabs
@@ -107,6 +108,7 @@ function usePlacing(target: KinWorkTarget) {
     const { was } = done.value;
     toastManager.add({
       type: "success",
+      timeout: KIN_UNDO_MS,
       title:
         into === null
           ? gt`${{ name: part.name }} has its own row now`
@@ -114,7 +116,7 @@ function usePlacing(target: KinWorkTarget) {
       actionProps: {
         children: gt`Undo`,
         onClick: () =>
-          void place(part.space, was).then((back) => {
+          void place(part.space, was?.space ?? null, was?.at).then((back) => {
             if (!back.ok) toastManager.add({ type: "error", title: back.problem });
           }),
       },

@@ -418,6 +418,12 @@ it.effect("one Space holds others: moved, undone, and back on their own when it 
     });
     yield* build.place(rhea, { space: "clients", into: "work" });
     assert.deepEqual(yield* seen("rhea"), ["work", "work/orders", "work/clients"]);
+    // Taking the first one out and undoing it puts it back first.
+    const { was } = yield* build.place(rhea, { space: "orders", into: null });
+    assert.deepEqual(was, { space: "work", at: 0 });
+    assert.sameMembers(yield* seen("rhea"), ["orders", "work", "work/clients"]);
+    yield* build.place(rhea, { space: "orders", into: was!.space, at: was!.at });
+    assert.deepEqual(yield* seen("rhea"), ["work", "work/orders", "work/clients"]);
     const body = (yield* store.company(orgId)).sources.find((one) => one.space === "work")!.body;
     assert.include(body, "# Kept words");
     assert.include(body, "holds: [ orders, clients ]");

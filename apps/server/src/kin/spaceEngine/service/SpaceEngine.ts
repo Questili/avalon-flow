@@ -99,7 +99,7 @@ export class SpaceBuilding extends Context.Service<
     readonly people: (asker: SpaceAsker, input: OneSpace) => Answer<KinEnginePeople>;
     readonly place: (
       asker: SpaceAsker,
-      input: OneSpace & { readonly into: string | null },
+      input: OneSpace & { readonly into: string | null; readonly at?: number | undefined },
     ) => Answer<KinEnginePlaced>;
     readonly setRole: (
       asker: SpaceAsker,

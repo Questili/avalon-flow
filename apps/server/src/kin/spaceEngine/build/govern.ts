@@ -80,11 +80,15 @@ export const makeSpaceGovern = (deps: Governing) => {
   /** Moves a Space's place, at once. It changes no rule, role or record, so nothing needs checking. */
   const place = Effect.fn("SpaceGovern.place")(function* (
     asker: Asker,
-    input: { readonly space: string; readonly into: string | null },
+    input: {
+      readonly space: string;
+      readonly into: string | null;
+      readonly at?: number | undefined;
+    },
   ) {
     yield* owners(asker);
     const company = yield* store.company(asker.orgId);
-    const next = placed(company, input.space, input.into);
+    const next = placed(company, input.space, input.into, input.at);
     if (!next.ok) return yield* invalid(next.say);
     const done = yield* store.publish(asker.orgId, {
       sources: next.sources,
@@ -427,7 +431,7 @@ export const makeSpaceGovern = (deps: Governing) => {
       return into === null
         ? {
             version,
-            question: `Take ${def.name} out of ${names.get(next.was ?? "")?.name ?? "there"}?`,
+            question: `Take ${def.name} out of ${names.get(next.was?.space ?? "")?.name ?? "there"}?`,
             detail: `It gets a row of its own. ${same}`,
             yes: "Take out",
           }

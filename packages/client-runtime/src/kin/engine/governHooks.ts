@@ -171,13 +171,13 @@ export function makeKinEngineGovernHooks<R, ER>(app: KinHookApp<R, ER>, engine: 
     const may = useAtomValue(client.enginePlace.permissionAtom(environmentId));
     return {
       may,
-      place: (space: string, into: string | null) =>
+      place: (space: string, into: string | null, at?: number) =>
         kinListSend({
           online: () => app.kinHostConnected(environmentId),
           send: () =>
             runKinCommand(app.registry, client.enginePlace, {
               environmentId,
-              input: { orgId, space, into },
+              input: { orgId, space, into, ...(at === undefined ? {} : { at }) },
             }),
         }),
     };

@@ -33,13 +33,16 @@ export type Placing =
   | { readonly ok: false; readonly say: string }
   | {
       readonly ok: true;
-      readonly was: string | null;
+      readonly was: { readonly space: string; readonly at: number } | null;
       readonly sources: ReadonlyArray<Source>;
       readonly notes: ReadonlyArray<SpaceNote>;
     };
 
-/** The company with one Space kept inside another, or in none; or why it can't be. */
-export function placed(company: Company, space: string, into: string | null): Placing {
+/**
+ * The company with one Space kept inside another, last unless `at` says where, or in none; or why
+ * it can't be.
+ */
+export function placed(company: Company, space: string, into: string | null, at?: number): Placing {
   const no = (say: string) => ({ ok: false, say }) as const;
   const defs = defsOf(company.sources);
   const part = defs.get(space);
@@ -76,9 +79,15 @@ export function placed(company: Company, space: string, into: string | null): Pl
       version,
       said: [takes ? `${part.name} moves into it.` : `${part.name} comes out of it.`],
     });
-    return { ...source, version, body: withHolds(source.body, takes ? [...rest, space] : rest) };
+    return {
+      ...source,
+      version,
+      body: withHolds(source.body, takes ? rest.toSpliced(at ?? rest.length, 0, space) : rest),
+    };
   });
-  return { ok: true, was: from?.space ?? null, sources, notes };
+  const was =
+    from === undefined ? null : { space: from.space, at: (from.holds ?? []).indexOf(space) };
+  return { ok: true, was, sources, notes };
 }
 
 /** What a draft moves in or takes out, for the card its owner taps. */

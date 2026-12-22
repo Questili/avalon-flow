@@ -66,7 +66,7 @@ function useEnginePlaceItems(
         ? gt`${{ name: card.name }} has its own place now`
         : gt`${{ name: card.name }} is in ${{ place: into.name }} now`,
       () =>
-        void place(card.space, was).then((back) =>
+        void place(card.space, was?.space ?? null, was?.at).then((back) =>
           back.ok ? dismissKinEngineDone() : say(back.problem, null),
         ),
     );

@@ -479,10 +479,10 @@ export const KinEngineArchived = Schema.Struct({
 });
 export type KinEngineArchived = typeof KinEngineArchived.Type;
 
-/** Where a Space is now, and where it was: send `was` as `into` to undo it. */
+/** Where a Space is now, and where it was among the ones beside it: place it there to undo it. */
 export const KinEnginePlaced = Schema.Struct({
   into: Schema.NullOr(Name),
-  was: Schema.NullOr(Name),
+  was: Schema.NullOr(Schema.Struct({ space: Name, at: NonNegativeInt })),
 });
 export type KinEnginePlaced = typeof KinEnginePlaced.Type;
 
@@ -551,7 +551,12 @@ export const KinEngineRpcs = [
   }),
   /** Keeps a Space inside another, as one of its tabs, or takes it out. Changes nobody's access. */
   Rpc.make("kin.engine.place", {
-    payload: Schema.Struct({ ...OneSpace.fields, into: Schema.NullOr(Name) }),
+    payload: Schema.Struct({
+      ...OneSpace.fields,
+      into: Schema.NullOr(Name),
+      /** Its turn among what is there; last when absent. */
+      at: Schema.optional(NonNegativeInt),
+    }),
     success: KinEnginePlaced,
     error,
   }),
