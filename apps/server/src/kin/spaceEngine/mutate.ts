@@ -220,6 +220,7 @@ function unshownStages(c: C): Unnoticed[] {
   for (const ex of c.def.examples ?? []) {
     const kindOf = new Map<string, string>();
     const stageOf = new Map<string, string>();
+    const prevStageOf = new Map<string, string>();
     for (const st of ex.steps) {
       if (st.add && st.as) {
         kindOf.set(st.as, st.add);
@@ -227,8 +228,13 @@ function unshownStages(c: C): Unnoticed[] {
       }
       if (st.move) {
         const k = c.kinds[kindOf.get(st.move) ?? ""];
-        const to = k?.d.moves?.[st.by]?.to;
-        if (to) stageOf.set(st.move, to);
+        const rawTo = k?.d.moves?.[st.by]?.to;
+        const was = stageOf.get(st.move);
+        const to = rawTo === "previous" ? (prevStageOf.get(st.move) ?? k?.stages[0]) : rawTo;
+        if (to) {
+          if (was && to !== was) prevStageOf.set(st.move, was);
+          stageOf.set(st.move, to);
+        }
         const mk = k?.makes[st.by];
         if (st.as && mk) {
           kindOf.set(st.as, mk.kind);

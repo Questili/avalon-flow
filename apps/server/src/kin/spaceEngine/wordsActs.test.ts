@@ -309,3 +309,92 @@ describe("Word 3: company.<detail> and {company_year}", () => {
     }).pipe(Effect.provide(makeMigratedSqliteLayer())),
   );
 });
+
+const PREV_STAGE_SPACE = `space: pipe
+name: Pipeline
+kinds:
+  deals:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      reason: { type: text, need_at: [lost] }
+    stages: { lead: {}, quoted: {}, won: {}, lost: {} }
+    moves:
+      quote: { from: [lead], to: quoted }
+      win: { from: [lead, quoted], to: won }
+      lose: { from: [lead, quoted], to: lost, asks: [reason] }
+      reopen: { from: [won, lost], to: previous, clears: [reason] }
+    done: "stage in ('won', 'lost')"
+examples:
+  - say: Reopening a lost deal returns it to the stage it had and clears the reason.
+    today: 2026-12-22
+    steps:
+      - { add: deals, as: d, with: { name: Website } }
+      - { move: d, by: quote }
+      - { move: d, by: lose, with: { reason: Too pricey } }
+      - { expect: { d.stage: lost, d.reason: Too pricey, d.done: true } }
+      - { move: d, by: reopen }
+      - { expect: { d.stage: quoted, d.reason: null, d.done: false } }
+      - { move: d, by: win }
+      - { expect: { d.stage: won, d.done: true } }
+`;
+
+describe("G8: move to previous stage and clears", () => {
+  it("restores previous stage, clears fields, and passes parity and checker", () => {
+    const { c, problems } = compileSources([{ space: "pipe", body: PREV_STAGE_SPACE }]);
+    expect(problems).toEqual([]);
+    expect(playExamples(c)).toEqual([]);
+
+    const s0 = empty(c, TODAY);
+    const a1 = decide(c, s0, OWNER, [
+      { do: "add", kind: "deals", as: "d", with: { name: "App" } },
+      { do: "move", id: "$d", by: "quote" },
+      { do: "move", id: "$d", by: "lose", with: { reason: "No budget" } },
+    ]);
+    if (!("ok" in a1)) throw new Error(JSON.stringify(a1));
+    const a2 = decide(c, a1.state, OWNER, [{ do: "move", id: a1.names.d!, by: "reopen" }]);
+    if (!("ok" in a2)) throw new Error(JSON.stringify(a2));
+    expect(a2.state.by.deals![0]!.stage).toBe("quoted");
+    expect(a2.state.by.deals![0]!.f.reason).toBeNull();
+    expect(parity(c, [a1.state, a2.state]).differ).toBeUndefined();
+    expect(check(c.def).found).toEqual([]);
+  });
+
+  it.effect("persists prev_stage across SqlSpaceStore transactions", () =>
+    Effect.gen(function* () {
+      const store = yield* makeSqlSpaceStore({ moment: () => Effect.succeed("2026-12-22T10:00") });
+      const pub = yield* store.publish("org", {
+        sources: [{ space: "pipe", version: 1, body: PREV_STAGE_SPACE }],
+        over: 0,
+        checkId: "c1",
+        by: "rhea",
+      });
+      assert.isTrue(pub.ok);
+      const r1 = yield* store.act("org", OWNER, {
+        requestId: "g8-1",
+        via: "test",
+        commands: [
+          { do: "add", kind: "deals", as: "d", with: { name: "Site" } },
+          { do: "move", id: "$d", by: "quote" },
+        ],
+      });
+      if (!("ok" in r1)) return assert.fail(JSON.stringify(r1));
+      const id = r1.wrote[0]!.id;
+      const r2 = yield* store.act("org", OWNER, {
+        requestId: "g8-2",
+        via: "test",
+        commands: [{ do: "move", id, by: "lose", with: { reason: "Timing" } }],
+      });
+      assert.isTrue("ok" in r2);
+      const r3 = yield* store.act("org", OWNER, {
+        requestId: "g8-3",
+        via: "test",
+        commands: [{ do: "move", id, by: "reopen" }],
+      });
+      assert.isTrue("ok" in r3);
+      const rec = yield* store.record("org", OWNER, id);
+      assert.strictEqual(rec?.stage, "quoted");
+      assert.strictEqual(rec?.cells.reason, null);
+    }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+  );
+});

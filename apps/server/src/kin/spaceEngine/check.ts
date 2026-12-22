@@ -177,6 +177,7 @@ type Nd = {
 const J = JSON.stringify;
 const filledBy = (k: C["kinds"][string], move: string) => [
   ...(k.d.moves?.[move]?.asks ?? []),
+  ...(k.d.moves?.[move]?.clears ?? []),
   ...(k.sets[move] ?? []).map((one) => one.name),
 ];
 const MOST_TRAITS = 1024;
@@ -491,7 +492,7 @@ function checkIn(
     return ends;
   };
   const reopens = (kind: string, from: string, to: string) =>
-    canEnd(kind).has(from) && !canEnd(kind).has(to);
+    canEnd(kind).has(from) && (to === "previous" || !canEnd(kind).has(to));
   /** Nothing agreed is overwritten, nothing is dated back, and nothing finished is opened again. */
   const goesOnward = (s: State, cmd: Cmd): boolean => {
     if (cmd.do === "reverse") return false;

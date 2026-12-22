@@ -21,6 +21,8 @@ export type Rec = {
   at: string;
   changed: string;
   since: string;
+  /** The stage before its most recent stage change, for moves with `to: previous`. */
+  prevStage?: string | undefined;
   undone?: string;
 };
 /** `now` is the moment a write is stamped with; without it, midnight today. */

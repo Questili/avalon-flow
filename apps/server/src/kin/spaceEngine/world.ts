@@ -513,7 +513,13 @@ export const blanks = (k: CKind, r: Rec): Field[] => {
   const isNeeded = (f: Field) =>
     f.d.need ||
     !!f.d.need_at?.includes(r.stage) ||
-    ways.some((m) => f.d.need_at?.includes(m.to) && !m.asks?.includes(f.name));
+    ways.some(
+      (m) =>
+        m.to !== "previous" &&
+        f.d.need_at?.includes(m.to) &&
+        !m.asks?.includes(f.name) &&
+        !m.clears?.includes(f.name),
+    );
   return Object.values(k.fields).filter(
     (f) => isBlank(r.f[f.name]) && f.d.type !== "serial" && !f.d.auto && isNeeded(f),
   );
@@ -813,9 +819,10 @@ export function likeness(c: C, s: State, sl: Slice, only?: Set<string>): string 
   for (const k of sl.kinds) {
     const ck = c.kinds[k],
       live = sl.live[k];
+    const hasPrev = Object.values(ck!.d.moves ?? {}).some((m) => m.to === "previous");
     for (const r of s.by[k]!) {
       if (only && !only.has(r.id)) continue;
-      out += `|${r.id}${r.stage}${r.undone ? "~" : ""}${r.cur}`;
+      out += `|${r.id}${r.stage}${hasPrev ? `^${r.prevStage ?? ""}` : ""}${r.undone ? "~" : ""}${r.cur}`;
       if (r.undone) continue;
       if (!ck!.d.posted)
         for (const f of blanks(ck!, r)) if (!live!.has(f.name)) out += `!${f.name}`;

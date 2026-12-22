@@ -359,6 +359,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       ["stage", now.stage || null],
       ["changed_at", now.changed],
       ["stage_since", now.since],
+      ["prev_stage", now.prevStage ?? null],
       ["gone_at", now.undone ?? null],
       ...changed.map(
         (column) => [columnOf(column.field), toColumn(column, now.f[column.name], rids)] as const,

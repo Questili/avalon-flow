@@ -68,6 +68,7 @@ const MOVE: Shape = {
     from: "names",
     to: "text",
     asks: "names",
+    clears: "names",
     sets: { map: "formula" },
     makes: MAKES,
     tap: "flag",

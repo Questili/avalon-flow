@@ -416,7 +416,20 @@ export function draft(
         return no("It isn't at a step where that can happen.", "from");
       for (const f of Object.keys(vals))
         if (!m.asks?.includes(f)) return no("That move doesn't take this.", "type", f);
-      now = { ...next, stage: m.to, since: m.to === was!.stage ? was!.since : stamp };
+      const targetStage =
+        m.to === "previous"
+          ? was!.prevStage && k.stages.includes(was!.prevStage)
+            ? was!.prevStage
+            : k.stages[0]!
+          : m.to;
+      const prevStage = targetStage !== was!.stage ? was!.stage : was!.prevStage;
+      now = {
+        ...next,
+        stage: targetStage,
+        since: targetStage === was!.stage ? was!.since : stamp,
+        ...(prevStage ? { prevStage } : {}),
+      };
+      for (const f of m.clears ?? []) now.f[f] = null;
       const x = cx(c, s, who.id);
       for (const { name, node } of k.sets[cmd.by] ?? []) now.f[name] = run(x, node, now);
       for (const f of m.asks ?? [])

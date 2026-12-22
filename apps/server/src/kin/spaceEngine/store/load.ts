@@ -72,7 +72,7 @@ export class Loader {
   ): Reads<ReadonlyArray<string>> {
     const table = this.#table(kind);
     const rows = yield* this.sql.unsafe<Record<string, unknown>>(
-      `SELECT t.rid, t.rev, t.stage, t.cur, t.added_by, t.added_at, t.changed_at, t.stage_since, t.gone_at, (SELECT id FROM kin_engine_ids WHERE rid = t.rid) AS id${columnsOf(
+      `SELECT t.rid, t.rev, t.stage, t.cur, t.added_by, t.added_at, t.changed_at, t.stage_since, t.prev_stage, t.gone_at, (SELECT id FROM kin_engine_ids WHERE rid = t.rid) AS id${columnsOf(
         table,
       )
         .map((column) => `, ${column}`)
@@ -95,6 +95,7 @@ export class Loader {
             at: row.added_at as string,
             changed: row.changed_at as string,
             since: row.stage_since as string,
+            ...(row.prev_stage ? { prevStage: String(row.prev_stage) } : {}),
             ...(row.gone_at === null ? {} : { undone: String(row.gone_at) }),
           },
         });

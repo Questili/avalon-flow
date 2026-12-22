@@ -309,12 +309,20 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
   if (move === undefined || !asking.rights.may(kind.name, id)) return;
   const backs = Object.entries(kind.d.moves ?? {}).filter(
     ([other, one]) =>
+      move.to !== "previous" &&
       one.from.includes(move.to) &&
-      move.from.includes(one.to) &&
+      (one.to === "previous" || move.from.includes(one.to)) &&
       asking.rights.may(kind.name, other),
   );
   const atOnce = backs.filter(
     ([, one]) => one.tap !== true && (one.asks ?? []).length === 0 && one.to !== move.to,
+  );
+  const backMap = Object.fromEntries(
+    atOnce.flatMap(([other, one]) =>
+      one.to === "previous"
+        ? move.from.map((st) => [st, other] as const)
+        : [[one.to, other] as const],
+    ),
   );
   return {
     id,
@@ -331,10 +339,8 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
       ),
     ),
     confirm: move.tap === true || backs.length === 0 || move.makes !== undefined,
-    to: move.to,
-    ...(move.tap === true || atOnce.length === 0
-      ? {}
-      : { back: Object.fromEntries(atOnce.map(([other, one]) => [one.to, other])) }),
+    ...(move.to === "previous" ? {} : { to: move.to }),
+    ...(move.tap === true || atOnce.length === 0 ? {} : { back: backMap }),
   };
 };
 
@@ -353,7 +359,8 @@ export const recordDoables = (
   const one = kindWords(kindName, kind.d as never).one.toLowerCase();
   const stages = Object.keys(kind.d.stages ?? {});
   const at = stages.indexOf(options.row?.stage ?? "");
-  const goesBack = (move: string) => stages.indexOf(kind.d.moves![move]!.to) < at;
+  const goesBack = (move: string) =>
+    kind.d.moves![move]!.to === "previous" || stages.indexOf(kind.d.moves![move]!.to) < at;
   const written = Object.keys(kind.d.moves ?? {});
   const moves = [
     ...new Set([
@@ -417,13 +424,19 @@ export const fitting = (
 };
 /** Whether a move's own `only_if` already says no, as far as this record's own fields can tell. */
 const refusedNow = (c: C, kind: CKind, move: string, row: RawRow): boolean => {
-  const asks = kind.d.moves![move]!.asks ?? [];
-  const told = (name: string) => name in row.cells && name in kind.fields && !asks.includes(name);
-  const rec = { ...plainRecord(row.id, kind.name, kind.d.moves![move]!.to), f: row.cells };
+  const m = kind.d.moves![move]!;
+  const asks = m.asks ?? [];
+  const clears = m.clears ?? [];
+  const told = (name: string) =>
+    name in row.cells && name in kind.fields && !asks.includes(name) && !clears.includes(name);
+  const stage = m.to === "previous" ? (row.stage ?? "") : m.to;
+  const rec = { ...plainRecord(row.id, kind.name, stage), f: row.cells };
   return (kind.only[move] ?? []).some(
     ({ node }) =>
-      allReads(c, node, kind.name).every((read) => !read.steps.length && told(read.name)) &&
-      run(cx(c, empty(c, "2000-01-01")), node, rec) === false,
+      allReads(c, node, kind.name).every(
+        (read) =>
+          !read.steps.length && (read.name === "stage" ? m.to !== "previous" : told(read.name)),
+      ) && run(cx(c, empty(c, "2000-01-01")), node, rec) === false,
   );
 };
 

@@ -145,6 +145,7 @@ const createTable = (kind: number) => {
     added_at TEXT NOT NULL,
     changed_at TEXT NOT NULL,
     stage_since TEXT NOT NULL,
+    prev_stage TEXT,
     gone_at TEXT,
     FOREIGN KEY (rid, kind) REFERENCES kin_engine_ids(rid, kind)
   ) STRICT`;
@@ -213,6 +214,11 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: strin
       VALUES (${org}, ${k.name})
       ON CONFLICT (org_id, name) DO UPDATE SET retired_at = NULL RETURNING kind`;
     if (!before.has(k.name)) yield* sql.unsafe(createTable(row!.kind));
+    else {
+      const info = yield* sql.unsafe<{ name: string }>(`PRAGMA table_info(${tableOf(row!.kind)})`);
+      if (!info.some((col) => col.name === "prev_stage"))
+        yield* sql.unsafe(`ALTER TABLE ${tableOf(row!.kind)} ADD COLUMN prev_stage TEXT`);
+    }
     numbers.set(k.name, row!.kind);
   }
   for (const name of before.keys())

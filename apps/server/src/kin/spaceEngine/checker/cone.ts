@@ -144,13 +144,19 @@ function askedAt(
       watch(name, (ch, steps) => ch.kind === kind && !steps.length);
   } else {
     const move = k.d.moves![step]!;
-    const at = { stage: move.to, isNew: false };
+    const at = move.to === "previous" ? undefined : { stage: move.to, isNew: false };
     const filled = (k.sets[step] ?? []).map((one) => one.name);
-    for (const name of ["stage", ...facts, ...(move.asks ?? []), ...filled])
-      watch(name, (ch, steps) => ch.kind === kind && !steps.length && holdsAnyway(c, ch, at));
+    for (const name of ["stage", ...facts, ...(move.asks ?? []), ...(move.clears ?? []), ...filled])
+      watch(
+        name,
+        (ch, steps) => ch.kind === kind && !steps.length && !!at && holdsAnyway(c, ch, at),
+      );
     more.push(`${kind}.stage`);
     for (const f of Object.values(k.fields))
-      if (f.d.need_at?.includes(move.to) && !move.asks?.includes(f.name))
+      if (
+        (move.to === "previous" ? !!f.d.need_at?.length : f.d.need_at?.includes(move.to)) &&
+        !move.asks?.includes(f.name)
+      )
         more.push(`${kind}.${f.name}`);
     const mk = k.makes[step];
     if (mk) {
@@ -613,6 +619,7 @@ function sameOnes(
     }
     if (!names.has("stage") || apart.has(`${kind}.stage`) || names.has("stage_since")) continue;
     const { stages = {}, moves = {} } = k.d;
+    if (Object.values(moves).some((m) => m.to === "previous")) continue;
     let by = grouped(
       k.stages,
       (s) =>

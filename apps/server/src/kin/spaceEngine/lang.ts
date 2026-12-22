@@ -116,6 +116,8 @@ export type KindDef = {
       from: string[];
       to: string;
       asks?: string[];
+      /** Fields cleared (set to blank) when this move runs. */
+      clears?: string[];
       /** What the move fills in by itself. */
       sets?: Record<string, string>;
       /** A record this move creates from the current one, optionally copying its parts. */
@@ -1029,10 +1031,27 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     for (const [m, x] of Object.entries(d.moves ?? {}))
       guard(() => {
         const p = `${at}.moves.${m}`;
-        for (const st of [...x.from, x.to])
+        for (const st of x.from)
           if (!ck.stages.includes(st))
             throw new Problem(p, `There is no stage "${st}".`, near(st, ck.stages));
+        if (x.to !== "previous" && !ck.stages.includes(x.to))
+          throw new Problem(p, `There is no stage "${x.to}".`, [
+            ...near(x.to, ck.stages),
+            "previous",
+          ]);
+        if (x.to === "previous" && !ck.stages.length)
+          throw new Problem(p, "A kind with no stages can't move to `previous`.");
         needs(x.asks ?? [], p + ".asks");
+        for (const f of needs(x.clears ?? [], p + ".clears")) {
+          const fd = ck.fields[f]!.d;
+          if (fd.type === "serial" || fd.part || fd.need)
+            throw new Problem(`${p}.clears`, `"${f}" can't be cleared.`);
+          if (x.asks?.includes(f) || (x.sets && f in x.sets))
+            throw new Problem(
+              `${p}.clears`,
+              `"${f}" can't be both cleared and set in the same move.`,
+            );
+        }
         ck.sets[m] = needs(Object.keys(x.sets ?? {}), p + ".sets").map((name) => {
           const node = filling(ck.fields[name]!, x.sets![name]!, `${p}.sets.${name}`);
           walk(node, (n) => {

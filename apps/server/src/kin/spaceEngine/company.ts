@@ -85,6 +85,11 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
             report(`${place}.${name}`, `"${name}" is both a field and a value.`);
         }
         named(`${place}.stages`, made.stages);
+        if (made.stages && "previous" in made.stages)
+          report(
+            `${place}.stages.previous`,
+            `"previous" is reserved for a move back to the stage a record had.`,
+          );
         named(`${place}.moves`, made.moves);
       }
     }
