@@ -1357,6 +1357,7 @@ const make = Effect.gen(function* () {
     NodeSqliteClient.readOnly,
   );
 
+  const setUpBackups = "Ask whoever looks after Avalon Flow's computer to set up nightly backups.";
   const statusList = Effect.fn("KinHostCare.statusList")(
     function* (orgId: KinOrgId) {
       const since = yield* sql<Trouble>`SELECT ${troubleColumns} FROM kin_troubles
@@ -1378,12 +1379,6 @@ const make = Effect.gen(function* () {
           action: spaceAction,
           sinceAt: storageSince,
         });
-      if (!host)
-        live.push({
-          area: "backup",
-          ...Status.ok("This computer does not report managed backups."),
-          sinceAt: startedAt,
-        });
       for (const trouble of since) {
         const area =
           trouble.cause === "space"
@@ -1402,7 +1397,7 @@ const make = Effect.gen(function* () {
         const backupAction =
           trouble.backupConfigured === 1
             ? "Open Settings › Avalon Flow's computer and choose Back up now."
-            : "Ask whoever looks after Avalon Flow's computer to set up nightly backups.";
+            : setUpBackups;
         const mailbox = Option.getOrUndefined(decodeMailboxDetail(trouble.detail))?.connection;
         const sentence =
           trouble.cause === "connection" && mailbox?.name !== undefined
@@ -1419,9 +1414,17 @@ const make = Effect.gen(function* () {
           sinceAt: mailbox?.since === undefined ? trouble.openedAt : Date.parse(mailbox.since),
         });
       }
-      if (host && !live.some((row) => row.area === "backup" && row.state === "failing")) {
+      if (!live.some((row) => row.area === "backup" && row.state === "failing")) {
         const backup = yield* backupStatus;
-        if (backup.failed !== null)
+        if (!host || (!backup.configured && backup.lastGoodAt === null))
+          live.push({
+            area: "backup",
+            state: "needs_attention",
+            sentence: "Not set up. If this computer's disk fails, the company's data is lost.",
+            action: setUpBackups,
+            sinceAt: startedAt,
+          });
+        else if (backup.failed !== null)
           live.push({
             area: "backup",
             state: "needs_attention",
