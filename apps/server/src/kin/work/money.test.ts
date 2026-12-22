@@ -10878,6 +10878,50 @@ describe("money answers", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("record one payment two people both saw once, and two real part payments both", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* defined(1, { template: "invoices" });
+      const asked = yield* turn(3, "Invoice");
+      yield* LeadWork.create(scope, {
+        sourceEventId: asked,
+        records: [
+          { list: "invoices", title: "Invented retainer", amount: "1,000", date: "2026-11-01" },
+        ],
+      });
+      yield* issueAll("INV-1");
+      const pay = (clientRequestId: string, rupees: number, owed?: number, tds?: number) =>
+        OwnerMoney.recordPayment(people, {
+          orgId,
+          key: "INV-1",
+          amount: inr(rupees),
+          paidOn: "2026-11-05",
+          clientRequestId,
+          ...(tds === undefined ? {} : { tds: inr(tds) }),
+          ...(owed === undefined ? {} : { owed: inr(owed) }),
+        });
+      const left = Effect.map(
+        (yield* KinRecords.KinRecords).get(orgId, "INV-1"),
+        (row) => row!.amountMinor! - row!.paid,
+      );
+      yield* pay("phone", 400, 1_000);
+      const twice = yield* Effect.flip(pay("laptop", 400, 1_000));
+      assert.include(twice, { reason: "conflict" });
+      assert.match(twice.message, /Someone just recorded a payment/);
+      assert.strictEqual(yield* left, 600_00);
+      // The phone never heard back and sends the same tap again: it is the payment already there.
+      yield* pay("phone", 400, 1_000);
+      assert.strictEqual(yield* left, 600_00);
+      // Another real part payment, from the balance as it is now, with its tax; its retry too.
+      yield* pay("laptop", 300, 600, 100);
+      yield* pay("laptop", 300, 600, 100);
+      assert.strictEqual(yield* left, 200_00);
+      // An older app says nothing of what it showed.
+      yield* pay("old phone", 50);
+      assert.strictEqual(yield* left, 150_00);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect(
     "let an agent say who funded an expense only as the owner asked in person, before reading anything outside, and never over a person's word",
     () =>

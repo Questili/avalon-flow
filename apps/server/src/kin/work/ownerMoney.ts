@@ -695,15 +695,39 @@ export const recordPayment = Effect.fn("KinMoney.recordPayment")(function* (
         originKey: withheld ? `${originKey}:tds` : originKey,
       })
       .pipe(Effect.map(({ row }) => row));
-  const { tds } = input;
+  const { owed, tds } = input;
+  const sql = yield* SqlClient.SqlClient;
+  /** The balance the form showed, unless this very tap was recorded already: a retry is no news. */
+  const unmoved = Effect.gen(function* () {
+    if (owed === undefined) return;
+    const now = yield* records.get(input.orgId, input.key);
+    if (
+      now === undefined ||
+      now.amountMinor === null ||
+      (now.currency === owed.currency && Math.max(now.amountMinor - now.paid, 0) === owed.minor)
+    )
+      return;
+    const mine = yield* sql`SELECT 1 FROM kin_record_payments WHERE org_id = ${input.orgId}
+      AND origin_key IN ${sql.in([originKey, `${originKey}:tds`])} LIMIT 1`;
+    if (mine.length === 0)
+      return yield* new KinChatError({
+        reason: "conflict",
+        message:
+          "Someone just recorded a payment here, or changed the amount, so yours wasn't saved. Check what is still owed, then record it again if it's another payment.",
+      });
+  });
   // The cash and the TDS are recorded together or not at all.
   const row = yield* asBooks(
     person,
-    tds === undefined
-      ? pay(input.amount, false)
-      : input.amount.minor === 0
-        ? pay(tds, true)
-        : pay(input.amount, false).pipe(Effect.andThen(pay(tds, true))),
+    unmoved.pipe(
+      Effect.andThen(
+        tds === undefined
+          ? pay(input.amount, false)
+          : input.amount.minor === 0
+            ? pay(tds, true)
+            : pay(input.amount, false).pipe(Effect.andThen(pay(tds, true))),
+      ),
+    ),
   );
   return yield* chatLinksFor(
     input.orgId,

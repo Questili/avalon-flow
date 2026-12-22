@@ -477,11 +477,30 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
         const outcome = await run(() => send(rev, patch, about), about);
         return outcome.ok ? null : outcome.problem;
       },
-      pay: (input: Omit<Parameters<typeof pay>[0]["input"], "orgId" | "key">) =>
-        shown(() => pay({ environmentId, input: { orgId, key, ...input } })),
+      /** `moved`: refused because what is owed is no longer the `owed` sent. */
+      pay: async (
+        input: Omit<Parameters<typeof pay>[0]["input"], "orgId" | "key">,
+        resolve: M = mSource,
+      ) => {
+        const outcome = await run(() => pay({ environmentId, input: { orgId, key, ...input } }));
+        const moved = !outcome.ok && outcome.changed;
+        if (!outcome.ok) setProblem(moved ? resolve(KIN_LISTS.entry.payMoved) : outcome.problem);
+        return { ok: outcome.ok, moved };
+      },
       takeBack: (paymentId: string) =>
         shown(() => takeBack({ environmentId, input: { orgId, key, paymentId } })),
     };
+  }
+
+  /**
+   * What a payment form sends as still owed: what it opened with, so a payment that lands while
+   * it is open is refused once and said. After that, what it shows now.
+   */
+  function useKinPaymentOwed(left: KinMoney | null) {
+    const [opened, setOpened] = useState(left);
+    const [told, setTold] = useState(false);
+    if (opened === null && left !== null) setOpened(left);
+    return { owed: (told ? left : opened) ?? undefined, tell: () => setTold(true) };
   }
 
   function useKinInlinePay(
@@ -976,6 +995,7 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     useKinDates,
     useKinCalendar,
     useKinEntryChanges,
+    useKinPaymentOwed,
     useKinInlinePay,
     useKinWorkFiles,
     useKinListChanges,
