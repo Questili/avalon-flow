@@ -20,6 +20,10 @@ import * as RpcTest from "effect/rpc/RpcTest";
 import { RPC_REQUIRED_SCOPES } from "./RpcAuthorization.ts";
 import * as RpcAuthorization from "./RpcAuthorization.ts";
 
+/** The two old names are what an installed phone app asks before it is told to update. */
+const isAvalonMethod = (method: string) =>
+  method.startsWith("avalon.") || method === "kin.orgs.list" || method === "kin.app.requirement";
+
 it("a chat-only grant reaches Avalon's methods and nothing else", () => {
   // Avalon's gate (`AVALON_RPC_ACCESS`, rpcAccess.test.ts) decides per person which of these they reach.
   const methods = Object.keys(RPC_REQUIRED_SCOPES);
@@ -34,7 +38,7 @@ it("a chat-only grant reaches Avalon's methods and nothing else", () => {
     // letting a device back in needs a session that manages access.
     methods.filter(
       (method) =>
-        method.startsWith("avalon.") &&
+        isAvalonMethod(method) &&
         method !== "avalon.refreshes.announce" &&
         method !== "avalon.host.cacheDaily" &&
         method !== "avalon.people.letDeviceBackIn",
@@ -174,7 +178,7 @@ it.effect("a chat-only session may upload, and ask only for stored attachments",
 it.effect.each(
   Object.keys(RPC_REQUIRED_SCOPES).filter(
     (method) =>
-      !method.startsWith("avalon.") &&
+      !isAvalonMethod(method) &&
       !CHAT_ATTACHMENT_METHODS.includes(method) &&
       method !== "subscribeServerConfig" &&
       method !== "server.probe" &&
