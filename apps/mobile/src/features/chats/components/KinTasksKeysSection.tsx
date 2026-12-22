@@ -261,7 +261,7 @@ function KinTasksKeyMakeSheet(props: {
   const issue = useAtomCommand(kinClient.tasksKeyIssue, { reportFailure: false });
   const [made, setMade] = useState<KinTasksKeysIssueResult | null>(null);
   const [label, setLabel] = useState("");
-  const [reach, setReach] = useState<KinTasksKeyReach>("tasks");
+  const [reach, setReach] = useState<KinTasksKeyReach>("spaces");
   const [answerCards, setAnswerCards] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
