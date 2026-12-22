@@ -1373,7 +1373,7 @@ function KinChatFeed(props: {
           <>
             {paused === null ? null : <KinPausedLine environmentId={environmentId} {...paused} />}
             {connected && chat.live && trail.steps.length > 0 ? (
-              <ComposerSurface.Shell className="pb-2">
+              <ComposerSurface.Shell className="mb-2">
                 <KinWorkTrail
                   environmentId={environmentId}
                   trail={trail}
