@@ -73,13 +73,15 @@ export function kinBarInsertTab(tabs: readonly string[], id: string): readonly s
   return tabs.at(-1) === "files" ? [...tabs.slice(0, -1), id, "files"] : [...tabs, id];
 }
 
-/** A dock tab's symbol: Chats and Files keep theirs, every other place shows its Space's icon. */
+/** A dock tab's symbol: Chats, Files, and Waiting keep theirs; every Space uses the Space symbol. */
 export function kinDockSymbol(
   tab: string,
   icons?: Readonly<Record<string, KinSpaceIcon>>,
 ): AppSymbolName {
   if (tab === "chats") return "text.bubble";
   if (tab === "files") return "folder";
+  if (tab === "waiting") return "exclamationmark.shield";
+  if (tab.startsWith("engine:")) return "square.grid.2x2";
   return kinBarChoiceSymbol(tab, icons?.[tab]);
 }
 

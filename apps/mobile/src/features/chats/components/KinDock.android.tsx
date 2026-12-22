@@ -8,7 +8,7 @@ import { androidTabBarSizing } from "../../../lib/androidControlSizing";
 import { themeColorWithAlpha } from "../../../lib/mobileTheme";
 import { androidWorkspaceNavigationColors } from "../../layout/workspace/android-workspace-navigation-colors";
 import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
-import type { KinDockProps } from "./KinDock";
+import type { KinAnyDockTab, KinDockProps } from "./KinDock";
 import { KinDockBar } from "./KinDockBar";
 import { kinDockNativeTitles } from "./kinDockTitles";
 
@@ -16,7 +16,7 @@ import { kinDockNativeTitles } from "./kinDockTitles";
  * The workspace's bottom navigation bar, under the tab rather than over it. T3's native bar draws
  * neither badges nor a Space's icon, so Kin draws the same bar with its colours and sizes.
  */
-export function KinDock(props: KinDockProps) {
+export function KinDock<Tab extends string = KinAnyDockTab>(props: KinDockProps<Tab>) {
   const m = useMessages();
   const insets = useSafeAreaInsets();
   // Android can restore the IME inset after a pushed form with only keyboardDidHide.

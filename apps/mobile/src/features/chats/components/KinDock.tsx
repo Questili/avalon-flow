@@ -1,20 +1,24 @@
 import type { KinDockTab } from "@t3tools/client-runtime/kin/kinJoin";
 import type { KinSpaceIcon } from "@t3tools/contracts";
 
-export interface KinDockProps {
-  readonly tabs: ReadonlyArray<KinDockTab>;
-  readonly selectedTab: KinDockTab;
-  readonly onSelect: (tab: KinDockTab) => void;
-  /** A short count on a tab: unread on Chats, what needs you on Tasks and on each Space. */
-  readonly badges?: Partial<Readonly<Record<KinDockTab, string>>>;
-  /** Each Space's chosen icon, keyed by tab (`kinDockIcons`); a Space without one shows its default. */
+import type { KinPhoneDockTab } from "../kinPhoneDock";
+
+export type KinAnyDockTab = KinPhoneDockTab | KinDockTab;
+
+export interface KinDockProps<Tab extends string = KinAnyDockTab> {
+  readonly tabs: ReadonlyArray<Tab>;
+  readonly selectedTab: Tab;
+  readonly onSelect: (tab: Tab) => void;
+  /** A short count on a tab: unread on Chats, items waiting on you on Waiting. */
+  readonly badges?: Partial<Readonly<Record<Tab, string>>>;
+  /** Optional icons keyed by tab. */
   readonly icons?: Readonly<Record<string, KinSpaceIcon>>;
-  /** Company names for spaces, lists and renamed places, keyed by tab. */
+  /** Display titles for Spaces, keyed by tab. */
   readonly titles?: Readonly<Record<string, string>>;
 }
 
 /** The Kin home's dock; each platform draws the native bar its workspace uses. */
-export function KinDock(_props: KinDockProps) {
+export function KinDock<Tab extends string = KinAnyDockTab>(_props: KinDockProps<Tab>) {
   return null;
 }
 

@@ -95,7 +95,10 @@ type LinkTarget = {
   readonly path: string;
 } & (
   | { readonly kind: "chat"; readonly chatId: string }
-  | { readonly kind: "work" | "project" | "devices" | "retired" }
+  | { readonly kind: "engine"; readonly space: string }
+  | { readonly kind: "engineRecord"; readonly space: string; readonly record: string }
+  | { readonly kind: "engineDraft"; readonly draft: string }
+  | { readonly kind: "waiting" | "work" | "project" | "devices" | "retired" }
 );
 
 /** The host and company always come from a checked, supported deep link. */
@@ -107,11 +110,31 @@ function linkTarget(data: KinPushData): LinkTarget | null {
   const path = (...rest: string[]) => kinPath(environmentId, orgId, ...rest);
   if (parts.length === 5 && kind === "work")
     return { environmentId, path: path("work"), kind: "work" };
+  if (parts.length === 5 && kind === "waiting")
+    return { environmentId, path: path("waiting"), kind: "waiting" };
   if (parts.length === 5 && kind === "approvals")
     return { environmentId, path: path("chats"), kind: "retired" };
   if (!id) return null;
   if (parts.length === 7 && kind === "people" && parts[6] === "devices")
     return { environmentId, path: path("people", id, "devices"), kind: "devices" };
+  if (kind === "engine" || kind === "app") {
+    if (parts.length === 6)
+      return { environmentId, path: path("engine", id), kind: "engine", space: id };
+    if (parts.length === 7 && parts[6] === "draft")
+      return { environmentId, path: path("engine", id, "draft"), kind: "engineDraft", draft: id };
+    if (parts.length === 8 && parts[6] === "records") {
+      const record = decodeSegment(parts[7] ?? "");
+      if (!record) return null;
+      return {
+        environmentId,
+        path: path("engine", id, "records", record),
+        kind: "engineRecord",
+        space: id,
+        record,
+      };
+    }
+    return null;
+  }
   if (parts.length !== 6) return null;
   if (kind === "chats") {
     if (data.chatId !== undefined && data.chatId !== id) return null;
@@ -128,6 +151,41 @@ function linkTarget(data: KinPushData): LinkTarget | null {
   return null;
 }
 
+/** Dynamic Space landing sent by newer Space notifications without breaking older builds. */
+function decodeEngineLanding(raw: unknown): {
+  readonly space: string;
+  readonly record?: string;
+  readonly fallback?: { readonly chatId: string; readonly messageId?: string };
+} | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const tag = field(raw, "_tag");
+  if (tag !== "engineRecord" && tag !== "space") return null;
+  const space = field(raw, "space");
+  if (typeof space !== "string" || !validSegment(space)) return null;
+  const recordRaw = field(raw, "record");
+  if (tag === "engineRecord" && (typeof recordRaw !== "string" || !validSegment(recordRaw)))
+    return null;
+  if (recordRaw !== undefined && (typeof recordRaw !== "string" || !validSegment(recordRaw)))
+    return null;
+  const fb = field(raw, "fallback");
+  let fallback: { readonly chatId: string; readonly messageId?: string } | undefined;
+  if (typeof fb === "object" && fb !== null) {
+    const chatId = field(fb, "chatId");
+    const messageId = field(fb, "messageId");
+    if (typeof chatId === "string" && validSegment(chatId)) {
+      fallback = {
+        chatId,
+        ...(typeof messageId === "string" && validSegment(messageId) ? { messageId } : {}),
+      };
+    }
+  }
+  return {
+    space,
+    ...(typeof recordRaw === "string" ? { record: recordRaw } : {}),
+    ...(fallback === undefined ? {} : { fallback }),
+  };
+}
+
 /** A recap can retain its newest subject even though it opens at the first unread message. */
 function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTarget) {
   const { data, subject } = read;
@@ -138,7 +196,14 @@ function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTar
 
   const root = (...rest: string[]) => kinPath(environmentId, data.orgId, ...rest);
   const work = root("work");
-  const fallback = target.kind === "work" && path !== work ? [work, path] : [path];
+  const fallback =
+    target.kind === "engineRecord"
+      ? data.chatId !== undefined && validSegment(data.chatId)
+        ? [root("chats", data.chatId), path]
+        : [root("engine", target.space), path]
+      : target.kind === "work" && path !== work
+        ? [work, path]
+        : [path];
   const chatId = target.kind === "chat" ? target.chatId : data.chatId;
   const overChat = (page: string) => route(target.kind === "chat" ? [path, page] : [page]);
   const anchor = (chat: string, message?: string | null) => {
@@ -146,6 +211,20 @@ function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTar
     if (message != null && !validSegment(message)) return null;
     return root("chats", chat) + (message ? `?message=${encodeURIComponent(message)}` : "");
   };
+  const engine = decodeEngineLanding(read.landing);
+  if (engine !== null) {
+    const page =
+      engine.record === undefined
+        ? root("engine", engine.space)
+        : root("engine", engine.space, "records", engine.record);
+    if (engine.fallback !== undefined) {
+      const source = anchor(engine.fallback.chatId, engine.fallback.messageId);
+      return route(source === null ? fallback : [source, page]);
+    }
+    if (target.kind === "chat") return route([path, page]);
+    if (engine.record !== undefined) return route([root("engine", engine.space), page]);
+    return route([page]);
+  }
   const to = read.landing === undefined ? null : Option.getOrNull(decodeLanding(read.landing));
   const legacy =
     target.kind === "chat" && data.chatId !== undefined

@@ -1,32 +1,21 @@
 import { KinLiveActive } from "@t3tools/client-runtime/kin/react/kinHookApp";
 import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
-import { KinComputerAttention } from "./components/KinAppBar";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { useGT, useMessages } from "gt-react-native";
 import { CommonActions, useNavigation, useRoute } from "@react-navigation/native";
-import { KIN_TEAMMATE_WELCOME } from "@t3tools/client-runtime/kin/kinChatListRows";
-import {
-  kinCachedDockKey,
-  resolveKinColdOpenDock,
-  type KinCachedDockSnapshot,
-} from "@t3tools/client-runtime/kin/kinDockCache";
-import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
-import { kinDockBack, kinDockSelection } from "@t3tools/client-runtime/kin/kinNavigation";
-import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
-import { kinBadgeCount } from "@t3tools/client-runtime/kin/kinInboxModel";
-import {
-  kinAccessEndedCopy,
-  kinDockTabs,
-  type KinDockTab,
-} from "@t3tools/client-runtime/kin/kinJoin";
-import type { SessionGrantInput } from "@t3tools/contracts";
 import { KIN_APP_COPY } from "@t3tools/client-runtime/kin/kinAppCopy";
+import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
+import { KIN_TEAMMATE_WELCOME } from "@t3tools/client-runtime/kin/kinChatListRows";
+import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
+import { kinBadgeCount, selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
+import { kinAccessEndedCopy } from "@t3tools/client-runtime/kin/kinJoin";
+import { kinDockBack, kinDockSelection } from "@t3tools/client-runtime/kin/kinNavigation";
+import { KIN_RECOVERY_COPY } from "@t3tools/client-runtime/kin/kinRecovery";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { useGT, useMessages } from "gt-react-native";
 import { Activity, useEffect, useLayoutEffect, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useHardwareBack } from "../../lib/backHandler";
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction } from "../../components/ui/AppBar.types";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -34,52 +23,60 @@ import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { KinScrollView } from "./components/KinScrollView";
 import { environmentCatalog } from "../../connection/catalog";
+import { useHardwareBack } from "../../lib/backHandler";
 import { KIN_ONLY } from "../../lib/kinOnly";
+import { getMobileUniwindThemeName } from "../../lib/mobileThemeRuntime";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { environmentSession } from "../../state/session";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { KinComputerAttention } from "./components/KinAppBar";
+import { KinBrandMark } from "./components/KinBrandMark";
+import { KinDock, kinDockClearance } from "./components/KinDock";
+import { KinScrollView } from "./components/KinScrollView";
+import { KinTabContext, kinTabFoot } from "./components/KinTab";
 import { KinChatsList } from "./KinChatsScreen";
-import { kinDockBadges, kinDockIcons } from "./kinBar";
+import { KinFilesPage } from "./KinFilesScreen";
+import { KinHomeSpaceTab } from "./KinHomeSpaceTab";
 import {
-  kinBarDuringDraft,
   kinHomeEnded,
-  kinHomeTabBody,
   kinMountedTabs,
-  kinTabOpensSpace,
+  kinPhoneTabBody,
   kinTabThemes,
   type KinHomeEnded,
   type KinTabThemes,
 } from "./kinHomeTabs";
-import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { getMobileUniwindThemeName } from "../../lib/mobileThemeRuntime";
-import { KinSpaceTab } from "./KinSpacesScreen";
-import { KinDock, kinDockClearance, type KinDockProps } from "./components/KinDock";
-import { KinBrandMark } from "./components/KinBrandMark";
-import { useKinTasksNeedsYou } from "./state/useKinAttention";
-import { KinPlace } from "./KinWorkScreen";
-import { KinTabContext, kinTabFoot } from "./components/KinTab";
-import { kinHomeTabAtom } from "./state/kinHomeTab";
-import { useKinAccessEnded, useKinAppShell, useKinRevoked } from "./state/kinChatOnly";
 import { CONNECT_TO_TEAM, KIN_JOIN_TEAM, KIN_SIGNED_OUT } from "./kinOnlyCopy";
-import { KIN_RECOVERY_COPY } from "@t3tools/client-runtime/kin/kinRecovery";
-import { kinClient, kinCachedDockAtom, saveKinDockAtom } from "./state/kinClient";
+import {
+  isKinPhoneDockTab,
+  kinPhoneCachedDockKey,
+  kinPhoneColdOpenDock,
+  kinPhoneDockBadges,
+  type KinPhoneCachedDock,
+  type KinPhoneDockTab,
+} from "./kinPhoneDock";
+import { KinWaitingScreen } from "./KinWaitingScreen";
+import { useKinAccessEnded, useKinAppShell, useKinRevoked } from "./state/kinChatOnly";
+import { kinClient } from "./state/kinClient";
+import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { useKinHost } from "./state/useKinHost";
 import { useKinInbox } from "./state/useKinInbox";
-import { useKinBar } from "./state/useKinBar";
+import {
+  kinPhoneCachedDockAtom,
+  saveKinPhoneCachedDockAtom,
+  useKinPhoneDock,
+} from "./state/useKinPhoneDock";
 import type { KinWorkTarget } from "./state/useKinWork";
 
 const ACCESS_ENDED = kinAccessEndedCopy("phone");
 
-const noSessionAtom = Atom.make(null);
-const noCachedDockAtom = Atom.make<AsyncResult.AsyncResult<KinCachedDockSnapshot | null, unknown>>(
+const noCachedDockAtom = Atom.make<AsyncResult.AsyncResult<KinPhoneCachedDock | null, unknown>>(
   AsyncResult.success(null),
 );
 
 /**
- * Kin as the whole app: Chats, then each place of Work as a tab of the dock the coding workspace
- * uses, with a Settings button on each tab's bar. A teammate, who can't read Work, gets Chats alone.
+ * Kin as the whole app: Chats, Files, Waiting, and the person's chosen Spaces on the dock, with
+ * every other Space one tap away in the Spaces sheet.
  */
 export function KinHomeScreen(props: {
   /** The host predates the phone app requirement: one line says so, and nothing is held. */
@@ -97,13 +94,8 @@ export function KinHomeScreen(props: {
   const hostOlder = props.hostOlder === true;
   const host = useKinHost();
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
-  const session = useAtomValue(
-    host._tag === "host"
-      ? environmentSession.sessionStateValueAtom(host.environmentId)
-      : noSessionAtom,
-  );
   const cachedDockResult = useAtomValue(
-    host._tag === "host" ? kinCachedDockAtom(host.environmentId) : noCachedDockAtom,
+    host._tag === "host" ? kinPhoneCachedDockAtom(host.environmentId) : noCachedDockAtom,
   );
   const cachedDock = AsyncResult.getOrElse(cachedDockResult, () => null);
   const orgId =
@@ -119,27 +111,21 @@ export function KinHomeScreen(props: {
 
   if (KIN_ONLY && !catalog.isReady) return <View className="flex-1 bg-screen" />;
   if (KIN_ONLY && catalog.entries.size === 0) return <KinWelcome />;
-  const chatsOnly =
-    session !== null && kinDockTabs(session, true, { money: false, clients: false }).length === 1;
   // An ended session shows its message alone: no dock, nothing the phone held of the company.
   if (ended !== null) {
     return (
       <KinHomeTabs tabs={["chats"]} known workTarget={null} hostOlder={hostOlder} ended={ended} />
     );
   }
-  if (chatsOnly) {
-    return <KinHomeTabs tabs={["chats"]} known workTarget={null} hostOlder={hostOlder} />;
-  }
   if (workTarget === null) {
-    const cold = resolveKinColdOpenDock({
-      liveTabs: null,
+    const cold = kinPhoneColdOpenDock({
+      live: null,
       cached: host._tag === "host" ? cachedDock : null,
     });
     return (
       <KinHomeTabs
         tabs={cold.tabs}
         titles={cold.titles}
-        icons={cold.icons}
         known={false}
         workTarget={null}
         hostOlder={hostOlder}
@@ -147,8 +133,7 @@ export function KinHomeScreen(props: {
     );
   }
   return (
-    <KinHomeWithWork
-      session={session}
+    <KinHomeWithSpaces
       workTarget={workTarget}
       hostOlder={hostOlder}
       cachedDock={cachedDock}
@@ -158,47 +143,38 @@ export function KinHomeScreen(props: {
 }
 
 /**
- * The dock for a viewer who may read Work: a place the host refuses them leaves it. Until the host
- * has said who this is (a cold start offline), the dock this device last drew stands in.
+ * The dock for a signed-in company: Chats, Files, Waiting, and the person's chosen Spaces.
+ * Until the host answers on a cold start, the last live dock cached on this phone stands in.
  */
-function KinHomeWithWork(props: {
-  readonly session: SessionGrantInput | null;
+function KinHomeWithSpaces(props: {
   readonly workTarget: KinWorkTarget;
   readonly hostOlder: boolean;
-  readonly cachedDock: KinCachedDockSnapshot | null;
+  readonly cachedDock: KinPhoneCachedDock | null;
   readonly cachedReady: boolean;
 }) {
   const { environmentId } = props.workTarget;
-  const bar = useKinBar(props.workTarget);
-  const live = props.session === null || !bar.answered ? null : bar.tabs;
-  const liveTitles = Object.fromEntries(bar.choices.map((choice) => [choice.id, choice.title]));
-  const liveIcons = kinDockIcons(bar.spaces);
-  const dock = resolveKinColdOpenDock({
-    liveTabs: live,
-    liveTitles,
-    liveIcons,
-    cached: props.cachedDock,
-  });
-  const save = useAtomSet(saveKinDockAtom);
-  const liveSnapshot: KinCachedDockSnapshot | null =
-    live !== null && bar.known ? { tabs: live, titles: liveTitles, icons: liveIcons } : null;
-  const liveKey = liveSnapshot === null ? "" : kinCachedDockKey(liveSnapshot);
-  const cachedKey = kinCachedDockKey(props.cachedDock);
+  const phoneDock = useKinPhoneDock(props.workTarget);
+  const live = phoneDock.answered ? { tabs: phoneDock.tabs, titles: phoneDock.titles } : null;
+  const dock = kinPhoneColdOpenDock({ live, cached: props.cachedDock });
+  const save = useAtomSet(saveKinPhoneCachedDockAtom);
+  const liveSnapshot: KinPhoneCachedDock | null = phoneDock.known
+    ? { tabs: phoneDock.tabs, titles: phoneDock.titles }
+    : null;
+  const liveKey = kinPhoneCachedDockKey(liveSnapshot);
+  const cachedKey = kinPhoneCachedDockKey(props.cachedDock);
   const shouldSave = liveSnapshot !== null && props.cachedReady && liveKey !== cachedKey;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the live dock (including pinned custom Spaces) to device storage so cold open renders the real bar on frame 0
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- saves the live dock snapshot to device storage so cold open renders the person's chosen Spaces on frame 0
   useEffect(() => {
     if (shouldSave && liveSnapshot !== null) {
       save({ environmentId, snapshot: liveSnapshot });
     }
   }, [shouldSave, liveSnapshot, environmentId, save]);
+
   return (
     <KinHomeTabs
       tabs={dock.tabs}
-      layouts={Object.fromEntries(bar.choices.map((choice) => [choice.id, choice.layout]))}
       titles={dock.titles}
-      icons={dock.icons}
-      spaces={!bar.answered || bar.status === "loading" ? null : bar.spaces}
-      known={dock.known && bar.known}
+      known={dock.known && phoneDock.known}
       workTarget={props.workTarget}
       hostOlder={props.hostOlder}
     />
@@ -206,13 +182,9 @@ function KinHomeWithWork(props: {
 }
 
 function KinHomeTabs(props: {
-  readonly tabs: ReadonlyArray<KinDockTab>;
+  readonly tabs: ReadonlyArray<KinPhoneDockTab>;
   readonly titles?: Readonly<Record<string, string>>;
-  readonly layouts?: Readonly<Record<string, "starter" | "customized" | undefined>>;
-  readonly icons?: KinDockProps["icons"];
-  /** The Spaces the host lists for this person; null until it has said. */
-  readonly spaces?: ReadonlyArray<{ readonly id: string; readonly archived?: boolean }> | null;
-  /** The host has said which places these are; a cached or not-yet-known dock moves nobody. */
+  /** The host has said which Spaces this person may open; a cached dock moves nobody. */
   readonly known: boolean;
   readonly workTarget: KinWorkTarget | null;
   readonly hostOlder: boolean;
@@ -241,48 +213,33 @@ function KinHomeTabs(props: {
         };
   const insets = useSafeAreaInsets();
   const held = useAtomValue(kinHomeTabAtom);
-  const [editing, holdDraft] = useState(false);
-  const collapsedDeals =
-    held.tab === "deals" && !props.tabs.includes("deals") && props.tabs.includes("space:prospects");
-  const heldTab: KinDockTab = collapsedDeals ? "space:prospects" : held.tab;
-  const opensSpace = (id: KinDockTab) =>
-    kinTabOpensSpace(
-      id,
-      props.layouts?.[id] !== undefined,
-      props.spaces === undefined ? [] : props.spaces,
-    );
-  // Don't swap out an open draft when a primary Space arrives; losing access still takes effect at once.
-  const space = opensSpace(heldTab);
-  const [lastSpace, setLastSpace] = useState(space);
-  if (!editing && space !== lastSpace) setLastSpace(space);
-  const tabs = kinBarDuringDraft(props.tabs, heldTab, editing, props.titles);
-  const { shown: tab, leave } = kinDockSelection<KinDockTab>({
+  const [, holdDraft] = useState(false);
+  const heldTab: KinPhoneDockTab = isKinPhoneDockTab(held.tab) ? held.tab : "chats";
+  const { shown: tab, leave } = kinDockSelection<KinPhoneDockTab>({
     held: heldTab,
-    tabs,
+    tabs: props.tabs,
     known: props.known,
   });
   // A tab stays mounted once visited, paused while hidden, so it comes back where it was left.
-  const [mounted, setMounted] = useState<ReadonlyArray<KinDockTab>>(() => [tab]);
-  const nextMounted = kinMountedTabs(mounted, tab, tabs);
+  const [mounted, setMounted] = useState<ReadonlyArray<KinPhoneDockTab>>(() => [tab]);
+  const nextMounted = kinMountedTabs(mounted, tab, props.tabs);
   if (nextMounted !== mounted) setMounted(nextMounted);
   const { themeId, themeAppearance } = useAppearancePreferences();
-  const [themes, setThemes] = useState<KinTabThemes<KinDockTab> | null>(null);
+  const [themes, setThemes] = useState<KinTabThemes<KinPhoneDockTab> | null>(null);
   const nextThemes = kinTabThemes(themes, tab, getMobileUniwindThemeName(themeId, themeAppearance));
   if (nextThemes !== themes) setThemes(nextThemes);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follow collapsed deals or drop a place the host took away so switching it back on doesn't reopen it
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drop a Space the host took away or unpinned so it does not linger in selection state
   useEffect(() => {
-    if (collapsedDeals) {
-      appAtomRegistry.set(kinHomeTabAtom, { tab: "space:prospects" });
-    } else if (leave) {
+    if (leave) {
       appAtomRegistry.set(kinHomeTabAtom, { tab: "chats" });
     }
-  }, [collapsedDeals, leave]);
-  const docked = tabs.length > 1;
+  }, [leave]);
+  const docked = props.tabs.length > 1;
   const bottomClearance = docked ? kinDockClearance(insets.bottom) : 0;
   const [hostOlderDismissed, setHostOlderDismissed] = useState(false);
-  const unread = useKinUnreadBadge();
+  const badges = useKinDockBadges();
   const attention = useKinComputerAttention(kinClient, ended === null ? workTarget : null);
-  const select = (next: KinDockTab) => appAtomRegistry.set(kinHomeTabAtom, { tab: next });
+  const select = (next: KinPhoneDockTab) => appAtomRegistry.set(kinHomeTabAtom, { tab: next });
   const back = kinDockBack(tab);
   useHardwareBack(docked && back !== null, () => {
     if (back !== null) select(back);
@@ -304,45 +261,51 @@ function KinHomeTabs(props: {
     onPress: () => navigation.navigate("SettingsKin"),
   };
   const chatActions: readonly AppBarAction[] = allSpaces ? [allSpaces, settings] : [settings];
-  const renderTab = (id: KinDockTab) => {
-    const body = kinHomeTabBody({
+
+  const renderTab = (id: KinPhoneDockTab) => {
+    const body = kinPhoneTabBody({
       tab: id,
-      space: editing && id === heldTab && opensSpace(id) ? lastSpace : opensSpace(id),
       accessEnded: ended !== null,
-      work: workTarget !== null,
+      company: workTarget !== null,
     });
-    if (body._tag === "space" && workTarget !== null) {
+    if (body._tag === "accessEnded") {
       return (
-        <KinSpaceTab
+        <KinHomeMessage title="Avalon Flow" bottomClearance={bottomClearance} actions={[settings]}>
+          <EmptyState
+            variant="plain"
+            title={endedCopy.title}
+            detail={endedCopy.detail}
+            actionLabel={endedCopy.action}
+            onAction={endedCopy.open}
+          />
+        </KinHomeMessage>
+      );
+    }
+    if (body._tag === "files" && workTarget !== null) {
+      return (
+        <KinFilesPage
+          key={`${workTarget.environmentId}:${workTarget.orgId}:files`}
+          environmentId={workTarget.environmentId}
+          orgId={workTarget.orgId}
+          folderId={null}
+          trash={false}
+        />
+      );
+    }
+    if (body._tag === "waiting") {
+      return <KinWaitingScreen actions={allSpaces ? [allSpaces] : undefined} />;
+    }
+    if (body._tag === "engine" && workTarget !== null) {
+      return (
+        <KinHomeSpaceTab
+          key={`${workTarget.environmentId}:${workTarget.orgId}:${body.space}`}
           target={workTarget}
           space={body.space}
-          title={props.titles?.[id] ?? gt`Spaces`}
-          header={null}
+          title={props.titles?.[id] ?? body.space}
         />
       );
     }
-    if (body._tag === "place" && workTarget !== null) {
-      return (
-        <KinPlace
-          {...workTarget}
-          place={{ place: body.place, projects: false, lists: false }}
-          searchDeals={body.searchDeals}
-          party={null}
-          project={null}
-        />
-      );
-    }
-    return body._tag === "accessEnded" ? (
-      <KinHomeMessage title="Avalon Flow" bottomClearance={bottomClearance} actions={[settings]}>
-        <EmptyState
-          variant="plain"
-          title={endedCopy.title}
-          detail={endedCopy.detail}
-          actionLabel={endedCopy.action}
-          onAction={endedCopy.open}
-        />
-      </KinHomeMessage>
-    ) : (
+    return (
       <KinChatsList
         bottomClearance={bottomClearance}
         actions={chatActions}
@@ -350,10 +313,11 @@ function KinHomeTabs(props: {
       />
     );
   };
+
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       {/* Home's route carries the coding workspace's brand title, and a tab's bar keeps what the
-          last tab set (a place's search), so each tab starts from a clean bar. */}
+          last tab set (a tab's search), so each tab starts from a clean bar. */}
       <NativeStackScreenOptions
         key={tab}
         options={{
@@ -387,59 +351,44 @@ function KinHomeTabs(props: {
           />
         </View>
       ) : null}
-      {!docked ? null : workTarget === null ? (
-        <KinDock
-          {...(props.icons === undefined ? {} : { icons: props.icons })}
+      {!docked ? null : (
+        <KinDock<KinPhoneDockTab>
           {...(props.titles === undefined ? {} : { titles: props.titles })}
-          tabs={tabs}
+          tabs={props.tabs}
           selectedTab={tab}
           onSelect={select}
-          {...(unread === null ? {} : { badges: { chats: unread } })}
-        />
-      ) : (
-        <KinBadgedDock
-          {...(props.icons === undefined ? {} : { icons: props.icons })}
-          {...workTarget}
-          {...(props.titles === undefined ? {} : { titles: props.titles })}
-          tabs={tabs}
-          selectedTab={tab}
-          onSelect={select}
-          {...(unread === null ? {} : { badges: { chats: unread } })}
+          badges={badges}
         />
       )}
     </View>
   );
 }
 
-/** The dock, with unread messages counted on Chats and what Needs you holds on Tasks (`useKinTasksNeedsYou`). */
-function KinBadgedDock(props: KinWorkTarget & KinDockProps) {
-  const count = useKinTasksNeedsYou({ environmentId: props.environmentId, orgId: props.orgId });
-  const badges = kinDockBadges({
-    base: props.badges,
-    tasksNeedsYou: count,
-  });
-  return (
-    <KinDock
-      {...(props.icons === undefined ? {} : { icons: props.icons })}
-      tabs={props.tabs}
-      selectedTab={props.selectedTab}
-      onSelect={props.onSelect}
-      {...(props.titles === undefined ? {} : { titles: props.titles })}
-      badges={badges}
-    />
-  );
-}
-
-/** The Chats list's unread total, the same count as the app icon's badge. */
-function useKinUnreadBadge() {
+/** Badges for Chats (unread messages) and Waiting (items waiting on you), kept offline per host. */
+function useKinDockBadges() {
   const { host, state } = useKinInbox();
-  const known = state._tag === "ready" ? kinBadgeCount(state.inbox.value) : null;
-  // Offline before the inbox is read again, the badge keeps the last number it showed.
+  const known =
+    state._tag === "ready"
+      ? {
+          unread: kinBadgeCount(state.inbox.value),
+          waiting: selectKinInboxView(state.inbox.value).waiting.length,
+        }
+      : null;
   const key = host._tag === "host" ? host.environmentId : null;
-  const [last, setLast] = useState({ key, count: known });
-  if (known !== null && (known !== last.count || key !== last.key)) setLast({ key, count: known });
-  const count = known ?? (last.key === key ? last.count : null);
-  return count === null ? null : kinAttentionBadge(count);
+  const [last, setLast] = useState({ key, counts: known });
+  if (
+    known !== null &&
+    (key !== last.key ||
+      known.unread !== last.counts?.unread ||
+      known.waiting !== last.counts?.waiting)
+  ) {
+    setLast({ key, counts: known });
+  }
+  const counts = known ?? (last.key === key ? last.counts : null);
+  return kinPhoneDockBadges({
+    unread: counts === null ? null : kinAttentionBadge(counts.unread),
+    waitingCount: counts?.waiting ?? 0,
+  });
 }
 
 /** A tab's state that isn't its list, inside the scroll view that clears the floating bar. */
