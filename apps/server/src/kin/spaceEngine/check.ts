@@ -101,6 +101,8 @@ export type Limits = {
   deep: number;
   /** Situations all searches for a way to finish may go through together. */
   search: number;
+  /** Situations looked at through the eyes of all roles together. */
+  looks: number;
   room: number;
   alike: number;
   undos: number;
@@ -144,6 +146,7 @@ export const QUICK: Limits = {
     states: 3000,
     deep: 1500,
     search: 60_000,
+    looks: 20_000,
     room: 0,
     alike: 1,
     undos: 1,
@@ -153,6 +156,7 @@ export const QUICK: Limits = {
     states: 400000,
     deep: 20000,
     search: 600_000,
+    looks: 120_000,
     room: 0,
     alike: 1,
     undos: 1,
@@ -177,7 +181,7 @@ const filledBy = (k: C["kinds"][string], move: string) => [
   ...(k.sets[move] ?? []).map((one) => one.name),
 ];
 const MOST_TRAITS = 1024;
-const MOST_ROUNDS = 12;
+const MOST_ROUNDS = 4;
 const MOST_STOPS = 2;
 const NOBODY = {
   id: "",
@@ -1350,6 +1354,10 @@ function checkIn(
     }
     return out;
   };
+  const roleWorlds = Object.values(c.roles).reduce(
+    (n, grants) => n + 1 + Object.values(grants).filter((g) => g.see).length,
+    0,
+  );
   // 4. What each role sees and is told, against a world where the hidden records don't exist.
   for (const role of opts.withoutRoles ? [] : Object.keys(c.roles)) {
     const own = Object.entries(c.roles[role]!),
@@ -1478,7 +1486,12 @@ function checkIn(
         leftOut(
           `${grouped(e.outlinesLeft)} combinations were found and never followed for what ${role.replaceAll("_", " ")} can see`,
         );
-      for (const n of order) {
+      const most = Math.ceil(lim.looks / roleWorlds);
+      if (order.length > most)
+        leftOut(
+          `${grouped(order.length - most)} situations were found and not looked at through the eyes of ${role.replaceAll("_", " ")}`,
+        );
+      for (const n of order.slice(0, most)) {
         const see = seer(c, n.s, who)!;
         const holds = heldUp(role, n.s, see);
         const bare: State = {
@@ -1695,7 +1708,7 @@ function checkIn(
         const cut = cutTo(c, cone, {});
         const answer = checkIn(
           { c: cut.c, problems: [] },
-          { limits: { ...lim, search: Math.ceil(lim.search / 4) } },
+          { limits: { ...lim, search: Math.ceil(lim.search / (4 * cones.length)) } },
           { cut, cap: each },
         ) as FinishAnswer;
         const more = { checks: [] as string[], vars: [] as string[] };

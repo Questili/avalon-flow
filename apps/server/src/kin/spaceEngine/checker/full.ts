@@ -13,7 +13,12 @@ import { readCompany } from "./read.ts";
 type Line = CheckReport["problems"][number];
 const DEPTH = {
   quick: { limits: QUICK, early: 400, spread: 400, screens: 60 },
-  full: { limits: { ...FULL, states: 120_000 }, early: 1_500, spread: 2_000, screens: 600 },
+  full: {
+    limits: { ...FULL, states: 120_000, search: 150_000, looks: 40_000 },
+    early: 1_500,
+    spread: 2_000,
+    screens: 600,
+  },
 } as const;
 const MOST_LINES = 60;
 
