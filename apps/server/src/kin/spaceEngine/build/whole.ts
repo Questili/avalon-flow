@@ -1,5 +1,5 @@
 import { compileSources } from "../company.ts";
-import type { C, Def } from "../lang.ts";
+import type { C, Def, Problem } from "../lang.ts";
 import type { Source } from "../types.ts";
 import { problem, readBody, treeOf, type ProblemLine } from "./body.ts";
 
@@ -31,6 +31,16 @@ export const withDraft = (
   ];
 };
 
+/** Leaves out what is only wrong because something else is, so nobody fixes the wrong place. */
+const firstCauses = (found: ReadonlyArray<Problem>): ReadonlyArray<Problem> => {
+  const broken = new Set(found.map((one) => one.place.split(".").at(-1)));
+  return found.filter((one) => {
+    const missing = / has no "(\w+)"|no figure "(\w+)/.exec(one.message);
+    const name = missing?.[1] ?? missing?.[2];
+    return name === undefined || !broken.has(name) || one.place.endsWith(`.${name}`);
+  });
+};
+
 export function readWhole(
   live: ReadonlyArray<Source>,
   draft: { readonly space: string; readonly body: string },
@@ -55,7 +65,7 @@ export function readWhole(
   };
   try {
     const { c, problems: found } = compileSources(sources);
-    const problems = found.map((one) => {
+    const problems = firstCauses(found).map((one) => {
       const { mine, place } = placed(one.place);
       return problem(
         place,
