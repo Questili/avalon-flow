@@ -94,7 +94,7 @@ const CAUGHT: Record<string, Catcher> = {
   R9: "example",
   K1: "posted",
   K2: "finish",
-  K3: "forward",
+  K3: "finish",
   K4: "alike",
   K5: "period",
   K6: "notice",

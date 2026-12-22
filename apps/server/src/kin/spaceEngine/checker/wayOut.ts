@@ -1,6 +1,7 @@
 // wayOut.ts: every unfinished record needs a way to a finished step that nothing in the company can block.
 // It is looked for in the rules themselves, for any company at all, so no company has to be built to find it.
 import type { C, CKind, Field, Node, T } from "../lang.ts";
+import { withFilled } from "./always.ts";
 import {
   Company,
   count,
@@ -71,7 +72,10 @@ const MOST_PATHS = 12;
 const FUEL = [3_000, 60_000] as const;
 const NONE: ReadonlySet<string> = new Set();
 
-export function waysOut(c: C, before?: C): WaysOut {
+export function waysOut(now: C, live?: C): WaysOut {
+  // What a move asked for is still there at a step that locks it.
+  const c = withFilled(now, false);
+  const before = live && withFilled(live, false);
   const spent = { tried: 0 };
   /** Kinds that something was kept from because it would undo what was agreed. */
   const limited = new Set<string>();

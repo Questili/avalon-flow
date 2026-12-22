@@ -111,7 +111,7 @@ const filledIn = (c: C, trusting: boolean): C => {
   return { ...c, kinds: Object.fromEntries(kinds) };
 };
 const filled = new WeakMap<C, Map<boolean, C>>();
-const withFilled = (c: C, trusting: boolean): C => {
+export const withFilled = (c: C, trusting: boolean): C => {
   const had = filled.get(c) ?? new Map<boolean, C>();
   filled.set(c, had);
   const is = had.get(trusting) ?? filledIn(c, trusting);
