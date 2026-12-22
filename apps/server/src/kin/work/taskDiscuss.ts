@@ -48,6 +48,7 @@ import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { KinPresence } from "../reply/KinPresence.ts";
 import { shortHash } from "../shortHash.ts";
 import {
+  activePersonIn,
   canPersonSeeRecord,
   isRowDone,
   primaryHolder,
@@ -60,11 +61,24 @@ import {
   type SpaceRecordRef,
   type ViewedRecord,
 } from "../spaceEngine/service/chatRefs.ts";
-import { viewerOf } from "./ownerWork.ts";
-import { notFound, type RecordRow, unavailable, workFailure } from "./recordRows.ts";
 import { migrateTaskCommentsForRecord } from "./taskCommentCarryOver.ts";
 
 const isKinChatError = Schema.is(KinChatError);
+const notFound = (key: string) =>
+  new KinChatError({ reason: "not_found", message: `No such record: ${key}.` });
+const unavailable = new KinChatError({
+  reason: "unavailable",
+  message: "This didn't load. Try again.",
+});
+const workFailure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(Effect.mapError((err) => (isKinChatError(err) ? err : unavailable)));
+const viewerOf = Effect.fn("KinRecordDiscuss.viewerOf")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+) {
+  const person = yield* activePersonIn(people, orgId).pipe(workFailure);
+  return { person };
+});
 
 const recordChatIdFor = (orgId: KinOrgId, recordId: string) =>
   KinChatId.make(`task-chat-${shortHash(`${orgId}:${recordId}`, 24)}`);
@@ -343,12 +357,12 @@ const ensureRecordAgents = Effect.fn("KinRecordDiscuss.ensureAgents")(function* 
  * discussion chat. Refuses if the record remains hidden from them after the edit.
  */
 export const putOnTask = Effect.fn("KinTaskDiscuss.putOnTask")(function* <
-  T extends SpaceRecordRef | string | Pick<RecordRow, "recordId">,
+  T extends SpaceRecordRef | string | { readonly recordId: string },
 >(people: ReadonlyArray<PersonIdentity>, orgId: KinOrgId, target: T, personId: KinPersonId) {
   const viewer = yield* viewerOf(people, orgId);
-  const store = yield* spaceStore();
-  const who = yield* whoFor(orgId, viewer.person.personId);
-  const targetRef: SpaceRecordRef | string | Pick<RecordRow, "recordId"> = target;
+  const store = yield* spaceStore().pipe(workFailure);
+  const who = yield* whoFor(orgId, viewer.person.personId).pipe(workFailure);
+  const targetRef: SpaceRecordRef | string | { readonly recordId: string } = target;
   const refInput: SpaceRecordRef | string =
     typeof targetRef === "string"
       ? targetRef
@@ -412,7 +426,7 @@ export const discussSpaceRecord = Effect.fn("KinRecordDiscuss.discuss")(function
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
   const sql = yield* SqlClient.SqlClient;
-  const who = yield* whoFor(orgId, me);
+  const who = yield* whoFor(orgId, me).pipe(workFailure);
   const keyLabel = typeof input.record === "string" ? input.record : input.record.id;
 
   const rec = yield* resolveRecordForViewer(orgId, who, input.record).pipe(workFailure);
@@ -641,7 +655,7 @@ export const talkAboutSpaceRecord = Effect.fn("KinRecordDiscuss.talk")(function*
   },
 ) {
   const viewer = yield* viewerOf(people, input.orgId);
-  const who = yield* whoFor(input.orgId, viewer.person.personId);
+  const who = yield* whoFor(input.orgId, viewer.person.personId).pipe(workFailure);
   const rec = yield* resolveRecordForViewer(input.orgId, who, input.record).pipe(workFailure);
   if (rec === undefined) {
     return yield* notFound(typeof input.record === "string" ? input.record : input.record.id);
@@ -679,7 +693,7 @@ export const ensureTaskChatForKey = Effect.fn("KinTaskDiscuss.ensureForKey")(fun
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
   const sql = yield* SqlClient.SqlClient;
-  const who = yield* whoFor(orgId, me);
+  const who = yield* whoFor(orgId, me).pipe(workFailure);
   const rec = yield* resolveRecordForViewer(orgId, who, key).pipe(workFailure);
   if (rec === undefined) return yield* notFound(typeof key === "string" ? key : key.id);
 
@@ -1014,8 +1028,8 @@ export const syncRecordChatAfterChange = Effect.fn("KinRecordDiscuss.syncAfterCh
 export const syncTaskChatAfterRecordChange = Effect.fn("KinTaskDiscuss.syncAfterRecordChange")(
   function* (
     orgId: KinOrgId,
-    before: Pick<RecordRow, "recordId" | "ownerId"> | undefined,
-    after: Pick<RecordRow, "recordId"> | undefined,
+    before: { readonly recordId: string; readonly ownerId?: string } | undefined,
+    after: { readonly recordId: string } | undefined,
   ) {
     if (after === undefined) return;
     yield* syncRecordChatAfterChange(orgId, after.recordId, before?.ownerId);
@@ -1334,7 +1348,7 @@ const previewLine = (body: string, maxLen: number): string => {
 export const taskDiscussionSummaries = Effect.fn("KinTaskDiscuss.summaries")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
-  rows: ReadonlyArray<Pick<RecordRow, "recordId">>,
+  rows: ReadonlyArray<{ readonly recordId: string }>,
   options: { readonly includeEmpty: boolean },
 ) {
   const result = new Map<string, KinTaskDiscussion>();

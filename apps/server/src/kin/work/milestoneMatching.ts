@@ -1,4 +1,4 @@
-import type { KinOrgId, KinRecordDetail } from "@t3tools/contracts";
+import type { KinOrgId, KinPersonId, KinRecordDetail } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { readCompanySettings } from "../companySettings/KinCompanySettings.ts";
@@ -13,8 +13,10 @@ import {
   whoFor,
 } from "../spaceEngine/service/chatRefs.ts";
 import type { Who } from "../spaceEngine/types.ts";
-import type { RecordRow } from "./recordRows.ts";
-import type { KinViewer } from "./teamView.ts";
+
+type LinkViewer =
+  | { readonly _tag: "ownerLevel" }
+  | { readonly _tag: "people"; readonly people: ReadonlyArray<KinPersonId> };
 
 const words = (text: string): ReadonlyArray<string> =>
   text
@@ -75,7 +77,7 @@ const findScopedLink = (
 
 const viewerWho = Effect.fn("KinLinkMatching.viewerWho")(function* (
   orgId: KinOrgId,
-  viewer: KinViewer,
+  viewer: LinkViewer,
 ) {
   if (viewer._tag === "ownerLevel") return systemWho();
   const first = viewer.people[0];
@@ -199,8 +201,8 @@ export const linkChoices = Effect.fn("KinWork.linkChoices")(function* (input: {
 });
 
 export const milestoneChoices = Effect.fn("KinWork.milestoneChoices")(function* (
-  row: Pick<RecordRow, "orgId" | "recordId" | "projectId">,
-  viewer: KinViewer,
+  row: { readonly orgId: string; readonly recordId: string; readonly projectId: string | null },
+  viewer: LinkViewer,
 ) {
   const orgId = row.orgId as KinOrgId;
   const store = yield* spaceStore();
@@ -223,7 +225,7 @@ export const milestoneChoices = Effect.fn("KinWork.milestoneChoices")(function* 
 /** Filters record link history entries so links pointing at records the viewer can't open are hidden. */
 export const visibleMilestoneHistory = Effect.fn("KinWork.visibleMilestoneHistory")(function* (
   detail: KinRecordDetail,
-  viewer: KinViewer,
+  viewer: LinkViewer,
 ) {
   const orgId = detail.orgId as KinOrgId;
   const store = yield* spaceStore();

@@ -59,7 +59,6 @@ import type { KinRecords } from "../work/KinRecords.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { readableBy } from "../chat/sharing.ts";
 import { leadNamer } from "../work/toolNames.ts";
-import { declinedAsked } from "../work/unconfirmedFacts.ts";
 import {
   isSpaceRecordId,
   kindCarriesMoney,
@@ -363,16 +362,6 @@ export const planAsk = Effect.fn("KinQuestions.planAsk")(function* (input: {
       const text = yield* dismissedRepeat({ ...input, personId, intent, about }, clock.zone);
       if (text !== undefined) return yield* refuse(text);
     }
-    const no =
-      input.wakeupId === undefined
-        ? undefined
-        : yield* declinedAsked(
-            { orgId: input.orgId, agentId: input.agentId, wakeupId: input.wakeupId },
-            personId,
-            about,
-            [input.question, input.detail, ...input.labels],
-          );
-    if (no !== undefined) return yield* refuse(`${no} Nothing was asked.`);
   }
   const plain = label !== null && input.acts === undefined;
   const wording = plain

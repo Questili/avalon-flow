@@ -1,9 +1,10 @@
-import { KinOrgId, type KinPersonId } from "@t3tools/contracts";
+import { KinChatError, KinOrgId, type KinPersonId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
@@ -83,6 +84,30 @@ export const whoFor = Effect.fn("SpaceChatRefs.whoFor")(function* (
   const store = yield* spaceStore();
   const owner = yield* ownerLevel(orgId, personId as KinPersonId);
   return yield* store.who(orgId, { id: personId, owner });
+});
+
+/** Resolves an active person identity in `orgId` without importing legacy `spaces/KinSpaces.ts`. */
+export const activePersonIn = Effect.fn("SpaceChatRefs.activePersonIn")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+) {
+  const person = people.find((one) => one.orgId === orgId);
+  if (person === undefined) {
+    return yield* new KinChatError({
+      reason: "not_allowed",
+      message: "You are not a member of this company.",
+    });
+  }
+  const sql = yield* SqlClient.SqlClient;
+  const [here] = yield* sql`SELECT 1 AS here FROM kin_people
+    WHERE org_id = ${orgId} AND person_id = ${person.personId} AND removed_at IS NULL`;
+  if (here === undefined) {
+    return yield* new KinChatError({
+      reason: "not_allowed",
+      message: "Your access to this company has ended.",
+    });
+  }
+  return person;
 });
 
 /** Resolves a `{space, kind, id}` ref, a canonical `<kind>:<n>` id, or a serial field value. */
