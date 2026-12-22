@@ -35,7 +35,6 @@ import { wokenByTheirWords } from "../questions/openQuestions.ts";
 import * as Presence from "../reply/KinPresence.ts";
 import { personInTurn, personSpokeInTurn } from "../work/dismissedHold.ts";
 import { askedBy, type Lead } from "../work/leadWork.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import { agentReply, askAgent, chatHistory, sendMessage } from "./chat.ts";
 import { admitted, layer, team } from "./tasksKey.testkit.ts";
 import * as TasksKeys from "./TasksKeys.ts";
@@ -344,51 +343,80 @@ it.effect(
 );
 
 it.effect(
-  "solo-task send_message/read_chat, repeat messages without requestId, attachment retry safety, and waitSeconds long-poll",
+  "group chat send_message/read_chat, repeat messages without requestId, attachment retry safety, and waitSeconds long-poll",
   () =>
     Effect.gen(function* () {
-      const { orgId, rhea } = yield* team;
+      const { orgId, rhea, zoya } = yield* team;
       const sql = yield* SqlClient.SqlClient;
       const chats = yield* ChatService.KinChatService;
       const repo = yield* KinChatRepository;
-      const records = yield* KinRecords;
       const me = { _tag: "person" as const, orgId, personId: rhea.personId };
-      const rheaTasksKey = yield* admitted(
-        (yield* TasksKeys.issue(rhea.app, { orgId, label: "Work box", reach: "tasks" })).secret,
+      const rheaSpacesKey = yield* admitted(
+        (yield* TasksKeys.issue(rhea.app, { orgId, label: "Work box", reach: "spaces" })).secret,
       );
       const rheaWideKey = yield* admitted(
         (yield* TasksKeys.issue(rhea.app, { orgId, label: "Work box", reach: "everything" }))
           .secret,
       );
 
-      // 1. Solo 1-person task: send_message(task) lazily opens its task chat and read_chat(task) reads it.
-      const { row: solo } = yield* records.create(
+      // 1. A spaces-only key cannot read or post to chats; an everything key can.
+      const teamChatId = KinChatId.make("tasks-key-team-chat");
+      yield* repo.createChat({
         orgId,
-        {
-          actor: { _tag: "person", personId: rhea.personId },
-          via: "owner",
-          askedBy: rhea.personId,
-        },
-        {
-          originKey: "solo-task-update",
-          title: "Invented solo task",
-          owner: { _tag: "person", personId: rhea.personId },
-        },
+        chatId: teamChatId,
+        kind: "team_group",
+        title: "Ops room",
+        teamId: null,
+        directKey: null,
+        lastMessageAt: null,
+        createdAt: at,
+        archivedAt: null,
+      });
+      for (const [id, personId, role] of [
+        ["rhea", rhea.personId, "owner" as const],
+        ["zoya", zoya.personId, "member" as const],
+      ] as const) {
+        yield* repo.addMember({
+          orgId,
+          chatId: teamChatId,
+          memberId: KinMemberId.make(`tkc:${id}`),
+          principal: { _tag: "person" as const, personId },
+          role,
+          joinedAt: at,
+          leftAt: null,
+          mutedUntil: null,
+        });
+      }
+      const teamChat = { chatId: teamChatId };
+      assert.strictEqual(
+        (yield* Effect.flip(sendMessage(rheaSpacesKey, { chat: teamChat.chatId, text: "hi" })))
+          .reason,
+        "not_found",
       );
-      const firstPost = yield* sendMessage(rheaTasksKey, { task: solo.key, text: "status?" });
+      assert.strictEqual(
+        (yield* Effect.flip(chatHistory(rheaSpacesKey, { chat: teamChat.chatId }))).reason,
+        "not_found",
+      );
+      const firstPost = yield* sendMessage(rheaWideKey, {
+        chat: teamChat.chatId,
+        text: "status?",
+      });
       // Repeat without requestId sends a distinct message (never permanently swallowed for 30 days).
-      const secondPost = yield* sendMessage(rheaTasksKey, { task: solo.key, text: "status?" });
+      const secondPost = yield* sendMessage(rheaWideKey, {
+        chat: teamChat.chatId,
+        text: "status?",
+      });
       assert.notStrictEqual(firstPost.message, secondPost.message);
-      const readSolo = yield* chatHistory(rheaTasksKey, { task: solo.key });
+      const readTeam = yield* chatHistory(rheaWideKey, { chat: teamChat.chatId });
       assert.deepStrictEqual(
-        readSolo.messages.map((m) => m.text),
+        readTeam.messages.map((m) => m.text),
         ["status?", "status?"],
       );
-      const storedSolo = Option.getOrThrow(
+      const storedMsg = Option.getOrThrow(
         yield* repo.getMessage({ orgId, messageId: firstPost.message }),
       );
-      assert.strictEqual(storedSolo.body, "status?");
-      assert.deepStrictEqual(storedSolo.viaCodingAgent, { label: "Work box" });
+      assert.strictEqual(storedMsg.body, "status?");
+      assert.deepStrictEqual(storedMsg.viaCodingAgent, { label: "Work box" });
 
       // 2. Attachment retry with explicit requestId short-circuits without re-uploading or deleting committed files.
       let uploads = 0;
@@ -415,7 +443,7 @@ it.effect(
           }),
       } as never);
       const fileInput = {
-        task: solo.key,
+        chat: teamChat.chatId,
         text: "With file",
         requestId: "retry-file-1",
         files: [
@@ -426,10 +454,10 @@ it.effect(
           },
         ],
       };
-      const uploadedOnce = yield* sendMessage(rheaTasksKey, fileInput).pipe(
+      const uploadedOnce = yield* sendMessage(rheaWideKey, fileInput).pipe(
         Effect.provideService(KinAttachmentStore, fakeStore),
       );
-      const uploadedRetry = yield* sendMessage(rheaTasksKey, fileInput).pipe(
+      const uploadedRetry = yield* sendMessage(rheaWideKey, fileInput).pipe(
         Effect.provideService(KinAttachmentStore, fakeStore),
       );
       assert.deepStrictEqual(uploadedRetry, uploadedOnce);

@@ -10,11 +10,11 @@ import {
 } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId, KinPersonId } from "./kinChat.ts";
 
-/** Where a person's coding agent reaches the tasks they hold, on the host their invite used. */
+/** Where a person's coding agent reaches their Spaces and chats, on the host their invite used. */
 export const KIN_TASKS_KEY_PATH = "/kin/you/mcp";
 export const KIN_TASKS_KEY_LABEL_MAX_LENGTH = 60;
 
-export const KinTasksKeyReach = Schema.Literals(["tasks", "everything"]);
+export const KinTasksKeyReach = Schema.Literals(["spaces", "everything"]);
 export type KinTasksKeyReach = typeof KinTasksKeyReach.Type;
 
 /** One coding-agent key as its holder and the owner see it; never its secret. */

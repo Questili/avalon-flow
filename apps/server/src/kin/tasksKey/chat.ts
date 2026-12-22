@@ -9,10 +9,9 @@ import {
   KIN_MESSAGE_BODY_MAX_LENGTH,
   KIN_TASKS_KEY_LABEL_MAX_LENGTH,
   type KinAttachment,
-  KinChatId,
+  type KinChatId,
   type KinMessage,
   KinMessageId,
-  type KinRecordKey,
   type KinTasksKeyReach,
   type KinChatSummary,
   type KinChatHistoryResult,
@@ -21,37 +20,31 @@ import {
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
-import * as Option from "effect/Option";
-import * as Stream from "effect/Stream";
-import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
-import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { keySentClientId } from "../chat/keySent.ts";
 import { CATCH_UP_WINDOW, wakeEvent } from "../lead/ChatWake.ts";
 import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
-import { sha256Hex } from "../shortHash.ts";
-import { connectionReaches } from "../work/codingAgent.ts";
-import { KinRecords, requestHashOf } from "../work/KinRecords.ts";
-import { personSeesRecord } from "../work/recordSight.ts";
-import { workFailure } from "../work/recordRows.ts";
-import { ensureTaskChatForKey } from "../work/taskDiscuss.ts";
 import { openWaiting } from "../open/KinOpen.ts";
-
+import * as Operations from "../operations/Operations.ts";
+import { sha256Hex } from "../shortHash.ts";
+import { plansOf } from "../widgets/cardPlans.ts";
+import { CodingAgentTap } from "../work/keyCall.ts";
+import { workFailure } from "../work/recordRows.ts";
 import { MATERIAL } from "../you/projection.ts";
 import { cardText } from "./cardText.ts";
+import { keyed, payloadHash, personOf, requestIdOf } from "./keyed.ts";
 import { offsetOf, pageAt } from "./paging.ts";
 import { whoNamed } from "./people.ts";
-import { plansOf } from "../widgets/cardPlans.ts";
-import * as Operations from "../operations/Operations.ts";
-import { CodingAgentTap } from "../work/keyCall.ts";
-import { asPerson, keyed, requestIdOf } from "./tasks.ts";
 import type { LiveTasksKey, TasksKeyHolder } from "./TasksKeys.ts";
 
 const decodeChoice = Schema.decodeUnknownEffect(KinChoiceCardState);
@@ -59,12 +52,6 @@ const notAnAgent = new KinChatError({
   reason: "invalid_state",
   message:
     "ask_agent asks one of Avalon Flow's agents. To reach a person, use send_message in a chat you are in.",
-});
-
-const personOf = (holder: TasksKeyHolder): PersonIdentity => ({
-  _tag: "person",
-  orgId: holder.orgId,
-  personId: holder.personId,
 });
 
 export const KEY_TEAM_MESSAGE_MAX_LENGTH = KIN_MESSAGE_BODY_MAX_LENGTH;
@@ -78,10 +65,9 @@ const keyLabel = Effect.fn("KinTasksKeyChat.keyLabel")(function* (holder: TasksK
 });
 
 /**
- * The person's words to one of Kin's agents, in their own direct chat with it, carrying structured
- * coding-agent provenance. It starts the agent's turn as their message would, but answers nothing
- * (`replies: false`), and the stamp that tells the turn where the words came from commits with the
- * message.
+ * The person's words to one of Avalon Flow's agents, in their own direct chat with it, carrying
+ * structured coding-agent provenance. It starts the agent's turn as their message would, answers
+ * nothing (`replies: false`), and stamps the turn in the same transaction.
  */
 export const askAgent = Effect.fn("KinTasksKeyChat.ask")(function* (
   holder: TasksKeyHolder,
@@ -109,7 +95,7 @@ export const askAgent = Effect.fn("KinTasksKeyChat.ask")(function* (
   const clientMessageId =
     askRequest === null
       ? keySentClientId(holder.sessionId, SecureRandom.uuidV4Unsafe())
-      : keySentClientId(holder.sessionId, requestHashOf(askRequest).slice(0, 40));
+      : keySentClientId(holder.sessionId, payloadHash(askRequest).slice(0, 40));
   return yield* keyed(holder, () =>
     Effect.gen(function* () {
       const chat = yield* chats.createDirect(me, { orgId: holder.orgId, agentId: who.agentId });
@@ -271,58 +257,22 @@ const projectMessage = Effect.fn("KinTasksKeyChat.projectMessage")(function* (
 export const chatHistory = Effect.fn("KinTasksKeyChat.history")(function* (
   holder: TasksKeyHolder & { readonly reach?: KinTasksKeyReach | undefined },
   input: {
-    readonly chat?: KinChatId | undefined;
-    readonly task?: KinRecordKey | undefined;
+    readonly chat: KinChatId;
     readonly cursor?: string | undefined;
     readonly limit?: number | undefined;
   },
 ) {
-  if ((input.chat === undefined) === (input.task === undefined)) {
-    return yield* new KinChatError({
-      reason: "invalid_state",
-      message: "Pass either chat or task, not both (and not neither).",
-    });
-  }
-  if (holder.reach === "tasks" && input.chat !== undefined) return yield* notFound;
+  if (holder.reach === "spaces") return yield* notFound;
   const beforeSeq =
     input.cursor === undefined ? Number.MAX_SAFE_INTEGER : yield* offsetOf(input.cursor);
   const service = yield* KinChatService;
-  const repo = yield* KinChatRepository;
-  const records = yield* KinRecords;
   return yield* keyed(holder, () =>
     Effect.gen(function* () {
-      let chatId = input.chat;
-      if (input.task !== undefined) {
-        const key = input.task;
-        const { connection } = asPerson(holder);
-        const row = yield* records.get(holder.orgId, key);
-        if (
-          row === undefined ||
-          row.registerId !== "work" ||
-          !(yield* personSeesRecord(holder.orgId, holder.personId, row.recordId).pipe(
-            workFailure,
-          )) ||
-          !(yield* connectionReaches(connection, row.recordId).pipe(workFailure))
-        )
-          return yield* notFound;
-        const found = yield* repo
-          .getChatByTask({ orgId: holder.orgId, taskRecordId: row.recordId })
-          .pipe(workFailure);
-        if (Option.isNone(found)) {
-          return { messages: [], more: false, next: null, material: MATERIAL };
-        }
-        chatId = found.value.chatId;
-      }
-      const page = yield* service.history(
-        personOf(holder),
-        {
-          chatId: chatId!,
-          beforeSeq,
-          limit: input.limit ?? 10,
-        },
-        undefined,
-        input.task === undefined ? undefined : { allowTaskViewer: true },
-      );
+      const page = yield* service.history(personOf(holder), {
+        chatId: input.chat,
+        beforeSeq,
+        limit: input.limit ?? 10,
+      });
       const messages = yield* Effect.forEach(page.messages.toReversed(), (m) =>
         projectMessage(holder, m, page.widgets),
       );
@@ -497,20 +447,13 @@ export type KeySendFileInput = {
 export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
   holder: TasksKeyHolder & { readonly reach?: KinTasksKeyReach | undefined },
   input: {
-    readonly chat?: KinChatId | undefined;
-    readonly task?: KinRecordKey | undefined;
+    readonly chat: KinChatId;
     readonly text?: string | undefined;
     readonly files?: ReadonlyArray<KeySendFileInput> | undefined;
     readonly requestId?: string | undefined;
   },
 ) {
-  if ((input.chat === undefined) === (input.task === undefined)) {
-    return yield* new KinChatError({
-      reason: "invalid_state",
-      message: "Pass either chat or task, not both (and not neither).",
-    });
-  }
-  if (holder.reach === "tasks" && input.chat !== undefined) return yield* notFound;
+  if (holder.reach === "spaces") return yield* notFound;
   const text = input.text?.trim() ?? "";
   const files = input.files ?? [];
   if (text.length === 0 && files.length === 0) {
@@ -521,33 +464,10 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
   }
   const service = yield* KinChatService;
   const repo = yield* KinChatRepository;
-  const records = yield* KinRecords;
   const storeOpt = yield* Effect.serviceOption(KinAttachmentStore);
   const label = yield* keyLabel(holder);
   const me = personOf(holder);
-
-  // Resolve target chat: existing chat id, or lazily create/open the task's discussion chat.
-  let targetChatId: KinChatId;
-  if (input.task !== undefined) {
-    const key = input.task;
-    const { connection, people } = asPerson(holder);
-    const row = yield* keyed(holder, () =>
-      Effect.gen(function* () {
-        const found = yield* records.get(holder.orgId, key);
-        if (
-          found === undefined ||
-          found.registerId !== "work" ||
-          !(yield* connectionReaches(connection, found.recordId).pipe(workFailure))
-        )
-          return yield* notFound;
-        return found;
-      }),
-    );
-    const chat = yield* ensureTaskChatForKey(people, holder.orgId, row.key);
-    targetChatId = chat.chatId;
-  } else {
-    targetChatId = input.chat!;
-  }
+  const targetChatId = input.chat;
 
   const decodedFiles: Array<{
     readonly name: string;
@@ -577,8 +497,8 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
       ? null
       : {
           clientRequestId: "",
-          kind: input.task !== undefined ? "task-chat" : "chat",
-          target: input.task ?? targetChatId,
+          kind: "chat",
+          target: targetChatId,
           requestId: input.requestId,
           text,
           files: decodedFiles.map((f) => `${f.name}:${f.mimeType}:${f.hash}`),
@@ -586,7 +506,7 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
   const clientMessageId =
     sendRequest === null
       ? keySentClientId(holder.sessionId, SecureRandom.uuidV4Unsafe())
-      : keySentClientId(holder.sessionId, requestHashOf(sendRequest).slice(0, 40));
+      : keySentClientId(holder.sessionId, payloadHash(sendRequest).slice(0, 40));
 
   const sendResult = (message: KinMessage) => {
     const attached = (message.attachments ?? []).map((f) => ({
@@ -603,8 +523,7 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
     };
   };
 
-  // If a retry with an explicit requestId already committed, return it without re-uploading or
-  // ever risking deletion of committed attachments on a downstream error.
+  // If a retry with an explicit requestId already committed, return it without re-uploading.
   if (input.requestId !== undefined) {
     const member = yield* repo
       .activeMember({ orgId: holder.orgId, chatId: targetChatId, principal: me })
@@ -682,7 +601,7 @@ const refused = new KinChatError({
   message: "This key can't answer that card. Open Needs You in Avalon Flow.",
 });
 
-// Inspect the stored card, not an action supplied by the key. Company details have no sealed plan.
+// Inspect the stored card, not an action supplied by the key. Company details and Space governance stay in the app.
 const answerable = Effect.fn("KinTasksKeyChat.answerable")(function* (widget: KinWidget) {
   if (widget.type !== "choice" || widget.closedAt !== null) return refused;
   const sql = yield* SqlClient.SqlClient;
@@ -700,7 +619,9 @@ const answerable = Effect.fn("KinTasksKeyChat.answerable")(function* (widget: Ki
       plan.kind === "handover" ||
       plan.kind === "mail_read" ||
       plan.kind === "let_talk" ||
-      plan.kind === "leaver",
+      plan.kind === "leaver" ||
+      plan.kind === "space_publish" ||
+      plan.kind === "space_manage",
   )
     ? refused
     : (true as const);
