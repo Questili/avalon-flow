@@ -13,6 +13,8 @@ export type Write = {
   readonly obj: string;
   readonly kind: string;
   readonly born?: boolean;
+  /** Written to every record that names `obj` in this field, or to any of them and not the others. */
+  readonly each?: { readonly by: string; readonly isAll: boolean };
   readonly set: ReadonlyMap<string, Val>;
   readonly touch: ReadonlySet<string>;
 };
@@ -60,14 +62,18 @@ const nameOf = (n: Node): string => {
 };
 const readsThis = (n: Node): boolean => n.op === "this" || inside(n).some(readsThis);
 const feet = new WeakMap<Node, { all: Set<string>; far: Set<string> }>();
-/** What a formula reads. For a sum, `far` is what its records don't say themselves. */
+/** What a formula reads, and "kind.*" for records it adds up. For a sum, `far` is what those don't say themselves. */
 export const footOf = (c: C, n: Node, kind: string) => {
   let had = feet.get(n);
   if (!had) {
     const all = allReads(c, n, kind);
     const isFar = (depth: number) => (n.op === "agg" ? depth !== 1 : depth > 0);
     const names = (of: typeof all) => new Set(of.map((r) => `${r.kind}.${r.name}`));
-    feet.set(n, (had = { all: names(all), far: names(all.filter((r) => isFar(r.steps.length))) }));
+    const summed = all.flatMap(({ kind: of, steps }) => {
+      const last = steps.at(-1);
+      return last && !("up" in last) ? [`${of}.*`] : [];
+    });
+    feet.set(n, (had = { all: names(all).union(new Set(summed)), far: names(all.filter((r) => isFar(r.steps.length))) }));
   }
   return had;
 };
@@ -366,11 +372,17 @@ export class Company {
   nextWrite() {
     return ++this.made;
   }
+  private isWritten(o: string, { obj, each, id }: Write, before: number): boolean {
+    if (!each) return this.isRecord(o, obj);
+    const to = this.read(o, each.by, before);
+    if (!isSym(to) || !this.isRecord(to.sym, obj)) return false;
+    return each.isAll || this.truth(`${this.rep(o)} by ${id}`);
+  }
   read(o: string, name: string, v: number): Val {
     const kind = this.records.get(this.rep(o))!;
     for (let i = v; i > 0; i--) {
       const w = this.writes[i - 1]!;
-      if (w.kind === kind && w.set.has(name) && this.isRecord(o, w.obj)) return w.set.get(name)!;
+      if (w.kind === kind && w.set.has(name) && this.isWritten(o, w, i - 1)) return w.set.get(name)!;
     }
     const id = this.rep(o);
     if (isNew(id)) return null;
@@ -672,11 +684,11 @@ export class Company {
     };
     const before = this.sum(n, o, j - 1, env);
     if (!isNum(before)) return answer(this.unknown(n, o, v, env));
-    const isFar = meets(w.touch, foot.far);
+    const isFar = meets(w.touch, foot.far) || (!!w.each && w.kind === n.kind);
     let now = before.lin;
     let all = NOTHING;
     const known = [
-      ...(w.kind === n.kind ? [w.obj] : []),
+      ...(w.kind === n.kind && !w.each ? [w.obj] : []),
       ...(isFar
         ? this.writes.slice(0, j - 1).flatMap((x) => (x.born && x.kind === n.kind ? [x.obj] : []))
         : []),
@@ -707,7 +719,7 @@ export class Company {
       // They may ask about this very sum, and so on without end.
       x.doubts = [];
       const q = x.one(n, id);
-      if (w.kind === n.kind) x.assume(!x.isRecord(q, w.obj));
+      if (w.kind === n.kind && !w.each) x.assume(!x.isRecord(q, w.obj));
       const [was, is] = [x.brings(n, q, id, j - 1), x.brings(n, q, id, j)];
       if (was === null || is === null) return { up: false, down: false, none: false };
       const d = plus(is, was, -1);

@@ -25,7 +25,7 @@ type Fill = string | Solved;
 /** An amount found for "solve", in terms of what `from` knows. */
 type Solved = { readonly lin: Lin; readonly from: Company };
 type Act = {
-  readonly do: "edit" | "move" | "add" | "wait";
+  readonly do: "edit" | "empty" | "move" | "add" | "wait";
   /** "r" is the record to finish; any other name is one added on the way. */
   readonly of: string;
   readonly kind: string;
@@ -212,8 +212,9 @@ export function waysOut(c: C, before?: C): WaysOut {
         const v = p.writes.length;
         const fresh = p.writes.slice(v0);
         const touch = new Set(fresh.flatMap((w) => [...w.touch]));
-        const written = new Set(fresh.map((w) => w.obj));
-        for (const w of fresh)
+        const written = new Set(fresh.flatMap((w) => (w.each ? [] : [w.obj])));
+        const isEach = (kind: string) => fresh.some((w) => w.each && w.kind === kind);
+        for (const w of fresh.filter((one) => !one.each))
           for (const f of Object.values(c.kinds[w.kind]?.fields ?? {})) {
             if (!f.d.need && !f.d.need_at) continue;
             const isWritten = p.writes.some((one) => one.obj === w.obj && one.set.has(f.name));
@@ -248,11 +249,12 @@ export function waysOut(c: C, before?: C): WaysOut {
             const asked = (of: string) => ({ ...why, node: r.node, of });
             for (const id of here) {
               const isNow = fresh.some((w) => w.born && w.obj === id);
-              if (!isNow && !meets(touch, written.has(id) ? foot.all : foot.far)) continue;
+              const isOwn = written.has(id) || isEach(other.name);
+              if (!isNow && !meets(touch, isOwn ? foot.all : foot.far)) continue;
               const no = must((q) => q.ev(r.node, id, v) === true, asked(id));
               if (no) return no;
             }
-            if (!meets(touch, foot.far)) continue;
+            if (!meets(touch, isEach(other.name) ? foot.all : foot.far)) continue;
             const no = must((q) => {
               const x = stranger(q);
               if (q.ev(r.node, x, v) === true) return true;
@@ -274,7 +276,7 @@ export function waysOut(c: C, before?: C): WaysOut {
               const isNew = fresh.some((w) => w.born && (w.obj === a || w.obj === b));
               return !isNew && clash(q, a, b, v0);
             };
-            const isFar = meets(touch, foot.far);
+            const isFar = isEach(other.name) || meets(touch, foot.far);
             const why = { say: `“${pair.say}”`, foot: foot.all };
             for (const [n, a] of here.entries()) {
               if (!isFar && !written.has(a)) continue;
@@ -381,14 +383,15 @@ export function waysOut(c: C, before?: C): WaysOut {
           if (no) return no;
           continue;
         }
-        const id = ids.get(act.of)!;
+        const id = act.do === "empty" ? "r" : ids.get(act.of)!;
         const touched = (names: Iterable<string>) =>
           new Set([...names].map((name) => `${kind.name}.${name}`));
         if (act.do === "edit") {
-          const agreed = Object.keys(act.fills).some((name) => isAgreed(kind.fields[name]!));
-          if (isOnward && agreed) {
+          const agreed = Object.keys(act.fills).filter((name) => isAgreed(kind.fields[name]!));
+          if (isOnward && agreed.length) {
             limited.add(k.name);
-            return { at: i, rank: 0, ...isPast };
+            const no = must((q) => agreed.every((name) => q.read(id, name, v0) === null), isPast);
+            if (no) return no;
           }
           const no = unlocked(id);
           if (no) return no;
@@ -400,6 +403,28 @@ export function waysOut(c: C, before?: C): WaysOut {
           });
           const wrong = saved(v0) ?? comesAgain(kind, id, v0);
           if (wrong) return wrong;
+          continue;
+        }
+        if (act.do === "empty") {
+          const by = kind.part!.field;
+          const no = must(
+            (q) => {
+              const part = q.record(kind.name);
+              const up = q.read(part, by, v0);
+              q.assume(isSym(up) && q.isRecord(up.sym, id));
+              return !isLocked(q, part, v0);
+            },
+            { say: "it is locked then" },
+          );
+          if (no) return no;
+          // They are written one by one, so it has to be right with any of them done and the others not.
+          for (const isAll of [false, true]) {
+            const v = p.writes.length;
+            const touch = touched([...given.keys(), "changed_at"]);
+            push({ obj: id, kind: kind.name, each: { by, isAll }, set: given, touch });
+            const wrong = saved(v);
+            if (wrong) return wrong;
+          }
           continue;
         }
         const move = kind.d.moves![act.by!]!;
@@ -508,7 +533,7 @@ export function waysOut(c: C, before?: C): WaysOut {
       );
 
     /** What could go in a field, the likeliest first. */
-    const answers = (f: Field, kind: CKind): string[] => {
+    const answers = (f: Field, kind: CKind, plan: Plan = []): string[] => {
       const none = f.d.need ? [] : ["blank"];
       switch (f.ty.t) {
         case "choice":
@@ -526,14 +551,27 @@ export function waysOut(c: C, before?: C): WaysOut {
             own.ty.t === "link" && own.ty.to === to ? [`@r.${own.name}`] : [],
           );
           const isOwn = kind === k;
-          return [...(to === k.name && !isOwn ? ["@r"] : []), ...(isOwn ? [] : alike), ...none];
+          const added = plan.flatMap((a) => (a.do === "add" && a.kind === to ? [`@${a.of}`] : []));
+          return [
+            ...(to === k.name && !isOwn ? ["@r"] : []),
+            ...added,
+            ...(isOwn ? [] : alike),
+            ...none,
+          ];
         }
         default:
           return ["new", ...none];
       }
     };
     /** Ways to add one of these so that what it changes is among `foot`, and what may be done with it next. */
-    const additions = (kind: CKind, foot: ReadonlySet<string>, of: string): Act[][] => {
+    const additions = (
+      kind: CKind,
+      foot: ReadonlySet<string>,
+      of: string,
+      plan: Plan,
+      depth = 0,
+    ): Act[][] => {
+      const before: Act[] = [];
       const fills: Record<string, Fill> = {};
       const splits: Array<readonly [string, string[]]> = [];
       const open = Object.values(kind.fields).filter(isOpen);
@@ -542,7 +580,13 @@ export function waysOut(c: C, before?: C): WaysOut {
       const amounts = open.filter((f) => isAmount(f) && isRead(f));
       const hole = amounts.findLast((f) => f.d.need) ?? amounts.at(-1);
       for (const f of open) {
-        const ways = answers(f, kind);
+        const ways = answers(f, kind, [...plan, ...before]);
+        if (f.ty.t === "link" && f.d.need && f.start === undefined && !ways.length && depth < 2) {
+          const to = `${of}_${before.length}`;
+          const [first] = additions(c.kinds[f.ty.to]!, NONE, to, plan, depth + 1);
+          if (first) ways.push(`@${to}`);
+          before.push(...(first ?? []));
+        }
         const isLinked = f.ty.t === "link" && ways[0]?.startsWith("@");
         if (isRead(f) && f.ty.t === "choice") splits.push([f.name, f.ty.of.map((v) => `'${v}`)]);
         if (isAmount(f)) {
@@ -571,8 +615,8 @@ export function waysOut(c: C, before?: C): WaysOut {
         ? Object.keys(kind.d.moves ?? {}).filter((by) => isMoveFrom(kind, by, first))
         : [];
       return kinds.flatMap((one) => [
-        [one],
-        ...next.map((by): Act[] => [one, asking(kind, by, of)]),
+        [...before, one],
+        ...next.map((by): Act[] => [...before, one, asking(kind, by, of)]),
       ]);
     };
     /** Words a move asks for are written anew. Anything else it asks for stays as it is, if it is there. */
@@ -607,7 +651,7 @@ export function waysOut(c: C, before?: C): WaysOut {
         const f = kind.fields[needs.field]!;
         const isHere = act.do === "add" || !!kind.d.moves?.[act.by ?? ""]?.asks?.includes(f.name);
         const isEdited = act.do === "edit";
-        for (const fill of answers(f, kind).filter((x) => x !== "blank"))
+        for (const fill of answers(f, kind, plan.slice(0, at)).filter((x) => x !== "blank"))
           if (isHere || isEdited) change(at, f.name, fill);
           else if (act.of === "r" && isOpen(f) && !f.d.part && canEdit) edit(f.name, fill);
         return out;
@@ -624,7 +668,9 @@ export function waysOut(c: C, before?: C): WaysOut {
           if (!foot.has(`${kind.name}.${name}`) || f.d.part) continue;
           if (act.do !== "move" && !isOpen(f)) continue;
           if (act.do === "edit" && !(name in act.fills)) continue;
-          for (const fill of answers(f, kind)) if (act.fills[name] !== fill) change(i, name, fill);
+          if (act.do === "empty") continue;
+          for (const fill of answers(f, kind, plan.slice(0, i)))
+            if (act.fills[name] !== fill) change(i, name, fill);
         }
       }
       if (plan.length >= MOST_ACTS) return out;
@@ -632,6 +678,21 @@ export function waysOut(c: C, before?: C): WaysOut {
         for (const f of Object.values(k.fields))
           if (isOpen(f) && !f.d.part && foot.has(`${k.name}.${f.name}`))
             for (const fill of answers(f, k)) edit(f.name, fill);
+      for (const kind of Object.values(c.kinds)) {
+        if (kind.part?.to !== k.name || kind.d.posted || kind.repeat) continue;
+        if (!canEdit || plan.some((a) => a.do === "empty" && a.kind === kind.name)) continue;
+        for (const f of Object.values(kind.fields)) {
+          const name = `${kind.name}.${f.name}`;
+          if (!isOpen(f) || !foot.has(name)) continue;
+          if (f.ty.t !== "num" && f.ty.t !== "money") continue;
+          if (kind.done && footOf(c, kind.done, kind.name).all.has(name)) continue;
+          if (isOnward && isAgreed(f)) limited.add(k.name);
+          else {
+            const act: Act = { do: "empty", of: "", kind: kind.name, fills: { [f.name]: "#0" } };
+            out.push([...plan.slice(0, open), act, ...unsolved(plan.slice(open))]);
+          }
+        }
+      }
       for (const by of Object.keys(k.d.moves ?? {})) {
         const move = k.d.moves![by]!;
         const sets = [...(move.clears ?? []), ...(k.sets[by] ?? []).map((one) => one.name)];
@@ -639,10 +700,9 @@ export function waysOut(c: C, before?: C): WaysOut {
         if (isUseful && isMoveFrom(k, by, here)) first(asking(k, by, "r"));
       }
       for (const kind of Object.values(c.kinds)) {
-        const isCounted = [...foot].some((name) => name.startsWith(`${kind.name}.`));
-        if (kind === k || !isCounted) continue;
+        if (kind === k || !foot.has(`${kind.name}.*`)) continue;
         const of = `n${plan.length}`;
-        for (const acts of additions(kind, foot, of)) first(...acts);
+        for (const acts of additions(kind, foot, of, plan.slice(0, at))) first(...acts);
       }
       if (foot.has(".today") && !plan.some((a) => a.do === "wait"))
         for (const today of ["far", "solve"])
@@ -675,6 +735,8 @@ export function waysOut(c: C, before?: C): WaysOut {
         exact.set(key, { lin: at, from });
         under.push({ lin: { ...at, c: at.c - Math.sign(by) * step }, from });
       }
+      // Nothing says how much it should be.
+      if (!exact.size && f && f.ty.t !== "date") return [1, 0].map((n) => ({ lin: count(n).lin, from: p }));
       return [...[...exact.values()].slice(0, 9), ...under.slice(0, 2)];
     };
     /** What refuses it whatever the company is like, or else the companies where it doesn't work. */
@@ -757,7 +819,8 @@ export function waysOut(c: C, before?: C): WaysOut {
       for (let n = 0; queue.length && n < MOST_PLANS; n++) {
         const isBefore = (x: Next, y: Next) =>
           turnOf(x) - turnOf(y) || x.left - y.left || y.rank - x.rank;
-        const next = queue.reduce((best, x) => (isBefore(x, best) < 0 ? x : best));
+        // Of two as good, the one that goes on from the last and the one that waited longest take turns.
+        const next = queue.reduce((best, x) => (isBefore(x, best) < n % 2 ? x : best));
         queue.splice(queue.indexOf(next), 1);
         const { plan } = next;
         turns.set(lastOf(plan), turnOf(next) + 1);
