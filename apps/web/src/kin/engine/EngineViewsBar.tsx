@@ -1,6 +1,6 @@
 import type { KinEngineSavedView } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { BookmarkIcon, ChevronDownIcon, Trash2Icon, UsersIcon } from "lucide-react";
+import { BookmarkIcon, Trash2Icon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
@@ -86,8 +86,9 @@ export function EngineViewsMenu(props: {
         <MenuTrigger
           render={
             <Button
-              size="sm"
-              variant={props.active !== null ? "secondary" : "outline"}
+              size={props.active !== null || props.dirty ? "sm" : "icon-sm"}
+              variant={props.active !== null ? "secondary" : "ghost"}
+              title={gt`Saved views`}
               aria-label={
                 props.active !== null
                   ? gt`Saved view: ${props.active.name}`
@@ -95,13 +96,12 @@ export function EngineViewsMenu(props: {
               }
             >
               {props.active?.shared ? <UsersIcon aria-hidden /> : <BookmarkIcon aria-hidden />}
-              <span className="max-w-28 truncate">
-                {props.active !== null ? props.active.name : gt`Views`}
-              </span>
+              {props.active === null ? null : (
+                <span className="max-w-28 truncate">{props.active.name}</span>
+              )}
               {props.dirty ? (
                 <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
               ) : null}
-              <ChevronDownIcon aria-hidden />
             </Button>
           }
         />

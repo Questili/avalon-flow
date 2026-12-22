@@ -60,12 +60,15 @@ export function ListRows(props: Drawn) {
               {group.rows.map((row) => {
                 const open = props.opener(row);
                 const total = rowTotal(props, row);
-                const { who, words } = metaOf(row);
-                const said = slots?.said?.(row) ?? null;
                 const under = slots?.under?.(row) ?? null;
                 const chipValue = chip === undefined ? undefined : row.values[chip];
                 const chipField = fieldOf(props, chip);
                 const chipText = chipField === undefined ? null : kit.text(chipField, chipValue);
+                const loud = slots?.said?.(row) ?? null;
+                // What the pill says isn't said again under the name.
+                const said = loud !== null && loud.text === chipText ? null : loud;
+                const { who, words: all } = metaOf(row);
+                const words = all.filter((word) => word !== chipText);
                 const inner = (
                   // With large text the values wrap under the name instead of squeezing it out.
                   <span className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -111,8 +114,19 @@ export function ListRows(props: Drawn) {
                     {chipField === undefined ||
                     typeof chipValue !== "string" ||
                     chipText === null ? null : (
-                      <span className="shrink-0">
-                        <ChoiceValue field={chipField} id={chipValue} name={chipText} />
+                      <span className="shrink-0 text-xs font-medium text-muted-foreground">
+                        <ChoiceValue
+                          field={chipField}
+                          id={chipValue}
+                          name={chipText}
+                          tone={
+                            loud !== said && loud?.tone === "late"
+                              ? "late"
+                              : slots?.quiet?.(row) === true
+                                ? "done"
+                                : undefined
+                          }
+                        />
                       </span>
                     )}
                     {hasTotal ? (

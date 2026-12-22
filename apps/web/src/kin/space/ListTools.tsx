@@ -65,6 +65,8 @@ export function ViewSwitch(props: {
   readonly block: KinSpaceListBlock;
   readonly kit: Pick<Kit, "m">;
   readonly view: ReaderView;
+  /** Only its icon, where the list is short and its header narrow. */
+  readonly quiet?: boolean;
 }) {
   const { kit, view } = props;
   if (view.views.length < 2) return null;
@@ -80,11 +82,17 @@ export function ViewSwitch(props: {
       <MenuTrigger
         render={
           <Button
-            size="sm"
-            variant="outline"
+            size={props.quiet === true ? "icon-sm" : "sm"}
+            variant={props.quiet === true ? "ghost-muted" : "outline"}
             aria-label={`${KIN_LISTS.view}: ${kinSpaceBlockTitle(props.block)}, ${names[view.shown]}`}
           >
-            <Icon /> <span>{names[view.shown]}</span> <ChevronDownIcon />
+            <Icon />
+            {props.quiet === true ? null : (
+              <>
+                <span>{names[view.shown]}</span>
+                <ChevronDownIcon />
+              </>
+            )}
           </Button>
         }
       />

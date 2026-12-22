@@ -164,18 +164,25 @@ export function PersonValue(props: {
   );
 }
 
-/** A choice as a pill in its shade. */
+/** Only steps have an order to shade: in "Urgent: No" a deeper blue would say something false. */
+const isStep = (field: KinSpaceField) => field.name === "stage" || field.name === "state";
+
+/**
+ * A choice: a step still going is a pill in its shade, one that says the record is late a red
+ * pill, and a finished step or any other choice is only its words.
+ */
 export function ChoiceValue(props: {
   readonly field: KinSpaceField;
   readonly id: string;
   readonly name: string;
+  readonly tone?: "late" | "done" | undefined;
 }) {
-  const tone = choiceTone(props.field, props.id);
+  if (props.tone === "late") return <Badge variant="error">{props.name}</Badge>;
+  const tone =
+    props.tone === "done" || !isStep(props.field) ? null : choiceTone(props.field, props.id);
+  if (tone === null) return <span className="truncate">{props.name}</span>;
   return (
-    <Badge
-      variant="label"
-      style={tone === null ? undefined : ({ "--label": tone.light } as React.CSSProperties)}
-    >
+    <Badge variant="label" style={{ "--label": tone.light } as React.CSSProperties}>
       <ToneDot tone={tone} />
       {props.name}
     </Badge>

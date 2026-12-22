@@ -165,16 +165,6 @@ export function ListTable(
                             !props.inline && cellFold(name, index),
                           )}
                         >
-                          {index === 0 && said !== null ? (
-                            <span
-                              className={cn(
-                                "float-end ms-2 text-xs leading-5 font-medium",
-                                KIN_TASK_LEAD_TONE[said.tone],
-                              )}
-                            >
-                              {said.text}
-                            </span>
-                          ) : null}
                           {index === 0 ? (
                             open === undefined ? (
                               <span className="line-clamp-2 font-medium">{nameOf(props, row)}</span>
@@ -188,6 +178,16 @@ export function ListTable(
                                 }}
                               >
                                 {nameOf(props, row)}
+                                {said === null ? null : (
+                                  <span
+                                    className={cn(
+                                      "ms-2 text-xs font-medium",
+                                      KIN_TASK_LEAD_TONE[said.tone],
+                                    )}
+                                  >
+                                    {said.text}
+                                  </span>
+                                )}
                               </button>
                             )
                           ) : (
