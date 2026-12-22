@@ -106,7 +106,7 @@ const LINKS: Partial<Record<KinCellLook["role"], (text: string) => string>> = {
   web: (text) => (/^https?:\/\//i.test(text) ? text : `https://${text}`),
 };
 /** Longer than this wraps under its label rather than being cut at the row's end. */
-const FITS_BESIDE = 18;
+export const FITS_BESIDE = 18;
 
 export interface EngineFieldActs {
   readonly busy: boolean;

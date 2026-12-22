@@ -22,6 +22,7 @@ import { useDebouncedValue } from "../../../state/queries";
 import { KinDayField } from "../components/KinDayField";
 import { KinListPickRow } from "../components/KinListPickRow";
 import { KinWorkTextField } from "../components/KinWorkPieces";
+import { FITS_BESIDE } from "./EngineBlocks";
 
 /** Records or people whose name matches; null when they couldn't be read. */
 export type EngineChoices = (
@@ -74,7 +75,11 @@ function PickField(props: {
     <>
       <ListRow
         label={field.label}
-        {...(names === "" ? { detail: gt`Choose` } : { description: names })}
+        {...(names === ""
+          ? { detail: gt`Choose` }
+          : names.length <= FITS_BESIDE
+            ? { detail: names }
+            : { description: names })}
         disabled={props.disabled}
         onPress={() => setOpen(!open)}
       />

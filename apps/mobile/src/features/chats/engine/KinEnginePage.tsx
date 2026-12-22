@@ -86,7 +86,12 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   const locale = useLocale();
   const now = useNowMinuteMs();
   const { draft, lists, onForm, onOpen, zone } = props;
-  const acts = useEngineActs(props.send);
+  const acts = useEngineActs(async (commands, was) => {
+    const said = await props.send(commands, was);
+    // Rows stay still under a finger, but not past the change that finger just made.
+    if (said._tag === "done") for (const state of lists.values()) state.showNew();
+    return said;
+  });
   const [holding, setHolding] = useState<Parameters<EngineRowActs["onHold"]> | null>(null);
   const [views, setViews] = useState<Readonly<Record<string, KinListView>>>({});
   const bottomInset = useKinBottomInset() + useContentBottomInset();
