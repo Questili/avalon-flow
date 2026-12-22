@@ -51,7 +51,11 @@ export function kinEngineDay(value: string, context: KinLookContext): string {
   if (away === 0) return m(COPY.today);
   if (away === 1) return m(COPY.tomorrow);
   if (away === -1) return m(COPY.yesterday);
-  return kinSpaceDay(day, { zone: context.zone, locale: context.locale, now: context.now });
+  return kinSpaceDay(day, {
+    now: context.now,
+    ...(context.zone === undefined ? {} : { zone: context.zone }),
+    ...(context.locale === undefined ? {} : { locale: context.locale }),
+  });
 }
 
 /** "Today, 11:00", "15 Dec". */

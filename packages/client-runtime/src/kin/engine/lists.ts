@@ -85,8 +85,7 @@ export function kinHoldList(
   const gone = new Set(shown.filter((row) => !fresh.has(row.id)).map((row) => row.id));
   const added = newest.rows.filter((row) => !known.has(row.id)).length;
   const moved =
-    shown.length !== newest.rows.length ||
-    shown.some((row, at) => newest.rows[at]?.id !== row.id);
+    shown.length !== newest.rows.length || shown.some((row, at) => newest.rows[at]?.id !== row.id);
   return {
     block: {
       ...newest,

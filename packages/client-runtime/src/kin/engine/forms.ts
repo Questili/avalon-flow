@@ -78,9 +78,7 @@ export const kinFormStart = (doable: KinEngineDoable, row?: KinEngineRow): KinEn
   Object.fromEntries(
     doable.asks.map((field) => [
       field.name,
-      kinDraftValue(
-        doable.id === "edit" ? (row?.cells[field.name] ?? field.start) : field.start,
-      ),
+      kinDraftValue(doable.id === "edit" ? (row?.cells[field.name] ?? field.start) : field.start),
     ]),
   );
 
@@ -112,7 +110,7 @@ export function kinFieldSent(
   context: KinFormContext = {},
 ): Read {
   const m = context.m ?? mSource;
-  const problem = (text: (typeof COPY)["required"]): Read => ({ ok: false, problem: m(text) });
+  const problem = (text: string): Read => ({ ok: false, problem: m(text) });
   if (blank(value)) return field.need ? problem(COPY.required) : { ok: true, value: null };
   if (typeof value === "boolean") return { ok: true, value };
   if (typeof value === "object") {
@@ -158,7 +156,9 @@ export type KinFormResult =
 
 const sameDraft = (one: KinDraftValue | undefined, other: KinDraftValue | undefined) => {
   const key = (value: KinDraftValue | undefined) =>
-    typeof value === "object" ? value.map((part) => part.id).join("\n") : String(value ?? "").trim();
+    typeof value === "object"
+      ? value.map((part) => part.id).join("\n")
+      : String(value ?? "").trim();
   return key(one) === key(other);
 };
 

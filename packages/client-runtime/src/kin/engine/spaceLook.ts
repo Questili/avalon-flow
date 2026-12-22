@@ -246,9 +246,7 @@ function leadSpoken(lead: KinRowLead, context: KinLookContext): string | null {
     case "stage":
       return lead.text;
     case "time":
-      return lead.minutes === null
-        ? lead.text
-        : `${lead.text}, ${m(COPY.minutes(lead.minutes))}`;
+      return lead.minutes === null ? lead.text : `${lead.text}, ${m(COPY.minutes(lead.minutes))}`;
     case "tick":
       return m(lead.on ? COPY.done : COPY.notDone);
     default:
@@ -425,9 +423,7 @@ function lanesOf(
     readonly total?: KinEngineRow["cells"][string] | undefined;
   }> =
     block.groups ??
-    (choices.length > 0
-      ? choices.map((one) => ({ value: one.id, label: one.label }))
-      : []);
+    (choices.length > 0 ? choices.map((one) => ({ value: one.id, label: one.label })) : []);
   const others = [...held]
     .filter(([value]) => !known.some((one) => one.value === value))
     .map(([value, rows]) => ({ value, label: labelOf(rows[0]!), count: rows.length }));
@@ -585,7 +581,8 @@ function barsLook(
       const most = Math.max(...sizes.map((one) => Math.abs(one.size)), 0);
       return {
         name: currency === null ? figure.name : `${figure.name}:${currency}`,
-        label: scales.length > 1 && currency !== null ? `${figure.label}, ${currency}` : figure.label,
+        label:
+          scales.length > 1 && currency !== null ? `${figure.label}, ${currency}` : figure.label,
         total: kinCellText(figure.type, figure.value, context),
         bars: sizes.map((one) => {
           const label = MONTH.test(one.key) ? kinMonthLabel(one.key, true) : one.key;
@@ -610,17 +607,14 @@ function barsLook(
 function pageActions(page: KinEnginePageView): KinActionsLook {
   const buttons = page.blocks.flatMap((one) => (one._tag === "buttons" ? one.can : []));
   const adds = page.blocks.flatMap((one) =>
-    one._tag === "list" && one.from === undefined
-      ? one.can.filter((can) => can.id === "add")
-      : [],
+    one._tag === "list" && one.from === undefined ? one.can.filter((can) => can.id === "add") : [],
   );
   const all = distinct([...buttons, ...(page.about?.can ?? adds)]);
   const ends = (one: KinEngineDoable) => {
     const last = page.space.kinds.find((kind) => kind.kind === one.kind)?.stages.at(-1);
     return one.confirm && one.to !== undefined && one.to === last?.id;
   };
-  const main =
-    all.find((one) => one.id !== "edit" && one.id !== "reverse" && !ends(one)) ?? null;
+  const main = all.find((one) => one.id !== "edit" && one.id !== "reverse" && !ends(one)) ?? null;
   return { main, more: all.filter((one) => one !== main) };
 }
 
