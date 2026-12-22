@@ -308,16 +308,20 @@ export const makeMemoryStore = (options: {
     setRoles: (org, input) =>
       Effect.suspend(() => {
         const room = roomOf(org);
+        const live = room.company.sources.find((one) => one.space === input.space);
+        if (input.version !== undefined && live?.version !== input.version)
+          return Effect.succeed(false);
         const held = room.roles.get(input.person) ?? new Map<string, ReadonlyArray<string>>();
         const had = held.get(input.space) ?? [];
         const roles = typeof input.roles === "function" ? input.roles(had) : input.roles;
         const gave = roles.filter((role) => !had.includes(role));
         const took = had.filter((role) => !roles.includes(role));
-        if (gave.length + took.length === 0) return Effect.void;
+        if (gave.length + took.length === 0) return Effect.succeed(true);
         room.roles.set(input.person, held.set(input.space, roles));
         const { space, person, by } = input;
-        return Effect.asVoid(
+        return Effect.as(
           definitionMoved(room, {}, by, [{ did: "roles", space, person, gave, took }]),
+          true,
         );
       }),
     record: (org, who, id) =>
@@ -436,6 +440,9 @@ export const makeMemoryStore = (options: {
         };
         room.versions.set(space, [made, ...had]);
       }
+      for (const space of room.paused)
+        if (!ask.sources.some((one) => one.space === space)) room.paused.delete(space);
+      for (const space of ask.paused ?? []) room.paused.add(space);
       const by = { ...empty(c, room.state.today).by, ...room.state.by };
       room.state = { ...room.state, by };
       yield* definitionMoved(

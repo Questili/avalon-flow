@@ -19,7 +19,8 @@ const askerOf = (one: SpaceAsker): Asker => ({
   owner: one.who.owner,
   ...(one.home === undefined ? {} : { home: one.home }),
 });
-const peopleIn = Effect.fn("SpaceBuilding.people")(function* (orgId: string) {
+/** Everyone who is or was in a company, as its Spaces name them. */
+export const peopleIn = Effect.fn("SpaceBuilding.people")(function* (orgId: string) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ id: string; name: string; owner: number; here: number }>`SELECT
       p.person_id AS id, p.display_name AS name, p.removed_at IS NULL AS here,

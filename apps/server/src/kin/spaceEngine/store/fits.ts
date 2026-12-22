@@ -74,6 +74,29 @@ export function lostPlaces(was: C, now: C, records: ReadonlyArray<Rec>): Readonl
   return out;
 }
 
+/**
+ * The same for a Space that comes back when what it was can't be read any more: records already in
+ * the new tables, at a step or with a choice the new definition doesn't have.
+ */
+export function strayPlaces(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyArray<Misfit> {
+  const strays = records.filter((rec) => was.kinds[rec.kind] === undefined && !rec.undone);
+  return [...Map.groupBy(strays, (rec) => rec.kind)].flatMap(([kind, all]) => {
+    const { stages, fields } = now.kinds[kind]!;
+    const lost = all.filter(
+      (rec) =>
+        (stages.length > 0 && !stages.includes(rec.stage)) ||
+        Object.entries(fields).some(([name, { ty }]) => {
+          const value = rec.f[name] ?? null;
+          return ty.t === "choice" && value !== null && !ty.of.includes(String(value));
+        }),
+    );
+    if (lost.length === 0) return [];
+    const what = (one: boolean) =>
+      `${one ? "is" : "are"} at a step or ${one ? "has" : "have"} a choice that version doesn't have`;
+    return [{ place: `kinds.${kind}`, say: said(now, kind, lost, what) }];
+  });
+}
+
 const clashes = (c: C, kind: string) => {
   const { unique, apart } = c.kinds[kind]!.d;
   return JSON.stringify([unique, apart]);

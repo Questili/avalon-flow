@@ -99,13 +99,16 @@ const seed = Effect.gen(function* () {
     assert.isTrue(
       (yield* store.publish(orgId, { sources, over: definition, checkId: "check", by: "rhea" })).ok,
     );
-  for (const person of ["dev", "nita", "gone"])
+  // A role is held in one Space, so whoever works in two is given it in both.
+  for (const person of ["dev", "nita", "gone"]) {
     yield* store.setRoles(orgId, {
       space: "tasks",
       person,
       roles: ["team", "task_worker"],
       by: "rhea",
     });
+    yield* store.setRoles(orgId, { space: "projects", person, roles: ["team"], by: "rhea" });
+  }
   const made = yield* act("rhea", [
     { do: "add", kind: "clients", as: "client", with: { name: "HIDDEN Lumen" } },
     {

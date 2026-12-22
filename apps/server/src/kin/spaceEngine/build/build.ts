@@ -58,6 +58,11 @@ const isChatError = (error: unknown): error is KinChatError =>
   typeof error === "object" && error !== null && "_tag" in error && error._tag === "KinChatError";
 const kept = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
+    Effect.tapError((error) =>
+      isChatError(error)
+        ? Effect.void
+        : Effect.logWarning("Building a Space failed", { error: String(error) }),
+    ),
     Effect.mapError((error) =>
       isChatError(error)
         ? error
@@ -85,6 +90,8 @@ export type DraftState = {
   readonly def?: Def;
   readonly c?: C;
   readonly problems: ReadonlyArray<ProblemLine>;
+  /** It puts back an earlier version or an archived Space, so the records there are held to it. */
+  readonly returning: boolean;
 };
 
 /** Money worked out without an example would go live with nobody having agreed what it should say. */
@@ -169,6 +176,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       ...(whole.def === undefined ? {} : { def: whole.def }),
       ...(whole.c === undefined ? {} : { c: whole.c }),
       problems: [...archived, ...second, ...whole.problems],
+      returning:
+        draft.back !== undefined ||
+        [draft, ...beside].some((one) => kept.some((was) => was.space === one.space && !was.live)),
     } satisfies DraftState;
   });
 
@@ -370,8 +380,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               checkId: had.checkId,
               report: had.report,
             });
-          const returning = state.draft.back !== undefined;
-          if (returning) {
+          if (state.returning) {
             const misfits = yield* store.misfits(asker.orgId, state.sources);
             if (misfits.length)
               return Stream.make(
@@ -386,9 +395,10 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               sources: state.sources,
               // An earlier version may have fewer steps than the live one. Today's records were just
               // held against it, so it is checked as new, not refused for what they could have been.
-              before: returning
-                ? withoutSpace(state.company.sources, state.draft.space)
-                : state.company.sources,
+              before:
+                state.draft.back !== undefined
+                  ? withoutSpace(state.company.sources, state.draft.space)
+                  : state.company.sources,
               depth: "full",
             })
             .pipe(
@@ -600,7 +610,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           ...(draft.back === undefined ? {} : { backTo: draft.back }),
         },
       ],
-      holds: draft.back !== undefined,
+      holds: state.returning,
     });
     if (!done.ok) return yield* invalid(done.say);
     const published = yield* spaceCard(store, asker, draft.space);

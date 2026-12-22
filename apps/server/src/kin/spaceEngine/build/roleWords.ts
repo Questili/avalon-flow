@@ -96,6 +96,10 @@ export function roleSays(c: C, space: string, role: string): ReadonlyArray<strin
       out.push(
         `Doesn't see ${listed(hidden.map((name) => fieldWord(def, kind, name)))} on ${many}.`,
       );
+    if (grant.full.size)
+      out.push(
+        `Sees ${listed([...grant.full].map((name) => fieldWord(def, kind, name)))} on ${many} in full, counting what they can't open.`,
+      );
     const acts = [...grant.do].map((act) =>
       ["add", "edit", "reverse"].includes(act) ? act : moveWord(def, kind, act),
     );

@@ -412,7 +412,7 @@
     },
     "space_draft": {
       "desc": 271,
-      "schema": 723
+      "schema": 851
     },
     "space_find": {
       "desc": 148,
@@ -425,6 +425,10 @@
     "space_map": {
       "desc": 205,
       "schema": 148
+    },
+    "space_manage_ask": {
+      "desc": 182,
+      "schema": 460
     },
     "space_publish_ask": {
       "desc": 125,

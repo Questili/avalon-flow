@@ -114,7 +114,11 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
   },
 ) {
   const chat = yield* turnChat(lead);
-  if (chat === undefined) return;
+  if (chat === undefined)
+    return yield* new KinChatError({
+      reason: "invalid_state",
+      message: "There is no chat here to put the card in.",
+    });
   const sql = yield* SqlClient.SqlClient;
   const gate = yield* KinLevelGate;
   const chatId = KinChatId.make(chat.chatId);

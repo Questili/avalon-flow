@@ -229,8 +229,11 @@ export interface SpaceStore {
         | ReadonlyArray<string>
         | ((had: ReadonlyArray<string>) => ReadonlyArray<string>);
       readonly by: string;
+      /** Only while this version is live, looked at in the same transaction. */
+      readonly version?: number;
     },
-  ) => Io<void>;
+    /** False when that version isn't live any more or they have left; nothing changed. */
+  ) => Io<boolean>;
   readonly record: (org: string, who: Who, id: string) => Io<RawRow | undefined>;
   readonly list: (org: string, who: Who, ask: ListAsk) => Io<ListAnswer | undefined>;
   readonly figure: (org: string, who: Who, ask: FigureAsk) => Io<FigureAnswer | undefined>;
@@ -265,6 +268,8 @@ export interface SpaceStore {
       readonly notes?: ReadonlyArray<SpaceNote>;
       /** Refuses when the records there are now don't fit, looked at in the same transaction. */
       readonly holds?: boolean;
+      /** Spaces that come back paused, as they were put away. */
+      readonly paused?: ReadonlyArray<string>;
     },
   ) => Io<
     | { readonly ok: true; readonly definition: number }

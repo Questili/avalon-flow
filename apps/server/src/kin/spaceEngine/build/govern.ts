@@ -46,7 +46,12 @@ type Governing = {
   ) => Effect.Effect<KinEngineCard | undefined, SqlError>;
   readonly saveBack: (
     asker: Asker,
-    input: { readonly space: string; readonly body: string; readonly back: number },
+    input: {
+      readonly space: string;
+      readonly body: string;
+      readonly rev: number;
+      readonly back: number;
+    },
   ) => Effect.Effect<DraftState, KinChatError | SqlError>;
   readonly view: (state: DraftState) => KinEngineDraftView;
 };
@@ -121,12 +126,15 @@ export const makeSpaceGovern = (deps: Governing) => {
       if (them.owner)
         return yield* invalid(`${them.name} is an owner here and already sees everything.`);
     }
-    yield* store.setRoles(asker.orgId, {
+    const done = yield* store.setRoles(asker.orgId, {
       space,
       person,
+      ...(has ? { version: input.version } : {}),
       roles: (had) => (has ? [...had, role] : had.filter((one) => one !== role)),
       by: asker.personId,
     });
+    if (!done)
+      return yield* invalid(`${def.name} or who is in it changed just now. Read it again first.`);
     return yield* people(asker, space);
   });
 
@@ -179,7 +187,13 @@ export const makeSpaceGovern = (deps: Governing) => {
       return yield* invalid(
         "There is a draft of this Space that isn't live yet. Going back replaces it.",
       );
-    const state = yield* deps.saveBack(asker, { space, body: target.body, back: version });
+    const state = yield* deps.saveBack(asker, {
+      space,
+      body: target.body,
+      // Whatever was read above is what this replaces, not a draft someone saved meanwhile.
+      rev: draft?.rev ?? 0,
+      back: version,
+    });
     if (state.problems.length) return deps.view(state);
     const problems: ReadonlyArray<ProblemLine> = (yield* store.misfits(orgId, state.sources)).map(
       ({ place, say }) => ({ place, say, fits: [] }),
@@ -298,9 +312,9 @@ export const makeSpaceGovern = (deps: Governing) => {
       by: asker.personId,
       notes: [{ did: "returned", space, version }],
       holds: true,
+      ...(was.paused ? { paused: [space] } : {}),
     });
     if (!done.ok) return yield* invalid(done.say);
-    if (was.paused) yield* store.pause(orgId, space, true, asker.personId);
     const card = yield* deps.card(asker, space);
     return card === undefined ? yield* invalid(NO_SPACE) : { _tag: "live" as const, space: card };
   });
@@ -407,6 +421,9 @@ export const makeSpaceGovern = (deps: Governing) => {
   ) {
     yield* owners(asker);
     if (change.do === "bring_back") {
+      const away = (yield* store.kept(asker.orgId)).find((one) => one.space === space);
+      if (away !== undefined && away.version !== version)
+        return yield* invalid("That Space changed since this was asked. Ask again.");
       const done = yield* bringBack(asker, { space });
       return done._tag === "live"
         ? { title: `${done.space.name} is back`, text: "Open it from Spaces." }
