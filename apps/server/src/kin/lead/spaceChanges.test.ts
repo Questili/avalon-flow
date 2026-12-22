@@ -1,0 +1,187 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import { KinAgentId, KinChatId, KinOrgId, KinPersonId, KinWakeupId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+
+import { ServerConfig } from "../../config.ts";
+import * as KinPersistence from "../persistence/KinPersistence.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { countSpaceChanges, recentChanges } from "../spaceEngine/history/recent.ts";
+import { whoFor } from "../spaceEngine/service/chatRefs.ts";
+import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
+import { EVERYTHING } from "../spaceEngine/waits/query.ts";
+import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
+import { agentChanges } from "./changeRows.ts";
+import { dayRecord, QUIET_DAY, shownDay } from "./dayRecord.ts";
+import { turnChanges } from "./turnChanges.ts";
+import { changedLately } from "./undoSection.ts";
+
+const orgId = KinOrgId.make("org-changes");
+const agentId = KinAgentId.make("bot");
+const chatId = KinChatId.make("chat");
+const mate = KinPersonId.make("mate");
+const at = "2026-12-22T10:00:00.000Z";
+const NOW = Date.parse(at);
+const WORKSHOP = `
+space: workshop
+name: Workshop
+kinds:
+  repairs:
+    title: title
+    words: { one: Repair, many: Repairs, add: New repair }
+    fields:
+      title: { type: text, need: true }
+      shelf: { type: text }
+      private: { type: choice, of: ["yes", "no"], start: "'no'" }
+    stages: { open: {}, fixed: {} }
+    moves:
+      complete: { from: [open], to: fixed }
+    done: "stage = 'fixed'"
+roles:
+  bench:
+    repairs: { see: "private = 'no'", show: all, do: [add, edit, complete] }
+`;
+
+const layer = SpaceRecords.layer.pipe(
+  Layer.provideMerge(KinPersistence.layer),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-changes-" })),
+  Layer.provideMerge(NodeServices.layer),
+);
+
+/** One agent turn that added an open and a private repair, shelved one and finished it. */
+const seed = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* TestClock.setTime(NOW);
+  yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Workshop', ${at})`;
+  yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+    VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
+      ('mate', ${orgId}, 'mate', 'Mate', ${at}, NULL)`;
+  yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, owner_person_id, role, created_at)
+    VALUES (${agentId}, ${orgId}, 'Bench', 'rhea', 'lead', ${at})`;
+  yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, title, last_seq, created_at)
+    VALUES (${orgId}, ${chatId}, 'team_group', 'Bench chat', 1, ${at})`;
+  yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, member_id, principal_kind, agent_id, role,
+      joined_at) VALUES (${orgId}, ${chatId}, 'm', 'agent', ${agentId}, 'member', ${at})`;
+  yield* sql`INSERT INTO kin_messages (org_id, chat_id, message_id, seq, author_kind, author_role,
+      author_agent_id, author_owner_person_id, author_member_id, author_thread_id, kind, body,
+      mentions_json, status, created_at, source_wakeup_id, client_message_id, silent)
+    VALUES (${orgId}, ${chatId}, 'reply', 1, 'agent', 'member', ${agentId}, 'rhea', 'm', 'thread',
+      'text', 'Done', '[]', 'posted', ${at}, 'turn-1', 'send:reply:answer', 0)`;
+  const store = yield* SpaceRecords.SpaceRecords;
+  const { definition } = yield* store.company(orgId);
+  assert.isTrue(
+    (yield* store.publish(orgId, {
+      sources: [{ space: "workshop", version: 1, body: WORKSHOP }],
+      over: definition,
+      checkId: "c",
+      by: "rhea",
+    })).ok,
+  );
+  yield* store.setRoles(orgId, { space: "workshop", person: mate, roles: ["bench"], by: "rhea" });
+  const owner = yield* whoFor(orgId, "rhea");
+  const act = (
+    requestId: string,
+    via: string,
+    commands: Parameters<typeof store.act>[2]["commands"],
+  ) =>
+    Effect.map(store.act(orgId, owner, { requestId, via, commands }), (done) => {
+      if (!("ok" in done)) throw new Error(JSON.stringify(done));
+      return done.wrote;
+    });
+  const [open, hidden] = yield* act("r1", "turn:turn-1", [
+    { do: "add", kind: "repairs", with: { title: "Lathe" } },
+    { do: "add", kind: "repairs", with: { title: "Owner's safe", private: "yes" } },
+  ]);
+  yield* act("r2", "turn:turn-1", [
+    { do: "edit", id: open!.id, with: { shelf: "B4" } },
+    { do: "move", id: open!.id, by: "complete" },
+  ]);
+  // A turn whose name starts the same is another turn.
+  yield* act("r3", "turn:turn-10", [{ do: "add", kind: "repairs", with: { title: "Drill" } }]);
+  return { open: open!.id, hidden: hidden!.id };
+});
+
+it.effect(
+  "a reply's receipt lists what its turn did in Spaces, and nothing a reader can't open",
+  () =>
+    Effect.gen(function* () {
+      const { open, hidden } = yield* seed;
+      const keys = (viewer: typeof KIN_OWNER_LEVEL) =>
+        Effect.map(turnChanges(viewer, orgId, ["reply"]), (all) => ({
+          count: all.get("reply")?.count,
+          keys: [...new Set(all.get("reply")?.items.map((one) => one.key))],
+        }));
+      assert.deepStrictEqual(yield* keys(KIN_OWNER_LEVEL), { count: 3, keys: [open, hidden] });
+      assert.deepStrictEqual(yield* keys(viewerOfPeople([mate])), { count: 2, keys: [open] });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("reads the log for one turn, all but one turn, or a stretch of it", () =>
+  Effect.gen(function* () {
+    const { open } = yield* seed;
+    const titles = (ask: object) =>
+      Effect.map(recentChanges({ orgId, who: EVERYTHING, limit: 10, ...ask }), (read) =>
+        read.items.map((one) => one.entry.record.title),
+      );
+    assert.deepStrictEqual(yield* titles({ wakeups: ["turn-10"] }), ["Drill"]);
+    assert.deepStrictEqual(yield* titles({ except: ["turn-1"] }), ["Drill"]);
+    assert.strictEqual(yield* countSpaceChanges({ orgId, except: ["turn-1"] }), 1);
+    assert.deepStrictEqual(yield* titles({ until: NOW }), []);
+    const first = yield* recentChanges({ orgId, who: EVERYTHING, limit: 1 });
+    assert.isTrue(first.more);
+    assert.include(yield* titles({ upTo: first.items[0]!.entry.seq - 1 }), "Lathe");
+    assert.isDefined(open);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "the evening's day record says what was made and finished, to each reader's own sight",
+  () =>
+    Effect.gen(function* () {
+      const { open, hidden } = yield* seed;
+      const day = (viewer: typeof KIN_OWNER_LEVEL, from = NOW - 1_000) =>
+        dayRecord({ orgId, from, until: from + 60_000, viewer, agentId });
+      const owner = yield* day(KIN_OWNER_LEVEL);
+      assert.deepStrictEqual(owner.finished, [`${open} Lathe (Repair): marked done by Rhea`]);
+      assert.isTrue(owner.made.some((line) => line.startsWith(`${hidden} `)));
+      assert.isTrue(owner.changed.some((line) => line.includes("now B4 by Rhea")));
+      const seen = yield* day(viewerOfPeople([mate]));
+      assert.isFalse(JSON.stringify(seen).includes("safe"));
+      assert.lengthOf(seen.made, 2);
+      assert.strictEqual(shownDay(yield* day(KIN_OWNER_LEVEL, NOW + 120_000)), QUIET_DAY);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an agent's page lists its Space changes, undone from the record and not from here", () =>
+  Effect.gen(function* () {
+    const { open } = yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`PRAGMA foreign_keys = OFF`;
+    yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, status, started_at,
+        event_ids, reply_chat_id)
+      VALUES (${orgId}, 'turn-1', ${agentId}, 'none', 'completed', ${NOW}, '[]', ${chatId})`;
+    const changes = yield* agentChanges(KIN_OWNER_LEVEL, orgId, agentId);
+    assert.lengthOf(changes, 3);
+    assert.isTrue(changes.every((one) => !one.undo));
+    assert.include(
+      changes.map((one) => one.key),
+      open,
+    );
+    // Nobody typed in this chat, so nobody's rights could read the list.
+    assert.deepStrictEqual(
+      yield* changedLately({
+        orgId,
+        agentId,
+        chatId,
+        wakeupId: KinWakeupId.make("turn-2"),
+        directWith: undefined,
+        now: NOW,
+      }),
+      [],
+    );
+  }).pipe(Effect.provide(layer)),
+);

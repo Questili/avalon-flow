@@ -3006,7 +3006,6 @@ const make = Effect.gen(function* () {
         owner ? KIN_OWNER_LEVEL : viewerOfPeople([row.personId]),
         agent.orgId,
         agent.wakeupId,
-        agent.agentId,
       ).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.mapError(toPersistenceSqlError("KinChatService.setChoiceOutcome")),

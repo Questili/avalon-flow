@@ -51,7 +51,7 @@ import { fileStore, makeFakeMail } from "../../connections/FakeMail.ts";
 import * as Kin from "../../layer.ts";
 import * as KinMcp from "../../mcp/layer.ts";
 import { registerToolkit } from "../../mcp/registerToolkit.ts";
-import { KinSalesToolkit } from "../../sales/mcp.ts";
+import { KinWebPageToolkit } from "../mcp/webPageTool.ts";
 import { webPage } from "../../sales/read.ts";
 import { KinWebPages } from "../../sales/webPage.ts";
 import { KinBillToolkit } from "../../bills/mcp/billTools.ts";
@@ -91,7 +91,7 @@ export const journeyLayer = Kin.layer.pipe(
   Layer.provideMerge(settings()),
 );
 
-const webTools = Toolkit.make(KinSalesToolkit.tools.web_page);
+const webTools = Toolkit.make(KinWebPageToolkit.tools.web_page);
 const webHandlers = McpToolAccess.toLayer(webTools, {
   web_page: McpToolAccess.reads((input) =>
     McpInvocationContext.pipe(

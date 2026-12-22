@@ -12,7 +12,6 @@ import * as NodeURL from "node:url";
 import { sensitiveShown, turnSensitive } from "../work/sensitiveReads.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
-import { SALES_OUTSIDE_TOOLS } from "../sales/policies.ts";
 import {
   clearFileOutsideStamp,
   clearLabelledItemReads,
@@ -78,17 +77,12 @@ export const OUTSIDE_FILES =
 export const OUTSIDE_HTML_REFUSAL =
   "Not shown: after reading outside text, rendered HTML could load web addresses you wrote, which the address rule doesn't allow. Give the figures as text, a doc or kin_chart instead.";
 
-export const OUTSIDE_VOID_REFUSAL =
-  "This turn read a mail or other outside text, so it takes back no payment. Ask the owner to take it back in a turn that has read no mail, or on the invoice in Money.";
-
 export const outsideToolRefusal = (tool: string) =>
   tool.startsWith("files_")
     ? OUTSIDE_FILES
     : tool === "html_render" || tool === "html_preview"
       ? OUTSIDE_HTML_REFUSAL
-      : tool === "payment_record"
-        ? OUTSIDE_VOID_REFUSAL
-        : OUTSIDE_REFUSAL;
+      : OUTSIDE_REFUSAL;
 
 /** Why this turn may not call `tool`, in words true of what it read. */
 export const outsideRefusal = Effect.fn("KinOutsideContent.refusal")(function* (
@@ -96,7 +90,7 @@ export const outsideRefusal = Effect.fn("KinOutsideContent.refusal")(function* (
   tool: string,
 ) {
   const refusal = outsideToolRefusal(tool);
-  if (refusal !== OUTSIDE_REFUSAL && refusal !== OUTSIDE_VOID_REFUSAL) return refusal;
+  if (refusal !== OUTSIDE_REFUSAL) return refusal;
   const stamp = yield* outsideStamp(turn).pipe(Effect.orElseSucceed(() => undefined));
   if (stamp === undefined || !stampReads(stamp).every((read) => read.k === "attachment"))
     return refusal;
@@ -199,7 +193,6 @@ export const OUTSIDE_TOOLS = {
   kin_widget_upsert: "allowed",
   // Both tools restrict the recipient to this turn's own direct chat and stamp the outcome.
   kin_ask: "allowed",
-  money_propose: "allowed",
   kin_react: "allowed",
   // Amending the agent's own unanswered message stays inside; an edited message names no turn
   // (`edited_at`), so `findStoredWebAddress` never counts it as stored text.
@@ -256,22 +249,10 @@ export const OUTSIDE_TOOLS = {
   kin_github_review_ask: "allowed",
   // Normal repository and Connections-holder checks stay (`handlers.ts`, `SharedTools.ts`).
   kin_github_watch: "allowed",
-  records_query: "allowed",
-  record_get: "allowed",
-  record_create: "allowed",
-  record_update: "allowed",
   // Kin's own facts and the hold on one; nothing leaves the company.
   pulse_read: "allowed",
   pulse_handle: "allowed",
   pulse_nudge: "allowed",
-  client_read: "allowed",
-  touch_log: "allowed",
-  record_assign: "allowed",
-  record_hand_back: "allowed",
-  record_comment: "allowed",
-  record_link: "allowed",
-  // Kept inside the company, carrying the turn's outside-read mark (`recordComments.ts`).
-  project_note: "allowed",
   doc_create: "allowed",
   files_list: "allowed",
   files_read: "allowed",
@@ -290,26 +271,8 @@ export const OUTSIDE_TOOLS = {
   docs_search: "allowed",
   doc_history: "allowed",
   doc_restore: "allowed",
-  list_define: "allowed",
-  // A new payment records nothing: its card says it rests on outside text, and only a tap records.
-  payment_record: (_turn, args) => Effect.succeed(field(args, "void") === undefined),
-  deal_stages: "allowed",
-  money_summary: "allowed",
-  money_query: "allowed",
-  money_in_check: "allowed",
-  budget_set: "allowed",
-  // Appends a sourced value for an existing number the lead keeps, without changing the definition.
-  number_record: "allowed",
-  numbers_read: "allowed",
-  dates_query: "allowed",
   company_profile: "allowed",
-  // Only a card: the owner's Confirm applies it, in their own tap.
-  company_sections: "allowed",
   handover: "allowed",
-  // How the asker's own space looks; recorded and undone like any change, and grants nothing.
-  space_read: "allowed",
-  space_shape: "allowed",
-  space_catalogue: "allowed",
   // A draft is never live, and building needs a turn with nothing from outside (`chiefRequest`).
   space_map: "allowed",
   space_guide: "allowed",
@@ -321,8 +284,6 @@ export const OUTSIDE_TOOLS = {
   space_find: "allowed",
   space_do: "allowed",
   space_trigger: "allowed",
-  // Proposes an owner Confirm card; the feed it confirms runs marked by this read.
-  numbers_watch: "allowed",
   statement_read: "allowed",
   statement_rows: "allowed",
   bills_add: "allowed",
@@ -346,7 +307,8 @@ export const OUTSIDE_TOOLS = {
   kin_connection_key: personTurn,
   // Only a card, from its asker's own typed message: nothing activates until they tap Turn on.
   mail_rule: "allowed",
-  ...SALES_OUTSIDE_TOOLS,
+  // Reads only public pages, marks the turn outside-read, and changes nothing.
+  web_page: "allowed",
   // Clones and project changes, browser and device driving, rendered HTML (`OUTSIDE_HTML_REFUSAL`),
   // attachment uploads, PR watches and guide writes, and secret requests stay refused.
   ...(Object.fromEntries(LEAD_T3_TOOLS.map((name) => [name, "refused" as const])) as Record<
@@ -1938,13 +1900,12 @@ const REPO_READ_TOOLS: ReadonlySet<string> = new Set([
   "people_read",
   "memory_search",
   "memory_read",
-  "records_query",
-  "record_get",
+  "space_map",
+  "space_find",
   "pulse_read",
   "doc_read",
   "docs_search",
   "doc_history",
-  "dates_query",
   // Only the review someone asked for, on its pull request, whose repo is all the reader reads then.
   "kin_github_diff",
   "kin_github_review",

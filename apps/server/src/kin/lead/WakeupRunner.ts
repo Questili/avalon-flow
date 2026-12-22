@@ -69,15 +69,12 @@ import * as Memory from "../memory/Memory.ts";
 import * as Routines from "../triggers/routines.ts";
 import * as OwnerCheck from "../triggers/ownerCheck.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
-import { feedTurn } from "../numbers/feeds.ts";
 import { ghApiLayer, KinGitHubApi } from "../github/GitHubWatch.ts";
 import { askedReviewMayStart } from "../github/reviewAsk.ts";
-import { offTurnTexts } from "../pulse/senses/numbers.ts";
 import { isPrepareWake, prepareWakeText, wakeHeldUntil } from "../pulse/prepareWake.ts";
 import { reportRuleWordingChanged } from "../arrivals/ruleWake.ts";
 import { dropRuleWake, holdRuleWake } from "../arrivals/ruleRunStore.ts";
 import { draftWakeGone, isDraftWake } from "../pulse/draftWake.ts";
-import { feedOf } from "../numbers/numberRows.ts";
 import { askTurnText } from "../questions/KinAsks.ts";
 import { dueTurnText } from "../questions/openQuestions.ts";
 import { chatShared } from "../chat/sharing.ts";
@@ -118,7 +115,6 @@ import {
   summaryNote,
   SESSION_CONTEXT_CHARS,
   STEER_CLOSING,
-  stillJoined,
   withSessionChanges,
   type KinLeadPromptInput,
 } from "./LeadPrompt.ts";
@@ -905,17 +901,8 @@ const make = Effect.gen(function* () {
    */
   const goneBeforeTurn = Effect.fn("WakeupRunner.goneBeforeTurn")(
     function* (orgId: KinOrgId, wakeupId: KinWakeupId, event: KinEvent) {
-      if (event._tag === "record.changed" && event.reason === "joined")
-        return !(yield* stillJoined(orgId, event.agentId, event.recordId));
-      // A number's crossing whose episode ended, was handled or went quiet since it was queued.
-      if (
-        event._tag === "pulse" &&
-        event.factKeys.length > 0 &&
-        event.factKeys.every((key) => key.startsWith("number_off:"))
-      )
-        return (
-          (yield* offTurnTexts(orgId, event.factKeys, yield* Clock.currentTimeMillis)).length === 0
-        );
+      // Queued before the company's tasks moved to Spaces: nothing sends or answers these now.
+      if (event._tag === "record.changed") return true;
       // A Space trigger turned off, or its maker gone from the chat, since it woke this agent.
       if (event._tag === "pulse" && event.dedupeKey?.startsWith(TRIGGER_WAKE))
         return !(yield* stillWanted(orgId, event.eventId).pipe(provideSql));
@@ -959,12 +946,8 @@ const make = Effect.gen(function* () {
           const task = yield* KinSchedules.readNativeTask(sql, schedule.taskId);
           if (task === undefined || !(yield* KinSchedules.runnable(sql, schedule, task)))
             return true;
-          // A feed with every number already recorded for the period has nothing to fetch.
-          return (
-            (yield* feedOf(orgId, schedule.scheduleId)) !== undefined &&
-            (yield* feedTurn(orgId, schedule.scheduleId, yield* Clock.currentTimeMillis)) ===
-              undefined
-          );
+          // Feeds filled the numbers list that Spaces replaced, and nothing records there any more.
+          return schedule.scheduleId.startsWith("feed-");
         }
         return yield* memory
           .readItemQuietly(orgId, subject.itemId, "triggers")
@@ -2204,7 +2187,6 @@ const make = Effect.gen(function* () {
     facts: Effect.Success<ReturnType<typeof carryFacts>>,
     cursor: Cursor,
     chatId: string,
-    workChanges?: ReadonlyMap<string, ReadonlySet<number>>,
     definitions?: {
       readonly before: SessionDefinitions;
       readonly after: SessionDefinitions;
@@ -2241,7 +2223,6 @@ const make = Effect.gen(function* () {
       to: cursor,
       now: cursor.at,
       zone,
-      ...(workChanges === undefined ? {} : { workChanges }),
       ...(definitions === undefined
         ? {}
         : { definitions: { ...definitions, standingCount: standing.count } }),
@@ -3380,7 +3361,6 @@ const make = Effect.gen(function* () {
                     facts,
                     cursor,
                     cursorChat,
-                    decision.refill ? built.fullWorkChanges : built.workChanges,
                     {
                       before: previous.seen,
                       after: seen,

@@ -26,7 +26,7 @@ import { ProcessRunner } from "../../processRunner.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import { KinServer } from "../KinServer.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
-import { KinSalesToolkit } from "../sales/mcp.ts";
+import { KinWebPageToolkit } from "./mcp/webPageTool.ts";
 import { KinPulseToolkit } from "../pulse/mcp.ts";
 import { KinDocumentToolkit } from "../gendocs/mcp.ts";
 import { KinToolchain } from "../gendocs/toolchain.ts";
@@ -195,7 +195,7 @@ it.effect("starts configured Kin with the real prompt and the runner's pinned me
         KinStatementToolkit,
         KinDocumentToolkit,
         KinPulseToolkit,
-        KinSalesToolkit,
+        KinWebPageToolkit,
       ])
         for (const name of Object.keys(toolkit.tools)) assert.isTrue(registered.has(name), name);
       yield* TestClock.adjust("20 seconds");

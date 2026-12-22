@@ -26,6 +26,7 @@ import {
   KinOrgId,
   KinPersonId,
   KinReactionEmoji,
+  KinRecordName,
   KinRoleTags,
   KinStillRunning,
   KinWakeupId,
@@ -273,7 +274,7 @@ export type KinLeadUpdateInput = typeof KinLeadUpdateInput.Type;
 export const KinAgentChange = Schema.Struct({
   seq: PositiveInt,
   at: IsoDateTime,
-  key: KinRecordKey,
+  key: KinRecordName,
   title: Schema.String,
   registerId: Schema.String,
   kind: Schema.Literals(["created", "updated", "linked"]),
@@ -294,7 +295,7 @@ export const KinAgentChange = Schema.Struct({
   undone: Schema.optional(Schema.Boolean),
   /** An entry linked to another: that other end, or null when this viewer can't see it. */
   linkedTo: Schema.optional(
-    Schema.NullOr(Schema.Struct({ key: KinRecordKey, title: Schema.String })),
+    Schema.NullOr(Schema.Struct({ key: KinRecordName, title: Schema.String })),
   ),
   /** An add whose only later changes are links. */
   linkedSince: Schema.optional(Schema.Boolean),

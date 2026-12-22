@@ -817,6 +817,7 @@ const samples = {
       sectionTitle: "Payment terms",
     },
   ],
+  KinRecordName: ["D-12", "task:12"],
   KinRecordMessageRef: [
     { _tag: "record", key: "W-4", title: "Send revised brief", kind: "task" },
     {
