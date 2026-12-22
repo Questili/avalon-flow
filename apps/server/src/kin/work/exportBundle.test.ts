@@ -55,6 +55,13 @@ import { sha256Hex } from "../shortHash.ts";
 import { newCompanyProfileJson } from "./companyProfile.ts";
 import * as KinImport from "./KinImport.ts";
 import * as KinRecords from "./KinRecords.ts";
+import * as CreditNotes from "../gendocs/creditNotes.ts";
+import * as Numbering from "../gendocs/numbering.ts";
+import * as Receipts from "../gendocs/receipts.ts";
+import { outlook } from "./moneyAnswers.ts";
+import { moneySummary } from "./moneyViews.ts";
+import { presetList } from "./registers.ts";
+import { KIN_OWNER_LEVEL } from "./teamView.ts";
 
 // Invented companies, people, amounts and secrets only.
 const from = KinOrgId.make("kin-default");
@@ -2451,6 +2458,135 @@ ${body}`;
           0,
         );
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("brings every payment back as it was: cash, tax withheld, rate and credit note", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      yield* org(from, "Invented Studio", owner);
+      yield* org(into, "Invented Studio Again", ownerInto);
+      const sql = yield* SqlClient.SqlClient;
+      const imports = yield* KinImport.KinImport;
+      const records = yield* KinRecords.KinRecords;
+      const notes = yield* CreditNotes.CreditNotes;
+      const writer = { actor: { _tag: "person" as const, personId: owner }, via: "owner" as const };
+      const inr = (rupees: number) => ({ minor: rupees * 100, currency: "INR" });
+      const usd = (dollars: number) => ({ minor: dollars * 100, currency: "USD" });
+
+      const { row: client } = yield* records.create(from, writer, {
+        list: "clients",
+        title: "Invented Acme",
+        owner: writer.actor,
+        originKey: "acme",
+      });
+      yield* presetList(from, "invoices", NOW);
+      const invoice = Effect.fnUntraced(function* (key: string, amount: ReturnType<typeof inr>) {
+        const { row } = yield* records.create(from, writer, {
+          list: "invoices",
+          title: `Invented ${key}`,
+          owner: writer.actor,
+          partyId: client.recordId,
+          amount,
+          originKey: key,
+        });
+        yield* Numbering.issue(from, writer, row.key);
+        return row.key;
+      });
+      const taxed = yield* invoice("taxed", inr(100_000));
+      const abroad = yield* invoice("abroad", usd(2_000));
+      const credited = yield* invoice("credited", inr(50_000));
+      const pay = (key: string, originKey: string, payment: Partial<KinRecords.PaymentInput>) =>
+        records.pay(from, writer, key, {
+          amount: inr(0),
+          paidOn: "2026-11-05",
+          originKey,
+          ...payment,
+        });
+      yield* pay(taxed, "cash", { amount: inr(90_000) });
+      yield* pay(taxed, "tds", { amount: inr(10_000), withheld: true });
+      yield* pay(abroad, "wire", { amount: usd(1_000), received: inr(83_000), rate: "83.000000" });
+      const { row: note } = yield* notes.draft(from, writer, {
+        invoice: credited,
+        amount: inr(20_000),
+        reason: "Scope reduced",
+        originKey: "scope",
+      });
+      yield* notes.issue(from, writer, note.key);
+      const advance = (originKey: string, rupees: number, against?: string) =>
+        Receipts.recordReceipt({
+          orgId: from,
+          writer,
+          advance: {
+            client: client.key,
+            amount: inr(rupees),
+            receivedOn: "2026-11-06",
+            originKey,
+          },
+          against,
+          extras: {},
+        });
+      yield* advance("kept", 5_000);
+      yield* advance("used", 4_000, credited);
+
+      const figures = Effect.fnUntraced(function* (orgId: KinOrgId) {
+        const { owed, received, receivedThisFinancialYear, about, series, ...rest } =
+          yield* moneySummary(orgId, NOW, KIN_OWNER_LEVEL);
+        const { tdsDeducted, tdsDeductedThisFinancialYear, spent } = rest;
+        return {
+          owed: owed.total,
+          received,
+          receivedThisFinancialYear,
+          tdsDeducted,
+          tdsDeductedThisFinancialYear,
+          spent,
+          about,
+          series,
+          runway: (yield* outlook(orgId, NOW)).runway,
+        };
+      });
+      const before = yield* figures(from);
+      assert.deepInclude(before, {
+        owed: [inr(26_000), usd(1_000)],
+        receivedThisFinancialYear: [inr(99_000), usd(1_000)],
+        tdsDeductedThisFinancialYear: [inr(10_000)],
+      });
+      const zip = yield* unzip(
+        Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+      );
+      const lines = zip.get("avalon-flow.jsonl")!.toString().trimEnd().split("\n");
+      const load = Effect.suspend(() => imports.apply(into, ownerInto, Stream.fromIterable(lines)));
+      assert.deepStrictEqual((yield* load).problems, []);
+      assert.deepStrictEqual(yield* figures(into), before);
+      // What a receipt or credit note stands on is named by the keys it has there.
+      const stands = (orgId: KinOrgId) => sql`SELECT r.title, i.title AS invoice,
+          n.number, json_extract(r.fields_json, '$.number') AS shown, e.title AS paid
+        FROM kin_records r
+        LEFT JOIN kin_records i ON i.org_id = r.org_id
+          AND i.key = json_extract(r.fields_json, '$.invoice')
+        LEFT JOIN kin_issued_numbers n ON n.org_id = r.org_id AND n.record_id = r.record_id
+        LEFT JOIN kin_record_payments p ON p.org_id = r.org_id
+          AND p.payment_id = json_extract(r.fields_json, '$.payment')
+        LEFT JOIN kin_records e ON e.org_id = p.org_id AND e.record_id = p.record_id
+        WHERE r.org_id = ${orgId} AND r.register_id IN ('receipts', 'credit_notes')
+        ORDER BY n.number`;
+      assert.lengthOf(yield* stands(from), 3);
+      assert.deepStrictEqual(yield* stands(into), yield* stands(from));
+      const again = yield* load;
+      assert.deepStrictEqual([again.problems, again.payments.create], [[], 0]);
+      assert.deepStrictEqual(yield* figures(into), before);
+
+      // The credit is still the note's: voiding the note there gives the invoice its balance back.
+      const [there] = yield* sql<{ key: string }>`SELECT key FROM kin_records
+        WHERE org_id = ${into} AND register_id = 'credit_notes'`;
+      const undone = { apply: false, includeChanged: false };
+      assert.deepStrictEqual((yield* imports.undo(into, ownerInto, "kin-export", undone)).kept, []);
+      yield* notes.voidEntry(
+        into,
+        { actor: { _tag: "person", personId: ownerInto }, via: "owner" },
+        there!.key,
+      );
+      assert.deepStrictEqual((yield* figures(into)).owed, [inr(46_000), usd(1_000)]);
+    }).pipe(Effect.provide(CreditNotes.layer.pipe(Layer.provideMerge(layer)))),
   );
 
   it.effect(

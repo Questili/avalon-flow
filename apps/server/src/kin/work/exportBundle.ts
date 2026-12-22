@@ -519,10 +519,20 @@ const make = Effect.fn("KinExport.make")(function* (
               currency: string;
               paidOn: string;
               note: string;
-            }>`SELECT payment_id AS "paymentId", record_id AS "recordId",
-                amount_minor AS "amountMinor", currency, paid_on AS "paidOn", note
-              FROM kin_record_payments WHERE org_id = ${orgId} AND voided_at IS NULL
-                AND record_id IN ${sql.in(ids)} ORDER BY paid_on, payment_id`;
+              withheld: number;
+              receivedMinor: number | null;
+              receivedCurrency: string | null;
+              rate: string | null;
+              creditNote: string | null;
+            }>`SELECT p.payment_id AS "paymentId", p.record_id AS "recordId",
+                p.amount_minor AS "amountMinor", p.currency, p.paid_on AS "paidOn", p.note,
+                p.withheld, p.received_minor AS "receivedMinor",
+                p.received_currency AS "receivedCurrency", p.rate, cn.key AS "creditNote"
+              FROM kin_record_payments p
+              LEFT JOIN kin_records cn ON cn.org_id = p.org_id
+                AND cn.register_id = 'credit_notes' AND p.origin_key = 'credit_note:' || cn.record_id
+              WHERE p.org_id = ${orgId} AND p.voided_at IS NULL
+                AND p.record_id IN ${sql.in(ids)} ORDER BY p.paid_on, p.payment_id`;
       const numbers =
         ids.length === 0
           ? []
@@ -567,6 +577,17 @@ const make = Effect.fn("KinExport.make")(function* (
                   currency: one.currency,
                   paidOn: one.paidOn,
                   ...some("note", one.note),
+                  ...(one.withheld === 1 ? { withheld: true } : {}),
+                  ...(one.receivedMinor === null || one.receivedCurrency === null
+                    ? {}
+                    : {
+                        received: {
+                          amount: decimal(one.receivedMinor, one.receivedCurrency),
+                          currency: one.receivedCurrency,
+                        },
+                      }),
+                  ...some("rate", one.rate),
+                  ...some("creditNote", one.creditNote),
                 })),
               }),
         };
