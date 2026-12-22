@@ -55,6 +55,9 @@ const COMPARED = 400_000;
 /** Rows read before other work on this host gets a turn. */
 const TURN = 200;
 
+/** 1.234 is one and a bit in one file and over a thousand in another. */
+const TWO_WAYS = /^[^\d.,]*\d{1,3}\.\d{3}[^\d.,]*$/;
+
 const isKinError = Schema.is(KinChatError);
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const notFound = new KinChatError({ reason: "not_found", message: "You can't open this." });
@@ -361,6 +364,11 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       }
       const type = kind.fields[field.name]!.ty;
       const mine = type.t === "money" && type.cur === "@";
+      if (type.t === "money" && decimalMark === undefined && TWO_WAYS.test(raw)) {
+        asksMark = true;
+        if (at.state === "ok") at.state = "ask";
+        continue;
+      }
       const kept = type.t === "money" ? keptIn.get(type.cur)?.(at) : undefined;
       const said = at.values.currency;
       const read = readCell(kind, field, raw, {
@@ -458,7 +466,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       if (here.length > 0) askAbout(at, say, named(here), true);
       else if (before !== undefined)
         refuse(at, by[0], textOf(at.row, at.cells, by[0]!), {
-          say: `Row ${before} in this file already has the same value (${say}).`,
+          say: `Row ${before} of this file is the same one. ${say}`,
         });
       else first.set(key, at.row);
     }

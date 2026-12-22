@@ -754,6 +754,21 @@ describe("SpaceTransfer", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("an amount that can be read two ways is asked about, never guessed", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const text = "Client\tFor\tAmount\tDue\nOrbit Dental\tDesign\t1.234\t2026-12-30";
+      const asked = yield* checkPaste("rhea", "invoices", "invoices", text);
+      assert.isFalse(asked.ready);
+      assert.isTrue(asked.asks.decimalMark);
+      assert.deepStrictEqual(asked.problems, []);
+      const settled = yield* checkPaste("rhea", "invoices", "invoices", text, {
+        mapping: { ...asked.mapping, decimalMark: "," },
+      });
+      assert.isTrue(settled.ready, JSON.stringify(settled.problems));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   // A pattern that goes back over the text takes hours on this one, and nothing else runs meanwhile.
   it.effect("a long text in an email column is refused at once", () =>
     Effect.gen(function* () {

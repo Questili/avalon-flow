@@ -166,11 +166,13 @@ function Formats({ check, busy, onAnswer }: AskProps) {
   const { asks, mapping } = check;
   return (
     <>
-      {asks.dateFormat === true ? (
+      {asks.dateFormat === true || mapping.dateFormat !== undefined ? (
         <SpaceSurface className="flex flex-col gap-3 p-4">
           <SpaceHeading title={gt`Date order`} />
           <p className="text-sm text-muted-foreground">
-            {gt`Dates like ${{ examples: (asks.dateExamples ?? []).join(", ") }} can be read two ways. Which comes first?`}
+            {asks.dateExamples === undefined
+              ? gt`Which comes first in this file's dates?`
+              : gt`Dates like ${{ examples: asks.dateExamples.join(", ") }} can be read two ways. Which comes first?`}
           </p>
           <ToggleGroup
             variant="segmented"

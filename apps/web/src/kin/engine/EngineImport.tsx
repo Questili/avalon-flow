@@ -8,7 +8,7 @@ import {
   type KinEngineTransferSource,
   type KinEngineTransferUndone,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import { CheckIcon, ClipboardPasteIcon, RotateCcwIcon, UploadIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -282,9 +282,11 @@ export function EngineImportPanel(props: {
                 ? gt`Importing…`
                 : busy === "checking"
                   ? gt`Checking…`
-                  : review.check.willAdd === 1
-                    ? gt`Import 1 record`
-                    : gt`Import ${{ count: review.check.willAdd }} records`}
+                  : !review.check.ready
+                    ? gt`Import`
+                    : review.check.willAdd === 1
+                      ? gt`Import 1 record`
+                      : gt`Import ${{ count: review.check.willAdd }} records`}
             </Button>
           </div>
         </div>
@@ -332,6 +334,7 @@ function Choose(props: {
   readonly onProblem: (problem: string | null) => void;
 }) {
   const gt = useGT();
+  const most = new Intl.NumberFormat(useLocale()).format(KIN_ENGINE_TRANSFER_MAX_ROWS);
   const { disabled, checking } = props;
   const [paste, setPaste] = useState(false);
   const [text, setText] = useState("");
@@ -414,7 +417,7 @@ function Choose(props: {
               {gt`Drop a CSV file here, or choose one`}
             </p>
             <p className="text-xs text-muted-foreground">
-              {gt`Its first row names the columns. Up to ${{ count: KIN_ENGINE_TRANSFER_MAX_ROWS }} rows at a time. Nothing is added until you say so.`}
+              {gt`Its first row names the columns. Up to ${{ count: most }} rows at a time. Nothing is added until you say so.`}
             </p>
           </div>
           <input
