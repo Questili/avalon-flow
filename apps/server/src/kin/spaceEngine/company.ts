@@ -34,6 +34,15 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
   const uses = new Map<string, Set<string>>();
   const report = (place: string, say: string, fits: string[] = []) =>
     void problems.push(new Problem(place, say, fits));
+  /** Apps, tables and addresses carry these names, so each has to be plain; `words` says the rest. */
+  const named = (place: string, group: unknown) => {
+    for (const name of Object.keys(isMap(group) ? group : {}))
+      if (!NAME.test(name))
+        report(
+          `${place}.${name}`,
+          `"${name}" can't be a name. Use small letters and _, and put what people read under words.`,
+        );
+  };
   const def: Required<Def> = {
     space: alone ? (defs[0]?.space ?? "") : "company",
     name: alone ? (defs[0]?.name ?? "") : "Company",
@@ -75,6 +84,8 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
           if (name in made.fields && made.values?.[name] !== undefined)
             report(`${place}.${name}`, `"${name}" is both a field and a value.`);
         }
+        named(`${place}.stages`, made.stages);
+        named(`${place}.moves`, made.moves);
       }
     }
   for (const d of known)
@@ -126,6 +137,10 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
     }
   for (const d of known) {
     const own = (name: string) => (alone ? name : `${d.space}__${name}`);
+    const within = alone ? "" : `${d.space}: `;
+    named(`${within}figures`, d.figures);
+    named(`${within}roles`, d.roles);
+    named(`${within}screens`, d.screens);
     for (const [f, src] of Object.entries(d.figures ?? {})) {
       def.figures[own(f)] = src;
       added.set(`figures.${own(f)}`, d.space);
