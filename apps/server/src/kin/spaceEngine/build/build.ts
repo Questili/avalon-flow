@@ -343,6 +343,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     if (live.definition !== state.company.definition) return;
     const now = yield* drafts.get(state.draft.orgId, state.draft.space);
     if (now === undefined || now.rev !== state.draft.rev) return;
+    const beside = neededDrafts(live.sources, now, yield* drafts.all(state.draft.orgId));
+    if (revsOf(beside).join() !== revsOf(state.beside).join()) return;
     if (now.check !== undefined && now.check.definition > state.company.definition) return;
     if (now.asked !== undefined && now.asked.checkId === checkId) return;
     const { asked: _old, ...draft } = now;

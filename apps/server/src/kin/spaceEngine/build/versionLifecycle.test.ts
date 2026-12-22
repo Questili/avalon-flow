@@ -473,6 +473,60 @@ it.effect("a slow stale check does not overwrite a newer check or wipe its publi
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a slow stale beside-draft check does not overwrite a newer check or card", () =>
+  Effect.gen(function* () {
+    const releaseSlow = yield* Deferred.make<void>();
+    const slowStarted = yield* Deferred.make<void>();
+    const { build, runCheck } = yield* setup((ask, n) => {
+      if (n === 1) {
+        return Stream.unwrap(
+          Effect.gen(function* () {
+            yield* Deferred.succeed(slowStarted, undefined);
+            yield* Deferred.await(releaseSlow);
+            const finished: KinEngineCheckProgress = {
+              _tag: "finished",
+              checkId: "check-stale-beside",
+              report: {
+                result: "passed",
+                problems: [],
+                notices: [],
+                unchecked: [],
+                states: 1,
+                ms: 0,
+                engine: ENGINE_ID,
+              },
+            };
+            return Stream.make(finished);
+          }),
+        );
+      }
+      return passCheck(ask, n);
+    });
+
+    // Draft clients@1 and orders@1 (uses clients); start slow check #1 with beside=["clients@1"].
+    yield* build.draftSave(rhea, { space: "clients", body: CLIENTS });
+    yield* build.draftSave(rhea, { space: "orders", body: LINKED_ORDERS });
+    const slowFiber = yield* Stream.runLast(build.check(rhea, "orders")).pipe(Effect.forkChild);
+    yield* Deferred.await(slowStarted);
+
+    // Edit clients draft (clients@1 -> clients@2) without publishing (def stays 0).
+    yield* build.draftSave(rhea, { space: "clients", body: `${CLIENTS}\n` });
+
+    // Run fresh check #2 on orders@1 with beside=["clients@2"] and ask to publish.
+    assert.strictEqual((yield* runCheck("orders")).report.result, "passed");
+    yield* build.askToPublish(rhea, "orders");
+    assert.isNotNull((yield* build.draft(rhea, "orders")).card);
+
+    // Slow check #1 (beside=["clients@1"]) finishes after check #2.
+    yield* Deferred.succeed(releaseSlow, undefined);
+    yield* Fiber.join(slowFiber);
+
+    const view = yield* build.draft(rhea, "orders");
+    assert.isDefined(view.report, "stale beside check wiped the newer passing report");
+    assert.isNotNull(view.card, "stale beside check wiped the active publish card");
+  }).pipe(Effect.provide(layer)),
+);
+
 // Bug #5 (pause-before-dedupe): retrying an already-committed requestId after a Space is paused
 // must return the committed result (not a pause refusal that causes clients to double-apply).
 it.effect("retrying a committed requestId after pause returns done instead of refused", () =>
