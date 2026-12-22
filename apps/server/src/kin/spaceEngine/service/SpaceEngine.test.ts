@@ -617,3 +617,34 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       }).pipe(Effect.provide(layer)),
   );
 });
+
+it.effect(
+  "says the disk is full in plain words, keeps nothing half saved, and saves once there is room",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const owner = { id: "rhea", owner: true, roles: [] };
+      const many = Array.from({ length: 40 }, (_, at): KinEngineCommand => ({
+        do: "add",
+        kind: "clients",
+        with: { name: `Invented client ${at} ${"x".repeat(150)}` },
+      }));
+      const clients = Effect.map(
+        store.list(orgId, owner, { kind: "clients" }),
+        (all) => all?.count,
+      );
+      const [pages] = yield* sql<{ n: number }>`SELECT page_count AS n FROM pragma_page_count`;
+      yield* sql.unsafe(`PRAGMA max_page_count = ${pages!.n}`);
+      const before = yield* clients;
+      const full = yield* Effect.flip(act("rhea", many, "when-full"));
+      assert.propertyVal(full, "reason", "limit");
+      assert.include(full.message, "out of disk space");
+      assert.strictEqual(yield* clients, before);
+      yield* sql.unsafe("PRAGMA max_page_count = 1000000");
+      yield* act("rhea", many, "when-full");
+      yield* act("rhea", many, "when-full");
+      assert.strictEqual(yield* clients, before! + many.length);
+    }).pipe(Effect.provide(STORES.database)),
+);

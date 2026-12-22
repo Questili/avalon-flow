@@ -834,13 +834,14 @@ const CHECKPOINT_NOTIFY_MS = 50;
 // If checkpoints fall behind constant writes, the writer checkpoints itself, delaying writes only.
 const WRITER_BACKSTOP_FRAMES = 10_000;
 
-const checkpointWorkerSource = `
+export const checkpointWorkerSource = `
 const { parentPort, workerData } = require("node:worker_threads");
 const { DatabaseSync } = require("node:sqlite");
 let db;
 let frames;
 let passive;
 let idle;
+let stalled = 0;
 const check = (force) => {
   if (db === undefined) {
     db = new DatabaseSync(workerData.filename);
@@ -857,10 +858,11 @@ const check = (force) => {
     state = frames.get();
   }
   // The WAL restarts only once every frame is checkpointed, so catch up when writes pause.
-  // A reader pinning the WAL stops progress; the next write retries instead of a timer loop.
-  const progressed = !force || state.checkpointed > before.checkpointed;
-  if (state.log > state.checkpointed && progressed) {
-    idle = setTimeout(() => run(true), workerData.idleMs);
+  // A reader pinning the WAL stops progress, so look again ever later: what is only in the WAL
+  // isn't synced, and the next write may be a day away.
+  stalled = !force || state.checkpointed > before.checkpointed ? 0 : stalled + 1;
+  if (state.log > state.checkpointed) {
+    idle = setTimeout(() => run(true), Math.min(workerData.idleMs * 2 ** stalled, 60_000));
   }
   parentPort.postMessage({ type: "checked", log: state.log, checkpointed: state.checkpointed });
 };
@@ -885,7 +887,10 @@ const sqliteVersion = () => {
 };
 
 // Returns the writer's per-statement notification, or undefined when the writer checkpoints alone.
-const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
+const startCheckpointWorker = Effect.fnUntraced(function* (
+  filename: string,
+  onStopped: Effect.Effect<unknown, SqlError>,
+) {
   const warn = (reason: string) =>
     Effect.logWarning("SQLite checkpoint worker unavailable; the writer checkpoints its own WAL", {
       reason,
@@ -915,7 +920,7 @@ const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
     if (stopped) return;
     stopped = true;
     void worker.terminate();
-    runFork(warn(reason));
+    runFork(Effect.andThen(warn(reason), Effect.ignore(onStopped)));
   };
   worker.on("message", (message: { readonly type?: unknown; readonly message?: unknown }) => {
     if (message?.type === "failed") stop(String(message.message));
@@ -1107,14 +1112,13 @@ const make = Effect.fn("makeWithDatabase")(function* (
   const opened = yield* writerConnection;
   // Started after the writer, so it stops first and the writer's close can checkpoint.
   if (writerWorker && options.readonly !== true) {
-    checkpointAfterWrite = yield* startCheckpointWorker(options.filename);
-    if (checkpointAfterWrite !== undefined) {
-      yield* opened.executeUnprepared(
-        `PRAGMA wal_autocheckpoint = ${WRITER_BACKSTOP_FRAMES}`,
-        [],
-        undefined,
-      );
-    }
+    const checkpointEvery = (frames: number) =>
+      opened.executeUnprepared(`PRAGMA wal_autocheckpoint = ${frames}`, [], undefined);
+    checkpointAfterWrite = yield* startCheckpointWorker(
+      options.filename,
+      checkpointEvery(CHECKPOINT_FRAMES),
+    );
+    if (checkpointAfterWrite !== undefined) yield* checkpointEvery(WRITER_BACKSTOP_FRAMES);
   }
   const readerPool = { unavailable: false };
   const readers =

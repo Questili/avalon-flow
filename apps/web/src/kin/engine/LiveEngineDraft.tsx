@@ -16,7 +16,7 @@ import { useNowMinuteMs } from "../useKinClock";
 import { useKinHostAt } from "../useKinHost";
 import { useKinHomeCurrency } from "../useKinMoney";
 import { useKinOwnerLevel } from "../useKinOwnerLevel";
-import type { KinWorkTarget } from "../useKinWork";
+import { useKinWorkDirectory, type KinWorkTarget } from "../useKinWork";
 import { DraftPickerContext } from "./build/draftPickerContext";
 import {
   fixAllProblemsMessage,
@@ -56,6 +56,7 @@ export function LiveEngineDraft(
   const { environmentId, orgId, draftId, record } = props;
   const gt = useGT();
   const target = { environmentId, orgId };
+  const zone = useKinWorkDirectory(target, true).names.zone ?? undefined;
   const owner = useKinOwnerLevel(environmentId);
   const online = kinHostLink(useKinHostAt(environmentId)) === "connected";
 
@@ -210,7 +211,7 @@ export function LiveEngineDraft(
     target,
     me: roles.find((one) => one.id === role)?.samplePersonId ?? "",
     people: studio?.people ?? [],
-    zone: undefined,
+    zone,
     now,
     currency,
     online,
@@ -294,7 +295,7 @@ export function LiveEngineDraft(
                 busy={read.busy || publish.busy}
                 online={online}
                 mayPublish={publish.may}
-                zone={undefined}
+                zone={zone}
                 problem={publish.problem ?? read.problem}
                 onCheck={handleCheck}
                 onFixOne={

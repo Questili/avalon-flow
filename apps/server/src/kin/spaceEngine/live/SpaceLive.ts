@@ -15,7 +15,6 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -26,6 +25,7 @@ import { makeLiveCursorCodec } from "./cursor.ts";
 import { ensureLooksTable, markLooked, readSinceLooked } from "./looks.ts";
 import { previewSightChange, readRecordSight } from "./sight.ts";
 import { makeBurstCache, makeLiveStream } from "./stream.ts";
+import { NOT_LOADED, sayOf, settledAs } from "../settled.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
@@ -54,21 +54,7 @@ export class SpaceLive extends Context.Service<
   }
 >()("t3/kin/spaceEngine/live/SpaceLive") {}
 
-const isChatError = Schema.is(KinChatError);
-const unavailable = new KinChatError({
-  reason: "unavailable",
-  message: "This didn't load. Try again.",
-});
-
-const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.tapError((error) =>
-      isChatError(error)
-        ? Effect.void
-        : Effect.logWarning("Space live operation failed", { error: String(error) }),
-    ),
-    Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
-  );
+const settled = settledAs("Space live operation failed");
 
 const make = Effect.gen(function* () {
   const engine = yield* SpaceEngine;
@@ -87,7 +73,7 @@ const make = Effect.gen(function* () {
         input,
         codec,
         burstCache,
-        onError: (error) => (isChatError(error) ? error : unavailable),
+        onError: (error) => sayOf(error, NOT_LOADED),
       }).pipe(Stream.provideService(SqlClient.SqlClient, sql)),
     );
 

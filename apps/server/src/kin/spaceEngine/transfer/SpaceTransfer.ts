@@ -14,7 +14,6 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
@@ -23,6 +22,7 @@ import { SpaceViews } from "../views/SpaceViews.ts";
 import { exportTransfer } from "./exportCsv.ts";
 import { applyImport, planImport } from "./importPlan.ts";
 import { listTransferRuns, undoTransferBatch } from "./batches.ts";
+import { settledAs } from "../settled.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
@@ -53,21 +53,7 @@ export class SpaceTransfer extends Context.Service<
   }
 >()("t3/kin/spaceEngine/transfer/SpaceTransfer") {}
 
-const isChatError = Schema.is(KinChatError);
-const unavailable = new KinChatError({
-  reason: "unavailable",
-  message: "This didn't finish. Try again.",
-});
-
-const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.tapError((error) =>
-      isChatError(error)
-        ? Effect.void
-        : Effect.logWarning("Space transfer failed", { error: String(error) }),
-    ),
-    Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
-  );
+const settled = settledAs("Space transfer failed");
 
 const make = Effect.gen(function* () {
   const engine = yield* SpaceEngine;

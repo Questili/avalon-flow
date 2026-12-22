@@ -5,6 +5,7 @@ import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
 import { KinEngineFile, KinEngineUploads } from "./kinEngineFiles.ts";
+import { KinDay } from "./kinMoney.ts";
 import { KIN_ENGINE_NOTES_RPC_SCOPES, KinEngineNotesRpcs } from "./kinEngineNotes.ts";
 import { KIN_ENGINE_HISTORY_RPC_SCOPES, KinEngineHistoryRpcs } from "./kinEngineHistory.ts";
 import {
@@ -30,7 +31,6 @@ import {
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
 const Words = KinTrimmedText;
 const RecordId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
-const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d\d-\d\d$/));
 
 export const KinEngineValueType = Schema.Union([
   Schema.TaggedStruct("number", {
@@ -285,8 +285,8 @@ export const KinEngineListInput = Schema.Struct({
       Schema.Struct({
         name: Name,
         is: Schema.optional(Schema.Array(Schema.NullOr(Schema.String))),
-        from: Schema.optional(Day),
-        before: Schema.optional(Day),
+        from: Schema.optional(KinDay),
+        before: Schema.optional(KinDay),
       }),
     ).check(Schema.isMaxLength(12)),
   ),

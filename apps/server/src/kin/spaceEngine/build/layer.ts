@@ -21,6 +21,7 @@ const askerOf = (one: SpaceAsker): Asker => ({
   orgId: one.orgId,
   personId: one.person.personId,
   owner: one.who.owner,
+  today: one.today,
   ...(one.home === undefined ? {} : { home: one.home }),
 });
 /** Everyone who is or was in a company, as its Spaces name them. */
