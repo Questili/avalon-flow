@@ -47,7 +47,7 @@ import {
   type Slice,
 } from "./world.ts";
 import { empty } from "./engine.ts";
-import type { Touched } from "./checker/touched.ts";
+import { touchedBy, type Touched } from "./checker/touched.ts";
 export const LAWS = {
   paging: "A total ignores paging",
   period: "Each record falls in exactly one period",
@@ -175,6 +175,8 @@ export function check(
     before?: Def | ReadonlyArray<Def>;
     /** Only what these parts take part in is tried. The rest is live as it is and was checked then. */
     touched?: Touched;
+    /** Skips what each role sees, for a caller who only wants the situations reached. */
+    withoutRoles?: boolean;
     limits?: Partial<Limits>;
     faults?: Fault[];
     onStep?: (say: string) => void;
@@ -1209,7 +1211,7 @@ export function check(
     0,
   );
   share = 1; // 4. What each role sees and is told, against a world where the hidden records don't exist.
-  for (const role of Object.keys(c.roles)) {
+  for (const role of opts.withoutRoles ? [] : Object.keys(c.roles)) {
     const own = Object.entries(c.roles[role]!),
       who: Who = { id: "ana", owner: false, roles: [role] };
     const extra = own.flatMap(([k, g]) => [
@@ -1462,9 +1464,16 @@ export function check(
     if (old.problems.length)
       out.unchecked.push(`${LAWS.version}: the live version no longer reads`);
     else {
-      const from = check(opts.before, {
-          limits: { ...lim, ms: Math.max(300, lim.ms / 3) },
-        }).reached,
+      // Seen from the live version, so what the new one leaves out counts too.
+      const moved = touched && touchedBy(c, old.c);
+      const from =
+          moved?.kinds.size === 0
+            ? []
+            : check(opts.before, {
+                limits: { ...lim, ms: Math.max(300, lim.ms / 3) },
+                withoutRoles: true,
+                ...(moved ? { touched: moved } : {}),
+              }).reached,
         starts: Start[] = [];
       for (const { s } of from) {
         let ok = true;
@@ -1508,7 +1517,7 @@ export function check(
             ],
           });
       }
-      for (const sl of sls) {
+      for (const sl of starts.length ? sls : []) {
         const seeds = sample(starts, 250),
           e = explore(sl, seeds.length + Math.max(400, Math.ceil(lim.states / 20)), seeds, true);
         finishing(e, "version", seeds.length);
