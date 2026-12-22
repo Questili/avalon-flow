@@ -331,6 +331,17 @@ it("builds the tree rehype-raw builds for markdown without HTML", () => {
   }
 });
 
+it("shows a message whose HTML holds two lone low surrogates", () => {
+  const processor = unified()
+    .use(remarkParse)
+    .use(remarkRehype, { allowDangerousHtml: true })
+    .use(CHAT_MARKDOWN_REHYPE_PLUGINS);
+  const tree = processor.runSync(
+    processor.parse('Paid <b title="\udc00\udc00">today</b>, thanks.'),
+  );
+  expect(JSON.stringify(tree)).toContain("today");
+});
+
 it("keeps local editor file links but not other schemes through the shared Markdown sanitizer", () => {
   const processor = unified()
     .use(remarkParse)

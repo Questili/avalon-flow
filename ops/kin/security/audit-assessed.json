@@ -34,5 +34,14 @@
     "reason": "Local-only agent fence daemon with hardcoded empty trusted arrays, single-element NetworkConfigSchema checks, and a 1 MiB socket frame cap.",
     "assessedAt": "2026-12-15",
     "revisitIf": "Accepting untrusted or signed-in user arrays into runner.ts Zod schemas without prior length caps."
+  },
+  {
+    "advisory": "GHSA-wp8c-jm64-5g84",
+    "package": "parse5",
+    "version": "7.3.0",
+    "lockfile": "pnpm-lock.yaml",
+    "reason": "Two lone low surrogates in a message's HTML threw from rehype-raw; packages/shared/src/markdownPipeline.ts, the only server path to it, now catches that and shows the message without its HTML.",
+    "assessedAt": "2026-12-22",
+    "revisitIf": "rehype-raw resolves parse5 8.1.1 or later, or server code parses HTML with parse5 anywhere else."
   }
 ]

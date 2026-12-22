@@ -34,7 +34,7 @@ describe("kin setup.sh agent fence", () => {
     const { status, stdout, stderr } = preview("abcdef123456");
     expect(status, stderr).toBe(0);
     expect(stdout).toMatch(
-      /0\. .*\/root\/kin-ops[\s\S]*1\. .*setup.sh[\s\S]*2\. .*mise.*vp.*claude.*codex[\s\S]*3\. .*t3code.*update.sh abcdef123456[\s\S]*4\. .*setup.sh[\s\S]*health.sh[\s\S]*bin.mjs pair/,
+      /0\. .*\/root\/kin-ops[\s\S]*1\. .*setup.sh[\s\S]*2\. .*mise.*vp.*claude.*codex[\s\S]*3\. .*t3code.*update.sh abcdef123456[\s\S]*4\. .*setup.sh[\s\S]*health.sh[\s\S]*bin.mjs auth pairing create/,
     );
     expect(preview("--tip").status).toBe(2);
   });

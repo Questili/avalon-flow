@@ -256,8 +256,17 @@ function rehypeRawWhenPresent(this: Processor) {
     tree: MarkdownImageHastNode,
     file: unknown,
   ) => unknown;
-  return (tree: MarkdownImageHastNode, file: unknown) =>
-    needsHtmlParser(tree, TOP_SCOPE) ? transform(tree, file) : undefined;
+  return (tree: MarkdownImageHastNode, file: unknown) => {
+    if (!needsHtmlParser(tree, TOP_SCOPE)) return undefined;
+    try {
+      return transform(tree, file);
+    } catch (cause) {
+      // parse5 before 8.1.1 throws on two lone low surrogates (GHSA-wp8c-jm64-5g84). The message
+      // then shows without its HTML, which sanitizing drops.
+      if (cause instanceof RangeError) return undefined;
+      throw cause;
+    }
+  };
 }
 
 export const CHAT_MARKDOWN_REHYPE_PLUGINS: PluggableList = [
