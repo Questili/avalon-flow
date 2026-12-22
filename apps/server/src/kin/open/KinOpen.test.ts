@@ -5,7 +5,8 @@ import {
   KinAgentId,
   KinOrgId,
   KinPersonId,
-  KinRecordKey,
+  KIN_PULSE_LATER_SENSES,
+  KinRecordId,
   type KinOpenRead,
 } from "@t3tools/contracts";
 import { scopesNamed } from "../access/KinScopes.testkit.ts";
@@ -25,6 +26,7 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Pulse from "../pulse/people.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
+import { addJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { movePage } from "../work/workMoves.ts";
 import * as KinOpen from "./KinOpen.ts";
@@ -136,7 +138,17 @@ const seed = Effect.gen(function* () {
       VALUES (${orgId}, ${id}, ${id}, ${prefix}, 1, 0)`;
   yield* scopesNamed(orgId);
 
-  // Rhea's late task (a fact) and a sensitive late one; Meera's own late task.
+  // Late in a Space: one of Rhea's, one of hers only owners see, and one of Meera's.
+  yield* publishJobs(orgId, rhea, { [meera]: "crew" });
+  yield* addJob(orgId, rhea, { what: "Invented deck", holder: rhea, due: "2026-11-17" });
+  yield* addJob(orgId, rhea, {
+    what: "Quiet talk",
+    holder: rhea,
+    due: "2026-11-17",
+    hidden: "yes",
+  });
+  yield* addJob(orgId, rhea, { what: "Invented visit", holder: meera, due: "2026-11-17" });
+  // Rhea's late task and a sensitive late one; Meera's own late task.
   yield* task({ key: "W-1", owner: rhea, dueAt: NOW - 2 * DAY });
   yield* task({ key: "W-2", owner: rhea, dueAt: NOW - 2 * DAY, sensitive: 1 });
   yield* task({ key: "W-3", owner: meera, dueAt: NOW - 2 * DAY });
@@ -220,29 +232,36 @@ const seed = Effect.gen(function* () {
   yield* sql`PRAGMA foreign_keys = ON`;
 });
 
-const open = (personId: KinPersonId, ownerLevel = false) =>
-  KinOpen.compute({ orgId, viewer: { personId, ownerLevel }, at: NOW });
+const [RHEAS, HIDDEN, MEERAS] = ["jobs:1", "jobs:2", "jobs:3"].map((id) =>
+  KinRecordId.make(id),
+) as [KinRecordId, KinRecordId, KinRecordId];
+const open = (personId: KinPersonId, ownerLevel = false, at = NOW) =>
+  KinOpen.compute({
+    orgId,
+    viewer: { personId, ownerLevel },
+    at,
+    acceptSenses: KIN_PULSE_LATER_SENSES,
+  });
 const ids = (read: KinOpenRead) => read.rows.map((row) => row.id);
 const factsOn = (read: KinOpenRead, key: string) =>
   read.rows.filter((row) => row.item._tag === "fact" && row.item.fact.subject.key === key);
 
-it.effect("a late task is one row: its fact stands for it, in Needs you's order", () =>
+it.effect("what waits in a Space is one row: hers to do, or a fact about someone else's", () =>
   Effect.gen(function* () {
     yield* seed;
     const read = yield* open(rhea, true);
-    assert.lengthOf(factsOn(read, "W-1"), 1);
-    assert.notInclude(ids(read), "task:W-1");
-    assert.isTrue(factsOn(read, "W-1")[0]!.late);
-    // Owner level reads the invoice's own fact, so no "invoices overdue" row beside it.
-    assert.notInclude(ids(read), "money:overdue");
-    assert.isTrue(read.rows.some((row) => row.id.startsWith("fact:invoice_overdue:INV-1")));
-    // Urgent work facts, then money facts, then waiting.
-    const kinds = read.rows.map((row) =>
-      row.item._tag === "fact" ? `fact:${row.item.fact.family}` : row.item._tag,
-    );
+    // Her own late job is a row of its own, so the pulse's fact about it is not a second one.
+    assert.lengthOf(factsOn(read, RHEAS), 0);
+    const own = read.rows.find((row) => row.id === `space:${RHEAS}:waits`);
+    assert.isTrue(own?.late);
+    assert.lengthOf(factsOn(read, MEERAS), 1);
+    assert.notInclude(ids(read), `space:${MEERAS}:waits`);
+    assert.strictEqual(read.counts.spaceWaits, 2);
+    // Facts, then what is late, then money, then waiting.
+    const kinds = read.rows.map((row) => row.item._tag);
     assert.deepStrictEqual(
       kinds.filter((kind, index) => kinds.indexOf(kind) === index),
-      ["fact:work", "fact:money", "waiting"],
+      ["fact", "task", "spaceWait", "money", "waiting"],
     );
     assert.strictEqual(read.counts.needsYou, read.rows.length);
   }).pipe(Effect.provide(layer)),
@@ -251,10 +270,9 @@ it.effect("a late task is one row: its fact stands for it, in Needs you's order"
 it.effect("each role reads what it may see, and no more", () =>
   Effect.gen(function* () {
     yield* seed;
-    // A co-owner sees every fact, the sensitive one too.
+    // A co-owner sees every fact, the hidden one too.
     const coOwner = yield* open(arjun, true);
-    assert.lengthOf(factsOn(coOwner, "W-1"), 1);
-    assert.lengthOf(factsOn(coOwner, "W-2"), 1);
+    for (const id of [RHEAS, HIDDEN, MEERAS]) assert.lengthOf(factsOn(coOwner, id), 1);
     // What waits on Rhea, the co-owner sees marked as hers, last and counted as nobody's here.
     const others = coOwner.rows.flatMap((row) => (row.item._tag === "waiting" ? [row] : []));
     assert.deepStrictEqual(
@@ -264,21 +282,24 @@ it.effect("each role reads what it may see, and no more", () =>
     assert.strictEqual(coOwner.rows.at(-1)?.id, "waiting:wait-approval");
     assert.strictEqual(coOwner.counts.waiting, 0);
     assert.strictEqual(coOwner.counts.needsYou, coOwner.rows.length - 1);
-    // Meera: her own late task, today's and tomorrow's; none of Rhea's, no money fact or row.
+    // Meera: her own late ones, today's and tomorrow's, and the one of Rhea's she may open.
     const member = yield* open(meera);
     assert.deepStrictEqual(
       ids(member).filter((id) => !id.startsWith("fact:")),
-      ["task:W-4", "task:W-6"],
+      ["task:W-3", `space:${MEERAS}:waits`, "task:W-4", "task:W-6"].toSorted(
+        (a, b) => ids(member).indexOf(a) - ids(member).indexOf(b),
+      ),
     );
-    assert.lengthOf(factsOn(member, "W-3"), 1);
-    assert.lengthOf(factsOn(member, "W-1"), 0);
-    assert.lengthOf(factsOn(member, "W-2"), 0);
+    assert.lengthOf(factsOn(member, RHEAS), 1);
+    assert.notInclude(JSON.stringify(member), HIDDEN);
+    assert.notInclude(JSON.stringify(member), "Quiet talk");
     assert.isFalse(member.rows.some((row) => row.id.includes("INV-")));
-    // Dev may read money: the invoice he sees is one "overdue" row, as no money fact reaches him.
+    // Dev may read money and holds no role in Jobs: one "overdue" row, and nothing of the Space.
     const withMoney = yield* open(dev);
     const money = withMoney.rows.find((row) => row.id === "money:overdue");
     assert.deepStrictEqual(money?.item, { _tag: "money", invoices: 1 });
     assert.isFalse(withMoney.rows.some((row) => row.item._tag === "fact"));
+    assert.isUndefined(withMoney.counts.spaceWaits);
     // A teammate sees nothing that waits on anyone else, owner level or not.
     for (const read of [member, withMoney])
       assert.isFalse(
@@ -396,70 +417,67 @@ it.effect("its tasks are the ones Tasks counts under Needs you, in Tasks' order"
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("Later and Undo change only the reader's reminders and badge, not the task", () =>
+it.effect("Later and Undo change only the reader's own list and badge", () =>
   Effect.gen(function* () {
     yield* seed;
     yield* TestClock.setTime(NOW);
     const as = (personId: KinPersonId) => [{ _tag: "person", orgId, personId }] as const;
-    const record = KinRecordKey.make("W-3");
     const before = yield* open(meera);
     const ownerBefore = yield* open(rhea, true);
-    const coBefore = yield* open(arjun, true);
-    const fact = factsOn(before, record)[0]!.item;
+    const fact = factsOn(ownerBefore, MEERAS)[0]!.item;
     if (fact._tag !== "fact") return yield* Effect.die(new Error("No fact."));
     const factKey = fact.fact.key;
     const until = "2026-11-20";
-    const set = { orgId, action: "set", record, until } as const;
-    const read = (id: KinPersonId) => Pulse.read(as(id), { orgId, includeHandled: true, limit: 8 });
+    const set = { orgId, action: "set", record: MEERAS, until } as const;
+    const read = (id: KinPersonId) =>
+      Pulse.read(as(id), {
+        orgId,
+        includeHandled: true,
+        limit: 8,
+        acceptSenses: KIN_PULSE_LATER_SENSES,
+      });
+    // Arjun's Later is his alone, on each of his screens.
     const held = yield* Pulse.aside(as(arjun), set);
-    assert.isNotNull(held.aside);
-    assert.include(held.aside, { mine: true, liftable: true, byYou: true });
+    assert.include(held.aside ?? {}, { mine: true, liftable: true, byYou: true });
     const otherDevice = yield* read(arjun);
-    assert.deepStrictEqual(otherDevice.setAside, [held.aside]);
-    assert.lengthOf(factsOn(yield* open(arjun, true), record), 0);
+    assert.deepStrictEqual(otherDevice.setAside, [held.aside!]);
+    assert.lengthOf(factsOn(yield* open(arjun, true), MEERAS), 0);
     assert.strictEqual(otherDevice.outline?.open, (yield* read(rhea)).outline!.open - 1);
     assert.deepStrictEqual(yield* open(rhea, true), ownerBefore);
     assert.deepStrictEqual(yield* open(meera), before);
     assert.isUndefined((yield* read(rhea)).setAside);
+    // Rhea's hides it from her, and the company's agents still read it.
     yield* Pulse.handle(as(rhea), { orgId, factKey, action: "set_aside", until });
-    assert.lengthOf(factsOn(yield* open(rhea, true), record), 0);
+    assert.lengthOf(factsOn(yield* open(rhea, true), MEERAS), 0);
     const service = yield* KinPulse.read({ orgId, at: NOW, viewer: { _tag: "owner" } });
     assert.isTrue(service.facts.some((one) => one.key === factKey));
+    // Meera's takes the job itself off her list, until she undoes it.
     yield* Pulse.aside(as(meera), set);
     const mine = yield* open(meera);
     assert.deepStrictEqual(
       ids(mine),
-      ids(before).filter((id) => id !== `fact:${factKey}`),
+      ids(before).filter((id) => id !== `space:${MEERAS}:waits`),
     );
     assert.strictEqual(mine.counts.needsYou, before.counts.needsYou - 1);
-    assert.strictEqual(mine.counts.tasks, before.counts.tasks! - 1);
+    assert.isUndefined(mine.counts.spaceWaits);
     yield* Pulse.handle(as(rhea), { orgId, factKey, action: "undo" });
     assert.deepStrictEqual(yield* open(rhea, true), ownerBefore);
     assert.deepStrictEqual(yield* open(meera), mine);
-    yield* Pulse.aside(as(meera), { orgId, record, action: "lift" });
+    yield* Pulse.aside(as(meera), { orgId, record: MEERAS, action: "lift" });
     assert.deepStrictEqual(yield* open(meera), before);
-    assert.lengthOf(factsOn(yield* open(arjun, true), record), 0);
+    // Its day comes: back on Arjun's list by itself.
+    assert.lengthOf(factsOn(yield* open(arjun, true), MEERAS), 0);
     yield* TestClock.setTime(NOW + DAY);
     assert.isUndefined((yield* read(arjun)).setAside);
-    assert.lengthOf(
-      factsOn(
-        yield* KinOpen.compute({
-          orgId,
-          viewer: { personId: arjun, ownerLevel: true },
-          at: NOW + DAY,
-        }),
-        record,
-      ),
-      factsOn(coBefore, record).length,
-    );
+    assert.lengthOf(factsOn(yield* open(arjun, true, NOW + DAY), MEERAS), 1);
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a handled fact leaves the list with its task, and its Undo brings both back", () =>
+it.effect("a handled fact leaves the list, and its Undo brings it back", () =>
   Effect.gen(function* () {
     yield* seed;
     const before = yield* open(rhea, true);
-    const fact = factsOn(before, "W-1")[0]!;
+    const fact = factsOn(before, MEERAS)[0]!;
     if (fact.item._tag !== "fact") return yield* Effect.die(new Error("No fact."));
     const factKey = fact.item.fact.key;
     const handle = (action: "not_a_problem" | "undo") =>
@@ -474,7 +492,6 @@ it.effect("a handled fact leaves the list with its task, and its Undo brings bot
     yield* handle("not_a_problem");
     const handled = yield* open(rhea, true);
     assert.notInclude(ids(handled), fact.id);
-    assert.notInclude(ids(handled), "task:W-1");
     assert.strictEqual(handled.counts.needsYou, before.counts.needsYou - 1);
     yield* handle("undo");
     assert.deepStrictEqual(ids(yield* open(rhea, true)), ids(before));

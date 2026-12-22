@@ -56,10 +56,12 @@ vi.mock(import("./engine/kinEngineHooks"), async (importOriginal) => {
     readonly drafts: ReadonlyArray<KinEngineDraftCard>;
   }>({ spaces: [], drafts: [] }).pipe(Atom.keepAlive);
   fixture.engine = engine;
+  const waitsMost = Atom.make(["packages", "bookings", "inventory"]);
   const original = await importOriginal();
   return {
     ...original,
     kinEngineShownAtom: () => engine,
+    kinBarOrderAtom: () => waitsMost,
   };
 });
 
@@ -211,14 +213,14 @@ describe("KinNav and KinShellPhoneBar", () => {
     };
     const pathname = () => screen.router!.state.location.pathname;
 
-    // Narrow bottom bar shows Chats, Waiting, top 2 Spaces, and Files — zero legacy tabs.
+    // Narrow bottom bar shows Chats, Waiting, the 2 Spaces that wait most, and Files.
     const dock = screen.getByRole("navigation", { name: "Avalon Flow navigation" });
     await expect.element(dock).toBeVisible();
     expect([...dock.element().querySelectorAll("a")].map((a) => a.dataset.kinTab)).toEqual([
       "chats",
       "waiting",
-      "engine:bookings",
       "engine:packages",
+      "engine:bookings",
       "files",
     ]);
 

@@ -7,11 +7,12 @@ import {
   type KinEngineHistoryFieldChange,
   type KinEngineHistoryVia,
   type KinEngineUndoResult,
+  type KinEngineFile,
 } from "@t3tools/contracts";
 
 import type { C, CKind, T } from "../lang.ts";
 import { rightsOf } from "../service/rights.ts";
-import { isLong, PRIVATE, stageLabels, titleOf, typeIn } from "../service/shapes.ts";
+import { isLong, PRIVATE, stageLabels, titleOf, typeIn, UNNAMED_FILE } from "../service/shapes.ts";
 import { kindWords, labelOf, optionLabel, readable } from "../service/words.ts";
 import type { Change, Cmd, Raw, RawRow, Who } from "../types.ts";
 
@@ -21,6 +22,7 @@ export const UNDO_WINDOW_MS = 60_000;
 export type HistoryLookup = {
   readonly titles: ReadonlyMap<string, string>;
   readonly people: ReadonlyMap<string, string>;
+  readonly files: ReadonlyMap<string, KinEngineFile>;
   readonly wakeups: ReadonlyMap<string, { readonly agentId: string; readonly name: string }>;
   readonly keys: ReadonlyMap<string, string>;
   readonly home: string;
@@ -86,6 +88,7 @@ export const collectHistoryRefs = (
 ) => {
   const records = new Set<string>();
   const people = new Set<string>();
+  const files = new Set<string>();
   const wakeups = new Set<string>();
   const keys = new Set<string>();
 
@@ -118,10 +121,11 @@ export const collectHistoryRefs = (
         const t = typeIn(kind, name)?.t;
         if (t === "link" || t === "links") for (const id of idsIn(value)) records.add(id);
         else if (t === "person" || t === "people") for (const id of idsIn(value)) people.add(id);
+        else if (t === "file" || t === "files") for (const id of idsIn(value)) files.add(id);
       }
     }
   }
-  return { records, people, wakeups, keys };
+  return { records, people, files, wakeups, keys };
 };
 
 const DAY_RE = /^(\d{4})-(\d\d)-(\d\d)$/;
@@ -219,10 +223,10 @@ const formatTypedValue = (
         .map((id) => lookup.titles.get(id) ?? PRIVATE)
         .join(", ");
     case "file":
-    case "files": {
-      const count = idsIn(value).length;
-      return count === 1 ? "1 file" : `${count} files`;
-    }
+    case "files":
+      return idsIn(value)
+        .map((id) => lookup.files.get(id)?.name ?? UNNAMED_FILE)
+        .join(", ");
     case "texts":
       return idsIn(value).join(", ");
     default:

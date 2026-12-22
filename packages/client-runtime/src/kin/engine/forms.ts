@@ -1,6 +1,7 @@
 import {
   isCalendarDay,
   parseKinMoney,
+  type KinAttachment,
   type KinEngineActResult,
   type KinEngineCell,
   type KinEngineColumn,
@@ -13,6 +14,7 @@ import { mSource, type M } from "gt-i18n";
 
 import { kinMoneyDraft } from "../kinLists.ts";
 import { KIN_ENGINE_COPY as COPY } from "./copy.ts";
+import { kinDraftUploads, kinFilePart } from "./files.ts";
 import type { KinCellPart, KinLaneLook, KinListLook, KinRowLook } from "./lookTypes.ts";
 
 /**
@@ -88,7 +90,7 @@ export function kinDraftValue(cell: KinEngineCell | undefined): KinDraftValue {
     case "links":
       return cell.to.map((one) => ({ id: one.id, text: one.title }));
     case "files":
-      return cell.files.map((one) => ({ id: one.id, text: one.name }));
+      return cell.files.map(kinFilePart);
   }
 }
 
@@ -141,8 +143,9 @@ const startsAt = (field: KinEngineFormField, id: string) => {
 };
 
 /**
- * What the host puts under More waits there, unless a change would hide what the record holds. A
- * new record's link to the one whose page it is added from is settled, so it isn't asked.
+ * What the host puts under More waits there, unless a change would hide what the record holds or
+ * nothing else is asked. A new record's link to the one whose page it is added from is settled,
+ * so it isn't asked.
  */
 export function kinFormParts(
   doable: KinEngineDoable,
@@ -155,7 +158,9 @@ export function kinFormParts(
       : undefined;
   const asks = doable.asks.filter((field) => field !== settled);
   const waits = (field: KinEngineFormField) =>
-    field.more === true && !(doable.id === "edit" && !blank(start[field.name]));
+    field.more === true &&
+    doable.asks.length > 1 &&
+    !(doable.id === "edit" && !blank(start[field.name]));
   return {
     first: asks.filter((field) => !waits(field)),
     later: asks.filter(waits),
@@ -228,7 +233,12 @@ export function kinFieldSent(
 
 export type KinFormResult =
   /** `command` is null when a change changed nothing, so there is nothing to send. */
-  | { readonly ok: true; readonly command: KinEngineCommand | null }
+  | {
+      readonly ok: true;
+      readonly command: KinEngineCommand | null;
+      /** New files it names, sent with it. */
+      readonly uploads: ReadonlyArray<KinAttachment>;
+    }
   /** By field, in words. */
   | { readonly ok: false; readonly problems: Readonly<Record<string, string>> };
 
@@ -268,13 +278,16 @@ export function kinFormCommand(
     else if (read.value !== null || doable.id !== "add") fields[field.name] = read.value;
   }
   if (Object.keys(problems).length > 0) return { ok: false, problems };
+  const uploads = kinDraftUploads(draft, Object.keys(fields));
   if (doable.id === "add")
-    return { ok: true, command: { do: "add", kind: doable.kind, with: fields } };
-  if (row === undefined) return { ok: true, command: null };
-  if (doable.id === "reverse") return { ok: true, command: { do: "reverse", id: row.id } };
+    return { ok: true, uploads, command: { do: "add", kind: doable.kind, with: fields } };
+  if (row === undefined) return { ok: true, uploads: [], command: null };
+  if (doable.id === "reverse")
+    return { ok: true, uploads: [], command: { do: "reverse", id: row.id } };
   if (doable.id === "edit")
     return {
       ok: true,
+      uploads,
       command:
         Object.keys(fields).length === 0
           ? null
@@ -282,6 +295,7 @@ export function kinFormCommand(
     };
   return {
     ok: true,
+    uploads,
     command: {
       do: "move",
       id: row.id,
@@ -300,11 +314,12 @@ export function kinCellCommand(
   context: KinFormContext = {},
 ): KinFormResult {
   const held = row.cells[column.name];
-  if (sameDraft(value, kinDraftValue(held))) return { ok: true, command: null };
+  if (sameDraft(value, kinDraftValue(held))) return { ok: true, uploads: [], command: null };
   const read = kinFieldSent({ ...column, start: held ?? null }, value, context);
   if (!read.ok) return { ok: false, problems: { [column.name]: read.problem } };
   return {
     ok: true,
+    uploads: kinDraftUploads({ [column.name]: value }, [column.name]),
     command: { do: "edit", id: row.id, rev: row.rev, with: { [column.name]: read.value } },
   };
 }
@@ -489,11 +504,15 @@ export const kinRefusal = (
   answer: Extract<KinEngineActResult, { readonly _tag: "refused" }>,
   doable?: KinEngineDoable,
   m: M = mSource,
+  /** The record whose page the form stands on: nobody needs to be sent there. */
+  about?: string,
 ): KinRefusal => ({
   say: answer.say,
   field:
     doable !== undefined && !doable.asks.some((one) => one.name === answer.field)
       ? null
       : (answer.field ?? null),
-  fix: answer.fix.map((row) => ({ id: row.id, title: row.title.trim() || m(COPY.untitled), row })),
+  fix: answer.fix
+    .filter((row) => row.id !== about)
+    .map((row) => ({ id: row.id, title: row.title.trim() || m(COPY.untitled), row })),
 });

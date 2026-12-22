@@ -282,7 +282,11 @@ export function KinFileViewer(
         </p>
       ) : null}
       {versions ? (
-        <KinFileVersionsPanel {...props} onClose={() => setVersions(false)} />
+        <KinFileVersionsPanel
+          {...props}
+          fixed={item.bySpace === true}
+          onClose={() => setVersions(false)}
+        />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{shown}</div>
       )}
@@ -295,6 +299,8 @@ export function KinFileVersionsPanel(
   props: KinWorkTarget & {
     readonly fileId: KinFileId;
     readonly directory: KinWorkDirectory;
+    /** Changed where a Space's record holds it, not here. */
+    readonly fixed?: boolean;
     readonly onClose: () => void;
   },
 ) {
@@ -341,7 +347,7 @@ export function KinFileVersionsPanel(
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {m(KIN_FILES.versionGone)}
                 </span>
-              ) : one.bringBack === null || !changes.canChange ? null : (
+              ) : one.bringBack === null || !changes.canChange || props.fixed ? null : (
                 <Button
                   size="xs"
                   variant="outline"

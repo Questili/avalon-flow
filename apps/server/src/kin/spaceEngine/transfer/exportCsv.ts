@@ -124,6 +124,7 @@ const lookupFor = Effect.fnUntraced(function* (
   const lookup: Lookup = {
     titles: yield* asker.store.titles(asker.org, asker.who, [...ids.records]),
     people: yield* asker.people([...ids.people]),
+    files: yield* asker.store.files(asker.org, [...ids.files]),
     home: asker.home ?? KIN_DEFAULT_HOME_CURRENCY,
   };
   return lookup;

@@ -54,6 +54,15 @@ export const prune = Effect.fn("KinRetention.prune")(function* () {
       ORDER BY id LIMIT ${BATCH}) RETURNING 1`;
     if (gone.length < BATCH) break;
   }
+  // What a tap, an agent's turn, a key or an undo was answered. The rest are kept: an import is read
+  // again to be undone, and what came from mail, a bill or a feed may come again at any time.
+  for (let batch = 0; batch < BATCHES; batch++) {
+    const gone = yield* sql`DELETE FROM kin_engine_requests WHERE (org_id, request_id) IN (
+      SELECT org_id, request_id FROM kin_engine_requests WHERE at < ${before}
+        AND substr(request_id, 1, instr(request_id, ',')) IN ('["rpc",', '["turn",', '["key",', '["undo",')
+      ORDER BY at LIMIT ${BATCH}) RETURNING 1`;
+    if (gone.length < BATCH) break;
+  }
   yield* pruneHeldAlerts(now);
   // What pushes told each person of keeps 7 days (`push/KinPushTopics.ts`).
   yield* prunePushSent(yield* Clock.currentTimeMillis);

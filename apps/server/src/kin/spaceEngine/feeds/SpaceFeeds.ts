@@ -25,7 +25,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -37,14 +36,13 @@ import { KinConnections } from "../../connections/ConnectionsService.ts";
 import type { MailMessage } from "../../connections/MailProvider.ts";
 import { billingSenderOf, normalizeAddress } from "../../connections/MailSignals.ts";
 import { cappedBackoffMs, HOUR_MS, MINUTE_MS } from "../../durations.ts";
-import { outsideSource, stampEvent } from "../../lead/OutsideContent.ts";
+import { outsideSource } from "../../lead/OutsideContent.ts";
 import { shortHash } from "../../shortHash.ts";
 import { capText } from "../../text.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { fold } from "../../work/nameMatch.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
-import { changeKey } from "../build/outside.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
@@ -65,6 +63,7 @@ import {
   type StoredItem,
 } from "./schema.ts";
 import { readStatementTable } from "./statementTable.ts";
+import { isChatError, settledAs } from "../settled.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
@@ -78,7 +77,6 @@ const SAMPLES = 3;
 /** Mail read in one pass; the rest is taken on the next, seconds later. */
 const PASS = 20;
 
-const isChatError = Schema.is(KinChatError);
 const ownersOnly = new KinChatError({
   reason: "not_allowed",
   message: "Only an owner can choose what mail becomes.",
@@ -89,15 +87,7 @@ const unavailable = new KinChatError({
   reason: "unavailable",
   message: "This didn't finish. Try again.",
 });
-const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.tapError((error) =>
-      isChatError(error)
-        ? Effect.void
-        : Effect.logWarning("Space feed failed", { error: String(error) }),
-    ),
-    Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
-  );
+const settled = settledAs("Space feed failed");
 
 export class SpaceFeeds extends Context.Service<
   SpaceFeeds,
@@ -646,25 +636,29 @@ const make = Effect.gen(function* () {
     const message = read.value;
     if (message === null)
       return yield* finish({ state: "held", why: "This mail is no longer in the mailbox." });
-    const key = mailKeyOf(orgId, plan.address, message.messageId);
-    const [twin] =
-      key === null
-        ? []
-        : yield* sql`SELECT 1 FROM kin_engine_feed_items WHERE org_id = ${orgId}
-            AND feed_id = ${feed.feedId} AND mail_key = ${key} AND item_id <> ${row.itemId}`;
-    if (twin !== undefined)
-      return yield* finish({ state: "skipped", why: "The same mail came to another mailbox too." });
-    yield* sql`UPDATE kin_engine_feed_items SET subject = ${capText(message.subject, 300)},
-        mail_key = ${key}
+    yield* sql`UPDATE kin_engine_feed_items SET subject = ${capText(message.subject, 300)}
       WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND item_id = ${row.itemId}`;
+    const unsure = doubt(plan, message);
     if (anyway === null) {
       if (misses(plan, message))
         return yield* finish({
           state: "skipped",
           why: `Its subject doesn't have “${plan.subject}”.`,
         });
-      const unsure = doubt(plan, message);
       if (unsure !== undefined) return yield* finish({ state: "held", why: unsure });
+    }
+    // Anyone can write a mail with another's Message-ID, so only one from this sender takes its key.
+    const key = unsure === undefined ? mailKeyOf(orgId, plan.address, message.messageId) : null;
+    if (key !== null) {
+      const [twin] = yield* sql`SELECT 1 FROM kin_engine_feed_items WHERE org_id = ${orgId}
+        AND feed_id = ${feed.feedId} AND mail_key = ${key} AND item_id <> ${row.itemId}`;
+      if (twin !== undefined)
+        return yield* finish({
+          state: "skipped",
+          why: "The same mail came to another mailbox too.",
+        });
+      yield* sql`UPDATE kin_engine_feed_items SET mail_key = ${key}
+        WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND item_id = ${row.itemId}`;
     }
     const zone = yield* ownerZone(orgId);
     const weighed = yield* weigh(
@@ -694,10 +688,14 @@ const make = Effect.gen(function* () {
     // The record and the note that it was made are one: a stop in between makes neither.
     yield* sql.withTransaction(
       Effect.gen(function* () {
+        const outside = outsideSource(row.connectionId, [
+          { k: "mail", id: row.connectionId, from: plan.address, subject: message.subject },
+        ]);
         const act = (notSameAs: ReadonlyArray<string>) =>
           asker.store.act(asker.org, asker.who, {
             requestId: `feed:${feed.feedId}:${row.itemId}`,
             via: `feed:${feed.feedId}`,
+            outside,
             commands: weighed.commands.map((command) =>
               command.do === "add" && notSameAs.length > 0 ? { ...command, notSameAs } : command,
             ),
@@ -709,11 +707,6 @@ const make = Effect.gen(function* () {
         if ("no" in outcome) return yield* finish({ state: "held", why: outcome.no });
         const made = outcome.wrote.find((written) => written.kind === plan.kind);
         if (made === undefined) return yield* Effect.die("A feed's record was not written");
-        const stamp = outsideSource(row.connectionId, [
-          { k: "mail", id: row.connectionId, from: plan.address, subject: message.subject },
-        ]);
-        for (const { id } of outcome.wrote)
-          yield* stampEvent(orgId, changeKey(id, outcome.seq), stamp);
         yield* finish({ state: "made", record: made.id });
       }),
     );
@@ -782,9 +775,9 @@ const make = Effect.gen(function* () {
   /** New mail from each feed's sender, taken from what the mailboxes brought, paused or not. */
   const collect = Effect.fn("SpaceFeeds.collect")(function* (now: number) {
     yield* sql`INSERT INTO kin_engine_feed_items (org_id, feed_id, item_id, connection_id,
-        message_ref, mail_key, received_at, state, why, next_at)
-      SELECT f.org_id, f.feed_id, a.arrival_id, a.connection_id, a.message_id, a.mail_key,
-        a.received_at, CASE WHEN a.class = 'sign_in' THEN 'skipped' ELSE 'waiting' END,
+        message_ref, received_at, state, why, next_at)
+      SELECT f.org_id, f.feed_id, a.arrival_id, a.connection_id, a.message_id, a.received_at,
+        CASE WHEN a.class = 'sign_in' THEN 'skipped' ELSE 'waiting' END,
         CASE WHEN a.class = 'sign_in' THEN 'Mail with a sign-in code is never read.' END, ${now}
       FROM kin_engine_feeds f
       JOIN kin_arrivals a ON a.org_id = f.org_id AND a.from_address = f.address

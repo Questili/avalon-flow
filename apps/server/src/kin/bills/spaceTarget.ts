@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { addDays } from "../dayText.ts";
+import { KinDocFiling } from "../files/docFiling.ts";
 import type { C, CKind } from "../spaceEngine/lang.ts";
 import { everyRow, whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
@@ -142,22 +143,13 @@ const targetFromKind = (kind: CKind, company: Company): BillTarget | undefined =
 export const findBillTarget = Effect.fn("KinBills.findBillTarget")(function* (orgId: KinOrgId) {
   const store = yield* spaceStore();
   const company = yield* store.company(orgId);
-  const kinds = Object.values(company.c.kinds).toSorted(
-    (a, b) => a.space.localeCompare(b.space) || a.name.localeCompare(b.name),
-  );
-  let pausedName: string | undefined;
-  for (const kind of kinds) {
-    const target = targetFromKind(kind, company);
-    if (target === undefined) continue;
-    if (company.paused.has(kind.space)) {
-      pausedName ??= target.spaceName;
-      continue;
-    }
-    return { _tag: "ready", target } satisfies BillTargetState;
-  }
-  if (pausedName !== undefined)
-    return { _tag: "paused", spaceName: pausedName } satisfies BillTargetState;
-  return { _tag: "none" } satisfies BillTargetState;
+  // The check lets one kind in a company take bills (`takes.ts`).
+  const kind = Object.values(company.c.kinds).find((one) => one.d.takes?.bills !== undefined);
+  const target = kind && targetFromKind(kind, company);
+  if (target === undefined) return { _tag: "none" } satisfies BillTargetState;
+  if (company.paused.has(target.space))
+    return { _tag: "paused", spaceName: target.spaceName } satisfies BillTargetState;
+  return { _tag: "ready", target } satisfies BillTargetState;
 });
 
 export const requireBillTarget = Effect.fn("KinBills.requireBillTarget")(function* (
@@ -328,6 +320,8 @@ export const createBillRecord = Effect.fn("KinBills.createBillRecord")(function*
   input: {
     readonly requestId: string;
     readonly via: string;
+    /** Where the bill's words came from, when nobody here typed them. */
+    readonly outside?: string | undefined;
     readonly title: string;
     readonly vendor: string;
     readonly day: string;
@@ -378,11 +372,20 @@ export const createBillRecord = Effect.fn("KinBills.createBillRecord")(function*
     ...(input.different === "all" ? {} : { notSameAs: input.different }),
   };
   const add = (requestId: string, one: Cmd) =>
-    store.act(orgId, who, { requestId, via: input.via, commands: [one] });
+    store.act(orgId, who, {
+      requestId,
+      via: input.via,
+      commands: [one],
+      newFiles: new Set([input.attachmentId]),
+      ...(input.outside === undefined ? {} : { outside: input.outside }),
+    });
   let outcome = yield* add(input.requestId, command);
   if ("ask" in outcome && input.different === "all")
     outcome = yield* add(`${input.requestId}:different`, { ...command, notSameAs: outcome.ask });
-  if ("ok" in outcome) return { made: outcome.wrote[0]!.id };
+  if ("ok" in outcome) {
+    if (target.fileField !== undefined) yield* (yield* KinDocFiling).attached(orgId);
+    return { made: outcome.wrote[0]!.id };
+  }
   if ("ask" in outcome) return { like: outcome.ask[0]! };
   return yield* mapRefusal(target, outcome);
 });

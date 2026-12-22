@@ -94,8 +94,8 @@ export type View = {
 };
 const order = (p: Cell | undefined, q: Cell | undefined) => {
   if (p === q || (p == null && q == null)) return 0;
-  if (p == null) return -1;
-  if (q == null) return 1;
+  if (p == null) return 1;
+  if (q == null) return -1;
   return p < q ? -1 : 1;
 };
 function totalOf(c: C, s: State, kind: string, name: string, vs: [Rec, Cell][]): Cell {

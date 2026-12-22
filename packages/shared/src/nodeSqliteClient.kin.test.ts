@@ -1,11 +1,14 @@
 import * as NodeSqlite from "node:sqlite";
+import * as NodeWorkerThreads from "node:worker_threads";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqliteClient from "./nodeSqliteClient.ts";
@@ -88,5 +91,71 @@ it.effect("a read after the client closed fails and opens no new reader", () =>
     );
     const late = yield* Effect.exit(sql`SELECT value FROM counters`.pipe(SqliteClient.readOnly));
     assert.isTrue(Exit.isFailure(late));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// What is only in the WAL isn't synced, so a power cut could still take it.
+it.effect("a write made under a long read reaches the database file once that read is over", () =>
+  Effect.gen(function* () {
+    const { filename, other } = yield* makeTempDatabase;
+    const writer = yield* Effect.acquireRelease(
+      Effect.sync(() => new NodeSqlite.DatabaseSync(filename)),
+      (database) => Effect.sync(() => database.close()),
+    );
+    const checkpointer = yield* Effect.acquireRelease(
+      Effect.sync(
+        () =>
+          new NodeWorkerThreads.Worker(SqliteClient.checkpointWorkerSource, {
+            eval: true,
+            workerData: { filename, frames: 1000, idleMs: 10 },
+          }),
+      ),
+      (worker) => Effect.promise(() => worker.terminate()),
+    );
+    const checked = (caughtUp: boolean) =>
+      Effect.callback<void>((resume) => {
+        const read = (seen: { type?: unknown; log?: unknown; checkpointed?: unknown }) => {
+          if (seen.type !== "checked" || (seen.log === seen.checkpointed) !== caughtUp) return;
+          checkpointer.off("message", read);
+          resume(Effect.void);
+        };
+        checkpointer.on("message", read);
+      });
+    other.exec("BEGIN; SELECT * FROM counters;");
+    writer.exec("UPDATE counters SET value = 1");
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Node workers do not accept a target origin.
+    checkpointer.postMessage(0);
+    // The look after the write, the first try, and the second that finds the read still open.
+    for (let look = 0; look < 3; look++) yield* checked(false);
+    other.exec("COMMIT;");
+    yield* checked(true);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("the writer looks after its own WAL again once the checkpoint worker is gone", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { filename } = yield* makeTempDatabase;
+    const gone = yield* Deferred.make<void>();
+    const warned = Logger.make(() => {
+      Deferred.doneUnsafe(gone, Effect.void);
+    });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const every = sql`PRAGMA wal_autocheckpoint`;
+      assert.deepEqual(yield* every, [{ wal_autocheckpoint: 10_000 }]);
+      // The writer has its file open; the checkpoint worker opens it at its first look, and can't.
+      yield* fs.rename(filename, `${filename}.moved`);
+      yield* fs.makeDirectory(filename);
+      yield* sql`SELECT 1`;
+      yield* Deferred.await(gone);
+      assert.deepEqual(yield* every, [{ wal_autocheckpoint: 1000 }]);
+    }).pipe(
+      Effect.provide(
+        SqliteClient.layer({ filename, writerWorker: true }).pipe(
+          Layer.provideMerge(Logger.layer([warned])),
+        ),
+      ),
+    );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

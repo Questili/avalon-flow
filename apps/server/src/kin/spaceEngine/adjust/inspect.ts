@@ -15,6 +15,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import { allReads, cx, empty, isDone, type Rec } from "../engine.ts";
 import { walk, type C, type CKind, type Def, type Node } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
+import { iconPart } from "../service/icons.ts";
 import { valueType } from "../service/shapes.ts";
 import { kindWords, labelOf } from "../service/words.ts";
 import type { Company, SpaceStore, Who } from "../types.ts";
@@ -95,7 +96,8 @@ export function pinnedInCompany(company: C, ownSpace: string): Pinned {
     for (const sets of Object.values(kind.sets))
       for (const item of sets) inspectNode(item.node, other ? prefix : "Filled in by a step");
     for (const field of Object.values(kind.fields)) {
-      if (field.start) inspectNode(field.start, other ? prefix : "Used as a starting value");
+      for (const node of [field.start, field.suggest])
+        if (node) inspectNode(node, other ? prefix : "Used as a starting value");
       for (const stage of field.d.need_at ?? [])
         pin(stages, `${kind.name}:${stage}`, "Requires fields at this step");
       if (field.d.at) {
@@ -342,6 +344,7 @@ export const inspectSpace = Effect.fn("SpaceAdjust.inspect")(function* (deps: {
   return {
     space,
     name: def.name,
+    ...iconPart(def),
     version,
     draftWaits,
     kinds,

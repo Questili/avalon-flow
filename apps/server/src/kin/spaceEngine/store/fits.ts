@@ -1,6 +1,6 @@
 import { fieldWord, listed, manyOf, oneOf } from "../build/words.ts";
 import { checksOf, cx, type Rec, type State } from "../engine.ts";
-import { show, type C } from "../lang.ts";
+import { largest, placesOf, show, walk, type C, type Node } from "../lang.ts";
 import type { Misfit } from "../types.ts";
 
 const NAMED = 5;
@@ -97,9 +97,42 @@ export function strayPlaces(was: C, now: C, records: ReadonlyArray<Rec>): Readon
   });
 }
 
+/** Records, reversed ones too, with a number that no longer fits once its field keeps more decimals. */
+export function outgrown(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyArray<Misfit> {
+  return [...Map.groupBy(records, (rec) => rec.kind)].flatMap(([kind, all]) =>
+    Object.entries(was.kinds[kind]!.fields).flatMap(([name, { ty }]) => {
+      const next = now.kinds[kind]?.fields[name]?.ty;
+      if (next === undefined || next.t !== ty.t || placesOf(next) <= placesOf(ty)) return [];
+      const places = placesOf(next);
+      const over = all.filter((rec) => {
+        const value = rec.f[name];
+        return typeof value === "number" && Math.abs(value) * 10 ** places > largest(places);
+      });
+      if (over.length === 0) return [];
+      const what = (one: boolean) =>
+        `${one ? "has" : "have"} ${fieldWord(was.def, kind, name)} too large to keep with ${places} decimals`;
+      return [{ place: `kinds.${kind}.fields.${name}`, say: said(was, kind, over, what) }];
+    }),
+  );
+}
+
+/** What decides which records of a kind clash, with every value it goes by written out. */
 const clashes = (c: C, kind: string) => {
-  const { unique, apart } = c.kinds[kind]!.d;
-  return JSON.stringify([unique, apart]);
+  const { unique, apart } = c.kinds[kind]!;
+  const seen = new Set<string>();
+  const parts: Array<unknown> = [c.kinds[kind]!.d.unique, c.kinds[kind]!.d.apart];
+  const follow = (node: Node | undefined) => {
+    if (node === undefined) return;
+    walk(node, (one) => {
+      if (one.op !== "value" || seen.has(`${one.kind}.${one.name}`)) return;
+      seen.add(`${one.kind}.${one.name}`);
+      const { node } = c.kinds[one.kind]!.values[one.name]!;
+      parts.push(node);
+      follow(node);
+    });
+  };
+  for (const node of [unique?.where, apart?.where, apart?.from, apart?.to]) follow(node);
+  return JSON.stringify(parts);
 };
 /** Every record that breaks a rule of this definition, by rule. */
 function broken(c: C, state: State, skip: (kind: string) => boolean) {

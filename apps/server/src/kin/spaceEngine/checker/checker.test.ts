@@ -199,6 +199,38 @@ describe("a correct Space", () => {
     expect(report).toMatchObject({ result: "passed", problems: [] });
   });
 
+  it("says a value stands on every record when what it is worked out from does", () => {
+    const said = (inFull: string[]) =>
+      check({
+        space: "full",
+        name: "Full",
+        kinds: {
+          shelves: {
+            title: "name",
+            fields: { name: { type: "text", need: true } },
+            values: { held: "count(books)", used: "if(held > 0, 'yes', 'no')" },
+          },
+          books: {
+            title: "name",
+            fields: {
+              shelf: { type: "link", to: "shelves", need: true },
+              name: { type: "text", need: true },
+            },
+          },
+        },
+        roles: {
+          hand: {
+            shelves: { see: "all", show: ["name", "held", "used"], in_full: inFull, do: ["add"] },
+          },
+        },
+      } as unknown as Def).notices.filter((line) => line.includes("shelves.used"));
+    expect(said(["held"])).toEqual([
+      "hand will see shelves.used, worked out from books they can't open",
+    ]);
+    expect(said([])).toEqual([
+      "hand will see shelves.used counting only the books they can open, so an owner's may differ",
+    ]);
+  });
   it("does not pass while a rule never refused anything", () => {
     const def = kennel();
     def.kinds.payments!.fields = {

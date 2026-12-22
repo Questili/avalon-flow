@@ -1,11 +1,15 @@
+import type { KinEngineIcon } from "@t3tools/contracts";
+
 import type { C, Def } from "../lang.ts";
 import type { Source } from "../types.ts";
 import { yaml } from "../yaml.ts";
+import { iconPart } from "./icons.ts";
 
 export type SpaceOutline = {
   readonly space: string;
   readonly name: string;
   readonly version: number;
+  readonly icon?: KinEngineIcon;
   readonly kinds: ReadonlyArray<string>;
   /** Other Spaces kept in this one's place, in tab order. */
   readonly holds: ReadonlyArray<string>;
@@ -20,6 +24,7 @@ const outlineOf = (sources: ReadonlyArray<Source>): ReadonlyArray<SpaceOutline> 
       space: space.space,
       name: space.name ?? space.space,
       version: source.version,
+      ...iconPart(space),
       kinds: Object.keys(space.kinds ?? {}),
       holds: space.holds ?? [],
       screens: Object.fromEntries(
