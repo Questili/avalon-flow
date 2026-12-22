@@ -75,7 +75,13 @@ export const footOf = (c: C, n: Node, kind: string) => {
       const last = steps.at(-1);
       return last && !("up" in last) ? [`${of}.*`] : [];
     });
-    feet.set(n, (had = { all: names(all).union(new Set(summed)), far: names(all.filter((r) => isFar(r.steps.length))) }));
+    feet.set(
+      n,
+      (had = {
+        all: names(all).union(new Set(summed)),
+        far: names(all.filter((r) => isFar(r.steps.length))),
+      }),
+    );
   }
   return had;
 };
@@ -388,7 +394,8 @@ export class Company {
     const kind = this.records.get(this.rep(o))!;
     for (let i = v; i > 0; i--) {
       const w = this.writes[i - 1]!;
-      if (w.kind === kind && w.set.has(name) && this.isWritten(o, w, i - 1)) return w.set.get(name)!;
+      if (w.kind === kind && w.set.has(name) && this.isWritten(o, w, i - 1))
+        return w.set.get(name)!;
     }
     const id = this.rep(o);
     if (isNew(id)) return null;

@@ -67,7 +67,7 @@ export type WaysOut = {
 /** Why each move to an end can be refused, and whether there may be a way out all the same. */
 type Failed = { readonly by: ReadonlyMap<string, string>; readonly isCut: boolean };
 
-const MOST_PLANS = 90;
+const MOST_PLANS = 200;
 const MOST_ACTS = 5;
 const MOST_PATHS = 12;
 const MOST_IDLE = 1;
@@ -295,7 +295,13 @@ export function waysOut(now: C, live?: C): WaysOut {
             for (const [n, a] of here.entries()) {
               if (!isFar && !written.has(a)) continue;
               const no =
-                must((q) => isFine(q, a, stranger(q)), why) ??
+                must((q) => {
+                  const b = stranger(q);
+                  if (isFine(q, a, b)) return true;
+                  // No two that were there before were alike.
+                  if (other === k && !before && !isPosted) q.assume(!clash(q, "r", b, 0));
+                  return false;
+                }, why) ??
                 here
                   .slice(0, n)
                   .reduce<Reason | undefined>(
@@ -574,12 +580,7 @@ export function waysOut(now: C, live?: C): WaysOut {
           );
           const isOwn = kind === k;
           const added = plan.flatMap((a) => (a.do === "add" && a.kind === to ? [`@${a.of}`] : []));
-          return [
-            ...(to === k.name && !isOwn ? ["@r"] : []),
-            ...added,
-            ...(isOwn ? [] : alike),
-            ...none,
-          ];
+          return [...(to === k.name ? ["@r"] : []), ...added, ...(isOwn ? [] : alike), ...none];
         }
         default:
           return ["new", ...none];
@@ -663,7 +664,8 @@ export function waysOut(now: C, live?: C): WaysOut {
       const edit = (name: string, fill: Fill) => {
         const had = plan[open - 1];
         const act: Act = { do: "edit", of: "r", kind: k.name, fills: { [name]: fill } };
-        if (had?.do !== "edit") out.push([...plan.slice(0, open), act, ...unsolved(plan.slice(open))]);
+        if (had?.do !== "edit")
+          out.push([...plan.slice(0, open), act, ...unsolved(plan.slice(open))]);
         else if (!(name in had.fills)) change(open - 1, name, fill);
       };
       const [act, field] = [plan[at], needs?.field];
@@ -677,6 +679,12 @@ export function waysOut(now: C, live?: C): WaysOut {
         for (const fill of answers(f, kind, plan.slice(0, at)).filter((x) => x !== "blank"))
           if (isHere || isEdited) change(at, f.name, fill);
           else if (act.of === "r" && isOpen(f) && !f.d.part && canEdit) edit(f.name, fill);
+        if (f.ty.t === "link" && isHere && act.do === "move") {
+          const of = `n${plan.length}`;
+          const asked = { ...act, fills: { ...act.fills, [f.name]: `@${of}` } };
+          for (const acts of additions(c.kinds[f.ty.to]!, NONE, of, plan.slice(0, at)))
+            out.push([...plan.slice(0, at), ...acts, asked, ...unsolved(plan.slice(at + 1))]);
+        }
         return out;
       }
       if (!foot) return out;
@@ -714,7 +722,8 @@ export function waysOut(now: C, live?: C): WaysOut {
       for (const kind of Object.values(c.kinds)) {
         if (kind === k || kind.d.posted || kind.repeat || !foot.has(`${kind.name}.*`)) continue;
         const isPart = kind.part?.to === k.name;
-        if ((isPart && !canEdit) || plan.some((a) => a.do === "each" && a.kind === kind.name)) continue;
+        if ((isPart && !canEdit) || plan.some((a) => a.do === "each" && a.kind === kind.name))
+          continue;
         const to = isPart ? open : at;
         const isTo = (f: Field) => f.ty.t === "link" && f.ty.to === k.name;
         for (const by of Object.values(kind.fields).filter(isTo))
@@ -776,7 +785,8 @@ export function waysOut(now: C, live?: C): WaysOut {
         under.push({ lin: { ...at, c: at.c - Math.sign(by) * step }, from });
       }
       // Nothing says how much it should be.
-      if (!exact.size && f && f.ty.t !== "date") return [1, 0].map((n) => ({ lin: count(n).lin, from: p }));
+      if (!exact.size && f && f.ty.t !== "date")
+        return [1, 0].map((n) => ({ lin: count(n).lin, from: p }));
       return [...[...exact.values()].slice(0, 9), ...under.slice(0, 2)];
     };
     /** What refuses it whatever the company is like, or else the companies where it doesn't work. */
@@ -884,7 +894,10 @@ export function waysOut(now: C, live?: C): WaysOut {
           continue;
         }
         const key = keyOfPlan(unsolved(plan));
-        won = [isHeavy(plan) ? filled : unsolved(plan), ...won.filter((one) => keyOfPlan(unsolved(one)) !== key)];
+        won = [
+          isHeavy(plan) ? filled : unsolved(plan),
+          ...won.filter((one) => keyOfPlan(unsolved(one)) !== key),
+        ];
         const isSaved = (x: Except) => {
           const met = new Set(seen);
           const more: Next[] = [];
@@ -928,9 +941,7 @@ export function waysOut(now: C, live?: C): WaysOut {
       try {
         const queue = starts.map((plan) => ({ plan, left: plan.length - 1, rank: 0 }));
         const seen = new Set(starts.map(keyOfPlan));
-        return isSolved(at(k.name, stage, settled), queue, seen, true)
-          ? undefined
-          : failure(false);
+        return isSolved(at(k.name, stage, settled), queue, seen, true) ? undefined : failure(false);
       } catch (e) {
         if (e !== TOO_MUCH) throw e;
         return failure(true);
@@ -1059,7 +1070,9 @@ const unsolved = (plan: Plan): Plan =>
   }));
 /** Looking for several amounts at once takes too long to do again for every company. */
 const isHeavy = (plan: Plan) =>
-  unsolved(plan).flatMap((act) => Object.values(act.fills)).filter((x) => x === "solve").length > 1;
+  unsolved(plan)
+    .flatMap((act) => Object.values(act.fills))
+    .filter((x) => x === "solve").length > 1;
 const keyOfPlan = (plan: Plan) =>
   JSON.stringify(plan, (key, x) => (key === "from" ? undefined : key === "lin" ? keyOf(x) : x));
 const said = (name: string) => name.replaceAll("_", " ");
