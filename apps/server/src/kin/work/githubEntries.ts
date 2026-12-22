@@ -1,6 +1,5 @@
 import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   findSpaceRecordsWithUrl,
@@ -22,7 +21,6 @@ export const githubClosed = Effect.fn("KinGitHubEntries.githubClosed")(function*
   readonly number: number;
   readonly item: "pull_request" | "issue";
 }) {
-  const sql = yield* SqlClient.SqlClient;
   const store = yield* spaceStore();
   const company = yield* store.company(input.orgId);
   const pull = input.item === "pull_request";
@@ -35,11 +33,17 @@ export const githubClosed = Effect.fn("KinGitHubEntries.githubClosed")(function*
     if (company.paused.has(rec.space)) continue;
     const moves = movesForEvent(rec.cKind, rec.row.stage, eventName);
     if (moves.length === 0) continue;
-    yield* store.act(input.orgId, who, {
+    const done = yield* store.act(input.orgId, who, {
       requestId: `github:${input.item}:${input.repo.toLowerCase()}#${input.number}:${rec.id}`,
       via: "github",
       commands: [{ do: "move", id: rec.id, by: moves[0]! }],
     });
+    if (!("ok" in done))
+      yield* Effect.logWarning("Kin couldn't close a record its GitHub item closed", {
+        orgId: input.orgId,
+        id: rec.id,
+        why: "no" in done ? done.no : "It looks like another record.",
+      });
   }
 
   const issues: Array<{ readonly repo: string; readonly number: number }> = [];
@@ -65,15 +69,6 @@ export const githubClosed = Effect.fn("KinGitHubEntries.githubClosed")(function*
           for (const item of value) if (typeof item === "string") addIssue(item);
         }
       }
-    }
-    const hasLinksTable = yield* sql`SELECT 1 FROM sqlite_master
-      WHERE type = 'table' AND name = 'kin_record_links' LIMIT 1`;
-    if (hasLinksTable.length > 0) {
-      const links = yield* sql<{ target: string }>`SELECT DISTINCT target FROM kin_record_links
-        WHERE org_id = ${input.orgId} AND kind = 'url'
-          AND record_id IN ${sql.in(matched.map((rec) => rec.id))}
-        ORDER BY target`;
-      for (const link of links) addIssue(link.target);
     }
   }
 

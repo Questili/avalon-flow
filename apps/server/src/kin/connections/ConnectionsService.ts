@@ -282,6 +282,7 @@ import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 import { unreadableBy, viewVisible } from "../work/teamView.ts";
 import {
   attachmentOf,
+  chatWhos,
   namedEntry,
   attachmentsCurrent,
   choiceId,
@@ -301,7 +302,7 @@ import {
   sameWords,
   shownMail,
   sendMail,
-  markQuotesSent,
+  markSent,
   sentMail,
   SentMailView,
   sentToClient,
@@ -5592,7 +5593,7 @@ const make = Effect.gen(function* () {
       const mailProvider = mailProviderOf(row)!;
       return yield* withSignIn(turn.orgId, row, (force) =>
         prepareMail({
-          fillRecipient: false,
+          fillFor: [],
           provider: mailProvider,
           http,
           token: tokenOf(turn.orgId, row, force),
@@ -6556,9 +6557,13 @@ const make = Effect.gen(function* () {
         ? null
         : yield* confirmRefusal(turn.orgId, row, row.personId, undefined).pipe(provideSql);
     if (notTheirs !== null) return yield* refuse(turn, entry, fail("not_allowed", notTheirs));
-    const fillRecipient =
-      row.personId == null ||
-      (yield* ownerLevel(turn.orgId, KinPersonId.make(row.personId)).pipe(provideSql));
+    const asked = yield* turnChat(turn).pipe(provideSql);
+    const fillFor =
+      asked !== undefined &&
+      (row.personId == null ||
+        (yield* ownerLevel(turn.orgId, KinPersonId.make(row.personId)).pipe(provideSql)))
+        ? yield* chatWhos(turn.orgId, asked.chatId).pipe(provideSql)
+        : [];
     const {
       prepared: called,
       picked,
@@ -6567,7 +6572,7 @@ const make = Effect.gen(function* () {
         ? precomputed
         : provider !== undefined
           ? yield* prepareMail({
-              fillRecipient,
+              fillFor,
               provider,
               http,
               token: tokenOf(turn.orgId, row, false),
@@ -8714,9 +8719,9 @@ const make = Effect.gen(function* () {
       );
       return again(failed, row, drafted, after ?? connection);
     }
-    const quotesSent =
+    const markedSent =
       prepared._tag === "email"
-        ? markQuotesSent(records, {
+        ? markSent({
             orgId,
             personId: row.decidedBy ?? row.owner,
             wakeupId: row.wakeupId,
@@ -8726,39 +8731,22 @@ const make = Effect.gen(function* () {
             sql.withTransaction,
             provideSql,
             Effect.catchCause((cause) =>
-              Effect.logWarning("Kin couldn't mark a sent quote as sent", { cause }),
+              Effect.logWarning("Kin couldn't mark a mailed record as sent", { cause }),
             ),
           )
         : Effect.void;
     const done = yield* sql.withTransaction(
-      finish(true, "sent", null, sent.success, false, quotesSent),
+      finish(true, "sent", null, sent.success, false, markedSent),
     );
-    const ownTask =
-      connection.personId == null || row.entryRecordId === null
-        ? []
-        : yield* sql<{ key: string }>`SELECT key FROM kin_records
-            WHERE org_id = ${orgId} AND record_id = ${row.entryRecordId}`.pipe(
-            Effect.tapError((error) =>
-              Effect.logWarning("Kin couldn't read the task key for sent mail", {
-                orgId,
-                askId,
-                reason: error.reason._tag,
-              }),
-            ),
-            Effect.orElseSucceed(() => []),
-          );
     if (prepared._tag === "email")
       yield* sentToClient({
         orgId,
         askId,
-        agentId: row.agentId,
         personId: row.owner,
         to: [...prepared.to, ...prepared.cc],
         subject: prepared.subject,
         now: yield* Clock.currentTimeMillis,
-        ...(connection.personId == null
-          ? {}
-          : { own: { personId: connection.personId, task: ownTask[0]?.key ?? null } }),
+        ...(connection.personId == null ? {} : { own: connection.personId }),
       }).pipe(
         provideSql,
         Effect.catchCause((cause) =>

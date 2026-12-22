@@ -129,7 +129,6 @@ import * as ChatHub from "../chat/KinChatHub.ts";
 import { agentChanges, ownerLevelUndoAgentChange } from "../lead/agentChanges.ts";
 import { turnChanges } from "../lead/turnChanges.ts";
 import { buildWorkSection } from "./workPrompt.ts";
-import { markQuotesSent } from "../connections/Sending.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { traceSqlRouting } from "../../persistence/testkit/SqliteRouting.ts";
 import { indexStoredSteps } from "./searchIndex.ts";
@@ -2172,68 +2171,6 @@ const keptForPerson = [
         /^Nothing changed on W-1: Owner changed its project \(value not shown\) on Wed 11 Nov, 10:01\. /,
       );
       assert.include(yield* scene.records.get(orgId, "W-1"), { projectId: hidden });
-    }),
-  ),
-  row(
-    "a confirmed send marking a quote Sent, and keeping an agent's suggestion, is Kin's, not a person's; their own later change is",
-    Effect.gen(function* () {
-      const scene = yield* asked();
-      yield* scene.sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
-          created_at, definition_json)
-        VALUES (${orgId}, 'quotes', 'Quotes', 'QT', 0, 0, ${JSON.stringify(presetDefinition("quotes", "INR"))})`;
-      const { row: quote } = yield* scene.records.create(orgId, scene.ownerWrites, {
-        list: "quotes",
-        originKey: "quote",
-        title: "Invented Acme design work",
-        owner: { _tag: "person", personId: ownerId },
-        amount: { minor: 300_000_00, currency: "INR" },
-        confirmed: false,
-      });
-      const ask = yield* scene.say("Mail QT-1 to Invented Acme and mark it accepted once sent");
-      yield* scene.wake();
-      yield* scene.later;
-      yield* markQuotesSent(scene.records, {
-        orgId,
-        personId: ownerId,
-        wakeupId: "wake-1",
-        attachments: [
-          {
-            key: "DOC-1",
-            recordId: "rec-doc",
-            version: 1,
-            attachmentId: "att-1",
-            sha256: "0",
-            name: "QT-1.pdf",
-            mimeType: "application/pdf",
-            bytes: 1,
-            label: null,
-            entryRecordId: quote.recordId,
-            entryRev: quote.rev,
-          },
-        ],
-      });
-      const state = Effect.map(scene.records.get(orgId, "QT-1"), (row) => row!.state);
-      assert.strictEqual(yield* state, "waiting");
-      assert.strictEqual((yield* scene.records.get(orgId, "QT-1"))!.confirmed, 1);
-      const accept = Effect.suspend(() =>
-        LeadWork.update(scopeOf(lead), { key: "QT-1", sourceEventId: ask, state: "done" }),
-      );
-      yield* accept;
-      assert.strictEqual(yield* state, "done");
-      for (const [writes, name, to] of [
-        [scene.mateWrites, "Mate", "open"],
-        [scene.ownerWrites, "Owner", "waiting"],
-      ] as const) {
-        yield* scene.later;
-        yield* scene.records.update(orgId, writes, "QT-1", { state: to });
-        refusedAs(
-          yield* Effect.flip(accept),
-          new RegExp(
-            `^Nothing changed on QT-1: ${name} changed its state \\(value not shown\\) on `,
-          ),
-        );
-        assert.strictEqual(yield* state, to);
-      }
     }),
   ),
   ...(["the owner", "the agent"] as const).map((who) =>

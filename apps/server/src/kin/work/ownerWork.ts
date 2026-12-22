@@ -66,7 +66,6 @@ import {
   TEAM_LIST_RESERVED,
 } from "./lists.ts";
 import * as Looks from "./looks.ts";
-import { milestoneChoices, visibleMilestoneHistory } from "./milestoneMatching.ts";
 import { milestoneLinks, milestonesOf, principalText } from "./projectSpine.ts";
 import { keyNamedFor, sheetExtras } from "./recordComments.ts";
 import { personSeesRecord } from "./recordSight.ts";
@@ -1047,6 +1046,15 @@ const withClient = <A extends { readonly party?: { readonly recordId: string } |
 };
 
 /** An entry's sheet read whole: its client, now and in its changes, only where `taskClients` names it. */
+/** A teammate's history leaves out which milestone a task moved to: it may be one they can't open. */
+const withoutMilestoneLinks = (detail: KinRecordDetail): KinRecordDetail => ({
+  ...detail,
+  changes: detail.changes.flatMap((change) => {
+    const fields = change.fields.filter((one) => one.field !== "milestone");
+    return change.kind === "updated" && fields.length === 0 ? [] : [{ ...change, fields }];
+  }),
+});
+
 const clientShown = Effect.fn("KinWork.clientShown")(function* (
   detail: KinRecordDetail,
   personId: KinPersonId,
@@ -1219,7 +1227,6 @@ const getAs = Effect.fn("KinWork.getAs")(function* (
     (!task ||
       fieldText(fields, "milestone") === null ||
       (milestone !== undefined && sees(milestone.recordId)));
-  const choices = canLink ? yield* milestoneChoices(row, audience).pipe(workFailure) : [];
   const mark = screen
     ? yield* Looks.lookedAt(input.orgId, viewer.person.personId, row.recordId).pipe(workFailure)
     : undefined;
@@ -1234,9 +1241,7 @@ const getAs = Effect.fn("KinWork.getAs")(function* (
           milestone,
           ...(fields.automaticMilestone === "true" ? { automaticMilestone: true as const } : {}),
         }),
-    ...(canLink && (choices.length || milestone !== undefined)
-      ? { milestoneChoices: choices }
-      : {}),
+    ...(canLink && milestone !== undefined ? { milestoneChoices: [] } : {}),
     ...(linkedTasks === undefined
       ? {}
       : {
@@ -1375,10 +1380,7 @@ const shownTo = Effect.fn("KinWork.shownTo")(function* (
         : detail;
   const sheet = yield* teamDetail(
     whole && row.registerId === "work"
-      ? yield* visibleMilestoneHistory(
-          yield* clientShown(shown, personId),
-          viewerOfPeople([personId]),
-        ).pipe(workFailure)
+      ? withoutMilestoneLinks(yield* clientShown(shown, personId))
       : whole && !MONEY_LISTS.includes(row.registerId)
         ? yield* clientShown(shown, personId)
         : shown,

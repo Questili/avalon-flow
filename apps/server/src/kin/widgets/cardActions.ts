@@ -729,7 +729,6 @@ const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
         widgetId: tap.widget.widgetId,
       },
       plan,
-      deps.records,
     );
   if (plan.kind !== "take_default") return yield* runOne(tap, plan, deps, []);
   const row = yield* readQuestion(tap.orgId, plan.questionId);

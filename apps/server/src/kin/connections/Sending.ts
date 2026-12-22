@@ -24,8 +24,11 @@ import { capText, oneLine } from "../text.ts";
 import { chatReaders, keysIn, numbersIn } from "../chat/messageLinks.ts";
 import { readStoredFile } from "../gendocs/brand.ts";
 import { kindOfId } from "../spaceEngine/engine.ts";
+import type { CKind } from "../spaceEngine/lang.ts";
+import { outlinesFor } from "../spaceEngine/service/compose.ts";
 import {
   emailsForRecord,
+  everyRow,
   extractSerialTokens,
   extractSpaceRecordIds,
   isRowDone,
@@ -35,11 +38,13 @@ import {
   recordTitle,
   resolveRecordForViewer,
   resolveRecordRef,
+  stageFinishes,
   systemWho,
   whoFor,
 } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { kindWords, readable } from "../spaceEngine/service/words.ts";
+import type { RawRow, Who } from "../spaceEngine/types.ts";
 import { readProfile, type TextClock } from "../work/companyProfile.ts";
 import { formatMoney, timeIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
@@ -541,8 +546,19 @@ const reachesRecordContacts = Effect.fn("KinSending.reachesRecordContacts")(func
     ...new Set(recipients.map((one) => one.trim().toLowerCase()).filter((one) => one !== "")),
   ];
   if (addresses.length === 0) return false;
-  const known = yield* emailsForRecord(orgId, rec, rec.row, company);
+  const known = yield* emailsForRecord(orgId, systemWho(), rec, company);
   return addresses.some((address) => known.includes(address));
+});
+
+/** Everyone below owner level in a chat, as the Spaces see them; one owner when there is nobody. */
+export const chatWhos = Effect.fn("KinSending.chatWhos")(function* (
+  orgId: KinOrgId,
+  chatId: string,
+) {
+  const viewer = yield* chatReaders(orgId, chatId);
+  return viewer._tag === "ownerLevel"
+    ? [systemWho()]
+    : yield* Effect.forEach(viewer.people, (personId) => whoFor(orgId, personId));
 });
 
 /**
@@ -563,20 +579,11 @@ export const namedEntry = Effect.fn("KinSending.namedEntry")(function* (
   const company = yield* store.company(turn.orgId);
   if (Object.keys(company.c.kinds).length === 0) return null;
 
-  let cachedViewer: Effect.Success<ReturnType<typeof chatReaders>> | undefined;
-  const viewerOf = Effect.fnUntraced(function* () {
-    return (cachedViewer ??= yield* chatReaders(turn.orgId, turn.chatId));
-  });
+  let readers: ReadonlyArray<Who> | undefined;
   const everyoneSees = Effect.fnUntraced(function* (recordId: string) {
-    const viewer = yield* viewerOf();
-    if (viewer._tag === "ownerLevel") {
-      return (yield* store.record(turn.orgId, systemWho(), recordId)) !== undefined;
-    }
-    if (viewer.people.length === 0) return false;
-    for (const pid of viewer.people) {
-      const who = yield* whoFor(turn.orgId, pid);
+    readers ??= yield* chatWhos(turn.orgId, turn.chatId);
+    for (const who of readers)
       if ((yield* store.record(turn.orgId, who, recordId)) === undefined) return false;
-    }
     return true;
   });
   const resolveOpenVisible = Effect.fnUntraced(function* (
@@ -716,51 +723,53 @@ export const subjectOff = Effect.fn("KinSending.subjectOff")(function* (
   for (const id of ids) {
     const ref = yield* resolveRecordRef(orgId, id, company);
     if (ref !== undefined && company.paused.has(ref.space)) {
-      return `${ref.space} is paused for this company, so this wasn't sent. Turn it back on and confirm again.`;
+      const name = outlinesFor(company).find((one) => one.space === ref.space)?.name ?? ref.space;
+      return `${name} is paused for this company, so this wasn't sent. Turn it back on and confirm again.`;
     }
   }
   return null;
 });
 
 /**
- * Why the mail may not go any more because an attached Space record was reversed or moved to a
- * terminal locked stage (such as void/cancelled) since its card was drawn.
+ * Why the mail may not go any more: a record attached to it was reversed, or is in a stage that
+ * locks and finishes it whatever its fields say (void) and either came there since the card was
+ * drawn or can never leave. A receipt stays sendable once issued: it was issued on the card.
  */
 export const subjectClosed = Effect.fn("KinSending.subjectClosed")(function* (
   orgId: KinOrgId,
   prepared: Prepared,
 ) {
-  const ids = [
-    ...new Set(
-      (prepared._tag === "email"
-        ? prepared.attachments.flatMap((one) => [one.recordId, one.entryRecordId])
-        : []
-      ).filter((id): id is string => id !== null),
-    ),
-  ];
-  if (ids.length === 0) return null;
+  if (prepared._tag !== "email") return null;
+  const drawnAt = new Map<string, number | undefined>();
+  for (const one of prepared.attachments) {
+    drawnAt.set(one.recordId, drawnAt.get(one.recordId));
+    if (one.entryRecordId !== null) drawnAt.set(one.entryRecordId, one.entryRev);
+  }
+  if (drawnAt.size === 0) return null;
+  const sql = yield* SqlClient.SqlClient;
   const store = yield* spaceStore();
   const company = yield* store.company(orgId);
-  const owner = systemWho();
-  for (const id of ids) {
+  for (const [id, rev] of drawnAt) {
     const ref = yield* resolveRecordRef(orgId, id, company);
     if (ref === undefined) continue;
-    const row = yield* store.record(orgId, owner, ref.id);
-    const noun = kindWords(ref.kind, ref.cKind.d).one;
-    if (row === undefined) {
-      return `${noun} ${ref.id} was reversed, so nothing was sent.`;
-    }
-    if (
-      row.stage !== null &&
-      ref.cKind.d.stages?.[row.stage]?.locks === true &&
-      isRowDone(ref.cKind, row) &&
-      !Object.values(ref.cKind.d.moves ?? {}).some(
-        (move) => move.from.includes(row.stage!) && move.to === row.stage,
-      )
-    ) {
-      const stageName = readable(row.stage).toLowerCase();
-      return `${noun} ${recordTitle(ref.cKind, row)} is ${stageName} now, so nothing was sent.`;
-    }
+    const { cKind } = ref;
+    const row = yield* store.record(orgId, systemWho(), ref.id);
+    const noun = kindWords(ref.kind, cKind.d).one;
+    if (row === undefined) return `${noun} ${ref.id} was reversed, so nothing was sent.`;
+    const { stage } = row;
+    if (stage === null || cKind.d.stages?.[stage]?.locks !== true || !stageFinishes(cKind, stage))
+      continue;
+    const canLeave = Object.values(cKind.d.moves ?? {}).some(
+      (move) => move.from.includes(stage) && move.to !== stage,
+    );
+    const moved =
+      rev === undefined
+        ? []
+        : yield* sql`SELECT 1 FROM kin_engine_changes c JOIN kin_engine_ids i ON i.rid = c.rid
+            WHERE c.org_id = ${orgId} AND i.id = ${ref.id} AND c.rev > ${rev}
+              AND json_extract(c.became, '$.stage') IS NOT NULL LIMIT 1`;
+    if (!canLeave || moved.length > 0)
+      return `${noun} ${recordTitle(cKind, row)} is ${readable(stage).toLowerCase()} now, so nothing was sent.`;
   }
   return null;
 });
@@ -785,11 +794,12 @@ export const fromOf = (
 };
 
 /**
- * Who a new mail carrying money-bearing Space records goes to when it names nobody: resolved from
- * `as: "email"` fields on the record or on its linked records.
+ * Who a new mail carrying money records goes to when it names nobody: the one address on file that
+ * everyone reading the chat may see. Several on file are listed, never chosen between.
  */
 const billedTo = Effect.fn("KinSending.billedTo")(function* (
   orgId: KinOrgId,
+  readers: ReadonlyArray<Who>,
   keys: ReadonlyArray<string>,
   fileOf: FileOf | undefined,
 ) {
@@ -799,44 +809,45 @@ const billedTo = Effect.fn("KinSending.billedTo")(function* (
   if (entries.length === 0) return null;
   const store = yield* spaceStore();
   const company = yield* store.company(orgId);
-  const owner = systemWho();
-  const moneyRecords = [];
-  for (const id of entries) {
-    const rec = yield* resolveRecordForViewer(orgId, owner, id, company);
-    if (rec !== undefined && kindCarriesMoney(rec.cKind)) moneyRecords.push(rec);
-  }
-  if (moneyRecords.length === 0) return null;
   const needsTo = (why: string) => refused(`${MAIL_TOOL.send} needs to: ${why}.`);
-  const candidates = new Set<string>();
-  for (const rec of moneyRecords) {
-    const emails = yield* emailsForRecord(orgId, rec, rec.row, company);
-    if (emails.length === 0) {
-      return yield* needsTo(`${recordTitle(rec.cKind, rec.row)} has no email address on file`);
+  const found = new Set<string>();
+  for (const id of new Set(entries)) {
+    const ref = yield* resolveRecordRef(orgId, id, company);
+    if (ref === undefined || !kindCarriesMoney(ref.cKind)) continue;
+    const seen: Array<ReadonlyArray<string>> = [];
+    let title: string | undefined;
+    for (const who of readers) {
+      const rec = yield* resolveRecordForViewer(orgId, who, id, company);
+      if (rec === undefined) return yield* needsTo("not everyone here can open that record");
+      title ??= recordTitle(rec.cKind, rec.row);
+      seen.push(yield* emailsForRecord(orgId, who, rec, company));
     }
-    candidates.add(emails[0]!);
+    const shared = (seen[0] ?? []).filter((email) => seen.every((list) => list.includes(email)));
+    if (shared.length === 0)
+      return yield* needsTo(`${title} has no email address on file that everyone here can see`);
+    if (shared.length > 1)
+      return yield* needsTo(`${title} has several addresses on file: ${shared.join(", ")}`);
+    found.add(shared[0]!);
   }
-  if (candidates.size > 1) {
-    return yield* needsTo("these records are for different recipients");
-  }
-  const email = [...candidates][0]!;
-  return {
-    email,
-    note: `It goes to ${email}, from the record's contact details.`,
-  };
+  if (found.size > 1) return yield* needsTo("these records are for different recipients");
+  const [email] = found;
+  return email === undefined
+    ? null
+    : { email, note: `It goes to ${email}, from the record's contact details.` };
 });
 
 /**
  * What a mail send tool would send, and `picked`, the line saying who Kin chose when a new mail
- * with an invoice or receipt named nobody (`billedTo`). `fillRecipient` is false where the sender
- * may not read a client's contact emails: the mail then names its own `to`, as any other mail.
+ * with a money record named nobody (`billedTo`). `fillFor` is who reads the chat it is asked in;
+ * empty, the mail names its own `to`.
  */
 export const prepareMail = Effect.fn("KinSending.prepareMail")(function* (
-  input: Parameters<typeof prepareOne>[0] & { readonly fillRecipient: boolean },
+  input: Parameters<typeof prepareOne>[0] & { readonly fillFor: ReadonlyArray<Who> },
 ) {
-  const { fillRecipient, ...mail } = input;
+  const { fillFor, ...mail } = input;
   const billed =
-    fillRecipient && mail.tool === MAIL_TOOL.send && recipients(mail.args.to).length === 0
-      ? yield* billedTo(mail.orgId, strings(mail.args.attachments), mail.fileOf)
+    fillFor.length > 0 && mail.tool === MAIL_TOOL.send && recipients(mail.args.to).length === 0
+      ? yield* billedTo(mail.orgId, fillFor, strings(mail.args.attachments), mail.fileOf)
       : null;
   const { prepared, solo } = yield* prepareOne(
     billed === null ? mail : { ...mail, args: { ...mail.args, to: [billed.email] } },
@@ -1701,97 +1712,86 @@ export const sendMail = Effect.fn("KinSending.sendMail")(function* (
 
 /** The note a send from a person's own mailbox leaves on its record: no subject, no address. */
 export const OWN_MAIL_TOUCH = "Mail sent";
+/**
+ * Logs a sent mail on every kind whose definition takes one (`takes.sent_mail`), against whoever
+ * its addresses belong to, as the person who sent it and only on what they can open.
+ */
 export const sentToClient = Effect.fn("KinSending.sentToClient")(function* (sent: {
   readonly orgId: KinOrgId;
   readonly askId: string;
-  readonly agentId: string;
   readonly personId: string;
   readonly to: ReadonlyArray<string>;
   readonly subject: string;
   readonly now: number;
-  readonly own?: { readonly personId: string; readonly task: string | null };
+  /** It went from this person's own mailbox. */
+  readonly own?: string;
 }) {
+  const { orgId } = sent;
   const addresses = new Set(sent.to.map((one) => one.trim().toLowerCase()).filter(Boolean));
   if (addresses.size === 0) return;
   const store = yield* spaceStore();
-  const company = yield* store.company(sent.orgId);
-  const owner = systemWho(sent.own?.personId ?? sent.personId);
+  const company = yield* store.company(orgId);
+  const kinds = Object.values(company.c.kinds);
+  const logs = kinds.flatMap((kind) => {
+    const slots = kind.d.takes?.sent_mail;
+    return slots === undefined || company.paused.has(kind.space) ? [] : [{ kind, slots }];
+  });
+  if (logs.length === 0) return;
+  const who = yield* whoFor(orgId, sent.own ?? sent.personId);
 
-  // Find records matching any recipient address in an `as: "email"` field, plus their parent links.
-  const matchedParents = new Map<string, { readonly kind: string; readonly contactId?: string }>();
-  for (const cKind of Object.values(company.c.kinds)) {
-    const emailFields = Object.values(cKind.fields).filter((field) => field.d.as === "email");
-    if (emailFields.length === 0) continue;
-    const page = yield* store.list(sent.orgId, owner, { kind: cKind.name, size: 200 });
-    for (const row of page?.rows ?? []) {
-      const hit = emailFields.some((field) => {
-        const value = row.cells[field.name];
-        if (typeof value === "string") return addresses.has(value.trim().toLowerCase());
-        if (Array.isArray(value)) {
-          return value.some(
-            (item) => typeof item === "string" && addresses.has(item.trim().toLowerCase()),
-          );
-        }
-        return false;
-      });
-      if (!hit) continue;
-      matchedParents.set(row.id, { kind: cKind.name });
+  const holders = new Map<string, { readonly cKind: CKind; readonly row: RawRow }>();
+  for (const cKind of kinds) {
+    const fields = Object.values(cKind.fields).filter((field) => field.d.as === "email");
+    if (fields.length === 0) continue;
+    for (const address of addresses)
+      for (const row of yield* everyRow(orgId, who, { kind: cKind.name, search: address }))
+        if (
+          fields.some((field) =>
+            [row.cells[field.name]]
+              .flat()
+              .some((one) => typeof one === "string" && one.trim().toLowerCase() === address),
+          )
+        )
+          holders.set(row.id, { cKind, row });
+  }
+  if (holders.size === 0) return;
+
+  const at = timeIn(sent.now, yield* ownerZone(orgId)).slice(0, 16);
+  for (const { kind, slots } of logs) {
+    const linkTo = (slot: string | undefined) => {
+      const ty = slot === undefined ? undefined : kind.fields[slot]?.ty;
+      return ty?.t === "link" ? ty.to : undefined;
+    };
+    const about = new Map<string, string | undefined>();
+    for (const { cKind, row } of holders.values()) {
+      if (cKind.name === linkTo(slots.about)) about.set(row.id, about.get(row.id));
       for (const field of Object.values(cKind.fields)) {
-        if (field.ty.t !== "link") continue;
-        const parentId = row.cells[field.name];
-        if (typeof parentId === "string" && isSpaceRecordId(parentId)) {
-          matchedParents.set(parentId, { kind: field.ty.to, contactId: row.id });
-        }
+        const parent = row.cells[field.name];
+        if (field.ty.t !== "link" || field.ty.to !== linkTo(slots.about)) continue;
+        if (typeof parent === "string")
+          about.set(parent, cKind.name === linkTo(slots.contact) ? row.id : undefined);
       }
     }
-  }
-  if (matchedParents.size === 0) return;
-
-  const zone = yield* ownerZone(sent.orgId);
-  const moment = timeIn(sent.now, zone).slice(0, 16);
-  const noteText =
-    sent.own === undefined
-      ? capText(sent.subject, 300)
-      : sent.own.task === null
-        ? OWN_MAIL_TOUCH
-        : `${OWN_MAIL_TOUCH} (${sent.own.task})`;
-
-  // Log onto any live posted kind that records email contact against a matched record's kind.
-  for (const logKind of Object.values(company.c.kinds)) {
-    if (!logKind.d.posted || company.paused.has(logKind.space)) continue;
-    const howField = Object.values(logKind.fields).find(
-      (field) => field.ty.t === "choice" && field.ty.of.includes("email"),
-    );
-    const atField = Object.values(logKind.fields).find((field) => field.ty.t === "date");
-    const noteField = Object.values(logKind.fields).find(
-      (field) => field.ty.t === "text" && field.name === logKind.d.title,
-    );
-    if (howField === undefined || atField === undefined) continue;
-    for (const [targetId, info] of matchedParents) {
-      const targetLink = Object.values(logKind.fields).find(
-        (field) => field.ty.t === "link" && field.ty.to === info.kind,
-      );
-      if (targetLink === undefined) continue;
-      const fields: Record<string, unknown> = {
-        [targetLink.name]: targetId,
-        [howField.name]: "email",
-        [atField.name]: atField.ty.t === "date" && atField.ty.time ? moment : moment.slice(0, 10),
-        ...(noteField === undefined ? {} : { [noteField.name]: noteText }),
-      };
-      if (info.contactId !== undefined) {
-        const contactLink = Object.values(logKind.fields).find(
-          (field) =>
-            field.ty.t === "link" &&
-            field.name !== targetLink.name &&
-            field.ty.to === kindOfId(info.contactId!),
-        );
-        if (contactLink !== undefined) fields[contactLink.name] = info.contactId;
-      }
-      yield* store.act(sent.orgId, owner, {
-        requestId: `mail-touch:${sent.askId}:${logKind.name}:${targetId}`,
+    const when = slots.at === undefined ? undefined : kind.fields[slots.at]?.ty;
+    for (const [id, contact] of about) {
+      const given = [
+        [slots.about, id],
+        [slots.contact, contact],
+        [slots.how, slots.how_is],
+        [slots.at, when?.t === "date" && when.time ? at : at.slice(0, 10)],
+        [slots.what, sent.own === undefined ? capText(sent.subject, 300) : OWN_MAIL_TOUCH],
+      ].filter((one): one is [string, string] => one[0] !== undefined && one[1] !== undefined);
+      const done = yield* store.act(orgId, who, {
+        requestId: `mail-touch:${sent.askId}:${kind.name}:${id}`,
         via: "mail",
-        commands: [{ do: "add", kind: logKind.name, with: fields }],
+        commands: [{ do: "add", kind: kind.name, with: Object.fromEntries(given) }],
       });
+      if (!("ok" in done))
+        yield* Effect.logWarning("Kin couldn't log a sent mail", {
+          orgId,
+          askId: sent.askId,
+          why: "no" in done ? done.no : "It is already logged.",
+        });
     }
   }
 });
@@ -1800,15 +1800,12 @@ export const sentToClient = Effect.fn("KinSending.sentToClient")(function* (sent
  * A mail carrying an attached Space record went out on a person's Confirm: runs any `on: sent`
  * move declared by that record's Space definition while the record is still at the card's rev.
  */
-export const markQuotesSent = Effect.fn("KinSending.markQuotesSent")(function* (
-  _records: unknown,
-  sent: {
-    readonly orgId: KinOrgId;
-    readonly personId: string;
-    readonly wakeupId: string;
-    readonly attachments: ReadonlyArray<Attachment>;
-  },
-) {
+export const markSent = Effect.fn("KinSending.markSent")(function* (sent: {
+  readonly orgId: KinOrgId;
+  readonly personId: string;
+  readonly wakeupId: string;
+  readonly attachments: ReadonlyArray<Attachment>;
+}) {
   const pinned = new Map<string, number | undefined>();
   for (const one of sent.attachments)
     if (one.entryRecordId !== null) pinned.set(one.entryRecordId, one.entryRev);

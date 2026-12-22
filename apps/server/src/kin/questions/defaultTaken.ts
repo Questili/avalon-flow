@@ -35,7 +35,7 @@ import {
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { readCatalog } from "../spaceEngine/store/catalog.ts";
 import type { CKind } from "../spaceEngine/lang.ts";
-import type { Cmd, Raw, RawRow, SpaceStore } from "../spaceEngine/types.ts";
+import type { Cmd, Raw, RawRow } from "../spaceEngine/types.ts";
 import { cutText, quoteLine } from "../text.ts";
 import { holdFor, holdLine } from "../triggers/quietHold.ts";
 import { type TakenPlan, isTaken, plansOf, sealPlans } from "../widgets/cardPlans.ts";
@@ -495,19 +495,14 @@ export const undoTaken = Effect.fn("KinDefaultTaken.undo")(function* (
     readonly name: string;
     readonly tapped?: string | undefined;
     readonly commands?: ReadonlyArray<Cmd> | undefined;
-    /** Ignored by SpaceEngine path; accepted for signature compatibility with callers not yet cut. */
-    readonly writer?: unknown;
-    readonly patch?: unknown;
   },
   deps: {
-    readonly store?: SpaceStore | undefined;
-    readonly records?: unknown;
     readonly chat?: Pick<KinChatService["Service"], "closeReplaced"> | undefined;
   } = {},
 ) {
   const { orgId, questionId } = input;
   const sql = yield* SqlClient.SqlClient;
-  const store = deps.store ?? (yield* spaceStore());
+  const store = yield* spaceStore();
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       const rec = yield* resolveRecordForViewer(orgId, systemWho(), input.key);
@@ -525,14 +520,13 @@ export const undoTaken = Effect.fn("KinDefaultTaken.undo")(function* (
         via: "undo",
         commands,
       });
-      if (!("ok" in outcome)) {
-        const fallback = yield* store.act(orgId, systemWho(input.by), {
-          requestId: `undo-default-sys:${questionId}:${input.by}`,
-          via: "undo",
-          commands,
-        });
-        if (!("ok" in fallback)) return yield* notNow(input.name);
-      }
+      if (!("ok" in outcome))
+        return yield* "no" in outcome
+          ? new KinChatError({
+              reason: "invalid_state",
+              message: `Nothing was undone. ${outcome.no}`,
+            })
+          : notNow(input.name);
       const after = yield* resolveRecordForViewer(orgId, systemWho(), rec.id);
       yield* tellUndone(orgId, { questionId, agentId: input.agentId, name: input.name });
       if (after !== undefined) {
@@ -617,7 +611,6 @@ export const runTaken = Effect.fn("KinDefaultTaken.run")(function* (
     readonly widgetId: string;
   },
   plan: TakenPlan,
-  _records?: unknown,
 ) {
   const { orgId, personId } = tap;
   const sql = yield* SqlClient.SqlClient;
@@ -666,19 +659,17 @@ export const runTaken = Effect.fn("KinDefaultTaken.run")(function* (
     return { title: "Kept", text: `${quoteLine(plan.label, 60)} stands.` };
   if (rec.row.rev !== plan.rev) return undone(`${it ?? "It"} changed since`);
   if (commands === undefined) return undone(`Avalon Flow can't put ${it ?? "it"} back on its own`);
-  const undid = yield* undoTaken(
-    {
-      orgId,
-      questionId: plan.questionId,
-      agentId: plan.agentId,
-      by: personId,
-      key: rec.id,
-      rev: plan.rev,
-      name: it ?? "It",
-      tapped: tap.widgetId,
-      commands,
-    },
-    { store },
-  );
+  if (!mayChange) return undone(`You can't change ${it ?? "it"}`);
+  const undid = yield* undoTaken({
+    orgId,
+    questionId: plan.questionId,
+    agentId: plan.agentId,
+    by: personId,
+    key: rec.id,
+    rev: plan.rev,
+    name: it ?? "It",
+    tapped: tap.widgetId,
+    commands,
+  });
   return undoneOutcome(plan, undid);
 });

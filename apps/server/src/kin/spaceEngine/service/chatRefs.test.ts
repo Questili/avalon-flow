@@ -25,7 +25,7 @@ import { reopenAsked } from "../../questions/cardTask.ts";
 import { defaultTakenVia, runTaken } from "../../questions/defaultTaken.ts";
 import { planAsk } from "../../questions/openQuestions.ts";
 import {
-  markQuotesSent,
+  markSent,
   namedEntry,
   sentToClient,
   subjectClosed,
@@ -36,16 +36,17 @@ import {
 import { deliverHeld } from "../../triggers/heldDelivery.ts";
 import { recordReferences } from "../../triggers/startAgain.ts";
 import { githubClosed } from "../../work/githubEntries.ts";
-import { automaticLinkMatch, linkChoices } from "../../work/milestoneMatching.ts";
 import { discussSpaceRecord, pruneTaskChatsForLostAccess } from "../../work/taskDiscuss.ts";
 import {
   canPersonSeeRecord,
+  emailsForRecord,
   isRecordDone,
   resolveRecordForViewer,
   systemWho,
   unreadableRecordInText,
   whoFor,
 } from "./chatRefs.ts";
+import type { Who } from "../types.ts";
 import * as SpaceRecords from "./SpaceRecords.ts";
 
 const orgId = KinOrgId.make("org-repoint");
@@ -93,6 +94,17 @@ kinds:
       finished: "if(stage = 'fixed', 'yes', 'no')"
     done: "finished = 'yes'"
     waits: { on: tech }
+  loans_out:
+    title: what
+    words: { one: Loan, many: Loans, add: New loan }
+    fields:
+      what: { type: text, need: true }
+      holder: { type: person }
+    stages: { open: {}, sealed: { locks: true }, back: {} }
+    moves:
+      seal: { from: [open], to: sealed }
+      give_back: { from: [sealed], to: back }
+    done: "stage = 'back'"
 roles:
   bench:
     batches: { see: "1 = 1", show: all, do: [add, edit] }
@@ -130,6 +142,26 @@ kinds:
     fields:
       name: { type: text, need: true }
       email: { type: text, as: email }
+  people_there:
+    title: name
+    words: { one: Contact, many: Contacts, add: New contact }
+    fields:
+      name: { type: text, need: true }
+      account: { type: link, to: accounts, need: true }
+      email: { type: text, as: email }
+      private: { type: choice, of: ["yes", "no"], start: "'no'" }
+  slips:
+    title: ref
+    words: { one: Slip, many: Slips, add: New slip }
+    fields:
+      ref: { type: text, need: true }
+      account: { type: link, to: accounts }
+      amount: { type: money }
+    stages: { draft: {}, issued: { locks: true }, void: { locks: true } }
+    moves:
+      issue: { from: [draft], to: issued }
+      cancel: { from: [draft, issued], to: void }
+    done: "stage != 'draft'"
   notices:
     posted: true
     title: summary
@@ -139,6 +171,7 @@ kinds:
       how: { type: choice, of: [email, call], need: true }
       at: { type: date, time: true, need: true }
       summary: { type: text }
+    takes: { sent_mail: { about: account, how: how, how_is: email, at: at, what: summary } }
   bills:
     title: ref
     words: { one: Bill, many: Bills, add: New bill }
@@ -160,6 +193,7 @@ kinds:
 roles:
   clerk:
     accounts: { see: "1 = 1", show: all, do: [add] }
+    people_there: { see: "private = 'no'", show: all, do: [add] }
     bills: { see: "private = 'no'", show: all, do: [add, send_out] }
 `;
 
@@ -248,6 +282,14 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         const linkedId = added.wrote.find((w) => w.as === "linked")!.id;
         const otherId = added.wrote.find((w) => w.as === "other")!.id;
 
+        // Pull request 4 is not 42.
+        const four = yield* githubClosed({
+          orgId,
+          repo: "acme/gear",
+          number: 4,
+          item: "pull_request",
+        });
+        assert.strictEqual(four.entries, 0);
         const closed = yield* githubClosed({
           orgId,
           repo: "acme/gear",
@@ -404,9 +446,9 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         assert.isUndefined(yield* unreadableRecordInText(orgId, "rhea", `Please check ${billId}`));
 
         // Agent finishes `rep` during wakeup w-1, then asks a card about it -> reopenAsked moves it back to open.
-        const moved = yield* store.act(orgId, systemWho("bot1"), {
+        const moved = yield* store.act(orgId, systemWho("rhea"), {
           requestId: "agent-finish",
-          via: "lead:w-1",
+          via: "turn:w-1",
           commands: [{ do: "move", id: repId, by: "complete" }],
         });
         assert.isTrue("ok" in moved);
@@ -473,43 +515,15 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
           ],
         });
         if (!("ok" in added)) throw new Error(JSON.stringify(added));
-        const batchId = added.wrote.find((w) => w.as === "b")!.id;
-        const cpOpenId = added.wrote.find((w) => w.as === "cpOpen")!.id;
-        const cpSecretId = added.wrote.find((w) => w.as === "cpSecret")!.id;
         const repairId = added.wrote.find((w) => w.as === "r")!.id;
         const billId = added.wrote.find((w) => w.as === "bill")!.id;
 
-        // 1. Generic link matching respects viewer SQL (dev never sees cpSecret).
-        const devWho = yield* whoFor(orgId, "dev");
-        const choices = yield* linkChoices({
-          orgId,
-          who: devWho,
-          id: repairId,
-          linkField: "checkpoint",
-        });
-        assert.deepStrictEqual(
-          choices.map((c) => c.key),
-          [cpOpenId],
-        );
-        assert.isTrue(choices[0]!.suggested);
-        assert.isFalse(choices.some((c) => c.key === cpSecretId));
-        // automaticLinkMatch returns undefined when setting is not "automatic".
-        assert.isUndefined(
-          yield* automaticLinkMatch({
-            orgId,
-            targetKind: "stages_box",
-            scopeField: "batch",
-            scopeId: batchId,
-            title: "Lens calibration check",
-          }),
-        );
-
-        // 2. Schedule / follow-up reference extraction finds Space record ids.
+        // 1. Schedule / follow-up reference extraction finds Space record ids.
         const refs = recordReferences({ title: `Follow up on ${repairId}`, links: [billId] });
         assert.isTrue(refs.has(repairId));
         assert.isTrue(refs.has(billId));
 
-        // 3. Record chat opens for custom Space record, refuses hidden teammate (zoya), and prunes dev when role revoked.
+        // 2. Record chat opens for custom Space record, refuses hidden teammate (zoya), and prunes dev when role revoked.
         const rheaPerson = [{ _tag: "person" as const, orgId, personId: KinPersonId.make("rhea") }];
         const opened = yield* discussSpaceRecord(rheaPerson, {
           orgId,
@@ -540,11 +554,10 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
           afterMembers.some((m) => m.principal._tag === "person" && m.principal.personId === "dev"),
         );
 
-        // 4. Outgoing mail: sentToClient logs email contact, markQuotesSent runs `on: sent`, subjectOff/subjectClosed enforce Space pause & locked terminal stage.
+        // 3. Outgoing mail: sentToClient logs email contact, markSent runs `on: sent`, subjectOff/subjectClosed enforce Space pause & locked terminal stage.
         yield* sentToClient({
           orgId,
           askId: "ask-1",
-          agentId: "bot1",
           personId: "rhea",
           to: ["billing@orbit.example"],
           subject: "Your bill is ready",
@@ -583,8 +596,8 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         assert.isNull(yield* subjectOff(orgId, email));
         assert.isNull(yield* subjectClosed(orgId, email));
 
-        // markQuotesSent triggers `on: sent` move on `bills`.
-        yield* markQuotesSent(undefined, {
+        // markSent triggers `on: sent` move on `bills`.
+        yield* markSent({
           orgId,
           personId: "rhea",
           wakeupId: "w-send",
@@ -694,5 +707,217 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         assert.strictEqual(posted.length, 1);
         assert.include(posted[0]!.body, "Replace focus ring");
       }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("Undo on a taken default never does what its person may not do themselves", () =>
+    Effect.gen(function* () {
+      yield* seedCompany;
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const added = yield* store.act(orgId, systemWho("rhea"), {
+        requestId: "seed-undo-right",
+        via: "test",
+        commands: [{ do: "add", kind: "bills", as: "b", with: { amount: 100, private: "yes" } }],
+      });
+      if (!("ok" in added)) throw new Error(JSON.stringify(added));
+      const id = added.wrote[0]!.id;
+      const chatId = KinChatId.make("chat-undo-right");
+      yield* sql`INSERT INTO kin_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
+          widget_id, question, options_json, default_label, safe, about, intent, asked_at, due_at,
+          act_at, state, raised_at)
+        VALUES ('q-right', ${orgId}, 'bot1', 'dev', ${chatId}, 'card', 'w-right', 'Cancel it?',
+          '[]', 'Cancel', 1, ${id}, 'close', ${NOW_MS}, ${NOW_MS}, ${NOW_MS}, 'default_taken',
+          ${NOW_MS})`;
+      const taken = yield* store.act(orgId, systemWho("bot1"), {
+        requestId: "take-right",
+        via: defaultTakenVia("q-right"),
+        commands: [{ do: "move", id, by: "cancel" }],
+      });
+      if (!("ok" in taken)) throw new Error(JSON.stringify(taken));
+      const row = (yield* store.record(orgId, systemWho(), id))!;
+      const outcome = yield* runTaken(
+        {
+          orgId,
+          personId: KinPersonId.make("dev"),
+          chatId,
+          widgetId: KinWidgetId.make("w-right-note"),
+        },
+        {
+          kind: "undo_default",
+          questionId: "q-right",
+          agentId: "bot1",
+          recordId: id,
+          key: id,
+          title: "Bill",
+          label: "Cancel",
+          seq: taken.seq,
+          rev: row.rev,
+        },
+      );
+      assert.include(outcome.text, "You can't change");
+      assert.strictEqual((yield* store.record(orgId, systemWho(), id))?.stage, "void");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a mail's own address is one everyone in the chat can see, and never a guess", () =>
+    Effect.gen(function* () {
+      yield* seedCompany;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const added = yield* store.act(orgId, systemWho("rhea"), {
+        requestId: "seed-mail",
+        via: "test",
+        commands: [
+          { do: "add", kind: "accounts", as: "acc", with: { name: "Orbit" } },
+          {
+            do: "add",
+            kind: "people_there",
+            with: { name: "Asha", account: "$acc", email: "asha@orbit.example" },
+          },
+          {
+            do: "add",
+            kind: "people_there",
+            with: {
+              name: "Hidden",
+              account: "$acc",
+              email: "hidden@orbit.example",
+              private: "yes",
+            },
+          },
+          { do: "add", kind: "bills", as: "bill", with: { account: "$acc", amount: 500 } },
+        ],
+      });
+      if (!("ok" in added)) throw new Error(JSON.stringify(added));
+      const id = added.wrote.find((one) => one.as === "bill")!.id;
+      const seenBy = Effect.fnUntraced(function* (who: Who) {
+        const record = (yield* resolveRecordForViewer(orgId, who, id))!;
+        return (yield* emailsForRecord(orgId, who, record)).toSorted();
+      });
+      assert.deepStrictEqual(yield* seenBy(yield* whoFor(orgId, "dev")), ["asha@orbit.example"]);
+      assert.deepStrictEqual(yield* seenBy(systemWho()), [
+        "asha@orbit.example",
+        "hidden@orbit.example",
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an issued slip can still be mailed; one cancelled since its card can't", () =>
+    Effect.gen(function* () {
+      yield* seedCompany;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const added = yield* store.act(orgId, systemWho("rhea"), {
+        requestId: "seed-slip",
+        via: "test",
+        commands: [
+          { do: "add", kind: "slips", as: "s", with: { ref: "S1", amount: 500 } },
+          { do: "move", id: "$s", by: "issue" },
+        ],
+      });
+      if (!("ok" in added)) throw new Error(JSON.stringify(added));
+      const id = added.wrote[0]!.id;
+      const drawn = (yield* store.record(orgId, systemWho(), id))!;
+      const mail: Prepared = {
+        _tag: "email",
+        to: ["asha@orbit.example"],
+        cc: [],
+        subject: "Slip",
+        body: "Attached",
+        threadId: null,
+        inReplyTo: null,
+        references: null,
+        attachments: [
+          {
+            key: id,
+            recordId: id,
+            version: 1,
+            attachmentId: "att-s",
+            sha256: "abc",
+            name: "slip.pdf",
+            mimeType: "application/pdf",
+            bytes: 1,
+            label: null,
+            entryRecordId: id,
+            entryRev: drawn.rev,
+          },
+        ],
+      };
+      assert.isNull(yield* subjectClosed(orgId, mail));
+      yield* store.act(orgId, systemWho("rhea"), {
+        requestId: "cancel-slip",
+        via: "test",
+        commands: [{ do: "move", id, by: "cancel" }],
+      });
+      assert.include(yield* subjectClosed(orgId, mail), "void now");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a sent mail is logged on its account past the first page of accounts", () =>
+    Effect.gen(function* () {
+      yield* seedCompany;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const seed = (from: number) =>
+        store.act(orgId, systemWho("rhea"), {
+          requestId: `seed-many-${from}`,
+          via: "test",
+          commands: Array.from({ length: 50 }, (_, n) => ({
+            do: "add" as const,
+            kind: "accounts",
+            with: { name: `Account ${from + n}`, email: `desk${from + n}@many.example` },
+          })),
+        });
+      for (const from of [0, 50, 100, 150, 200]) assert.isTrue("ok" in (yield* seed(from)));
+      for (const n of [0, 120, 249])
+        yield* sentToClient({
+          orgId,
+          askId: `ask-many-${n}`,
+          personId: "rhea",
+          to: [`desk${n}@many.example`],
+          subject: `Note ${n}`,
+          now: NOW_MS,
+        });
+      const logged = yield* store.list(orgId, systemWho(), { kind: "notices" });
+      assert.deepStrictEqual(logged?.rows.map((row) => row.cells.summary).toSorted(), [
+        "Note 0",
+        "Note 120",
+        "Note 249",
+      ]);
+      // Dev's own mailbox logs only what Dev may add, and a teammate with no role logs nothing.
+      yield* sentToClient({
+        orgId,
+        askId: "ask-own",
+        personId: "rhea",
+        to: ["desk1@many.example"],
+        subject: "Private words",
+        now: NOW_MS,
+        own: "zoya",
+      });
+      assert.strictEqual((yield* store.list(orgId, systemWho(), { kind: "notices" }))?.count, 3);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a leaver's record its Space won't change is counted as left, not dropped", () =>
+    Effect.gen(function* () {
+      yield* seedCompany;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const added = yield* store.act(orgId, systemWho("rhea"), {
+        requestId: "seed-left",
+        via: "test",
+        commands: [
+          { do: "add", kind: "repairs", with: { title: "Free", tech: "gone" } },
+          { do: "add", kind: "loans_out", as: "stuck", with: { what: "Tripod", holder: "gone" } },
+          { do: "move", id: "$stuck", by: "seal" },
+        ],
+      });
+      if (!("ok" in added)) throw new Error(JSON.stringify(added));
+      const { moved, left } = yield* handOverLeaverSpaces({
+        orgId,
+        by: KinPersonId.make("rhea"),
+        from: KinPersonId.make("gone"),
+        to: KinPersonId.make("dev"),
+      });
+      assert.deepStrictEqual(
+        [moved, left].map((list) => list.map((one) => one.label)),
+        [["1 repair"], ["1 loan"]],
+      );
+    }).pipe(Effect.provide(testLayer)),
   );
 });

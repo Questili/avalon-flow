@@ -28,6 +28,7 @@ import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { noticeHolder } from "../pulse/holderNotice.ts";
 import {
   editablePersonFields,
+  everyRow,
   isRowDone,
   kindCountLabel,
   systemWho,
@@ -104,7 +105,7 @@ const summarizeHeld = (
     }));
 };
 
-/** Finds every unfinished record across every live, non-paused Space where `personId` sits in an editable person field. */
+/** Every unfinished record in a running Space that names `personId` in a field people can change. */
 const findLeaverRecords = Effect.fn("KinLeaver.findRecords")(function* (
   orgId: KinOrgId,
   fromPersonId: string,
@@ -112,53 +113,36 @@ const findLeaverRecords = Effect.fn("KinLeaver.findRecords")(function* (
 ) {
   const store = yield* spaceStore();
   const company = yield* store.company(orgId);
-  const owner = systemWho();
-  const found: Array<LeaverRecord> = [];
-
+  const found = new Map<string, LeaverRecord>();
   for (const cKind of Object.values(company.c.kinds)) {
     if (company.paused.has(cKind.space) || cKind.d.posted) continue;
-    const fields = editablePersonFields(cKind);
-    if (fields.length === 0) continue;
-
-    let cursor: string | undefined;
-    for (;;) {
-      const page = yield* store.list(orgId, owner, {
+    for (const field of editablePersonFields(cKind)) {
+      const rows = yield* everyRow(orgId, systemWho(), {
         kind: cKind.name,
-        size: 200,
-        ...(cursor === undefined ? {} : { cursor }),
+        filters: [{ name: field.name, is: [fromPersonId] }],
       });
-      if (page === undefined) break;
-      for (const row of page.rows) {
+      for (const row of rows) {
         if (isRowDone(cKind, row)) continue;
-        const patch: Record<string, unknown> = {};
-        let touches = false;
-        for (const field of fields) {
-          const value = row.cells[field.name];
-          if (field.ty.t === "person" && value === fromPersonId) {
-            touches = true;
-            if (toPersonId !== undefined) patch[field.name] = toPersonId;
-          } else if (
-            field.ty.t === "people" &&
-            Array.isArray(value) &&
-            value.includes(fromPersonId)
-          ) {
-            touches = true;
-            if (toPersonId !== undefined) {
-              patch[field.name] = [
-                ...new Set(value.map((entry) => (entry === fromPersonId ? toPersonId : entry))),
-              ];
-            }
-          }
-        }
-        if (touches) {
-          found.push({ space: cKind.space, kind: cKind.name, cKind, row, patch });
-        }
+        const value = row.cells[field.name];
+        const given =
+          toPersonId === undefined
+            ? {}
+            : {
+                [field.name]: Array.isArray(value)
+                  ? [...new Set(value.map((one) => (one === fromPersonId ? toPersonId : one)))]
+                  : toPersonId,
+              };
+        found.set(row.id, {
+          space: cKind.space,
+          kind: cKind.name,
+          cKind,
+          row,
+          patch: { ...found.get(row.id)?.patch, ...given },
+        });
       }
-      if (page.next === undefined) break;
-      cursor = page.next;
     }
   }
-  return { company, records: found };
+  return { company, records: [...found.values()] };
 });
 
 /** Hands over every unfinished record held by `from` across every live Space to `to`. */
@@ -171,7 +155,7 @@ export const handOverLeaverSpaces = Effect.fn("KinLeaver.handOverSpaces")(functi
   const store = yield* spaceStore();
   const { company, records } = yield* findLeaverRecords(input.orgId, input.from, input.to);
   if (records.length === 0) {
-    return { moved: [] as ReadonlyArray<KindHeld>, given: [] as ReadonlyArray<KindHeld> };
+    return { moved: [], given: [], left: [] } satisfies Record<string, ReadonlyArray<KindHeld>>;
   }
   const actor = yield* whoFor(input.orgId, input.by);
   const commands: ReadonlyArray<Cmd> = records.map((rec) => ({
@@ -205,15 +189,22 @@ export const handOverLeaverSpaces = Effect.fn("KinLeaver.handOverSpaces")(functi
   }
 
   const toWho = yield* whoFor(input.orgId, input.to);
-  const visibleToReceiver: Array<LeaverRecord> = [];
-  for (const rec of succeeded) {
-    if ((yield* store.record(input.orgId, toWho, rec.row.id)) !== undefined) {
-      visibleToReceiver.push(rec);
-    }
-  }
+  const open = yield* store.titles(
+    input.orgId,
+    toWho,
+    succeeded.map((rec) => rec.row.id),
+  );
   return {
     moved: summarizeHeld(company.c, succeeded),
-    given: summarizeHeld(company.c, visibleToReceiver),
+    given: summarizeHeld(
+      company.c,
+      succeeded.filter((rec) => open.has(rec.row.id)),
+    ),
+    /** What a rule of its Space kept in the leaver's name. */
+    left: summarizeHeld(
+      company.c,
+      records.filter((rec) => !succeeded.includes(rec)),
+    ),
   };
 });
 
@@ -440,7 +431,11 @@ export const runLeaver = Effect.fn("KinLeaver.run")(function* (
     );
   }
   const to = KinPersonId.make(plan.to.personId);
-  const { moved: held, given } = yield* handOverLeaverSpaces({
+  const {
+    moved: held,
+    given,
+    left,
+  } = yield* handOverLeaverSpaces({
     orgId,
     by: tap.personId,
     from: KinPersonId.make(plan.personId),
@@ -449,6 +444,14 @@ export const runLeaver = Effect.fn("KinLeaver.run")(function* (
   const [named] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
     WHERE org_id = ${orgId} AND person_id = ${to}`;
   const toName = named?.name ?? plan.to.name;
+  const kept =
+    recordCount(left) === 0
+      ? ""
+      : ` ${heldText(left)} couldn't be changed by the rules of their Space, so they stay in ${gone}'s name.`;
+  if (recordCount(held) === 0 && kept !== "") {
+    const none = { title: "Nothing moved", text: kept.trim() };
+    return yield* settle(none, none);
+  }
   if (recordCount(held) === 0) {
     const none = {
       title: "Nothing to give",
@@ -470,7 +473,7 @@ export const runLeaver = Effect.fn("KinLeaver.run")(function* (
       });
   }
   const title = cutText(`Given to ${toName}`, 120);
-  const after = " To move one on, change who looks after it on its page.";
+  const after = `${kept} To move one on, change who looks after it on its page.`;
   return yield* settle(
     {
       title,

@@ -7,7 +7,7 @@ import { ownerLevel } from "../../people/KinAccess.ts";
 import { kindOfId } from "../engine.ts";
 import type { C, CKind, Field, Node } from "../lang.ts";
 import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
-import type { Company, Raw, RawRow, Who } from "../types.ts";
+import type { Company, ListAsk, Raw, RawRow, Who } from "../types.ts";
 import { spaceStore } from "./SpaceRecords.ts";
 import { kindWords } from "./words.ts";
 
@@ -217,7 +217,7 @@ export const kindCarriesMoney = (cKind: CKind): boolean =>
  */
 const evalRowExpr = (
   node: Node,
-  row: RawRow,
+  row: Pick<RawRow, "stage"> & { readonly cells: RawRow["cells"] | undefined },
   cKind: CKind,
   visiting = new Set<string>(),
 ): Raw | undefined => {
@@ -227,7 +227,7 @@ const evalRowExpr = (
     case "stage":
       return row.stage;
     case "field":
-      return row.cells[node.name] ?? null;
+      return row.cells === undefined ? undefined : (row.cells[node.name] ?? null);
     case "value": {
       const def = cKind.values[node.name];
       if (def !== undefined && !visiting.has(node.name)) {
@@ -236,7 +236,7 @@ const evalRowExpr = (
         const computed = evalRowExpr(def.node, row, cKind, next);
         if (computed !== undefined) return computed;
       }
-      return row.cells[node.name] ?? null;
+      return row.cells === undefined ? undefined : (row.cells[node.name] ?? null);
     }
     case "blank": {
       const value = evalRowExpr(node.a, row, cKind, visiting);
@@ -250,12 +250,14 @@ const evalRowExpr = (
     case "and": {
       const a = evalRowExpr(node.a, row, cKind, visiting);
       const b = evalRowExpr(node.b, row, cKind, visiting);
-      return typeof a === "boolean" && typeof b === "boolean" ? a && b : undefined;
+      if (a === false || b === false) return false;
+      return a === true && b === true ? true : undefined;
     }
     case "or": {
       const a = evalRowExpr(node.a, row, cKind, visiting);
       const b = evalRowExpr(node.b, row, cKind, visiting);
-      return typeof a === "boolean" && typeof b === "boolean" ? a || b : undefined;
+      if (a === true || b === true) return true;
+      return a === false && b === false ? false : undefined;
     }
     case "if": {
       const c = evalRowExpr(node.c, row, cKind, visiting);
@@ -296,6 +298,10 @@ export const isRowDone = (cKind: CKind, row: RawRow | undefined): boolean => {
   if (cKind.done === undefined) return false;
   return evalRowExpr(cKind.done, row, cKind) === true;
 };
+
+/** Whether being in `stage` finishes a record, whatever its fields say: void does, issued needn't. */
+export const stageFinishes = (cKind: CKind, stage: string): boolean =>
+  cKind.done !== undefined && evalRowExpr(cKind.done, { stage, cells: undefined }, cKind) === true;
 
 /** Checks whether a record is reversed or satisfies its kind's `done` formula. */
 export const isRecordDone = Effect.fn("SpaceChatRefs.isRecordDone")(function* (
@@ -354,11 +360,14 @@ export const unreadableRecordInText = Effect.fn("SpaceChatRefs.unreadableInText"
   return undefined;
 });
 
-/** Finds every email address stored in `as: "email"` text/texts fields on `row` or on records directly linked to/from it. */
+/**
+ * Every email address `who` can read in `as: "email"` fields on `row`, on records it links to, and
+ * on records that link to those.
+ */
 export const emailsForRecord = Effect.fn("SpaceChatRefs.emailsForRecord")(function* (
   orgId: KinOrgId,
-  ref: ResolvedRecord,
-  row: RawRow,
+  who: Who,
+  { cKind, row }: ViewedRecord,
   givenCompany?: Company,
 ) {
   const store = yield* spaceStore();
@@ -379,11 +388,10 @@ export const emailsForRecord = Effect.fn("SpaceChatRefs.emailsForRecord")(functi
       }
     }
   };
-  collectFrom(ref.cKind, row.cells);
-  const owner = systemWho();
+  collectFrom(cKind, row.cells);
   // Follow outgoing links one hop (and two hops for parent -> sibling contact records).
   const linkedIds = new Set<string>();
-  for (const field of Object.values(ref.cKind.fields)) {
+  for (const field of Object.values(cKind.fields)) {
     if (field.ty.t !== "link" && field.ty.t !== "links") continue;
     const value = row.cells[field.name];
     if (typeof value === "string" && isSpaceRecordId(value)) linkedIds.add(value);
@@ -396,7 +404,7 @@ export const emailsForRecord = Effect.fn("SpaceChatRefs.emailsForRecord")(functi
   for (const id of linkedIds) {
     const targetKind = company.c.kinds[kindOfId(id)];
     if (targetKind === undefined) continue;
-    const targetRow = yield* store.record(orgId, owner, id);
+    const targetRow = yield* store.record(orgId, who, id);
     if (targetRow === undefined) continue;
     collectFrom(targetKind, targetRow.cells);
     for (const field of Object.values(targetKind.fields)) {
@@ -413,12 +421,10 @@ export const emailsForRecord = Effect.fn("SpaceChatRefs.emailsForRecord")(functi
       if (field.ty.t !== "link") continue;
       for (const targetId of expanded) {
         if (field.ty.to !== kindOfId(targetId)) continue;
-        const answer = yield* store.list(orgId, owner, {
+        for (const candidate of yield* everyRow(orgId, who, {
           kind: otherKind.name,
           linked: { field: field.name, to: targetId },
-          size: 50,
-        });
-        for (const candidate of answer?.rows ?? []) {
+        })) {
           if (!isRowDone(otherKind, candidate)) collectFrom(otherKind, candidate.cells);
         }
       }
@@ -427,7 +433,28 @@ export const emailsForRecord = Effect.fn("SpaceChatRefs.emailsForRecord")(functi
   return [...emails];
 });
 
-/** Finds live Space records linked to a URL (in any text/texts field via FTS5, or in `kin_record_links` if that table exists). */
+/** Every row an ask matches, however many pages that takes. */
+export const everyRow = Effect.fn("SpaceChatRefs.everyRow")(function* (
+  orgId: KinOrgId,
+  who: Who,
+  ask: Omit<ListAsk, "size" | "cursor">,
+) {
+  const store = yield* spaceStore();
+  const rows: Array<RawRow> = [];
+  let cursor: string | undefined;
+  do {
+    const page = yield* store.list(orgId, who, {
+      ...ask,
+      size: 200,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    rows.push(...(page?.rows ?? []));
+    cursor = page?.next;
+  } while (cursor !== undefined);
+  return rows;
+});
+
+/** Every live Space record with this web address in one of its text fields. */
 export const findSpaceRecordsWithUrl = Effect.fn("SpaceChatRefs.findWithUrl")(function* (
   orgId: KinOrgId,
   url: string,
@@ -436,69 +463,30 @@ export const findSpaceRecordsWithUrl = Effect.fn("SpaceChatRefs.findWithUrl")(fu
   const sql = yield* SqlClient.SqlClient;
   const store = yield* spaceStore();
   const company = givenCompany ?? (yield* store.company(orgId));
-  const needle = url.trim().toLowerCase();
-  const candidateIds = new Set<string>();
-
-  // 1. Any Space record whose text/texts field holds this URL (indexed by kin_engine_words).
-  const tokens = needle
-    .replace(/^https?:\/\//, "")
-    .split(/[^a-z0-9]+/i)
-    .filter((token) => token.length >= 2);
-  if (tokens.length > 0) {
-    const ftsQuery = tokens.map((token) => `"${token.replaceAll('"', '""')}"`).join(" AND ");
-    const hits = yield* sql<{ id: string }>`SELECT DISTINCT i.id AS id
-      FROM kin_engine_words w
-      JOIN kin_engine_words_of o ON o.word_id = w.rowid
-      JOIN kin_engine_ids i ON i.rid = o.rid
-      WHERE o.org_id = ${orgId} AND kin_engine_words MATCH ${ftsQuery}`.pipe(
-      Effect.orElseSucceed((): ReadonlyArray<{ readonly id: string }> => []),
-    );
-    for (const hit of hits) candidateIds.add(hit.id);
-  }
-
-  // 2. External link rows pointing at a Space record id (when kin_record_links exists).
-  const hasLinksTable = yield* sql`SELECT 1 FROM sqlite_master
-    WHERE type = 'table' AND name = 'kin_record_links' LIMIT 1`;
-  if (hasLinksTable.length > 0) {
-    const linked = yield* sql<{ recordId: string }>`SELECT DISTINCT record_id AS "recordId"
-      FROM kin_record_links
-      WHERE org_id = ${orgId} AND lower(target) = ${needle}`;
-    for (const row of linked) {
-      if (isSpaceRecordId(row.recordId)) candidateIds.add(row.recordId);
-    }
-  }
-
-  const owner = systemWho();
+  const address = url.trim();
+  // The same words in the same order, so one lookup finds the few that can hold it.
+  const phrase = `"${address.replace(/^https?:\/\//i, "").replaceAll('"', " ")}"`;
+  const hits = yield* sql<{ id: string }>`SELECT DISTINCT i.id AS id
+    FROM kin_engine_words w
+    JOIN kin_engine_words_of o ON o.word_id = w.rowid
+    JOIN kin_engine_ids i ON i.rid = o.rid
+    WHERE o.org_id = ${orgId} AND kin_engine_words MATCH ${phrase}
+    ORDER BY i.id`;
+  // The address ends there: /pull/7 is not /pull/70.
+  const exact = new RegExp(`${RegExp.escape(address)}(?![\\w-])`, "i");
   const matched: Array<ViewedRecord> = [];
-  for (const id of candidateIds) {
+  for (const { id } of hits) {
     const kind = kindOfId(id);
     const cKind = company.c.kinds[kind];
     if (cKind === undefined) continue;
-    const row = yield* store.record(orgId, owner, id);
+    const row = yield* store.record(orgId, systemWho(), id);
     if (row === undefined) continue;
-    // Confirm exact URL match in a text/texts cell OR in kin_record_links.
-    const inCells = Object.values(cKind.fields).some((field) => {
-      if (field.ty.t !== "text" && field.ty.t !== "texts") return false;
-      const value = row.cells[field.name];
-      if (typeof value === "string") return value.toLowerCase().includes(needle);
-      if (Array.isArray(value)) {
-        return value.some(
-          (item) => typeof item === "string" && item.toLowerCase().includes(needle),
-        );
-      }
-      return false;
-    });
-    if (inCells) {
-      matched.push({ space: cKind.space, kind, id, cKind, row });
-      continue;
-    }
-    if (hasLinksTable.length > 0) {
-      const [viaLink] = yield* sql`SELECT 1 FROM kin_record_links
-        WHERE org_id = ${orgId} AND record_id = ${id} AND lower(target) = ${needle} LIMIT 1`;
-      if (viaLink !== undefined) {
-        matched.push({ space: cKind.space, kind, id, cKind, row });
-      }
-    }
+    const held = Object.values(cKind.fields).some(
+      (field) =>
+        (field.ty.t === "text" || field.ty.t === "texts") &&
+        [row.cells[field.name]].flat().some((one) => typeof one === "string" && exact.test(one)),
+    );
+    if (held) matched.push({ space: cKind.space, kind, id, cKind, row });
   }
   return matched;
 });

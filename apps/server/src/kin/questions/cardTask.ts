@@ -8,6 +8,7 @@ import {
   recordParticipantIds,
   resolveRecordForViewer,
   systemWho,
+  whoFor,
 } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import type { CKind } from "../spaceEngine/lang.ts";
@@ -70,6 +71,7 @@ export const reopenAsked = Effect.fn("KinCardTask.reopenAsked")(function* (
   const store = yield* spaceStore();
   const company = yield* store.company(turn.orgId);
   const owner = systemWho();
+  const asker = yield* whoFor(turn.orgId, turn.personId);
 
   for (const refInput of turn.about) {
     const rec = yield* resolveRecordForViewer(turn.orgId, owner, refInput, company);
@@ -78,15 +80,14 @@ export const reopenAsked = Effect.fn("KinCardTask.reopenAsked")(function* (
     const [changed] = yield* sql<{ seq: number }>`SELECT c.seq FROM kin_engine_changes c
       JOIN kin_engine_ids i ON i.rid = c.rid
       WHERE c.org_id = ${turn.orgId} AND i.id = ${rec.id}
-        AND c.by_id = ${turn.agentId} AND c.op = 'move'
-        AND (c.via = ${turn.wakeupId} OR c.via LIKE ${`%:${turn.wakeupId}`})
+        AND c.op = 'move' AND c.via = ${`turn:${turn.wakeupId}`}
       ORDER BY c.seq DESC LIMIT 1`;
     if (changed === undefined) continue;
     const move = reopenMoveFor(rec.cKind, rec.row);
     if (move === undefined) continue;
-    yield* store.act(turn.orgId, owner, {
+    yield* store.act(turn.orgId, asker, {
       requestId: `reopen-asked:${turn.wakeupId}:${rec.id}`,
-      via: `lead:${turn.wakeupId}`,
+      via: `turn:${turn.wakeupId}`,
       commands: [{ do: "move", id: rec.id, rev: rec.row.rev, by: move }],
     });
   }

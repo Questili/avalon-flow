@@ -106,7 +106,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   kin_document: "Make a PDF, spreadsheet, deck, image or CSV",
   kin_github_comment: "Post the one reply on the new issue that woke you",
   kin_github_diff: "Read more of the diff you are reviewing",
-  kin_github_link: "Link a GitHub issue or PR to a Work entry",
+  kin_github_link: "Link a GitHub issue or PR to a Space record",
   kin_github_read: "Read or search a connected repo's code",
   kin_github_review_ask: "Queue PR reviews someone asked for",
   kin_github_watch: "List watched repos, or start or stop watching one",

@@ -61,6 +61,8 @@ import {
   type ViewedRecord,
 } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { timeIn } from "./money.ts";
+import { ownerZone } from "./recordRows.ts";
 import { migrateTaskCommentsForRecord } from "./taskCommentCarryOver.ts";
 
 const isKinChatError = Schema.is(KinChatError);
@@ -106,14 +108,18 @@ const chatRefOf = Effect.fn("KinRecordDiscuss.chatRef")(function* (
   const byValue = waitBy === undefined ? undefined : rec.row.cells[waitBy];
   const dueText = typeof byValue === "string" && byValue.trim() !== "" ? byValue.trim() : null;
   const dueAllDay = dueText !== null && dueText.length <= 10;
+  const zone = yield* ownerZone(orgId);
   const dueIso =
     dueText === null
       ? null
       : dueAllDay
-        ? (`${dueText}T00:00:00.000Z` as KinChatTaskRef["dueAt"])
-        : ((dueText.length === 16 ? `${dueText}:00.000Z` : dueText) as KinChatTaskRef["dueAt"]);
-  const dueMs = dueIso === null ? Number.NaN : Date.parse(dueIso);
-  const late = !done && Number.isFinite(dueMs) && dueMs < nowMs;
+        ? `${dueText}T00:00:00.000Z`
+        : Option.match(DateTime.makeZoned(dueText, { timeZone: zone, adjustForTimeZone: true }), {
+            onNone: () => null,
+            onSome: DateTime.formatIso,
+          });
+  // Its own clock's words compare as text: due today is not late, nor is due later this hour.
+  const late = !done && dueText !== null && dueText < timeIn(nowMs, zone).slice(0, dueText.length);
   const holderId = primaryHolder(rec.cKind, rec.row);
   let holder: KinChatTaskRef["holder"];
   let holderName: string | undefined;
