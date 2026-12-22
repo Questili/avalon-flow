@@ -3170,13 +3170,13 @@ it.effect("hands the turn the files on its messages and only names an older mess
         editedAt: null,
         clientMessageId: null,
       });
-    for (const [index, [name, mimeType, outside]] of (
+    for (const [index, [name, mimeType]] of (
       [
-        ["note.wav", "audio/wav", false],
-        ["quote.pdf", "application/pdf", true],
-        ["ledger.csv", "text/csv", true],
-        ["brief.docx", "application/octet-stream", true],
-        ["scan.pdf", "audio/wav", true],
+        ["note.wav", "audio/wav"],
+        ["Voice.wav", "audio/wav"],
+        ["quote.pdf", "application/pdf"],
+        ["ledger.csv", "text/csv"],
+        ["brief.docx", "application/octet-stream"],
       ] as const
     ).entries()) {
       const id = `file-${index}`;
@@ -3190,7 +3190,7 @@ it.effect("hands the turn the files on its messages and only names an older mess
       const turn = { ...input, wakeupId: KinWakeupId.make(id), events: [event(id)] };
       yield* stored(turn.wakeupId, turn.events);
       expect(yield* prompt.attachments(turn)).toEqual([file]);
-      expect(yield* outsideRead(turn), name).toBe(outside);
+      expect(yield* outsideRead(turn), name).toBe(true);
     }
     yield* say("asked", "What's on this board?", [board]);
     yield* repo.insertMessage({
@@ -3218,7 +3218,12 @@ it.effect("hands the turn the files on its messages and only names an older mess
     yield* stored(retry.wakeupId, retry.events);
     expect(yield* prompt.attachments(retry)).toEqual([board]);
     expect(yield* outsideRead(retry)).toBe(true);
-    expect(yield* prompt.attachments({ ...input, events: [event("moved-on")] })).toEqual([]);
+    // Their next message, without the file, is the turn a refusal here points to.
+    const next = { ...input, wakeupId: KinWakeupId.make("next"), events: [event("moved-on")] };
+    yield* stored(next.wakeupId, next.events);
+    expect(yield* prompt.attachments(next)).toEqual([]);
+    yield* prompt.build({ ...next, lane: { chatId, mode: "reply" } });
+    expect(yield* outsideRead(next)).toBe(false);
     // A retry never reaches below the history floor: the file came before the teammate joined.
     const sketch = attachment("sketch-before-join.png");
     yield* say("before-join", "And this board?", [sketch]);

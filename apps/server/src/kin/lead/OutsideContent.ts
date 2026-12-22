@@ -1,6 +1,5 @@
 import { KEY_MESSAGE_SOURCE_PREFIX, typedBy, typedSql } from "../chat/keySent.ts";
 import { capText } from "../text.ts";
-import { isPdf, mimeOf } from "../files/declaredType.ts";
 import type { KinAgentId, KinAttachment, KinChatId, KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -1784,15 +1783,13 @@ const pastedIn = Effect.fnUntraced(function* (orgId: KinOrgId, eventIds: Readonl
   return stamps;
 });
 
-// Mark before handing out even a path: the provider may open it without a file tool.
-// Voice notes are the speaker's own words; PDF extraction precedes audio in KinTurnContent.
+// Mark before handing out even a path: the provider may open it without a file tool. Audio too: a
+// company chat's own microphone only types words, so an audio file is always one from elsewhere.
 export const markChatAttachments = (
   turn: Pick<Turn, "orgId" | "wakeupId">,
   files: ReadonlyArray<KinAttachment>,
 ) =>
-  files.some((file) => file.type === "image" || isPdf(file) || !mimeOf(file).startsWith("audio/"))
-    ? markOutside(turn, "attachment", [{ k: "attachment" }], "wakeup")
-    : Effect.void;
+  files.length > 0 ? markOutside(turn, "attachment", [{ k: "attachment" }], "wakeup") : Effect.void;
 
 /** The files that came with an owner's or co-owner's own message in this turn, by id. */
 export const filesSentHere = Effect.fn("KinOutsideContent.filesSentHere")(function* (turn: Turn) {
