@@ -1,6 +1,10 @@
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinListControls, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
-import type { KinListLook, KinListView } from "@t3tools/client-runtime/kin/engine/lookTypes";
+import type {
+  KinListLook,
+  KinListView,
+  KinTabsLook,
+} from "@t3tools/client-runtime/kin/engine/lookTypes";
 import type { KinEngineColumn } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
@@ -14,6 +18,7 @@ import { Notice } from "../../../components/ui/Notice";
 import { GroupHeading } from "../../../components/ui/RecordRow";
 import { KinDayField } from "../components/KinDayField";
 import { KinSegmentedControl } from "../components/KinSegmentedControl";
+import { KinTabChips } from "../components/KinTabChips";
 import { useKinTextGrows } from "../components/kinTextGrows";
 import {
   engineFilterChoices,
@@ -141,6 +146,9 @@ function FilterChip(props: {
 /** A list's name and total, and below them the ways to look at it: its views, filters and order. */
 export function EngineListHead(props: {
   readonly list: KinListLook;
+  /** The other lists in this one's place, each a tap away. */
+  readonly tabs: KinTabsLook | null;
+  readonly onTab: (place: string, list: string) => void;
   readonly state: EngineListState;
   readonly onView: (view: KinListView) => void;
   readonly now: Date;
@@ -151,7 +159,7 @@ export function EngineListHead(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { list, state, today } = props;
+  const { list, state, tabs, today } = props;
   const { block } = list;
   const { query, setQuery: change } = state;
   const controls = kinListControls(block);
@@ -167,14 +175,31 @@ export function EngineListHead(props: {
   const from = on === undefined ? undefined : engineFilterOf(query, on)?.from;
   return (
     <View className="gap-3">
-      <GroupHeading
-        title={
-          list.from === null || list.from === list.label
-            ? list.label
-            : `${list.label} · ${list.from}`
-        }
-        detail={[String(list.count), list.total].filter(Boolean).join(" · ")}
-      />
+      {tabs === null ? null : (
+        <KinTabChips
+          label={gt`Lists here`}
+          tabs={tabs.lists.map((one) => ({
+            id: one.id,
+            label: `${one.label} · ${one.count}`,
+            selected: one.id === list.id,
+            onPress: () => props.onTab(tabs.id, one.id),
+          }))}
+        />
+      )}
+      {tabs !== null && list.total === null ? null : (
+        <GroupHeading
+          title={
+            list.from === null || list.from === list.label
+              ? list.label
+              : `${list.label} · ${list.from}`
+          }
+          detail={
+            tabs === null
+              ? [String(list.count), list.total].filter(Boolean).join(" · ")
+              : (list.total ?? "")
+          }
+        />
+      )}
       {list.same.length === 0 ? null : (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {list.same.map((cell) => `${cell.label}: ${cell.text ?? ""}`).join(" · ")}

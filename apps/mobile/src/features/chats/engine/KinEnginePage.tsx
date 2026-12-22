@@ -94,6 +94,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   });
   const [holding, setHolding] = useState<Parameters<EngineRowActs["onHold"]> | null>(null);
   const [views, setViews] = useState<Readonly<Record<string, KinListView>>>({});
+  const [tabs, setTabs] = useState<Readonly<Record<string, string>>>({});
   const bottomInset = useKinBottomInset() + useContentBottomInset();
   const page: KinEnginePageView = {
     ...props.page,
@@ -133,6 +134,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     look,
     { day: (day) => kinEngineDay(day, context), undated: gt`No date` },
     `${clock.isoDay}T${two(clock.hour)}:${two(clock.minute)}`,
+    tabs,
   );
 
   const typeOf = (name: string) =>
@@ -291,6 +293,8 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
         return (
           <EngineListHead
             list={item.list}
+            tabs={item.tabs}
+            onTab={(place, list) => setTabs((all) => ({ ...all, [place]: list }))}
             state={state}
             onView={(view) => setViews((all) => ({ ...all, [item.list.id]: view }))}
             now={new Date(now)}
@@ -441,7 +445,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           data={items}
           keyExtractor={(item) => item.id}
           getItemType={(item) => item.kind}
-          extraData={{ page, busy: acts.busy, views, locale }}
+          extraData={{ page, busy: acts.busy, views, tabs, locale }}
           estimatedItemSize={64}
           onEndReached={() => {
             if (last?.kind !== "foot") return;

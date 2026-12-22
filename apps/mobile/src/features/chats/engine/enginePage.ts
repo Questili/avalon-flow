@@ -4,7 +4,9 @@ import type {
   KinListLook,
   KinPageLook,
   KinRowLook,
+  KinTabsLook,
 } from "@t3tools/client-runtime/kin/engine/lookTypes";
+import { kinPageTabs } from "@t3tools/client-runtime/kin/engine/spaceLook";
 import {
   isKinCurrency,
   type KinChartSpec,
@@ -23,7 +25,13 @@ import {
 export type EngineItem =
   | { readonly kind: "headline"; readonly id: string }
   | { readonly kind: "block"; readonly id: string; readonly at: number }
-  | { readonly kind: "head"; readonly id: string; readonly list: KinListLook }
+  | {
+      readonly kind: "head";
+      readonly id: string;
+      readonly list: KinListLook;
+      /** The lists it shares its place with, itself among them. */
+      readonly tabs: KinTabsLook | null;
+    }
   | {
       readonly kind: "group";
       readonly id: string;
@@ -162,19 +170,33 @@ export function enginePageItems(
   look: KinPageLook,
   words: EngineWords,
   now: string,
+  /** The tab picked in each place that several lists share. */
+  picked: Readonly<Record<string, string>> = {},
 ): ReadonlyArray<EngineItem> {
+  const places = kinPageTabs(look);
   const record = look.blocks.some((block) => block._tag === "record");
-  const alone = !record && look.blocks.filter((block) => block._tag === "list").length === 1;
+  const alone =
+    !record && places.filter((one) => one._tag === "list" || one._tag === "tabs").length === 1;
   const head: ReadonlyArray<EngineItem> =
     record || look.head !== null ? [{ kind: "headline", id: "headline" }] : [];
-  const blocks = look.blocks.flatMap((block, at): ReadonlyArray<EngineItem> => {
-    if (block._tag !== "list") return [{ kind: "block", id: block.id, at }];
+  const blocks = places.flatMap((place): ReadonlyArray<EngineItem> => {
+    const tabs = place._tag === "tabs" ? place : null;
+    const block =
+      place._tag === "tabs"
+        ? (place.lists.find((one) => one.id === picked[place.id]) ??
+          place.lists.find((one) => one.id === place.open) ??
+          place.lists[0]!)
+        : place;
+    if (block._tag !== "list")
+      return [{ kind: "block", id: block.id, at: look.blocks.indexOf(block) }];
     // The page's own buttons already hold most adds; one only this list offers sits under it.
     const add =
       block.add === null || engineActs(look.can).some((one) => sameAct(one, block.add!))
         ? null
         : block.add;
-    const items: EngineItem[] = [{ kind: "head", id: `${block.id}/head`, list: block }];
+    const items: EngineItem[] = [
+      { kind: "head", id: `${tabs?.id ?? block.id}/head`, list: block, tabs },
+    ];
     if (block.rows.length === 0)
       items.push({ kind: "empty", id: `${block.id}/empty`, list: block, alone, add });
     else if (block.view === "board" && block.lanes.length > 0)
@@ -319,32 +341,23 @@ export function engineCurrencyOf(
   return kinRowCurrency(row);
 }
 
+/** With this many or fewer to change, the blank ones show too. */
+const ALL_AT_ONCE = 8;
+
 /** A change asks for the fields this person may set, each holding what is there now. */
-export const engineAsksOf = (
+export function engineAsksOf(
   columns: ReadonlyArray<KinEngineColumn>,
   row: Pick<KinEngineRow, "cells">,
-): ReadonlyArray<KinEngineFormField> =>
-  columns
-    .filter((column) => column.editable && !column.worked && column.type._tag !== "file")
-    .map((column) => ({
-      name: column.name,
-      label: column.label,
-      type: column.type,
-      need: false,
-      start: row.cells[column.name] ?? null,
-    }));
-
-/** With this many or fewer to fill in, all of them show. */
-const ALL_AT_ONCE = 8;
-const LEADING = 5;
-
-/** What a long form shows before "More details": what it needs, and for a change, what is filled. */
-export function engineFirstAsks(doable: KinEngineDoable): ReadonlyArray<KinEngineFormField> {
-  const { asks } = doable;
-  if (asks.length <= ALL_AT_ONCE) return asks;
-  const filled = (field: KinEngineFormField) => field.start !== undefined && field.start !== null;
-  const first = asks.filter(
-    (field, index) => field.need || (doable.id === "edit" ? filled(field) : index < LEADING),
+): ReadonlyArray<KinEngineFormField> {
+  const asked = columns.filter(
+    (column) => column.editable && !column.worked && column.type._tag !== "file",
   );
-  return first.length === 0 ? asks.slice(0, LEADING) : first;
+  return asked.map((column) => ({
+    name: column.name,
+    label: column.label,
+    type: column.type,
+    need: false,
+    start: row.cells[column.name] ?? null,
+    ...(asked.length > ALL_AT_ONCE ? { more: true } : {}),
+  }));
 }

@@ -2,6 +2,7 @@ import { kinAmountTexts } from "@t3tools/client-runtime/kin/engine/cells";
 import {
   kinFieldSent,
   kinFormCommand,
+  kinFormParts,
   kinFormStart,
   kinRefusal,
   type KinEngineDraft,
@@ -9,21 +10,25 @@ import {
 import type { KinLookContext } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import type { KinEngineDoable, KinEngineFormField, KinEngineRow } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { type ScrollView, View } from "react-native";
 
 import { FitSheet } from "../../../components/ui/FitSheet";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
+import { useBarOverlap } from "../../../components/ui/useBarInset";
 import { EngineFormField, type EngineChoices } from "./EngineFormFields";
 import { EngineAnswerBody } from "./EngineSheets";
-import { engineCurrencyOf, engineFirstAsks } from "./enginePage";
+import { engineCurrencyOf } from "./enginePage";
 import type { EngineBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
 
 /** Above what was typed there is room to name this many records. */
 const NAMED_AT_MOST = 3;
+/** Room kept above a field that is scrolled to. */
+const ABOVE_FIELD = 12;
 
 export interface EngineFormProps {
   /** What is being done, with every field it asks for. */
@@ -66,8 +71,7 @@ export function EngineForm(props: EngineFormProps) {
   const problemOf = (name: string) =>
     refusal?.field === name ? refusal.say : checked && !sent.ok ? sent.problems[name] : undefined;
   const [all, setAll] = useState(false);
-  const first = engineFirstAsks(doable);
-  const rest = doable.asks.filter((field) => !first.includes(field));
+  const { first, later: rest } = kinFormParts(doable, kinFormStart(doable, row));
   // A problem is never left behind the fold.
   const open = all || rest.some((field) => problemOf(field.name) !== undefined);
   // "Record payment · ₹10,000": the question before saving repeats the one amount in it.
@@ -96,10 +100,35 @@ export function EngineForm(props: EngineFormProps) {
           stage: props.stage,
           typeOf: (name) => doable.asks.find((field) => field.name === name)?.type,
         };
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  /** The sheet's bar lies over the top of the form. */
+  const overlap = useBarOverlap();
+  const content = useRef<ComponentRef<typeof View>>(null);
+  const boxes = useRef(new Map<string, ComponentRef<typeof View>>());
+  /** What to bring into view: a field to put right, or the top, where an answer is drawn. */
+  const [show, setShow] = useState<{ readonly field: string | null } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the native scroll view once what a save found is drawn, so a problem is never left out of sight
+  useEffect(() => {
+    if (show === null) return;
+    const box = show.field === null ? undefined : boxes.current.get(show.field);
+    if (box === undefined || content.current === null)
+      return scroll.current?.scrollTo({ y: -overlap, animated: true });
+    box.measureLayout(content.current, (_x, y) =>
+      scroll.current?.scrollTo({
+        y: Math.max(-overlap, y - overlap - ABOVE_FIELD),
+        animated: true,
+      }),
+    );
+  }, [show, overlap]);
   const save = () => {
     if (busy) return;
     setChecked(true);
-    if (!sent.ok) return;
+    if (!sent.ok) {
+      const { problems } = sent;
+      return setShow({
+        field: [...first, ...rest].find((one) => problems[one.name] !== undefined)?.name ?? null,
+      });
+    }
     const { command } = sent;
     if (command === null) return props.onSaved();
     engineConfirmed(
@@ -108,6 +137,7 @@ export function EngineForm(props: EngineFormProps) {
       () =>
         void acts.run(doable.label, [command], before).then((done) => {
           if (done) props.onSaved();
+          else setShow({ field: null });
         }),
     );
   };
@@ -116,6 +146,10 @@ export function EngineForm(props: EngineFormProps) {
     asks.map((field, index) => (
       <EngineFormField
         key={field.name}
+        boxRef={(node) => {
+          if (node === null) boxes.current.delete(field.name);
+          else boxes.current.set(field.name, node);
+        }}
         field={field}
         value={draft[field.name] ?? ""}
         problem={problemOf(field.name)}
@@ -136,6 +170,10 @@ export function EngineForm(props: EngineFormProps) {
   return (
     <FitSheet
       avoidsKeyboard
+      scrollViewRef={scroll}
+      // Without it iOS stops short of the top, with the answer drawn there still under the bar.
+      scrollToOverflowEnabled
+      innerViewRef={content}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="interactive"
       contentContainerClassName="gap-5 px-4 pt-4"
