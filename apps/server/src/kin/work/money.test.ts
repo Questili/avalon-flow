@@ -464,6 +464,20 @@ const seenOf = (address: string | null, saying: boolean) =>
   );
 
 const cardOf = (clientMessageId: string) => `choice:card-${clientMessageId}`;
+/** Takes back every live payment on `key`, as the owner does on its page. */
+const takeBackAll = (key: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const live = yield* sql<{ id: string }>`SELECT p.payment_id AS id FROM kin_record_payments p
+      JOIN kin_records r ON r.org_id = p.org_id AND r.record_id = p.record_id
+      WHERE r.org_id = ${orgId} AND r.key = ${key} AND p.voided_at IS NULL`;
+    for (const { id } of live)
+      yield* OwnerMoney.voidPayment(people, {
+        orgId,
+        key: KinRecordKey.make(key),
+        paymentId: id,
+      });
+  });
 /** The owner issues them: an invoice an agent made is a draft until then. */
 const issueAll = (...keys: ReadonlyArray<string>) =>
   Effect.forEach(keys, (key) => OwnerMoney.issue(people, { orgId, key: KinRecordKey.make(key) }), {
@@ -3904,6 +3918,11 @@ describe("invoices", () => {
           ),
           { reason: "not_allowed" },
         );
+        // Money received on it is never dropped with it: the payment is taken back first.
+        const partPaid = yield* Effect.flip(OwnerMoney.voidEntry(people, { orgId, key: "INV-1" }));
+        assert.include(partPaid, { reason: "invalid_state" });
+        assert.match(partPaid.message, /take the payment back first, or make a credit note/i);
+        yield* takeBackAll("INV-1");
         // Voided, it keeps its number, and the next one is never that number again.
         const voided = yield* OwnerMoney.voidEntry(people, { orgId, key: "INV-1" });
         assert.deepStrictEqual([voided.state, voided.number], ["dropped", first.number]);
@@ -3917,7 +3936,12 @@ describe("invoices", () => {
           paidOn: "2026-11-12",
           clientRequestId: "paid-2",
         });
-        yield* OwnerMoney.voidEntry(people, { orgId, key: "INV-2" });
+        const settled = yield* Effect.flip(OwnerMoney.voidEntry(people, { orgId, key: "INV-2" }));
+        assert.match(settled.message, /take the payment back first/i);
+        assert.notInclude(settled.message, "credit note");
+        // One an earlier release voided with its payment still comes back paid.
+        yield* sql`UPDATE kin_records SET state = 'dropped' WHERE org_id = ${orgId}
+          AND key = 'INV-2'`;
         const paid = yield* OwnerMoney.unvoidEntry(people, { orgId, key: "INV-2" });
         assert.deepStrictEqual([paid.state, paid.number], ["done", "INV/26-27/002"]);
         yield* OwnerMoney.voidEntry(people, { orgId, key: "INV-1" });
@@ -5304,7 +5328,7 @@ describe("the owner's taps", () => {
         for (const attempt of voidedBy)
           assert.strictEqual(
             (yield* attempt).message,
-            "Nothing was changed: INV-1 has payments recorded on it, so the owner voids or restores it on the invoice in Money.",
+            "Nothing was changed: INV-1 has money received on it, so it can't be voided while that payment stands. The owner takes the payment back first, or makes a credit note for what is still owed, on the invoice in Money.",
           );
         assert.strictEqual(yield* state(), "waiting");
         yield* OwnerMoney.recordPayment(people, {
@@ -5332,9 +5356,13 @@ describe("the owner's taps", () => {
         );
         assert.strictEqual(drafted.message, refusal);
         assert.strictEqual(yield* state(), "done");
-        // The owner's own void stands; the agent can't bring it back either.
+        // Nor does the owner's status menu; one an earlier release voided, no agent brings back.
         const row = yield* records.get(orgId, "INV-1");
-        yield* OwnerWork.update(people, { orgId, key: "INV-1", rev: row!.rev, state: "dropped" });
+        const byOwner = yield* Effect.flip(
+          OwnerWork.update(people, { orgId, key: "INV-1", rev: row!.rev, state: "dropped" }),
+        );
+        assert.match(byOwner.message, /take the payment back first/i);
+        yield* sql`UPDATE kin_records SET state = 'dropped' WHERE record_id = ${row!.recordId}`;
         const back = yield* afterOwner(yield* turn(7, "Unvoid INV-1"));
         const restored = yield* Effect.flip(
           LeadDocuments.issue(scope, { sourceEventId: back, entry: "INV-1", unvoid: true }),
@@ -6649,7 +6677,10 @@ it.effect.each([
     const [payment] = yield* sql<{ id: string }>`SELECT payment_id AS id FROM kin_record_payments
       WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
     const profile = yield* readProfile(orgId);
-    if (save === "unvoid entry") yield* OwnerMoney.voidEntry(people, { orgId, key: row.key });
+    if (save === "unvoid entry") {
+      yield* takeBackAll(row.key);
+      yield* OwnerMoney.voidEntry(people, { orgId, key: row.key });
+    }
     if (save === "budget") yield* defined(3, { template: "expenses" });
     const write = {
       profile: OwnerMoney.setCompanyProfile(co, {
@@ -11160,7 +11191,9 @@ describe("money answers", () => {
             originKey,
             withheld,
           });
-        yield* records.update(orgId, system, voided.key, { state: "dropped" });
+        // Voided before that was refused for a paid invoice.
+        yield* (yield* SqlClient.SqlClient)`UPDATE kin_records SET state = 'dropped'
+          WHERE org_id = ${orgId} AND key = ${voided.key}`;
         yield* create("usd-july", {
           list: "expenses",
           title: "Invented export fee",

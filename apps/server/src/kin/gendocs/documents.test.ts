@@ -2598,6 +2598,9 @@ describe("recipe documents", () => {
         clientRequestId: "typed-payment",
       });
       assert.strictEqual(payment.balance?.minor, 2_799_900);
+      const [taken] = yield* (yield* SqlClient.SqlClient)<{ id: string }>`
+        SELECT payment_id AS id FROM kin_record_payments WHERE record_id = ${typedRow.recordId}`;
+      yield* OwnerMoney.voidPayment(people, { orgId, key: typed.invoice, paymentId: taken!.id });
       yield* OwnerMoney.voidEntry(people, { orgId, key: typed.invoice });
       assert.strictEqual((yield* records.get(orgId, typed.invoice))!.state, "dropped");
       const otherState = yield* OwnerMoneyAnswers.newInvoice(people, {
@@ -3018,7 +3021,9 @@ describe("the accountant's pack", () => {
           paidOn: "2026-11-07",
           originKey: `pay:${key}`,
         });
-      yield* records.update(orgId, system, "INV-2", { state: "dropped" });
+      // Voided before that was refused for a paid invoice.
+      yield* sql`UPDATE kin_records SET state = 'dropped' WHERE org_id = ${orgId}
+        AND key = 'INV-2'`;
 
       const recipe = parseRecipe(STARTER_FILES["recipes/accountant-pack/RECIPE.md"]!);
       if ("reason" in recipe) return assert.fail(recipe.reason);
