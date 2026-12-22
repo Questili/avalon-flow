@@ -90,7 +90,15 @@ const renameTexts = Effect.fn("AvalonMigrations.renameKinTexts")(function* () {
   const [db] = yield* sql<{ file: string }>`SELECT file FROM pragma_database_list
     WHERE name = 'main'`;
   if (db?.file && tables.has("avalon_doc_files"))
-    yield* renamePages(db.file).pipe(Effect.provide(NodeServices.layer));
+    yield* renamePages(db.file).pipe(
+      Effect.catchTags({
+        PlatformError: (cause) =>
+          Effect.fail(
+            new Migrator.MigrationError({ kind: "Failed", message: cause.message, cause }),
+          ),
+      }),
+      Effect.provide(NodeServices.layer),
+    );
 });
 
 /**

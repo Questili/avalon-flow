@@ -1,4 +1,3 @@
-import { STORED_ID } from "@t3tools/contracts";
 import {
   avalonSettingsGroups,
   avalonSettingsHubOf,
@@ -63,7 +62,7 @@ const HOLDS: Readonly<Record<string, AvalonSettingsPage>> = {
   "avalon-chat-opens-in": "appearance",
   "avalon-memory": "memory",
   "avalon-rules": "rules",
-  [STORED_ID.hostSubject]: "host",
+  "avalon-host": "host",
 };
 
 // Found by the page's own name: the page opens with no row to land on, so none is asked for.
@@ -71,7 +70,7 @@ const WHOLE_PAGE: ReadonlySet<string> = new Set([
   "avalon-sections",
   "avalon-memory",
   "avalon-rules",
-  STORED_ID.hostSubject,
+  "avalon-host",
 ]);
 
 const avalonEntries = () => AVALON_SETTINGS_SEARCH_ITEMS;
