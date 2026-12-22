@@ -38,7 +38,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
-import { ownerLevel } from "../../people/KinAccess.ts";
+import { isOwnerLevelSql, ownerLevel } from "../../people/KinAccess.ts";
 import { personIn } from "../../spaces/KinSpaces.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
@@ -246,6 +246,15 @@ const make = Effect.gen(function* () {
     (ids) =>
       withSql(peopleNames(orgId, ids));
 
+  const staffIn = (orgId: KinOrgId): NonNullable<Drawing["staff"]> =>
+    sql<{ id: string; name: string; owner: number }>`
+      SELECT p.person_id AS id, p.display_name AS name,
+        ${sql.literal(isOwnerLevelSql("p"))} AS owner
+      FROM kin_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+      ORDER BY p.display_name, p.person_id`.pipe(
+      Effect.map((rows) => rows.map((row) => ({ ...row, owner: row.owner === 1 }))),
+    );
+
   const asker = Effect.fn("SpaceEngine.asker")(
     function* (people: People, orgId: KinOrgId) {
       const person = yield* personIn(people, orgId);
@@ -254,7 +263,18 @@ const make = Effect.gen(function* () {
       const now = timeIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId)).slice(0, 16);
       const today = now.slice(0, 10);
       const home = yield* homeCurrency(orgId);
-      return { orgId, person, store, org: orgId, who, today, now, home, people: namesIn(orgId) };
+      return {
+        orgId,
+        person,
+        store,
+        org: orgId,
+        who,
+        today,
+        now,
+        home,
+        people: namesIn(orgId),
+        staff: staffIn(orgId),
+      };
     },
     settled,
     withSql,

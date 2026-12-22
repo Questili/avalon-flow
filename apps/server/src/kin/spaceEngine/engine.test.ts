@@ -103,6 +103,61 @@ it.each(NodeFS.readdirSync(`${HERE}/fixtures`).filter((f) => f.endsWith(".json")
   },
 );
 
+describe("what the app files by itself", () => {
+  const costs = (space: string, name: string, takes: string) => `space: ${space}
+name: ${name}
+kinds:
+  ${space}_bills:
+    title: heading
+    fields:
+      heading: { type: text, need: true }
+      total: { type: money }
+      on: { type: date }
+      bucket: { type: choice, of: [lab, rent] }
+    stages: { open: {}, cancelled: {} }
+    moves: { cancel: { from: [open], to: cancelled } }
+    done: "stage = 'cancelled'"
+    takes: { ${takes} }
+`;
+  const saysOf = (...bodies: ReadonlyArray<string>) =>
+    compileSources(
+      bodies.map((body) => ({ space: /^space: (.*)$/m.exec(body)![1]!, version: 1, body })),
+    ).problems.map((one) => `${one.place}: ${one.message}`);
+  const good =
+    "bills: { amount: total, day: on, from: heading, category: bucket, void_move: cancel }";
+
+  it("goes to one place, and only into fields that can hold it", () => {
+    expect(saysOf(costs("clinic", "Clinic", good))).toEqual([]);
+    expect(saysOf(costs("clinic", "Clinic", good), costs("annex", "Annex", good))).toEqual([
+      "kinds.annex_bills.takes.bills: Only one place can take new bills. Clinic (clinic_bills) and Annex (annex_bills) both do, so take it out of one.",
+    ]);
+    expect(
+      saysOf(
+        costs(
+          "clinic",
+          "Clinic",
+          "bills: { amount: heading, day: nowhere, shade: total, void_move: burn }",
+        ),
+      ),
+    ).toEqual([
+      "kinds.clinic_bills.takes.bills: Say which field holds from.",
+      `kinds.clinic_bills.takes.bills.amount: "heading" can't hold this. It needs an amount.`,
+      `kinds.clinic_bills.takes.bills.day: clinic_bills has no field "nowhere".`,
+      `kinds.clinic_bills.takes.bills.shade: "shade" isn't part of new bills.`,
+      `kinds.clinic_bills.takes.bills.void_move: clinic_bills has no move "burn".`,
+    ]);
+    expect(saysOf(costs("clinic", "Clinic", "faxes: { to: heading }"))).toEqual([
+      `kinds.clinic_bills.takes.faxes: The app has nothing called "faxes" to put here.`,
+    ]);
+    expect(
+      saysOf(costs("clinic", "Clinic", "sent_mail: { about: heading, how: bucket, how_is: fax }")),
+    ).toEqual([
+      `kinds.clinic_bills.takes.sent_mail.about: "heading" can't hold this. It needs a link.`,
+      `kinds.clinic_bills.takes.sent_mail.how_is: bucket has no choice "fax".`,
+    ]);
+  });
+});
+
 const SHOP = `
 space: shop
 name: Shop
@@ -956,7 +1011,6 @@ kinds:
 describe("what a definition says about how it looks", () => {
   const body = `space: desk
 name: Desk
-icon: stamp
 kinds:
   jobs:
     title: name
@@ -968,7 +1022,7 @@ figures:
   rate: { is: "100 * count(jobs where stage = 'shut') / count(jobs)", unit: "%" }
   late: { is: "count(jobs where state = 'late')", late: true }
 `;
-  it("reads a unit, what means late and the icon", () => {
+  it("reads a unit and what means late", () => {
     const c = company(body);
     expect(c.figures.desk__rate!.node.ty).toMatchObject({ t: "num", unit: "%" });
     expect(c.figures.desk__late!.late).toBe(true);
@@ -978,7 +1032,6 @@ figures:
     ["late: [late]", "late: [lte]", 'This never answers "lte".'],
     ["late: [late]", "unit: days", "Only a number has a unit."],
     ["late: [late]", "late: true", "Name the choices that mean late"],
-    ["icon: stamp", "icon: stmp", 'There is no icon "stmp".'],
   ])("refuses %s written as %s", (was, now, say) => {
     expect(said(body.replace(was, now))).toContain(say);
   });
@@ -1020,83 +1073,10 @@ describe("a long list of records", () => {
   });
 });
 
-describe("what a kind takes from outside", () => {
-  const body = (space: string, slots: string) => `space: ${space}
-name: ${space}
-kinds:
-  ${space}_bills:
-    title: what
-    fields: { what: { type: text }, worth: { type: money }, how: { type: choice, of: [mail, call] } }
-    stages: { open: {}, gone: {} }
-    moves: { drop: { from: [open], to: gone } }
-    takes: { bills: { ${slots} } }
-`;
-  it("names fields, steps and choices that are there, and each thing goes to one kind", () => {
-    const good = "title: what, amount: worth, how: how, how_is: mail, void_move: drop";
-    expect(said(body("one", good))).toBe("");
-    expect(said(body("one", "amount: wort"))).toContain('one_bills has no "wort" for this.');
-    expect(said(body("one", "how: how, how_is: post"))).toContain('no "post"');
-    expect(said(body("one", "void_move: worth"))).toContain('no "worth"');
-    expect(said(body("one", good), body("two", good))).toContain("one_bills already takes bills");
-  });
-});
-
-it("refuses a repeat whose next day is past the last year, and says so", () => {
-  const c = company(`space: chores
-name: Chores
-kinds:
-  chores:
-    title: name
-    fields:
-      name: { type: text }
-      due: { type: date }
-      every: { type: number, places: 0 }
-    stages: { open: {}, shut: {} }
-    moves: { shut: { from: [open], to: shut } }
-    done: "stage = 'shut'"
-    repeats: { on: due, every: every, when: "stage = 'shut'" }
-`);
-  const shut = (every: number) =>
-    decide(c, empty(c, TODAY), owner, [
-      add("chores", { name: "Sweep", due: TODAY, every }, "a"),
-      { do: "move", id: "$a", by: "shut" },
-    ]);
-  expect(saved(shut(7)).by.chores!.map((one) => one.f.due)).toEqual([TODAY, "2026-12-29"]);
-  for (const every of [3_000_000, 99_999_999])
-    expect(shut(every)).toMatchObject({
-      no: "The next one would be after the year 9999.",
-      field: "every",
-    });
-});
-
 it("says so when a definition is nested too deep to read", () => {
   expect(() => yaml(`a: ${"[".repeat(5000)}${"]".repeat(5000)}`)).toThrow(
     "This definition has too many lists inside each other.",
   );
-});
-
-it("says a value counts only what a role can open unless it stands on one given in full", () => {
-  const body = (full: string) => `space: full
-name: Full
-kinds:
-  boxes:
-    title: name
-    fields: { name: { type: text, need: true } }
-    values: { held: "count(things)", filled: "if(held > 0, 'yes', 'no')" }
-  things:
-    title: name
-    fields: { box: { type: link, to: boxes, need: true }, name: { type: text, need: true } }
-roles:
-  hand: { boxes: { see: all, show: [name, held, filled], ${full}do: [add] } }
-`;
-  const told = (full: string) =>
-    check(yaml(body(full)) as unknown as Def, { limits: QUICK }).notices.filter((one) =>
-      one.includes("boxes.filled"),
-    );
-  expect(told("")).toEqual([
-    "hand will see boxes.filled counting only the things they can open, so an owner's may differ",
-  ]);
-  expect(told("in_full: [held], ")).toEqual([]);
 });
 
 it("refuses money worked out to less than its smallest coin", () => {

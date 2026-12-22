@@ -23,6 +23,7 @@ import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
 import { near } from "../parse.ts";
 import { heldIn } from "../roles.ts";
+import { iconPart } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawPage, drawSpaces } from "../service/pageBuilder.ts";
 import type { CheckAsk, Company, Source, SpaceNote, SpaceStore, Who } from "../types.ts";
@@ -61,6 +62,11 @@ export type BuildDeps = {
   readonly drafts: DraftStore;
   /** Everyone who is or was in the company. */
   readonly people: (orgId: string) => Effect.Effect<ReadonlyArray<CompanyPerson>, SqlError>;
+  /** Who what these Spaces do by themselves acts as now, by name. */
+  readonly makers?: (
+    orgId: string,
+    spaces: ReadonlyArray<string>,
+  ) => Effect.Effect<ReadonlyArray<string>, SqlError>;
   /** Which connected apps these name are there for this person, and what the company's agent is called. */
   readonly powers?: (
     orgId: string,
@@ -255,6 +261,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     company.sources.some((one) => one.space === draft.space && one.body === draft.body);
   const nameOf = (draft: SpaceDraft) =>
     readBody(draft.space, draft.body).def?.name ?? capital(draft.space.replace(/_/g, " "));
+  const iconIn = (draft: SpaceDraft) =>
+    iconPart(readBody(draft.space, draft.body).def ?? { space: draft.space, name: draft.space });
   const checkKey = ({ draft, company, beside }: DraftState) =>
     JSON.stringify([
       draft.orgId,
@@ -268,6 +276,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const { back } = draft;
     return {
       name: listed([draft, ...state.beside].map(nameOf)),
+      ...iconIn(draft),
       ...(isLive(company, draft) ? { live: true } : {}),
       ...(deps.checks?.isRunning(checkKey(state)) ? { checking: true } : {}),
       ...(current(state, draft.check) ? { report: draft.check.report } : {}),
@@ -571,6 +580,23 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     return [];
   });
 
+  /** Whoever taps the card is who it acts as from then on. Said when there is more than one owner. */
+  const actsAs = Effect.fn("SpaceBuild.actsAs")(function* (state: DraftState, c: C) {
+    const { orgId } = state.draft;
+    const spaces = [state.draft, ...state.beside].map((one) => one.space);
+    const owners = (yield* deps.people(orgId)).filter((one) => one.here && one.owner);
+    if (owners.length < 2 || !c.automations.some((one) => spaces.includes(one.space))) return [];
+    const makers = deps.makers === undefined ? [] : yield* deps.makers(orgId, spaces);
+    if (makers.length === 0) return [];
+    const who = listed(makers);
+    return [
+      {
+        long: `What it does by itself acts as ${who} now. After this it acts as whoever publishes it.`,
+        short: `Acts as whoever publishes it, not ${who}.`,
+      } satisfies Say,
+    ];
+  });
+
   const powersOf = (asker: Asker, needs: ReadonlyArray<string>) =>
     deps.powers?.(asker.orgId, asker.personId, needs) ??
     Effect.succeed({
@@ -681,7 +707,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const look = yield* needsLook(state, state.c, who);
     const sides = { def: state.def, c: state.c };
     const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
-    const people = yield* peopleOf(state, state.def);
+    const people = [...(yield* peopleOf(state, state.def)), ...(yield* actsAs(state, state.c))];
     const { cards: baseCards, right } = cardsOf(
       state,
       sides,
@@ -812,6 +838,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
             space: next.space,
             version: next.version,
             said: [`Included ${card.name}.`],
+            beside: true,
           });
         }
         if (updated.size > 0) {
@@ -932,6 +959,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
             .map((draft): KinEngineDraftCard => ({
               draftId: draft.space,
               name: nameOf(draft),
+              ...iconIn(draft),
               changes: company.sources.some((one) => one.space === draft.space),
             }));
         }),

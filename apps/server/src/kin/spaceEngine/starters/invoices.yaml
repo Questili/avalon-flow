@@ -7,7 +7,7 @@
 #           Design A's `refund` keeps both dates true.
 space: invoices
 name: Invoices
-icon: invoice
+icon: document
 uses:
   clients:
     fields:

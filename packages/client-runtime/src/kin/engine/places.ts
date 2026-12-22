@@ -1,16 +1,17 @@
-import type { KinEngineCard } from "@t3tools/contracts";
+import type { KinEngineCard, KinEngineIcon } from "@t3tools/contracts";
 import { msg, type M } from "gt-i18n";
 
 import { formatConjunctionList } from "../../listFormat.ts";
 
-type Card = Pick<KinEngineCard, "space" | "name" | "paused" | "inside" | "icon">;
+type Card = Pick<KinEngineCard, "space" | "name" | "icon" | "paused" | "inside">;
 
 /** One row, tab or button in an app's navigation: a Space by itself, or one with the parts it holds. */
 export interface KinSpacePlace<C extends Card = KinEngineCard> {
   /** The holder's id, even for someone who can open only a part of it. */
   readonly space: string;
   readonly name: string;
-  readonly icon?: KinEngineCard["icon"];
+  /** The holder's own. Absent shows the squares. */
+  readonly icon?: KinEngineIcon | undefined;
   /** Nothing in it can change: every Space here is paused. */
   readonly paused: boolean;
   /** What this person can open here, in order: the holder first when it is one of them. */
@@ -23,17 +24,17 @@ export interface KinSpacePlace<C extends Card = KinEngineCard> {
 export function kinSpacePlaces<C extends Card>(
   cards: ReadonlyArray<C>,
 ): ReadonlyArray<KinSpacePlace<C>> {
-  const places = new Map<string, { readonly name: string; readonly spaces: C[] }>();
+  const places = new Map<string, Pick<KinSpacePlace, "name" | "icon"> & { readonly spaces: C[] }>();
   for (const card of cards) {
-    const { space, name } = card.inside ?? card;
+    const { space, name, icon } = card.inside ?? card;
     const place = places.get(space);
-    if (place === undefined) places.set(space, { name, spaces: [card] });
+    if (place === undefined) places.set(space, { name, icon, spaces: [card] });
     else place.spaces.push(card);
   }
-  return [...places].map(([space, { name, spaces }]) => ({
+  return [...places].map(([space, { name, icon, spaces }]) => ({
     space,
     name,
-    icon: spaces.find((card) => card.space === space)?.icon,
+    ...(icon === undefined ? {} : { icon }),
     paused: spaces.every((card) => card.paused),
     spaces,
     opens: spaces[0]!.space,
@@ -52,6 +53,30 @@ export const kinPlaceCount = (
   place: Pick<KinSpacePlace<Card>, "spaces">,
   counts: Readonly<Record<string, number>>,
 ) => place.spaces.reduce((sum, card) => sum + (counts[card.space] ?? 0), 0);
+
+/**
+ * Which places a bottom bar takes first until its person chooses: the most waiting on them, then the
+ * one that holds more Spaces, then the list's own order. Paused ones come last. Places in `held` keep
+ * the order they had, so finishing something never moves a tab under a thumb.
+ */
+export function kinBarOrder<C extends Card>(
+  places: ReadonlyArray<KinSpacePlace<C>>,
+  counts: Readonly<Record<string, number>>,
+  held: ReadonlyArray<string> = [],
+): ReadonlyArray<string> {
+  const kept = held.filter((space) => places.some((place) => place.space === space));
+  const fresh = places
+    .filter((place) => !kept.includes(place.space))
+    .sort(
+      (a, b) =>
+        Number(a.paused) - Number(b.paused) ||
+        kinPlaceCount(b, counts) - kinPlaceCount(a, counts) ||
+        b.spaces.length - a.spaces.length,
+    );
+  return fresh.length === 0 && kept.length === held.length
+    ? held
+    : [...kept, ...fresh.map((place) => place.space)];
+}
 
 /** The Spaces to be found inside it, as people read them. Null for a Space by itself. */
 export function kinPlaceParts(

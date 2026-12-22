@@ -6,7 +6,7 @@
 # A refund from a shop is an expense below zero, exactly as today.
 space: spending
 name: Spending
-icon: wallet
+icon: cart
 uses:
   clients: {}
   projects:

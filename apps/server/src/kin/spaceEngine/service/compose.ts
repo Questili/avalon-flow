@@ -1,14 +1,15 @@
-import type { KinSpaceIcon } from "@t3tools/contracts";
+import type { KinEngineIcon } from "@t3tools/contracts";
 
 import type { C, Def } from "../lang.ts";
 import type { Source } from "../types.ts";
 import { yaml } from "../yaml.ts";
+import { iconPart } from "./icons.ts";
 
 export type SpaceOutline = {
   readonly space: string;
   readonly name: string;
-  readonly icon?: KinSpaceIcon | undefined;
   readonly version: number;
+  readonly icon?: KinEngineIcon;
   readonly kinds: ReadonlyArray<string>;
   /** Other Spaces kept in this one's place, in tab order. */
   readonly holds: ReadonlyArray<string>;
@@ -16,17 +17,14 @@ export type SpaceOutline = {
   readonly screens: Readonly<Record<string, Record<string, unknown>>>;
 };
 
-/** What a Space picked to stand for it. Only screens read it, so the company it joins never holds it. */
-export const iconOf = (def: Def) => (def as { readonly icon?: KinSpaceIcon }).icon;
-
 const outlineOf = (sources: ReadonlyArray<Source>): ReadonlyArray<SpaceOutline> =>
   sources.map((source) => {
     const space = yaml(source.body) as unknown as Def;
     return {
       space: space.space,
       name: space.name ?? space.space,
-      icon: iconOf(space),
       version: source.version,
+      ...iconPart(space),
       kinds: Object.keys(space.kinds ?? {}),
       holds: space.holds ?? [],
       screens: Object.fromEntries(

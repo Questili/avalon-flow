@@ -35,7 +35,6 @@ import type { Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { fromChat, resolveSpaceFiles } from "./agentFiles.ts";
 import { treeOf } from "./body.ts";
 import { SpaceBuildHost } from "./build.ts";
-import { stampWritten } from "./outside.ts";
 import { currencyOf } from "./records.ts";
 import { capital, listed, manyOf, moveWord, oneOf, typeOf } from "./words.ts";
 
@@ -766,13 +765,7 @@ export const runActPlan = Effect.fn("SpaceActCard.run")(function* (
   const { agentId, wakeupId } = plan.draw;
   const outcome =
     plan.files === undefined
-      ? yield* store
-          .act(tap.orgId, who, act)
-          .pipe(
-            Effect.tap((done) =>
-              "ok" in done ? stampWritten(tap.orgId, wakeupId, done) : Effect.void,
-            ),
-          )
+      ? yield* store.act(tap.orgId, who, act)
       : yield* (yield* resolveSpaceFiles).agentAct({
           ...act,
           orgId: tap.orgId,

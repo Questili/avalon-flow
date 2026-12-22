@@ -2,7 +2,7 @@
 # more than one money Space. Matches today's budgets, goals, dates and watched numbers.
 space: plans
 name: Plans
-icon: chart
+icon: flag
 uses:
   clients: {}
   projects: {}

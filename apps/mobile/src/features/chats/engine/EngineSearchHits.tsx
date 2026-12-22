@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import {
   KIN_ENGINE_SEARCH_INITIAL,
@@ -17,12 +18,15 @@ import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { RecordRow } from "../../../components/ui/RecordRow";
 import { kinHookApp } from "../state/kinHookApp";
 import { kinSchedule, type KinWorkTarget } from "../state/useKinWork";
+import { engineIcon } from "./engineIcon";
+import { kinEngineShownAtom } from "./useKinEngine";
 
 const { registry, runtime } = kinHookApp;
 const client = makeKinEngineSearchClient(runtime);
@@ -41,6 +45,7 @@ export function EngineSearchHits(props: {
     ...KIN_ENGINE_SEARCH_INITIAL,
     includeDone: props.includeDone,
   }));
+  const { spaces } = useAtomValue(kinEngineShownAtom(props.target));
   const [quickAdd, setQuickAdd] = useState<{
     readonly options: ReadonlyArray<KinEngineQuickAddOption>;
     readonly about: KinEngineRow | undefined;
@@ -157,7 +162,18 @@ export function EngineSearchHits(props: {
         </ListSection>
       )}
       {groups.map((group) => (
-        <ListSection key={group.space} title={group.spaceName}>
+        <ListSection
+          key={group.space}
+          title={group.spaceName}
+          titleIcon={
+            <SymbolView
+              name={engineIcon(spaces.find((one) => one.space === group.space)?.icon)}
+              size={14}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+            />
+          }
+        >
           {group.hits.map((hit, index) => {
             const meta = kinEngineHitMeta(hit);
             const line = [meta, hit.snippet].filter(Boolean).join(" · ");

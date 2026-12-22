@@ -316,18 +316,23 @@ const dayColumn = (name: string): KinEngineColumn => ({
   editable: false,
 });
 
+/** The fields that say late now, and whether it is. What a definition marks late decides over a passed day. */
+function lateness(columns: ReadonlyArray<KinEngineColumn>, row: KinEngineRow) {
+  const marks = columns.filter((one) => one.late !== undefined);
+  const saysSo = new Set(
+    marks.filter((one) => kinCellLate(one, row.cells[one.name])).map((one) => one.name),
+  );
+  const isLate = row.done !== true && (marks.length > 0 ? saysSo.size > 0 : row.late === true);
+  return { isLate, saysSo };
+}
+
 function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
   const { block, context } = plan;
   const m = resolver(context);
   const lead = rowLead(plan, row);
   const due = block.facts?.due;
   const dueShown = plan.columns.some((one) => one.name === due) || plan.leadColumn?.name === due;
-  // What the definition marks late is its own word for it, so beside that nothing else says "Late".
-  const marks = plan.block.columns.filter((one) => one.late !== undefined);
-  const saysSo = new Set(
-    marks.filter((one) => kinCellLate(one, row.cells[one.name])).map((one) => one.name),
-  );
-  const isLate = row.done !== true && (marks.length > 0 ? saysSo.size > 0 : row.late === true);
+  const { isLate, saysSo } = lateness(plan.block.columns, row);
   const cells = plan.columns.map((column) => {
     const cell = kinCellLook(
       column,
@@ -719,15 +724,19 @@ const WORTH_FOLDING = 3;
 
 type RecordBlock = Extract<KinEnginePageView["blocks"][number], { readonly _tag: "record" }>;
 
-const cellsOf = (page: KinEnginePageView, block: RecordBlock, context: KinLookContext) =>
-  block.columns.map((column) =>
+const cellsOf = (page: KinEnginePageView, block: RecordBlock, context: KinLookContext) => {
+  const { isLate, saysSo } = lateness(block.columns, block.row);
+  return block.columns.map((column) =>
     kinCellLook(
       column,
       block.row.cells[column.name],
       context,
-      block.row.late && column.name === page.about?.facts?.due ? "late" : "plain",
+      isLate && (saysSo.has(column.name) || column.name === page.about?.facts?.due)
+        ? "late"
+        : "plain",
     ),
   );
+};
 const leads = (block: RecordBlock, cell: KinCellLook) =>
   cell.text !== null && block.lead?.includes(cell.name) === true;
 
@@ -755,6 +764,7 @@ function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["
   if (about === undefined) return null;
   const { row, facts } = about;
   const columns = page.blocks.flatMap((one) => (one._tag === "record" ? one.columns : []));
+  const { isLate } = lateness(columns, row);
   const stages = page.space.kinds.find((one) => one.kind === row.kind)?.stages ?? [];
   const key = page.blocks.flatMap((block) => {
     if (block._tag !== "record" || block.lead === undefined) return [];
@@ -787,20 +797,17 @@ function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["
       : {
           ...stands,
           text: status.text,
-          tone: row.late === true && !row.done ? "late" : stands.tone,
+          tone: isLate ? "late" : stands.tone,
         };
   const due = facts?.due === undefined ? null : row.cells[facts.due];
-  const days =
-    row.late === true && row.done !== true && typeof due === "string"
-      ? kinDaysFrom(due, kinEngineToday(context))
-      : 0;
+  const days = isLate && typeof due === "string" ? kinDaysFrom(due, kinEngineToday(context)) : 0;
   const m = resolver(context);
-  if (lead._tag === "none" && row.late !== true && key.length === 0) return null;
+  if (lead._tag === "none" && !isLate && key.length === 0) return null;
   return {
     lead,
     key: key.filter((one) => one !== status || lead._tag !== "stage"),
     text: lead._tag === "level" || lead._tag === "stage" ? lead.text : null,
-    late: row.late !== true || row.done ? null : days > 0 ? m(COPY.daysLate(days)) : m(COPY.late),
+    late: !isLate ? null : days > 0 ? m(COPY.daysLate(days)) : m(COPY.late),
   };
 }
 

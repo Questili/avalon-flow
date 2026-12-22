@@ -9,6 +9,7 @@ import {
 } from "./companyDetails.ts";
 import { blankHint, near, parse, Problem, type Plain } from "./parse.ts";
 import { shapeProblems } from "./shape.ts";
+import { takesProblems } from "./takes.ts";
 
 export { Problem } from "./parse.ts";
 
@@ -200,6 +201,8 @@ export type Block = {
 export type Def = {
   space: string;
   name: string;
+  /** One of `KIN_ENGINE_ICONS`. */
+  icon?: string;
   /** Other Spaces kept in this one's place, in tab order. Each stays a whole Space of its own. */
   holds?: string[];
   /** Other Spaces' kinds this one reads, and the fields and values it adds to them. */
@@ -1238,7 +1241,6 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         if (fd.part) kinds[k]!.part = { field: f, to: fd.to! };
       });
   }
-  const takers = new Map<string, string>();
   for (const [k, d] of Object.entries(def.kinds)) {
     const ck = kinds[k]!,
       at = `kinds.${k}`;
@@ -1447,25 +1449,6 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           { place: `${at}.done`, stack: [] },
           "`done`",
         );
-      });
-    for (const [what, slots] of Object.entries(d.takes ?? {}))
-      guard(() => {
-        const p = `${at}.takes.${what}`;
-        const other = takers.get(what);
-        if (other !== undefined)
-          throw new Problem(p, `${other} already takes ${what}, and each goes to one place.`);
-        takers.set(what, k);
-        for (const [slot, name] of Object.entries(slots)) {
-          const of = slot.endsWith("_is") ? ck.fields[slots[slot.slice(0, -3)] ?? ""] : undefined;
-          const may =
-            of?.ty.t === "choice"
-              ? of.ty.of
-              : slot.endsWith("_move")
-                ? Object.keys(d.moves ?? {})
-                : Object.keys(ck.fields);
-          if (!may.includes(name))
-            throw new Problem(`${p}.${slot}`, `${k} has no "${name}" for this.`, near(name, may));
-        }
       });
     if (d.waits) {
       const single = typeof d.waits.on === "string";
@@ -2034,6 +2017,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             ),
           );
     }
+  if (!problems.length) problems.push(...takesProblems(c, defs));
   return { c, problems };
 }
 

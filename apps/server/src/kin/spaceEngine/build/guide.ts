@@ -1,6 +1,9 @@
+import { KIN_ENGINE_ICONS } from "@t3tools/contracts";
+
 /** Read by an agent that has never seen the language. `build.test.ts` compiles and plays the example. */
 export const GUIDE_EXAMPLE = `space: loans
 name: Equipment loans
+icon: box
 kinds:
   items:
     title: name
@@ -64,6 +67,9 @@ Flow
 2. Ask at most 3 questions that change rules or access, plus confirm 1 short numbered story (becomes an example).
 3. space_draft (body, or set/clear for edits) until ok: true -> space_check -> space_publish_ask. Only an owner's tap publishes. Never drop a live kind or stage.
 
+Icon (top-level, after name): always set icon to the one closest to what the Space is about.
+  icon: ${KIN_ENGINE_ICONS.join(" | ")}
+
 Fields (under kinds.<k>.fields)
   name: {type: text, need: true, as: email}             # as: phone | email | address | web; long: true
   qty: {type: number, places: 0, unit: hrs, start: "1"} # places: 0..6 (default 2); signed: true allows <0
@@ -80,7 +86,6 @@ Fields (under kinds.<k>.fields)
   tick: finish                                          # on kind, only for to-dos: the circle a list shows beside each one. A move that asks nothing, or a choice of ["yes", "no"]. Never a move that cancels, voids or closes
 
 How it looks
-  icon: calendar                                        # top-level: tasks, money, clients, projects, prospects, stamp, wrench, calendar, clipboard, layers, briefcase, heart, package, flag, bank, invoice, wallet, chart
   values: {left: {is: "hours - used", unit: hrs}, late: {is: "if(due < today, 'yes', 'no')", late: true}} # late: true shows it in red when it says yes, or when a number is above 0; late: [overdue] for some choices. Figures take the same.
 
 Stages, posted facts, rules and overlaps (under kinds.<k>)

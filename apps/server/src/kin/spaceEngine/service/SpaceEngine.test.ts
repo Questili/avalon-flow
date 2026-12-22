@@ -216,6 +216,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       });
       yield* sendList(picked);
       assert.strictEqual(picked.count, 0);
+      assert.strictEqual(picked.empty, "No projects match. Rhea can add one.");
       const projects = { orgId, space: "projects", screen: "home", block: "home.all" };
       for (const probe of [
         { sort: { name: "value", down: true } },
@@ -294,7 +295,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         assert.deepEqual(yield* lines, [false]);
 
         const home = yield* page("rhea", "invoices");
-        assert.strictEqual(home.space.icon, "invoice");
+        assert.strictEqual(home.space.icon, "document");
         const steps = home.space.kinds.find((one) => one.kind === "quotes")!.stages;
         assert.deepEqual(
           steps.filter((one) => one.done).map((one) => one.id),
@@ -429,6 +430,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       const offered = (name: string) => pay?.asks.find((one) => one.name === name)?.start;
       assert.deepEqual(offered("amount"), { _tag: "money", amounts: [typed_total] });
       assert.strictEqual(offered("paid_on"), TODAY);
+      assert.isUndefined(about?.can.find((one) => one.id === "add" && one.kind === "lines"));
       const blank = yield* act("rhea", [
         { do: "add", kind: "payments", with: { invoice: bill, how: "cash", paid_on: TODAY } },
       ]);
@@ -619,6 +621,17 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           "Money:spending",
           "Money:bank",
         ]);
+        // Each has its own icon, and someone who can open one part still sees the holder's.
+        assert.deepEqual(
+          [
+            ownerSpaces.find((one) => one.space === "overview"),
+            devSpaces.spaces.find((one) => one.space === "invoices"),
+          ].map((one) => [one?.icon, one?.inside?.icon]),
+          [
+            ["money", undefined],
+            ["document", "money"],
+          ],
+        );
         // Paused, it holds nothing: he keeps his one row, and gains none for the paused holder.
         yield* engine.pause(as("rhea"), { orgId, space: "overview", paused: true });
         const whilePaused = (yield* engine.spaces(as("dev"), orgId)).spaces;

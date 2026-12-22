@@ -1,5 +1,7 @@
+import { makeKinBarOrder } from "@t3tools/client-runtime/kin/engine/barOrder";
 import { makeKinEngineHooks } from "@t3tools/client-runtime/kin/engine/hooks";
 import { kinPickedPart, kinUploadPart } from "@t3tools/client-runtime/kin/engine/files";
+import { kinPicked } from "@t3tools/client-runtime/kin/engine/picks";
 import { createKinRpcCommand } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
@@ -20,7 +22,7 @@ import type { EngineChoices } from "./EngineFormFields";
 import { engineEditBack, engineMoveBack, type EngineBefore } from "./engineUndo";
 import type { EngineSend } from "./useEngineActs";
 
-const { kinHostConnected, registry, runtime } = kinHookApp;
+const { kinClient, kinHostConnected, registry, runtime } = kinHookApp;
 
 const hooks = makeKinEngineHooks(kinHookApp);
 export const {
@@ -31,6 +33,7 @@ export const {
   useKinEnginePage,
   useKinEngineSpaces,
 } = hooks;
+export const kinBarOrderAtom = makeKinBarOrder(kinClient, kinEngineShownAtom);
 
 const recordRead = createKinRpcCommand(runtime, {
   label: "kin:engine:moved",
@@ -62,11 +65,12 @@ export function useKinEngineChoices(target: KinWorkTarget, space: string): Engin
   return async (field, text) => {
     if (field.type._tag === "person") {
       const words = text.toLocaleLowerCase();
-      return (
-        people
-          ?.filter((person) => person.displayName.toLocaleLowerCase().includes(words))
-          .map((person) => ({ id: person.personId, text: person.displayName })) ?? null
-      );
+      if (people == null) return null;
+      return {
+        options: people
+          .filter((person) => person.displayName.toLocaleLowerCase().includes(words))
+          .map((person) => ({ id: person.personId, text: person.displayName })),
+      };
     }
     if (field.type._tag !== "link") return null;
     const { kind } = field.type;
@@ -85,7 +89,9 @@ export function useKinEngineChoices(target: KinWorkTarget, space: string): Engin
           },
         }),
     });
-    return found.ok ? found.value.rows.map((row) => ({ id: row.id, text: row.title })) : null;
+    if (!found.ok) return null;
+    const { options, add, none } = kinPicked(found.value);
+    return { options: options.map((one) => ({ id: one.id, text: one.name })), add, none };
   };
 }
 

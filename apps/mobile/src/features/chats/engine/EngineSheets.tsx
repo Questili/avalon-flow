@@ -7,6 +7,7 @@ import { View } from "react-native";
 import { Button } from "../../../components/ui/Button";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRow } from "../../../components/ui/ListRow";
+import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { Sheet } from "../../../components/ui/Sheet";
@@ -27,12 +28,16 @@ export function EngineAnswerBody(props: {
   readonly atMost?: number;
   readonly onClose: () => void;
   readonly onOpen: (row: KinEngineRow) => void;
+  /** Set where a record is being chosen: the one already here is taken instead of opened. */
+  readonly onChoose?: ((row: KinEngineRow) => void) | undefined;
   readonly onKeepBoth: () => void;
 }) {
   const gt = useGT();
-  const { answer } = props;
+  const { answer, onChoose } = props;
   const refused = answer._tag === "refused";
   const rows = (refused ? answer.fix : answer.like).slice(0, props.atMost);
+  const [only, another] = rows;
+  const choosing = !refused && onChoose !== undefined;
   return (
     <View className="gap-4">
       <Notice
@@ -45,20 +50,31 @@ export function EngineAnswerBody(props: {
       />
       {rows.length === 0 ? null : (
         <ListSection title={refused ? gt`Change one of these first` : gt`Already here`}>
-          {rows.map((row) => (
-            <ListRow key={row.id} label={row.title} onPress={() => props.onOpen(row)} />
-          ))}
+          {rows.map((row) =>
+            // Opening one from here would throw away the form underneath.
+            refused && onChoose !== undefined ? (
+              <ListRowLayout key={row.id} label={row.title} />
+            ) : (
+              <ListRow
+                key={row.id}
+                label={row.title}
+                onPress={() => (choosing ? onChoose(row) : props.onOpen(row))}
+              />
+            ),
+          )}
         </ListSection>
       )}
       {refused ? null : (
         <View className="gap-3">
-          <Button
-            fullWidth
-            tone="primary"
-            label={gt`It's the same one`}
-            disabled={props.busy}
-            onPress={props.onClose}
-          />
+          {choosing && (only === undefined || another !== undefined) ? null : (
+            <Button
+              fullWidth
+              tone="primary"
+              label={gt`It's the same one`}
+              disabled={props.busy}
+              onPress={() => (choosing && only !== undefined ? onChoose(only) : props.onClose())}
+            />
+          )}
           <Button
             fullWidth
             tone="secondary"

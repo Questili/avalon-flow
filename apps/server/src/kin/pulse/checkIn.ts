@@ -34,6 +34,7 @@ import {
   timeOnDayOf,
 } from "../triggers/kinSchedules.ts";
 import { agentQuietUntil, personQuietUntil } from "../triggers/quietHold.ts";
+import { storedWorkHours } from "../triggers/quietHours.ts";
 import { dayIn } from "../work/money.ts";
 import { endOfDay } from "../work/recordRows.ts";
 import { LATE_MS } from "./checkInCatchUp.ts";
@@ -65,6 +66,7 @@ const OUTSIDE_CAP = 60;
 const MORNING = "checkin-morning";
 const WEEKLY = "checkin-weekly";
 const EVENING = "checkin-evening";
+const WEEKDAYS = [1, 2, 3, 4, 5];
 const CONVERSATION_HOLD_CAP_MS = 60 * MINUTE_MS;
 
 /**
@@ -260,10 +262,13 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
     return { _tag: "past_its_day" } as const;
   const [agent] = yield* sql<{
     owner: KinPersonId;
+    hours: string | null;
     shared: number;
     chat: string | null;
   }>`
     SELECT a.owner_person_id AS owner, l.owner_chat_id AS chat,
+      (SELECT p.work_hours_json FROM kin_people p
+        WHERE p.org_id = a.org_id AND p.person_id = a.owner_person_id) AS hours,
       EXISTS (SELECT 1 FROM kin_chat_members m
         WHERE m.org_id = l.org_id AND m.chat_id = l.owner_chat_id AND m.left_at IS NULL
           AND m.principal_kind = 'person' AND m.person_id <> a.owner_person_id) AS shared
@@ -380,8 +385,13 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
     (fact) => open === undefined || open.has(fact.key) || theirs.has(fact.key),
   );
   const candidates = yield* leftOpen(orgId, told.personId, chat);
-  const includeFigures =
-    ownerOnlyChat && (input.scheduleId === MORNING || input.scheduleId === WEEKLY);
+  // What someone already heard is no reason to write again, except in a brief of the whole day.
+  const wholeDay =
+    input.scheduleId === WEEKLY ||
+    (input.scheduleId === MORNING &&
+      (storedWorkHours(agent.hours)?.days ?? WEEKDAYS).includes(
+        DateTime.toParts(DateTime.makeZonedUnsafe(minute ?? at, { timeZone: company })).weekDay,
+      ));
 
   const commit = Effect.gen(function* () {
     const left =
@@ -403,13 +413,16 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
           input.scheduleId === WEEKLY ||
           input.scheduleId === EVENING);
       if (!manualBrief) {
-        const spaceNews = yield* hasSpaceBriefNews({
-          orgId,
-          viewers: audience,
-          at: minute ?? at,
-          zone: company,
-          includeFigures,
-        });
+        const spaceNews =
+          (wholeDay || input.scheduleId === MORNING || input.scheduleId === EVENING) &&
+          (yield* hasSpaceBriefNews({
+            orgId,
+            viewers: audience,
+            at: minute ?? at,
+            zone: company,
+            includeFigures: ownerOnlyChat && wholeDay,
+            todayOnly: !wholeDay,
+          }));
         if (!spaceNews && input.sumUp !== true) return { _tag: "nothing_new" } as const;
       }
     }

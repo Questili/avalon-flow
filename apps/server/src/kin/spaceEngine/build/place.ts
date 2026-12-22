@@ -77,6 +77,7 @@ export function placed(company: Company, space: string, into: string | null, at?
       did: "published",
       space: source.space,
       version,
+      beside: true,
       said: [takes ? `${part.name} moves into it.` : `${part.name} comes out of it.`],
     });
     return {

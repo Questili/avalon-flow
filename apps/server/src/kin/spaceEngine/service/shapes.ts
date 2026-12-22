@@ -305,16 +305,15 @@ const askedFirst = (kind: CKind) => {
 export const addDoable = (
   asking: Asking,
   kindName: string,
-  about?: Pick<RawRow, "id" | "kind"> & Partial<Pick<RawRow, "stage" | "cells" | "currency">>,
+  about?: Pick<RawRow, "id" | "kind"> & Partial<Pick<RawRow, "cells" | "currency" | "stage">>,
 ): KinEngineDoable | undefined => {
   const { c, rights } = asking;
   const kind = c.kinds[kindName];
   if (kind === undefined || !rights.may(kindName, "add")) return;
-  // A record at a step that locks it takes no more parts.
+  // Nothing can be added to a record whose step locks its parts.
   if (
-    about?.stage != null &&
-    kind.part?.to === about.kind &&
-    c.kinds[about.kind]!.d.stages?.[about.stage]?.locks === true
+    about?.kind === kind.part?.to &&
+    c.kinds[about?.kind ?? ""]?.d.stages?.[about?.stage ?? ""]?.locks
   )
     return;
   const first = askedFirst(kind);

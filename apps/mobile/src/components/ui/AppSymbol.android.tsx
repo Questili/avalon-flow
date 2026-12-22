@@ -12,8 +12,6 @@ import IconUserFilled from "@tabler/icons-react-native/IconUserFilled";
 import IconAlertTriangle from "@tabler/icons-react-native/IconAlertTriangle";
 import IconApps from "@tabler/icons-react-native/IconApps";
 import IconArchive from "@tabler/icons-react-native/IconArchive";
-import IconBuildingBank from "@tabler/icons-react-native/IconBuildingBank";
-import IconCreditCard from "@tabler/icons-react-native/IconCreditCard";
 import IconCalendarClock from "@tabler/icons-react-native/IconCalendarClock";
 import IconArrowBackUp from "@tabler/icons-react-native/IconArrowBackUp";
 import IconArrowDown from "@tabler/icons-react-native/IconArrowDown";
@@ -170,7 +168,10 @@ import type { AndroidSymbol, SFSymbol, SymbolViewProps } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { withUniwind } from "uniwind";
 
+import { ENGINE_ANDROID_ICONS } from "../../features/chats/components/kinEngineAndroidIcons";
+
 const ANDROID_ICON_BY_SF_SYMBOL = {
+  ...ENGINE_ANDROID_ICONS,
   plusminus: IconPlusMinus,
   "git.pull-request.closed": IconGitPullRequestClosed,
   "git.pull-request.draft": IconGitPullRequestDraft,
@@ -379,7 +380,6 @@ const SF_ICON_LOOKUP: Partial<
 > = ANDROID_ICON_BY_SF_SYMBOL;
 
 const ANDROID_ICON_BY_MATERIAL_NAME = {
-  account_balance: IconBuildingBank,
   bolt: IconBolt,
   build: IconTool,
   chat: IconMessage,
@@ -389,7 +389,6 @@ const ANDROID_ICON_BY_MATERIAL_NAME = {
   construction: IconHammer,
   content_copy: IconCopy,
   content_paste: IconClipboard,
-  credit_card: IconCreditCard,
   desktop_windows: IconDeviceDesktop,
   edit: IconEdit,
   error: IconAlertCircle,

@@ -5,7 +5,6 @@ import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
 import { KinEngineDoable, KinEngineRow } from "./kinEngine.ts";
-import { KinSpaceIcon } from "./kinSpace.ts";
 
 /**
  * One search over every Space's records, short-key resolution for old links and pushes, and
@@ -37,7 +36,6 @@ export const KinEngineSearchHit = Schema.Struct({
   key: Schema.String,
   space: Name,
   spaceName: Words,
-  icon: Schema.optional(KinSpaceIcon),
   kind: Name,
   kindLabel: Words,
   title: Schema.String,

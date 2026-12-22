@@ -1,4 +1,4 @@
-import type { KinEngineActResult, KinEngineCommand } from "@t3tools/contracts";
+import type { KinEngineActResult, KinEngineCommand, KinEngineListBlock } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
@@ -16,6 +16,7 @@ import {
   kinUndo,
 } from "./forms.ts";
 import { kinUploadPart } from "./files.ts";
+import { kinPickAdded, kinPickAddForm, kinPickAddLabel, kinPicked } from "./picks.ts";
 import { KIN_ENGINE_SAMPLES } from "./samples.ts";
 
 const pay: ReadonlyArray<KinEngineCommand> = [
@@ -203,4 +204,40 @@ it("undoes a move through a two-step path back and returns null when no move goe
       fields: [],
     }),
   ).toBeNull();
+});
+
+describe("adding what a field points at", () => {
+  const text = { _tag: "text" } as const;
+  const name = { name: "called", label: "Called", type: text, need: true };
+  const boats: KinEngineListBlock = {
+    _tag: "list",
+    id: "pick.boats",
+    label: "Boats",
+    kind: "boats",
+    views: ["rows"],
+    columns: [{ name: "called", label: "Called", type: text, worked: false, editable: true }],
+    can: [{ id: "add", kind: "boats", label: "New boat", asks: [name], confirm: false }],
+    rows: [{ id: "boats:1", kind: "boats", rev: 1, title: "Marlin", cells: {}, can: [] }],
+    count: 1,
+    empty: "No boats yet.",
+  };
+
+  it("takes the typed name into the kind's own form and hands back what was saved", () => {
+    const picked = kinPicked(boats);
+    expect(kinPickAddLabel(picked, "")).toBe("New boat");
+    expect(kinPickAddLabel(picked, " Heron ")).toBe("Add “Heron”");
+    expect(kinPickAddLabel(picked, "marlin")).toBeNull();
+    const form = kinPickAddForm(picked.add!, " Heron ");
+    const made = kinFormCommand(form, kinFormStart(form));
+    if (!made.ok || made.command === null) throw new Error("not sent");
+    const wrote = [{ id: "boats:2", kind: "boats", rev: 1 }];
+    expect(kinPickAdded(picked.add!, { _tag: "done", seq: 2, wrote }, [made.command])).toEqual({
+      id: "boats:2",
+      text: "Heron",
+    });
+  });
+
+  it("offers nothing to someone who may not add one", () => {
+    expect(kinPickAddLabel(kinPicked({ ...boats, can: [] }), "Heron")).toBeNull();
+  });
 });

@@ -76,7 +76,8 @@ One rule: **everything a Space does is done by a person, with that person's acce
 - People act by their role in the definition. Owners see and may do everything.
 - An agent acts for the person it is working for, and never sees or does more than they may.
 - An automation acts as whoever switched it on: the owner who published the version it came with,
-  or the owner who switched it on again since. If they stop being an owner, it stops and says so.
+  or the owner who switched it on again since. Moving a Space into another or out of it changes
+  nothing here. If they stop being an owner, it stops and says so.
 - An outside MCP client acts as the person who holds its key.
 - A Space has no rights of its own, and neither has the link between two Spaces.
 
@@ -90,7 +91,10 @@ checked and versioned with everything else, and written out in words on the publ
 - **Each can be switched off** under Manage, without a new version. Off stays off when the Space is
   published again: only a person switches it back on.
 - **Starting is quiet.** What was already late or already past a limit when one is switched on is
-  not announced. Neither are records brought in by an import or a move.
+  not announced. Neither are records moved in from the app's older lists.
+- **Many at once are one notice** with the count, and each person's count holds only what they can
+  open. An import is told this way too. Past its limit for the hour an automation waits and tells the
+  rest together; how much people record never switches it off.
 - **`needs`** names the kind of connected app an agent can't do without. Until that person or the
   company has it, the automation waits; it doesn't fail or pile up work. What happened while it
   waited is counted in its history and not replayed.

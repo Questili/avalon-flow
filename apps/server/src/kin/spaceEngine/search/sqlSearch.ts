@@ -51,9 +51,7 @@ const searchColumns = (c: C, kind: string): ReadonlyArray<string> => {
 const spacesOf = (company: Company) =>
   new Map(
     outlinesFor(company).flatMap((outline) =>
-      outline.kinds.map(
-        (kind) => [kind, { space: outline.space, name: outline.name, icon: outline.icon }] as const,
-      ),
+      outline.kinds.map((kind) => [kind, { space: outline.space, name: outline.name }] as const),
     ),
   );
 

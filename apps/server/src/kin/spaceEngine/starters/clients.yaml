@@ -3,7 +3,7 @@
 # Anything today that this file can't say is listed in ../WORK.md, never quietly left out.
 space: clients
 name: Clients
-icon: clients
+icon: people
 uses:
   deals: {}
   projects: {}

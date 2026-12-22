@@ -731,8 +731,8 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
             step,
             canHave(c, who, k.name, k.repeat.every)
               ? {
-                  no: "The next one would be after the year 9999.",
-                  rule: "repeats",
+                  no: "The next one would come after the year 9999. Make it come sooner.",
+                  rule: "type",
                   field: k.repeat.every,
                 }
               : { no: PLAIN, rule: "hidden" },

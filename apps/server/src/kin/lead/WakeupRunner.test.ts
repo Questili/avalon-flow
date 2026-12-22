@@ -1608,7 +1608,6 @@ describe("WakeupRunner", () => {
     ["missing chat answer with an owed reply", "answered", false, "owed"],
     ["missing chat answer in a reply lane", "answered", false, "reply"],
     ["bill already read", "bill", true],
-    ["head start already handled", "prepare", true],
     ["follow-up no longer due", "draft", true],
   ] as const)("handles %s at the final admission check", ([, kind, silent, guard]) => {
     let change = Effect.void;
@@ -1690,19 +1689,16 @@ describe("WakeupRunner", () => {
             Effect.asVoid,
           );
       }
-      const factKey = kind === "prepare" ? "quote_unanswered:QT-1:last=0" : "task_late:W-1:due=0";
-      if (kind === "prepare" || kind === "draft") {
-        const list = kind === "prepare" ? "quotes" : "work";
+      const factKey = "task_late:W-1:due=0";
+      if (kind === "draft") {
         yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-          VALUES (${orgId}, ${list}, 'Invented list', ${kind === "prepare" ? "QT" : "W"}, 1, 0)`;
+          VALUES (${orgId}, 'work', 'Invented list', 'W', 1, 0)`;
         yield* sql`INSERT INTO kin_records (org_id, record_id, key, state, title, register_id, owner_kind,
             owner_id, created_by_kind, origin_key, fields_json, created_at, updated_at, confirmed, due_at)
-          VALUES (${orgId}, 'source', ${kind === "prepare" ? "QT-1" : "W-1"}, ${kind === "prepare" ? "waiting" : "open"},
-            'Invented work', ${list}, ${kind === "prepare" ? "agent" : "person"},
-            ${kind === "prepare" ? agentId : "owner"}, 'system', 'source', '{}', 0, 0, 1, 0)`;
-        if (kind === "draft")
-          yield* sql`INSERT INTO kin_pulse_facts (org_id, fact_key, sense, subject_record_id, first_seen_at, last_seen_at)
-            VALUES (${orgId}, ${factKey}, 'task_late', 'source', 0, 0)`;
+          VALUES (${orgId}, 'source', 'W-1', 'open', 'Invented work', 'work', 'person', 'owner', 'system',
+            'source', '{}', 0, 0, 1, 0)`;
+        yield* sql`INSERT INTO kin_pulse_facts (org_id, fact_key, sense, subject_record_id, first_seen_at, last_seen_at)
+          VALUES (${orgId}, ${factKey}, 'task_late', 'source', 0, 0)`;
         change =
           sql`UPDATE kin_records SET state = 'done' WHERE org_id = ${orgId} AND record_id = 'source'`.pipe(
             Effect.orDie,
@@ -1714,18 +1710,14 @@ describe("WakeupRunner", () => {
         decodeEvent(
           kind === "bill"
             ? { ...base, _tag: "bills.read", chatId: "owner-chat", batchId: "batch", bills: [hash] }
-            : kind === "prepare" || kind === "draft"
+            : kind === "draft"
               ? {
                   ...base,
                   _tag: "pulse",
                   factKeys: [factKey],
-                  ...(kind === "draft"
-                    ? {
-                        chatId: "owner-chat",
-                        origin: { agentId, chatId: "owner-chat", personId: "owner" },
-                        dedupeKey: "draft:invented",
-                      }
-                    : {}),
+                  chatId: "owner-chat",
+                  origin: { agentId, chatId: "owner-chat", personId: "owner" },
+                  dedupeKey: "draft:invented",
                 }
               : {
                   ...base,
@@ -1880,7 +1872,7 @@ describe("WakeupRunner", () => {
         ),
       ),
       (effect) =>
-        kind === "prepare" || kind === "draft"
+        kind === "draft"
           ? TestClock.setTime(Date.UTC(2026, 10, 8, 12)).pipe(Effect.andThen(effect))
           : effect,
       provideDeterministicTestRuntime,

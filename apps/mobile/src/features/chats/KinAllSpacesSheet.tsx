@@ -23,7 +23,6 @@ import { Menu } from "../../components/ui/Menu";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { kinEngineSymbol } from "./kinBar";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinPlainSheet } from "./components/KinPlainSheet";
 import { KinScrollView } from "./components/KinScrollView";
@@ -35,6 +34,7 @@ import {
   kinPhoneSpaceTab,
 } from "./kinPhoneDock";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
+import { engineIcon } from "./engine/engineIcon";
 import { EngineArchivedSpaces } from "./engine/govern/EngineArchived";
 import { useKinPhoneDock } from "./state/useKinPhoneDock";
 import type { KinWorkTarget } from "./state/useKinWork";
@@ -154,7 +154,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
                         className="min-w-0 flex-1 bg-grouped-card"
                       >
                         <ListRowLayout
-                          icon={kinEngineSymbol(card)}
+                          icon={engineIcon(card.icon)}
                           label={card.name}
                           {...describe(card)}
                         />
@@ -219,7 +219,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
                         className="min-w-0 flex-1 bg-grouped-card"
                       >
                         <ListRowLayout
-                          icon={kinEngineSymbol(card)}
+                          icon={engineIcon(card.icon)}
                           label={card.name}
                           {...describe(card)}
                         />
@@ -242,7 +242,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
                   {dock.drafts.map((draft) => (
                     <ListRow
                       key={draft.draftId}
-                      icon="pencil"
+                      icon={engineIcon(draft.icon)}
                       label={draft.name}
                       {...(draft.changes
                         ? { description: gt`Changes one people already use` }
@@ -281,7 +281,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
                   {archived.map((space) => (
                     <ListRow
                       key={space.space}
-                      icon={kinEngineSymbol(space)}
+                      icon={engineIcon(space.icon)}
                       label={space.name}
                       onPress={() => {
                         navigation.goBack();
@@ -317,7 +317,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
               {pinnedCards.map((card) => (
                 <ListRow
                   key={card.space}
-                  icon={kinEngineSymbol(card)}
+                  icon={engineIcon(card.icon)}
                   label={card.name}
                   onPress={() => {
                     dock.apply({

@@ -108,7 +108,7 @@ export const drawQuickAdd = Effect.fn("SpaceSearch.drawQuickAdd")(function* (
 
       const asks: Array<KinEngineFormField> = base.asks.map((field) => {
         if (field.type._tag !== "link" || field.type.many) return field;
-        // `addDoable` already filled direct link to `about.kind`.
+        // `addDoable` already filled the link to `about`, and what a field suggests from it.
         const start = field.start;
         if (
           start !== null &&
@@ -117,7 +117,7 @@ export const drawQuickAdd = Effect.fn("SpaceSearch.drawQuickAdd")(function* (
           start._tag === "links"
         ) {
           const id = start.to[0]?.id;
-          if (id !== null && id !== undefined && contextByKind.get(about?.kind ?? "") === id)
+          if (id !== null && id !== undefined && [...contextByKind.values()].includes(id))
             notePrefilled(id);
           return field;
         }

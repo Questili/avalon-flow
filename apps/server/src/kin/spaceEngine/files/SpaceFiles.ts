@@ -20,7 +20,6 @@ import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { KinAttachmentStore } from "../../chat/KinAttachmentStore.ts";
 import { type FilesActor, KinFiles } from "../../files/KinFiles.ts";
 import { checkName, fileNameOf } from "../../files/names.ts";
-import { stampWritten } from "../build/outside.ts";
 import { kindOfId } from "../engine.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
@@ -267,14 +266,7 @@ const make = Effect.gen(function* () {
           files: ask.files,
           tapped: ask.tapped,
         },
-        (commands, newFiles) =>
-          records
-            .act(orgId, who, { requestId, via, commands, newFiles })
-            .pipe(
-              Effect.tap((done) =>
-                "ok" in done ? stampWritten(orgId, turn.wakeupId, done) : Effect.void,
-              ),
-            ),
+        (commands, newFiles) => records.act(orgId, who, { requestId, via, commands, newFiles }),
         (done) => "ok" in done,
       );
     },

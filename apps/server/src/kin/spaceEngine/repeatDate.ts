@@ -12,48 +12,47 @@ const MONTHS: Readonly<Record<Exclude<RepeatEvery, "week" | "2 weeks">, number>>
   year: 12,
 };
 
-const LAST_DAY = Date.UTC(9999, 11, 31);
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
 const daysInMonth = (year: number, month: number) =>
   DateTime.toPartsUtc(DateTime.endOf(DateTime.makeUnsafe({ year, month, day: 1 }), "month")).day;
 
+/** The next one would come after the last day the app can write. */
+export const TOO_FAR = "too far";
+const LAST_YEAR = 9999;
+
 /** Day of the month (1..31) of an ISO date or moment. */
 export const dayOfMonth = (date: string): number => Number.parseInt(date.slice(8, 10), 10);
 
-/** What there is instead of a next date past the last year a date can hold. */
-export const TOO_FAR = "too far";
-
-/** Next ISO date or moment for a repeating value, preserving any `THH:MM` suffix and `anchorDay`. */
+/** Next ISO date or moment for a repeating value, or `TOO_FAR`, preserving any `THH:MM` suffix and `anchorDay`. */
 export const nextRepeatDate = (
   date: string,
   every: string | number,
   anchorDay?: number,
 ): string | null => {
+  const inDays = (days: number) => {
+    const from = DateTime.makeUnsafe({ year, month, day });
+    const last = DateTime.makeUnsafe({ year: LAST_YEAR, month: 12, day: 31 });
+    if (days > (last.epochMilliseconds - from.epochMilliseconds) / 86_400_000) return TOO_FAR;
+    return `${DateTime.formatIsoDateUtc(DateTime.add(from, { days }))}${time}`;
+  };
   if (typeof date !== "string" || date.length < 10) return null;
   const year = Number.parseInt(date.slice(0, 4), 10);
   const month = Number.parseInt(date.slice(5, 7), 10);
   const day = Number.parseInt(date.slice(8, 10), 10);
   const time = date.length > 10 ? date.slice(10) : "";
   if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return null;
-  const laterBy = (days: number) => {
-    // Asked before the date is made: one much further on can't be made at all.
-    if (Date.UTC(year, month - 1, day) + days * 864e5 > LAST_DAY) return TOO_FAR;
-    const next = DateTime.add(DateTime.makeUnsafe({ year, month, day }), { days });
-    return `${DateTime.formatIsoDateUtc(next)}${time}`;
-  };
   if (typeof every === "number") {
     if (!Number.isInteger(every) || every <= 0) return null;
-    return laterBy(every);
+    return inDays(every);
   }
-  if (every === "week" || every === "2 weeks") {
-    return laterBy(every === "week" ? 7 : 14);
-  }
+  if (every === "week") return inDays(7);
+  if (every === "2 weeks") return inDays(14);
   const addMonths = MONTHS[every as keyof typeof MONTHS];
   if (addMonths === undefined) return null;
   const idx = year * 12 + (month - 1) + addMonths;
   const nextYear = Math.floor(idx / 12);
-  if (nextYear > 9999) return TOO_FAR;
+  if (nextYear > LAST_YEAR) return TOO_FAR;
   const nextMonth = (idx % 12) + 1;
   const keepDay = anchorDay ?? day;
   const clamped = Math.min(keepDay, daysInMonth(nextYear, nextMonth));

@@ -74,6 +74,15 @@ for that Space.
 - **Printing** an invoice or a quote saves the PDF on the record.
 - **Agents** you ask can put a file on a record, or read one you can open.
 
+## Find a Space
+
+Each Space has its own icon wherever you find it. The Chief of staff picks one when it builds the
+Space, and an owner can change it: open **⋯** on the Space, then
+**Settings** on the web or **Change the icon** on a phone.
+
+Until you choose, the bottom bar starts with the two Spaces that have the most waiting on you. Your
+own choice always wins: pin Spaces from **All Spaces** on a phone, or arrange the sidebar on the web.
+
 ## Keep Spaces together
 
 One Space can hold others and be one place for them: one row in the sidebar, one tab on the phone's

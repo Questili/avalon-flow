@@ -8742,6 +8742,7 @@ const make = Effect.gen(function* () {
       yield* sentToClient({
         orgId,
         askId,
+        wakeupId: row.wakeupId,
         personId: row.owner,
         to: [...prepared.to, ...prepared.cc],
         subject: prepared.subject,

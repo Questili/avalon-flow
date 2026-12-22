@@ -1,10 +1,8 @@
 // The shape of a definition: which keys may be where and what each holds. Checked before anything reads it,
 // so a slip such as `onlyif` is reported instead of being quietly left out.
-import { KIN_SPACE_ICONS } from "@t3tools/contracts";
+import { KIN_ENGINE_ICONS } from "@t3tools/contracts";
 
 import { near, Problem } from "./parse.ts";
-
-const ICONS: ReadonlySet<string> = new Set(KIN_SPACE_ICONS);
 
 type Shape =
   | "text"
@@ -16,7 +14,8 @@ type Shape =
   | { map: Shape }
   | { list: Shape }
   | { keys: Record<string, Shape>; need?: string[] }
-  | { either: Shape[]; say: string };
+  | { either: Shape[]; say: string }
+  | { oneOf: readonly string[] };
 const isMap = (x: unknown): x is Record<string, unknown> =>
   !!x && typeof x === "object" && !Array.isArray(x);
 const isPlain = (x: unknown) => ["string", "number", "boolean"].includes(typeof x);
@@ -222,7 +221,7 @@ const DEF: Shape = {
   keys: {
     space: "text",
     name: "text",
-    icon: "text",
+    icon: { oneOf: KIN_ENGINE_ICONS },
     holds: "names",
     uses: { map: { keys: { ...KIND.keys, values: { map: "formula" } } } }, // What it may not add is refused by name in company.ts.
     kinds: { map: KIND },
@@ -283,6 +282,11 @@ function look(x: unknown, shape: Shape, place: string, out: Problem[]): void {
     if (!fits(x, shape)) say(SAYS[shape]!);
     return;
   }
+  if ("oneOf" in shape) {
+    if (typeof x !== "string") return say(`This needs one of: ${shape.oneOf.join(", ")}.`);
+    if (!shape.oneOf.includes(x)) say(`There is no "${x}" here.`, near(x, [...shape.oneOf]));
+    return;
+  }
   if ("either" in shape) {
     // The attempt that got furthest in explains the slip best.
     const tries = shape.either.map((s) => {
@@ -320,14 +324,6 @@ function look(x: unknown, shape: Shape, place: string, out: Problem[]): void {
 export const shapeProblems = (def: unknown, alone: boolean): Problem[] => {
   const out: Problem[] = [];
   const space = isMap(def) && typeof def.space === "string" ? def.space : "This Space";
-  if (isMap(def) && typeof def.icon === "string" && !ICONS.has(def.icon))
-    out.push(
-      new Problem(
-        alone ? "icon" : `${space}: icon`,
-        `There is no icon "${def.icon}".`,
-        [...near(def.icon, [...ICONS]), ...ICONS].slice(0, 6),
-      ),
-    );
   look(def, DEF, alone ? "" : `${space}: `, out);
   return out;
 };

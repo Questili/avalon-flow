@@ -127,6 +127,42 @@ describe("spaceLook", () => {
     expect(look.rows[0]!.cells.find((one) => one.name === "status")?.tone).toBe("late");
   });
 
+  it("says late on a record's page only when its list would", () => {
+    const page = KIN_ENGINE_SAMPLES.invoiceRecord;
+    const late = (means: string) =>
+      spaceLook(
+        {
+          ...page,
+          blocks: page.blocks.map((one) =>
+            one._tag === "record"
+              ? {
+                  ...one,
+                  columns: [
+                    ...one.columns,
+                    {
+                      name: "standing",
+                      label: "Standing",
+                      type: { _tag: "text" as const },
+                      worked: true,
+                      editable: false,
+                      late: [means],
+                    },
+                  ],
+                  row: { ...one.row, cells: { ...one.row.cells, standing: "fine" } },
+                }
+              : one,
+          ),
+          about: {
+            ...page.about!,
+            row: { ...page.about!.row, cells: { ...page.about!.row.cells, standing: "fine" } },
+          },
+        },
+        context,
+      ).head?.late;
+    expect(late("fine")).toBe("7 days late");
+    expect(late("behind")).toBeNull();
+  });
+
   it("ends a row with the amount it has when the list's own amount is blank", () => {
     const [list] = KIN_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
     const money = { type: { _tag: "money" }, worked: false } as const;

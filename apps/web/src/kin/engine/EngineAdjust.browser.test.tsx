@@ -274,11 +274,14 @@ describe("EngineAdjustEditor", () => {
     const nameInput = page.getByRole("textbox", { name: "Space name" });
     await userEvent.clear(nameInput);
     await userEvent.type(nameInput, "Sales Deals");
+    await userEvent.click(page.getByRole("button", { name: "Icon: squares. Change it" }));
+    await userEvent.click(page.getByRole("button", { name: "truck", exact: true }));
 
     await expect.element(page.getByText("Display only: updates now")).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Save now" }));
 
     await expect.element(page.getByText("Updated right away")).toBeVisible();
+    expect(applied[0]).toEqual({ name: "Sales Deals", icon: "truck" });
     await userEvent.click(page.getByRole("button", { name: "Undo" }));
     expect(undone).toBe(true);
     await expect.element(page.getByRole("textbox", { name: "Space name" })).toHaveValue("Deals");
