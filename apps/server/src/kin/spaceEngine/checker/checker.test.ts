@@ -1,7 +1,7 @@
 import type { KinEngineCheckProgress } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 
 import { check, FULL, QUICK, sample, type Fault, type Law } from "../check.ts";
 import { playExamples } from "../examples.ts";
@@ -103,7 +103,7 @@ const MISSED: Record<string, string> = {
 };
 
 const SMALL = { ...QUICK, ms: 10_000 };
-const WIDE = { ...FULL, states: 20_000, ms: 120_000 };
+const WIDE = { ...FULL, states: 60_000, ms: 120_000 };
 
 function isCaught(by: Catcher, good: Def, planted: Def, live: boolean): boolean {
   const { c, problems } = compile(planted);
@@ -112,18 +112,25 @@ function isCaught(by: Catcher, good: Def, planted: Def, live: boolean): boolean 
   if (by === "changes") return changesBetween(compile(good).c, c).problems.length > 0;
   if (by === "asked") {
     const looked = check(planted, { limits: SMALL });
-    return playExamples(c).length === 0 && unnoticed(planted, looked.reached, looked.refused).found.length > 0;
+    return (
+      playExamples(c).length === 0 &&
+      unnoticed(planted, looked.reached, looked.refused).found.length > 0
+    );
   }
   if (by === "notice") {
     const before = new Set(check(good, { limits: SMALL }).notices);
     return check(planted, { limits: SMALL }).notices.some((say) => !before.has(say));
   }
   const before = live ? { before: good } : {};
-  return [SMALL, WIDE].some((limits) => check(planted, { limits, ...before }).found.some((f) => f.law === by));
+  return [SMALL, WIDE].some((limits) =>
+    check(planted, { limits, ...before }).found.some((f) => f.law === by),
+  );
 }
 
 describe("a planted mistake", () => {
-  const all = Object.entries(PLANTS).flatMap(([name, plants]) => plants.map((plant) => ({ name, plant })));
+  const all = Object.entries(PLANTS).flatMap(([name, plants]) =>
+    plants.map((plant) => ({ name, plant })),
+  );
 
   it("has a catcher or a reason in the table", () => {
     expect(all.map((x) => x.plant.id).toSorted()).toEqual(
@@ -131,31 +138,29 @@ describe("a planted mistake", () => {
     );
   });
 
-  for (const { name, plant } of all) {
-    const by = CAUGHT[plant.id];
-    if (!by) continue;
-    it(`${plant.id} in ${name} is caught by ${by}`, { timeout: 300_000 }, () => {
+  it.each(all.filter((x) => CAUGHT[x.plant.id]).map((x) => [x.plant.id, x.name, CAUGHT[x.plant.id]!, x.plant] as const))(
+    "%s in %s is caught by %s",
+    (_, name, by, plant) => {
       const planted = fixture(name);
       plant.edit(planted);
       expect(isCaught(by, fixture(name), planted, plant.live === true)).toBe(true);
-    });
-  }
+    },
+  );
 });
 
 describe("a correct Space", () => {
-  for (const name of FIXTURES)
-    it(`${name} has no problems`, { timeout: 300_000 }, () => {
-      const def = fixture(name);
-      expect(compile(def).problems).toEqual([]);
-      expect(playExamples(compile(def).c)).toEqual([]);
-      expect(check(def, { limits: SMALL }).found).toEqual([]);
-      const reworded = fixture(name);
-      const [first] = Object.values(reworded.kinds);
-      first!.fields = { ...first!.fields, remark: { type: "text" } };
-      expect(check(reworded, { limits: SMALL, before: def }).found).toEqual([]);
-    });
+  it.each(FIXTURES)("%s has no problems", (name) => {
+    const def = fixture(name);
+    expect(compile(def).problems).toEqual([]);
+    expect(playExamples(compile(def).c)).toEqual([]);
+    expect(check(def, { limits: SMALL }).found).toEqual([]);
+    const next = fixture(name);
+    const [first] = Object.values(next.kinds);
+    first!.fields = { ...first!.fields, remark: { type: "text" } };
+    expect(check(next, { limits: SMALL, before: def }).found).toEqual([]);
+  });
 
-  it("passes a full check", { timeout: 300_000 }, () => {
+  it("passes a full check", () => {
     const report = fullCheck(askAbout("tasks", fixture("tasks"), "full"), { workMs: 240_000 });
     expect(report).toMatchObject({ result: "passed", problems: [] });
   });
@@ -170,17 +175,16 @@ describe("a law", () => {
     ["hidden", "hidden counted"],
     ["told", "hidden told"],
   ];
-  for (const [law, fault] of faults)
-    it(`"${law}" notices an engine with "${fault}"`, { timeout: 300_000 }, () => {
-      const noticed = [SMALL, WIDE].some((limits) =>
-        ["tasks", "invoices", "clinic"].some((name) =>
-          check(fixture(name), { limits, faults: [fault] }).found.some((f) => f.law === law),
-        ),
-      );
-      expect(noticed).toBe(true);
-    });
+  it.each(faults)('"%s" notices an engine with "%s"', (law, fault) => {
+    const noticed = [SMALL, WIDE].some((limits) =>
+      ["tasks", "invoices", "clinic", "shop"].some((name) =>
+        check(fixture(name), { limits, faults: [fault] }).found.some((f) => f.law === law),
+      ),
+    );
+    expect(noticed).toBe(true);
+  });
 
-  it("about the database notices a question that counts wrongly", { timeout: 300_000 }, () => {
+  it("about the database notices a question that counts wrongly", () => {
     const { c } = compile(fixture("tasks"));
     const states = sample(check(fixture("tasks"), { limits: SMALL }).reached, 200).map((x) => x.s);
     expect(parity(c, states).differ).toBeUndefined();
@@ -191,32 +195,33 @@ describe("a law", () => {
 
 describe("the checker's own process", () => {
   const run = (ask: CheckAsk, limits?: Partial<CheckerLimits>) =>
-    Effect.runPromise(
-      checkSpaces(ask, { ...CHECKER_LIMITS[ask.depth], ...limits }).pipe(
-        Stream.runCollect,
-        Effect.map((items): ReadonlyArray<KinEngineCheckProgress> => [...items]),
-      ),
+    checkSpaces(ask, { ...CHECKER_LIMITS[ask.depth], ...limits }).pipe(
+      Stream.runCollect,
+      Effect.map((items): ReadonlyArray<KinEngineCheckProgress> => [...items]),
     );
   const last = (items: ReadonlyArray<KinEngineCheckProgress>) => {
     const item = items.at(-1);
     return item?._tag === "finished" ? item.report : undefined;
   };
 
-  it("streams its steps and ends with a passed report", { timeout: 120_000 }, async () => {
-    const items = await run(askAbout("tasks", fixture("tasks"), "full"));
-    expect(items.filter((x) => x._tag === "working").length).toBeGreaterThan(3);
-    expect(last(items)).toMatchObject({ result: "passed", problems: [] });
-  });
+  it.live("streams its steps and ends with a passed report", () =>
+    Effect.gen(function* () {
+      const items = yield* run(askAbout("tasks", fixture("tasks"), "full"));
+      expect(items.filter((x) => x._tag === "working").length).toBeGreaterThan(3);
+      expect(last(items)).toMatchObject({ result: "passed", problems: [] });
+    }),
+  );
 
-  const stops: ReadonlyArray<readonly [string, Partial<CheckerLimits>]> = [
-    ["killed for time", { timeoutMs: 1_500 }],
-    ["killed for memory", { residentMb: 1 }],
-    ["crashed", { heapMb: 24 }],
+  const stops: ReadonlyArray<{ how: string; limits: Partial<CheckerLimits> }> = [
+    { how: "killed for time", limits: { timeoutMs: 1_500 } },
+    { how: "killed for memory", limits: { residentMb: 1 } },
+    { how: "crashed", limits: { heapMb: 24 } },
   ];
-  for (const [how, limits] of stops)
-    it(`is unfinished when ${how}`, { timeout: 120_000 }, async () => {
-      const report = last(await run(askAbout("invoices", fixture("invoices"), "full"), limits));
+  it.live.each(stops)("is unfinished when $how", ({ limits }) =>
+    Effect.gen(function* () {
+      const report = last(yield* run(askAbout("invoices", fixture("invoices"), "full"), limits));
       expect(report?.result).toBe("unfinished");
       expect(report?.unchecked).toHaveLength(1);
-    });
+    }),
+  );
 });

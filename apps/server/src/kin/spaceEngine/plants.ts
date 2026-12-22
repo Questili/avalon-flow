@@ -1,11 +1,11 @@
 // plants.ts: mistakes an author could make, as edits to the correct definitions. `live` marks a new version of a running Space.
+// oxlint-disable effecttsgo/node-builtin-import -- the correct definitions are files beside this one.
 import * as NodeFS from "node:fs";
 import type { Def } from "./lang.ts";
 
 export const load = (file: string): Def =>
   JSON.parse(NodeFS.readFileSync(`${import.meta.dirname}/${file}`, "utf8"));
 
-// oxlint-disable-next-line typescript/no-explicit-any -- an edit reaches into a definition by names only that definition has
 type Loose = any;
 export type Plant = { id: string; live?: true; edit: (d: Loose) => void };
 const swap = (o: Loose, k: string, a: string, b: string) => {

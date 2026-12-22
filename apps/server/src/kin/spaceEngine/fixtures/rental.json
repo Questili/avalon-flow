@@ -18,9 +18,7 @@
           "need": true
         }
       },
-      "unique": [
-        "tag"
-      ],
+      "unique": ["tag"],
       "values": {
         "out_now": "count(hires where stage = 'out')"
       }
@@ -89,33 +87,22 @@
       },
       "moves": {
         "hand_over": {
-          "from": [
-            "reserved"
-          ],
+          "from": ["reserved"],
           "to": "out"
         },
         "take_in": {
-          "from": [
-            "out"
-          ],
+          "from": ["out"],
           "to": "returned",
-          "asks": [
-            "back_on"
-          ]
+          "asks": ["back_on"]
         },
         "cancel": {
-          "from": [
-            "reserved"
-          ],
+          "from": ["reserved"],
           "to": "cancelled",
           "tap": true
         }
       },
       "unique": {
-        "fields": [
-          "machine",
-          "from"
-        ],
+        "fields": ["machine", "from"],
         "where": "stage in ('reserved', 'out')",
         "say": "That machine is already hired then."
       },
@@ -161,13 +148,7 @@
         },
         "how": {
           "type": "choice",
-          "of": [
-            "rent",
-            "late day",
-            "deposit",
-            "deposit back",
-            "refund"
-          ],
+          "of": ["rent", "late day", "deposit", "deposit back", "refund"],
           "need": true
         },
         "amount": {
@@ -180,12 +161,7 @@
           "start": "today"
         }
       },
-      "same": [
-        "hire",
-        "how",
-        "amount",
-        "day"
-      ],
+      "same": ["hire", "how", "amount", "day"],
       "rules": {
         "something": {
           "say": "Say how much.",
@@ -207,68 +183,38 @@
       },
       "customers": {
         "see": "all",
-        "do": [
-          "add",
-          "edit"
-        ]
+        "do": ["add", "edit"]
       },
       "hires": {
         "see": "all",
-        "do": [
-          "add",
-          "edit",
-          "hand_over",
-          "take_in"
-        ]
+        "do": ["add", "edit", "hand_over", "take_in"]
       },
       "money": {
         "see": "all",
-        "do": [
-          "add"
-        ]
+        "do": ["add"]
       }
     },
     "yard": {
       "machines": {
         "see": "all",
-        "show": [
-          "name",
-          "tag"
-        ]
+        "show": ["name", "tag"]
       },
       "hires": {
         "see": "stage in ('reserved', 'out')",
-        "show": [
-          "machine",
-          "from",
-          "days",
-          "stage"
-        ],
-        "do": [
-          "take_in"
-        ]
+        "show": ["machine", "from", "days", "stage"],
+        "do": ["take_in"]
       }
     }
   },
   "screens": {
     "home": {
       "now": {
-        "figures": [
-          "out_now",
-          "earned in this_month",
-          "deposits_held"
-        ]
+        "figures": ["out_now", "earned in this_month", "deposits_held"]
       },
       "open": {
         "list": "hires",
         "where": "stage in ('reserved', 'out')",
-        "show": [
-          "machine",
-          "customer",
-          "from",
-          "days",
-          "owed"
-        ],
+        "show": ["machine", "customer", "from", "days", "owed"],
         "sort": "from",
         "total": "owed"
       }

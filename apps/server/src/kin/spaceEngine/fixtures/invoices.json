@@ -69,25 +69,15 @@
       },
       "moves": {
         "send": {
-          "from": [
-            "draft"
-          ],
+          "from": ["draft"],
           "to": "sent",
-          "asks": [
-            "issued",
-            "due"
-          ],
+          "asks": ["issued", "due"],
           "tap": true
         },
         "void": {
-          "from": [
-            "draft",
-            "sent"
-          ],
+          "from": ["draft", "sent"],
           "to": "void",
-          "asks": [
-            "void_reason"
-          ],
+          "asks": ["void_reason"],
           "tap": true
         }
       },
@@ -113,9 +103,7 @@
         }
       },
       "done": "if(stage = 'void', to_give_back = 0, stage = 'sent' and owed = 0)",
-      "prints": [
-        "invoice"
-      ]
+      "prints": ["invoice"]
     },
     "lines": {
       "title": "what",
@@ -157,12 +145,7 @@
         },
         "how": {
           "type": "choice",
-          "of": [
-            "cash",
-            "tax withheld",
-            "refund",
-            "written off"
-          ],
+          "of": ["cash", "tax withheld", "refund", "written off"],
           "need": true
         },
         "amount": {
@@ -181,12 +164,7 @@
           "type": "file"
         }
       },
-      "same": [
-        "invoice",
-        "how",
-        "amount",
-        "paid_on"
-      ],
+      "same": ["invoice", "how", "amount", "paid_on"],
       "rules": {
         "after_sending": {
           "say": "Send the invoice before recording money on it.",
@@ -213,119 +191,62 @@
     "accounts": {
       "clients": {
         "see": "all",
-        "do": [
-          "add",
-          "edit"
-        ]
+        "do": ["add", "edit"]
       },
       "invoices": {
         "see": "all",
-        "do": [
-          "add",
-          "edit",
-          "send"
-        ]
+        "do": ["add", "edit", "send"]
       },
       "payments": {
         "see": "all",
-        "do": [
-          "add",
-          "reverse"
-        ]
+        "do": ["add", "reverse"]
       }
     },
     "designer": {
       "invoices": {
         "see": "people has me",
-        "show": [
-          "number",
-          "client",
-          "status"
-        ]
+        "show": ["number", "client", "status"]
       }
     }
   },
   "screens": {
     "home": {
       "now": {
-        "figures": [
-          "owed",
-          "overdue",
-          "received in this_month"
-        ]
+        "figures": ["owed", "overdue", "received in this_month"]
       },
       "do": {
-        "buttons": [
-          "add invoices",
-          "add payments"
-        ]
+        "buttons": ["add invoices", "add payments"]
       },
       "open": {
         "list": "invoices",
         "where": "status not in ('paid', 'void')",
-        "show": [
-          "number",
-          "client",
-          "status",
-          "due",
-          "owed"
-        ],
-        "as": [
-          "rows",
-          "table",
-          "board"
-        ],
+        "show": ["number", "client", "status", "due", "owed"],
+        "as": ["rows", "table", "board"],
         "by": "status",
         "sort": "due",
         "total": "owed"
       },
       "months": {
-        "figures": [
-          "received by month"
-        ],
+        "figures": ["received by month"],
         "as": "bars"
       }
     },
     "invoice": {
       "of": "invoices",
       "top": {
-        "record": [
-          "client",
-          "status",
-          "due",
-          "total",
-          "cash",
-          "withheld",
-          "owed",
-          "to_give_back"
-        ]
+        "record": ["client", "status", "due", "total", "cash", "withheld", "owed", "to_give_back"]
       },
       "do": {
-        "buttons": [
-          "send",
-          "add payments",
-          "print invoice",
-          "void"
-        ]
+        "buttons": ["send", "add payments", "print invoice", "void"]
       },
       "lines": {
         "list": "lines",
-        "show": [
-          "what",
-          "qty",
-          "rate",
-          "amount"
-        ],
+        "show": ["what", "qty", "rate", "amount"],
         "total": "amount"
       },
       "paid": {
         "list": "payments",
-        "show": [
-          "paid_on",
-          "how",
-          "amount",
-          "proof"
-        ]
+        "show": ["paid_on", "how", "amount", "proof"]
       }
     }
   },

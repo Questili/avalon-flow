@@ -9,7 +9,9 @@ export type Touched = {
   readonly places: ReadonlySet<string>;
 };
 const written = (part: unknown) =>
-  JSON.stringify(part, (_, value: unknown) => (value instanceof Set ? [...value].toSorted() : value));
+  JSON.stringify(part, (_, value: unknown) =>
+    value instanceof Set ? [...value].toSorted() : value,
+  );
 
 export function touchedBy(was: C, now: C): Touched {
   const kinds = new Set<string>();
