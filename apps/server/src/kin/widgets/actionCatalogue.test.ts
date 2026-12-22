@@ -1703,7 +1703,9 @@ it.effect(
       const row = yield* store.record(orgId, rheaWho, orderId);
       assert.strictEqual(row?.stage, "approved");
       const hist = yield* store.history(orgId, rheaWho, orderId);
-      const tapEntry = (hist ?? []).filter((h) => h.via === actCardVia(agentId, "Finance"));
+      const tapEntry = (hist ?? []).filter(
+        (h) => h.via === actCardVia(lead.wakeupId, agentId, "Finance"),
+      );
       assert.lengthOf(tapEntry, 1);
       assert.strictEqual(tapEntry[0]?.by, rhea.personId);
     }).pipe(tidewater, Effect.provide(withConnections)),
