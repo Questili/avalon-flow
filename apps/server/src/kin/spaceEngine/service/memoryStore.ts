@@ -3,6 +3,7 @@ import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
 import {
+  byField,
   byMonth,
   curAt,
   decide,
@@ -347,10 +348,25 @@ export const makeMemoryStore = (options: {
             ? mine
             : { ...mine, from: ask.from ?? "0000-01-01", to: ask.before ?? "9999-12-31" };
         if (ask.by === undefined) return { value: run(period, figure.node) };
-        const months = byMonth(period, figure.node);
+        if (ask.by === "month") {
+          const months = byMonth(period, figure.node);
+          return {
+            value: run(period, figure.node),
+            parts: Object.entries(months)
+              .filter(([key]) => key !== "")
+              .map(([key, held]) => ({ key, value: held })),
+          };
+        }
+        const splitMine = eyes(c, room.state, who).mineSplit(figure.node, ask.by);
+        if (splitMine === undefined) return;
+        const splitPeriod =
+          ask.from === undefined && ask.before === undefined
+            ? splitMine
+            : { ...splitMine, from: ask.from ?? "0000-01-01", to: ask.before ?? "9999-12-31" };
+        const split = byField(splitPeriod, figure.node, ask.by);
         return {
           value: run(period, figure.node),
-          parts: Object.entries(months)
+          parts: Object.entries(split)
             .filter(([key]) => key !== "")
             .map(([key, held]) => ({ key, value: held })),
         };

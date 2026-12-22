@@ -89,6 +89,15 @@ export function* leaks(
         at: `figures.${f}`,
         why: `${role} can't open some records, but they change it from ${J(b.figures[f])} to ${J(a.figures[f])}.`,
       };
+  for (const key of Object.keys(a.splits)) {
+    const f = key.split(" by ")[0]!;
+    if (!isFull(c.figures[f]!.node, "") && J(a.splits[key]) !== J(b.splits[key]))
+      yield {
+        law: "hidden",
+        at: `figures.${key}`,
+        why: `${role} can't open some records, but they change ${key} from ${J(b.splits[key])} to ${J(a.splits[key])}.`,
+      };
+  }
   for (const [k, rs] of Object.entries(a.records)) {
     if (J(rs.map((r) => r.id)) !== J(b.records[k]!.map((r) => r.id))) {
       yield {

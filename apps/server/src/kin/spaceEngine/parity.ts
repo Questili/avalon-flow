@@ -101,10 +101,21 @@ function throwaway(c: C, names: Names) {
 /** Every question one person's screens ask on one day, written once and asked of each state. */
 function questions(c: C, names: Names, who: Who, today: string, company?: CompanyDetails) {
   const query = () => new Query(c, names, who, today, undefined, company);
-  const figures = Object.entries(c.figures).flatMap(([name, { node, dated }]) => {
+  const figures = Object.entries(c.figures).flatMap(([name, { node, dated, splits }]) => {
     const whole = query().figure(node, {});
     return whole
-      ? [{ name, ty: node.ty, whole, months: dated ? query().months(node, {}) : undefined }]
+      ? [
+          {
+            name,
+            ty: node.ty,
+            whole,
+            months: dated ? query().months(node, {}) : undefined,
+            splits: splits.flatMap((by) => {
+              const q = query().byField(node, by, {});
+              return q ? [{ by, q }] : [];
+            }),
+          },
+        ]
       : [];
   });
   const lists = c.lists.flatMap((l) => {
@@ -150,6 +161,8 @@ function fromMemory(c: C, s: State, who: Who): Answers {
   for (const [name, value] of Object.entries(v.figures)) out[`figures.${name}`] = plain(value);
   for (const [name, months] of Object.entries(v.months))
     out[`figures.${name} by month`] = plain(withoutEmpty(months));
+  for (const [name, parts] of Object.entries(v.splits))
+    out[`figures.${name}`] = plain(withoutEmpty(parts));
   for (const [id, l] of Object.entries(v.lists)) {
     out[`screens.${id} count`] = l.count;
     out[`screens.${id} total`] = plain(l.total);
@@ -176,6 +189,14 @@ function fromDatabase(
         withoutEmpty(
           Object.fromEntries(
             all(f.months).map((r) => [(r.m as string | null) ?? "", fromSql(f.ty, r.v)]),
+          ),
+        ),
+      );
+    for (const s of f.splits)
+      out[`figures.${f.name} by ${s.by}`] = plain(
+        withoutEmpty(
+          Object.fromEntries(
+            all(s.q).map((r) => [(r.m as string | null) ?? "", fromSql(f.ty, r.v)]),
           ),
         ),
       );

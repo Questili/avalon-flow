@@ -117,7 +117,7 @@ export type FigureAsk = {
   readonly name: string;
   readonly from?: string;
   readonly before?: string;
-  readonly by?: "month";
+  readonly by?: string;
 };
 export type FigureAnswer = {
   readonly value: Raw;

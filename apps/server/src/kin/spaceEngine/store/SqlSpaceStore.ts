@@ -261,8 +261,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         if (!whole) return undefined;
         const { ty } = asked.node;
         const [answer] = yield* run(whole);
-        const months = ask.by === "month" ? query().months(asked.node, period) : undefined;
-        const parts = months ? yield* run(months) : undefined;
+        const splitQuery =
+          ask.by === undefined
+            ? undefined
+            : ask.by === "month"
+              ? query().months(asked.node, period)
+              : query().byField(asked.node, ask.by, period);
+        if (ask.by !== undefined && !splitQuery) return undefined;
+        const parts = splitQuery ? yield* run(splitQuery) : undefined;
         return {
           value: fromSql(ty, answer?.v),
           ...(parts

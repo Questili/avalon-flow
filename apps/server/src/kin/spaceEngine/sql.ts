@@ -3,7 +3,7 @@ import { KIN_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
 import { DECIMALS, placesOf } from "./reader.ts";
 import { kindOfId, topAggs } from "./engine.ts";
-import { ANY, type C, type CGrant, type CList, type Node, type T } from "./lang.ts";
+import { ANY, fieldNode, type C, type CGrant, type CList, type Node, type T } from "./lang.ts";
 import * as Sight from "./sight.ts";
 import type { ListAsk, Raw, Who } from "./types.ts";
 
@@ -212,9 +212,8 @@ export class Query {
     return this.who.owner ? undefined : SHOWN;
   }
   /** What a formula over these reads may stand on, or nothing if some of it is closed to them. */
-  #lensFor(node: Node, kind: string): { readonly lens: Lens | undefined } | undefined {
+  #lensOf(only: Sight.Lens | undefined): { readonly lens: Lens | undefined } | undefined {
     if (this.who.owner) return { lens: undefined };
-    const only = Sight.lensOf(this.c, this.who, node, kind);
     if (!only) return undefined;
     const narrowed = [...only].flatMap(([top, grants]) => {
       const every = Sight.grantsOf(this.c, this.who, top);
@@ -223,6 +222,14 @@ export class Query {
         : [];
     });
     return { lens: narrowed.length === 0 ? this.#mine : { id: narrowed.join(";"), only } };
+  }
+  #lensFor(node: Node, kind: string): { readonly lens: Lens | undefined } | undefined {
+    return this.#lensOf(this.who.owner ? undefined : Sight.lensOf(this.c, this.who, node, kind));
+  }
+  #lensForSplit(node: Node, field: string): { readonly lens: Lens | undefined } | undefined {
+    return this.#lensOf(
+      this.who.owner ? undefined : Sight.splitLens(this.c, this.who, node, field),
+    );
   }
   /**
    * Where a value is worked out when a formula over `lens` reads it: what the record itself would show
@@ -559,17 +566,29 @@ export class Query {
     }
     return `(${this.#scaled(n.a, at, how, places)} ${n.o === "-" ? "-" : "+"} ${this.#scaled(n.b, at, how, places)})`;
   }
-  /** The rows an aggregate reads: `v` the amount, `k` its currency where that matters, `m` its month. */
-  #rows(n: Agg, at: Place | undefined, how: How, byMonth: boolean) {
+  /** Group key expression for a split field; links to hidden records collapse to NULL. */
+  #groupKeyExpr(node: Node, at: Place, lens: Lens | undefined): string {
+    const raw = this.expr(node, at, { lens });
+    if (node.ty.t !== "link") return raw;
+    if (node.ty.to === ANY) return "NULL";
+    const lt = this.alias();
+    const visible = this.live(node.ty.to, lt, lens);
+    return `(CASE WHEN ${raw} IS NOT NULL AND EXISTS (SELECT 1 FROM ${this.names.table(node.ty.to)} ${lt} WHERE ${lt}.rid = ${raw} AND ${visible}) THEN (SELECT id FROM kin_engine_ids WHERE rid = ${raw}) END)`;
+  }
+  /** The rows an aggregate reads: `v` the amount, `k` its currency where that matters, `m` its bucket. */
+  #rows(n: Agg, at: Place | undefined, how: How, split: false | "month" | { readonly node: Node }) {
     const { lens } = how;
-    const cur = how.cur && !byMonth ? { cur: how.cur } : {};
+    const grouped = split !== false;
+    const cur = how.cur && !grouped ? { cur: how.cur } : {};
     const src = this.from(
       n.kind,
       (p) => [
         n.link !== undefined && at && this.#linksTo(n.kind, n.link, p, `${at.a}.rid`),
         this.live(n.kind, p, lens),
       ],
-      [n.item, n.where, n.on].flatMap((node) => (node ? [{ node, lens }] : [])),
+      [n.item, n.where, n.on, typeof split === "object" ? split.node : undefined].flatMap((node) =>
+        node ? [{ node, lens }] : [],
+      ),
       n.link !== undefined,
     );
     const day = n.on && `substr(${this.expr(n.on, src.place, { lens })}, 1, 10)`;
@@ -582,14 +601,16 @@ export class Query {
     const mixed = !!n.item && isBag(n.ty) && !isBag(n.item.ty);
     const columns = ["1 AS v"];
     if (n.item) {
-      const text = byMonth
+      const text = grouped
         ? this.answer(n.item, src.place, { lens })
         : this.expr(n.item, src.place, { lens, ...cur });
       columns[0] = `${text} AS v`;
     }
     if (mixed && n.item?.ty.t === "money")
       columns.push(`${this.currency(n.kind, src.place.a, n.item.ty.cur)} AS k`);
-    if (byMonth) columns.push(`substr(${day ?? "NULL"}, 1, 7) AS m`);
+    if (split === "month") columns.push(`substr(${day ?? "NULL"}, 1, 7) AS m`);
+    else if (typeof split === "object")
+      columns.push(`${this.#groupKeyExpr(split.node, src.place, lens)} AS m`);
     return {
       mixed,
       text: `${src.with}SELECT ${columns.join(", ")} ${src.from} AND ${conditions}`,
@@ -629,7 +650,7 @@ export class Query {
       const name = this.alias();
       sums.set(agg, name);
       ctes.push(
-        `${name} AS MATERIALIZED (SELECT * FROM (${this.#rows(agg, undefined, how, true).text}))`,
+        `${name} AS MATERIALIZED (SELECT * FROM (${this.#rows(agg, undefined, how, "month").text}))`,
       );
       if (!agg.on) continue;
       const src = this.from(agg.kind, (p) => [this.live(agg.kind, p, how.lens)], [
@@ -649,6 +670,43 @@ export class Query {
     const text = this.answer(n, NOWHERE, { ...how, month: { is: `${m}.m`, sums } });
     return this.done(
       `WITH ${ctes.join(", ")}, months AS MATERIALIZED (${months.join(" UNION ")}) SELECT ${m}.m AS m, ${text} AS v FROM months ${m} ORDER BY 1`,
+    );
+  }
+  /** One row for each value of `field` on visible records, plus NULL when any record has none. */
+  byField(n: Node, field: string, period: Period): Statement | undefined {
+    const have = this.#lensForSplit(n, field);
+    if (!have) return undefined;
+    const how: How = { lens: have.lens, period };
+    const aggs = topAggs(n) as ReadonlyArray<Agg>;
+    if (aggs.length === 0) return undefined;
+    const sums = new Map<Agg, string>();
+    const ctes: Array<string> = [];
+    const groups: Array<string> = [];
+    for (const agg of aggs) {
+      const fNode = fieldNode(this.c, agg.kind, field);
+      if (!fNode) return undefined;
+      const name = this.alias();
+      sums.set(agg, name);
+      ctes.push(
+        `${name} AS MATERIALIZED (SELECT * FROM (${this.#rows(agg, undefined, how, { node: fNode }).text}))`,
+      );
+      const src = this.from(agg.kind, (p) => [this.live(agg.kind, p, how.lens)], [
+        { node: fNode, lens: how.lens },
+        ...(agg.on ? [{ node: agg.on, lens: how.lens }] : []),
+      ]);
+      const day = agg.on && `substr(${this.expr(agg.on, src.place, { lens: how.lens })}, 1, 10)`;
+      const within = joined([
+        day && period.from !== undefined && `${day} >= ${this.bind(period.from)}`,
+        day && period.before !== undefined && `${day} < ${this.bind(period.before)}`,
+      ]);
+      groups.push(
+        `SELECT DISTINCT m FROM (${src.with}SELECT ${this.#groupKeyExpr(fNode, src.place, how.lens)} AS m ${src.from} AND ${within})`,
+      );
+    }
+    const m = this.alias();
+    const text = this.answer(n, NOWHERE, { ...how, month: { is: `${m}.m`, sums } });
+    return this.done(
+      `WITH ${ctes.join(", ")}, groups AS MATERIALIZED (${groups.join(" UNION ")}) SELECT ${m}.m AS m, ${text} AS v FROM groups ${m} ORDER BY 1`,
     );
   }
 

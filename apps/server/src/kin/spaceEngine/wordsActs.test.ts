@@ -637,3 +637,165 @@ describe("G6: same asks instead of refusing on ordinary kinds", () => {
     }).pipe(Effect.provide(makeMigratedSqliteLayer())),
   );
 });
+
+const SPLIT_FIGURE_SPACE = `space: sales
+name: Sales
+kinds:
+  accounts:
+    title: name
+    words: { one: Account, many: Accounts }
+    fields:
+      name: { type: text, need: true }
+      private: { type: choice, of: ["yes", "no"], start: "'no'" }
+  tickets:
+    title: subject
+    words: { one: Ticket, many: Tickets }
+    fields:
+      subject: { type: text, need: true }
+      account: { type: link, to: accounts }
+      topic: { type: choice, of: [price, timing, scope], need: true }
+      owner: { type: person, need: true, start: "me" }
+      amount: { type: money, need: true }
+      secret_tag: { type: text }
+    stages: { open: {}, closed: {} }
+    moves:
+      close: { from: [open], to: closed }
+    done: "stage = 'closed'"
+figures:
+  total_amount: "sum(tickets.amount)"
+  open_count: "count(tickets where stage = 'open')"
+roles:
+  rep:
+    accounts: { see: "private = 'no'", show: [name] }
+    tickets: { see: all, show: [subject, account, topic, owner, amount, stage] }
+screens:
+  home:
+    by_topic: { figures: ["total_amount by topic", "open_count by owner", "open_count by account", "open_count by stage"], as: bars }
+    list: { list: tickets, show: [subject, topic, amount, stage] }
+examples:
+  - say: Figures split by choice, person, and stage.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: accounts, as: acme, with: { name: Acme } }
+      - { add: tickets, as: t1, with: { subject: One, account: acme, topic: price, owner: zoya, amount: 100 } }
+      - { add: tickets, as: t2, with: { subject: Two, account: acme, topic: price, owner: rhea, amount: 250 } }
+      - { add: tickets, as: t3, with: { subject: Three, topic: timing, owner: zoya, amount: 50 } }
+      - { move: t3, by: close }
+      - {
+          expect:
+            {
+              "total_amount by topic": { price: 350, timing: 50 },
+              "open_count by owner": { rhea: 1, zoya: 1 },
+              "open_count by stage": { open: 2 },
+            },
+        }
+`;
+
+describe("G10: figure split by any field", () => {
+  it("matches memory and SQL for owner and roles, masks hidden links, and passes checker", () => {
+    const { c, problems } = compileSources([{ space: "sales", body: SPLIT_FIGURE_SPACE }]);
+    expect(problems).toEqual([]);
+    expect(playExamples(c)).toEqual([]);
+
+    const s0 = empty(c, TODAY);
+    const a1 = decide(c, s0, OWNER, [
+      { do: "add", kind: "accounts", as: "pub", with: { name: "Acme" } },
+      { do: "add", kind: "accounts", as: "sec", with: { name: "Secret", private: "yes" } },
+      {
+        do: "add",
+        kind: "tickets",
+        with: { subject: "T1", account: "$pub", topic: "price", owner: "zoya", amount: 10000 },
+      },
+      {
+        do: "add",
+        kind: "tickets",
+        with: { subject: "T2", account: "$sec", topic: "timing", owner: "rhea", amount: 20000 },
+      },
+    ]);
+    if (!("ok" in a1)) throw new Error(JSON.stringify(a1));
+    // Parity verifies owner and `rep` role agree across all screen figure splits, including hidden link masking!
+    expect(parity(c, [a1.state]).differ).toBeUndefined();
+    expect(check(c.def).found).toEqual([]);
+  });
+
+  it.effect(
+    "returns split parts in SqlSpaceStore and hides restricted split fields from roles",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeSqlSpaceStore({
+          moment: () => Effect.succeed("2026-12-22T10:00"),
+        });
+        const pub = yield* store.publish("org", {
+          sources: [{ space: "sales", version: 1, body: SPLIT_FIGURE_SPACE }],
+          over: 0,
+          checkId: "c1",
+          by: "rhea",
+        });
+        assert.isTrue(pub.ok);
+        const added = yield* store.act("org", OWNER, {
+          requestId: "g10-1",
+          via: "test",
+          commands: [
+            { do: "add", kind: "accounts", as: "pub", with: { name: "Acme" } },
+            { do: "add", kind: "accounts", as: "sec", with: { name: "Secret", private: "yes" } },
+            {
+              do: "add",
+              kind: "tickets",
+              with: {
+                subject: "T1",
+                account: "$pub",
+                topic: "price",
+                owner: "zoya",
+                amount: 10000,
+                secret_tag: "vip",
+              },
+            },
+            {
+              do: "add",
+              kind: "tickets",
+              with: {
+                subject: "T2",
+                account: "$sec",
+                topic: "price",
+                owner: "rhea",
+                amount: 25000,
+                secret_tag: "vip",
+              },
+            },
+            {
+              do: "add",
+              kind: "tickets",
+              with: { subject: "T3", topic: "timing", owner: "zoya", amount: 5000 },
+            },
+          ],
+        });
+        if (!("ok" in added)) return assert.fail(JSON.stringify(added));
+        const byTopic = yield* store.figure("org", OWNER, {
+          name: "sales__total_amount",
+          by: "topic",
+        });
+        assert.deepStrictEqual(byTopic, {
+          value: 40000,
+          parts: [
+            { key: "price", value: 35000 },
+            { key: "timing", value: 5000 },
+          ],
+        });
+        const rep: Who = { id: "zoya", owner: false, roles: ["rep"] };
+        // Role cannot split by a field it cannot read (`secret_tag`).
+        const denied = yield* store.figure("org", rep, {
+          name: "sales__open_count",
+          by: "secret_tag",
+        });
+        assert.strictEqual(denied, undefined);
+        // Role splitting by `account` does not see the hidden account's id as a bucket.
+        const byAccount = yield* store.figure("org", rep, {
+          name: "sales__open_count",
+          by: "account",
+        });
+        assert.strictEqual(byAccount?.parts?.length, 1);
+        assert.strictEqual(byAccount?.parts?.[0]?.value, 1);
+      }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+  );
+});

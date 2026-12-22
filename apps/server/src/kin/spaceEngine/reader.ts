@@ -4,7 +4,7 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
-import type { C, Node, T } from "./lang.ts";
+import { fieldNode, type C, type Node, type T } from "./lang.ts";
 import type { Raw } from "./types.ts";
 
 export type Bag = Record<string, number>;
@@ -67,6 +67,8 @@ export type Cx = {
   /** A period: from a day, up to but not including another. `from: ""` means records with no date. */
   from?: string;
   to?: string;
+  /** Active split bucket when evaluating a figure split by a field. */
+  group?: { readonly field: string; readonly key: string | null } | undefined;
   memo: Map<Rec, Cell[]>;
 };
 type Fn = (x: Cx, r: Rec) => Cell;
@@ -341,6 +343,19 @@ function sums(n: Extract<Node, { op: "bin" }>): Fn {
   return both((l, r) => plus(l, r, sign, p));
 }
 
+/** The bucket key of a record for a figure split by `field`; hidden links collapse to null. */
+export function groupKey(x: Cx, kind: string, field: string, r: Rec): string | null {
+  const node = fieldNode(x.c, kind, field);
+  if (!node) return null;
+  const v = run(x, node, r);
+  if (v === null || v === undefined) return null;
+  if (node.ty.t === "link") {
+    const t = find(x.s, v);
+    if (!t || t.undone || (x.see && !x.see(t))) return null;
+  }
+  return String(v);
+}
+
 /** The records an aggregate reads, before its `item` is taken. */
 export function* counted(x: Cx, n: Extract<Node, { op: "agg" }>, r: Rec): Generator<Rec> {
   const where = n.where && fn(n.where);
@@ -352,6 +367,8 @@ export function* counted(x: Cx, n: Extract<Node, { op: "agg" }>, r: Rec): Genera
       const d = (on(x, c) as string | null)?.slice(0, 10);
       if (x.from === "" ? d !== undefined : d === undefined || d < x.from || d >= x.to!) continue;
     }
+    if (!n.link && x.group !== undefined && groupKey(x, n.kind, x.group.field, c) !== x.group.key)
+      continue;
     yield c;
   }
 }

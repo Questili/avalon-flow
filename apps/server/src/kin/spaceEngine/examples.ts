@@ -11,6 +11,8 @@ import {
   homeOf,
   isDone,
   addDate,
+  byField,
+  byMonth,
   nextMonth,
   kindOfId,
   run,
@@ -149,13 +151,26 @@ function playOne(c: C, ex: Example, story: number, onRefused?: OnRefused): strin
         ? written(ty.cur === "each" ? v : { [currency]: v as number }, home)
         : major(ty, v, currency);
     const [label = "", when] = name.split(" in ");
-    const [first = "", field] = label.split(".");
+    const [base = "", splitBy] = label.split(" by ");
+    const [first = "", field] = base.split(".");
     const x = cx(c, s, who.id);
     if (!field) {
       const figure = c.figures[first];
       if (!figure) return undefined;
       const span = when === undefined ? {} : period(when);
       if (!span || (when !== undefined && !figure.dated)) return undefined;
+      if (splitBy !== undefined) {
+        const raw =
+          splitBy === "month"
+            ? byMonth({ ...x, ...span }, figure.node)
+            : byField({ ...x, ...span }, figure.node, splitBy);
+        const mapped: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(raw)) {
+          if (k === "" || v === null || v === 0) continue;
+          mapped[k] = told(figure.node.ty, v, home);
+        }
+        return mapped as unknown as Cell;
+      }
       return told(figure.node.ty, run({ ...x, ...span }, figure.node), home);
     }
     const r = find(s, ids[first]);

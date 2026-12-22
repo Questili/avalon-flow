@@ -268,10 +268,26 @@ export type CList = {
 export type C = {
   def: Def;
   kinds: Record<string, CKind>;
-  figures: Record<string, { node: Node; dated: boolean }>;
+  figures: Record<string, { node: Node; dated: boolean; splits: string[] }>;
   roles: Record<string, Record<string, CGrant>>;
   lists: CList[];
 };
+
+/** The formula node for a named stage, fact, worked-out value, or field of a kind. */
+export function fieldNode(c: C, kind: string, name: string): Node | undefined {
+  const k = c.kinds[kind];
+  if (!k) return undefined;
+  if (name === "stage")
+    return k.stages.length > 0
+      ? { op: "stage", kind, ty: { t: "choice", of: k.stages } }
+      : undefined;
+  const fact = k.facts[name];
+  if (fact) return fact;
+  const value = k.values[name];
+  if (value) return { op: "value", kind, name, ty: value.node.ty };
+  const field = k.fields[name];
+  return field ? { op: "field", kind, name, ty: field.ty } : undefined;
+}
 
 export const show = (t: T): string =>
   t.t === "money"
@@ -1265,7 +1281,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             `${n.kind}.${n.item.name} only adds up posted records. Add those records up here instead, so nothing that happens to ${n.kind} can hide them.`,
           );
       });
-      figures[f] = { node, dated };
+      figures[f] = { node, dated, splits: [] };
     });
   const roles: C["roles"] = {};
   for (const [r, grants] of Object.entries(def.roles ?? {})) {
@@ -1353,12 +1369,54 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               `There is no figure "${f}".`,
               near(f, Object.keys(def.figures ?? {})),
             );
-          if (m[2] && figures[m[1]!]?.dated === false)
+          const fig = figures[m[1]!];
+          if (m[2] === "in" && fig?.dated === false)
             throw new Problem(
               p,
               `"${m[1]}" has a part with no date, so it can't be split by period.`,
               [`add "on" to each part of figures.${m[1]}`],
             );
+          if (m[2] === "by") {
+            const by = m[3]!;
+            if (by === "month") {
+              if (fig?.dated === false)
+                throw new Problem(
+                  p,
+                  `"${m[1]}" has a part with no date, so it can't be split by period.`,
+                  [`add "on" to each part of figures.${m[1]}`],
+                );
+            } else if (fig) {
+              const aggs: Array<Extract<Node, { op: "agg" }>> = [];
+              const findAggs = (node: Node) => {
+                if (node.op === "agg") aggs.push(node);
+                else for (const child of inside(node)) findAggs(child);
+              };
+              findAggs(fig.node);
+              if (!aggs.length) throw new Problem(p, `"${m[1]}" has nothing to split by "${by}".`);
+              const SPLITTABLE = new Set(["choice", "text", "person", "link", "date"]);
+              for (const agg of aggs) {
+                const tk = kinds[agg.kind]!;
+                const ty =
+                  by === "stage"
+                    ? tk.stages.length
+                      ? ({ t: "choice", of: tk.stages } as T)
+                      : undefined
+                    : (tk.fields[by]?.ty ?? tk.values[by]?.node.ty ?? tk.facts[by]?.ty);
+                if (!ty)
+                  throw new Problem(
+                    p,
+                    `${agg.kind} has no "${by}" to split "${m[1]}" by.`,
+                    near(by, names(agg.kind)),
+                  );
+                if (!SPLITTABLE.has(ty.t) || (ty.t === "link" && ty.to === ANY))
+                  throw new Problem(
+                    p,
+                    `"${m[1]}" can't be split by "${by}" (${show(ty)}). Split by a choice, text, person, link, date, or stage.`,
+                  );
+              }
+              if (!fig.splits.includes(by)) fig.splits.push(by);
+            }
+          }
         }
         if (!x.list) return;
         const listed = kindOf(x.list, p);

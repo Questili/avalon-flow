@@ -1,7 +1,8 @@
 // What one person sees: figures, lists, records and what waits. The checker compares this with the database's answer.
-import { inside, type C, type CKind, type Node } from "./lang.ts";
+import { fieldNode, inside, type C, type CKind, type Node } from "./lang.ts";
 import {
   curAt,
+  groupKey,
   merge,
   placesOf,
   run,
@@ -45,10 +46,30 @@ export function byMonth(x: Cx, n: Node): Record<string, Cell> {
   out[""] = run({ ...x, from: "" }, n); // Records with no date: a period never shows these.
   return out;
 }
+export function byField(x: Cx, n: Node, field: string): Record<string, Cell> {
+  const keys = new Set<string>();
+  for (const a of topAggs(n)) {
+    if (!fieldNode(x.c, a.kind, field)) return {};
+    for (const r of x.s.by[a.kind]!) {
+      if (r.undone || (x.see && !x.see(r))) continue;
+      if (a.on && x.from !== undefined) {
+        const d = (run(x, a.on, r) as string | null)?.slice(0, 10);
+        if (x.from === "" ? d !== undefined : d === undefined || d < x.from || d >= x.to!) continue;
+      }
+      const k = groupKey(x, a.kind, field, r);
+      if (k !== null) keys.add(k);
+    }
+  }
+  const out: Record<string, Cell> = {};
+  for (const k of [...keys].sort()) out[k] = run({ ...x, group: { field, key: k } }, n);
+  out[""] = run({ ...x, group: { field, key: null } }, n);
+  return out;
+}
 export type Waiting = { id: string; wait: string; who: Cell; by: Cell; say?: string };
 export type View = {
   figures: Record<string, Cell>;
   months: Record<string, Record<string, Cell>>;
+  splits: Record<string, Record<string, Cell>>;
   lists: Record<string, { rows: Record<string, Cell>[]; count: number; total?: Cell }>;
   records: Record<string, Record<string, Cell>[]>;
   waits: Waiting[];
@@ -84,12 +105,16 @@ export function view(
   only?: { figures?: boolean },
 ): View {
   const e = eyes(c, s, who);
-  const out: View = { figures: {}, months: {}, lists: {}, records: {}, waits: [] };
-  for (const [f, { node, dated }] of Object.entries(c.figures)) {
+  const out: View = { figures: {}, months: {}, splits: {}, lists: {}, records: {}, waits: [] };
+  for (const [f, { node, dated, splits }] of Object.entries(c.figures)) {
     const mine = e.mine(node, "");
     if (!mine) continue;
     out.figures[f] = run(mine, node);
     if (dated) out.months[f] = byMonth(mine, node);
+    for (const split of splits) {
+      const splitMine = e.mineSplit(node, split);
+      if (splitMine) out.splits[`${f} by ${split}`] = byField(splitMine, node, split);
+    }
   }
   if (only?.figures) return out;
   const cells = (r: Rec, names: ReadonlyArray<string>) => {
