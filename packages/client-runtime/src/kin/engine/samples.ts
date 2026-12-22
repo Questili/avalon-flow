@@ -615,8 +615,8 @@ const TASK_STAGE: Extract<KinEngineValueType, { readonly _tag: "choice" }> = {
     { id: "open", label: "Not started" },
     { id: "doing", label: "In progress" },
     { id: "waiting", label: "Waiting" },
-    { id: "done", label: "Done" },
-    { id: "dropped", label: "Dropped" },
+    { id: "done", label: "Done", done: true },
+    { id: "dropped", label: "Dropped", done: true },
   ],
 };
 const tasksCard = card(

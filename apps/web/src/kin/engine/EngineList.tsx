@@ -2,6 +2,7 @@ import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinWorkDueLabel } from "@t3tools/client-runtime/kin/kinWork";
 import { kinCellText } from "@t3tools/client-runtime/kin/engine/cells";
+import { KIN_ENGINE_SEARCH_MAX } from "@t3tools/client-runtime/kin/engine/search";
 import {
   kinListLook,
   type KinLaneLook,
@@ -76,7 +77,7 @@ export function EngineList(props: {
   const gt = useGT();
   const m = useMessages();
   const [unfolded, setUnfolded] = useState(false);
-  const [searching, setSearching] = useState(false);
+  const [searching, setSearching] = useState(props.state.query.search !== undefined);
   const [linkLabels, setLinkLabels] = useState<Readonly<Record<string, string>>>({});
 
   const livePlace = state.still === true ? undefined : state.place;
@@ -204,7 +205,6 @@ export function EngineList(props: {
     kit: props.kit,
     group,
     unfolded,
-    late: gt`Late`,
     opener: (row) => () => host.open(row.row),
     move: async (row, to) => {
       const drop = kinBoardDrop(effectiveBlock, boardBy, row, to === "" ? null : to);
@@ -269,7 +269,6 @@ export function EngineList(props: {
   const quiet = empty && props.about !== undefined && tabs === undefined;
   // With nothing in it and its one way in already on the page, it has nothing to say there.
   const spare = quiet && (look.add === null || props.addShown);
-  const nothing = empty && (tabs?.lists.every((one) => one.count === 0) ?? true);
 
   const search = (
     <InputGroup>
@@ -278,8 +277,9 @@ export function EngineList(props: {
       </InputGroupAddon>
       <InputGroupInput
         size="sm"
-        autoFocus={tabs === undefined}
+        autoFocus={ask.search === undefined}
         type="search"
+        maxLength={KIN_ENGINE_SEARCH_MAX}
         aria-label={gt`Search ${look.label}`}
         placeholder={gt`Search`}
         value={ask.search ?? ""}
@@ -290,7 +290,7 @@ export function EngineList(props: {
 
   const tools = (
     <>
-      {!narrows || tabs !== undefined ? null : (
+      {!narrows ? null : (
         <Button
           size="icon-sm"
           variant="ghost"
@@ -383,15 +383,12 @@ export function EngineList(props: {
       onPointerDown={hold}
     >
       {tabs === undefined ? (
-        <>
-          <BlockHeader
-            block={drawn.block}
-            count={count}
-            total={total}
-            tools={<div className="flex min-w-0 flex-wrap items-center gap-1.5">{tools}</div>}
-          />
-          {searching ? search : null}
-        </>
+        <BlockHeader
+          block={drawn.block}
+          count={count}
+          total={total}
+          tools={<div className="flex min-w-0 flex-wrap items-center gap-1.5">{tools}</div>}
+        />
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           <div className="max-w-full min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
@@ -416,10 +413,7 @@ export function EngineList(props: {
             </ToggleGroup>
           </div>
           {/* They go to the next line together, or not at all. */}
-          <div className="flex min-w-0 flex-1 basis-80 flex-wrap items-center gap-1">
-            <div className="min-w-24 flex-1">
-              {state.still === true || (nothing && ask.search === undefined) ? null : search}
-            </div>
+          <div className="ms-auto flex min-w-0 flex-wrap items-center gap-1.5">
             {total === null ? null : (
               <Amount text={total} className="text-sm font-semibold text-foreground" />
             )}
@@ -427,6 +421,7 @@ export function EngineList(props: {
           </div>
         </div>
       )}
+      {searching || ask.search !== undefined ? search : null}
       <EngineFilterChips
         block={effectiveBlock}
         query={ask}

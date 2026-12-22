@@ -1,3 +1,4 @@
+import { KIN_ENGINE_SEARCH_MAX } from "@t3tools/client-runtime/kin/engine/search";
 import { useGT } from "gt-react-native";
 
 import type { AppBarSearch } from "../../../components/ui/AppBar.types";
@@ -14,7 +15,7 @@ export function useEngineSearch(
   const gt = useGT();
   return {
     value,
-    onChangeText,
+    onChangeText: (text) => onChangeText(text.slice(0, KIN_ENGINE_SEARCH_MAX)),
     placement: "top",
     compactToolbar: false,
     placeholder: gt`Search ${{ space: name }}`,

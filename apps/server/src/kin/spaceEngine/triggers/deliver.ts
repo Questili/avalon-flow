@@ -40,7 +40,8 @@ import { outsideIn } from "../build/outside.ts";
 import { namedIn, shownRows } from "../build/records.ts";
 import { listed } from "../build/words.ts";
 import type { Company, FigureAsk, SpaceStore } from "../types.ts";
-import { EVERYTHING, peopleNames } from "../waits/query.ts";
+import { peopleNames } from "../store/titles.ts";
+import { EVERYTHING } from "../waits/query.ts";
 import { formatDueDay } from "../waits/tell.ts";
 import {
   figureNumber,

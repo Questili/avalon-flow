@@ -86,7 +86,11 @@ kinds:
       owing: "if(owed > 0, 'yes', 'no')"
       due_on: "if(blank(due), issued + days_to_pay, due)"
       late: "if(blank(due_on), 'no', if(due_on < today, 'yes', 'no'))"
-      status: "if(stage != 'issued', stage, if(owed = 0, 'paid', if(late = 'yes', 'overdue', if(settled > 0, 'part paid', 'issued'))))"
+      status:
+        {
+          is: "if(stage != 'issued', stage, if(owed = 0, 'paid', if(late = 'yes', 'overdue', if(settled > 0, 'part paid', 'issued'))))",
+          late: [overdue],
+        }
       overdue: "if(status = 'overdue', owed, 0)"
       days_late: "if(status = 'overdue', days(due_on, today), 0)"
       same_state: "if(blank(bill_to_place) or blank(company.state), 'no', if(bill_to_place = company.state, 'yes', 'no'))"
@@ -200,6 +204,9 @@ kinds:
       invoice: { words: Invoice, type: link, to: invoices, need: true }
       amount: { words: Amount, type: money, need: true }
       reason: { words: Reason, type: text }
+      what: { words: For, type: text }
+      notes: { words: Notes, type: text, long: true }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
       issued: { words: Issued on, type: date, suggest: "today" }
       file: { words: PDF, type: file, print: credit note }
     stages:
@@ -212,7 +219,7 @@ kinds:
       issue: { words: Issue, from: [draft], to: issued, asks: [issued], tap: true }
       void: { words: Void, from: [draft, issued], to: void, tap: true }
     values:
-      hidden: "invoice.hidden"
+      hidden: "if(private = 'yes', 'yes', invoice.hidden)"
       theirs: "invoice.theirs"
     rules:
       more_than_nothing: { say: "A credit note is more than nothing.", is: "amount > 0" }
@@ -239,9 +246,10 @@ kinds:
       mode: { words: Paid by, type: choice, of: [bank transfer, UPI, cheque, cash, card, other] }
       reference: { words: Reference, type: text }
       proof: { words: Proof, type: file }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
     same: [client, amount, paid_on]
     values:
-      hidden: "if(not blank(project) and project.hidden = 'yes', 'yes', client.private)"
+      hidden: "if(private = 'yes' or (not blank(project) and project.hidden = 'yes'), 'yes', client.private)"
       theirs: "project.theirs"
       times_used: "count(payments where how = 'from advance')"
       unused: "if(times_used = 0, amount, 0)"
@@ -257,6 +265,12 @@ kinds:
       payment: { words: Payment, type: link, to: payments }
       advance: { words: Advance, type: link, to: advances }
       dated: { words: Dated, type: date, suggest: "today" }
+      what: { words: For, type: text }
+      towards: { words: Towards, type: text }
+      mode: { words: Paid by, type: choice, of: [bank transfer, UPI, cheque, cash, card, other] }
+      reference: { words: Reference, type: text }
+      notes: { words: Notes, type: text, long: true }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
       file: { words: PDF, type: file, print: receipt }
     stages:
       {
@@ -268,7 +282,7 @@ kinds:
       issue: { words: Issue, from: [draft], to: issued, tap: true }
       void: { words: Void, from: [draft, issued], to: void, tap: true }
     values:
-      hidden: "if(blank(payment), advance.hidden, payment.hidden)"
+      hidden: "if(private = 'yes', 'yes', if(blank(payment), advance.hidden, payment.hidden))"
       theirs: "if(blank(payment), advance.theirs, payment.theirs)"
       paid: "payment.amount"
       in_advance: "advance.amount"
@@ -399,8 +413,8 @@ kinds:
 figures:
   owed: "sum(invoices.owed)"
   owed_count: "count(invoices where owing = 'yes')"
-  overdue: "sum(invoices.overdue)"
-  overdue_count: "count(invoices where status = 'overdue')"
+  overdue: { is: "sum(invoices.overdue)", late: true }
+  overdue_count: { is: "count(invoices where status = 'overdue')", late: true }
   billed: "sum(invoices.total on issued where stage = 'issued')"
   received: "sum(payments.amount on paid_on where how = 'money received') + sum(advances.amount on paid_on) - sum(payments.amount on paid_on where how = 'refund')"
   reached_bank: "sum(payments.arrived on paid_on where how = 'money received' and not blank(arrived)) + sum(advances.arrived on paid_on where not blank(arrived)) - sum(payments.arrived on paid_on where how = 'refund' and not blank(arrived))"
@@ -430,6 +444,14 @@ roles:
             issued,
             due,
             days_to_pay,
+            repeat_every,
+            bill_to_name,
+            bill_to_address,
+            bill_to_tax_number,
+            bill_to_place,
+            bill_to_email,
+            looks_after,
+            file,
             typed_total,
             typed_tax,
             tax_percent,
@@ -457,7 +479,7 @@ roles:
       }
     payments: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
     advances: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
-    receipts: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
+    receipts: { see: "hidden = 'no' and not blank(advance) and theirs = 'yes'", do: [] }
     quotes:
       {
         see: "hidden = 'no' and theirs = 'yes'",
@@ -469,6 +491,13 @@ roles:
             project,
             dated,
             valid_until,
+            bill_to_name,
+            bill_to_address,
+            bill_to_tax_number,
+            bill_to_place,
+            bill_to_email,
+            looks_after,
+            file,
             typed_total,
             typed_tax,
             tax_percent,
@@ -518,7 +547,7 @@ screens:
         list: invoices,
         where: "status = 'paid'",
         show: [number, what, client, issued, total],
-        sort: issued,
+        sort: -issued,
       }
     all:
       {
@@ -551,7 +580,7 @@ screens:
         words: All quotes,
         list: quotes,
         show: [number, what, client, stage, valid_until, total],
-        sort: dated,
+        sort: -dated,
       }
     credit_notes:
       { words: Credit notes, list: credit_notes, show: [number, invoice, reason, amount, stage] }
@@ -560,7 +589,7 @@ screens:
         words: Advances,
         list: advances,
         show: [client, towards, paid_on, amount, unused],
-        sort: paid_on,
+        sort: -paid_on,
         total: unused,
       }
     receipts:
@@ -569,7 +598,7 @@ screens:
         words: Receipts,
         list: receipts,
         show: [number, dated, stage, paid, in_advance],
-        sort: dated,
+        sort: -dated,
       }
     months: { words: Received by month, figures: ["received by month"], as: bars }
   invoice:
@@ -606,7 +635,7 @@ screens:
         words: Payments,
         list: payments,
         show: [paid_on, how, amount, arrived, rate_used, note],
-        sort: paid_on,
+        sort: -paid_on,
       }
     credits: { words: Credit notes, list: credit_notes, show: [number, reason, amount, stage] }
   quote:
@@ -1392,7 +1421,21 @@ examples:
           with: { client: orbit, project: site, amount: 20, paid_on: 2026-12-10 },
         }
       - { add: advances, as: a4, with: { client: orbit, amount: 30, paid_on: 2026-12-10 } }
-      - { expect: { a1.hidden: "yes", a2.hidden: "yes", a3.hidden: "no", a4.hidden: "no" } }
+      - {
+          add: advances,
+          as: a5,
+          with: { client: orbit, amount: 40, paid_on: 2026-12-10, private: "yes" },
+        }
+      - {
+          expect:
+            {
+              a1.hidden: "yes",
+              a2.hidden: "yes",
+              a3.hidden: "no",
+              a4.hidden: "no",
+              a5.hidden: "yes",
+            },
+        }
       - { move: theirs, by: issue, with: { issued: 2026-12-10 } }
       - { move: plain, by: issue, with: { issued: 2026-12-10 } }
       - {
@@ -1410,6 +1453,14 @@ examples:
       - { add: receipts, as: r3, with: { advance: a1 } }
       - { add: receipts, as: r4, with: { advance: a3 } }
       - {
+          add: payments,
+          as: p3,
+          with: { invoice: plain, how: money received, amount: 20, paid_on: 2026-12-10 },
+        }
+      - { add: receipts, as: r5, with: { payment: p3, private: "yes" } }
+      - { add: credit_notes, as: c1, with: { invoice: plain, amount: 5, private: "yes" } }
+      - { add: credit_notes, as: c2, with: { invoice: plain, amount: 5 } }
+      - {
           expect:
             {
               p1.hidden: "yes",
@@ -1418,6 +1469,9 @@ examples:
               r2.hidden: "no",
               r3.hidden: "yes",
               r4.hidden: "no",
+              r5.hidden: "yes",
+              c1.hidden: "yes",
+              c2.hidden: "no",
             },
         }
   - say: The client pays part, keeps back tax and uses an advance. Only money that reaches the bank asks for a bank amount.

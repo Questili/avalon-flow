@@ -2,6 +2,7 @@ import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { KIN_LIST_QUERY, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import {
   kinPageTabs,
+  kinPageHolds,
   kinUnused,
   spaceLook,
   type KinBlockLook,
@@ -426,7 +427,7 @@ function ReadyPage(props: {
             {props.notice}
             <PageNotes host={host} readAt={props.readAt} space={page.space} />
             {unused === null
-              ? kinPageTabs(look).map((block) => draw(block, props.pane !== null))
+              ? kinPageHolds(kinPageTabs(look)).map((block) => draw(block, props.pane !== null))
               : null}
             {unused === null ? null : (
               <KinWorkNotice

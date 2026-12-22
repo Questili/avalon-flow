@@ -20,12 +20,12 @@ import type { Who } from "../types.ts";
 import { waitFact, waitKey } from "../waits/facts.ts";
 import {
   EVERYTHING,
-  peopleNames,
   readSharedSpaceWaits,
   readSpaceWaits,
   type SpaceWaitItem,
 } from "../waits/query.ts";
 import { readSpaceBriefFigures, type SpaceBriefFigureGroup } from "./figures.ts";
+import { peopleNames } from "../store/titles.ts";
 
 const SHOWN = 8;
 const WEEKLY_CAP = 20;
@@ -42,7 +42,9 @@ const formatDay = (day: string) =>
     locale: KIN_TEXT_LOCALE,
   });
 
-export const formatWaitLine = (item: SpaceWaitItem) => {
+export const formatWaitLine = (
+  item: Pick<SpaceWaitItem, "title" | "spaceName" | "say" | "state" | "daysOverdue" | "by">,
+) => {
   const place = `${item.title} (${item.spaceName})`;
   const note = item.say ? `: ${item.say}` : "";
   if (item.state === "late") return `${place}, ${overdueText(item.daysOverdue ?? 0)}${note}.`;

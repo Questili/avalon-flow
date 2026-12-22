@@ -37,6 +37,7 @@ import {
 } from "./engine.ts";
 import {
   closure,
+  linkedKind,
   commands,
   daysToPass,
   laterDay,
@@ -208,6 +209,8 @@ type CheckOpts = {
   limits?: Partial<Limits>;
   faults?: Fault[];
   onStep?: (say: string) => void;
+  /** Told each fault as it is found, so what is known isn't lost with a check that is stopped. */
+  onFound?: (found: Found) => void;
 };
 export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Report {
   const { c, problems } = compile(def);
@@ -304,7 +307,9 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     const k = law + at;
     if (seenFault.has(k)) return;
     seenFault.add(k);
-    out.found.push({ law, at, why, steps: steps() });
+    const found = { law, at, why, steps: steps() };
+    out.found.push(found);
+    opts.onFound?.(found);
   };
   const used = new Set<string>(),
     bit = new Set<string>(),
@@ -772,7 +777,9 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     type At = Required<Start>;
     const missing = new Set(sl.kinds);
     const linked = (kind: string) =>
-      Object.values(c.kinds[kind]!.fields).flatMap((f) => (f.ty.t === "link" ? [f.ty.to] : []));
+      Object.values(c.kinds[kind]!.fields).flatMap((f) =>
+        f.ty.t === "link" ? [linkedKind(c, f.ty.to).name] : [],
+      );
     const after = (at: At, cmd: Cmd, kind: string): At | undefined => {
       const a = act(at.s, cmd);
       if ("no" in a) bit.add(`${a.at ?? kind}.${a.rule}`);

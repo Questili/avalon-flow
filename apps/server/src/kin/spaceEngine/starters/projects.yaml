@@ -17,7 +17,7 @@ kinds:
     title: name
     words: { one: Project, many: Projects, add: New project }
     currency: own
-    asks: [name, client, lead, target, people, billing, notes]
+    asks: [name, client, lead, target]
     fields:
       name: { words: Name, type: text, need: true }
       client: { words: Client, type: link, to: clients }
@@ -60,7 +60,11 @@ kinds:
       passed: "if(stage != 'open' or blank(target), 'no', if(target < today, 'yes', 'no'))"
       stuck_tasks: "count(tasks where stage = 'waiting' and stage_since < today - 7)"
       client_quiet: "if(blank(client.gone_quiet), 'no', client.gone_quiet)"
-      health: "if(passed = 'yes', 'late', if(late_tasks > 0 or stuck_tasks > 0 or overdue_invoices > 0 or client_quiet = 'yes', 'at risk', 'on track'))"
+      health:
+        {
+          is: "if(passed = 'yes', 'late', if(late_tasks > 0 or stuck_tasks > 0 or overdue_invoices > 0 or client_quiet = 'yes', 'at risk', 'on track'))",
+          late: [late],
+        }
       reason: "if(passed = 'yes', 'Past target day', if(late_tasks > 0, 'Late tasks', if(stuck_tasks > 0, 'Task waiting over a week', if(overdue_invoices > 0, 'Overdue invoice', if(client_quiet = 'yes', 'Client gone quiet', '')))))"
       give_notice_by: "renews - notice_days"
       brought_in: "count(clients where prospect = 'no')"
@@ -123,6 +127,8 @@ kinds:
       due: { words: Due, type: date }
       looks_after: { words: Looked after by, type: person, agents: true, start: "me" }
       notes: { words: Notes, type: text, long: true }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+      shared: { words: Shared with the team, type: choice, of: ["yes", "no"], start: "'no'" }
     stages: { open: { words: Open }, done: { words: Done }, dropped: { words: Dropped } }
     moves:
       finish: { words: Mark done, from: [open], to: done }
@@ -132,7 +138,8 @@ kinds:
       total: "count(tasks where stage not in ('dropped', 'mistake'))"
       ready: "count(tasks where stage = 'done')"
       late_work: "count(tasks where late = 'yes' or (finished = 'no' and due > milestone.due))"
-      late: "if(stage != 'open' or blank(due), 'no', if(due < today, 'yes', 'no'))"
+      late:
+        { is: "if(stage != 'open' or blank(due), 'no', if(due < today, 'yes', 'no'))", late: true }
       at_risk: "if(stage != 'open' or blank(due), 'no', if(due <= today + 2 and late_work > 0, 'yes', 'no'))"
     rules:
       same_project:
@@ -151,7 +158,7 @@ kinds:
         }
 figures:
   open: "count(projects where stage = 'open')"
-  late: "count(projects where health = 'late' and stage = 'open')"
+  late: { is: "count(projects where health = 'late' and stage = 'open')", late: true }
   at_risk: "count(projects where health = 'at risk' and stage = 'open')"
 automations:
   notice:
@@ -174,7 +181,6 @@ roles:
             lead,
             people,
             target,
-            notes,
             note_for_tasks,
             repos,
             private,
@@ -186,22 +192,26 @@ roles:
             done_tasks,
             done_this_week,
             starts,
+            renews,
+            notice_days,
+            audience,
+            campaign,
+            deal,
           ],
         do: [edit, finish, drop, reopen],
       }
     milestones:
       {
-        see: "project.hidden = 'no' and project.theirs = 'yes'",
+        see: "private = 'no' and project.hidden = 'no' and (project.theirs = 'yes' or shared = 'yes')",
         show: all,
         do: [add, edit, finish, drop, reopen],
       }
   sales:
     projects:
-      {
-        see: "lead = me and hidden = 'no'",
-        show: [name, client, target, repos, notes, people],
-        do: [add],
-      }
+      { see: "lead = me and hidden = 'no'", show: [name, client, target, repos, people], do: [add] }
+  # What a project is worth, and its notes, which often say it.
+  money_reader:
+    projects: { see: "hidden = 'no' and theirs = 'yes'", show: [name, notes, billing, value] }
 screens:
   home:
     now: { figures: [open, late, at_risk] }
