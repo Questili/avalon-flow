@@ -1,19 +1,19 @@
 import {
   KinChatError,
-  type KinEngineCard,
   type KinEngineCheckProgress,
   type KinEngineCheckReport,
   type KinEngineDraftView,
-  type KinEnginePageView,
   type KinEnginePublishCard,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
 import type { C, Def } from "../lang.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
+import { drawPage, drawSpaces } from "../service/pageBuilder.ts";
 import type { CheckAsk, Company, Source, SpaceStore, Who } from "../types.ts";
 import { patchBody, problem, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import { cardLines, questionOf, type NeedsLook, type Side } from "./card.ts";
@@ -21,7 +21,7 @@ import type { DraftCheck, DraftStore, SpaceDraft } from "./drafts.ts";
 import { playInto } from "./played.ts";
 import { secondKinds } from "./reuse.ts";
 import { defsOf, readWhole, withDraft } from "./whole.ts";
-import { capital, manyOf, oneOf } from "./words.ts";
+import { capital } from "./words.ts";
 
 /** The person a draft is made for or a tap comes from; an agent passes on whoever asked it. */
 export type Asker = { readonly orgId: string; readonly personId: string; readonly owner: boolean };
@@ -33,17 +33,6 @@ export type BuildDeps = {
   readonly check: (ask: CheckAsk) => Stream.Stream<KinEngineCheckProgress>;
   /** Changes whenever the engine or the checker does. */
   readonly engine: string;
-  /** Draws a page over any store, as the live Space's page is drawn. */
-  readonly page?: (
-    store: SpaceStore,
-    ask: {
-      readonly orgId: string;
-      readonly who: Who;
-      readonly space: string;
-      readonly screen?: string;
-      readonly record?: string;
-    },
-  ) => Effect.Effect<KinEnginePageView, KinChatError>;
 };
 
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
@@ -94,30 +83,21 @@ const moneyNeedsExample = (def: Def, c: C, before: C): ReadonlyArray<ProblemLine
     );
 };
 
-export const spaceCard = (company: Company, space: string): KinEngineCard | undefined => {
-  const source = company.sources.find((one) => one.space === space);
-  const def = source && defsOf([source]).get(space);
-  if (source === undefined || def === undefined) return undefined;
-  return {
-    space,
-    name: def.name,
-    version: source.version,
-    screens: Object.keys(def.screens ?? { home: {} }).map((id) => ({
-      id,
-      label: capital(id.replace(/_/g, " ")),
-    })),
-    kinds: Object.keys(def.kinds).map((kind) => ({
-      kind,
-      one: capital(oneOf(def, kind)),
-      many: capital(manyOf(def, kind)),
-      stages: Object.keys(def.kinds[kind]!.stages ?? {}).map((id) => ({
-        id,
-        label: capital(id.replace(/_/g, " ")),
-      })),
-    })),
-    paused: company.paused.has(space),
-  };
-};
+/** The Space as the app lists it, read for an owner from whichever store holds it. */
+const spaceCard = Effect.fn("SpaceBuild.card")(function* (
+  store: SpaceStore,
+  asker: Asker,
+  space: string,
+) {
+  const cards = yield* drawSpaces({
+    store,
+    org: asker.orgId,
+    who: { id: asker.personId, owner: true, roles: [] },
+    today: DateTime.formatIsoDateUtc(yield* DateTime.now),
+    people: () => Effect.succeed(new Map()),
+  });
+  return cards.find((card) => card.space === space);
+});
 
 export const makeSpaceBuild = (deps: BuildDeps) => {
   const { store, drafts } = deps;
@@ -413,12 +393,12 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const state = yield* loaded(asker, input.draftId);
     const { draft, company } = state;
     const live = company.sources.find((one) => one.space === draft.space);
-    const liveCard = spaceCard(company, draft.space);
     const asked = askedNow(state);
     if (asked === undefined) {
       const repeated =
         draft.asked?.tapped.includes(input.checkId) === true && live?.body === draft.body;
-      if (repeated && liveCard !== undefined) return liveCard;
+      const liveCard = repeated ? yield* spaceCard(store, asker, draft.space) : undefined;
+      if (liveCard !== undefined) return liveCard;
       return yield* invalid(MOVED);
     }
     const card = asked.cards.find((one) => one.checkId === input.checkId);
@@ -436,8 +416,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     if (!(yield* drafts.save({ ...draft, asked: { ...asked, tapped } }, draft.rev)))
       return yield* invalid(MOVED);
     if (asked.cards.some((one) => !tapped.includes(one.checkId))) {
-      const next = { ...company, sources: withDraft(company.sources, draft) };
-      const shown = liveCard ?? spaceCard(next, draft.space);
+      const pretend = makeMemoryStore({
+        sources: withDraft(company.sources, draft),
+        today: () => "2026-01-01",
+      });
+      const shown = yield* spaceCard(live === undefined ? pretend : store, asker, draft.space);
       return shown === undefined ? yield* invalid(MOVED) : { ...shown, version: live?.version ?? 0 };
     }
     const done = yield* store.publish(asker.orgId, {
@@ -447,7 +430,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       by: asker.personId,
     });
     if (!done.ok) return yield* invalid(done.say);
-    const published = spaceCard(yield* store.company(asker.orgId), draft.space);
+    const published = yield* spaceCard(store, asker, draft.space);
     return published ?? (yield* invalid("It was published, but can't be shown yet. Open Spaces."));
   });
 
@@ -459,19 +442,27 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const state = yield* loaded(asker, input.draftId);
     if (state.problems.length || state.def === undefined)
       return yield* invalid("Fix the draft's problems to see its page.");
-    if (deps.page === undefined) return yield* invalid("A draft's page can't be shown yet.");
     const sources: ReadonlyArray<Source> = withDraft(state.company.sources, state.draft);
     const today = state.def.examples?.at(-1)?.today ?? "2026-01-01";
     const pretend = makeMemoryStore({ sources, today: () => today });
     const { orgId } = asker;
     yield* playInto(pretend, orgId, state.def);
-    return yield* deps.page(pretend, {
-      orgId,
-      who: { id: asker.personId, owner: true, roles: [] },
-      space: state.draft.space,
-      ...(input.screen === undefined ? {} : { screen: input.screen }),
-      ...(input.record === undefined ? {} : { record: input.record }),
-    });
+    const page = yield* drawPage(
+      {
+        store: pretend,
+        org: orgId,
+        who: { id: asker.personId, owner: true, roles: [] },
+        today,
+        // An example's people are made up; their ids are their names.
+        people: (ids) => Effect.succeed(new Map(ids.map((id) => [id, capital(id)] as const))),
+      },
+      {
+        space: state.draft.space,
+        ...(input.screen === undefined ? {} : { screen: input.screen }),
+        ...(input.record === undefined ? {} : { record: input.record }),
+      },
+    );
+    return page ?? (yield* invalid("The draft has no such page."));
   });
 
   return {

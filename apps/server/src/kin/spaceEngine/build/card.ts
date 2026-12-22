@@ -103,8 +103,12 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
       short: `${who} will ${sees.length ? "see" : "do"} more here.`,
     });
   }
-  if (before === undefined && !out.length)
-    out.push({ long: "Only owners will see this.", short: "Only owners will see this." });
+  const fresh = Object.keys(after.c.kinds).filter((kind) => before?.c.kinds[kind] === undefined);
+  if (!out.length && fresh.length)
+    out.push({
+      long: `Only owners will see ${listed(fresh.map((kind) => manyOf(after.def, kind)))}.`,
+      short: "Only owners will see what is new.",
+    });
   return out;
 }
 

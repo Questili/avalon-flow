@@ -1,0 +1,439 @@
+// Loaded first: the chat and trigger modules import each other.
+import "../../chat/KinChatService.ts";
+import { assert, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  EnvironmentId,
+  KinAgentId,
+  type KinEnginePublishCard,
+  KinOrgId,
+  KinPersonId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
+import { McpSchema, McpServer, Toolkit } from "effect/ai";
+
+import { ServerConfig } from "../../../config.ts";
+import * as McpHttpServer from "../../../mcp/McpHttpServer.ts";
+import { McpInvocationContext, type McpInvocationScope } from "../../../mcp/McpInvocationContext.ts";
+import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
+import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
+import { scopesNamed } from "../../access/KinScopes.testkit.ts";
+import { KinIdentity } from "../../chat/KinIdentity.ts";
+import { KinServer, type Services } from "../../KinServer.ts";
+import { recordAudience, turnAudience } from "../../lead/Audience.ts";
+import * as KinEventQueue from "../../lead/KinEventQueue.ts";
+import { directKey } from "../../lead/LeadAccess.ts";
+import * as KinToolGate from "../../mcp/KinToolGate.ts";
+import { registerLeadToolkit } from "../../mcp/registerToolkit.ts";
+import * as KinPersistence from "../../persistence/KinPersistence.ts";
+import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
+import { playExamples } from "../examples.ts";
+import { makeMemoryStore } from "../service/memoryStore.ts";
+import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
+import { memoryDrafts } from "./drafts.ts";
+import { GUIDE_EXAMPLE } from "./guide.ts";
+import * as Tools from "./tools.ts";
+import { readWhole } from "./whole.ts";
+import { wordCount } from "./words.ts";
+
+// Invented company, people and records only.
+const orgId = KinOrgId.make("org");
+const rhea = KinPersonId.make("rhea");
+const zoya = KinPersonId.make("zoya");
+const lead = KinAgentId.make("chief");
+const at = "2026-12-22T00:00:00.000Z";
+const turn = { orgId, agentId: lead, wakeupId: "wake" };
+
+const CLIENTS = `space: clients
+name: Clients
+kinds:
+  clients:
+    title: name
+    words: {one: Client, many: Clients}
+    fields:
+      name: {type: text, need: true}
+      email: {type: text}
+      phone: {type: text}
+      address: {type: text}
+roles:
+  sales:
+    clients: {see: all, do: [add, edit]}
+`;
+/** Three mistakes: a link to a kind that isn't there, a misspelt name in a formula, a move that isn't. */
+const VISITS = `space: visits
+name: Site visits
+kinds:
+  visits:
+    title: why
+    words: {one: Visit, many: Visits}
+    fields:
+      why: {type: text, need: true}
+      client: {type: link, to: client, need: true}
+      who: {type: person, need: true, start: "me"}
+      day: {type: date, need: true}
+      hours: {type: number, unit: hours, start: "0"}
+    stages: {planned: {}, waiting: {}, done: {locks: true}}
+    moves:
+      wait: {from: [planned], to: waiting}
+      finish: {from: [planned, waiting], to: done, asks: [hours]}
+    rules:
+      has_hours: {say: "Say how many hours it took.", is: "stage != 'done' or hours > 0"}
+    done: "stage = 'done'"
+    waits: {on: who, by: day}
+figures:
+  hours_spent: "sum(visits.hour where stage = 'done')"
+roles:
+  sales:
+    visits: {see: "who = me", do: [add, edit, finsh]}
+screens:
+  home:
+    now: {figures: [hours_spent]}
+    all: {list: visits, show: [why, client, who, day], sort: day}
+examples:
+  - say: Zoya visits Lumen for three hours.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - {add: clients, as: lumen, with: {name: Lumen}}
+      - {add: visits, as: v, with: {why: Measure the shop, client: lumen, day: 2026-12-22}}
+      - {refuse: {move: v, by: finish}, because: has_hours}
+      - {move: v, by: finish, with: {hours: 3}}
+      - {expect: {hours_spent: 3}}
+`;
+
+const store = makeMemoryStore({
+  sources: [{ space: "clients", version: 1, body: CLIENTS }],
+  today: () => "2026-12-22",
+});
+let checked = 0;
+/** The checker's own process has its own tests; this answers from the examples alone. */
+const build = makeSpaceBuild({
+  store,
+  drafts: memoryDrafts(),
+  engine: "test-engine",
+  check: (ask) => {
+    const last = ask.sources.at(-1)!;
+    const { c, def } = readWhole(ask.sources.slice(0, -1), last);
+    const wrong = playExamples(c!, { ...c!.def, ...def, kinds: c!.def.kinds } as never).filter(
+      (line) => !line.includes("hours_spent"),
+    );
+    checked += 1;
+    return Stream.make({
+      _tag: "finished" as const,
+      checkId: `check-${checked}`,
+      report: {
+        result: wrong.length ? ("failed" as const) : ("passed" as const),
+        problems: wrong.map((say) => ({ place: "examples", say, fits: [] })),
+        notices: [],
+        unchecked: [],
+        states: 1,
+        ms: 1,
+        engine: "test-engine",
+      },
+    });
+  },
+});
+
+const scope: McpInvocationScope = {
+  environmentId: EnvironmentId.make("fixture"),
+  requestNamespace: "fixture",
+  issuedAt: 0,
+  capabilities: new Set(),
+  client: undefined,
+  thread: {
+    threadId: ThreadId.make("lead-thread"),
+    providerSessionId: "fixture",
+    providerInstanceId: ProviderInstanceId.make("claude"),
+  },
+};
+const client = McpSchema.McpServerClient.of({
+  clientId: 1,
+  clientCapabilities: {},
+  clientInfo: { name: "test", version: "1" },
+  protocolVersion: "2025-06-18",
+  initializePayload: {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "test", version: "1" },
+  },
+  getClient: Effect.die("unused"),
+});
+const identity = Layer.mock(KinIdentity)({
+  owner: { _tag: "person" as const, orgId, personId: rhea },
+  isAgentThread: () => true,
+  isLeadThread: () => true,
+  resolveAgent: () =>
+    Effect.succeed({
+      _tag: "agent" as const,
+      orgId,
+      agentId: lead,
+      ownerPersonId: rhea,
+      threadId: ThreadId.make("lead-thread"),
+    }),
+});
+const base = identity.pipe(
+  Layer.provideMerge(KinEventQueue.layer),
+  Layer.provideMerge(KinPersistence.layer),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
+  Layer.provideMerge(Layer.mock(ThreadManagementService)({})),
+  Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-space-build-" })),
+  Layer.provideMerge(NodeServices.layer),
+);
+const toolkit = Toolkit.make(
+  Tools.spaceMapTool,
+  Tools.spaceGuideTool,
+  Tools.spaceDraftTool,
+  Tools.spaceCheckTool,
+  Tools.spacePublishAskTool,
+  Tools.spaceFindTool,
+  Tools.spaceDoTool,
+);
+const layer = Layer.mergeAll(
+  KinToolGate.layer,
+  registerLeadToolkit(toolkit, McpToolAccess.toLayer(toolkit, Tools.spaceEngineHandlers)),
+).pipe(Layer.provideMerge(McpHttpServer.layerInProcessMcpServer), Layer.provideMerge(base));
+
+const seed = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Ambermill', ${at})`;
+  yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+    VALUES (${rhea}, ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
+      (${zoya}, ${orgId}, 'zoya', 'Zoya', ${at}, 'member')`;
+  yield* scopesNamed(orgId);
+  yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at, retired_at)
+    VALUES (${lead}, ${orgId}, 'Chief of staff', 'lead', ${rhea}, ${at}, NULL)`;
+  yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+    VALUES ('own-chat', ${orgId}, 'direct', ${directKey(rhea, lead)}, 1, ${at})`;
+  yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+    VALUES ('own-chat-person', ${orgId}, 'own-chat', 'person', ${rhea}, 'owner', ${at})`;
+  yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+    VALUES ('own-chat-lead', ${orgId}, 'own-chat', 'agent', ${lead}, 'member', ${at})`;
+  yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, domain, level_since, thread_id,
+      models_json, worker_projects_json, owner_chat_id)
+    VALUES (${lead}, ${orgId}, 'Chief of staff', 'chief-of-staff', 0, 'lead-thread', '{}', '[]', 'own-chat')`;
+  yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+      author_member_id, author_role, kind, body, mentions_json, status, created_at)
+    VALUES ('ask', ${orgId}, 'own-chat', 1, 'human', ${rhea}, 'own-chat-person', 'owner',
+      'text', 'We need to keep track of site visits.', '[]', 'posted', ${at})`;
+  yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+      event_ids, audience)
+    VALUES ('wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'running', '["ask-event"]', 'owner_only')`;
+  const event = {
+    _tag: "chat.message",
+    orgId,
+    agentId: lead,
+    eventId: "ask-event",
+    receivedAt: at,
+    dedupeKey: null,
+    provenance: { _tag: "human", personId: rhea, memberId: "own-chat-person" },
+    chatId: "own-chat",
+    messageId: "ask",
+  };
+  yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+      queued_at, state, wakeup_id)
+    VALUES ('ask-event', ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify(event)}, 0, 0,
+      'claimed', 'wake')`;
+});
+const askedBy = Effect.fnUntraced(function* (person: KinPersonId) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE kin_chats SET direct_key = ${directKey(person, lead)} WHERE chat_id = 'own-chat'`;
+  yield* sql`UPDATE kin_chat_members SET person_id = ${person}, role = 'member'
+    WHERE member_id = 'own-chat-person'`;
+  yield* sql`UPDATE kin_messages SET author_person_id = ${person}, author_role = 'member'
+    WHERE message_id = 'ask'`;
+  yield* sql`UPDATE kin_events SET json = json_set(json, '$.provenance.personId', ${person})
+    WHERE event_id = 'ask-event'`;
+  yield* recordAudience(turn, yield* turnAudience(turn));
+});
+
+/** A tool called as the agent's provider calls it, through the gate every agent goes through. */
+const call = Effect.fnUntraced(function* (name: string, args: Record<string, unknown>) {
+  const server = yield* McpServer.McpServer;
+  const services = Context.make(KinIdentity, yield* KinIdentity).pipe(
+    Context.add(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+    Context.add(SpaceBuildHost, build),
+  ) as unknown as Context.Context<Services>;
+  const result = yield* server.callTool({ name, arguments: args }).pipe(
+    Effect.provideService(McpSchema.McpServerClient, client),
+    Effect.provideService(McpInvocationContext, scope),
+    Effect.provideService(KinServer, {
+      services: Option.some(services),
+      subscribeForViewer: Option.none(),
+      taskCardUpdater: Layer.empty,
+    }),
+  );
+  const text = result.content.find((item) => item.type === "text")?.text ?? "";
+  return { failed: result.isError === true, text, json: text.startsWith("{") ? JSON.parse(text) : {} };
+});
+const owner = { orgId, personId: rhea, owner: true };
+const small = (cards: ReadonlyArray<ReadonlyArray<string>>) => {
+  for (const lines of cards) {
+    assert.isAtMost(lines.length, 5);
+    assert.isAtMost(
+      lines.reduce((sum, line) => sum + wordCount(line), 0),
+      40,
+      lines.join(" / "),
+    );
+  }
+};
+/** What the owner does with a card: reads it, answers, taps. */
+const tapAll = Effect.fnUntraced(function* (draftId: string) {
+  let view = yield* build.draft(owner, draftId);
+  let last: KinEnginePublishCard | null = view.card;
+  while (view.card !== null) {
+    const { card } = view;
+    last = card;
+    const answers: ReadonlyArray<string | undefined> = card.question?.answers ?? [undefined];
+    for (const answer of answers) {
+      const tapped = yield* Effect.exit(
+        build.publish(owner, {
+          draftId,
+          checkId: card.checkId,
+          ...(answer === undefined ? {} : { answer }),
+        }),
+      );
+      if (tapped._tag === "Success") break;
+    }
+    view = yield* build.draft(owner, draftId);
+    if (view.card?.checkId === card.checkId) throw new Error("No answer published the card.");
+  }
+  return last;
+});
+
+it.effect("an agent builds, fixes and uses a Space from the tools' answers alone", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const map = yield* call("space_map", {});
+    assert.isFalse(map.failed, map.text);
+    assert.deepStrictEqual(
+      map.json.spaces.map((one: { space: string }) => one.space),
+      ["clients"],
+    );
+    const guide = yield* call("space_guide", {});
+    assert.include(guide.text, "Equipment loans");
+    const example = readWhole([], { space: "loans", body: GUIDE_EXAMPLE });
+    assert.deepStrictEqual(example.problems, []);
+
+    const second = yield* call("space_draft", {
+      space: "visits",
+      body: VISITS.replace(
+        "kinds:\n",
+        "kinds:\n  buyers:\n    title: name\n    fields:\n      name: {type: text, need: true}\n      email: {type: text}\n      phone: {type: text}\n",
+      ),
+    });
+    const stopped = second.json.problems.find((one: { place: string }) => one.place === "kinds.buyers");
+    assert.include(stopped?.say, "Clients are already kept", second.text);
+
+    const first = yield* call("space_draft", { space: "visits", body: VISITS });
+    assert.isFalse(first.json.ok, first.text);
+    assert.deepStrictEqual(first.json.problems.map((one: { place: string }) => one.place).sort(), [
+      "figures.hours_spent",
+      "kinds.visits.fields.client",
+      "roles.sales.visits.do",
+    ]);
+    const fit = (place: string): string =>
+      first.json.problems.find((one: { place: string }) => one.place === place).fits[0];
+    const early = yield* call("space_publish_ask", { space: "visits" });
+    assert.isTrue(early.failed || /problems/.test(early.text), early.text);
+    const fixed = yield* call("space_draft", {
+      space: "visits",
+      rev: first.json.rev,
+      set: {
+        "kinds.visits.fields.client.to": fit("kinds.visits.fields.client"),
+        "figures.hours_spent": `sum(visits.${fit("figures.hours_spent")} where stage = 'done')`,
+        "roles.sales.visits.do": ["add", "edit", fit("roles.sales.visits.do")],
+      },
+    });
+    assert.isTrue(fixed.json.ok, fixed.text);
+    const unchecked = yield* call("space_publish_ask", { space: "visits" });
+    assert.include(unchecked.text, "space_check");
+    const check = yield* call("space_check", { space: "visits" });
+    assert.strictEqual(check.json.result, "passed", check.text);
+    const asked = yield* call("space_publish_ask", { space: "visits" });
+    assert.isTrue(asked.json.asked, asked.text);
+    small(asked.json.cards);
+    assert.include(asked.json.cards[0][0], "Sales will see some visits");
+    assert.include(asked.text, "Say how many hours it took.");
+    assert.include(asked.text, "New totals: hours spent.");
+    const page = yield* build.draftPage(owner, { draftId: "visits" });
+    assert.include(JSON.stringify(page), "Measure the shop");
+
+    // Nothing is live before the owner's tap, and a wrong answer doesn't publish.
+    assert.lengthOf((yield* store.company(orgId)).sources, 1);
+    const card = (yield* build.draft(owner, "visits")).card!;
+    assert.include(card.question?.answers, "3");
+    const wrong = yield* Effect.exit(
+      build.publish(owner, { draftId: "visits", checkId: card.checkId, answer: "0" }),
+    );
+    assert.strictEqual(wrong._tag, "Failure");
+    yield* tapAll("visits");
+    assert.lengthOf((yield* store.company(orgId)).sources, 2);
+
+    const saved = yield* call("space_do", {
+      commands: [
+        { do: "add", kind: "clients", as: "lumen", with: { name: "Lumen" } },
+        {
+          do: "add",
+          kind: "visits",
+          with: { why: "Measure", client: "$lumen", who: "Zoya", day: "2026-12-23" },
+        },
+      ],
+    });
+    assert.isTrue(saved.json.ok, saved.text);
+    const visit = saved.json.saved[1];
+    assert.strictEqual(visit.fields.who, "Zoya");
+    const refused = yield* call("space_do", {
+      commands: [{ do: "move", id: visit.id, by: "finish", with: { hours: 0 } }],
+    });
+    assert.include(refused.json.say, "Say how many hours it took.");
+    yield* call("space_do", { commands: [{ do: "move", id: visit.id, by: "wait" }] });
+
+    // Changing a live Space: wider access, and a stage that goes while a record is in it.
+    const changed = yield* call("space_draft", {
+      space: "visits",
+      set: { "roles.sales.visits.see": "all", "kinds.visits.moves.finish.from": ["planned"] },
+      clear: ["kinds.visits.stages.waiting", "kinds.visits.moves.wait"],
+    });
+    assert.isTrue(changed.json.ok, changed.text);
+    yield* call("space_check", { space: "visits" });
+    const again = yield* call("space_publish_ask", { space: "visits" });
+    small(again.json.cards);
+    const lines: ReadonlyArray<string> = again.json.cards.flat();
+    assert.strictEqual(lines[0], "Sales will see all visits.");
+    assert.include(lines[1], "Takes away the step waiting on visits.");
+    assert.include(lines.at(-1), "1 visit needs a look");
+    // Someone publishes something else first: the card no longer counts.
+    yield* store.setRoles(orgId, { space: "clients", person: zoya, roles: ["sales"], by: rhea });
+    const stale = yield* build.draft(owner, "visits");
+    assert.isNull(stale.card);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an agent asked by someone who isn't an owner can't draft, check or ask to publish", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* askedBy(zoya);
+    for (const [tool, args] of [
+      ["space_draft", { space: "visits", body: VISITS }],
+      ["space_check", { space: "visits" }],
+      ["space_publish_ask", { space: "visits" }],
+    ] as const) {
+      const answer = yield* call(tool, args);
+      assert.include(answer.text, Tools.ENGINE_BUILD_REFUSED, tool);
+    }
+    const member = { ...owner, personId: zoya, owner: false };
+    const tapped = yield* Effect.exit(
+      build.publish(member, { draftId: "visits", checkId: "check-1" }),
+    );
+    assert.strictEqual(tapped._tag, "Failure");
+  }).pipe(Effect.provide(layer)),
+);
