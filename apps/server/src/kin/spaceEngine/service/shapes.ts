@@ -311,7 +311,7 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
   };
 };
 
-/** Everything but adding, first the moves in the order given and then as the definition has them. */
+/** Everything but adding: the moves in the order given, then steps forward, then steps back. */
 export const recordDoables = (
   asking: Asking,
   kindName: string,
@@ -324,7 +324,17 @@ export const recordDoables = (
   const { c, rights } = asking;
   const kind = c.kinds[kindName]!;
   const one = kindWords(kindName, kind.d as never).one.toLowerCase();
-  const moves = [...new Set([...(options.first ?? []), ...Object.keys(kind.d.moves ?? {})])];
+  const stages = Object.keys(kind.d.stages ?? {});
+  const at = stages.indexOf(options.row?.stage ?? "");
+  const goesBack = (move: string) => stages.indexOf(kind.d.moves![move]!.to) < at;
+  const written = Object.keys(kind.d.moves ?? {});
+  const moves = [
+    ...new Set([
+      ...(options.first ?? []),
+      ...written.filter((move) => !goesBack(move)),
+      ...written.filter(goesBack),
+    ]),
+  ];
   const can = moves.flatMap((move) => moveDoable(asking, kind, move) ?? []);
   if (kind.d.posted && rights.may(kindName, "reverse"))
     can.push({ id: "reverse", kind: kindName, label: `Remove ${one}`, asks: [], confirm: true });
