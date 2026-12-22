@@ -156,6 +156,9 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     const [answer, setAnswer] = useState<ListAnswer | null>(null);
     const [failure, setFailure] = useState<ListFailure | null>(null);
     const [held, setHeld] = useState<HeldRows | null>(null);
+    // Whoever left and came back sees what is true now, not what stood under their finger then.
+    const { active } = useKinLiveScope(target);
+    if (!active && held !== null) setHeld(null);
     const query = kinListQuery(asked);
     const queryKey = JSON.stringify(query);
     const key = JSON.stringify([environmentId, orgId, space, screen, record, base.id, queryKey]);

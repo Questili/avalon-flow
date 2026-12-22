@@ -1633,7 +1633,7 @@ export class Query {
     ]);
     const rows = (columns: ReadonlyArray<string>) =>
       `SELECT ${columns.join(", ")} ${src.from} AND ${conditions}`;
-    const down = ask.sort?.down === true;
+    const down = (ask.sort ?? def)?.down === true;
     const ty = total?.node.ty;
     const path = ty?.t === "money" ? ty.cur : "home";
     const found = rows([

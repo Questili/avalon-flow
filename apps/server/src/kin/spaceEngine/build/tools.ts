@@ -404,7 +404,8 @@ const fieldLine = (name: string, field: FieldDef) =>
     ...(field.tap ? ["waits for tap"] : []),
   ].join(", ")}`;
 
-const mapOf = (company: Company, rights: Rights, only?: string) => {
+/** Pure, so the evals answer with it too. */
+export const mapOf = (company: Company, rights: Rights, only?: string) => {
   const { c } = company;
   const defs = defsOf(company.sources);
   const links: string[] = [];
@@ -622,7 +623,8 @@ const enrichDraftProblem = (
   return one;
 };
 
-const drafted = (
+/** What space_draft answers. Pure, so the evals answer with it too. */
+export const drafted = (
   space: string,
   rev: number,
   rawProblems: ReadonlyArray<typeof KinEngineProblemLine.Type>,

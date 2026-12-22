@@ -1,9 +1,4 @@
-import {
-  StackActions,
-  useNavigation,
-  usePreventRemove,
-  type StaticScreenProps,
-} from "@react-navigation/native";
+import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { KinCellPart } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import {
   kinPickAdded,
@@ -12,11 +7,12 @@ import {
 } from "@t3tools/client-runtime/kin/engine/picks";
 import type { KinEngineDoable, KinEngineRow } from "@t3tools/contracts";
 import { useLocale, useMessages } from "gt-react-native";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { useHardwareBack } from "../../../lib/backHandler";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { useKinAskBeforeDiscard } from "../components/KinWorkPieces";
+import { useKinPreventRemove } from "../kinFormNavigation";
 import { NO_LINK, targetOf } from "../KinWorkFormScreens";
 import { useKinHomeCurrency } from "../state/useKinMoney";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
@@ -63,7 +59,11 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   const [typed, setTyped] = useState(false);
   const [busy, setBusy] = useState(false);
   const leave = useKinAskBeforeDiscard(typed && !busy);
-  usePreventRemove(busy, () => {});
+  const saved = useRef(false);
+  // A save is only known to be over at the next render, after the form asks to close.
+  useKinPreventRemove(busy, ({ data }) => {
+    if (saved.current) navigation.dispatch(data.action);
+  });
   useHardwareBack(busy, () => true);
   const home = useKinHomeCurrency(target);
   const { zone } = useKinWorkZone(target);
@@ -111,6 +111,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
           ? undefined
           : (row) => {
               give({ id: row.id, text: row.title });
+              saved.current = true;
               leave();
               navigation.goBack();
             }
@@ -120,6 +121,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
       onClose={() => navigation.goBack()}
       onSaved={() => {
         uploads.saved();
+        saved.current = true;
         leave();
         navigation.goBack();
       }}

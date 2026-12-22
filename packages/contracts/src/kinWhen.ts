@@ -77,6 +77,14 @@ export const formatKinWhen = (
   options: KinWhenOptions = {},
 ) => kinWhenFormat(style, options).format(at);
 
+const DAY_NAME = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
+/** "22 Dec 2026", or "22 Dec 2026 09:30" for `2026-12-22T09:30`: what a record named by its day is called. */
+export const kinDayName = (day: string) => {
+  const at = Date.parse(`${day.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(at)) return day;
+  return day.length > 10 ? `${DAY_NAME.format(at)} ${day.slice(11, 16)}` : DAY_NAME.format(at);
+};
+
 const PARTS = new Map<string, Intl.DateTimeFormat>();
 /** An instant's calendar fields in `zone`, as numbers, for working out days and hours. */
 export const kinWhenParts = (at: number | Date, zone: string) => {

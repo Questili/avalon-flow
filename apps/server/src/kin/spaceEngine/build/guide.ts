@@ -127,7 +127,7 @@ Figures, roles and screens (top-level)
       top: {figures: [paid in this_month, paid by month, paid by method]} # by a choice, text, person, link or date field, or stage
       do: {buttons: [add orders]}                       # include add <kind> for starting kinds
       open: {list: orders, where: "stage = 'open'", show: [name, due], as: [rows, board, calendar], by: stage, on: due, sort: due, total: amount}
-      all: {instead_of: open, list: orders, show: [name, stage]} # tab beside open
+      all: {instead_of: open, list: orders, show: [name, stage], sort: -placed_on} # tab beside open; "-" puts the newest or largest first
     order:
       of: orders                                        # record detail screen: record takes a LIST of field names
       info: {record: [name, client, owed, status, due], lead: [owed, status]} # lead: up to 3 of them, large under the name: what someone opens it to find out

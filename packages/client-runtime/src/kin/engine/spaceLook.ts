@@ -1,12 +1,13 @@
-import type {
-  KinEngineBlockView,
-  KinEngineColumn,
-  KinEngineDoable,
-  KinEngineFacts,
-  KinEngineFigure,
-  KinEngineListBlock,
-  KinEnginePageView,
-  KinEngineRow,
+import {
+  kinDayName,
+  type KinEngineBlockView,
+  type KinEngineColumn,
+  type KinEngineDoable,
+  type KinEngineFacts,
+  type KinEngineFigure,
+  type KinEngineListBlock,
+  type KinEnginePageView,
+  type KinEngineRow,
 } from "@t3tools/contracts";
 import { mSource } from "gt-i18n";
 
@@ -405,6 +406,8 @@ function titleColumnOf(block: KinEngineListBlock, context: KinLookContext) {
   const says = (column: KinEngineColumn, row: KinEngineRow) => {
     const cell = row.cells[column.name];
     if (cell === null || cell === undefined) return null;
+    if (column.type._tag === "date" && typeof cell === "string")
+      return row.title.endsWith(kinDayName(cell));
     return cell === row.title || kinCellText(column.type, cell, context) === row.title;
   };
   return (
@@ -668,9 +671,12 @@ function barsLook(
 
 /**
  * One button stands out. A change of fields never does, nor does an act that asks first and ends
- * the record, such as cancelling it.
+ * the record, such as cancelling it. Once a record is done, adding to it, correcting it and ending
+ * it don't either: a paid invoice asks for nothing.
  */
 function pageActions(page: KinEnginePageView): KinActionsLook {
+  const { about } = page;
+  const done = about?.row.done === true;
   const buttons = page.blocks.flatMap((one) => (one._tag === "buttons" ? one.can : []));
   const adds = page.blocks.flatMap((one) =>
     one._tag === "list" && one.from === undefined ? one.can.filter((can) => can.id === "add") : [],
@@ -678,9 +684,14 @@ function pageActions(page: KinEnginePageView): KinActionsLook {
   const all = distinct([...buttons, ...(page.about?.can ?? adds)]);
   const ends = (one: KinEngineDoable) => {
     const last = page.space.kinds.find((kind) => kind.kind === one.kind)?.stages.at(-1);
-    return one.confirm && one.to !== undefined && one.to === last?.id;
+    return (one.confirm || done) && one.to !== undefined && one.to === last?.id;
   };
-  const main = all.find((one) => one.id !== "edit" && one.id !== "reverse" && !ends(one)) ?? null;
+  const settled = (one: KinEngineDoable) =>
+    done &&
+    (one.id === "add" || (one.asks.length > 0 && one.to !== undefined && one.to === about?.stage));
+  const main =
+    all.find((one) => one.id !== "edit" && one.id !== "reverse" && !ends(one) && !settled(one)) ??
+    null;
   return { main, more: all.filter((one) => one !== main) };
 }
 
@@ -710,7 +721,8 @@ function recordLook(
     (one) => (one.text !== null || one.column.editable) && !leads(block, one),
   );
   const quiet = cells.filter((one) => saysNothing(one, block.row.cells[one.name]));
-  const folded = quiet.length < WORTH_FOLDING ? [] : quiet;
+  // What the Space works out for itself and comes to nothing is only looked for, never read.
+  const folded = quiet.length < WORTH_FOLDING ? quiet.filter((one) => one.column.worked) : quiet;
   return {
     _tag: "record",
     id: block.id,
