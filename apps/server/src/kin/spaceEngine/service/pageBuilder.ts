@@ -498,7 +498,10 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   const { outline, screen, about } = opened;
   const held = blocksOf(room, outline, screen);
   const written = held.flatMap((one) => specOf(room, one, about) ?? []);
-  const lead = written.find((spec) => mentionsMe(spec.list?.where)) ?? written[0];
+  const lead =
+    written.find((spec) => mentionsMe(spec.list?.where)) ??
+    written.find((spec) => room.c.kinds[spec.kind]!.waits !== undefined) ??
+    written[0];
   const specs = written.map((spec) =>
     spec === lead ? spec : { ...spec, size: Math.min(spec.size, NEXT_PAGE) },
   );

@@ -121,6 +121,12 @@ const MEMBER = [
   "kin.docs.sendUp",
   // Files: the gate lets a person through, and `KinFiles` decides every item from stored rows:
   // what their folders' audiences don't give them reads as not found (`files/KinFiles.test.ts`).
+  // A definition's own roles decide what each person reads and does there.
+  "kin.engine.act",
+  "kin.engine.changes",
+  "kin.engine.list",
+  "kin.engine.page",
+  "kin.engine.spaces",
   "kin.files.activity",
   "kin.files.bringBack",
   "kin.files.chips",
