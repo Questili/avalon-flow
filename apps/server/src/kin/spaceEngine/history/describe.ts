@@ -35,11 +35,23 @@ export type ParsedVia =
   | { readonly kind: "for"; readonly forPersonId: string }
   | { readonly kind: "other"; readonly raw: string };
 
+/** What people call each way a change can come in; anything else is only the app's own. */
+const SOURCES = new Map([
+  ["movein", "Moving in"],
+  ["import", "Import"],
+  ["import-undo", "Undoing an import"],
+  ["feed", "Feed"],
+  ["mail", "Mail"],
+  ["adjust", "Settings"],
+  ["bill", "Bills"],
+  ["bills.check", "Bills"],
+]);
+
 const FOR_SUFFIX = /:for:([^:]+)$/;
 
 export const parseVia = (raw: string): ParsedVia => {
   const trimmed = raw.trim();
-  if (trimmed === "" || trimmed === "rpc" || trimmed === "app" || trimmed === "example")
+  if (["", "rpc", "app", "example"].includes(trimmed) || trimmed.startsWith("rpc:"))
     return { kind: "direct" };
   if (trimmed === "undo") return { kind: "undo" };
   if (trimmed.startsWith("undo:")) {
@@ -338,8 +350,8 @@ export const buildHistoryEntry = (input: {
         name: lookup.people.get(parsedVia.forPersonId) ?? "Someone",
       };
   } else if (parsedVia.kind === "other") {
-    const what = parsedVia.raw.split(":")[0]!.replaceAll("-", "_");
-    via = { kind: "other", name: readable(what) || "Avalon Flow" };
+    const name = SOURCES.get(parsedVia.raw.split(":")[0]!) ?? "Avalon Flow";
+    via = { kind: "other", name };
   }
 
   const targetRef = title && title !== words.one ? `${oneLower} “${title}”` : oneLower;

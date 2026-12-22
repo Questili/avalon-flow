@@ -7,7 +7,7 @@ import { touchedBy } from "./touched.ts";
 import type { CheckAsk, CheckReport } from "../types.ts";
 import { changesBetween } from "./changes.ts";
 import { ENGINE_ID } from "./engineId.ts";
-import type { Step } from "./protocol.ts";
+import { MOST_LINES, type Step } from "./protocol.ts";
 import { readCompany } from "./read.ts";
 
 type Line = CheckReport["problems"][number];
@@ -20,7 +20,6 @@ const DEPTH = {
     screens: 40,
   },
 } as const;
-const MOST_LINES = 60;
 
 /** What no check can settle. An owner reads these before the tap. */
 const CANNOT_KNOW =
@@ -28,7 +27,11 @@ const CANNOT_KNOW =
 
 export function fullCheck(
   ask: CheckAsk,
-  opts: { readonly onStep?: (step: Step) => void } = {},
+  opts: {
+    readonly onStep?: (step: Step) => void;
+    /** Told each problem as soon as it is known, some of them again in the report. */
+    readonly onProblem?: (problem: Line) => void;
+  } = {},
 ): CheckReport {
   const started = performance.now();
   const depth = DEPTH[ask.depth];
@@ -72,7 +75,11 @@ export function fullCheck(
     say: string,
     steps: ReadonlyArray<string> = [],
     fits: ReadonlyArray<string> = [],
-  ) => problems.push({ place: now.place(at), say, fits, ...(steps.length ? { steps } : {}) });
+  ) => {
+    const line = { place: now.place(at), say, fits, ...(steps.length ? { steps } : {}) };
+    problems.push(line);
+    opts.onProblem?.(line);
+  };
   const { c, defs } = now;
   const live = ask.before.length ? readCompany(ask.before, []) : undefined;
   of = 7 + Object.keys(c.kinds).length + Object.keys(c.roles).length;
@@ -106,6 +113,8 @@ export function fullCheck(
     limits: depth.limits,
     ...(live ? { before: live.defs } : {}),
     onStep: step,
+    onFound: (f) =>
+      opts.onProblem?.({ place: now.place(f.at), say: f.why, fits: [], steps: f.steps }),
   });
   states = looked.states;
   const told = new Set(problems.map((p) => p.place));

@@ -14,6 +14,7 @@ import { changesBetween } from "./changes.ts";
 import { fullCheck } from "./full.ts";
 import { CASES } from "./proof/cases.ts";
 import { spacesOf } from "./proof/compare.ts";
+import { starterSources } from "../starters/starters.ts";
 import { CHECKER_LIMITS, checkSpaces, type CheckerLimits } from "./process.ts";
 
 const FIXTURES = ["tasks", "invoices", "clinic", "shop", "admissions", "rental", "coaching"];
@@ -259,6 +260,21 @@ describe("the checker's own process", () => {
       const report = last(yield* run(askAbout("invoices", fixture("invoices"), "full"), limits));
       expect(report?.result).toBe("unfinished");
       expect(report?.unchecked).toHaveLength(1);
+    }),
+  );
+  it.live("keeps the problems it had found when it is stopped", () =>
+    Effect.gen(function* () {
+      // All of them together take minutes, so the time runs out long after the first problem.
+      const sources = starterSources().map((one) => ({
+        ...one,
+        body: one.body.replace(/^examples:[\s\S]*$/m, ""),
+      }));
+      const items = yield* run({ sources, before: [], depth: "full" }, { timeoutMs: 20_000 });
+      expect(last(items)).toMatchObject({
+        result: "failed",
+        unchecked: ["The check ran out of time and was stopped."],
+      });
+      expect(last(items)?.problems[0]?.say).toContain("There are no examples.");
     }),
   );
 });

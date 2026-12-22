@@ -2,7 +2,7 @@
 // definition and knows no business.
 import { companyYearOf } from "./companyDetails.ts";
 import { EMAIL } from "./email.ts";
-import { dayOfMonth, nextRepeatDate } from "./repeatDate.ts";
+import { dayOfMonth, nextRepeatDate, TOO_FAR } from "./repeatDate.ts";
 import {
   ANY,
   type C,
@@ -29,6 +29,7 @@ import {
   type Rec,
   type State,
 } from "./reader.ts";
+import { holding, withRec } from "./recList.ts";
 import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
 import { canHave, eyes, maySet, shows, topKind, type Eyes } from "./sight.ts";
 import type { Cmd, Refusal, Who } from "./types.ts";
@@ -144,7 +145,7 @@ export function readers(s: State, r: Rec, steps: ReadonlyArray<Step>, from: stri
     const prior = steps[i - 1];
     let before = from;
     if (prior) before = "up" in prior ? prior.to : "down" in prior ? prior.down : prior.all;
-    if ("up" in st) now = now.flatMap((t) => s.by[before]!.filter((p) => p.f[st.up] === t.id));
+    if ("up" in st) now = now.flatMap((t) => holding(s.by[before]!, st.up, t.id));
     else if ("down" in st) now = now.flatMap((t) => find(s, t.f[st.link]) ?? []);
     else now = s.by[before]!;
   }
@@ -188,7 +189,7 @@ export const put = (s: State, r: Rec, fresh: boolean): State => ({
   ...s,
   by: {
     ...s.by,
-    [r.kind]: fresh ? [...s.by[r.kind]!, r] : s.by[r.kind]!.map((o) => (o.id === r.id ? r : o)),
+    [r.kind]: withRec(s.by[r.kind]!, r, fresh),
   },
   n: fresh ? { ...s.n, [r.kind]: (s.n[r.kind] ?? 0) + 1 } : s.n,
 });
@@ -582,8 +583,10 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
     if (cmd.do === "add" && k.same) {
       const sx = cx(c, s, who.id);
       const applies = !k.same.where || run(sx, k.same.where, now) === true;
+      const told = k.same.fields.find((f) => typeof now.f[f] === "string");
+      const list = s.by[now.kind]!;
       const like = applies
-        ? s.by[now.kind]!.filter(
+        ? (told === undefined ? list : holding(list, told, now.f[told] as string)).filter(
             (r) =>
               !r.undone &&
               !made.has(r.id) &&
@@ -704,6 +707,17 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       ) {
         const anchor = now.anchorDay ?? dayOfMonth(dateVal);
         const nextDate = nextRepeatDate(dateVal, everyVal, anchor);
+        if (nextDate === TOO_FAR)
+          return refusal(
+            step,
+            canHave(c, who, k.name, k.repeat.every)
+              ? {
+                  no: "The next one would be after the year 9999.",
+                  rule: "repeats",
+                  field: k.repeat.every,
+                }
+              : { no: PLAIN, rule: "hidden" },
+          );
         if (nextDate) {
           const marked: Rec = { ...now, repeated: true };
           s = put(s, marked, false);

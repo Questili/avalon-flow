@@ -1215,6 +1215,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         if (fd.part) kinds[k]!.part = { field: f, to: fd.to! };
       });
   }
+  const takers = new Map<string, string>();
   for (const [k, d] of Object.entries(def.kinds)) {
     const ck = kinds[k]!,
       at = `kinds.${k}`;
@@ -1386,6 +1387,25 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           { place: `${at}.done`, stack: [] },
           "`done`",
         );
+      });
+    for (const [what, slots] of Object.entries(d.takes ?? {}))
+      guard(() => {
+        const p = `${at}.takes.${what}`;
+        const other = takers.get(what);
+        if (other !== undefined)
+          throw new Problem(p, `${other} already takes ${what}, and each goes to one place.`);
+        takers.set(what, k);
+        for (const [slot, name] of Object.entries(slots)) {
+          const of = slot.endsWith("_is") ? ck.fields[slots[slot.slice(0, -3)] ?? ""] : undefined;
+          const may =
+            of?.ty.t === "choice"
+              ? of.ty.of
+              : slot.endsWith("_move")
+                ? Object.keys(d.moves ?? {})
+                : Object.keys(ck.fields);
+          if (!may.includes(name))
+            throw new Problem(`${p}.${slot}`, `${k} has no "${name}" for this.`, near(name, may));
+        }
       });
     if (d.waits) {
       const single = typeof d.waits.on === "string";

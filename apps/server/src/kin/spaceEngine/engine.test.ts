@@ -15,6 +15,7 @@ import {
   cx,
   view,
   type Answer,
+  type Rec,
   type State,
   type Who,
 } from "./engine.ts";
@@ -24,6 +25,7 @@ import { fitting } from "./service/shapes.ts";
 import { compile, type C, type Def } from "./lang.ts";
 import { anyDefinition } from "./fixtures/anyDefinition.ts";
 import { parity } from "./parity.ts";
+import { holding, recIn, withRec } from "./recList.ts";
 import type { Cmd, Raw } from "./types.ts";
 import { yaml } from "./yaml.ts";
 
@@ -981,4 +983,95 @@ figures:
   ])("refuses %s written as %s", (was, now, say) => {
     expect(said(body.replace(was, now))).toContain(say);
   });
+});
+
+describe("a long list of records", () => {
+  it("finds what looking through it finds, in every list made from it", () => {
+    let seed = 11;
+    const upTo = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
+    const rec = (n: number): Rec => ({
+      id: `jobs:${n}`,
+      kind: "jobs",
+      rev: 1,
+      stage: "",
+      cur: "INR",
+      f: { client: upTo(5) === 0 ? null : `clients:${upTo(9)}` },
+      by: "",
+      at: "",
+      changed: "",
+      since: "",
+    });
+    const lists: Rec[][] = [Array.from({ length: 20 }, (_, i) => rec(i))];
+    for (let turn = 0; turn < 600; turn++) {
+      const list = lists[upTo(lists.length)]!;
+      const fresh = upTo(3) > 0;
+      const one = rec(fresh ? list.length : upTo(list.length));
+      const next = withRec(list, one, fresh);
+      expect(next).toEqual(fresh ? [...list, one] : list.map((o) => (o.id === one.id ? one : o)));
+      // Two lists can go on from the same one, so an earlier list is asked again after each change.
+      for (const some of [next, list]) {
+        const client = `clients:${upTo(9)}`;
+        expect(holding(some, "client", client)).toEqual(some.filter((o) => o.f.client === client));
+        const id = `jobs:${upTo(some.length + 2)}`;
+        expect(recIn(some, id)).toBe(some.find((o) => o.id === id));
+      }
+      if (lists.length < 12) lists.push(next);
+      else lists[upTo(12)] = next;
+    }
+  });
+});
+
+describe("what a kind takes from outside", () => {
+  const body = (space: string, slots: string) => `space: ${space}
+name: ${space}
+kinds:
+  ${space}_bills:
+    title: what
+    fields: { what: { type: text }, worth: { type: money }, how: { type: choice, of: [mail, call] } }
+    stages: { open: {}, gone: {} }
+    moves: { drop: { from: [open], to: gone } }
+    takes: { bills: { ${slots} } }
+`;
+  it("names fields, steps and choices that are there, and each thing goes to one kind", () => {
+    const good = "title: what, amount: worth, how: how, how_is: mail, void_move: drop";
+    expect(said(body("one", good))).toBe("");
+    expect(said(body("one", "amount: wort"))).toContain('one_bills has no "wort" for this.');
+    expect(said(body("one", "how: how, how_is: post"))).toContain('no "post"');
+    expect(said(body("one", "void_move: worth"))).toContain('no "worth"');
+    expect(said(body("one", good), body("two", good))).toContain("one_bills already takes bills");
+  });
+});
+
+it("refuses a repeat whose next day is past the last year, and says so", () => {
+  const c = company(`space: chores
+name: Chores
+kinds:
+  chores:
+    title: name
+    fields:
+      name: { type: text }
+      due: { type: date }
+      every: { type: number, places: 0 }
+    stages: { open: {}, shut: {} }
+    moves: { shut: { from: [open], to: shut } }
+    done: "stage = 'shut'"
+    repeats: { on: due, every: every, when: "stage = 'shut'" }
+`);
+  const shut = (every: number) =>
+    decide(c, empty(c, TODAY), owner, [
+      add("chores", { name: "Sweep", due: TODAY, every }, "a"),
+      { do: "move", id: "$a", by: "shut" },
+    ]);
+  expect(saved(shut(7)).by.chores!.map((one) => one.f.due)).toEqual([TODAY, "2026-12-29"]);
+  for (const every of [3_000_000, 99_999_999])
+    expect(shut(every)).toMatchObject({
+      no: "The next one would be after the year 9999.",
+      field: "every",
+    });
+});
+
+it("says so when a definition is nested too deep to read", () => {
+  expect(() => yaml(`a: ${"[".repeat(5000)}${"]".repeat(5000)}`)).toThrow(
+    "This definition has too many lists inside each other.",
+  );
 });
