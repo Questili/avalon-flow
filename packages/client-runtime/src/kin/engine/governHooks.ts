@@ -1,0 +1,220 @@
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import type {
+  KinEngineArchived,
+  KinEngineNote,
+  KinEnginePeople,
+  KinEngineVersion,
+} from "@t3tools/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { useState } from "react";
+
+import type { AtomCommandResult } from "../../state/runtime.ts";
+import { makeKinLiveHooks, type KinHookApp } from "../react/kinHookApp.ts";
+import { kinListSend } from "../kinLists.ts";
+import { runKinCommand } from "../kinRunCommand.ts";
+import type { KinScreenTarget } from "../kinScreenReads.ts";
+import { kinWorkReadState } from "../kinWorkForms.ts";
+import type { KinEngineClient } from "./engineClient.ts";
+import { kinNotesJoined, makeKinEngineGovernClient } from "./governClient.ts";
+
+type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
+interface SpaceVersions {
+  readonly name: string;
+  readonly versions: ReadonlyArray<KinEngineVersion>;
+}
+interface NotesPage {
+  readonly notes: ReadonlyArray<KinEngineNote>;
+  readonly next?: number | undefined;
+}
+interface OlderNotes extends NotesPage {
+  readonly key: string;
+}
+
+/**
+ * Running a Space, for its owners: who holds which role, its versions, and putting it away. The
+ * host refuses anyone else, which each read says as `refused`. Call once per app, with the client
+ * of `makeKinEngineHooks`, so both hear one change stream.
+ */
+export function makeKinEngineGovernHooks<R, ER>(
+  app: KinHookApp<R, ER>,
+  engine: Pick<KinEngineClient, "engineDefinitions">,
+) {
+  const client = makeKinEngineGovernClient(app.runtime, engine);
+  const { useKinLiveScope } = makeKinLiveHooks(app);
+
+  /** Sends one change at a time; `problem` is what the host said when it refused. */
+  function useSending(environmentId: KinScreenTarget["environmentId"]) {
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    const run = async <A>(
+      send: () => Promise<AtomCommandResult<A, unknown>>,
+    ): Promise<A | null> => {
+      setBusy(true);
+      setProblem(null);
+      try {
+        const result = await kinListSend({
+          online: () => app.kinHostConnected(environmentId),
+          send,
+        });
+        if (result.ok) return result.value;
+        setProblem(result.problem);
+        return null;
+      } finally {
+        setBusy(false);
+      }
+    };
+    return { busy, problem, clear: () => setProblem(null), run };
+  }
+
+  /** Who can open a Space, in the host's own words for each role, and giving or taking one. */
+  function useKinEnginePeople(target: KinScreenTarget, space: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useKinLiveScope(target);
+    const atom: Read<KinEnginePeople> =
+      viewer === null
+        ? waiting
+        : client.enginePeople({ environmentId, input: { orgId, space, viewer } });
+    const people = kinWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    const { run, ...sending } = useSending(environmentId);
+    const may = useAtomValue(client.engineSetRole.permissionAtom(environmentId));
+    return {
+      people,
+      refresh,
+      may,
+      ...sending,
+      /** `read` is what the owner was looking at: the host refuses if the role has changed since. */
+      setRole: async (
+        read: KinEnginePeople,
+        change: { readonly role: string; readonly person: string; readonly has: boolean },
+      ) => {
+        const done = await run(() =>
+          runKinCommand(app.registry, client.engineSetRole, {
+            environmentId,
+            input: { orgId, space, version: read.version, ...change },
+          }),
+        );
+        refresh();
+        return done !== null;
+      },
+    };
+  }
+
+  /**
+   * Every version, newest first. `goBack` only makes a draft, which `useKinEngineDraft` then checks
+   * and publishes; its `problems` name the records that version couldn't hold.
+   */
+  function useKinEngineVersions(target: KinScreenTarget, space: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useKinLiveScope(target);
+    const atom: Read<SpaceVersions> =
+      viewer === null
+        ? waiting
+        : client.engineVersions({ environmentId, input: { orgId, space, viewer } });
+    const versions = kinWorkReadState(useAtomValue(atom));
+    const { run, ...sending } = useSending(environmentId);
+    const may = useAtomValue(client.engineGoBack.permissionAtom(environmentId));
+    return {
+      versions,
+      refresh: useAtomRefresh(atom),
+      may,
+      ...sending,
+      /** `overDraft` only once the owner agreed to lose the draft that is there. */
+      goBack: (version: number, overDraft = false) =>
+        run(() =>
+          runKinCommand(app.registry, client.engineGoBack, {
+            environmentId,
+            input: { orgId, space, version, ...(overDraft ? { overDraft } : {}) },
+          }),
+        ),
+    };
+  }
+
+  /** What was done to a Space itself, newest first. */
+  function useKinEngineNotes(target: KinScreenTarget, space: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useKinLiveScope(target);
+    const atom: Read<NotesPage> =
+      viewer === null
+        ? waiting
+        : client.engineNotes({ environmentId, input: { orgId, space, viewer } });
+    const read = kinWorkReadState(useAtomValue(atom));
+    const [older, setOlder] = useState<OlderNotes | null>(null);
+    const { run, ...sending } = useSending(environmentId);
+    const key = JSON.stringify([environmentId, orgId, viewer, space]);
+    const more = older?.key === key ? older : null;
+    const held = read._tag === "ready" ? read.value : null;
+    const next = more === null ? held?.next : more.next;
+    return {
+      read,
+      refresh: useAtomRefresh(atom),
+      notes: held === null ? [] : kinNotesJoined(held.notes, more?.notes ?? []),
+      ...sending,
+      more:
+        next === undefined
+          ? null
+          : async () => {
+              const page = await run(() =>
+                runKinCommand(app.registry, client.engineOlderNotes, {
+                  environmentId,
+                  input: { orgId, space, before: next },
+                }),
+              );
+              if (page === null) return;
+              // The newest page moves on as things happen, so what it showed is kept too.
+              const notes = [...(more?.notes ?? held?.notes ?? []), ...page.notes];
+              setOlder({ key, notes, ...(page.next === undefined ? {} : { next: page.next }) });
+            },
+    };
+  }
+
+  /** The Spaces put away, putting one away, pausing one, and bringing one back. */
+  function useKinEngineArchive(target: KinScreenTarget) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useKinLiveScope(target);
+    const atom: Read<{ readonly spaces: ReadonlyArray<KinEngineArchived> }> =
+      viewer === null
+        ? waiting
+        : client.engineArchived({ environmentId, input: { orgId, viewer } });
+    const archived = kinWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    const { run, ...sending } = useSending(environmentId);
+    const may = useAtomValue(client.engineArchive.permissionAtom(environmentId));
+    return {
+      archived,
+      refresh,
+      may,
+      ...sending,
+      archive: async (space: string) => {
+        const done = await run(() =>
+          runKinCommand(app.registry, client.engineArchive, {
+            environmentId,
+            input: { orgId, space },
+          }),
+        );
+        refresh();
+        return done;
+      },
+      pause: (space: string, paused: boolean) =>
+        run(() =>
+          runKinCommand(app.registry, client.enginePause, {
+            environmentId,
+            input: { orgId, space, paused },
+          }),
+        ),
+      /** `live` when it is open again; `draft` when it has to be checked and published first. */
+      bringBack: async (space: string, overDraft = false) => {
+        const done = await run(() =>
+          runKinCommand(app.registry, client.engineBringBack, {
+            environmentId,
+            input: { orgId, space, ...(overDraft ? { overDraft } : {}) },
+          }),
+        );
+        refresh();
+        return done;
+      },
+    };
+  }
+
+  return { useKinEnginePeople, useKinEngineVersions, useKinEngineNotes, useKinEngineArchive };
+}

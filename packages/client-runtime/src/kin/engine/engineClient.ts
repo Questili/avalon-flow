@@ -186,6 +186,8 @@ export function makeKinEngineClient<R, ER>(
       refreshTrigger: ({ environmentId, input }) =>
         pages.definitions(environmentId, input.viewer, input.orgId),
     }),
+    /** Moves when a definition or someone's role changes. */
+    engineDefinitions: pages.definitions,
     enginePage: pages.page,
     engineList: createKinRpcCommand<R, ER, "kin.engine.list", KinEngineListInput>(runtime, {
       label: "kin:engine:list",
