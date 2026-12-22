@@ -9,9 +9,14 @@ import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
-import type { KinEngineDoable, KinEnginePageView, KinEngineRow } from "@t3tools/contracts";
+import type {
+  KinEngineDoable,
+  KinEnginePageView,
+  KinEnginePrintOption,
+  KinEngineRow,
+} from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { Notice } from "../../../components/ui/Notice";
@@ -27,6 +32,7 @@ import { targetOf } from "../KinWorkFormScreens";
 import { useKinHostAt } from "../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { EngineDraft } from "./EngineDraft";
+import { EnginePrintSheet } from "./EnginePrint";
 import { engineAsksOf, engineFolded } from "./enginePage";
 import { engineStageOf } from "./engineUndo";
 import { EngineGoneScreen } from "./govern/EngineArchived";
@@ -155,6 +161,7 @@ function LivePage({ target, params }: PageProps) {
   const focused = useIsFocused();
   const bottom = useKinBottomInset() + useContentBottomInset() + 12;
   const done = useAtomValue(kinEngineDoneAtom);
+  const [printing, setPrinting] = useState<KinEnginePrintOption | null>(null);
   const gt = useGT();
   const manage = useEngineManageMenuItems(
     target,
@@ -198,55 +205,67 @@ function LivePage({ target, params }: PageProps) {
       }),
     );
   return (
-    <KinEnginePage
-      page={page}
-      zone={zone}
-      place={{ target, record }}
-      send={send}
-      manage={manage}
-      onScreen={onScreen}
-      over={
-        done === null ||
-        !focused ||
-        done.environmentId !== target.environmentId ||
-        done.orgId !== target.orgId ? null : (
-          <KinTasksUndoToast
-            key={done.at}
-            text={done.text}
-            bottom={bottom}
-            onUndo={done.back === null ? null : () => void undo(done.back!)}
-            onDismiss={dismissKinEngineDone}
-          />
-        )
-      }
-      pull={pull}
-      notice={
-        state.stale || link === "offline" ? (
-          <KinWorkStaleNotice environmentId={target.environmentId} onRetry={refresh} />
-        ) : undefined
-      }
-      onBack={() => navigation.goBack()}
-      onOpen={open}
-      onForm={(doable, row, only) => {
-        const about = page.about?.row;
-        // A list's row carries only the columns it shows, so a change starts from the whole record.
-        if (doable.id === "edit" && row !== null && row.id !== about?.id) return open(row);
-        const currency = kinRowCurrency(row ?? about);
-        const stage = row === null ? undefined : engineStageOf(row, page.about);
-        const became = page.space.kinds
-          .find((one) => one.kind === doable.kind)
-          ?.stages.find((stage) => stage.id === doable.to)?.label;
-        navigation.navigate("KinEngineForm", {
-          ...target,
-          space: page.space.space,
-          doable: formOf(page, doable, only),
-          row,
-          ...(stage === undefined ? {} : { stage }),
-          ...(became === undefined ? {} : { became }),
-          ...(currency === undefined ? {} : { currency }),
-        });
-      }}
-    />
+    <>
+      <KinEnginePage
+        page={page}
+        zone={zone}
+        place={{ target, record }}
+        send={send}
+        manage={manage}
+        onScreen={onScreen}
+        onPrint={setPrinting}
+        over={
+          done === null ||
+          !focused ||
+          done.environmentId !== target.environmentId ||
+          done.orgId !== target.orgId ? null : (
+            <KinTasksUndoToast
+              key={done.at}
+              text={done.text}
+              bottom={bottom}
+              onUndo={done.back === null ? null : () => void undo(done.back!)}
+              onDismiss={dismissKinEngineDone}
+            />
+          )
+        }
+        pull={pull}
+        notice={
+          state.stale || link === "offline" ? (
+            <KinWorkStaleNotice environmentId={target.environmentId} onRetry={refresh} />
+          ) : undefined
+        }
+        onBack={() => navigation.goBack()}
+        onOpen={open}
+        onForm={(doable, row, only) => {
+          const about = page.about?.row;
+          // A list's row carries only the columns it shows, so a change starts from the whole record.
+          if (doable.id === "edit" && row !== null && row.id !== about?.id) return open(row);
+          const currency = kinRowCurrency(row ?? about);
+          const stage = row === null ? undefined : engineStageOf(row, page.about);
+          const became = page.space.kinds
+            .find((one) => one.kind === doable.kind)
+            ?.stages.find((stage) => stage.id === doable.to)?.label;
+          navigation.navigate("KinEngineForm", {
+            ...target,
+            space: page.space.space,
+            doable: formOf(page, doable, only),
+            row,
+            ...(stage === undefined ? {} : { stage }),
+            ...(became === undefined ? {} : { became }),
+            ...(currency === undefined ? {} : { currency }),
+          });
+        }}
+      />
+      {printing === null || page.about === undefined ? null : (
+        <EnginePrintSheet
+          target={target}
+          space={page.space.space}
+          recordId={page.about.row.id}
+          option={printing}
+          onClose={() => setPrinting(null)}
+        />
+      )}
+    </>
   );
 }
 

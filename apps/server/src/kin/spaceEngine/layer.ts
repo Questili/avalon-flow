@@ -2,6 +2,7 @@ import * as Layer from "effect/Layer";
 
 import * as SpaceBuild from "./build/layer.ts";
 import * as SpaceNotes from "./notes/SpaceNotes.ts";
+import * as SpacePrints from "./prints/SpacePrints.ts";
 import * as SpaceSearch from "./search/SpaceSearch.ts";
 import * as SpaceEngine from "./service/SpaceEngine.ts";
 import * as SpaceRecords from "./service/SpaceRecords.ts";
@@ -17,4 +18,4 @@ export const layer = Layer.mergeAll(
 ).pipe(Layer.provideMerge(SpaceEngine.layer), Layer.provideMerge(SpaceRecords.layer));
 
 /** What Spaces do with the chats, on top of a host that has them. */
-export const chatLayer = Layer.mergeAll(SpaceNotes.layer);
+export const chatLayer = Layer.mergeAll(SpaceNotes.layer, SpacePrints.layer);

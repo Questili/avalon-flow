@@ -20,6 +20,7 @@ import { KinServer } from "../../KinServer.ts";
 import { SpaceSearch } from "../search/SpaceSearch.ts";
 import { SpaceNotes } from "../notes/SpaceNotes.ts";
 import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
+import { SpacePrints } from "../prints/SpacePrints.ts";
 import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
 import { SpaceViews } from "../views/SpaceViews.ts";
 
@@ -287,6 +288,14 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     "kin.engine.transfer.export": Effect.fn("SpaceEngine.rpc.transferExport")(function* (input) {
       const { transfer, people } = yield* services;
       return yield* transfer.exportCsv(people, input);
+    }),
+    "kin.engine.print": Effect.fn("SpaceEngine.rpc.print")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpacePrints).print(people, input);
+    }),
+    "kin.engine.printMail": Effect.fn("SpaceEngine.rpc.printMail")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpacePrints).mail(people, input);
     }),
   });
 });

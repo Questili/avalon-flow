@@ -6,6 +6,11 @@ import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
 import { KIN_ENGINE_NOTES_RPC_SCOPES, KinEngineNotesRpcs } from "./kinEngineNotes.ts";
 import { KIN_ENGINE_HISTORY_RPC_SCOPES, KinEngineHistoryRpcs } from "./kinEngineHistory.ts";
+import {
+  KIN_ENGINE_PRINT_RPC_SCOPES,
+  KinEnginePrintOption,
+  KinEnginePrintRpcs,
+} from "./kinEnginePrints.ts";
 import { KinRequestId } from "./kinSchemas.ts";
 import { KIN_ENGINE_TRANSFER_RPC_SCOPES, KinEngineTransferRpcs } from "./kinEngineTransfer.ts";
 
@@ -235,6 +240,7 @@ export const KinEnginePageView = Schema.Struct({
       stage: Schema.optional(Name),
       can: Schema.Array(KinEngineDoable),
       facts: Schema.optional(KinEngineFacts),
+      prints: Schema.optional(Schema.Array(KinEnginePrintOption)),
     }),
   ),
   blocks: Schema.Array(KinEngineBlockView),
@@ -596,11 +602,13 @@ export const KinEngineRpcs = [
   ...KinEngineNotesRpcs,
   ...KinEngineHistoryRpcs,
   ...KinEngineTransferRpcs,
+  ...KinEnginePrintRpcs,
 ] as const;
 
 export const KIN_ENGINE_RPC_SCOPES = {
   ...KIN_ENGINE_NOTES_RPC_SCOPES,
   ...KIN_ENGINE_HISTORY_RPC_SCOPES,
+  ...KIN_ENGINE_PRINT_RPC_SCOPES,
   "kin.engine.spaces": AuthKinChatScope,
   "kin.engine.page": AuthKinChatScope,
   "kin.engine.list": AuthKinChatScope,

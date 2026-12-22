@@ -16,6 +16,7 @@ import { addDate, nextMonth } from "../engine.ts";
 import { ANY, type CList, type T } from "../lang.ts";
 import type { Company, ListAnswer, ListAsk, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { outlinesFor, type SpaceOutline } from "./compose.ts";
+import { printOptionsOf } from "../prints/layout.ts";
 import { rightsOf } from "./rights.ts";
 import {
   addDoable,
@@ -557,11 +558,13 @@ const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lo
         (a, b) => place(a) - place(b),
       );
   const facts = factsOf(c, rights, about.kind);
+  const prints = printOptionsOf(kind);
   return {
     row: rowView(room, about, factCells(facts), can, lookup),
     ...(about.stage === null || !rights.reads(about.kind, "stage") ? {} : { stage: about.stage }),
     can,
     ...(Object.keys(facts).length === 0 ? {} : { facts }),
+    ...(prints.length === 0 ? {} : { prints }),
   };
 };
 
