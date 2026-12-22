@@ -1171,7 +1171,9 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
           const terms = goes(client) ? termsDays(fieldOf(client, "terms")) : undefined;
           const worked = row.due_at === null && terms !== undefined;
           if (worked && stage === "draft") tell("draft_terms", id);
-          one.is("days_to_pay", worked && stage !== "draft" ? terms : null, "due");
+          // With no day on it, its client's terms never gave it a due day.
+          const from = row.date_at !== null && stage !== "draft";
+          one.is("days_to_pay", worked && from ? terms : null, "due");
           one.is("repeat_every", one.repeats(false), "repeat");
           const stood = (paymentsOn.get(id) ?? []).reduce(
             (sum, pay) => sum + (pay.voided_at === null ? Number(pay.amount_minor) : 0),
@@ -2138,8 +2140,23 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
     " ",
   );
   for (const [register, { row, def }] of registers) {
-    if (row.built_in !== 0 || register === bankId || KIND[register] !== undefined) continue;
-    if (register === "goals" || register === "docs") continue;
+    if (row.built_in !== 0 || register === bankId || register === "goals" || register === "docs")
+      continue;
+    const starter = KIND[register];
+    if (starter !== undefined) {
+      const words = c.kinds[starter]!.d.words;
+      if (words?.many !== row.name)
+        wrong.push(`The list ${String(row.name)} is called ${String(words?.many)} now`);
+      for (const field of listFields(register))
+        if (
+          // A receipt names its invoice through the payment it is for.
+          !(register === "receipts" && field.key === "invoice") &&
+          SHAPES[register]?.[field.key] === undefined &&
+          ownField(starter, field.label, field.key) === undefined
+        )
+          wrong.push(`${String(row.name)}: its field ${field.label} is held nowhere`);
+      continue;
+    }
     const kind = kindOfList(register);
     if (kind === undefined) {
       wrong.push(`The list ${String(row.name)} has no Space`);
@@ -2184,7 +2201,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       ? []
       : (kindOfList(register) ?? []),
   );
-  return { archived, wants, told, wrong, goes: (id: string) => goes(at.get(id)), home, zone };
+  return { archived, wants, told, wrong, stageFor, dealAt, home, zone };
 });
 export type OldWorld = Effect.Success<ReturnType<typeof readOld>>;
 

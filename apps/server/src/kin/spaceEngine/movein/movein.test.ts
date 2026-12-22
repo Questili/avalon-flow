@@ -33,8 +33,10 @@ import * as KinRecords from "../../work/KinRecords.ts";
 import { logTouch } from "../../work/touches.ts";
 import { outsideIn } from "../build/outside.ts";
 import { check } from "../check.ts";
+import type { Brought } from "../compare/bringOver.ts";
 import type { Def } from "../lang.ts";
-import { readCatalog } from "../store/catalog.ts";
+import type { Raw, Source } from "../types.ts";
+import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
 import { columnsOf, fieldsOf } from "../store/load.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import * as KinChat from "../../chat/layer.ts";
@@ -44,10 +46,17 @@ import { liveHolds, setHold } from "../../pulse/holds.ts";
 import { untold } from "../../pulse/told.ts";
 import { sweepOrg } from "../waits/sweep.ts";
 import { backupDiffers, copyDatabase, withBackup } from "./backup.ts";
+import type { OldHistory } from "./history.ts";
 import { movedRecord } from "./keep.ts";
 import { oldTables, unnamed } from "./ledger.ts";
 import { describeTransfer } from "./report.ts";
-import { applyTransfer, MoveinError, rehearseTransfer, type Transferred } from "./transfer.ts";
+import {
+  applyTransfer,
+  type Mistake,
+  MoveinError,
+  rehearseTransfer,
+  type Transferred,
+} from "./transfer.ts";
 
 // Invented company (Ambermill), people, clients and amounts only.
 const orgId = KinOrgId.make("kin-default");
@@ -639,6 +648,395 @@ const contentsOf = (dbPath: string) => {
   }
 };
 
+/** More of what a company holds, so that every mistake below has something to damage. */
+const seedForMistakes = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const ids = new Map(
+    (yield* sql<{ id: string; title: string }>`SELECT record_id AS id, title FROM kin_records
+      WHERE org_id = ${orgId}`).map((one) => [one.title, one.id]),
+  );
+  const [kaveri, quiet, site] = ["Kaveri Foods", "Quiet Harbour", "Kaveri website"].map((title) =>
+    ids.get(title)!,
+  );
+  const idOf = (key: string) => `rec_${key.replace("-", "").padEnd(22, "0")}`;
+  const add = (key: string, list: string, title: string, more: Readonly<Record<string, unknown>>) =>
+    sql`INSERT INTO kin_records ${sql.insert({
+      org_id: orgId,
+      record_id: idOf(key),
+      register_id: list,
+      key,
+      title,
+      state: "open",
+      owner_kind: "person",
+      owner_id: ownerId,
+      created_by_kind: "person",
+      created_by_id: ownerId,
+      origin_key: `hand:${key}`,
+      created_at: NOW - 30 * DAY,
+      updated_at: NOW - 10 * DAY,
+      ...more,
+    })}`;
+  const json = (value: unknown) => JSON.stringify(value);
+  yield* add("INV-70", "invoices", "Dollar work", {
+    state: "waiting",
+    party_id: kaveri,
+    amount_minor: 100_000,
+    currency: "USD",
+    date_at: NOW - 40 * DAY,
+    due_at: NOW - 20 * DAY,
+    due_all_day: 1,
+    fields_json: json({ number: "INV/26-27/070" }),
+  });
+  yield* sql`INSERT INTO kin_record_payments (org_id, payment_id, record_id, amount_minor, currency,
+      received_minor, received_currency, rate, paid_on, note, origin_key, created_at,
+      created_by_kind, created_by_id)
+    VALUES (${orgId}, 'pay_usd', ${idOf("INV-70")}, 40000, 'USD', 3350000, 'INR', '83.75',
+      '2026-12-01', 'wire', 'hand:usd', ${NOW - DAY}, 'person', 'dev')`;
+  yield* add("INV-71", "invoices", "Sent and taken back", {
+    state: "dropped",
+    party_id: kaveri,
+    amount_minor: 5000,
+    currency: "INR",
+    fields_json: json({ number: "INV/26-27/071" }),
+  });
+  yield* add("INV-72", "invoices", "Sent with no day", {
+    state: "waiting",
+    party_id: kaveri,
+    amount_minor: 7000,
+    currency: "INR",
+    fields_json: json({ number: "INV/26-27/072" }),
+  });
+  yield* add("W-70", "work", "Kick-off", {
+    category: "meeting",
+    owner_id: "zoya",
+    assigned_by_person_id: ownerId,
+    due_at: NOW + 5 * DAY,
+    project_id: site,
+    party_id: kaveri,
+    fields_json: json({ attendees: ["person:dev"], alsoOn: ["person:arjun"] }),
+  });
+  yield* add("W-71", "work", "For everyone", { owner_id: "zoya", team_shared: 1 });
+  yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, label, created_at)
+    VALUES (${orgId}, ${idOf("W-71")}, 'record', ${quiet}, 'blocks', '', ${NOW})`;
+  yield* add("VEH-70", "vehicles", "Second van", {
+    owner_id: "dev",
+    notes: "blue",
+    steps_json: json([{ title: "Insure it", done: true }]),
+  });
+  yield* sql`INSERT INTO kin_number_values (org_id, record_id, as_of, seq, value, person_id, agent_id,
+      recorder_name, source, created_at)
+    VALUES (${orgId}, ${idOf("VEH-70")}, '2026-12-01', 1, '41200', 'zoya', NULL, 'Zoya', 'Dial',
+      ${NOW - 20 * DAY})`;
+  yield* sql`UPDATE kin_registers SET definition_json = json_set(definition_json,
+      '$.fields', json(${json([{ key: "colour", label: "Colour", type: "choice", choices: ["Red", "Blue"], sensitive: false }])}))
+    WHERE org_id = ${orgId} AND register_id = 'vehicles'`;
+  yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.paidBy', 'person:dev',
+      '$.tax', json('{"minor":500,"currency":"INR"}'))
+    WHERE org_id = ${orgId} AND register_id = 'expenses'`;
+  yield* sql`UPDATE kin_records SET notes = 'Fixed at 4,50,000. Do not go under 4 lakh.'
+    WHERE org_id = ${orgId} AND record_id = ${site}`;
+  yield* sql`INSERT INTO kin_number_series (org_id, register_id, series, last_seq)
+    VALUES (${orgId}, 'invoices', '26-27', 72)`;
+  yield* scopesNamed(orgId);
+});
+
+type Loose<T> = { -readonly [K in keyof T]: T[K] };
+type LooseRecord = Omit<Loose<Brought>, "cells" | "from"> & {
+  cells: Record<string, Raw>;
+  from: Loose<Brought["from"]>;
+};
+type LooseEntry = Omit<Loose<OldHistory["entries"][number]>, "became"> & {
+  became: Record<string, Raw>;
+};
+const listOf = <A>(all: ReadonlyArray<A>) => all as Array<A>;
+const found = <A>(one: A | undefined): A => {
+  if (one === undefined) throw new Error("There is nothing here to damage.");
+  return one;
+};
+const damage = (
+  kind: string,
+  how: (rec: LooseRecord, all: ReadonlyArray<LooseRecord>) => void,
+  which: (rec: LooseRecord) => boolean = () => true,
+): Mistake => ({
+  brought: ({ records }) => {
+    const all = records as unknown as ReadonlyArray<LooseRecord>;
+    how(found(all.find((rec) => rec.kind === kind && which(rec))), all);
+  },
+});
+const cell = (kind: string, name: string, value: Raw, which?: (rec: LooseRecord) => boolean) =>
+  damage(kind, (rec) => void (rec.cells[name] = value), which);
+const oneMore = (kind: string, name: string, which?: (rec: LooseRecord) => boolean) =>
+  damage(kind, (rec) => void (rec.cells[name] = Number(rec.cells[name]) + 1), which);
+/** Forgotten whole: the record, its parts and its history. */
+const gone = (kind: string): Mistake => {
+  let lost: ReadonlyArray<string> = [];
+  return {
+    brought: ({ records, idOf }) => {
+      const first = found(records.find((rec) => rec.kind === kind)).id;
+      const parts = records.filter((rec) => Object.values(rec.cells).includes(first));
+      lost = [first, ...parts.map((rec) => rec.id)];
+      const left = records.filter((rec) => !lost.includes(rec.id));
+      listOf(records).splice(0, records.length, ...left);
+      for (const [old, id] of idOf)
+        if (lost.includes(id)) (idOf as Map<string, string>).delete(old);
+    },
+    history: ({ entries }) => {
+      const left = entries.filter((one) => !lost.includes(one.id));
+      listOf(entries).splice(0, entries.length, ...left);
+    },
+  };
+};
+const past = (how: (entry: LooseEntry) => void): Mistake => ({
+  history: ({ entries }) =>
+    how(
+      found(
+        (entries as unknown as ReadonlyArray<LooseEntry>).find(
+          (one) => one.op === "edit" && Object.keys(one.became).length > 0,
+        ),
+      ),
+    ),
+});
+const db = (...lines: ReadonlyArray<string>): Mistake => ({
+  written: SqlClient.SqlClient.use((sql) =>
+    Effect.forEach(lines, (line) => sql.unsafe(line), { discard: true }),
+  ),
+});
+/** One stored value changed in the table itself, past everything that wrote it. */
+const stored = (kind: string, field: string, value: string, was = "$"): Mistake => ({
+  written: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const table = (yield* readCatalog(orgId)).get(kind)!;
+    const [name, column] = [tableOf(table.kind), columnOf(table.live.get(field)!.field)];
+    yield* sql.unsafe(`UPDATE ${name} SET ${column} = ${value.replaceAll("$", column)}
+      WHERE rid = (SELECT MIN(rid) FROM ${name} WHERE ${column} IS ${was.replaceAll("$", column)}
+        AND ${column} IS NOT NULL)`);
+  }),
+});
+const dollars = (rec: LooseRecord) => rec.currency === "USD";
+const has = (name: string) => (rec: LooseRecord) => {
+  const value = rec.cells[name];
+  return Array.isArray(value) ? value.length > 0 : value != null;
+};
+const named = (name: string) => (rec: LooseRecord) =>
+  rec.cells.what === name || rec.cells.name === name;
+const swap = (kind: string, from: string, to: string): Mistake => ({
+  brought: ({ sources }) => {
+    const source = found(sources.find((one) => one.space === kind)) as Loose<Source>;
+    assert.include(source.body, from);
+    source.body = source.body.replace(from, to);
+  },
+});
+
+/** One mistake each. The reviewer's own first, then the ones found since. All have to be noticed. */
+const MISTAKES: Readonly<Record<string, Mistake>> = {
+  "task: another owner": cell("tasks", "owner", "dev", (rec) => rec.cells.owner === "zoya"),
+  "task: another person with it": cell("tasks", "with", ["zoya"], has("with")),
+  "task: who asked for it": cell("tasks", "asked_by", "dev"),
+  "task: who gave it": cell("tasks", "given_by", "dev", has("given_by")),
+  "expense: who paid": cell("expenses", "paid_by", "arjun"),
+  "invoice: one paisa": oneMore("invoices", "typed_total"),
+  "payment: one paisa": oneMore("payments", "amount"),
+  "payment: one paisa of what arrived": oneMore("payments", "arrived", dollars),
+  "payment: rate": cell("payments", "rate_used", "84.75", dollars),
+  "payment: note lost": cell("payments", "note", null, dollars),
+  "payment: cash called tax withheld": damage(
+    "payments",
+    ({ cells }) => {
+      cells.how = "tax withheld";
+      cells.arrived = null;
+    },
+    (rec) => rec.cells.how === "cash",
+  ),
+  "payment: on another invoice": damage(
+    "payments",
+    (rec, all) => {
+      rec.cells.invoice = found(
+        all.find((one) => one.kind === "invoices" && one.id !== rec.cells.invoice),
+      ).id;
+    },
+    (rec) => rec.cells.how === "cash",
+  ),
+  "payment: who added it": damage("payments", ({ from }) => void (from.addedBy = "zoya"), dollars),
+  "payment: when it was added": damage(
+    "payments",
+    ({ from }) => void (from.addedAt -= DAY),
+    dollars,
+  ),
+  "payment: who took it back": damage(
+    "money_out",
+    ({ from }) => void (from.takenBackBy = "zoya"),
+    (rec) => rec.reversed,
+  ),
+  "advance: one paisa": oneMore("advances", "amount"),
+  "advance: another client": cell("advances", "client", "clients:2"),
+  "advance: another day": cell("advances", "paid_on", "2026-11-02"),
+  "advance: what it was towards": cell("advances", "towards", "x"),
+  "invoice: due day": cell("invoices", "due", "2026-12-17"),
+  "invoice: issued day": cell("invoices", "issued", "2026-12-02"),
+  "invoice: file lost": cell("invoices", "file", null, has("file")),
+  "expense: receipt lost": cell("expenses", "receipt", null, has("receipt")),
+  "invoice: project lost": cell("invoices", "project", null, has("project")),
+  "invoice: a quote it isn't from": cell("invoices", "quote", "quotes:1"),
+  "task: web link lost": cell("tasks", "web_links", [], has("web_links")),
+  "task: related task lost": cell("tasks", "related", [], has("related")),
+  "task: due hour": cell("tasks", "due", "2026-12-21"),
+  "task: it repeats": cell("tasks", "repeat_every", "week"),
+  "milestone: due day": cell("milestones", "due", "2027-01-06"),
+  "subscription: how it is billed": cell("subscriptions", "cycle", "yearly"),
+  "contact made: when and by whom": damage("touches", ({ cells }) => {
+    cells.at = "2026-12-19T11:30";
+    cells.by = "dev";
+  }),
+  "step: ticked the wrong way": cell("steps", "ticked", "no", (rec) => rec.cells.ticked === "yes"),
+  "step: on another task": cell("steps", "task", "tasks:2"),
+  "step: its words": cell("steps", "what", "zzz"),
+  "goal: how far": cell("goals", "so_far", 9),
+  "goal: due day": cell("goals", "due", "2027-02-02"),
+  "number: a reading one off": cell("readings", "value", 2.126),
+  "number: a reading lost": gone("readings"),
+  "own list: an entry's name": cell("vehicles", "name", "zzz"),
+  "own list: an entry's owner": cell("vehicles", "looks_after", "zoya"),
+  "own list: an entry lost": gone("vehicles"),
+  "own list: a step ticked the wrong way": cell("vehicles_steps", "ticked", "no"),
+  "own list: a reading one off": cell("vehicles_readings", "value", "41201"),
+  "own list: a reading lost": gone("vehicles_readings"),
+  "receipt: another advance's": cell("receipts", "advance", null, has("advance")),
+  "receipt: what paid it": cell("receipts", "mode", "card"),
+  "budget: one paisa": oneMore("budgets", "limit"),
+  "budget: lost": gone("budgets"),
+  "bank line: one paisa": oneMore("bank_lines", "amount"),
+  "bank line: in called out": cell(
+    "bank_lines",
+    "direction",
+    "out",
+    (rec) => rec.cells.direction === "in",
+  ),
+  "bank line: lost": gone("bank_lines"),
+  "statement: closing balance": oneMore("statements", "closing"),
+  "account: its name": cell("accounts", "name", "x"),
+  "task: since when, a year off": damage("tasks", (rec) => void (rec.since = NOW - 365 * DAY)),
+  "task: when it changed": damage("tasks", ({ from }) => void (from.changedAt -= 40 * DAY)),
+  "receipt: its day": cell("receipts", "dated", "2026-01-01"),
+  "nothing said of what stays": { leftOut: (left) => void left.splice(0, left.length) },
+  "one name of what stays isn't said": {
+    leftOut: (left) => {
+      const at = left.findIndex((one) => one.ids.length > 1);
+      left[at] = { ...left[at]!, ids: left[at]!.ids.slice(1) };
+    },
+  },
+  "history: a line lost": {
+    history: ({ entries }) =>
+      void listOf(entries).splice(
+        entries.findIndex((one) => one.rev > 1),
+        1,
+      ),
+  },
+  "history: who": past((one) => void (one.by = "dev-x")),
+  "history: when": past((one) => void (one.at -= DAY)),
+  "history: a value": past((one) => void (one.became[Object.keys(one.became)[0]!] = "zzz")),
+  "history: a value lost": past((one) => void delete one.became[Object.keys(one.became)[0]!]),
+  "role: one reader too many": {
+    roles: [{ person: "zoya", space: "invoices", role: "money_reader" }],
+  },
+  "role: one reader too many, in the table": db(`INSERT INTO kin_engine_roles
+    (org_id, space, person, role, by_id, at)
+    VALUES ('${orgId}', 'invoices', 'zoya', 'money_reader', 'x', 1)`),
+  "table: a task's owner": stored("tasks", "owner", "'dev'"),
+  "table: an invoice's paisa": stored("invoices", "typed_total", "$ + 1"),
+  "table: a link": db(
+    "DELETE FROM kin_engine_links WHERE (from_rid, field, to_rid) = (SELECT from_rid, field, to_rid FROM kin_engine_links LIMIT 1)",
+  ),
+  "table: a line of history": db(
+    "DROP TRIGGER kin_engine_changes_kept",
+    "DELETE FROM kin_engine_changes WHERE seq = (SELECT MIN(seq) + 3 FROM kin_engine_changes)",
+  ),
+  "table: a comment's words": db(
+    "UPDATE kin_engine_record_notes SET body = 'zz' WHERE author_id = 'zoya'",
+  ),
+  "table: a word to search by": db(
+    "DELETE FROM kin_engine_words_of WHERE word_id = (SELECT MIN(word_id) FROM kin_engine_words_of)",
+  ),
+  "table: an old row": db(
+    "UPDATE kin_records SET amount_minor = amount_minor + 1 WHERE key = 'INV-1'",
+  ),
+  "table: a chat of another task": db(
+    "UPDATE kin_chats SET task_record_id = 'tasks:2' WHERE chat_id = 'chat-task-1'",
+  ),
+  "table: an old id that opens another": db(
+    "DROP TRIGGER kin_engine_moved_no_update",
+    "UPDATE kin_engine_moved SET rid = (SELECT MAX(rid) FROM kin_engine_moved) WHERE old_id = 'pay_usd'",
+  ),
+
+  "invoice: the step before it was voided": damage(
+    "invoices",
+    (rec) => void (rec.before = "draft"),
+    named("Sent and taken back"),
+  ),
+  "invoice: the step before it was voided, lost": damage(
+    "invoices",
+    (rec) => void (rec.before = null),
+    named("Sent and taken back"),
+  ),
+  "invoice: issued with no day": cell("invoices", "issued", null, named("Sent with no day")),
+  "invoice: the day it got isn't said": {
+    leftOut: (left) =>
+      void left.splice(
+        left.findIndex((one) => one.topic === "no_issued_day"),
+        1,
+      ),
+  },
+  "invoice: its number": cell("invoices", "number", "INV/26-27/099", has("number")),
+  "invoice: its currency": damage("invoices", (rec) => void (rec.currency = "INR"), dollars),
+  "invoice: its key": damage("invoices", ({ from }) => void (from.key = "INV-999")),
+  "counts: the next number was used": {
+    brought: ({ serialCounters }) =>
+      void ((serialCounters as Record<string, number>)["invoices.number.26-27"] = 7),
+  },
+  "task: what it blocks called related": cell("task_links", "how", "about"),
+  "task: who attends": cell("tasks", "attending", [], has("attending")),
+  "leak: the project's terms where everyone on it reads": damage(
+    "projects",
+    ({ cells }) => {
+      cells.note_for_tasks = cells.notes!;
+      cells.notes = null;
+    },
+    named("Kaveri website"),
+  ),
+  "leak: a hidden client's name in a shared task": cell(
+    "tasks",
+    "notes",
+    "Link: Quiet Harbour",
+    named("For everyone"),
+  ),
+  "leak: a private client no longer private": cell(
+    "clients",
+    "private",
+    "no",
+    named("Quiet Harbour"),
+  ),
+  "leak: a Space that shows more": swap("projects", "note_for_tasks,", "note_for_tasks, notes,"),
+  "leak: a table that shows more": stored("clients", "private", "'no'", "'yes'"),
+  "own list: a choice lost": swap("vehicles", "- Blue", "- Green"),
+  "Space: another definition live": db(
+    "DROP TRIGGER kin_engine_versions_fixed",
+    "UPDATE kin_engine_versions SET body = body || ' ' WHERE space = 'invoices'",
+  ),
+  "Space: paused": db("UPDATE kin_engine_spaces SET paused = 1 WHERE space = 'invoices'"),
+  "table: a file of another record": db(
+    "UPDATE kin_widgets SET state_json = json_set(state_json, '$.x', 1)",
+    "UPDATE kin_chats SET team_id = 'record:invoices:2' WHERE chat_id = 'chat-inv'",
+  ),
+  "table: a comment on another task": db(
+    "UPDATE kin_engine_record_notes SET record_id = 'tasks:2'",
+  ),
+  "table: the order of links": db(
+    "UPDATE kin_engine_links SET place = place + 1 WHERE (from_rid, field, to_rid) = (SELECT from_rid, field, to_rid FROM kin_engine_links LIMIT 1)",
+  ),
+};
+
+/** The table runs in parts, so that each stays well inside the time one test has. */
+const PARTS = 8;
+
 describe("Space movein one-time transfer", () => {
   it.effect("knows every table and column there is, and won't move past one it doesn't", () =>
     Effect.gen(function* () {
@@ -674,6 +1072,30 @@ describe("Space movein one-time transfer", () => {
       const said = passed.leftOut.find((one) => one.topic === "paid_short");
       assert.match(said?.names.join() ?? "", /^Quiet retainer \(INV-\d+\)$/);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect.each(Array.from({ length: PARTS }, (_, part) => ({ part })))(
+    "notices every planted mistake, part $part",
+    ({ part }) =>
+      Effect.gen(function* () {
+        const { dbPath } = yield* seeded(yield* folder);
+        yield* seedForMistakes.pipe(at_(dbPath));
+        // A move that breaks down on its own is no proof that anything was noticed.
+        const tried = (mistake?: Mistake) =>
+          rehearseTransfer({ orgId, by: ownerId, dbPath, mistake }).pipe(
+            at_(dbPath),
+            Effect.map((result) => moved(result).verification.mismatches),
+            Effect.catchTags({ MoveinError: (stopped) => Effect.succeed([stopped.message]) }),
+          );
+        if (part === 0) assert.deepStrictEqual(yield* tried(), []);
+        const missed: Array<string> = [];
+        for (const [at, [name, mistake]] of Object.entries(MISTAKES).entries()) {
+          if (at % PARTS !== part) continue;
+          const said = yield* tried(mistake);
+          if (said.length === 0) missed.push(name);
+        }
+        assert.deepStrictEqual(missed, []);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("backs up, moves everything or nothing, and is safe to run twice", () =>

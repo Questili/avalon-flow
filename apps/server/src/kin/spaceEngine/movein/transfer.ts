@@ -7,10 +7,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import * as KinEventQueue from "../../lead/KinEventQueue.ts";
 import * as KinRecords from "../../work/KinRecords.ts";
-import { bringOver, momentIn, type Brought } from "../compare/bringOver.ts";
+import { bringOver, momentIn, type Brought, type BroughtOver } from "../compare/bringOver.ts";
 import type { LeftOut } from "../compare/left.ts";
 import type { RoleGiven } from "../compare/members.ts";
 import { compile, type C, type Def } from "../lang.ts";
@@ -27,7 +28,7 @@ import {
   withBackup,
 } from "./backup.ts";
 import { insertMany } from "./bulk.ts";
-import { planHistory, writeHistory } from "./history.ts";
+import { type OldHistory, planHistory, writeHistory } from "./history.ts";
 import {
   ensureKeptTables,
   keepRows,
@@ -43,6 +44,7 @@ import { startQuietly } from "./quiet.ts";
 import { ensureMoveinTable, readMoveinRecord, type MoveinRecord } from "./schema.ts";
 import { readBack } from "./readBack.ts";
 import { readOld } from "./readOld.ts";
+import { readNames } from "./readRest.ts";
 import { compareSight } from "./sight.ts";
 import { verifyTransfer, type VerificationReport } from "./verify.ts";
 
@@ -239,6 +241,16 @@ const alreadyDone = Effect.fn("SpaceMovein.alreadyDone")(function* (
   return { status: "already_done", existing, changedSince: wrong } satisfies TransferResult;
 });
 
+/** For tests: damages the move at one place, to prove that the checks notice. */
+export type Mistake = {
+  readonly brought?: (brought: BroughtOver) => void;
+  readonly history?: (history: OldHistory) => void;
+  readonly roles?: ReadonlyArray<RoleGiven>;
+  readonly leftOut?: (left: Array<LeftOut>) => void;
+  /** Once everything is written, before any of it is read back. */
+  readonly written?: Effect.Effect<unknown, SqlError, SqlClient.SqlClient>;
+};
+
 type Move = {
   readonly orgId: KinOrgId;
   readonly by: string;
@@ -248,6 +260,7 @@ type Move = {
   readonly agreed?: string | undefined;
   /** For tests: runs after everything is written and checked, before it is committed. */
   readonly beforeCommit?: Effect.Effect<void, MoveinError> | undefined;
+  readonly mistake?: Mistake | undefined;
 };
 
 /** The whole move and its whole check in one transaction: all of it is there, or none of it. */
@@ -284,7 +297,9 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   yield* ensureKeptTables();
   yield* ensureKeysTable();
 
+  const { mistake } = input;
   const brought = yield* bringOver(orgId);
+  mistake?.brought?.(brought);
   const { sources } = brought;
   const { c, problems } = compiled(sources);
   if (problems.length > 0)
@@ -310,6 +325,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
 
   const marks = yield* outsideMarks(orgId);
   const history = yield* planHistory({ orgId, c, catalog, brought, marks });
+  mistake?.history?.(history);
   const rids = yield* insertRecords({
     orgId,
     c,
@@ -343,6 +359,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
         : [],
     ),
   );
+  const names = yield* readNames(orgId, tables);
   const repointed = yield* repoint(orgId, tables);
   yield* carryNotes(orgId);
 
@@ -372,7 +389,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   const moment = momentIn(brought.zone)(now);
   const back = yield* readBack({ orgId, c, catalog, old });
   const sight = yield* compareSight({ orgId, c, catalog, old, back, moment });
-  const { roles } = sight;
+  const roles = [...sight.roles, ...(mistake?.roles ?? [])];
   yield* giveRoles({ orgId, by: input.by, now, definition, roles });
   const lateAlready = yield* startQuietly({
     orgId,
@@ -381,12 +398,14 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     moment,
   });
 
-  const leftOut = [
+  const leftOut: Array<LeftOut> = [
     ...brought.leftOut,
     ...history.lost,
     ...(yield* leftBeside(orgId, now)),
     ...sight.less,
   ];
+  mistake?.leftOut?.(leftOut);
+  if (mistake?.written !== undefined) yield* mistake.written;
   const code = codeOf(leftOut);
   const verification = yield* verifyTransfer({
     orgId,
@@ -403,7 +422,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     foreignKeysBefore,
     leftOut,
     old,
-    back,
+    names,
   });
   const result: Transferred = {
     status: "transferred",
@@ -451,6 +470,7 @@ export const rehearseTransfer = Effect.fn("SpaceMovein.rehearse")(function* (inp
   readonly orgId: KinOrgId;
   readonly by: string;
   readonly dbPath: string;
+  readonly mistake?: Mistake | undefined;
 }) {
   const existing = yield* readMoveinRecord(input.orgId);
   if (existing !== undefined) return yield* alreadyDone(input.orgId, existing);
@@ -459,7 +479,12 @@ export const rehearseTransfer = Effect.fn("SpaceMovein.rehearse")(function* (inp
   yield* Effect.sync(() => removeDatabase(copy));
   return yield* Effect.gen(function* () {
     yield* copyDatabase(input.dbPath, copy);
-    return yield* runMove({ orgId: input.orgId, by: input.by, dryRun: true }).pipe(
+    return yield* runMove({
+      orgId: input.orgId,
+      by: input.by,
+      dryRun: true,
+      mistake: input.mistake,
+    }).pipe(
       Effect.provide(
         Layer.fresh(
           KinRecords.layer.pipe(

@@ -55,7 +55,7 @@ const FIELDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     billingCycle: "cycle",
   },
   clients: { title: "name", category: "type" },
-  contacts: { title: "name" },
+  contacts: { title: "name", email: "emails", phone: "phones" },
   projects: { title: "name", owner: "lead", due: "target", category: "campaign" },
   milestones: { title: "name" },
   deals: { title: "name", owner: "keeper", due: "expected" },

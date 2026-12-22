@@ -1391,7 +1391,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
                 quote: to(quote, row),
                 issued,
                 due: day(row.dueAt),
-                days_to_pay: stage === "draft" ? null : termed,
+                days_to_pay: stage === "draft" || row.dateAt === null ? null : termed,
                 repeat_every: every ?? null,
               }
             : { ...shared, dated: day(row.dateAt), valid_until: day(row.dueAt) },

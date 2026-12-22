@@ -18,18 +18,18 @@ import { withHeldRoles } from "../roles.ts";
 import { normalizeKey } from "../search/keys.ts";
 import { fromSql, Query } from "../sql.ts";
 import type { Row } from "../store/answers.ts";
-import { type Catalog, namesOf, tableOf } from "../store/catalog.ts";
-import { columnsOf, fieldsOf } from "../store/load.ts";
+import { type Catalog, namesOf } from "../store/catalog.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import type { SpaceStore, Who } from "../types.ts";
-import type { Back } from "./readBack.ts";
+import { readBack } from "./readBack.ts";
 import type { OldWorld } from "./readOld.ts";
+import { readPast } from "./readPast.ts";
+import { countersNow, namesNow, type readNames, spacesNow, totalsNow } from "./readRest.ts";
 import { compareSight } from "./sight.ts";
 import type { OldHistory } from "./history.ts";
 import { keptDiffers, type Repointed } from "./keep.ts";
 import type { OldTable } from "./ledger.ts";
 
-const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 export type VerificationCheck = {
@@ -55,7 +55,6 @@ export type VerificationReport = {
 
 /** Leftovers another check speaks for: old changes, numbering, sight and what lies beside the lists. */
 const BESIDE: ReadonlySet<Topic> = new Set<Topic>([
-  "old_words",
   "number_style",
   "sees_less",
   "outside_comments",
@@ -124,7 +123,8 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   readonly foreignKeysBefore: number;
   readonly leftOut: ReadonlyArray<LeftOut>;
   readonly old: OldWorld;
-  readonly back: Back;
+  /** What the app's own rows named before any was pointed elsewhere. */
+  readonly names: Effect.Success<ReturnType<typeof readNames>>;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const { orgId, ownerId, now, c, catalog, brought } = input;
@@ -147,115 +147,28 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
     input.repointed.wrong,
   );
 
-  // What was meant to be written is what the tables hold, for every record, taken back or not.
-  const cells: Array<string> = [];
-  let cellsChecked = 0;
-  const byKind = Map.groupBy(brought.records, (rec) => rec.kind);
-  for (const [kind, table] of catalog) {
-    const rows = new Map(
-      (yield* sql.unsafe<Record<string, unknown> & { id: string }>(
-        `SELECT i.id, i.made_at, i.made_by, t.rev, t.stage, t.cur, t.added_by, t.added_at,
-            t.changed_at, t.stage_since, t.gone_at${columnsOf(table)
-              .map((column) => `, ${column}`)
-              .join("")}
-          FROM ${tableOf(table.kind)} t JOIN kin_engine_ids i ON i.rid = t.rid WHERE i.org_id = ?`,
-        [orgId],
-      )).map((row) => [row.id, row]),
-    );
-    const links = new Map(
-      (yield* sql<{ at: string; id: string }>`SELECT f.id || ' ' || l.field AS at, i.id
-        FROM kin_engine_links l JOIN kin_engine_ids i ON i.rid = l.to_rid
-        JOIN kin_engine_ids f ON f.rid = l.from_rid
-        WHERE l.org_id = ${orgId} AND f.kind = ${table.kind} ORDER BY l.place`).reduce(
-        (all, one) => all.set(one.at, [...(all.get(one.at) ?? []), one.id]),
-        new Map<string, Array<string>>(),
-      ),
-    );
-    const meant = byKind.get(kind) ?? [];
-    if (rows.size !== meant.length)
-      cells.push(`${kind}: ${meant.length} records were meant to move and ${rows.size} are there`);
-    for (const rec of meant) {
-      const row = rows.get(rec.id);
-      if (row === undefined) {
-        cells.push(`${rec.id} (${rec.from.key ?? rec.from.recordId}) isn't there`);
-        continue;
-      }
-      const held = fieldsOf(table, row);
-      const is = (what: string, there: unknown, wanted: unknown) => {
-        cellsChecked += 1;
-        if (plain(there) !== plain(wanted))
-          cells.push(`${rec.id}.${what}: ${plain(there)} instead of ${plain(wanted)}`);
-      };
-      for (const [name, column] of table.live) {
-        is(name, held[name], rec.cells[name]);
-        if (column.holds === "links")
-          is(name, links.get(`${rec.id} ${column.field}`), rec.cells[name]);
-      }
-      is("stage", row.stage, rec.stage);
-      is("currency", row.cur, rec.currency ?? brought.home);
-      is(
-        "who added it",
-        [row.added_by, row.made_by],
-        [rec.from.addedBy ?? "", rec.from.addedBy ?? ""],
-      );
-      is(
-        "when it was added",
-        [row.added_at, row.made_at],
-        [at(rec.from.addedAt), rec.from.addedAt],
-      );
-      is("when it changed", row.changed_at, at(rec.from.changedAt));
-      is("when it got to its stage", row.stage_since, at(rec.since ?? rec.from.addedAt));
-      is("taken back", row.gone_at, rec.reversed ? at(rec.from.changedAt) : null);
-      is("version", row.rev, input.history.revs.get(rec.id));
-    }
-  }
-  say("Every value of every record, read back", cellsChecked, cells);
-
-  const { old, back } = input;
+  const { old } = input;
+  // Read now, after the last thing the move wrote, not when the roles were worked out.
+  const back = yield* readBack({ orgId, c, catalog, old });
+  const names = yield* namesNow(input.names, old, back);
+  say("Each chat, file, pin and match names the record it named", names.checked, names.wrong);
   say("Every old entry, read a second way, against every new record", back.checked, back.wrong);
+  const past = yield* readPast({ orgId, c, catalog, old, back, marked: new Set(input.marked) });
+  say("History: who did what, when, in order, against the old log", past.checked, past.wrong);
   const heard: Array<string> = [];
+  const mustSay = new Map([...old.told, ["old_words" as const, past.lost]]);
   const printed = new Map(input.leftOut.map((one) => [one.topic, new Set(one.ids)]));
-  for (const [topic, ids] of old.told)
+  for (const [topic, ids] of mustSay)
     for (const id of ids)
       if (printed.get(topic)?.has(id) !== true) heard.push(`${topic}: ${id} is said nowhere`);
   for (const [topic, ids] of printed)
     if (!BESIDE.has(topic))
       for (const id of ids)
-        if (old.told.get(topic)?.has(id) !== true) heard.push(`${topic}: ${id} isn't left out`);
+        if (mustSay.get(topic)?.has(id) !== true) heard.push(`${topic}: ${id} isn't left out`);
   say(
     "What stays behind is said, all of it",
-    [...old.told.values()].reduce((sum, ids) => sum + ids.size, 0),
+    [...mustSay.values()].reduce((sum, ids) => sum + ids.size, 0),
     heard,
-  );
-
-  const ownerIdentity: PersonIdentity = {
-    _tag: "person",
-    orgId,
-    personId: KinPersonId.make(ownerId),
-  };
-  const compared = yield* compareCompany({
-    orgId,
-    now,
-    c,
-    brought,
-    leftOut: input.leftOut,
-    roles: input.roles,
-  }).pipe(
-    Effect.provide(
-      Layer.mock(KinIdentity)({
-        owner: ownerIdentity,
-        isAgentThread: () => false,
-        isLeadThread: () => false,
-      }),
-    ),
-  );
-  say(
-    "What each person sees on the old screens and in Spaces",
-    Object.values(compared.compared).reduce((a, b) => a + (b ?? 0), 0),
-    compared.differences.map(
-      (one) =>
-        `${one.reader}, ${one.check}, ${one.of}, ${one.what}: ${one.today} before, ${one.engine} now`,
-    ),
   );
 
   // The stored figures against the same figures worked out in memory.
@@ -283,54 +196,6 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
     if (stored !== worked) figures.push(`${name}: ${stored} stored, ${worked} worked out`);
   }
   say("Figures", all.length, figures);
-
-  const past: Array<string> = [];
-  const written = yield* sql<{
-    id: string;
-    rev: number;
-    at: number;
-    by: string;
-    via: string;
-    op: string;
-    was: string;
-    became: string;
-  }>`SELECT i.id, c.rev, c.at, c.by_id AS "by", c.via, c.op, c.was, c.became
-    FROM kin_engine_changes c JOIN kin_engine_ids i ON i.rid = c.rid
-    WHERE c.org_id = ${orgId} ORDER BY c.seq`;
-  if (written.length !== input.history.entries.length)
-    past.push(
-      `${input.history.entries.length} entries were meant to move, ${written.length} are there`,
-    );
-  for (const [i, one] of input.history.entries.entries()) {
-    const there = written[i];
-    const want = [
-      one.id,
-      one.rev,
-      one.at,
-      one.by,
-      one.via,
-      one.op,
-      encodeJson(one.was),
-      encodeJson(one.became),
-    ];
-    const have = there && [
-      there.id,
-      there.rev,
-      there.at,
-      there.by,
-      there.via,
-      there.op,
-      there.was,
-      there.became,
-    ];
-    if (encodeJson(have) !== encodeJson(want)) past.push(`${one.id}, change ${one.rev} differs`);
-  }
-  const [oldLog] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_record_changes c
-    JOIN kin_engine_moved m ON m.org_id = c.org_id AND m.old_id = c.record_id
-    WHERE c.org_id = ${orgId}`;
-  if (oldLog!.n !== input.history.fromOldChanges)
-    past.push(`${oldLog!.n} old changes, ${input.history.fromOldChanges} carried`);
-  say("History: who did what, when, in order", input.history.entries.length, past);
 
   const trusted: Array<string> = [];
   for (const id of input.marked)
@@ -385,21 +250,13 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   const unsaid = sight.less.flatMap((one) => one.names).filter((one) => !missed.has(one));
   say("What someone can't read any more is said", missed.size, unsaid);
 
-  const counters: Array<string> = [];
-  const stored = new Map(
-    (yield* sql<{ name: string; n: number }>`SELECT name, n FROM kin_engine_counters
-      WHERE org_id = ${orgId}`).map((one) => [one.name, one.n]),
-  );
-  const least = new Map(Object.entries(brought.serialCounters ?? {}));
-  for (const [kind, recs] of byKind)
-    least.set(
-      kind,
-      recs.reduce((most, rec) => Math.max(most, Number(rec.id.slice(kind.length + 1))), 0),
-    );
-  for (const [name, n] of least)
-    if ((stored.get(name) ?? 0) < n)
-      counters.push(`${name} would count on from ${stored.get(name) ?? 0}, and ${n} is used`);
-  say("Numbers never given twice", least.size, counters);
+  const styles = input.leftOut.flatMap((one) => (one.topic === "number_style" ? one.ids : []));
+  const counters = yield* countersNow({ orgId, c, old, back, told: styles });
+  say("Every count goes on from the last number given", counters.checked, counters.wrong);
+  const spaces = yield* spacesNow(orgId, brought.sources, old);
+  say("Every Space is live as it was checked", spaces.checked, spaces.wrong);
+  const money = yield* totalsNow(orgId, catalog, old);
+  say("Money, added up by the database itself", money.checked, money.wrong);
 
   // Every key and id a message or a card names opens the record it named.
   const opens: Array<string> = [];
@@ -462,6 +319,42 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
     ...(cursor?.ok === 1 ? [] : ["The first look for what is due would go through old history"]),
   ]);
 
+  const ownerIdentity: PersonIdentity = {
+    _tag: "person",
+    orgId,
+    personId: KinPersonId.make(ownerId),
+  };
+  // The screens stand on all of the above: with a fault there they'd only repeat it.
+  const agree = checks.every((one) => one.ok);
+  const compared = !agree
+    ? undefined
+    : yield* compareCompany({
+        orgId,
+        now,
+        c,
+        brought,
+        leftOut: input.leftOut,
+        roles: input.roles,
+      }).pipe(
+        Effect.provide(
+          Layer.mock(KinIdentity)({
+            owner: ownerIdentity,
+            isAgentThread: () => false,
+            isLeadThread: () => false,
+          }),
+        ),
+      );
+  if (compared !== undefined)
+    say(
+      "What each person sees on the old screens and in Spaces",
+      Object.values(compared.compared).reduce((a, b) => a + (b ?? 0), 0),
+      compared.differences.map(
+        (one) =>
+          `${one.reader}, ${one.check}, ${one.of}, ${one.what}: ${one.today} before, ${one.engine} now`,
+      ),
+    );
+
+  const keyOf = new Map(brought.records.map((rec) => [rec.id, rec.from.key ?? rec.id]));
   const toFix = checksOf(c).all.flatMap((check) => {
     const bad = (state.by[check.kind] ?? []).filter(
       (rec) =>
@@ -470,18 +363,34 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
         rec.kind !== "bank_lines" &&
         check.bad(cx(c, state), rec),
     );
-    const keyOf = new Map(brought.records.map((rec) => [rec.id, rec.from.key ?? rec.id]));
     return bad.length === 0
       ? []
       : [{ say: check.say, records: bad.map((rec) => keyOf.get(rec.id) ?? rec.id) }];
   });
+  const blank = (value: unknown) =>
+    value == null || value === "" || (Array.isArray(value) && value.length === 0);
+  for (const kind of Object.values(c.kinds))
+    for (const field of Object.values(kind.fields)) {
+      if (field.d.need !== true && field.d.need_at === undefined) continue;
+      const bare = (state.by[kind.name] ?? []).filter(
+        (rec) =>
+          !rec.undone &&
+          (field.d.need === true || field.d.need_at!.includes(rec.stage)) &&
+          blank(rec.f[field.name]),
+      );
+      if (bare.length > 0)
+        toFix.push({
+          say: `It needs ${String(field.d.words ?? field.name)}.`,
+          records: bare.map((rec) => keyOf.get(rec.id) ?? rec.id),
+        });
+    }
   const mismatches = checks.flatMap((one) => one.mismatches);
   return {
     ok: mismatches.length === 0,
     checks,
-    differences: compared.differences,
+    differences: compared?.differences ?? [],
     mismatches,
-    totals: [],
+    totals: money.totals,
     toFix,
   } satisfies VerificationReport;
 });
