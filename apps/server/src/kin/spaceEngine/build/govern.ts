@@ -83,10 +83,12 @@ export const makeSpaceGovern = (deps: Governing) => {
     const held = (yield* store.held(asker.orgId)).filter(
       (one) => one.space === space && team.some((person) => person.id === one.person),
     );
+    const stays = whyKept(company.sources, space);
     return {
       space,
       name: def.name,
       version: source.version,
+      ...(stays === undefined ? {} : { stays }),
       owners: everyone.filter((one) => one.here && one.owner).map((one) => named(one.id)),
       roles: Object.keys(def.roles ?? {}).map((role) => ({
         role,

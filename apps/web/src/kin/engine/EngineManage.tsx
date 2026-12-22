@@ -1,0 +1,113 @@
+import { useGT } from "gt-react";
+import { EllipsisIcon, HistoryIcon, PauseIcon, UsersRoundIcon } from "lucide-react";
+import { useRef, useState } from "react";
+
+import { Button } from "../../components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
+import {
+  Sheet,
+  SheetDescription,
+  SheetHeader,
+  SheetPopup,
+  SheetTitle,
+} from "../../components/ui/sheet";
+import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
+import { useKinOwnerLevel } from "../useKinOwnerLevel";
+import type { EngineManagePartProps } from "./engineHost";
+import { EngineManagePeople } from "./EngineManagePeople";
+import { EngineManageStatus } from "./EngineManageStatus";
+import { EngineManageVersions } from "./EngineManageVersions";
+
+const PARTS = ["people", "versions", "status"] as const;
+type Part = (typeof PARTS)[number];
+
+/** A Space's own menu, for whoever runs the company; nothing at all for everyone else. */
+export function EngineManageMenu(props: EngineManagePartProps) {
+  return useKinOwnerLevel(props.target.environmentId) ? <OwnersMenu {...props} /> : null;
+}
+
+function OwnersMenu(props: EngineManagePartProps) {
+  const gt = useGT();
+  const { space } = props;
+  const [part, setPart] = useState<Part>("people");
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const show = (next: Part) => {
+    setPart(next);
+    setOpen(true);
+  };
+  const names: Record<Part, string> = {
+    people: gt({ context: "tab, who can open a Space" })`People`,
+    versions: gt({ context: "tab, a Space's published versions" })`Versions`,
+    status: gt({ context: "tab, whether a Space is on, paused or archived" })`Status`,
+  };
+  return (
+    <>
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              ref={trigger}
+              size="icon-sm"
+              variant="ghost-muted"
+              aria-label={gt`Manage ${space.name}`}
+              data-engine-manage
+            >
+              <EllipsisIcon />
+            </Button>
+          }
+        />
+        <MenuPopup align="end">
+          <MenuItem onClick={() => show("people")}>
+            <UsersRoundIcon />
+            {gt`Who can open it`}
+          </MenuItem>
+          <MenuItem onClick={() => show("versions")}>
+            <HistoryIcon />
+            {gt`Versions`}
+          </MenuItem>
+          <MenuItem onClick={() => show("status")}>
+            <PauseIcon />
+            {space.paused ? gt`Turn on or archive` : gt`Pause or archive`}
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetPopup side="right" finalFocus={trigger}>
+          <SheetHeader>
+            <SheetTitle className="me-8 wrap-anywhere">{gt`Manage ${space.name}`}</SheetTitle>
+            <SheetDescription>{gt`Only owners see this.`}</SheetDescription>
+            <ToggleGroup
+              variant="segmented"
+              className="mt-2"
+              aria-label={gt`What to manage`}
+              value={[part]}
+              onValueChange={(values) => {
+                const next = PARTS.find((one) => one === values[0]);
+                if (next !== undefined) setPart(next);
+              }}
+            >
+              {PARTS.map((one) => (
+                <Toggle key={one} value={one}>
+                  {names[one]}
+                </Toggle>
+              ))}
+            </ToggleGroup>
+          </SheetHeader>
+          <div
+            className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-8"
+            data-engine-manage-part={part}
+          >
+            {part === "people" ? (
+              <EngineManagePeople {...props} />
+            ) : part === "versions" ? (
+              <EngineManageVersions {...props} />
+            ) : (
+              <EngineManageStatus {...props} />
+            )}
+          </div>
+        </SheetPopup>
+      </Sheet>
+    </>
+  );
+}

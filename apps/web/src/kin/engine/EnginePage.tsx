@@ -257,6 +257,14 @@ function ReadyPage(props: {
     <>
       <EngineHeader name={look.title} loading={false}>
         {entries.length === 0 ? null : <AddButton entries={entries} primary />}
+        {host.Manage === undefined ? null : (
+          <host.Manage
+            target={host.target}
+            space={page.space}
+            zone={host.zone}
+            online={host.online}
+          />
+        )}
       </EngineHeader>
       <div className="flex min-h-0 flex-1">
         <div

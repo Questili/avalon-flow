@@ -50,6 +50,7 @@ import {
   useKinNewSpaceAsk,
   type KinNavSpace,
 } from "./kinNavSpaces";
+import { EngineArchivedSpaces } from "./engine/EngineArchived";
 import { kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { KinNavBarMenu, KinNavPinMenu, useKinNavPins } from "./KinNavPins";
 import { kinSpaceLucide } from "./kinSpaceIcon";
@@ -222,7 +223,7 @@ function KinNavList(props: KinWorkTarget) {
   const engine = useAtomValue(kinEngineShownAtom(props));
   const engineAt = /^\/kin\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
   const todays = new Set([...primary, ...others].map((row) => row.name));
-  const built = engine.spaces.map((space): KinNavRow => ({
+  const engineRow = (space: { readonly space: string; readonly name: string }): KinNavRow => ({
     id: `engine:${space.space}`,
     icon: kinSpaceLucide(space.space),
     name: space.name,
@@ -235,6 +236,9 @@ function KinNavList(props: KinWorkTarget) {
       />
     ),
     data: { "data-kin-engine-space": space.space },
+  });
+  const built = engine.spaces.map((space): KinNavRow => ({
+    ...engineRow(space),
     ...(todays.has(space.name)
       ? { mark: gt({ context: "beside a Space that will replace the one of the same name" })`New` }
       : {}),
@@ -339,13 +343,17 @@ function KinNavList(props: KinWorkTarget) {
                 start={false}
                 onClick={close}
               />
-              <KinNavFold
-                name={m(KIN_NAV_ARCHIVED_LABEL)}
-                kind="archived"
-                rows={archived}
-                start={false}
-                onClick={close}
-              />
+              <EngineArchivedSpaces target={props}>
+                {(away) => (
+                  <KinNavFold
+                    name={m(KIN_NAV_ARCHIVED_LABEL)}
+                    kind="archived"
+                    rows={[...archived, ...away.map((space) => engineRow(space))]}
+                    start={false}
+                    onClick={close}
+                  />
+                )}
+              </EngineArchivedSpaces>
             </SidebarMenu>
           </div>
         )}

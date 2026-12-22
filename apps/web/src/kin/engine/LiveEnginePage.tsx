@@ -8,6 +8,8 @@ import { useNowMinuteMs } from "../useKinClock";
 import { useKinHostAt } from "../useKinHost";
 import { useKinHomeCurrency } from "../useKinMoney";
 import { useKinWorkDirectory, type KinWorkTarget } from "../useKinWork";
+import { EngineGonePage } from "./EngineArchived";
+import { EngineManageMenu } from "./EngineManage";
 import { LiveListRead, useKinEngineAct, useKinEnginePage, type EngineHost } from "./engineHost";
 import { EnginePage, type EnginePageState } from "./EnginePage";
 
@@ -45,6 +47,7 @@ function ViewerPage(props: KinWorkTarget & Opening) {
     may,
     ListRead: LiveListRead,
     act,
+    Manage: EngineManageMenu,
     open: (row) => onOpen(row?.id ?? null),
   };
   const stateOf = (read: ReturnType<typeof useKinEnginePage>): EnginePageState => {
@@ -66,6 +69,8 @@ function ViewerPage(props: KinWorkTarget & Opening) {
         return { _tag: "gone" };
     }
   };
+  if (home._tag === "gone" || home._tag === "refused")
+    return <EngineGonePage host={host} space={space} main={props.opensIn === "main"} />;
   return (
     <EnginePage
       state={stateOf(home)}

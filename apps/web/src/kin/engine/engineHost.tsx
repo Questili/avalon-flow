@@ -1,7 +1,12 @@
 import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import type { KinEngineListPlace } from "@t3tools/client-runtime/kin/engine/hooks";
 import { KIN_LIST_QUERY } from "@t3tools/client-runtime/kin/engine/lists";
-import type { KinEngineCommand, KinEngineListBlock, KinEngineRow } from "@t3tools/contracts";
+import type {
+  KinEngineCard,
+  KinEngineCommand,
+  KinEngineListBlock,
+  KinEngineRow,
+} from "@t3tools/contracts";
 import type { ReactNode } from "react";
 
 import type { KinWorkTarget } from "../useKinWork";
@@ -14,6 +19,13 @@ export type EngineListRead = ReturnType<typeof useKinEngineList> & {
   /** Nothing can be asked again, so there is nothing to search or narrow with. */
   readonly still?: true;
 };
+/** What managing a Space needs to know about it. */
+export interface EngineManagePartProps {
+  readonly target: KinWorkTarget;
+  readonly space: KinEngineCard;
+  readonly zone: string | undefined;
+  readonly online: boolean;
+}
 export interface EngineListReadProps {
   readonly target: KinWorkTarget;
   readonly place: KinEngineListPlace;
@@ -38,6 +50,8 @@ export interface EngineHost {
   readonly ListRead: (props: EngineListReadProps) => ReactNode;
   /** All of these are saved, or none. */
   readonly act: (commands: ReadonlyArray<KinEngineCommand>) => Promise<KinEngineAnswer>;
+  /** The Space's own menu, for its owners; a draft has none. */
+  readonly Manage?: (props: EngineManagePartProps) => ReactNode;
   readonly open: (row: Pick<KinEngineRow, "id" | "kind"> | null) => void;
 }
 

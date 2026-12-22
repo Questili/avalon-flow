@@ -412,6 +412,8 @@ export const KinEnginePeople = Schema.Struct({
   roles: Schema.Array(KinEngineRole),
   /** Everyone else in the company, holding a role here or not. */
   team: Schema.Array(Someone),
+  /** Why it can't be archived now: the Spaces that stand on it. Absent when it can. */
+  stays: Schema.optional(Words),
 });
 export type KinEnginePeople = typeof KinEnginePeople.Type;
 
