@@ -317,13 +317,13 @@ export const isInvoice = (entry: ReadonlyArray<KinDateRow>) =>
  * The signed amount in `home` for each foreign expense a confirmed statement matched to one bank
  * line, while the line's foreign amount still equals the expense's and the expense still links it as
  * evidence: an edited expense, a removed link or an undone statement falls back to the rates. One
- * line to one expense, both ways. `seen` filters lines as `r`.
+ * line to one expense, both ways. Only lines `viewer` sees.
  */
-const chargedAtBank = Effect.fn("KinMoneyViews.chargedAtBank")(function* (
+export const chargedAtBank = Effect.fn("KinMoneyViews.chargedAtBank")(function* (
   orgId: KinOrgId,
   expenseIds: ReadonlyArray<string>,
   home: string,
-  seen: ReturnType<typeof seenBy>,
+  viewer: KinViewer,
 ) {
   if (expenseIds.length === 0) return new Map<string, number>();
   const sql = yield* SqlClient.SqlClient;
@@ -357,7 +357,8 @@ const chargedAtBank = Effect.fn("KinMoneyViews.chargedAtBank")(function* (
           AND json_extract(w.value, '$.foreign.currency') = x.currency
           AND json_extract(w.value, '$.foreign.amountMinor') = ABS(x.amount_minor))
       AND r.register_id = ${bank.id} AND ${countedEntry(sql)}
-      AND r.currency = ${home} AND r.amount_minor IS NOT NULL AND ${seen}
+      AND r.currency = ${home} AND r.amount_minor IS NOT NULL
+      AND ${seenBy(sql, viewer)}
     GROUP BY m.id`;
   return new Map(rows.map((one) => [one.id, one.minor]));
 });
@@ -530,7 +531,7 @@ export const moneySummary = Effect.fn("KinMoneyViews.summary")(function* (
     orgId,
     expenses.filter((one) => one.currency !== home).map((one) => one.id),
     home,
-    seen,
+    viewer,
   );
   const spentRows = expenses.map(({ repaid, ...one }) => {
     const bank = charged.get(one.id);

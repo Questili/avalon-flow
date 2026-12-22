@@ -670,7 +670,7 @@ const conflict = (key: string, rev: number) =>
 /** What a person's create asked for, without the id it was sent under. */
 export const requestHashOf = ({ clientRequestId: _, ...request }: { clientRequestId: string }) =>
   sha256Hex(stableStringify(request));
-const recordIdFor = (orgId: string, originKey: string) =>
+export const recordIdFor = (orgId: string, originKey: string) =>
   KinRecordId.make(`rec_${shortHash(`${orgId.length}:${orgId}${originKey}`, 24)}`);
 const shown = (value: string | number | boolean | null | undefined) =>
   value === null || value === undefined ? null : String(value);

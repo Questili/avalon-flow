@@ -126,6 +126,7 @@ import * as OwnerMoneyAnswers from "./ownerMoneyAnswers.ts";
 import * as OwnerWork from "./ownerWork.ts";
 import * as LeadDocuments from "../gendocs/leadDocuments.ts";
 import * as Quotes from "../gendocs/quotes.ts";
+import { backed, setAgainst } from "../gendocs/receipts.ts";
 import { endOfDay } from "./recordRows.ts";
 import { moneyOf } from "./projectSpine.ts";
 import { agentPaid, agentPaymentTap, agentTook } from "./agentPayment.testkit.ts";
@@ -4189,10 +4190,40 @@ describe("invoices", () => {
           [(yield* records.get(orgId, deposit!))?.projectId, invoiced.projectId, next?.projectId],
           [site.recordId, site.recordId, retainer.recordId],
         );
-        // A receipt is Draft until numbered, yet its money arrived, so it counts.
-        assert.deepStrictEqual((yield* moneyOf(orgId, site.recordId, KIN_OWNER_LEVEL)).received, [
-          { minor: 3_000_000, currency: "INR" },
-        ]);
+        // Received is money recorded as received, as Money counts it: a part payment on the
+        // project's invoice, never tax withheld, nor the paper receipt nobody recorded money on.
+        const receivedOnSite = Effect.map(
+          moneyOf(orgId, site.recordId, KIN_OWNER_LEVEL),
+          (money) => money.received,
+        );
+        assert.deepStrictEqual(yield* receivedOnSite, []);
+        for (const [originKey, minor, withheld] of [
+          ["part", 40_000, false],
+          ["tds", 300_000, true],
+        ] as const)
+          yield* records.pay(orgId, owner, deposit!, {
+            amount: { minor, currency: "INR" },
+            paidOn: "2026-11-11",
+            withheld,
+            originKey,
+          });
+        assert.deepStrictEqual(yield* receivedOnSite, [{ minor: 40_000, currency: "INR" }]);
+        // An advance on the project counts until it is set against its invoice, then there, once.
+        const { row: advance } = yield* records.create(orgId, owner, {
+          list: "receipts",
+          title: "Invented site advance",
+          owner: { _tag: "person", personId: ownerId },
+          partyId: site.partyId,
+          projectId: site.recordId,
+          amount: { minor: 100_000, currency: "INR" },
+          dateAt: endOfDay("2026-11-11", "Asia/Kolkata"),
+          originKey: "advance",
+        });
+        yield* backed(orgId, owner, advance.key, false);
+        const withAdvance = [{ minor: 140_000, currency: "INR" }];
+        assert.deepStrictEqual(yield* receivedOnSite, withAdvance);
+        yield* setAgainst(orgId, owner, advance.key, deposit!, false);
+        assert.deepStrictEqual(yield* receivedOnSite, withAdvance);
         // The quote's invoice is a draft until issued, so only the deposit counts so far.
         assert.deepStrictEqual(
           [
@@ -9008,6 +9039,7 @@ describe("the company profile", () => {
 
 describe("money answers", () => {
   const inr = (rupees: number) => ({ minor: rupees * 100, currency: "INR" });
+  const usd = (dollars: number) => ({ minor: dollars * 100, currency: "USD" });
   const owner = { _tag: "person" as const, personId: ownerId };
   /** Midday UTC: the same calendar day in India. */
   const on = (day: string) => Date.parse(`${day}T12:00:00.000Z`);
@@ -10041,8 +10073,8 @@ describe("money answers", () => {
         (cash.figures ?? []).flatMap((one) => one.values.map((money) => money.currency)),
         ["INR", "INR", "INR"],
       );
-      // The old estimate counts as it always did.
-      assert.deepStrictEqual(cash.byCurrency[0]?.estimate, inr(100_000));
+      // An older client reads its estimate from here: the same rupees.
+      assert.deepStrictEqual(cash.byCurrency[0]?.estimate, inr(109_300));
       assert.deepStrictEqual(
         cash.recent?.map((one) => [one.key, one.money, one.day]),
         [[invoice.key, inr(9_300), "2026-11-06"]],
@@ -11156,6 +11188,152 @@ describe("money answers", () => {
           { matched: [nameless.key] },
         );
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("runway counts the money that reached and left the bank, in its currency", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* defined(1, { template: "invoices" });
+      yield* defined(3, { template: "expenses" });
+      const records = yield* KinRecords.KinRecords;
+      for (const month of ["2026-08", "2026-09", "2026-10"]) {
+        const { row: invoice } = yield* records.create(orgId, system, {
+          list: "invoices",
+          title: `Invented export ${month}`,
+          owner,
+          amount: usd(2_000),
+          dateAt: on(`${month}-01`),
+          originKey: `inv-${month}`,
+        });
+        yield* records.pay(orgId, system, invoice.key, {
+          amount: usd(2_000),
+          received: inr(166_000),
+          rate: "83",
+          paidOn: `${month}-01`,
+          originKey: `pay-${month}`,
+        });
+        yield* records.create(orgId, system, {
+          list: "expenses",
+          title: "Invented payroll",
+          owner,
+          state: "done",
+          amount: inr(100_000),
+          dateAt: on(`${month}-10`),
+          originKey: `payroll-${month}`,
+        });
+      }
+      yield* statement("st", {
+        account: "1234",
+        currency: "INR",
+        to: "2026-11-08",
+        closing: 500_000_00,
+      });
+      const now = yield* Clock.currentTimeMillis;
+      const runway = Effect.map(outlook(orgId, now), (view) =>
+        outlookAnswer(view).runway.map((one) => [
+          one.currency,
+          one.lastThreeMonths.map((month) => month.net),
+          one.averageMonthlyNet,
+          one.runwayMonths,
+        ]),
+      );
+      assert.deepStrictEqual(yield* runway, [
+        ["INR", ["₹66,000.00", "₹66,000.00", "₹66,000.00"], "₹66,000.00", null],
+      ]);
+
+      // A dollar subscription the card statement charged in rupees left as rupees.
+      yield* ensureBankList(orgId, now);
+      const made = Effect.fnUntraced(function* (list: string, amount: ReturnType<typeof usd>) {
+        return (yield* records.create(orgId, system, {
+          list,
+          title: "Invented hosting",
+          owner,
+          ...(list === "expenses" ? { state: "done" as const } : {}),
+          amount,
+          dateAt: on("2026-10-20"),
+          originKey: `hosting-${list}`,
+        })).row;
+      });
+      const hosting = yield* made("expenses", usd(1_000));
+      const charge = yield* made("bank_transactions", inr(84_000));
+      yield* statement("st_card", {
+        kind: "card",
+        account: "4321",
+        currency: "INR",
+        to: "2026-10-31",
+        closing: 84_000_00,
+        readRows: [
+          {
+            index: 0,
+            date: "2026-10-20",
+            amountMinor: 84_000_00,
+            direction: "debit",
+            description: "INVENTED HOSTING USD 1,000.00",
+            reference: null,
+            balanceMinor: null,
+            foreign: { currency: "USD", amountMinor: 1_000_00 },
+          },
+        ],
+      });
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_bank_statement_entries (org_id, statement_id, seq, row_index,
+          bank_record_id, action, target_record_id)
+        VALUES (${orgId}, 'st_card', 1, 0, ${charge.recordId}, 'expense_linked', ${hosting.recordId})`;
+      yield* records.link(orgId, system, hosting.recordId, {
+        kind: "record",
+        target: charge.recordId,
+        relation: "evidence",
+      });
+      assert.deepStrictEqual(yield* runway, [
+        ["INR", ["₹66,000.00", "₹66,000.00", "-₹18,000.00"], "₹38,000.00", null],
+      ]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("the weekly report totals every unpaid invoice and counts a payment in one week", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* defined(1, { template: "invoices" });
+      yield* defined(3, { template: "expenses" });
+      const records = yield* KinRecords.KinRecords;
+      for (let n = 1; n <= 25; n += 1)
+        yield* records.create(orgId, system, {
+          list: "invoices",
+          title: `Invented work ${n}`,
+          owner,
+          amount: inr(1_000),
+          state: "waiting",
+          dueAt: dueOn("2026-11-30"),
+          dueAllDay: true,
+          originKey: `work-${n}`,
+        });
+      yield* records.pay(orgId, system, "INV-1", {
+        amount: inr(400),
+        paidOn: "2026-11-12",
+        originKey: "part",
+      });
+      yield* records.create(orgId, system, {
+        list: "expenses",
+        title: "Invented rent",
+        owner,
+        state: "done",
+        amount: inr(300),
+        dateAt: dueOn("2026-11-12"),
+        dateAllDay: true,
+        originKey: "rent",
+      });
+      const thisWeek = yield* weeklyFigures({ orgId, now: NOW });
+      const nextWeek = yield* weeklyFigures({ orgId, now: NOW + 7 * 86_400_000 });
+      assert.include(thisWeek, "Still to come in: ₹24,600.00");
+      assert.strictEqual(thisWeek.match(/^- INV-\d+: /gm)?.length, 20);
+      assert.match(thisWeek, /^- and 5 more$/m);
+      assert.include(thisWeek, "2026-11-05 to 2026-11-11");
+      // Both were on the report's own day, which isn't over when it is written.
+      for (const line of ["In this week: ₹400.00", "Out this week: ₹300.00"]) {
+        assert.notInclude(thisWeek, line);
+        assert.include(nextWeek, line);
+      }
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect(

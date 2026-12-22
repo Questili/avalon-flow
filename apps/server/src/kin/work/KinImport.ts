@@ -7,6 +7,7 @@ import {
   type KinPartyKind,
   KinPersonId,
   type KinRecordState,
+  kinImpliedRate,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -22,6 +23,7 @@ import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import { IMPORTED_SERIES, ruleProblem, seriesOf, voidEntry } from "../gendocs/numbering.ts";
+import { standOn } from "../gendocs/receipts.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { instructionsOf, writeInstructions } from "../lead/agentInstructions.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
@@ -50,7 +52,9 @@ import {
   clientFamily,
   type CreateInput,
   KinRecords,
+  paymentIdFor,
   type PlainImportInput,
+  recordIdFor,
   type Writer,
 } from "./KinRecords.ts";
 import {
@@ -109,6 +113,11 @@ const MAX_FILE_BYTES = 1_000_000_000;
 const MAX_LISTED = 2_000;
 const CLOSED: ReadonlyArray<KinRecordState> = ["done", "dropped"];
 const NOT_ENTRIES = ["clients", "projects", "docs"];
+/** What such an entry stands on, and its number: set here, since keys and ids differ by company. */
+const TIES: Record<string, ReadonlyArray<string>> = {
+  receipts: ["payment", "invoice", "number"],
+  credit_notes: ["invoice", "number"],
+};
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
@@ -1076,11 +1085,37 @@ const make = Effect.gen(function* () {
       else more += 1;
     });
 
+    // An invoice's key here is known once it is in, which can be after the entry that names it.
+    const ties: Array<{ line: number; source: string; recordId: string; invoice: string }> = [];
+    const tieLater = (line: number, spec: ImportEntry, recordId: string) => {
+      const invoice = TIES[spec.list] === undefined ? undefined : spec.fields?.invoice;
+      if (typeof invoice === "string") ties.push({ line, source: spec.source, recordId, invoice });
+    };
+    const tieAll = Effect.gen(function* () {
+      for (const { line, source, invoice } of ties)
+        if (!seen.entry.has(invoice) && (yield* found(originOf("entry", invoice))) === undefined)
+          problem(
+            line,
+            "entry",
+            source,
+            `Its invoice ${invoice} isn't in this file or imported before.`,
+          );
+      if (!keep) return;
+      for (let from = 0; from < ties.length; from += CHUNK)
+        yield* sql`UPDATE kin_records
+          SET fields_json = json_set(kin_records.fields_json, '$.invoice', i.key)
+          FROM json_each(${encodeJson(ties.slice(from, from + CHUNK))}) t
+          JOIN kin_records i ON i.org_id = ${orgId}
+            AND i.origin_key = ${originOf("entry", "")} || json_extract(t.value, '$.invoice')
+          WHERE kin_records.org_id = ${orgId}
+            AND kin_records.record_id = json_extract(t.value, '$.recordId')`;
+    });
+
     /** Payments by this import's keys; one recorded before is passed over. */
     const payAll = Effect.fn("KinImport.payAll")(function* (
       line: number,
       due: ReadonlyArray<ImportPayment>,
-      key: string,
+      entry: { readonly recordId: string; readonly key: string; readonly list: string },
       currency: string,
     ) {
       for (const payment of due)
@@ -1089,9 +1124,16 @@ const make = Effect.gen(function* () {
           "payment",
           payment.source,
           Effect.gen(function* () {
-            const originKey = originOf("payment", payment.source);
-            const before = yield* sql<{ voidedAt: number | null }>`SELECT voided_at AS "voidedAt"
-              FROM kin_record_payments WHERE org_id = ${orgId} AND origin_key = ${originKey} LIMIT 1`;
+            const imported = originOf("payment", payment.source);
+            // Keyed by its note, as Kin's own are, so voiding the note takes the credit back.
+            const usual =
+              payment.creditNote === undefined
+                ? imported
+                : `credit_note:${recordIdFor(orgId, originOf("entry", payment.creditNote))}`;
+            const before = yield* sql<{ voidedAt: number | null; originKey: string }>`SELECT
+                voided_at AS "voidedAt", origin_key AS "originKey"
+              FROM kin_record_payments WHERE org_id = ${orgId}
+                AND origin_key IN ${sql.in([usual, imported])} ORDER BY origin_key LIMIT 1`;
             // A payment the owner voided since stays voided; importing again leaves it.
             if (before[0]?.voidedAt != null) {
               counts.payments.unchanged += 1;
@@ -1099,12 +1141,36 @@ const make = Effect.gen(function* () {
             }
             const amount = parseAmount(payment.amount, payment.currency ?? currency);
             if ("error" in amount) return yield* amount.error;
-            yield* records.pay(orgId, writer, key, {
-              amount: amount.money,
-              paidOn: payment.paidOn,
-              ...(payment.note === undefined ? {} : { note: payment.note }),
-              originKey,
-            });
+            const originKey = before[0]?.originKey ?? usual;
+            if (entry.list === "receipts") {
+              if (before.length === 0)
+                yield* standOn(orgId, writer, entry, {
+                  amount: amount.money,
+                  paidOn: payment.paidOn,
+                  originKey,
+                }).pipe(Effect.provideService(KinRecords, records));
+            } else {
+              const received =
+                payment.received === undefined
+                  ? undefined
+                  : parseAmount(payment.received.amount, payment.received.currency);
+              if (received !== undefined && "error" in received) return yield* received.error;
+              yield* records.pay(orgId, writer, entry.key, {
+                amount: amount.money,
+                paidOn: payment.paidOn,
+                ...(payment.note === undefined ? {} : { note: payment.note }),
+                ...(payment.withheld === true || payment.creditNote !== undefined
+                  ? { withheld: true }
+                  : {}),
+                ...(received === undefined
+                  ? {}
+                  : {
+                      received: received.money,
+                      rate: payment.rate ?? kinImpliedRate(amount.money, received.money),
+                    }),
+                originKey,
+              });
+            }
             counts.payments[before.length > 0 ? "unchanged" : "create"] += 1;
           }),
         );
@@ -1274,7 +1340,10 @@ const make = Effect.gen(function* () {
       const had = yield* existing("entry", spec.source, true);
       if (had !== undefined) {
         if (had.edited) counts.payments.changed += due.length;
-        else yield* payAll(line, due, had.key, currency);
+        else {
+          tieLater(line, spec, had.recordId);
+          yield* payAll(line, due, { ...had, list: def.id }, currency);
+        }
         return tally(spec, def, amount, open);
       }
       const slipped = yield* slip(spec, def, amount);
@@ -1293,8 +1362,9 @@ const make = Effect.gen(function* () {
         spec.source,
         Effect.gen(function* () {
           const fields: Record<string, FieldValue> = {};
+          const tied = TIES[def.id] ?? [];
           for (const [key, value] of Object.entries(spec.fields ?? {}))
-            fields[key] = yield* fieldValue(line, def, key, value);
+            if (!tied.includes(key)) fields[key] = yield* fieldValue(line, def, key, value);
           for (const [key, list] of Object.entries(spec.fieldLists ?? {})) {
             const fieldSpec = def.fields.find((one) => one.key === key);
             if (fieldSpec?.type === "file")
@@ -1313,7 +1383,8 @@ const make = Effect.gen(function* () {
               return yield* invalid(
                 `${def.name} doesn't number its entries; keep the number in a field.`,
               );
-            if (def.fields.some((one) => one.key === "number")) fields.number = spec.number;
+            if (def.fields.some((one) => one.key === "number") && !tied.includes("number"))
+              fields.number = spec.number;
           }
           const input: CreateInput = {
             ...entryInput(spec, def, amount, open, due),
@@ -1323,7 +1394,24 @@ const make = Effect.gen(function* () {
             ...(projectId === undefined || projectId === null ? {} : { projectId }),
             fields,
           };
-          const { row: record } = yield* records.create(orgId, writer, input);
+          const { row: record } = yield* records.create(
+            orgId,
+            def.id === "credit_notes" ? { ...writer, creditNote: true } : writer,
+            input,
+          );
+          tieLater(line, spec, record.recordId);
+          if (tied.length > 0) {
+            const payment = spec.fields?.payment;
+            const stands = {
+              ...(spec.number === undefined ? {} : { number: spec.number }),
+              ...(typeof payment !== "string"
+                ? {}
+                : { payment: paymentIdFor(orgId, originOf("payment", payment)) }),
+            };
+            yield* sql`UPDATE kin_records
+              SET fields_json = json_patch(fields_json, ${encodeJson(stands)})
+              WHERE org_id = ${orgId} AND record_id = ${record.recordId}`;
+          }
           if (spec.number !== undefined && rule !== undefined)
             yield* keepNumber(
               def.id,
@@ -1332,7 +1420,7 @@ const make = Effect.gen(function* () {
               rule,
               input.dateAt ?? input.createdAt ?? now,
             );
-          yield* payAll(line, due, record.key, record.currency ?? currency);
+          yield* payAll(line, due, { ...record, list: def.id }, record.currency ?? currency);
           // Lowered once its numbers and payments are in, as it was when they were recorded.
           if (spec.suggested === true)
             yield* records.update(orgId, writer, record.key, { confirmed: false });
@@ -1892,6 +1980,8 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
+
+    yield* sql.withTransaction(tieAll);
 
     const asMoney = (minor: bigint, currency: string): KinMoney => ({
       minor: Number(minor),
