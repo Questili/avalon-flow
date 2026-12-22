@@ -82,6 +82,7 @@ export const valueType = (type: T, kind?: CKind, name?: string): KinEngineValueT
         _tag: "text",
         ...(more?.long ? { long: true } : {}),
         ...(more?.as ? { as: more.as } : {}),
+        ...(type.t === "texts" ? { many: true } : {}),
       };
   }
 };
@@ -147,8 +148,9 @@ export const cellOf = (
     case "file":
     case "files":
       return { _tag: "files", files: idsIn(value).map((id) => ({ id, name: id })) };
+    case "texts":
+      return { _tag: "texts", texts: idsIn(value) };
     default:
-      if (Array.isArray(value)) return value.join(", ");
       return typeof value === "object" ? null : (value as string | number | boolean);
   }
 };
@@ -381,6 +383,10 @@ export const mentionsMe = (node: Node | undefined) => {
   return found;
 };
 
+/** The field or value a formula simply names, when that is all it is. */
+export const nameOf = (node: Node | undefined) =>
+  node?.op === "field" || node?.op === "value" ? node.name : undefined;
+
 const levelOf = (kind: CKind) => {
   for (const value of Object.values(kind.values)) {
     const node = value.node;
@@ -416,12 +422,14 @@ export const factsOf = (c: C, rights: Rights, kindName: string): KinEngineFacts 
         )?.[0]
       : undefined;
   const level = levelOf(kind);
-  const due = kind.waits[0]?.by;
+  const due = kind.waits
+    .map((wait) => nameOf(wait.until))
+    .find((name) => name !== undefined && reads(name));
   return {
     ...(kind.d.posted ? { posted: true } : {}),
     ...(tick === undefined ? {} : { tick }),
     ...(level && reads(level.left) && reads(level.of) ? { level } : {}),
-    ...(due !== undefined && reads(due) ? { due } : {}),
+    ...(due === undefined ? {} : { due }),
   };
 };
 export const factCells = (facts: KinEngineFacts) => [
@@ -444,9 +452,8 @@ const knownFrom = (c: C, row: RawRow, node: Node): boolean => {
   });
   return known;
 };
-const doneOf = (c: C, row: RawRow, me: string, today: string): boolean | undefined => {
-  const kind = c.kinds[row.kind]!;
-  if (kind.done === undefined || !knownFrom(c, row, kind.done)) return;
+/** Works formulas out over only the cells this person was given; undefined when those aren't enough. */
+const answering = (c: C, row: RawRow, me: string, today: string) => {
   const plain = (value: Raw | undefined) =>
     typeof value === "object" && value !== null && !Array.isArray(value)
       ? Object.values(value).reduce((sum, minor) => sum + minor, 0)
@@ -461,17 +468,27 @@ const doneOf = (c: C, row: RawRow, me: string, today: string): boolean | undefin
   };
   const at = cx(c, empty(c, today), me);
   const worked: Array<Raw> = [];
-  for (const value of Object.values(kind.values)) {
+  for (const value of Object.values(c.kinds[row.kind]!.values)) {
     const cell = cells[value.name];
     if (cell !== undefined) worked[value.i] = cell;
   }
   at.memo.set(record, worked);
-  return run(at, kind.done, record) === true;
+  return (node: Node) => (knownFrom(c, row, node) ? run(at, node, record) : undefined);
 };
 export const standing = (c: C, row: RawRow, me: string, today: string) => {
-  const done = doneOf(c, row, me, today);
-  const by = c.kinds[row.kind]!.waits[0]?.by;
-  const day = by === undefined ? undefined : row.cells[by];
-  const late = done === false && typeof day === "string" && day.slice(0, 10) < today.slice(0, 10);
-  return { ...(done === undefined ? {} : { done }), ...(late ? { late } : {}) };
+  const kind = c.kinds[row.kind]!;
+  if (kind.done === undefined) return {};
+  const answer = answering(c, row, me, today);
+  const finished = answer(kind.done);
+  if (finished === undefined) return {};
+  const done = finished === true;
+  const late =
+    !done &&
+    kind.waits.some((wait) => {
+      if (wait.until === undefined) return false;
+      if (wait.while !== undefined && answer(wait.while) !== true) return false;
+      const day = answer(wait.until);
+      return typeof day === "string" && day.slice(0, 10) < today.slice(0, 10);
+    });
+  return { done, ...(late ? { late } : {}) };
 };

@@ -10,81 +10,109 @@ uses:
 kinds:
   accounts:
     title: name
-    words: {one: Account, many: Accounts, add: Add account}
+    words: { one: Account, many: Accounts, add: Add account }
     currency: own
     fields:
-      name: {words: Account, type: text, need: true}
-      bank: {words: Bank, type: text}
-      last_digits: {words: Last digits, type: text}
-      type: {words: Kind, type: choice, of: [account, card], need: true, start: "'account'"}
-      opening: {words: Opening balance, type: money, need: true, start: "0", signed: true}
-      opened_on: {words: Counted from, type: date, need: true}
-    unique: {fields: [bank, last_digits], where: "not blank(last_digits)", say: "This account is already here."}
+      name: { words: Account, type: text, need: true }
+      bank: { words: Bank, type: text }
+      last_digits: { words: Last digits, type: text }
+      type: { words: Kind, type: choice, of: [account, card], need: true, start: "'account'" }
+      opening: { words: Opening balance, type: money, need: true, start: "0", signed: true }
+      opened_on: { words: Counted from, type: date, need: true }
+    unique:
+      {
+        fields: [bank, last_digits],
+        where: "not blank(last_digits)",
+        say: "This account is already here.",
+      }
     values:
       balance: "opening + sum(statements.moved where stage = 'confirmed')"
       waiting: "count(statements where stage = 'to check')"
     prints: []
   statements:
     title: ends
-    words: {one: Statement, many: Statements, add: Send a statement}
+    words: { one: Statement, many: Statements, add: Send a statement }
     currency: account
     fields:
-      account: {words: Account, type: link, to: accounts, need: true}
-      starts: {words: From, type: date, need: true}
-      ends: {words: To, type: date, need: true}
-      opening: {words: Opening balance, type: money, need: true, signed: true}
-      closing: {words: Closing balance, type: money, need: true, signed: true}
-      file: {words: File, type: file}
-      looks_after: {words: Checked by, type: person, start: "me"}
-    stages: {to check: {words: To check}, confirmed: {words: Confirmed, locks: true}, undone: {words: Undone}}
+      account: { words: Account, type: link, to: accounts, need: true }
+      starts: { words: From, type: date, need: true }
+      ends: { words: To, type: date, need: true }
+      opening: { words: Opening balance, type: money, need: true, signed: true }
+      closing: { words: Closing balance, type: money, need: true, signed: true }
+      file: { words: File, type: file }
+      looks_after: { words: Checked by, type: person, start: "me" }
+    stages:
+      {
+        to check: { words: To check },
+        confirmed: { words: Confirmed, locks: true },
+        undone: { words: Undone },
+      }
     moves:
-      confirm: {words: Confirm, from: [to check, undone], to: confirmed, tap: true}
-      undo: {words: Undo, from: [confirmed], to: undone, tap: true}
+      confirm: { words: Confirm, from: [to check, undone], to: confirmed, tap: true }
+      undo: { words: Undo, from: [confirmed], to: undone, tap: true }
     values:
       moved: "sum(bank_lines.net)"
       off_by: "closing - opening - moved"
     rules:
-      adds_up: {say: "The lines don't come to the closing balance.", is: "stage != 'confirmed' or off_by = 0"}
-      right_way_round: {say: "A statement ends after it starts.", is: "ends >= starts"}
+      adds_up:
+        {
+          say: "The lines don't come to the closing balance.",
+          is: "stage != 'confirmed' or off_by = 0",
+        }
+      right_way_round: { say: "A statement ends after it starts.", is: "ends >= starts" }
     done: "stage != 'to check'"
-    waits: {on: looks_after}
+    waits: { on: looks_after }
   bank_lines:
     posted: true
     title: what
-    words: {one: Bank line, many: Bank lines, add: Add a line}
+    words: { one: Bank line, many: Bank lines, add: Add a line }
     currency: statement
     fields:
-      statement: {words: Statement, type: link, to: statements, need: true}
-      day: {words: Day, type: date, need: true}
-      what: {words: Details, type: text, need: true}
-      direction: {words: In or out, type: choice, of: [in, out], need: true}
-      amount: {words: Amount, type: money, need: true}
-      balance: {words: Balance after, type: money, signed: true}
-      reference: {words: Reference, type: text}
+      statement: { words: Statement, type: link, to: statements, need: true }
+      day: { words: Day, type: date, need: true }
+      what: { words: Details, type: text, need: true }
+      direction: { words: In or out, type: choice, of: [in, out], need: true }
+      amount: { words: Amount, type: money, need: true }
+      balance: { words: Balance after, type: money, signed: true }
+      reference: { words: Reference, type: text }
     same: [statement, day, direction, amount, reference, what]
     values:
       net: "if(direction = 'in', amount, 0 - amount)"
       kept: "if(statement.stage = 'confirmed', 'yes', 'no')"
       answer: "if(count(explanations where how = 'ignored') > 0, 'ignored', if(count(explanations) > 0, 'explained', 'unexplained'))"
     rules:
-      more_than_nothing: {say: "A line is more than nothing.", is: "amount > 0"}
-      in_period: {say: "That day is outside the statement.", is: "day >= statement.starts and day <= statement.ends"}
-      still_open: {say: "Undo the statement first.", is: "statement.stage != 'confirmed'"}
+      more_than_nothing: { say: "A line is more than nothing.", is: "amount > 0" }
+      in_period:
+        {
+          say: "That day is outside the statement.",
+          is: "day >= statement.starts and day <= statement.ends",
+        }
+      still_open: { say: "Undo the statement first.", is: "statement.stage != 'confirmed'" }
   explanations:
     posted: true
     title: note
-    words: {one: Explanation, many: Explanations, add: Say what this is}
+    words: { one: Explanation, many: Explanations, add: Say what this is }
     fields:
-      line: {words: Bank line, type: link, to: bank_lines, need: true}
-      how: {words: Answer, type: choice, of: [explained, ignored], need: true, start: "'explained'"}
-      money_in: {words: Payment received, type: link, to: payments}
-      money_out: {words: Payment made, type: link, to: money_out}
-      sort: {words: What it was, type: choice, of: [payment received, expense, transfer, salary, tax, charges, interest, other]}
-      note: {words: Note, type: text}
-      by: {words: Answered by, type: person, start: "me"}
-    unique: {fields: [line], say: "This line already has an answer. Take it back first."}
+      line: { words: Bank line, type: link, to: bank_lines, need: true }
+      how:
+        { words: Answer, type: choice, of: [explained, ignored], need: true, start: "'explained'" }
+      money_in: { words: Payment received, type: link, to: payments }
+      money_out: { words: Payment made, type: link, to: money_out }
+      sort:
+        {
+          words: What it was,
+          type: choice,
+          of: [payment received, expense, transfer, salary, tax, charges, interest, other],
+        }
+      note: { words: Note, type: text }
+      by: { words: Answered by, type: person, start: "me" }
+    unique: { fields: [line], say: "This line already has an answer. Take it back first." }
     rules:
-      one_match: {say: "Match a line to money in or money out, not both.", is: "blank(money_in) or blank(money_out)"}
+      one_match:
+        {
+          say: "Match a line to money in or money out, not both.",
+          is: "blank(money_in) or blank(money_out)",
+        }
 figures:
   in_the_bank: "sum(accounts.balance where type = 'account')"
   on_cards: "sum(accounts.balance where type = 'card')"
@@ -93,42 +121,136 @@ figures:
 roles: {}
 screens:
   home:
-    now: {figures: [in_the_bank, lines_to_explain]}
-    do: {buttons: [read statements]}
-    accounts: {list: accounts, show: [name, bank, last_digits, balance]}
-    waiting: {list: statements, where: "stage = 'to check'", show: [account, starts, ends, closing, off_by]}
-    lines: {list: bank_lines, where: "answer = 'unexplained' and kept = 'yes'", show: [day, what, direction, amount], sort: day}
+    now: { figures: [in_the_bank, lines_to_explain] }
+    do: { buttons: [read statements] }
+    accounts: { list: accounts, show: [name, bank, last_digits, balance] }
+    waiting:
+      {
+        list: statements,
+        where: "stage = 'to check'",
+        show: [account, starts, ends, closing, off_by],
+      }
+    lines:
+      {
+        list: bank_lines,
+        where: "answer = 'unexplained' and kept = 'yes'",
+        show: [day, what, direction, amount],
+        sort: day,
+      }
 examples:
   - say: December's statement opens at ₹50,000 and closes at ₹86,580. It counts only when you confirm it, and only if every line adds up.
     today: 2026-12-22
     me: rhea
     steps:
-      - {add: accounts, as: hdfc, with: {name: HDFC current, bank: HDFC, last_digits: "1234", opening: 50000, opened_on: 2026-12-01}}
-      - {refuse: {add: accounts, with: {name: Same again, bank: HDFC, last_digits: "1234", opened_on: 2026-12-01}}, because: unique}
-      - {add: statements, as: dec, with: {account: hdfc, starts: 2026-12-01, ends: 2026-12-18, opening: 50000, closing: 86580}}
-      - {refuse: {add: statements, with: {account: hdfc, starts: 2026-12-18, ends: 2026-12-01, opening: 0, closing: 0}}, because: right_way_round}
-      - {add: bank_lines, as: l1, with: {statement: dec, day: 2026-12-08, what: NEFT KAVERI FOODS, direction: in, amount: 40000}}
-      - {expect: {in_the_bank: 50000, hdfc.waiting: 1, dec.off_by: -3420, lines_to_explain: 0}}
-      - {refuse: {move: dec, by: confirm}, because: adds_up}
-      - {add: bank_lines, as: l2, with: {statement: dec, day: 2026-12-18, what: ACH DR UNKNOWN TRADERS, direction: out, amount: 3420}}
-      - {refuse: {add: bank_lines, with: {statement: dec, day: 2026-12-19, what: LATE, direction: out, amount: 1}}, because: in_period}
-      - {refuse: {add: bank_lines, with: {statement: dec, day: 2026-12-17, what: NOTHING, direction: out, amount: 0}}, because: more_than_nothing}
-      - {move: dec, by: confirm}
-      - {expect: {in_the_bank: 86580, hdfc.balance: 86580, lines_to_explain: 2, statements_waiting: 0, dec.done: true}}
-      - {refuse: {reverse: l2}, because: adds_up}
-      - {add: explanations, as: x1, with: {line: l1, sort: payment received}}
-      - {add: explanations, as: x2, with: {line: l2, how: ignored}}
-      - {refuse: {add: explanations, with: {line: l2, sort: expense}}, because: unique}
-      - {expect: {l1.answer: explained, l2.answer: ignored, lines_to_explain: 0}}
-      - {move: dec, by: undo}
-      - {expect: {in_the_bank: 50000, statements_waiting: 0}}
+      - {
+          add: accounts,
+          as: hdfc,
+          with:
+            {
+              name: HDFC current,
+              bank: HDFC,
+              last_digits: "1234",
+              opening: 50000,
+              opened_on: 2026-12-01,
+            },
+        }
+      - {
+          refuse:
+            {
+              add: accounts,
+              with: { name: Same again, bank: HDFC, last_digits: "1234", opened_on: 2026-12-01 },
+            },
+          because: unique,
+        }
+      - {
+          add: statements,
+          as: dec,
+          with:
+            { account: hdfc, starts: 2026-12-01, ends: 2026-12-18, opening: 50000, closing: 86580 },
+        }
+      - {
+          refuse:
+            {
+              add: statements,
+              with: { account: hdfc, starts: 2026-12-18, ends: 2026-12-01, opening: 0, closing: 0 },
+            },
+          because: right_way_round,
+        }
+      - {
+          add: bank_lines,
+          as: l1,
+          with:
+            {
+              statement: dec,
+              day: 2026-12-08,
+              what: NEFT KAVERI FOODS,
+              direction: in,
+              amount: 40000,
+            },
+        }
+      - { expect: { in_the_bank: 50000, hdfc.waiting: 1, dec.off_by: -3420, lines_to_explain: 0 } }
+      - { refuse: { move: dec, by: confirm }, because: adds_up }
+      - {
+          add: bank_lines,
+          as: l2,
+          with:
+            {
+              statement: dec,
+              day: 2026-12-18,
+              what: ACH DR UNKNOWN TRADERS,
+              direction: out,
+              amount: 3420,
+            },
+        }
+      - {
+          refuse:
+            {
+              add: bank_lines,
+              with: { statement: dec, day: 2026-12-19, what: LATE, direction: out, amount: 1 },
+            },
+          because: in_period,
+        }
+      - {
+          refuse:
+            {
+              add: bank_lines,
+              with: { statement: dec, day: 2026-12-17, what: NOTHING, direction: out, amount: 0 },
+            },
+          because: more_than_nothing,
+        }
+      - { move: dec, by: confirm }
+      - {
+          expect:
+            {
+              in_the_bank: 86580,
+              hdfc.balance: 86580,
+              lines_to_explain: 2,
+              statements_waiting: 0,
+              dec.done: true,
+            },
+        }
+      - { refuse: { reverse: l2 }, because: adds_up }
+      - { add: explanations, as: x1, with: { line: l1, sort: payment received } }
+      - { add: explanations, as: x2, with: { line: l2, how: ignored } }
+      - { refuse: { add: explanations, with: { line: l2, sort: expense } }, because: unique }
+      - { expect: { l1.answer: explained, l2.answer: ignored, lines_to_explain: 0 } }
+      - { move: dec, by: undo }
+      - { expect: { in_the_bank: 50000, statements_waiting: 0 } }
   - say: A one-day card statement counts as money owed on the card, not money in the bank.
     today: 2026-12-22
     me: rhea
     steps:
-      - {add: accounts, as: card, with: {name: Company card, type: card, opened_on: 2026-12-10}}
-      - {add: accounts, as: cash, with: {name: Current, opening: 100, opened_on: 2026-12-10}}
-      - {add: statements, as: s, with: {account: card, starts: 2026-12-10, ends: 2026-12-10, opening: 0, closing: -4500}}
-      - {add: bank_lines, as: l, with: {statement: s, day: 2026-12-10, what: FIGMA, direction: out, amount: 4500}}
-      - {move: s, by: confirm}
-      - {expect: {on_cards: -4500, in_the_bank: 100}}
+      - { add: accounts, as: card, with: { name: Company card, type: card, opened_on: 2026-12-10 } }
+      - { add: accounts, as: cash, with: { name: Current, opening: 100, opened_on: 2026-12-10 } }
+      - {
+          add: statements,
+          as: s,
+          with: { account: card, starts: 2026-12-10, ends: 2026-12-10, opening: 0, closing: -4500 },
+        }
+      - {
+          add: bank_lines,
+          as: l,
+          with: { statement: s, day: 2026-12-10, what: FIGMA, direction: out, amount: 4500 },
+        }
+      - { move: s, by: confirm }
+      - { expect: { on_cards: -4500, in_the_bank: 100 } }

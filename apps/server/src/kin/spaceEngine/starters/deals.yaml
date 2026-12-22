@@ -26,14 +26,29 @@ kinds:
       closed_on: { words: Closed on, type: date }
       lost_reason: { words: Why it was lost, type: text }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
-    stages: { new: { words: New }, in_talks: { words: In talks }, proposal: { words: Proposal }, deciding: { words: Deciding }, won: { words: Won }, lost: { words: Lost } }
+    stages:
+      {
+        new: { words: New },
+        in_talks: { words: In talks },
+        proposal: { words: Proposal },
+        deciding: { words: Deciding },
+        won: { words: Won },
+        lost: { words: Lost },
+      }
     moves:
       to_new: { words: Move to New, from: [in_talks, proposal, deciding], to: new }
       to_in_talks: { words: Move to In talks, from: [new, proposal, deciding], to: in_talks }
       to_proposal: { words: Move to Proposal, from: [new, in_talks, deciding], to: proposal }
       to_deciding: { words: Move to Deciding, from: [new, in_talks, proposal], to: deciding }
-      win: { words: Mark won, from: [new, in_talks, proposal, deciding], to: won, asks: [closed_on] }
-      lose: { words: Mark lost, from: [new, in_talks, proposal, deciding], to: lost, asks: [lost_reason, closed_on] }
+      win:
+        { words: Mark won, from: [new, in_talks, proposal, deciding], to: won, asks: [closed_on] }
+      lose:
+        {
+          words: Mark lost,
+          from: [new, in_talks, proposal, deciding],
+          to: lost,
+          asks: [lost_reason, closed_on],
+        }
       reopen: { words: Reopen, from: [won, lost], to: new }
     values:
       result: "if(stage in ('won', 'lost'), stage, 'open')"
@@ -73,7 +88,24 @@ roles:
     deals:
       {
         see: "hidden = 'no'",
-        show: [name, client, expected, keeper, source, campaign, notes, closed_on, lost_reason, stage, result, next_steps, promises, late_steps, date_passed],
+        show:
+          [
+            name,
+            client,
+            expected,
+            keeper,
+            source,
+            campaign,
+            notes,
+            closed_on,
+            lost_reason,
+            stage,
+            result,
+            next_steps,
+            promises,
+            late_steps,
+            date_passed,
+          ],
         do: [add],
       }
   deal_values:
@@ -82,7 +114,20 @@ roles:
     deals:
       {
         see: "hidden = 'no' and keeper = me",
-        show: [name, client, value, expected, keeper, source, notes, closed_on, lost_reason, stage, result],
+        show:
+          [
+            name,
+            client,
+            value,
+            expected,
+            keeper,
+            source,
+            notes,
+            closed_on,
+            lost_reason,
+            stage,
+            result,
+          ],
         do: [edit, to_new, to_in_talks, to_proposal, to_deciding, win, lose, reopen],
       }
 screens:

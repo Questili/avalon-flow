@@ -10,7 +10,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Crm from "../../work/crm.ts";
 import * as Deals from "../../work/deals.ts";
-import { fieldText, parseFields } from "../../work/lists.ts";
+import { fieldList, fieldText, isMoney, parseFields } from "../../work/lists.ts";
 import { dayIn } from "../../work/money.ts";
 import { moneySummary } from "../../work/moneyViews.ts";
 import { partnersOwed } from "../../work/partnersOwed.ts";
@@ -40,14 +40,24 @@ import { type Brought, type BroughtOver, momentIn } from "./bringOver.ts";
  */
 export const COVERS = {
   "tasks: what each one says": [
-    ...["W.T14", "W.T16", "W.T17", "W.T18", "W.T19", "W.T21", "W.T22", "W.T23", "W.T34", "W.T40"],
+    "W.T13",
+    "W.T14",
+    "W.T16",
+    "W.T17",
+    "W.T18",
+    "W.T19",
+    "W.T21",
+    "W.T22",
+    "W.T23",
+    "W.T34",
+    "W.T40",
   ],
   "tasks: who can open them": ["W.T37", "W.T38"],
-  "clients: what each one says": [],
+  "clients: what each one says": ["W.C5", "W.C6", "W.C7"],
   "clients: who can open them": ["W.C15"],
-  "contacts: what each one says": ["W.C9"],
+  "contacts: what each one says": ["W.C9", "W.C10"],
   "contacts: who can open them": [],
-  "projects: what each one says": ["W.P7", "W.P8", "M.I18"],
+  "projects: what each one says": ["W.P5", "W.P6", "W.P7", "W.P8", "M.I18"],
   "projects: who can open them": [],
   "milestones: what each one says": ["W.P9", "W.P10"],
   "milestones: who can open them": [],
@@ -55,7 +65,15 @@ export const COVERS = {
   "deals: who can open them": ["W.D13"],
   "deals: figures": ["W.D1"],
   "invoices: what each one says": [
-    ...["M.I1", "M.I4", "M.I9", "M.I10", "M.I13", "M.P1", "M.P3", "M.P6", "M.P10"],
+    "M.I1",
+    "M.I4",
+    "M.I9",
+    "M.I10",
+    "M.I13",
+    "M.P1",
+    "M.P3",
+    "M.P6",
+    "M.P10",
   ],
   "invoices: who can open them": ["M.I6"],
   "quotes: what each one says": ["M.Q1", "M.Q3", "M.Q4", "M.Q8"],
@@ -64,35 +82,25 @@ export const COVERS = {
   "credit_notes: who can open them": [],
   "receipts: what each one says": [],
   "receipts: who can open them": [],
-  "expenses: what each one says": ["M.E6", "M.E8", "M.E9"],
+  "expenses: what each one says": ["M.E5", "M.E6", "M.E8", "M.E9"],
   "expenses: who can open them": ["M.E1"],
   "subscriptions: what each one says": [],
   "subscriptions: who can open them": [],
-  "money: figures": ["M.M4", "M.M5", "M.M11", "M.I17", "M.P9"],
+  "money: figures": ["M.M4", "M.M5", "M.M9", "M.M11", "M.I17", "M.P5", "M.P9"],
   "money: partners": ["M.M7"],
 } as const satisfies Record<string, ReadonlyArray<string>>;
 /** Lines read only in part, with what is still unread: none of these is proven yet. */
 export const PARTLY: Readonly<Record<string, string>> = {
-  "W.T13": "the brief",
   "W.T20": "the deal a task is filed under",
   "W.C1": "what is next, and the last contact",
-  "W.C5": "notes and tags",
-  "W.C6": "terms, address and tax details",
-  "W.C7": "a client's own tags",
   "W.C8": "a campaign as the source",
-  "W.C10": "who gets the invoices",
   "W.P1": "the next day",
   "W.P3": "the reasons given",
-  "W.P5": "notes",
-  "W.P6": "hourly terms",
   "W.D2": "promises, quote and activity",
   "W.D4": "notes and quote",
   "W.D14": "concerns, which no seeded deal has",
   "W.D15": "months, win rate and the week",
-  "M.M9": "spending by category",
-  "M.P5": "what reached the bank",
   "M.R3": "which receipts are unused",
-  "M.E5": "how it was paid, by whom, and tax",
 };
 export type CheckName = keyof typeof COVERS;
 
@@ -119,7 +127,10 @@ const NOTHING = "-";
 /** The engine refuses this reader the value, which is not the same as it being empty. */
 const NOT_SHOWN = "not shown";
 const said = (value: unknown): string =>
-  value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0)
+  value === null ||
+  value === undefined ||
+  value === "" ||
+  (Array.isArray(value) && value.length === 0)
     ? NOTHING
     : Array.isArray(value)
       ? value.map(String).join(", ")
@@ -136,6 +147,8 @@ const purse = (amounts: ReadonlyArray<readonly [string, number]>) => {
     .join(" + ");
   return text === "" ? "nothing" : text;
 };
+const moneyIn = (money: KinMoney | null | undefined): ReadonlyArray<readonly [string, number]> =>
+  money == null ? [] : [[money.currency, money.minor]];
 const purseOf = (money: ReadonlyArray<KinMoney>) =>
   purse(money.map((one) => [one.currency, one.minor] as const));
 const nameOf = (principal: KinWorkPrincipal | null | undefined) =>
@@ -146,7 +159,13 @@ const nameOf = (principal: KinWorkPrincipal | null | undefined) =>
       : `agent:${principal.agentId}`;
 
 /** What was brought over, held in memory as the engine reads it. */
-export const stateOf = (c: C, brought: ReadonlyArray<Brought>, home: string, zone: string, now: number) => {
+export const stateOf = (
+  c: C,
+  brought: ReadonlyArray<Brought>,
+  home: string,
+  zone: string,
+  now: number,
+) => {
   const moment = momentIn(zone);
   const state: State = { ...empty(c, dayIn(now, zone)), now: moment(now) };
   for (const one of brought) {
@@ -199,7 +218,9 @@ const readersOf = Effect.fn("SpaceCompare.readers")(function* (orgId: KinOrgId) 
           name: one.id,
           viewer: viewerOfPeople([KinPersonId.make(one.id)]),
           roles: [
-            ...["team", "task_worker", "payer"],
+            "team",
+            "task_worker",
+            "payer",
             ...(one.clients === 1
               ? ["sales", "client_keeper", "touch_logger", "contact_editor", "deal_keeper"]
               : []),
@@ -231,11 +252,7 @@ type Kind = (typeof LISTS)[keyof typeof LISTS] | "milestones";
 const every = Effect.fn("SpaceCompare.every")(function* <A, E, R>(
   page: (
     cursor: string | undefined,
-  ) => Effect.Effect<
-    { readonly rows: ReadonlyArray<A>; readonly nextCursor: string | null },
-    E,
-    R
-  >,
+  ) => Effect.Effect<{ readonly rows: ReadonlyArray<A>; readonly nextCursor: string | null }, E, R>,
 ) {
   const all: Array<A> = [];
   let cursor: string | undefined;
@@ -304,6 +321,7 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
       case "work":
         put("tasks", row.recordId, row.key, {
           title: record.title,
+          notes: row.notes,
           stage: record.mistaken === true ? "mistake" : record.state,
           type: record.category === "obligation" ? "promise" : (record.category ?? "task"),
           side: record.side,
@@ -318,11 +336,11 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
           shared: yes(record.shared),
           urgent: yes(record.urgent),
           waiting_on: nameOf(record.waitingOn),
-          given_by:
-            record.givenBy?._tag === "person" ? record.givenBy.personId : null,
+          given_by: record.givenBy?._tag === "person" ? record.givenBy.personId : null,
           with: record.alsoOn?.flatMap((one) => nameOf(one) ?? []).toSorted(),
           steps: `${record.steps?.done ?? 0} of ${record.steps?.of ?? 0}`,
-          repeats: rule === undefined ? null : rule.every === "days" ? `${rule.days} days` : rule.every,
+          repeats:
+            rule === undefined ? null : rule.every === "days" ? `${rule.days} days` : rule.every,
           repo: record.repo,
           project: filed.project,
           client: filed.client,
@@ -385,6 +403,15 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
             due: at(record.dueAt, true),
             supplier: filed.client,
             project: filed.project,
+            paid_with:
+              fieldText(fields, "paidWith") === "bank"
+                ? "bank transfer"
+                : fieldText(fields, "paidWith"),
+            paid_by: fieldText(fields, "paidBy")?.replace("person:", ""),
+            tax:
+              fields.tax !== undefined && isMoney(fields.tax)
+                ? purse([[fields.tax.currency, fields.tax.minor]])
+                : purse([]),
           });
         break;
       case "subscriptions":
@@ -398,10 +425,13 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
         break;
     }
   }
+  const rowOf = new Map(rows.map((row) => [row.recordId as string, row]));
   for (const active of [true, false])
     for (const one of yield* every((cursor) =>
       Crm.parties(orgId, now, { active, cursor }, viewer),
-    ))
+    )) {
+      const row = owner ? rowOf.get(one.recordId) : undefined;
+      const detail = row === undefined ? undefined : yield* Crm.partyDetail(row, now, viewer);
       put("clients", one.recordId, one.key, {
         name: one.name,
         nickname: one.nickname,
@@ -414,8 +444,20 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
         they_owe: one.theyOwe,
         late: one.late,
         they_late: one.overdue,
-        ...(owner ? { private: yes(one.sensitive) } : {}),
+        ...(row === undefined || detail === undefined
+          ? {}
+          : {
+              private: yes(one.sensitive),
+              notes: detail.notes,
+              tags: fieldList(parseFields(row.fieldsJson), "tags"),
+              terms: detail.terms,
+              address: detail.address,
+              gstin: detail.gstin,
+              place_of_supply: detail.placeOfSupply,
+              accounts_for_tax: yes(detail.accountsForTax),
+            }),
       });
+    }
   for (const row of crmRows) {
     const one = Crm.toContact(row);
     put("contacts", row.recordId, row.key, {
@@ -430,14 +472,11 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
       private: yes(one.sensitive),
     });
   }
-  const projectRows = new Map(
-    rows.filter((row) => row.registerId === "projects").map((row) => [row.recordId, row]),
-  );
   for (const state of ["open", "done", "dropped"] as const)
     for (const one of yield* every((cursor) =>
       Crm.projects(orgId, now, { state, cursor }, viewer),
     )) {
-      const row = projectRows.get(one.recordId);
+      const row = rowOf.get(one.recordId);
       const detail =
         owner && row !== undefined ? yield* Crm.projectDetail(row, now, viewer) : undefined;
       const filed = owner ? yield* ProjectSpine.moneyOf(orgId, one.recordId, viewer) : undefined;
@@ -460,6 +499,12 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
                 detail.value === null ? [] : [[detail.value.currency, detail.value.minor]],
               ),
               people: detail.members.flatMap((who) => nameOf(who) ?? []).toSorted(),
+              notes: detail.notes,
+              hours: detail.billableHours,
+              hourly_rate: purse(moneyIn(detail.hourlyRate)),
+              hourly_cap: purse(moneyIn(detail.hourlyCap)),
+              agreed_total: purse(moneyIn(detail.agreedTotal)),
+              audience: detail.audience,
               repos: detail.repos,
               starts: detail.startsOn,
               renews: detail.renewsOn,
@@ -528,12 +573,12 @@ const engineFor = (
   s: State,
   reader: Reader,
   from: ReadonlyMap<string, Brought>,
-  owner: boolean,
+  home: string,
 ) => {
+  const owner = reader.roles === null;
   const sight = eyes(c, s, { id: reader.name, owner, roles: reader.roles ?? [] });
   const { see } = sight;
-  const keyOf = (id: unknown) =>
-    typeof id === "string" ? (from.get(id)?.from.key ?? id) : null;
+  const keyOf = (id: unknown) => (typeof id === "string" ? (from.get(id)?.from.key ?? id) : null);
   const says = (rec: Rec): Said => {
     const value = (name: string): Cell => {
       const shown = fieldFor(sight, rec, name);
@@ -561,6 +606,7 @@ const engineFor = (
           return {
             title: value("what"),
             stage: rec.stage,
+            ...plain("notes"),
             ...plain("type", "side", "owner", "due", "late", "suggested", "private", "shared"),
             ...plain("urgent", "repo"),
             waiting_on: rec.stage === "waiting" ? value("waiting_on") : null,
@@ -579,7 +625,8 @@ const engineFor = (
             kind: value("type"),
             active: rec.stage === "active" ? "yes" : "no",
             source: keyOf(rec.f.campaign) ?? value("source"),
-            ...(owner ? plain("private") : {}),
+            ...plain("private", "notes", "tags", "terms", "address", "gstin"),
+            ...plain("place_of_supply", "accounts_for_tax"),
           };
         case "contacts": {
           const client = s.by.clients!.find((one) => one.id === rec.f.client);
@@ -599,7 +646,10 @@ const engineFor = (
             ...(owner
               ? {
                   ...plain("private", "campaign", "billing", "repos", "starts", "renews"),
-                  ...plain("notice_days"),
+                  ...plain("notice_days", "notes", "hours", "audience"),
+                  hourly_rate: cash("hourly_rate"),
+                  hourly_cap: cash("hourly_cap"),
+                  agreed_total: cash("agreed_total"),
                   value: cash("value"),
                   people: people("people"),
                   "money billed": bag(value("billed")),
@@ -656,7 +706,7 @@ const engineFor = (
           return {
             stage: rec.stage,
             ...plain("number"),
-            amount: purse(of === undefined ? [] : [[of.cur, of.f.amount]]),
+            amount: purse(of === undefined ? [] : [[of.cur, Number(of.f.amount)]]),
           };
         }
         case "expenses": {
@@ -673,7 +723,8 @@ const engineFor = (
                     ? "done"
                     : "open",
             owed_back: cash("owed_back"),
-            ...plain("category", "vendor", "bought", "due"),
+            ...plain("category", "vendor", "bought", "due", "paid_with", "paid_by"),
+            tax: cash("tax"),
             ...link("supplier"),
             ...link("project"),
           };
@@ -698,17 +749,31 @@ const engineFor = (
     const x = sight.mine(allReads(c, node, ""));
     if (x === undefined) return NOT_SHOWN;
     const value = run(period === undefined ? x : { ...x, ...period, memo: new Map() }, node);
-    return typeof value === "number" ? String(value) : bag(value);
+    if (typeof value !== "number") return bag(value);
+    return node.ty.t === "money" ? purse([[home, value]]) : String(value);
   };
-  return { says, open, figure };
+  /** Spending in a month under each category, as the Spending screen groups it. */
+  const spentBy = (month: string) => {
+    const groups = new Map<string, Array<readonly [string, number]>>();
+    for (const rec of s.by.money_out!) {
+      if (rec.undone !== undefined || (see !== undefined && !see(rec))) continue;
+      if (!String(rec.f.paid_on).startsWith(month)) continue;
+      const category = said(fieldFor(sight, rec, "category"));
+      groups.set(category, [...(groups.get(category) ?? []), [rec.cur, Number(rec.f.amount)]]);
+    }
+    return groupsText([...groups].map(([category, sums]) => [category, purse(sums)] as const));
+  };
+  return { says, open, figure, spentBy };
 };
 const bag = (value: unknown) =>
   value === null || value === undefined
     ? "unknown"
     : typeof value === "string"
       ? value
-    : purse(Object.entries(value as Record<string, number>));
+      : purse(Object.entries(value as Record<string, number>));
 
+const groupsText = (groups: ReadonlyArray<readonly [string, string]>) =>
+  said(groups.map(([category, sum]) => `${category} ${sum}`).toSorted());
 const nextMonth = (month: string) => {
   const [year, number] = month.split("-").map(Number) as [number, number];
   return number === 12 ? `${year + 1}-01` : `${year}-${String(number + 1).padStart(2, "0")}`;
@@ -742,15 +807,14 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
     becomes: string,
   ) => {
     compared[check] = (compared[check] ?? 0) + 1;
-    if (was !== becomes)
-      differences.push({ check, reader, of, what, today: was, engine: becomes });
+    if (was !== becomes) differences.push({ check, reader, of, what, today: was, engine: becomes });
   };
 
   for (const reader of readers) {
     const owner = reader.roles === null;
     const who = owner ? `${reader.name} (owner)` : reader.name;
     const old = yield* todayFor(orgId, now, zone, home, reader);
-    const engine = engineFor(c, state, reader, from, owner);
+    const engine = engineFor(c, state, reader, from, home);
     for (const kind of [...Object.values(LISTS), "milestones"] as ReadonlyArray<Kind>) {
       const was = old.answers.get(kind) ?? new Map<string, { key: string; says: Said }>();
       const opens = new Map(engine.open(kind).map((rec) => [rec.id, rec]));
@@ -784,14 +848,16 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
         value,
         engine.figure(
           asked,
-          month === undefined
-            ? undefined
-            : { from: `${month}-01`, to: `${nextMonth(month)}-01` },
+          month === undefined ? undefined : { from: `${month}-01`, to: `${nextMonth(month)}-01` },
         ),
       );
     const { summary, pipeline } = old;
     const nothing = summary.owed.invoices === 0 && summary.toPay === undefined;
-    if (owner || !nothing || summary.series.some((one) => one.received.length + one.spent.length > 0)) {
+    if (
+      owner ||
+      !nothing ||
+      summary.series.some((one) => one.received.length + one.spent.length > 0)
+    ) {
       figure("Owed to you", purseOf(summary.owed.total), "invoices__owed");
       figure("Overdue", purseOf(summary.owed.overdue), "invoices__overdue");
       figure("Invoices owing", String(summary.owed.invoices), "invoices__owed_count");
@@ -811,6 +877,24 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
         figure("Tax withheld", purseOf(held), "invoices__tax_withheld", month);
     }
     if (owner) {
+      for (const [month, spent, arrived] of [
+        [summary.thisMonth, summary.spent.thisMonth, summary.about?.receivedThisMonth],
+        [summary.lastMonth, summary.spent.lastMonth, summary.about?.receivedLastMonth],
+      ] as const) {
+        same(
+          "money: figures",
+          who,
+          `Spent by category, ${month}`,
+          "figure",
+          groupsText(
+            spent.byCategory.map((one) => [said(one.category), purseOf(one.total)] as const),
+          ),
+          engine.spentBy(month),
+        );
+        // Without a rate in it, today's one-currency total is what reached the bank.
+        if (arrived !== undefined && arrived.basis === undefined && arrived.missing.length === 0)
+          figure("Reached the bank", purseOf([arrived.total]), "invoices__reached_bank", month);
+      }
       same(
         "money: partners",
         who,
@@ -829,13 +913,27 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
             ? NOTHING
             : bag(run(cx(c, state, reader.name), c.kinds.clients!.values[name]!.node, rec));
         same("money: figures", who, one.party.key, "owed", purseOf(one.owed), value("owed"));
-        same("money: figures", who, one.party.key, "overdue", purseOf(one.overdue), value("overdue"));
+        same(
+          "money: figures",
+          who,
+          one.party.key,
+          "overdue",
+          purseOf(one.overdue),
+          value("overdue"),
+        );
       }
     }
     if (owner || (reader.roles ?? []).includes("sales")) {
       const all = { from: "0000-01-01", to: "9999-01-01" };
       const deal = (name: string, value: string, asked: string, dated = false) =>
-        same("deals: figures", who, name, "figure", value, engine.figure(asked, dated ? all : undefined));
+        same(
+          "deals: figures",
+          who,
+          name,
+          "figure",
+          value,
+          engine.figure(asked, dated ? all : undefined),
+        );
       deal("Open deals", String(pipeline.open.count), "deals__open");
       deal("Open value", purseOf(pipeline.open.values), "deals__open_value");
       deal("Won deals", String(pipeline.won.count), "deals__won", true);
@@ -855,6 +953,15 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
 });
 /** Counts that change with who reads them. */
 const COUNTS = new Set([
-  ...["we_owe", "they_owe", "late", "they_late", "open_tasks", "late_tasks", "health"],
-  ...["total", "ready", "at_risk", "owed"],
+  "we_owe",
+  "they_owe",
+  "late",
+  "they_late",
+  "open_tasks",
+  "late_tasks",
+  "health",
+  "total",
+  "ready",
+  "at_risk",
+  "owed",
 ]);

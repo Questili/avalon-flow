@@ -28,6 +28,7 @@ export const KinEngineValueType = Schema.Union([
   Schema.TaggedStruct("text", {
     long: Schema.optional(Schema.Boolean),
     as: Schema.optional(Schema.Literals(["phone", "email", "address", "web"])),
+    many: Schema.optional(Schema.Boolean),
   }),
   Schema.TaggedStruct("person", { many: Schema.Boolean }),
   Schema.TaggedStruct("link", { kind: Name, many: Schema.Boolean }),
@@ -45,6 +46,7 @@ export const KinEngineCell = Schema.NullOr(
     Schema.TaggedStruct("money", {
       amounts: Schema.Array(Schema.Struct({ minor: Schema.Int, currency: Schema.String })),
     }),
+    Schema.TaggedStruct("texts", { texts: Schema.Array(Schema.String) }),
     Schema.TaggedStruct("links", {
       to: Schema.Array(Schema.Struct({ id: Schema.NullOr(RecordId), title: Schema.String })),
     }),
