@@ -1,9 +1,11 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../../chat/KinChatService.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- isolated temp sqlite files for backup/crash tests.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { KinOrgId, KinPersonId, type KinWorkPrincipal } from "@t3tools/contracts";
@@ -12,6 +14,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import { parse } from "yaml";
 import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../../../config.ts";
@@ -28,17 +31,25 @@ import { readProfile } from "../../work/companyProfile.ts";
 import * as KinImport from "../../work/KinImport.ts";
 import * as KinRecords from "../../work/KinRecords.ts";
 import { logTouch } from "../../work/touches.ts";
-import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
-import { snapshotDatabase } from "./backup.ts";
+import { check } from "../check.ts";
+import type { Def } from "../lang.ts";
+import { readCatalog } from "../store/catalog.ts";
+import { columnsOf, fieldsOf } from "../store/load.ts";
+import * as KinChat from "../../chat/layer.ts";
+import { heldFiles } from "../../chat/keptFiles.ts";
+import { sweepOrg } from "../waits/remind.ts";
+import { backupDiffers, copyDatabase, withBackup } from "./backup.ts";
+import { movedRecord } from "./keep.ts";
+import { oldTables, unnamed } from "./ledger.ts";
 import { describeTransfer } from "./report.ts";
-import { readMoveinRecord, resolveMovedLink } from "./schema.ts";
-import { applyTransfer, MoveinError, rehearseTransfer } from "./transfer.ts";
+import { applyTransfer, MoveinError, rehearseTransfer, type Transferred } from "./transfer.ts";
 
 // Invented company (Ambermill), people, clients and amounts only.
 const orgId = KinOrgId.make("kin-default");
 const ownerId = KinPersonId.make("kin-default-owner");
 const at = "2026-04-01T00:00:00.000Z";
 const NOW = Date.parse("2026-12-22T06:00:00.000Z");
+const DAY = 86_400_000;
 const person = (id: string): KinWorkPrincipal => ({
   _tag: "person",
   personId: KinPersonId.make(id),
@@ -367,184 +378,374 @@ const seedCompany = Effect.gen(function* () {
       '[]', ${NOW}
     )`;
   yield* scopesNamed(orgId);
+  yield* seedWhatIsEasyToLose({ taskRow, invRow, projRow, privTaskRow, expRow });
   return { taskRow, invRow, clientRow, projRow, privTaskRow };
 });
 
+type OldRow = { readonly recordId: string; readonly key: string };
+/** Old rows the first version of the move changed, dropped or never looked at. */
+const seedWhatIsEasyToLose = Effect.fnUntraced(function* (rows: {
+  readonly taskRow: OldRow;
+  readonly invRow: OldRow;
+  readonly projRow: OldRow;
+  readonly privTaskRow: OldRow;
+  readonly expRow: OldRow;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const { taskRow, invRow, projRow, privTaskRow, expRow } = rows;
+  yield* sql`INSERT INTO kin_record_payments (org_id, payment_id, record_id, amount_minor, currency,
+      paid_on, note, origin_key, created_at, created_by_kind, created_by_id, voided_at, withheld)
+    VALUES (${orgId}, 'pay_back', ${expRow.recordId}, 12345, 'INR', '2026-12-05', 'Paid twice',
+      'hand:1', ${NOW - 9 * DAY}, 'person', 'dev', ${NOW - 8 * DAY}, 0)`;
+  yield* sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind, actor_id, via,
+      kind, fields_json)
+    VALUES (${orgId}, ${expRow.recordId}, 90, ${NOW - 8 * DAY}, 'person', 'arjun', 'owner',
+      'updated', ${JSON.stringify([{ field: "payment", from: "x", to: null }])}),
+      (${orgId}, ${invRow.recordId}, 91, ${NOW - 7 * DAY}, 'person', 'dev', 'owner', 'updated',
+        ${JSON.stringify([
+          { field: "amount", from: "₹1,17,999.50", to: "₹1,18,000.00" },
+          { field: "due", from: null, to: "2026-12-16T18:29:59.999Z" },
+          { field: "party", from: null, to: "C-1" },
+          { field: "owner", from: "person:dev", to: `person:${ownerId}` },
+        ])}),
+      (${orgId}, ${taskRow.recordId}, 92, ${NOW - 6 * DAY}, 'person', 'zoya', 'owner', 'updated',
+        ${JSON.stringify([
+          { field: "confirmed", from: "false", to: "true" },
+          { field: "team", from: "false", to: "true" },
+        ])})`;
+  yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.trip', 'Pune, March',
+      '$.deposit', json('{"minor":5000,"currency":"INR"}'))
+    WHERE org_id = ${orgId} AND record_id = ${expRow.recordId}`;
+  yield* sql`INSERT INTO kin_record_comments (org_id, comment_id, record_id, seq, author_kind,
+      author_id, body, files_json, request_hash, created_at, removed_at, removed_by_kind,
+      removed_by_id)
+    VALUES (${orgId}, 'cmt_1', ${taskRow.recordId}, 1, 'person', 'zoya', 'Client liked the second one',
+        ${JSON.stringify([{ type: "file", id: "att_note", name: "menu.pdf", mimeType: "application/pdf", sizeBytes: 10 }])},
+        'h1', ${NOW - 5 * DAY}, NULL, NULL, NULL),
+      (${orgId}, 'cmt_2', ${taskRow.recordId}, 2, 'person', 'dev', 'Wrong task', '[]', 'h2',
+        ${NOW - 4 * DAY}, ${NOW - 3 * DAY}, 'person', 'dev')`;
+  yield* sql`INSERT INTO kin_record_comment_files (org_id, attachment_id, comment_id)
+    VALUES (${orgId}, 'att_note', 'cmt_1')`;
+  yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, label, created_at)
+    VALUES (${orgId}, ${taskRow.recordId}, 'pull_request', 'https://github.com/ambermill/site/pull/7',
+        'evidence', '', ${NOW}),
+      (${orgId}, ${taskRow.recordId}, 'record', ${privTaskRow.recordId}, 'relates', '', ${NOW}),
+      (${orgId}, ${projRow.recordId}, 'url', 'https://ambermill.example/plan', 'relates', 'Plan', ${NOW})`;
+  yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, last_seq, created_at)
+    VALUES ('chat-inv', ${orgId}, 'team_group', 'Packaging design', ${`record:${invRow.recordId}`}, 0, ${at})`;
+  yield* sql`INSERT INTO kin_money_budgets (org_id, budget_id, category, project_id, currency,
+      limit_minor, set_by_kind, set_by_id, set_at)
+    VALUES (${orgId}, 'budget_1', 'software', ${projRow.recordId}, 'INR', 1000050, 'person', 'dev', ${NOW - DAY})`;
+  // Reminders and done notices are sent as an agent, so without one there are none to miss.
+  yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+    VALUES ('agent-chief', ${orgId}, 'Chief', 'lead', ${ownerId}, ${at})`;
+  yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
+      created_at) VALUES (${orgId}, 'goals', 'Goals', 'G', 1, ${NOW})`;
+  const goal = "rec_goal00000000000000000001";
+  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
+      owner_id, side, due_at, due_all_day, sensitive, confirmed, notes, fields_json, rev,
+      created_by_kind, created_by_id, origin_key, created_at, updated_at, closed_at)
+    VALUES (${orgId}, ${goal}, 'goals', 'G-1', 'Ten regulars', 'open', 'person', ${ownerId}, 'ours',
+      ${NOW + 30 * DAY}, 1, 0, 1, 'By spring', ${JSON.stringify({ measure: "manual", target: "10", current: "2.125", alsoOn: ["person:zoya"] })},
+      1, 'person', 'zoya', 'hand:goal', ${NOW - 20 * DAY}, ${NOW - 20 * DAY}, NULL)`;
+  yield* sql`INSERT INTO kin_number_values (org_id, record_id, as_of, seq, value, person_id, agent_id,
+      recorder_name, source, created_at)
+    VALUES (${orgId}, ${goal}, '2026-12-01', 1, '2.125', 'zoya', NULL, 'Zoya', 'Till', ${NOW - 20 * DAY})`;
+});
+
+/** Everything the tests ask of a moved database, read from its tables alone. */
+const whatIsThere = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const catalog = yield* readCatalog(orgId);
+  const find = Effect.fnUntraced(function* (kind: string, field: string, value: string) {
+    const table = catalog.get(kind);
+    if (table === undefined) return undefined;
+    const rows = yield* sql.unsafe<Record<string, unknown> & { id: string; rid: number }>(
+      `SELECT i.id, t.*, ${columnsOf(table).join(", ")} FROM kin_k_${table.kind} t
+       JOIN kin_engine_ids i ON i.rid = t.rid ORDER BY t.rid`,
+    );
+    const row = rows.find((one) => fieldsOf(table, one)[field] === value);
+    if (row === undefined) return undefined;
+    const log = yield* sql<{
+      rev: number;
+      by: string;
+      op: string;
+      was: string;
+      became: string;
+    }>`SELECT
+        rev, by_id AS "by", op, was, became FROM kin_engine_changes WHERE rid = ${row.rid} ORDER BY seq`;
+    const named = (text: string) =>
+      Object.fromEntries(
+        Object.entries(JSON.parse(text) as Record<string, unknown>).map(([at, held]) => [
+          table.ever.get(Number(at))?.name ?? at,
+          held,
+        ]),
+      );
+    return {
+      id: row.id,
+      rev: row.rev,
+      addedBy: row.added_by,
+      gone: row.gone_at !== null,
+      cells: fieldsOf(table, row),
+      log: log.map((one) => ({ ...one, was: named(one.was), became: named(one.became) })),
+    };
+  });
+  const task = yield* find("tasks", "what", "Design the menu page");
+  const secret = yield* find("tasks", "what", "Private board note");
+  const invoice = yield* find("invoices", "what", "Packaging design");
+  const kaveri = yield* find("clients", "name", "Kaveri Foods");
+  const goal = yield* find("goals", "name", "Ten regulars");
+  const reading = yield* find("goals_readings", "source", "Till");
+  const paidTwice = yield* find("money_out", "paid_on", "2026-12-05");
+  const budget = yield* find("budgets", "category", "software");
+  const van = yield* find("vehicles", "name", "Delivery van");
+  const notes = yield* sql<{ on: string; body: string; removed: number }>`SELECT
+      record_id AS "on", body, removed_at IS NOT NULL AS removed
+    FROM kin_engine_record_notes ORDER BY record_id, seq`.pipe(Effect.orElseSucceed(() => []));
+  const chats = yield* sql<{ id: string; task: string | null; team: string | null }>`SELECT
+      chat_id AS id, task_record_id AS task, team_id AS team FROM kin_chats
+    WHERE chat_id IN ('chat-inv', 'chat-task-1') ORDER BY chat_id`;
+  const [first] = yield* sql<{ behind: number }>`SELECT (SELECT MAX(seq) FROM kin_engine_changes)
+      - last_seq AS behind FROM kin_engine_wait_cursor`.pipe(Effect.orElseSucceed(() => []));
+  return {
+    paidTwice: {
+      by: paidTwice?.addedBy,
+      gone: paidTwice?.gone,
+      tookBack: paidTwice?.log.at(-1)?.by,
+    },
+    invoiceChange: invoice?.log.at(-1)?.became,
+    invoiceWas: invoice?.log.at(-1)?.was.typed_total,
+    invoiceVersion: invoice?.rev === invoice?.log.at(-1)?.rev,
+    taskChange: task?.log.at(-1)?.became,
+    links: [task?.cells.web_links, task?.cells.related],
+    notes: notes.map((one) => [
+      one.on,
+      one.body.replace("Kept from before the move to Spaces:\n", "").split("\n"),
+      one.removed,
+    ]),
+    chats: chats.map((one) => one.task ?? one.team),
+    goal: [goal?.cells.name, goal?.cells.current, goal?.addedBy, reading?.cells.value],
+    budget: budget?.cells.limit,
+    van: van?.cells.name,
+    behind: first?.behind,
+    wanted: { kaveri: kaveri?.id, invoice: invoice?.id, task: task?.id, secret: secret?.id },
+  };
+});
+type There = Effect.Success<typeof whatIsThere>;
+const asItWas = ({ wanted }: There): Omit<There, "wanted"> => ({
+  paidTwice: { by: "dev", gone: true, tookBack: "arjun" },
+  invoiceChange: {
+    typed_total: 11_800_000,
+    due: "2026-12-16",
+    client: wanted.kaveri,
+    looks_after: ownerId,
+  },
+  invoiceWas: 11_799_950,
+  invoiceVersion: true,
+  taskChange: { suggested: "no", shared: "yes" },
+  links: [["https://github.com/ambermill/site/pull/7"], [wanted.secret!]],
+  notes: [
+    ["expenses:1", ["trip: Pune, March", "Paid on 2026-12-05: Paid twice"], 0],
+    ["projects:1", ["Link: Plan, https://ambermill.example/plan"], 0],
+    ["receipts:1", ["Invoice: INV-1", "Title: Advance for signs", "Link: INV-1"], 0],
+    ["tasks:1", ["Client liked the second one"], 0],
+    ["tasks:1", ["Wrong task"], 1],
+  ],
+  chats: [`record:${wanted.invoice}`, wanted.task!],
+  goal: ["Ten regulars", "2.125", "zoya", 2.125],
+  budget: 1_000_050,
+  van: "Delivery van",
+  behind: 0,
+});
+
+/** A folder for one test's databases, gone when it ends. */
+const folder = Effect.acquireRelease(
+  Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-movein-"))),
+  (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+);
+const seeded = Effect.fnUntraced(function* (dir: string) {
+  const dbPath = NodePath.join(dir, "statev2.sqlite");
+  const rows = yield* seedCompany.pipe(
+    Effect.tap(() => SqlClient.SqlClient.use((sql) => sql`VACUUM INTO ${dbPath}`)),
+    Effect.provide(seedLayer),
+  );
+  return { dbPath, rows };
+});
+const at_ = (dbPath: string) => Effect.provide(fileLayer(dbPath));
+const moved = (result: { readonly status: string }) => {
+  assert.strictEqual(result.status, "transferred");
+  return result as Transferred;
+};
+const contentsOf = (dbPath: string) => {
+  const db = new NodeSqlite.DatabaseSync(dbPath, { readOnly: true });
+  try {
+    return db
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name GLOB 'kin_*' ORDER BY name",
+      )
+      .all()
+      .map(({ name }) => [
+        name,
+        NodeCrypto.createHash("sha256")
+          .update(JSON.stringify(db.prepare(`SELECT * FROM "${String(name)}"`).all()))
+          .digest("hex"),
+      ]);
+  } finally {
+    db.close();
+  }
+};
+
 describe("Space movein one-time transfer", () => {
-  it.effect(
-    "rehearses on a copy, catches a planted mismatch, and leaves the live database untouched",
-    () =>
-      Effect.gen(function* () {
-        const tmpDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-movein-rehearse-"));
-        const dbPath = NodePath.join(tmpDir, "statev2.sqlite");
-        const badDbPath = NodePath.join(tmpDir, "bad.sqlite");
-
-        return yield* Effect.gen(function* () {
-          yield* Effect.gen(function* () {
-            yield* seedCompany;
-            yield* snapshotDatabase(dbPath);
-          }).pipe(Effect.provide(seedLayer));
-
-          const rehearsal = yield* rehearseTransfer({ orgId, by: ownerId }).pipe(
-            Effect.provide(fileLayer(dbPath)),
-          );
-          assert.strictEqual(rehearsal.status, "transferred");
-          if (rehearsal.status !== "transferred") throw new Error("unreachable");
-          assert.strictEqual(rehearsal.dryRun, true);
-          assert.deepStrictEqual(rehearsal.verification.mismatches, []);
-          assert.strictEqual(rehearsal.verification.ok, true);
-          assert.strictEqual(rehearsal.counts.clients, 2);
-          assert.strictEqual(rehearsal.counts.invoices, 2);
-          assert.strictEqual(rehearsal.counts.accounts, 1);
-          assert.strictEqual(rehearsal.counts.statements, 1);
-          assert.strictEqual(rehearsal.counts.bank_lines, 2);
-          assert.isAbove(rehearsal.historyEntries, 10);
-          assert.include(
-            rehearsal.leftOut.map((one) => one.what),
-            'Entries on the list "vehicles"',
-          );
-          const rehearsalText = describeTransfer(rehearsal, dbPath);
-          assert.include(rehearsalText, "Rehearsal passed on a copy of the database");
-          assert.include(rehearsalText, "Bank statements: 1");
-
-          const afterRehearse = yield* readMoveinRecord(orgId).pipe(
-            Effect.provide(NodeSqliteClient.layer({ filename: dbPath, readonly: true })),
-          );
-          assert.isUndefined(afterRehearse);
-
-          NodeFS.copyFileSync(dbPath, badDbPath);
-          yield* Effect.gen(function* () {
-            const sql = yield* SqlClient.SqlClient;
-            yield* sql`UPDATE kin_records SET state = 'done'
-              WHERE org_id = ${orgId} AND title = 'Quiet retainer'`;
-          }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: badDbPath })));
-
-          const failedRehearsal = yield* rehearseTransfer({ orgId, by: ownerId }).pipe(
-            Effect.provide(fileLayer(badDbPath)),
-          );
-          assert.strictEqual(failedRehearsal.status, "transferred");
-          if (failedRehearsal.status !== "transferred") throw new Error("unreachable");
-          assert.strictEqual(failedRehearsal.verification.ok, false);
-          assert.isAbove(failedRehearsal.verification.mismatches.length, 0);
-        }).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              NodeFS.rmSync(tmpDir, { recursive: true, force: true });
-            }),
-          ),
-        );
-      }),
+  it.effect("knows every table and column there is, and won't move past one it doesn't", () =>
+    Effect.gen(function* () {
+      const { dbPath } = yield* seeded(yield* folder);
+      yield* Effect.gen(function* () {
+        assert.deepStrictEqual(unnamed(yield* oldTables()), []);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`CREATE TABLE kin_forgotten (org_id TEXT, what TEXT)`;
+        yield* sql`ALTER TABLE kin_records ADD COLUMN mood TEXT`;
+        yield* sql`ALTER TABLE kin_waiting ADD COLUMN record_id TEXT`;
+        const strange = unnamed(yield* oldTables());
+        assert.deepStrictEqual(strange, [
+          "The table kin_forgotten has no verdict.",
+          "kin_records.mood has no verdict.",
+          "kin_waiting.record_id looks like it names a record; say what it holds.",
+        ]);
+        const refused = yield* rehearseTransfer({ orgId, by: ownerId, dbPath }).pipe(Effect.flip);
+        for (const line of strange) assert.include(String(refused), line);
+      }).pipe(at_(dbPath));
+    }).pipe(Effect.scoped),
   );
 
-  it.effect(
-    "backs up, applies atomically, stays idempotent, preserves privacy/history/chat links, and rolls back on crash",
-    () =>
-      Effect.gen(function* () {
-        const tmpDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-movein-apply-"));
-        const dbPath = NodePath.join(tmpDir, "statev2.sqlite");
-        const backupPath = NodePath.join(tmpDir, "statev2.backup.sqlite");
-        const crashDbPath = NodePath.join(tmpDir, "crash.sqlite");
-        const crashBackupPath = NodePath.join(tmpDir, "crash.backup.sqlite");
+  it.effect("finds what an old screen says that a Space wouldn't", () =>
+    Effect.gen(function* () {
+      const { dbPath } = yield* seeded(yield* folder);
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`UPDATE kin_records SET state = 'done' WHERE title = 'Quiet retainer'`,
+      ).pipe(at_(dbPath));
+      const failed = moved(
+        yield* rehearseTransfer({ orgId, by: ownerId, dbPath }).pipe(at_(dbPath)),
+      );
+      assert.isAbove(failed.verification.mismatches.length, 0);
+      assert.include(describeTransfer(failed, dbPath), "The rehearsal failed");
+    }).pipe(Effect.scoped),
+  );
 
-        return yield* Effect.gen(function* () {
-          const seeded = yield* Effect.gen(function* () {
-            const info = yield* seedCompany;
-            yield* snapshotDatabase(dbPath);
-            return info;
-          }).pipe(Effect.provide(seedLayer));
+  it.effect("backs up, moves everything or nothing, and is safe to run twice", () =>
+    Effect.gen(function* () {
+      const dir = yield* folder;
+      const { dbPath, rows } = yield* seeded(dir);
+      const before = contentsOf(dbPath);
+      const move = { orgId, by: ownerId, dbPath };
 
-          NodeFS.copyFileSync(dbPath, crashDbPath);
-          const crashed = yield* applyTransfer({
-            orgId,
-            by: ownerId,
-            dbPath: crashDbPath,
-            backupPath: crashBackupPath,
-            beforeCommit: () =>
-              Effect.fail(new MoveinError({ message: "Simulated crash before COMMIT" })),
-          }).pipe(Effect.provide(fileLayer(crashDbPath)), Effect.result);
-          assert.strictEqual(crashed._tag, "Failure");
-          assert.strictEqual(NodeFS.existsSync(crashBackupPath), true);
+      const passed = moved(yield* rehearseTransfer(move).pipe(at_(dbPath)));
+      const { code } = passed;
+      assert.deepStrictEqual(passed.verification.mismatches, []);
+      assert.deepStrictEqual(
+        passed.leftOut.map((one) => one.what),
+        ['"deposit" on expenses'],
+      );
+      assert.deepStrictEqual(passed.ownSpaces.toSorted(), ["budgets", "goals", "vehicles"]);
+      assert.include(describeTransfer(passed, dbPath), `--apply --agreed ${code}`);
+      assert.deepStrictEqual(contentsOf(dbPath), before);
+      assert.deepStrictEqual(
+        NodeFS.readdirSync(dir).filter((name) => name.includes("rehearsal")),
+        [],
+      );
 
-          const crashState = yield* Effect.gen(function* () {
-            const sql = yield* SqlClient.SqlClient;
-            const [spaces] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_engine_spaces`;
-            const [ids] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_engine_ids`;
-            const movein = yield* readMoveinRecord(orgId);
-            return { spaces: spaces?.n ?? 0, ids: ids?.n ?? 0, movein };
-          }).pipe(
-            Effect.provide(NodeSqliteClient.layer({ filename: crashDbPath, readonly: true })),
-          );
-          assert.strictEqual(crashState.spaces, 0);
-          assert.strictEqual(crashState.ids, 0);
-          assert.isUndefined(crashState.movein);
+      const unasked = yield* applyTransfer(move).pipe(Effect.flip, at_(dbPath));
+      assert.include(String(unasked), "--agreed");
+      const stopped = yield* applyTransfer({
+        ...move,
+        agreed: code,
+        backupPath: NodePath.join(dir, "stopped.sqlite"),
+        beforeCommit: Effect.fail(new MoveinError({ message: "Stopped" })),
+      }).pipe(Effect.flip, at_(dbPath));
+      assert.include(String(stopped), "Stopped");
+      assert.deepStrictEqual(contentsOf(dbPath), before);
 
-          const applied = yield* applyTransfer({
-            orgId,
-            by: ownerId,
-            dbPath,
-            backupPath,
-          }).pipe(Effect.provide(fileLayer(dbPath)));
-          assert.strictEqual(applied.status, "transferred");
-          if (applied.status !== "transferred") throw new Error("unreachable");
-          assert.strictEqual(applied.verification.ok, true);
-          assert.strictEqual(applied.backupPath, backupPath);
-          assert.strictEqual(NodeFS.existsSync(backupPath), true);
+      const backupPath = NodePath.join(dir, "backup.sqlite");
+      const done = moved(
+        yield* applyTransfer({ ...move, agreed: code, backupPath }).pipe(at_(dbPath)),
+      );
+      assert.deepStrictEqual(done.verification.mismatches, []);
+      assert.deepStrictEqual(contentsOf(backupPath), before);
+      assert.strictEqual(NodeFS.statSync(backupPath).mode & 0o777, 0o600);
 
-          const backupSpaces = yield* SqlClient.SqlClient.use(
-            (sql) => sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_engine_spaces`,
-          ).pipe(Effect.provide(NodeSqliteClient.layer({ filename: backupPath, readonly: true })));
-          assert.strictEqual(backupSpaces[0]?.n, 0);
-
-          const second = yield* applyTransfer({
-            orgId,
-            by: ownerId,
-            dbPath,
-          }).pipe(Effect.provide(fileLayer(dbPath)));
-          assert.strictEqual(second.status, "already_done");
-          assert.include(describeTransfer(second, dbPath), "Already moved to Spaces");
-
-          yield* Effect.gen(function* () {
-            const sql = yield* SqlClient.SqlClient;
-            const store = yield* makeSqlSpaceStore({
-              moment: () => Effect.succeed("2026-12-22T11:30"),
-              home: () => Effect.succeed("INR"),
-            });
-            const ownerWho = { id: ownerId, owner: true, roles: [] };
-            const zoyaWho = yield* store.who(orgId, { id: "zoya", owner: false });
-
-            const taskLink = yield* resolveMovedLink(orgId, seeded.taskRow.key);
-            const invLink = yield* resolveMovedLink(orgId, seeded.invRow.recordId);
-            const privLink = yield* resolveMovedLink(orgId, seeded.privTaskRow.key);
-            assert.isDefined(taskLink);
-            assert.isDefined(invLink);
-            assert.isDefined(privLink);
-
-            const inv = yield* store.record(orgId, ownerWho, invLink!.engineId);
-            assert.strictEqual(inv?.cells.file, "att_inv_007");
-            assert.strictEqual(inv?.cells.number, "INV/26-27/007");
-            const taskHist = yield* store.history(orgId, ownerWho, taskLink!.engineId);
-            assert.isAbove(taskHist?.length ?? 0, 1);
-
-            const [counter] = yield* sql<{ n: number }>`SELECT n FROM kin_engine_counters
-              WHERE org_id = ${orgId} AND name = 'invoices.number'`;
-            assert.isAtLeast(counter?.n ?? 0, 8);
-
-            const zoyaTask = yield* store.record(orgId, zoyaWho, taskLink!.engineId);
-            assert.strictEqual(zoyaTask?.cells.what, "Design the menu page");
-            const zoyaPrivTask = yield* store.record(orgId, zoyaWho, privLink!.engineId);
-            assert.isUndefined(zoyaPrivTask);
-            const zoyaPrivHist = yield* store.history(orgId, zoyaWho, privLink!.engineId);
-            assert.isUndefined(zoyaPrivHist);
-            const zoyaInv = yield* store.record(orgId, zoyaWho, invLink!.engineId);
-            assert.isUndefined(zoyaInv);
-          }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
-        }).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              NodeFS.rmSync(tmpDir, { recursive: true, force: true });
-            }),
-          ),
+      yield* Effect.gen(function* () {
+        const there = yield* whatIsThere;
+        assert.deepStrictEqual(
+          { ...there, wanted: undefined },
+          { ...asItWas(there), wanted: undefined },
         );
-      }),
+        assert.strictEqual(yield* movedRecord(orgId, rows.invRow.recordId), there.wanted.invoice);
+        const sql = yield* SqlClient.SqlClient;
+        const made = yield* sql<{ body: string }>`SELECT body FROM kin_engine_versions
+          WHERE space IN ('goals', 'vehicles')`;
+        // The owner can't change a Space the checker finds a fault in.
+        assert.deepStrictEqual(
+          made.flatMap((one) => check(parse(one.body) as Def).found.map((found) => found.why)),
+          [],
+        );
+        // A chat cleared later must not take the files with it once the old tables are gone.
+        yield* sql`PRAGMA defer_foreign_keys = ON`;
+        yield* sql`DELETE FROM kin_records`;
+        yield* sql`DELETE FROM kin_record_comment_files`;
+        const files = ["att_inv_007", "att_rcpt_figma", "att_note", "att_nobody"];
+        assert.deepStrictEqual([...(yield* heldFiles(orgId, files))].toSorted(), [
+          "att_inv_007",
+          "att_note",
+          "att_rcpt_figma",
+        ]);
+      }).pipe(
+        (work) =>
+          SqlClient.SqlClient.use((sql) =>
+            sql.withTransaction(work.pipe(Effect.andThen(Effect.fail("undo" as const)))),
+          ),
+        Effect.catch((error) => (error === "undo" ? Effect.void : Effect.die(error))),
+        at_(dbPath),
+      );
+
+      const after = contentsOf(dbPath);
+      const second = yield* applyTransfer(move).pipe(at_(dbPath));
+      assert.strictEqual(second.status, "already_done");
+      assert.deepStrictEqual(contentsOf(dbPath), after);
+      assert.include(describeTransfer(second, dbPath), "still exactly what was moved");
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`UPDATE kin_records SET notes = 'late words' WHERE key = 'W-1'`,
+      ).pipe(at_(dbPath));
+      const third = yield* applyTransfer(move).pipe(at_(dbPath));
+      assert.include(describeTransfer(third, dbPath), "Something wrote to the old tables");
+
+      // Work that was finished or late before the move is told to nobody after it.
+      assert.isAbove(done.lateAlready, 0);
+      const told = yield* sweepOrg(orgId, NOW).pipe(
+        Effect.provide(
+          KinChat.layerWithWork.pipe(
+            Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath })),
+            Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-movein-" })),
+            Layer.provideMerge(NodeServices.layer),
+            withFixtureClock(NOW),
+          ),
+        ),
+      );
+      assert.deepStrictEqual(told, { reminded: 0, doneNotified: 0 });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("notices a backup that isn't the database as it is now", () =>
+    Effect.gen(function* () {
+      const dir = yield* folder;
+      const { dbPath } = yield* seeded(dir);
+      const copy = yield* copyDatabase(dbPath, NodePath.join(dir, "copy.sqlite"));
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        assert.deepStrictEqual((yield* withBackup(copy, backupDiffers())).wrong, []);
+        yield* sql`UPDATE kin_records SET amount_minor = amount_minor + 1 WHERE key = 'INV-1'`;
+        const { wrong } = yield* withBackup(copy, backupDiffers());
+        assert.strictEqual(wrong.length, 1);
+        assert.include(wrong[0], "kin_records");
+      }).pipe(at_(dbPath));
+    }).pipe(Effect.scoped),
   );
 });

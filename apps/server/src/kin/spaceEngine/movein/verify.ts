@@ -7,20 +7,25 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinIdentity, type PersonIdentity } from "../../chat/KinIdentity.ts";
 import { keysIn } from "../../chat/messageLinks.ts";
-import { momentIn, type BroughtOver } from "../compare/bringOver.ts";
-
-const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
-import { compareCompany, stateOf, type Difference } from "../compare/compare.ts";
-import { cx, run } from "../engine.ts";
+import { type BroughtOver, momentIn } from "../compare/bringOver.ts";
+import { compareCompany, type Difference, stateOf } from "../compare/compare.ts";
+import { checksOf, cx, run } from "../engine.ts";
 import type { C } from "../lang.ts";
 import { heldIn, withHeldRoles } from "../roles.ts";
+import { normalizeKey } from "../search/keys.ts";
 import { fromSql, Query } from "../sql.ts";
+import type { Row } from "../store/answers.ts";
+import { type Catalog, namesOf, tableOf } from "../store/catalog.ts";
+import { columnsOf, fieldsOf } from "../store/load.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
-import { toRow, type Row } from "../store/answers.ts";
-import { namesOf, type Catalog } from "../store/catalog.ts";
-import type { Raw, SpaceStore, Who } from "../types.ts";
-import type { HistoryCarryResult } from "./history.ts";
-import { resolveMovedLink } from "./schema.ts";
+import type { SpaceStore, Who } from "../types.ts";
+import { accountParts, accountRecords } from "./account.ts";
+import type { OldHistory } from "./history.ts";
+import { keptDiffers, type Repointed } from "./keep.ts";
+import type { OldTable } from "./ledger.ts";
+
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 export type VerificationCheck = {
   readonly name: string;
@@ -28,52 +33,54 @@ export type VerificationCheck = {
   readonly ok: boolean;
   readonly mismatches: ReadonlyArray<string>;
 };
-
 export type VerificationReport = {
   readonly ok: boolean;
   readonly checks: ReadonlyArray<VerificationCheck>;
   readonly differences: ReadonlyArray<Difference>;
   readonly mismatches: ReadonlyArray<string>;
+  /** Each money list's total by currency, in its smallest unit, the same before and after. */
+  readonly totals: ReadonlyArray<{
+    readonly what: string;
+    readonly currency: string;
+    readonly minor: string;
+  }>;
+  /** Records that moved whole but break a rule of their Space, so their next change asks for a fix. */
+  readonly toFix: ReadonlyArray<{ readonly say: string; readonly records: ReadonlyArray<string> }>;
+};
+export type RoleGiven = { readonly person: string; readonly space: string; readonly role: string };
+
+/** One way to write a value: no field and an empty one say the same, and so does key order. */
+const plain = (value: unknown): string =>
+  value === null || value === undefined || (Array.isArray(value) && value.length === 0)
+    ? "nothing"
+    : typeof value === "object" && !Array.isArray(value)
+      ? JSON.stringify(
+          Object.fromEntries(
+            Object.entries(value)
+              .filter(([, held]) => held !== null && held !== undefined)
+              .toSorted(([a], [b]) => (a < b ? -1 : 1)),
+          ),
+        )
+      : JSON.stringify(value);
+/** A sum nobody has anything in is no money at all, however it is written. */
+const sum = (value: unknown): string => {
+  if (typeof value === "number") return String(Math.round(value * 1e6) / 1e6);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return plain(value);
+  const some = Object.fromEntries(Object.entries(value).filter(([, held]) => held !== 0));
+  return Object.keys(some).length === 0 ? "0" : plain(some);
 };
 
-const DATE_TYPES = new Set(["date", "datetime"]);
-const PERSON_TYPES = new Set(["person", "people"]);
-const LINK_TYPES = new Set(["link", "links"]);
-const FILE_TYPES = new Set(["file", "files"]);
-
-const norm = (value: unknown): string => {
-  if (value === null || value === undefined) return "null";
-  if (typeof value === "number") return JSON.stringify(Math.round(value * 1e6) / 1e6);
-  if (Array.isArray(value)) return JSON.stringify(value);
-  if (typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, v]) => v !== 0 && v !== null && v !== undefined)
-      .toSorted(([a], [b]) => (a < b ? -1 : 1));
-    if (entries.length === 0) return "0";
-    return JSON.stringify(Object.fromEntries(entries));
-  }
-  return JSON.stringify(value);
-};
-
-/** Recursively extracts `recordId` and `key` strings from a widget or card-plan JSON payload. */
 const refsInJson = (value: unknown, out: Set<string>) => {
-  if (value === null || value === undefined || typeof value !== "object") return;
-  if (Array.isArray(value)) {
-    for (const item of value) refsInJson(item, out);
-    return;
+  if (value === null || typeof value !== "object") return;
+  if (!Array.isArray(value)) {
+    const { recordId, key } = value as { recordId?: unknown; key?: unknown };
+    if (typeof recordId === "string") out.add(recordId);
+    if (typeof key === "string") out.add(key);
   }
-  const obj = value as Record<string, unknown>;
-  if (typeof obj.recordId === "string" && obj.recordId.length > 0) out.add(obj.recordId);
-  if (typeof obj.key === "string" && /^[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}$/.test(obj.key))
-    out.add(obj.key);
-  for (const child of Object.values(obj)) refsInJson(child, out);
+  for (const child of Object.values(value)) refsInJson(child, out);
 };
 
-/**
- * Verifies every count, sum/figure, link, file, person, role, privacy rule, date, history entry,
- * serial counter, and chat/card link inside the transfer transaction (or rehearsal copy).
- * Any single mismatch sets `ok: false`.
- */
+/** Everything the move wrote, read back and held against the old tables, before it is committed. */
 export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: {
   readonly orgId: KinOrgId;
   readonly ownerId: string;
@@ -81,30 +88,102 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   readonly c: C;
   readonly catalog: Catalog;
   readonly brought: BroughtOver;
-  readonly rids: ReadonlyMap<string, number>;
-  readonly history: HistoryCarryResult;
-  readonly expectedRoles: ReadonlyArray<{
-    readonly person: string;
-    readonly space: string;
-    readonly role: string;
-  }>;
+  readonly tables: ReadonlyArray<OldTable>;
+  readonly repointed: Repointed;
+  readonly history: OldHistory;
+  readonly roles: ReadonlyArray<RoleGiven>;
+  readonly foreignKeysBefore: number;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const { orgId, ownerId, now, c, catalog, brought, rids, history } = input;
-  const momentStr = momentIn(brought.zone)(now);
+  const { orgId, ownerId, now, c, catalog, brought } = input;
+  const at = momentIn(brought.zone);
+  const moment = at(now);
   const store: SpaceStore = yield* makeSqlSpaceStore({
-    moment: () => Effect.succeed(momentStr),
+    moment: () => Effect.succeed(moment),
     home: () => Effect.succeed(brought.home),
   });
-  const ownerWho: Who = { id: ownerId, owner: true, roles: [] };
+  const owner: Who = { id: ownerId, owner: true, roles: [] };
   const checks: Array<VerificationCheck> = [];
-  const allMismatches: Array<string> = [];
-  const recordCheck = (name: string, checked: number, mismatches: ReadonlyArray<string>) => {
-    checks.push({ name, checked, ok: mismatches.length === 0, mismatches });
-    allMismatches.push(...mismatches);
-  };
+  const say = (name: string, checked: number, mismatches: ReadonlyArray<string>) =>
+    void checks.push({ name, checked, ok: mismatches.length === 0, mismatches });
 
-  // 1. Old company vs engine comparison (records, sums, figures, and every person's sight).
+  const kept = yield* keptDiffers(orgId, input.tables);
+  say("Every old row kept word for word", kept.checked, kept.wrong);
+  say(
+    "Chats, files, pins and bank lines point at the new records",
+    Object.values(input.repointed.columns).reduce((a, b) => a + b, 0),
+    input.repointed.wrong,
+  );
+
+  // What was meant to be written is what the tables hold, for every record, taken back or not.
+  const cells: Array<string> = [];
+  let cellsChecked = 0;
+  const byKind = Map.groupBy(brought.records, (rec) => rec.kind);
+  for (const [kind, table] of catalog) {
+    const rows = new Map(
+      (yield* sql.unsafe<Record<string, unknown> & { id: string }>(
+        `SELECT i.id, i.made_at, i.made_by, t.rev, t.stage, t.cur, t.added_by, t.added_at,
+            t.changed_at, t.stage_since, t.gone_at${columnsOf(table)
+              .map((column) => `, ${column}`)
+              .join("")}
+          FROM ${tableOf(table.kind)} t JOIN kin_engine_ids i ON i.rid = t.rid WHERE i.org_id = ?`,
+        [orgId],
+      )).map((row) => [row.id, row]),
+    );
+    const links = new Map(
+      (yield* sql<{ at: string; id: string }>`SELECT f.id || ' ' || l.field AS at, i.id
+        FROM kin_engine_links l JOIN kin_engine_ids i ON i.rid = l.to_rid
+        JOIN kin_engine_ids f ON f.rid = l.from_rid
+        WHERE l.org_id = ${orgId} AND f.kind = ${table.kind} ORDER BY l.place`).reduce(
+        (all, one) => all.set(one.at, [...(all.get(one.at) ?? []), one.id]),
+        new Map<string, Array<string>>(),
+      ),
+    );
+    const meant = byKind.get(kind) ?? [];
+    if (rows.size !== meant.length)
+      cells.push(`${kind}: ${meant.length} records were meant to move and ${rows.size} are there`);
+    for (const rec of meant) {
+      const row = rows.get(rec.id);
+      if (row === undefined) {
+        cells.push(`${rec.id} (${rec.from.key ?? rec.from.recordId}) isn't there`);
+        continue;
+      }
+      const held = fieldsOf(table, row);
+      const is = (what: string, there: unknown, wanted: unknown) => {
+        cellsChecked += 1;
+        if (plain(there) !== plain(wanted))
+          cells.push(`${rec.id}.${what}: ${plain(there)} instead of ${plain(wanted)}`);
+      };
+      for (const [name, column] of table.live) {
+        is(name, held[name], rec.cells[name]);
+        if (column.holds === "links")
+          is(name, links.get(`${rec.id} ${column.field}`), rec.cells[name]);
+      }
+      is("stage", row.stage, rec.stage);
+      is("currency", row.cur, rec.currency ?? brought.home);
+      is(
+        "who added it",
+        [row.added_by, row.made_by],
+        [rec.from.addedBy ?? "", rec.from.addedBy ?? ""],
+      );
+      is(
+        "when it was added",
+        [row.added_at, row.made_at],
+        [at(rec.from.addedAt), rec.from.addedAt],
+      );
+      is("when it changed", row.changed_at, at(rec.from.changedAt));
+      is("when it got to its stage", row.stage_since, at(rec.since ?? rec.from.addedAt));
+      is("taken back", row.gone_at, rec.reversed ? at(rec.from.changedAt) : null);
+      is("version", row.rev, input.history.revs.get(rec.id));
+    }
+  }
+  say("Every value of every record, read back", cellsChecked, cells);
+
+  const second = yield* accountRecords(orgId, catalog, brought);
+  say("Every entry against the old tables, read a second way", second.checked, second.wrong);
+  const parts = yield* accountParts(orgId, catalog);
+  say("Payments, contacts, steps and money totals", parts.checked, parts.wrong);
+
   const ownerIdentity: PersonIdentity = {
     _tag: "person",
     orgId,
@@ -119,337 +198,247 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
       }),
     ),
   );
-  const compareMismatches = compared.differences.map(
-    (one) =>
-      `${one.reader} · ${one.check} · ${one.of} · ${one.what}: old says ${one.today}, new says ${one.engine}`,
-  );
-  recordCheck(
-    "Old vs new records, sums and visibility",
+  say(
+    "What each person sees on the old screens and in Spaces",
     Object.values(compared.compared).reduce((a, b) => a + (b ?? 0), 0),
-    compareMismatches,
+    compared.differences.map(
+      (one) =>
+        `${one.reader}, ${one.check}, ${one.of}, ${one.what}: ${one.today} before, ${one.engine} now`,
+    ),
   );
 
-  // 2. Counts per kind in SQL tables vs brought records.
-  const countMismatches: Array<string> = [];
-  let countChecked = 0;
-  const byKind = Map.groupBy(brought.records, (rec) => rec.kind);
-  for (const kind of Object.keys(c.kinds)) {
-    const expectedAll = byKind.get(kind) ?? [];
-    const expectedLive = expectedAll.filter((rec) => !rec.reversed).length;
-    const listed = yield* store.list(orgId, ownerWho, { kind, size: 1 });
-    const actualLive = listed?.count ?? 0;
-    const table = catalog.get(kind);
-    const [totalRow] =
-      table === undefined
-        ? [{ n: 0 }]
-        : yield* sql.unsafe<{ n: number }>(`SELECT COUNT(*) AS n FROM kin_k_${table.kind}`);
-    const actualTotal = totalRow?.n ?? 0;
-    countChecked += 1;
-    if (actualLive !== expectedLive)
-      countMismatches.push(`${kind}: expected ${expectedLive} live records, found ${actualLive}`);
-    if (actualTotal !== expectedAll.length)
-      countMismatches.push(
-        `${kind}: expected ${expectedAll.length} total rows (including reversed), found ${actualTotal}`,
-      );
-  }
-  recordCheck("Counts per kind", countChecked, countMismatches);
-
-  // 3. SQL figures vs in-memory engine figures (proves sums in SQL match compareCompany).
-  const sumMismatches: Array<string> = [];
-  let sumChecked = 0;
-  const cRoles = withHeldRoles(c);
-  const names = namesOf(catalog);
-  const usedCurrencies = (yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
+  // The stored figures against the same figures worked out in memory.
+  const figures: Array<string> = [];
+  const held = withHeldRoles(c);
+  const currencies = (yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
     WHERE org_id = ${orgId} ORDER BY code`).map((one) => one.code);
-  const query = () => new Query(cRoles, names, ownerWho, momentStr, usedCurrencies);
-  const memState = stateOf(cRoles, brought.records, brought.home, brought.zone, now);
-  memState.now = momentStr;
-  memState.today = momentStr.slice(0, 10);
-  const x = cx(cRoles, memState, ownerId);
-  for (const [name, fig] of Object.entries(cRoles.figures)) {
-    const stmt = query().figure(fig.node, {});
+  const state = stateOf(held, brought.records, brought.home, brought.zone, now);
+  const x = cx(held, state, ownerId);
+  const all = Object.entries(held.figures);
+  for (const [name, figure] of all) {
+    const asked = new Query(held, namesOf(catalog), owner, moment, currencies).figure(
+      figure.node,
+      {},
+    );
     const [answer] =
-      stmt === undefined
+      asked === undefined
         ? []
-        : yield* sql.unsafe<Row>(stmt.text, stmt.values as ReadonlyArray<unknown>);
-    const sqlVal = fromSql(fig.node.ty, answer?.v);
-    const memAns = run(x, fig.node);
-    sumChecked += 1;
-    if (norm(sqlVal) !== norm(memAns))
-      sumMismatches.push(`Figure ${name}: SQL says ${norm(sqlVal)}, expected ${norm(memAns)}`);
+        : yield* sql.unsafe<Row>(asked.text, asked.values as ReadonlyArray<unknown>);
+    const [stored, worked] = [sum(fromSql(figure.node.ty, answer?.v)), sum(run(x, figure.node))];
+    if (stored !== worked) figures.push(`${name}: ${stored} stored, ${worked} worked out`);
   }
-  recordCheck("Sums and figures (SQL vs engine)", sumChecked, sumMismatches);
+  say("Figures", all.length, figures);
 
-  // 4, 5, 6, 7. Per-record SQL checks (batched per kind): links, files, people, dates.
-  const linkMismatches: Array<string> = [];
-  const fileMismatches: Array<string> = [];
-  const personMismatches: Array<string> = [];
-  const dateMismatches: Array<string> = [];
-  let linkChecked = 0;
-  let fileChecked = 0;
-  let personChecked = 0;
-  let dateChecked = 0;
-
-  for (const [kind, recs] of byKind) {
-    const kindDef = c.kinds[kind];
-    if (kindDef === undefined) continue;
-    const liveRecs = recs.filter((rec) => !rec.reversed);
-    if (liveRecs.length === 0) continue;
-    const byId = new Map<string, ReturnType<typeof toRow>["row"]>();
-    const kindRids = liveRecs.flatMap((rec) => rids.get(rec.id) ?? []);
-    for (let at = 0; at < kindRids.length; at += 200) {
-      const chunk = kindRids.slice(at, at + 200);
-      const asked = query().records(kind, { rids: chunk });
-      const fetched = yield* sql.unsafe<Row>(asked.text, asked.values as ReadonlyArray<unknown>);
-      for (const row of fetched) {
-        const decoded = toRow(cRoles, ownerWho, kind, asked, row);
-        byId.set(decoded.row.id, decoded.row);
-      }
-    }
-    for (const rec of liveRecs) {
-      const stored = byId.get(rec.id);
-      if (stored === undefined) {
-        linkMismatches.push(
-          `Record ${rec.id} (${rec.from.key ?? rec.from.recordId}) missing in SQL`,
-        );
-        continue;
-      }
-      for (const [fieldName, fieldDef] of Object.entries(kindDef.fields)) {
-        const expected = (rec.cells[fieldName] ?? null) as Raw;
-        const actual = (stored.cells[fieldName] ?? null) as Raw;
-        const ty = fieldDef.ty.t;
-        if (LINK_TYPES.has(ty)) {
-          if (expected !== null && (!Array.isArray(expected) || expected.length > 0)) {
-            linkChecked += 1;
-            if (norm(actual) !== norm(expected))
-              linkMismatches.push(
-                `${rec.id}.${fieldName}: expected ${norm(expected)}, found ${norm(actual)}`,
-              );
-          }
-        } else if (FILE_TYPES.has(ty)) {
-          if (expected !== null && (!Array.isArray(expected) || expected.length > 0)) {
-            fileChecked += 1;
-            if (norm(actual) !== norm(expected))
-              fileMismatches.push(
-                `${rec.id}.${fieldName}: expected ${norm(expected)}, found ${norm(actual)}`,
-              );
-          }
-        } else if (PERSON_TYPES.has(ty)) {
-          if (expected !== null && (!Array.isArray(expected) || expected.length > 0)) {
-            personChecked += 1;
-            if (norm(actual) !== norm(expected))
-              personMismatches.push(
-                `${rec.id}.${fieldName}: expected ${norm(expected)}, found ${norm(actual)}`,
-              );
-          }
-        } else if (DATE_TYPES.has(ty)) {
-          if (expected !== null) {
-            dateChecked += 1;
-            if (norm(actual) !== norm(expected))
-              dateMismatches.push(
-                `${rec.id}.${fieldName}: expected ${norm(expected)}, found ${norm(actual)}`,
-              );
-          }
-        }
-      }
-    }
+  const past: Array<string> = [];
+  const written = yield* sql<{
+    id: string;
+    rev: number;
+    at: number;
+    by: string;
+    via: string;
+    op: string;
+    was: string;
+    became: string;
+  }>`SELECT i.id, c.rev, c.at, c.by_id AS "by", c.via, c.op, c.was, c.became
+    FROM kin_engine_changes c JOIN kin_engine_ids i ON i.rid = c.rid
+    WHERE c.org_id = ${orgId} ORDER BY c.seq`;
+  if (written.length !== input.history.entries.length)
+    past.push(
+      `${input.history.entries.length} entries were meant to move, ${written.length} are there`,
+    );
+  for (const [i, one] of input.history.entries.entries()) {
+    const there = written[i];
+    const want = [
+      one.id,
+      one.rev,
+      one.at,
+      one.by,
+      one.via,
+      one.op,
+      encodeJson(one.was),
+      encodeJson(one.became),
+    ];
+    const have = there && [
+      there.id,
+      there.rev,
+      there.at,
+      there.by,
+      there.via,
+      there.op,
+      there.was,
+      there.became,
+    ];
+    if (encodeJson(have) !== encodeJson(want)) past.push(`${one.id}, change ${one.rev} differs`);
   }
+  const [oldLog] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_record_changes c
+    JOIN kin_engine_moved m ON m.org_id = c.org_id AND m.old_id = c.record_id
+    WHERE c.org_id = ${orgId}`;
+  if (oldLog!.n !== input.history.fromOldChanges)
+    past.push(`${oldLog!.n} old changes, ${input.history.fromOldChanges} carried`);
+  say("History: who did what, when, in order", input.history.entries.length, past);
 
-  // Verify roles in kin_engine_roles match expected roles for every active non-owner member.
-  const actualRoles = yield* store.held(orgId);
-  const actualRoleSet = new Set(
-    actualRoles.map((r) => `${r.person}\u0000${r.space}\u0000${r.role}`),
-  );
-  for (const exp of input.expectedRoles) {
-    personChecked += 1;
-    const key = `${exp.person}\u0000${exp.space}\u0000${exp.role}`;
-    if (!actualRoleSet.has(key))
-      personMismatches.push(`Role ${exp.space}.${exp.role} missing for person ${exp.person}`);
-  }
+  const [comments] = yield* sql<{ old: number; kept: number; files: number; notes: number }>`SELECT
+      (SELECT COUNT(*) FROM kin_record_comments c JOIN kin_engine_moved m
+        ON m.org_id = c.org_id AND m.old_id = c.record_id WHERE c.org_id = ${orgId}) AS old,
+      (SELECT COUNT(*) FROM kin_record_comments c JOIN kin_engine_moved m
+        ON m.org_id = c.org_id AND m.old_id = c.record_id
+        JOIN kin_engine_ids i ON i.rid = m.rid
+        JOIN kin_engine_record_notes n ON n.org_id = c.org_id AND n.note_id = c.comment_id
+          AND n.record_id = i.id AND n.seq = c.seq AND n.body = c.body
+          AND n.author_kind = c.author_kind AND n.author_id = c.author_id
+          AND n.files_json = c.files_json AND n.created_at = c.created_at
+          AND n.removed_at IS c.removed_at AND n.removed_by_id IS c.removed_by_id
+        WHERE c.org_id = ${orgId}) AS kept,
+      (SELECT COUNT(*) FROM kin_record_comment_files f JOIN kin_record_comments c
+        ON c.org_id = f.org_id AND c.comment_id = f.comment_id
+        JOIN kin_engine_moved m ON m.org_id = c.org_id AND m.old_id = c.record_id
+        LEFT JOIN kin_engine_record_note_files n
+          ON n.org_id = f.org_id AND n.attachment_id = f.attachment_id AND n.note_id = f.comment_id
+        WHERE f.org_id = ${orgId} AND n.note_id IS NULL) AS files,
+      (SELECT COUNT(*) FROM kin_engine_record_notes WHERE org_id = ${orgId}) AS notes`;
+  say("Comments and their files", comments!.old, [
+    ...(comments!.old === comments!.kept
+      ? []
+      : [`${comments!.old} comments, ${comments!.kept} kept the same`]),
+    ...(comments!.files === 0 ? [] : [`${comments!.files} comment files lost their note`]),
+    ...(comments!.notes === comments!.old + brought.told.size
+      ? []
+      : [`${comments!.notes} notes, not ${comments!.old + brought.told.size}`]),
+  ]);
 
-  recordCheck("Links between records", linkChecked, linkMismatches);
-  recordCheck("Files", fileChecked, fileMismatches);
-  recordCheck("People and roles", personChecked, personMismatches);
-  recordCheck("Dates", dateChecked, dateMismatches);
-
-  // 8. History & who-did-it verification (batched count + non-owner privacy).
-  const historyMismatches: Array<string> = [];
-  let historyChecked = 0;
-  const histCounts = new Map(
-    (yield* sql<{ rid: number; n: number }>`SELECT rid, COUNT(*) AS n FROM kin_engine_changes
-      WHERE org_id = ${orgId} AND rid IS NOT NULL GROUP BY rid`).map((one) => [one.rid, one.n]),
-  );
-  for (const [rid, expectedCount] of history.expectedByRid) {
-    const actualCount = histCounts.get(rid) ?? 0;
-    historyChecked += expectedCount;
-    if (actualCount < expectedCount)
-      historyMismatches.push(
-        `Record rid ${rid}: expected at least ${expectedCount} history entries, found ${actualCount}`,
-      );
-  }
-  // Verify non-owners cannot see private records or their history through SQL store.
-  const nonOwners = yield* sql<{ id: string }>`SELECT person_id AS id FROM kin_people
+  // Roles both ways: nobody lost one, and nobody was given one nobody meant.
+  const roles: Array<string> = [];
+  const given = yield* store.held(orgId);
+  const line = (one: RoleGiven) => `${one.person} ${one.space} ${one.role}`;
+  const wanted = new Set(input.roles.map(line));
+  const there = new Set(given.map(line));
+  for (const one of wanted) if (!there.has(one)) roles.push(`${one} is missing`);
+  for (const one of there) if (!wanted.has(one)) roles.push(`${one} was never meant`);
+  const members = yield* sql<{ id: string }>`SELECT person_id AS id FROM kin_people
     WHERE org_id = ${orgId} AND removed_at IS NULL AND access = 'member' ORDER BY person_id`;
-  const privateRecs = brought.records.filter((rec) => !rec.reversed && rec.cells.private === "yes");
-  for (const member of nonOwners) {
-    const memberRoles = actualRoles
-      .filter((r) => r.person === member.id)
-      .map((r) => heldIn(r.space, r.role));
-    const memberWho: Who = { id: member.id, owner: false, roles: memberRoles };
-    for (const priv of privateRecs) {
-      // Tasks marked private by or assigned to this member stay visible to them.
+  const hidden = brought.records.filter((rec) => !rec.reversed && rec.cells.private === "yes");
+  const ownKinds = brought.ownSpaces.map((one) => one.space);
+  let looked = wanted.size;
+  for (const member of members) {
+    const who: Who = {
+      id: member.id,
+      owner: false,
+      roles: given
+        .filter((one) => one.person === member.id)
+        .map((one) => heldIn(one.space, one.role)),
+    };
+    for (const kind of ownKinds) {
+      looked += 1;
+      const list = yield* store.list(orgId, who, { kind, size: 1 });
+      if ((list?.count ?? 0) > 0)
+        roles.push(`${member.id} could open ${kind}, which is owners' only`);
+    }
+    for (const rec of hidden) {
+      const on = [rec.cells.owner, rec.cells.marked_by, rec.cells.with, rec.cells.attending].flat();
+      if (rec.kind === "tasks" && on.includes(member.id)) continue;
+      looked += 1;
       if (
-        priv.kind === "tasks" &&
-        (priv.cells.owner === member.id ||
-          priv.cells.marked_by === member.id ||
-          (Array.isArray(priv.cells.with) && priv.cells.with.includes(member.id)) ||
-          (Array.isArray(priv.cells.attending) && priv.cells.attending.includes(member.id)))
+        (yield* store.record(orgId, who, rec.id)) !== undefined ||
+        (yield* store.history(orgId, who, rec.id)) !== undefined
       )
-        continue;
-      historyChecked += 1;
-      const seenRec = yield* store.record(orgId, memberWho, priv.id);
-      const seenHist = yield* store.history(orgId, memberWho, priv.id);
-      if (seenRec !== undefined || seenHist !== undefined)
-        historyMismatches.push(
-          `Privacy leak: member ${member.id} could open private ${priv.id} (${priv.from.key ?? priv.from.recordId})`,
-        );
+        roles.push(`${member.id} could open ${rec.id}, which is private`);
     }
   }
-  recordCheck("History, who-did-it and privacy", historyChecked, historyMismatches);
+  say("Roles and private records", looked, roles);
 
-  // 9. Serial numbers and counters.
-  const counterMismatches: Array<string> = [];
-  let counterChecked = 0;
-  const storedCounters = new Map(
+  const counters: Array<string> = [];
+  const stored = new Map(
     (yield* sql<{ name: string; n: number }>`SELECT name, n FROM kin_engine_counters
       WHERE org_id = ${orgId}`).map((one) => [one.name, one.n]),
   );
-  for (const [name, expectedMin] of Object.entries(brought.serialCounters ?? {})) {
-    counterChecked += 1;
-    const actual = storedCounters.get(name) ?? 0;
-    if (actual < expectedMin)
-      counterMismatches.push(`Counter ${name}: expected >= ${expectedMin}, found ${actual}`);
-  }
-  for (const [kind, recs] of byKind) {
-    counterChecked += 1;
-    const maxId = Math.max(0, ...recs.map((r) => Number(r.id.slice(r.id.indexOf(":") + 1)) || 0));
-    const actual = storedCounters.get(kind) ?? 0;
-    if (actual < maxId)
-      counterMismatches.push(`ID counter ${kind}: expected >= ${maxId}, found ${actual}`);
-  }
-  recordCheck("Serial numbers and counters", counterChecked, counterMismatches);
+  const least = new Map(Object.entries(brought.serialCounters ?? {}));
+  for (const [kind, recs] of byKind)
+    least.set(
+      kind,
+      recs.reduce((most, rec) => Math.max(most, Number(rec.id.slice(kind.length + 1))), 0),
+    );
+  for (const [name, n] of least)
+    if ((stored.get(name) ?? 0) < n)
+      counters.push(`${name} would count on from ${stored.get(name) ?? 0}, and ${n} is used`);
+  say("Numbers never given twice", least.size, counters);
 
-  // 10. Links inside chats and cards resolve to the exact moved record.
-  const chatLinkMismatches: Array<string> = [];
-  let chatLinksChecked = 0;
-  const movedKeys = new Map<string, string>();
+  // Every key and id a message or a card names opens the record it named.
+  const opens: Array<string> = [];
+  const keys = new Map(
+    (yield* sql<{ key: string; id: string }>`SELECT k.key, i.id FROM kin_engine_keys k
+      JOIN kin_engine_ids i ON i.rid = k.rid WHERE k.org_id = ${orgId}`).map((one) => [
+      one.key,
+      one.id,
+    ]),
+  );
+  const ids = new Map(
+    (yield* sql<{ old: string; id: string }>`SELECT m.old_id AS old, i.id FROM kin_engine_moved m
+      JOIN kin_engine_ids i ON i.rid = m.rid WHERE m.org_id = ${orgId}`).map((one) => [
+      one.old,
+      one.id,
+    ]),
+  );
+  const should = new Map<string, string>();
   for (const rec of brought.records)
-    if (rec.from.key !== null && brought.idOf.get(rec.from.recordId) === rec.id)
-      movedKeys.set(rec.from.key, rec.id);
-
-  const checkRef = Effect.fn("SpaceMovein.checkChatRef")(function* (
-    where: string,
-    ref: string,
-    expectedEngineId: string,
-  ) {
-    chatLinksChecked += 1;
-    const resolved = yield* resolveMovedLink(orgId, ref);
-    if (resolved === undefined || resolved.engineId !== expectedEngineId) {
-      chatLinkMismatches.push(
-        `${where} points to ${ref}: expected ${expectedEngineId}, resolved to ${resolved?.engineId ?? "nothing"}`,
-      );
-      return;
+    if (rec.from.key !== null && brought.idOf.get(rec.from.recordId) === rec.id) {
+      should.set(rec.from.key, rec.id);
+      if (keys.get(normalizeKey(rec.from.key)) !== rec.id)
+        opens.push(`${rec.from.key} doesn't open ${rec.id}`);
+      if (ids.get(rec.from.recordId) !== rec.id)
+        opens.push(`The old id of ${rec.from.key} doesn't open ${rec.id}`);
     }
-    if (!rids.has(resolved.engineId))
-      chatLinkMismatches.push(`${where} points to ${ref}: ${resolved.engineId} not in engine ids`);
+  let named = should.size;
+  const look = (where: string, refs: Iterable<string>) => {
+    for (const ref of refs) {
+      const wants = should.get(ref) ?? brought.idOf.get(ref);
+      if (wants === undefined) continue;
+      named += 1;
+      if ((keys.get(normalizeKey(ref)) ?? ids.get(ref)) !== wants && ids.has(ref))
+        opens.push(`${where} names ${ref}, which opens something else`);
+    }
+  };
+  for (const one of yield* sql<{ id: string; body: string; refs: string | null }>`SELECT
+      message_id AS id, body, refs_json AS refs FROM kin_messages WHERE org_id = ${orgId}`) {
+    const found = new Set<string>(keysIn(one.body));
+    refsInJson(Option.getOrNull(decodeJson(one.refs ?? "null")), found);
+    look(`Message ${one.id}`, found);
+  }
+  for (const one of yield* sql<{ id: string; json: string }>`SELECT widget_id AS id,
+        state_json AS json FROM kin_widgets WHERE org_id = ${orgId}
+      UNION ALL SELECT widget_id, plan_json FROM kin_card_plans WHERE org_id = ${orgId}`) {
+    const found = new Set<string>();
+    refsInJson(Option.getOrNull(decodeJson(one.json)), found);
+    look(`Card ${one.id}`, found);
+  }
+  say("Keys and ids named in chats and cards", named, opens);
+
+  const broken = (yield* sql`PRAGMA foreign_key_check`).length;
+  const [cursor] = yield* sql<{ ok: number }>`SELECT last_seq =
+      (SELECT COALESCE(MAX(seq), 0) FROM kin_engine_changes WHERE org_id = ${orgId}) AS ok
+    FROM kin_engine_wait_cursor WHERE org_id = ${orgId}`;
+  say("The database's own links, and no old reminder sent again", 2, [
+    ...(broken === input.foreignKeysBefore
+      ? []
+      : [`${broken} broken links in the database, ${input.foreignKeysBefore} before the move`]),
+    ...(cursor?.ok === 1 ? [] : ["The first look for what is due would go through old history"]),
+  ]);
+
+  const toFix = checksOf(c).all.flatMap((check) => {
+    const bad = (state.by[check.kind] ?? []).filter(
+      (rec) => !rec.undone && check.bad(cx(c, state), rec),
+    );
+    const keyOf = new Map(brought.records.map((rec) => [rec.id, rec.from.key ?? rec.id]));
+    return bad.length === 0
+      ? []
+      : [{ say: check.say, records: bad.map((rec) => keyOf.get(rec.id) ?? rec.id) }];
   });
-
-  // Task discussion chats.
-  const taskChats = yield* sql<{
-    chatId: string;
-    taskRecordId: string | null;
-    teamId: string | null;
-  }>`
-    SELECT chat_id AS "chatId", task_record_id AS "taskRecordId", team_id AS "teamId"
-    FROM kin_chats WHERE org_id = ${orgId}
-      AND (task_record_id IS NOT NULL OR team_id LIKE 'record:%')`;
-  for (const chat of taskChats) {
-    const recId =
-      chat.taskRecordId ?? (chat.teamId?.startsWith("record:") ? chat.teamId.slice(7) : null);
-    if (recId === null) continue;
-    const engineId = brought.idOf.get(recId);
-    if (engineId !== undefined) yield* checkRef(`Chat ${chat.chatId}`, recId, engineId);
-  }
-
-  // Chat messages (refs_json and keys in body).
-  const messages = yield* sql<{ messageId: string; body: string; refsJson: string | null }>`
-    SELECT message_id AS "messageId", body, refs_json AS "refsJson"
-    FROM kin_messages WHERE org_id = ${orgId} AND status <> 'deleted'`;
-  for (const msg of messages) {
-    if (msg.refsJson !== null) {
-      const refs = Option.getOrUndefined(decodeJson(msg.refsJson));
-      if (Array.isArray(refs)) {
-        for (const ref of refs) {
-          if (
-            typeof ref === "object" &&
-            ref !== null &&
-            (ref as { _tag?: unknown })._tag === "record" &&
-            typeof (ref as { key?: unknown }).key === "string"
-          ) {
-            const key = (ref as { key: string }).key;
-            const engineId = movedKeys.get(key);
-            if (engineId !== undefined)
-              yield* checkRef(`Message ${msg.messageId} ref`, key, engineId);
-          }
-        }
-      }
-    }
-    for (const key of keysIn(msg.body)) {
-      const engineId = movedKeys.get(key);
-      if (engineId !== undefined) yield* checkRef(`Message ${msg.messageId} link`, key, engineId);
-    }
-  }
-
-  // Chat cards (kin_widgets and kin_card_plans).
-  const widgets = yield* sql<{ widgetId: string; stateJson: string }>`
-    SELECT widget_id AS "widgetId", state_json AS "stateJson"
-    FROM kin_widgets WHERE org_id = ${orgId}`;
-  for (const w of widgets) {
-    const parsed = Option.getOrUndefined(decodeJson(w.stateJson));
-    if (parsed !== undefined) {
-      const found = new Set<string>();
-      refsInJson(parsed, found);
-      for (const ref of found) {
-        const engineId = brought.idOf.get(ref) ?? movedKeys.get(ref);
-        if (engineId !== undefined) yield* checkRef(`Card ${w.widgetId}`, ref, engineId);
-      }
-    }
-  }
-  const hasPlans =
-    yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kin_card_plans'`;
-  if (hasPlans.length > 0) {
-    const plans = yield* sql<{ widgetId: string; planJson: string }>`
-      SELECT widget_id AS "widgetId", plan_json AS "planJson"
-      FROM kin_card_plans WHERE org_id = ${orgId}`;
-    for (const p of plans) {
-      const parsed = Option.getOrUndefined(decodeJson(p.planJson));
-      if (parsed !== undefined) {
-        const found = new Set<string>();
-        refsInJson(parsed, found);
-        for (const ref of found) {
-          const engineId = brought.idOf.get(ref) ?? movedKeys.get(ref);
-          if (engineId !== undefined) yield* checkRef(`Card plan ${p.widgetId}`, ref, engineId);
-        }
-      }
-    }
-  }
-
-  recordCheck("Links inside chats and cards", chatLinksChecked, chatLinkMismatches);
-
+  const mismatches = checks.flatMap((one) => one.mismatches);
   return {
-    ok: allMismatches.length === 0,
+    ok: mismatches.length === 0,
     checks,
     differences: compared.differences,
-    mismatches: allMismatches,
+    mismatches,
+    totals: parts.totals,
+    toFix,
   } satisfies VerificationReport;
 });

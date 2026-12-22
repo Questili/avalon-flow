@@ -13,7 +13,15 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { entryInputs } from "../../gendocs/entryInputs.ts";
 import { waitingSince } from "../../work/crm.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
-import { type FieldValues, fieldList, fieldText, isMoney, parseFields } from "../../work/lists.ts";
+import {
+  type FieldValues,
+  fieldList,
+  fieldText,
+  isMoney,
+  parseFields,
+  shownField,
+} from "../../work/lists.ts";
+import { allLists } from "../../work/registers.ts";
 import { dayIn, parseAmount } from "../../work/money.ts";
 import { playbookClientValues } from "../../work/playbooks.ts";
 import { projectNoteOf } from "../../work/recordComments.ts";
@@ -28,13 +36,16 @@ import {
 import { fundingOf } from "../../work/reimbursement.ts";
 import { reviewOf } from "../../work/statements/statementReview.ts";
 import { KIN_OWNER_LEVEL, seenBy } from "../../work/teamView.ts";
-import type { Raw } from "../types.ts";
+import { STARTERS } from "../starters/starters.ts";
+import type { Raw, Source } from "../types.ts";
+import { type Given, givenBy, type OwnEntry, ownKind, ownSpace } from "./ownLists.ts";
 
 export type BringOverOptions = {
-  /** Omit the generic "history stays in old store" notice when the caller copies history itself. */
-  readonly carryHistory?: boolean;
-  /** Also bring over bank accounts, statements, lines and explanations into the Bank Space. */
-  readonly includeBank?: boolean;
+  /**
+   * For the one-time move: the bank and the company's own lists come too, and what no field holds
+   * is said in a note on its record. Without it, only what the starter Spaces hold is compared.
+   */
+  readonly whole?: boolean;
 };
 
 /** A record of today as the engine will hold it, with what it was before. */
@@ -56,6 +67,8 @@ export type Brought = {
     readonly addedAt: number;
     readonly changedAt: number;
     readonly closedAt: number | null;
+    /** Who took a payment back, where the entry's own log says so. */
+    readonly takenBackBy?: string | null;
   };
 };
 export type LeftOut = {
@@ -68,8 +81,12 @@ export type LeftOut = {
 export type BroughtOver = {
   readonly records: ReadonlyArray<Brought>;
   readonly leftOut: ReadonlyArray<LeftOut>;
-  /** An engine id by the id the record has today. */
+  /** An engine id by the id the record, payment, touch or statement has today. */
   readonly idOf: ReadonlyMap<string, string>;
+  /** What a record said that no field holds, one line each, by the id it has today. */
+  readonly told: ReadonlyMap<string, ReadonlyArray<string>>;
+  /** Spaces made from the company's own lists. */
+  readonly ownSpaces: ReadonlyArray<Source>;
   readonly home: string;
   readonly zone: string;
   /** Highest issued serial counter per `<kind>.<field>`, so new numbers never reuse an old one. */
@@ -215,7 +232,7 @@ const READ: Record<string, ReadonlyArray<string>> = {
     "billToEmail",
   ],
   credit_notes: ["number", "invoice", "reason", "file"],
-  receipts: ["number", "towards", "mode", "reference", "invoice", "payment", "file"],
+  receipts: ["number", "towards", "mode", "reference", "payment", "file"],
   expenses: [
     "vendor",
     "tax",
@@ -228,6 +245,24 @@ const READ: Record<string, ReadonlyArray<string>> = {
     "paidPersonallyBy",
   ],
   subscriptions: ["billingCycle", "vendor", "usedFor", "usedBy", "paidWith"],
+};
+/** The app's own marks on an entry, which say nothing to a person; the move keeps them as they were. */
+const MARKS = new Set(["untold", "fromHash"]);
+/** Columns a list's records keep in a field; a value in any other is told in a note, never dropped. */
+type Extra = "date" | "due" | "party" | "project" | "category" | "repo" | "repeat" | "waiting";
+const HELD: Record<string, ReadonlyArray<Extra>> = {
+  work: ["due", "party", "project", "category", "repo", "repeat", "waiting"],
+  clients: ["category"],
+  contacts: ["party"],
+  projects: ["due", "party", "category"],
+  milestones: ["due", "project"],
+  deals: ["due", "party"],
+  invoices: ["due", "date", "party", "project", "repeat"],
+  quotes: ["due", "date", "party", "project"],
+  credit_notes: ["date"],
+  receipts: ["date"],
+  expenses: ["due", "date", "party", "project", "category", "repeat"],
+  subscriptions: ["due", "project"],
 };
 const LISTS_WITHOUT_A_SPACE: Record<string, string> = {
   docs: "Docs stay in Files.",
@@ -297,6 +332,36 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
   const rows = yield* sql<RecordRow>`${selectRecords(sql)}
     WHERE r.org_id = ${orgId} AND ${seenBy(sql, KIN_OWNER_LEVEL)}
     ORDER BY r.created_at, r.record_id`;
+  const more = new Map(
+    (yield* sql<{
+      id: string;
+      endAt: number | null;
+      askedBy: string | null;
+    }>`SELECT record_id AS id, end_at AS "endAt", asked_by_person_id AS "askedBy"
+      FROM kin_records WHERE org_id = ${orgId}`).map((one) => [one.id, one]),
+  );
+  // The last time its state changed; a deal's stage is a field of its own.
+  const moved = new Map(
+    (yield* sql<{ id: string; at: number }>`SELECT c.record_id AS id, MAX(c.at) AS at
+      FROM kin_record_changes c, json_each(c.fields_json) f
+      WHERE c.org_id = ${orgId} AND json_extract(f.value, '$.field') IN ('state', 'stage')
+      GROUP BY c.record_id`).map((one) => [one.id, one.at]),
+  );
+  const tookBack = new Map(
+    (yield* sql<{
+      id: string;
+      at: number;
+      byKind: string;
+      byId: string | null;
+    }>`SELECT c.record_id AS id, c.at, c.actor_kind AS "byKind", c.actor_id AS "byId"
+      FROM kin_record_changes c JOIN kin_record_payments p
+        ON p.org_id = c.org_id AND p.record_id = c.record_id AND p.voided_at = c.at
+      WHERE c.org_id = ${orgId} ORDER BY c.seq`).map((one) => [
+      `${one.id}@${one.at}`,
+      who(one.byKind, one.byId),
+    ]),
+  );
+  const takenBack = (one: Payment) => tookBack.get(`${one.recordId}@${one.voidedAt}`) ?? null;
   const [bankReg] = yield* sql<{ id: string }>`SELECT register_id AS id FROM kin_registers
     WHERE org_id = ${orgId} AND built_in = 0
       AND (bank_register = 1 OR register_id = 'bank_transactions')
@@ -346,8 +411,12 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
       (one) => one.id,
     ),
   );
-  const links = yield* sql<{ recordId: string; kind: string; target: string }>`SELECT
-      l.record_id AS "recordId", l.kind, l.target FROM kin_record_links l
+  const links = yield* sql<{
+    recordId: string;
+    kind: string;
+    target: string;
+    label: string | null;
+  }>`SELECT l.record_id AS "recordId", l.kind, l.target, l.label FROM kin_record_links l
     WHERE l.org_id = ${orgId} ORDER BY l.created_at, l.record_id, l.kind, l.target`;
   const waits = new Map(
     (yield* sql<{ id: string; since: number }>`SELECT r.record_id AS id,
@@ -370,6 +439,16 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
     one.keys.add(key);
     left.set(at, one);
   };
+  const told = new Map<string, Array<string>>();
+  const whole = options.whole === true;
+  const tell = (recordId: string, line: string) =>
+    told.set(recordId, [...(told.get(recordId) ?? []), line]);
+  /** Says it in a note on the record where the move is whole; else names it as left out. */
+  const aside = (row: RecordRow, what: string, why: string, line: string) =>
+    whole ? tell(row.recordId, line) : leave(what, why, row.key);
+  const lists = yield* allLists(orgId);
+  const ownerOnlyField = (register: string, key: string) =>
+    lists.get(register)?.fields.find((one) => one.key === key)?.sensitive === true;
   const next = new Map<string, number>();
   const fresh = (kind: string) => {
     const n = (next.get(kind) ?? 0) + 1;
@@ -396,18 +475,53 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
   const byRecord = new Map<string, RecordRow>();
   const kept: Array<RecordRow> = [];
   const bankRows: Array<RecordRow> = [];
+  const ownRows = new Map<string, { readonly kind: string; readonly rows: Array<RecordRow> }>();
+  const takenKinds = new Set([
+    ...Object.values(KIND),
+    "steps",
+    "concerns",
+    "lines",
+    "quote_lines",
+    "advances",
+    "payments",
+    "touches",
+    "money_out",
+    "accounts",
+    "statements",
+    "bank_lines",
+    "explanations",
+    "company",
+    ...STARTERS,
+  ]);
   for (const row of rows) {
-    if (
-      options.includeBank === true &&
-      bankRegisterId !== null &&
-      row.registerId === bankRegisterId
-    ) {
+    if (whole && bankRegisterId !== null && row.registerId === bankRegisterId) {
       bankRows.push(row);
       byKey.set(row.key, row);
       byRecord.set(row.recordId, row);
       continue;
     }
     const kind = KIND[row.registerId];
+    if (kind === undefined && whole && row.registerId !== "docs") {
+      if (row.confirmed === 0) {
+        leave(
+          `Suggested entries on "${lists.get(row.registerId)?.name ?? row.registerId}"`,
+          "A Space can't hold a suggestion yet. Keep or drop it first.",
+          row.key,
+        );
+        continue;
+      }
+      const own = ownRows.get(row.registerId) ?? {
+        kind: ownKind(row.registerId, takenKinds),
+        rows: [],
+      };
+      takenKinds.add(own.kind);
+      ownRows.set(row.registerId, own);
+      own.rows.push(row);
+      idOf.set(row.recordId, fresh(own.kind));
+      byKey.set(row.key, row);
+      byRecord.set(row.recordId, row);
+      continue;
+    }
     if (kind === undefined) {
       leave(
         `Entries on the list "${row.registerId}"`,
@@ -441,8 +555,19 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
     const kind = KIND[one.registerId];
     if (kind !== undefined) bumpSerial(kind, one.lastSeq);
   }
-  const to = (recordId: string | null | undefined): string | null =>
-    recordId == null ? null : (idOf.get(recordId) ?? null);
+  const keyOf = new Map(rows.map((row) => [row.recordId, row.key]));
+  /** With the record it is on, a link whose other end stays behind is named, not dropped quietly. */
+  const to = (recordId: string | null | undefined, on?: RecordRow): string | null => {
+    if (recordId == null) return null;
+    const found = idOf.get(recordId);
+    if (found === undefined && on !== undefined)
+      leave(
+        "Links to an entry that stays behind",
+        "Its other end isn't moving, so the link has nowhere to point.",
+        `${on.key} to ${keyOf.get(recordId) ?? recordId}`,
+      );
+    return found ?? null;
+  };
   const linkTo = (recordId: string, register: string) =>
     links.find(
       (link) =>
@@ -467,7 +592,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
       stage,
       currency: more.currency ?? null,
       cells,
-      since: waits.get(row.recordId) ?? null,
+      since: waits.get(row.recordId) ?? moved.get(row.recordId) ?? row.closedAt,
       reversed: more.reversed ?? false,
       from: {
         recordId: row.recordId,
@@ -508,6 +633,18 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
   /** A label a person put on, not the one its list puts on every entry. */
   const labelled = (row: RecordRow) =>
     row.sensitive === 1 && (row.markedBy !== null || !labelledLists.has(row.registerId));
+  const isTask = (recordId: string) => byRecord.get(recordId)?.registerId === "work";
+  const webLinksOf = (row: RecordRow) =>
+    links.filter(
+      (link) =>
+        link.recordId === row.recordId &&
+        (link.kind === "url" || link.kind === "pull_request") &&
+        /^https?:\/\/\S+$/.test(link.target),
+    );
+  const relatedTo = (row: RecordRow) =>
+    links.filter(
+      (link) => link.recordId === row.recordId && link.kind === "record" && isTask(link.target),
+    );
   const campaignOf = (source: string | null) =>
     source?.startsWith(KIN_CAMPAIGN_SOURCE) === true
       ? byKey.get(source.slice(KIN_CAMPAIGN_SOURCE.length))?.recordId
@@ -573,6 +710,12 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
     return rate;
   });
 
+  /** It stops repeating, so the owner agrees to it; the note says what it was. */
+  const everyFewDays = (row: RecordRow, why: string) => {
+    leave("Repeats every few days", why, row.key);
+    const rule = repeatOf(row.repeatJson)?.rule;
+    if (whole && rule?.every === "days") tell(row.recordId, `Repeated every ${rule.days} days`);
+  };
   const receiptOf = new Map<string, RecordRow>();
   for (const row of kept)
     if (row.registerId === "receipts" && !row.originKey.startsWith(FOR_PAYMENT))
@@ -596,8 +739,8 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
         "advances",
         partOf(row),
         {
-          client: to(row.partyId),
-          project: to(row.projectId),
+          client: to(row.partyId, row),
+          project: to(row.projectId, row),
           amount: row.amountMinor,
           arrived:
             currency === home
@@ -617,6 +760,18 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
     if (row.partyId === null)
       leave("Advances with no client", "Brought in, but an advance here names a client.", row.key);
   }
+  const paidWithOf = (row: RecordRow, fields: FieldValues) => {
+    const said = fieldText(fields, "paidWith");
+    const plain = said?.toLowerCase() === "bank" ? "bank transfer" : (said?.toLowerCase() ?? null);
+    if (plain === null || PAID_WITH.includes(plain)) return plain;
+    aside(
+      row,
+      `Paid with "${said}"`,
+      "Not one of the starter Space's choices.",
+      `Paid with: ${said}`,
+    );
+    return null;
+  };
   const clientDays = (row: RecordRow) =>
     termsDays(fieldText(parseFields(byRecord.get(row.partyId ?? "")?.fieldsJson ?? "{}"), "terms"));
   const paymentId = new Map<string, string>();
@@ -627,7 +782,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
       continue;
     }
     if (row.registerId !== "invoices") {
-      if (!["receipts", "expenses"].includes(row.registerId))
+      if (KIND[row.registerId] !== undefined && !["receipts", "expenses"].includes(row.registerId))
         leave(
           `Payments on ${KIND[row.registerId]}`,
           "Only invoices and expenses take payments here.",
@@ -667,51 +822,130 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
           : foreign
             ? null
             : one.receivedMinor;
-    paymentId.set(
-      one.id,
-      part(
-        "payments",
-        {
-          recordId: one.id,
-          key: null,
-          addedBy: who(one.byKind, one.byId),
-          addedAt: one.createdAt,
-          changedAt: one.voidedAt ?? one.createdAt,
-          closedAt: null,
-        },
-        {
-          invoice: idOf.get(one.recordId)!,
-          how,
-          advance: advance ?? null,
-          amount: one.minor,
-          arrived,
-          rate_used: one.rate,
-          paid_on: one.paidOn,
-          note: foreign
-            ? `${one.note} (${one.receivedMinor} ${one.receivedCurrency} reached the bank)`.trim()
-            : one.note || null,
-          proof: null,
-        },
-        { currency: row.currency ?? home, reversed: one.voidedAt !== null },
-      ),
+    const paymentEngineId = part(
+      "payments",
+      {
+        recordId: one.id,
+        key: null,
+        addedBy: who(one.byKind, one.byId),
+        addedAt: one.createdAt,
+        changedAt: one.voidedAt ?? one.createdAt,
+        takenBackBy: takenBack(one),
+        closedAt: null,
+      },
+      {
+        invoice: idOf.get(one.recordId)!,
+        how,
+        advance: advance ?? null,
+        amount: one.minor,
+        arrived,
+        rate_used: one.rate,
+        paid_on: one.paidOn,
+        note: foreign
+          ? `${one.note} (${one.receivedMinor} ${one.receivedCurrency} reached the bank)`.trim()
+          : one.note || null,
+        proof: null,
+      },
+      { currency: row.currency ?? home, reversed: one.voidedAt !== null },
     );
+    paymentId.set(one.id, paymentEngineId);
+    idOf.set(one.id, paymentEngineId);
   }
 
   for (const row of kept) {
     const fields = parseFields(row.fieldsJson);
     const owner = who(row.ownerKind, row.ownerId);
     const notes = row.notes === "" ? null : row.notes;
-    for (const key of Object.keys(fields))
-      if (!READ[row.registerId]!.includes(key))
-        leave(
-          `"${key}" on ${KIND[row.registerId]}`,
+    const list = KIND[row.registerId]!.replace("_", " ");
+    for (const [key, value] of Object.entries(fields)) {
+      if (READ[row.registerId]!.includes(key) || MARKS.has(key)) continue;
+      const what = `"${key}" on ${KIND[row.registerId]}`;
+      // A note is read by whoever opens the record, so money and owners' fields never go in one.
+      if (isMoney(value) || ownerOnlyField(row.registerId, key))
+        leave(what, "The starter Space has no field for it, and a note would show it.", row.key);
+      else
+        aside(
+          row,
+          what,
           "The starter Space has no field for it.",
-          row.key,
+          `${lists.get(row.registerId)?.fields.find((one) => one.key === key)?.label ?? key}: ${shownField(value)}`,
         );
-    if (row.registerId !== "work" && row.dueAt !== null && row.dueAllDay === 0)
-      leave("The time of a due day", "Only tasks keep a time here; the day came over.", row.key);
+    }
+    const held = HELD[row.registerId]!;
+    const spare = (extra: Extra, value: string | null, words: string) => {
+      if (value !== null && !held.includes(extra))
+        aside(
+          row,
+          `"${words}" on ${list}`,
+          "The starter Space has no field for it.",
+          `${words}: ${value}`,
+        );
+    };
+    const parent = byKey.get(fieldText(fields, "invoice") ?? "");
+    const project = byRecord.get(row.projectId ?? "");
+    // A credit note, a receipt and a milestone take these from what they belong to.
+    if (row.partyId !== (parent?.partyId ?? project?.partyId ?? null) || held.includes("party"))
+      spare("party", keyOf.get(row.partyId ?? "") ?? null, "Client");
+    if (row.projectId !== (parent?.projectId ?? null))
+      spare("project", keyOf.get(row.projectId ?? "") ?? null, "Project");
+    spare("due", when(row.dueAt, row.dueAllDay), "Due");
+    spare("date", when(row.dateAt, row.dateAllDay), "Date");
+    spare("category", row.category, "Category");
+    spare("repo", row.repo, "Repository");
+    spare("waiting", who(row.waitingOnKind, row.waitingOnId), "Waiting on");
+    if (!held.includes("repeat")) spare("repeat", row.repeatJson, "Repeats");
+    const until = more.get(row.recordId)?.endAt ?? null;
+    if (until !== null)
+      aside(
+        row,
+        "When something ends",
+        "The starter Space has no field for it.",
+        `Ends: ${moment(until)}`,
+      );
+    if (
+      row.registerId !== "work" &&
+      row.dueAt !== null &&
+      row.dueAllDay === 0 &&
+      held.includes("due")
+    )
+      aside(
+        row,
+        "The time of a due day",
+        "Only tasks keep a time here; the day came over.",
+        `Due at: ${moment(row.dueAt)}`,
+      );
+    if (
+      row.registerId === "contacts" &&
+      (row.ownerKind !== row.createdByKind || row.ownerId !== row.createdById)
+    )
+      aside(
+        row,
+        "Who looks after a contact",
+        "The starter Space has no field for it.",
+        `Looked after by: ${owner}`,
+      );
+    if (row.registerId === "credit_notes" || row.registerId === "receipts") {
+      aside(
+        row,
+        `The title of ${list}`,
+        "The starter Space has no field for it.",
+        `Title: ${row.title}`,
+      );
+      if (notes !== null)
+        aside(
+          row,
+          `Notes on ${list}`,
+          "The starter Space has no field for them.",
+          `Notes: ${notes}`,
+        );
+    }
     if (row.handedBackId !== null)
-      leave("Who handed a task back", "The app keeps hand-overs, not the record.", row.key);
+      aside(
+        row,
+        "Who handed a task back",
+        "The app keeps hand-overs, not the record.",
+        `Handed back by ${who(row.handedBackKind, row.handedBackId)}${row.handedBackAt === null ? "" : ` on ${day(row.handedBackAt)}`}`,
+      );
     switch (row.registerId) {
       case "clients": {
         const source = fieldText(fields, "source");
@@ -752,7 +986,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
           );
         add(row, row.state === "dropped" ? "left" : "active", {
           name: row.title,
-          client: to(row.partyId),
+          client: to(row.partyId, row),
           job: fieldText(fields, "role"),
           emails: several("emails", "email"),
           phones: several("phones", "phone"),
@@ -780,7 +1014,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
           row.state,
           {
             name: row.title,
-            client: to(row.partyId),
+            client: to(row.partyId, row),
             deal: to(deal),
             lead: owner,
             people: people(fields, "members"),
@@ -810,7 +1044,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
           leave("Milestones with no project", "Brought in, but one here names a project.", row.key);
         add(row, row.state, {
           name: row.title,
-          project: to(row.projectId),
+          project: to(row.projectId, row),
           due: day(row.dueAt),
           looks_after: owner,
           notes,
@@ -820,19 +1054,18 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
         break;
       case "work": {
         const mistake = fieldText(fields, "mistaken") === "yes";
-        const project = row.projectId === null ? undefined : byRecord.get(row.projectId);
         const milestone = fieldText(fields, "milestone");
         const every = repeats(row, true);
-        if (every === undefined)
-          leave("Repeats every few days", "The choices are a week, two weeks or longer.", row.key);
-        if (row.dateAt !== null && row.category !== "meeting")
-          leave("A task's own date", "The starter Space has no field for it.", row.key);
+        if (every === undefined) everyFewDays(row, "The choices are a week, two weeks or longer.");
         add(row, mistake ? "mistake" : row.state === "dropped" ? "dropped" : row.state, {
           what: row.title,
           type: row.category === "obligation" ? "promise" : (row.category ?? "task"),
           side: row.side,
           owner,
-          asked_by: row.createdByKind === "person" ? row.createdById : null,
+          asked_by:
+            row.createdByKind === "person"
+              ? row.createdById
+              : (more.get(row.recordId)?.askedBy ?? null),
           given_by: row.assignedBy,
           with: people(fields, "alsoOn"),
           due:
@@ -854,10 +1087,18 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
           shared: yes(row.teamShared === 1),
           private: yes(row.sensitive === 1),
           marked_by: row.markedBy,
-          client: to(row.partyId ?? project?.partyId),
-          project: to(row.projectId),
+          client: to(row.partyId ?? project?.partyId, row),
+          project: to(row.projectId, row),
           milestone: milestone === null ? null : to(byKey.get(milestone)?.recordId),
-          deal: to(linkTo(row.recordId, "deals")),
+          deal: to(linkTo(row.recordId, "deals"), row),
+          ...(whole
+            ? {
+                web_links: [...new Set(webLinksOf(row).map((link) => link.target))],
+                related: [
+                  ...new Set(relatedTo(row).flatMap((link) => idOf.get(link.target) ?? [])),
+                ],
+              }
+            : {}),
         });
         for (const step of stepsOf(row))
           part("steps", partOf(row), {
@@ -883,7 +1124,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
           row.state === "done" ? "won" : row.state === "dropped" ? "lost" : (open ?? "new"),
           {
             name: row.title,
-            client: to(row.partyId),
+            client: to(row.partyId, row),
             value: value?.minor ?? null,
             expected: day(row.dueAt),
             keeper: owner,
@@ -915,8 +1156,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
             row.key,
           );
         const every = repeats(row, false);
-        if (every === undefined)
-          leave("Repeats every few days", "The choices are a month, quarter or year.", row.key);
+        if (every === undefined) everyFewDays(row, "The choices are a month, quarter or year.");
         const docNumber =
           fieldText(fields, "number") ?? issuedNumbers.get(row.recordId)?.number ?? null;
         const kindName = invoice ? "invoices" : "quotes";
@@ -928,8 +1168,8 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
         const shared = {
           number: docNumber,
           what: row.title,
-          client: to(row.partyId),
-          project: to(row.projectId),
+          client: to(row.partyId, row),
+          project: to(row.projectId, row),
           ...billTo(fields),
           typed_total: row.amountMinor,
           typed_tax: sameCurrency(row, "Tax", minorOf(fields, "tax"), currency),
@@ -1016,11 +1256,8 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
         const funding = fundingOf(fields);
         const partner =
           funding.by === "company" ? null : (funding.personId ?? funding.unmatched ?? "unknown");
-        const said = fieldText(fields, "paidWith");
-        const paidWith = said === "bank" ? "bank transfer" : said;
+        const paidWith = paidWithOf(row, fields);
         const imported = fieldText(fields, "paidPersonallyBy");
-        if (paidWith !== null && !PAID_WITH.includes(paidWith))
-          leave(`Paid with "${paidWith}"`, "Not one of the starter Space's choices.", row.key);
         if (row.category !== null && !EXPENSE_CATEGORIES.includes(row.category))
           leave(
             `Expenses in the company's own category "${row.category}"`,
@@ -1032,22 +1269,21 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
         if (row.amountMinor === null)
           leave("Expenses with no amount", "Brought in without one; they count nowhere.", row.key);
         const every = repeats(row, false);
-        if (every === undefined)
-          leave("Repeats every few days", "The choices are a month, quarter or year.", row.key);
+        if (every === undefined) everyFewDays(row, "The choices are a month, quarter or year.");
         add(
           row,
           row.state === "dropped" ? "void" : "open",
           {
             what: row.title,
             vendor: fieldText(fields, "vendor"),
-            supplier: to(row.partyId),
+            supplier: to(row.partyId, row),
             category: row.category,
-            project: to(row.projectId),
+            project: to(row.projectId, row),
             amount: row.amountMinor,
             tax: sameCurrency(row, "Tax", minorOf(fields, "tax"), currency),
             bought: day(row.dateAt),
             due: day(row.dueAt),
-            paid_with: paidWith !== null && PAID_WITH.includes(paidWith) ? paidWith : null,
+            paid_with: paidWith,
             paid_by: personText(fieldText(fields, "paidBy")),
             funded_by: partner,
             payback:
@@ -1073,7 +1309,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
           paidOn: string,
           from: Brought["from"],
           reversed: boolean,
-          paymentRowId?: string,
+          payment?: Payment,
         ) => {
           const outId = part(
             "money_out",
@@ -1082,13 +1318,38 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
               expense: idOf.get(row.recordId)!,
               how: partner === null ? "company paid" : "paid back",
               amount: minor,
-              left_bank: currency === home ? minor : null,
+              left_bank:
+                currency === home
+                  ? minor
+                  : payment?.receivedCurrency === home
+                    ? payment.receivedMinor
+                    : null,
               paid_on: paidOn,
               proof: null,
             },
             { currency, reversed },
           );
-          if (paymentRowId !== undefined) moneyOutByPayment.set(paymentRowId, outId);
+          if (payment !== undefined) {
+            moneyOutByPayment.set(payment.id, outId);
+            idOf.set(payment.id, outId);
+            if (payment.note !== "")
+              aside(
+                row,
+                "Notes on what was paid for an expense",
+                "The starter Space has no field for them.",
+                `Paid on ${payment.paidOn}: ${payment.note}`,
+              );
+            if (
+              payment.withheld === 1 ||
+              payment.rate !== null ||
+              (payment.receivedCurrency !== null && payment.receivedCurrency !== home)
+            )
+              leave(
+                "How a payment for an expense was converted or withheld",
+                "The starter Space has no field for it.",
+                row.key,
+              );
+          }
           if (!reversed) moneyOutByExpense.set(row.recordId, outId);
           return outId;
         };
@@ -1096,9 +1357,17 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
           pay(
             one.minor,
             one.paidOn,
-            { ...partOf(row), recordId: one.id, addedAt: one.createdAt },
+            {
+              recordId: one.id,
+              key: null,
+              addedBy: who(one.byKind, one.byId),
+              addedAt: one.createdAt,
+              changedAt: one.voidedAt ?? one.createdAt,
+              takenBackBy: takenBack(one),
+              closedAt: null,
+            },
             one.voidedAt !== null,
-            one.id,
+            one,
           );
         const settled =
           row.state === "done" && (funding.by === "company" || funding.state === "repaid");
@@ -1121,7 +1390,13 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
       case "subscriptions": {
         const cycle = fieldText(fields, "billingCycle")?.toLowerCase() ?? null;
         if (cycle !== null && CYCLES[cycle] === undefined)
-          leave(`Subscriptions billed "${cycle}"`, "Not one of the starter's choices.", row.key);
+          aside(
+            row,
+            `Subscriptions billed "${cycle}"`,
+            "Not one of the starter's choices.",
+            `Billed: ${fieldText(fields, "billingCycle")}`,
+          );
+        const subscriptionPaidWith = paidWithOf(row, fields);
         add(
           row,
           row.state === "dropped" || row.state === "done" ? "cancelled" : "active",
@@ -1130,11 +1405,11 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
             vendor: fieldText(fields, "vendor"),
             used_for: fieldText(fields, "usedFor"),
             used_by: personText(fieldText(fields, "usedBy")),
-            project: to(row.projectId),
+            project: to(row.projectId, row),
             amount: row.amountMinor,
             cycle: cycle === null ? null : (CYCLES[cycle] ?? null),
             renews: day(row.dueAt),
-            paid_with: fieldText(fields, "paidWith"),
+            paid_with: subscriptionPaidWith,
             notes,
             private: yes(labelled(row)),
           },
@@ -1153,7 +1428,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
       );
       continue;
     }
-    part(
+    const touchId = part(
       "touches",
       {
         recordId: one.id,
@@ -1173,8 +1448,9 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
       },
       { reversed: one.removedAt !== null },
     );
+    idOf.set(one.id, touchId);
   }
-  if (options.includeBank === true) {
+  if (whole) {
     type BankStatementRow = {
       readonly statementId: string;
       readonly attachmentId: string;
@@ -1521,25 +1797,250 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
   for (const link of links) {
     const row = byRecord.get(link.recordId);
     if (row === undefined) continue;
-    if (link.kind === "record" && linked.has(byRecord.get(link.target)?.registerId ?? "")) continue;
-    leave(
+    const other = byRecord.get(link.target);
+    if (
+      link.kind === "record" &&
+      linked.has(other?.registerId ?? "") &&
+      linkTo(row.recordId, other!.registerId) === link.target &&
+      ["work", "projects", "invoices"].includes(row.registerId)
+    )
+      continue;
+    const taken =
+      whole &&
+      row.registerId === "work" &&
+      (webLinksOf(row).includes(link) || relatedTo(row).includes(link));
+    const words = link.label ?? "";
+    if (taken && (words === "" || words === link.target)) continue;
+    // These name a message or an agent's run by an id only the app reads; the kept rows hold them.
+    if (whole && ["message", "worker", "memory"].includes(link.kind)) continue;
+    const target = link.kind === "record" ? (keyOf.get(link.target) ?? link.target) : link.target;
+    aside(
+      row,
       `Links from a record to a ${link.kind === "record" ? "record of any kind" : link.kind.replace("_", " ")}`,
       "The language has no link to anything, or to a page outside, yet.",
-      row.key,
+      `Link: ${words === "" || words === target ? target : `${words}, ${target}`}`,
     );
   }
-  for (const one of comments)
-    leave("Comments", "The app keeps comments beside the record, by its old id.", one.key);
-  if (kept.length > 0 && options.carryHistory !== true)
+  if (!whole)
+    for (const one of comments)
+      leave("Comments", "The app keeps comments beside the record, by its old id.", one.key);
+  if (kept.length > 0 && !whole)
     leave(
       "The history of each record",
       "Who added it and when came over; its list of changes stays readable in the old store.",
       `${kept.length} records`,
     );
+
+  const ownSpaces: Array<Source> = [];
+  const values = whole
+    ? yield* sql<{
+        recordId: string;
+        day: string;
+        value: string;
+        personId: string | null;
+        agentId: string | null;
+        source: string | null;
+        at: number;
+      }>`SELECT record_id AS "recordId", as_of AS day, value, person_id AS "personId",
+          agent_id AS "agentId", source, created_at AS at
+        FROM kin_number_values WHERE org_id = ${orgId} ORDER BY record_id, as_of, seq`
+    : [];
+  const kindOfId = (id: string) => id.slice(0, id.lastIndexOf(":"));
+  const linkFound = (id: string) => {
+    const found = idOf.get(id) ?? idOf.get(byKey.get(id)?.recordId ?? "");
+    return found === undefined ? undefined : { id: found, kind: kindOfId(found) };
+  };
+  for (const [register, own] of ownRows) {
+    const list = lists.get(register);
+    const entries = own.rows.map((row): OwnEntry => {
+      const fields = parseFields(row.fieldsJson);
+      const given = new Map<string, Given>();
+      const put = (key: string, one: Given | null) => {
+        if (one !== null) given.set(key, one);
+      };
+      const link = (key: string, recordId: string | null) => {
+        const found = to(recordId, row);
+        if (found !== null) given.set(key, { is: "link", value: found, to: kindOfId(found) });
+      };
+      const date = (key: string, ms: number | null, allDay: number) => {
+        const value = when(ms, allDay);
+        if (value !== null) given.set(key, { is: allDay === 1 ? "day" : "moment", value });
+      };
+      const currency =
+        row.currency ??
+        Object.values(fields).find((one) => one !== undefined && isMoney(one))?.currency ??
+        home;
+      put("looks_after", { is: "person", value: who(row.ownerKind, row.ownerId)! });
+      link("client", row.partyId);
+      link("project", row.projectId);
+      date("due", row.dueAt, row.dueAllDay);
+      date("date", row.dateAt, row.dateAllDay);
+      date("ends", more.get(row.recordId)?.endAt ?? null, row.dateAllDay);
+      put("category", row.category === null ? null : { is: "text", value: row.category });
+      put(
+        "amount",
+        row.amountMinor === null
+          ? null
+          : { is: "money", value: { minor: row.amountMinor, currency } as KinMoney },
+      );
+      put("notes", row.notes === "" ? null : { is: "long", value: row.notes });
+      const waitingFor = who(row.waitingOnKind, row.waitingOnId);
+      put("waiting_on", waitingFor === null ? null : { is: "person", value: waitingFor });
+      put("repository", row.repo === null ? null : { is: "text", value: row.repo });
+      put("marked_private", row.sensitive === 1 ? { is: "yesno", value: "yes" } : null);
+      for (const [key, value] of Object.entries(fields)) {
+        if (MARKS.has(key)) continue;
+        const type = list?.fields.find((one) => one.key === key)?.type;
+        if (isMoney(value) && value.currency !== currency)
+          leave(
+            `"${key}" in another currency than its entry`,
+            "A record holds one currency.",
+            row.key,
+          );
+        else given.set(`fields.${key}`, givenBy(value, type, linkFound));
+      }
+      const rule = repeatOf(row.repeatJson)?.rule;
+      if (row.repeatJson !== null) {
+        leave(
+          `Repeats on "${list?.name ?? register}"`,
+          "A Space made from your own list doesn't repeat yet; the note says how it did.",
+          row.key,
+        );
+        tell(
+          row.recordId,
+          rule === undefined
+            ? `Repeated: ${row.repeatJson}`
+            : `Repeated every ${rule.every === "days" ? `${rule.days} days` : rule.every}`,
+        );
+      }
+      const paid = payments.filter((one) => one.recordId === row.recordId);
+      if (paid.length > 0)
+        leave(
+          `Payments on "${list?.name ?? register}"`,
+          "Only invoices and expenses take payments here.",
+          row.key,
+        );
+      return {
+        id: idOf.get(row.recordId)!,
+        title: row.title,
+        state: row.state,
+        currency,
+        values: given,
+        since: moved.get(row.recordId) ?? row.closedAt,
+        from: { ...partOf(row), key: row.key, closedAt: row.closedAt },
+        readings: values
+          .filter((one) => one.recordId === row.recordId)
+          .map((one) => ({
+            day: one.day.slice(0, 10),
+            value: one.value,
+            source: one.source,
+            from: {
+              recordId: row.recordId,
+              key: null,
+              addedBy: one.personId ?? (one.agentId === null ? null : `agent:${one.agentId}`),
+              addedAt: one.at,
+              changedAt: one.at,
+              closedAt: null,
+            },
+          })),
+      };
+    });
+    const made = ownSpace(
+      {
+        kind: own.kind,
+        name: list?.name ?? register,
+        noun: list?.noun ?? "entry",
+        states: list?.states ?? [],
+        stateWords: list?.stateLabels ?? {},
+        fieldWords: new Map([
+          ...(list?.fields.map((one) => [`fields.${one.key}`, one.label] as const) ?? []),
+          ...(list?.dueLabel === undefined ? [] : [["due", list.dueLabel] as const]),
+          ...(list?.dateLabel === undefined ? [] : [["date", list.dateLabel] as const]),
+        ]),
+        entries,
+      },
+      fresh,
+    );
+    ownSpaces.push(made.source);
+    out.push(...made.records);
+  }
+  const budgets = whole
+    ? yield* sql<{
+        id: string;
+        category: string | null;
+        projectId: string | null;
+        currency: string;
+        minor: number;
+        byKind: string;
+        byId: string | null;
+        at: number;
+      }>`SELECT budget_id AS id, category, project_id AS "projectId", currency,
+          limit_minor AS minor, set_by_kind AS "byKind", set_by_id AS "byId", set_at AS at
+        FROM kin_money_budgets WHERE org_id = ${orgId} ORDER BY budget_id`
+    : [];
+  if (budgets.length > 0) {
+    const kind = ownKind("budgets", takenKinds);
+    const made = ownSpace(
+      {
+        kind,
+        name: "Budgets",
+        noun: "budget",
+        states: ["open"],
+        stateWords: { open: "In force" },
+        fieldWords: new Map([["limit", "Most to spend in a month"]]),
+        entries: budgets.map((one): OwnEntry => {
+          const id = fresh(kind);
+          idOf.set(one.id, id);
+          const project = one.projectId === null ? null : (idOf.get(one.projectId) ?? null);
+          if (one.projectId !== null && project === null)
+            leave(
+              "Budgets of a project that stays behind",
+              "The budget came over without its project.",
+              keyOf.get(one.projectId) ?? one.projectId,
+            );
+          return {
+            id,
+            title: [one.category, byRecord.get(one.projectId ?? "")?.title]
+              .filter((part) => part != null)
+              .join(", "),
+            state: "open",
+            currency: one.currency,
+            values: new Map<string, Given>([
+              ...(one.category === null
+                ? []
+                : [["category", { is: "text", value: one.category }] as const]),
+              ...(project === null
+                ? []
+                : [["project", { is: "link", value: project, to: "projects" }] as const]),
+              [
+                "limit",
+                { is: "money", value: { minor: one.minor, currency: one.currency } as KinMoney },
+              ],
+            ]),
+            since: one.at,
+            from: {
+              recordId: one.id,
+              key: null,
+              addedBy: who(one.byKind, one.byId),
+              addedAt: one.at,
+              changedAt: one.at,
+              closedAt: null,
+            },
+            readings: [],
+          };
+        }),
+      },
+      fresh,
+    );
+    ownSpaces.push(made.source);
+    out.push(...made.records);
+  }
   return {
     records: out,
     leftOut: [...left.values()].map((one) => ({ ...one, keys: [...one.keys].toSorted() })),
     idOf,
+    told,
+    ownSpaces,
     home,
     zone,
     ...(Object.keys(serialCounters).length === 0 ? {} : { serialCounters }),

@@ -622,11 +622,15 @@ describe("Space comparison", () => {
       );
       assert.deepStrictEqual(honest.lines.length, 60);
       assert.deepStrictEqual(brought.leftOut.map((one) => `${one.count} ${one.what}`).toSorted(), [
+        '1 "Client" on receipts',
+        '1 "invoice" on receipts',
         '1 Entries on the list "vehicles"',
         "1 Invoices marked Paid with less than that recorded",
         "1 Links from a record to a record of any kind",
         "1 Suggested expenses",
         "1 The history of each record",
+        "2 The title of receipts",
+        "3 The title of credit notes",
       ]);
 
       // One amount is off by a rupee. One hidden client opens as another closes: the count agrees.
