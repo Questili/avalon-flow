@@ -8,7 +8,6 @@ import {
   KinFileId,
   type KinMailAddress,
   type KinOrgId,
-  KinPersonId,
   type KinSendCard,
   formatKinWhen,
 } from "@t3tools/contracts";
@@ -24,17 +23,26 @@ import { kinClaimText } from "@t3tools/shared/kinShownText";
 import { capText, oneLine } from "../text.ts";
 import { chatReaders, keysIn, numbersIn } from "../chat/messageLinks.ts";
 import { readStoredFile } from "../gendocs/brand.ts";
-import { ownerLevel } from "../people/KinAccess.ts";
-import * as KinShell from "../shell/KinShell.ts";
-import { registerSectionColumns, sectionOfRegister } from "../shell/sections.ts";
+import { kindOfId } from "../spaceEngine/engine.ts";
+import {
+  emailsForRecord,
+  extractSerialTokens,
+  extractSpaceRecordIds,
+  isRowDone,
+  isSpaceRecordId,
+  kindCarriesMoney,
+  movesForEvent,
+  recordTitle,
+  resolveRecordForViewer,
+  resolveRecordRef,
+  spaceStore,
+  systemWho,
+  whoFor,
+} from "../spaceEngine/service/chatRefs.ts";
+import { kindWords, readable } from "../spaceEngine/service/words.ts";
 import { readProfile, type TextClock } from "../work/companyProfile.ts";
-import type { KinRecords } from "../work/KinRecords.ts";
-import { clientContacts } from "../work/billingContact.ts";
-import { billedParty, billingClientFromProject } from "../work/billTo.ts";
-import { formatMoney } from "../work/money.ts";
-import { listDef, stateLabel } from "../work/registers.ts";
-import { seenBy } from "../work/teamView.ts";
-import { logTouch } from "../work/touches.ts";
+import { formatMoney, timeIn } from "../work/money.ts";
+import { ownerZone } from "../work/recordRows.ts";
 import { KinGatewayError } from "./McpGateway.ts";
 import { calendarTimes } from "./calendarTimes.ts";
 import { agendaZone } from "./MailTools.ts";
@@ -342,46 +350,49 @@ const addressError = (
 const checkAddresses = (values: ReadonlyArray<string>, what: string) =>
   addressError(values, what, (value) => ADDRESS.test(value) && isMimeAddress(value));
 
-const docLabels: Readonly<Record<string, string>> = {
-  invoices: "Invoice",
-  quotes: "Quote",
-  receipts: "Receipt",
-  credit_notes: "Credit note",
-};
-
 /**
- * One of Kin's files by key: a doc, or an entry's latest made document. Read from the stored
- * version, with what the card says of it: "Invoice INV/26-27/004 · ₹1,18,000.00".
+ * One of Avalon Flow's files by key: a doc version, or a Space record's latest made document.
+ * Builds its label generically from the record's definition (`words`, `serial` and `money` fields).
  */
 export const attachmentOf = Effect.fn("KinSending.attachment")(function* (
   orgId: KinOrgId,
   key: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [found] = yield* sql<{ recordId: string; registerId: string }>`SELECT record_id AS
-      "recordId", register_id AS "registerId" FROM kin_records
-    WHERE org_id = ${orgId} AND key = ${key} ORDER BY record_id LIMIT 1`;
-  if (found === undefined)
-    return yield* refused(`Avalon Flow has no file or entry ${key.slice(0, 40)}.`);
-  const docId =
-    found.registerId === "docs"
-      ? found.recordId
-      : (yield* sql<{ docId: string }>`SELECT v.record_id AS "docId" FROM kin_doc_jobs j
-            JOIN kin_doc_versions v ON v.org_id = j.org_id AND v.worker_id = j.worker_id
-            WHERE j.org_id = ${orgId} AND j.entry_record_id = ${found.recordId}
-              AND v.body_kind = 'file'
-            ORDER BY v.created_at DESC, v.version DESC LIMIT 1`)[0]?.docId;
-  if (docId === undefined)
-    return yield* refused(`${key.slice(0, 40)} has no made document yet; make it first.`);
+  const store = yield* spaceStore();
+  const company = yield* store.company(orgId);
+  const owner = systemWho();
+  const ref = yield* resolveRecordRef(orgId, key, company);
+
+  let docId: string | undefined;
+  let entryRecordId: string | null = null;
+  if (ref !== undefined) {
+    entryRecordId = ref.id;
+    docId = (yield* sql<{ docId: string }>`SELECT v.record_id AS "docId" FROM kin_doc_jobs j
+        JOIN kin_doc_versions v ON v.org_id = j.org_id AND v.worker_id = j.worker_id
+        WHERE j.org_id = ${orgId} AND j.entry_record_id = ${ref.id}
+          AND v.body_kind = 'file'
+        ORDER BY v.created_at DESC, v.version DESC LIMIT 1`)[0]?.docId;
+    if (docId === undefined)
+      return yield* refused(`${key.slice(0, 40)} has no made document yet; make it first.`);
+  } else {
+    const [directDoc] = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId"
+      FROM kin_doc_versions
+      WHERE org_id = ${orgId} AND record_id = ${key} AND body_kind = 'file'
+      ORDER BY version DESC LIMIT 1`;
+    if (directDoc === undefined)
+      return yield* refused(`Avalon Flow has no file or record ${key.slice(0, 40)}.`);
+    docId = directDoc.recordId;
+  }
+
   const [version] = yield* sql<{
-    key: string;
     version: number;
     fileJson: string | null;
     entryId: string | null;
-  }>`SELECT d.key, v.version, v.file_json AS "fileJson",
+  }>`SELECT v.version, v.file_json AS "fileJson",
       (SELECT j.entry_record_id FROM kin_doc_jobs j
-        WHERE j.org_id = v.org_id AND j.worker_id = v.worker_id) AS "entryId"
-    FROM kin_doc_versions v JOIN kin_records d ON d.org_id = v.org_id AND d.record_id = v.record_id
+        WHERE j.org_id = v.org_id AND j.worker_id = v.worker_id LIMIT 1) AS "entryId"
+    FROM kin_doc_versions v
     WHERE v.org_id = ${orgId} AND v.record_id = ${docId}
     ORDER BY v.version DESC LIMIT 1`;
   const file =
@@ -394,31 +405,49 @@ export const attachmentOf = Effect.fn("KinSending.attachment")(function* (
     return yield* refused(
       "A file saved from a personal mailbox can't be attached to outgoing mail.",
     );
-  const [entry] =
-    version.entryId === null
-      ? []
-      : yield* sql<{
-          registerId: string;
-          amountMinor: number | null;
-          currency: string | null;
-          rev: number;
-        }>`SELECT register_id AS "registerId", amount_minor AS "amountMinor", currency, rev
-          FROM kin_records WHERE org_id = ${orgId} AND record_id = ${version.entryId}`;
-  const noun = entry === undefined ? undefined : docLabels[entry.registerId];
-  const label =
-    noun === undefined
-      ? null
-      : [
-          `${noun}${file.number === null ? "" : ` ${file.number}`}${file.draft ? " (draft)" : ""}`,
-          entry?.amountMinor == null || entry.currency === null
-            ? undefined
-            : formatMoney({ minor: entry.amountMinor, currency: entry.currency }),
-        ]
-          .filter((part) => part !== undefined)
-          .join(" · ");
-  const bank = entry?.registerId === "invoices" ? (yield* readProfile(orgId)).bank : undefined;
+
+  const resolvedEntryId = entryRecordId ?? version.entryId;
+  const entry =
+    resolvedEntryId === null
+      ? undefined
+      : yield* resolveRecordForViewer(orgId, owner, resolvedEntryId, company);
+
+  let label: string | null = null;
+  let bankMissing = false;
+  if (entry !== undefined) {
+    const noun = kindWords(entry.kind, entry.cKind.d).one;
+    const serialField = Object.values(entry.cKind.fields).find((f) => f.d.type === "serial");
+    const serialVal =
+      serialField === undefined
+        ? file.number
+        : typeof entry.row.cells[serialField.name] === "string"
+          ? (entry.row.cells[serialField.name] as string)
+          : file.number;
+    let amountPart: string | undefined;
+    const cur = entry.row.currency;
+    if (cur !== null) {
+      const moneyKey =
+        Object.values(entry.cKind.values).find((v) => v.node.ty.t === "money")?.name ??
+        Object.values(entry.cKind.fields).find((f) => f.ty.t === "money")?.name;
+      const rawAmount = moneyKey === undefined ? undefined : entry.row.cells[moneyKey];
+      if (typeof rawAmount === "number") {
+        amountPart = formatMoney({ minor: Math.round(rawAmount), currency: cur });
+      }
+    }
+    label = [
+      `${noun}${serialVal === null ? "" : ` ${serialVal}`}${file.draft ? " (draft)" : ""}`,
+      amountPart,
+    ]
+      .filter((part) => part !== undefined)
+      .join(" · ");
+    if (kindCarriesMoney(entry.cKind) && (entry.cKind.d.prints?.length ?? 0) > 0) {
+      const bank = (yield* readProfile(orgId)).bank;
+      bankMissing = bank.accountNumber === null && bank.upi === null;
+    }
+  }
+
   return {
-    key: version.key,
+    key: docId,
     recordId: docId,
     version: version.version,
     attachmentId: file.attachmentId,
@@ -427,11 +456,9 @@ export const attachmentOf = Effect.fn("KinSending.attachment")(function* (
     mimeType: file.mimeType,
     bytes: file.bytes,
     label,
-    entryRecordId: version.entryId,
-    ...(entry === undefined ? {} : { entryRev: entry.rev }),
-    ...(bank !== undefined && bank.accountNumber === null && bank.upi === null
-      ? { bankMissing: true as const }
-      : {}),
+    entryRecordId: resolvedEntryId,
+    ...(entry === undefined ? {} : { entryRev: entry.row.rev }),
+    ...(bankMissing ? { bankMissing: true as const } : {}),
   } satisfies Attachment;
 });
 
@@ -500,55 +527,27 @@ const tooBigError = (message: string) =>
 const isGatewayError = Schema.is(KinGatewayError);
 export const isTooBig = (error: unknown) => isGatewayError(error) && error.status === 413;
 
-const MONEY_LINKED = new Set(["invoices", "quotes"]);
-
-const reachesEntryClient = Effect.fn("KinSending.reachesEntryClient")(function* (
+const reachesRecordContacts = Effect.fn("KinSending.reachesRecordContacts")(function* (
   orgId: KinOrgId,
-  entry: { readonly recordId: string; readonly registerId: string },
+  recordId: string,
   recipients: ReadonlyArray<string>,
 ) {
-  if (!MONEY_LINKED.has(entry.registerId)) return true;
+  const store = yield* spaceStore();
+  const company = yield* store.company(orgId);
+  const rec = yield* resolveRecordForViewer(orgId, systemWho(), recordId, company);
+  if (rec === undefined) return false;
+  if (!kindCarriesMoney(rec.cKind)) return true;
   const addresses = [
     ...new Set(recipients.map((one) => one.trim().toLowerCase()).filter((one) => one !== "")),
   ];
   if (addresses.length === 0) return false;
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{
-    clientId: string | null;
-    registerId: string;
-    fieldsJson: string;
-    clientEmail: string | null;
-  }>`SELECT ${billingClientFromProject(sql, sql`p.party_id`)} AS "clientId",
-      r.register_id AS "registerId", r.fields_json AS "fieldsJson",
-      NULLIF(trim(COALESCE(json_extract(cl.fields_json, '$.email'), '')), '') AS "clientEmail"
-    FROM kin_records r
-    LEFT JOIN kin_records p ON p.org_id = r.org_id AND p.record_id = r.project_id
-    LEFT JOIN kin_records cl ON cl.org_id = r.org_id
-      AND cl.record_id = ${billingClientFromProject(sql, sql`p.party_id`)}
-      AND cl.register_id = 'clients'
-    WHERE r.org_id = ${orgId} AND r.record_id = ${entry.recordId}`;
-  if (row === undefined) return false;
-  if (row.clientId !== null) {
-    if (row.clientEmail !== null && addresses.includes(row.clientEmail.toLowerCase())) return true;
-    const found = yield* sql<{ ok: number }>`SELECT 1 AS ok
-      FROM kin_records c
-      WHERE c.org_id = ${orgId} AND c.register_id = 'contacts' AND c.party_id = ${row.clientId}
-        AND c.state NOT IN ('done', 'dropped')
-        AND (lower(trim(json_extract(c.fields_json, '$.email'))) IN ${sql.in(addresses)}
-          OR (json_type(c.fields_json, '$.emails') = 'array'
-            AND EXISTS (SELECT 1 FROM json_each(c.fields_json, '$.emails') e
-              WHERE lower(trim(e.value)) IN ${sql.in(addresses)})))
-      LIMIT 1`;
-    return found.length > 0;
-  }
-  const email = billedParty(row, undefined)?.email?.trim().toLowerCase();
-  return email !== undefined && addresses.includes(email);
+  const known = yield* emailsForRecord(orgId, rec, rec.row, company);
+  return addresses.some((address) => known.includes(address));
 });
 
 /**
- * The entry a mail with no document of its own is about, among entries everyone in the chat may
- * see: agent words (excluding reply subjects) → reply's thread → waking human words (`work` only)
- * → same-chat pulse (sole fact for invoices/quotes); invoices/quotes must reach the client.
+ * The Space record a mail with no document of its own is about, among records everyone in the chat
+ * may open: agent words -> reply's thread -> waking human words (non-money) -> same-chat pulse.
  */
 export const namedEntry = Effect.fn("KinSending.namedEntry")(function* (
   turn: { readonly orgId: KinOrgId; readonly wakeupId: string; readonly chatId: string },
@@ -560,90 +559,109 @@ export const namedEntry = Effect.fn("KinSending.namedEntry")(function* (
   },
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const store = yield* spaceStore();
+  const company = yield* store.company(turn.orgId);
+  if (Object.keys(company.c.kinds).length === 0) return null;
+
   let cachedViewer: Effect.Success<ReturnType<typeof chatReaders>> | undefined;
   const viewerOf = Effect.fnUntraced(function* () {
     return (cachedViewer ??= yield* chatReaders(turn.orgId, turn.chatId));
   });
-  const keep = Effect.fnUntraced(function* (entry: {
-    readonly recordId: string;
-    readonly registerId: string;
-  }) {
-    return (yield* reachesEntryClient(turn.orgId, entry, input.recipients)) ? entry.recordId : null;
+  const everyoneSees = Effect.fnUntraced(function* (recordId: string) {
+    const viewer = yield* viewerOf();
+    if (viewer._tag === "ownerLevel") {
+      return (yield* store.record(turn.orgId, systemWho(), recordId)) !== undefined;
+    }
+    if (viewer.people.length === 0) return false;
+    for (const pid of viewer.people) {
+      const who = yield* whoFor(turn.orgId, pid);
+      if ((yield* store.record(turn.orgId, who, recordId)) === undefined) return false;
+    }
+    return true;
+  });
+  const resolveOpenVisible = Effect.fnUntraced(function* (
+    tokens: ReadonlyArray<string>,
+    options: { readonly allowMoney: boolean },
+  ) {
+    const seen = new Map<string, boolean>();
+    const found: Array<string> = [];
+    for (const token of tokens) {
+      const ref = yield* resolveRecordRef(turn.orgId, token, company);
+      if (ref === undefined || seen.has(ref.id)) continue;
+      seen.set(ref.id, true);
+      if (!options.allowMoney && kindCarriesMoney(ref.cKind)) continue;
+      const row = yield* store.record(turn.orgId, systemWho(), ref.id);
+      if (isRowDone(ref.cKind, row)) continue;
+      if (!(yield* everyoneSees(ref.id))) continue;
+      found.push(ref.id);
+      if (found.length > 1) return found;
+    }
+    return found;
+  });
+  const keep = Effect.fnUntraced(function* (recordId: string) {
+    return (yield* reachesRecordContacts(turn.orgId, recordId, input.recipients)) ? recordId : null;
   });
 
-  const wordKeys = [...new Set(input.words.flatMap(keysIn))];
-  const wordNumbers = [...new Set(input.words.flatMap(numbersIn).map((one) => one.toLowerCase()))];
-  if (wordKeys.length > 0 || wordNumbers.length > 0) {
-    const viewer = yield* viewerOf();
-    const matched = yield* sql<{ recordId: string; registerId: string }>`SELECT
-        r.record_id AS "recordId", r.register_id AS "registerId"
-      FROM kin_records r
-      WHERE r.org_id = ${turn.orgId}
-        AND r.register_id IN ('work', 'invoices', 'quotes')
-        AND r.state NOT IN ('done', 'dropped')
-        AND (
-          ${wordKeys.length > 0 ? sql`r.key IN ${sql.in(wordKeys)}` : sql`0`}
-          OR ${
-            wordNumbers.length > 0
-              ? sql`(r.register_id IN ('invoices', 'quotes')
-                  AND json_type(r.fields_json, '$.number') = 'text'
-                  AND lower(trim(json_extract(r.fields_json, '$.number'))) IN ${sql.in(wordNumbers)})`
-              : sql`0`
-          }
-        )
-        AND ${seenBy(sql, viewer)}
-      ORDER BY r.record_id LIMIT 2`;
+  const wordTokens = [
+    ...new Set([
+      ...input.words.flatMap(extractSpaceRecordIds),
+      ...input.words.flatMap(extractSerialTokens),
+      ...input.words.flatMap(keysIn),
+      ...input.words.flatMap(numbersIn),
+    ]),
+  ];
+  if (wordTokens.length > 0) {
+    const matched = yield* resolveOpenVisible(wordTokens, { allowMoney: true });
     if (matched.length === 1) return yield* keep(matched[0]!);
     if (matched.length > 1) return null;
   }
 
   if (input.threadId != null && input.connectionId !== undefined) {
-    const viewer = yield* viewerOf();
-    const linked = yield* sql<{ recordId: string; registerId: string }>`
-      WITH thread_entries AS (
-        SELECT COALESCE(
-          k.entry_record_id,
-          (SELECT json_extract(f.value, '$.entryRecordId')
-            FROM json_each(k.payload_json, '$.attachments') f
-            WHERE json_extract(f.value, '$.entryRecordId') IS NOT NULL
-            LIMIT 1)
-        ) AS "recordId"
-        FROM kin_connection_asks k
-        WHERE k.org_id = ${turn.orgId} AND k.connection_id = ${input.connectionId}
-          AND k.state = 'sent' AND k.done_at IS NOT NULL
-          AND k.tool_name IN ${sql.in([MAIL_TOOL.send, MAIL_TOOL.reply])}
-          AND ((json_valid(k.result_json) AND json_extract(k.result_json, '$.threadId') = ${input.threadId})
-            OR json_extract(k.payload_json, '$.threadId') = ${input.threadId})
-      )
-      SELECT DISTINCT r.record_id AS "recordId", r.register_id AS "registerId"
-      FROM thread_entries t
-      JOIN kin_records r ON r.org_id = ${turn.orgId} AND r.record_id = t."recordId"
-      WHERE t."recordId" IS NOT NULL AND ${seenBy(sql, viewer)}
-      ORDER BY r.record_id LIMIT 2`;
-    if (linked.length === 1) return yield* keep(linked[0]!);
-    if (linked.length > 1) return null;
+    const linked = yield* sql<{ recordId: string }>`
+      SELECT DISTINCT COALESCE(
+        k.entry_record_id,
+        (SELECT json_extract(f.value, '$.entryRecordId')
+          FROM json_each(k.payload_json, '$.attachments') f
+          WHERE json_extract(f.value, '$.entryRecordId') IS NOT NULL
+          LIMIT 1)
+      ) AS "recordId"
+      FROM kin_connection_asks k
+      WHERE k.org_id = ${turn.orgId} AND k.connection_id = ${input.connectionId}
+        AND k.state = 'sent' AND k.done_at IS NOT NULL
+        AND k.tool_name IN ${sql.in([MAIL_TOOL.send, MAIL_TOOL.reply])}
+        AND ((json_valid(k.result_json) AND json_extract(k.result_json, '$.threadId') = ${input.threadId})
+          OR json_extract(k.payload_json, '$.threadId') = ${input.threadId})`;
+    const visible: Array<string> = [];
+    for (const row of linked) {
+      if (row.recordId === null) continue;
+      const ref = yield* resolveRecordRef(turn.orgId, row.recordId, company);
+      if (ref === undefined) continue;
+      if (yield* everyoneSees(ref.id)) visible.push(ref.id);
+    }
+    if (visible.length === 1) return yield* keep(visible[0]!);
+    if (visible.length > 1) return null;
   }
 
-  // Waking human messages link `work` tasks only (never invoices or quotes).
+  // Waking human messages link non-money records only.
   const asked = yield* sql<{ body: string }>`SELECT m.body FROM kin_events e
     JOIN kin_messages m ON m.org_id = e.org_id
       AND m.message_id = json_extract(e.json, '$.messageId')
     WHERE e.org_id = ${turn.orgId} AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'chat.message'
       AND m.chat_id = ${turn.chatId} AND m.author_kind = 'human' AND m.status = 'posted'
     ORDER BY m.seq`;
-  const askedKeys = [...new Set(asked.flatMap((one) => keysIn(one.body)))];
-  if (askedKeys.length > 0) {
-    const viewer = yield* viewerOf();
-    const tasks = yield* sql<{ recordId: string }>`SELECT r.record_id AS "recordId"
-      FROM kin_records r
-      WHERE r.org_id = ${turn.orgId} AND r.register_id = 'work'
-        AND r.key IN ${sql.in(askedKeys)}
-        AND r.state NOT IN ('done', 'dropped') AND ${seenBy(sql, viewer)}
-      ORDER BY r.record_id LIMIT 2`;
-    return tasks.length === 1 ? tasks[0]!.recordId : null;
+  const askedTokens = [
+    ...new Set([
+      ...asked.flatMap((one) => extractSpaceRecordIds(one.body)),
+      ...asked.flatMap((one) => extractSerialTokens(one.body)),
+      ...asked.flatMap((one) => keysIn(one.body)),
+    ]),
+  ];
+  if (askedTokens.length > 0) {
+    const records = yield* resolveOpenVisible(askedTokens, { allowMoney: false });
+    return records.length === 1 ? records[0]! : null;
   }
 
-  if (wordKeys.length > 0 || wordNumbers.length > 0) return null;
+  if (wordTokens.length > 0) return null;
   const pulseFacts = yield* sql<{ factKey: string; recordId: string | null }>`SELECT
       k.value AS "factKey", f.subject_record_id AS "recordId"
     FROM kin_events e, json_each(e.json, '$.factKeys') k
@@ -655,17 +673,8 @@ export const namedEntry = Effect.fn("KinSending.namedEntry")(function* (
     ...new Set(pulseFacts.flatMap((row) => (row.recordId === null ? [] : [row.recordId]))),
   ];
   if (woken.length === 0) return null;
-  const soleFact = pulseFacts.length === 1;
-  const viewer = yield* viewerOf();
-  const entries = yield* sql<{ recordId: string; registerId: string }>`SELECT
-      r.record_id AS "recordId", r.register_id AS "registerId"
-    FROM kin_records r
-    WHERE r.org_id = ${turn.orgId}
-      AND r.register_id IN ${sql.in(soleFact ? ["work", "invoices", "quotes"] : ["work"])}
-      AND r.record_id IN ${sql.in(woken)}
-      AND r.state NOT IN ('done', 'dropped') AND ${seenBy(sql, viewer)}
-    ORDER BY r.record_id LIMIT 2`;
-  return entries.length === 1 ? yield* keep(entries[0]!) : null;
+  const matched = yield* resolveOpenVisible(woken, { allowMoney: pulseFacts.length === 1 });
+  return matched.length === 1 ? yield* keep(matched[0]!) : null;
 });
 
 /** Whether every attached file is still the version the card showed. */
@@ -675,7 +684,6 @@ export const attachmentsCurrent = Effect.fn("KinSending.current")(function* (
 ) {
   if (prepared._tag !== "email") return true;
   for (const shown of prepared.attachments) {
-    // Read through Files, for whoever confirms (`mailFilesBlocked`).
     if (shown.fileId !== undefined) continue;
     const now = yield* attachmentOf(orgId, shown.key).pipe(Effect.option);
     if (
@@ -688,6 +696,7 @@ export const attachmentsCurrent = Effect.fn("KinSending.current")(function* (
   return true;
 });
 
+/** Refuses sending when any attached Space record belongs to a paused Space. */
 export const subjectOff = Effect.fn("KinSending.subjectOff")(function* (
   orgId: KinOrgId,
   prepared: Prepared | undefined,
@@ -701,46 +710,59 @@ export const subjectOff = Effect.fn("KinSending.subjectOff")(function* (
     ),
   ];
   if (ids.length === 0) return null;
-  const sql = yield* SqlClient.SqlClient;
-  const entries = yield* sql<Parameters<typeof sectionOfRegister>[0]>`SELECT DISTINCT
-    ${registerSectionColumns(sql)} FROM kin_records r
-    LEFT JOIN kin_registers g ON g.org_id = r.org_id AND g.register_id = r.register_id
-    WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in(ids)} ORDER BY id`;
-  const shell = yield* KinShell.get(orgId);
-  for (const entry of entries) {
-    const section = sectionOfRegister(entry);
-    if (section !== null && !KinShell.sectionOn(shell, section))
-      return `${KinShell.sectionName(shell, section)} is turned off for this company, so this wasn't sent. Turn it on in Settings › Sections and confirm again.`;
+  const store = yield* spaceStore();
+  const company = yield* store.company(orgId);
+  if (company.paused.size === 0) return null;
+  for (const id of ids) {
+    const ref = yield* resolveRecordRef(orgId, id, company);
+    if (ref !== undefined && company.paused.has(ref.space)) {
+      return `${ref.space} is paused for this company, so this wasn't sent. Turn it back on and confirm again.`;
+    }
   }
   return null;
 });
 
 /**
- * Why the mail may not go any more because a file it carries, or that file's entry, was closed
- * since its card: a void invoice, quote or receipt, an archived doc, a dropped entry of any list.
- * `null` when none is. Done (paid, accepted, filed) still goes: a copy of a paid invoice is fair.
+ * Why the mail may not go any more because an attached Space record was reversed or moved to a
+ * terminal locked stage (such as void/cancelled) since its card was drawn.
  */
 export const subjectClosed = Effect.fn("KinSending.subjectClosed")(function* (
   orgId: KinOrgId,
   prepared: Prepared,
 ) {
-  const ids = new Set(
-    (prepared._tag === "email"
-      ? prepared.attachments.flatMap((one) => [one.recordId, one.entryRecordId])
-      : []
-    ).filter((id) => id !== null),
-  );
-  if (ids.size === 0) return null;
-  const sql = yield* SqlClient.SqlClient;
-  const [closed] = yield* sql<{ key: string; registerId: string; state: string }>`SELECT key,
-      register_id AS "registerId", state FROM kin_records
-    WHERE org_id = ${orgId} AND record_id IN ${sql.in([...ids])} AND state = 'dropped'
-    ORDER BY register_id = 'docs', record_id LIMIT 1`;
-  if (closed === undefined) return null;
-  const def = yield* listDef(orgId, closed.registerId);
-  const noun = def?.noun ?? "entry";
-  const state = def === undefined ? "closed" : stateLabel(def, closed.state).toLowerCase();
-  return `${noun.charAt(0).toUpperCase()}${noun.slice(1)} ${closed.key} is ${state} now, so nothing was sent.`;
+  const ids = [
+    ...new Set(
+      (prepared._tag === "email"
+        ? prepared.attachments.flatMap((one) => [one.recordId, one.entryRecordId])
+        : []
+      ).filter((id): id is string => id !== null),
+    ),
+  ];
+  if (ids.length === 0) return null;
+  const store = yield* spaceStore();
+  const company = yield* store.company(orgId);
+  const owner = systemWho();
+  for (const id of ids) {
+    const ref = yield* resolveRecordRef(orgId, id, company);
+    if (ref === undefined) continue;
+    const row = yield* store.record(orgId, owner, ref.id);
+    const noun = kindWords(ref.kind, ref.cKind.d).one;
+    if (row === undefined) {
+      return `${noun} ${ref.id} was reversed, so nothing was sent.`;
+    }
+    if (
+      row.stage !== null &&
+      ref.cKind.d.stages?.[row.stage]?.locks === true &&
+      isRowDone(ref.cKind, row) &&
+      !Object.values(ref.cKind.d.moves ?? {}).some(
+        (move) => move.from.includes(row.stage!) && move.to === row.stage,
+      )
+    ) {
+      const stageName = readable(row.stage).toLowerCase();
+      return `${noun} ${recordTitle(ref.cKind, row)} is ${stageName} now, so nothing was sent.`;
+    }
+  }
+  return null;
 });
 
 /** One of the account's addresses, with its From name; the default when `wanted` is null. */
@@ -763,9 +785,8 @@ export const fromOf = (
 };
 
 /**
- * Who a new mail carrying invoices or receipts goes to when it names nobody: the name an invoice
- * bills by, with its email; else its client's billing contact, else that client's first contact
- * with an email. Also the line that says which. `null` when it carries none.
+ * Who a new mail carrying money-bearing Space records goes to when it names nobody: resolved from
+ * `as: "email"` fields on the record or on its linked records.
  */
 const billedTo = Effect.fn("KinSending.billedTo")(function* (
   orgId: KinOrgId,
@@ -776,70 +797,31 @@ const billedTo = Effect.fn("KinSending.billedTo")(function* (
     one.entryRecordId === null ? [] : [one.entryRecordId],
   );
   if (entries.length === 0) return null;
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{
-    partyId: string | null;
-    client: string | null;
-    registerId: string;
-    fieldsJson: string | null;
-  }>`
-    SELECT DISTINCT c.record_id AS "partyId", c.title AS client, r.register_id AS "registerId",
-      CASE WHEN c.record_id IS NULL AND r.register_id = 'invoices' THEN r.fields_json END
-        AS "fieldsJson"
-    FROM kin_records r
-    LEFT JOIN kin_records p ON p.org_id = r.org_id AND p.record_id = r.project_id
-    LEFT JOIN kin_records c ON c.org_id = r.org_id AND c.register_id = 'clients'
-      AND c.record_id = ${billingClientFromProject(sql, sql`p.party_id`)}
-    WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in(entries)}
-      AND r.register_id IN ('invoices', 'receipts')
-    ORDER BY c.record_id`;
-  // One rule for who an entry bills (`billTo.ts`): its client record, else the name typed on it.
-  const parties = new Map(
-    rows.map((row) => {
-      const typed =
-        row.partyId === null && row.fieldsJson !== null
-          ? billedParty({ registerId: row.registerId, fieldsJson: row.fieldsJson }, undefined)
-          : undefined;
-      const key =
-        row.partyId !== null
-          ? `client:${row.partyId}`
-          : typed === undefined
-            ? "none"
-            : `named:${(typed.email ?? typed.name).toLowerCase()}`;
-      return [key, { ...row, typed }] as const;
-    }),
-  );
-  const [party, ...more] = parties.values();
-  if (party === undefined) return null;
+  const store = yield* spaceStore();
+  const company = yield* store.company(orgId);
+  const owner = systemWho();
+  const moneyRecords = [];
+  for (const id of entries) {
+    const rec = yield* resolveRecordForViewer(orgId, owner, id, company);
+    if (rec !== undefined && kindCarriesMoney(rec.cKind)) moneyRecords.push(rec);
+  }
+  if (moneyRecords.length === 0) return null;
   const needsTo = (why: string) => refused(`${MAIL_TOOL.send} needs to: ${why}.`);
-  if (more.length > 0)
-    return yield* needsTo(
-      parties.has("none") ? "one of these has no client" : "these are for different clients",
-    );
-  if (party.typed !== undefined)
-    return party.typed.email === null
-      ? yield* needsTo(`it bills ${party.typed.name} by name, with no email`)
-      : {
-          email: party.typed.email,
-          note: `It goes to ${party.typed.name} (${party.typed.email}), who it bills.`,
-        };
-  if (party.partyId === null) return yield* needsTo("it has no client");
-  const client = party.client ?? "its client";
-  const found = (yield* clientContacts(orgId, [party.partyId])).get(party.partyId);
-  // A marked billing contact is who it goes to, or nobody: never someone else on the mark's say.
-  const billing = found?.billing;
-  if (billing !== undefined)
-    return billing.email === null
-      ? yield* needsTo(`${billing.name} is ${client}'s billing contact and has no email`)
-      : {
-          email: billing.email,
-          note: `It goes to ${billing.name} (${billing.email}), ${client}'s billing contact.`,
-        };
-  const first = found?.first;
-  if (first === undefined) return yield* needsTo(`${client} has no contact with an email`);
+  const candidates = new Set<string>();
+  for (const rec of moneyRecords) {
+    const emails = yield* emailsForRecord(orgId, rec, rec.row, company);
+    if (emails.length === 0) {
+      return yield* needsTo(`${recordTitle(rec.cKind, rec.row)} has no email address on file`);
+    }
+    candidates.add(emails[0]!);
+  }
+  if (candidates.size > 1) {
+    return yield* needsTo("these records are for different recipients");
+  }
+  const email = [...candidates][0]!;
   return {
-    email: first.email,
-    note: `${client} has no billing contact, so it goes to ${first.name} (${first.email}), its first contact with an email.`,
+    email,
+    note: `It goes to ${email}, from the record's contact details.`,
   };
 });
 
@@ -1717,12 +1699,7 @@ export const sendMail = Effect.fn("KinSending.sendMail")(function* (
   return yield* handOff(provider.sendMessage(http, token, outgoingMail(prepared, files)));
 });
 
-/**
- * A sent mail is a contact with each client whose contact it went to: one email touch per client,
- * by the owner who confirmed it, with the subject as its note. A retry finds the same touch. From
- * a person's own mailbox (`own`) the touch is theirs and bare: that a mail went, and its task.
- */
-/** The note a send from a person's own mailbox leaves on its client: no subject, no address. */
+/** The note a send from a person's own mailbox leaves on its record: no subject, no address. */
 export const OWN_MAIL_TOUCH = "Mail sent";
 export const sentToClient = Effect.fn("KinSending.sentToClient")(function* (sent: {
   readonly orgId: KinOrgId;
@@ -1734,89 +1711,122 @@ export const sentToClient = Effect.fn("KinSending.sentToClient")(function* (sent
   readonly now: number;
   readonly own?: { readonly personId: string; readonly task: string | null };
 }) {
-  const sql = yield* SqlClient.SqlClient;
-  const addresses = [...new Set(sent.to.map((one) => one.toLowerCase()))];
-  if (addresses.length === 0) return;
-  const clients = yield* sql<{ partyId: string }>`SELECT DISTINCT c.record_id AS "partyId"
-    FROM kin_records r JOIN kin_records c ON c.org_id = r.org_id AND c.record_id = r.party_id
-      AND c.register_id = 'clients'
-    WHERE r.org_id = ${sent.orgId} AND r.register_id = 'contacts'
-      AND (lower(json_extract(r.fields_json, '$.email')) IN ${sql.in(addresses)}
-        OR EXISTS (SELECT 1 FROM json_each(r.fields_json, '$.emails') e
-          WHERE lower(e.value) IN ${sql.in(addresses)}))
-    ORDER BY c.record_id`;
-  for (const { partyId } of clients)
-    yield* logTouch(sent.orgId, {
-      partyId,
-      kind: "email",
-      at: sent.now,
-      note:
-        sent.own === undefined
-          ? capText(sent.subject, 300)
-          : sent.own.task === null
-            ? OWN_MAIL_TOUCH
-            : `${OWN_MAIL_TOUCH} (${sent.own.task})`,
-      personId: sent.own?.personId ?? sent.personId,
-      by:
-        sent.own === undefined
-          ? { kind: "agent", id: sent.agentId }
-          : { kind: "person", id: sent.own.personId },
-      originKey: `mail:${sent.askId}:${partyId}`,
-      now: sent.now,
-    });
+  const addresses = new Set(sent.to.map((one) => one.trim().toLowerCase()).filter(Boolean));
+  if (addresses.size === 0) return;
+  const store = yield* spaceStore();
+  const company = yield* store.company(sent.orgId);
+  const owner = systemWho(sent.own?.personId ?? sent.personId);
+
+  // Find records matching any recipient address in an `as: "email"` field, plus their parent links.
+  const matchedParents = new Map<string, { readonly kind: string; readonly contactId?: string }>();
+  for (const cKind of Object.values(company.c.kinds)) {
+    const emailFields = Object.values(cKind.fields).filter((field) => field.d.as === "email");
+    if (emailFields.length === 0) continue;
+    const page = yield* store.list(sent.orgId, owner, { kind: cKind.name, size: 200 });
+    for (const row of page?.rows ?? []) {
+      const hit = emailFields.some((field) => {
+        const value = row.cells[field.name];
+        if (typeof value === "string") return addresses.has(value.trim().toLowerCase());
+        if (Array.isArray(value)) {
+          return value.some(
+            (item) => typeof item === "string" && addresses.has(item.trim().toLowerCase()),
+          );
+        }
+        return false;
+      });
+      if (!hit) continue;
+      matchedParents.set(row.id, { kind: cKind.name });
+      for (const field of Object.values(cKind.fields)) {
+        if (field.ty.t !== "link") continue;
+        const parentId = row.cells[field.name];
+        if (typeof parentId === "string" && isSpaceRecordId(parentId)) {
+          matchedParents.set(parentId, { kind: field.ty.to, contactId: row.id });
+        }
+      }
+    }
+  }
+  if (matchedParents.size === 0) return;
+
+  const zone = yield* ownerZone(sent.orgId);
+  const moment = timeIn(sent.now, zone).slice(0, 16);
+  const noteText =
+    sent.own === undefined
+      ? capText(sent.subject, 300)
+      : sent.own.task === null
+        ? OWN_MAIL_TOUCH
+        : `${OWN_MAIL_TOUCH} (${sent.own.task})`;
+
+  // Log onto any live posted kind that records email contact against a matched record's kind.
+  for (const logKind of Object.values(company.c.kinds)) {
+    if (!logKind.d.posted || company.paused.has(logKind.space)) continue;
+    const howField = Object.values(logKind.fields).find(
+      (field) => field.ty.t === "choice" && field.ty.of.includes("email"),
+    );
+    const atField = Object.values(logKind.fields).find((field) => field.ty.t === "date");
+    const noteField = Object.values(logKind.fields).find(
+      (field) => field.ty.t === "text" && field.name === logKind.d.title,
+    );
+    if (howField === undefined || atField === undefined) continue;
+    for (const [targetId, info] of matchedParents) {
+      const targetLink = Object.values(logKind.fields).find(
+        (field) => field.ty.t === "link" && field.ty.to === info.kind,
+      );
+      if (targetLink === undefined) continue;
+      const fields: Record<string, unknown> = {
+        [targetLink.name]: targetId,
+        [howField.name]: "email",
+        [atField.name]: atField.ty.t === "date" && atField.ty.time ? moment : moment.slice(0, 10),
+        ...(noteField === undefined ? {} : { [noteField.name]: noteText }),
+      };
+      if (info.contactId !== undefined) {
+        const contactLink = Object.values(logKind.fields).find(
+          (field) =>
+            field.ty.t === "link" &&
+            field.name !== targetLink.name &&
+            field.ty.to === kindOfId(info.contactId!),
+        );
+        if (contactLink !== undefined) fields[contactLink.name] = info.contactId;
+      }
+      yield* store.act(sent.orgId, owner, {
+        requestId: `mail-touch:${sent.askId}:${logKind.name}:${targetId}`,
+        via: "mail",
+        commands: [{ do: "add", kind: logKind.name, with: fields }],
+      });
+    }
+  }
 });
 
 /**
- * A mail carrying a quote or invoice went out on a person's Confirm. An agent's suggestion among
- * them is kept when the one who pressed is owner-level now and the entry is as the card showed it
- * (same revision, not dropped); then a draft quote reads sent. Numbers are left as they are.
+ * A mail carrying an attached Space record went out on a person's Confirm: runs any `on: sent`
+ * move declared by that record's Space definition while the record is still at the card's rev.
  */
 export const markQuotesSent = Effect.fn("KinSending.markQuotesSent")(function* (
-  records: KinRecords["Service"],
+  _records: unknown,
   sent: {
     readonly orgId: KinOrgId;
-    /** Who pressed Confirm (`decidedBy`): never the agent's owner by default. */
     readonly personId: string;
     readonly wakeupId: string;
     readonly attachments: ReadonlyArray<Attachment>;
   },
 ) {
-  const sql = yield* SqlClient.SqlClient;
   const pinned = new Map<string, number | undefined>();
   for (const one of sent.attachments)
     if (one.entryRecordId !== null) pinned.set(one.entryRecordId, one.entryRev);
   if (pinned.size === 0) return;
-  const entries = yield* sql<{
-    key: string;
-    recordId: string;
-    registerId: string;
-    state: string;
-    rev: number;
-    confirmed: number;
-  }>`
-    SELECT key, record_id AS "recordId", register_id AS "registerId", state, rev, confirmed
-    FROM kin_records WHERE org_id = ${sent.orgId} AND register_id IN ('quotes', 'invoices')
-      AND record_id IN ${sql.in([...pinned.keys()])}
-    ORDER BY key`;
-  const writer = {
-    actor: { _tag: "person", personId: KinPersonId.make(sent.personId) },
-    via: "owner",
-    wakeupId: sent.wakeupId,
-  } as const;
-  const ownerLevelNow = yield* ownerLevel(sent.orgId, KinPersonId.make(sent.personId));
-  for (const entry of entries) {
-    let kept = entry.confirmed === 1;
-    if (
-      !kept &&
-      ownerLevelNow &&
-      entry.state !== "dropped" &&
-      pinned.get(entry.recordId) === entry.rev
-    ) {
-      yield* records.update(sent.orgId, writer, entry.key, { confirmed: true });
-      kept = (yield* records.get(sent.orgId, entry.key))?.confirmed === 1;
-    }
-    if (kept && entry.registerId === "quotes" && entry.state === "open")
-      yield* records.update(sent.orgId, writer, entry.key, { state: "waiting" });
+  const store = yield* spaceStore();
+  const company = yield* store.company(sent.orgId);
+  const actor = yield* whoFor(sent.orgId, sent.personId);
+  for (const [recordId, expectedRev] of pinned) {
+    const rec = yield* resolveRecordForViewer(sent.orgId, actor, recordId, company);
+    if (rec === undefined || company.paused.has(rec.space)) continue;
+    if (expectedRev !== undefined && rec.row.rev !== expectedRev) continue;
+    const moves = movesForEvent(rec.cKind, rec.row.stage, "sent");
+    if (moves.length === 0) continue;
+    yield* store.act(sent.orgId, actor, {
+      requestId: `mail-sent:${sent.wakeupId}:${rec.id}:${rec.row.rev}`,
+      via: "mail",
+      commands: [{ do: "move", id: rec.id, rev: rec.row.rev, by: moves[0]! }],
+    });
   }
 });
 
@@ -1889,26 +1899,24 @@ export const sentMail = Effect.fn("KinSending.sentMail")(function* (input: {
     WHERE k.org_id = ${input.orgId} AND k.state = 'sent' AND k.done_at IS NOT NULL
       AND c.person_id IS NULL
       AND k.tool_name IN ${sql.in([MAIL_TOOL.send, MAIL_TOOL.reply])}
-      ${
-        input.omitLists?.length
-          ? sql`AND NOT EXISTS (
-        SELECT 1 FROM kin_records r WHERE r.org_id = k.org_id
-          AND r.register_id IN ${sql.in(input.omitLists)}
-          AND (r.record_id = k.entry_record_id OR EXISTS (
-            SELECT 1 FROM json_each(k.payload_json, '$.attachments') a
-            WHERE r.record_id IN (json_extract(a.value, '$.recordId'), json_extract(a.value, '$.entryRecordId'))
-          ))
-      )`
-          : sql``
-      }
     ORDER BY k.done_at DESC, k.rowid DESC
     LIMIT ${SENT_SCAN}`;
+  const omitted = new Set(input.omitLists ?? []);
   const sent: Array<SentMail> = [];
   for (const row of rows) {
     const prepared = Option.getOrUndefined(
       Option.map(decodeSentPayload(row.payload), (one) => confirmedOf(one, row.payload)),
     );
     if (prepared?._tag !== "email") continue;
+    if (omitted.size > 0) {
+      const recordIds = [
+        ...(row.entryRecordId === null ? [] : [row.entryRecordId]),
+        ...prepared.attachments.flatMap((one) =>
+          one.entryRecordId === null ? [one.recordId] : [one.recordId, one.entryRecordId],
+        ),
+      ];
+      if (recordIds.some((id) => isSpaceRecordId(id) && omitted.has(kindOfId(id)))) continue;
+    }
     const matches =
       !filtered ||
       (row.entryRecordId !== null && ids.has(row.entryRecordId)) ||

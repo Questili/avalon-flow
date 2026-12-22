@@ -58,10 +58,18 @@ import { choiceCardState } from "../widgets/choiceCard.ts";
 import type { KinRecords } from "../work/KinRecords.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { readableBy } from "../chat/sharing.ts";
-import { unreadableBy } from "../work/teamView.ts";
-import { allLists } from "../work/registers.ts";
 import { leadNamer } from "../work/toolNames.ts";
-import { declinedAsked } from "../work/unconfirmedFacts.ts";
+import {
+  isSpaceRecordId,
+  kindCarriesMoney,
+  recordTitle,
+  resolveRecordForViewer,
+  resolveRecordRef,
+  spaceStore,
+  systemWho,
+  unreadableRecordInText,
+} from "../spaceEngine/service/chatRefs.ts";
+import type { SpaceStore } from "../spaceEngine/types.ts";
 import {
   dayWord,
   defaultDue,
@@ -222,18 +230,26 @@ export const readQuestion = Effect.fn("KinQuestions.read")(function* (
   return raw === undefined ? undefined : toRow(raw);
 });
 
-/** Whether any of `about` is an entry in a list that carries amounts: an invoice, quote, expense. */
+/** Normalises `about` entries: accepts Space record ids (`kind:n`), PR URLs and legacy keys. */
+const normaliseAboutRefs = (about: ReadonlyArray<string> | undefined): ReadonlyArray<string> => {
+  const legacy = normaliseAbout(about);
+  const spaceIds = (about ?? []).map((one) => one.trim()).filter((one) => isSpaceRecordId(one));
+  return [...new Set([...legacy, ...spaceIds])].toSorted().slice(0, 8);
+};
+
+/** Whether any of `about` is a Space record whose kind carries a money field or value. */
 const aboutMoney = Effect.fn("KinQuestions.aboutMoney")(function* (
   orgId: KinOrgId,
   about: ReadonlyArray<string>,
 ) {
   if (about.length === 0) return false;
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ listId: string }>`SELECT DISTINCT register_id AS "listId"
-    FROM kin_records WHERE org_id = ${orgId} AND key IN ${sql.in(about)} ORDER BY register_id`;
-  if (rows.length === 0) return false;
-  const lists = yield* allLists(orgId);
-  return rows.some((row) => lists.get(row.listId)?.amount === true);
+  const store = yield* spaceStore();
+  const company = yield* store.company(orgId);
+  for (const refInput of about) {
+    const ref = yield* resolveRecordRef(orgId, refInput, company);
+    if (ref !== undefined && kindCarriesMoney(ref.cKind)) return true;
+  }
+  return false;
 });
 
 /** "already asked by Finance on Monday: “…”. Default “Draft it” on Wednesday." */
@@ -319,7 +335,7 @@ export const planAsk = Effect.fn("KinQuestions.planAsk")(function* (input: {
     input.by === undefined ? undefined : namedDue(input.by, input.now, clock.zone, clock.work);
   if (named !== undefined && "refused" in named) return yield* refuse(named.refused);
   const dueAt = named?.at ?? defaultDue(input.now, clock.zone, clock.work);
-  const about = normaliseAbout(input.about);
+  const about = normaliseAboutRefs(input.about);
   if (input.ownerLevelAsked !== true) {
     const hold = yield* holdOverAbout({ orgId: input.orgId, at: input.now, keys: about, personId });
     if (hold !== undefined)
@@ -346,16 +362,6 @@ export const planAsk = Effect.fn("KinQuestions.planAsk")(function* (input: {
       const text = yield* dismissedRepeat({ ...input, personId, intent, about }, clock.zone);
       if (text !== undefined) return yield* refuse(text);
     }
-    const no =
-      input.wakeupId === undefined
-        ? undefined
-        : yield* declinedAsked(
-            { orgId: input.orgId, agentId: input.agentId, wakeupId: input.wakeupId },
-            personId,
-            about,
-            [input.question, input.detail, ...input.labels],
-          );
-    if (no !== undefined) return yield* refuse(`${no} Nothing was asked.`);
   }
   const plain = label !== null && input.acts === undefined;
   const wording = plain
@@ -604,20 +610,52 @@ const approvedTooLate = Effect.fn("KinQuestions.approvedTooLate")(function* (
   if (row?.draft == null || !(yield* draftMoved(input.orgId, row.draft))) return undefined;
   yield* sql`UPDATE kin_questions SET state = 'withdrawn', closed_at = ${input.now}
     WHERE org_id = ${input.orgId} AND question_id = ${row.questionId} AND state = 'open'`;
-  // Sent again, it goes up as the doc is now: its title and client too (`draftCards.sendUp`).
-  const [doc] =
-    row.draft.doc === undefined
-      ? []
-      : yield* sql<{
-          title: string;
-          clientId: string | null;
-          clientKey: string | null;
-          clientTitle: string | null;
-        }>`SELECT r.title, c.record_id AS "clientId", c.key AS "clientKey",
-          c.title AS "clientTitle"
-        FROM kin_records r LEFT JOIN kin_records c ON c.org_id = r.org_id
-          AND c.record_id = r.party_id AND c.register_id = 'clients'
-        WHERE r.org_id = ${input.orgId} AND r.record_id = ${row.draft.doc.recordId}`;
+  // Sent again, it goes up as the doc is now: its title and linked record too.
+  let docNow:
+    | {
+        readonly title: string;
+        readonly client:
+          | {
+              readonly recordId: KinRecordId;
+              readonly key: KinRecordKey;
+              readonly title: string;
+            }
+          | undefined;
+      }
+    | undefined;
+  if (row.draft.doc !== undefined) {
+    const store = yield* spaceStore();
+    const company = yield* store.company(input.orgId);
+    const viewed = yield* resolveRecordForViewer(
+      input.orgId,
+      systemWho(),
+      row.draft.doc.recordId,
+      company,
+    );
+    if (viewed !== undefined) {
+      let linked:
+        | { readonly recordId: KinRecordId; readonly key: KinRecordKey; readonly title: string }
+        | undefined;
+      for (const field of Object.values(viewed.cKind.fields)) {
+        if (field.ty.t !== "link") continue;
+        const val = viewed.row.cells[field.name];
+        if (typeof val !== "string") continue;
+        const target = yield* resolveRecordForViewer(input.orgId, systemWho(), val, company);
+        if (target !== undefined) {
+          linked = {
+            recordId: KinRecordId.make(target.id),
+            key: KinRecordKey.make(target.id),
+            title: recordTitle(target.cKind, target.row),
+          };
+          break;
+        }
+      }
+      docNow = {
+        title: recordTitle(viewed.cKind, viewed.row),
+        client: linked,
+      };
+    }
+  }
   if (row.forChatId !== null)
     for (const { widgetId } of yield* draftCardsAbout(
       input.orgId,
@@ -629,21 +667,7 @@ const approvedTooLate = Effect.fn("KinQuestions.approvedTooLate")(function* (
         orgId: input.orgId,
         widgetId,
         changed: { at: iso(input.now) },
-        ...(doc === undefined
-          ? {}
-          : {
-              now: {
-                title: doc.title,
-                client:
-                  doc.clientId === null || doc.clientKey === null || doc.clientTitle === null
-                    ? undefined
-                    : {
-                        recordId: KinRecordId.make(doc.clientId),
-                        key: KinRecordKey.make(doc.clientKey),
-                        title: doc.clientTitle,
-                      },
-              },
-            }),
+        ...(docNow === undefined ? {} : { now: docNow }),
       });
   return {
     title: DRAFT_MOVED,
@@ -1599,6 +1623,7 @@ type SettleDeps = {
   readonly queue: Pick<KinEventQueue.KinEventQueue["Service"], "enqueue">;
   /** Runs a default's own action; without it such a default waits for its person. */
   readonly records?: KinRecords["Service"] | undefined;
+  readonly store?: SpaceStore | undefined;
 };
 
 /**
@@ -2203,7 +2228,7 @@ const lapseAsked = Effect.fn("KinQuestions.lapseAsked")(function* (
   const reads =
     asker !== undefined &&
     (row.forPersonId === null ? askerLevel : asker === row.forPersonId) &&
-    (askerLevel || (yield* unreadableBy(orgId, asker, row.question)) === undefined);
+    (askerLevel || (yield* unreadableRecordInText(orgId, asker, row.question)) === undefined);
   const zone = asker === undefined ? clock.zone : (yield* personClock(orgId, asker)).zone;
   yield* deps.chat
     .notice({
