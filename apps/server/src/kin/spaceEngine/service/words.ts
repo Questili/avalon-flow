@@ -11,7 +11,12 @@ const text = (value: unknown): string | undefined => {
   if (typeof value === "string") return value.trim() || undefined;
   if (typeof value !== "object" || value === null) return undefined;
   const each = value as Readonly<Record<string, unknown>>;
-  return text(each.en) ?? Object.values(each).map(text).find((one) => one !== undefined);
+  return (
+    text(each.en) ??
+    Object.values(each)
+      .map(text)
+      .find((one) => one !== undefined)
+  );
 };
 
 /** "looks_after" as a person reads it. */
@@ -22,7 +27,12 @@ export const readable = (name: string) => {
 
 export const labelOf = (name: string, of: Worded) => {
   const words = held(of);
-  return text(words.one) ?? text(words.label) ?? (of?.words === undefined ? undefined : text(words)) ?? readable(name);
+  return (
+    text(words.one) ??
+    text(words.label) ??
+    (of?.words === undefined ? undefined : text(words)) ??
+    readable(name)
+  );
 };
 /** What a choice or a stage is called: its field's own words, else its name. */
 export const optionLabel = (option: string, of: Worded) => {

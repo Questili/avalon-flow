@@ -35,9 +35,7 @@ export const rightsOf = (c: C, who: Who) => {
     /** Fields this person could fill while doing this. */
     fills: (kind: string, act: string, name: string) =>
       who.owner ||
-      grantsOf(c, who, kind).some(
-        (grant) => gives(grant, kind, act) && shows(grant, kind, name),
-      ),
+      grantsOf(c, who, kind).some((grant) => gives(grant, kind, act) && shows(grant, kind, name)),
     mayWith,
     list: (list: CList) => listOpen(c, who, list),
     figure: (name: string) => {

@@ -94,7 +94,12 @@ const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
     cells,
     ...(at.who.owner
       ? {}
-      : { through: at.who.roles.filter((role) => grants.includes(c.roles[role]?.[top]!)) }),
+      : {
+          through: at.who.roles.filter((role) => {
+            const grant = c.roles[role]?.[top];
+            return grant !== undefined && grants.includes(grant);
+          }),
+        }),
   };
 };
 
@@ -158,8 +163,7 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
   };
   const search = ask.search?.trim().toLowerCase();
   let rows = room.state.by[ask.kind]!.filter(kept).map((record) => rowOf(room, at, record));
-  if (ask.linked)
-    rows = rows.filter((row) => row.cells[ask.linked!.field] !== undefined);
+  if (ask.linked) rows = rows.filter((row) => row.cells[ask.linked!.field] !== undefined);
   if (search)
     rows = rows.filter((row) =>
       Object.entries(row.cells).some(
@@ -182,7 +186,8 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
       : {};
   const start = ask.cursor === undefined ? 0 : Number(ask.cursor);
   const size = ask.size ?? PAGE;
-  const groups = ask.group === undefined ? undefined : Map.groupBy(rows, (row) => row.cells[ask.group!] ?? null);
+  const groups =
+    ask.group === undefined ? undefined : Map.groupBy(rows, (row) => row.cells[ask.group!] ?? null);
   return {
     rows: rows.slice(start, start + size),
     count: rows.length,
@@ -376,26 +381,18 @@ export const makeMemoryStore = (options: {
           .filter((change) => change.id === id)
           .map((change) => ({ ...change, was: only(change.was), became: only(change.became) }));
       }),
-    publish: (org, ask) =>
-      Effect.suspend(() => {
-        const room = roomOf(org);
-        if (ask.over !== room.company.definition)
-          return Effect.succeed({
-            ok: false as const,
-            say: "Something else was published first. Check this again.",
-          });
-        const { c, problems } = compileSources(ask.sources);
-        if (problems.length > 0)
-          return Effect.succeed({ ok: false as const, say: problems[0]!.message });
-        room.state = {
-          ...room.state,
-          by: { ...empty(c, room.state.today).by, ...room.state.by },
-        };
-        return Effect.map(definitionMoved(room, { c, sources: ask.sources }), () => ({
-          ok: true as const,
-          definition: room.company.definition,
-        }));
-      }),
+    publish: Effect.fn("MemoryStore.publish")(function* (org, ask) {
+      const room = roomOf(org);
+      const no = (say: string) => ({ ok: false as const, say });
+      if (ask.over !== room.company.definition)
+        return no("Something else was published first. Check this again.");
+      const { c, problems } = compileSources(ask.sources);
+      if (problems.length > 0) return no(problems[0]!.message);
+      const by = { ...empty(c, room.state.today).by, ...room.state.by };
+      room.state = { ...room.state, by };
+      yield* definitionMoved(room, { c, sources: ask.sources });
+      return { ok: true as const, definition: room.company.definition };
+    }),
     pause: (org, space, paused) =>
       Effect.suspend(() => {
         const room = roomOf(org);

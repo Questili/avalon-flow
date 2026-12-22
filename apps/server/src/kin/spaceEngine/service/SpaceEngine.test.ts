@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -23,27 +21,36 @@ import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import budget from "../../kinWireBudget.json" with { type: "json" };
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { wireBytes } from "../../wireBudget.testkit.ts";
+import { starterSources } from "../starters/starters.ts";
 import { makeMemoryStore } from "./memoryStore.ts";
 import * as SpaceEngine from "./SpaceEngine.ts";
-import { SpaceRecords } from "./SpaceRecords.ts";
+import * as SpaceRecords from "./SpaceRecords.ts";
 
 // Invented company, people and records only.
 const orgId = KinOrgId.make("org");
 const TODAY = "2026-12-22";
-const sources = ["clients", "projects", "tasks", "deals"].map((space) => ({
-  space,
-  version: 1,
-  body: readFileSync(new URL(`../starters/${space}.yaml`, import.meta.url), "utf8"),
-}));
-const layer = SpaceEngine.layer.pipe(
-  Layer.provideMerge(
-    Layer.sync(SpaceRecords, () => makeMemoryStore({ sources, today: () => TODAY })),
-  ),
-  Layer.provideMerge(KinPersistence.layer),
+const FOUR = ["clients", "projects", "tasks", "deals"];
+const sources = starterSources().filter(({ space }) => FOUR.includes(space));
+const readAct = Schema.decodeEffect(KinEngineActInput);
+const sendAct = Schema.encodeEffect(KinEngineActResult);
+const sendPage = Schema.encodeEffect(KinEnginePageView);
+const sendList = Schema.encodeEffect(KinEngineListBlock);
+const database = KinPersistence.layer.pipe(
   Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-space-engine-" })),
   Layer.provideMerge(NodeServices.layer),
 );
+const inMemory = Layer.sync(SpaceRecords.SpaceRecords, () =>
+  makeMemoryStore({ sources, today: () => TODAY }),
+);
+/** Both stores must draw the same pages and hide the same things. */
+const STORES = {
+  memory: SpaceEngine.layer.pipe(Layer.provideMerge(inMemory), Layer.provideMerge(database)),
+  database: SpaceEngine.layer.pipe(
+    Layer.provideMerge(SpaceRecords.layer),
+    Layer.provideMerge(database),
+  ),
+};
 
 const as = (name: string, org = orgId) => [
   { _tag: "person" as const, orgId: org, personId: KinPersonId.make(name) },
@@ -55,19 +62,19 @@ const act = Effect.fnUntraced(function* (
   requestId = `request-${(asked += 1)}`,
 ) {
   const engine = yield* SpaceEngine.SpaceEngine;
-  const input = yield* Schema.decodeUnknownEffect(KinEngineActInput)({
+  const input = yield* readAct({
     orgId,
     requestId,
     commands,
   });
   const result = yield* engine.act(as(name), input);
-  yield* Schema.encodeEffect(KinEngineActResult)(result);
+  yield* sendAct(result);
   return result;
 });
 const page = Effect.fnUntraced(function* (name: string, space: string, record?: string) {
   const engine = yield* SpaceEngine.SpaceEngine;
   const view = yield* engine.page(as(name), { orgId, space, ...(record ? { record } : {}) });
-  yield* Schema.encodeEffect(KinEnginePageView)(view);
+  yield* sendPage(view);
   return view;
 });
 const idOf = (result: KinEngineActResult, name: string) => {
@@ -87,7 +94,12 @@ const seed = Effect.gen(function* () {
       ('nita', ${orgId}, 'nita', 'Nita', ${at}, NULL),
       ('gone', ${orgId}, 'gone', 'Gone', ${at}, NULL)`;
   yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE person_id = 'gone'`;
-  const store = yield* SpaceRecords;
+  const store = yield* SpaceRecords.SpaceRecords;
+  const { definition } = yield* store.company(orgId);
+  if ((yield* store.company(orgId)).sources.length === 0)
+    assert.isTrue(
+      (yield* store.publish(orgId, { sources, over: definition, checkId: "check", by: "rhea" })).ok,
+    );
   for (const person of ["dev", "nita", "gone"])
     yield* store.setRoles(orgId, {
       space: "tasks",
@@ -97,13 +109,37 @@ const seed = Effect.gen(function* () {
     });
   const made = yield* act("rhea", [
     { do: "add", kind: "clients", as: "client", with: { name: "HIDDEN Lumen" } },
-    { do: "add", kind: "projects", as: "app", with: { name: "Booking app", client: "$client", lead: "dev", value: 98765432 } },
-    { do: "add", kind: "tasks", as: "api", with: { what: "Build the API", owner: "dev", project: "$app", due: "2026-12-20" } },
-    { do: "add", kind: "projects", as: "other", with: { name: "HIDDEN rebrand", client: "$client" } },
-    { do: "add", kind: "tasks", with: { what: "HIDDEN pay review", project: "$app", private: "yes" } },
+    {
+      do: "add",
+      kind: "projects",
+      as: "app",
+      with: { name: "Booking app", client: "$client", lead: "dev", value: 98765432 },
+    },
+    {
+      do: "add",
+      kind: "tasks",
+      as: "api",
+      with: { what: "Build the API", owner: "dev", project: "$app", due: "2026-12-20" },
+    },
+    {
+      do: "add",
+      kind: "projects",
+      as: "other",
+      with: { name: "HIDDEN rebrand", client: "$client" },
+    },
+    {
+      do: "add",
+      kind: "tasks",
+      with: { what: "HIDDEN pay review", project: "$app", private: "yes" },
+    },
     { do: "add", kind: "deals", with: { name: "HIDDEN deal", client: "$client", value: 12345678 } },
   ]);
-  return { client: idOf(made, "client"), app: idOf(made, "app"), api: idOf(made, "api"), other: idOf(made, "other") };
+  return {
+    client: idOf(made, "client"),
+    app: idOf(made, "app"),
+    api: idOf(made, "api"),
+    other: idOf(made, "other"),
+  };
 });
 const noneHidden = (seen: unknown, ids: ReadonlyArray<string>) => {
   const text = JSON.stringify(seen);
@@ -111,7 +147,8 @@ const noneHidden = (seen: unknown, ids: ReadonlyArray<string>) => {
     assert.notInclude(text, hidden);
 };
 
-describe("SpaceEngine", () => {
+describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", (kept) => {
+  const layer = STORES[kept];
   it.effect("draws each person's page with nothing hidden anywhere in it", () =>
     Effect.gen(function* () {
       const { client, app, api, other } = yield* seed;
@@ -147,7 +184,7 @@ describe("SpaceEngine", () => {
         block: "pick.projects",
         search: "hidden",
       });
-      yield* Schema.encodeEffect(KinEngineListBlock)(picked);
+      yield* sendList(picked);
       assert.strictEqual(picked.count, 0);
       const projects = { orgId, space: "projects", screen: "home", block: "home.all" };
       for (const probe of [
@@ -164,8 +201,13 @@ describe("SpaceEngine", () => {
       noneHidden(grouped, [client, other]);
 
       // His other role alone isn't shown `finished`, but may read the stage it rests on.
-      const store = yield* SpaceRecords;
-      yield* store.setRoles(orgId, { space: "tasks", person: "dev", roles: ["task_worker"], by: "rhea" });
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* store.setRoles(orgId, {
+        space: "tasks",
+        person: "dev",
+        roles: ["task_worker"],
+        by: "rhea",
+      });
       const plain = yield* page("dev", "tasks", api);
       assert.include(plain.about?.row, { done: false, late: true });
       assert.notInclude(JSON.stringify(plain), "finished");
@@ -173,7 +215,12 @@ describe("SpaceEngine", () => {
       noneHidden(yield* page("nita", "tasks"), [client, app, api, other]);
       noneHidden(yield* engine.spaces(as("nita"), orgId), [client, app, api, other]);
       const missing = yield* Effect.flip(page("nita", "tasks", "tasks:999"));
-      for (const [space, id] of [["tasks", api], ["projects", app], ["clients", client], ["deals", undefined]] as const)
+      for (const [space, id] of [
+        ["tasks", api],
+        ["projects", app],
+        ["clients", client],
+        ["deals", undefined],
+      ] as const)
         assert.deepEqual(yield* Effect.flip(page("nita", space, id)), missing);
       const refused = yield* act("nita", [{ do: "move", id: api, by: "finish" }]);
       assert.strictEqual(refused._tag, "refused");
@@ -227,10 +274,7 @@ describe("SpaceEngine", () => {
       const measured = {
         "engine.home.bytes": wireBytes(KinEnginePageView, view),
         "engine.home.list.bytes": wireBytes(KinEngineListBlock, list),
-        "engine.record.bytes": wireBytes(
-          KinEnginePageView,
-          yield* page("rhea", "projects", app),
-        ),
+        "engine.record.bytes": wireBytes(KinEnginePageView, yield* page("rhea", "projects", app)),
       };
       for (const [key, bytes] of Object.entries(measured))
         assert.isAtMost(bytes, budget[key as keyof typeof measured], JSON.stringify(measured));
@@ -242,7 +286,10 @@ describe("SpaceEngine", () => {
       const { api } = yield* seed;
       const engine = yield* SpaceEngine.SpaceEngine;
       const pause = { orgId, space: "tasks", paused: true };
-      assert.strictEqual((yield* Effect.flip(engine.pause(as("dev"), pause))).reason, "not_allowed");
+      assert.strictEqual(
+        (yield* Effect.flip(engine.pause(as("dev"), pause))).reason,
+        "not_allowed",
+      );
       assert.isTrue((yield* engine.pause(as("rhea"), pause)).paused);
       assert.include(yield* act("dev", [{ do: "move", id: api, by: "finish" }]), {
         _tag: "refused",

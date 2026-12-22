@@ -21,6 +21,10 @@ export type Lookup = {
 /** What stands in for a linked record this person can't open. */
 export const PRIVATE = "Private";
 
+/** Long text belongs on a record, not in a row. */
+export const isLong = (kind: CKind, name: string) =>
+  (kind.d.fields[name] as { long?: boolean } | undefined)?.long === true;
+
 export const typeIn = (kind: CKind, name: string): T | undefined =>
   name === "stage" && kind.stages.length > 0
     ? { t: "choice", of: kind.stages }
@@ -173,7 +177,6 @@ export const columnOf = (c: C, rights: Rights, kindName: string, name: string): 
   };
 };
 
-// ---------- what this person may do ----------
 const startsWith = (node: Node | undefined, me: string, today: string): Raw =>
   node?.op === "lit" ? node.v : node?.op === "me" ? me : node?.op === "today" ? today : null;
 
@@ -276,7 +279,11 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
 export const recordDoables = (
   asking: Asking,
   kindName: string,
-  options: { readonly first?: ReadonlyArray<string>; readonly edits: ReadonlyArray<string>; readonly row?: RawRow },
+  options: {
+    readonly first?: ReadonlyArray<string>;
+    readonly edits: ReadonlyArray<string>;
+    readonly row?: RawRow;
+  },
 ): ReadonlyArray<KinEngineDoable> => {
   const { c, rights } = asking;
   const kind = c.kinds[kindName]!;
@@ -326,7 +333,6 @@ export const fitting = (
   });
 };
 
-// ---------- what the definition alone says ----------
 const plainRecord = (id: string, kind: string, stage: string): Rec => ({
   id,
   kind,
