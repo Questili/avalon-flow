@@ -66,6 +66,7 @@ function blame(x: Cx, n: Node, r: Rec, out: Blame, outer?: Rec): void {
         if (n.link) out.get(c.id)!.fields.add(n.link);
         if (n.where) blame({ ...x, outer: r }, n.where, c, out, r);
         if (n.item) blame({ ...x, outer: r }, n.item, c, out, r);
+        if (n.by) blame({ ...x, outer: r }, n.by, c, out, r);
       }
       return;
     case "or":

@@ -54,7 +54,8 @@ export function atomsOf(c: C): Record<string, Atom[]> {
     }
     if (n.op === "agg") {
       for (const x of [n.from, n.to]) if (x) go(x, kind);
-      for (const x of [n.item, n.on, n.where]) if (x) go(x, n.kind);
+      for (const x of [n.item, n.on, n.where, n.by]) if (x) go(x, n.kind);
+      if (n.each) go(n.each, "");
       return;
     }
     if (n.op === "via") return go(n.x, n.to);
@@ -328,7 +329,7 @@ export function tellsApart(c: C): Set<string> {
       inValues(c, n, (m) => {
         if (m.op === "agg") {
           const had = asked.get(m.kind) ?? new Set<string>();
-          asked.set(m.kind, had.add(JSON.stringify([m.link, m.from, m.to, m.where])));
+          asked.set(m.kind, had.add(JSON.stringify([m.link, m.from, m.to, m.where, m.by, m.each])));
           let usesThis = false;
           walk(m, (x) => {
             if (x.op === "this") usesThis = true;
@@ -339,6 +340,7 @@ export function tellsApart(c: C): Set<string> {
             m.fn === "first" ||
             m.fn === "last" ||
             m.from ||
+            m.by ||
             usesThis
           )
             out.add(m.kind);

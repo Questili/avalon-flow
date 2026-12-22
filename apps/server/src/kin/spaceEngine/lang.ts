@@ -34,6 +34,7 @@ export type Node = { ty: T } & (
   | { op: "value"; kind: string; name: string }
   | { op: "via"; link: string; to: string; x: Node }
   | { op: "this"; kind: string; x: Node }
+  | { op: "group"; which: "item" | "by"; name: string }
   | { op: "bin"; o: "+" | "-" | "*" | "/"; a: Node; b: Node }
   | { op: "cmp"; o: "=" | "!=" | "<" | "<=" | ">" | ">="; day: boolean; a: Node; b: Node }
   | { op: "in"; not: boolean; a: Node; of: string[] }
@@ -54,6 +55,8 @@ export type Node = { ty: T } & (
       from?: Node | undefined;
       to?: Node | undefined;
       where?: Node | undefined;
+      by?: Node | undefined;
+      each?: Node | undefined;
     }
 );
 /** What the app keeps about every record, readable like a field unless the kind has a field of that name. */
@@ -388,6 +391,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     outer?: { kind: string; space?: string | undefined } | undefined;
     allowThis?: boolean;
     sameCur?: ReadonlyArray<readonly [string, string]> | undefined;
+    group?: { item: { name: string; ty: T }; by: { name: string; ty: T } } | undefined;
   };
   const curOfNode = (n: Node): { side: "inner" | "outer"; cur: string } | undefined => {
     if (n.op === "currency") return { side: "inner", cur: n.cur };
@@ -579,6 +583,17 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           });
           return { op: "this", kind: s.outer.kind, x, ty: x.ty };
         }
+        if (s.group) {
+          if (!b && a === s.group.item.name)
+            return { op: "group", which: "item", name: a, ty: s.group.item.ty };
+          if (!b && a === s.group.by.name)
+            return { op: "group", which: "by", name: a, ty: s.group.by.ty };
+          throw new Problem(
+            s.place,
+            `Inside \`as ...\`, only "${s.group.item.name}", "${s.group.by.name}"${s.outer ? ', and "this."' : ""} are known.`,
+            [s.group.item.name, s.group.by.name],
+          );
+        }
         if (!s.kind) {
           if (!b && a === "currency")
             throw new Problem(
@@ -632,6 +647,11 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         const ck = kindOf(r.kind, s.place);
         declared(s.space, r.kind, s.place);
         const ordered = r.fn === "first" || r.fn === "last";
+        if (r.by && r.fn !== "sum")
+          throw new Problem(
+            s.place,
+            "`by ... as ...` belongs on `sum`, such as sum(lines.amount by tax_rate as round(amount * tax_rate / 100)).",
+          );
         if (r.from && !r.on)
           throw new Problem(
             s.place,
@@ -688,6 +708,19 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         const from = r.from ? want(type(r.from, spanScope), "date", s, "`from`") : undefined;
         const to = r.to ? want(type(r.to, spanScope), "date", s, "`to`") : undefined;
         const where = r.where ? want(type(r.where, inner), "bool", s, "`where`") : undefined;
+        const by = r.by ? lookup(r.kind, r.by, inner) : undefined;
+        if (by) {
+          if (r.by === r.item)
+            throw new Problem(
+              s.place,
+              `The group field and the summed field can't both be "${r.by}".`,
+            );
+          if (
+            ["people", "texts", "links", "files"].includes(by.ty.t) ||
+            (by.ty.t === "money" && by.ty.cur === "each")
+          )
+            throw new Problem(s.place, `Can't group by ${show(by.ty)}.`);
+        }
         let usesThis = false;
         for (const part of [on, where])
           if (part)
@@ -729,6 +762,31 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
                 : "each"),
           };
         }
+        let each: Node | undefined;
+        if (by && r.each) {
+          if (ty.t === "money" && ty.cur === "each")
+            throw new Problem(
+              s.place,
+              "`by ... as ...` needs amounts in one currency. Add `where currency = this.currency` or link to the currency's record.",
+            );
+          each = type(r.each, {
+            kind: undefined,
+            place: s.place,
+            stack: s.stack,
+            space: s.space,
+            outer: s.kind ? { kind: s.kind, space: s.space } : undefined,
+            group: { item: { name: r.item!, ty }, by: { name: r.by!, ty: by.ty } },
+          });
+          if (
+            (each.ty.t !== "money" && each.ty.t !== "num") ||
+            (each.ty.t === "money" && each.ty.cur === "each")
+          )
+            throw new Problem(
+              s.place,
+              `\`as\` must give a number or money in one currency, not ${show(each.ty)}.`,
+            );
+          ty = each.ty;
+        }
         return {
           op: "agg",
           fn: r.fn,
@@ -739,6 +797,8 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           from,
           to,
           where,
+          by,
+          each,
           ty,
         };
       }
@@ -1372,7 +1432,7 @@ export const inside = (n: Node): Node[] => {
     case "this":
       return [n.x];
     case "agg":
-      return [n.item, n.on, n.from, n.to, n.where].flatMap((x) => x ?? []);
+      return [n.item, n.on, n.from, n.to, n.where, n.by, n.each].flatMap((x) => x ?? []);
     case "if":
       return [n.c, n.a, n.b];
     case "bin":
@@ -1399,7 +1459,7 @@ export function walk(n: Node, f: (n: Node) => void) {
 function onlyPosted(kinds: Record<string, CKind>, n: Node): boolean {
   switch (n.op) {
     case "agg":
-      return n.fn === "sum" && !!kinds[n.kind]!.d.posted;
+      return n.fn === "sum" && !n.by && !!kinds[n.kind]!.d.posted;
     case "value":
       return (
         !!kinds[n.kind]!.values[n.name] && onlyPosted(kinds, kinds[n.kind]!.values[n.name]!.node)
@@ -1476,7 +1536,8 @@ export function reads(
       const s: Step[] = [...steps, n.link ? { down: n.kind, link: n.link } : { all: n.kind }];
       out.push({ steps: s, kind: n.kind, name: n.link ?? "#" });
       const nextOuter = kind ? { kind, steps } : outer;
-      for (const x of [n.item, n.on, n.where]) if (x) reads(c, x, n.kind, s, out, into, nextOuter);
+      for (const x of [n.item, n.on, n.where, n.by, n.each])
+        if (x) reads(c, x, n.kind, s, out, into, nextOuter);
       break;
     }
     default:

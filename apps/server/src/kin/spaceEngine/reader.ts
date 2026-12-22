@@ -61,6 +61,8 @@ export type Cx = {
   to?: string;
   /** The enclosing record while an aggregate runs `where` or `on` on another kind. */
   outer?: Rec | undefined;
+  /** The summed item and group key while `by ... as ...` runs once per group. */
+  group?: { item: Cell; by: Cell } | undefined;
   memo: Map<Rec, Cell[]>;
 };
 type Fn = (x: Cx, r: Rec) => Cell;
@@ -220,6 +222,10 @@ function build(n: Node): Fn {
     case "this": {
       const f = fn(n.x);
       return (x) => (x.outer ? f(x, x.outer) : null);
+    }
+    case "group": {
+      const which = n.which;
+      return (x) => (x.group ? x.group[which] : null);
     }
     case "and":
     case "or": {
@@ -414,6 +420,35 @@ function many(n: Extract<Node, { op: "agg" }>): Fn {
     };
   }
   const p = placesOf(item.ty);
+  if (n.by && n.each) {
+    const byFn = fn(n.by);
+    const eachFn = fn(n.each);
+    const pEach = placesOf(n.ty);
+    return (x, r) => {
+      const sub: Cx = { ...x, outer: r };
+      const groups = new Map<Cell, number | null>();
+      for (const c of counted(x, n, r)) {
+        const g = byFn(sub, c);
+        const v = it(sub, c);
+        if (v === null) {
+          groups.set(g, null);
+          continue;
+        }
+        const had = groups.get(g);
+        if (had === null) continue;
+        const next = (had ?? 0) + whole(v as number, p);
+        groups.set(g, Number.isSafeInteger(next) ? next : null);
+      }
+      let total = 0;
+      for (const [g, sumWhole] of groups) {
+        const itemVal = sumWhole === null ? null : back(sumWhole, p);
+        const ev = eachFn({ ...sub, group: { item: itemVal, by: g } }, r);
+        if (ev === null) return null;
+        total += whole(ev as number, pEach);
+      }
+      return back(total, pEach);
+    };
+  }
   if (!isBag(n.ty))
     return (x, r) => {
       let t = 0;

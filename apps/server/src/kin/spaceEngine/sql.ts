@@ -45,6 +45,7 @@ type Place = {
   readonly kind: string;
   readonly ready: ReadonlyMap<string, string>;
   readonly outer?: Place | undefined;
+  readonly group?: string | undefined;
 };
 type Want = { readonly name: string; readonly lens: Lens | undefined };
 /** One way to be given a value: on records seen through `grants`, worked out over `lens`. */
@@ -105,7 +106,7 @@ const outerIn = (n: Node, out: Array<Value>): void => {
   else if (n.op === "agg") {
     if (n.from) valuesIn([n.from], out);
     if (n.to) valuesIn([n.to], out);
-    for (const m of [n.item, n.on, n.where]) if (m) outerIn(m, out);
+    for (const m of [n.item, n.on, n.where, n.by, n.each]) if (m) outerIn(m, out);
   } else for (const m of inside(n)) outerIn(m, out);
 };
 /** Values a formula reads on its own record, not those behind a link or inside a sum. */
@@ -385,9 +386,10 @@ export class Query {
   #work(n: Node, whole: boolean): number {
     const below = (nodes: ReadonlyArray<Node | undefined>, all: boolean): number =>
       nodes.reduce((sum, m) => sum + (m ? this.#work(m, all) : 0), 0);
-    if (n.op === "agg") return 3 + below([n.item, n.where, n.on, n.from, n.to], true);
+    if (n.op === "agg") return 3 + below([n.item, n.where, n.on, n.from, n.to, n.by, n.each], true);
     if (n.op === "via") return 2 + below([n.x], true);
     if (n.op === "this") return 0.1 + below([n.x], true);
+    if (n.op === "group") return 0.1;
     if (n.op === "currency") return n.cur.length > 1 && n.cur.startsWith("@") ? 2 : 0.1;
     if (n.op !== "value") return 0.1 + below(inside(n), whole);
     if (!whole) return 0.1;
@@ -477,6 +479,8 @@ export class Query {
       }
       case "this":
         return this.expr(n.x, at.outer!, { lens: how.lens });
+      case "group":
+        return `${at.group!}.${n.which === "item" ? "v" : "g"}`;
       case "and":
         return `(${go(n.a)} AND ${go(n.b)})`;
       case "or":
@@ -578,7 +582,7 @@ export class Query {
         n.link !== undefined && at && this.#linksTo(n.kind, n.link, p, `${at.a}.rid`),
         this.live(n.kind, p, lens),
       ],
-      [n.item, n.where, n.on].flatMap((node) => (node ? [{ node, lens }] : [])),
+      [n.item, n.where, n.on, n.by].flatMap((node) => (node ? [{ node, lens }] : [])),
       n.link !== undefined,
     );
     const innerPlace: Place = { ...src.place, outer: at };
@@ -609,6 +613,7 @@ export class Query {
     if (mixed && n.item?.ty.t === "money")
       columns.push(`${this.currency(n.kind, src.place.a, n.item.ty.cur, lens)} AS k`);
     if (ordered && onExpr) columns.push(`${onExpr} AS d`, `${src.place.a}.rid AS rid`);
+    if (n.by) columns.push(`${this.expr(n.by, innerPlace, { lens })} AS g`);
     if (byMonth) columns.push(`substr(${day ?? "NULL"}, 1, 7) AS m`);
     return {
       mixed,
@@ -628,6 +633,13 @@ export class Query {
       return `(${pick})`;
     }
     if (n.fn !== "sum") return `(SELECT ${n.fn === "earliest" ? "MIN" : "MAX"}(v) FROM ${source})`;
+    if (n.by && n.each) {
+      const grp = this.alias();
+      const groupPlace: Place = { a: "", kind: "", ready: new Map(), outer: at, group: grp };
+      const eachSql = this.expr(n.each, groupPlace, { lens: how.lens });
+      const grouped = `SELECT g, CASE WHEN COUNT(*) = COUNT(v) THEN SUM(v) END AS v FROM ${source} GROUP BY g`;
+      return `(SELECT CASE WHEN COUNT(*) = COUNT(e) THEN COALESCE(SUM(e), 0) END FROM (SELECT ${eachSql} AS e FROM (${grouped}) ${grp}))`;
+    }
     let v = "v";
     if (isBag(n.ty) && how.cur) {
       if (!isBag(n.item!.ty)) v = `CASE WHEN k = ${how.cur} THEN v WHEN v IS NOT NULL THEN 0 END`;

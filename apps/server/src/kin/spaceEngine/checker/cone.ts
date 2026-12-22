@@ -240,7 +240,8 @@ export function rootsIn(c: C, from: ReadonlyArray<Root>): Root[] {
   const into = (n: Node, kind: string): void => {
     if (n.op === "agg") {
       for (const m of [n.from, n.to]) if (m) visit(kind, m);
-      for (const m of [n.item, n.on, n.where]) if (m) visit(n.kind, m);
+      for (const m of [n.item, n.on, n.where, n.by]) if (m) visit(n.kind, m);
+      if (n.each) into(n.each, "");
       return;
     }
     if (n.op === "via") return visit(n.to, n.x);
@@ -307,6 +308,7 @@ function residue(c: C, n: Node, name: string, v: string | null): string {
       case "via":
       case "this":
       case "currency":
+      case "group":
         return { text: JSON.stringify(m) };
       default: {
         const own = m as Node & { o?: string; name?: string };
