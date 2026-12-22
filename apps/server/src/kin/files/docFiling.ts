@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
 const unfiled = {
+  attached: (_orgId: KinOrgId) => Effect.void,
   written: (_orgId: KinOrgId, _recordId: string) => Effect.void,
   ownOwnersLabel: (_orgId: KinOrgId, _recordId: string) => Effect.succeed(false),
   clearOwnersLabel: (_orgId: KinOrgId, _personId: KinPersonId, _recordId: string) => Effect.void,
@@ -15,6 +16,8 @@ const unfiled = {
  * running (tests, the `kin` CLI); the sweep files anything a failed step left behind.
  */
 export class KinDocFiling extends Context.Reference<{
+  /** A record was given a file Kin keeps that isn't in Files yet. */
+  readonly attached: (orgId: KinOrgId) => Effect.Effect<void>;
   readonly written: (orgId: KinOrgId, recordId: string) => Effect.Effect<void>;
   readonly ownOwnersLabel: (orgId: KinOrgId, recordId: string) => Effect.Effect<boolean>;
   readonly clearOwnersLabel: (

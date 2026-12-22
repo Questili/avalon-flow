@@ -19,8 +19,8 @@ import { KinDocumentToolkit } from "../gendocs/mcp.ts";
 import { KinChatToolkit } from "../mcp/KinChatToolkit.ts";
 import { KinPulseToolkit } from "../pulse/mcp.ts";
 import { KinSalesToolkit } from "../sales/mcp.ts";
-import { KinBillToolkit } from "../work/mcp/billTools.ts";
-import { KinDocsToolkit } from "../work/mcp/docTools.ts";
+import { KinBillToolkit } from "../bills/mcp/billTools.ts";
+import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
 import { KinHelpersToolkit } from "./helpersMcp.ts";
@@ -106,7 +106,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   kin_document: "Make a PDF, spreadsheet, deck, image or CSV",
   kin_github_comment: "Post the one reply on the new issue that woke you",
   kin_github_diff: "Read more of the diff you are reviewing",
-  kin_github_link: "Link a GitHub issue or PR to a Work entry",
+  kin_github_link: "Link a GitHub issue or PR to a Space record",
   kin_github_read: "Read or search a connected repo's code",
   kin_github_review_ask: "Queue PR reviews someone asked for",
   kin_github_watch: "List watched repos, or start or stop watching one",

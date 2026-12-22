@@ -14,6 +14,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { unlinkDoc, updateDoc } from "../docs/store.ts";
 import { takenBy, undoTaken } from "../questions/defaultTaken.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { tellMoved } from "../work/ownerWork.ts";
@@ -108,7 +109,20 @@ export const ownerLevelUndoAgentChange = Effect.fn("KinAgentChanges.undo")(
     const records = yield* KinRecords;
     const made = linkOf({ ...row, fields: parseChanges(row.fieldsJson) });
     if (made !== undefined) {
-      if (yield* records.unlink(input.orgId, writer, row.recordId, made)) return row.wakeupId;
+      if (row.registerId !== "docs") {
+        if (yield* records.unlink(input.orgId, writer, row.recordId, made)) return row.wakeupId;
+      } else {
+        const target = yield* unlinkDoc(input.orgId, writer, row.recordId, made);
+        if (target !== undefined) {
+          const back = { kind: made.kind, target: row.recordId };
+          if (
+            made.kind === "record" &&
+            (yield* unlinkDoc(input.orgId, writer, target, back)) === undefined
+          )
+            yield* records.unlink(input.orgId, writer, target, back);
+          return row.wakeupId;
+        }
+      }
       return yield* new KinChatError({
         reason: "invalid_state",
         message: `That link on ${row.key} is already gone.`,
@@ -128,18 +142,23 @@ export const ownerLevelUndoAgentChange = Effect.fn("KinAgentChanges.undo")(
           orgId: input.orgId,
           questionId,
           agentId: input.agentId,
-          writer,
           by: input.by,
           key: row.key,
-          patch,
           name: row.key,
         },
         {
-          records,
           chat: Option.getOrUndefined(yield* Effect.serviceOption(KinChatService)),
         },
       );
       return null;
+    }
+    if (row.registerId === "docs") {
+      const { state, ...rest } = patch;
+      yield* updateDoc(input.orgId, { ...writer, reversal: true }, row.key, {
+        ...rest,
+        ...(state === undefined ? {} : { state: state === "dropped" ? state : "open" }),
+      });
+      return row.wakeupId;
     }
     const before = yield* records.get(input.orgId, row.key);
     // Only this verified inverse, never an ordinary edit, may undo a one-way move.

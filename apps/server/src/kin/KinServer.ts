@@ -33,7 +33,7 @@ import type { KinDocRenderer } from "./gendocs/render.ts";
 import type { KinToolchain } from "./gendocs/toolchain.ts";
 import type { KinWorkspace } from "./gendocs/workspace.ts";
 import type { KinImport } from "./work/KinImport.ts";
-import type { KinBillPreviews } from "./work/bills.ts";
+import type { KinBillPreviews } from "./bills/bills.ts";
 import type { KinRecords } from "./work/KinRecords.ts";
 import type { KinConnections } from "./connections/ConnectionsService.ts";
 import type { KinGitHubLogin } from "./connections/GitHubLogin.ts";
@@ -49,12 +49,14 @@ import type { KinFiles } from "./files/KinFiles.ts";
 
 import type { SpaceSearch } from "./spaceEngine/search/SpaceSearch.ts";
 import type { SpaceBuilding, SpaceEngine } from "./spaceEngine/service/SpaceEngine.ts";
+import type { SpaceFiles } from "./spaceEngine/files/SpaceFiles.ts";
 import type { SpaceNotes } from "./spaceEngine/notes/SpaceNotes.ts";
 import type { SpaceTransfer } from "./spaceEngine/transfer/SpaceTransfer.ts";
 import type { SpacePrints } from "./spaceEngine/prints/SpacePrints.ts";
 import type { SpaceLive } from "./spaceEngine/live/SpaceLive.ts";
 import type { SpaceRecords } from "./spaceEngine/service/SpaceRecords.ts";
 import type { SpaceViews } from "./spaceEngine/views/SpaceViews.ts";
+import type { SpaceFeeds } from "./spaceEngine/feeds/SpaceFeeds.ts";
 import type { SpaceTriggers } from "./spaceEngine/triggers/SpaceTriggers.ts";
 import type { SpaceWaits } from "./spaceEngine/waits/service.ts";
 import type { KinNumbers } from "./numbers/KinNumbers.ts";
@@ -78,6 +80,7 @@ export type Services =
   | SpaceBuilding
   | SpaceEngine
   | SpaceSearch
+  | SpaceFiles
   | SpaceNotes
   | SpaceTransfer
   | SpacePrints
@@ -85,6 +88,7 @@ export type Services =
   | SpaceRecords
   | SpaceViews
   | SpaceTriggers
+  | SpaceFeeds
   | SpaceWaits
   | KinFiles
   | KinScheduled

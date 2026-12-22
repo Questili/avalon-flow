@@ -2,8 +2,17 @@
 // definition and knows no business.
 import { companyYearOf } from "./companyDetails.ts";
 import { EMAIL } from "./email.ts";
-import { dayOfMonth, nextRepeatDate } from "./repeatDate.ts";
-import { ANY, type C, type CKind, type Node, type Read, type Rule, type Step } from "./lang.ts";
+import { dayOfMonth, nextRepeatDate, TOO_FAR } from "./repeatDate.ts";
+import {
+  ANY,
+  type C,
+  type CKind,
+  type Field,
+  type Node,
+  type Read,
+  type Rule,
+  type Step,
+} from "./lang.ts";
 import {
   cx,
   curAt,
@@ -21,7 +30,7 @@ import {
   type State,
 } from "./reader.ts";
 import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
-import { eyes, maySet, topKind, type Eyes } from "./sight.ts";
+import { canHave, eyes, maySet, shows, topKind, type Eyes } from "./sight.ts";
 import type { Cmd, Refusal, Who } from "./types.ts";
 
 export * from "./reader.ts";
@@ -342,13 +351,24 @@ function allowed(
   const field = names.find((f) => !fit.some((g) => maySet(c, g, kind, f)));
   return { no: "You can't change that here.", rule: "role", ...(field ? { field } : {}) };
 }
-/** The write a command asks for, before any rule has looked at it. `made` holds what this request added so far. */
+/**
+ * What the next one of a repeating record takes over, empty or not. The rest starts afresh: its day, and what the app
+ * fills in. Whoever this one began with, the next one began with too.
+ */
+export const isKept = (k: CKind, f: Field): boolean =>
+  f.name !== k.repeat?.on && f.d.type !== "serial" && (!f.d.auto || f.start?.op === "me");
+
+/**
+ * The write a command asks for, before any rule has looked at it. `made` holds what this request added so far, and
+ * `kept` what a new one takes over from a saved record: it fitted there, so it isn't asked again.
+ */
 export function draft(
   c: C,
   s: State,
   who: Who,
   cmd: Cmd,
   made: ReadonlySet<string> = none,
+  kept: Rec["f"] = {},
 ): Drafted | No {
   const no = (text: string, rule: string, field?: string): No => ({
     no: text,
@@ -361,6 +381,14 @@ export function draft(
   const k = c.kinds[kind];
   const was = cmd.do === "add" ? undefined : find(s, cmd.id);
   if (!k || (cmd.do !== "add" && (!was || !may(was)))) return no(NONE, "not found");
+  // Before who may add here is asked, or a hidden parent would be answered differently from a missing one.
+  const parent = cmd.do === "add" && k.part?.field;
+  if (
+    parent &&
+    !who.owner &&
+    fits(k, s, parent, (cmd.with?.[parent] ?? null) as Cell, may) === NONE
+  )
+    return no(NONE, "not found", parent);
   const denied = allowed(c, s, e, cmd, kind, was, made);
   if (denied) return denied;
   const { currency, ...vals } = (cmd.do === "reverse" ? {} : (cmd.with ?? {})) as Record<
@@ -392,15 +420,18 @@ export function draft(
       rev: 1,
       stage: k.stages[0] ?? "",
       cur: typeof currency === "string" ? currency : homeOf(s),
-      f: { ...vals },
+      f: { ...kept, ...vals },
       by: who.id,
       at: stamp,
       changed: stamp,
       since: stamp,
     };
+    // Whether they may change the parent was asked of the one they named.
+    if (parent && !who.owner && vals[parent] == null)
+      return no(`Fill in ${parent} first.`, "needs", parent);
     const x = cx(c, s, who.id);
     for (const f of Object.values(k.fields))
-      if (f.start && !(f.name in vals)) now.f[f.name] = run(x, f.start, now);
+      if (f.start && !(f.name in now.f)) now.f[f.name] = run(x, f.start, now);
     if (k.repeat?.every && typeof now.f[k.repeat.on] === "string")
       now.anchorDay = dayOfMonth(now.f[k.repeat.on] as string);
     const held = k.part && locked(find(s, now.f[k.part.field]));
@@ -444,8 +475,14 @@ export function draft(
       for (const f of m.clears ?? []) now.f[f] = null;
       const x = cx(c, s, who.id);
       for (const { name, node } of k.sets[cmd.by] ?? []) now.f[name] = run(x, node, now);
+      // One already filled in is enough only for whoever is shown it, or the answer would tell them.
+      const isUnknown = (f: string) =>
+        !(f in vals) &&
+        !k.sets[cmd.by]?.some(({ name }) => name === f) &&
+        !e.through(was!).some((g) => shows(c, g, kind, f));
       for (const f of m.asks ?? [])
-        if (now.f[f] == null) return no(`Fill in ${f} first.`, "needs", f);
+        if (now.f[f] == null || (!who.owner && isUnknown(f)))
+          return no(`Fill in ${f} first.`, "needs", f);
       [s1, now] = serials(k, s1, now, cmd.by);
     }
     if (
@@ -459,14 +496,17 @@ export function draft(
       now = { ...now, anchorDay: typeof rv === "string" ? dayOfMonth(rv) : undefined };
     }
   }
-  for (const f of Object.values(k.fields)) {
-    const v = now.f[f.name];
-    if (
-      (f.d.need || f.d.need_at?.includes(now.stage)) &&
-      (v == null || (Array.isArray(v) && !v.length))
-    )
-      return no(`Fill in ${f.name} first.`, "needs", f.name);
-  }
+  const isEmpty = ({ d, name }: Field) => {
+    const v = now.f[name];
+    return (
+      (d.need || d.need_at?.includes(now.stage)) && (v == null || (Array.isArray(v) && !v.length))
+    );
+  };
+  // One they can fill in comes first. One they aren't shown is never named.
+  const empties = Object.values(k.fields).filter(isEmpty);
+  const known = empties.find((f) => canHave(c, who, kind, f.name));
+  if (known) return no(`Fill in ${known.name} first.`, "needs", known.name);
+  if (empties.length) return no(PLAIN, "hidden");
   return { s1, was, now, see: e.see, act: cmd.do === "move" ? cmd.by : cmd.do } as Drafted;
 }
 
@@ -531,8 +571,13 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       if (ty.t !== "money")
         return refusal(step, { no: "This isn't an amount.", rule: "type", field });
       const kept = ty.cur === "home" ? homeOf(d.s1) : curAt(d.s1, now, ty.cur);
-      if (kept !== null && kept !== currency)
-        return refusal(step, { no: `This is kept in ${kept}.`, rule: "currency", field });
+      if (kept !== null && kept !== currency) {
+        const may = (r: Rec) => !see || made.has(r.id) || see(r);
+        // A currency taken from a record they can't open is that record's to tell.
+        return ty.cur !== "home" && curAt(d.s1, now, ty.cur, may) === null
+          ? refusal(step, { no: PLAIN, rule: "hidden" })
+          : refusal(step, { no: `This is kept in ${kept}.`, rule: "currency", field });
+      }
     }
     if (cmd.do === "add" && k.same) {
       const sx = cx(c, s, who.id);
@@ -659,17 +704,25 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       ) {
         const anchor = now.anchorDay ?? dayOfMonth(dateVal);
         const nextDate = nextRepeatDate(dateVal, everyVal, anchor);
+        if (nextDate === TOO_FAR)
+          return refusal(
+            step,
+            canHave(c, who, k.name, k.repeat.every)
+              ? {
+                  no: "The next one would come after the year 9999. Make it come sooner.",
+                  rule: "type",
+                  field: k.repeat.every,
+                }
+              : { no: PLAIN, rule: "hidden" },
+          );
         if (nextDate) {
           const marked: Rec = { ...now, repeated: true };
           s = put(s, marked, false);
           sent.set(marked.id, { ...sent.get(marked.id)!, rec: marked });
           const nextWith: Record<string, unknown> = { [k.repeat.on]: nextDate };
-          for (const [fn, fv] of Object.entries(marked.f)) {
-            if (fn === k.repeat.on || fv == null) continue;
-            const fd = k.fields[fn]?.d;
-            if (!fd || fd.auto || fd.type === "serial") continue;
-            nextWith[fn] = fv;
-          }
+          const kept: Record<string, Cell> = {};
+          for (const f of Object.values(k.fields))
+            if (isKept(k, f)) kept[f.name] = marked.f[f.name] ?? null;
           if (k.cur === "@") nextWith.currency = marked.cur;
           const rd = draft(
             c,
@@ -677,14 +730,23 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
             { ...who, owner: true },
             { do: "add", kind: k.name, with: nextWith },
             made,
+            kept,
           );
-          if ("no" in rd) return refusal(step, rd);
+          if ("no" in rd)
+            return refusal(
+              step,
+              rd.field && !canHave(c, who, k.name, rd.field) ? { no: PLAIN, rule: "hidden" } : rd,
+            );
           const spawned: Rec = { ...rd.now, anchorDay: anchor };
           s = put(rd.s1, spawned, true);
           made.add(spawned.id);
           autoMade.add(spawned.id);
           if (cmd.do === "move" && cmd.as && !k.makes[cmd.by]) names[cmd.as] = spawned.id;
-          sent.set(spawned.id, { step, fields: new Set(Object.keys(nextWith)), rec: spawned });
+          sent.set(spawned.id, {
+            step,
+            fields: new Set([...Object.keys(kept), ...Object.keys(nextWith)]),
+            rec: spawned,
+          });
           const rx = cx(c, s, who.id);
           for (const r of k.only.add ?? []) {
             const check = ruleCheck(r);

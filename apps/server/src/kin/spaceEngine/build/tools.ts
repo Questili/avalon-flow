@@ -4,10 +4,10 @@ import {
   KinOrgId,
   NonNegativeInt,
   OrchestratorMcpFailure,
+  isCalendarDay,
 } from "@t3tools/contracts";
 import { McpSchema, Tool } from "effect/ai";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -27,6 +27,8 @@ import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { shortHash } from "../../shortHash.ts";
 import { chiefRequest } from "../../spaces/chief.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
+import { dayIn } from "../../work/money.ts";
+import { ownerZone } from "../../work/recordRows.ts";
 import { admitted, leadTool, viewOf, type Lead } from "../../work/leadWork.ts";
 import { playExamples } from "../examples.ts";
 import { kindOfId } from "../engine.ts";
@@ -35,6 +37,7 @@ import { near } from "../parse.ts";
 import { holdersOf, outlinesFor } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
 import { triggerMaker } from "../triggers/wake.ts";
+import type { SpaceActFile } from "../../widgets/cardPlans.ts";
 import type {
   Cmd,
   Company,
@@ -45,12 +48,14 @@ import type {
   SpaceStore,
   Who,
 } from "../types.ts";
+import { filesGiven, fromChat, resolveSpaceFiles } from "./agentFiles.ts";
 import { problem, treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
+import { canText } from "./can.ts";
 import { postActCard, postCards, postManageCard } from "./chatCard.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
-import { markShown, stampWritten } from "./outside.ts";
+import { markShown } from "./outside.ts";
 import {
   commandsOf,
   figureText,
@@ -169,6 +174,8 @@ export const SpacePublishAskResult = Schema.Struct({
   asked: Schema.Literal(true),
   /** What the card says, written by the app. */
   cards: Schema.Array(Schema.Array(Schema.String)),
+  /** What the last card ends with: who sees it, what it does by itself and what it needs connected. */
+  can: Schema.optional(Schema.Array(Schema.String)),
   next: Schema.String,
 });
 
@@ -270,7 +277,7 @@ const Given = Schema.Record(
   Schema.NullOr(Schema.Union([FieldValue, Schema.Array(Schema.String)])),
 ).annotate({
   description:
-    'Fields: amounts ("1,200.50"), days (2026-12-22), times (2026-12-22T10:00), links (id or "$name"), people (name or "me"), null clears.',
+    'Fields: amounts ("1,200.50"), days (2026-12-22), times (2026-12-22T10:00), links (id or "$name"), people (name or "me"), files (id from Files, or the name of one sent in this chat), null clears.',
 });
 export const SpaceDoInput = Schema.Struct({
   commands: Schema.Array(
@@ -331,11 +338,15 @@ const hostOf = Effect.gen(function* () {
   const services = Option.flatMap(kin, (one) => one.services);
   return Option.isNone(services) ? undefined : Context.get(services.value, SpaceBuildHost);
 });
-type Turn = {
+/** Who a call acts for. A chat's turn and a person's own coding key both come down to this. */
+export type SpaceTurn = {
   readonly build: SpaceBuild;
   readonly orgId: KinOrgId;
   readonly asker: Asker & { readonly home: string };
+  /** May see drafts and definitions, when an owner. */
   readonly chief: boolean;
+  /** The agent turn to mark with outside words it reads and writes; null for a coding key. */
+  readonly wakeupId: string | null;
   /** Nobody asked: this owner's own Space trigger woke the agent. */
   readonly woken: boolean;
 };
@@ -344,7 +355,7 @@ type Turn = {
  * Who asked, and what they may do. The agent has their access and nothing of its own. A turn an
  * owner's Space trigger started counts as theirs, for reading and for offering a change.
  */
-const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
+export const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   lead: Lead,
   tool: string,
   input: unknown,
@@ -366,8 +377,9 @@ const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
     orgId,
     asker: { orgId, personId, owner, home: yield* homeCurrency(orgId) },
     chief: asked !== null && (yield* chiefRequest(lead, personId)),
+    wakeupId: lead.wakeupId,
     woken: asked === null,
-  } satisfies Turn;
+  } satisfies SpaceTurn;
 });
 /** Building changes what everyone may see and do, so it takes an owner's own fresh ask. */
 const builderOf = Effect.fn("SpaceEngineTools.builder")(function* (
@@ -471,8 +483,10 @@ const mapOf = (company: Company, rights: Rights, only?: string) => {
   return { spaces, links };
 };
 
-const runMap = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceMapInput.Type) {
-  const { build, asker, chief } = yield* turnOf(lead, "space_map", input);
+export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
+  { build, orgId, asker, chief }: SpaceTurn,
+  input: typeof SpaceMapInput.Type,
+) {
   const company = yield* build.store.company(asker.orgId);
   const who = yield* build.store.who(asker.orgId, { id: asker.personId, owner: asker.owner });
   const map = mapOf(company, rightsOf(company.c, who), input.space);
@@ -529,11 +543,12 @@ const runMap = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceMapIn
     live === undefined && !away.some((one) => one.space === input.space)
       ? []
       : (yield* build.versions(asker, input.space)).versions;
+  const zone = yield* ownerZone(orgId);
   const versions = past
     .slice(0, 10)
     .map(
       (one) =>
-        `${one.version}${one.live ? " (live)" : ""}, ${DateTime.formatIsoDateUtc(DateTime.makeUnsafe(one.at))}: ${one.says.join(" ") || "first kept"}`,
+        `${one.version}${one.live ? " (live)" : ""}, ${dayIn(one.at, zone)}: ${one.says.join(" ") || "first kept"}`,
     );
   const draftView = draft === undefined ? undefined : yield* build.draft(asker, input.space);
   const checkStatus =
@@ -553,8 +568,10 @@ const runGuide = Effect.fnUntraced(function* (lead: Lead, input: typeof Tool.Emp
   return { guide: GUIDE, example: GUIDE_EXAMPLE };
 });
 
-const runDraft = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDraftInput.Type) {
-  const { build, asker } = yield* builderOf(lead, "space_draft", input);
+export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
+  { build, asker }: SpaceTurn,
+  input: typeof SpaceDraftInput.Type,
+) {
   const { space, body, set, clear, rev } = input;
   const patching = set !== undefined || clear !== undefined;
   if (input.version !== undefined) {
@@ -664,8 +681,10 @@ const enrichCheckProblem = (
 
 /** Agent apps give up on a call after a minute or so; the check itself doesn't stop. */
 const CHECK_WAIT = "45 seconds";
-const runCheck = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceCheckInput.Type) {
-  const { build, asker } = yield* builderOf(lead, "space_check", input);
+export const checkSpace = Effect.fn("SpaceEngineTools.checkSpace")(function* (
+  { build, asker }: SpaceTurn,
+  input: typeof SpaceCheckInput.Type,
+) {
   // Fail fast in milliseconds on broken example steps instead of waiting minutes for model search.
   const drafts = yield* build.drafts(asker);
   const currentDraft = drafts.find((one) => one.space === input.space);
@@ -763,9 +782,11 @@ const runPublishAsk = Effect.fnUntraced(function* (
   }
   const { cards } = yield* build.askToPublish(asker, input.space);
   yield* postCards(lead, orgId, cards);
+  const can = cards.find((card) => card.can !== undefined)?.can;
   return {
     asked: true as const,
     cards: cards.map((card) => card.lines),
+    ...(can === undefined ? {} : { can: canText(can).split("\n") }),
     next: `${cards.length > 1 ? "The cards are" : "The card is"} in this chat, for an owner to tap. Nothing is live until then. ${
       cards.some((card) => card.question !== undefined)
         ? "It asks them one question; don't tell them the answer. "
@@ -810,22 +831,29 @@ const runManageAsk = Effect.fnUntraced(function* (
 
 /** Rows as the asker reads them, the turn marked first when their words came from outside. */
 const showRows = Effect.fnUntraced(function* (
-  { orgId, wakeupId }: Pick<Lead, "orgId" | "wakeupId">,
+  { orgId, wakeupId }: Pick<SpaceTurn, "orgId" | "wakeupId">,
   store: SpaceStore,
   who: Who,
   c: C,
   rows: ReadonlyArray<RawRow>,
 ) {
-  yield* markShown({ orgId, wakeupId }, store, who, namedIn(c, rows));
+  if (wakeupId !== null) yield* markShown({ orgId, wakeupId }, store, who, namedIn(c, rows));
   return yield* shownRows(store, orgId, who, c, rows);
 });
 
-const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFindInput.Type) {
-  const { build, orgId, asker } = yield* turnOf(lead, "space_find", input);
+export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
+  turn: SpaceTurn,
+  input: typeof SpaceFindInput.Type,
+  size = 20,
+) {
+  const { build, orgId, asker, wakeupId } = turn;
   const { store } = build;
   const { c } = yield* store.company(orgId);
   const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
   const rights = rightsOf(c, who);
+  for (const day of [input.from, input.before])
+    if (day !== undefined && !isCalendarDay(day))
+      return yield* invalid(`"${day}" isn't a day there is. Write one like 2026-12-31.`);
   if (input.figure !== undefined) {
     const name = input.figure.replace(".", "__");
     const ask: FigureAsk = {
@@ -866,7 +894,7 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
           kinds[0] ? ` Search first: space_find({"kind": "${kinds[0]}", "search": "..."}).` : ""
         }`,
       );
-    const rows = yield* showRows(lead, store, who, c, [row]);
+    const rows = yield* showRows(turn, store, who, c, [row]);
     const partKinds = Object.values(c.kinds).filter(
       (one) => one.part?.to === row.kind && rights.opens(one.name),
     );
@@ -883,12 +911,13 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
           leftOut.push(
             `${found.count - found.rows.length} more ${manyOf(c.def, child.name)}. Read them all with space_find({"kind": "${child.name}", "is": {"${child.part!.field}": "${row.id}"}}).`,
           );
-        return yield* showRows(lead, store, who, c, found.rows);
+        return yield* showRows(turn, store, who, c, found.rows);
       }),
     )).flat();
     const changes =
       input.history === true ? ((yield* store.history(orgId, who, row.id)) ?? []) : undefined;
-    if (changes !== undefined) yield* markShown(lead, store, who, [row.id], true);
+    if (changes !== undefined && wakeupId !== null)
+      yield* markShown({ orgId, wakeupId }, store, who, [row.id], true);
     if (changes !== undefined && changes.length > HISTORY_SHOWN)
       leftOut.push(`${changes.length - HISTORY_SHOWN} older changes aren't here.`);
     const history =
@@ -939,11 +968,24 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
         }`,
       );
     }
+  const typeOf = (name: string) => held.values[name]?.node.ty ?? held.fields[name]?.ty;
+  const isLink = (name: string) => ["link", "links"].includes(typeOf(name)?.t ?? "");
+  // The order of linked ids would show which records share one this person can't open.
+  if (sort !== undefined && isLink(sort))
+    return yield* invalid(
+      `${kind} can't be sorted by "${sort}". Sort by a field that isn't a link.`,
+    );
   const filters: Array<NonNullable<ListAsk["filters"]>[number]> = [];
   if (input.is !== undefined)
     for (const [name, value] of Object.entries(input.is)) {
-      const ty = held.values[name]?.node.ty ?? held.fields[name]?.ty;
+      const ty = typeOf(name);
       const values = yield* filterValuesOf(orgId, who, ty, Array.isArray(value) ? value : [value]);
+      if (isLink(name)) {
+        const ids = values.map(String);
+        const open = yield* store.titles(orgId, who, ids);
+        const shut = ids.find((id) => !open.has(id));
+        if (shut !== undefined) return yield* invalid(`There is no record "${shut}" you can open.`);
+      }
       filters.push({ name, is: values });
     }
   if (input.from !== undefined || input.before !== undefined) {
@@ -967,7 +1009,7 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
   }
   const ask: ListAsk = {
     kind,
-    size: 20,
+    size,
     ...(input.search === undefined ? {} : { search: input.search }),
     ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
     ...(sort === undefined
@@ -978,42 +1020,66 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
   const found = yield* store.list(orgId, who, ask);
   if (found === undefined) return { rows: [], count: 0 };
   return {
-    rows: yield* showRows(lead, store, who, c, found.rows),
+    rows: yield* showRows(turn, store, who, c, found.rows),
     count: found.count,
     ...(found.next === undefined ? {} : { next: found.next }),
   };
 });
 
-const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInput.Type) {
-  const { build, orgId, asker, woken } = yield* turnOf(lead, "space_do", input);
+/**
+ * Runs the commands as this person, all or none. What needs a person's own tap is tried first,
+ * then left to `onTap`: only the caller knows whether there is a chat to put a card in.
+ */
+export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E, R>(
+  turn: SpaceTurn,
+  input: typeof SpaceDoInput.Type,
+  call: {
+    /** The same call sent twice is one act. */
+    readonly requestId: (commands: ReadonlyArray<Cmd>) => string;
+    readonly via: string;
+    /** Its ids are made from the words alone, so they come again after others changed the record. */
+    readonly wordsOnly?: boolean;
+    /** The agent turn whose chat files may be named; null for a coding key, which has no chat. */
+    readonly lead: Lead | null;
+    readonly onTap: (
+      why: ReadonlyArray<string>,
+      commands: ReadonlyArray<Cmd>,
+      files: ReadonlyArray<SpaceActFile>,
+    ) => Effect.Effect<Extract<typeof SpaceDoResult.Type, { readonly ok: false }>, E, R>;
+  },
+) {
+  const { build, orgId, asker, woken } = turn;
   const { store } = build;
   const company = yield* store.company(orgId);
   const { c } = company;
   const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
   const rights = rightsOf(c, who);
-  const { commands, tap: marked } = yield* commandsOf(
-    store,
+  const given = yield* filesGiven(
     orgId,
+    call.lead,
+    store,
     who,
-    company,
+    c,
     input.commands as ReadonlyArray<Cmd>,
   );
+  const { files } = given;
+  const { commands, tap } = yield* commandsOf(store, orgId, who, company, given.commands);
+  const marked = [...tap, ...given.tap];
   // Anyone who may write in the Space chose the words that woke it, so nothing is saved on those alone.
-  const tap = woken
+  const waits = woken
     ? [...marked, "Nobody asked for this in the chat, so it waits for a person's tap."]
     : marked;
   const rows = Effect.fnUntraced(function* (ids: ReadonlyArray<string>) {
     const found = yield* Effect.forEach([...new Set(ids)], (id) => store.record(orgId, who, id));
     return yield* showRows(
-      lead,
+      turn,
       store,
       who,
       c,
       found.flatMap((row) => (row === undefined ? [] : [row])),
     );
   });
-  // The same call sent twice in one turn is one act.
-  const requestId = `agent-${shortHash(toJson([lead.wakeupId, commands]), 32)}`;
+  const requestId = call.requestId(commands);
   const explainFailure = Effect.fnUntraced(function* (
     done: Exclude<Outcome, { readonly ok: true }>,
   ) {
@@ -1067,51 +1133,51 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
     };
   });
 
-  if (tap.length > 0) {
+  if (waits.length > 0) {
     const check = yield* store.act(orgId, who, {
       requestId,
-      via: `turn:${lead.wakeupId}`,
+      via: call.via,
       commands,
       dry: true,
+      newFiles: new Set(files.map((one) => one.key)),
     });
     if (!("ok" in check)) return yield* explainFailure(check);
-    if ((yield* turnChat(lead)) === undefined)
-      return {
-        ok: false as const,
-        say: `Nothing was saved. ${tap.join(" ")} Ask the person to open the Space and confirm.`,
-      };
-    // The card says what each record is called and what it said before.
-    const named = commands
-      .flatMap((one) => [
-        ...("id" in one ? [one.id] : []),
-        ...("with" in one ? Object.values(one.with ?? {}).flat() : []),
-      ])
-      .filter((id): id is string => typeof id === "string" && isIdHere(c, id));
-    const known = yield* Effect.forEach(named, (id) => store.record(orgId, who, id));
-    const shown = known.flatMap((row) => (row === undefined ? [] : [row]));
-    yield* markShown(lead, store, who, namedIn(c, shown));
-    const { prepared } = yield* postActCard(lead, orgId, {
-      askerId: asker.personId,
-      commands,
-    });
-    return {
-      ok: false as const,
-      waiting: true as const,
-      card: `${prepared.question}\n${prepared.detail}`,
-      say: "Waiting for a tap on the card in this chat. Nothing was saved yet. Don't repeat the card.",
-    };
+    return yield* call.onTap(waits, commands, files);
   }
 
-  const sql = yield* SqlClient.SqlClient;
-  const done = yield* sql.withTransaction(
-    store
-      .act(orgId, who, { requestId, via: `turn:${lead.wakeupId}`, commands })
-      .pipe(
-        Effect.tap((saved) =>
-          "ok" in saved ? stampWritten(orgId, lead.wakeupId, saved) : Effect.void,
-        ),
-      ),
-  );
+  // The same words again are one act, until what they did was changed since: then they are new.
+  // Not when they add something: a call sent twice would leave two of it.
+  const mayRunAgain = call.wordsOnly === true && commands.every((one) => one.do !== "add");
+  const once = Effect.fnUntraced(function* <E, R>(
+    act: (ask: Parameters<typeof store.act>[2]) => Effect.Effect<Outcome, E, R>,
+  ) {
+    for (let again = 0; ; again++) {
+      const saved = yield* act({
+        requestId: again === 0 ? requestId : `${requestId}:${again}`,
+        via: call.via,
+        commands,
+      });
+      if (!("ok" in saved) || !saved.repeat || !mayRunAgain) return saved;
+      const now = yield* Effect.forEach(saved.wrote, ({ id }) => store.record(orgId, who, id));
+      if (saved.wrote.every(({ rev }, at) => now[at]?.rev === rev)) return saved;
+    }
+  });
+  const { lead } = call;
+  const done =
+    lead === null || files.length === 0
+      ? yield* once((saving) => store.act(orgId, who, saving))
+      : yield* Effect.flatMap(resolveSpaceFiles, ({ agentAct }) =>
+          once((ask) =>
+            agentAct({
+              ...ask,
+              orgId,
+              who,
+              turn: { agentId: lead.agentId, wakeupId: lead.wakeupId },
+              files: fromChat(files),
+              tapped: false,
+            }),
+          ),
+        );
   if ("ok" in done)
     return {
       ok: true as const,
@@ -1119,6 +1185,60 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
       ...(done.repeat ? { already: true as const } : {}),
     };
   return yield* explainFailure(done);
+});
+
+const runMap = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceMapInput.Type) {
+  return yield* mapSpaces(yield* turnOf(lead, "space_map", input), input);
+});
+const runDraft = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDraftInput.Type) {
+  return yield* draftSpace(yield* builderOf(lead, "space_draft", input), input);
+});
+const runCheck = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceCheckInput.Type) {
+  return yield* checkSpace(yield* builderOf(lead, "space_check", input), input);
+});
+const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFindInput.Type) {
+  return yield* findRecords(yield* turnOf(lead, "space_find", input), input);
+});
+const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInput.Type) {
+  const turn = yield* turnOf(lead, "space_do", input);
+  const { orgId, asker } = turn;
+  const { store } = turn.build;
+  return yield* doCommands(turn, input, {
+    requestId: (commands) => `agent-${shortHash(toJson([lead.wakeupId, commands]), 32)}`,
+    via: `turn:${lead.wakeupId}`,
+    wordsOnly: true,
+    lead,
+    onTap: Effect.fnUntraced(function* (why, commands, files) {
+      if ((yield* turnChat(lead)) === undefined)
+        return {
+          ok: false as const,
+          say: `Nothing was saved. ${why.join(" ")} Ask the person to open the Space and confirm.`,
+        };
+      const { c } = yield* store.company(orgId);
+      const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
+      // The card says what each record is called and what it said before.
+      const named = commands
+        .flatMap((one) => [
+          ...("id" in one ? [one.id] : []),
+          ...("with" in one ? Object.values(one.with ?? {}).flat() : []),
+        ])
+        .filter((id): id is string => typeof id === "string" && isIdHere(c, id));
+      const known = yield* Effect.forEach(named, (id) => store.record(orgId, who, id));
+      const shown = known.flatMap((row) => (row === undefined ? [] : [row]));
+      yield* markShown(lead, store, who, namedIn(c, shown));
+      const { prepared } = yield* postActCard(lead, orgId, {
+        askerId: asker.personId,
+        commands,
+        files,
+      });
+      return {
+        ok: false as const,
+        waiting: true as const,
+        card: `${prepared.question}\n${prepared.detail}`,
+        say: "Waiting for a tap on the card in this chat. Nothing was saved yet. Don't repeat the card.",
+      };
+    }),
+  });
 });
 
 const enabled = McpToolAccess.threadBoundGate(() => {

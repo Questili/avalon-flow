@@ -5,7 +5,6 @@ import * as DeferralFlow from "./deferralFlow.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
-  type KinCheckIn,
   CommandId,
   KinChatId,
   KinConnectionId,
@@ -37,7 +36,6 @@ import * as CheckIns from "../pulse/checkIns.ts";
 import { holdUntilResumed } from "../scheduled/controls.ts";
 import { PRIVATE_SCHEDULE_TITLE } from "../scheduled/rows.ts";
 import { followOwnerZone, onHostClock, seedCheckIns } from "../pulse/checkInSeeds.ts";
-import { weeklyPipelineOf } from "../work/dealStages.ts";
 import { checkInIndex } from "../pulse/prompt.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as Budget from "../lead/KinBudget.ts";
@@ -46,6 +44,7 @@ import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import * as RoutineContent from "../lead/RoutineContent.ts";
 import { leadWakeup } from "../lead/LeadDelivery.testkit.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
+import { addJob, finishJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import { KinTriggerInbox } from "./KinTriggerInbox.ts";
 import * as TriggerScheduler from "./KinTriggerScheduler.ts";
 import * as TriggerService from "./KinTriggerService.ts";
@@ -772,8 +771,10 @@ it.effect.each([
     const id = checkIn
       ? KinSchedules.scheduleTaskId(orgId, KinMemoryItemId.make("checkin-weekly"))
       : taskId;
-    if (checkIn) yield* legacyCheckIn("weekly");
-    else yield* save({ existing: true, days: [2] });
+    if (checkIn) {
+      yield* legacyCheckIn("weekly");
+      yield* lateJob();
+    } else yield* save({ existing: true, days: [2] });
     const tasks = yield* ScheduledTaskService.ScheduledTaskService;
     const scheduled = Effect.map(tasks.list(), ({ tasks }) =>
       tasks.find((task) => task.id === id)!,
@@ -1178,13 +1179,8 @@ it.effect("the card's Pause, Run now and Delete act on the native task", () => {
     const bystander = { _tag: "person", orgId, personId: KinPersonId.make("member-b") } as const;
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
       VALUES ('member-b', ${orgId}, 'member-b', 'Zoya', 'member', '2026-11-07T00:00:00.000Z')`;
-    // Give the custom check-in an open late task so it wakes instead of skipping quietly.
-    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, 'work', 'Work', 'W', 1, 0) ON CONFLICT DO NOTHING`;
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
-        owner_kind, owner_id, due_at, created_by_kind, created_by_id, origin_key, created_at, updated_at)
-      VALUES (${orgId}, 'held-late', 'work', 'W-1', 'Late task', 'doing', 'person',
-        ${owner.personId}, ${now - DAY_MS}, 'person', ${owner.personId}, 'held-late', 0, 0)`;
+    // Give the custom check-in something late so it wakes instead of skipping quietly.
+    yield* lateJob();
     const cleanId = "clean-checkin";
     const heldId = "held-checkin";
     yield* schedules.save({
@@ -1436,7 +1432,10 @@ it.effect.each(
       const isCheckIn = kind === "check-in";
       const id = isCheckIn ? KinSchedules.scheduleTaskId(orgId, morning) : taskId;
       yield* nativeSetup();
-      if (isCheckIn) yield* legacyCheckIn("morning");
+      if (isCheckIn) {
+        yield* legacyCheckIn("morning");
+        yield* lateJob();
+      }
       yield* reconcileNative;
       const original = (yield* tasks.list()).tasks.find((row) => row.id === id)!;
       const opens = Date.parse(original.nextRunAt!);
@@ -1619,6 +1618,16 @@ it.effect.each([
   }).pipe(Effect.provide(layer));
 });
 
+/** Something of the owner's late in a Space: without it a check-in has nothing to say. */
+const lateJob = Effect.fn("test.lateJob")(function* () {
+  yield* publishJobs(orgId, owner.personId);
+  return yield* addJob(orgId, owner.personId, {
+    what: "Invented late job",
+    holder: owner.personId,
+    due: "2026-10-20",
+  });
+});
+
 const legacyCheckIn = Effect.fn("test.legacyCheckIn")(function* (
   kind: "morning" | "afternoon" | "weekly" | "evening",
 ) {
@@ -1689,9 +1698,11 @@ it.effect("quiet check-ins settle without counting as failed scheduled runs", ()
     yield* fire("afternoon", "2026-11-10T10:30:00.000Z");
     yield* fire("afternoon", "2026-11-11T10:30:00.000Z");
     yield* fire("afternoon", "2026-11-12T10:30:00.000Z");
+    const late = yield* lateJob();
     yield* fire("weekly", "2026-11-16T04:30:00.000Z");
     yield* fire("morning", "2026-11-16T05:00:00.000Z");
     yield* sql`UPDATE kin_trigger_settings SET quiet_hours_json = '{"from":"17:00","to":"08:00"}' WHERE org_id = ${orgId}`;
+    yield* finishJob(orgId, owner.personId, late);
     yield* fire("evening", "2026-11-17T13:00:00.000Z");
 
     for (const kind of kinds) {
@@ -1743,12 +1754,7 @@ it.effect("Settings saves before the first turn or tick and Run now wakes that a
     const { scheduleId } = saved.checkIns[0]!;
     assert.isEmpty(yield* sql`SELECT 1 FROM kin_wakeups WHERE org_id = ${orgId}`);
     // A custom check-in with nothing to report would quietly skip the turn.
-    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, 'work', 'Work', 'W', 1, 0) ON CONFLICT DO NOTHING`;
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
-        owner_kind, owner_id, due_at, created_by_kind, created_by_id, origin_key, created_at, updated_at)
-      VALUES (${orgId}, 'late', 'work', 'W-1', 'Late task', 'doing', 'person',
-        ${owner.personId}, ${start - DAY_MS}, 'person', ${owner.personId}, 'late', 0, 0)`;
+    yield* lateJob();
     yield* CheckIns.act([owner], { orgId, scheduleId, action: "run_now" });
     const drain = (yield* ScheduledTasks.KinScheduledTasks).reconcile(orgId);
     yield* drain;
@@ -1863,32 +1869,16 @@ it.effect(
         (row) => row.scheduleId === morning,
       );
       assert.include(kept, { at: "08:15" });
-      assert.notProperty(kept, "numbers");
-      // Only the weekly brief has the pipeline switch: off until turned on, and off again.
-      const weekly = KinMemoryItemId.make("checkin-weekly");
-      const weeklyRow = (read: { readonly checkIns: ReadonlyArray<KinCheckIn> }) =>
-        read.checkIns.find((row) => row.scheduleId === weekly);
-      assert.deepStrictEqual(weeklyRow(yield* CheckIns.list(people, orgId))?.numbers, []);
-      const numbers = (scheduleId: KinMemoryItemId, action: "numbers_on" | "numbers_off") =>
-        CheckIns.act(people, { orgId, scheduleId, action });
-      assert.deepInclude(weeklyRow(yield* numbers(weekly, "numbers_on")), {
-        numbers: ["pipeline"],
-      });
-      assert.isTrue(yield* weeklyPipelineOf(orgId));
-      assert.equal((yield* numbers(morning, "numbers_on").pipe(Effect.flip))._tag, "KinChatError");
-      assert.deepInclude(weeklyRow(yield* numbers(weekly, "numbers_off")), { numbers: [] });
-      assert.isFalse(yield* weeklyPipelineOf(orgId));
-      // Someone who isn't owner-level is refused, the switch included.
+      // Someone who isn't owner-level is refused.
       const teammate = { ...owner, personId: KinPersonId.make("teammate-a") };
       const refused = yield* CheckIns.list([teammate], orgId).pipe(Effect.flip);
       assert.equal(refused._tag, "KinChatError");
       const notTheirs = yield* CheckIns.act([teammate], {
         orgId,
-        scheduleId: weekly,
-        action: "numbers_on",
+        scheduleId: morning,
+        action: "turn_off",
       }).pipe(Effect.flip);
       assert.equal(notTheirs._tag, "KinChatError");
-      assert.isFalse(yield* weeklyPipelineOf(orgId));
     }).pipe(Effect.provide(Layer.merge(layer, identity)));
   },
 );
@@ -2154,6 +2144,7 @@ it.effect("the weekly check-in follows the owner's clock across daylight saving"
   const { layer, kinTicks, workers } = harness();
   return Effect.gen(function* () {
     yield* setup();
+    yield* lateJob();
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_leads SET models_json = ${MODELS} WHERE org_id = ${orgId}`;
     yield* sql`UPDATE kin_trigger_settings SET time_zone = 'America/New_York' WHERE org_id = ${orgId}`;
@@ -2200,6 +2191,7 @@ it.effect(
     const { layer, kinTicks, workers } = harness(projects);
     return Effect.gen(function* () {
       yield* setup();
+      yield* lateJob();
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE kin_leads SET models_json = ${MODELS} WHERE org_id = ${orgId}`;
       const host = KinSchedules.hostTimeZone();
@@ -2425,9 +2417,7 @@ it.effect(
           url_host, auth, reach, state, created_at, updated_at)
         VALUES (${orgId}, ${connectionId}, 'google', 'Company calendar', 'builtin',
           'google.example', 'oauth', 'closed', 'active', 1, 1)`;
-      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${orgId}, 'work', 'Work', 'W', 1, 0) ON CONFLICT DO NOTHING`;
-      const hour = 60 * 60_000;
+      yield* publishJobs(orgId, owner.personId);
       for (const { activity, task, queued } of [
         { activity: null, task: null, queued: 0 },
         { activity: '{"routine":"evening_summary"}', task: null, queued: 1 },
@@ -2436,14 +2426,15 @@ it.effect(
       ] as const) {
         const before = (yield* summaries).length;
         const at = Date.parse((yield* native("Evening summary")).nextRunAt!);
+        let job: string | undefined;
         evening = activity;
         if (activity !== null) updatedAt = at;
         if (task !== null) {
-          const dueAt = task === "due today" ? at + hour : at - 48 * hour;
-          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
-              owner_kind, owner_id, due_at, created_by_kind, created_by_id, origin_key, created_at, updated_at)
-            VALUES (${orgId}, 'invented-task', 'work', 'W-91', 'Invented handoff', 'doing', 'person',
-              ${owner.personId}, ${dueAt}, 'person', ${owner.personId}, 'invented-task', ${at}, ${at})`;
+          job = yield* addJob(orgId, owner.personId, {
+            what: "Invented handoff",
+            holder: owner.personId,
+            due: dayIn(task === "due today" ? at : at - 2 * DAY_MS, zone),
+          });
         }
         yield* TestClock.setTime(at);
         yield* workers.get("scheduled-tasks")!;
@@ -2453,8 +2444,7 @@ it.effect(
           before + queued,
           task ?? (activity === null ? "quiet" : "activity only"),
         );
-        if (task !== null)
-          yield* sql`DELETE FROM kin_records WHERE org_id = ${orgId} AND record_id = 'invented-task'`;
+        if (job !== undefined) yield* finishJob(orgId, owner.personId, job);
         // It ran: one still waiting would go with the next one's news instead (`heldPast`).
         yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${orgId} AND tag = 'pulse'
           AND state = 'queued'`;
@@ -2613,6 +2603,11 @@ it.effect(
         schedule_json = json_set(schedule_json, '$.timeOfDay', ${nine.at},
           '$.weekdays', json('[0,1,2,3,4,5,6]'))
         WHERE task_id = ${morningTask}`;
+      yield* addJob(orgId, owner.personId, {
+        what: "Invented late job",
+        holder: owner.personId,
+        due: "2026-11-02",
+      });
       yield* TestClock.setTime(fires);
       yield* workers.get("scheduled-tasks")!;
       yield* drain;

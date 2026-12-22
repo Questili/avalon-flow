@@ -69,7 +69,6 @@ import * as Devices from "../push/KinPushDevices.ts";
 import { layerTrusting } from "../push/KinPushPresence.testkit.ts";
 import * as KinPushSender from "../push/KinPushSender.ts";
 import * as TasksKeyChat from "../tasksKey/chat.ts";
-import * as TasksKeyTasks from "../tasksKey/tasks.ts";
 import * as OwnerClients from "./ownerClients.ts";
 import * as Deals from "./deals.ts";
 import { KinShell } from "../shell/KinShell.ts";
@@ -133,21 +132,17 @@ const seed = Effect.gen(function* () {
     threadId,
   };
 
-  const issueKey = Effect.fn("test.issueKey")(function* (
-    personId: KinPersonId,
-    reach: "tasks" | "everything" = "everything",
-  ) {
-    const sessionId = AuthSessionId.make(`key-${personId}-${reach}`);
-    const subject = reach === "tasks" ? "kin-coding-agent-tasks" : "kin-coding-agent";
+  const issueKey = Effect.fn("test.issueKey")(function* (personId: KinPersonId) {
+    const sessionId = AuthSessionId.make(`key-${personId}`);
     yield* sql`INSERT INTO auth_sessions (session_id, subject, method, scopes, issued_at, expires_at)
-      VALUES (${sessionId}, ${subject}, 'bearer-access-token', '["kin:tasks"]', ${ISO},
+      VALUES (${sessionId}, 'kin-coding-agent', 'bearer-access-token', '["kin:tasks"]', ${ISO},
         '2026-12-18T12:00:00.000Z')`;
     yield* sql`INSERT INTO kin_tasks_keys (session_id, org_id, person_id, label, created_at, expires_at,
         made_by_session_id)
       VALUES (${sessionId}, ${orgId}, ${personId}, 'Invented laptop', ${NOW},
         ${Date.parse("2026-12-18T12:00:00.000Z")}, ${`phone-${personId}`})`;
     return {
-      holder: { orgId, personId, sessionId, reach } as const,
+      holder: { orgId, personId, sessionId, reach: "everything" } as const,
     };
   });
 
@@ -905,7 +900,7 @@ it.effect(
 );
 
 it.effect(
-  "7. coding agent send_message/read_chat with task + files, tasks-reach scoping, company agent kin_chat_post/read, and deprecation errors",
+  "7. coding agent send_message/read_chat in a task chat with files, and company agent kin_chat_post/read",
   () =>
     run((ctx) =>
       Effect.gen(function* () {
@@ -915,12 +910,14 @@ it.effect(
           owner: { _tag: "person", personId: zoyaId },
           clientRequestId: "patch-1",
         });
-        const zoyaTasksKey = yield* ctx.issueKey(zoyaId, "tasks");
+        const zoyaKey = yield* ctx.issueKey(zoyaId);
+        const opened = yield* discuss([ctx.zoya], { orgId: ctx.orgId, key: task.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
 
-        // Tasks-only key can post text + a base64 file to `task`, and read it back via `read_chat(task)`.
+        // Her key can post text and a file to the task's chat, and read it back.
         const fileBytes = Buffer.from("patch-diff-content").toString("base64");
-        const sent = yield* TasksKeyChat.sendMessage(zoyaTasksKey.holder, {
-          task: task.key,
+        const sent = yield* TasksKeyChat.sendMessage(zoyaKey.holder, {
+          chat: opened.chat.chatId,
           text: "Uploaded the patch summary.",
           files: [{ name: "summary.txt", mimeType: "text/plain", dataBase64: fileBytes }],
           requestId: "patch-upload-1",
@@ -935,26 +932,10 @@ it.effect(
         assert.isTrue(yield* ctx.chats.attachmentReadable([ctx.zoya], fileId));
         assert.isFalse(yield* ctx.chats.attachmentReadable([ctx.arjun], fileId));
 
-        // Tasks-only key can read the task chat via `task`, but is refused an arbitrary `chat` id.
-        const readBack = yield* TasksKeyChat.chatHistory(zoyaTasksKey.holder, { task: task.key });
+        const readBack = yield* TasksKeyChat.chatHistory(zoyaKey.holder, { chat: sent.chat });
         assert.lengthOf(readBack.messages, 1);
         assert.include(readBack.messages[0]!.text, "Uploaded the patch summary.");
-        const directDenied = yield* Effect.flip(
-          TasksKeyChat.chatHistory(zoyaTasksKey.holder, { chat: sent.chat }),
-        );
-        assert.strictEqual(directDenied.reason, "not_found");
-
-        // get_task returns chat, unread, lastLine, messages.
-        const sheet = yield* TasksKeyTasks.getMine(zoyaTasksKey.holder, task.key);
-        assert.strictEqual(sheet.chat, sent.chat);
-        assert.lengthOf(sheet.messages, 1);
-        assert.strictEqual(sheet.messages[0]!.files?.[0]?.name, "summary.txt");
-
-        // Old comment_on_task returns a clear deprecation error naming send_message + task.
-        const removedErr = yield* Effect.flip(TasksKeyTasks.commentRemoved(task.key));
-        assert.strictEqual(removedErr.reason, "invalid_state");
-        assert.include(removedErr.message, "send_message");
-        assert.include(removedErr.message, task.key);
+        assert.strictEqual(readBack.messages[0]!.files?.[0]?.name, "summary.txt");
 
         // Company agent posts to task chat via resolveTaskChatForAgent + KinChatService.send.
         const wakeupId = KinWakeupId.make("agent-task-wake-1");
@@ -1978,7 +1959,7 @@ it.effect(
         const chatId = opened.chat.chatId;
         const rheaKey = yield* ctx.issueKey(ctx.rhea.personId);
         const sent = yield* TasksKeyChat.sendMessage(rheaKey.holder, {
-          task: task.key,
+          chat: chatId,
           text: "Invented: rollout costs attached",
           files: [
             {
@@ -2035,7 +2016,7 @@ it.effect(
         if (opened._tag !== "chat") return assert.fail("expected chat");
         const rheaKey = yield* ctx.issueKey(ctx.rhea.personId);
         const sent = yield* TasksKeyChat.sendMessage(rheaKey.holder, {
-          task: priv.key,
+          chat: opened.chat.chatId,
           text: "Invented: settlement draft",
           files: [
             {
@@ -3238,10 +3219,6 @@ it.effect(
         });
         const alone = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: solo.key });
         if (alone._tag !== "solo") return assert.fail("expected a solo task");
-        assert.deepInclude(alone.task, {
-          steps: { done: 0, total: 1 },
-          nextStep: "Post the parcel",
-        });
 
         // A teammate who can't see a task never gets its chat, so never its reference.
         const hidden = yield* OwnerWork.create([ctx.rhea], {

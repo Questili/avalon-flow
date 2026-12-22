@@ -57,16 +57,12 @@ import type { FilingPlan } from "../widgets/cardPlans.ts";
 import { writtenByEarlierCleanTurn } from "../lead/outsideLabels.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { holds } from "../people/handoverRows.ts";
-import { docFileActions } from "../work/docs.ts";
-import {
-  docOpenBelowOwner,
-  fileOpen,
-  KIN_OWNER_LEVEL,
-  seenBy,
-  viewerOfPeople,
-} from "../work/teamView.ts";
+import { docOpenBelowOwner, docSeenBy } from "../docs/access.ts";
+import { docFileActions } from "../docs/docs.ts";
+import { fileOpen, KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { iso } from "../work/recordRows.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
+import { heldFiles } from "../spaceEngine/store/held.ts";
 import { recordBlobRef, withBlobRefGuard } from "../storage/BlobRefs.ts";
 import { type BlobStore, matchesStoredFile } from "../storage/BlobStore.ts";
 import { type AgentSaveTarget, saveMimeType } from "./saveTarget.ts";
@@ -131,6 +127,7 @@ const invalid = (message: string) => new KinChatError({ reason: "invalid_state",
 export const ASK_OWNER =
   "Only a person can let more people see a file, from their own Avalon Flow app. Ask the owner to do it.";
 export { OUTSIDE_FILES };
+const BY_SPACE = "This is on a record. Change it there.";
 const OWNERS_ONLY = "Only an owner can do that, from their own Avalon Flow app.";
 /** Money and From mail, and every folder under their roles: the owners' by rule, wherever they go. */
 export const ownersRole = (role: string) => role === "found" || moneyRole(role) || role === "mail";
@@ -258,6 +255,8 @@ export function build(
   const recordsSeen = withSql(V.recordsSeen);
   const viewerOf = withSql(V.viewerOf);
   const visible = withSql(V.visible);
+  const readable = withSql(V.readable);
+  const heldByRecords = withSql(heldFiles);
   const readOutsideStamp = withSql(outsideStamp);
   const readFileOutsideStamps = withSql(fileOutsideStamps);
   const writeFileOutsideStamp = withSql(setFileOutsideStamp);
@@ -273,19 +272,36 @@ export function build(
     const rank = (audience: Audience) => (audience === "owners" ? 0 : audience === null ? 1 : 2);
     return rank(after) > rank(before);
   };
-  /** One item this viewer may see, live (not in Trash) unless `trashed` is asked; else not found. */
+  /**
+   * One item this viewer may see, live (not in Trash) unless `trashed` is asked; else not found.
+   * What is open only through a Space is read here and changed on its record.
+   */
   const seen = Effect.fn("KinFiles.seen")(function* (
     orgId: KinOrgId,
     viewer: Viewer,
     fileId: string,
     where: "live" | "trashed" | "either" = "live",
+    to: "change" | "read" = "change",
   ) {
-    const chain = (yield* visible(orgId, viewer, [fileId])).get(fileId);
+    const find = to === "read" ? readable : visible;
+    const chain = (yield* find(orgId, viewer, [fileId])).get(fileId);
     if (chain === undefined) return yield* notFound;
+    if (to === "change" && chain.at(-1)!.bySpace === true) return yield* refused(BY_SPACE);
     const inTrash = trashedIn(chain);
     if ((where === "live" && inTrash) || (where === "trashed" && chain.at(-1)!.trashedAt === null))
       return yield* notFound;
     return chain;
+  });
+
+  /** What this viewer may see and change here: what is open only through a Space is left out. */
+  const changeable = Effect.fn("KinFiles.changeable")(function* (
+    orgId: KinOrgId,
+    viewer: Viewer,
+    ids: ReadonlyArray<string>,
+  ) {
+    const shown = yield* visible(orgId, viewer, ids);
+    for (const [id, chain] of shown) if (chain.at(-1)!.bySpace === true) shown.delete(id);
+    return shown;
   });
 
   const itemOf = (
@@ -293,6 +309,7 @@ export function build(
     now: number,
     afterReading?: string,
     docCan?: { readonly rename: boolean; readonly move: boolean; readonly trash: boolean },
+    onRecord = false,
   ): KinFileItem => {
     const row = chain.at(-1)!;
     const parentAudience = audienceOf(chain.slice(0, -1));
@@ -319,6 +336,7 @@ export function build(
           }),
       ...(row.kind === "file" && row.bytes !== null ? { bytes: row.bytes } : {}),
       ...(row.kind === "file" && row.mimeType !== null ? { mimeType: row.mimeType } : {}),
+      ...(row.bySpace === true ? { bySpace: true as const } : {}),
       ...(row.untrusted === 1 ? { untrusted: true as const } : {}),
       ...(afterReading === undefined ? {} : { afterReading }),
       changedAt: iso(row.changedAt),
@@ -329,7 +347,8 @@ export function build(
             trashed: {
               at: iso(row.trashedAt),
               by: byOf(row.trashedByKind, row.trashedById, row.trashedByKey),
-              ...(row.trashKept === 1
+              ...(onRecord ? { onRecord: true as const } : {}),
+              ...(row.trashKept === 1 || onRecord
                 ? {}
                 : { daysLeft: Math.max(0, Math.ceil((row.trashedAt + TRASH_MS - now) / DAY_MS)) }),
             },
@@ -402,6 +421,15 @@ export function build(
   ) {
     const labels = yield* outsideLabelsFor(orgId, viewer, chains, actor);
     const access = yield* docAccessFor(orgId, viewer, chains);
+    // A record a teammate can't open is never told to them, so only the owner level hears of one.
+    const onRecords = viewer.all
+      ? yield* heldByRecords(
+          orgId,
+          chains.flatMap((chain) =>
+            chain.at(-1)!.trashedAt === null ? [] : [chain.at(-1)!.fileId],
+          ),
+        )
+      : new Set<string>();
     const protectedIds = new Set<string>();
     if (!viewer.all) {
       const folders: string[] = [];
@@ -430,6 +458,7 @@ export function build(
         now,
         labels.get(row.fileId),
         row.recordId === null ? undefined : access.get(row.recordId),
+        onRecords.has(row.fileId),
       );
       return protectedIds.has(row.fileId) ? { ...item, canTrash: false } : item;
     };
@@ -869,6 +898,17 @@ export function build(
     if (!(yield* hasFiles(orgId, actor, viewer))) return yield* refused(OWNERS_ONLY);
   });
   const lockedChange = <A, E, R>(effect: Effect.Effect<A, E, R>) => lock.withPermits(1)(effect);
+  /** For a change inside a tap's transaction, which must never wait for a writer waiting on it. */
+  const lockedNow = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    lock
+      .withPermitsIfAvailable(1)(effect)
+      .pipe(
+        Effect.flatMap(Effect.fromOption),
+        Effect.catchTags({
+          NoSuchElementError: () =>
+            new KinChatError({ reason: "conflict", message: "Files is busy. Tap again." }),
+        }),
+      );
 
   /**
    * Who may open each item, as it stands or as a change would leave it: its folders' audiences,
@@ -1585,7 +1625,7 @@ export function build(
         WHERE org_id = ${orgId} AND trashed_at IS NOT NULL
         ORDER BY trashed_at DESC, serial DESC LIMIT ${PAGE} OFFSET ${offset}`,
       TRASH_PAGE,
-      () => true,
+      trashedIn,
     ),
   );
   const list = Effect.fn("KinFiles.list")(function* (
@@ -1634,7 +1674,13 @@ export function build(
       };
       return page;
     }
-    const folderChain = yield* seen(orgId, viewer, filed ?? input.folderId ?? root.fileId);
+    const folderChain = yield* seen(
+      orgId,
+      viewer,
+      filed ?? input.folderId ?? root.fileId,
+      "live",
+      "read",
+    );
     const folder = folderChain.at(-1)!;
     if (folder.kind !== "folder") return yield* notFound;
     const children = yield* rowsBy(
@@ -1647,7 +1693,7 @@ export function build(
     );
     const visibleChains = children
       .filter((child) => open.has(child.fileId))
-      .map((child) => [...folderChain, child])
+      .map((child) => [...folderChain, open.get(child.fileId)!.at(-1)!])
       .toSorted((a, b) =>
         a.at(-1)!.kind !== b.at(-1)!.kind
           ? a.at(-1)!.kind === "folder"
@@ -1687,7 +1733,7 @@ export function build(
       if (next === undefined) return yield* notFound;
       at = next.fileId;
     }
-    return yield* seen(orgId, viewer, at);
+    return yield* seen(orgId, viewer, at, "live", "read");
   });
 
   const get = Effect.fn("KinFiles.get")(function* (
@@ -1699,7 +1745,7 @@ export function build(
     yield* rootOf(orgId);
     const chain =
       "id" in input
-        ? yield* seen(orgId, viewer, input.id, "either")
+        ? yield* seen(orgId, viewer, input.id, "either", "read")
         : yield* resolvePath(orgId, viewer, input.path);
     const row = chain.at(-1)!;
     const now = yield* Clock.currentTimeMillis;
@@ -1732,7 +1778,7 @@ export function build(
     fileId: string,
   ) {
     const viewer = yield* viewerOf(orgId, actor);
-    const chain = (yield* visible(orgId, viewer, [fileId])).get(fileId);
+    const chain = (yield* readable(orgId, viewer, [fileId])).get(fileId);
     const row = chain?.at(-1);
     if (chain === undefined || row === undefined || row.kind !== "file" || trashedIn(chain))
       return undefined;
@@ -1779,7 +1825,7 @@ export function build(
     const viewer = yield* viewerOf(orgId, actor);
     const chain =
       "id" in ref
-        ? yield* seen(orgId, viewer, ref.id)
+        ? yield* seen(orgId, viewer, ref.id, "live", "read")
         : yield* resolvePath(orgId, viewer, ref.path);
     const row = chain.at(-1)!;
     if (row.kind !== "file") return yield* notFound;
@@ -2076,6 +2122,8 @@ export function build(
     name: string,
     content: Content,
     extra: Omit<NewRow, "kind" | "name" | "parentId"> & { readonly mimeType: string },
+    /** An agent's file after an outside read, which then carries the turn's outside mark. */
+    allowOutsideSave = false,
   ) {
     const draft = draftOf(orgId);
     const made = yield* planNew(
@@ -2086,6 +2134,8 @@ export function build(
       { ...extra, kind: "file", name },
       "make",
       content,
+      "change",
+      allowOutsideSave,
     );
     yield* run(draft.steps);
     return made.fileId;
@@ -2909,11 +2959,17 @@ export function build(
   const purge = Effect.fn("KinFiles.purge")(function* (
     orgId: KinOrgId,
     actor: FilesActor,
-    rows: ReadonlyArray<Row>,
+    asked: ReadonlyArray<Row>,
     viewer?: Viewer,
   ) {
     const batchId = newBatch();
     const indexed = yield* rowsBy(sql`f.org_id = ${orgId} ORDER BY f.serial`);
+    // A record that holds a file keeps it: it stays in Trash until it is taken off there.
+    const onRecords = yield* heldByRecords(
+      orgId,
+      indexed.flatMap((row) => (row.kind === "file" ? [row.fileId] : [])),
+    );
+    const rows = asked.filter((row) => !onRecords.has(row.fileId));
     const byId = new Map(indexed.map((row) => [row.fileId, row]));
     const bySlot = new Map(rows.map((row) => [row.fileId, [row]]));
     const descendants: Array<{
@@ -2936,9 +2992,9 @@ export function build(
             descendants.map((one) => one.row.fileId),
           );
     const hidden = new Set(
-      shown === undefined
-        ? []
-        : descendants.flatMap((one) => (shown.has(one.row.fileId) ? [] : [one.row.fileId])),
+      descendants.flatMap(({ row: { fileId } }) =>
+        onRecords.has(fileId) || shown?.has(fileId) === false ? [fileId] : [],
+      ),
     );
     const keptHidden: Array<{ readonly row: Row; readonly slot: Row; readonly reach: string }> = [];
     for (const one of descendants) {
@@ -3208,7 +3264,7 @@ export function build(
         const kept = yield* keptIn(orgId, steps);
         const ids = [...new Set(steps.map((step) => step.fileId))];
         const asked = ids.filter((id) => !kept.has(id));
-        if ((yield* visible(orgId, viewer, asked)).size !== asked.length) return yield* notFound;
+        if ((yield* changeable(orgId, viewer, asked)).size !== asked.length) return yield* notFound;
         // A version comes back only for who could open the file when it was written.
         for (const step of steps) {
           if (step.op !== "write" || viewer.all) continue;
@@ -3356,7 +3412,7 @@ export function build(
                 Effect.gen(function* () {
                   const liveViewer = yield* viewerOf(orgId, actor);
                   if (
-                    (yield* visible(orgId, liveViewer, asked)).size !== asked.length ||
+                    (yield* changeable(orgId, liveViewer, asked)).size !== asked.length ||
                     (yield* seenNow(draft, liveViewer, [...destinations.values()])).size !==
                       destinations.size
                   )
@@ -3406,7 +3462,7 @@ export function build(
             AND file_id = ${fileId}
           ORDER BY seq DESC LIMIT 1`;
         if (version === undefined || version.afterSha === null) return yield* notFound;
-        if (!(yield* visible(orgId, viewer, [fileId])).has(fileId)) return yield* notFound;
+        if (!(yield* changeable(orgId, viewer, [fileId])).has(fileId)) return yield* notFound;
         if (!versionSeen(viewer, version.readersJson)) return yield* notFound;
         const draft = draftOf(orgId, viewer);
         const chain = yield* chainNow(draft, fileId);
@@ -3828,8 +3884,8 @@ export function build(
   ) {
     const viewer = yield* viewerOf(orgId, actor);
     yield* rootOf(orgId);
-    if (input.folderId !== undefined) yield* seen(orgId, viewer, input.folderId, "either");
-    if (input.fileId !== undefined) yield* seen(orgId, viewer, input.fileId, "either");
+    if (input.folderId !== undefined) yield* seen(orgId, viewer, input.folderId, "either", "read");
+    if (input.fileId !== undefined) yield* seen(orgId, viewer, input.fileId, "either", "read");
     return yield* readActivity(orgId, viewer, input);
   });
   /** Read-only activity feed for company export: applies the same visibility rules without seeding the tree. */
@@ -3936,8 +3992,8 @@ export function build(
       docsViewer === null
         ? [{ total: 0 }]
         : yield* sql<{ total: number }>`SELECT COALESCE(SUM(r.rev), 0) AS total
-            FROM kin_records r
-            WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND ${seenBy(sql, docsViewer)}`;
+            FROM kin_docs r
+            WHERE r.org_id = ${orgId} AND ${docSeenBy(sql, docsViewer)}`;
     return `${latest.changes[0]?.id ?? ""}:${viewer.all ? (all?.seq ?? 0) : 0}:${docs?.total ?? 0}`;
   });
   const changes = (orgId: KinOrgId, actor: FilesActor) =>
@@ -4143,6 +4199,7 @@ export function build(
       rootOf,
       ensureFolder,
       lockedChange,
+      lockedNow,
       chainOf,
       addFile,
       keepStoreFile,

@@ -124,6 +124,18 @@ const KIND: Readonly<Record<string, string>> = Object.fromEntries(
 const MONEY_LISTS = new Set(
   "invoices quotes credit_notes receipts expenses subscriptions dates".split(" "),
 );
+/** How something was paid: the starters' own word whatever its capitals, else as it was typed. */
+const HOW_PAID: Readonly<Record<string, string>> = {
+  bank: "bank transfer",
+  "bank transfer": "bank transfer",
+  upi: "UPI",
+  card: "card",
+  cash: "cash",
+  cheque: "cheque",
+  other: "other",
+};
+const paidHow = (said: string | null) =>
+  said === null ? null : (HOW_PAID[said.toLowerCase()] ?? said);
 const MEASURES: Readonly<Record<string, string>> = {
   revenue_received: "revenue received",
   clients_won: "new clients",
@@ -881,7 +893,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
           ["payments", "date"],
         ],
         towards: [fieldOf(row, "towards"), ["fields.towards"]],
-        mode: [fieldOf(row, "mode"), ["fields.mode"]],
+        mode: [paidHow(fieldOf(row, "mode")), ["fields.mode"]],
         reference: [fieldOf(row, "reference"), ["fields.reference"]],
         private: [yes(labelled(row)), ["sensitive"]],
       },
@@ -1248,7 +1260,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         one.is("dated", dayOf(row.date_at), "date");
         one.is("what", row.title!, "title");
         one.is("towards", one.text("towards"), "fields.towards");
-        one.is("mode", one.text("mode"), "fields.mode");
+        one.is("mode", paidHow(one.text("mode")), "fields.mode");
         one.is("reference", one.text("reference"), "fields.reference");
         one.is("notes", notes(row), "notes");
         one.is("private", yes(labelled(row)), "sensitive");
@@ -1263,8 +1275,6 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         const imported = one.text("paidPersonallyBy");
         const address = imported?.trim().toLowerCase() || null;
         const partner = person !== null || known === "owed" || known === "repaid";
-        const paidWith = one.text("paidWith")?.toLowerCase() ?? null;
-        const plain = paidWith === "bank" ? "bank transfer" : paidWith;
         one.is("what", row.title!, "title");
         one.is("vendor", one.text("vendor"), "fields.vendor");
         one.is("supplier", one.link(row.party_id), "party");
@@ -1275,14 +1285,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         one.is("bought", dayOf(row.date_at), "date");
         one.is("due", dayOf(row.due_at), "due");
         dueTime();
-        one.is(
-          "paid_with",
-          plain === null ||
-            ["bank transfer", "upi", "card", "cash", "cheque", "other"].includes(plain)
-            ? plain
-            : one.text("paidWith"),
-          "fields.paidWith",
-        );
+        one.is("paid_with", paidHow(one.text("paidWith")), "fields.paidWith");
         const by = one.text("paidBy");
         one.is("paid_by", by === null ? null : bare(by), "fields.paidBy");
         one.is(
@@ -1321,7 +1324,6 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       }
       case "subscriptions": {
         const cycle = one.text("billingCycle");
-        const plain = one.text("paidWith")?.toLowerCase() ?? null;
         const usedBy = one.text("usedBy");
         one.is("what", row.title!, "title");
         one.is("vendor", one.text("vendor"), "fields.vendor");
@@ -1336,16 +1338,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         }
         one.is("renews", dayOf(row.due_at), "due");
         dueTime();
-        one.is(
-          "paid_with",
-          plain === "bank"
-            ? "bank transfer"
-            : plain === null ||
-                ["bank transfer", "upi", "card", "cash", "cheque", "other"].includes(plain)
-              ? plain
-              : one.text("paidWith"),
-          "fields.paidWith",
-        );
+        one.is("paid_with", paidHow(one.text("paidWith")), "fields.paidWith");
         one.is("notes", notes(row), "notes");
         one.is("private", yes(labelled(row)), "sensitive");
         break;
@@ -1582,7 +1575,8 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         }
         const receipt = /^receipt:([^:]+)/.exec(String(pay.origin_key))?.[1];
         const advance = receipt === undefined ? undefined : advances.get(receipt);
-        const how = pay.withheld === 1 ? "tax withheld" : advance ? "from advance" : "cash";
+        const how =
+          pay.withheld === 1 ? "tax withheld" : advance ? "from advance" : "money received";
         if (foreign) tell("foreign_receipt", id);
         paymentWants.set(
           String(pay.payment_id),
@@ -1592,7 +1586,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
             advance: [advance === undefined ? null : { ref: advance }, ["payments"]],
             amount: [pay.amount_minor!, ["payments"]],
             arrived: [
-              how !== "cash" || foreign
+              how !== "money received" || foreign
                 ? null
                 : pay.currency === home
                   ? pay.amount_minor!

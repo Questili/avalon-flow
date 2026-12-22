@@ -6,7 +6,7 @@ export const kinWorkerCommands: ReadonlyMap<string, RunWorker> = new Map<string,
   ],
   [
     "__kin-bill-cutter",
-    (input) => import("./billCutterWorker.ts").then((m) => m.runBillCutterWorker(input)),
+    (input) => import("../bills/billCutterWorker.ts").then((m) => m.runBillCutterWorker(input)),
   ],
   [
     "__kin-statement-check",

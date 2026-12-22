@@ -17,8 +17,9 @@ import type * as Statement from "effect/sql/Statement";
 
 import { outsideRead } from "../lead/OutsideContent.ts";
 import { shortHash } from "../shortHash.ts";
-import { ownerLevelSql } from "../people/KinAccess.ts";
-import { spaceRecordsHere } from "../spaceEngine/service/SpaceRecords.ts";
+import { ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
+import { PRIVATE } from "../spaceEngine/service/shapes.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { EVERYTHING } from "../spaceEngine/waits/query.ts";
 import { dayIn } from "../work/money.ts";
 import type { ToolNamer } from "../work/toolNames.ts";
@@ -84,12 +85,37 @@ const holdRows = Effect.fn("KinHolds.rows")(function* (orgId: KinOrgId, where: S
 });
 
 /** Titles in the company's own truth: `KinPulse` says them again as the reader may know them. */
-const spaceTitles = Effect.fn("KinHolds.spaceTitles")(function* (
+export const spaceTitles = Effect.fn("KinHolds.spaceTitles")(function* (
   orgId: KinOrgId,
   ids: ReadonlyArray<string>,
 ) {
   if (ids.length === 0) return new Map<string, string>();
-  return yield* (yield* spaceRecordsHere()).titles(orgId, EVERYTHING, [...new Set(ids)]);
+  return yield* (yield* spaceStore()).titles(orgId, EVERYTHING, [...new Set(ids)]);
+});
+
+/** What each of these records is called for all of `people`; one that any of them can't open is left out. */
+export const titlesFor = Effect.fn("KinHolds.titlesFor")(function* (
+  orgId: KinOrgId,
+  people: ReadonlyArray<KinPersonId>,
+  ids: ReadonlyArray<string>,
+) {
+  const store = yield* spaceStore();
+  const owners = yield* ownerLevelPeople(orgId);
+  let shared: ReadonlyMap<string, string> | undefined;
+  for (const personId of people) {
+    const who = yield* store.who(orgId, {
+      id: personId,
+      owner: owners.has(personId),
+    });
+    const theirs = yield* store.titles(orgId, who, shared === undefined ? ids : [...shared.keys()]);
+    shared = new Map(
+      [...theirs].map(([id, title]) => [
+        id,
+        shared === undefined || shared.get(id) === title ? title : PRIVATE,
+      ]),
+    );
+  }
+  return shared ?? new Map<string, string>();
 });
 
 const ended = (row: { liftedAt: number | null; until: number | null }, at: number) =>

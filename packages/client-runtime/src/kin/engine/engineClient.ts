@@ -7,6 +7,7 @@ import type * as EnvironmentRegistry from "../../connection/registry.ts";
 import { createEnvironmentSubscriptionAtomFamily } from "../../state/runtime.ts";
 import { createKinQueryAtomFamily, createKinRpcCommand } from "../kinAccess.ts";
 import { kinGuardedRead } from "../kinClient.ts";
+import { createKinRefreshTriggers } from "../kinRefresh.ts";
 import { retryWhileKinUnavailable } from "../kinStreams.ts";
 import { subscribeKinDynamic } from "../kinSubscription.ts";
 
@@ -46,6 +47,8 @@ export function makeKinEngineClient<R, ER>(
       label: "kin:engine:draft",
       execute: ({ viewer: _viewer, ...input }: KinEngineDraftAsk) => readDraft(input),
       staleTimeMs: FRESH_MS,
+      // Its card says which connected apps are missing.
+      refreshTrigger: createKinRefreshTriggers(runtime)("connections"),
     }),
     /** `rev` reads the page again when the draft it draws is another one. */
     engineDraftPage: createKinQueryAtomFamily(runtime, {

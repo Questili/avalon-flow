@@ -35,6 +35,7 @@ export const KIN_ENGINE_COPY = {
   keepBoth: msg("Keep both"),
   wrongCurrency: (currency: string) => msg`Enter this in ${{ currency }}.`,
   add: msg("Add"),
+  addNamed: (name: string) => msg`Add “${{ name }}”`,
   save: msg("Save"),
   nothingYet: (many: string) => msg`No ${{ many }} yet`,
   addFirst: msg("Add the first one to start using this Space."),

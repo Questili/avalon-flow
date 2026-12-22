@@ -99,6 +99,61 @@ it.each(NodeFS.readdirSync(`${HERE}/fixtures`).filter((f) => f.endsWith(".json")
   },
 );
 
+describe("what the app files by itself", () => {
+  const costs = (space: string, name: string, takes: string) => `space: ${space}
+name: ${name}
+kinds:
+  ${space}_bills:
+    title: heading
+    fields:
+      heading: { type: text, need: true }
+      total: { type: money }
+      on: { type: date }
+      bucket: { type: choice, of: [lab, rent] }
+    stages: { open: {}, cancelled: {} }
+    moves: { cancel: { from: [open], to: cancelled } }
+    done: "stage = 'cancelled'"
+    takes: { ${takes} }
+`;
+  const saysOf = (...bodies: ReadonlyArray<string>) =>
+    compileSources(
+      bodies.map((body) => ({ space: /^space: (.*)$/m.exec(body)![1]!, version: 1, body })),
+    ).problems.map((one) => `${one.place}: ${one.message}`);
+  const good =
+    "bills: { amount: total, day: on, from: heading, category: bucket, void_move: cancel }";
+
+  it("goes to one place, and only into fields that can hold it", () => {
+    expect(saysOf(costs("clinic", "Clinic", good))).toEqual([]);
+    expect(saysOf(costs("clinic", "Clinic", good), costs("annex", "Annex", good))).toEqual([
+      "kinds.annex_bills.takes.bills: Only one place can take new bills. Clinic (clinic_bills) and Annex (annex_bills) both do, so take it out of one.",
+    ]);
+    expect(
+      saysOf(
+        costs(
+          "clinic",
+          "Clinic",
+          "bills: { amount: heading, day: nowhere, shade: total, void_move: burn }",
+        ),
+      ),
+    ).toEqual([
+      "kinds.clinic_bills.takes.bills: Say which field holds from.",
+      `kinds.clinic_bills.takes.bills.amount: "heading" can't hold this. It needs an amount.`,
+      `kinds.clinic_bills.takes.bills.day: clinic_bills has no field "nowhere".`,
+      `kinds.clinic_bills.takes.bills.shade: "shade" isn't part of new bills.`,
+      `kinds.clinic_bills.takes.bills.void_move: clinic_bills has no move "burn".`,
+    ]);
+    expect(saysOf(costs("clinic", "Clinic", "faxes: { to: heading }"))).toEqual([
+      `kinds.clinic_bills.takes.faxes: The app has nothing called "faxes" to put here.`,
+    ]);
+    expect(
+      saysOf(costs("clinic", "Clinic", "sent_mail: { about: heading, how: bucket, how_is: fax }")),
+    ).toEqual([
+      `kinds.clinic_bills.takes.sent_mail.about: "heading" can't hold this. It needs a link.`,
+      `kinds.clinic_bills.takes.sent_mail.how_is: bucket has no choice "fax".`,
+    ]);
+  });
+});
+
 const SHOP = `
 space: shop
 name: Shop
@@ -477,6 +532,110 @@ roles:
   });
 });
 
+describe("what a Space does by itself", () => {
+  const jobs = (automations: string, more = "") => `
+space: jobs
+name: Jobs
+kinds:
+  jobs:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      holder: { type: person, need: true }
+      due_on: { type: date }
+      size: { type: number }
+    stages: { open: {}, done: {} }
+    moves: { finish: { from: [open], to: done } }
+    done: stage = 'done'
+    waits: { on: holder, by: due_on }
+  lines:
+    title: what
+    fields:
+      job: { type: link, to: jobs, part: true, need: true }
+      what: { type: text }
+figures: { size: sum(jobs.size) }
+roles:
+  crew: { jobs: { see: all } }
+  mates: { jobs: { see: holder = me } }
+  guests: {}
+${more}
+automations:
+${automations}`;
+
+  it("reads what to watch and whom to tell or ask", () => {
+    const { automations } = company(
+      jobs(`
+  ready: { when: { moved: jobs, to: done }, tell: [me, crew, holder], say: Look at it. }
+  chase: { when: { late: jobs, by: 10 }, agent: Draft a reminder., needs: [Mail] }
+  soon: { when: { due: jobs, within: 7 }, tell: me }
+  big: { when: { figure: size, above: 40 }, tell: [me, crew] }`),
+    );
+    expect(automations).toEqual([
+      {
+        name: "ready",
+        space: "jobs",
+        when: { on: "moved", kind: "jobs", to: "done" },
+        does: { tell: ["me", "crew", "holder"], say: "Look at it." },
+      },
+      {
+        name: "chase",
+        space: "jobs",
+        when: { on: "late", kind: "jobs", days: 10 },
+        does: { agent: "Draft a reminder.", needs: ["mail"] },
+      },
+      {
+        name: "soon",
+        space: "jobs",
+        when: { on: "late", kind: "jobs", days: -7 },
+        does: { tell: ["me"] },
+      },
+      {
+        name: "big",
+        space: "jobs",
+        when: { on: "figure", figure: "size", side: "above", limit: 40 },
+        does: { tell: ["me", "crew"] },
+      },
+    ]);
+  });
+
+  it.each([
+    [
+      "{ when: { added: job }, tell: me }",
+      'jobs: automations.a.when.added: This Space has no kind "job"',
+    ],
+    ["{ when: { added: lines }, tell: me }", "Watch jobs."],
+    ["{ when: { moved: jobs, to: closed }, tell: me }", 'There is no stage "closed"'],
+    ["{ when: { added: jobs, late: jobs }, tell: me }", "Say one thing to watch"],
+    ["{ when: { added: jobs, by: 3 }, tell: me }", "`by` doesn't go with `added`"],
+    ["{ when: { due: jobs }, tell: me }", "Say how many days before"],
+    ["{ when: { late: lines }, tell: me }", "Nothing says when one of the lines is due"],
+    ["{ when: { late: jobs }, tell: holder }", "already reminds whoever it waits on"],
+    ["{ when: { figure: size }, tell: me }", "Say `above` or `below`"],
+    ["{ when: { figure: size, above: 1, in: today }, tell: me }", "no date"],
+    ["{ when: { figure: size, above: 1 }, tell: mates }", "can't open all the jobs"],
+    ["{ when: { added: jobs }, tell: guests }", "guests can't open jobs"],
+    ["{ when: { added: jobs }, tell: size }", '"size" on jobs is not a person'],
+    ["{ when: { added: jobs }, tell: boss }", 'Nobody here is called "boss"'],
+    ["{ when: { added: jobs }, tell: me, agent: Do it. }", "one of the two"],
+    ["{ when: { added: jobs }, tell: me, needs: [mail] }", "Telling people needs no other app"],
+  ])("says what is wrong with %s", (one, words) => {
+    expect(said(jobs(`  a: ${one}`))).toContain(words);
+  });
+
+  it("refuses two that would say the same thing twice, and more than anyone could follow", () => {
+    expect(
+      said(
+        jobs("  a: { when: { added: jobs }, tell: me }\n  b: { when: { added: jobs }, tell: me }"),
+      ),
+    ).toContain('the same as "a"');
+    const many = Array.from(
+      { length: 21 },
+      (_, n) => `  a${n}: { when: { late: jobs, by: ${n + 2} }, tell: me }`,
+    );
+    expect(said(jobs(many.join("\n")))).toContain("may have 20 automations, and this has 21");
+  });
+});
+
 describe("one request", () => {
   const c = company(SHOP);
   it("saves all of it or nothing, and asks the rules once at the end", () => {
@@ -689,6 +848,38 @@ figures: { owed: "sum(people.owed)" }
     expect(addOne({ mail: "ana@mail.orbit.co" })).toBe("ok");
     expect(addOne({ mail: "ana@orbit" })).toBe("This needs an email address.");
     expect(addOne({ mail: "ana@orbit.co, bo@orbit.co" })).toBe("This needs an email address.");
+  });
+  it("never names the currency of a record they can't open", () => {
+    const c = company(`space: books
+name: Books
+kinds:
+  deals:
+    title: name
+    currency: own
+    fields: { name: { type: text, need: true } }
+  notes:
+    title: name
+    currency: deal
+    fields: { name: { type: text, need: true }, deal: { type: link, to: deals, need: true }, amount: { type: money } }
+roles:
+  clerk:
+    notes: { see: all, show: [name, amount], do: [edit] }
+  seller:
+    deals: { see: all, show: all, do: [] }
+    notes: { see: all, show: all, do: [edit] }
+`);
+    const made = decide(c, empty(c, "2026-12-22"), { id: "rhea", owner: true, roles: [] }, [
+      { do: "add", kind: "deals", as: "d", with: { name: "Shop", currency: "USD" } },
+      { do: "add", kind: "notes", with: { name: "First", deal: "$d", amount: 100 } },
+    ]);
+    if (!("ok" in made)) throw new Error(JSON.stringify(made));
+    const edit = (role: string) =>
+      decide(c, made.state, { id: "ana", owner: false, roles: [role] }, [
+        { do: "edit", id: "notes:1", with: { amount: { minor: 200, currency: "EUR" } } },
+      ]);
+    expect(edit("seller")).toMatchObject({ no: "This is kept in USD.", rule: "currency" });
+    expect(edit("clerk")).toMatchObject({ rule: "hidden" });
+    expect(JSON.stringify(edit("clerk"))).not.toContain("USD");
   });
   it("takes no currency there isn't", () => {
     for (const currency of ["constructor", "__proto__", "toString", "XXX"])

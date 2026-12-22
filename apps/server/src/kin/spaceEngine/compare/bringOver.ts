@@ -137,7 +137,7 @@ type Touch = {
 const CREDIT_NOTE = "credit_note:";
 const FROM_RECEIPT = "receipt:";
 const FOR_PAYMENT = "receipt:payment:";
-const PAID_WITH = ["bank transfer", "upi", "card", "cash", "cheque", "other"];
+const PAID_WITH = ["bank transfer", "UPI", "card", "cash", "cheque", "other"];
 const BANK_SORTS = new Set([
   "payment received",
   "expense",
@@ -927,6 +927,17 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
     return rate;
   });
 
+  /** How it was paid, in the Space's own spelling; a way of the company's own becomes a choice. */
+  const paidWithOf = (row: RecordRow, fields: FieldValues, name: "paidWith" | "mode") => {
+    const said = fieldText(fields, name);
+    if (said === null) return null;
+    const plain = said.toLowerCase() === "bank" ? "bank transfer" : said.toLowerCase();
+    const choice = PAID_WITH.find((one) => one.toLowerCase() === plain);
+    if (choice !== undefined) return choice;
+    if (name === "paidWith") fit.choice(kindOf(row)!, "paid_with", said);
+    else for (const kind of ["receipts", "advances"]) fit.choice(kind, "mode", said);
+    return said;
+  };
   /** It stops repeating, so the owner agrees to it; a field says what it was. */
   const everyFewDays = (row: RecordRow) => {
     const rule = repeatOf(row.repeatJson)?.rule;
@@ -966,7 +977,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
               : null,
         paid_on: paid?.paidOn ?? day(row.dateAt ?? row.createdAt),
         towards: fieldText(fields, "towards"),
-        mode: fieldText(fields, "mode"),
+        mode: paidWithOf(row, fields, "mode"),
         reference: fieldText(fields, "reference"),
         proof: null,
         private: yes(labelled(row)),
@@ -994,13 +1005,6 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
         "readers",
       );
   }
-  const paidWithOf = (row: RecordRow, fields: FieldValues) => {
-    const said = fieldText(fields, "paidWith");
-    const plain = said?.toLowerCase() === "bank" ? "bank transfer" : (said?.toLowerCase() ?? null);
-    if (said === null || plain === null || PAID_WITH.includes(plain)) return plain;
-    fit.choice(kindOf(row)!, "paid_with", said);
-    return said;
-  };
   const clientDays = (row: RecordRow) =>
     termsDays(fieldText(fieldsOf(byRecord.get(row.partyId ?? "")), "terms"));
   // A credit note takes its amount off the invoice it names, whether or not today's app did.
@@ -1046,10 +1050,10 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       ? one.originKey.slice(FROM_RECEIPT.length).split(":")[0]!
       : undefined;
     const advance = receipt === undefined ? undefined : advanceOf.get(receipt);
-    const how = one.withheld === 1 ? "tax withheld" : advance ? "from advance" : "cash";
+    const how = one.withheld === 1 ? "tax withheld" : advance ? "from advance" : "money received";
     const foreign = one.receivedCurrency !== null && one.receivedCurrency !== home;
     const arrived =
-      how !== "cash"
+      how !== "money received"
         ? null
         : one.currency === home
           ? one.minor
@@ -1449,9 +1453,6 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
         if (advance === null && payment === null && said !== null) to(said, row);
         const rctNumber =
           fieldText(fields, "number") ?? issuedNumbers.get(row.recordId)?.number ?? null;
-        const mode = fieldText(fields, "mode");
-        if (mode !== null)
-          for (const kind of ["receipts", "advances"]) fit.choice(kind, "mode", mode);
         add(row, stageNow("receipts", row.state), {
           number: rctNumber,
           payment: advance === null ? payment : null,
@@ -1459,7 +1460,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
           dated: day(row.dateAt),
           what: row.title,
           towards: fieldText(fields, "towards"),
-          mode,
+          mode: paidWithOf(row, fields, "mode"),
           reference: fieldText(fields, "reference"),
           notes,
           private: yes(labelled(row)),
@@ -1472,7 +1473,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
         const funding = fundingOf(fields);
         const partner =
           funding.by === "company" ? null : (funding.personId ?? funding.unmatched ?? "unknown");
-        const paidWith = paidWithOf(row, fields);
+        const paidWith = paidWithOf(row, fields, "paidWith");
         const imported = fieldText(fields, "paidPersonallyBy");
         if (partner === null || (funding.by === "partner" && funding.personId !== null))
           extra(row, "paid_personally_by", "Paid personally by", text(imported));
@@ -1604,7 +1605,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
           extra(row, "billed", "Billed, as written", text(fieldText(fields, "billingCycle")));
           leave("billed_oddly", row, `, billed ${fieldText(fields, "billingCycle")}`);
         }
-        const subscriptionPaidWith = paidWithOf(row, fields);
+        const subscriptionPaidWith = paidWithOf(row, fields, "paidWith");
         add(
           row,
           stageNow("subscriptions", row.state),

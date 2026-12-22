@@ -7,7 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { noticeHolder } from "../../pulse/holderNotice.ts";
 import { KinPushSender } from "../../push/KinPushSenderService.ts";
 import { shortHash } from "../../shortHash.ts";
-import { spaceRecordsHere } from "../service/SpaceRecords.ts";
+import { spaceStore } from "../service/SpaceRecords.ts";
 import {
   EVERYTHING,
   peopleNames,
@@ -50,7 +50,7 @@ const finisher = Effect.fn("SpaceWaits.finisher")(function* (
   const linked = yield* readLinkedChange(orgId, record.kind, record.id, after);
   if (linked === undefined || asker === undefined) return undefined;
   // Naming whoever added a record the asker can't open would say that it is there.
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
   const opens = (yield* store.titles(orgId, who, [linked.id])).has(linked.id);
   return { by: opens ? linked.by : null };
@@ -183,7 +183,7 @@ const tellAskers = Effect.fn("SpaceWaits.tellAskers")(function* (input: {
 }) {
   const { orgId } = input;
   const sql = yield* SqlClient.SqlClient;
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   const waiting = (yield* sql<Finished & { doneSeq: number }>`SELECT record_id AS id, kind,
       added_by AS "addedBy", done_seq AS "doneSeq", done_by AS "doneBy"
     FROM kin_engine_wait_open WHERE org_id = ${orgId} AND done_seq IS NOT NULL

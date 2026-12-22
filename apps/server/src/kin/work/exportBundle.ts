@@ -35,8 +35,8 @@ import { KinFiles } from "../files/KinFiles.ts";
 import { openStored } from "../files/stored.ts";
 import { checkExportSize } from "./exportSize.ts";
 import { logoFile } from "../gendocs/brand.ts";
-import { CHARACTER_ORIGIN } from "./docs.ts";
-import { docFileGone } from "./teamView.ts";
+import { docFileGone as kinDocFileGone } from "../docs/docRules.ts";
+import { CHARACTER_ORIGIN } from "../docs/docs.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as SecretScan from "../memory/secretScan.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
@@ -76,7 +76,7 @@ import {
   promisesFor,
   settingsFor,
 } from "./exportSettings.ts";
-import * as OwnerDocs from "./ownerDocs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
 import { zipStream, type ZipEntry } from "./zipStream.ts";
 
 /**
@@ -89,6 +89,13 @@ export const EXPORT_READS = [
   "kin_orgs",
   "kin_registers",
   "kin_records",
+  "kin_docs",
+  "kin_doc_sequences",
+  "kin_doc_links",
+  "kin_doc_changes",
+  "kin_doc_comments",
+  "kin_doc_comment_files",
+  "kin_doc_looks",
   "kin_record_payments",
   "kin_issued_numbers",
   "kin_doc_versions",
@@ -427,12 +434,31 @@ const make = Effect.fn("KinExport.make")(function* (
       amount_minor AS "amountMinor", currency, sensitive, confirmed, notes,
       fields_json AS "fieldsJson", steps_json AS "stepsJson", urgent, created_at AS "createdAt", closed_at AS "closedAt"
     FROM kin_records r`;
+  const selectDocs = sql`SELECT record_id AS "recordId", 'docs' AS "registerId", key,
+      title, state, category, party_id AS "partyId", project_id AS "projectId", NULL AS "dueAt",
+      0 AS "dueAllDay", NULL AS "dateAt", 0 AS "dateAllDay",
+      NULL AS "amountMinor", NULL AS currency, sensitive, confirmed, notes,
+      fields_json AS "fieldsJson", NULL AS "stepsJson", NULL AS urgent, created_at AS "createdAt", closed_at AS "closedAt"
+    FROM kin_docs r`;
+  const docPages = () =>
+    Stream.paginate("", (after: string) =>
+      sql<RecordRow>`${selectDocs} WHERE org_id = ${orgId}
+          AND NOT ${kinDocFileGone(sql)}
+          AND substr(coalesce(r.origin_key,''),1,${CHARACTER_ORIGIN.length}) <> ${CHARACTER_ORIGIN}
+          AND record_id > ${after} ORDER BY record_id LIMIT ${PAGE}`.pipe(
+        Effect.map(
+          (rows) =>
+            [
+              rows,
+              rows.length < PAGE ? Option.none() : Option.some(rows.at(-1)!.recordId),
+            ] as const,
+        ),
+      ),
+    );
   /** One register's rows in pages, so a company's whole history never sits in memory. */
   const pages = (registers: ReadonlyArray<string>, not: boolean) =>
     Stream.paginate("", (after: string) =>
       sql<RecordRow>`${selectRecords} WHERE org_id = ${orgId}
-          AND (r.register_id <> 'docs' OR (NOT ${docFileGone(sql)}
-            AND substr(coalesce(r.origin_key,''),1,${CHARACTER_ORIGIN.length}) <> ${CHARACTER_ORIGIN}))
           AND ${not ? sql`register_id NOT IN ${sql.in(registers)}` : sql`register_id IN ${sql.in(registers)}`}
           AND record_id > ${after} ORDER BY record_id LIMIT ${PAGE}`.pipe(
         Effect.map(
@@ -604,7 +630,7 @@ const make = Effect.fn("KinExport.make")(function* (
   );
 
   /** Each doc as it reads now: its markdown, or the file it is. */
-  const docEntries = pages(["docs"], false).pipe(
+  const docEntries = docPages().pipe(
     Stream.mapEffect((row) =>
       Effect.gen(function* () {
         const [latest] = yield* sql<{
@@ -641,7 +667,7 @@ const make = Effect.fn("KinExport.make")(function* (
    * one is in docs/ already, and a file version's file isn't written. A doc any version of which
    * was filed from another person's mailbox stays out, as `docEntries` keeps its file out.
    */
-  const docHistory = pages(["docs"], false).pipe(
+  const docHistory = docPages().pipe(
     Stream.flatMap((row) =>
       Stream.unwrap(
         Effect.gen(function* () {

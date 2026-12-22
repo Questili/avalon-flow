@@ -61,7 +61,7 @@ import { presetList } from "../work/registers.ts";
 import * as BankSenders from "../work/statements/bankSenders.ts";
 import { scopesOver } from "../access/KinScopes.ts";
 import { scopesNamed } from "../access/KinScopes.testkit.ts";
-import * as OwnerDocs from "../work/ownerDocs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
 import { personSeesRecord } from "../work/recordSight.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import * as People from "./KinPeople.ts";
@@ -1334,10 +1334,19 @@ const HOLDS_SOMEONE: Record<string, string> = {
   // A person's own mailbox: removing them removes it and stales its asks (`KinPeople.test.ts`).
   kin_connections: "person_id",
   kin_discussions: "ask_agent_id decider_agent_id opened_by_agent_id",
+  kin_doc_changes: "actor_id asked_by_person_id",
+  kin_doc_comments: "asked_by_person_id author_id removed_by_id",
   kin_doc_jobs: "agent_id answered_author_id asked_by_person_id",
+  kin_doc_looks: "person_id",
   kin_doc_versions: "actor_id answered_author_id",
+  kin_docs:
+    "asked_by_person_id assigned_by_agent_id assigned_by_person_id created_by_id marked_by_person_id notes_by owner_id title_by",
   kin_engine_ids: "made_by",
   kin_engine_roles: "person",
+  // A person's own way of seeing a screen: read only for them, kept for a rejoin.
+  kin_engine_view_choices: "person_id",
+  // Who asked and who finished it; the asker is told only while they are still on the team.
+  kin_engine_wait_open: "added_by done_by",
   kin_events: "agent_id held_by",
   // Who made a change to a file stays its record, so Activity and Undo stay true after they leave.
   kin_file_changes: "actor_id for_person_id",

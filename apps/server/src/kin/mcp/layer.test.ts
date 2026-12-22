@@ -3251,10 +3251,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         ).join("\n\n");
         const opening = whole.slice(0, whole.indexOf("\n\nParagraph 15"));
         assert.isAbove(whole.length, 2000);
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-            owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json)
-          VALUES (${person.orgId}, 'rec_long', 'docs', 'D-90', 'Long draft', 'person',
-            ${person.personId}, 'person', 'D-90', 0, 0, '{}')`;
+        yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json)
+        VALUES (${person.orgId}, 'rec_long', 'D-90', 'Long draft', 'person', ${person.personId}, 'person', 'D-90', 0, 0, '{}')`;
         yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
             summary, operations_json, actor_kind, actor_id, via, origin_key, created_at)
           VALUES (${person.orgId}, 'rec_long', 1, ${whole}, 'Long draft', 'created', 'Written',

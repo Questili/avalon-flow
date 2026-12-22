@@ -50,6 +50,7 @@ import { leadWakeup } from "../lead/LeadDelivery.testkit.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { memoryLayer } from "../lead/layer.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
+import { addJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import { fixtureItem } from "../memory/__fixtures__/items.ts";
 import { fakeRepository } from "../memory/__fixtures__/repository.ts";
 import * as Memory from "../memory/Memory.ts";
@@ -1244,6 +1245,16 @@ it.effect(
   },
 );
 
+/** A Space's own late record, which these follow-ups are about. */
+const lateJob = Effect.fn("test.lateJob")(function* () {
+  yield* publishJobs(orgId, "owner-a");
+  return yield* addJob(orgId, "owner-a", {
+    what: "Tidewater Freight",
+    holder: "owner-a",
+    due: "2026-10-24",
+  });
+});
+
 const seedInvoice = Effect.fn("test.deferralInvoice")(function* (
   invoiceDueAt = dueAt - 20 * 24 * 60 * 60_000,
 ) {
@@ -1266,25 +1277,25 @@ it.effect(
     const agent = makeDeferral("def-agent", {
       on_due: "remind",
       trust: "agent",
-      links: ["INV-12"],
+      links: ["jobs:1"],
     });
-    const asked = makeDeferral("def-rhea", { on_due: "remind", trust: "owner", links: ["INV-12"] });
+    const asked = makeDeferral("def-rhea", { on_due: "remind", trust: "owner", links: ["jobs:1"] });
     const lifted = makeDeferral("def-lifted", {
       on_due: "remind",
       trust: "agent",
-      links: ["INV-12"],
+      links: ["jobs:1"],
       due: "2026-11-13T09:01+05:30",
     });
     return Effect.gen(function* () {
       yield* setup();
-      yield* seedInvoice();
+      const jobId = yield* lateJob();
       const sql = yield* SqlClient.SqlClient;
       const service = yield* TriggerService.KinTriggerService;
       const at = yield* Clock.currentTimeMillis;
       const viewer = { _tag: "owner" } as const;
       const by = { _tag: "person", personId: KinPersonId.make("owner-a") } as const;
       const fact = (yield* KinPulse.read({ orgId, at, viewer })).facts.find(
-        (fact) => fact.sense === "invoice_overdue" && fact.subject.key === "INV-12",
+        (one) => one.subject.key === jobId,
       );
       assert.isDefined(fact);
       yield* KinPulse.handle({
@@ -1305,7 +1316,7 @@ it.effect(
         json_extract(snapshot_json, '$.skipped.record') AS record,
         json_extract(snapshot_json, '$.skipped.at') AS at
         FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = ${agent.id}`;
-      assert.deepStrictEqual(skipped, { record: "INV-12", at: dueAt });
+      assert.deepStrictEqual(skipped, { record: "jobs:1", at: dueAt });
       const [fire] = yield* sql<{ consumedAt: number }>`SELECT consumed_at AS "consumedAt"
         FROM kin_trigger_inbox WHERE org_id = ${orgId}
           AND fire_id = ${`deferral:${agent.id}:due:${dueAt}`}`;
@@ -1397,7 +1408,7 @@ it.effect("a record a person set aside skips an agent's own start at due", () =>
 });
 
 it.effect("an agent's own follow-up naming a held record in its title is skipped", () => {
-  const title = "Follow up on INV-12 with Tidewater Freight";
+  const title = "Follow up on jobs:1 with Tidewater Freight";
   const held = makeDeferral("def-title-held", {
     title,
     what: title,
@@ -1415,14 +1426,14 @@ it.effect("an agent's own follow-up naming a held record in its title is skipped
   });
   return Effect.gen(function* () {
     yield* setup();
-    yield* seedInvoice();
+    const jobId = yield* lateJob();
     const sql = yield* SqlClient.SqlClient;
     const service = yield* TriggerService.KinTriggerService;
     const at = yield* Clock.currentTimeMillis;
     const viewer = { _tag: "owner" } as const;
     const by = { _tag: "person", personId: KinPersonId.make("owner-a") } as const;
     const fact = (yield* KinPulse.read({ orgId, at, viewer })).facts.find(
-      (fact) => fact.sense === "invoice_overdue" && fact.subject.key === "INV-12",
+      (one) => one.subject.key === jobId,
     );
     assert.isDefined(fact);
     const handling = { orgId, viewer, by, factKey: fact!.key };
@@ -1438,7 +1449,7 @@ it.effect("an agent's own follow-up naming a held record in its title is skipped
     const [skipped] = yield* sql<{ record: string }>`SELECT
       json_extract(snapshot_json, '$.skipped.record') AS record
       FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = ${held.id}`;
-    assert.equal(skipped?.record, "INV-12");
+    assert.equal(skipped?.record, jobId);
     assert.isEmpty(yield* handedReminders());
 
     yield* KinPulse.handle({ ...handling, at: dueAt, action: "undo" });
@@ -3322,12 +3333,18 @@ it.effect("Start again on a follow-up card goes through the follow-up list's che
     links: ["C-1"],
     due: "2026-11-13T10:00+05:30",
   });
+  const hiddenDoc = makeDeferral("def-3", {
+    title: "Check the draft once more",
+    links: ["D-2"],
+    due: "2026-11-13T11:00+05:30",
+  });
   return Effect.gen(function* () {
     yield* setup();
     const sql = yield* SqlClient.SqlClient;
     const service = yield* TriggerService.KinTriggerService;
     yield* service.syncItem(hiddenSubject);
     yield* service.syncItem(closedSubject);
+    yield* service.syncItem(hiddenDoc);
     yield* joinChat("arjun", "member");
     yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
       VALUES (${orgId}, 'clients', 'Clients', 'C', 1, 0)`;
@@ -3342,6 +3359,12 @@ it.effect("Start again on a follow-up card goes through the follow-up list's che
           ${`owner-${orgId}`}, 'ours', ${sensitive}, 1, 'person', ${`owner-${orgId}`}, ${id}, 0, 0, '{}')`;
     assert.equal(outcome(yield* tap("undo", `owner-${orgId}`, "def-1")), "ok");
     assert.equal(outcome(yield* tap("undo", `owner-${orgId}`, "def-2")), "ok");
+    yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, sensitive,
+        created_by_kind, origin_key, created_at, updated_at)
+      VALUES (${orgId}, 'invented-doc', 'D-2', 'Invented terms', 'person', ${`owner-${orgId}`}, 1,
+        'person', 'invented-doc', 0, 0)`;
+    assert.equal(outcome(yield* tap("undo", `owner-${orgId}`, "def-3")), "ok");
+    assert.equal(outcome(yield* tap("start_again", "arjun", "def-3")), "not_found");
 
     // Its subject is a record the teammate can't see: as the list, no such follow-up for them.
     assert.equal(outcome(yield* tap("start_again", "arjun", "def-1")), "not_found");
@@ -3354,7 +3377,7 @@ it.effect("Start again on a follow-up card goes through the follow-up list's che
     if (closed._tag === "Failure" && closed.failure._tag === "KinChatError")
       assert.equal(closed.failure.message, "This follow-up can't be started again.");
     assert.equal((yield* runOf("def-2"))?.state, "undone");
-  }).pipe(Effect.provide(layerFor([hiddenSubject, closedSubject])));
+  }).pipe(Effect.provide(layerFor([hiddenSubject, closedSubject, hiddenDoc])));
 });
 
 it.effect(

@@ -4,13 +4,13 @@ import * as Schema from "effect/Schema";
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
+import { KinDay } from "./kinMoney.ts";
 import { KinEngineListBlock } from "./kinEngine.ts";
 
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
 const BlockId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
 const RecordId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
 const ViewId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80));
-const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d\d-\d\d$/));
 const Currency = Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/));
 
 export const KinEngineViewMode = Schema.Literals(["rows", "board", "calendar", "table"]);
@@ -24,8 +24,8 @@ export const KinEngineViewFilter = Schema.Struct({
   /** Case-insensitive substring match for text fields. */
   contains: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120))),
   /** Inclusive start day and exclusive end day ("YYYY-MM-DD") for date fields. */
-  from: Schema.optional(Day),
-  before: Schema.optional(Day),
+  from: Schema.optional(KinDay),
+  before: Schema.optional(KinDay),
   /** Inclusive range for numbers or money (money in minor units). */
   min: Schema.optional(Schema.Number),
   max: Schema.optional(Schema.Number),

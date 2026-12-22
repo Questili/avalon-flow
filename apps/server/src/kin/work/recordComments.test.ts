@@ -38,8 +38,6 @@ import {
 } from "../lead/OutsideContent.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinShell from "../shell/KinShell.ts";
-import { setProjectNote } from "../tasksKey/acts.ts";
-import { setStateMine } from "../tasksKey/tasks.ts";
 import { heldGivenBody, movedNotices, taskNewsBanner, tellHolding } from "./assignNotices.ts";
 import { CodingAgentCall } from "./keyCall.ts";
 import * as KinRecords from "./KinRecords.ts";
@@ -1045,27 +1043,6 @@ const keyOf = (personId: KinPersonId) =>
     return { orgId, personId, sessionId, reach: "everything" as const };
   });
 
-it.effect("a lead reading a project with a key-written note gets the outside stamp", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    yield* rheaTurn;
-    const project = yield* OwnerClients.createProject([rhea], {
-      orgId,
-      name: "Invented site",
-      clientRequestId: "site",
-    });
-    yield* setProjectNote(yield* keyOf(rheaId), {
-      key: project.key,
-      body: "Invented: check the blue.",
-    });
-    yield* LeadWork.get(scope, { key: project.key });
-    assert.strictEqual(
-      stampKey((yield* outsideStamp({ orgId, wakeupId: "wake" })) ?? ""),
-      "coding-agent:Invented laptop",
-    );
-  }).pipe(Effect.provide(layer)),
-);
-
 it.effect(
   "a lead turn shown a coding agent's task change is outside-read and sensitive-shown",
   () =>
@@ -1085,7 +1062,18 @@ it.effect(
         via: "owner" as const,
       };
       const flyers = yield* task("print flyers", { owner: { _tag: "person", personId: arjunId } });
-      yield* setStateMine(yield* keyOf(arjunId), { key: flyers.key, state: "doing" });
+      yield* keyOf(arjunId);
+      yield* records.update(
+        orgId,
+        {
+          actor: { _tag: "person" as const, personId: arjunId },
+          via: "owner" as const,
+          askedBy: arjunId,
+          codingAgentKey: `${arjunId}-key`,
+        },
+        flyers.key,
+        { state: "doing" },
+      );
       yield* records.update(orgId, rheaWrites, flyers.key, { owner: toChief });
       yield* turnAt("work-turn");
       const section = yield* buildWorkSection({

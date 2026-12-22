@@ -26,7 +26,7 @@ import * as AttachmentClaims from "../../orchestration-v2/AttachmentClaims.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { pageImageId } from "../lead/turn/content.ts";
 import { PDF_PAGE_IMAGES } from "../lead/turn/pdfPageImages.ts";
-import { billPhotoPreviewPath } from "../work/billPhotoForModel.ts";
+import { billPhotoPreviewPath } from "../bills/billPhotoForModel.ts";
 import { attachmentTilePath, attachmentTileRefusalPath } from "./attachmentTile.ts";
 import { isKinAttachmentId, KIN_ATTACHMENT_ID_PREFIX } from "./attachmentIds.ts";
 

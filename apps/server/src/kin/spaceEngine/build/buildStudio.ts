@@ -17,13 +17,14 @@ import type { SqlError } from "effect/sql/SqlError";
 import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
 import { heldIn } from "../roles.ts";
+import { iconPart } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawList, drawPage, drawRows, type Drawing } from "../service/pageBuilder.ts";
 import { starterSources } from "../starters/starters.ts";
 import type { Cmd, Company, Source, SpaceStore, Who } from "../types.ts";
 import { readBody, treeOf } from "./body.ts";
 import type { Asker, SpaceBuild } from "./build.ts";
-import { cardLines, type Side } from "./card.ts";
+import { cardLines, type Naming, type Side } from "./card.ts";
 import type { DraftStore, SpaceDraft } from "./drafts.ts";
 import type { CompanyPerson } from "./govern.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
@@ -31,6 +32,7 @@ import { playInto, stepsIn } from "./played.ts";
 import { roleSays } from "./roleWords.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
 import { capital, fieldWord, listed, manyOf, roleWord } from "./words.ts";
+import { NO_SPACES, settledAs } from "../settled.ts";
 
 const checkKeyOf = (
   orgId: string,
@@ -52,22 +54,8 @@ const WATCH_POLL = "1500 millis";
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
-const isChatError = (error: unknown): error is KinChatError =>
-  typeof error === "object" && error !== null && "_tag" in error && error._tag === "KinChatError";
 
-const kept = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.tapError((error) =>
-      isChatError(error)
-        ? Effect.void
-        : Effect.logWarning("Space studio operation failed", { error: String(error) }),
-    ),
-    Effect.mapError((error) =>
-      isChatError(error)
-        ? error
-        : new KinChatError({ reason: "unavailable", message: "Spaces are unavailable right now." }),
-    ),
-  );
+const kept = settledAs("Space studio operation failed", NO_SPACES);
 
 type SandboxEntry = {
   readonly store: SpaceStore;
@@ -166,6 +154,8 @@ const structuralDiff = (before: Def | undefined, after: Def): ReadonlyArray<stri
     if (figures.length > 0) lines.push(`Calculates ${listed(figures.slice(0, 4))}.`);
     const screens = Object.keys(after.screens ?? {}).length;
     if (screens > 1) lines.push(`Organised into ${screens} screens.`);
+    const itself = Object.keys(after.automations ?? {}).length;
+    if (itself > 0) lines.push(`Does ${itself} ${itself === 1 ? "thing" : "things"} by itself.`);
     return lines;
   }
   if (before.name !== after.name) lines.push(`Renamed from "${before.name}" to "${after.name}".`);
@@ -239,10 +229,11 @@ const plainChanges = (
   afterSide: Side,
   beforeDef: Def | undefined,
   afterDef: Def,
+  naming: Naming,
 ): ReadonlyArray<string> => {
   const fromCard =
     beforeSide !== undefined
-      ? cardLines({ before: beforeSide, after: afterSide, look: [], people: [] }).flat()
+      ? cardLines({ before: beforeSide, after: afterSide, look: [], naming }).flat()
       : [];
   const fromStructure = structuralDiff(beforeDef, afterDef);
   const merged = [...new Set([...fromCard, ...fromStructure])];
@@ -437,6 +428,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       out.push({
         space: source.space,
         name: def.name,
+        ...iconPart(def),
         summary: starterSummary(def),
         kinds: Object.keys(def.kinds ?? {}).map((k) => manyOf(def, k)),
         roles: Object.keys(def.roles ?? {}).map(roleWord),
@@ -551,6 +543,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       for (const [id, name] of peopleMap) mergedPeople.set(id, name);
       people = [...mergedPeople.entries()].map(([id, name]) => ({ id, name }));
 
+      const naming = { home: asker.home ?? KIN_DEFAULT_HOME_CURRENCY };
       const liveSource = company.sources.find((s) => s.space === draft.space);
       const liveDef = liveSource ? readBody(draft.space, liveSource.body).def : undefined;
       const liveCompiled = liveSource !== undefined ? compileSources(company.sources).c : undefined;
@@ -559,6 +552,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
         { c: whole.c, def: whole.c.def },
         liveDef,
         whole.def,
+        naming,
       );
 
       if (prevBody !== undefined && prevBody !== draft.body) {
@@ -568,6 +562,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
           { c: whole.c, def: whole.c.def },
           prevWhole.def,
           whole.def,
+          naming,
         );
       }
     }

@@ -454,12 +454,12 @@ layer(scopesLayer)("access scopes", (it) => {
           if (actor === undefined) continue;
           const exit = yield* Effect.exit(
             s.scopes.transferScope(s.orgId, actor, {
-              table: "kin_records",
+              table: s.tableOf(`e${at}`),
               entityId: s.record(`e${at}`),
               nextScopeId: s.scope(move.to),
             }),
           );
-          const now = yield* s.scopeOf("kin_records", s.record(`e${at}`));
+          const now = yield* s.scopeOf(s.tableOf(`e${at}`), s.record(`e${at}`));
           const sees = from !== null && by.length > 0 && by.every((n) => model.inScope(from, n));
           const same = from === move.to;
           // Widening is by how the two scopes are made as well as by who is in them today: the

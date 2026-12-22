@@ -139,7 +139,7 @@ const DIFFERS: Partial<Record<Topic, ReadonlyArray<string>>> = {
 };
 /** Counts on a record that others stand on, and those others when they are meant to differ. */
 const STANDS_ON: Partial<Record<Topic, ReadonlyArray<string>>> = {
-  project_client: ["we_owe", "they_owe", "late", "they_late"],
+  project_client: ["tasks_we_owe", "tasks_they_owe", "late", "they_late"],
   paid_short: ["money owed", "money received", "health"],
   credit_differs: ["money owed", "health"],
   paid_over: ["money owed", "health"],
@@ -423,9 +423,8 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
             supplier: filed.client,
             project: filed.project,
             paid_with:
-              fieldText(fields, "paidWith") === "bank"
-                ? "bank transfer"
-                : fieldText(fields, "paidWith"),
+              { bank: "bank transfer", upi: "UPI" }[fieldText(fields, "paidWith") ?? ""] ??
+              fieldText(fields, "paidWith"),
             paid_by: fieldText(fields, "paidBy")?.replace("person:", ""),
             tax:
               fields.tax !== undefined && isMoney(fields.tax)
@@ -457,8 +456,8 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
         looks_after: nameOf(one.owner),
         active: yes(one.active),
         source: one.campaign?.key ?? one.source,
-        we_owe: one.weOwe,
-        they_owe: one.theyOwe,
+        tasks_we_owe: one.weOwe,
+        tasks_they_owe: one.theyOwe,
         late: one.late,
         they_late: one.overdue,
         ...(row === undefined || detail === undefined
@@ -655,7 +654,7 @@ const engineFor = (
         case "clients":
           return {
             ...plain("name", "nickname", "prospect", "looks_after"),
-            ...plain("we_owe", "they_owe", "late", "they_late"),
+            ...plain("tasks_we_owe", "tasks_they_owe", "late", "they_late"),
             kind: value("type"),
             active: rec.stage === "active" ? "yes" : "no",
             source: keyOf(rec.f.campaign) ?? value("source"),
@@ -715,8 +714,8 @@ const engineFor = (
             owed: cash("owed"),
             overdue: status === "overdue" ? "yes" : "no",
             due: owing ? value("due_on") : null,
-            received: cash("cash", "from_advance"),
-            withheld: cash("withheld"),
+            received: cash("received", "from_advance"),
+            withheld: cash("tax_withheld"),
             ...link("client"),
             ...link("project"),
           };
@@ -1103,8 +1102,8 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
  * invoice of a project somebody is on and reads through that alone; a Space counts what they may open.
  */
 const COUNTS = new Set([
-  "we_owe",
-  "they_owe",
+  "tasks_we_owe",
+  "tasks_they_owe",
   "late",
   "they_late",
   "open_tasks",

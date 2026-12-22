@@ -130,14 +130,17 @@ export const makeDeferralReads = Effect.gen(function* () {
       FROM kin_records WHERE org_id = ${orgId}
         AND (key IN (SELECT upper(value) FROM wanted)
           OR json_extract(fields_json, '$.number') IN (SELECT value FROM wanted))
-      ORDER BY key`;
+      UNION ALL SELECT id, id, NULL FROM kin_engine_ids WHERE org_id = ${orgId}
+        AND id IN (SELECT value FROM wanted)
+      ORDER BY 2`;
     const keys = new Map(rows.map((row) => [row.key, row]));
     const numbers = new Map<string, (typeof rows)[number] | null>();
     for (const row of rows)
       if (row.number !== null) numbers.set(row.number, numbers.has(row.number) ? null : row);
     const records = new Map<string, string>();
     for (const reference of references) {
-      const record = keys.get(reference.toUpperCase()) ?? numbers.get(reference);
+      const record =
+        keys.get(reference) ?? keys.get(reference.toUpperCase()) ?? numbers.get(reference);
       if (record != null) records.set(record.recordId, record.key);
     }
     const firstKey = [...records.values()].sort()[0];

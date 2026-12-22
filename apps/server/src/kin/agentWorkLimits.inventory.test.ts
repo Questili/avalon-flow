@@ -146,12 +146,12 @@ const exceptions: Readonly<Record<string, string>> = {
   "agentReasons/agentRead.ts": "WHY_READ_CAP WHY_SEARCH_CAP MAX_HOURS",
   "work/KinImport.ts": "MAX_ROWS MAX_LINE_CHARS MAX_FILE_BYTES MAX_LISTED",
   "work/KinRecords.ts": "MOVE_ROWS_CAP",
-  "work/billCutterProtocol.ts": "MAX_BILL_BOXES TILE_MAX_PIXELS",
-  "work/billMail/billCatchUp.ts": "CATCH_UP_MAIL_LIMIT MAX_SAVED_SEARCHES",
-  "work/billMail/billMailReads.ts": "MAX_DUE MAX_PDFS",
+  "bills/billCutterProtocol.ts": "MAX_BILL_BOXES TILE_MAX_PIXELS",
+  "bills/billMail/billCatchUp.ts": "CATCH_UP_MAIL_LIMIT MAX_SAVED_SEARCHES",
+  "bills/billMail/billMailReads.ts": "MAX_DUE MAX_PDFS",
   "work/crm.ts": "SUMMARY_CAP",
   "work/deals.ts": "CONCERN_LABEL_MAX KIN_DEAL_CONCERNS_CAP PIPELINE_MINE_CAP",
-  "work/docBody.ts": "DOC_BODY_MAX",
+  "docs/docBody.ts": "DOC_BODY_MAX",
   // Payment cards outside text may ask for in one turn: a guard against flooding the owner.
   "work/leadMoney.ts": "OUTSIDE_CARDS_PER_TURN",
   "work/draftOpening.ts": "DRAFT_TEXT_MAX OPENING_MAX",
@@ -206,7 +206,7 @@ const wired = [
   ["pulse/factCards.ts", "NOTICE_CARDS_PER_PASS", "pulse/factCards.ts"],
   ["pulse/prepareSenses.ts", "HEAD_STARTS_PER_DAY", "pulse/KinPulse.ts"],
   ["pulse/prepareSenses.ts", "PREPARES_PER_TURN", "lead/KinEventQueue.ts"],
-  ["work/billMail/billSenderCards.ts", "DAILY_CARDS", "work/billMail/billSenderCards.ts"],
+  ["bills/billMail/billSenderCards.ts", "DAILY_CARDS", "bills/billMail/billSenderCards.ts"],
 ] as const;
 
 it("requires an explicit decision for new limit declarations", () => {

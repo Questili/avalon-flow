@@ -1,17 +1,23 @@
-import { KinChatError, KinRecordKey, TrimmedNonEmptyString } from "@t3tools/contracts";
+import { KinChatError, KinOrgId, TrimmedNonEmptyString } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { effectiveAudience } from "../lead/Audience.ts";
+import { chatAsker, effectiveAudience } from "../lead/Audience.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
-import { KIN_OWNER_LEVEL, seenBy, viewerOfPeople } from "../work/teamView.ts";
+import {
+  canPersonSeeRecord,
+  recordTitle,
+  resolveRecordForViewer,
+  whoFor,
+} from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { kindWords } from "../spaceEngine/service/words.ts";
 import { isWatchedRepo } from "./githubWatchStore.ts";
 import { maySeeInChat } from "./reviewAsk.ts";
 import { TurnEvent } from "../lead/eventIds.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import type { Lead } from "../work/leadWork.ts";
-import { sourceOf, viewOf, viewWriter, writerFor } from "../work/leadWork.ts";
+import { sourceOf, viewOf } from "../work/leadWork.ts";
 
 const githubItem = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(issues|pull)\/([1-9][0-9]*)\/?$/i;
 
@@ -34,7 +40,9 @@ export const ReviewResult = Schema.Struct({
   next: Schema.String,
 });
 export const LinkInput = Schema.Struct({
-  entry: KinRecordKey,
+  entry: TrimmedNonEmptyString.pipe(
+    Schema.annotateEncoded({ description: "The record's id from space_find." }),
+  ),
   url: TrimmedNonEmptyString.pipe(
     Schema.annotateEncoded({ description: "A GitHub issue or pull request URL." }),
   ),
@@ -42,6 +50,7 @@ export const LinkInput = Schema.Struct({
 });
 export const LinkResult = Schema.Struct({ entry: Schema.String, linked: Schema.String });
 
+const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const sharedRepoRefusal = new KinChatError({
   reason: "not_allowed",
   message:
@@ -52,25 +61,24 @@ const entryNotFound = new KinChatError({
   message: "Avalon Flow record not found.",
 });
 
-/** Links a GitHub issue or PR to a Work entry; the merge or close then closes the entry. */
+/**
+ * Puts a GitHub issue or PR address in a record's own web link field, as the person asking. When
+ * it merges or closes, the record makes the move its definition marks for that.
+ */
 export const linkGithubItem = Effect.fn("KinGitHubLink.link")(function* (
   lead: Lead,
   input: typeof LinkInput.Type,
 ) {
   const match = githubItem.exec(input.url.trim());
-  if (match === null)
-    return yield* new KinChatError({
-      reason: "invalid_state",
-      message: "That isn't a GitHub issue or pull request URL.",
-    });
+  if (match === null) return yield* invalid("That isn't a GitHub issue or pull request URL.");
   const issue = match[2]!.toLowerCase() === "issues";
-  const number = Number(match[3]);
   const repo = match[1]!;
-  const url = `https://github.com/${repo}/${issue ? "issues" : "pull"}/${number}`;
+  const url = `https://github.com/${repo}/${issue ? "issues" : "pull"}/${Number(match[3])}`;
+  const orgId = KinOrgId.make(lead.orgId);
   const sql = yield* SqlClient.SqlClient;
   const shared = (yield* effectiveAudience(lead)) === "shared";
   if (shared) {
-    if (issue || !(yield* isWatchedRepo(lead.orgId, repo))) return yield* sharedRepoRefusal;
+    if (issue || !(yield* isWatchedRepo(orgId, repo))) return yield* sharedRepoRefusal;
     if (!(yield* maySeeInChat(lead, repo))) return yield* sharedRepoRefusal;
   }
   return yield* sql.withTransaction(
@@ -79,29 +87,47 @@ export const linkGithubItem = Effect.fn("KinGitHubLink.link")(function* (
       const view = yield* viewOf(lead);
       if (view !== undefined) {
         yield* sourceOf(lead, input.sourceEventId);
-        if (!shared || !(yield* isWatchedRepo(lead.orgId, repo))) return yield* sharedRepoRefusal;
+        if (!shared || !(yield* isWatchedRepo(orgId, repo))) return yield* sharedRepoRefusal;
       }
-      const viewer = view === undefined ? KIN_OWNER_LEVEL : viewerOfPeople(view.people);
-      const [entry] = yield* sql<{ recordId: string; key: string }>`SELECT
-          record_id AS "recordId", key
-        FROM kin_records r WHERE r.org_id = ${lead.orgId} AND r.key = ${input.entry}
-        ${view === undefined ? sql`` : sql`AND r.register_id = 'work'`}
-        AND ${seenBy(sql, viewer)}
-        ORDER BY record_id`;
-      if (entry === undefined) return yield* entryNotFound;
-      const writer = yield* writerFor(lead);
-      yield* (yield* KinRecords).link(
-        lead.orgId,
-        view === undefined ? writer : viewWriter(writer, view),
-        entry.recordId,
-        {
-          kind: issue ? "url" : "pull_request",
-          target: url,
-          relation: "relates",
-          label: issue ? `Issue #${number}` : `PR #${number}`,
-        },
-      );
-      return { entry: entry.key, linked: url };
+      const asker = view === undefined ? lead.ownerPersonId : yield* chatAsker(lead);
+      if (asker === null) return yield* entryNotFound;
+      const store = yield* spaceStore();
+      const company = yield* store.company(orgId);
+      const who = yield* whoFor(orgId, asker);
+      const record = yield* resolveRecordForViewer(orgId, who, input.entry, company);
+      if (record === undefined) return yield* entryNotFound;
+      for (const personId of view?.people ?? [])
+        if (!(yield* canPersonSeeRecord(orgId, personId, record.id))) return yield* entryNotFound;
+      const { cKind, row } = record;
+      const { many } = kindWords(record.kind, cKind.d);
+      const field = Object.values(cKind.fields).find((one) => one.d.as === "web" && !one.d.auto);
+      if (field === undefined)
+        return yield* invalid(`${many} have no field for a web link, so nothing was linked.`);
+      if (field.d.tap)
+        return yield* invalid(
+          `Links on ${many} wait for a person's tap. Set ${field.name} with space_do instead.`,
+        );
+      const held = [row.cells[field.name] ?? []].flat().map(String);
+      if (held.includes(url)) return { entry: record.id, linked: url };
+      if (!field.d.many && held.some((one) => one !== ""))
+        return yield* invalid(
+          `${recordTitle(cKind, row)} already links to ${held[0]}. Ask before replacing it.`,
+        );
+      const done = yield* store.act(orgId, who, {
+        requestId: `github-link:${lead.wakeupId}:${record.id}:${url.toLowerCase()}`,
+        via: `turn:${lead.wakeupId}`,
+        commands: [
+          {
+            do: "edit",
+            id: record.id,
+            rev: row.rev,
+            with: { [field.name]: field.d.many ? [...held, url] : url },
+          },
+        ],
+      });
+      if (!("ok" in done))
+        return yield* invalid(`Nothing was linked. ${"no" in done ? done.no : ""}`.trim());
+      return { entry: record.id, linked: url };
     }),
   );
 });

@@ -320,7 +320,11 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     ON CONFLICT (org_id) DO UPDATE SET definition = definition + 1 RETURNING definition`;
   const { definition } = company!;
   yield* keepRows(orgId, tables);
-  const catalog = yield* fitTables(orgId, c);
+  const catalog = yield* fitTables(orgId, c, {
+    by: input.by,
+    moment: momentIn(brought.zone)(now),
+    definition,
+  });
   for (const code of new Set([
     brought.home,
     ...brought.records.flatMap((rec) => rec.currency ?? []),

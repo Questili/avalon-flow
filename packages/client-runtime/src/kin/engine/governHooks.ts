@@ -1,8 +1,13 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type {
   KinEngineArchived,
+  KinEngineFeed,
+  KinEngineFeedItemInput,
+  KinEngineFeedPlan,
+  KinEngineFeedTurnInput,
   KinEngineNote,
   KinEnginePeople,
+  KinEngineTrigger,
   KinEngineVersion,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -21,6 +26,10 @@ type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
 interface SpaceVersions {
   readonly name: string;
   readonly versions: ReadonlyArray<KinEngineVersion>;
+}
+interface SpaceFeeds {
+  readonly feeds: ReadonlyArray<KinEngineFeed>;
+  readonly senders: ReadonlyArray<string>;
 }
 interface NotesPage {
   readonly notes: ReadonlyArray<KinEngineNote>;
@@ -183,6 +192,55 @@ export function makeKinEngineGovernHooks<R, ER>(app: KinHookApp<R, ER>, engine: 
     };
   }
 
+  /** What a Space does by itself, switching one on or off, and what each has done. */
+  function useKinEngineAutomations(target: KinScreenTarget, space: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useKinLiveScope(target);
+    const atom: Read<{ readonly triggers: ReadonlyArray<KinEngineTrigger> }> =
+      viewer === null
+        ? waiting
+        : client.engineAutomations({ environmentId, input: { orgId, space, viewer } });
+    const automations = kinWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    const { run, ...sending } = useSending(environmentId);
+    const may = useAtomValue(client.engineAutomationPause.permissionAtom(environmentId));
+    return {
+      automations,
+      refresh,
+      may,
+      ...sending,
+      /** On, it acts as whoever switched it on. */
+      switchTo: async (triggerId: string, on: boolean) => {
+        const done = await run(() =>
+          runKinCommand(app.registry, client.engineAutomationPause, {
+            environmentId,
+            input: { orgId, triggerId, paused: !on },
+          }),
+        );
+        refresh();
+        return done !== null;
+      },
+      remove: async (triggerId: string) => {
+        const done = await run(() =>
+          runKinCommand(app.registry, client.engineAutomationRemove, {
+            environmentId,
+            input: { orgId, triggerId },
+          }),
+        );
+        refresh();
+        return done !== null;
+      },
+      /** Newest first; `before` is the last page's `next`. */
+      runs: (triggerId: string, before?: number) =>
+        run(() =>
+          runKinCommand(app.registry, client.engineAutomationRuns, {
+            environmentId,
+            input: { orgId, triggerId, ...(before === undefined ? {} : { before }) },
+          }),
+        ),
+    };
+  }
+
   /** The Spaces put away, putting one away, pausing one, and bringing one back. */
   function useKinEngineArchive(target: KinScreenTarget) {
     const { environmentId, orgId } = target;
@@ -231,11 +289,76 @@ export function makeKinEngineGovernHooks<R, ER>(app: KinHookApp<R, ER>, engine: 
     };
   }
 
+  /** Mail that becomes records of a Space: what is set up, trying a plan, and the mail it took. */
+  function useKinEngineFeeds(target: KinScreenTarget, space: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useKinLiveScope(target);
+    const atom: Read<SpaceFeeds> =
+      viewer === null
+        ? waiting
+        : client.engineFeeds({ environmentId, input: { orgId, space, viewer } });
+    const feeds = kinWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    const { run, ...sending } = useSending(environmentId);
+    const may = useAtomValue(client.engineFeedTurn.permissionAtom(environmentId));
+    const send = { environmentId };
+    return {
+      feeds,
+      refresh,
+      may,
+      ...sending,
+      tryOut: (plan: KinEngineFeedPlan) =>
+        run(() =>
+          runKinCommand(app.registry, client.engineFeedTry, { ...send, input: { orgId, plan } }),
+        ),
+      save: async (plan: KinEngineFeedPlan, feedId?: string) => {
+        const saved = await run(() =>
+          runKinCommand(app.registry, client.engineFeedSave, {
+            ...send,
+            input: { orgId, plan, ...(feedId === undefined ? {} : { feedId }) },
+          }),
+        );
+        refresh();
+        return saved;
+      },
+      /** `mark` names the plan the owner was looking at: the host refuses if it has changed. */
+      turn: async (change: Omit<KinEngineFeedTurnInput, "orgId">) => {
+        const turned = await run(() =>
+          runKinCommand(app.registry, client.engineFeedTurn, {
+            ...send,
+            input: { orgId, ...change },
+          }),
+        );
+        refresh();
+        return turned;
+      },
+      items: (feedId: string, before?: string) =>
+        run(() =>
+          runKinCommand(app.registry, client.engineFeedItems, {
+            ...send,
+            input: { orgId, feedId, ...(before === undefined ? {} : { before }) },
+          }),
+        ),
+      item: async (change: Omit<KinEngineFeedItemInput, "orgId">) => {
+        const done = await run(() =>
+          runKinCommand(app.registry, client.engineFeedItem, {
+            ...send,
+            input: { orgId, ...change },
+          }),
+        );
+        refresh();
+        return done;
+      },
+    };
+  }
+
   return {
     useKinEnginePeople,
     useKinEngineVersions,
     useKinEngineNotes,
     useKinEngineArchive,
+    useKinEngineFeeds,
     useKinEnginePlace,
+    useKinEngineAutomations,
   };
 }

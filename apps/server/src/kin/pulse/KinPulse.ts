@@ -37,14 +37,12 @@ import { ownerLevelPeople } from "../people/KinAccess.ts";
 import { KinPushSender } from "../push/KinPushSenderService.ts";
 import { shortHash } from "../shortHash.ts";
 import {
-  isOwnerPerson,
   latestSpaceChangeSeq,
   spaceWaitSenses,
   visibleSpaceWaitFacts,
   WAITS_OVERFLOW,
 } from "../spaceEngine/brief/index.ts";
 import { PRIVATE } from "../spaceEngine/service/shapes.ts";
-import { spaceRecordsHere } from "../spaceEngine/service/SpaceRecords.ts";
 import { isWaitFact, waitOfFact } from "../spaceEngine/waits/facts.ts";
 import { agentQuietUntil } from "../triggers/quietHold.ts";
 import { postCountryAsk } from "../work/countryAsk.ts";
@@ -67,6 +65,7 @@ import {
   liveHolds,
   setHold,
   snoozeFact,
+  titlesFor,
 } from "./holds.ts";
 import { keepTick, pulseEpoch, senseAfresh } from "./lastTick.ts";
 import { fromConnections, noOutside, poll } from "./outside.ts";
@@ -335,30 +334,6 @@ const visibleTo = Effect.fn("KinPulse.visibleTo")(function* (
     countRest,
   });
   return [...spaceWaits, ...ownMail];
-});
-
-/** What each of these records is called for all of `people`; one that any of them can't open is left out. */
-const titlesFor = Effect.fn("KinPulse.titlesFor")(function* (
-  orgId: KinOrgId,
-  people: ReadonlyArray<KinPersonId>,
-  ids: ReadonlyArray<string>,
-) {
-  const store = yield* spaceRecordsHere();
-  let shared: ReadonlyMap<string, string> | undefined;
-  for (const personId of people) {
-    const who = yield* store.who(orgId, {
-      id: personId,
-      owner: yield* isOwnerPerson(orgId, personId),
-    });
-    const theirs = yield* store.titles(orgId, who, shared === undefined ? ids : [...shared.keys()]);
-    shared = new Map(
-      [...theirs].map(([id, title]) => [
-        id,
-        shared === undefined || shared.get(id) === title ? title : PRIVATE,
-      ]),
-    );
-  }
-  return shared ?? new Map<string, string>();
 });
 
 /** The facts that need attention as of `at`, for one viewer, filtered by scope. */

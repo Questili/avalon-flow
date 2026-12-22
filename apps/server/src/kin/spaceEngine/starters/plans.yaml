@@ -2,6 +2,7 @@
 # more than one money Space. Matches today's budgets, goals, dates and watched numbers.
 space: plans
 name: Plans
+icon: flag
 uses:
   clients: {}
   projects: {}
@@ -53,8 +54,8 @@ kinds:
         say: "There is already a budget for this category in this period.",
       }
     values:
-      spent: "if(not blank(project) and not blank(category), sum(money_out.amount on paid_on from this.month to this.month_ends where how = 'company paid' and project = this.project and category = this.category and currency = this.currency) + sum(expenses.by_partner on bought from this.month to this.month_ends where project = this.project and category = this.category and currency = this.currency), if(not blank(project), sum(money_out.amount on paid_on from this.month to this.month_ends where how = 'company paid' and project = this.project and currency = this.currency) + sum(expenses.by_partner on bought from this.month to this.month_ends where project = this.project and currency = this.currency), sum(money_out.amount on paid_on from this.month to this.month_ends where how = 'company paid' and category = this.category and currency = this.currency) + sum(expenses.by_partner on bought from this.month to this.month_ends where category = this.category and currency = this.currency)))"
-      level: "if(spent >= limit, 'over', if(spent >= limit * 0.8, 'near', 'ok'))"
+      spent: "sum(money_out.amount on paid_on from this.month to this.month_ends where how = 'company paid' and (blank(this.category) or category = this.category) and (blank(this.project) or project = this.project) and currency = this.currency) + sum(expenses.by_partner on bought from this.month to this.month_ends where (blank(this.category) or category = this.category) and (blank(this.project) or project = this.project) and currency = this.currency)"
+      level: "if(spent > limit, 'over', if(spent >= limit * 0.8, 'near', 'ok'))"
     rules:
       more_than_nothing: { say: "A budget is more than nothing.", is: "limit > 0" }
       for_something:
@@ -88,9 +89,9 @@ kinds:
       drop: { words: Drop, from: [open], to: dropped }
       reopen: { words: Reopen, from: [reached, dropped], to: open }
     values:
-      reached_so_far: "sum(payments.amount on paid_on from starts to due where how = 'cash' and currency = this.currency) + sum(advances.amount on paid_on from starts to due where currency = this.currency) - sum(payments.amount on paid_on from starts to due where how = 'refund' and currency = this.currency)"
-      expected: "if(blank(target_money), 0, round(target_money * (days(starts, today) + 1) / (days(starts, due) + 1)))"
-      behind: "if(stage != 'open' or counts != 'revenue received' or blank(target_money), 'no', if(reached_so_far < target_money and reached_so_far < expected * 0.8, 'yes', 'no'))"
+      reached_so_far: "if(counts = 'revenue received', sum(payments.amount on paid_on from starts to due where how = 'money received' and currency = this.currency) + sum(advances.amount on paid_on from starts to due where currency = this.currency) - sum(payments.amount on paid_on from starts to due where how = 'refund' and currency = this.currency), 0)"
+      expected: "if(blank(target_money) or today < starts, 0, if(today > due, target_money, round(target_money * (days(starts, today) + 1) / (days(starts, due) + 1))))"
+      behind: "if(stage != 'open' or blank(target_money), 'no', if(reached_so_far < expected * 0.8, 'yes', 'no'))"
     rules:
       one_target:
         {
@@ -108,7 +109,7 @@ kinds:
     fields:
       what: { words: What, type: text, need: true }
       sort:
-        { words: Kind, type: choice, of: [gst, tds, income tax, company, payroll, renewal, other] }
+        { words: Kind, type: choice, of: [GST, TDS, income tax, company, payroll, renewal, other] }
       form: { words: Form, type: text }
       period: { words: Period, type: text }
       due: { words: Due, type: date, need: true }
@@ -175,13 +176,13 @@ kinds:
     asks: [number, at, value, source]
     fields:
       number: { words: Number, type: link, to: numbers, need: true }
-      at: { words: Recorded at, type: date, time: true, need: true }
+      at: { words: Recorded at, type: date, time: true, need: true, suggest: "now" }
       value: { words: Value, type: number, need: true, signed: true }
       source: { words: Source, type: text }
     same: [number, at, value]
 figures:
-  kept: "sum(payments.amount on paid_on where how = 'cash') + sum(advances.amount on paid_on) - sum(payments.amount on paid_on where how = 'refund') - sum(money_out.amount on paid_on)"
-  kept_last_7_days: "sum(payments.amount on paid_on from today - 7 to today - 1 where how = 'cash') + sum(advances.amount on paid_on from today - 7 to today - 1) - sum(payments.amount on paid_on from today - 7 to today - 1 where how = 'refund') - sum(money_out.amount on paid_on from today - 7 to today - 1)"
+  kept: "sum(payments.amount on paid_on where how = 'money received') + sum(advances.amount on paid_on) - sum(payments.amount on paid_on where how = 'refund') - sum(money_out.amount on paid_on)"
+  kept_last_7_days: "sum(payments.amount on paid_on from today - 7 to today - 1 where how = 'money received') + sum(advances.amount on paid_on from today - 7 to today - 1) - sum(payments.amount on paid_on from today - 7 to today - 1 where how = 'refund') - sum(money_out.amount on paid_on from today - 7 to today - 1)"
   coming_in: "sum(invoices.owed where due_on >= today and due_on <= today + 30)"
   going_out: "sum(expenses.to_pay where pay_on <= today + 30) + sum(expenses.owed_back) + sum(subscriptions.next_charge where renewing = 'yes') + sum(dates.still_due where due <= today + 30)"
   dates_ahead: "count(dates where stage not in ('filed', 'not_applicable') and due <= today + 30)"
@@ -234,7 +235,11 @@ screens:
     months: { figures: ["kept by month"], as: bars }
   budget:
     of: budgets
-    body: { record: [category, project, month, month_ends, spent, limit, level] }
+    body:
+      {
+        record: [category, project, month, month_ends, spent, limit, level],
+        lead: [spent, limit, level],
+      }
     do: { buttons: [edit] }
   goal:
     of: goals
@@ -256,6 +261,7 @@ screens:
             notes,
             stage,
           ],
+        lead: [so_far, due],
       }
     do: { buttons: [reach, drop, reopen, edit] }
   date:
@@ -264,6 +270,7 @@ screens:
       {
         record:
           [what, sort, form, period, due, late, amount, looks_after, repeat_every, notes, stage],
+        lead: [amount, due],
       }
     do: { buttons: [start, hand_over, file, skip, reopen, edit] }
   number:
@@ -287,11 +294,12 @@ screens:
             notes,
             stage,
           ],
+        lead: [now],
       }
     do: { buttons: [add readings, drop, reopen, edit] }
     readings: { list: readings, show: [at, value, source], sort: at }
 examples:
-  - say: December's travel budget is ₹10,000. Meera's ₹8,200 flight counts on the day she bought it, so the budget is close to its limit. A dollar hotel is not added in.
+  - say: December's travel budget is ₹10,000. Meera's ₹8,200 flight counts on the day she bought it, so the budget is close to its limit. A ₹1,800 cab uses up the rest, and nothing is over. A dollar hotel is not added in.
     today: 2026-12-22
     me: rhea
     steps:
@@ -356,8 +364,8 @@ examples:
           add: money_out,
           with: { expense: cab, how: company paid, amount: 1800, paid_on: 2026-12-31 },
         }
-      - { expect: { t.spent: 10000, t.level: over, budgets_over: 1 } }
-  - say: You want ₹10 lakh this quarter and have ₹1,30,000. By 22 December you should have about ₹9 lakh, so the goal is behind. Dollars are not counted.
+      - { expect: { t.spent: 10000, t.level: near, budgets_over: 0 } }
+  - say: You want ₹10 lakh this quarter and have ₹1,30,000. By 22 December you should have about ₹9 lakh, so the goal is behind. Dollars and September's money are not counted.
     today: 2026-12-22
     me: rhea
     steps:
@@ -378,7 +386,8 @@ examples:
       - { move: a, by: issue, with: { issued: 2026-10-05 } }
       - {
           add: payments,
-          with: { invoice: a, how: cash, amount: 75000, arrived: 75000, paid_on: 2026-10-18 },
+          with:
+            { invoice: a, how: money received, amount: 75000, arrived: 75000, paid_on: 2026-10-18 },
         }
       - {
           add: invoices,
@@ -388,7 +397,8 @@ examples:
       - { move: b, by: issue, with: { issued: 2026-12-01 } }
       - {
           add: payments,
-          with: { invoice: b, how: cash, amount: 40000, arrived: 40000, paid_on: 2026-12-08 },
+          with:
+            { invoice: b, how: money received, amount: 40000, arrived: 40000, paid_on: 2026-12-08 },
         }
       - {
           add: payments,
@@ -403,8 +413,21 @@ examples:
       - { move: c, by: issue, with: { issued: 2026-11-10 } }
       - {
           add: payments,
-          with: { invoice: c, how: cash, amount: 800, arrived: 66850, paid_on: 2026-11-28 },
+          with:
+            { invoice: c, how: money received, amount: 800, arrived: 66850, paid_on: 2026-11-28 },
         }
+      - {
+          add: payments,
+          with: { invoice: c, how: refund, amount: 100, arrived: 8400, paid_on: 2026-12-01 },
+        }
+      - { add: advances, with: { currency: USD, client: k, amount: 50, paid_on: 2026-12-10 } }
+      - { add: invoices, as: sept, with: { what: Signs, client: k, typed_total: 20000 } }
+      - { move: sept, by: issue, with: { issued: 2026-09-01 } }
+      - {
+          add: payments,
+          with: { invoice: sept, how: money received, amount: 20000, paid_on: 2026-09-20 },
+        }
+      - { add: payments, with: { invoice: sept, how: refund, amount: 5000, paid_on: 2026-09-25 } }
       - {
           expect:
             {
@@ -415,7 +438,7 @@ examples:
               kept_last_7_days: 15000,
             },
         }
-  - say: The newest reading is the one shown, whatever order they were typed in. The newest confirmed statement gives the balance.
+  - say: The newest reading is the one shown, whatever order they were typed in.
     today: 2026-12-22
     me: rhea
     steps:
@@ -434,15 +457,7 @@ examples:
         }
       - { add: readings, with: { number: n, at: "2026-12-20T09:00", value: 1350 } }
       - { expect: { n.now: 1350, n.stale: "no", stale_numbers: 0 } }
-      - { add: accounts, as: a, with: { name: Current, opening: 0, opened_on: 2026-10-01 } }
-      - {
-          add: statements,
-          as: s,
-          with: { account: a, starts: 2026-12-01, ends: 2026-12-18, opening: 500, closing: 500 },
-        }
-      - { move: s, by: confirm }
-      - { expect: { a.last_closing: 500, a.balance: 0 } }
-  - say: In the next 30 days ₹50,000 comes in and ₹1,51,050 goes out. The late invoice isn't counted as coming in.
+  - say: In the next 30 days ₹50,000 comes in and ₹1,51,050 goes out. The late invoice isn't counted as coming in, nor is a domain that renews in June counted as going out.
     today: 2026-12-22
     me: rhea
     steps:
@@ -468,9 +483,13 @@ examples:
           with: { what: Google Workspace, amount: 24000, cycle: yearly, renews: 2027-01-12 },
         }
       - {
+          add: subscriptions,
+          with: { what: Domain names, amount: 3000, cycle: yearly, renews: 2027-06-01 },
+        }
+      - {
           add: dates,
           as: gst,
-          with: { what: "GST return, December", sort: gst, due: 2027-01-20, amount: 18000 },
+          with: { what: "GST return, December", sort: GST, due: 2027-01-20, amount: 18000 },
         }
       - { add: dates, as: later, with: { what: Income tax, due: 2027-03-15, amount: 90000 } }
       - {
@@ -498,7 +517,8 @@ examples:
       - {
           add: payments,
           as: p,
-          with: { invoice: a, how: cash, amount: 47200, arrived: 47200, paid_on: 2026-12-10 },
+          with:
+            { invoice: a, how: money received, amount: 47200, arrived: 47200, paid_on: 2026-12-10 },
         }
       - {
           add: expenses,
@@ -610,7 +630,7 @@ examples:
       - { add: advances, with: { client: orbit, amount: 500, arrived: 500, paid_on: 2026-12-10 } }
       - {
           add: payments,
-          with: { invoice: b, how: cash, amount: 5, arrived: 5, paid_on: 2026-12-11 },
+          with: { invoice: b, how: money received, amount: 5, arrived: 5, paid_on: 2026-12-11 },
         }
       - {
           add: payments,
@@ -637,3 +657,517 @@ examples:
           as: g,
           with: { what: Today only, counts: typed by hand, target_number: 1, due: 2026-12-22 },
         }
+  - say: In December the website has ₹50,000 to spend and has spent ₹24,000, so it is fine. Of that, ₹4,000 is travel, and only that counts on the website's own ₹10,000 travel budget. The booking app has a travel budget of its own. Office has spent ₹8,000 of ₹10,000, so it is close. November's hosting and a $50 taxi count on none of them.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: projects, as: site, with: { name: Website } }
+      - { add: projects, as: app, with: { name: Booking app } }
+      - {
+          add: budgets,
+          as: whole,
+          with: { project: site, limit: 50000, month: 2026-12-01, month_ends: 2026-12-31 },
+        }
+      - {
+          add: budgets,
+          as: trips,
+          with:
+            {
+              category: travel,
+              project: site,
+              limit: 10000,
+              month: 2026-12-01,
+              month_ends: 2026-12-31,
+            },
+        }
+      - {
+          add: budgets,
+          as: app_trips,
+          with:
+            {
+              category: travel,
+              project: app,
+              limit: 10000,
+              month: 2026-12-01,
+              month_ends: 2026-12-31,
+            },
+        }
+      - {
+          add: budgets,
+          as: office,
+          with: { category: office, limit: 10000, month: 2026-12-01, month_ends: 2026-12-31 },
+        }
+      - {
+          add: expenses,
+          as: hosting,
+          with:
+            { what: Hosting, amount: 20000, category: software, project: site, bought: 2026-12-05 },
+        }
+      - {
+          add: money_out,
+          with: { expense: hosting, how: company paid, amount: 20000, paid_on: 2026-12-05 },
+        }
+      - {
+          add: expenses,
+          as: november,
+          with:
+            {
+              what: Hosting in November,
+              amount: 20000,
+              category: software,
+              project: site,
+              bought: 2026-11-05,
+            },
+        }
+      - {
+          add: expenses,
+          with:
+            {
+              what: Train to the client,
+              amount: 4000,
+              category: travel,
+              project: site,
+              funded_by: meera,
+              payback: owed,
+              bought: 2026-12-09,
+            },
+        }
+      - {
+          add: expenses,
+          with:
+            {
+              what: Flight for the app,
+              amount: 6000,
+              category: travel,
+              project: app,
+              funded_by: meera,
+              payback: owed,
+              bought: 2026-12-10,
+            },
+        }
+      - {
+          add: money_out,
+          with: { expense: november, how: company paid, amount: 20000, paid_on: 2026-11-05 },
+        }
+      - {
+          add: expenses,
+          with:
+            {
+              currency: USD,
+              what: Taxi abroad,
+              amount: 50,
+              category: travel,
+              project: site,
+              funded_by: meera,
+              payback: owed,
+              bought: 2026-12-11,
+            },
+        }
+      - {
+          add: expenses,
+          as: chairs,
+          with: { what: Chairs, amount: 8000, category: office, bought: 2026-12-12 },
+        }
+      - {
+          add: money_out,
+          with: { expense: chairs, how: company paid, amount: 8000, paid_on: 2026-12-12 },
+        }
+      - {
+          expect:
+            {
+              whole.spent: 24000,
+              whole.level: ok,
+              trips.spent: 4000,
+              trips.level: ok,
+              app_trips.spent: 6000,
+              app_trips.level: ok,
+              office.spent: 8000,
+              office.level: near,
+              budgets_over: 0,
+            },
+        }
+  - say: The team day on 18 December has ₹5,000 for food. Spending exactly ₹5,000 uses it up. ₹100 more for tea is over.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          add: budgets,
+          as: food,
+          with: { category: meals, limit: 5000, month: 2026-12-18, month_ends: 2026-12-18 },
+        }
+      - {
+          add: expenses,
+          as: lunch,
+          with: { what: Team lunch, amount: 5000, category: meals, bought: 2026-12-18 },
+        }
+      - {
+          add: money_out,
+          with: { expense: lunch, how: company paid, amount: 5000, paid_on: 2026-12-18 },
+        }
+      - { expect: { food.spent: 5000, food.level: near, budgets_over: 0 } }
+      - {
+          add: expenses,
+          as: tea,
+          with: { what: Tea, amount: 100, category: meals, bought: 2026-12-18 },
+        }
+      - {
+          add: money_out,
+          with: { expense: tea, how: company paid, amount: 100, paid_on: 2026-12-18 },
+        }
+      - { expect: { food.spent: 5100, food.level: over, budgets_over: 1 } }
+  - say: You want ₹2,00,000 in the 20 days from 13 December. On day ten you should have ₹1,00,000, and under ₹80,000 is behind. Using an advance on an invoice adds nothing new, and money you give back comes off.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          add: goals,
+          as: g,
+          with:
+            {
+              what: Year end push,
+              counts: revenue received,
+              target_money: 200000,
+              starts: 2026-12-13,
+              due: 2027-01-01,
+            },
+        }
+      - { expect: { g.expected: 100000, g.reached_so_far: 0, g.behind: "yes", goals_behind: 1 } }
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
+      - {
+          add: advances,
+          as: ahead,
+          with: { client: kaveri, amount: 60000, arrived: 60000, paid_on: 2026-12-15 },
+        }
+      - { add: invoices, as: packs, with: { what: Packs, client: kaveri, typed_total: 90000 } }
+      - { move: packs, by: issue, with: { issued: 2026-12-16 } }
+      - {
+          add: payments,
+          with:
+            {
+              invoice: packs,
+              how: from advance,
+              advance: ahead,
+              amount: 60000,
+              paid_on: 2026-12-16,
+            },
+        }
+      - { expect: { g.reached_so_far: 60000, g.behind: "yes", kept: 60000 } }
+      - {
+          add: payments,
+          with:
+            {
+              invoice: packs,
+              how: money received,
+              amount: 25000,
+              arrived: 25000,
+              paid_on: 2026-12-20,
+            },
+        }
+      - {
+          add: payments,
+          with: { invoice: packs, how: refund, amount: 5000, arrived: 5000, paid_on: 2026-12-21 },
+        }
+      - { expect: { g.reached_so_far: 80000, g.behind: "no", goals_behind: 0, kept: 80000 } }
+  - say: You have ₹1,000. A goal that starts in January expects nothing yet, one that starts today expects its first day, and one whose last day has passed expects all of it. A goal you reached or dropped is never behind, and one that isn't about money shows none.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
+      - {
+          add: advances,
+          with: { client: kaveri, amount: 1000, arrived: 1000, paid_on: 2026-12-22 },
+        }
+      - {
+          add: goals,
+          as: january,
+          with:
+            {
+              what: Next push,
+              counts: revenue received,
+              target_money: 100000,
+              starts: 2027-01-01,
+              due: 2027-01-10,
+            },
+        }
+      - {
+          add: goals,
+          as: first_day,
+          with:
+            {
+              what: Ten days,
+              counts: revenue received,
+              target_money: 100000,
+              starts: 2026-12-22,
+              due: 2026-12-31,
+            },
+        }
+      - {
+          add: goals,
+          as: past,
+          with:
+            {
+              what: November,
+              counts: revenue received,
+              target_money: 100000,
+              starts: 2026-11-01,
+              due: 2026-11-30,
+            },
+        }
+      - {
+          add: goals,
+          as: by_hand,
+          with:
+            {
+              what: Sign two clinics,
+              counts: typed by hand,
+              target_number: 2,
+              starts: 2026-12-01,
+              due: 2026-12-31,
+            },
+        }
+      - {
+          add: goals,
+          as: tasks,
+          with:
+            {
+              what: Clear the list,
+              counts: tasks done,
+              target_number: 20,
+              starts: 2026-12-01,
+              due: 2026-12-31,
+            },
+        }
+      - {
+          add: goals,
+          as: sites,
+          with:
+            {
+              what: Finish the sites,
+              counts: projects done,
+              target_number: 3,
+              starts: 2026-12-01,
+              due: 2026-12-31,
+            },
+        }
+      - {
+          add: goals,
+          as: signed,
+          with:
+            {
+              what: Win three clients,
+              counts: new clients,
+              target_number: 3,
+              starts: 2026-12-01,
+              due: 2026-12-31,
+            },
+        }
+      - { expect: { january.expected: 0, january.behind: "no" } }
+      - { expect: { first_day.expected: 10000, first_day.reached_so_far: 1000 } }
+      - { expect: { past.expected: 100000, past.reached_so_far: 0, past.behind: "yes" } }
+      - { expect: { by_hand.expected: 0, by_hand.reached_so_far: 0, by_hand.behind: "no" } }
+      - {
+          expect:
+            {
+              tasks.reached_so_far: 0,
+              sites.reached_so_far: 0,
+              signed.reached_so_far: 0,
+              goals_behind: 2,
+            },
+        }
+      - { move: first_day, by: reach }
+      - { move: past, by: drop }
+      - { expect: { first_day.behind: "no", past.behind: "no", goals_behind: 0 } }
+  - say: A money goal takes an amount and every other goal takes a number. A goal with both, with neither or with the wrong one is refused.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          refuse:
+            {
+              add: goals,
+              with:
+                {
+                  what: Revenue,
+                  counts: revenue received,
+                  target_money: 100000,
+                  target_number: 5,
+                  due: 2026-12-31,
+                },
+            },
+          because: one_target,
+        }
+      - {
+          refuse:
+            {
+              add: goals,
+              with: { what: Finish the sites, counts: projects done, due: 2026-12-31 },
+            },
+          because: one_target,
+        }
+      - {
+          refuse:
+            {
+              add: goals,
+              with:
+                {
+                  what: Finish the sites,
+                  counts: projects done,
+                  target_money: 5000,
+                  due: 2026-12-31,
+                },
+            },
+          because: one_target,
+        }
+      - {
+          refuse:
+            {
+              add: goals,
+              with:
+                { what: Clear the list, counts: tasks done, target_money: 5000, due: 2026-12-31 },
+            },
+          because: one_target,
+        }
+      - {
+          refuse:
+            {
+              add: goals,
+              with: { what: Win clients, counts: new clients, target_money: 5000, due: 2026-12-31 },
+            },
+          because: one_target,
+        }
+  - say: The ₹18,000 GST was due two days ago. It stays late, and still to pay, while you work on it and while the accountant has it. Filing it ends that. So does saying a filing doesn't apply to you.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          add: dates,
+          as: gst,
+          with: { what: "GST return, November", sort: GST, due: 2026-12-20, amount: 18000 },
+        }
+      - {
+          add: dates,
+          as: tds,
+          with: { what: TDS return, sort: TDS, due: 2026-12-20, amount: 5000 },
+        }
+      - { move: tds, by: skip }
+      - { expect: { tds.late: "no", tds.still_due: 0, dates_ahead: 1, going_out: 18000 } }
+      - { move: gst, by: start }
+      - { expect: { gst.late: "yes", gst.still_due: 18000, dates_ahead: 1 } }
+      - { move: gst, by: hand_over }
+      - { expect: { gst.late: "yes", gst.still_due: 18000, dates_ahead: 1 } }
+      - { move: gst, by: file }
+      - { expect: { gst.late: "no", gst.still_due: 0, dates_ahead: 0, going_out: 0 } }
+  - say: On 22 December the last seven days are 15 to 21 December. ₹14,000 came in, ₹1,000 went back and ₹2,000 was spent, so you kept ₹11,000. Money from the 14th or from today isn't in it. Tax held back, and an advance put on an invoice, bring nothing new.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
+      - { add: invoices, as: packs, with: { what: Packs, client: kaveri, typed_total: 50000 } }
+      - { move: packs, by: issue, with: { issued: 2026-12-01 } }
+      - {
+          add: payments,
+          with: { invoice: packs, how: money received, amount: 9000, paid_on: 2026-12-14 },
+        }
+      - {
+          add: payments,
+          with: { invoice: packs, how: money received, amount: 10000, paid_on: 2026-12-15 },
+        }
+      - {
+          add: payments,
+          with: { invoice: packs, how: money received, amount: 8000, paid_on: 2026-12-22 },
+        }
+      - { add: payments, with: { invoice: packs, how: refund, amount: 3000, paid_on: 2026-12-14 } }
+      - { add: payments, with: { invoice: packs, how: refund, amount: 1000, paid_on: 2026-12-21 } }
+      - { add: payments, with: { invoice: packs, how: refund, amount: 5000, paid_on: 2026-12-22 } }
+      - { add: advances, with: { client: kaveri, amount: 7000, paid_on: 2026-12-14 } }
+      - { add: advances, as: ahead, with: { client: kaveri, amount: 4000, paid_on: 2026-12-20 } }
+      - { add: advances, with: { client: kaveri, amount: 6000, paid_on: 2026-12-22 } }
+      - { add: expenses, as: rent, with: { what: Studio rent, amount: 10000, due: 2026-12-31 } }
+      - {
+          add: money_out,
+          with: { expense: rent, how: company paid, amount: 3000, paid_on: 2026-12-14 },
+        }
+      - {
+          add: money_out,
+          with: { expense: rent, how: company paid, amount: 2000, paid_on: 2026-12-15 },
+        }
+      - {
+          add: money_out,
+          with: { expense: rent, how: company paid, amount: 4000, paid_on: 2026-12-22 },
+        }
+      - {
+          add: payments,
+          with: { invoice: packs, how: tax withheld, amount: 1500, paid_on: 2026-12-16 },
+        }
+      - {
+          add: payments,
+          with:
+            {
+              invoice: packs,
+              how: from advance,
+              advance: ahead,
+              amount: 4000,
+              paid_on: 2026-12-21,
+            },
+        }
+      - { expect: { kept_last_7_days: 11000, kept: 26000 } }
+  - say: A number you wrote down seven days ago is still fresh. On day eight it is stale. One you never wrote down is stale from the start.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: numbers, as: visits, with: { name: Website visits } }
+      - { add: numbers, as: seats, with: { name: Seats taken } }
+      - { add: readings, with: { number: visits, at: "2026-12-15T10:00", value: 400 } }
+      - { expect: { visits.stale: "no", seats.stale: "yes", stale_numbers: 1 } }
+      - { day: 2026-12-23 }
+      - { expect: { visits.stale: "yes", stale_numbers: 2 } }
+  - say: The bank's closing balance comes from the newest statement you confirmed. November closed at ₹60,000. December's ₹55,000 counts once you confirm it, and stops counting if you undo it.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          add: accounts,
+          as: current,
+          with: { name: Current, opening: 50000, opened_on: 2026-11-01 },
+        }
+      - {
+          add: statements,
+          as: nov,
+          with:
+            {
+              account: current,
+              starts: 2026-11-01,
+              ends: 2026-11-30,
+              opening: 50000,
+              closing: 60000,
+            },
+        }
+      - {
+          add: bank_lines,
+          with:
+            { statement: nov, day: 2026-11-10, what: KAVERI FOODS, direction: in, amount: 10000 },
+        }
+      - {
+          add: statements,
+          as: dec,
+          with:
+            {
+              account: current,
+              starts: 2026-12-01,
+              ends: 2026-12-18,
+              opening: 60000,
+              closing: 55000,
+            },
+        }
+      - {
+          add: bank_lines,
+          with:
+            { statement: dec, day: 2026-12-05, what: STUDIO RENT, direction: out, amount: 5000 },
+        }
+      - { expect: { current.last_closing: null, current.balance: 50000 } }
+      - { move: nov, by: confirm }
+      - { expect: { current.last_closing: 60000, current.balance: 60000 } }
+      - { move: dec, by: confirm }
+      - { expect: { current.last_closing: 55000, current.balance: 55000 } }
+      - { move: dec, by: undo }
+      - { expect: { current.last_closing: 60000, current.balance: 60000 } }

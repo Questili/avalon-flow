@@ -58,14 +58,14 @@ import {
   readProfile,
   setProfile,
 } from "../work/companyProfile.ts";
-import * as Docs from "../work/docs.ts";
+import * as Docs from "../docs/docs.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as LeadMoney from "../work/leadMoney.ts";
 import * as LeadWork from "../work/leadWork.ts";
 import { outlook } from "../work/moneyAnswers.ts";
 import { moneySection, moneySummary } from "../work/moneyViews.ts";
 import * as OwnerClients from "../work/ownerClients.ts";
-import * as OwnerDocs from "../work/ownerDocs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
 import * as OwnerMoney from "../work/ownerMoney.ts";
 import * as OwnerMoneyAnswers from "../work/ownerMoneyAnswers.ts";
 import { owedInvoices, UNISSUED_INVOICE } from "../work/recordRows.ts";

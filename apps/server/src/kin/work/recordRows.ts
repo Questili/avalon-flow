@@ -988,14 +988,18 @@ const linksOf = Effect.fn("KinRecords.linksOf")(function* (orgId: KinOrgId, reco
   // Same-org joins only: the other end is opened by what this host stores, never by the target text.
   const rows = yield* sql<LinkRow>`SELECT l.kind, l.relation, l.target, l.chat_id AS "chatId",
       l.label, l.created_at AS "createdAt",
-      o.record_id AS "otherId", o.key AS "otherKey", o.title AS "otherTitle",
-      json_extract(o.fields_json, '$.number') AS "otherNumber",
-      (o.register_id = 'docs' AND o.state = 'dropped') AS "otherDeleted",
+      COALESCE(o.record_id, d.record_id) AS "otherId",
+      COALESCE(o.key, d.key) AS "otherKey",
+      COALESCE(o.title, d.title) AS "otherTitle",
+      CASE WHEN o.record_id IS NOT NULL THEN json_extract(o.fields_json, '$.number') END AS "otherNumber",
+      CASE WHEN d.record_id IS NOT NULL THEN (d.state = 'dropped') ELSE 0 END AS "otherDeleted",
       k.worker_id AS "workerId", k.thread_id AS "workerThreadId",
       k.environment_id AS "workerEnvironmentId", k.ended_at AS "workerEndedAt",
       k.pull_request_url AS "workerPullUrl", k.pull_request_number AS "workerPullNumber"
     FROM kin_record_links l
     LEFT JOIN kin_records o ON l.kind = 'record' AND o.org_id = l.org_id AND o.record_id = l.target
+    LEFT JOIN kin_docs d ON l.kind = 'record' AND o.record_id IS NULL
+      AND d.org_id = l.org_id AND d.record_id = l.target
     LEFT JOIN kin_workers k ON l.kind = 'worker' AND k.org_id = l.org_id AND k.worker_id = l.target
     WHERE l.org_id = ${orgId} AND l.record_id = ${recordId}
     ORDER BY l.created_at, l.kind, l.target`;
@@ -1347,7 +1351,7 @@ const paymentsOf = Effect.fn("KinRecords.paymentsOf")(function* (
         SELECT json_extract(r.fields_json, '$.payment') AS payment, r.key, r.record_id AS "recordId", n.number,
           (SELECT d.key FROM kin_doc_jobs j
             JOIN kin_doc_versions v ON v.org_id = j.org_id AND v.worker_id = j.worker_id
-            JOIN kin_records d ON d.org_id = v.org_id AND d.record_id = v.record_id
+            JOIN kin_docs d ON d.org_id = v.org_id AND d.record_id = v.record_id
             WHERE j.org_id = r.org_id AND j.entry_record_id = r.record_id AND j.recipe = 'receipt'
             ORDER BY j.created_at DESC LIMIT 1) AS doc
         FROM kin_records r

@@ -9,15 +9,20 @@ import type { KinEngineColumn } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 
+import type { AppBarMenuItem } from "../../../components/ui/AppBar.types";
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { Chip } from "../../../components/ui/Chip";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Menu } from "../../../components/ui/Menu";
+import {
+  findAppBarMenuItem,
+  menuActionsFromAppBarItems,
+} from "../../../components/ui/menuActionItems";
 import { Notice } from "../../../components/ui/Notice";
 import { GroupHeading } from "../../../components/ui/RecordRow";
 import { KinDayField } from "../components/KinDayField";
-import { KinSegmentedControl } from "../components/KinSegmentedControl";
 import { KinTabChips } from "../components/KinTabChips";
 import { useKinTextGrows } from "../components/kinTextGrows";
 import {
@@ -33,86 +38,57 @@ import type { EngineListState } from "./EngineLists";
 
 /** On a record's own page, fewer sub-records than this are quicker to scan than narrow. */
 const WORTH_NARROWING = 6;
-const USUAL_SORT = "__usual__";
+const VIEW_ICONS: Record<KinListView, string> = {
+  rows: "list.bullet",
+  board: "square.grid.2x2",
+  calendar: "calendar.badge.clock",
+};
 const DAY_MS = 86_400_000;
 const shift = (day: string, by: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + by * DAY_MS).toISOString().slice(0, 10);
 
-/** A chip that opens its own menu. */
-function MenuChip(props: {
-  readonly title: string;
-  readonly label: string;
-  readonly selected: boolean;
-  readonly options: ReadonlyArray<{
-    readonly id: string;
-    readonly title: string;
-    readonly on: boolean;
-  }>;
-  readonly onPick: (id: string) => void;
-}) {
-  const grows = useKinTextGrows();
-  return (
-    <Menu
-      title={props.title}
-      accessible
-      accessibilityRole="button"
-      accessibilityLabel={props.label}
-      actions={props.options.map((one) => ({
-        id: one.id,
-        title: one.title,
-        state: one.on ? ("on" as const) : ("off" as const),
-      }))}
-      onPressAction={({ nativeEvent }) => props.onPick(nativeEvent.event)}
-    >
-      <View pointerEvents="none" className="min-h-11 justify-center">
-        <Chip
-          label={props.label}
-          selected={props.selected}
-          trailingIcon="chevron.down"
-          wrap={grows}
-        />
-      </View>
-    </Menu>
-  );
+interface Choosing {
+  readonly item: AppBarMenuItem;
+  /** What is chosen now, said on a chip that takes it off again. */
+  readonly on: string | null;
 }
 
-function FilterChip(props: {
+/** Everything one column can be narrowed to, as its own part of the menu. */
+function filterItem(input: {
   readonly column: KinEngineColumn;
   readonly list: KinListLook;
   readonly query: KinListQuery;
   readonly today: string;
+  readonly gt: ReturnType<typeof useGT>;
   readonly onChange: (query: KinListQuery) => void;
-}) {
-  const gt = useGT();
-  const { column, query, today } = props;
-  const held = engineFilterOf(query, column.name);
+}): Choosing | null {
+  const { column, gt, query, today, onChange } = input;
+  const { name, label } = column;
+  const held = engineFilterOf(query, name);
   const choices = engineFilterChoices(
     column,
-    props.list.block.rows,
+    input.list.block.rows,
     { yes: gt`Yes`, no: gt`No` },
     held?.is?.filter((one): one is string => one !== null),
   );
   if (choices === null) return null;
+  const id = `filter:${name}`;
   if (choices.kind === "values") {
     const on = held?.is ?? [];
     const picked = choices.of.filter((one) => on.includes(one.id));
-    return (
-      <MenuChip
-        title={column.label}
-        label={
-          picked.length === 0
-            ? column.label
-            : `${column.label}: ${picked.map((one) => one.label).join(", ")}`
-        }
-        selected={picked.length > 0}
-        options={choices.of.map((one) => ({
-          id: one.id,
+    return {
+      on: picked.length === 0 ? null : `${label}: ${picked.map((one) => one.label).join(", ")}`,
+      item: {
+        id,
+        title: label,
+        items: choices.of.map((one) => ({
+          id: `${id}:${one.id}`,
           title: one.label,
-          on: on.includes(one.id),
-        }))}
-        onPick={(id) => props.onChange(engineToggled(query, column.name, id))}
-      />
-    );
+          selected: on.includes(one.id),
+          onPress: () => onChange(engineToggled(query, name, one.id)),
+        })),
+      },
+    };
   }
   const spans = [
     { id: "past", title: gt`Before today`, before: today },
@@ -121,34 +97,29 @@ function FilterChip(props: {
     { id: "month", title: gt`Next 30 days`, from: today, before: shift(today, 30) },
   ];
   const span = spans.find((one) => one.from === held?.from && one.before === held?.before);
-  return (
-    <MenuChip
-      title={column.label}
-      label={held === undefined ? column.label : `${column.label}: ${span?.title ?? held.from}`}
-      selected={held !== undefined}
-      options={spans.map((one) => ({
-        id: one.id,
+  return {
+    on: held === undefined ? null : `${label}: ${span?.title ?? held.from ?? ""}`,
+    item: {
+      id,
+      title: label,
+      items: spans.map((one) => ({
+        id: `${id}:${one.id}`,
         title: one.title,
-        on: held !== undefined && one === span,
-      }))}
-      onPick={(id) => {
-        const next = spans.find((one) => one.id === id);
-        if (next === undefined) return;
-        props.onChange(
-          engineWithFilter(
-            query,
-            column.name,
-            held !== undefined && next === span
-              ? null
-              : { ...(next.from ? { from: next.from } : {}), before: next.before },
+        selected: one === span,
+        onPress: () =>
+          onChange(
+            engineWithFilter(
+              query,
+              name,
+              one === span ? null : { ...(one.from ? { from: one.from } : {}), before: one.before },
+            ),
           ),
-        );
-      }}
-    />
-  );
+      })),
+    },
+  };
 }
 
-/** A list's name and total, and below them the ways to look at it: its views, filters and order. */
+/** A list's name and total, one button for how to look at it, and what is switched on. */
 export function EngineListHead(props: {
   readonly list: KinListLook;
   /** The other lists in this one's place, each a tap away. */
@@ -194,75 +165,131 @@ export function EngineListHead(props: {
         : down
           ? gt`${{ field: column.label }}, Z to A`
           : column.label;
-  const sortOptions = [
-    ...(sorted === undefined ? [] : [{ id: USUAL_SORT, title: gt`Usual order`, on: false }]),
-    ...sortable.flatMap((column) =>
-      column.type._tag === "date" || column.type._tag === "money" || column.type._tag === "number"
-        ? [
-            {
-              id: `${column.name}:up`,
-              title: sortWord(column, false),
-              on: query.sort?.name === column.name && !query.sort.down,
-            },
-            {
-              id: `${column.name}:down`,
-              title: sortWord(column, true),
-              on: query.sort?.name === column.name && query.sort.down === true,
-            },
-          ]
+  const sortItems = sortable.flatMap((column) => {
+    const isOn = query.sort?.name === column.name;
+    const either = ["date", "money", "number"].includes(column.type._tag);
+    return (either ? [false, true] : [isOn && query.sort?.down !== true]).map((down) => ({
+      id: `sort:${column.name}:${down ? "down" : "up"}`,
+      title: sortWord(column, down),
+      selected: isOn && Boolean(query.sort?.down) === down,
+      onPress: () => change(engineSorted(query, column.name, down)),
+    }));
+  });
+  const filters = narrows
+    ? controls.filter.flatMap(
+        (column) => filterItem({ column, list, query, today, gt, onChange: change }) ?? [],
+      )
+    : [];
+  const items: ReadonlyArray<AppBarMenuItem> = [
+    ...(list.views.length > 1
+      ? [
+          {
+            id: "views",
+            inline: true,
+            items: list.views.map((view) => ({
+              id: `view:${view}`,
+              title: names[view],
+              icon: VIEW_ICONS[view],
+              selected: view === list.view,
+              onPress: () => props.onView(view),
+            })),
+          },
+        ]
+      : []),
+    ...(filters.length > 0
+      ? [{ id: "filters", inline: true, items: filters.map((one) => one.item) }]
+      : []),
+    ...(narrows && sortItems.length > 0
+      ? [{ id: "sort", title: gt`Sort by`, icon: "arrow.up.arrow.down", items: sortItems }]
+      : []),
+  ];
+  const chosen = [
+    ...filters.flatMap(({ item, on }) =>
+      on === null
+        ? []
         : [
             {
-              id: `${column.name}:toggle`,
-              title:
-                query.sort?.name === column.name && query.sort.down
-                  ? sortWord(column, true)
-                  : column.label,
-              on: query.sort?.name === column.name,
+              id: item.id,
+              label: on,
+              off: () => change(engineWithFilter(query, item.id.slice("filter:".length), null)),
             },
           ],
     ),
+    ...(sorted === undefined
+      ? []
+      : [
+          {
+            id: "sorted",
+            label: sortWord(sorted, query.sort?.down === true),
+            off: () => change(engineClearSort(query)),
+          },
+        ]),
   ];
+  const home = list.from === null || list.from === list.label ? null : list.from;
+  // The tab above already says its name and count.
+  const title =
+    tabs === null ? [list.label, home].filter(Boolean).join(" · ") : (home ?? list.label);
+  const detail =
+    tabs === null ? [String(list.count), list.total].filter(Boolean).join(" · ") : list.total;
   const { on } = block;
   const from = on === undefined ? undefined : engineFilterOf(query, on)?.from;
+  // Beside tabs, a line that would only repeat the open one is left out.
+  const titled = tabs === null || home !== null || list.total !== null;
+  const looks =
+    items.length === 0 ? null : (
+      <Menu
+        title={gt`Show ${{ list: list.label }}`}
+        actions={menuActionsFromAppBarItems(items)}
+        onPressAction={({ nativeEvent }) => findAppBarMenuItem(items, nativeEvent.event)?.onPress()}
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={gt`View, filter and sort ${{ list: list.label }}`}
+      >
+        <View pointerEvents="none" className="-my-3 -me-2 size-11 items-center justify-center">
+          <SymbolView
+            name={
+              chosen.length > 0
+                ? "line.3.horizontal.decrease.circle.fill"
+                : "line.3.horizontal.decrease"
+            }
+            size={18}
+            tintColorClassName={chosen.length > 0 ? "accent-primary" : "accent-icon-muted"}
+          />
+        </View>
+      </Menu>
+    );
   return (
     <View className="gap-3">
       {tabs === null ? null : (
-        <KinTabChips
-          label={gt`Lists here`}
-          tabs={tabs.lists.map((one) => ({
-            id: one.id,
-            label: `${one.label} · ${one.count}`,
-            selected: one.id === list.id,
-            onPress: () => props.onTab(tabs.id, one.id),
-          }))}
-        />
+        <View className="flex-row items-center">
+          {/* Its strip runs past its own edge, so the button beside it keeps that much clear. */}
+          <View className={titled ? "min-w-0 flex-1" : "min-w-0 flex-1 pe-4"}>
+            <KinTabChips
+              label={gt`Lists here`}
+              tabs={tabs.lists.map((one) => ({
+                id: one.id,
+                label: `${one.label} · ${one.count}`,
+                selected: one.id === list.id,
+                onPress: () => props.onTab(tabs.id, one.id),
+              }))}
+            />
+          </View>
+          {titled ? null : looks}
+        </View>
       )}
-      {tabs !== null && list.total === null ? null : (
-        <GroupHeading
-          title={
-            list.from === null || list.from === list.label
-              ? list.label
-              : `${list.label} · ${list.from}`
-          }
-          detail={
-            tabs === null
-              ? [String(list.count), list.total].filter(Boolean).join(" · ")
-              : (list.total ?? "")
-          }
-        />
-      )}
+      {titled ? (
+        <View className="flex-row items-center gap-1">
+          <View className="min-w-0 flex-1">
+            <GroupHeading title={title} {...(detail === null ? {} : { detail })} />
+          </View>
+          {looks}
+        </View>
+      ) : null}
       {list.same.length === 0 ? null : (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {list.same.map((cell) => `${cell.label}: ${cell.text ?? ""}`).join(" · ")}
         </Text>
       )}
-      {list.views.length > 1 ? (
-        <KinSegmentedControl
-          options={list.views.map((view) => ({ value: view, label: names[view] }))}
-          selected={list.view}
-          onSelect={props.onView}
-        />
-      ) : null}
       {list.view === "calendar" && on !== undefined && props.fixed !== true ? (
         <ListSection>
           <KinDayField
@@ -278,50 +305,22 @@ export function EngineListHead(props: {
           />
         </ListSection>
       ) : null}
-      {narrows ? (
+      {chosen.length === 0 ? null : (
         <View className="flex-row flex-wrap items-center gap-x-2">
-          {controls.filter.map((column) => (
-            <FilterChip
-              key={column.name}
-              column={column}
-              list={list}
-              query={query}
-              today={today}
-              onChange={change}
-            />
-          ))}
-          {sortable.length === 0 ? null : (
-            <MenuChip
-              title={gt`Sort by`}
-              label={
-                sorted === undefined
-                  ? gt`Sort`
-                  : gt`Sorted by ${{ field: sortWord(sorted, query.sort?.down === true) }}`
-              }
-              selected={sorted !== undefined}
-              options={sortOptions}
-              onPick={(picked) => {
-                if (picked === USUAL_SORT) return change(engineClearSort(query));
-                const [name = "", way] = picked.split(":");
-                if (way === "up") return change(engineSorted(query, name, false));
-                if (way === "down") return change(engineSorted(query, name, true));
-                change(engineSorted(query, name));
-              }}
-            />
-          )}
-          {changed ? (
-            <View className="min-h-11 justify-center">
+          {chosen.map((one) => (
+            <View key={one.id} className="min-h-11 justify-center">
               <Chip
-                label={gt`Clear`}
-                accessibilityLabel={gt`Clear filters and sort`}
-                icon="xmark"
+                selected
+                label={one.label}
+                accessibilityLabel={gt`Remove ${{ filter: one.label }}`}
+                trailingIcon="xmark"
                 wrap={grows}
-                onPress={() => change(query.search ? { search: query.search } : {})}
+                onPress={one.off}
               />
             </View>
-          ) : null}
+          ))}
         </View>
-      ) : null}
+      )}
       {state.fresh > 0 ? (
         <Button
           tone="secondary"

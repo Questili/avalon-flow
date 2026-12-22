@@ -105,8 +105,8 @@ const LOGGED = "a logged contact";
 /**
  * What outside the removal points at `ids`: their client or project, a link, a link field, a
  * generated document, contact logged with a client, which keeps its contacts too (`by` null).
- * Each keeps its target. Every table with a foreign key to a record an import makes (it makes no
- * docs) is here or deleted with it, so nothing refuses the delete.
+ * Each keeps its target. A doc names its client, project and links with no foreign key, so this
+ * is all that keeps them; every table with one is here or deleted with the record.
  */
 const usersOf = (sql: SqlClient.SqlClient, orgId: KinOrgId, ids: Statement.Fragment) =>
   sql<{ target: string; by: string | null; byKey: string }>`
@@ -116,6 +116,13 @@ const usersOf = (sql: SqlClient.SqlClient, orgId: KinOrgId, ids: Statement.Fragm
       WHERE r.org_id = ${orgId} AND r.project_id IN ${ids}
     UNION ALL SELECT l.target, l.record_id, r.key FROM kin_record_links l
       JOIN kin_records r ON r.org_id = l.org_id AND r.record_id = l.record_id
+      WHERE l.org_id = ${orgId} AND l.kind = 'record' AND l.target IN ${ids}
+    UNION ALL SELECT r.party_id, r.record_id, r.key FROM kin_docs r
+      WHERE r.org_id = ${orgId} AND r.party_id IN ${ids}
+    UNION ALL SELECT r.project_id, r.record_id, r.key FROM kin_docs r
+      WHERE r.org_id = ${orgId} AND r.project_id IN ${ids}
+    UNION ALL SELECT l.target, l.record_id, r.key FROM kin_doc_links l
+      JOIN kin_docs r ON r.org_id = l.org_id AND r.record_id = l.record_id
       WHERE l.org_id = ${orgId} AND l.kind = 'record' AND l.target IN ${ids}
     UNION ALL SELECT j.value, r.record_id, r.key FROM kin_records r, json_each(r.fields_json) j
       WHERE r.org_id = ${orgId} AND j.type = 'text' AND j.value IN ${ids}

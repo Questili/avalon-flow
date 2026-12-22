@@ -407,7 +407,7 @@ export const ownSpace = (list: OwnList, fresh: (kind: string) => string): OwnSpa
   // Parts follow their entry to whoever opens it, so a list with payments is for Money readers only.
   const open = Object.keys(fields).filter((one) => !closed.has(one));
   const shared = "private = 'no' and shared = 'yes'";
-  const onProject = fields.project?.to === "projects" ? "project.on_it = 'yes'" : undefined;
+  const onProject = fields.project?.to === "projects" ? "project.theirs = 'yes'" : undefined;
   const money = [
     ...(list.team ? ["shared = 'yes'"] : []),
     ...(onProject === undefined ? [] : [onProject]),

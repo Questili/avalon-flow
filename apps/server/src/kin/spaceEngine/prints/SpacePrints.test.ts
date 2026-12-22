@@ -7,6 +7,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../../config.ts";
+import * as DocumentText from "../../../provider/DocumentText.ts";
+import * as AttachmentStore from "../../chat/KinAttachmentStore.ts";
 import { KinChatRepository } from "../../chat/KinChatRepository.ts";
 import { mailFileBytes, mailFilesBlocked } from "../../files/mailFiles.ts";
 import * as KinFiles from "../../files/KinFiles.ts";
@@ -25,13 +27,16 @@ import {
 import { PreparedJson } from "../../connections/Sending.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import { setProfile } from "../../work/companyProfile.ts";
+import { compileSources } from "../company.ts";
 import { starterSources } from "../starters/starters.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import type { PrintDocumentData } from "./layout.ts";
 import * as SpacePrints from "./SpacePrints.ts";
 
-const FAKE_PDF = new TextEncoder().encode("%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n%%EOF\n");
+const pdfSaying = (words: string) =>
+  new TextEncoder().encode(`%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n%%EOF\n${words}`);
+const FAKE_PDF = pdfSaying("");
 const FAKE_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const readAct = Schema.decodeEffect(KinEngineActInput);
 const decodeChoice = Schema.decodeUnknownSync(KinChoiceCardState);
@@ -45,6 +50,8 @@ type SheetCapture = {
 };
 
 let lastSheet: SheetCapture | undefined;
+/** What the renderer makes next. */
+let drawn = FAKE_PDF;
 
 const mockRenderer = Layer.succeed(
   KinDocRenderer,
@@ -66,8 +73,8 @@ const mockRenderer = Layer.succeed(
             name: "sheet.pdf",
             extension: "pdf",
             mimeType: "application/pdf",
-            bytes: FAKE_PDF,
-            sha256: sha256Hex(FAKE_PDF),
+            bytes: drawn,
+            sha256: sha256Hex(drawn),
             pages: 1,
           },
         ],
@@ -93,6 +100,7 @@ const makeFullLayer = () => {
   );
   const storage = BlobStore.hostLayer.pipe(Layer.provideMerge(base));
   return SpacePrints.layer.pipe(
+    Layer.provideMerge(AttachmentStore.layer.pipe(Layer.provide(DocumentText.layer))),
     Layer.provideMerge(SpaceEngine.layer),
     Layer.provideMerge(SpaceRecords.layer),
     Layer.provideMerge(KinFiles.layer),
@@ -116,13 +124,31 @@ const act = Effect.fn("test.act")(function* (
   return result;
 });
 
+/** More roles: one reads a part of an invoice and may change it, the rest read all there is. */
+const MORE: Readonly<Record<string, string>> = {
+  invoices: `
+  drafter: { invoices: { see: all, show: [number, what, stage, file], do: [add, edit] } }
+  biller:
+    invoices: { see: all, show: all, do: [edit] }
+    payments: { see: all, show: all, do: [] }
+    credit_notes: { see: all, show: all, do: [] }`,
+  clients: "\n  all_read: { clients: { see: all, show: all, do: [] } }",
+  projects: "\n  all_read: { projects: { see: all, show: all, do: [] } }",
+};
+const withRoles = () =>
+  starterSources().map((source) => ({
+    ...source,
+    body: source.body.replace("\nroles:\n", `\nroles:${MORE[source.space] ?? ""}\n`),
+  }));
+
 const seedCompany = Effect.fn("test.seedPrints")(function* () {
+  drawn = FAKE_PDF;
   yield* seedAsks();
   const sql = yield* SqlClient.SqlClient;
   const store = yield* SpaceRecords.SpaceRecords;
   const { definition } = yield* store.company(orgId);
   const pub = yield* store.publish(orgId, {
-    sources: starterSources(),
+    sources: withRoles(),
     over: definition,
     checkId: "check-prints",
     by: rhea.personId,
@@ -438,4 +464,119 @@ describe("SpacePrints", () => {
       assert.isNotNull(zoyaBlocked);
     }).pipe(Effect.provide(makeFullLayer())),
   );
+
+  it.effect("keeps the PDF in the record's own field, one file with a version for each print", () =>
+    Effect.gen(function* () {
+      const seeded = yield* seedCompany();
+      const prints = yield* SpacePrints.SpacePrints;
+      const files = yield* KinFiles.KinFiles;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const owner = yield* store.who(orgId, { id: rhea.personId, owner: true });
+      const actor = { _tag: "person", personId: rhea.personId, ownTap: true } as const;
+      const input = { orgId, space: "invoices", record: seeded.invoiceId, variant: "invoice" };
+      const held = Effect.map(
+        store.record(orgId, owner, seeded.invoiceId),
+        (row) => row!.cells["file"],
+      );
+      const versions = (id: string) =>
+        Effect.map(files.activity(orgId, actor, { fileId: id }), (found) => found.changes.length);
+
+      const first = yield* prints.print([rhea], input);
+      assert.isTrue(first.saved);
+      const id = String(yield* held);
+      const at = yield* files.get(orgId, actor, { id });
+      assert.strictEqual(at.item.name, first.name);
+      assert.deepStrictEqual(
+        at.path.map((folder) => folder.name),
+        ["", "Spaces", "Invoices"],
+      );
+      const after = yield* versions(id);
+      assert.isTrue((yield* prints.print([rhea], input)).saved);
+      assert.strictEqual(yield* versions(id), after);
+
+      // Issued, so locked: the print still lands, as the same file under its new number.
+      yield* act(rhea, [
+        { do: "move", id: seeded.invoiceId, by: "issue", with: { issued: "2026-11-27" } },
+      ]);
+      yield* files.trash(orgId, actor, [id]);
+      drawn = pdfSaying("issued");
+      assert.isTrue((yield* prints.print([rhea], input)).saved);
+      assert.strictEqual(yield* held, id);
+      const issued = yield* files.get(orgId, actor, { id });
+      assert.strictEqual(issued.item.name, "INV-26-27-001.pdf");
+      const read = yield* mailFileBytes(files, orgId, rhea.personId)(id, 1024 * 1024);
+      assert.isTrue("bytes" in read && sha256Hex(read.bytes) === sha256Hex(drawn));
+    }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  it.effect("saves only a whole print, and never over a file someone put there", () =>
+    Effect.gen(function* () {
+      const seeded = yield* seedCompany();
+      const prints = yield* SpacePrints.SpacePrints;
+      const files = yield* KinFiles.KinFiles;
+      const actor = { _tag: "person", personId: rhea.personId, ownTap: true } as const;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const owner = yield* store.who(orgId, { id: rhea.personId, owner: true });
+      const input = { orgId, space: "invoices", record: seeded.invoiceId, variant: "invoice" };
+      const held = Effect.map(
+        store.record(orgId, owner, seeded.invoiceId),
+        (row) => row!.cells["file"],
+      );
+      const role = (space: string, roles: ReadonlyArray<string>) =>
+        store.setRoles(orgId, { space, person: zoya.personId, roles, by: rhea.personId });
+
+      // She may fill the field, but what she prints leaves out what she isn't shown.
+      yield* role("invoices", ["drafter"]);
+      assert.isUndefined((yield* prints.print([zoya], input)).saved);
+      assert.isNull(yield* held);
+
+      yield* role("invoices", ["biller"]);
+      yield* role("clients", ["all_read"]);
+      yield* role("projects", ["all_read"]);
+      assert.isTrue((yield* prints.print([zoya], input)).saved);
+      const printed = String(yield* held);
+
+      const other = yield* prints.print([rhea], {
+        orgId,
+        space: "tasks",
+        record: seeded.taskId,
+      });
+      assert.isUndefined(other.saved);
+      const folder = (yield* files.get(orgId, actor, { id: printed })).path.at(-1);
+      const copied = yield* files.copy(orgId, actor, [printed], folder!.id);
+      assert(copied._tag === "changed");
+      const signed = copied.items[0]!.id;
+      yield* act(rhea, [{ do: "edit", id: seeded.invoiceId, with: { file: signed } }]);
+      drawn = pdfSaying("again");
+      assert.isFalse((yield* prints.print([rhea], input)).saved);
+      assert.strictEqual(yield* held, signed);
+    }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  it("says which fields can keep a print", () => {
+    const say = (kind: string) =>
+      compileSources([
+        {
+          space: "notices",
+          body: `space: notices\nname: Notices\nkinds:\n  notices:\n    title: name\n${kind}`,
+        },
+      ]).problems.map((one) => one.message);
+    const fields = (rest: string) => `    fields:\n      name: {type: text}\n${rest}`;
+    const one = "      pdf: {type: file, print: letter}\n";
+    const prints = "    prints: [letter]\n";
+    assert.deepStrictEqual(say(prints + fields(one)), []);
+    assert.deepStrictEqual(say(prints + fields("      pdf: {type: file, print: leter}\n")), [
+      'notices has no print called "leter".',
+    ]);
+    assert.deepStrictEqual(say(prints + fields("      pdf: {type: text, print: letter}\n")), [
+      "Only a field for one file can keep a print.",
+    ]);
+    assert.deepStrictEqual(
+      say(prints + fields(`${one}      again: {type: file, print: letter}\n`)),
+      ['Another field already keeps "letter".'],
+    );
+    assert.deepStrictEqual(say(`    posted: true\n${prints}${fields(one)}`), [
+      "A posted record never changes, so it can't keep its print.",
+    ]);
+  });
 });

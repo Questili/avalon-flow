@@ -1644,7 +1644,7 @@ export class Query {
       `${path !== "home" && path !== "each" ? this.currency(kind, at.a, path) : "NULL"} AS k`,
       `${(total && this.#open(total, at)) ?? "1"} AS o`,
     ]);
-    const order = `ORDER BY s ${down ? "DESC" : "ASC"}, rid`;
+    const order = `ORDER BY s IS NULL, s ${down ? "DESC" : "ASC"}, rid`;
     const page = `SELECT rid, s FROM matches WHERE ${this.#after(after, down)} ${order} LIMIT ${this.bind(size + 1)}`;
     const tally = "COUNT(*) AS n, COUNT(v) AS filled, COALESCE(SUM(o), 0) AS open";
     const sums =
@@ -1668,16 +1668,14 @@ export class Query {
     const top = Sight.topKind(this.c, def.kind);
     return { grants: have?.lens?.only.get(top), lens: have?.lens };
   }
-  // Blanks come first going up and last going down, as the in-memory reader sorts them.
+  // Blanks come last whichever way it goes, as the in-memory reader sorts them: a task with no day
+  // never stands above one that is late.
   #after(after: After | undefined, down: boolean): string {
     if (!after) return "1";
     const rid = this.bind(after.rid);
-    if (after.v === null)
-      return down ? `(s IS NULL AND rid > ${rid})` : `(s IS NOT NULL OR rid > ${rid})`;
+    if (after.v === null) return `(s IS NULL AND rid > ${rid})`;
     const v = this.bind(typeof after.v === "bigint" ? Number(after.v) : after.v);
-    return down
-      ? `(s < ${v} OR s IS NULL OR (s = ${v} AND rid > ${rid}))`
-      : `(s > ${v} OR (s = ${v} AND rid > ${rid}))`;
+    return `(s ${down ? "<" : ">"} ${v} OR s IS NULL OR (s = ${v} AND rid > ${rid}))`;
   }
   #filter(filter: NonNullable<ListAsk["filters"]>[number], col: Col, at: Place): string {
     const text = this.#given(col, at);

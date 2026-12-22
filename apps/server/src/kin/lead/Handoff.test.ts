@@ -1,3 +1,4 @@
+import { addJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "./layer.testkit.ts";
@@ -94,7 +95,7 @@ import { askPerson } from "../questions/askPerson.ts";
 import { DECLINED_WINDOW_MS, declinedRequests } from "./declinedSection.ts";
 import * as Reach from "./Reach.ts";
 import { KinRecords } from "../work/KinRecords.ts";
-import * as LeadDocs from "../work/leadDocs.ts";
+import * as LeadDocs from "../docs/leadDocs.ts";
 import { forwardEventId, routeShown } from "./routeCard.ts";
 import { type CardDraw, type RelayPlan, type RoutePlan, sealPlans } from "../widgets/cardPlans.ts";
 import { claimRelay, sendHeldRelay } from "./relayCard.ts";
@@ -423,13 +424,12 @@ it.effect(
         const { sql, orgId } = ctx;
         const finance = KinAgentId.make("finance");
         const chatId = yield* ctx.addLead(finance, "Finance", "finance");
-        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, 'work', 'Work', 'W', 1, 0) ON CONFLICT DO NOTHING`;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
-        owner_kind, owner_id, due_at, fields_json, created_by_kind, created_by_id, origin_key,
-        created_at, updated_at)
-      VALUES (${orgId}, 'r-tidewater', 'work', 'W-1', 'Tidewater Freight receipts', 'open', 'agent',
-        ${finance}, -259200000, '{}', 'person', ${ctx.owner.personId}, 'tidewater', -2592000000, -2592000000)`;
+        yield* publishJobs(orgId, ctx.owner.personId);
+        const job = yield* addJob(orgId, ctx.owner.personId, {
+          what: "Tidewater Freight receipts",
+          holder: ctx.owner.personId,
+          due: "1969-12-29",
+        });
         yield* ctx.claim("afternoon", chief, {
           _tag: "pulse",
           provenance: { _tag: "system" },
@@ -442,7 +442,7 @@ it.effect(
           },
         });
         const fact = (yield* KinPulse.read({ orgId, at: 0, viewer: { _tag: "owner" } })).facts.find(
-          (fact) => fact.sense === "task_late" && fact.subject.key === "W-1",
+          (one) => one.subject.key === job,
         )!;
         yield* assertInputOnly(
           ctx,
@@ -462,7 +462,7 @@ it.effect(
         );
         assert.equal(
           row.body,
-          `Reconcile the receipts.\nFrom Afternoon check-in: W-1 Tidewater Freight receipts: ${fact.consequence} (${fact.key})`,
+          `Reconcile the receipts.\nFrom Afternoon check-in: ${job} Tidewater Freight receipts: ${fact.consequence} (${fact.key})`,
         );
         assert.equal(row.chatId, chatId);
       }),
@@ -993,14 +993,10 @@ it.effect("a check-in passes a fact to the agent who acts on it, once, in Kin's 
   run(({ ctx, handoff }) =>
     Effect.gen(function* () {
       const { sql, orgId } = ctx;
-      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${orgId}, 'work', 'Work', 'W', 1, 0) ON CONFLICT DO NOTHING`;
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
-          owner_kind, owner_id, due_at, fields_json, created_by_kind, created_by_id, origin_key,
-          created_at, updated_at)
-        VALUES (${orgId}, 'r-w1', 'work', 'W-1', 'Invented release notes', 'open', 'agent',
-          ${tech}, ${-3 * 86_400_000}, '{}', 'person', ${ctx.owner.personId}, 'origin-w1',
-          ${-30 * 86_400_000}, ${-30 * 86_400_000})`;
+      yield* publishJobs(orgId, ctx.owner.personId);
+      const lateJob = (what: string, due: string) =>
+        addJob(orgId, ctx.owner.personId, { what, holder: ctx.owner.personId, due });
+      const notes = yield* lateJob("Invented release notes", "1969-12-29");
       yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
           received_at, queued_at, state, wakeup_id)
         VALUES ('checkin-event', ${orgId}, ${chief}, 'pulse', 'P2', ${JSON.stringify({
@@ -1030,9 +1026,12 @@ it.effect("a check-in passes a fact to the agent who acts on it, once, in Kin's 
           ...(fact === undefined ? {} : { fact }),
         });
       assert.include((yield* Effect.flip(pass())).message, "pass a fact");
-      assert.include((yield* Effect.flip(pass("task_late:W-9"))).message, "isn't open now");
+      assert.include(
+        (yield* Effect.flip(pass("space_wait:jobs:jobs:9:waits"))).message,
+        "isn't open now",
+      );
       const key = (yield* KinPulse.read({ orgId, at: 0, viewer: { _tag: "owner" } })).facts.find(
-        (fact) => fact.sense === "task_late" && fact.subject.key === "W-1",
+        (one) => one.subject.key === notes,
       )!.key;
       assert.deepStrictEqual(yield* pass(key), { to: "Tech lead", passed: true });
       assert.deepStrictEqual(yield* pass(key), { to: "Tech lead", passed: true });
@@ -1041,7 +1040,7 @@ it.effect("a check-in passes a fact to the agent who acts on it, once, in Kin's 
       assert.match(
         rows[0]!.body,
         new RegExp(
-          `^Ship the notes today or move the date\\.\\nFrom Morning check-in: W-1 Invented release notes: .+ \\(${key}\\)$`,
+          `^Ship the notes today or move the date\\.\\nFrom Morning check-in: ${notes} Invented release notes: .+ \\(${key}\\)$`,
         ),
       );
       const [passed, ...more] = yield* passedOn(sql, orgId, tech);
@@ -1060,14 +1059,9 @@ it.effect("a check-in passes a fact to the agent who acts on it, once, in Kin's 
 
       // Play-test 3: a second fact passed in the same turn, both answered in one reply of the
       // Tech lead's wake-up. One answer comes back as one relay, and wakes the asker once.
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
-          owner_kind, owner_id, due_at, fields_json, created_by_kind, created_by_id, origin_key,
-          created_at, updated_at)
-        VALUES (${orgId}, 'r-w2', 'work', 'W-2', 'Invented changelog', 'open', 'agent',
-          ${tech}, ${-2 * 86_400_000}, '{}', 'person', ${ctx.owner.personId}, 'origin-w2',
-          ${-30 * 86_400_000}, ${-30 * 86_400_000})`;
+      const changelog = yield* lateJob("Invented changelog", "1969-12-30");
       const second = (yield* KinPulse.read({ orgId, at: 0, viewer: { _tag: "owner" } })).facts.find(
-        (fact) => fact.sense === "task_late" && fact.subject.key === "W-2",
+        (one) => one.subject.key === changelog,
       )!.key;
       // The check-in then showed a vendor's mail: the second pass goes marked, the first stays as it was.
       const lena = {
@@ -2533,7 +2527,7 @@ it.effect(
           originKey: string;
           key: string;
         }>`SELECT record_id AS "recordId", origin_key AS "originKey", key
-        FROM kin_records WHERE org_id = ${orgId} AND key = ${doc!.key}`;
+        FROM kin_docs WHERE org_id = ${orgId} AND key = ${doc!.key}`;
         yield* sql`UPDATE kin_agents SET owner_person_id = 'meera' WHERE agent_id = ${chief}`;
         yield* sql`UPDATE kin_chat_members SET role = 'member' WHERE chat_id = ${ctx.chiefChat} AND principal_kind = 'person'`;
         yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = 'meera'`;
@@ -2588,7 +2582,7 @@ it.effect(
         const [doc] = yield* characters(orgId, chief);
         const versions = sql<{ version: number; actor: string }>`SELECT v.version,
             v.actor_kind AS actor FROM kin_doc_versions v
-          JOIN kin_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
+          JOIN kin_docs r ON r.org_id = v.org_id AND r.record_id = v.record_id
           WHERE r.org_id = ${orgId} AND r.key = ${doc!.key} ORDER BY v.version`;
         const [first] = yield* versions;
         const line = "Invented: keep it short with me.";
@@ -2635,7 +2629,7 @@ it.effect("a character or instructions card shows all its tap applies, or isn't 
       const [doc] = yield* characters(ctx.orgId, chief);
       const lead = yield* resolveLead(scopeFor(chief));
       const [row] = yield* ctx.sql<{ recordId: string; originKey: string; key: string }>`SELECT
-          record_id AS "recordId", origin_key AS "originKey", key FROM kin_records
+          record_id AS "recordId", origin_key AS "originKey", key FROM kin_docs
         WHERE org_id = ${ctx.orgId} AND key = ${doc!.key}`;
       const before = "Be brief.\n\nAsk first.\n\nBe brief.\n\nBe kind.";
       const propose = (body: string) =>

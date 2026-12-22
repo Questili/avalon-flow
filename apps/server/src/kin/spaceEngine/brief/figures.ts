@@ -7,7 +7,7 @@ import { addDate, nextMonth } from "../engine.ts";
 import type { T } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { readable } from "../service/words.ts";
-import { spaceRecordsHere } from "../service/SpaceRecords.ts";
+import { spaceStore } from "../service/SpaceRecords.ts";
 import type { Company, Raw, Who } from "../types.ts";
 
 export interface BriefFigureSpec {
@@ -173,7 +173,7 @@ export const readSpaceBriefFigures = Effect.fn("SpaceBrief.readFigures")(functio
   readonly mode: "morning" | "weekly";
 }) {
   if (!input.who.owner) return [] as ReadonlyArray<SpaceBriefFigureGroup>;
-  const store = yield* spaceRecordsHere();
+  const store = yield* spaceStore();
   const company = yield* store.company(input.orgId);
   if (company.sources.length === 0) return [] as ReadonlyArray<SpaceBriefFigureGroup>;
   const specs = markedBriefFigures(company);

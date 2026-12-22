@@ -1,6 +1,9 @@
+import { KIN_ENGINE_ICONS } from "@t3tools/contracts";
+
 /** Read by an agent that has never seen the language. `build.test.ts` compiles and plays the example. */
 export const GUIDE_EXAMPLE = `space: loans
 name: Equipment loans
+icon: box
 kinds:
   items:
     title: name
@@ -64,6 +67,9 @@ Flow
 2. Ask at most 3 questions that change rules or access, plus confirm 1 short numbered story (becomes an example).
 3. space_draft (body, or set/clear for edits) until ok: true -> space_check -> space_publish_ask. Only an owner's tap publishes. Never drop a live kind or stage.
 
+Icon (top-level, after name): always set icon to the one closest to what the Space is about.
+  icon: ${KIN_ENGINE_ICONS.join(" | ")}
+
 Fields (under kinds.<k>.fields)
   name: {type: text, need: true, as: email}             # as: phone | email | address | web; long: true
   qty: {type: number, places: 0, unit: hrs, start: "1"} # places: 0..6 (default 2); signed: true allows <0
@@ -72,9 +78,12 @@ Fields (under kinds.<k>.fields)
   kind: {type: choice, of: [a, b], start: "'a'"}        # choice values in formulas use single quotes: 'a'
   who: {type: person, many: true, start: "me"}          # many: true works on text, person, link, file (not choice)
   client: {type: link, to: clients, part: true}         # part: true = owned by parent (omit from roles); else use follows
+  paid: {type: money, suggest: "invoice.owed"}          # suggest: what the form offers when opened on that record; also today, now, me or a set answer. Prefer it to start for days and amounts people should look at
   code: {type: serial, pattern: "INV-{year}-{0000}", at: issue} # {company_year} = the financial year, as 26-27, counted afresh each year
+  pdf: {type: file, print: invoice}                     # keeps the PDF each time that print (one of the kind's prints) is made
   ref: {type: text, auto: true, start: "'x'", need_at: [sent], words: Reference} # auto: never asked on forms
   asks: [name, client, due]                             # on kind: 3-6 fields shown first on form; rest under More
+  tick: finish                                          # on kind, only for to-dos: the circle a list shows beside each one. A move that asks nothing, or a choice of ["yes", "no"]. Never a move that cancels, voids or closes
 
 Stages, posted facts, rules and overlaps (under kinds.<k>)
   stages: {draft: {}, sent: {}, paid: {locks: true}}    # locks: true stops edits
@@ -121,9 +130,17 @@ Figures, roles and screens (top-level)
       all: {instead_of: open, list: orders, show: [name, stage]} # tab beside open
     order:
       of: orders                                        # record detail screen: record takes a LIST of field names
-      info: {record: [name, client, total, stage]}
+      info: {record: [name, client, owed, status, due], lead: [owed, status]} # lead: up to 3 of them, large under the name: what someone opens it to find out
       do: {buttons: [add payments, send]}
       lines: {list: order_lines, show: [item, qty, amount]}
+
+Automations (top-level): what the Space does by itself from the moment it is published, as the owner who published it
+  automations:
+    chase: {when: {late: orders, by: 10}, agent: "Draft a short, polite reminder and show it to me.", needs: [mail]} # asks the company's lead agent; anything it changes or sends still waits for a tap
+    soon: {when: {due: orders, within: 7}, tell: [me, staff, holder], say: "Keep it or cancel it?"} # me = the owner it acts as; a role here; a person field on the record
+  when is one of: {added: k} | {moved: k, to: stage} | {late: k, by: 3} | {due: k, within: 7} | {figure: owed, above: 5000, in: this_month}
+  late and due go by the kind's waits (wait: pay picks one). waits already reminds its own person the day before, on the day and once late: add an automation to tell others, or earlier, or to have an agent act.
+  needs: mail, calendar, or what a connection is called. Until it is connected the automation waits; the owner sees Connect on the card.
 
 Formulas
   Single quotes for text ('open'); operators: + - * / = != < <= > >= and or not; stage in ('a', 'b'); people has me;

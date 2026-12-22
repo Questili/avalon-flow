@@ -5,9 +5,11 @@ import {
   type KinEnginePublishCard,
 } from "@t3tools/contracts";
 
+import type { Automation } from "../automations.ts";
 import { walk, type C, type Def, type Node, type OnlyIf } from "../lang.ts";
 import { shortHash } from "../../shortHash.ts";
 import { treeOf } from "./body.ts";
+import { automationLine } from "./can.ts";
 import { stepsIn } from "./played.ts";
 import {
   amountText,
@@ -43,6 +45,8 @@ type Said = {
 };
 export type NeedsLook = { readonly kind: string; readonly count: number; readonly why: string };
 export type Side = { readonly c: C; readonly def: Def };
+/** How a line names what the definition leaves open: the company's currency and its agent. */
+export type Naming = { readonly home: string; readonly agent?: string | undefined };
 
 // A day has no zone: noon UTC names the same day everywhere.
 const dayText = (day: string) =>
@@ -329,7 +333,7 @@ function addsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   return [{ long: `Adds ${listed(added)}.`, short: `Adds ${plural(added.length, "part")}.` }];
 }
 
-const WORDS_ONLY = new Set(["words", "say", "name", "title", "as", "asks"]);
+const WORDS_ONLY = new Set(["words", "say", "name", "title", "as", "asks", "tick"]);
 /** A definition's part as what it does: without its labels, and with its keys in one order. */
 const doing = (value: unknown, own: ReadonlySet<string> = WORDS_ONLY): string =>
   JSON.stringify(value ?? null, (_key, one: unknown) =>
@@ -429,6 +433,51 @@ function sendsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
       long: `Reminds people about ${about} waiting on them.`,
       short: `Reminds people about ${about}.`,
     },
+  ];
+}
+
+/** What a live company starts, stops or does differently by itself. A first Space's are all under it. */
+function itselfOf(before: Side | undefined, after: Side, naming: Naming): ReadonlyArray<Say> {
+  if (before === undefined) return [];
+  const key = (one: Automation) => `${one.space}.${one.name}`;
+  const does = ({ when, does }: Automation) => JSON.stringify([when, does]);
+  const had = new Map(before.c.automations.map((one) => [key(one), one]));
+  const has = new Map(after.c.automations.map((one) => [key(one), one]));
+  const line = (side: Side, one: Automation) =>
+    automationLine(side.c, one, naming.home, naming.agent);
+  const group = (title: string, short: string, side: Side, some: ReadonlyArray<Automation>) =>
+    some.length === 0
+      ? []
+      : [
+          {
+            long: `${title}: ${some.map((one) => line(side, one)).join(" ")}`,
+            short: `${short} ${plural(some.length, "thing")} it does by itself.`,
+          },
+        ];
+  // A Space that is new says all it does by itself below these lines.
+  const old = new Set(Object.values(before.c.kinds).map((kind) => kind.space));
+  return [
+    ...group(
+      "New by itself",
+      "Adds",
+      after,
+      [...has.values()].filter((one) => !had.has(key(one)) && old.has(one.space)),
+    ),
+    ...group(
+      "Different by itself",
+      "Changes",
+      after,
+      [...has.values()].filter((one) => {
+        const was = had.get(key(one));
+        return was !== undefined && does(was) !== does(one);
+      }),
+    ),
+    ...group(
+      "No longer by itself",
+      "Stops",
+      before,
+      [...had.values()].filter((one) => !has.has(key(one))),
+    ),
   ];
 }
 
@@ -538,13 +587,17 @@ export function cardLines(input: {
   readonly people?: ReadonlyArray<Say>;
   /** Spaces it moves in or takes out. */
   readonly places?: ReadonlyArray<Say>;
+  readonly naming: Naming;
 }): ReadonlyArray<ReadonlyArray<string>> {
   const said: Said = {
     access: accessOf(input.before, input.after),
     adds: [...(input.places ?? []), ...addsOf(input.before, input.after)],
     people: input.people ?? [],
     stops: [...stopsOf(input.before, input.after), ...worksOf(input.before, input.after)],
-    sends: sendsOf(input.before, input.after),
+    sends: [
+      ...sendsOf(input.before, input.after),
+      ...itselfOf(input.before, input.after, input.naming),
+    ],
     totals: totalsOf(input.before, input.after),
     look: lookOf(input.after, input.look),
   };
@@ -680,18 +733,22 @@ function askings(
   return out;
 }
 
+/** What someone reading a card on a phone can hold in mind. */
+const FEW_FACTS = 5;
+
 /**
  * One example as a question that doesn't say what this Space answers. Money comes first, then a
  * number that isn't simply one of those given, then the shortest story. Nobody is asked about an
- * amount below zero while there is anything else to ask.
+ * amount below zero, about nothing at all, or to follow a long story, while there is anything else to ask.
  */
 export function questionOf(def: Def, c: C, home: string): Question | undefined {
   const written = writtenIn(home);
   const rank = (one: Asking) => [
     one.facts > 0 ? 0 : 1,
+    one.value === 0 ? 1 : 0,
+    one.facts > FEW_FACTS ? 1 : 0,
     one.value < 0 ? 1 : 0,
     one.money ? 0 : 1,
-    one.value === 0 ? 1 : 0,
     one.numbers.includes(one.value) ? 1 : 0,
     one.told ? 1 : 0,
     one.facts,

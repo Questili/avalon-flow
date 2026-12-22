@@ -65,15 +65,14 @@ import { KinWorkToolkit } from "./mcp/tools.ts";
 import { handlers as placeHandlers, KinPlaceToolkit } from "../featureMap/placeTool.ts";
 import * as Clients from "./ownerClients.ts";
 import * as Deals from "./deals.ts";
-import * as OwnerDocs from "./ownerDocs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
 import * as OwnerMoney from "./ownerMoney.ts";
 import * as OwnerWork from "./ownerWork.ts";
-import * as Docs from "./docs.ts";
-import * as LeadDocs from "./leadDocs.ts";
+import * as Docs from "../docs/docs.ts";
+import * as LeadDocs from "../docs/leadDocs.ts";
 import * as Search from "./search.ts";
-import * as KinPulse from "../pulse/KinPulse.ts";
 import * as Numbers from "../gendocs/numbering.ts";
-import { sectionsOf } from "./docBody.ts";
+import { sectionsOf } from "../docs/docBody.ts";
 import { milestoneRisk } from "./projectSpine.ts";
 import { effectivelySensitive, iso } from "./recordRows.ts";
 import { presetDefinition } from "./registers.ts";
@@ -6733,11 +6732,10 @@ it.effect(
       yield* sql`UPDATE kin_records SET sensitive = 0 WHERE key = ${doc.row.key}`;
       yield* scopesNamed(orgId);
       // Run 4: one the owner holds, marked private, in Mate's project and milestone. Only the
-      // owner side and its holder see it: not its title, count, search hit or pulse fact.
+      // owner side and its holder see it: not its title, count or search hit.
       yield* sql`UPDATE kin_records SET owner_kind = 'person', owner_id = ${ownerId}, sensitive = 1,
           due_at = 1 WHERE key = 'W-1'`;
       yield* scopesNamed(orgId);
-      const late = DAY;
       const sees = Effect.fn("test.sees")(function* (viewer: typeof owner) {
         const view = viewer === owner ? ([owner] as const) : ([mate] as const);
         const page = yield* Clients.project(view, { orgId, key: "P-1" });
@@ -6748,11 +6746,6 @@ it.effect(
             ? { viewer: "owner", scope: KIN_OWNER_LEVEL }
             : { viewer: "team", scope: viewerOfPeople([mateId]) }),
         });
-        const pulse = yield* KinPulse.read({
-          orgId,
-          at: late,
-          viewer: viewer === owner ? { _tag: "owner" } : { _tag: "people", people: [mateId] },
-        });
         return {
           tasks: (yield* OwnerWork.list(view, { orgId })).records.map((one) => one.key),
           milestone: (yield* OwnerWork.get(view, { orgId, key: "M-1" })).tasks?.map(
@@ -6761,7 +6754,6 @@ it.effect(
           counted: page.milestones?.[0]?.total,
           open: page.counts.open + page.counts.waiting,
           search: found.hits.map((hit) => hit.key),
-          pulse: pulse.facts.filter((fact) => fact.key.includes("W-1")).length,
         };
       });
       const ownerSees = yield* sees(owner);
@@ -6770,7 +6762,6 @@ it.effect(
         { milestone: ownerSees.milestone, search: ownerSees.search, counted: ownerSees.counted },
         { milestone: ["W-1", "W-2"], search: ["W-1"], counted: 2 },
       );
-      assert.isAbove(ownerSees.pulse, 0);
       const mateSees = yield* sees(mate);
       assert.notInclude(mateSees.tasks, "W-1");
       assert.deepStrictEqual(
@@ -6781,7 +6772,6 @@ it.effect(
           counted: 0,
           open: ownerSees.open - 2,
           search: [],
-          pulse: 0,
         },
       );
       // J14: the project's lead takes its milestone back and may make it private; only the owner

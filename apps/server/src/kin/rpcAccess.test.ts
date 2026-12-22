@@ -140,6 +140,7 @@ const MEMBER = [
   "kin.engine.sightChange",
   "kin.engine.sinceLooked",
   "kin.engine.spaces",
+  "kin.engine.statementTable",
   "kin.engine.transfer.apply",
   "kin.engine.transfer.check",
   "kin.engine.transfer.export",

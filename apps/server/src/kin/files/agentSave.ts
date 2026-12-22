@@ -5,10 +5,12 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinDocRenderer } from "../gendocs/render.ts";
+import { attachMade } from "../spaceEngine/build/attachMade.ts";
 import { leadTool } from "../work/leadWork.ts";
 import { iso } from "../work/recordRows.ts";
 import { seenBy, viewerOfPeople, type KinViewer } from "../work/teamView.ts";
 import { writeActor } from "./agentActor.ts";
+import { saveMimeType } from "./saveTarget.ts";
 import { filesForTurn } from "./turnFiles.ts";
 import { viewerOf } from "./visibility.ts";
 
@@ -17,6 +19,11 @@ export const SaveInput = Schema.Struct({
     Schema.Struct({ parentId: KinFileId, name: KinFileName }),
     Schema.Struct({
       task: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+      name: KinFileName,
+    }),
+    Schema.Struct({
+      record: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+      field: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
       name: KinFileName,
     }),
     Schema.Struct({
@@ -58,6 +65,19 @@ export const save = leadTool(
   "KinFiles.agentSave",
   Effect.fnUntraced(function* (lead, input: typeof SaveInput.Type) {
     const authorize = () => writeActor(lead, "files_save", input);
+    const bytesAs = (mime: NonNullable<ReturnType<typeof saveMimeType>>) =>
+      mime === "application/pdf"
+        ? makePdf(input.text)
+        : Effect.sync(() => new TextEncoder().encode(input.text));
+    if ("record" in input.target) {
+      const mimeType = saveMimeType(input.target.name);
+      if (mimeType === undefined)
+        return yield* new KinChatError({
+          reason: "invalid_state",
+          message: "Choose a .txt, .md or .pdf file.",
+        });
+      return yield* attachMade(lead, input.target, { mimeType, bytes: bytesAs(mimeType) });
+    }
     const { files } = yield* filesForTurn(lead);
     if ("task" in input.target) {
       const actor = yield* authorize();
@@ -92,10 +112,7 @@ export const save = leadTool(
         authorize(),
         { parentId, name: input.target.name },
         input.text,
-        (mime) =>
-          mime === "application/pdf"
-            ? makePdf(input.text)
-            : Effect.sync(() => new TextEncoder().encode(input.text)),
+        bytesAs,
       );
       const { keptToOwners: _, ownersReach, ...result } = saved;
       // The task's links show their label to everyone who sees the task: a file kept from any
@@ -111,11 +128,7 @@ export const save = leadTool(
       keptToOwners: _,
       ownersReach: __,
       ...result
-    } = yield* files.saveForAgent(lead.orgId, authorize(), input.target, input.text, (mime) =>
-      mime === "application/pdf"
-        ? makePdf(input.text)
-        : Effect.sync(() => new TextEncoder().encode(input.text)),
-    );
+    } = yield* files.saveForAgent(lead.orgId, authorize(), input.target, input.text, bytesAs);
     return result;
   }),
 );

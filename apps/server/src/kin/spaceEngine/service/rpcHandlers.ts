@@ -18,11 +18,13 @@ import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
 import { SpaceSearch } from "../search/SpaceSearch.ts";
+import { SpaceFiles } from "../files/SpaceFiles.ts";
 import { SpaceNotes } from "../notes/SpaceNotes.ts";
 import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
 import { SpacePrints } from "../prints/SpacePrints.ts";
 import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
 import { SpaceViews } from "../views/SpaceViews.ts";
+import { SpaceFeeds } from "../feeds/SpaceFeeds.ts";
 import { SpaceTriggers } from "../triggers/SpaceTriggers.ts";
 import { SpaceWaits } from "../waits/service.ts";
 
@@ -81,8 +83,12 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
       return yield* engine.list(people, input);
     }),
     "kin.engine.act": Effect.fn("SpaceEngine.rpc.act")(function* (input) {
-      const { engine, people } = yield* services;
-      return yield* engine.act(people, input);
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceFiles).act(
+        people,
+        input,
+        sessionUploadOwner(session),
+      );
     }),
     "kin.engine.history": Effect.fn("SpaceEngine.rpc.history")(function* (input) {
       const { engine, people } = yield* services;
@@ -300,6 +306,34 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     "kin.engine.printMail": Effect.fn("SpaceEngine.rpc.printMail")(function* (input) {
       const { context, people } = yield* services;
       return yield* Context.get(context, SpacePrints).mail(people, input);
+    }),
+    "kin.engine.feeds": Effect.fn("SpaceEngine.rpc.feeds")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceFeeds).list(people, input);
+    }),
+    "kin.engine.feedTry": Effect.fn("SpaceEngine.rpc.feedTry")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceFeeds).tryOut(people, input);
+    }),
+    "kin.engine.feedSave": Effect.fn("SpaceEngine.rpc.feedSave")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceFeeds).save(people, input);
+    }),
+    "kin.engine.feedTurn": Effect.fn("SpaceEngine.rpc.feedTurn")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceFeeds).turn(people, input);
+    }),
+    "kin.engine.feedItems": Effect.fn("SpaceEngine.rpc.feedItems")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceFeeds).items(people, input);
+    }),
+    "kin.engine.feedItem": Effect.fn("SpaceEngine.rpc.feedItem")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceFeeds).item(people, input);
+    }),
+    "kin.engine.statementTable": Effect.fn("SpaceEngine.rpc.statementTable")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceFeeds).statementTable(people, input);
     }),
     "kin.engine.triggers": Effect.fn("SpaceEngine.rpc.triggers")(function* (input) {
       const { context, people } = yield* services;

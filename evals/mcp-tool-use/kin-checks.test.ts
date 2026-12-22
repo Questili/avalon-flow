@@ -5,8 +5,8 @@ import * as NodeZlib from "node:zlib";
 import { assert, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
-import { outlineOf, WHOLE_DOC } from "../../apps/server/src/kin/work/docBody.ts";
-import { ReadResult } from "../../apps/server/src/kin/work/leadDocs.ts";
+import { outlineOf, WHOLE_DOC } from "../../apps/server/src/kin/docs/docBody.ts";
+import { ReadResult } from "../../apps/server/src/kin/docs/leadDocs.ts";
 
 import { KIN_KEY_TOOLKIT, KIN_TOOLKITS } from "./kin.ts";
 import { KIN_CASE_SETS } from "./kin-cases.ts";

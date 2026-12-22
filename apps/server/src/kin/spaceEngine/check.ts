@@ -1,6 +1,15 @@
 // check.ts: explores small worlds built from a definition and holds them to the platform's laws.
 // The laws speak of records, posting, periods, readers and finishing. No definition can write, weaken or skip one.
-import { compile, walk, type C, type Def, type Node, type Problem } from "./lang.ts";
+import {
+  compile,
+  walk,
+  type C,
+  type CKind,
+  type Def,
+  type Node,
+  type Problem,
+  type Read,
+} from "./lang.ts";
 import {
   addDate,
   allReads,
@@ -14,24 +23,19 @@ import {
   put,
   readers,
   grantOf,
-  isDone,
   kindOfId,
   listOpen,
   standsOnFull,
   run,
   topAggs,
   view as realView,
-  waitsFor,
   type Answer,
   type Cmd,
   type Who,
-  type Rec,
   type State,
   type View,
 } from "./engine.ts";
 import {
-  beyond,
-  blanks,
   closure,
   commands,
   daysToPass,
@@ -39,36 +43,22 @@ import {
   likeness,
   outline,
   OWNER,
-  plainValue,
   say,
-  readyFor,
-  severals,
-  shortOf,
   slice,
-  slices,
   spans,
   TODAY,
   traits,
-  unfinished,
+  worldOf,
   type Slice,
 } from "./world.ts";
 import { empty } from "./engine.ts";
-import {
-  actsOf,
-  choicesThatDiffer,
-  coneOf,
-  cutTo,
-  finishCone,
-  isWithin,
-  kindsOf,
-  lockVars,
-  type Cone,
-  type Cut,
-} from "./checker/cone.ts";
+import { directReads } from "./sight.ts";
+import { hasItsDay, holdersOf, movedBy } from "./checker/always.ts";
+import { waysOut } from "./checker/wayOut.ts";
 import { playExamples } from "./examples.ts";
 import { leaks, withoutHidden } from "./checker/roleEyes.ts";
 import { proveRole } from "./checker/roleProof.ts";
-import { touchedBy, type Touched } from "./checker/touched.ts";
+import type { Touched } from "./checker/touched.ts";
 export const LAWS = {
   paging: "A total ignores paging",
   period: "Each record falls in exactly one period",
@@ -98,8 +88,6 @@ export type Fault =
 export type Limits = {
   states: number;
   deep: number;
-  /** Situations all searches for a way to finish may go through together. */
-  search: number;
   /** Situations looked at through the eyes of all roles together. */
   looks: number;
   room: number;
@@ -113,8 +101,6 @@ export type Report = {
   notices: string[];
   unchecked: string[];
   sampled: string[];
-  /** Searches for a way to finish that were skipped because twelve like them had one. */
-  trusted: number;
   idle: Law[];
   /** The most of one kind that stood together in a world. */
   together: number;
@@ -134,9 +120,6 @@ export type Report = {
     name: string;
     states: number;
     whole: boolean;
-    outlines: number;
-    outlinesLeft: number;
-    statesLeft: number;
   }[];
 };
 /** A situation the explorer reached or a rule refused, how it came about in words, and as commands when it began from nothing. */
@@ -144,7 +127,6 @@ export type Seen = { s: State; steps: () => string[]; path: () => Array<Cmd> | u
 export const QUICK: Limits = {
     states: 3000,
     deep: 1500,
-    search: 60_000,
     looks: 20_000,
     room: 0,
     alike: 1,
@@ -152,10 +134,9 @@ export const QUICK: Limits = {
     ticks: 1,
   },
   FULL: Limits = {
-    states: 400000,
-    deep: 20000,
-    search: 600_000,
-    looks: 120_000,
+    states: 24_000,
+    deep: 2_000,
+    looks: 40_000,
     room: 0,
     alike: 1,
     undos: 1,
@@ -168,11 +149,6 @@ type Nd = {
   depth: number;
   ticks: number;
   undos: number;
-  from: number[];
-  /** The ones among `from` that only went forward. */
-  onward: number[];
-  back: number[];
-  expanded: boolean;
 };
 const J = JSON.stringify;
 const filledBy = (k: C["kinds"][string], move: string) => [
@@ -181,10 +157,14 @@ const filledBy = (k: C["kinds"][string], move: string) => [
   ...(k.sets[move] ?? []).map((one) => one.name),
 ];
 const MOST_TRAITS = 1024;
-const MOST_ROUNDS = 4;
-const MOST_STOPS = 2;
-/** Situations looked at for a role whose view is already shown to be safe. */
-const FEW = 400;
+/** Situations gone through in a world even when everything in it has been seen at work. */
+const ENOUGH = 400;
+/** Ways to fill one in that are tried before going without it. */
+const FURNISHING = 60;
+/** A rule may name a number up to this, and as many are added to see it refuse one more. */
+const MOST_COUNTED = 200;
+/** Situations looked at through the eyes of a role, whose view the formulas have already settled. */
+const FEW = 40;
 const NOBODY = {
   id: "",
   kind: "",
@@ -218,40 +198,19 @@ const addUp1 = (vs: any[]): any =>
       )
     : vs.reduce((a, b) => a + (b ?? 0), 0);
 
+/** `cmds` is how it came about from nothing, when that is known. */
+type Start = { s: State; pre: string[]; cmds?: Cmd[] };
+type Term = { at: string; node: Extract<Node, { op: "agg" }>; kind: string };
 type CheckOpts = {
   before?: Def | ReadonlyArray<Def>;
   /** Only what these parts take part in is tried. The rest is live as it is and was checked then. */
   touched?: Touched;
-  /** The version these records will move to. */
-  next?: C;
-  /** Skips what each role sees, for a caller who only wants the situations reached. */
-  withoutRoles?: boolean;
   limits?: Partial<Limits>;
   faults?: Fault[];
   onStep?: (say: string) => void;
 };
-type Played = Cmd | { do: "day"; to: string };
-/** Whether what these kinds start can be finished, asked in a cut of the company. */
-type FinishAsk = { readonly cut: Cut; readonly cap: number };
-/** Something wrong in a cut. It is a fault only once the whole company gets there too. */
-type Suspect = Found & { readonly id: string; readonly cmds: ReadonlyArray<Played> };
-type FinishAnswer = {
-  readonly suspects: ReadonlyArray<Suspect>;
-  readonly unchecked: ReadonlyArray<string>;
-  readonly states: number;
-  readonly combos: number;
-  readonly alike: number;
-  readonly most: number;
-};
-
 export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Report {
-  return checkIn(compile(def), opts) as Report;
-}
-function checkIn(
-  { c, problems }: { c: C; problems: Problem[] },
-  opts: CheckOpts,
-  finishAsk?: FinishAsk,
-): Report | FinishAnswer {
+  const { c, problems } = compile(def);
   const t0 = performance.now(),
     lim = { ...QUICK, ...opts.limits },
     fault = new Set(opts.faults ?? []),
@@ -262,7 +221,6 @@ function checkIn(
     notices: [],
     unchecked: [],
     sampled: [],
-    trusted: 0,
     idle: [],
     together: 0,
     days: 0,
@@ -278,41 +236,27 @@ function checkIn(
   };
   ms.types = ms.total = performance.now() - t0;
   if (problems.length) return out;
-  // Limits count situations, never seconds: the same company gets the same answer on any machine.
-  let searchLeft = lim.search;
-  let searchFloor = 0;
-  const isSpent = () => searchLeft <= searchFloor;
   /** What a limit left out. None of it was looked at, so none of it can be called right. */
   const leftOut = (what: string) => {
     const line = `Not everything was tried: ${what}.`;
     if (!out.unchecked.includes(line)) out.unchecked.push(line);
   };
-  // Company details vary per company, so rules resting on them can't be proved for every company at once.
-  const companyInRules = new Set<string>();
-  const companyInValues = new Set<string>();
-  const scanCompany = (n: Node | undefined, into: Set<string>) => {
-    if (n) walk(n, (m) => m.op === "company" && into.add(m.name));
+  // The proofs hold for any company. What people could do is tried in one, so the owner is told which details that rests on.
+  const details = new Set<string>();
+  const scan = (n: Node | undefined) => {
+    if (n) walk(n, (m) => m.op === "company" && details.add(m.name));
   };
   for (const k of Object.values(c.kinds)) {
-    for (const r of [...k.rules, ...Object.values(k.only).flat()])
-      scanCompany(r.node, companyInRules);
-    scanCompany(k.done, companyInRules);
-    scanCompany(k.unique?.where, companyInRules);
-    scanCompany(k.same?.where, companyInRules);
-    scanCompany(k.apart?.where, companyInRules);
-    for (const v of Object.values(k.values)) scanCompany(v.node, companyInValues);
-    for (const f of Object.values(k.fields)) scanCompany(f.start, companyInValues);
+    for (const r of [...k.rules, ...Object.values(k.only).flat()]) scan(r.node);
+    for (const n of [k.done, k.unique?.where, k.same?.where, k.apart?.where]) scan(n);
+    for (const v of Object.values(k.values)) scan(v.node);
+    for (const f of Object.values(k.fields)) scan(f.start);
   }
-  for (const f of Object.values(c.figures)) scanCompany(f.node, companyInValues);
-  for (const gs of Object.values(c.roles))
-    for (const g of Object.values(gs)) scanCompany(g.see, companyInRules);
-  if (companyInRules.size)
-    leftOut(
-      `rules or access depend on company details (${[...companyInRules].join(", ")}), which were tried with one company setting only`,
-    );
-  else if (companyInValues.size)
+  for (const f of Object.values(c.figures)) scan(f.node);
+  for (const grants of Object.values(c.roles)) for (const g of Object.values(grants)) scan(g.see);
+  if (details.size)
     out.sampled.push(
-      `Company details (${[...companyInValues].join(", ")}) were checked with one company setting only.`,
+      `What people could do was tried with one setting of these company details: ${[...details].join(", ")}.`,
     );
 
   // The engine, or an engine with one seeded fault. The faults show that each law can fail.
@@ -356,57 +300,54 @@ function checkIn(
   };
 
   const seenFault = new Set<string>();
-  const suspects: Suspect[] = [];
-  const report = (
-    law: Law,
-    at: string,
-    why: string,
-    steps: () => string[],
-    how?: { id: string; cmds: () => Played[] },
-  ) => {
+  const report = (law: Law, at: string, why: string, steps: () => string[]) => {
     const k = law + at;
     if (seenFault.has(k)) return;
     seenFault.add(k);
-    if (finishAsk && how)
-      suspects.push({ law, at, why, steps: steps(), id: how.id, cmds: how.cmds() });
     out.found.push({ law, at, why, steps: steps() });
   };
   const used = new Set<string>(),
     bit = new Set<string>(),
     moved = new Set<string>();
-  let cut = false;
-  playExamples(c, c.def, (rule) => bit.add(rule));
   // What the examples show working need not be found again: a rule about thirty steps never fits a small world.
-  for (const ex of c.def.examples ?? []) {
-    const kindOf = new Map<string, string>();
-    for (const asked of ex.steps as Array<Record<string, any>>)
-      for (const st of asked.together ?? [asked]) {
-        if (st.add && st.as) kindOf.set(st.as, st.add);
-        if (st.move && kindOf.has(st.move)) {
-          const mk = c.kinds[kindOf.get(st.move)!]?.makes[st.by];
-          if (st.as && mk) kindOf.set(st.as, mk.kind);
-          used.add(`${kindOf.get(st.move)}.${st.by}`);
-        }
-        for (const [name, value] of Object.entries(st.expect ?? {}))
-          if (c.figures[name.split(" ")[0]!] && value) moved.add(name.split(" ")[0]!);
+  playExamples(c, c.def, {
+    refused: (rule) => bit.add(rule),
+    done: (cmds, wrote) => {
+      for (const cmd of cmds) if (cmd.do === "move") used.add(`${kindOfId(cmd.id)}.${cmd.by}`);
+      for (const one of wrote) {
+        if (one.rev > 1) continue;
+        used.add(`${one.kind}.add`);
+        for (const f of Object.values(c.kinds[one.kind]!.fields))
+          if (f.ty.t === "choice") used.add(`${one.kind}.${f.name}=${one.f[f.name]}`);
       }
-  }
+    },
+  });
+  for (const ex of c.def.examples ?? [])
+    for (const st of ex.steps as Array<Record<string, any>>)
+      for (const [name, value] of Object.entries(st.expect ?? {}))
+        if (c.figures[name.split(" ")[0]!] && value) moved.add(name.split(" ")[0]!);
 
-  // Sums over posted records, wherever they are written: in a figure, or on a record. A count is of things still to do as often as not.
-  type Start = { s: State; pre: string[] };
-  type Term = { at: string; node: Extract<Node, { op: "agg" }>; kind?: string };
   const terms: Term[] = [],
     dated: Term[] = [];
-  for (const [f, { node }] of Object.entries(c.figures))
-    for (const a of topAggs(node)) {
-      if (a.fn === "sum" && c.kinds[a.kind]!.d.posted) terms.push({ at: `figures.${f}`, node: a });
-      if (a.on) dated.push({ at: `figures.${f}`, node: a });
+  const topKinds: [string, Node, string][] = [
+    ...Object.entries(c.figures).map(([f, { node }]): [string, Node, string] => [
+      `figures.${f}`,
+      node,
+      "",
+    ]),
+    ...Object.values(c.kinds).flatMap((k) =>
+      Object.values(k.values).map((v): [string, Node, string] => [
+        `kinds.${k.name}.values.${v.name}`,
+        v.node,
+        k.name,
+      ]),
+    ),
+  ];
+  for (const [at, from, kind] of topKinds)
+    for (const node of topAggs(from)) {
+      if (node.fn === "sum" && c.kinds[node.kind]!.d.posted) terms.push({ at, node, kind });
+      if (node.on && !node.from && !kind) dated.push({ at, node, kind });
     }
-  for (const k of Object.values(c.kinds))
-    for (const v of Object.values(k.values))
-      for (const a of topAggs(v.node))
-        if (a.fn === "sum" && c.kinds[a.kind]!.d.posted)
-          terms.push({ at: `kinds.${k.name}.values.${v.name}`, node: a, kind: k.name });
 
   /** `unique` over links alone says how many a thing may have. With an amount or a day in it, it says two real events can't be alike. */
   const onePerThing = (kind: string) => {
@@ -444,36 +385,6 @@ function checkIn(
         },
       });
   };
-  /** The definition itself starts a wait with nobody in it. A person who clears the name by hand is another matter. */
-  const waitsOnNobody = (
-    sl: Slice,
-    x0: ReturnType<typeof cx>,
-    s0: State,
-    x1: ReturnType<typeof cx>,
-    s1: State,
-    cmd: Cmd,
-    steps: () => string[],
-  ) => {
-    for (const kind of sl.kinds) {
-      const k = c.kinds[kind];
-      if (!k!.waits.length) continue;
-      for (const r of s1.by[kind]!) {
-        const was = find(s0, r.id);
-        const before = was ? waitsFor(x0, k!, was) : [];
-        for (const w of waitsFor(x1, k!, r)) {
-          out.exercised.holder++;
-          if (w.who != null) continue;
-          const had = before.find((o) => o.wait === w.wait);
-          const at = k!.waits.length > 1 ? `kinds.${kind}.waits.${w.wait}` : `kinds.${kind}.waits`;
-          if (cmd.do === "edit" && had && had.who != null)
-            notice(
-              `If someone clears ${k!.waits.find((q) => q.name === w.wait)!.on} on one of the ${kind} that is waiting, nobody is waited on until it is filled in again.`,
-            );
-          else if (!had) report("holder", at, `${r.id} is waiting and names nobody.`, steps);
-        }
-      }
-    }
-  };
   /** Stages where a record may count as finished whatever else is true of it. */
   const endStages = new Map<string, Set<string>>();
   const canEnd = (kind: string) => {
@@ -494,23 +405,6 @@ function checkIn(
   };
   const reopens = (kind: string, from: string, to: string) =>
     canEnd(kind).has(from) && (to === "previous" || !canEnd(kind).has(to));
-  /** Nothing agreed is overwritten, nothing is dated back, and nothing finished is opened again. */
-  const goesOnward = (s: State, cmd: Cmd): boolean => {
-    if (cmd.do === "reverse") return false;
-    const kind = c.kinds[kindOfRule(cmd)];
-    if (cmd.do === "add")
-      return Object.entries(cmd.with).every(
-        ([f, v]) =>
-          kind!.fields[f]?.ty.t !== "date" || v == null || String(v).slice(0, 10) >= s.today,
-      );
-    const r = find(s, cmd.id)!;
-    if (cmd.do === "move") return !reopens(kind!.name, r.stage, kind!.d.moves![cmd.by]!.to);
-    return Object.keys(cmd.with).every((f) => {
-      const { d, ty } = kind!.fields[f]!;
-      const agreed = ["num", "money", "date"].includes(ty.t) && d.need && !d.start;
-      return !agreed || r.f[f] == null;
-    });
-  };
   const toldPast = new Set<string>();
   const pastPeriods = (
     sl: Slice,
@@ -542,8 +436,16 @@ function checkIn(
     }
   };
 
-  /** `quiet` judges no single situation. `bare` judges no step either: it only finds what can come about. */
-  function explore(sl: Slice, cap: number, starts?: Start[], quiet = false, bare = false) {
+  /** `quiet` judges no single situation. Once nothing is left to see it stops early. */
+  function explore(
+    sl: Slice,
+    cap: number,
+    {
+      starts,
+      quiet = false,
+      isLeft,
+    }: { starts?: Start[]; quiet?: boolean; isLeft?: () => boolean } = {},
+  ) {
     const nodes: Nd[] = [],
       index = new Map<string, number>(),
       twins = new Map<string, number>(),
@@ -554,27 +456,20 @@ function checkIn(
       traitIds = new Map<string, number>(),
       paired = new Uint8Array(MOST_TRAITS * MOST_TRAITS),
       x0 = starts ?? [{ s: empty(c, TODAY), pre: [] }],
-      pre = new Map<number, string[]>();
+      pre = new Map<number, string[]>(),
+      begun = new Map<number, Cmd[]>();
     const days = sl.ticks ? Math.max(lim.ticks, daysToPass(c, sl)) : 0;
     out.days = Math.max(out.days, days);
-    const figs = Object.entries(bare ? {} : c.figures).filter(([, f]) =>
+    const figs = Object.entries(c.figures).filter(([, f]) =>
       allReads(c, f.node, "").every((r) => !r.kind || sl.kinds.includes(r.kind)),
     );
-    const tms = terms.filter(
-        (t) => !bare && sl.kinds.includes(t.node.kind) && (!t.kind || sl.kinds.includes(t.kind)),
-      ),
-      dts = dated.filter((t) => sl.kinds.includes(t.node.kind));
+    const dts = dated.filter((t) => sl.kinds.includes(t.node.kind));
     const trail = (i: number, last?: string) => {
       const o = last ? [last] : [];
       let j = i;
       for (; nodes[j]?.cmd; j = nodes[j]!.prev)
         o.unshift(say(c, nodes[nodes[j]!.prev]!.s, nodes[j]!.cmd!));
       return [...(pre.get(j) ?? []), ...o];
-    };
-    const played = (i: number): Played[] => {
-      const cmds: Played[] = [];
-      for (let j = i; nodes[j]?.cmd; j = nodes[j]!.prev) cmds.unshift(nodes[j]!.cmd!);
-      return cmds;
     };
     const path = (i: number): Cmd[] | undefined => {
       const cmds: Cmd[] = [];
@@ -583,17 +478,8 @@ function checkIn(
         const cmd = nodes[j]!.cmd!;
         if (cmd.do !== "day") cmds.unshift(cmd);
       }
-      return pre.get(j)?.length ? undefined : cmds;
-    };
-    const amounts = (s: State) => {
-      const x = cx(c, s, "owner");
-      return tms.map((t) =>
-        t.kind
-          ? Object.fromEntries(s.by[t.kind]!.map((r) => [r.id, run(x, t.node, r)]))
-          : t.node.on
-            ? months(x, t.node)
-            : { all: run(x, t.node) },
-      );
+      const from = begun.get(j);
+      return from ? [...from, ...cmds] : pre.get(j)?.length ? undefined : cmds;
     };
     const onState = (i: number) => {
       const { s } = nodes[i]!,
@@ -670,10 +556,6 @@ function checkIn(
           depth,
           ticks,
           undos,
-          from: [],
-          onward: [],
-          back: [],
-          expanded: false,
         }) - 1;
       index.set(key, i);
       if (lim.alike > 1 && key === like) index.set(like + J(s.by) + s.today, i);
@@ -691,7 +573,9 @@ function checkIn(
     };
     for (const x of x0) {
       const i = visit(x.s, -1, undefined, 0, 0, 0);
-      if (!pre.has(i)) pre.set(i, x.pre);
+      if (pre.has(i)) continue;
+      pre.set(i, x.pre);
+      if (x.cmds) begun.set(i, x.cmds);
     }
     const alikeTried = new Set<string>();
     let at = 0,
@@ -703,21 +587,18 @@ function checkIn(
     for (
       ;
       (ni < novel.length || fi < fresh.length || si < stale.length) &&
-      // The cap is on look-alikes; what is new is followed for longer.
-      nodes.length < (ni < novel.length ? 4 * cap : fi < fresh.length ? 2 * cap : cap);
+      nodes.length < cap &&
+      !(isLeft && turns % 32 === 31 && nodes.length >= ENOUGH && !isLeft());
       turns++
     ) {
-      const isOver = nodes.length >= cap;
-      if (turns % 16 === 15 && si < stale.length && !isOver) at = stale[si++]!;
+      if (turns % 16 === 15 && si < stale.length) at = stale[si++]!;
       else if (ni < novel.length) at = novel[ni++]!;
       else at = fi < fresh.length ? fresh[fi++]! : stale[si++]!;
       const n = nodes[at],
-        was = amounts(n!.s),
         xb = cx(c, n!.s, "owner"),
         figWas = figs
           .filter(([f]) => !moved.has(f))
           .map(([f, g]) => [f, J(run(xb, g.node))] as const);
-      n!.expanded = true;
       const from = at;
       const try1 = (cmd: Cmd) => {
         out.tries++;
@@ -732,13 +613,7 @@ function checkIn(
         if ("ask" in a) {
           return;
         }
-        const link = (to: number) => {
-          if (to === at) return;
-          nodes[to]![cmd.do === "reverse" ? "back" : "from"].push(at);
-          if (goesOnward(n!.s, cmd)) nodes[to]!.onward.push(at);
-        };
         const undone = n!.undos + Number(cmd.do === "reverse");
-        if (bare) return link(visit(a.state, at, cmd, n!.depth + 1, n!.ticks, undone));
         const kind = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
         used.add(cmd.do === "move" ? `${kind}.${cmd.by}` : `${kind}.${cmd.do}`);
         if (cmd.do === "move" && c.kinds[kind]!.makes[cmd.by]) {
@@ -754,31 +629,10 @@ function checkIn(
             if (f.ty.t === "choice" && sl.live[kind]!.has(f.name))
               used.add(`${kind}.${f.name}=${a.wrote[0]!.f[f.name]}`);
         const label = () => trail(at, say(c, n!.s, cmd));
-        const now = amounts(a.state),
-          posting = c.kinds[kind]!.d.posted;
-        tms.forEach((t, i) => {
-          if (
-            (posting && t.node.kind === kind) ||
-            a.wrote.some((w) => c.kinds[w.kind]!.d.posted && w.kind === t.node.kind)
-          ) {
-            out.exercised.posted++;
-            return;
-          }
-          for (const [k, v] of Object.entries(was[i]!)) {
-            const w = now[i]![k];
-            if (J(v) !== J(w ?? 0) && !(isEmpty(v) && (w === undefined || isEmpty(w))))
-              return report(
-                "posted",
-                t.at,
-                `It goes from ${J(v)} to ${J(w)} in the smallest unit, and nothing was added or reversed.`,
-                label,
-              );
-          }
-        });
+        const posting = c.kinds[kind]!.d.posted;
         const xa = cx(c, a.state, "owner");
         for (const [f, v] of figWas)
           if (!moved.has(f) && J(run(xa, c.figures[f]!.node)) !== v) moved.add(f);
-        waitsOnNobody(sl, xb, n!.s, xa, a.state, cmd, label);
         if (cmd.do === "move" && !reopens(kind, find(n!.s, cmd.id)!.stage, a.wrote[0]!.stage))
           pastPeriods(sl, n!.s, a.state, kind, cmd);
         if (cmd.do === "add") {
@@ -845,10 +699,9 @@ function checkIn(
           a.wrote.length > 1 &&
           a.state.by[kind]!.length > sl.limit[kind]! + 1
         ) {
-          leftOut(`repeats on ${kind} were followed only one step past the world limit`);
           return;
         }
-        link(visit(a.state, at, cmd, n!.depth + 1, n!.ticks, undone));
+        visit(a.state, at, cmd, n!.depth + 1, n!.ticks, undone);
       };
       for (const cmd of commands(c, n!.s, sl)) {
         if (cmd.do === "reverse" && n!.undos >= lim.undos) continue;
@@ -856,24 +709,15 @@ function checkIn(
       }
       if (sl.ticks && n!.ticks < days) {
         const to = nextDay(n!.s, sl);
-        if (to) {
-          const s2 = { ...n!.s, today: to },
-            now = amounts(s2);
-          tms.forEach((t, i) => {
-            if (J(was[i]) !== J(now[i]))
-              report(
-                "posted",
-                t.at,
-                `It goes from ${J(was[i])} to ${J(now[i])} because a day passed.`,
-                () => trail(at, `The day is now ${to}`),
-              );
-          });
-          const j = visit(s2, at, { do: "day", to }, n!.depth + 1, n!.ticks + 1, n!.undos);
-          if (j !== at) {
-            nodes[j]!.from.push(at);
-            nodes[j]!.onward.push(at);
-          }
-        }
+        if (to)
+          visit(
+            { ...n!.s, today: to },
+            at,
+            { do: "day", to },
+            n!.depth + 1,
+            n!.ticks + 1,
+            n!.undos,
+          );
       }
     }
     const full = ni >= novel.length && fi >= fresh.length && si >= stale.length;
@@ -881,195 +725,15 @@ function checkIn(
       nodes,
       trail,
       path,
-      played,
       full,
       sl,
       index,
       outlines: outlines.size,
       novel,
-      pairsLeft: novel.length - ni,
-      outlinesLeft: novel.length - ni + fresh.length - fi,
-      left: stale.length - si,
     };
   }
   const kindOfRule = (cmd: Cmd) => (cmd.do === "add" ? cmd.kind : kindOfId(cmd.id));
 
-  /** Backwards from every state where a record is done. What is left is tried again, one record at a time, with more room. */
-  function finishing(e: ReturnType<typeof explore>, law: Law, starts?: number) {
-    const onward = law === "forward";
-    const { nodes, sl } = e,
-      ids = new Map<string, Set<number>>(),
-      left = new Map<string, number[]>();
-    nodes.forEach((n, i) => {
-      const open = new Set(unfinished(c, n.s, sl.kinds).map((r) => r.id));
-      for (const k of sl.kinds)
-        if (c.kinds[k]!.done)
-          for (const r of n.s.by[k]!) {
-            if (!ids.has(r.id)) ids.set(r.id, new Set());
-            if (!open.has(r.id)) ids.get(r.id)!.add(i);
-            else if (n.expanded || (starts !== undefined && i < starts)) {
-              if (!left.has(r.id)) left.set(r.id, []);
-              left.get(r.id)!.push(i);
-              out.exercised[law]++;
-            }
-          }
-    });
-    let searches = 0;
-    let trusted = 0;
-    const tried = new Map<string, number>(),
-      known = new Set<string>(),
-      local = (s: State, id: string) =>
-        id + likeness(c, s, sl, around(s, id)) + (sl.ticks ? s.today : "");
-    for (const [id, open] of left) {
-      const good = ids.get(id)!,
-        spread = (from: number[]) => {
-          const q = [...from];
-          while (q.length)
-            for (const p of nodes[q.pop()!]![onward ? "onward" : "from"])
-              if (!good.has(p) && find(nodes[p]!.s, id)) {
-                good.add(p);
-                q.push(p);
-              }
-        };
-      spread([...good]);
-      let stops = 0;
-      const stuckAt = new Set<string>();
-      for (const i of open) {
-        if (good.has(i) || (starts !== undefined && i >= starts)) continue;
-        const rec = find(nodes[i]!.s, id)!;
-        const where = `kinds.${rec.kind}${rec.stage ? `.stages.${rec.stage}` : ".done"}`;
-        if (stuckAt.has(where)) continue;
-        if (onward && seenFault.has("finish" + where)) break;
-        if (isSpent()) {
-          out.unchecked.push(
-            `${LAWS[law]}: too much to search, so there are situations of ${kindOfId(id)} left to try`,
-          );
-          return;
-        }
-        const o = id + outline(c, nodes[i]!.s, sl),
-          t = tried.get(o) ?? 0;
-        if (t >= 12 && starts === undefined) {
-          trusted++;
-          continue;
-        }
-        const lk = local(nodes[i]!.s, id);
-        if (known.has(lk)) {
-          good.add(i);
-          spread([i]);
-          continue;
-        }
-        tried.set(o, t + 1);
-        searches++;
-        const r = reach(
-          nodes[i]!.s,
-          id,
-          sl,
-          (k) => {
-            const j = e.index.get(k);
-            return j !== undefined && good.has(j);
-          },
-          onward,
-        );
-        if (r === "yes") {
-          known.add(lk);
-          good.add(i);
-          spread([i]);
-        } else if (r === "no") {
-          report(
-            law,
-            where,
-            `${id}${rec.stage ? ` at "${rec.stage}"` : ""} is not done, and ${
-              onward
-                ? "it can only be finished by rewriting what was agreed, dating something back or reopening it"
-                : "no order of steps we tried finishes it"
-            }.`,
-            () => e.trail(i),
-            { id, cmds: () => e.played(i) },
-          );
-          // The same record can be stuck at another step for a reason of its own.
-          stuckAt.add(where);
-        } else {
-          out.unchecked.push(
-            `${LAWS[law]}: a search from one state of ${kindOfId(id)} hit its limit`,
-          );
-          // Another situation may be quicker to settle; a few that are not say enough.
-          if (++stops >= MOST_STOPS) break;
-        }
-      }
-    }
-    out.trusted += trusted;
-    ms.deepSearches = (ms.deepSearches ?? 0) + searches;
-  }
-  const parts = (n: Node): Node[] => (n.op === "and" ? [...parts(n.a), ...parts(n.b)] : [n]);
-  // What can change whether a record is done: directly, and by way of the rules that could refuse those changes.
-  type Sway = Map<string, "self" | "any">;
-  const sways = new Map<string, { near: Sway; far: Sway }>();
-  const sway = (kind: string) => {
-    let v = sways.get(kind);
-    if (v) return v;
-    const near: Sway = new Map(),
-      { all, when } = checksOf(c);
-    for (const r of allReads(c, c.kinds[kind]!.done!, kind))
-      if (r.kind) {
-        const k = `${r.kind}.${r.name}`;
-        if (r.steps.length || !near.has(k)) near.set(k, r.steps.length ? "any" : "self");
-      }
-    const far: Sway = new Map(near),
-      q = [...near.keys()];
-    while (q.length) {
-      const key = q.pop()!,
-        k = key.slice(0, key.indexOf(".")),
-        name = key.slice(k.length + 1),
-        ck = c.kinds[k],
-        hit = new Set((when.get(key) ?? []).map((w) => w.check));
-      if (
-        name === "stage" ||
-        Object.keys(ck!.d.moves ?? {}).some((m) => filledBy(ck!, m).includes(name))
-      )
-        for (const w of when.get(`${k}.stage`) ?? []) hit.add(w.check);
-      if (far.get(key) === "any") {
-        for (const ch of all) if (ch.kind === k) hit.add(ch);
-        for (const f of Object.keys(ck!.fields))
-          for (const w of when.get(`${k}.${f}`) ?? []) hit.add(w.check);
-        for (const f of Object.values(ck!.fields))
-          if (f.ty.t === "link" && f.d.need && far.get(`${f.ty.to}.#`) !== "any") {
-            far.set(`${f.ty.to}.#`, "any");
-            q.push(`${f.ty.to}.#`);
-          }
-      }
-      for (const ch of hit)
-        for (const r of ch.reads)
-          if (r.kind) {
-            const w = `${r.kind}.${r.name}`;
-            if (far.get(w) !== "any") {
-              far.set(w, "any");
-              q.push(w);
-            }
-          }
-    }
-    sways.set(kind, (v = { near, far }));
-    return v;
-  };
-  const matters = (cmd: Cmd, m: Sway, s: State, near: Set<string>, id: string): boolean => {
-    if (cmd.do === "reverse") return false;
-    const k = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
-    const lacks = (r: Rec) => (c.kinds[r.kind]!.d.posted ? [] : blanks(c.kinds[r.kind]!, r));
-    // Nothing about a record can change while something it needs is empty.
-    if (cmd.do === "edit" && lacks(find(s, cmd.id)!).some((f) => f.name in cmd.with)) return true;
-    if (
-      cmd.do === "add" &&
-      [...near].some((n) => lacks(find(s, n)!).some((f) => f.ty.t === "link" && f.ty.to === k))
-    )
-      return true;
-    if (cmd.do === "add") {
-      for (const [key, v] of m) if (v === "any" && key.startsWith(k + ".")) return true;
-      return false;
-    }
-    return [...(cmd.do === "move" ? ["stage"] : []), ...Object.keys(cmd.with ?? {})].some((f) => {
-      const v = m.get(`${k}.${f}`);
-      return v === "any" || (v === "self" && cmd.id === id);
-    });
-  };
   /** The records that touch this one's finishing in this very state: what `done` reads, and what the rules in between read. */
   const around = (s: State, id: string): Set<string> => {
     const out = new Set([id]),
@@ -1093,11 +757,6 @@ function checkIn(
     }
     return out;
   };
-  /** This record, or one that links to it. */
-  const hangsOn = (cmd: Cmd, s: State, id: string): boolean =>
-    cmd.do === "add"
-      ? Object.values(cmd.with).includes(id)
-      : cmd.id === id || Object.values(find(s, cmd.id)!.f).includes(id);
   const touches = (cmd: Cmd, s: State, near: Set<string>): boolean => {
     if (cmd.do !== "add") return near.has(cmd.id);
     const links = Object.values(c.kinds[cmd.kind]!.fields)
@@ -1108,111 +767,99 @@ function checkIn(
       ? links.some((l) => near.has(l as string))
       : !s.by[cmd.kind]!.some((r) => !r.undone);
   };
-  /** Can this one record still be finished? Reversing something that truly happened is not a way to finish.
-   *  First with every rule ignored: if even that fails, nothing can. Then for real, using only commands that could matter. */
-  function reach(
-    s: State,
-    id: string,
-    sl: Slice,
-    known: (like: string) => boolean,
-    onward = false,
-  ): "yes" | "no" | "cut" {
-    const m = sway(kindOfId(id));
-    sl = {
-      ...sl,
-      answers: choicesThatDiffer(c),
-      limit: Object.fromEntries(sl.kinds.map((k) => [k, Math.max(sl.limit[k]!, s.by[k]!.length)])),
-    }; // room for two more, counted from what is already there
-    if (seek(s, id, sl, m.near, true, () => false, onward) === "no") return "no";
-    // First with this record and what hangs on it alone, and nobody new, then with everything else that could matter.
-    const named = sl.people.filter((who) =>
-      Object.values(s.by)
-        .flat()
-        .some((r) =>
-          Object.values(r.f).some((v) => v === who || (Array.isArray(v) && v.includes(who))),
-        ),
-    );
-    const few = { ...sl, people: named.length ? named : sl.people.slice(0, 1) };
-    const alone = seek(s, id, few, m.far, false, known, onward, true);
-    if (alone === "yes") return "yes";
-    const wide = seek(s, id, few, m.far, false, known, onward);
-    if (wide === "yes" || isSpent()) return wide;
-    const without = wide === "cut" && alone === "no" ? "no" : wide;
-    if (few.people.length === sl.people.length) return without;
-    // Then with somebody new, who may be the one it takes. If that is too much to go through, what was gone through stands.
-    const withNew = seek(s, id, sl, m.far, false, known, onward, true);
-    if (withNew === "yes") return "yes";
-    const all = seek(s, id, sl, m.far, false, known, onward);
-    return all === "cut" ? without : all;
-  }
-  function seek(
-    s: State,
-    id: string,
-    sl: Slice,
-    m: Sway,
-    loose: boolean,
-    known: (like: string) => boolean,
-    onward: boolean,
-    alone = false,
-  ): "yes" | "no" | "cut" {
-    const kind = c.kinds[kindOfId(id)],
-      ps = parts(kind!.done!),
-      stages = new Set<string>();
-    const seen = new Set([likeness(c, s, sl)]),
-      q: { s: State; d: number }[][] = [[{ s, d: 0 }]];
-    let n = 0;
-    for (;;) {
-      const b = q.findIndex((x) => x?.length);
-      if (b < 0) return "no";
-      const { s: a, d } = q[b]!.shift()!;
-      const near = around(a, id),
-        nexts: State[] = commands(c, a, sl, 2).flatMap((cmd) => {
-          if (!matters(cmd, m, a, near, id) || !touches(cmd, a, near)) return [];
-          // In a cut, a step may only help if every rule the whole company asks about it is in there.
-          if (finishAsk && !actsOf(cmd).every((act) => finishAsk.cut.cone.acts.has(act))) return [];
-          if (onward && !goesOnward(a, cmd)) return [];
-          if (alone && !hangsOn(cmd, a, id)) return [];
-          if (loose) {
-            const r = draft(c, a, OWNER, cmd);
-            return "now" in r ? [put(r.s1, r.now, !r.was)] : [];
-          }
-          const r = act(a, cmd);
-          return "ok" in r && r.wrote.length ? [r.state] : [];
-        });
-      const day = d < 6 && sl.ticks && nextDay(a, sl);
-      if (day) nexts.push({ ...a, today: day });
-      for (const t of nexts) {
-        const r = find(t, id)!,
-          x = cx(c, t, "owner");
-        if (r.undone) continue;
-        if (isDone(x, kind!, r)) return "yes";
-        const k = likeness(c, t, sl);
-        if (seen.has(k)) continue;
-        if (known(k)) return "yes";
-        seen.add(k);
-        const step =
-            r.stage +
-            Object.values(t.by)
-              .map((rs) => rs.map((y) => y.stage))
-              .join("|"),
-          fresh = !stages.has(step);
-        stages.add(step);
-        const at = 3 * ps.filter((p) => run(x, p, r) !== true).length + d + 1 + (fresh ? 0 : 2);
-        (q[at] ??= []).push({ s: t, d: d + 1 });
-        searchLeft--;
-        if (++n > (loose ? 300 : alone ? 2000 : lim.deep)) return "cut";
+  /** One of everything, each linked to what is there already: most of what people do needs that first. */
+  function furnished(sl: Slice): Required<Start>[] {
+    type At = Required<Start>;
+    const missing = new Set(sl.kinds);
+    const linked = (kind: string) =>
+      Object.values(c.kinds[kind]!.fields).flatMap((f) => (f.ty.t === "link" ? [f.ty.to] : []));
+    const after = (at: At, cmd: Cmd, kind: string): At | undefined => {
+      const a = act(at.s, cmd);
+      if ("no" in a) bit.add(`${a.at ?? kind}.${a.rule}`);
+      if (!("ok" in a)) return undefined;
+      for (const w of a.wrote) missing.delete(w.kind);
+      return { s: a.state, pre: [...at.pre, say(c, at.s, cmd)], cmds: [...at.cmds, cmd] };
+    };
+    const withOne = (at: At, kind: string): At | undefined => {
+      const ways = commands(c, at.s, { ...sl, kinds: [kind] }).filter((cmd) => cmd.do === "add");
+      for (const cmd of ways.slice(0, FURNISHING)) {
+        const next = after(at, cmd, kind);
+        if (next) return used.add(`${kind}.add`) && next;
       }
-      if (isSpent()) return "cut";
-    }
+      return undefined;
+    };
+    /** The next one there can be: what its links can name comes first, then what a move makes room for. */
+    const further = (at: At): At | undefined => {
+      const waits = (kind: string) => linked(kind).some((to) => to !== kind && missing.has(to));
+      for (const kind of missing) {
+        const next = waits(kind) ? undefined : withOne(at, kind);
+        if (next) return next;
+      }
+      for (const cmd of commands(c, at.s, sl)) {
+        if (cmd.do !== "move") continue;
+        const a = act(at.s, cmd);
+        if (!("ok" in a)) continue;
+        const moved = { s: a.state, pre: [...at.pre, say(c, at.s, cmd)], cmds: [...at.cmds, cmd] };
+        for (const kind of missing) {
+          const next = waits(kind) ? undefined : withOne(moved, kind);
+          if (next) return next;
+        }
+      }
+      for (const kind of missing) {
+        const next = withOne(at, kind);
+        if (next) return next;
+      }
+      return undefined;
+    };
+    let at: At = { s: empty(c, TODAY), pre: [], cmds: [] };
+    for (let next = further(at); next; next = further(at)) at = next;
+    return at.cmds.length ? [at] : [];
   }
-
+  /** Adds more and more of what a rule counts, up to the number it names: no small world holds thirty-one steps. */
+  function overfill(sl: Slice, from: State) {
+    for (const kind of sl.kinds)
+      for (const rule of c.kinds[kind]!.rules) {
+        if (bit.has(`${kind}.${rule.name}`)) continue;
+        const named: number[] = [];
+        const counted = new Set<string>();
+        const look = (n: Node) =>
+          walk(n, (m) => {
+            if (m.op === "lit" && typeof m.v === "number") named.push(m.v);
+            if (m.op === "agg" && m.fn === "count") counted.add(m.kind);
+            if (m.op === "value") look(c.kinds[m.kind]!.values[m.name]!.node);
+          });
+        look(rule.node);
+        const most = Math.max(0, ...named.filter((n) => n <= MOST_COUNTED)) + 1;
+        for (const child of counted) {
+          let s = from;
+          const roomy = { ...sl, kinds: [child], limit: { ...sl.limit, [child]: most + 1 } };
+          for (let i = 0; i < most && !bit.has(`${kind}.${rule.name}`); i++) {
+            const added = commands(c, s, roomy)
+              .filter((cmd) => cmd.do === "add")
+              .slice(0, FURNISHING)
+              .find((cmd) => {
+                const a = act(s, cmd);
+                if ("ok" in a) s = a.state;
+                else if ("no" in a) bit.add(`${a.at ?? child}.${a.rule}`);
+                return "ok" in a;
+              });
+            if (!added) break;
+          }
+        }
+      }
+  }
   /** Looks for a way to make a move nobody has made yet, then hands the state after it back to the explorer. */
   function unlock(e: ReturnType<typeof explore>): Start[] {
     const { nodes, sl } = e,
       out2: Start[] = [];
-    for (const k of sl.kinds)
-      for (const [m, d] of Object.entries(c.kinds[k]!.d.moves ?? {})) {
-        if (used.has(`${k}.${m}`)) continue;
+    for (const k of sl.kinds) {
+      const moves = Object.entries(c.kinds[k]!.d.moves ?? {});
+      const stood = new Set(nodes.flatMap((n) => n.s.by[k]!.map((r) => r.stage)));
+      const wanted = moves.filter(([m]) => !used.has(`${k}.${m}`));
+      for (const [m, d] of moves) {
+        // One already seen in an example is made again when it leads to where a missing one begins.
+        const isOnTheWay = !stood.has(d.to) && wanted.some(([, one]) => one.from.includes(d.to));
+        if (used.has(`${k}.${m}`) && !isOnTheWay) continue;
         const from = nodes.flatMap((n, i) =>
           n.s.by[k]!.filter((r) => d.from.includes(r.stage)).map((r) => [i, r.id] as const),
         );
@@ -1250,75 +897,165 @@ function checkIn(
           }
         }
       }
+    }
     return out2;
   }
 
-  if (finishAsk) return answerFinish(finishAsk);
-  // 1. Every law except the readers', world by world.
   let t = performance.now();
   const touched = opts.touched;
-  const offered = slices(c, lim.room)
-      .filter((sl) => !touched || sl.kinds.some((kind) => touched.kinds.has(kind)))
-      .map((sl) => ({ ...(opts.next ? readyFor(opts.next, sl) : sl), leftOut })),
-    sls: Slice[] = [],
-    done: ReturnType<typeof explore>[] = [];
-  const each = Math.ceil(lim.states / Math.max(1, offered.filter((sl) => !sl.whole).length));
-  const goneThrough = new Set<string>();
-  for (const sl of offered) {
-    if (goneThrough.has(sl.kinds.join())) continue;
+  const old = opts.before && compile(opts.before).c;
+  // 1. What the definition shows by itself, for any company there can be.
+  opts.onStep?.("Reading what holds whatever is recorded");
+  const isAsked = (at: string, kind: string) =>
+    !touched || touched.kinds.has(kind) || touched.places.has(at);
+  const unsure = (law: Law, at: string) =>
+    leftOut(`${LAWS[law]}, at ${at}, is too much to work out`);
+  for (const { at, node } of dated) {
+    if (!isAsked(at, node.kind)) continue;
+    out.exercised.period++;
+    const is = hasItsDay(c, node);
+    if (is === undefined) unsure("period", at);
+    else if (!is)
+      report(
+        "period",
+        at,
+        `One of the ${node.kind} can count here with no day in ${dayOf(node)}, so it is in the total and in no period. Say when it is needed with \`need_at\`, or leave those out.`,
+        () => [],
+      );
+  }
+  for (const { at, node, kind } of terms) {
+    if (!isAsked(at, node.kind) && !(kind && isAsked(at, kind))) continue;
+    out.exercised.posted++;
+    const [moves] = movedBy(c, node, kind);
+    if (moves)
+      report(
+        "posted",
+        at,
+        `It adds up ${node.kind}, which never change, but it also stands on ${moves}, which can. The sum would move with nothing added or reversed.`,
+        () => [],
+      );
+  }
+  const heldBy = holdersOf(c);
+  for (const k of Object.values(c.kinds))
+    for (const w of isAsked(`kinds.${k.name}`, k.name) ? k.waits : []) {
+      out.exercised.holder++;
+      const at = k.waits.length > 1 ? `kinds.${k.name}.waits.${w.name}` : `kinds.${k.name}.waits`;
+      const is = heldBy(k.name, w);
+      if (is === "unless cleared")
+        notice(
+          `If someone clears ${w.on} on one of the ${k.name} that is waiting, nobody is waited on until it is filled in again.`,
+        );
+      else if (is === "unsure") unsure("holder", at);
+      else if (is === "no")
+        report(
+          "holder",
+          at,
+          `One of the ${k.name} can be waiting while ${w.on} names nobody. Make it needed, or give it a start.`,
+          () => [],
+        );
+    }
+  ms.shown = performance.now() - t;
+  t = performance.now();
+  opts.onStep?.("Making sure everything that starts can be finished");
+  const ways = waysOut(c, old);
+  const ownTraps =
+    old && ways.traps.length ? new Set(waysOut(c).traps.map((x) => x.law + x.at)) : undefined;
+  for (const x of ways.traps)
+    report(ownTraps && !ownTraps.has(x.law + x.at) ? "version" : x.law, x.at, x.why, () => []);
+  out.exercised.finish = out.exercised.forward = ways.tried;
+  ms.finish = performance.now() - t;
+  t = performance.now();
+  // 2. Small worlds, to see every part at work and to hold the engine itself to what was shown.
+  const kindsIn = (n: Node, kind: string) =>
+    allReads(c, n, kind).flatMap((r) => (r.kind ? [r.kind] : []));
+  /** What its rules may ask a link to be, or not to be. */
+  const linkedInRules = (k: CKind) =>
+    k.rules.flatMap((r) =>
+      r.reads.flatMap((read) => {
+        const ty = c.kinds[read.kind]?.fields[read.name]?.ty;
+        return ty?.t === "link" ? [ty.to] : [];
+      }),
+    );
+  const sets = [
+    ...Object.values(c.kinds)
+      .filter((k) => !touched || touched.kinds.has(k.name))
+      .map((k) => [k.name, ...linkedInRules(k)]),
+    ...Object.entries(c.figures)
+      .filter(([f]) => !touched || touched.places.has(`figures.${f}`))
+      .map(([, { node }]) => kindsIn(node, "")),
+  ].map((kinds) => closure(c, kinds));
+  const sls = [...new Map(sets.map((kinds) => [kinds.join("+"), kinds]))]
+    .toSorted(([, a], [, b]) => a.length - b.length)
+    .map(([name, kinds]) => worldOf(c, name, kinds, lim.room));
+  const done: ReturnType<typeof explore>[] = [];
+  /** A move only from steps that no new record gets to, there for the ones live now. */
+  const isForLive = (k: CKind, move: string) => {
+    const was = old?.kinds[k.name]?.stages;
+    const reached = stagesReached(k);
+    const { from } = k.d.moves![move]!;
+    return from.every((stage) => !reached.has(stage)) && from.some((stage) => was?.includes(stage));
+  };
+  /** What nothing yet has shown at work, with the kinds it takes. */
+  const unseen = (): { of: string[]; at: string; why: string }[] => {
+    const out: { of: string[]; at: string; why: string }[] = [];
+    for (const k of Object.values(c.kinds)) {
+      if (touched && !touched.places.has(`kinds.${k.name}`)) continue;
+      const add = (at: string, why: string) =>
+        out.push({ of: [k.name], at: `kinds.${k.name}${at}`, why });
+      if (!used.has(`${k.name}.add`)) {
+        add("", `No ${k.name} can ever be added.`);
+        continue;
+      }
+      for (const m of Object.keys(k.d.moves ?? {}))
+        if (!used.has(`${k.name}.${m}`) && !isForLive(k, m))
+          add(
+            `.moves.${m}`,
+            `"${m}" never happened in anything we tried. Add an example where it does.`,
+          );
+      for (const f of k.d.posted ? Object.values(k.fields) : [])
+        if (f.ty.t === "choice" && sls.some((sl) => sl.live[k.name]?.has(f.name)))
+          for (const o of f.ty.of)
+            if (!used.has(`${k.name}.${f.name}=${o}`))
+              add(
+                `.fields.${f.name}`,
+                `Nothing with ${f.name} "${o}" was recorded in anything we tried. Add an example that does.`,
+              );
+      for (const [name, at] of [
+        ...k.rules.map((r) => [r.name, `.rules.${r.name}`] as const),
+        ...(["unique", "apart"] as const).filter((x) => k[x]).map((x) => [x, `.${x}`] as const),
+      ])
+        if (!bit.has(`${k.name}.${name}`))
+          add(at, "It never refused anything we tried. Add an example where it does.");
+    }
+    for (const [f, { node }] of Object.entries(c.figures))
+      if (!moved.has(f) && (!touched || touched.places.has(`figures.${f}`)))
+        out.push({
+          of: kindsIn(node, ""),
+          at: `figures.${f}`,
+          why: "Nothing we tried changes it. Add an example where it isn't zero.",
+        });
+    return out;
+  };
+  const each = Math.ceil(lim.states / Math.max(1, sls.length));
+  for (const sl of sls) {
     opts.onStep?.(
       `Trying what people could do with ${sl.kinds.join(", ").replaceAll("_", " ")}: ${grouped(out.states)} situations so far`,
     );
-    // What a try at everything at once left out is left out only until the split worlds are tried.
-    const said = out.unchecked.length;
-    const e = explore(sl, sl.whole ? Math.ceil(each / 4) : each);
-    if (sl.whole) {
-      if (e.outlinesLeft) {
-        out.unchecked.length = said;
-        continue;
-      }
-      goneThrough.add(sl.kinds.join());
-    }
-    sls.push(sl);
+    const isLeft = () => unseen().some((x) => x.of.every((kind) => sl.kinds.includes(kind)));
+    const ready = furnished(sl);
+    const starts = [{ s: empty(c, TODAY), pre: [], cmds: [] }, ...ready];
+    const e = explore(sl, each, { starts, isLeft });
     done.push(e);
-    for (let i = 0, last = e; i < 4; i++) {
+    for (let i = 0, last = e; i < 3 && isLeft(); i++) {
       const starts = unlock(last);
       if (!starts.length) break;
-      done.push((last = explore(sl, Math.ceil(each / 4), starts)));
-      if (last.outlinesLeft && !e.outlinesLeft)
-        leftOut(
-          `${grouped(last.outlinesLeft)} combinations of ${sl.kinds.join(", ").replaceAll("_", " ")} that follow a step only reached late`,
-        );
+      done.push((last = explore(sl, Math.ceil(each / 4), { starts, isLeft })));
     }
-    if (e.outlinesLeft) {
-      cut = true;
-      out.unchecked.push(
-        `Too much can happen with ${sl.kinds.join(", ").replaceAll("_", " ")} to try it all: ${grouped(e.outlinesLeft)} combinations of records, steps, choices and blanks were found and never followed`,
-      );
-    }
-    out.worlds.push({
-      name: sl.name,
-      states: e.nodes.length,
-      whole: e.full,
-      outlines: e.outlines,
-      outlinesLeft: e.outlinesLeft,
-      statesLeft: e.left,
-    });
+    if (ready[0] && isLeft()) overfill(sl, ready[0].s);
+    out.worlds.push({ name: sl.name, states: e.nodes.length, whole: e.full });
   }
-  const wide = new Set(beyond(c, sls));
-  for (const what of shortOf(c, sls)) leftOut(what);
   out.together = Math.max(0, ...sls.flatMap((sl) => Object.values(sl.limit)));
   ms.explore = performance.now() - t;
-  t = performance.now();
-  opts.onStep?.("Making sure everything that starts can be finished");
-  // Every world gets a fair part of what is left to search, so a large one can't use up the others'.
-  const laws = (["finish", "forward"] as const).flatMap((law) => done.map((e) => ({ law, e })));
-  for (const [i, { law, e }] of laws.entries()) {
-    searchFloor = searchLeft - Math.ceil(searchLeft / (laws.length - i));
-    finishing(e, law);
-  }
-  finishInCuts([...wide]);
-  ms.finish = performance.now() - t;
   t = performance.now();
   // 2. Totals and pages.
   for (const e of done)
@@ -1344,51 +1081,8 @@ function checkIn(
   ms.paging = performance.now() - t;
   t = performance.now();
   // 3. Parts nobody can use.
-  const dead: [string, string][] = [];
-  /** Moves no new record can make. They may be the way out for the ones live now, so those are asked first. */
-  const forLive: [string, string][] = [];
-  for (const k of Object.values(c.kinds)) {
-    if (touched && !touched.places.has(`kinds.${k.name}`)) continue;
-    if (!sls.some((s) => s.kinds.includes(k.name))) continue;
-    if (!used.has(`${k.name}.add`)) {
-      dead.push([`kinds.${k.name}`, `No ${k.name} can ever be added.`]);
-      continue;
-    }
-    for (const m of Object.keys(k.d.moves ?? {}))
-      if (!used.has(`${k.name}.${m}`) && opts.before) forLive.push([k.name, m]);
-      else if (!used.has(`${k.name}.${m}`))
-        dead.push([`kinds.${k.name}.moves.${m}`, `"${m}" can never happen.`]);
-    if (k.d.posted)
-      for (const f of Object.values(k.fields))
-        if (f.ty.t === "choice" && sls.some((s) => s.live[k.name]?.has(f.name)))
-          for (const o of f.ty.of)
-            if (!used.has(`${k.name}.${f.name}=${o}`))
-              dead.push([
-                `kinds.${k.name}.fields.${f.name}`,
-                `Nothing with ${f.name} "${o}" can ever be recorded.`,
-              ]);
-    for (const [r, name] of [
-      ...k.rules.map((r) => [r.name, r.name]),
-      ...(k.unique ? [["unique", "unique"]] : []),
-      ...(k.apart ? [["apart", "apart"]] : []),
-    ])
-      if (!bit.has(`${k.name}.${r}`))
-        dead.push([
-          `kinds.${k.name}.${name === "unique" || name === "apart" ? name : `rules.${name}`}`,
-          `It never refused anything we tried. Add an example where it does.`,
-        ]);
-  }
-  for (const f of Object.keys(c.figures))
-    if (!moved.has(f) && (!touched || touched.places.has(`figures.${f}`)))
-      dead.push([
-        `figures.${f}`,
-        "Nothing we tried changes it. Add an example where it isn't zero.",
-      ]);
   out.exercised.dead += used.size;
-  for (const [at, why] of dead)
-    if (cut)
-      out.unchecked.push(`${LAWS.dead}: ${at} was never seen working before the world was cut`);
-    else report("dead", at, why, () => []);
+  for (const { at, why } of unseen()) report("dead", at, why, () => []);
   out.notices = [...new Set(out.notices)];
   const roleWorlds = Object.values(c.roles).reduce(
     (n, grants) => n + 1 + Object.values(grants).filter((g) => g.see).length,
@@ -1396,7 +1090,7 @@ function checkIn(
   );
   const engine = { view: (s: State, who: Who) => view(s, who), decide };
   // 4. What each role sees and is told, against a world where the hidden records don't exist.
-  for (const role of opts.withoutRoles ? [] : Object.keys(c.roles)) {
+  for (const role of Object.keys(c.roles)) {
     const own = Object.entries(c.roles[role]!),
       who: Who = { id: "ana", owner: false, roles: [role] };
     const extra = own.flatMap(([k, g]) => [
@@ -1407,9 +1101,16 @@ function checkIn(
             .map((v) => ({ node: c.kinds[k]!.values[v]!.node, kind: k }))
         : []),
     ]);
+    // Parts are never named in a role, and what a move fills in is read by nothing that governs.
+    const theirs = Object.values(c.kinds).filter((k) => grantOf(c, role, k.name));
+    const filling = theirs.flatMap((k) =>
+      Object.values(k.sets).flatMap((sets) => sets.map(({ node }) => ({ node, kind: k.name }))),
+    );
     const ks = closure(c, [
-      ...own.map(([k]) => k),
-      ...extra.flatMap((x) => allReads(c, x.node, x.kind).map((r) => r.kind)).filter(Boolean),
+      ...theirs.map((k) => k.name),
+      ...[...extra, ...filling]
+        .flatMap((x) => allReads(c, x.node, x.kind).map((r) => r.kind))
+        .filter(Boolean),
     ]);
     if (touched && !ks.some((kind) => touched.kinds.has(kind))) continue;
     const proof = proveRole(c, role, checksOf(c).when);
@@ -1426,7 +1127,11 @@ function checkIn(
     for (const [k, g] of own)
       for (const f of g.show ?? []) {
         const v = c.kinds[k]!.values[f];
-        const h = v && !g.full.has(f) && hiddenKinds(role, v.node, k);
+        if (!v || g.full.has(f)) continue;
+        const { whole, some } = readsOf(role, v.node, k);
+        const all = named(role, whole);
+        if (all) notice(`${role} will see ${k}.${f}, worked out from ${all} they can't open`);
+        const h = named(role, some);
         if (h)
           notice(
             `${role} will see ${k}.${f} counting only the ${h} they can open, so an owner's may differ`,
@@ -1437,6 +1142,12 @@ function checkIn(
         notice(
           `Which ${k} ${role} can open depends on ${from.join(", ")} they may not be able to open`,
         );
+    for (const { law, at, why } of proof.holes) report(law, at, why, () => []);
+    for (const line of proof.copies) notice(line);
+    if (proof.unshown.size)
+      notice(
+        `A refusal can tell ${role} one yes or no about fields they aren't shown: ${[...proof.unshown].join(", ")}`,
+      );
     if (proof.rests.size)
       notice(
         `A refusal can tell ${role} one yes or no about records they can't open: ${[...proof.rests].join(", ")}`,
@@ -1452,36 +1163,16 @@ function checkIn(
           `${role}'s list ${l.id} is filtered by something worked out from ${hiddenKinds(role, l.where, l.kind)} they can't open`,
         );
     // One of everything first, then two of each kind the role sees only some of: one theirs, one hidden.
-    sl.leftOut = leftOut;
     const worlds = [
       sl,
       ...own.filter(([, g]) => g.see).map(([k]) => ({ ...sl, limit: { ...sl.limit, [k]: 2 } })),
     ];
-    // What the formulas already show needs no search. A few situations are still looked at, so a fault in the
-    // engine itself has a chance to show.
-    const isShown = !fault.size && !proof.holes.length;
-    const wouldTry = Math.max(600, Math.ceil(lim.states / 10 / worlds.length));
-    const mostLooks = Math.ceil(lim.looks / roleWorlds);
-    if (isShown) sl.leftOut = () => {};
+    // The formulas have settled it: what they can't show safe is a problem above. A few situations are still looked
+    // at, so a fault in the engine itself has a chance to show, and more of them when a fault was put there.
+    const most = fault.size ? Math.ceil(lim.looks / roleWorlds) : Math.ceil(FEW / worlds.length);
     for (const w of worlds) {
-      const e = explore(w, isShown ? Math.min(FEW, wouldTry) : wouldTry, undefined, true);
-      // What is new comes first, so running out of time costs look-alikes before anything else.
-      const isNovel = new Set(e.novel);
-      const order = [
-        ...e.novel.map((i) => e.nodes[i]!),
-        ...e.nodes.filter((_, i) => !isNovel.has(i)),
-      ];
-      const most = isShown ? Math.min(FEW, mostLooks) : mostLooks;
-      const why = proof.holes.join("; ");
-      if (e.outlinesLeft && !isShown)
-        leftOut(
-          `${grouped(e.outlinesLeft)} combinations were found and never followed for what ${role.replaceAll("_", " ")} can see (${why})`,
-        );
-      if (order.length > most && !isShown)
-        leftOut(
-          `${grouped(order.length - most)} situations were found and not looked at through the eyes of ${role.replaceAll("_", " ")} (${why})`,
-        );
-      for (const n of order.slice(0, most)) {
+      const e = explore(w, fault.size ? Math.max(600, most) : most, { quiet: true });
+      for (const n of e.nodes.slice(0, most)) {
         const bare = withoutHidden(c, role, n.s, who);
         if (!bare) continue;
         out.exercised.hidden++;
@@ -1494,174 +1185,37 @@ function checkIn(
       }
     }
   }
-  function answerFinish({ cut, cap }: FinishAsk): FinishAnswer {
-    const base = slice(c, "finishing", cut.kinds);
-    const ticks = cut.cone.vars.has("today");
-    const unread = new Set<string>();
-    let [states, combos, alike, most] = [0, 0, 0, 0];
-    const whole = explore(
-      { ...base, live: cut.live, ticks, leftOut },
-      Math.ceil(cap / 4),
-      undefined,
-      true,
-      true,
-    );
-    const limits = whole.outlinesLeft ? severals(base) : [base.limit];
-    for (const limit of limits) {
-      const sl: Slice = { ...base, limit, live: cut.live, ticks, leftOut };
-      const e = explore(sl, cap, undefined, true, true);
-      states += e.nodes.length;
-      combos += e.outlinesLeft;
-      alike += e.left;
-      most = Math.max(most, ...Object.values(limit));
-      for (const law of ["finish", "forward"] as const) {
-        searchFloor = searchLeft - Math.ceil(lim.search / (2 * limits.length));
-        finishing(e, law);
-      }
-    }
-    if (limits.length > 1)
-      for (const what of shortOf(
-        c,
-        limits.map((limit) => ({ ...base, limit })),
-      ))
-        unread.add(what);
-    return {
-      suspects,
-      unchecked: [
-        ...out.unchecked,
-        ...[...unread].map((what) => `Not everything was tried: ${what}.`),
-      ],
-      states,
-      combos,
-      alike,
-      most,
-    };
-  }
-  /** Plays what was done in a cut in the whole company, filling in what the cut left out. */
-  function replay(
-    cmds: ReadonlyArray<Played>,
-  ): { s: State; steps: string[] } | { refused: Cmd; by: Answer } {
-    let s = empty(c, TODAY);
-    const steps: string[] = [];
-    for (const asked of cmds) {
-      const cmd = asked.do === "day" ? asked : filledIn(s, asked);
-      steps.push(say(c, s, cmd));
-      if (cmd.do === "day") {
-        s = Object.assign({}, s, { today: cmd.to });
-        continue;
-      }
-      const a = act(s, cmd);
-      if (!("ok" in a)) return { refused: cmd, by: a };
-      s = a.state;
-    }
-    return { s, steps };
-  }
-  function filledIn(s: State, asked: Cmd): Cmd {
-    if (asked.do === "reverse") return asked;
-    const given: Record<string, unknown> = {};
-    const cmd = () => ({ ...asked, with: { ...asked.with, ...given } }) as Cmd;
-    const k = c.kinds[kindOfRule(asked)]!;
-    for (;;) {
-      const a = act(s, cmd());
-      if (!("no" in a) || a.rule !== "needs" || !a.field || a.field in given) return cmd();
-      const f = k.fields[a.field]!;
-      given[a.field] =
-        f.ty.t === "link"
-          ? s.by[f.ty.to]?.find((r) => !r.undone)?.id
-          : plainValue(f, k.name, (s.n[k.name] ?? 0) + 1, ["ana"], s.today);
-    }
-  }
-  /** What a cut has to hold as well, once the whole company refused something it allowed. */
-  function missingFrom(refused: Cmd, by: Answer): { checks?: string[]; vars?: string[] } {
-    if (!("no" in by)) return {};
-    const kind = kindOfRule(refused);
-    const step = refused.do === "move" ? refused.by : refused.do;
-    if (by.rule === "locked") return { vars: lockVars(c, kind) };
-    if (by.rule === "from") return { vars: [`${kind}.stage`] };
-    if (!by.at) return {};
-    const isAtStep = by.at === kind && c.kinds[kind]!.only[step]?.some((x) => x.name === by.rule);
-    return { checks: [isAtStep ? `${kind}.${step}?` : `${by.at}.${by.rule}`] };
-  }
-  /** Kinds that other kinds' rules can stop, each in a cut that holds all of those. */
-  function finishInCuts(kinds: string[]) {
-    const cones: { kinds: string[]; cone: Cone }[] = [];
-    for (const kind of kinds) {
-      const cone = finishCone(c, kind);
-      if (touched && !kindsOf(c, cone).some((k) => touched.kinds.has(k))) continue;
-      const like = cones.find((x) => isWithin({ ...cone, done: x.cone.done }, x.cone));
-      if (like) {
-        like.kinds.push(kind);
-        like.cone = coneOf(c, { done: [kind] }, like.cone);
-      } else cones.push({ kinds: [kind], cone });
-    }
-    for (const { kinds: asked, cone: first } of cones) {
-      const words = asked.join(", ").replaceAll("_", " ");
-      opts.onStep?.(`Making sure ${words} can be finished whatever else is there`);
-      let cone = first;
-      const settled = new Set<string>();
-      for (let round = 0; ; round++) {
-        const cut = cutTo(c, cone, {});
-        const answer = checkIn(
-          { c: cut.c, problems: [] },
-          { limits: { ...lim, search: Math.ceil(lim.search / (4 * cones.length)) } },
-          { cut, cap: each },
-        ) as FinishAnswer;
-        const more = { checks: [] as string[], vars: [] as string[] };
-        let unsettled: Suspect | undefined;
-        for (const x of answer.suspects) {
-          if (settled.has(x.law + x.at)) continue;
-          const back = replay(x.cmds);
-          if ("refused" in back) {
-            const lacks = missingFrom(back.refused, back.by);
-            more.checks.push(...(lacks.checks ?? []));
-            more.vars.push(...(lacks.vars ?? []));
-            unsettled ??= x;
-            continue;
-          }
-          const sl = slice(c, "whole", kindsOf(c, cone));
-          if (reach(back.s, x.id, sl, () => false, x.law === "forward") === "no") {
-            settled.add(x.law + x.at);
-            report(x.law, x.at, x.why, () => back.steps);
-          } else unsettled ??= x;
-        }
-        const next = coneOf(c, more, cone);
-        if (!isWithin(next, cone) && round < MOST_ROUNDS) {
-          cone = next;
-          continue;
-        }
-        out.states += answer.states;
-        out.together = Math.max(out.together, answer.most);
-        out.worlds.push({
-          name: `finishing ${words}`,
-          states: answer.states,
-          whole: !answer.combos && !answer.alike,
-          outlines: 0,
-          outlinesLeft: answer.combos,
-          statesLeft: answer.alike,
-        });
-        for (const line of answer.unchecked) out.unchecked.push(`${words}: ${line}`);
-        if (unsettled)
-          leftOut(
-            `${unsettled.id} looked impossible to finish in part of the company, and that could not be shown or ruled out in all of it (${unsettled.steps.join("; ")})`,
-          );
-        if (answer.combos)
-          leftOut(
-            `${grouped(answer.combos)} combinations were found and never followed for whether ${words} can be finished whatever else is there`,
-          );
-        break;
-      }
-    }
-  }
   function isPart(k: string) {
     return !!c.kinds[k]!.part;
   }
   function notice(s: string) {
     if (!out.notices.includes(s)) out.notices.push(s);
   }
+  /** What a formula reads: `whole` through a value this role is shown worked out over everything. */
+  function readsOf(role: string, n: Node, k: string): { whole: Read[]; some: Read[] } {
+    const whole: Read[] = [];
+    const some: Read[] = [];
+    for (const r of directReads(c, n, k)) {
+      const value = c.kinds[r.kind]?.values[r.name];
+      if (!value) some.push(r);
+      else if (grantOf(c, role, r.kind)?.full.has(r.name))
+        whole.push(...allReads(c, value.node, r.kind));
+      else {
+        const under = readsOf(role, value.node, r.kind);
+        whole.push(...under.whole);
+        some.push(...under.some);
+      }
+    }
+    return { whole, some };
+  }
   function hiddenKinds(role: string, n: Node, k: string) {
+    return named(role, allReads(c, n, k));
+  }
+  /** The kinds among these that this role can't open, or not all of. */
+  function named(role: string, from: ReadonlyArray<Read>) {
     return [
       ...new Set(
-        allReads(c, n, k)
+        from
           .filter(
             (r) =>
               r.kind &&
@@ -1675,110 +1229,49 @@ function checkIn(
   }
   ms.roles = performance.now() - t;
   t = performance.now();
-  const liveStates: State[] = [];
   // 5. The version that is live now, with records in it, then this one.
-  if (opts.before) {
+  if (old) {
     opts.onStep?.("Moving the records you have now to the new version");
-    const old = compile(opts.before);
-    if (old.problems.length)
-      out.unchecked.push(`${LAWS.version}: the live version no longer reads`);
-    else {
-      // Seen from the live version, so what the new one leaves out counts too.
-      const moved = touched && touchedBy(c, old.c);
-      const was =
-        moved?.kinds.size === 0
-          ? undefined
-          : check(opts.before, {
-              limits: lim,
-              next: c,
-              withoutRoles: true,
-              ...(moved ? { touched: moved } : {}),
-            });
-      if (was?.unchecked.length)
-        leftOut("not every situation the live version can be in was moved to the new one");
-      const from = was?.reached ?? [];
-      liveStates.push(...from.map((x) => x.s));
-      const starts: Start[] = [];
-      for (const { s } of from) {
-        let ok = true;
-        for (const k of Object.keys(s.by))
-          for (const r of s.by[k]!) {
-            const nk = c.kinds[k];
-            const lost = !nk
-              ? `kinds.${k}`
-              : r.stage && !nk.stages.includes(r.stage)
-                ? `kinds.${k}.stages.${r.stage}`
-                : undefined;
-            for (const f of nk ? Object.values(nk.fields) : []) {
-              const v = r.f[f.name];
-              if (f.ty.t !== "choice" || v == null || f.ty.of.includes(v as string)) continue;
-              report(
-                "version",
-                `kinds.${k}.fields.${f.name}`,
-                `Some ${k} have ${f.name} "${v}" now, and the new version has no such choice. Say what they become.`,
-                () => [`A live record: ${r.id} with ${f.name} "${v}"`],
-              );
-            }
-            if (lost) {
-              ok = false;
-              out.exercised.version++;
-              report(
-                "version",
-                lost,
-                `${r.id} is there now, and the new version has no place for it. Say where such records go.`,
-                () => [`A live record: ${r.id}${r.stage ? ` at "${r.stage}"` : ""}`],
-              );
-            }
-          }
-        if (ok)
-          starts.push({
-            s: { ...s, by: { ...empty(c, s.today).by, ...s.by } },
-            pre: [
-              `Live now: ${Object.values(s.by)
-                .flat()
-                .map((r) => r.id + (r.stage ? ` at "${r.stage}"` : ""))
-                .join(", ")}`,
-            ],
-          });
+    for (const was of Object.values(old.kinds)) {
+      const k = c.kinds[was.name];
+      const lost = (at: string, what: string) => {
+        out.exercised.version++;
+        report("version", at, what, () => []);
+      };
+      if (!k) {
+        lost(
+          `kinds.${was.name}`,
+          `There may be ${was.name} now, and the new version has no place for them. Say where they go.`,
+        );
+        continue;
       }
-      for (const sl of starts.length ? sls : []) {
-        // One of every combination first; what is left differs only in amounts and days.
-        const kinds = Map.groupBy(starts, (x) => outline(c, x.s, sl));
-        const seeds = [
-            ...new Set([...[...kinds.values()].map((xs) => xs[0]!), ...sample(starts, 250)]),
-          ],
-          e = explore(sl, seeds.length + Math.max(400, Math.ceil(lim.states / 20)), seeds, true);
-        if (e.outlinesLeft)
-          leftOut(
-            `${grouped(e.outlinesLeft)} combinations that records live now can come to in the new version, for ${sl.kinds.join(", ").replaceAll("_", " ")}`,
+      for (const stage of was.stages)
+        if (k.stages.length && !k.stages.includes(stage))
+          lost(
+            `kinds.${k.name}.stages.${stage}`,
+            `There may be ${k.name} at "${stage}" now, and the new version has no such step. Say where they go.`,
           );
-        searchLeft = Math.ceil(lim.search / sls.length);
-        searchFloor = 0;
-        finishing(e, "version", seeds.length);
+      for (const { name, ty } of Object.values(was.fields)) {
+        const now = k.fields[name]?.ty;
+        if (ty.t !== "choice" || now?.t !== "choice") continue;
+        for (const v of ty.of)
+          if (!now.of.includes(v))
+            lost(
+              `kinds.${k.name}.fields.${name}`,
+              `Some ${k.name} may have ${name} "${v}" now, and the new version has no such choice. Say what they become.`,
+            );
+      }
+      const reached = stagesReached(k);
+      for (const stage of was.stages) {
+        if (!k.stages.includes(stage) || reached.has(stage)) continue;
+        out.liveOnly.add(`${k.name}.${stage}`);
+        notice(
+          `New ${k.name.replaceAll("_", " ")} can't get to "${stage}" any more. The ones there now stay until someone moves them on.`,
+        );
       }
     }
-    ms.version = performance.now() - t;
   }
-  for (const [kind, move] of forLive) {
-    if (used.has(`${kind}.${move}`)) continue;
-    const at = `kinds.${kind}.moves.${move}`;
-    if (cut)
-      out.unchecked.push(`${LAWS.dead}: ${at} was never seen working before the world was cut`);
-    else report("dead", at, `"${move}" can never happen.`, () => []);
-  }
-  if (!cut) {
-    const stagesOf = (states: State[]) =>
-      new Set(states.flatMap((s) => Object.values(s.by).flat()).map((r) => `${r.kind}.${r.stage}`));
-    const now = stagesOf(done.flatMap((e) => e.nodes.map((n) => n.s)));
-    for (const place of stagesOf(liveStates)) {
-      const [kind, stage] = place.split(".") as [string, string];
-      if (now.has(place) || !c.kinds[kind]?.stages.includes(stage)) continue;
-      out.liveOnly.add(place);
-      notice(
-        `New ${kind.replaceAll("_", " ")} can't get to "${stage}" any more. The ones there now stay until someone moves them on.`,
-      );
-    }
-  }
+  ms.version = performance.now() - t;
   out.reached = done.flatMap((e) =>
     e.nodes.map((n, i) => ({ s: n.s, steps: () => e.trail(i), path: () => e.path(i) })),
   );
@@ -1787,6 +1280,18 @@ function checkIn(
   ms.total = performance.now() - t0;
   return out;
 }
+/** Every step a new record can come to, by its moves alone. */
+const stagesReached = (k: CKind): Set<string> => {
+  const out = new Set(k.stages.slice(0, 1));
+  for (let had = 0; had !== out.size;) {
+    had = out.size;
+    for (const { from, to } of Object.values(k.d.moves ?? {}))
+      if (to !== "previous" && from.some((stage) => out.has(stage))) out.add(to);
+  }
+  return out;
+};
+const dayOf = (n: Term["node"]) =>
+  n.on?.op === "field" || n.on?.op === "value" ? n.on.name : "the date it goes by";
 export const sample = <X>(xs: X[], n: number): X[] =>
   xs.length <= n ? xs : Array.from({ length: n }, (_, i) => xs[Math.floor((i * xs.length) / n)]!);
 export const grouped = (n: number): string => String(n).replace(/\B(?=(\d{3})+$)/g, ",");

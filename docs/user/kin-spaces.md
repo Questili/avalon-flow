@@ -61,6 +61,28 @@ key); press and hold a row on a phone for quick moves.
   as payments or stock counts) and tap-only steps still wait for you in the Space. Agents don't read
   or change these Spaces in group chats, because each person sees different records.
 
+## Files on a record
+
+Add a receipt, a contract or a photo to any field that takes a file: drop it, paste it, upload it or
+pick one from Files, or take a photo on your phone. Avalon Flow also keeps it in Files, in a folder
+for that Space.
+
+- **Who can open it:** anyone who can see that field on that record, for as long as they can. There
+  is nothing to share or set.
+- **Taking it off** a record leaves it in Files.
+- **Deleting it in Files** doesn't take it off a record. It is kept for as long as a record uses it.
+- **Printing** an invoice or a quote saves the PDF on the record.
+- **Agents** you ask can put a file on a record, or read one you can open.
+
+## Find a Space
+
+Each Space has its own icon wherever you find it. The Chief of staff picks one when it builds the
+Space, and an owner can change it: open **⋯** on the Space, then
+**Settings** on the web or **Change the icon** on a phone.
+
+Until you choose, the bottom bar starts with the two Spaces that have the most waiting on you. Your
+own choice always wins: pin Spaces from **All Spaces** on a phone, or arrange the sidebar on the web.
+
 ## Keep Spaces together
 
 One Space can hold others and be one place for them: one row in the sidebar, one tab on the phone's
@@ -70,6 +92,22 @@ Space and chooses **Move into…** or **Take out**, or asks the Chief of staff.
 Each part keeps its own records, roles and versions, and moving it changes nobody's access. Someone
 who can open only one part finds that one tab. A Space that is already inside another can't hold
 Spaces of its own.
+
+## What a Space does by itself
+
+A Space can watch its own records: when one is added, reaches a step, is due soon or is late, or
+when a figure passes a limit, it tells the people you name or asks your agent to do something. Say
+it when you ask for the Space ("tell me two weeks before a contract renews"), or later. The
+starting Spaces already watch late invoices, renewals and late tasks.
+
+The publish card lists every one in words, and ends with who sees the Space, what it does by itself
+and what it connects to. If something it needs isn't connected, such as mail, **Connect** is right
+there. You can publish first: what needs it waits until then.
+
+Each one acts as the owner who published it, with that owner's access, and anything an agent would
+change or send still waits for a tap. To see what each has done, or switch one off without changing
+the Space, open **⋯ → What it does by itself**. What you switch off stays off when the Space
+changes.
 
 ## Who sees what
 

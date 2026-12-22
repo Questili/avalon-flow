@@ -1,6 +1,7 @@
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { KinEngineDraftView, KinEnginePageView } from "@t3tools/contracts";
+import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
@@ -9,12 +10,13 @@ import { Button } from "../../components/ui/button";
 import { toastManager } from "../../components/ui/toast";
 import { retryKinAccess } from "../kinClient";
 import { useKinAskChief } from "../kinNavSpaces";
+import { openKinSettings } from "../kinSettingsAddress";
 import { KinWorkNotice } from "../KinWorkParts";
 import { useNowMinuteMs } from "../useKinClock";
 import { useKinHostAt } from "../useKinHost";
 import { useKinHomeCurrency } from "../useKinMoney";
 import { useKinOwnerLevel } from "../useKinOwnerLevel";
-import type { KinWorkTarget } from "../useKinWork";
+import { useKinWorkDirectory, type KinWorkTarget } from "../useKinWork";
 import { DraftPickerContext } from "./build/draftPickerContext";
 import {
   fixAllProblemsMessage,
@@ -54,6 +56,7 @@ export function LiveEngineDraft(
   const { environmentId, orgId, draftId, record } = props;
   const gt = useGT();
   const target = { environmentId, orgId };
+  const zone = useKinWorkDirectory(target, true).names.zone ?? undefined;
   const owner = useKinOwnerLevel(environmentId);
   const online = kinHostLink(useKinHostAt(environmentId)) === "connected";
 
@@ -97,6 +100,7 @@ export function LiveEngineDraft(
   const tryReset = useKinEngineDraftTryReset(target, draftId);
   const publish = useKinEnginePublish(target);
   const askChief = useKinAskChief(target);
+  const router = useRouter();
   const now = useNowMinuteMs();
   const currency = useKinHomeCurrency(target);
 
@@ -207,7 +211,7 @@ export function LiveEngineDraft(
     target,
     me: roles.find((one) => one.id === role)?.samplePersonId ?? "",
     people: studio?.people ?? [],
-    zone: undefined,
+    zone,
     now,
     currency,
     online,
@@ -291,7 +295,7 @@ export function LiveEngineDraft(
                 busy={read.busy || publish.busy}
                 online={online}
                 mayPublish={publish.may}
-                zone={undefined}
+                zone={zone}
                 problem={publish.problem ?? read.problem}
                 onCheck={handleCheck}
                 onFixOne={
@@ -325,6 +329,7 @@ export function LiveEngineDraft(
                         )
                 }
                 onOpenLive={props.onLive}
+                onConnect={() => openKinSettings(router.history, "connections")}
                 onPublish={(card, answer, why) => void handlePublish(card, answer, why)}
               />
 

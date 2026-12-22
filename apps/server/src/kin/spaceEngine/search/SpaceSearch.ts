@@ -11,7 +11,6 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
@@ -19,6 +18,7 @@ import { SpaceEngine } from "../service/SpaceEngine.ts";
 import { registerRecordKey } from "./keys.ts";
 import { drawQuickAdd } from "./quickAdd.ts";
 import { runSqlResolveKey, runSqlSearch } from "./sqlSearch.ts";
+import { settledAs } from "../settled.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
@@ -39,20 +39,7 @@ export class SpaceSearch extends Context.Service<
   }
 >()("t3/kin/spaceEngine/search/SpaceSearch") {}
 
-const isChatError = Schema.is(KinChatError);
-const unavailable = new KinChatError({
-  reason: "unavailable",
-  message: "This didn't load. Try again.",
-});
-const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.tapError((error) =>
-      isChatError(error)
-        ? Effect.void
-        : Effect.logWarning("Space search failed", { error: String(error) }),
-    ),
-    Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
-  );
+const settled = settledAs("Space search failed");
 
 const make = Effect.gen(function* () {
   const engine = yield* SpaceEngine;

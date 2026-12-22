@@ -31,7 +31,7 @@ import { KinPulseToolkit } from "../pulse/mcp.ts";
 import { KinDocumentToolkit } from "../gendocs/mcp.ts";
 import { KinToolchain } from "../gendocs/toolchain.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
-import { KinDocsToolkit } from "../work/mcp/docTools.ts";
+import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";

@@ -44,7 +44,10 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinRecords from "./KinRecords.ts";
 import { formatMoney, formatMoneyPlain } from "./money.ts";
 import * as PulsePeople from "../pulse/people.ts";
-import * as OwnerDocs from "./ownerDocs.ts";
+import { docSeenBy, docVersionSeen } from "../docs/access.ts";
+import { docOwnMoneyDraft } from "../docs/docRules.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
+import { indexDocs } from "../docs/search.ts";
 import * as OwnerMoney from "./ownerMoney.ts";
 import * as OwnerClients from "./ownerClients.ts";
 import * as OwnerWork from "./ownerWork.ts";
@@ -58,12 +61,10 @@ import { listDef } from "./registers.ts";
 import {
   clientCreditSeenBy,
   crmSees,
-  docVersionSeen,
   KIN_OWNER_LEVEL,
   listMoneySeenBy,
   listNumberSeenBy,
   notesSeenBy,
-  ownMoneyDraft,
   personSees,
   seenBy,
   projectsOn,
@@ -370,12 +371,19 @@ layer(testLayer)("negated document visibility", (it) => {
         ["D-6", "docs", "note", 0, "{}"],
       ] as const;
       for (const [key, register, category, sensitive, fields] of rows) {
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title,
+        if (register === "docs")
+          yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id,
+              category, sensitive, fields_json, created_by_kind, origin_key, created_at, updated_at)
+            VALUES (${orgId}, ${key}, ${key}, 'Tidewater Freight', 'person', ${ownerId},
+              ${category}, ${sensitive}, ${fields}, 'system',
+              ${key === "D-6" ? "picture:tidewater" : key}, ${at}, ${at})`;
+        else
+          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title,
             owner_kind, owner_id, category, sensitive, notes, fields_json, created_by_kind,
             origin_key, created_at, updated_at)
           VALUES (${orgId}, ${key}, ${register}, ${key}, 'Tidewater Freight', 'person', ${ownerId},
             ${category}, ${sensitive}, 'Harbor Bank', ${fields}, 'system',
-            ${key === "D-6" ? "picture:tidewater" : key}, ${at}, ${at})`;
+            ${key}, ${at}, ${at})`;
       }
       for (const [key, version, actor, actorId, audience] of [
         ["D-2", 1, "person", null, null],
@@ -406,32 +414,42 @@ layer(testLayer)("negated document visibility", (it) => {
         VALUES (${orgId}, 'D-6', 1, 'tidewater-first'), (${orgId}, 'D-6', 2, 'tidewater-second')`;
 
       yield* scopesNamed(orgId);
-      const actual = yield* sql`SELECT r.key, pv.version,
-          NOT (${seenBy(sql, viewer)}) AS hidden,
-          NOT (${listNumberSeenBy(sql, viewer)}) AS "numberHidden",
-          NOT (${personSees(sql, zoya)} AND ${listMoneySeenBy(sql, viewer)}) AS "figureHidden",
-          NOT ${ownMoneyDraft(sql, zoya)} AS "notOwnDraft",
+      const docsNow = yield* sql`SELECT r.key, pv.version,
+          NOT (${docSeenBy(sql, viewer)}) AS hidden,
+          NOT ${docOwnMoneyDraft(sql, zoya)} AS "notOwnDraft",
           NOT ${docVersionSeen(sql, zoya)} AS "versionHidden",
-          ${notesSeenBy(sql, viewer)} AS notes,
-          ${seenBy(sql, KIN_OWNER_LEVEL)} AS "ownerSees",
-          ${notesSeenBy(sql, KIN_OWNER_LEVEL)} AS "ownerNotes"
-        FROM kin_records r LEFT JOIN kin_doc_versions pv
+          ${docSeenBy(sql, KIN_OWNER_LEVEL)} AS "ownerSees"
+        FROM kin_docs r LEFT JOIN kin_doc_versions pv
           ON pv.org_id = r.org_id AND pv.record_id = r.record_id
         WHERE r.org_id = ${orgId}
         ORDER BY r.key, pv.version`.values;
+      assert.deepStrictEqual(docsNow, [
+        ["D-1", null, 1, 1, 1, 1],
+        ["D-2", 1, 1, 1, 1, 1],
+        ["D-3", 1, 1, 1, 1, 1],
+        ["D-4", 1, 0, 0, 0, 1],
+        ["D-5", 1, 0, 0, 0, 1],
+        ["D-6", 1, 0, 1, 1, 1],
+        ["D-6", 2, 0, 1, 0, 1],
+      ]);
+      const actual = yield* sql`SELECT r.key,
+          NOT (${seenBy(sql, viewer)}) AS hidden,
+          NOT (${listNumberSeenBy(sql, viewer)}) AS "numberHidden",
+          NOT (${personSees(sql, zoya)} AND ${listMoneySeenBy(sql, viewer)}) AS "figureHidden",
+          ${notesSeenBy(sql, viewer)} AS notes,
+          ${seenBy(sql, KIN_OWNER_LEVEL)} AS "ownerSees",
+          ${notesSeenBy(sql, KIN_OWNER_LEVEL)} AS "ownerNotes"
+        FROM kin_records r WHERE r.org_id = ${orgId} ORDER BY r.key`.values;
       assert.deepStrictEqual(actual, [
-        ["D-1", null, 1, 0, 1, 1, 1, "Harbor Bank", 1, "Harbor Bank"],
-        ["D-2", 1, 1, 0, 1, 1, 1, "Harbor Bank", 1, "Harbor Bank"],
-        ["D-3", 1, 1, 0, 1, 1, 1, "Harbor Bank", 1, "Harbor Bank"],
-        ["D-4", 1, 0, 0, 0, 0, 0, "Harbor Bank", 1, "Harbor Bank"],
-        ["D-5", 1, 0, 0, 0, 0, 0, "Harbor Bank", 1, "Harbor Bank"],
-        ["D-6", 1, 0, 0, 0, 1, 1, "Harbor Bank", 1, "Harbor Bank"],
-        ["D-6", 2, 0, 0, 0, 1, 0, "Harbor Bank", 1, "Harbor Bank"],
-        ["J-1", null, 0, 0, 0, 1, 0, "", 1, "Harbor Bank"],
-        ["R-1", null, 0, 1, 1, 1, 0, "Harbor Bank", 1, "Harbor Bank"],
-        ["T-1", null, 1, 0, 1, 1, 1, "Harbor Bank", 1, "Harbor Bank"],
+        ["J-1", 0, 0, 0, "", 1, "Harbor Bank"],
+        ["R-1", 0, 1, 1, "Harbor Bank", 1, "Harbor Bank"],
+        ["T-1", 1, 0, 1, "Harbor Bank", 1, "Harbor Bank"],
       ]);
 
+      yield* indexDocs(
+        orgId,
+        rows.filter((row) => row[1] === "docs").map((row) => row[0]),
+      );
       const docs = yield* search(orgId, {
         text: "Tidewater Freight",
         kinds: ["docs"],
@@ -1002,6 +1020,13 @@ layer(testLayer)("what a teammate sees and is told", (it) => {
           key,
         );
       }
+      // A private doc, by its key and by its title.
+      yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, sensitive,
+          created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, 'hidden-doc', 'D-41', 'Quarry severance terms', 'person', 'owner', 1,
+          'person', 'hidden-doc', 0, 0)`;
+      for (const text of ["See D-41", "Read the quarry severance terms first"])
+        assert.isDefined(yield* unreadableBy(orgId, KinPersonId.make("ana"), text), text);
     }),
   );
 

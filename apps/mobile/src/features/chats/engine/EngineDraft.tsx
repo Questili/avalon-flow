@@ -13,6 +13,8 @@ import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { Progress } from "../../../components/ui/Progress";
+import { EngineCan } from "./EngineCan";
+import { engineIcon } from "./engineIcon";
 
 export interface EngineDraftProps {
   readonly draft: KinEngineDraftView;
@@ -25,6 +27,8 @@ export interface EngineDraftProps {
   readonly onCheck: () => void;
   readonly onPublish: (card: KinEnginePublishCard, answer: string | undefined) => void;
   readonly onOpenLive: () => void;
+  /** Opens Connections, for an app this Space needs. */
+  readonly onConnect: () => void;
 }
 
 /**
@@ -52,7 +56,7 @@ export function EngineDraft(props: EngineDraftProps) {
   return (
     <View className="gap-5">
       <Notice
-        icon="pencil"
+        icon={engineIcon(draft.icon)}
         message={
           draft.over === null
             ? gt`This is a draft. Nobody is using it yet, and its records are made up.`
@@ -100,6 +104,7 @@ export function EngineDraft(props: EngineDraftProps) {
           card={draft.card}
           first={draft.over === null}
           busy={props.busy}
+          onConnect={props.onConnect}
           onPublish={props.onPublish}
         />
       ) : (
@@ -140,6 +145,7 @@ function EnginePublish(props: {
   readonly card: KinEnginePublishCard;
   readonly first: boolean;
   readonly busy: boolean;
+  readonly onConnect: () => void;
   readonly onPublish: EngineDraftProps["onPublish"];
 }) {
   const gt = useGT();
@@ -166,6 +172,7 @@ function EnginePublish(props: {
           ))}
         </ListSection>
       )}
+      {card.can === undefined ? null : <EngineCan can={card.can} onConnect={props.onConnect} />}
       <Button
         fullWidth
         tone="primary"

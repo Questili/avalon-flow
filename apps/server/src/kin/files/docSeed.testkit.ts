@@ -6,7 +6,8 @@ import { KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { legacySeenBy, seenBy, viewerOfPeople } from "../work/teamView.ts";
+import { docSeenBy } from "../docs/access.ts";
+import { legacySeenBy, viewerOfPeople } from "../work/teamView.ts";
 import { orgId, rhea } from "./files.testkit.ts";
 
 /**
@@ -100,15 +101,25 @@ export const seedCompany = (attachmentsDir: string) =>
       readonly origin?: string;
       readonly by?: string;
     }) =>
-      sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, party_id, project_id, category, created_by_kind, created_by_id, origin_key,
-          created_at, updated_at, state, team_shared, sensitive, marked_by_person_id, fields_json)
-        VALUES (${orgId}, ${row.id}, ${row.register}, ${row.key}, ${row.title}, 'person',
-          ${row.owner ?? rhea}, ${row.party ?? null}, ${row.project ?? null},
-          ${row.category ?? null}, 'person', ${row.by ?? rhea},
-          ${row.origin ?? `seed:${row.id}`}, ${at}, ${at}, ${row.state ?? "open"},
-          ${row.teamShared ?? 0}, ${row.sensitive ?? 0}, ${row.markedBy ?? null},
-          ${JSON.stringify(row.fields ?? {})})`;
+      row.register === "docs"
+        ? sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind,
+            owner_id, party_id, project_id, category, created_by_kind, created_by_id, origin_key,
+            created_at, updated_at, state, team_shared, sensitive, marked_by_person_id, fields_json)
+          VALUES (${orgId}, ${row.id}, ${row.key}, ${row.title}, 'person',
+            ${row.owner ?? rhea}, ${row.party ?? null}, ${row.project ?? null},
+            ${row.category ?? null}, 'person', ${row.by ?? rhea},
+            ${row.origin ?? `seed:${row.id}`}, ${at}, ${at}, ${row.state ?? "open"},
+            ${row.teamShared ?? 0}, ${row.sensitive ?? 0}, ${row.markedBy ?? null},
+            ${JSON.stringify(row.fields ?? {})})`
+        : sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+            owner_id, party_id, project_id, category, created_by_kind, created_by_id, origin_key,
+            created_at, updated_at, state, team_shared, sensitive, marked_by_person_id, fields_json)
+          VALUES (${orgId}, ${row.id}, ${row.register}, ${row.key}, ${row.title}, 'person',
+            ${row.owner ?? rhea}, ${row.party ?? null}, ${row.project ?? null},
+            ${row.category ?? null}, 'person', ${row.by ?? rhea},
+            ${row.origin ?? `seed:${row.id}`}, ${at}, ${at}, ${row.state ?? "open"},
+            ${row.teamShared ?? 0}, ${row.sensitive ?? 0}, ${row.markedBy ?? null},
+            ${JSON.stringify(row.fields ?? {})})`;
     yield* record({ id: "c1", register: "clients", key: "C-1", title: "Harbourline" });
     yield* record({
       id: "p1",
@@ -246,12 +257,13 @@ export const docsSeen = (persona: Persona, rule: "main" | "now") =>
     const personId = people[persona];
     const ownerLevel = persona === "owner" || persona === "coOwner";
     const viewer = viewerOfPeople([personId]);
-    const where = ownerLevel
-      ? sql`1 = 1`
-      : rule === "main"
-        ? legacySeenBy(sql, viewer)
-        : seenBy(sql, viewer);
-    const rows = yield* sql<{ key: string }>`SELECT r.key FROM kin_records r
-      WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND ${where}`;
+    const rows =
+      rule === "main"
+        ? yield* sql<{
+            key: string;
+          }>`SELECT r.key FROM (SELECT *, 'docs' AS register_id FROM kin_docs) r
+            WHERE r.org_id = ${orgId} AND ${ownerLevel ? sql`1 = 1` : legacySeenBy(sql, viewer)}`
+        : yield* sql<{ key: string }>`SELECT r.key FROM kin_docs r
+            WHERE r.org_id = ${orgId} AND ${ownerLevel ? sql`1 = 1` : docSeenBy(sql, viewer)}`;
     return new Set(rows.map((row) => row.key as DocKey));
   });

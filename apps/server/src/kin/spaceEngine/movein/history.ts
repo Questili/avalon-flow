@@ -96,6 +96,7 @@ const WORDS: Readonly<Record<string, string>> = {
   obligation: "promise",
   prospect: "client",
   campaign: "yes",
+  upi: "UPI",
   "every week": "week",
   "every 7 days": "week",
   "every 14 days": "2 weeks",

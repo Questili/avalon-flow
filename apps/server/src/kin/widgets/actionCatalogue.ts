@@ -44,8 +44,8 @@ import { ownerLevel } from "../people/KinAccess.ts";
 import { retell } from "../pulse/KinPulse.ts";
 import { alertWaits, bankAlertShown, runBankAlertCard } from "../work/statements/bankAlertCard.ts";
 import { billPaidFactKey } from "../work/statements/debitBill.ts";
-import * as Bills from "../work/bills.ts";
-import * as BillSenders from "../work/billMail/billSenders.ts";
+import * as Bills from "../bills/bills.ts";
+import * as BillSenders from "../bills/billMail/billSenders.ts";
 import { leaverShown, runLeaver } from "../people/leaver.ts";
 import {
   HANDOVER_OWNERS_ONLY,
@@ -151,6 +151,7 @@ import {
   runActPlan,
   SpaceActInput,
 } from "../spaceEngine/build/actCard.ts";
+import { filesGiven } from "../spaceEngine/build/agentFiles.ts";
 import { commandsOf } from "../spaceEngine/build/records.ts";
 import {
   ASK_ACTIONS,
@@ -2149,19 +2150,24 @@ const spaceActEntry = define({
     const { orgId } = ctx.lead;
     const owner = yield* ownerLevel(orgId, askerId);
     const store = yield* resolveSpaceStore;
-    const { commands } = yield* commandsOf(
+    const who = yield* store.who(orgId, { id: askerId, owner });
+    const company = yield* store.company(orgId);
+    const given = yield* filesGiven(
+      ctx.lead.orgId,
+      ctx.lead,
       store,
-      orgId,
-      yield* store.who(orgId, { id: askerId, owner }),
-      yield* store.company(orgId),
+      who,
+      company.c,
       input.commands,
     );
+    const { commands } = yield* commandsOf(store, orgId, who, company, given.commands);
     const prepared = yield* prepareActCard({
       orgId,
       askerId,
       owner,
       draw: ctx.turn.drawn,
       commands,
+      files: given.files,
     });
     return {
       plan: prepared.plan,

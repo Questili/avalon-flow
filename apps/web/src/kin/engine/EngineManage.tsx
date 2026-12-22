@@ -1,11 +1,15 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
+  ChevronLeftIcon,
   EllipsisIcon,
   HistoryIcon,
+  MailIcon,
   PauseIcon,
   SlidersHorizontalIcon,
   UsersRoundIcon,
+  ZapIcon,
 } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -22,6 +26,10 @@ import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { useKinOwnerLevel } from "../useKinOwnerLevel";
 import { EngineAdjust } from "./EngineAdjust";
 import type { EngineManagePartProps } from "./engineHost";
+import { kinEngineShownAtom } from "./kinEngineHooks";
+import { EngineManageAutomations } from "./EngineManageAutomations";
+import { intoView } from "./engineManageParts";
+import { EngineManageMail } from "./EngineManageMail";
 import { EngineManagePeople } from "./EngineManagePeople";
 import { EngineManageStatus } from "./EngineManageStatus";
 import { EngineManageVersions } from "./EngineManageVersions";
@@ -32,13 +40,20 @@ import {
   type EngineTransferSheet,
 } from "./EngineTransferMenu";
 
-const PARTS = ["people", "settings", "versions", "status"] as const;
+const PARTS = ["people", "settings", "automations", "mail", "versions", "status"] as const;
 type Part = (typeof PARTS)[number];
 
 /** A Space's own menu. Whoever runs the company also manages the Space from it. */
 export function EngineManageMenu(props: EngineManagePartProps) {
   const gt = useGT();
   const { space } = props;
+  /** The Space inside this one that the sheet moved on to. */
+  const [inner, setInner] = useState<string | null>(null);
+  const inside = useAtomValue(kinEngineShownAtom(props.target)).spaces.filter(
+    (one) => one.inside?.space === space.space,
+  );
+  const managed = inside.find((one) => one.space === inner) ?? space;
+  const managing = { ...props, space: managed };
   const owner = useKinOwnerLevel(props.target.environmentId);
   const [moving, setMoving] = useState<EngineTransferSheet | null>(null);
   const { history } = useRouter();
@@ -48,6 +63,7 @@ export function EngineManageMenu(props: EngineManagePartProps) {
   const [open, setOpen] = useState(() => history.location.state.kinEngineSettings === true);
   const trigger = useRef<HTMLButtonElement>(null);
   const show = (next: Part) => {
+    setInner(null);
     setPart(next);
     setOpen(true);
   };
@@ -60,6 +76,8 @@ export function EngineManageMenu(props: EngineManagePartProps) {
   const names: Record<Part, string> = {
     people: gt({ context: "tab, who can open a Space" })`People`,
     settings: gt({ context: "tab, edit a Space's words, steps, choices and fields" })`Settings`,
+    automations: gt({ context: "tab, what a Space does by itself" })`Automations`,
+    mail: gt({ context: "tab, mail that becomes records of a Space" })`From mail`,
     versions: gt({ context: "tab, a Space's published versions" })`Versions`,
     status: gt({ context: "tab, whether a Space is on, paused or archived" })`Status`,
   };
@@ -90,6 +108,14 @@ export function EngineManageMenu(props: EngineManagePartProps) {
                 <SlidersHorizontalIcon />
                 {gt`Settings`}
               </MenuItem>
+              <MenuItem onClick={() => show("automations")}>
+                <ZapIcon />
+                {gt`What it does by itself`}
+              </MenuItem>
+              <MenuItem onClick={() => show("mail")}>
+                <MailIcon />
+                {gt`Records from mail`}
+              </MenuItem>
               <MenuItem onClick={() => show("versions")}>
                 <HistoryIcon />
                 {gt`Versions`}
@@ -115,37 +141,58 @@ export function EngineManageMenu(props: EngineManagePartProps) {
         <Sheet open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
           <SheetPopup side="right" finalFocus={trigger}>
             <SheetHeader>
-              <SheetTitle className="me-8 wrap-anywhere">{gt`Manage ${space.name}`}</SheetTitle>
+              <SheetTitle className="me-8 wrap-anywhere">{gt`Manage ${managed.name}`}</SheetTitle>
               <SheetDescription>{gt`Only owners see this.`}</SheetDescription>
-              <ToggleGroup
-                variant="segmented"
-                className="mt-2"
-                aria-label={gt`What to manage`}
-                value={[part]}
-                onValueChange={(values) => {
-                  const next = PARTS.find((one) => one === values[0]);
-                  if (next !== undefined) setPart(next);
-                }}
-              >
-                {PARTS.map((one) => (
-                  <Toggle key={one} value={one}>
-                    {names[one]}
-                  </Toggle>
-                ))}
-              </ToggleGroup>
+              {managed === space ? null : (
+                <Button
+                  size="sm"
+                  variant="ghost-muted"
+                  className="self-start"
+                  onClick={() => setInner(null)}
+                >
+                  <ChevronLeftIcon className="rtl:-scale-x-100" />
+                  {space.name}
+                </Button>
+              )}
+              <div className="-mx-6 mt-2 overflow-x-auto px-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <ToggleGroup
+                  variant="segmented"
+                  aria-label={gt`What to manage`}
+                  value={[part]}
+                  onValueChange={(values) => {
+                    const next = PARTS.find((one) => one === values[0]);
+                    if (next !== undefined) setPart(next);
+                  }}
+                >
+                  {PARTS.map((one) => (
+                    <Toggle key={one} ref={one === part ? intoView : undefined} value={one}>
+                      {names[one]}
+                    </Toggle>
+                  ))}
+                </ToggleGroup>
+              </div>
             </SheetHeader>
             <div
               className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-8"
+              key={managed.space}
               data-engine-manage-part={part}
             >
               {part === "people" ? (
-                <EngineManagePeople {...props} />
+                <EngineManagePeople
+                  {...managing}
+                  inside={managed === space ? inside : []}
+                  onInside={setInner}
+                />
               ) : part === "settings" ? (
-                <EngineAdjust {...props} />
+                <EngineAdjust {...managing} />
+              ) : part === "automations" ? (
+                <EngineManageAutomations {...managing} />
+              ) : part === "mail" ? (
+                <EngineManageMail {...managing} />
               ) : part === "versions" ? (
-                <EngineManageVersions {...props} />
+                <EngineManageVersions {...managing} />
               ) : (
-                <EngineManageStatus {...props} />
+                <EngineManageStatus {...managing} />
               )}
             </div>
           </SheetPopup>

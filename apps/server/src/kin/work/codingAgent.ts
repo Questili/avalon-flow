@@ -12,6 +12,7 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import { isOwnerHimself } from "../people/KinAccess.ts";
 import { holderOf, type TasksKeyHolder } from "../tasksKey/TasksKeys.ts";
 import { companyListSql } from "./keyGuard.ts";
+import { docKeyWithheld } from "../docs/docRules.ts";
 import { keyWithheld } from "./recordRows.ts";
 
 /**
@@ -99,9 +100,14 @@ export const keyHidden = Effect.fn("KinCodingAgent.hidden")(function* (
 ) {
   if (recordIds.length === 0) return new Set<string>();
   const sql = yield* SqlClient.SqlClient;
+  const ids = [...new Set(recordIds)];
   const rows = yield* sql<{ id: string }>`SELECT r.record_id AS id FROM kin_records r
-    WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in([...new Set(recordIds)])}
+    WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in(ids)}
       AND ${keyWithheld(sql)}
-    ORDER BY r.record_id`;
+    UNION
+    SELECT r.record_id AS id FROM kin_docs r
+    WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in(ids)}
+      AND ${docKeyWithheld(sql)}
+    ORDER BY 1`;
   return new Set(rows.map((row) => row.id));
 });

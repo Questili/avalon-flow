@@ -27,7 +27,7 @@ import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import { actCardVia } from "../spaceEngine/build/actCard.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
-import * as Bills from "../work/bills.ts";
+import * as Bills from "../bills/bills.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { DAY_MS } from "../durations.ts";
@@ -1703,7 +1703,9 @@ it.effect(
       const row = yield* store.record(orgId, rheaWho, orderId);
       assert.strictEqual(row?.stage, "approved");
       const hist = yield* store.history(orgId, rheaWho, orderId);
-      const tapEntry = (hist ?? []).filter((h) => h.via === actCardVia(agentId, "Finance"));
+      const tapEntry = (hist ?? []).filter(
+        (h) => h.via === actCardVia(lead.wakeupId, agentId, "Finance"),
+      );
       assert.lengthOf(tapEntry, 1);
       assert.strictEqual(tapEntry[0]?.by, rhea.personId);
     }).pipe(tidewater, Effect.provide(withConnections)),

@@ -890,7 +890,7 @@ const MISTAKES: Readonly<Record<string, Mistake>> = {
       cells.how = "tax withheld";
       cells.arrived = null;
     },
-    (rec) => rec.cells.how === "cash",
+    (rec) => rec.cells.how === "money received",
   ),
   "payment: on another invoice": damage(
     "payments",
@@ -899,7 +899,7 @@ const MISTAKES: Readonly<Record<string, Mistake>> = {
         all.find((one) => one.kind === "invoices" && one.id !== rec.cells.invoice),
       ).id;
     },
-    (rec) => rec.cells.how === "cash",
+    (rec) => rec.cells.how === "money received",
   ),
   "payment: who added it": damage("payments", ({ from }) => void (from.addedBy = "zoya"), dollars),
   "payment: when it was added": damage(

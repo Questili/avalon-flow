@@ -268,8 +268,8 @@ export function access(c: C) {
     { do: "move", id: won, by: "win", with: { closed_on: "2026-12-21" } },
   ]);
   if ("ok" in closing) s = closing.state;
-  reads("An owner's count covers every task", rhea, counted, "we_owe", 2);
-  reads("Yours covers the tasks you can open", zoya, counted, "we_owe", 1);
+  reads("An owner's count covers every task", rhea, counted, "tasks_we_owe", 2);
+  reads("Yours covers the tasks you can open", zoya, counted, "tasks_we_owe", 1);
   reads(
     "A client who bought in private still reads as a client",
     zoya,

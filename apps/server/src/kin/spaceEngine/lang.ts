@@ -1,5 +1,6 @@
 // lang.ts: formulas become ONE typed tree. The in-memory reader (engine.ts) and the SQL writer (sql.ts) both walk it.
 // It knows records, links, stages, posting, dates and currencies as types. It knows no business.
+import { readAutomations, type Automation, type AutomationDef } from "./automations.ts";
 import { combine } from "./company.ts";
 import {
   COMPANY_DETAIL_TYPES,
@@ -8,6 +9,7 @@ import {
 } from "./companyDetails.ts";
 import { blankHint, near, parse, Problem, type Plain } from "./parse.ts";
 import { shapeProblems } from "./shape.ts";
+import { takesProblems } from "./takes.ts";
 
 export { Problem } from "./parse.ts";
 
@@ -79,6 +81,8 @@ export type FieldDef = {
   words?: Words;
   /** How text is meant: a phone number to call, an address to open. */
   as?: string;
+  /** Text of more than a line. */
+  long?: boolean;
   /** Decimals a number keeps. */
   places?: number;
   need?: boolean;
@@ -89,6 +93,8 @@ export type FieldDef = {
   /** What an agent writes in this field waits for a person's tap. */
   tap?: boolean;
   start?: string;
+  /** What a form offers to begin with. Only the form uses it, from what its reader can open. */
+  suggest?: string;
   of?: string[];
   to?: string;
   part?: boolean;
@@ -100,6 +106,8 @@ export type FieldDef = {
   currency?: string;
   pattern?: string;
   at?: string;
+  /** The print of this record this file keeps, saved each time it is printed. */
+  print?: string;
 };
 export type MakesDef = {
   kind: string;
@@ -139,6 +147,8 @@ export type KindDef = {
   >;
   /** What a new one's form asks first. The rest wait under More. */
   asks?: string[];
+  /** The one tap a list offers beside each record: a move that finishes it, or a yes or no to tick. */
+  tick?: string;
   values?: Record<string, string>;
   rules?: Record<string, { say: string; is: string }>;
   unique?:
@@ -150,6 +160,7 @@ export type KindDef = {
   waits?: WaitDef | Record<string, WaitDef>;
   repeats?: RepeatDef;
   prints?: string[];
+  takes?: Record<string, Record<string, string>>;
 };
 export type Grant = {
   see: string;
@@ -158,11 +169,14 @@ export type Grant = {
   in_full?: string[];
   do?: string[];
 };
+const MOST_LEAD = 3;
 /** One block of a screen: a list, some figures, some buttons or a record's own fields. */
 export type Block = {
   figures?: string[];
   buttons?: string[];
   record?: string[];
+  /** What a record's page leads with, under its name: up to three out of `record`. */
+  lead?: string[];
   list?: string;
   where?: string;
   show?: string[];
@@ -177,6 +191,8 @@ export type Block = {
 export type Def = {
   space: string;
   name: string;
+  /** One of `KIN_ENGINE_ICONS`. */
+  icon?: string;
   /** Other Spaces kept in this one's place, in tab order. Each stays a whole Space of its own. */
   holds?: string[];
   /** Other Spaces' kinds this one reads, and the fields and values it adds to them. */
@@ -188,6 +204,8 @@ export type Def = {
   figures?: Record<string, string>;
   roles?: Record<string, Record<string, Grant>>;
   screens?: Record<string, Record<string, unknown> | null>;
+  /** What it does by itself, as whoever published it. */
+  automations?: Record<string, AutomationDef>;
   examples?: {
     say: string;
     today: string;
@@ -198,7 +216,14 @@ export type Def = {
 };
 
 /** `from` is the Space that added it to another Space's kind. */
-export type Field = { name: string; ty: T; d: FieldDef; start?: Node; from?: string };
+export type Field = {
+  name: string;
+  ty: T;
+  d: FieldDef;
+  start?: Node;
+  suggest?: Node;
+  from?: string;
+};
 export type Wait = {
   name: string;
   on: string;
@@ -290,6 +315,7 @@ export type C = {
   figures: Record<string, { node: Node; dated: boolean; splits: string[] }>;
   roles: Record<string, Record<string, CGrant>>;
   lists: CList[];
+  automations: Automation[];
 };
 
 /** The formula node for a named stage, fact, worked-out value, or field of a kind. */
@@ -1218,6 +1244,21 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       const src = f.d.start;
       if (src !== undefined)
         guard(() => void (f.start = filling(f, src, `${at}.fields.${f.name}.start`)));
+      const { suggest } = f.d;
+      if (suggest !== undefined)
+        guard(() => {
+          const place = `${at}.fields.${f.name}.suggest`;
+          if (src !== undefined || f.d.auto)
+            throw new Problem(place, "Only a field people fill in, with no `start`, has one.");
+          const node = filling(f, suggest, place);
+          const { op } = node.op === "via" ? node.x : node;
+          if (!["lit", "me", "today", "now", "field", "value"].includes(op))
+            throw new Problem(
+              place,
+              "This is a word such as `today` or `me`, a set answer, or one thing a linked record says, such as `invoice.owed`.",
+            );
+          f.suggest = node;
+        });
       if (f.d.auto && f.d.need && src === undefined)
         problems.push(
           new Problem(
@@ -1233,6 +1274,27 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             `${at}.asks`,
             `"${name}" is filled by the app, so a form can't ask it.`,
           );
+    });
+    guard(() => {
+      if (d.tick === undefined) return;
+      const place = `${at}.tick`;
+      const move = d.moves?.[d.tick];
+      const field = ck.fields[d.tick]?.d;
+      if (move !== undefined) {
+        if (move.tap || move.asks?.length || !move.from.includes(ck.stages[0] ?? ""))
+          throw new Problem(
+            place,
+            `A list's tick is a move from "${ck.stages[0]}" that asks nothing and needs no tap. "${d.tick}" isn't one.`,
+          );
+      } else if (field !== undefined) {
+        if (d.posted || field.auto || field.type !== "choice" || field.of?.join() !== "yes,no")
+          throw new Problem(place, `"${d.tick}" isn't a choice of "yes" and "no" that people set.`);
+      } else
+        throw new Problem(
+          place,
+          `${k} has no move or field called "${d.tick}".`,
+          near(d.tick, [...Object.keys(d.moves ?? {}), ...Object.keys(ck.fields)]),
+        );
     });
     for (const v of Object.keys(d.values ?? {}))
       guard(() => valueNode(k, v, [], `${at}.values.${v}`));
@@ -1566,6 +1628,21 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             near(f.d.at, Object.keys(d.moves ?? {})),
           ),
         );
+    const printed = new Set<string>();
+    for (const f of Object.values(ck.fields))
+      guard(() => {
+        const { print } = f.d;
+        if (print === undefined) return;
+        const p = `${at}.fields.${f.name}.print`;
+        const prints = d.prints ?? [k];
+        if (f.ty.t !== "file") throw new Problem(p, "Only a field for one file can keep a print.");
+        if (d.posted)
+          throw new Problem(p, "A posted record never changes, so it can't keep its print.");
+        if (!prints.includes(print))
+          throw new Problem(p, `${k} has no print called "${print}".`, near(print, prints));
+        if (printed.has(print)) throw new Problem(p, `Another field already keeps "${print}".`);
+        printed.add(print);
+      });
   }
   const figures: C["figures"] = named();
   for (const [f, src] of Object.entries(def.figures ?? {}))
@@ -1643,6 +1720,11 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           of ? `${of} has no "${n}".` : "Say which kind this screen is `of` to show a record.",
           of ? near(n, names(of)) : [],
         );
+    for (const n of x.lead ?? [])
+      if (!x.record?.includes(n))
+        throw new Problem(`${p}.lead`, `"${n}" isn't in this block's \`record\`.`, x.record ?? []);
+    if ((x.lead?.length ?? 0) > MOST_LEAD)
+      throw new Problem(`${p}.lead`, `A page leads with up to ${MOST_LEAD} things.`);
     const moves = of ? ["edit", "reverse", ...Object.keys(def.kinds[of]!.moves ?? {})] : [];
     const prints = Object.values(def.kinds).flatMap((k) => k.prints ?? []);
     for (const button of x.buttons ?? []) {
@@ -1765,18 +1847,23 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           ...[x.by, x.on, x.sort, x.total].flatMap((q) => q ?? []),
         ])
           if (!all.includes(n)) throw new Problem(p, `${x.list} has no "${n}".`, near(n, all));
-        const typeOf = (name: string): T =>
+        // A value that is wrong itself has no type, and is named at its own place.
+        const typeOf = (name: string): T | undefined =>
           name === "stage"
             ? { t: "choice", of: listed.stages }
-            : (listed.fields[name] ?? listed.values[name]?.node ?? listed.facts[name]!).ty;
+            : (listed.fields[name] ?? listed.values[name]?.node ?? listed.facts[name])?.ty;
         const isList = (ty: T) => ["people", "texts", "links", "files"].includes(ty.t);
         const fitting = (key: "sort" | "total" | "on", needs: string, fits: (ty: T) => boolean) => {
           const name = x[key];
-          if (name === undefined || fits(typeOf(name))) return;
+          const ty = name === undefined ? undefined : typeOf(name);
+          if (!ty || fits(ty)) return;
           throw new Problem(
             `${p}.${key}`,
-            `\`${key}\` needs ${needs}, but ${name} is ${show(typeOf(name))}.`,
-            all.filter((n) => fits(typeOf(n))),
+            `\`${key}\` needs ${needs}, but ${name} is ${show(ty)}.`,
+            all.filter((n) => {
+              const other = typeOf(n);
+              return !!other && fits(other);
+            }),
           );
         };
         fitting("total", "a number or money", (ty) => ty.t === "num" || ty.t === "money");
@@ -1813,7 +1900,27 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     };
     guard(() => round(k, []));
   }
-  const c: C = { def, kinds, figures, roles, lists };
+  const automations = defs.flatMap((d) =>
+    uses.has(d?.space)
+      ? readAutomations(
+          d,
+          alone ? "" : `${d.space}: `,
+          {
+            kinds,
+            figures,
+            names,
+            figureKey: (name) => (alone ? name : `${d.space}__${name}`),
+            aggregates: (node) => {
+              const added: string[] = [];
+              walk(node, (n) => void (n.op === "agg" && added.push(n.kind)));
+              return added;
+            },
+          },
+          guard,
+        )
+      : [],
+  );
+  const c: C = { def, kinds, figures, roles, lists, automations };
   if (!problems.length)
     for (const ck of Object.values(kinds)) {
       for (const r of [...ck.rules, ...Object.values(ck.only).flat()])
@@ -1853,6 +1960,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             ),
           );
     }
+  if (!problems.length) problems.push(...takesProblems(c, defs));
   return { c, problems };
 }
 
@@ -1929,8 +2037,9 @@ export function reads(
       out.push({ steps, kind: n.kind, name: "stage" });
       break;
     case "currency": {
-      if (n.cur === "home") break;
+      // Even the company's own currency is blank when the record it is asked of isn't there.
       out.push({ steps, kind: n.kind, name: "#" });
+      if (n.cur === "home") break;
       let atKind = n.kind;
       const curSteps: Step[] = [...steps];
       for (const link of n.cur.startsWith("@") ? n.cur.slice(1).split(".").filter(Boolean) : []) {
