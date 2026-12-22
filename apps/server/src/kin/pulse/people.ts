@@ -32,6 +32,7 @@ import {
   basisKeyOf,
   computeAttentionTasks,
   getSharedPulseBasis,
+  spaceMoves,
   type SharedPulseBasis,
 } from "./sharedBasis.ts";
 
@@ -184,7 +185,7 @@ const pulseHash = (read: KinPulseScreenRead) =>
 /** The reminder count and open rows omit snoozed work. A separate waiting card still counts. */
 export const attentionTasks = computeAttentionTasks;
 
-/** What a Work change asks of a pulse stream: its page sensed afresh, only Tasks' count, or immediate access check. */
+/** What a Work or Space change asks of a pulse stream: its page sensed afresh, only Tasks' count, or immediate access check. */
 const RESENSE = -1;
 const RECOUNT = -2;
 const PEOPLE_MOVED = -3;
@@ -251,6 +252,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
         }),
         Stream.filter((moved) => moved !== null),
       );
+      const spaces = (yield* spaceMoves(input.orgId)).pipe(Stream.map(() => RESENSE));
       const live = hashedLive({
         held,
         hash: pulseHash,
@@ -268,7 +270,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
       let count: number | undefined;
       let asides: string | undefined;
       return coalesced(
-        Stream.merge(pulse, work),
+        Stream.mergeAll([pulse, work, spaces], { concurrency: 3 }),
         (asked) =>
           Effect.gen(function* () {
             if (started) yield* KinPulse.yieldToLoop;

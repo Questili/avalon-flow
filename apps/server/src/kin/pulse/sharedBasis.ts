@@ -7,12 +7,15 @@ import type {
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
 import { ownerLevelPeople } from "../people/KinAccess.ts";
 import * as KinShell from "../shell/KinShell.ts";
+import { SpaceRecords } from "../spaceEngine/service/SpaceRecords.ts";
 import { KinRecords, type MoveRow } from "../work/KinRecords.ts";
 import { owedInvoices, ownerZone } from "../work/recordRows.ts";
 import { placeMoves } from "../work/workMoves.ts";
@@ -20,6 +23,27 @@ import { storedRows, type StoredRow } from "./factState.ts";
 import { asideRecords, liveHolds, type Hold } from "./holds.ts";
 import * as KinPulse from "./KinPulse.ts";
 import type { SensedFact } from "./senses/shared.ts";
+
+/** The last Space change, or 0 when it can't be read. */
+const lastSpaceChange = Effect.fnUntraced(function* (orgId: KinOrgId) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{ seq: number | null }>`SELECT MAX(seq) AS seq
+    FROM kin_engine_changes WHERE org_id = ${orgId}`.pipe(
+    Effect.map(([row]) => row?.seq ?? 0),
+    Effect.orElseSucceed(() => 0),
+  );
+});
+
+/** Ticks each time a record or role in any Space changes after this is run. */
+export const spaceMoves = Effect.fn("KinPulse.spaceMoves")(function* (orgId: KinOrgId) {
+  const records = yield* Effect.serviceOption(SpaceRecords);
+  if (Option.isNone(records)) return Stream.empty;
+  const after = yield* lastSpaceChange(orgId);
+  return records.value.changes(orgId, after).pipe(
+    Stream.map(() => undefined),
+    Stream.catch(() => Stream.empty),
+  );
+});
 
 /** Same-tick sharing window across concurrent subscribers for identical `(seq, tickId, topics)`. */
 const SHARED_TTL_MS = 2_000;
@@ -307,7 +331,7 @@ const buildBasis = Effect.fn("KinPulse.sharedBasis")(function* (input: {
 
 /**
  * Org-wide Pulse and Open read basis shared across every subscriber waking on the same `(seq, topics)`
- * tick within `SHARED_TTL_MS`. Keyed weakly by `KinRecords`, matching `moneyStream.ts` and `workStream.ts`.
+ * tick and Space change within `SHARED_TTL_MS`. Keyed weakly by `KinRecords`, matching `moneyStream.ts` and `workStream.ts`.
  */
 export const getSharedPulseBasis = Effect.fn("KinPulse.getSharedBasis")(function* (input: {
   readonly orgId: KinOrgId;
@@ -321,10 +345,11 @@ export const getSharedPulseBasis = Effect.fn("KinPulse.getSharedBasis")(function
     byOrg = new Map();
     basisByServer.set(records, byOrg);
   }
+  const key = `${input.key}|${yield* lastSpaceChange(input.orgId)}`;
   const existing = byOrg.get(input.orgId);
   if (
     existing !== undefined &&
-    existing.key === input.key &&
+    existing.key === key &&
     input.at >= existing.at &&
     input.at - existing.at <= SHARED_TTL_MS &&
     Math.floor(input.at / 60_000) === Math.floor(existing.at / 60_000)
@@ -343,7 +368,7 @@ export const getSharedPulseBasis = Effect.fn("KinPulse.getSharedBasis")(function
       ),
     ),
   );
-  const entry: CacheEntry = { key: input.key, at: input.at, basis: built };
+  const entry: CacheEntry = { key, at: input.at, basis: built };
   entryRef.current = entry;
   byOrg.set(input.orgId, entry);
   return yield* built;

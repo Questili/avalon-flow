@@ -43,10 +43,10 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import { liveHolds } from "../pulse/holds.ts";
 import * as Pulse from "../pulse/people.ts";
-import { LOOKED_AFTER_SENSES } from "../pulse/senses/deals.ts";
+import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
+import { addJob, editJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as Work from "../work/ownerWork.ts";
-import { viewSees } from "../work/teamView.ts";
 import * as KinOpen from "./KinOpen.ts";
 import * as Open from "./people.ts";
 
@@ -72,6 +72,7 @@ const gate = Layer.mock(KinLevelGate)({
 });
 const layer = Layer.mergeAll(KinChatHub.layer, KinRecords.layer).pipe(
   Layer.provideMerge(Layer.mergeAll(KinChatRepository.layer, RefreshHub.layer, identity, gate)),
+  Layer.provideMerge(SpaceRecords.layer),
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
@@ -119,7 +120,7 @@ const seed = Effect.gen(function* () {
 
 const follow = Effect.fn("test.follow")(function* (people: ReadonlyArray<PersonIdentity>) {
   const events = yield* Queue.unbounded<KinOpenEvent>();
-  const fiber = yield* Open.subscribe(people, { orgId }).pipe(
+  const fiber = yield* Open.subscribe(people, { orgId, acceptSenses: KIN_PULSE_LATER_SENSES }).pipe(
     Stream.runForEach((event) => Queue.offer(events, event)),
     Effect.forkScoped,
   );
@@ -367,30 +368,40 @@ it.effect("an owner's list the pulse moves shows its tick's facts, never an olde
     Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
+      yield* publishJobs(orgId, rhea);
+      const lateJob = (what: string) =>
+        addJob(orgId, rhea, { what, holder: meera, due: "2026-11-17" });
+      const shown = (id: string) =>
+        held.rows.some((row) => row.id.startsWith(`fact:space_wait:jobs:${id}:`));
+      const older = yield* lateJob("Invented poster");
       yield* KinPulse.tick(orgId, NOW - HOUR);
       // Late since that tick: the list opened after it shows its fact.
-      yield* task("W-3", rhea, NOW - 2 * DAY);
+      const first = yield* lateJob("Invented deck");
       const events = yield* follow(as(rhea));
       let held = yield* snapshotOf(events);
-      assert.isTrue(held.rows.some((row) => row.id.startsWith("fact:task_late:W-3:")));
+      assert.isTrue(shown(first));
       const next = Effect.gen(function* () {
         held = kinOpenApply(held, yield* changeOf(events));
-        const fresh = yield* Open.read(as(rhea), { orgId });
+        const fresh = yield* Open.read(as(rhea), {
+          orgId,
+          acceptSenses: KIN_PULSE_LATER_SENSES,
+        });
         assert.deepStrictEqual<unknown>({ ...held, asOf: fresh.asOf }, fresh);
       });
 
-      // The pulse moves with no tick since: the older tick's facts would show W-3 as a bare task.
+      // The pulse moves with no tick since: the older tick's facts would drop it.
       yield* sql`UPDATE kin_pulse_facts SET handled_by_kind = 'person', handled_by_id = ${rhea},
         handled_at = ${NOW} WHERE org_id = ${orgId}`;
       yield* (yield* RefreshHub.KinRefreshObserver).touch(orgId, "pulse");
       yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
       yield* next;
+      assert.deepStrictEqual([shown(older), shown(first)], [false, true]);
 
-      yield* task("W-4", rhea, NOW - 2 * DAY);
+      const second = yield* lateJob("Invented visit");
       yield* KinPulse.tick(orgId, yield* Clock.currentTimeMillis);
       yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
       yield* next;
-      assert.isTrue(held.rows.some((row) => row.id.startsWith("fact:task_late:W-4:")));
+      assert.isTrue(shown(second));
     }),
   ).pipe(Effect.provide(layer)),
 );
@@ -418,6 +429,7 @@ it.effect(
           gate,
         ),
       ),
+      Layer.provideMerge(SpaceRecords.layer),
       Layer.provideMerge(KinEventQueue.layer),
       Layer.provideMerge(KinPersistence.layer),
       Layer.provideMerge(makeMigratedSqliteLayer()),
@@ -478,25 +490,14 @@ it.effect(
           shared: true,
         });
         yield* fanTask("W-4", zoya, NOW + 2 * DAY);
-        // Scope-gated task W-5 (dept-design) and prospect client C-2 (Clients scope + sees_clients).
-        yield* sql`INSERT INTO kin_scopes (org_id, scope_id, kind, label, ref_id, created_at)
-          VALUES (${fanOrg}, 'dept-design', 'dept', 'Design', 'design', 0),
-                 (${fanOrg}, 'place-clients', 'dept', 'Clients', 'clients', 0)`;
-        yield* sql`INSERT INTO kin_scope_members (org_id, scope_id, person_id, role, granted_at, granted_by)
-          VALUES (${fanOrg}, 'dept-design', ${zoya}, 'member', 0, ${rhea}),
-                 (${fanOrg}, 'place-clients', ${zoya}, 'member', 0, ${rhea})`;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
-            owner_id, due_at, sensitive, created_by_kind, created_by_id, origin_key, created_at,
-            updated_at, scope_id)
-          VALUES (${fanOrg}, 'r-W-5', 'work', 'W-5', 'Invented Design review', 'doing', 'person',
-            ${rhea}, ${NOW - 2 * DAY}, 0, 'person', ${rhea}, 'origin-W-5', ${NOW - HOUR},
-            ${NOW - HOUR}, 'dept-design')`;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
-            category, owner_kind, owner_id, sensitive, created_by_kind, created_by_id, origin_key,
-            created_at, updated_at, scope_id)
-          VALUES (${fanOrg}, 'c-zoya', 'clients', 'C-2', 'Zoya Client', 'open', 'prospect',
-            'person', ${zoya}, 0, 'person', ${rhea}, 'origin-c-zoya', ${NOW - 30 * DAY},
-            ${NOW - 30 * DAY}, 'place-clients')`;
+        // In a Space: Zoya opens every job but the hidden one; Arjun would open only his own.
+        yield* publishJobs(fanOrg, rhea, { [zoya]: "crew", [arjun]: "hand" });
+        const add = (what: string, holder: KinPersonId, due: string, hidden: "yes" | "no" = "no") =>
+          addJob(fanOrg, rhea, { what, holder, due, hidden });
+        const hiddenJob = yield* add("Private board talk", rhea, "2026-11-17", "yes");
+        const sharedJob = yield* add("Shared launch", rhea, "2026-12-19");
+        const zoyasJob = yield* add("Invented pack", zoya, "2026-11-21");
+        const lateJob = yield* add("Invented Design review", rhea, "2026-11-17");
         // Two waiting cards for Zoya: one open question (must stay), one settled raise_widget_id (must drop).
         yield* sql`PRAGMA foreign_keys = OFF`;
         yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
@@ -536,41 +537,20 @@ it.effect(
           acceptSenses,
         } as const;
 
-        // Pre-change origin/main SQL oracles for visibleTo (unfiltered kin_records + JS register check)
-        // and settledWaiting (original correlated subqueries) so differential proof does not only
-        // compare our cache against our own rewritten queries.
-        const mainVisibleWorkRecordIds = Effect.fn("test.mainVisibleWorkRecordIds")(function* (
+        // What a person may open, asked of the store itself, and origin/main's settledWaiting (the
+        // original correlated subqueries), so this does not only compare our cache with our own reads.
+        const openableRecordIds = Effect.fn("test.openableRecordIds")(function* (
           personId: KinPersonId,
           at: number,
         ) {
-          const sensed = yield* KinPulse.sense(fanOrg, at);
-          const candidateIds = [
-            ...new Set(
-              sensed
-                .filter(
-                  (fact) =>
-                    fact.family === "work" &&
-                    fact.sense !== "holder_removed" &&
-                    !LOOKED_AFTER_SENSES.has(fact.sense) &&
-                    !fact.sensitive &&
-                    fact.subject.recordId !== undefined,
-                )
-                .map((fact) => fact.subject.recordId!),
-            ),
-          ];
-          const seen = new Set<string>();
-          if (candidateIds.length > 0) {
-            const rows = yield* sql<{ recordId: string; registerId: string }>`SELECT
-                r.record_id AS "recordId", r.register_id AS "registerId"
-              FROM kin_records r WHERE r.org_id = ${fanOrg}
-                AND r.record_id IN ${sql.in(candidateIds)}
-                AND ${viewSees(sql, [personId])}
-              ORDER BY r.record_id`;
-            for (const row of rows)
-              if (row.registerId === "work" || row.registerId === "milestones")
-                seen.add(row.recordId);
-          }
-          return [...seen].toSorted();
+          const store = yield* SpaceRecords.SpaceRecords;
+          const ids = (yield* KinPulse.sense(fanOrg, at)).flatMap((fact) =>
+            fact.family === "work" && fact.subject.recordId !== undefined
+              ? [fact.subject.recordId]
+              : [],
+          );
+          const who = yield* store.who(fanOrg, { id: personId, owner: false });
+          return [...(yield* store.titles(fanOrg, who, [...new Set(ids)])).keys()].toSorted();
         });
         const mainSettledWaitingIds = Effect.fn("test.mainSettledWaitingIds")(function* (
           personId: KinPersonId,
@@ -721,25 +701,20 @@ it.effect(
               JSON.stringify(expectedPulse),
               `${step}: ${sub.name} Pulse payload must be byte-identical to uncached read`,
             );
-            // Cross-check against origin/main's pre-change visibleTo and settledWaiting SQL oracles.
+            // Cross-check against the store's own answer and origin/main's settledWaiting SQL.
             if (!isOwner) {
-              const mainWorkIds = yield* mainVisibleWorkRecordIds(sub.id, at);
+              const openable = yield* openableRecordIds(sub.id, at);
               const streamWorkIds = [
                 ...new Set(
                   sub.pulseHeld.facts
-                    .filter(
-                      (fact) =>
-                        fact.family === "work" &&
-                        !LOOKED_AFTER_SENSES.has(fact.sense) &&
-                        fact.subject.recordId !== undefined,
-                    )
+                    .filter((fact) => fact.family === "work" && fact.subject.recordId !== undefined)
                     .map((fact) => fact.subject.recordId!),
                 ),
               ].toSorted();
               assert.deepStrictEqual(
                 streamWorkIds,
-                mainWorkIds,
-                `${step}: ${sub.name} visible work facts must match origin/main visibleTo`,
+                openable,
+                `${step}: ${sub.name} visible work facts must be the ones they may open`,
               );
             }
             const mainSettled = new Set(yield* mainSettledWaitingIds(sub.id, at));
@@ -790,6 +765,8 @@ it.effect(
                 "W-1",
                 `${step}: ${sub.name} must not see private task`,
               );
+              for (const hidden of ["Private board talk", hiddenJob])
+                assert.notInclude(serialized, hidden, `${step}: ${sub.name} must not see it`);
               assert.notInclude(
                 serialized,
                 "Secret Client",
@@ -832,8 +809,19 @@ it.effect(
         }
         yield* settle(Open.KIN_OPEN_SETTLE);
         yield* drainAndVerify("burst-4-shared-edits", levels, {
-          expectOpen: ["rhea", "meera"],
-          expectPulse: ["rhea", "meera"],
+          expectOpen: ["rhea"],
+          maxEventsPerSub: 1,
+        });
+        // The same burst in a Space, ending late: owners and Zoya hear of it once, Arjun never.
+        for (let i = 1; i <= 4; i++)
+          yield* editJob(fanOrg, rhea, sharedJob, {
+            what: `Shared launch v${i}`,
+            ...(i === 4 ? { due: "2026-11-17" } : {}),
+          });
+        yield* settle(Open.KIN_OPEN_SETTLE);
+        yield* drainAndVerify("burst-4-space-edits", levels, {
+          expectOpen: ["rhea", "meera", "zoya"],
+          expectPulse: ["rhea", "meera", "zoya"],
           maxEventsPerSub: 1,
         });
 
@@ -844,6 +832,7 @@ it.effect(
           rev: 1,
           title: "Private board deck updated",
         });
+        yield* editJob(fanOrg, rhea, hiddenJob, { due: "2026-11-16" });
         yield* settle(Open.KIN_OPEN_SETTLE);
         yield* drainAndVerify("private-task-edit", levels, {
           expectOpen: ["rhea", "meera"],
@@ -858,49 +847,40 @@ it.effect(
           rev: 1,
           dueAt: DateTime.formatIso(DateTime.makeUnsafe(NOW - 2 * DAY)),
         });
+        yield* editJob(fanOrg, rhea, zoyasJob, { due: "2026-11-17" });
         yield* settle(Open.KIN_OPEN_SETTLE);
         yield* drainAndVerify("zoya-task-late", levels, {
           expectOpen: ["rhea", "meera", "zoya"],
           expectPulse: ["zoya"],
         });
 
-        // 4. Same-role scope narrowing inside the 2 s shared window: Zoya leaves dept-design -> drops W-5.
-        assert.include(
-          JSON.stringify(subs[2]!.pulseHeld),
-          "W-5",
-          "Zoya sees W-5 before leaving scope",
-        );
-        assert.include(
-          JSON.stringify(subs[2]!.pulseHeld),
-          "C-2",
-          "Zoya sees C-2 while Clients is on",
-        );
-        yield* TestClock.adjust("500 millis");
-        yield* sql`DELETE FROM kin_scope_members WHERE org_id = ${fanOrg} AND scope_id = 'dept-design' AND person_id = ${zoya}`;
-        yield* (yield* KinRecords.KinRecords).peopleMoved(fanOrg, [zoya]);
-        yield* drainAndVerify("zoya-scope-narrowed", levels, {
+        // 4. Her role narrows inside the 2 s shared window: she keeps only her own job.
+        const store = yield* SpaceRecords.SpaceRecords;
+        const zoyaHolds = Effect.fn("test.zoyaHolds")(function* (roles: ReadonlyArray<string>) {
+          yield* TestClock.adjust("500 millis");
+          yield* store.setRoles(fanOrg, { space: "jobs", person: zoya, roles, by: rhea });
+          yield* (yield* KinRecords.KinRecords).peopleMoved(fanOrg, [zoya]);
+        });
+        const zoyaSees = (id: string) => ({
+          pulse: JSON.stringify(subs[2]!.pulseHeld).includes(`"${id}"`),
+          open: JSON.stringify(subs[2]!.openHeld).includes(`"${id}"`),
+        });
+        assert.deepStrictEqual(zoyaSees(lateJob), { pulse: true, open: true });
+        yield* zoyaHolds(["hand"]);
+        yield* drainAndVerify("zoya-role-narrowed", levels, {
           expectOpen: ["zoya"],
           expectPulse: ["zoya"],
         });
-        assert.notInclude(JSON.stringify(subs[2]!.pulseHeld), "W-5", "Zoya Pulse drops W-5");
-        assert.notInclude(JSON.stringify(subs[2]!.openHeld), "W-5", "Zoya Open drops W-5");
-        assert.include(
-          JSON.stringify(subs[2]!.pulseHeld),
-          "C-2",
-          "Zoya still sees C-2 before Clients off",
-        );
+        assert.deepStrictEqual(zoyaSees(lateJob), { pulse: false, open: false });
+        assert.deepStrictEqual(zoyaSees(zoyasJob), { pulse: true, open: true });
 
-        // 5. Clients-off switch inside the 2 s shared window: Zoya loses Clients -> drops C-2.
-        yield* TestClock.adjust("500 millis");
-        yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE org_id = ${fanOrg} AND person_id = ${zoya}`;
-        yield* sql`DELETE FROM kin_scope_members WHERE org_id = ${fanOrg} AND scope_id = 'place-clients' AND person_id = ${zoya}`;
-        yield* (yield* KinRecords.KinRecords).peopleMoved(fanOrg, [zoya]);
-        yield* drainAndVerify("zoya-clients-off", levels, {
+        // 5. No role left, still inside the window: her own job goes too.
+        yield* zoyaHolds([]);
+        yield* drainAndVerify("zoya-role-gone", levels, {
           expectOpen: ["zoya"],
           expectPulse: ["zoya"],
         });
-        assert.notInclude(JSON.stringify(subs[2]!.pulseHeld), "C-2", "Zoya Pulse drops C-2");
-        assert.notInclude(JSON.stringify(subs[2]!.openHeld), "C-2", "Zoya Open drops C-2");
+        assert.deepStrictEqual(zoyaSees(zoyasJob), { pulse: false, open: false });
 
         // 6. Demote Meera mid-stream (still inside the 2 s window) -> immediately drops private W-1, Secret Client, and Money overdue.
         yield* settle(Open.KIN_OPEN_SETTLE);
@@ -923,7 +903,7 @@ it.effect(
 );
 
 it.effect(
-  "a member losing a scope inside the shared window stops seeing its task on Pulse and Open",
+  "a member losing a role inside the shared window stops seeing its record on Pulse and Open",
   () => {
     const scopeOrg = KinOrgId.make("ambermill-scope");
     const asScope = (personId: KinPersonId): ReadonlyArray<PersonIdentity> => [
@@ -945,6 +925,7 @@ it.effect(
           gate,
         ),
       ),
+      Layer.provideMerge(SpaceRecords.layer),
       Layer.provideMerge(KinEventQueue.layer),
       Layer.provideMerge(KinPersistence.layer),
       Layer.provideMerge(makeMigratedSqliteLayer()),
@@ -962,27 +943,22 @@ it.effect(
           access, sees_clients, sees_money)
         VALUES (${rhea}, ${scopeOrg}, 'rhea', 'Rhea', ${stamp}, 'owner', 1, 1),
                (${zoya}, ${scopeOrg}, 'zoya', 'Zoya', ${stamp}, 'member', 1, 0)`;
-        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${scopeOrg}, 'work', 'work', 'W', 1, 0)`;
-        yield* sql`INSERT INTO kin_scopes (org_id, scope_id, kind, label, ref_id, created_at)
-        VALUES (${scopeOrg}, 'dept-design', 'dept', 'Design', 'design', 0)`;
-        yield* sql`INSERT INTO kin_scope_members (org_id, scope_id, person_id, role, granted_at, granted_by)
-        VALUES (${scopeOrg}, 'dept-design', ${zoya}, 'member', 0, ${rhea})`;
-        // Rhea's late Design task: Zoya sees it only through the Design scope.
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
-          owner_id, due_at, sensitive, created_by_kind, created_by_id, origin_key, created_at,
-          updated_at, scope_id)
-        VALUES (${scopeOrg}, 'r-W-9', 'work', 'W-9', 'Invented Design review', 'doing', 'person',
-          ${rhea}, ${NOW - 2 * DAY}, 0, 'person', ${rhea}, 'origin-W-9', ${NOW - HOUR},
-          ${NOW - HOUR}, 'dept-design')`;
+        // Rhea's late job: Zoya sees it only through her role in Jobs.
+        yield* publishJobs(scopeOrg, rhea, { [zoya]: "crew" });
+        const id = yield* addJob(scopeOrg, rhea, {
+          what: "Invented Design review",
+          holder: rhea,
+          due: "2026-11-17",
+        });
+        const input = { orgId: scopeOrg, acceptSenses: KIN_PULSE_LATER_SENSES } as const;
 
         const pulseQ = yield* Queue.unbounded<KinPulseEvent>();
         const openQ = yield* Queue.unbounded<KinOpenEvent>();
-        yield* Pulse.subscribe(asScope(zoya), { orgId: scopeOrg, includeHandled: true }).pipe(
+        yield* Pulse.subscribe(asScope(zoya), { ...input, includeHandled: true }).pipe(
           Stream.runForEach((ev) => Queue.offer(pulseQ, ev)),
           Effect.forkScoped,
         );
-        yield* Open.subscribe(asScope(zoya), { orgId: scopeOrg }).pipe(
+        yield* Open.subscribe(asScope(zoya), input).pipe(
           Stream.runForEach((ev) => Queue.offer(openQ, ev)),
           Effect.forkScoped,
         );
@@ -1004,7 +980,7 @@ it.effect(
             if (ev._tag === "snapshot") openHeld = ev.read;
             else if (ev._tag === "changed") openHeld = kinOpenApply(openHeld, ev);
         });
-        assert.include(JSON.stringify(pulseHeld), "W-9", "Zoya sees the Design task at first");
+        assert.include(JSON.stringify(pulseHeld), id, "Zoya sees the job at first");
 
         // Work moves for everyone (an undo, another process): Zoya's page is read into the shared basis.
         yield* (yield* KinRecords.KinRecords).announce(scopeOrg);
@@ -1012,23 +988,28 @@ it.effect(
         yield* TestClock.adjust(Pulse.KIN_PULSE_SETTLE);
         for (let i = 0; i < 60; i++) yield* flush;
         yield* drain;
-        assert.include(JSON.stringify(pulseHeld), "W-9");
+        assert.include(JSON.stringify(pulseHeld), id);
 
-        // One second later, still in the window: Zoya leaves Design (as KinPeople does it).
+        // One second later, still in the window: Zoya's role is taken away.
         yield* TestClock.adjust("1 second");
-        yield* sql`DELETE FROM kin_scope_members WHERE org_id = ${scopeOrg} AND person_id = ${zoya}`;
+        yield* (yield* SpaceRecords.SpaceRecords).setRoles(scopeOrg, {
+          space: "jobs",
+          person: zoya,
+          roles: [],
+          by: rhea,
+        });
         yield* (yield* KinRecords.KinRecords).peopleMoved(scopeOrg, [zoya]);
         yield* drain;
 
-        const fresh = yield* Pulse.read(asScope(zoya), { orgId: scopeOrg, includeHandled: true });
-        assert.notInclude(JSON.stringify(fresh), "W-9", "a fresh read drops the task");
+        const fresh = yield* Pulse.read(asScope(zoya), { ...input, includeHandled: true });
+        assert.notInclude(JSON.stringify(fresh), id, "a fresh read drops the job");
         assert.deepStrictEqual(
           {
-            pulse: JSON.stringify(pulseHeld).includes("W-9"),
-            open: JSON.stringify(openHeld).includes("W-9"),
+            pulse: JSON.stringify(pulseHeld).includes(id),
+            open: JSON.stringify(openHeld).includes(id),
           },
           { pulse: false, open: false },
-          "Zoya's Pulse and Open streams drop the task",
+          "Zoya's Pulse and Open streams drop the job",
         );
       }),
     ).pipe(Effect.provide(scopeLayer));
@@ -1058,6 +1039,7 @@ it.effect(
           gate,
         ),
       ),
+      Layer.provideMerge(SpaceRecords.layer),
       Layer.provideMerge(KinEventQueue.layer),
       Layer.provideMerge(KinPersistence.layer),
       Layer.provideMerge(makeMigratedSqliteLayer()),
@@ -1241,6 +1223,7 @@ it.effect(
           gate,
         ),
       ),
+      Layer.provideMerge(SpaceRecords.layer),
       Layer.provideMerge(KinEventQueue.layer),
       Layer.provideMerge(KinPersistence.layer),
       Layer.provideMerge(makeMigratedSqliteLayer()),
@@ -1262,18 +1245,18 @@ it.effect(
         for (const p of [rhea, meera, zoya])
           yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
             VALUES (${`session-s-${p}`}, ${shareOrg}, ${p}, 0)`;
+        yield* publishJobs(shareOrg, rhea, { [zoya]: "hand" });
         yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-          VALUES (${shareOrg}, 'work', 'work', 'W', 1, 0)`;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
-            owner_id, due_at, sensitive, created_by_kind, created_by_id, origin_key, created_at,
+          VALUES (${shareOrg}, 'work', 'work', 'W', 1, 0) ON CONFLICT DO NOTHING`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+            owner_kind, owner_id, due_at, created_by_kind, created_by_id, origin_key, created_at,
             updated_at)
-          VALUES (${shareOrg}, 'r-W-1', 'work', 'W-1', 'Shared late task', 'doing', 'person',
-            ${zoya}, ${NOW - 2 * DAY}, 0, 'person', ${rhea}, 'origin-W-1', ${NOW - HOUR},
-            ${NOW - HOUR})`;
-        yield* Work.share(asShare(rhea), {
-          orgId: shareOrg,
-          keys: [KinRecordKey.make("W-1")],
-          shared: true,
+          VALUES (${shareOrg}, 'r-W-1', 'work', 'W-1', 'Teammate task', 'doing', 'person', ${zoya},
+            ${NOW + HOUR}, 'person', ${zoya}, 'origin-W-1', ${NOW - HOUR}, ${NOW - HOUR})`;
+        const id = yield* addJob(shareOrg, rhea, {
+          what: "Shared late job",
+          holder: zoya,
+          due: "2026-11-17",
         });
 
         const basisSpy = vi.spyOn(KinPulse, "promisesOnDeals");
@@ -1285,18 +1268,20 @@ it.effect(
           }),
         );
 
-        const subs = yield* Effect.forEach([rhea, meera, zoya], (id) =>
+        const acceptSenses = KIN_PULSE_LATER_SENSES;
+        const subs = yield* Effect.forEach([rhea, meera, zoya], (who) =>
           Effect.gen(function* () {
             const openQ = yield* Queue.unbounded<KinOpenEvent>();
             const pulseQ = yield* Queue.unbounded<KinPulseEvent>();
-            yield* Open.subscribe(asShare(id), { orgId: shareOrg }).pipe(
+            yield* Open.subscribe(asShare(who), { orgId: shareOrg, acceptSenses }).pipe(
               Stream.runForEach((ev) => Queue.offer(openQ, ev)),
               Effect.forkScoped,
             );
-            yield* Pulse.subscribe(asShare(id), {
+            yield* Pulse.subscribe(asShare(who), {
               orgId: shareOrg,
               includeHandled: true,
               tasksNeedsYou: true,
+              acceptSenses,
             }).pipe(
               Stream.runForEach((ev) => Queue.offer(pulseQ, ev)),
               Effect.forkScoped,
@@ -1306,7 +1291,6 @@ it.effect(
             if (openFirst._tag !== "snapshot" || pulseFirst._tag !== "snapshot")
               return yield* Effect.die(new Error("Missing snapshot."));
             return {
-              id,
               openQ,
               pulseQ,
               openHeld: openFirst.read as KinOpenRead,
@@ -1339,27 +1323,18 @@ it.effect(
           yield* drain;
         });
 
-        // 1. One Work edit through KinRecords -> 3 subscribers (6 streams) share ONE basis and ONE sense.
+        // 1. One edit in a Space -> 3 subscribers (6 streams) share ONE basis and ONE sense.
         basisSpy.mockClear();
         senseSpy.mockClear();
-        const cur = yield* Work.get(asShare(rhea), {
-          orgId: shareOrg,
-          key: KinRecordKey.make("W-1"),
-        });
-        yield* Work.update(asShare(rhea), {
-          orgId: shareOrg,
-          key: KinRecordKey.make("W-1"),
-          rev: cur.rev,
-          title: "Shared late task v2",
-        });
+        yield* editJob(shareOrg, rhea, id, { what: "Shared late job v2" });
         yield* settle;
         for (const sub of subs) {
-          assert.include(JSON.stringify(sub.openHeld), "Shared late task v2");
+          assert.include(JSON.stringify(sub.openHeld), "Shared late job v2");
         }
         assert.deepStrictEqual(
           { basisBuilds: basisSpy.mock.calls.length, senseRuns: senseSpy.mock.calls.length },
           { basisBuilds: 1, senseRuns: 1 },
-          "one Work edit across 3 mixed subscribers (6 streams) builds basis once and senses once",
+          "one edit across 3 mixed subscribers (6 streams) builds basis once and senses once",
         );
 
         // 2. Two different published ticks with the same workSeq (teammate-only announce) must NOT share a basis.
