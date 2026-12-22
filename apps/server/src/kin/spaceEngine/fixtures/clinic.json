@@ -21,10 +21,7 @@
           "long": true
         }
       },
-      "unique": [
-        "name",
-        "phone"
-      ]
+      "unique": ["name", "phone"]
     },
     "packages": {
       "title": "treatment",
@@ -36,11 +33,7 @@
         },
         "treatment": {
           "type": "choice",
-          "of": [
-            "Physiotherapy",
-            "Speech",
-            "Skin"
-          ],
+          "of": ["Physiotherapy", "Speech", "Skin"],
           "need": true
         },
         "sessions": {
@@ -131,41 +124,26 @@
       },
       "moves": {
         "finish": {
-          "from": [
-            "booked"
-          ],
+          "from": ["booked"],
           "to": "done",
-          "asks": [
-            "notes"
-          ]
+          "asks": ["notes"]
         },
         "no_show": {
-          "from": [
-            "booked"
-          ],
+          "from": ["booked"],
           "to": "missed"
         },
         "cancel": {
-          "from": [
-            "booked"
-          ],
+          "from": ["booked"],
           "to": "cancelled"
         },
         "reopen": {
-          "from": [
-            "done",
-            "missed",
-            "cancelled"
-          ],
+          "from": ["done", "missed", "cancelled"],
           "to": "booked",
           "tap": true
         }
       },
       "unique": {
-        "fields": [
-          "doctor",
-          "at"
-        ],
+        "fields": ["doctor", "at"],
         "where": "stage = 'booked'",
         "say": "That doctor already has someone at this time."
       },
@@ -196,11 +174,7 @@
         },
         "how": {
           "type": "choice",
-          "of": [
-            "cash",
-            "card",
-            "refund"
-          ],
+          "of": ["cash", "card", "refund"],
           "need": true
         },
         "amount": {
@@ -213,12 +187,7 @@
           "start": "today"
         }
       },
-      "same": [
-        "package",
-        "how",
-        "amount",
-        "paid_on"
-      ]
+      "same": ["package", "how", "amount", "paid_on"]
     }
   },
   "figures": {
@@ -231,104 +200,52 @@
     "front_desk": {
       "patients": {
         "see": "all",
-        "show": [
-          "name",
-          "phone",
-          "born"
-        ],
-        "do": [
-          "add",
-          "edit"
-        ]
+        "show": ["name", "phone", "born"],
+        "do": ["add", "edit"]
       },
       "packages": {
         "see": "all",
-        "do": [
-          "add"
-        ]
+        "do": ["add"]
       },
       "appointments": {
         "see": "all",
-        "show": [
-          "patient",
-          "doctor",
-          "at",
-          "minutes",
-          "package",
-          "stage"
-        ],
-        "do": [
-          "add",
-          "edit",
-          "no_show",
-          "cancel"
-        ]
+        "show": ["patient", "doctor", "at", "minutes", "package", "stage"],
+        "do": ["add", "edit", "no_show", "cancel"]
       },
       "payments": {
         "see": "all",
-        "do": [
-          "add"
-        ]
+        "do": ["add"]
       }
     },
     "doctor": {
       "patients": {
         "see": "count(appointments where doctor = me) > 0",
         "show": "all",
-        "do": [
-          "edit"
-        ]
+        "do": ["edit"]
       },
       "packages": {
         "see": "count(appointments where doctor = me) > 0",
-        "show": [
-          "patient",
-          "treatment",
-          "left",
-          "expires"
-        ]
+        "show": ["patient", "treatment", "left", "expires"]
       },
       "appointments": {
         "see": "doctor = me",
-        "do": [
-          "edit",
-          "finish",
-          "no_show"
-        ]
+        "do": ["edit", "finish", "no_show"]
       }
     }
   },
   "screens": {
     "home": {
       "now": {
-        "figures": [
-          "visits in today",
-          "no_shows in this_week",
-          "taken in today",
-          "owed"
-        ]
+        "figures": ["visits in today", "no_shows in this_week", "taken in today", "owed"]
       },
       "do": {
-        "buttons": [
-          "add appointments",
-          "add patients",
-          "add packages"
-        ]
+        "buttons": ["add appointments", "add patients", "add packages"]
       },
       "day": {
         "list": "appointments",
         "where": "stage = 'booked'",
-        "show": [
-          "at",
-          "patient",
-          "doctor",
-          "package"
-        ],
-        "as": [
-          "calendar",
-          "rows",
-          "board"
-        ],
+        "show": ["at", "patient", "doctor", "package"],
+        "as": ["calendar", "rows", "board"],
         "by": "doctor",
         "on": "at"
       }
@@ -336,28 +253,15 @@
     "patient": {
       "of": "patients",
       "top": {
-        "record": [
-          "phone",
-          "born",
-          "history"
-        ]
+        "record": ["phone", "born", "history"]
       },
       "packages": {
         "list": "packages",
-        "show": [
-          "treatment",
-          "left",
-          "expires",
-          "owed"
-        ]
+        "show": ["treatment", "left", "expires", "owed"]
       },
       "visits": {
         "list": "appointments",
-        "show": [
-          "at",
-          "doctor",
-          "stage"
-        ],
+        "show": ["at", "doctor", "stage"],
         "sort": "at"
       }
     }

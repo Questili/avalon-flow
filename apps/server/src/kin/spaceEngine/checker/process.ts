@@ -87,6 +87,7 @@ const askProcess = Effect.fn("KinSpaceEngine.askChecker")(function* (
       ELECTRON_RUN_AS_NODE: "1",
       NODE_OPTIONS: `--max-old-space-size=${limits.heapMb}`,
     },
+    // oxlint-disable-next-line effecttsgo/global-json-in-effect -- sources are plain text and versions, which always print
     stdin: JSON.stringify(input),
     timeoutMs: limits.timeoutMs,
     maxStdout: OUTPUT_BYTES,
@@ -128,9 +129,9 @@ export const checkSpaces = (
           of: 1,
         });
       waiting++;
-      const report = yield* oneAtATime.withPermit(
-        askProcess(ask, limits, (step) => Queue.offerUnsafe(queue, step)),
-      ).pipe(Effect.ensuring(Effect.sync(() => waiting--)));
+      const report = yield* oneAtATime
+        .withPermit(askProcess(ask, limits, (step) => Queue.offerUnsafe(queue, step)))
+        .pipe(Effect.ensuring(Effect.sync(() => waiting--)));
       yield* Queue.offer(queue, { _tag: "finished", checkId: checkIdOf(ask, report), report });
       yield* Queue.end(queue);
     }),

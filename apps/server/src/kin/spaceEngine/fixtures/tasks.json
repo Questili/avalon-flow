@@ -27,16 +27,12 @@
       },
       "moves": {
         "close": {
-          "from": [
-            "active"
-          ],
+          "from": ["active"],
           "to": "closed",
           "tap": true
         },
         "reopen": {
-          "from": [
-            "closed"
-          ],
+          "from": ["closed"],
           "to": "active"
         }
       },
@@ -74,10 +70,7 @@
         },
         "urgent": {
           "type": "choice",
-          "of": [
-            "yes",
-            "no"
-          ],
+          "of": ["yes", "no"],
           "start": "'no'"
         },
         "project": {
@@ -101,45 +94,26 @@
       },
       "moves": {
         "start": {
-          "from": [
-            "open",
-            "waiting"
-          ],
+          "from": ["open", "waiting"],
           "to": "doing"
         },
         "wait": {
-          "from": [
-            "open",
-            "doing"
-          ],
+          "from": ["open", "doing"],
           "to": "waiting",
-          "asks": [
-            "waiting_for"
-          ]
+          "asks": ["waiting_for"]
         },
         "finish": {
-          "from": [
-            "open",
-            "doing",
-            "waiting"
-          ],
+          "from": ["open", "doing", "waiting"],
           "to": "done",
           "on": "merged"
         },
         "drop": {
-          "from": [
-            "open",
-            "doing",
-            "waiting"
-          ],
+          "from": ["open", "doing", "waiting"],
           "to": "dropped",
           "tap": true
         },
         "reopen": {
-          "from": [
-            "done",
-            "dropped"
-          ],
+          "from": ["done", "dropped"],
           "to": "open"
         }
       },
@@ -169,10 +143,7 @@
         },
         "ticked": {
           "type": "choice",
-          "of": [
-            "yes",
-            "no"
-          ],
+          "of": ["yes", "no"],
           "start": "'no'"
         }
       }
@@ -192,87 +163,43 @@
       "tasks": {
         "see": "owner = me or asked_by = me or project.lead = me or project.people has me",
         "show": "all",
-        "do": [
-          "add",
-          "edit",
-          "start",
-          "wait",
-          "finish",
-          "reopen"
-        ]
+        "do": ["add", "edit", "start", "wait", "finish", "reopen"]
       }
     }
   },
   "screens": {
     "home": {
       "now": {
-        "figures": [
-          "late",
-          "open"
-        ]
+        "figures": ["late", "open"]
       },
       "do": {
-        "buttons": [
-          "add tasks",
-          "add projects"
-        ]
+        "buttons": ["add tasks", "add projects"]
       },
       "mine": {
         "list": "tasks",
         "where": "owner = me and stage not in ('done', 'dropped')",
-        "show": [
-          "what",
-          "due",
-          "project",
-          "steps_left"
-        ],
-        "as": [
-          "rows",
-          "board",
-          "calendar"
-        ],
+        "show": ["what", "due", "project", "steps_left"],
+        "as": ["rows", "board", "calendar"],
         "by": "stage",
         "on": "due",
         "sort": "due"
       },
       "all": {
         "list": "tasks",
-        "show": [
-          "what",
-          "owner",
-          "stage",
-          "due",
-          "project"
-        ],
-        "as": [
-          "board",
-          "table"
-        ],
+        "show": ["what", "owner", "stage", "due", "project"],
+        "as": ["board", "table"],
         "by": "stage"
       }
     },
     "project": {
       "of": "projects",
       "top": {
-        "record": [
-          "lead",
-          "people",
-          "ends",
-          "open_tasks"
-        ]
+        "record": ["lead", "people", "ends", "open_tasks"]
       },
       "tasks": {
         "list": "tasks",
-        "show": [
-          "what",
-          "owner",
-          "stage",
-          "due"
-        ],
-        "as": [
-          "rows",
-          "board"
-        ],
+        "show": ["what", "owner", "stage", "due"],
+        "as": ["rows", "board"],
         "by": "stage"
       }
     }
@@ -288,9 +215,7 @@
           "as": "fair",
           "with": {
             "name": "Spring fair",
-            "people": [
-              "zoya"
-            ]
+            "people": ["zoya"]
           }
         },
         {

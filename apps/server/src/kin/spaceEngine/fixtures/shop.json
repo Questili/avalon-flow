@@ -27,11 +27,7 @@
         },
         "unit": {
           "type": "choice",
-          "of": [
-            "piece",
-            "kg",
-            "box"
-          ],
+          "of": ["piece", "kg", "box"],
           "need": true
         },
         "price": {
@@ -43,9 +39,7 @@
           "start": "0"
         }
       },
-      "unique": [
-        "code"
-      ],
+      "unique": ["code"],
       "values": {
         "on_hand": "sum(purchase_lines.qty where purchase.stage = 'received') - sum(sale_lines.qty where sale.stage = 'sold') + sum(counts.change)"
       },
@@ -91,32 +85,21 @@
       },
       "moves": {
         "order": {
-          "from": [
-            "draft"
-          ],
+          "from": ["draft"],
           "to": "ordered"
         },
         "receive": {
-          "from": [
-            "ordered"
-          ],
+          "from": ["ordered"],
           "to": "received",
-          "asks": [
-            "received_on"
-          ]
+          "asks": ["received_on"]
         },
         "not_received": {
-          "from": [
-            "received"
-          ],
+          "from": ["received"],
           "to": "ordered",
           "tap": true
         },
         "cancel": {
-          "from": [
-            "draft",
-            "ordered"
-          ],
+          "from": ["draft", "ordered"],
           "to": "cancelled",
           "tap": true
         }
@@ -170,11 +153,7 @@
         },
         "paid_by": {
           "type": "choice",
-          "of": [
-            "cash",
-            "card",
-            "transfer"
-          ]
+          "of": ["cash", "card", "transfer"]
         }
       },
       "stages": {
@@ -188,23 +167,14 @@
       },
       "moves": {
         "sell": {
-          "from": [
-            "open"
-          ],
+          "from": ["open"],
           "to": "sold",
-          "asks": [
-            "sold_on",
-            "paid_by"
-          ]
+          "asks": ["sold_on", "paid_by"]
         },
         "take_back": {
-          "from": [
-            "sold"
-          ],
+          "from": ["sold"],
           "to": "returned",
-          "asks": [
-            "returned_on"
-          ],
+          "asks": ["returned_on"],
           "tap": true
         }
       },
@@ -264,12 +234,7 @@
         },
         "why": {
           "type": "choice",
-          "of": [
-            "opening stock",
-            "stock count",
-            "damaged",
-            "own use"
-          ],
+          "of": ["opening stock", "stock count", "damaged", "own use"],
           "need": true
         },
         "counted_on": {
@@ -278,12 +243,7 @@
           "start": "today"
         }
       },
-      "same": [
-        "product",
-        "change",
-        "why",
-        "counted_on"
-      ]
+      "same": ["product", "change", "why", "counted_on"]
     }
   },
   "figures": {
@@ -295,103 +255,56 @@
     "till": {
       "products": {
         "see": "all",
-        "show": [
-          "name",
-          "code",
-          "unit",
-          "price",
-          "on_hand"
-        ]
+        "show": ["name", "code", "unit", "price", "on_hand"]
       },
       "sales": {
         "see": "all",
-        "do": [
-          "add",
-          "edit",
-          "sell"
-        ]
+        "do": ["add", "edit", "sell"]
       }
     },
     "stockroom": {
       "products": {
         "see": "all",
-        "do": [
-          "add",
-          "edit"
-        ]
+        "do": ["add", "edit"]
       },
       "suppliers": {
         "see": "all",
-        "do": [
-          "add",
-          "edit"
-        ]
+        "do": ["add", "edit"]
       },
       "purchases": {
         "see": "all",
-        "do": [
-          "add",
-          "edit",
-          "order",
-          "receive"
-        ]
+        "do": ["add", "edit", "order", "receive"]
       },
       "counts": {
         "see": "all",
-        "do": [
-          "add"
-        ]
+        "do": ["add"]
       }
     }
   },
   "screens": {
     "home": {
       "now": {
-        "figures": [
-          "takings in today",
-          "running_low",
-          "bought in this_month"
-        ]
+        "figures": ["takings in today", "running_low", "bought in this_month"]
       },
       "do": {
-        "buttons": [
-          "add sales",
-          "add purchases",
-          "add counts",
-          "read purchases"
-        ]
+        "buttons": ["add sales", "add purchases", "add counts", "read purchases"]
       },
       "low": {
         "list": "products",
         "where": "on_hand <= reorder_at",
-        "show": [
-          "name",
-          "on_hand",
-          "reorder_at",
-          "unit"
-        ],
+        "show": ["name", "on_hand", "reorder_at", "unit"],
         "sort": "on_hand"
       },
       "weeks": {
-        "figures": [
-          "takings by week"
-        ],
+        "figures": ["takings by week"],
         "as": "bars"
       }
     },
     "stock": {
       "all": {
         "list": "products",
-        "show": [
-          "name",
-          "code",
-          "on_hand",
-          "price"
-        ],
-        "as": [
-          "rows",
-          "table"
-        ],
+        "show": ["name", "code", "on_hand", "price"],
+        "as": ["rows", "table"],
         "sort": "name"
       }
     }

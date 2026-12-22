@@ -22,9 +22,7 @@
           "need": true
         }
       },
-      "unique": [
-        "name"
-      ],
+      "unique": ["name"],
       "values": {
         "taken": "count(applications where stage in ('offered', 'enrolled'))",
         "free": "seats - taken"
@@ -124,76 +122,43 @@
       },
       "moves": {
         "submit": {
-          "from": [
-            "started"
-          ],
+          "from": ["started"],
           "to": "submitted"
         },
         "invite": {
-          "from": [
-            "submitted"
-          ],
+          "from": ["submitted"],
           "to": "interview",
-          "asks": [
-            "interviewer",
-            "visit"
-          ]
+          "asks": ["interviewer", "visit"]
         },
         "offer": {
-          "from": [
-            "interview"
-          ],
+          "from": ["interview"],
           "to": "offered",
-          "asks": [
-            "answer_by"
-          ],
+          "asks": ["answer_by"],
           "tap": true
         },
         "enrol": {
-          "from": [
-            "offered"
-          ],
+          "from": ["offered"],
           "to": "enrolled",
           "tap": true
         },
         "decline": {
-          "from": [
-            "submitted",
-            "interview"
-          ],
+          "from": ["submitted", "interview"],
           "to": "declined",
-          "asks": [
-            "why"
-          ],
+          "asks": ["why"],
           "tap": true
         },
         "withdraw": {
-          "from": [
-            "started",
-            "submitted",
-            "interview",
-            "offered",
-            "enrolled"
-          ],
+          "from": ["started", "submitted", "interview", "offered", "enrolled"],
           "to": "withdrawn",
-          "asks": [
-            "why"
-          ]
+          "asks": ["why"]
         },
         "reopen": {
-          "from": [
-            "declined",
-            "withdrawn"
-          ],
+          "from": ["declined", "withdrawn"],
           "to": "submitted",
           "tap": true
         }
       },
-      "unique": [
-        "child",
-        "family",
-        "class"
-      ],
+      "unique": ["child", "family", "class"],
       "values": {
         "paid": "sum(payments.amount where how != 'refund') - sum(payments.amount where how = 'refund')",
         "owed": "if(stage in ('offered', 'enrolled'), fee - paid, 0)",
@@ -223,9 +188,7 @@
         "by": "visit",
         "while": "stage = 'interview'"
       },
-      "prints": [
-        "offer letter"
-      ]
+      "prints": ["offer letter"]
     },
     "payments": {
       "posted": true,
@@ -238,11 +201,7 @@
         },
         "how": {
           "type": "choice",
-          "of": [
-            "cash",
-            "transfer",
-            "refund"
-          ],
+          "of": ["cash", "transfer", "refund"],
           "need": true
         },
         "amount": {
@@ -255,12 +214,7 @@
           "start": "today"
         }
       },
-      "same": [
-        "application",
-        "how",
-        "amount",
-        "paid_on"
-      ]
+      "same": ["application", "how", "amount", "paid_on"]
     }
   },
   "figures": {
@@ -276,85 +230,43 @@
       },
       "families": {
         "see": "all",
-        "do": [
-          "add",
-          "edit"
-        ]
+        "do": ["add", "edit"]
       },
       "applications": {
         "see": "all",
-        "do": [
-          "add",
-          "edit",
-          "submit",
-          "invite",
-          "withdraw"
-        ]
+        "do": ["add", "edit", "submit", "invite", "withdraw"]
       },
       "payments": {
         "see": "all",
-        "do": [
-          "add"
-        ]
+        "do": ["add"]
       }
     },
     "teacher": {
       "applications": {
         "see": "interviewer = me",
-        "show": [
-          "child",
-          "born",
-          "class",
-          "visit",
-          "remarks",
-          "stage"
-        ],
-        "do": [
-          "edit"
-        ]
+        "show": ["child", "born", "class", "visit", "remarks", "stage"],
+        "do": ["edit"]
       }
     }
   },
   "screens": {
     "home": {
       "now": {
-        "figures": [
-          "waiting",
-          "seats_free",
-          "fees_in in this_month"
-        ]
+        "figures": ["waiting", "seats_free", "fees_in in this_month"]
       },
       "do": {
-        "buttons": [
-          "add applications",
-          "read applications"
-        ]
+        "buttons": ["add applications", "read applications"]
       },
       "pipeline": {
         "list": "applications",
-        "show": [
-          "child",
-          "class",
-          "visit",
-          "owed"
-        ],
-        "as": [
-          "board",
-          "rows",
-          "calendar"
-        ],
+        "show": ["child", "class", "visit", "owed"],
+        "as": ["board", "rows", "calendar"],
         "by": "stage",
         "on": "visit"
       },
       "classes": {
         "list": "classes",
-        "show": [
-          "name",
-          "seats",
-          "taken",
-          "free",
-          "closes"
-        ]
+        "show": ["name", "seats", "taken", "free", "closes"]
       }
     }
   },

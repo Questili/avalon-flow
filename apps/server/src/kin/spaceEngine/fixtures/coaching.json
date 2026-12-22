@@ -18,9 +18,7 @@
           "need": true
         }
       },
-      "unique": [
-        "email"
-      ]
+      "unique": ["email"]
     },
     "programmes": {
       "title": "person",
@@ -58,22 +56,15 @@
       },
       "moves": {
         "pause": {
-          "from": [
-            "active"
-          ],
+          "from": ["active"],
           "to": "paused"
         },
         "resume": {
-          "from": [
-            "paused"
-          ],
+          "from": ["paused"],
           "to": "active"
         },
         "end": {
-          "from": [
-            "active",
-            "paused"
-          ],
+          "from": ["active", "paused"],
           "to": "ended",
           "tap": true
         }
@@ -144,30 +135,21 @@
       },
       "moves": {
         "hold": {
-          "from": [
-            "planned"
-          ],
+          "from": ["planned"],
           "to": "held"
         },
         "cancel": {
-          "from": [
-            "planned"
-          ],
+          "from": ["planned"],
           "to": "cancelled"
         },
         "undo": {
-          "from": [
-            "held"
-          ],
+          "from": ["held"],
           "to": "planned",
           "tap": true
         }
       },
       "unique": {
-        "fields": [
-          "coach",
-          "at"
-        ],
+        "fields": ["coach", "at"],
         "where": "stage = 'planned'",
         "say": "That coach is busy then."
       },
@@ -195,11 +177,7 @@
         },
         "how": {
           "type": "choice",
-          "of": [
-            "bank",
-            "card",
-            "refund"
-          ],
+          "of": ["bank", "card", "refund"],
           "need": true
         },
         "amount": {
@@ -212,12 +190,7 @@
           "start": "today"
         }
       },
-      "same": [
-        "programme",
-        "how",
-        "amount",
-        "paid_on"
-      ]
+      "same": ["programme", "how", "amount", "paid_on"]
     }
   },
   "figures": {
@@ -229,103 +202,50 @@
     "coach": {
       "people": {
         "see": "coach = me",
-        "do": [
-          "add",
-          "edit"
-        ]
+        "do": ["add", "edit"]
       },
       "programmes": {
         "see": "coach = me",
-        "show": [
-          "person",
-          "coach",
-          "bought",
-          "starts",
-          "held",
-          "planned",
-          "left",
-          "stage"
-        ],
-        "do": [
-          "pause",
-          "resume"
-        ]
+        "show": ["person", "coach", "bought", "starts", "held", "planned", "left", "stage"],
+        "do": ["pause", "resume"]
       },
       "meetings": {
         "see": "coach = me",
-        "do": [
-          "add",
-          "edit",
-          "hold",
-          "cancel"
-        ]
+        "do": ["add", "edit", "hold", "cancel"]
       }
     },
     "assistant": {
       "people": {
         "see": "all",
-        "do": [
-          "add",
-          "edit"
-        ]
+        "do": ["add", "edit"]
       },
       "programmes": {
         "see": "all",
-        "show": [
-          "person",
-          "coach",
-          "bought",
-          "fee",
-          "starts",
-          "stage"
-        ],
-        "do": [
-          "add"
-        ]
+        "show": ["person", "coach", "bought", "fee", "starts", "stage"],
+        "do": ["add"]
       },
       "meetings": {
         "see": "all",
-        "show": [
-          "programme",
-          "coach",
-          "at",
-          "minutes",
-          "stage"
-        ],
-        "do": [
-          "add",
-          "cancel"
-        ]
+        "show": ["programme", "coach", "at", "minutes", "stage"],
+        "do": ["add", "cancel"]
       }
     }
   },
   "screens": {
     "home": {
       "now": {
-        "figures": [
-          "sessions_held in this_month",
-          "income in this_month",
-          "owed"
-        ]
+        "figures": ["sessions_held in this_month", "income in this_month", "owed"]
       },
       "week": {
         "list": "meetings",
         "where": "stage = 'planned'",
-        "show": [
-          "at",
-          "programme",
-          "coach"
-        ],
+        "show": ["at", "programme", "coach"],
         "sort": "at"
       },
       "running": {
         "list": "programmes",
         "where": "stage != 'ended'",
-        "show": [
-          "person",
-          "left",
-          "owed"
-        ],
+        "show": ["person", "left", "owed"],
         "total": "owed"
       }
     }

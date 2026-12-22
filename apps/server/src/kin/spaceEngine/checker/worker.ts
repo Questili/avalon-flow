@@ -1,4 +1,3 @@
-// oxlint-disable effecttsgo/node-builtin-import -- the checker's own process: plain input, plain output, no server runtime.
 import * as NodeOS from "node:os";
 
 import type { CheckAsk } from "../types.ts";

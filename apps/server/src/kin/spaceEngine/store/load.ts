@@ -3,7 +3,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { allReads, checksOf, grantsOf, kindOfId, type Rec } from "../engine.ts";
-import type { C, Node, Read, Step } from "../lang.ts";
+import { ANY, type C, type Node, type Read, type Step } from "../lang.ts";
 import type { Cmd, Raw, Who } from "../types.ts";
 import { columnOf, tableOf, type Catalog, type KindTable } from "./catalog.ts";
 
@@ -317,7 +317,7 @@ export class Loader {
           const held = values.get(field.name) ?? new Set([BLANK]);
           for (const read of allReads(c, field.start, k.name) as ReadonlyArray<Read>) {
             const ty = c.kinds[read.kind]?.fields[read.name]?.ty;
-            if (ty?.t !== "link" || ty.to !== target) continue;
+            if (ty?.t !== "link" || (target !== ANY && ty.to !== target)) continue;
             for (const id of yield* this.#forward(self, read.steps))
               for (const text of this.#holds(id, read.name)) held.add(text);
           }
