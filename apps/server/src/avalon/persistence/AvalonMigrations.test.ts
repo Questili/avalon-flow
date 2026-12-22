@@ -6575,6 +6575,7 @@ it.effect(
           yield* sql`SELECT body FROM avalon_search WHERE avalon_search MATCH 'aunt'`,
           [{ body: said[0] }],
         );
+        yield* sql`INSERT INTO avalon_search(avalon_search, rank) VALUES ('integrity-check', 1)`;
         assert.strictEqual(yield* fs.readFileString(pageFile), page);
         assert.deepStrictEqual(yield* sql`SELECT page_sha256 AS hash FROM avalon_doc_files`, [
           { hash: sha256Hex(page) },
