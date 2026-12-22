@@ -232,7 +232,7 @@ export function EngineList(props: {
         </>
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div className="max-w-full min-w-0 overflow-x-auto">
+          <div className="max-w-full min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
             <ToggleGroup
               aria-label={gt`Lists`}
               value={[tabs.current]}

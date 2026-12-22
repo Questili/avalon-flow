@@ -95,15 +95,19 @@ export function ListRows(props: Drawn) {
                               </span>
                             </span>
                           ))}
-                          {words.length === 0 && said === null ? null : (
-                            <span className="min-w-0 truncate">
+                          {said === null ? null : (
+                            <span className="shrink-0">
                               {who.length === 0 ? null : <span aria-hidden>· </span>}
-                              {said === null ? null : (
-                                <span className={cn("font-medium", KIN_TASK_LEAD_TONE[said.tone])}>
-                                  {said.text}
-                                </span>
+                              <span className={cn("font-medium", KIN_TASK_LEAD_TONE[said.tone])}>
+                                {said.text}
+                              </span>
+                            </span>
+                          )}
+                          {words.length === 0 ? null : (
+                            <span className="min-w-0 truncate">
+                              {who.length === 0 && said === null ? null : (
+                                <span aria-hidden>· </span>
                               )}
-                              {said === null || words.length === 0 ? null : " · "}
                               {words.join(" · ")}
                             </span>
                           )}

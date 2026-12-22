@@ -182,7 +182,10 @@ export const columnOf = (c: C, rights: Rights, kindName: string, name: string): 
     label: labelOf(name, wordsFor(kind, name)),
     type: valueType(typeIn(kind, name)!, kind, name),
     worked: kind.values[name] !== undefined,
-    editable: changeable(kind, name) && rights.fills(kindName, "edit", name),
+    editable:
+      changeable(kind, name) &&
+      rights.fills(kindName, "edit", name) &&
+      answerable(rights, kind.fields[name]!),
   };
 };
 
@@ -219,6 +222,10 @@ const formField = (
     ...(field.d.signed ? { signed: true } : {}),
   };
 };
+/** A link to records this person can't open would name them and offer nothing to pick. */
+const answerable = (rights: Rights, field: CKind["fields"][string]) =>
+  field.ty.t !== "link" || rights.opens(field.ty.to);
+
 /** What an add form asks, in its order: what the kind says to ask first, then what it needs. */
 const askedFirst = (kind: CKind) => {
   const asks = kind.d.asks ?? [];
@@ -260,6 +267,7 @@ export const addDoable = (
       (field) =>
         field.d.type !== "serial" &&
         !first.later(field) &&
+        answerable(rights, field) &&
         (!field.d.need_at || field.d.need_at.includes(kind.stages[0] ?? "")) &&
         rights.fills(kindName, "add", field.name),
     )
@@ -281,7 +289,7 @@ export const addDoable = (
     );
     return !here && first.waits(field) ? { ...asked, more: true } : asked;
   });
-  if (kind.cur === "@")
+  if (kind.cur === "@" && asks.some((field) => field.type._tag === "money"))
     asks.push({
       name: "currency",
       label: "Currency",
@@ -349,7 +357,10 @@ export const recordDoables = (
     can.push({ id: "reverse", kind: kindName, label: `Remove ${one}`, asks: [], confirm: true });
   const { waits } = askedFirst(kind);
   const edits = options.edits.filter(
-    (name) => changeable(kind, name) && rights.fills(kindName, "edit", name),
+    (name) =>
+      changeable(kind, name) &&
+      rights.fills(kindName, "edit", name) &&
+      answerable(rights, kind.fields[name]!),
   );
   if (edits.length > 0)
     can.push({
