@@ -261,7 +261,7 @@ it.effect("each read gives a key what its person's own screen read gives them, n
     assert.deepInclude(project, {
       key: launch.key,
       title: "Invented launch",
-      client: { key: lanterns.key, title: "Invented Lanterns" },
+      client: null,
       lead: "Dev Malhotra",
       material: MATERIAL,
     });

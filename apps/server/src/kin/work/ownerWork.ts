@@ -135,6 +135,7 @@ import {
   teamSeq,
   teamVisible,
 } from "./teamView.ts";
+import { MONEY_LISTS } from "./keyGuard.ts";
 import { WEEK_MS } from "../durations.ts";
 import { dealValueSeen, dealValuesSeen } from "./dealValues.ts";
 
@@ -1008,10 +1009,14 @@ export const shownRecords = Effect.fn("KinWork.shownRecords")(function* (
       if (viewer.teammate && plainTask(row, onProjects))
         return teamRecordIn(record, projects, clients);
       if (viewer.teammate && row.registerId === "work") return withClient(record, named);
+      const own =
+        viewer.teammate && !MONEY_LISTS.includes(row.registerId)
+          ? withClient(record, named)
+          : record;
       const fields = isBuiltIn(row.registerId) ? {} : parseFields(row.fieldsJson);
       const view = views.get(row.registerId);
       const entry = listEntryFor(
-        Object.keys(fields).length === 0 ? record : { ...record, fields },
+        Object.keys(fields).length === 0 ? own : { ...own, fields },
         row.registerId,
         view?.def,
         row.listMoneyVisible !== 0,
@@ -1028,7 +1033,10 @@ const OWNERS_CLIENT_FIELDS: ReadonlySet<string> = new Set([
   "accountsForTax",
 ]);
 
-/** A task read whole, naming its client only while this person may see it (`taskClients`). */
+/**
+ * An entry read whole, naming its client only while this person may see it (`taskClients`). Money's
+ * own lists always say whose they are.
+ */
 const withClient = <A extends { readonly party?: { readonly recordId: string } | undefined }>(
   record: A,
   named: ReadonlySet<string>,
@@ -1038,7 +1046,7 @@ const withClient = <A extends { readonly party?: { readonly recordId: string } |
   return rest;
 };
 
-/** A task's sheet read whole: its client, now and in its changes, only where `taskClients` names it. */
+/** An entry's sheet read whole: its client, now and in its changes, only where `taskClients` names it. */
 const clientShown = Effect.fn("KinWork.clientShown")(function* (
   detail: KinRecordDetail,
   personId: KinPersonId,
@@ -1371,7 +1379,9 @@ const shownTo = Effect.fn("KinWork.shownTo")(function* (
           yield* clientShown(shown, personId),
           viewerOfPeople([personId]),
         ).pipe(workFailure)
-      : shown,
+      : whole && !MONEY_LISTS.includes(row.registerId)
+        ? yield* clientShown(shown, personId)
+        : shown,
     personId,
     number,
     whole,

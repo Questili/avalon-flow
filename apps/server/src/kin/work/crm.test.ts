@@ -4139,6 +4139,59 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("without Clients, a project's people read its work and never whose it is", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const records = yield* KinRecords.KinRecords;
+    yield* seed;
+    yield* setup("ask-event");
+    const site = (yield* Clients.project([owner], { orgId, key: "P-1" })).project;
+    yield* Clients.updateProject([owner], {
+      orgId,
+      key: "P-1",
+      rev: site.rev,
+      members: [{ _tag: "person", personId: mateId }],
+    });
+    const byOwner = { actor: { _tag: "person", personId: ownerId }, via: "owner" } as const;
+    const made = (originKey: string, more: Partial<KinRecords.CreateInput>) =>
+      records.create(orgId, byOwner, {
+        originKey,
+        title: `Invented ${originKey}`,
+        owner: byOwner.actor,
+        projectId: site.recordId,
+        partyId: site.party!.recordId,
+        ...more,
+      });
+    const milestone = yield* made("first cut", { list: "milestones" });
+    const waits = yield* made("sign-off", { state: "waiting" });
+    yield* made("next step", { dueAt: 86_400_000 });
+    const reads = Effect.gen(function* () {
+      const page = yield* Clients.project([mate], { orgId, key: "P-1" });
+      assert.lengthOf(page.blocked, 1);
+      assert.isNotNull(page.nextDue);
+      return {
+        page,
+        sheet: yield* OwnerWork.get([mate], { orgId, key: "P-1" }),
+        milestone: yield* OwnerWork.get([mate], { orgId, key: milestone.row.key }),
+        task: yield* OwnerWork.get([mate], { orgId, key: waits.row.key }),
+        projects: yield* OwnerWork.list([mate], { orgId, list: "projects" }),
+        milestones: yield* OwnerWork.list([mate], { orgId, list: "milestones" }),
+        tasks: yield* OwnerWork.list([mate], { orgId, project: "P-1" }),
+      };
+    });
+    const naming = (read: Record<string, unknown>) =>
+      Object.entries(read).flatMap(([name, one]) =>
+        /Invented Acme|"C-1"/.test(JSON.stringify(one)) ? [name] : [],
+      );
+    yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
+    assert.include(naming(yield* reads), "page");
+    yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
+    assert.deepStrictEqual(naming(yield* reads), []);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "a member's Clients is read only from what they may see there; hidden and absent answer alike",
   () =>
