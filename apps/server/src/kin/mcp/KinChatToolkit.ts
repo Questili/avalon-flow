@@ -40,7 +40,7 @@ import { readablePrivately } from "../connections/privateCarry.ts";
 import { holdPrivateShare } from "../lead/privateShare.ts";
 import { chatMessagesShown, turnAllTypedByPerson } from "../lead/OutsideContent.ts";
 import { endCarry } from "../lead/sessionCarry.ts";
-import { KinLevelGate } from "../lead/LevelGate.ts";
+import { KinLevelGate, type ReadMessage } from "../lead/LevelGate.ts";
 import { planTaskChatForAgent } from "../work/taskDiscuss.ts";
 
 export const enabled = McpToolAccess.threadBoundGate(() => {
@@ -75,7 +75,7 @@ const {
  * switch says. File mentions reach agents later, with their own tools and context budget.
  */
 const AgentMessage = KinMessage.mapFields(Struct.omit(["fileRefs", "files"]));
-const forAgent = ({ fileRefs: _refs, files: _files, ...message }: KinMessage) => message;
+const forAgent = ({ fileRefs: _refs, files: _files, ...message }: ReadMessage) => message;
 /**
  * The most of one body a page of reads hands an agent, so a page of 100 stays its size; the rest
  * of a longer message is a messageId away.
@@ -89,7 +89,7 @@ const wholeAt = (text: string, at: number) => {
   const unit = text.charCodeAt(at);
   return at > 0 && at < text.length && unit >= 0xdc00 && unit <= 0xdfff ? at - 1 : at;
 };
-export const clippedForAgent = (message: KinMessage) => {
+export const clippedForAgent = (message: ReadMessage) => {
   const shown = forAgent(message);
   if (shown.body.length <= READ_BODY_CHARS) return shown;
   const cut = shown.body.slice(0, wholeAt(shown.body, READ_BODY_CHARS));
@@ -104,7 +104,7 @@ export const clippedForAgent = (message: KinMessage) => {
  * One part of one message's body, `READ_BODY_CHARS` from `start` (characters, as the body's own
  * indices; never half a character), with how to read the next part when there is one.
  */
-export const pageForAgent = (message: KinMessage, start: number) => {
+export const pageForAgent = (message: ReadMessage, start: number) => {
   const shown = forAgent(message);
   const from = wholeAt(shown.body, Math.min(start, shown.body.length));
   const to = wholeAt(shown.body, Math.min(from + READ_BODY_CHARS, shown.body.length));
@@ -172,7 +172,9 @@ const read = Tool.make("kin_chat_read", {
       Schema.Int.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(100)),
     ),
   }),
-  success: Schema.Array(AgentMessage),
+  success: Schema.Array(
+    AgentMessage.mapFields(Struct.assign({ afterReading: Schema.optional(Schema.String) })),
+  ),
 }).annotate(McpSchema.EnabledWhen, enabled);
 const widget = Tool.make("kin_widget_upsert", {
   ...shared,
@@ -342,20 +344,6 @@ export const handlers = McpToolAccess.toLayer(KinChatToolkit, {
           : rawChatId!;
       if (chatId === null) return [];
       return yield* read(agent, { ...rest, chatId }).pipe(
-        // What a turn private to someone posted stays theirs (`readablePrivately`).
-        Effect.flatMap((messages) =>
-          Effect.gen(function* () {
-            const sql = Context.get(services, SqlClient.SqlClient);
-            const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
-              FROM kin_wakeups WHERE org_id = ${agent.orgId} AND agent_id = ${agent.agentId}
-                AND thread_id = ${agent.threadId} AND status = 'running'
-              ORDER BY started_at, wakeup_id LIMIT 1`;
-            return yield* readablePrivately(
-              { orgId: agent.orgId, agentId: agent.agentId, wakeupId: turn?.wakeupId ?? "" },
-              messages,
-            ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-          }),
-        ),
         Effect.map((messages) =>
           messages.map((message) =>
             rest.messageId === undefined

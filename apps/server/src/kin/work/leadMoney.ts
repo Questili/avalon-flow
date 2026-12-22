@@ -154,9 +154,9 @@ const invalid = (message: string) => new KinChatError({ reason: "invalid_state",
  */
 /**
  * The owner or co-owner whose own typed words, in their own chat with this agent, are all that woke
- * a turn that read no outside text and no attached file (a photo, such as a logo, is fine): what
- * they ask of the company's set-up applies with no card. The set-up turn's changes are the agent's
- * own suggestions, not an ask, so they keep their cards; a co-owner's first word counts as one too.
+ * a turn that read no outside text and came with no file, not even a logo: what they ask of the
+ * company's set-up applies with no card. A set-up turn's changes, and a co-owner's first word, are
+ * the agent's own suggestions, so they keep their cards.
  */
 export const ownerTypedAsk = Effect.fn("KinOwnerCards.ownerTypedAsk")(function* (lead: Lead) {
   if ((yield* outsideStamp(lead)) !== undefined) return undefined;

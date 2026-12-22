@@ -1,4 +1,5 @@
 import {
+  KIN_TEXT_LOCALE,
   KinChatError,
   type KinAgentId,
   type KinPersonId,
@@ -13,7 +14,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { holders, holds } from "../people/handoverRows.ts";
 import { shortHash } from "../shortHash.ts";
-import { cutText } from "../text.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
 import {
   openHeldCards,
@@ -44,22 +44,48 @@ export const characterShown = (plan: CharacterPlan) =>
       ? { label: "Apply", line: `${plan.name}'s character takes the new words` }
       : { label: "Keep as it is", line: `${plan.name}'s character stays as it is` };
 
-/** The change in a person's terms: the lines it adds and the lines it takes out. */
-const characterChange = (before: string, after: string) => {
+/**
+ * The whole change in a person's terms: the lines it adds, the lines it takes out, and the lines
+ * that moved. One the card can't hold whole is refused, since a tap applies all of it.
+ */
+const characterChange = Effect.fnUntraced(function* (before: string, after: string) {
   const lines = (text: string) =>
     text
       .split("\n")
-      .map((line) => line.trim())
+      .map((line) => line.trimEnd())
       .filter((line) => line !== "");
-  const old = new Set(lines(before));
-  const now = new Set(lines(after));
-  const adds = [...now].filter((line) => !old.has(line));
-  const drops = [...old].filter((line) => !now.has(line));
+  const [old, now] = [lines(before), lines(after)];
+  /** `from` split into the lines `other` has too, copy for copy, and the rest. */
+  const against = (from: ReadonlyArray<string>, other: ReadonlyArray<string>) => {
+    const left = new Map<string, number>();
+    for (const line of other) left.set(line, (left.get(line) ?? 0) + 1);
+    const kept: Array<string> = [];
+    const rest: Array<string> = [];
+    for (const line of from) {
+      const count = left.get(line) ?? 0;
+      if (count > 0) left.set(line, count - 1);
+      (count > 0 ? kept : rest).push(line);
+    }
+    return { kept, rest };
+  };
+  const { kept: was, rest: drops } = against(old, now);
+  const { kept: is, rest: adds } = against(now, old);
+  const first = is.findIndex((line, i) => line !== was[i]);
+  const moved =
+    first < 0 ? [] : is.slice(first, is.findLastIndex((line, i) => line !== was[i]) + 1);
   const part = (title: string, list: ReadonlyArray<string>) =>
     list.length === 0 ? [] : [`**${title}**`, ...list.map((line) => `> ${line}`)];
-  const text = [...part("Adds", adds), ...part("Takes out", drops)].join("\n\n");
-  return cutText(text === "" ? "Only the order of its lines changes." : text, CARD_DRAFT_CHARS);
-};
+  const text =
+    [...part("Adds", adds), ...part("Takes out", drops), ...part("New order", moved)].join(
+      "\n\n",
+    ) || "Only the spacing between its lines changes.";
+  if (text.length <= CARD_DRAFT_CHARS) return text;
+  const count = (n: number) => n.toLocaleString(KIN_TEXT_LOCALE);
+  return yield* new KinChatError({
+    reason: "invalid_state",
+    message: `This change is ${count(text.length)} characters on its card, which holds at most ${count(CARD_DRAFT_CHARS)}, so no card went up and nothing changed. Make a smaller change now, and the rest once they have answered its card.`,
+  });
+});
 
 type Lead = {
   readonly orgId: KinOrgId;
@@ -180,7 +206,7 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
         body: held.body,
       }));
       const actions = plans.map(characterShown);
-      const draft = characterChange(version.body, held.body);
+      const draft = yield* characterChange(version.body, held.body);
       const to =
         asker !== undefined && (yield* holds(orgId, asker, "agents")) ? asker : lead.ownerPersonId;
       return yield* askAgentCard(lead, to, {
@@ -246,7 +272,7 @@ export const holdInstructionsCard = Effect.fn("KinCharacterCard.postInstructions
         });
       }
       const actions = plans.map(characterShown);
-      const draft = characterChange(before, held.body);
+      const draft = yield* characterChange(before, held.body);
       const card = yield* chat.ask(
         {
           _tag: "agent",

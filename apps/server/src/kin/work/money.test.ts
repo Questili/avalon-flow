@@ -100,7 +100,7 @@ import { aboutTotal, addUp, dayIn, financialYearOf, formatMinor, parseAmount } f
 import { aboutInHome, type RecordedRate } from "./recordedRate.ts";
 import { budgetFlags, budgetsAnswer, budgetsView } from "./budgets.ts";
 import { cashAnswer, cashPosition, outlook, outlookAnswer } from "./moneyAnswers.ts";
-import { markFileRead, markOutside } from "../lead/OutsideContent.ts";
+import { markChatAttachments, markFileRead, markOutside } from "../lead/OutsideContent.ts";
 import { MATCH_MOVED, partnersOwed } from "./partnersOwed.ts";
 import {
   dates as datesView,
@@ -165,6 +165,13 @@ const pngChunk = (type: string, data: Uint8Array) => {
   return out;
 };
 /** A real, blank RGBA PNG of this size. */
+const photo: KinAttachment = {
+  type: "image",
+  id: "invented-photo",
+  name: "photo.png",
+  mimeType: "image/png",
+  sizeBytes: 1,
+};
 const pngOf = (width: number, height: number) => {
   const header = new Uint8Array(13);
   const view = new DataView(header.buffer);
@@ -8740,15 +8747,17 @@ describe("the company profile", () => {
         );
       }
       assert.strictEqual((yield* OwnerMoney.companyProfile(people, { orgId })).rev, 0);
-      // A photo, such as a logo sent in the chat, still lets their own ask apply at once.
+      // A photo sent with the ask keeps the card too; their next ask, without one, applies at once.
       yield* turn(6, "Here is our shopfront; we moved to 6 Invented Road", ["shopfront.jpg"]);
-      yield* markFileRead({ orgId, wakeupId: "wake-6" }, "photo");
-      assert.deepStrictEqual((yield* asked(6)).changed, ["Address: none → 6 Invented Road"]);
+      yield* markChatAttachments({ orgId, wakeupId: "wake-6" }, [photo]);
+      assert.deepStrictEqual((yield* asked(6)).proposed, ["Address: none → 6 Invented Road"]);
+      yield* turn(7, "We moved to 7 Invented Road");
+      assert.deepStrictEqual((yield* asked(7)).changed, ["Address: none → 7 Invented Road"]);
     }).pipe(Effect.provide(layer)),
   );
 
   it.effect(
-    "takes a logo the owner sent in this chat, after outside text only through the card, as Kin's own copy",
+    "takes a logo the owner sent with their ask only through the card, as Kin's own copy",
     () =>
       Effect.gen(function* () {
         yield* seed;
@@ -8765,7 +8774,7 @@ describe("the company profile", () => {
           "cut.jpg",
           "cut.svg",
         ]);
-        yield* markOutside({ orgId, wakeupId: "wake-1" }, "mail:invented");
+        yield* markChatAttachments({ orgId, wakeupId: "wake-1" }, [photo]);
         yield* fs.writeFile(`${attachmentsDir}/att-1-0.png`, png);
         // Files cut short in sending: their headers read, their images don't.
         yield* fs.writeFile(`${attachmentsDir}/att-1-3.png`, png.subarray(0, 60));

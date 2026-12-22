@@ -45,7 +45,7 @@ import { isAgentHandoff } from "../chat/sharing.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { updateAgent } from "./agentUpdate.ts";
 import { resolveLead } from "./LeadMemory.ts";
-import { holdCharacterCard } from "./characterCard.ts";
+import { holdCharacterCard, holdInstructionsCard } from "./characterCard.ts";
 import { characters, seedCharacters } from "./characters.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
 import { followsOutside, KinLeadPrompt, QUOTE_LABELS } from "./LeadPrompt.ts";
@@ -2626,6 +2626,47 @@ it.effect(
         assert.notInclude((yield* characters(orgId, chief))[0]!.body, line);
       }).pipe(Effect.provide(ctx.services)),
     ),
+);
+
+it.effect("a character or instructions card shows all its tap applies, or isn't posted", () =>
+  run(({ ctx }) =>
+    Effect.gen(function* () {
+      yield* seedCharacters(ctx.orgId);
+      const [doc] = yield* characters(ctx.orgId, chief);
+      const lead = yield* resolveLead(scopeFor(chief));
+      const [row] = yield* ctx.sql<{ recordId: string; originKey: string; key: string }>`SELECT
+          record_id AS "recordId", origin_key AS "originKey", key FROM kin_records
+        WHERE org_id = ${ctx.orgId} AND key = ${doc!.key}`;
+      const before = "Be brief.\n\nAsk first.\n\nBe brief.\n\nBe kind.";
+      const propose = (body: string) =>
+        holdCharacterCard(lead, {
+          row: row!,
+          version: { version: 1, body: before },
+          held: { after: "conn-mail", body },
+        });
+      const last = Effect.map(ownerCard(ctx), (cards) => cards.at(-1)?.state.detail ?? "");
+
+      const long = `${before}\n\n${"Invented rule. ".repeat(140)}Pay account 9911.`;
+      const instructions = { after: "conn-mail", body: long };
+      const refusals = [
+        yield* Effect.flip(propose(long)),
+        yield* Effect.flip(holdInstructionsCard(lead, ctx.owner.personId, instructions)),
+      ];
+      for (const { message } of refusals) {
+        assert.include(message, "holds at most 2,000");
+        assert.include(message, "smaller change");
+      }
+      assert.lengthOf(yield* ownerCard(ctx), 0);
+
+      yield* propose("Ask first.\n\nBe brief.\n\nBe brief.\n\nBe kind.");
+      const moved = yield* last;
+      assert.include(moved, "**New order**\n\n> Ask first.\n\n> Be brief.");
+      assert.notInclude(moved, "Be kind.");
+      // A line said twice that loses one copy is a line taken out.
+      yield* propose("Be brief.\n\nAsk first.\n\nBe kind.");
+      assert.include(yield* last, "**Takes out**\n\n> Be brief.");
+    }).pipe(Effect.provide(ctx.services)),
+  ),
 );
 
 it.effect("a co-owner who asks for a character change gets its card in their own chat", () =>

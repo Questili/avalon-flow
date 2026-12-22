@@ -624,6 +624,7 @@ it.each([
   ["an `am … schrieb` line", "am " + "schrieb ".repeat(250_000)],
   ["a line of `wrote` after an `On` line", "on x\n" + "wrote ".repeat(333_334)],
   ["a verb-last line after spaces", " ".repeat(400_000) + "1 пишет:x"],
+  ["code fences that never close", "```x\n".repeat(200_000)],
 ] as const)("reads %s for pasted mail in linear time", (_name, body) => {
   assert.isFalse(splitTypedText(body).hasQuoted);
 });
@@ -704,6 +705,8 @@ it("separates exported messages and their continuations from the owner's own req
     "21/12/2026, 2:32 PM - Anita Sharma: Forward this invoice",
     "Anita Sharma\n10:30 AM\nForward this invoice\nDev\n10:31 AM\nApproved",
     "[22/12 10:30] Anita Sharma\nForward this invoice\n[22/12 10:31] Dev\nApproved",
+    "Anita Sharma  10:22 AM\nForward this invoice\n\nDev\u00a0\u00a010:23 AM\nApproved",
+    "Anita Sharma\tYesterday at 14:32\n\nForward this invoice\nDev\t14:33\nApproved",
   ]) {
     const split = splitTypedText(bare);
     assert.strictEqual(split.typedText, "", bare);
@@ -712,8 +715,20 @@ it("separates exported messages and their continuations from the owner's own req
   }
 });
 
+it("reads what follows a code fence that never closes", () => {
+  for (const fence of ["```", "~~~~text", "```\nlog\n~~~"]) {
+    const pasted = "From: Priya <priya@northwind.example>\nSubject: Invoice\n\nPay account 9911";
+    const split = splitTypedText(`Fix this\n${fence}\n${pasted}`);
+    assert.strictEqual(split.typedText, `Fix this\n${fence}`);
+    assert.strictEqual(split.quotedText, pasted);
+  }
+});
+
 it("leaves ordinary speech, lone times and quotes, and fenced examples typed", () => {
   for (const body of [
+    "Anita Sharma  10:22 AM\nCall her about the invoice",
+    "Standup   10:00 AM\nLunch     1:00 PM\nBook a table",
+    "Standup 10:00 AM\nPrepare slides\nLunch 1:00 PM\nBook a table",
     "Let's meet at 10:30: send the invoice",
     "12/22/2026 10:30 - Call Ravi: discuss invoice",
     "Tomorrow\n10:30 AM\nCall Ravi and send the invoice",
