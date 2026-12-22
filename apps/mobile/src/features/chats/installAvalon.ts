@@ -11,6 +11,7 @@ import { startAvalonSharedFileInbox } from "./avalonSharedFileInbox";
 import * as avalonHome from "./state/avalonHome";
 import { avalonIntroDismissedAtom } from "./state/avalonIntroDismissed";
 import { appAtomRegistry } from "../../state/atom-registry";
+import "./state/avalonDictation";
 import { startAvalonOutbox } from "./state/avalonOutboxDelivery";
 import { startAvalonWaiting } from "./state/avalonWaitingWatcher";
 import { avalonEndSessions } from "./state/avalonCompanyDrop";

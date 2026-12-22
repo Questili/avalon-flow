@@ -5,6 +5,7 @@ import { AuthSessionId, AvalonPersonId, type AvalonTasksKey } from "@t3tools/con
 
 import { formatAvalonTime } from "./avalonScreenState.ts";
 import {
+  AVALON_TASKS_KEYS_COPY,
   AVALON_TASKS_KEY_STAND_IN,
   avalonTasksKeyGuide,
   avalonTasksKeyLabelCheck,
@@ -79,12 +80,14 @@ describe("avalonTasksKeyLabelCheck", () => {
 });
 
 describe("avalonTasksKeyRemoveCopy", () => {
-  it("says what stops working, for your key and a teammate's", () => {
+  it("uses Coding agent keys as the unified label and says what stops working", () => {
+    expect(AVALON_TASKS_KEYS_COPY.title).toBe("Coding agent keys");
+    expect(AVALON_TASKS_KEYS_COPY.foldedTitle).toBe("Coding agent keys");
     expect(avalonTasksKeyRemoveCopy("Work laptop", null).detail).toBe(
-      "The connected AI app using this MCP key stops reaching your tasks on its next call. A removed key can't be brought back; make a new one to connect again.",
+      "The connected AI app using this coding agent key stops reaching your tasks on its next call. A removed key can't be brought back; make a new one to connect again.",
     );
     expect(avalonTasksKeyRemoveCopy("Work laptop", "Dev").detail).toBe(
-      "The connected AI app using this MCP key stops reaching Dev's tasks on its next call. A removed key can't be brought back; Dev can make a new one to connect again.",
+      "The connected AI app using this coding agent key stops reaching Dev's tasks on its next call. A removed key can't be brought back; Dev can make a new one to connect again.",
     );
   });
 });

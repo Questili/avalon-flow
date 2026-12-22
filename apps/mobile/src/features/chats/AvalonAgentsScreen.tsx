@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -62,6 +62,7 @@ const decodeOrgId = Schema.decodeUnknownOption(AvalonOrgId);
 
 /** Every agent the owner has made: what each is for, a way to open one, and a way to add another. */
 export function AvalonAgentsScreen({ route }: StaticScreenProps<AvalonAgentsParams>) {
+  const gt = useGT();
   const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
   if (environmentId === null || orgId === null) {
@@ -69,8 +70,8 @@ export function AvalonAgentsScreen({ route }: StaticScreenProps<AvalonAgentsPara
       <AvalonAgentsFrame>
         <EmptyState
           variant="plain"
-          title="This link doesn't open anything"
-          detail="Open Agents from Settings."
+          title={gt`This link doesn't open anything`}
+          detail={gt`Open Agents from Settings.`}
         />
       </AvalonAgentsFrame>
     );
@@ -82,18 +83,19 @@ function AvalonAgentsFrame(props: {
   readonly onAdd?: (() => void) | undefined;
   readonly children: React.ReactNode;
 }) {
+  const gt = useGT();
   const navigation = useNavigation();
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title="Agents"
+        title={gt`Agents`}
         onBack={() => navigation.goBack()}
         {...(props.onAdd === undefined
           ? {}
           : {
               actions: [
                 {
-                  accessibilityLabel: "New agent",
+                  accessibilityLabel: gt`New agent`,
                   icon: "plus",
                   primary: true,
                   onPress: props.onAdd,
@@ -118,6 +120,8 @@ function AvalonAgentsBody(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const { environmentId, orgId } = props;
   // Only a session that may restore an agent asks the host for the retired ones.
@@ -162,7 +166,7 @@ function AvalonAgentsBody(props: {
             className="items-center py-6"
             accessible
             accessibilityRole="progressbar"
-            accessibilityLabel="Loading agents"
+            accessibilityLabel={gt`Loading agents`}
           >
             <AppActivityIndicator />
           </View>
@@ -172,7 +176,7 @@ function AvalonAgentsBody(props: {
           variant="plain"
           title={AVALON_AGENTS_COPY.noneTitle}
           detail={AVALON_AGENTS_COPY.explain}
-          {...(add === undefined ? {} : { actionLabel: "New agent", onAction: add })}
+          {...(add === undefined ? {} : { actionLabel: gt`New agent`, onAction: add })}
         />
       ) : (
         <ListSection>
@@ -185,11 +189,11 @@ function AvalonAgentsBody(props: {
                 .filter((line) => line !== null)
                 .join("\n")}
               {...(agent.paused !== undefined
-                ? { detail: "Paused" }
+                ? { detail: gt`Paused` }
                 : held.has(agent.agentId)
                   ? { detail: AVALON_DAILY_LIMIT.waiting }
                   : working.has(agent.agentId)
-                    ? { detail: "Working" }
+                    ? { detail: gt`Working` }
                     : {})}
               onPress={() =>
                 navigation.navigate("AvalonLead", { environmentId, orgId, agentId: agent.agentId })
@@ -209,20 +213,19 @@ function AvalonAgentsBody(props: {
               leading={<AvalonAvatar avatar={avalonAgentAvatar(agent.agentId)} size="small" />}
               label={agent.name}
               description={avalonRetiredWhenNow(agent.retired?.at)}
-              detail={retire.busy === agent.agentId ? "Restoring…" : AVALON_RESTORE_ACTION}
+              detail={retire.busy === agent.agentId ? gt`Restoring…` : AVALON_RESTORE_ACTION}
               disabled={retire.busy !== null}
               onPress={() => retire.restore(agent)}
             />
           ))}
           <Text textRole="footnote" className="px-4 py-3 text-foreground-muted">
-            A retired agent's chats, tasks and what it remembers are kept. Restoring it starts its
-            reminders and scheduled tasks again.
+            {gt`A retired agent's chats, tasks and what it remembers are kept. Restoring it starts its reminders and scheduled tasks again.`}
           </Text>
         </AvalonFoldSection>
       )}
       {canAdd && agents !== null && agents.length > 0 ? (
         <Text textRole="footnote" className="px-4 text-foreground-muted">
-          {AVALON_SET_UP_ON_COMPUTER.agents}
+          {m(AVALON_SET_UP_ON_COMPUTER.agents)}
         </Text>
       ) : null}
       <AvalonOtherProvidersSection environmentId={environmentId} />

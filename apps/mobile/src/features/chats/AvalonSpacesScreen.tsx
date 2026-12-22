@@ -79,7 +79,7 @@ import {
 import { AvalonSpaceRows } from "./AvalonSpaceRows";
 import { avalonSpaceLinkBlock } from "@t3tools/client-runtime/avalon/avalonSpaceRowOpen";
 import { AvalonSpaceNarrowed, useAvalonSpaceOpener } from "./AvalonSpaceListParts";
-import { avalonSpaceReaderMenu } from "./avalonSpacePageMenu";
+import { avalonSpaceOverflowItems, avalonSpaceReaderMenu } from "./avalonSpacePageMenu";
 import { useAvalonSpaceCommandAdds } from "./AvalonSpaceCommands";
 import { avalonBarOneAdd } from "./avalonBarAdds";
 import {
@@ -105,6 +105,7 @@ import {
   avalonSpaceIsCommandPart,
   type AvalonSpaceAdd,
 } from "./state/avalonSpaceCommands";
+import { useAvalonAskSpace } from "./state/useAvalonAskRecord";
 import { useAvalonSeesClients } from "./state/avalonChatOnly";
 import { useAvalonSectionOn } from "./state/useAvalonShell";
 import {
@@ -354,6 +355,10 @@ function ReadySpace({
   const locale = useLocale();
   const { names } = useAvalonWorkDirectory(target, true);
   const canShape = useAtomValue(avalonClient.spaceShape.permissionAtom(target.environmentId));
+  const askSpace = useAvalonAskSpace(
+    target,
+    openKey === null ? { space: view.space, title: homeTitle ?? view.body.name } : null,
+  );
   const [editingTeam, setEditingTeam] = useState(false);
   const prospects = openKey === null && view.lists.some((list) => list.list === "deals");
   const seesClients = useAvalonSeesClients(prospects ? target.environmentId : null);
@@ -597,29 +602,28 @@ function ReadySpace({
         : last?.agent && last.rev === view.rev && last.rev > entryRev
           ? { text: gt`${{ name: last.by }} changed your layout.`, undo: false }
           : null;
-  const shapes = canShape ? menu : [];
-  const choices = [
-    ...(record
-      ? [
-          {
-            id: "open-full-record",
-            title: m(copy.fullView),
-            icon: "list.bullet" as const,
-            onPress: () =>
-              record.kind === "client"
-                ? openRecord("AvalonClient", { ...target, party: record.key })
-                : record.kind === "project"
-                  ? openRecord("AvalonProject", { ...target, project: record.key })
-                  : openRecord("AvalonWorkItem", { ...target, task: record.key }),
-          },
-        ]
-      : []),
-    ...avalonSpaceReaderMenu({ kit, plan, focus, views }),
-    ...(identity && shapes.length
-      ? [{ id: "space-layout", title: m(copy.yours), items: shapes }]
-      : shapes),
-    ...(removal.action ? [removal.action] : []),
-  ];
+  const choices = avalonSpaceOverflowItems({
+    tools: [
+      ...(record
+        ? [
+            {
+              id: "open-full-record",
+              title: m(copy.fullView),
+              icon: "list.bullet" as const,
+              onPress: () =>
+                record.kind === "client"
+                  ? openRecord("AvalonClient", { ...target, party: record.key })
+                  : record.kind === "project"
+                    ? openRecord("AvalonProject", { ...target, project: record.key })
+                    : openRecord("AvalonWorkItem", { ...target, task: record.key }),
+            },
+          ]
+        : []),
+      ...avalonSpaceReaderMenu({ kit, plan, focus, views }),
+    ],
+    layout: { title: m(copy.yours), items: canShape ? menu : [] },
+    rest: [...askSpace, ...(removal.action ? [removal.action] : [])],
+  });
   const listKit: AvalonSpaceKit = {
     ...kit,
     pageControls: plan,
@@ -643,7 +647,7 @@ function ReadySpace({
   const menus = clientRecord ? [] : [...addBar.menus];
   if (!clientRecord && choices.length)
     menus.push({
-      title: shapes.length && !identity ? m(copy.yours) : gt`More actions`,
+      title: gt`More actions`,
       icon: "ellipsis",
       items: choices,
     });

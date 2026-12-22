@@ -77,6 +77,7 @@ import { AvalonConnectionIcon } from "./AvalonConnectionIcon";
 import { AvalonConnectionPage } from "./AvalonConnectionPage";
 import { OwnerClientSetup, openSignInWindow, SignInWaiting } from "./AvalonConnectionSignIn";
 import { AvalonGitHubConnect, AvalonGitHubPage } from "./AvalonGitHubConnect";
+import { AvalonGuideLink } from "./AvalonGuideLink";
 import { AvalonMyMailbox, AvalonPeopleMailboxes } from "./AvalonMyMailbox";
 import { AvalonOwnConnections, AvalonTeammatesConnections } from "./AvalonOwnConnections";
 import { avalonNewLeadTarget } from "./AvalonNewLeadButton";
@@ -397,7 +398,13 @@ function ConnectionsBody(
           </ToggleGroup>
         </div>
       </div>
-      <AvalonSettingsPage purpose={m(COPY.purpose)}>
+      <AvalonSettingsPage
+        purpose={
+          <>
+            {m(COPY.purpose)} <AvalonGuideLink context="connections" />
+          </>
+        }
+      >
         {activeTab === "company" ? (
           <>
             {props.staleSince === null ? null : (

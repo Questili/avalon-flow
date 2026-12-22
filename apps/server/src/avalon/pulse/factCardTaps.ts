@@ -483,7 +483,7 @@ export const runFactCard = Effect.fn("AvalonFactCards.run")(function* (
     const sql = yield* SqlClient.SqlClient;
     const seen = yield* sql`SELECT 1 FROM avalon_records r WHERE r.org_id = ${tap.orgId}
       AND r.record_id = ${plan.recordId} AND ${viewSees(sql, [tap.personId])}`;
-    if (seen.length === 0) return nothingDone(`you can no longer see ${plan.key}`);
+    if (seen.length === 0) return nothingDone("you can no longer see that item");
   }
   let sense: AvalonPulseSense;
   switch (plan.kind) {

@@ -123,8 +123,8 @@ const readerOf = Effect.fn("AvalonDocs.reader")(function* (
 });
 const decodeDocCard = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonDocCardState));
 /**
- * A long draft's card lets a person in its chat read the version it holds (Copy text, Open): as
- * a teammate, so only while they still see the doc.
+ * A long draft's or generated file's card lets a person in its chat read the version it holds
+ * (Copy text, Open, Details): as a teammate, so only while they still see the doc.
  */
 const cardReader = Effect.fn("AvalonDocs.cardReader")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -143,7 +143,9 @@ const cardReader = Effect.fn("AvalonDocs.cardReader")(function* (
       AND m.principal_kind = 'person' AND m.person_id = ${personId} AND m.left_at IS NULL
     WHERE w.org_id = ${input.orgId} AND w.widget_id = ${input.card} AND w.type = ${AVALON_DOC_CARD}`;
   const card = row === undefined ? undefined : Option.getOrUndefined(decodeDocCard(row.state));
-  if (card?.key !== input.key || card.draft?.whole?.version !== input.version) return yield* noDocs;
+  const matchesDraft = card?.draft?.whole?.version === input.version;
+  const matchesFile = card?.file !== undefined && card.version === input.version;
+  if (card?.key !== input.key || (!matchesDraft && !matchesFile)) return yield* noDocs;
   return { personId, team: personId };
 });
 const reader = (people: ReadonlyArray<PersonIdentity>, orgId: AvalonOrgId) =>

@@ -1639,6 +1639,7 @@ leaks:
         - ops/avalon/agent/client.ts
         - ops/avalon/agent/runner.ts
         - ops/avalon/host/backup.sh
+        - ops/avalon/host/clean-temp.sh
         - ops/avalon/host/install.sh
         - ops/avalon/host/avalon
         - ops/avalon/host/avalon-server.service

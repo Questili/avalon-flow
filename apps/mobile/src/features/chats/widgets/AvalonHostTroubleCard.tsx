@@ -8,6 +8,7 @@ import {
   avalonHostWhen,
   avalonRetryLine,
 } from "@t3tools/client-runtime/avalon/avalonHostCare";
+import { avalonHostTroubleReceipt } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, AvalonTroubleAction, AvalonWidget } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
@@ -20,6 +21,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { AvalonReceiptLine } from "../components/AvalonReceiptLine";
 import { avalonClient, refreshAvalonHost } from "../state/avalonClient";
 
 // The phone runs Avalon's fixed operations and opens the agent or the connection; AI accounts and
@@ -106,7 +108,7 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
       : [{ action: "copy_details" as const, label: AVALON_HOST_COPY.copyDetails }]),
   ];
 
-  return (
+  const body = (
     <View
       accessibilityLabel={view.accessibilityLabel}
       className="gap-2 rounded-[20px] border border-border bg-card-alt px-4 py-3"
@@ -162,5 +164,14 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
         </View>
       )}
     </View>
+  );
+  // Settings drops a trouble once fixed; in a chat it folds to its line, how it ended inside.
+  const receipt = onDone === undefined ? avalonHostTroubleReceipt(view) : null;
+  return receipt === null ? (
+    body
+  ) : (
+    <AvalonReceiptLine {...receipt} accessibilityLabel={view.accessibilityLabel}>
+      {body}
+    </AvalonReceiptLine>
   );
 });

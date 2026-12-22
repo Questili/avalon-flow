@@ -14,6 +14,7 @@ import {
   avalonDocFileLine,
   avalonInvoiceActions,
   avalonInvoiceMissingClient,
+  avalonInvoiceOffersMake,
   avalonInvoicePaymentsFold,
   avalonReceiptView,
   avalonTemplatesFor,
@@ -52,7 +53,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { getMessages, useGT, useMessages } from "gt-react-native";
+import { getMessages, T, useGT, useMessages, Var } from "gt-react-native";
 import { type ComponentProps, useEffect, useState } from "react";
 import { View } from "react-native";
 
@@ -104,6 +105,8 @@ import {
 } from "./state/useAvalonWork";
 import { useAvalonSectionNamed } from "./state/useAvalonShell";
 import { useAvalonWorkLink } from "./state/avalonWorkLink";
+import { avalonDocFilePreview, avalonDocFileResource } from "./avalonDocFileLook";
+import { useAvalonDocFileOpen, useAvalonInvoicePdf } from "./state/useAvalonDocPdf";
 import { useAvalonGate } from "./state/useAvalonHost";
 import { AvalonGateView } from "./components/AvalonWorkPieces";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
@@ -117,23 +120,50 @@ export function AvalonMoneyActionNotice(
   props: Partial<AvalonWorkTarget> & { readonly actions: MoneyActions },
 ) {
   const { problem, notice, filed, dismiss } = props.actions;
-  const openRecord = useAvalonWorkLink();
   const { environmentId, orgId } = props;
   if (problem === null && notice === null) return null;
+  if (problem !== null || filed === null || environmentId === undefined || orgId === undefined)
+    return (
+      <Notice
+        message={problem ?? notice ?? ""}
+        tone={problem === null ? "default" : "danger"}
+        onDismiss={dismiss}
+      />
+    );
   return (
-    <Notice
-      message={problem ?? notice ?? ""}
-      tone={problem === null ? "default" : "danger"}
+    <AvalonFiledNotice
+      environmentId={environmentId}
+      orgId={orgId}
+      message={notice ?? ""}
+      filed={filed}
       onDismiss={dismiss}
-      {...(problem !== null || filed === null || environmentId === undefined || orgId === undefined
-        ? {}
-        : {
-            action: {
-              label: filed,
-              onPress: () => openRecord("AvalonDoc", { environmentId, orgId, doc: filed }),
-            },
-          })}
     />
+  );
+}
+
+/** A filed document's notice, whose action opens the PDF it made in one tap. */
+function AvalonFiledNotice(
+  props: AvalonWorkTarget & {
+    readonly message: string;
+    readonly filed: AvalonRecordKey;
+    readonly onDismiss: () => void;
+  },
+) {
+  const gt = useGT();
+  const docFile = useAvalonDocFileOpen(props);
+  return (
+    <>
+      <Notice
+        message={props.message}
+        onDismiss={props.onDismiss}
+        action={{
+          label: gt`Open PDF`,
+          pending: docFile.opening !== null,
+          onPress: () => void docFile.open(props.filed),
+        }}
+      />
+      <FilePreviewModal source={docFile.preview} onRequestClose={docFile.close} />
+    </>
   );
 }
 
@@ -165,6 +195,9 @@ export function AvalonInvoiceActions(
     receipt: useAtomValue(avalonClient.makeReceipt.permissionAtom(environmentId)),
     creditNote: useAtomValue(avalonClient.draftCreditNote.permissionAtom(environmentId)),
   });
+  const found = useAvalonInvoicePdf(props, invoice);
+  const pdf = found._tag === "file" ? found.file : null;
+  const offersMake = avalonInvoiceOffersMake(can.make, found);
   const [reading, setReading] = useState(false);
   const busy = props.busy || actions.busy || reading;
   const askIssue = async () => {
@@ -188,7 +221,7 @@ export function AvalonInvoiceActions(
   const offersCreditNote = can.creditNote && props.onCreditNote !== undefined;
   // Issue is this page's one filled button on a draft; the rest wait under More, Void last.
   const more = [
-    ...(can.make ? [{ id: MORE.pdf, title: AVALON_INVOICES.makePdf, image: "doc.text" }] : []),
+    ...(offersMake ? [{ id: MORE.pdf, title: AVALON_INVOICES.makePdf, image: "doc.text" }] : []),
     ...(offersCreditNote ? [{ id: MORE.creditNote, title: AVALON_INVOICES.creditNoteButton }] : []),
     ...(can.void
       ? [
@@ -201,7 +234,7 @@ export function AvalonInvoiceActions(
         ]
       : []),
   ];
-  if (!canDiscuss && !can.issue && !can.unvoid && more.length === 0) return null;
+  if (!canDiscuss && !can.issue && !can.unvoid && more.length === 0 && pdf === null) return null;
   return (
     <View className="gap-2">
       {can.issue ? (
@@ -215,6 +248,9 @@ export function AvalonInvoiceActions(
           onPress={() => void askIssue()}
         />
       ) : null}
+      {pdf === null ? null : (
+        <AvalonPdfButtons environmentId={environmentId} file={pdf} disabled={busy} />
+      )}
       {canDiscuss ? (
         <Button
           tone="secondary"
@@ -256,7 +292,7 @@ export function AvalonInvoiceActions(
             } else if (event === MORE.void)
               Dialog.confirm({
                 title: AVALON_INVOICES.voidTitle,
-                message: AVALON_INVOICES.voidDetail,
+                message: m(AVALON_INVOICES.voidDetail),
                 confirmText: AVALON_INVOICES.voidAction,
                 destructive: true,
                 onConfirm: () => void actions.void(itemKey),
@@ -415,6 +451,7 @@ export function AvalonInvoicePayments(
   const openRecord = useAvalonWorkLink();
   const gt = useGT();
   const { environmentId, orgId, invoice, actions } = props;
+  const docFile = useAvalonDocFileOpen(props);
   const canReceipt = useAtomValue(avalonClient.makeReceipt.permissionAtom(environmentId));
   const canUnapply = useAtomValue(avalonClient.unapplyCredit.permissionAtom(environmentId));
   const canUndoSplit = useAtomValue(avalonClient.undoCreditPayment.permissionAtom(environmentId));
@@ -468,9 +505,8 @@ export function AvalonInvoicePayments(
                           </Text>
                         ),
                       })}
-                  onPress={() =>
-                    openRecord("AvalonDoc", { environmentId, orgId, doc: receipt.document })
-                  }
+                  disabled={docFile.opening !== null}
+                  onPress={() => void docFile.open(receipt.document)}
                 />
               ) : (
                 <ListRowLayout
@@ -559,16 +595,18 @@ export function AvalonInvoicePayments(
           onPress={() => setEarlierOpen(!earlierOpen)}
         />
       )}
+      <FilePreviewModal source={docFile.preview} onRequestClose={docFile.close} />
     </ListSection>
   );
 }
 
-/** The PDFs made for it, newest first, each opened on its doc's page. */
+/** The PDFs made for it, newest first, each opened straight in the viewer. */
 export function AvalonInvoiceDocuments(
   props: AvalonWorkTarget & { readonly invoice: AvalonInvoiceView },
 ) {
-  const openRecord = useAvalonWorkLink();
-  const { environmentId, orgId } = props;
+  const gt = useGT();
+  const docFile = useAvalonDocFileOpen(props);
+  const found = useAvalonInvoicePdf(props, props.invoice);
   return (
     <ListSection title={AVALON_INVOICES.documents}>
       {props.invoice.documents.length === 0 ? (
@@ -581,11 +619,15 @@ export function AvalonInvoiceDocuments(
             key={doc.key}
             icon="doc.text"
             label={doc.title}
-            detail={doc.key}
-            onPress={() => openRecord("AvalonDoc", { environmentId, orgId, doc: doc.key })}
+            detail={
+              found._tag === "file" && found.key === doc.key ? gt`Open PDF` : gt`Open document`
+            }
+            disabled={docFile.opening !== null}
+            onPress={() => void docFile.open(doc.key)}
           />
         ))
       )}
+      <FilePreviewModal source={docFile.preview} onRequestClose={docFile.close} />
     </ListSection>
   );
 }
@@ -598,6 +640,17 @@ async function shareFile(
 ): Promise<string | null> {
   try {
     await downloadAndShareAttachment({ url, attachment, signal: new AbortController().signal });
+    return null;
+  } catch (cause) {
+    return nativeViewerErrorMessage(cause, await getMessages());
+  }
+}
+
+async function avalonSharePreview(shown: {
+  readonly file: AttachmentPreviewFile;
+}): Promise<string | null> {
+  try {
+    await shown.file.share(new AbortController().signal);
     return null;
   } catch (cause) {
     return nativeViewerErrorMessage(cause, await getMessages());
@@ -619,22 +672,13 @@ async function avalonWritePreview(file: {
   }
 }
 
-export function AvalonDocFileRows(props: {
-  readonly environmentId: EnvironmentId;
-  readonly file: AvalonDocFile;
-}) {
-  const { file } = props;
-  const resource = {
-    _tag: "attachment" as const,
-    attachmentId: file.attachmentId,
-    fileName: file.name,
-    mimeType: file.mimeType,
-  };
-  const asset = useAssetUrlState(props.environmentId, resource);
+/** Shares a doc's made file through the system sheet, once its download address is known. */
+function useAvalonDocFileShare(environmentId: EnvironmentId, file: AvalonDocFile) {
+  const preview = avalonDocFilePreview(environmentId, file);
+  const asset = useAssetUrlState(environmentId, avalonDocFileResource(file));
   const url = asset._tag === "Success" ? asset.url : null;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const share = async () => {
     if (url === null) return;
     setBusy(true);
@@ -642,6 +686,16 @@ export function AvalonDocFileRows(props: {
     setProblem(await shareFile(url, { name: file.name, mimeType: file.mimeType }));
     setBusy(false);
   };
+  return { preview, ready: url !== null, busy, problem, share };
+}
+
+export function AvalonDocFileRows(props: {
+  readonly environmentId: EnvironmentId;
+  readonly file: AvalonDocFile;
+}) {
+  const { file } = props;
+  const shared = useAvalonDocFileShare(props.environmentId, file);
+  const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   return (
     <View className="gap-2">
       <ListSection>
@@ -650,24 +704,57 @@ export function AvalonDocFileRows(props: {
           icon="doc.text"
           label={file.name}
           description={avalonDocFileLine(file)}
-          onPress={() =>
-            setPreview({
-              kind: file.mimeType === "application/pdf" ? "pdf" : "document",
-              environmentId: props.environmentId,
-              resource,
-              name: file.name,
-              mimeType: file.mimeType,
-            })
-          }
+          onPress={() => setPreview(shared.preview)}
         />
         <ListActionRow
           label="Share or save"
-          loading={busy}
-          disabled={url === null || busy}
-          onPress={() => void share()}
+          loading={shared.busy}
+          disabled={!shared.ready || shared.busy}
+          onPress={() => void shared.share()}
         />
       </ListSection>
-      {problem === null ? null : <Notice message={problem} tone="danger" />}
+      {shared.problem === null ? null : <Notice message={shared.problem} tone="danger" />}
+      <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
+    </View>
+  );
+}
+
+/** An invoice's made PDF at the top of its page: open it in one tap, or share it. */
+function AvalonPdfButtons(props: {
+  readonly environmentId: EnvironmentId;
+  readonly file: AvalonDocFile;
+  readonly disabled: boolean;
+}) {
+  const gt = useGT();
+  const shared = useAvalonDocFileShare(props.environmentId, props.file);
+  const [preview, setPreview] = useState<FilePreviewSource | null>(null);
+  return (
+    <View className="gap-2">
+      <View className="flex-row gap-2">
+        <View className="flex-1">
+          <Button
+            tone="secondary"
+            fullWidth
+            icon="doc.text"
+            label={gt`Open PDF`}
+            accessibilityHint={props.file.name}
+            disabled={props.disabled}
+            onPress={() => setPreview(shared.preview)}
+          />
+        </View>
+        <View className="flex-1">
+          <Button
+            tone="secondary"
+            fullWidth
+            icon="square.and.arrow.up"
+            label={gt({ context: "verb, shares a file" })`Share`}
+            loading={shared.busy}
+            disabled={props.disabled || !shared.ready || shared.busy}
+            onPress={() => void shared.share()}
+          />
+        </View>
+      </View>
+      {shared.problem === null ? null : <Notice message={shared.problem} tone="danger" />}
       <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
     </View>
   );
@@ -696,6 +783,7 @@ export function AvalonMakeDocumentStep(
     },
 ) {
   const navigation = useNavigation();
+  const gt = useGT();
   const actions = useAvalonMoneyActions(props);
   const hasLines = props.list !== AVALON_CREDIT_NOTES_LIST;
   const named = useAvalonSectionNamed(props.environmentId);
@@ -760,6 +848,10 @@ export function AvalonMakeDocumentStep(
     readonly name: string;
     readonly mimeType: string;
   } | null>(null);
+  const [viewing, setViewing] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- deletes the preview's cached file once a new preview replaces it or the step closes
+  useEffect(() => () => shown?.file.dispose(), [shown]);
   const [requestId] = useState(uuidv4);
   const close = props.onBack;
   const title = AVALON_INVOICES.makePdf;
@@ -805,9 +897,16 @@ export function AvalonMakeDocumentStep(
     }
     const written = await avalonWritePreview(file);
     if (typeof written === "string") return setFailed(written);
-    shown?.file.dispose();
     setShown({ file: written, name: file.name, mimeType: file.mimeType });
+    setViewing(true);
     setPreviewed(recipe.name);
+  };
+  const sharePreview = async () => {
+    if (shown === null) return;
+    setSharing(true);
+    setFailed(null);
+    setFailed(await avalonSharePreview(shown));
+    setSharing(false);
   };
   const ready = recipe !== null && previewed === recipe.name;
   const confirm =
@@ -893,10 +992,37 @@ export function AvalonMakeDocumentStep(
             disabled={actions.busy}
             onPress={() => void preview()}
           />
-          {ready ? (
-            <Text textRole="footnote" className="px-2 text-foreground-muted">
-              Looks right? Tap {AVALON_INVOICES.file} to keep it under Documents.
-            </Text>
+          {ready && shown !== null ? (
+            <>
+              <View className="flex-row gap-2">
+                <View className="flex-1">
+                  <Button
+                    tone="secondary"
+                    fullWidth
+                    icon="doc.text"
+                    label={gt`View again`}
+                    disabled={actions.busy}
+                    onPress={() => setViewing(true)}
+                  />
+                </View>
+                <View className="flex-1">
+                  <Button
+                    tone="secondary"
+                    fullWidth
+                    icon="square.and.arrow.up"
+                    label={gt`Share preview`}
+                    loading={sharing}
+                    disabled={actions.busy || sharing}
+                    onPress={() => void sharePreview()}
+                  />
+                </View>
+              </View>
+              <Text textRole="footnote" className="px-2 text-foreground-muted">
+                <T>
+                  Looks right? Tap <Var>{AVALON_INVOICES.file}</Var> to keep it under Documents.
+                </T>
+              </Text>
+            </>
           ) : null}
           {failed === null ? null : <Notice message={failed} tone="danger" />}
           <AvalonMoneyActionNotice actions={actions} />
@@ -924,14 +1050,11 @@ export function AvalonMakeDocumentStep(
       )}
       <FilePreviewModal
         source={
-          shown === null
+          shown === null || !viewing
             ? null
             : { kind: "pdf", uri: shown.file.uri, name: shown.name, mimeType: shown.mimeType }
         }
-        onRequestClose={() => {
-          shown?.file.dispose();
-          setShown(null);
-        }}
+        onRequestClose={() => setViewing(false)}
       />
     </>
   );
@@ -981,7 +1104,7 @@ export function AvalonMakeDocumentStep(
 /** Money's receipts, inside Money. */
 export function AvalonReceiptsSection(props: AvalonWorkTarget & { readonly seq: number | null }) {
   const navigation = useNavigation();
-  const openRecord = useAvalonWorkLink();
+  const docFile = useAvalonDocFileOpen(props);
   const { environmentId, orgId } = props;
   const named = useAvalonSectionNamed(environmentId);
   const gt = useGT();
@@ -1039,13 +1162,11 @@ export function AvalonReceiptsSection(props: AvalonWorkTarget & { readonly seq: 
                 .filter((part) => part !== null)
                 .join(" · ")}
               detail={receipt.amount ?? undefined}
-              disabled={receipt.void}
+              disabled={receipt.void || docFile.opening !== null}
               onOpen={
                 receipt.document === null
                   ? null
-                  : () =>
-                      receipt.document !== null &&
-                      openRecord("AvalonDoc", { environmentId, orgId, doc: receipt.document })
+                  : () => receipt.document !== null && void docFile.open(receipt.document)
               }
             />
             {receipt.settable === null || !canMake ? null : (
@@ -1074,6 +1195,7 @@ export function AvalonReceiptsSection(props: AvalonWorkTarget & { readonly seq: 
           onPress={() => navigation.navigate("AvalonReceiptNew", { environmentId, orgId })}
         />
       ) : null}
+      <FilePreviewModal source={docFile.preview} onRequestClose={docFile.close} />
     </AvalonFoldSection>
   );
 }

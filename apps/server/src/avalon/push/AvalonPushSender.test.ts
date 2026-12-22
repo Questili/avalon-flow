@@ -2872,12 +2872,12 @@ describe("AvalonPushSender", () => {
         },
         // Work handed back is his again: it rings though the half hour's one ring is spent.
         {
-          alert: { title: "Tasks", body: "Dev handed back W-38 Invented task 38" },
+          alert: { title: "Tasks", body: "Dev handed back Invented task 38" },
           badge: unread,
           link: "/avalon/env_avalon/org_01/work/W-38",
         },
         {
-          alert: { title: "Tasks", body: "Dev handed back W-38 Invented task 38" },
+          alert: { title: "Tasks", body: "Dev handed back Invented task 38" },
           badge: unread,
           link: "/avalon/env_avalon/org_01/work/W-38",
         },
@@ -2907,13 +2907,13 @@ describe("AvalonPushSender", () => {
           return banners().map((banner) => banner.alert?.body ?? null);
         });
       assert.deepStrictEqual(yield* updated(31), [
-        "Dev updated W-31 Invented task 31",
-        "Dev updated W-31 Invented task 31",
+        "Dev updated Invented task 31",
+        "Dev updated Invented task 31",
       ]);
       // No 30-minute ring cap: the next task update rings too.
       assert.deepStrictEqual(yield* updated(32), [
-        "Dev updated W-32 Invented task 32",
-        "Dev updated W-32 Invented task 32",
+        "Dev updated Invented task 32",
+        "Dev updated Invented task 32",
       ]);
       assert.strictEqual((yield* messages)[0]!.n, posted);
       assert.strictEqual(yield* chats.unreadTotal({ orgId, personId: owner }), unread);
@@ -2930,7 +2930,7 @@ describe("AvalonPushSender", () => {
       yield* deliver;
       assert.deepStrictEqual(
         banners().map((banner) => banner.alert?.body),
-        ["priya handed back W-39 Invented task 39", "priya handed back W-39 Invented task 39"],
+        ["priya handed back Invented task 39", "priya handed back Invented task 39"],
       );
       assert.deepStrictEqual(
         apns.sent

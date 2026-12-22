@@ -31,6 +31,7 @@ import { isMacPlatform } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonConfirm } from "../AvalonConfirm";
+import { AvalonGuideLink } from "../AvalonGuideLink";
 import { useAvalonLeaveGuard } from "../AvalonFormDiscard";
 import { useNowMinuteMs } from "../useAvalonClock";
 import { avalonClient } from "../avalonClient";
@@ -103,7 +104,13 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonSettingsTarget) {
         )
       : null;
     return (
-      <AvalonSettingsPage purpose={AVALON_RULES_COPY.purpose}>
+      <AvalonSettingsPage
+        purpose={
+          <>
+            {AVALON_RULES_COPY.purpose} <AvalonGuideLink context="rules" />
+          </>
+        }
+      >
         <AvalonSettingsSection>
           {problem === null ? (
             <AvalonSettingsLoading rows={4} />
@@ -134,7 +141,13 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonSettingsTarget) {
   };
   return (
     <div className="contents" onKeyDown={onKeyDown}>
-      <AvalonSettingsPage purpose={AVALON_RULES_COPY.purpose}>
+      <AvalonSettingsPage
+        purpose={
+          <>
+            {AVALON_RULES_COPY.purpose} <AvalonGuideLink context="rules" />
+          </>
+        }
+      >
         {view.changed === null ? null : (
           <AvalonRulesCurrent
             changed={view.changed}

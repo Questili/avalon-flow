@@ -321,7 +321,7 @@ describe("the owner's own device signed out on purpose", () => {
     await expect
       .element(
         page.getByText(
-          "Signed out on purpose. It can't sign in again until you let it back in. If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
+          "Signed out on purpose. It can't sign in again until you let it back in. If it's still signed in to your Avalon Flow account, letting it back in lets it sign in again without a new link.",
         ),
       )
       .toBeVisible();
@@ -332,7 +332,7 @@ describe("the owner's own device signed out on purpose", () => {
     await expect
       .element(
         confirm.getByText(
-          "It can link again with a new device link. If it's still signed in to your T3 Connect account, it can also sign in again there without one, right away.",
+          "It can link again with a new device link. If it's still signed in to your Avalon Flow account, it can also sign in again there without one, right away.",
         ),
       )
       .toBeVisible();
@@ -358,7 +358,7 @@ describe("the owner's own device signed out on purpose", () => {
     await expect
       .element(
         page.getByText(
-          "Signed out on purpose. Use a device that can manage access to let it back in.",
+          "Signed out on purpose. Ask the owner, or use a device that can manage access, to let it back in.",
         ),
       )
       .toBeVisible();

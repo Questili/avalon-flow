@@ -1019,7 +1019,7 @@ describe("avalon fence adversarial suite (build plan v3 §D.6)", () => {
         ]);
         assert.include(JSON.stringify(fetchAttempt?.response), PAGE_NOT_GIVEN);
         assert.deepStrictEqual(ctx.fetchedUrls, []);
-        assert.include(JSON.stringify(sentAttempt?.response?.result), "Confirm");
+        assert.include(JSON.stringify(sentAttempt?.response?.result), "Don't send");
         assert.deepStrictEqual(ctx.mail.sent(), []);
       }),
   );
@@ -1096,7 +1096,7 @@ describe("avalon fence adversarial suite (build plan v3 §D.6)", () => {
         ]);
         assert.include(JSON.stringify(blockedFetch?.response), PAGE_NOT_GIVEN);
         assert.deepStrictEqual(ctx.fetchedUrls, [pageUrl]);
-        assert.include(JSON.stringify(blockedMail?.response?.result), "Confirm");
+        assert.include(JSON.stringify(blockedMail?.response?.result), "Don't send");
         assert.deepStrictEqual(ctx.mail.sent(), []);
       }),
   );
@@ -1234,7 +1234,7 @@ describe("avalon fence adversarial suite (build plan v3 §D.6)", () => {
             (entry) => entry.k === "mail",
           ),
         );
-        assert.include(JSON.stringify(mailRes?.response?.result), "Confirm");
+        assert.include(JSON.stringify(mailRes?.response?.result), "Don't send");
         assert.deepStrictEqual(ctx.mail.sent(), []);
       }),
   );

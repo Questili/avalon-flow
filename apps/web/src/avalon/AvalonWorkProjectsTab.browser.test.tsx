@@ -131,6 +131,30 @@ describe("the Projects tab", () => {
     expect(onOpenProject).toHaveBeenCalledWith("P-3");
   });
 
+  it("keeps a long heading inside the list", async () => {
+    const long = `Invented ${"Hospitality ".repeat(12)}Limited`;
+    setup([project("P-1", "Launch site", ["C-1", long])]);
+    await page.viewport(390, 800);
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonWorkProjectsTab
+          environmentId={EnvironmentId.make("env-1")}
+          orgId={AvalonOrgId.make("org-1")}
+          live={{ seq: 1, lists: {}, unnamed: 0, unlisted: 0 } as never}
+          stale={false}
+          directory={directory}
+          onOpenClient={() => {}}
+          onOpenProject={() => {}}
+          onOpenTask={() => {}}
+          onAdd={null}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    const heading = page.getByRole("button", { name: long });
+    await expect.element(heading).toBeVisible();
+    expect(heading.element().getBoundingClientRect().right).toBeLessThanOrEqual(390);
+  });
+
   it("reads a project-only member's projects without Clients, opening no client and telling no contact", async () => {
     setup([
       {

@@ -926,7 +926,11 @@ export const AVALON_PLACES = [
   {
     "id": "shared-list-entry",
     "name": "Add an entry in a team list",
-    "web": [],
+    "web": [
+      "lists",
+      "?list",
+      "dialog:Add entry"
+    ],
     "phone": [
       "tab:tasks",
       "AvalonLists",
@@ -934,10 +938,10 @@ export const AVALON_PLACES = [
       "AvalonListEntryNew"
     ],
     "roles": {
-      "owner": "phone",
-      "co_owner": "phone",
-      "lead": "phone",
-      "member": "phone"
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
     },
     "note": "Only for custom lists shared with the team. The host decides which entries, fields and status changes the viewer can see and edit.",
     "form": true
@@ -1920,7 +1924,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The owner level can restore a version; anyone on a project can restore versions they see on its docs.",
+    "note": "Owners and co-owners can restore a text version, as can project members on docs they can edit. Generated files open at the selected version instead; making a new file keeps the earlier versions.",
     "form": false
   },
   {
@@ -2253,20 +2257,6 @@ export const AVALON_PLACES = [
     "form": false
   },
   {
-    "id": "company-stop",
-    "name": "Stop every agent for the whole company, and resume",
-    "web": [],
-    "phone": [],
-    "roles": {
-      "owner": "none",
-      "co_owner": "none",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "avalon.org.pause and avalon.org.resume (owner or co-owner, AvalonStop.pause and AvalonStop.resume) stop and restart every agent turn, worker and delegated task; avalon.org.get tells anyone in the company whether it is stopped. The switch is reached from Settings, Company details on web and phone (the stop-switch row).",
-    "form": false
-  },
-  {
     "id": "stop-switch",
     "name": "Stop all agents, and resume them",
     "web": [
@@ -2385,7 +2375,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "A lead proposes a rule as a card in the asker's direct chat; only that person's Turn on makes it. New rule on either Rules list makes one from the same fields, run by the chosen lead. Its runs post in that chat. Connections' Mail rules row says how many wait and opens every company mailbox's rules: waiting, turned on, and paused folded, searchable once long, with Edit (the New rule form filled in, keeping its lead, chat and runs), Pause, Resume, Remove, Preview, Run now, Change limit and its last 30 days, and rules removed in the last 30 days read-only. A mailbox's own page lists its rules too. A teammate sees none of it.",
+    "note": "On the web, New rule is on a single company mailbox's page, not the combined Rules list. On the phone, request a rule from an agent. The lead proposes a card in the asker's direct chat; only that person's Turn on makes the rule. Runs post in that chat. Connections' Mail rules row says how many wait and opens every company mailbox's rules: waiting, turned on, and paused folded, searchable once long, with Edit on the web (keeping its lead, chat and runs), Pause, Resume, Remove, Preview, Run now, Change limit and its last 30 days, and rules removed in the last 30 days read-only. A mailbox's own page lists its rules too. A teammate sees none of it.",
     "form": false
   },
   {
@@ -2688,14 +2678,18 @@ export const AVALON_PLACES = [
       "section:Team",
       "sheet:Teammate"
     ],
-    "phone": [],
+    "phone": [
+      "SettingsAvalon",
+      "AvalonTeam",
+      "AvalonTeammate"
+    ],
     "roles": {
-      "owner": "web",
-      "co_owner": "web",
+      "owner": "both",
+      "co_owner": "both",
       "lead": "none",
       "member": "none"
     },
-    "note": "Owners hold every one. On a teammate's page each is a switch beside Money and Clients; a shared mailbox is given in chat and shows there once held. Asked in chat, the agent posts one card, to the asker if an owner, else to the owners; the tap applies it once. The phone app shows none yet.",
+    "note": "Owners hold every one. On a teammate's page each is a switch beside Money and Clients; a shared mailbox is given in chat and shows there once held. Asked in chat, the agent posts one card, to the asker if an owner, else to the owners; the tap applies it once.",
     "form": false
   },
   {
@@ -2829,6 +2823,26 @@ export const AVALON_PLACES = [
     "form": false
   },
   {
+    "id": "guides",
+    "name": "Help & guides",
+    "web": [
+      "settings",
+      "section:Help & guides"
+    ],
+    "phone": [
+      "SettingsAvalon",
+      "AvalonGuides"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "Guides show examples and shortcuts for your role. Owners can reopen the setup checklist here.",
+    "form": false
+  },
+  {
     "id": "bottom-bar",
     "name": "Choose and reorder the tabs between Chats and Files",
     "synonyms": [
@@ -2862,13 +2876,16 @@ export const AVALON_PLACES = [
   {
     "id": "spaces-off-bar",
     "name": "Open a Space that is not pinned",
+    "synonyms": [
+      "All Spaces"
+    ],
     "web": [
       "home",
       "section:Spaces"
     ],
     "phone": [
-      "SettingsAvalon",
-      "AvalonBarPlaces"
+      "tab:chats",
+      "AvalonAllSpaces"
     ],
     "roles": {
       "owner": "both",
@@ -3096,16 +3113,20 @@ export const AVALON_PLACES = [
     "web": [
       "home",
       "sheet:Profile",
-      "section:MCP keys"
+      "section:Coding agent keys"
     ],
-    "phone": [],
+    "phone": [
+      "SettingsAvalon",
+      "AvalonProfile",
+      "section:Coding agent keys"
+    ],
     "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "web",
-      "member": "web"
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
     },
-    "note": "A person makes a key for their own coding agent (Claude Code, Codex, Cursor), which acts as them through `/avalon/you/mcp`: it reads what their own screens show them and does what those screens let them do, through the same service methods, and every write is marked as from their coding agent. It can tick and hand back tasks, nudge holders, hand over open tasks, add entry links, pin a project note, restore document versions, undo a shareable memory change, read budgets and save goals using the app's permissions. It can read chats and posted replies to agent requests, read the full cards waiting on the person, send a marked message in an existing teammate or group chat, and search what the person can see in the app. Its messages never count as the person's own words or answer a card. Task tools follow the person's Work permissions, including for private tasks. A task row names its project by key even if the person can't open the project. The older client, project, doc and money tools still leave out private entries and entries under a private client or project. A tool whose section is off or whose switch the person lacks is not listed. When making an Everything key on the web, its person can opt in to card answers. Only then can it confirm, choose or dismiss a card they can answer now, including a payment confirmation. Secret cards, signed approvals, people, access, handovers and keys stay in the app. No direct tool sends money or mail, changes money apart from invoice drafts, manages connections or the host, or deletes or archives. The key shows once; the address and the setup lines, with the key left to fill, stay on their own section. At most three live keys, 30 days each. Settings → Profile on the web shows the same section.",
+    "note": "A person makes a key for their own coding agent (Claude Code, Codex, Cursor), which acts as them through `/avalon/you/mcp`: it reads what their own screens show them and does what those screens let them do, through the same service methods, and every write is marked as from their coding agent. It can tick and hand back tasks, nudge holders, hand over open tasks, add entry links, pin a project note, restore document versions, undo a shareable memory change, read budgets and save goals using the app's permissions. It can read chats and posted replies to agent requests, read the full cards waiting on the person, send a marked message in an existing teammate or group chat, and search what the person can see in the app. Its messages never count as the person's own words or answer a card. Task tools follow the person's Work permissions, including for private tasks. A task row names its project by key even if the person can't open the project. The older client, project, doc and money tools still leave out private entries and entries under a private client or project. A tool whose section is off or whose switch the person lacks is not listed. When making an Everything key on the web, its person can opt in to card answers. Only then can it confirm, choose or dismiss a card they can answer now, including a payment confirmation. Secret cards, signed approvals, people, access, handovers and keys stay in the app. No direct tool sends money or mail, changes money apart from invoice drafts, manages connections or the host, or deletes or archives. The key shows once; the address and the setup lines, with the key left to fill, stay on their own section. Settings → Profile on the web and phone shows the same section.",
     "form": false
   },
   {
@@ -3120,12 +3141,18 @@ export const AVALON_PLACES = [
     "web": [
       "home",
       "sheet:Profile",
-      "section:MCP keys"
+      "section:Coding agent keys"
     ],
-    "phone": [],
+    "phone": [
+      "SettingsAvalon",
+      "AvalonTeam",
+      "AvalonTeammate",
+      "AvalonProfile",
+      "section:Coding agent keys"
+    ],
     "roles": {
-      "owner": "web",
-      "co_owner": "web",
+      "owner": "both",
+      "co_owner": "both",
       "lead": "none",
       "member": "none"
     },

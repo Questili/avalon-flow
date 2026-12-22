@@ -1,7 +1,8 @@
 // oxlint-disable effecttsgo/global-console, effecttsgo/any-unknown-in-error-context -- a nightly scale report; each read fails in its own way and a failure is a refusal.
 // 25-person company load and wire budget test: seeds one invented company (2 owners, 23 teammates,
 // 40 chats including groups, 2,000 messages, 300 tasks, 60 clients, 12 projects, 60 invoices,
-// 60 expenses, 100 docs), runs every person's app-open reads, then posts 25 messages at once.
+// 60 expenses, 100 docs), runs every person's app-open reads, then posts 25 messages at once. Then,
+// on a database file as a server has, one long message in a room all 25 have open, with 10,000 tasks.
 // Nightly in .github/workflows/avalon.yml; by hand:
 //   node apps/server/scripts/avalon-company-scale.ts
 import {
@@ -12,6 +13,7 @@ import {
   AvalonPersonId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -28,6 +30,7 @@ import * as ChatService from "../src/avalon/chat/AvalonChatService.ts";
 import * as Groups from "../src/avalon/chat/AvalonGroups.ts";
 import type { AgentIdentity, PersonIdentity } from "../src/avalon/chat/AvalonIdentity.ts";
 import { environment } from "../src/avalon/chat/TaskCard.testkit.ts";
+import * as AvalonOpen from "../src/avalon/open/people.ts";
 import * as AvalonPulse from "../src/avalon/pulse/AvalonPulse.ts";
 import * as Pulse from "../src/avalon/pulse/people.ts";
 import * as Presence from "../src/avalon/reply/AvalonPresence.ts";
@@ -35,7 +38,7 @@ import {
   as,
   coOwnerId,
   created,
-  layer as wireLayer,
+  layerStoredIn,
   memberId,
   NOW,
   orgId,
@@ -138,15 +141,20 @@ const BURST_PER_PERSON_BUDGET: Budget = { maxMs: 50, maxBytes: 2 * 1024 };
 const BURST_WALL_BUDGET_MS = 300;
 const EXPECTED_CLIENTS_REFUSED = 11;
 
-const scaleLayer = Layer.mergeAll(Groups.layer, ChatService.layer).pipe(
-  Layer.provideMerge(Presence.layer),
-  Layer.provideMerge(ChatHub.layer),
-  Layer.provideMerge(ChatRepository.layer),
-  Layer.provideMerge(wireLayer),
-  Layer.provideMerge(environment),
-);
+const BUSY_ROOM_TASKS = 10_000;
+const BUSY_ROOM_BODY = 5_000;
+const BUSY_ROOM_WRITE_BUDGET_MS = 250;
 
-type ScaleServices = Layer.Success<typeof scaleLayer>;
+const scaleLayer = (storage: "memory" | "file") =>
+  Layer.mergeAll(Groups.layer, ChatService.layer).pipe(
+    Layer.provideMerge(Presence.layer),
+    Layer.provideMerge(ChatHub.layer),
+    Layer.provideMerge(ChatRepository.layer),
+    Layer.provideMerge(layerStoredIn(storage)),
+    Layer.provideMerge(environment),
+  );
+
+type ScaleServices = Layer.Success<ReturnType<typeof scaleLayer>>;
 
 interface PersonEntry {
   readonly personId: AvalonPersonId;
@@ -522,10 +530,98 @@ const program = Effect.gen(function* () {
   return { report, failures };
 });
 
+/** What an unrelated write waits while everyone's open chat, chat list and Open list hear one message. */
+const busyRoom = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const chats = yield* ChatService.AvalonChatService;
+  const { allPeople, companyRoomId } = yield* seedCompany();
+  yield* sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${BUSY_ROOM_TASKS}),
+      people AS (SELECT person_id, row_number() OVER (ORDER BY person_id) - 1 AS at FROM avalon_people)
+    INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
+      sensitive, created_by_kind, origin_key, created_at, updated_at)
+    SELECT ${orgId}, 'busy-' || i, 'work', 'W-' || (100000 + i), 'Prepare handover pack ' || i || ' for review',
+      'person', (SELECT person_id FROM people WHERE at = i % ${allPeople.length}), 0, 'person',
+      'busy-' || i, ${NOW}, ${NOW} FROM n`;
+
+  const links = new Map<AvalonPersonId, number>();
+  const heard = yield* Deferred.make<void>();
+  yield* Effect.forEach(allPeople, (person) =>
+    Effect.gen(function* () {
+      const opened = yield* Effect.all([
+        Deferred.make<void>(),
+        Deferred.make<void>(),
+        Deferred.make<void>(),
+      ]);
+      const chat = chats.subscribe(person.identity, { chatId: companyRoomId }).pipe(
+        Stream.runForEach((event) =>
+          Effect.gen(function* () {
+            if (event._tag === "message" && event.message.body.length >= BUSY_ROOM_BODY)
+              links.set(person.personId, event.message.links?.length ?? 0);
+            yield* Deferred.succeed(opened[0], undefined);
+            if (links.size === allPeople.length) yield* Deferred.succeed(heard, undefined);
+          }),
+        ),
+      );
+      const list = chats
+        .subscribeChats(
+          person.people,
+          { acceptPreview: true, acceptWaitsFor: true, acceptCompact: true },
+          { resumeFrom: null },
+        )
+        .pipe(Stream.runForEach(() => Deferred.succeed(opened[1], undefined)));
+      const open = AvalonOpen.subscribe(person.people, { orgId }).pipe(
+        Stream.runForEach(() => Deferred.succeed(opened[2], undefined)),
+      );
+      yield* Effect.all([chat, list, open], { concurrency: "unbounded" }).pipe(Effect.forkScoped);
+      yield* Effect.forEach(opened, Deferred.await);
+    }),
+  );
+
+  const mentions = [7, 1_208, 4_419, 9_950].map((i) => `Prepare handover pack ${i} for review`);
+  const body = `${mentions.join(". ")}. ${CHAT_LINES.join(" ").repeat(20)}`.slice(
+    0,
+    BUSY_ROOM_BODY,
+  );
+  const start = performance.now();
+  yield* chats.send(allPeople[0]!.identity, {
+    chatId: companyRoomId,
+    clientMessageId: "scale-busy-room",
+    body,
+  });
+  let waited = 0;
+  while (!(yield* Deferred.isDone(heard))) {
+    const asked = performance.now();
+    yield* sql`UPDATE avalon_orgs SET name = name WHERE org_id = ${orgId}`;
+    waited = Math.max(waited, performance.now() - asked);
+  }
+  const everyoneMs = Math.round(performance.now() - start);
+  const waitedMs = Math.round(waited);
+  const linkedTo = (role: PersonEntry["role"]) =>
+    allPeople
+      .filter((person) => person.role === role)
+      .reduce((sum, person) => sum + (links.get(person.personId) ?? 0), 0);
+  const problems: Array<string> = [];
+  if (waitedMs > BUSY_ROOM_WRITE_BUDGET_MS)
+    problems.push(`a write waited ${waitedMs} ms, over ${BUSY_ROOM_WRITE_BUDGET_MS} ms`);
+  // Each task named is one teammate's: the owner and co-owner may open all, teammates only theirs.
+  for (const role of ["owner", "co_owner", "member"] as const)
+    if (linkedTo(role) !== mentions.length)
+      problems.push(`${role} links ${linkedTo(role)}, expected ${mentions.length}`);
+  return {
+    report: `${problems.length === 0 ? "ok  " : "FAIL"} ${"busyRoom(25)".padEnd(16)} unrelated write waited ${waitedMs} ms at most (<= ${BUSY_ROOM_WRITE_BUDGET_MS} ms); all 25 had a ${body.length} B message in ${everyoneMs} ms, ${BUSY_ROOM_TASKS} tasks${problems.length > 0 ? `  ${problems.join("; ")}` : ""}`,
+    failures: problems.map((problem) => `busyRoom: ${problem}`),
+  };
+}).pipe(Effect.scoped);
+
 const quiet = Layer.mergeAll(TestClock.layer(), Layer.succeed(References.MinimumLogLevel, "Warn"));
 const { report, failures } = await Effect.runPromise(
-  program.pipe(Effect.provide(scaleLayer.pipe(Layer.provideMerge(quiet)))),
+  program.pipe(Effect.provide(scaleLayer("memory").pipe(Layer.provideMerge(quiet)))),
 );
+const busy = await Effect.runPromise(
+  busyRoom.pipe(Effect.provide(scaleLayer("file").pipe(Layer.provideMerge(quiet)))),
+);
+report.push(busy.report);
+failures.push(...busy.failures);
 for (const line of report) console.log(line);
 if (failures.length > 0) {
   console.error(`\n${failures.length} 25-person company scale check(s) over budget:`);

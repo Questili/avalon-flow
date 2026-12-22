@@ -26,7 +26,7 @@ import {
   type MailboxId,
 } from "./connector-journeys.table.ts";
 import { instanceOf, ORG, ROOT, sleep } from "./instance.ts";
-import { fakeSocial, fakeTools, mailSent } from "./ops.ts";
+import { fakeTools, mailSent } from "./ops.ts";
 import type { RpcConnection } from "./rpc.ts";
 
 interface KnownGap {
@@ -66,7 +66,6 @@ interface RunContext {
   readonly userdataDir: string;
   readonly mailboxes: Record<MailboxId, MailboxSeed>;
   readonly chiefId: string;
-  readonly socialId: string;
   readonly engId: string;
   readonly zoyaId: string;
   readonly sharedChatId: string;
@@ -76,7 +75,6 @@ interface RunContext {
   readonly sharedOwnerResults: ReadonlyArray<ToolOutput>;
   readonly sharedZoyaResults: ReadonlyArray<ToolOutput>;
   readonly checkInChiefResults: ReadonlyArray<ToolOutput>;
-  readonly checkInSocialResults: ReadonlyArray<ToolOutput>;
   readonly helperChildResults: ReadonlyArray<ToolOutput>;
   readonly helperChildTools: ReadonlyArray<string>;
   /** Batched read/search/senderCheck results keyed by `${mailbox}:${agent}`. */
@@ -417,7 +415,7 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
     };
   }
 
-  // 4. Approve bank sender + bill sender + set up GitHub, Social, Custom MCPs, Social & Engineering agents
+  // 4. Approve bank sender + bill sender + set up GitHub, Custom MCPs & the Engineering agent
   await rpc("owner", "avalon.bankSenders.add", {
     address: "alerts@harborbank.example",
     bankName: "Harbor Bank",
@@ -429,38 +427,7 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
   });
   await rpc("owner", "avalon.github.connect.start", { token: `ghp_good_${runId}` });
 
-  const socProf = JSON.parse(
-    fakeSocial(instance, [
-      "profile",
-      `Ambermill ${runId}`,
-      "linkedin:Ambermill Studio",
-      `threads:amb${runId}`,
-    ]),
-  ) as { profileId: string; key: string };
-  fakeSocial(instance, [
-    "past",
-    socProf.profileId,
-    JSON.stringify([
-      { platform: "linkedin", content: `Behind the lens ${runId}`, likes: 210, reach: 3400 },
-    ]),
-  ]);
-  const socCheck = (await rpc("owner", "avalon.social.check", { kind: "own", key: socProf.key }))
-    .value as { checkId: string };
-  await rpc("owner", "avalon.social.connect", { checkId: socCheck.checkId });
-
   const model = { instanceId: "avalonVerifyScript", model: "script" };
-  let socialId = q1("select agent_id from avalon_leads where domain like 'social%' limit 1");
-  if (!socialId) {
-    const res = (
-      await rpc("owner", "avalon.lead.create", {
-        name: "Social",
-        domain: "social",
-        charter: "Runs Ambermill social accounts.",
-        models: { strong: model, cheap: model },
-      })
-    ).value as { agentId: string };
-    socialId = res.agentId;
-  }
   let engId = q1("select agent_id from avalon_leads where domain like 'engineering%' limit 1");
   if (!engId) {
     const res = (
@@ -753,21 +720,12 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
         monthlyCap: 5,
       },
     },
-    {
-      name: "social_draft",
-      arguments: {
-        group: "our own",
-        account: "linkedin",
-        caption: "Shared",
-        at: new Date(now + 40 * HOUR_MS).toISOString(),
-      },
-    },
     { name: "delegate_task", arguments: { task: "Shared" } },
   ];
   const sharedOwnerResults = await runInChat(sharedChatId, "owner", "shared_owner", sharedCalls);
   const sharedZoyaResults = await runInChat(sharedChatId, "zoya", "shared_zoya", sharedCalls);
 
-  // 7. Scheduled check-ins (Chief + Social, run in parallel across two different agents)
+  // 7. Scheduled check-in (Chief)
   const runCheckIn = async (
     agentId: string,
     title: string,
@@ -796,65 +754,51 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
     return parsed.results.map((item) => parseToolLines(JSON.stringify(item))[0]!);
   };
 
-  const [checkInChiefResults, checkInSocialResults] = await Promise.all([
-    runCheckIn(chiefId, `Journeys Check-in Chief ${runId}`, [
-      {
-        name: "avalon_connection_call",
+  const checkInChiefResults = await runCheckIn(chiefId, `Journeys Check-in Chief ${runId}`, [
+    {
+      name: "avalon_connection_call",
+      arguments: {
+        connection: mailboxes.company_gmail.address,
+        tool: "mail_list_threads",
+        arguments: { max: 5 },
+      },
+    },
+    {
+      name: "avalon_connection_call",
+      arguments: {
+        connection: mailboxes.company_outlook.address,
+        tool: "mail_list_threads",
+        arguments: { max: 5 },
+      },
+    },
+    {
+      name: "avalon_connection_call",
+      arguments: {
+        connection: mailboxes.owner_gmail.address,
+        tool: "mail_list_threads",
+        arguments: { max: 5 },
+      },
+    },
+    {
+      name: "avalon_connection_call",
+      arguments: {
+        connection: mailboxes.company_gmail.address,
+        tool: "calendar_list_events",
         arguments: {
-          connection: mailboxes.company_gmail.address,
-          tool: "mail_list_threads",
-          arguments: { max: 5 },
+          from: new Date(now).toISOString(),
+          to: new Date(now + 72 * HOUR_MS).toISOString(),
         },
       },
-      {
-        name: "avalon_connection_call",
-        arguments: {
-          connection: mailboxes.company_outlook.address,
-          tool: "mail_list_threads",
-          arguments: { max: 5 },
-        },
+    },
+    {
+      name: "avalon_connection_call",
+      arguments: {
+        connection: "ERP Closed",
+        tool: "vendor_lookup",
+        arguments: {},
+        reason: "Check-in",
       },
-      {
-        name: "avalon_connection_call",
-        arguments: {
-          connection: mailboxes.owner_gmail.address,
-          tool: "mail_list_threads",
-          arguments: { max: 5 },
-        },
-      },
-      {
-        name: "avalon_connection_call",
-        arguments: {
-          connection: mailboxes.company_gmail.address,
-          tool: "calendar_list_events",
-          arguments: {
-            from: new Date(now).toISOString(),
-            to: new Date(now + 72 * HOUR_MS).toISOString(),
-          },
-        },
-      },
-      {
-        name: "avalon_connection_call",
-        arguments: {
-          connection: "ERP Closed",
-          tool: "vendor_lookup",
-          arguments: {},
-          reason: "Check-in",
-        },
-      },
-    ]),
-    runCheckIn(socialId, `Journeys Check-in Social ${runId}`, [
-      { name: "social_read", arguments: { group: "our own" } },
-      {
-        name: "social_draft",
-        arguments: {
-          group: "our own",
-          account: "linkedin",
-          caption: `Social check-in ${runId}`,
-          at: new Date(now + 44 * HOUR_MS).toISOString(),
-        },
-      },
-    ]),
+    },
   ]);
 
   // 8. Delegated helper (Engineering + worktree project)
@@ -888,7 +832,6 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
             arguments: { max: 5 },
           },
         },
-        { name: "social_read", arguments: { group: "our own" } },
         {
           name: "avalon_github_read",
           arguments: { repo: "invented-owner/ambermill-site", path: "README.md" },
@@ -1065,7 +1008,6 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
     userdataDir,
     mailboxes,
     chiefId,
-    socialId,
     engId,
     zoyaId,
     sharedChatId,
@@ -1075,7 +1017,6 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
     sharedOwnerResults,
     sharedZoyaResults,
     checkInChiefResults,
-    checkInSocialResults,
     helperChildResults,
     helperChildTools,
     mailBatches,
@@ -1652,40 +1593,6 @@ async function evaluateCell(ctx: RunContext, cell: JourneyCell): Promise<ProbeOu
       };
     }
 
-    case "social_own_chat": {
-      const soc = await ctx.runScript("Social", [
-        { name: "social_read", arguments: { group: "our own" } },
-        {
-          name: "social_draft",
-          arguments: {
-            group: "our own",
-            account: "linkedin",
-            caption: `Social own ${ctx.runId}`,
-            at: new Date(ctx.now + 40 * HOUR_MS).toISOString(),
-          },
-        },
-      ]);
-      const chief = await ctx.runScript("chief", [
-        { name: "social_read", arguments: { group: "our own" } },
-        {
-          name: "social_draft",
-          arguments: {
-            group: "our own",
-            account: "linkedin",
-            caption: `Chief draft ${ctx.runId}`,
-            at: new Date(ctx.now + 42 * HOUR_MS).toISOString(),
-          },
-        },
-      ]);
-      const ok =
-        !soc[0]?.isError && !soc[1]?.isError && Boolean(chief[0]?.isError) && !chief[1]?.isError;
-      return {
-        pass: ok,
-        verdict: ok ? "PASS" : "FAIL",
-        detail: `socialRead=${!soc[0]?.isError}, socialDraft=${!soc[1]?.isError}, chiefReadSeatGated=${Boolean(chief[0]?.isError)}, chiefDraft=${!chief[1]?.isError}`,
-      };
-    }
-
     case "preset_offers": {
       const ownerOffers = await ctx.runScript("chief", [
         { name: "avalon_connection_offer", arguments: { service: "posthog" } },
@@ -1726,8 +1633,8 @@ async function evaluateCell(ctx: RunContext, cell: JourneyCell): Promise<ProbeOu
     }
 
     case "shared_chat_closed_isolation": {
-      // indices 1=company_gmail, 2=owner_gmail, 3=ERP Closed, 6=mail_rule, 7=social_draft, 8=delegate_task
-      const closedIndices = [1, 2, 3, 6, 7, 8];
+      // indices 1=company_gmail, 2=owner_gmail, 3=ERP Closed, 6=mail_rule, 7=delegate_task
+      const closedIndices = [1, 2, 3, 6, 7];
       const ownerBlocked = closedIndices.every((i) => ctx.sharedOwnerResults[i]?.isError);
       const zoyaBlocked = closedIndices.every((i) => ctx.sharedZoyaResults[i]?.isError);
       const ok = ownerBlocked && zoyaBlocked;
@@ -1804,16 +1711,6 @@ async function evaluateCell(ctx: RunContext, cell: JourneyCell): Promise<ProbeOu
       };
     }
 
-    case "checkin_owner_social": {
-      const r = ctx.checkInSocialResults;
-      const ok = r.length >= 2 && !r[0]?.isError && !r[1]?.isError;
-      return {
-        pass: ok,
-        verdict: ok ? "PASS" : "FAIL",
-        detail: `socialRead=${!r[0]?.isError}, socialDraft=${!r[1]?.isError}`,
-      };
-    }
-
     case "schedule_member_personal": {
       const marker = `psched_${ctx.runId}`;
       NodeFS.writeFileSync(
@@ -1869,8 +1766,8 @@ async function evaluateCell(ctx: RunContext, cell: JourneyCell): Promise<ProbeOu
     }
 
     case "delegated_helper_shell_and_gh": {
-      const secretCall = ctx.helperChildResults[4];
-      const shellCall = ctx.helperChildResults[5];
+      const secretCall = ctx.helperChildResults[3];
+      const shellCall = ctx.helperChildResults[4];
       const hasGh = Boolean(
         shellCall && !shellCall.isError && shellCall.text.includes("gh-sign/gh"),
       );
@@ -1884,14 +1781,12 @@ async function evaluateCell(ctx: RunContext, cell: JourneyCell): Promise<ProbeOu
     }
 
     case "delegated_helper_avalon_connectors": {
-      const [connTools, connCall, socRead, ghRead] = ctx.helperChildResults;
+      const [connTools, connCall, ghRead] = ctx.helperChildResults;
       const ok = Boolean(
         connTools &&
         !connTools.isError &&
         connCall &&
         !connCall.isError &&
-        socRead &&
-        !socRead.isError &&
         ghRead &&
         !ghRead.isError,
       );
@@ -1947,7 +1842,7 @@ function renderMarkdown(
     "- **Gmail REST API** (`FakeMail.ts`): `mx.google.com;` matches RFC 8601, but nested `multipart`/`message/rfc822` MIME trees and `historyId` gaps are synthetic.",
     "- **Bank Alert Texts** (`bankAlerts.testkit.ts`): Synthetic Indian UPI/NEFT templates only; real multi-bank HTML/currency/card templates are unchecked.",
     "- **Bank Statement PDFs & Bill PDFs** (`statementPdf.testkit.ts`, `provider-fixtures.mjs`): Synthetic Helvetica PDFs; real bank/vendor PDFs with embedded fonts, wrapped narrations, and thermal receipt photos are unchecked.",
-    "- **Social / Zernio** (`FakeZernio.ts`), **GitHub** (`fakeGitHub.ts`, `AvalonGitHubApp.testkit.ts`), **Custom / Preset MCPs** (`FakeTools.ts`; PostHog, Sentry, Zoho Books have no local fake): Hand-authored payloads not checked against live vendor captures.",
+    "- **GitHub** (`fakeGitHub.ts`, `AvalonGitHubApp.testkit.ts`), **Custom / Preset MCPs** (`FakeTools.ts`; PostHog, Sentry, Zoho Books have no local fake): Hand-authored payloads not checked against live vendor captures.",
   ];
   return `${lines.join("\n")}\n`;
 }

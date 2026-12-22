@@ -34,9 +34,19 @@ export const REIMBURSEMENT_FIELDS: ReadonlyArray<AvalonListField> = [
   { key: REPAID_ON, label: "Repaid on", type: "date", sensitive: false },
 ];
 
+type InUse = ReadonlyArray<{ readonly key: string; readonly retired?: true | undefined }>;
+const inUse = (fields: InUse, key: string) =>
+  fields.some((field) => field.key === key && !field.retired);
+/** Whether Expenses can record that a partner was paid back. */
+export const recordsRepayment = (fields: InUse) =>
+  inUse(fields, REIMBURSEMENT) && inUse(fields, REPAID_ON);
+/** Funded by means owed until repaid, so it is never in use without both repayment fields. */
+export const fundingStranded = (fields: InUse) =>
+  inUse(fields, FUNDED_BY) && !recordsRepayment(fields);
+
 /**
  * Why Expenses can't take these fields: one under a key Avalon keeps for who funded an expense that
- * isn't Avalon's own kind, so Money would read its values as funding.
+ * isn't Avalon's own kind, so Money would read its values as funding, or Funded by on its own.
  */
 export const fundingKeyRefusal = (
   fields: ReadonlyArray<{
@@ -44,6 +54,7 @@ export const fundingKeyRefusal = (
     readonly label: string;
     readonly type: string;
     readonly choices?: ReadonlyArray<string> | undefined;
+    readonly retired?: true | undefined;
   }>,
 ) => {
   const taken = fields.find((field) => {
@@ -55,10 +66,19 @@ export const fundingKeyRefusal = (
         (own.choices ?? []).some((choice) => !(field.choices ?? []).includes(choice)))
     );
   });
-  return taken === undefined
-    ? undefined
-    : `Expenses keeps ${taken.key} for who funded an expense; name ${taken.label} differently.`;
+  if (taken !== undefined)
+    return `Expenses keeps ${taken.key} for who funded an expense; name ${taken.label} differently.`;
+  return fundingStranded(fields)
+    ? `Funded by needs Reimbursement (a choice of ${REIMBURSEMENT_STATES.join(", ")}) and Repaid on (a date) beside it, so what is owed can be marked paid back. Add all three, or name it differently.`
+    : undefined;
 };
+
+/** Said when Funded by would be in use with nowhere to mark the partner paid back. */
+export const FUNDING_NEEDS_REPAYMENT =
+  "Funded by needs Reimbursement and Repaid on in use too: without them nobody can be marked paid back, so the money stays owed. Stop using Funded by first, or keep all three. Nothing was changed.";
+/** Said when the repayment fields would go while an expense is still owed to a partner. */
+export const REPAYMENTS_STILL_OWED =
+  "Some expenses are still owed to whoever paid for them. Mark those paid back in Money first, then stop using these fields. Nothing was changed.";
 
 /** Said when Expenses has no Funded by field to record it in: a list holds at most 20 fields. */
 export const NO_ROOM_FOR_FUNDING =

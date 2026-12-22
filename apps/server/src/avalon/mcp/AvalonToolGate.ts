@@ -26,6 +26,8 @@ import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import {
   OUTSIDE_REFUSAL,
   outsideToolAllowed,
+  isAttachmentRefusal,
+  outsideRefusal,
   outsideToolRefusal,
   repoReadRefusal,
   REPO_READ_REFUSAL,
@@ -195,7 +197,7 @@ const detailOf = (
     case "tool.shared":
       return refusal === MONEY_IN_CHECK_REFUSAL ? "money_in_check" : "shared";
     case "tool.outside":
-      return "connected_text";
+      return isAttachmentRefusal(refusal) ? "attached_file" : "connected_text";
     case "tool.private":
       if (delegated) return "delegated_mailbox";
       if (refusal === PRIVATE_FAILED) return "privacy_check_failed";
@@ -535,7 +537,15 @@ const privateAdmitted: Check = (turn, tool, args) =>
     Effect.map((refused) => refused === undefined),
     Effect.orElseSucceed(() => false),
   );
-const outside = besideReview(outsideToolAllowed);
+/** Null without a running turn, which admits nothing. */
+const outsideGate = inRunningTurn(
+  "AvalonToolGate.tool.outside",
+  Effect.fnUntraced(function* (turn, tool, args) {
+    if (yield* besideReview(outsideToolAllowed)(turn, tool, args)) return undefined;
+    return yield* outsideRefusal(turn, tool);
+  }),
+  null,
+);
 
 const avalonChecks = [
   [reviewOnly, REVIEW_REFUSAL, "tool.review"],
@@ -751,7 +761,9 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
           if (!(yield* check(turn, tool, args).pipe(Effect.provideContext(services))))
             return yield* deny(
               rule,
-              rule === "tool.outside" ? outsideToolRefusal(tool) : refusal,
+              rule === "tool.outside"
+                ? yield* outsideRefusal(turn, tool).pipe(Effect.provideContext(services))
+                : refusal,
               attempted,
             );
         if (
@@ -760,7 +772,13 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
             Effect.provideContext(services),
           ))
         )
-          return yield* deny("tool.outside", outsideToolRefusal(tool), attempted);
+          return yield* deny(
+            "tool.outside",
+            yield* outsideRefusal(taskOutsideTurn(turn, taskRoot), tool).pipe(
+              Effect.provideContext(services),
+            ),
+            attempted,
+          );
         if (reach === "engineering" && !(yield* engineering(turn)))
           return yield* deny("tool.worker", WORKER_REFUSAL, attempted);
         const outside = yield* outsideWorkRefusal(
@@ -861,7 +879,14 @@ export const layer = ReadTools.layer.pipe(
         ),
         recordTool("tool.private_repo"),
       ),
-      gate("tool.outside", outside, (_args, tool) => outsideToolRefusal(tool)),
+      leadCallRefusal(
+        Effect.succeed((tool, args) =>
+          outsideGate(tool, args).pipe(
+            Effect.map((refusal) => (refusal === null ? outsideToolRefusal(tool) : refusal)),
+          ),
+        ),
+        recordTool("tool.outside"),
+      ),
       leadCallRefusal(Effect.succeed(privateGate), recordTool("tool.private")),
       gate("cap.daily_task", taskAdmitted, TASK_LIMIT_REFUSAL),
       gate("tool.worker", noTaskBesideHelpers, HELPERS_STARTED_REFUSAL, "delegate_task"),

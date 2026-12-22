@@ -163,7 +163,7 @@ type PaymentRow = {
   readonly kept: number;
 };
 
-/** The receipts entry Avalon already made for a payment: only Avalon's own carry a `receipt:` origin. */
+/** The receipts entry Avalon already made for a payment, here or in the company it was exported from. */
 const receiptOfPayment = Effect.fn("AvalonReceipts.ofPayment")(function* (
   orgId: AvalonOrgId,
   paymentId: string,
@@ -171,7 +171,8 @@ const receiptOfPayment = Effect.fn("AvalonReceipts.ofPayment")(function* (
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ key: string; state: string }>`SELECT key, state FROM avalon_records
     WHERE org_id = ${orgId} AND register_id = ${RECEIPTS}
-      AND (origin_key LIKE 'receipt:%' OR origin_key LIKE 'bank-credit:%:left')
+      AND (origin_key LIKE 'receipt:%' OR origin_key LIKE 'bank-credit:%:left'
+        OR origin_key LIKE 'import:%')
       AND json_extract(fields_json, '$.payment') = ${paymentId}
     ORDER BY created_at, record_id LIMIT 100`;
   // A voided receipt stays void; the payment may get a new one, made once per voided one.
@@ -370,11 +371,27 @@ export const backed = Effect.fn("AvalonReceipts.backed")(function* (
       `${receipt.key} has no amount or day received, so it can't be recorded as money received. Set both, then ask again. Nothing was numbered.`,
     );
   if (receiptOnly) return yield* invalid(MOVED_SINCE);
-  const amount = { minor: receipt.amountMinor, currency: receipt.currency };
-  const paidOn = dayIn(receipt.dateAt, yield* ownerZone(orgId));
   const [count] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_record_payments
     WHERE org_id = ${orgId} AND record_id = ${receipt.recordId}`;
-  const originKey = `receipt:advance:${receipt.recordId}${count?.n ? `:${count.n}` : ""}`;
+  yield* standOn(orgId, writer, receipt, {
+    amount: { minor: receipt.amountMinor, currency: receipt.currency },
+    paidOn: dayIn(receipt.dateAt, yield* ownerZone(orgId)),
+    originKey: `receipt:advance:${receipt.recordId}${count?.n ? `:${count.n}` : ""}`,
+  });
+});
+
+/** Records an advance's money on the receipt itself, which then stands on it. */
+export const standOn = Effect.fn("AvalonReceipts.standOn")(function* (
+  orgId: AvalonOrgId,
+  writer: Writer,
+  receipt: Pick<RecordRow, "recordId" | "key">,
+  {
+    amount,
+    paidOn,
+    originKey,
+  }: { readonly amount: AvalonMoney; readonly paidOn: string; readonly originKey: string },
+) {
+  const sql = yield* SqlClient.SqlClient;
   const paymentId = paymentIdFor(orgId, originKey);
   const now = yield* Clock.currentTimeMillis;
   const by = principalOf(writer);
@@ -385,7 +402,7 @@ export const backed = Effect.fn("AvalonReceipts.backed")(function* (
       ${by === undefined ? null : by._tag === "person" ? by.personId : by.agentId}, 0)`;
   yield* sql`UPDATE avalon_records SET fields_json = json_set(fields_json, '$.payment', ${paymentId})
     WHERE org_id = ${orgId} AND record_id = ${receipt.recordId}`;
-  yield* records.update(orgId, writer, receipt.key, {}, undefined, [
+  yield* (yield* AvalonRecords).update(orgId, writer, receipt.key, {}, undefined, [
     { field: "payment", from: null, to: `${formatMoney(amount)} on ${paidOn}` },
   ]);
 });

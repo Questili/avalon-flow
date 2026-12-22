@@ -293,9 +293,9 @@ it.effect.each([false, true, "defect"] as const)(
 );
 
 it.each([
-  ["codex", "37f44438a6244d9dd33c69b1ba5b48c0efffa12a06c1e426228b14b7e9ee1008"],
-  ["acpRegistry", "e4fb1e9332a1be2abe6bf2b9b78727151463b585032b6d1f89c5a6c464f95512"],
-  ["antigravity", "e4fb1e9332a1be2abe6bf2b9b78727151463b585032b6d1f89c5a6c464f95512"],
+  ["codex", "d355d5dfa7650201a96eb8049b1e47b2a1c417818f643fff2c7c9212b2cea063"],
+  ["acpRegistry", "39b0e04f1277c2b7df72b1ec004214afec9810f9478bc8511eb879f4562d9130"],
+  ["antigravity", "39b0e04f1277c2b7df72b1ec004214afec9810f9478bc8511eb879f4562d9130"],
 ])("pins both %s seats at the provider boundary", (driver, expected) => {
   const pair = [avalonInstructions("owner", driver), avalonInstructions("confined", driver)];
   assert.deepStrictEqual(
@@ -421,8 +421,7 @@ it.effect.each([
       const delegated = yield* open(fake, "task-from-lead", { cwd: () => `${stateDir}/scratch` });
       assert.include(delegated.wire.prompt, "T3's guidance");
       if (append) assert.include(delegated.wire.append, "<pull_request_linking>");
-      if (driver === "antigravity" && !append)
-        assert.include(delegated.wire.prompt, "<pull_request_linking>");
+      else assert.include(delegated.wire.prompt, "<pull_request_linking>");
       if (driver === "antigravity")
         return yield* expectSharedRefusal(fake, `${STORED_ID.shared}tech`);
       const shared = yield* open(fake, `${STORED_ID.shared}tech`);

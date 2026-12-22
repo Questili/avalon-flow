@@ -4,12 +4,14 @@ import {
   AVALON_DOC_CARD,
   AVALON_HOST_TROUBLE_CARD,
   AVALON_MAIL_RULE_CARD_TYPE,
+  AvalonMailRuleCardState,
   AVALON_MEMORY_CHANGES_CARD,
   AVALON_MONEY_IN_CHECK_CARD,
   AVALON_STATEMENT_PASSWORD_CARD,
   AVALON_SECRET_REQUEST_CARD,
   AvalonSecretRequestCardState,
   AVALON_STATEMENT_REVIEW_CARD,
+  AvalonOwnerCheckCard,
   AvalonReminderCard,
   AvalonRoutineCard,
   AvalonScheduledTaskCard,
@@ -22,26 +24,39 @@ import {
   type AvalonOrgId,
   type AvalonPersonId,
   type AvalonRoutineSection,
+  type AvalonStatementReviewCard,
   type AvalonWidget,
   avalonWhenFormat,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { mSource, msg, type M } from "gt-i18n";
+import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 import { avalonHeldLine } from "./avalonAgentRetire.ts";
 import { avalonBillBatchCardView, type AvalonBillBatchCardView } from "./avalonBills.ts";
 import { avalonChartCardView, type AvalonChartView } from "./avalonChart.ts";
 import { avalonDocCardView, type AvalonDocCardView } from "./avalonDocs.ts";
-import { avalonHostTroubleCardView } from "./avalonHostCare.ts";
+import {
+  AVALON_HOST_COPY,
+  avalonHostTroubleCardView,
+  type AvalonHostTroubleCardView,
+} from "./avalonHostCare.ts";
 import { avalonLinkLabel, avalonSafeWebUrl } from "./avalonLinks.ts";
 import { avalonMailRuleCardView } from "./avalonMailRules.ts";
 import { avalonMoneyInCheckView, type AvalonMoneyInCheckView } from "./avalonMoneyInCheck.ts";
 import { avalonSentences } from "./avalonScreenState.ts";
 import { scheduledText } from "./scheduledText.ts";
 import { avalonZoneLabel } from "./avalonTimeZone.ts";
-import { avalonChoiceCardView, type AvalonChoiceCardView } from "./avalonChoicePresentation.ts";
-import { avalonCountryCardView, type AvalonCountryCardView } from "./avalonCompanyProfile.ts";
+import {
+  avalonChoiceCardView,
+  type AvalonChoiceCardView,
+  type AvalonReviewStatusTone,
+} from "./avalonChoicePresentation.ts";
+import {
+  AVALON_COUNTRY_ASK,
+  avalonCountryCardView,
+  type AvalonCountryCardView,
+} from "./avalonCompanyProfile.ts";
 import {
   formatAvalonDeferralTime,
   AVALON_DEFERRAL_ACTIONS,
@@ -120,6 +135,7 @@ export type AvalonCardView =
   | { readonly kind: "host_trouble"; readonly widget: AvalonWidget }
   /** Drawn with the reader's clock and level (`avalonMailRuleCardView`), so it carries the widget. */
   | { readonly kind: "mail_rule"; readonly widget: AvalonWidget }
+  | { readonly kind: "owner_check"; readonly ownerCheck: AvalonOwnerCheckCardView }
   | { readonly kind: "missing" }
   /** A card this build can't draw: its own plain words, or nothing when it has none. */
   | { readonly kind: "unknown"; readonly text: string };
@@ -141,6 +157,58 @@ const decodeVisual = Schema.decodeUnknownOption(AvalonVisualCardState);
 const decodeSecretRequest = Schema.decodeUnknownOption(AvalonSecretRequestCardState);
 const decodeReminder = Schema.decodeUnknownOption(AvalonReminderCard);
 const decodeScheduledTask = Schema.decodeUnknownOption(AvalonScheduledTaskCard);
+const decodeOwnerCheck = Schema.decodeUnknownOption(AvalonOwnerCheckCard);
+
+export interface AvalonOwnerCheckItemView {
+  readonly itemId: string;
+  readonly title: string;
+  readonly reason: string;
+  readonly handled: "keep" | "update" | "drop" | null;
+}
+
+export interface AvalonOwnerCheckCardView {
+  readonly widgetId: AvalonWidget["widgetId"];
+  readonly revision: number;
+  readonly closed: boolean;
+  readonly canAct: boolean;
+  readonly items: ReadonlyArray<AvalonOwnerCheckItemView>;
+}
+
+const OWNER_CHECK_REASONS = {
+  past_review: msg("Past review date"),
+  misleading: msg("Needs a check"),
+  old_low_trust: msg("Older note"),
+  no_evidence: msg("No supporting link"),
+} as const;
+
+export const AVALON_OWNER_CHECK_COPY = {
+  title: msg("Memory to review"),
+  reviewed: msg("Memory reviewed"),
+} as const;
+
+/** Memory items queued for the owner to keep, update, or drop. */
+function avalonOwnerCheckCardView(
+  widget: AvalonWidget,
+  ownerLevel?: boolean,
+  resolve: M = mSource,
+): AvalonOwnerCheckCardView | null {
+  const decoded = decodeOwnerCheck(widget.state);
+  if (Option.isNone(decoded)) return null;
+  const closed =
+    widget.closedAt !== null || decoded.value.items.every((item) => item.handled !== undefined);
+  return {
+    widgetId: widget.widgetId,
+    revision: widget.revision,
+    closed,
+    canAct: !closed && ownerLevel !== false,
+    items: decoded.value.items.map((item) => ({
+      itemId: item.itemId,
+      title: clamp(item.title, 200) || resolve(msg("Memory note")),
+      reason: resolve(OWNER_CHECK_REASONS[item.reason]),
+      handled: item.handled ?? null,
+    })),
+  };
+}
 
 // Agents write widget state, so every string is clamped and shown as plain text.
 const clamp = (text: string, max: number) => {
@@ -371,7 +439,7 @@ export function avalonReminderCardView(
     agent: null,
     lines,
     countdown: null,
-    actions: open ? reminderActions(card, ownerLevel) : [],
+    actions: open ? reminderActions(card, ownerLevel, viewer) : [],
     accessibilityLabel: avalonSentences([`Reminder: ${title}`, ...lines]),
   };
 }
@@ -380,15 +448,21 @@ export function avalonReminderCardView(
  * A teammate taps a reminder only in their own chat with an agent (`theirs` is set there), and
  * moves it only when they set it themselves: their turn may replace nothing else.
  */
-function reminderActions(card: AvalonReminderCard, ownerLevel: boolean | undefined) {
+function reminderActions(
+  card: AvalonReminderCard,
+  ownerLevel: boolean | undefined,
+  viewer: AvalonPersonId | null,
+) {
   const finish = [
     actions.done,
     actions.snooze_10m,
     actions.snooze_1h,
     avalonSnoozeTomorrowAction(),
   ];
-  // A shared chat's own: its asker, the owner or a co-owner finishes it; the host says who.
-  if (card.askedBy !== undefined) return finish;
+  if (card.askedBy !== undefined) {
+    const canAct = ownerLevel !== false || viewer === null || card.askedBy.personId === viewer;
+    return canAct ? finish : [];
+  }
   if (ownerLevel !== false || card.theirs === true) return [...finish, actions.change];
   return card.theirs === false ? finish : [];
 }
@@ -462,6 +536,8 @@ export function avalonScheduledTaskCardView(
   widget: AvalonWidget,
   timeZone?: string,
   resolve: M = mSource,
+  ownerLevel?: boolean,
+  viewer: AvalonPersonId | null = null,
 ): AvalonDeferralCardView | null {
   const decoded = decodeScheduledTask(widget.state);
   if (Option.isNone(decoded)) return null;
@@ -483,9 +559,11 @@ export function avalonScheduledTaskCardView(
         ...((card.overlapSkipped ?? 0) > 1
           ? [`Skipped ${card.overlapSkipped} runs in a row.`]
           : []),
-        ...[avalonAskedByLine(card.askedBy)].filter((line) => line !== null),
+        ...[avalonAskedByLine(card.askedBy, viewer)].filter((line) => line !== null),
       ];
   const running = card.lastRun?.status === "running";
+  const canAct =
+    open && (ownerLevel !== false || (viewer !== null && card.askedBy?.personId === viewer));
   return {
     widgetId: widget.widgetId,
     revision: widget.revision,
@@ -497,7 +575,7 @@ export function avalonScheduledTaskCardView(
     lines,
     countdown:
       open && card.status === "active" && nextMs !== null ? { to: nextMs, kind: "run" } : null,
-    actions: open
+    actions: canAct
       ? [
           ...(running ? [] : [actions.run_now]),
           card.status === "paused" ? actions.resume : actions.pause,
@@ -653,7 +731,7 @@ function avalonLiveCardView(
       return deferral === null ? unknown(widget, resolve) : { kind: "deferral", deferral };
     }
     case "scheduled_task": {
-      const deferral = avalonScheduledTaskCardView(widget, undefined, resolve);
+      const deferral = avalonScheduledTaskCardView(widget, undefined, resolve, ownerLevel, viewer);
       return deferral === null ? unknown(widget, resolve) : { kind: "deferral", deferral };
     }
     case "choice": {
@@ -724,6 +802,10 @@ function avalonLiveCardView(
       return avalonMailRuleCardView(widget, { nowMs: 0 }) === null
         ? unknown(widget, resolve)
         : { kind: "mail_rule", widget };
+    case "owner_check": {
+      const ownerCheck = avalonOwnerCheckCardView(widget, ownerLevel, resolve);
+      return ownerCheck === null ? unknown(widget, resolve) : { kind: "owner_check", ownerCheck };
+    }
     default:
       return unknown(widget, resolve);
   }
@@ -743,3 +825,239 @@ export const AVALON_CARD_COPY = {
   visualAllowAll: "Allow for every visual",
   pictureFailed: "The picture couldn't load. Open the chat to see the file.",
 } as const;
+
+// Settled cards: one receipt line each, in one grammar on web and the phone.
+
+/** How a settled card reads: done, turned down, failed, or quietly gone (replaced, lapsed). */
+export type AvalonCardReceiptTone = "done" | "declined" | "failed" | "muted";
+
+/** A settled card folded to one line: what became of it, and what it was. */
+export interface AvalonCardReceipt {
+  readonly tone: AvalonCardReceiptTone;
+  readonly status: string;
+  readonly summary: string | null;
+}
+
+export const AVALON_CARD_RECEIPT_COPY = {
+  turnedOn: msg({ context: "a mail rule a card proposed is now on" })`Turned on`,
+  removed: msg({ context: "a mail rule that was on has been removed" })`Removed`,
+  notTurnedOn: msg({ context: "a proposed mail rule someone said no to" })`Not turned on`,
+  replaced: msg({ context: "a card a newer one took the place of" })`Replaced`,
+  expired: msg({ context: "a card nobody answered in time" })`Expired`,
+  closed: msg({ context: "a card that closed without an answer" })`Closed`,
+  recorded: msg({ context: "a bank statement's rows were recorded" })`Recorded`,
+  billsDone: msg({ context: "every bill in a batch is read and kept" })`Bills done`,
+  newerCheck: msg({ context: "a money-in check a newer check replaced" })`Newer check below`,
+  countrySet: msg({ context: "the company's country was chosen" })`Country set`,
+  memoryUpdated: msg("Memory updated"),
+  memoryChanges: (count: number) =>
+    msg`${plural({ count }, { one: part`${{ count }} change`, other: part`${{ count }} changes` })}`,
+  undone: msg({ context: "a change that was taken back" })`Undone`,
+  changedSince: msg({ context: "a memory note changed again after this card" })`Changed since`,
+  undo: msg({ context: "verb, takes a change back" })`Undo`,
+  undoItem: (line: string) => msg`Undo: ${{ line }}`,
+} as const;
+
+/** A review card's settled line, as a receipt tone: a warning on its answer reads as failed. */
+export function avalonReviewReceiptTone(
+  tone: AvalonReviewStatusTone,
+  warned: boolean,
+): AvalonCardReceiptTone {
+  if (warned || tone === "failed") return "failed";
+  return tone === "done" || tone === "declined" ? tone : "muted";
+}
+
+// The first word a settled deferral, reminder or schedule says (`CLOSED_WORD` and the closed lines
+// in avalonDeferralPresentation): what was turned down reads declined, never as done.
+const DEFERRAL_TONES: Record<string, AvalonCardReceiptTone> = {
+  Done: "done",
+  Started: "done",
+  Cancelled: "declined",
+  Undone: "declined",
+  Deleted: "declined",
+  Closed: "muted",
+};
+
+/** A settled deferral, reminder or scheduled task's line; null while it still waits. */
+export function avalonDeferralReceipt(deferral: AvalonDeferralCardView): AvalonCardReceipt | null {
+  if (deferral.phase !== "closed" && deferral.summary === undefined) return null;
+  if (deferral.summary !== undefined) {
+    const [status = "", ...rest] = deferral.summary.split(" · ");
+    return {
+      tone: DEFERRAL_TONES[status] ?? "muted",
+      status,
+      summary: rest.length === 0 ? null : rest.join(" · "),
+    };
+  }
+  const how = deferral.lines.join(" ").replace(/\.$/, "");
+  return {
+    tone: DEFERRAL_TONES[(deferral.lines[0] ?? "").replace(/\.$/, "")] ?? "muted",
+    status: `${deferral.eyebrow} · ${how}`,
+    summary: deferral.title,
+  };
+}
+
+/** A closed memory review: every note kept, updated or dropped. */
+export function avalonOwnerCheckReceipt(
+  view: AvalonOwnerCheckCardView,
+  resolve: M = mSource,
+): AvalonCardReceipt | null {
+  return view.closed
+    ? { tone: "done", status: resolve(AVALON_OWNER_CHECK_COPY.reviewed), summary: null }
+    : null;
+}
+
+const decodeMailRuleState = Schema.decodeUnknownOption(AvalonMailRuleCardState);
+
+/**
+ * A mail rule card once it is decided, replaced or past its time. A reader who may not answer it
+ * still sees an open card whole: not being allowed to answer doesn't settle it.
+ */
+export function avalonMailRuleReceipt(
+  widget: Pick<AvalonWidget, "state" | "closedAt">,
+  title: string,
+  nowMs: number,
+  resolve: M = mSource,
+): AvalonCardReceipt | null {
+  const decoded = decodeMailRuleState(widget.state);
+  if (Option.isNone(decoded)) return null;
+  const { decision, expiresAt } = decoded.value;
+  const copy = AVALON_CARD_RECEIPT_COPY;
+  const receipt = (
+    tone: AvalonCardReceiptTone,
+    status: typeof AVALON_CARD_RECEIPT_COPY.closed,
+  ): AvalonCardReceipt => ({
+    tone,
+    status: resolve(status),
+    summary: title,
+  });
+  switch (decision.status) {
+    case "on":
+      return decision.removedAt === undefined
+        ? receipt("done", copy.turnedOn)
+        : receipt("muted", copy.removed);
+    case "dismissed":
+      return receipt("declined", copy.notTurnedOn);
+    case "replaced":
+      return receipt("muted", copy.replaced);
+    case "proposed":
+      if (widget.closedAt !== null) return receipt("muted", copy.closed);
+      return nowMs < expiresAt ? null : receipt("muted", copy.expired);
+  }
+}
+
+/** An applied or replaced statement; an undone one stays open to confirm again. */
+export function avalonStatementReceipt(
+  card: Pick<AvalonStatementReviewCard, "status" | "title">,
+  resolve: M = mSource,
+): AvalonCardReceipt | null {
+  switch (card.status) {
+    case "applied":
+      return {
+        tone: "done",
+        status: resolve(AVALON_CARD_RECEIPT_COPY.recorded),
+        summary: card.title,
+      };
+    case "replaced":
+      return {
+        tone: "muted",
+        status: resolve(AVALON_CARD_RECEIPT_COPY.replaced),
+        summary: card.title,
+      };
+    case "open":
+    case "undone":
+      return null;
+  }
+}
+
+/**
+ * A bill batch with nothing left for anyone: read to the end, no bill needing a person, and no
+ * clean set left to keep. An older host that draws no clean set never folds, as it can't say.
+ */
+export function avalonBillBatchReceipt(
+  bills: AvalonBillBatchCardView,
+  resolve: M = mSource,
+): AvalonCardReceipt | null {
+  const outstanding =
+    bills.reading ||
+    bills.keepable === null ||
+    bills.keepable.count > 0 ||
+    bills.needs.length > 0 ||
+    bills.needsMore !== null;
+  return outstanding
+    ? null
+    : { tone: "done", status: resolve(AVALON_CARD_RECEIPT_COPY.billsDone), summary: bills.text };
+}
+
+/** A money-in check a newer one replaced; the current check stays whole, gaps and all. */
+export function avalonMoneyInReceipt(
+  check: AvalonMoneyInCheckView,
+  resolve: M = mSource,
+): AvalonCardReceipt | null {
+  return check.superseded
+    ? { tone: "muted", status: resolve(AVALON_CARD_RECEIPT_COPY.newerCheck), summary: check.title }
+    : null;
+}
+
+// "<who> said not now…" in either of its forms, matched on the words around the name.
+const saidNotNow = (line: string) =>
+  [AVALON_COUNTRY_ASK.notNowAgain, AVALON_COUNTRY_ASK.notNowDone].some((words) => {
+    const [before = "", after = ""] = words("\u0000").split("\u0000");
+    return line.startsWith(before) && line.endsWith(after);
+  });
+
+/** The country question once answered or closed. */
+export function avalonCountryReceipt(
+  country: AvalonCountryCardView,
+  resolve: M = mSource,
+): AvalonCardReceipt | null {
+  if (country.open) return null;
+  if (country.closed === null)
+    return {
+      tone: "muted",
+      status: resolve(AVALON_CARD_RECEIPT_COPY.closed),
+      summary: country.question,
+    };
+  return saidNotNow(country.closed)
+    ? { tone: "declined", status: AVALON_COUNTRY_ASK.notNow, summary: country.closed }
+    : {
+        tone: "done",
+        status: resolve(AVALON_CARD_RECEIPT_COPY.countrySet),
+        summary: country.closed,
+      };
+}
+
+/**
+ * A memory change card is a record of changes already made: it reads as one line, and each
+ * change's Undo stays one tap away. Every change undone reads declined.
+ */
+export function avalonMemoryChangesReceipt(
+  changes: AvalonMemoryChangesCardView,
+  resolve: M = mSource,
+): AvalonCardReceipt {
+  const [only] = changes.items;
+  const allUndone = changes.items.every((item) => item.undo === "undone");
+  return {
+    tone: allUndone ? "declined" : "done",
+    status: resolve(
+      allUndone ? AVALON_CARD_RECEIPT_COPY.undone : AVALON_CARD_RECEIPT_COPY.memoryUpdated,
+    ),
+    summary:
+      changes.items.length === 1 && changes.more === null && only !== undefined
+        ? only.line
+        : resolve(AVALON_CARD_RECEIPT_COPY.memoryChanges(changes.items.length)),
+  };
+}
+
+/** A trouble once fixed; while it lasts, its card stays whole with its taps. */
+export function avalonHostTroubleReceipt(
+  view: AvalonHostTroubleCardView,
+): AvalonCardReceipt | null {
+  if (!view.closed) return null;
+  const suffix = ` · ${AVALON_HOST_COPY.fixed}`;
+  return {
+    tone: "done",
+    status: AVALON_HOST_COPY.fixed,
+    summary: view.title.endsWith(suffix) ? view.title.slice(0, -suffix.length) : view.title,
+  };
+}

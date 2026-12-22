@@ -1,5 +1,5 @@
 import { computerNotice } from "../host/computerNotices.ts";
-import { cutText } from "../text.ts";
+import { cutLine, cutText, oneLine } from "../text.ts";
 import { STORED_UPDATE_PREFIX } from "../reply/turnVoice.ts";
 import { McpInvocationContext, type McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
 import { wakeupOfActiveRun } from "./wakeupRuns.ts";
@@ -68,6 +68,8 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { isOrgOwner } from "../lead/orgState.ts";
 import { personVisibleTaskRecords, sightOf, visibleInvoiceIds } from "./memberAccess.ts";
+import { viewportRefs, viewportSubject } from "./privateDocs.ts";
+import { CodingAgentCall } from "../work/keyCall.ts";
 import { sectionsOf } from "../work/docBody.ts";
 import { sensitiveNow } from "../work/recordRows.ts";
 import { viewVersionVisible } from "../work/teamView.ts";
@@ -85,6 +87,7 @@ import { CARD_POINTERS, CLEARED_ASK_REASON, MESSAGE_POINTERS } from "./clearedRe
 import { heldFiles, keepFileAccess } from "./keptFiles.ts";
 import {
   chatShared,
+  personReads,
   readableBy,
   readableFrom,
   recordJoin,
@@ -637,6 +640,24 @@ const waitingColumns = `${waitingBaseColumns},
     'askedBy', json_extract(g.state_json, '$.askedBy'), 'whileOpen', json_extract(g.state_json, '$.whileOpen'))
   FROM avalon_widgets g WHERE g.org_id = avalon_waiting.org_id AND g.widget_id = avalon_waiting.widget_id
     AND json_extract(g.state_json, '$.send') IS NULL) AS "about"`;
+/**
+ * `waitingColumns` with what only a reader of the asking message may see: its words, and whom a
+ * mail goes to and about what. An owner-level ask's mail opens for every owner-level person.
+ */
+const waitingColumnsFor = (sql: SqlClient.SqlClient, viewer: Statement.Fragment) => {
+  const asking = sql`avalon_messages.org_id = avalon_waiting.org_id
+    AND avalon_messages.message_id = avalon_waiting.message_id
+    AND avalon_messages.status <> 'deleted' AND ${personReads(sql, viewer)}`;
+  return sql`${sql.literal(waitingColumns)},
+ (SELECT substr(avalon_messages.body, 1, ${ASKED_BODY_CHARS}) FROM avalon_messages WHERE ${asking}) AS "asked",
+ (SELECT json_object('to', json(json_extract(g.state_json, '$.send.to')),
+    'subject', json_extract(g.state_json, '$.send.subject'))
+  FROM avalon_widgets g WHERE g.org_id = avalon_waiting.org_id AND g.widget_id = avalon_waiting.widget_id
+    AND json_extract(g.state_json, '$.send.action') IN ('email', 'reply')
+    AND (EXISTS (SELECT 1 FROM avalon_messages WHERE ${asking})
+      OR EXISTS (SELECT 1 FROM avalon_asks a WHERE a.org_id = g.org_id AND a.widget_id = g.widget_id
+        AND a.recipient = 'owner_level'))) AS "mail"`;
+};
 const WaitingAskRow = Schema.Struct({
   ...AvalonWaitingItem.fields,
   askId: Schema.optional(Schema.NullOr(AvalonWaitingItem.fields.askId.schema)),
@@ -657,12 +678,28 @@ const WaitingAskRow = Schema.Struct({
       ),
     ),
   ),
+  asked: Schema.NullOr(Schema.String),
+  mail: Schema.NullOr(
+    Schema.fromJsonString(
+      Schema.Struct({ to: Schema.Array(Schema.String), subject: Schema.String }),
+    ),
+  ),
   waitsForName: Schema.optional(Schema.NullOr(Schema.String)),
 });
 /** The most options a waiting ask carries that apps from before this release decode. */
 const OLD_APP_ASK_OPTIONS = 8;
 const EXCERPT_LINES = 3;
 const EXCERPT_CHARS = 300;
+const ASKED_BODY_CHARS = 2_000;
+const firstLines = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => line.replace(/^[\s#>*-]+/, "").trim())
+    .filter((line) => line !== "")
+    .slice(0, EXCERPT_LINES);
+/** First lines cut to what a row holds; undefined when there are none. */
+const rowText = (lines: ReadonlyArray<string>) =>
+  lines.length === 0 ? undefined : cutText(lines.join("\n"), EXCERPT_CHARS, { trimEnd: true });
 /** A card's first lines of what it asks about, past the asker's and while-open lines. */
 const excerptOf = (about: {
   detail: string | null;
@@ -672,30 +709,31 @@ const excerptOf = (about: {
   let text = about.detail ?? "";
   for (const lead of [about.askedBy, about.whileOpen])
     if (lead !== null && text.startsWith(lead)) text = text.slice(lead.length);
-  const lines = text
-    .split("\n")
-    .map((line) => line.replace(/^[\s#>*-]+/, "").trim())
-    .filter((line) => line !== "")
-    .slice(0, EXCERPT_LINES)
-    .join("\n");
-  if (lines === "") return undefined;
-  return cutText(lines, EXCERPT_CHARS, { trimEnd: true });
+  return rowText(firstLines(text));
 };
+const mailLines = (mail: { to: ReadonlyArray<string>; subject: string }) =>
+  rowText([
+    ...(mail.to.length === 0 ? [] : [`To ${cutLine(mail.to.join(", "), EXCERPT_CHARS / 2)}`]),
+    ...(mail.subject.trim() === "" ? [] : [oneLine(mail.subject)]),
+  ]);
 const withoutNoQuestion = ({
   question,
   ask,
   ordinaryTurnAsk,
   card,
   about,
+  asked,
+  mail,
   waitsForName,
   askId,
   status,
   ...item
 }: typeof WaitingAskRow.Type): AvalonWaitingItem => {
-  const excerpt = about == null ? undefined : excerptOf(about);
+  const excerpt = mail !== null ? mailLines(mail) : about == null ? undefined : excerptOf(about);
+  const words = question ?? (asked === null ? undefined : rowText(firstLines(asked)));
   return {
     ...item,
-    ...(question == null ? {} : { question }),
+    ...(words === undefined ? {} : { question: words }),
     // Apps from before options were unbounded read at most 8 here, and a list event that fails
     // to decode costs them the whole chat list: past 8 the summary is left out, the card has them.
     ...(ask == null || ask.options.length > OLD_APP_ASK_OPTIONS ? {} : { ask }),
@@ -1113,17 +1151,19 @@ const requireRecord = Effect.fnUntraced(function* <A, E, R>(
     ? record.value
     : yield* new AvalonChatError({ reason: "not_found", message: "Avalon Flow record not found." });
 });
+const sameRef = (a: AvalonMessageRefInput, b: AvalonMessageRefInput | undefined): boolean => {
+  if (b === undefined || a._tag !== b._tag) return false;
+  if (a._tag === "doc" && b._tag === "doc")
+    return a.key === b.key && a.version === b.version && a.section === b.section;
+  if (a._tag === "record" && b._tag === "record") return a.key === b.key;
+  if (a._tag === "space" && b._tag === "space")
+    return a.space === b.space && (a.page ?? null) === (b.page ?? null);
+  return false;
+};
 const sameRefs = (
   stored: ReadonlyArray<AvalonMessageRefInput>,
   asked: ReadonlyArray<AvalonMessageRefInput>,
-) =>
-  stored.length === asked.length &&
-  stored.every(
-    (ref, index) =>
-      ref.key === asked[index]?.key &&
-      ref.version === asked[index]?.version &&
-      ref.section === asked[index]?.section,
-  );
+) => stored.length === asked.length && stored.every((ref, index) => sameRef(ref, asked[index]));
 const refRefused = (message: string) => new AvalonChatError({ reason: "not_allowed", message });
 
 const make = Effect.gen(function* () {
@@ -1164,7 +1204,7 @@ const make = Effect.gen(function* () {
       OR attachment_id IN (SELECT file_attachment_id FROM avalon_doc_versions
         WHERE org_id = ${orgId} AND file_attachment_id IS NOT NULL))`;
   /**
-   * The doc sections a message points at, checked in the write's transaction: a person's own
+   * The subjects a message points at, checked in the write's transaction: a person's own
    * message, docs of this org at a version they have that everyone in the chat reads (any doc for
    * the org owner), and nothing sensitive where others read.
    */
@@ -1174,7 +1214,8 @@ const make = Effect.gen(function* () {
     refs: ReadonlyArray<AvalonMessageRefInput>,
   ) {
     if (refs.length === 0) return [];
-    if (author._tag !== "human") return yield* refRefused("Only a person can point at a doc.");
+    if (author._tag !== "human" || (yield* CodingAgentCall) !== undefined)
+      return yield* refRefused("Only a person can add a reference.");
     const owner = yield* isOrgOwner(input.orgId, author.personId).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
     );
@@ -1184,7 +1225,22 @@ const make = Effect.gen(function* () {
       ORDER BY person_id`;
     const others = readers.filter((reader) => reader.personId !== author.personId);
     const resolved: Array<AvalonMessageRef> = [];
+    const view = yield* viewportRefs(
+      input.orgId,
+      { chatId: input.chatId, author: author.personId },
+      refs,
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     for (const ref of refs) {
+      if (ref._tag !== "doc") {
+        const subject = viewportSubject(view, ref);
+        if (subject === undefined)
+          return yield* new AvalonChatError({
+            reason: "not_found",
+            message: "Avalon Flow reference not found.",
+          });
+        resolved.push(subject);
+        continue;
+      }
       const [doc] = yield* sql<{
         recordId: string;
         title: string;
@@ -1225,7 +1281,7 @@ const make = Effect.gen(function* () {
         });
       resolved.push({
         ...ref,
-        title: doc.title as AvalonMessageRef["title"],
+        title: doc.title,
         sectionTitle: section === undefined ? null : section.title,
       });
     }
@@ -1428,7 +1484,7 @@ const make = Effect.gen(function* () {
         Request: Schema.Unknown,
         Result: WaitingAskRow,
         execute: () =>
-          sql`SELECT ${sql.literal(waitingColumns)} FROM avalon_waiting WHERE org_id = ${input.orgId} AND waiting_id = ${input.waitingId}`,
+          sql`SELECT ${waitingColumnsFor(sql, sql`avalon_waiting.person_id`)} FROM avalon_waiting WHERE org_id = ${input.orgId} AND waiting_id = ${input.waitingId}`,
       })(input).pipe(NodeSqliteClient.readOnly, Effect.map(Option.map(withoutNoQuestion)));
     },
     Effect.mapError(toRepositoryError("AvalonChatRepository.getWaiting")),
@@ -1446,7 +1502,7 @@ const make = Effect.gen(function* () {
    * row waiting on that one person. A holder sees only an ask addressed to that handover.
    */
   const ownersWaiting = (input: Scope & { readonly personId: AvalonPersonId }) =>
-    sql`SELECT ${sql.literal(waitingColumns)},
+    sql`SELECT ${waitingColumnsFor(sql, sql`${input.personId}`)},
         (SELECT p.display_name FROM avalon_people p WHERE p.org_id = avalon_waiting.org_id
           AND p.person_id = avalon_waiting.person_id
           AND NOT EXISTS (SELECT 1 FROM avalon_asks a WHERE a.org_id = avalon_waiting.org_id
@@ -1738,7 +1794,16 @@ const make = Effect.gen(function* () {
     [
       ...existing,
       ...added.filter(
-        (ref) => !existing.some((one) => one.key === ref.key && one.version === ref.version),
+        (ref) =>
+          !existing.some((one) => {
+            if (one._tag !== ref._tag) return false;
+            if (one._tag === "doc" && ref._tag === "doc")
+              return one.key === ref.key && one.version === ref.version;
+            if (one._tag === "record" && ref._tag === "record") return one.key === ref.key;
+            if (one._tag === "space" && ref._tag === "space")
+              return one.space === ref.space && (one.page ?? null) === (ref.page ?? null);
+            return false;
+          }),
       ),
     ].slice(0, AVALON_MESSAGE_REFS_CAP);
   const keepFigures = Effect.fn("AvalonChatRepository.keepFigures")(function* (
@@ -2345,7 +2410,7 @@ const make = Effect.gen(function* () {
           Request: Schema.Unknown,
           Result: WaitingAskRow,
           execute: () =>
-            sql`SELECT ${sql.literal(waitingColumns)} FROM avalon_waiting WHERE org_id = ${input.orgId} AND widget_id = ${input.widgetId} AND resolved_at IS NULL ORDER BY created_at, waiting_id`,
+            sql`SELECT ${waitingColumnsFor(sql, sql`avalon_waiting.person_id`)} FROM avalon_waiting WHERE org_id = ${input.orgId} AND widget_id = ${input.widgetId} AND resolved_at IS NULL ORDER BY created_at, waiting_id`,
         })(input).pipe(
           NodeSqliteClient.readOnly,
           Effect.map((rows) => rows.map(withoutNoQuestion)),
@@ -2461,7 +2526,7 @@ const make = Effect.gen(function* () {
           Request: Schema.Unknown,
           Result: WaitingAskRow,
           execute: () =>
-            sql`SELECT ${sql.literal(waitingColumns)} FROM avalon_waiting WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND resolved_at IS NULL ORDER BY created_at, waiting_id`,
+            sql`SELECT ${waitingColumnsFor(sql, sql`avalon_waiting.person_id`)} FROM avalon_waiting WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND resolved_at IS NULL ORDER BY created_at, waiting_id`,
         })(input).pipe(
           NodeSqliteClient.readOnly,
           Effect.map((rows) => rows.map(withoutNoQuestion)),
@@ -2958,7 +3023,7 @@ const make = Effect.gen(function* () {
                   (attachment) => !drawn.attachments.has(attachment.id),
                 );
                 const pointed = (existing.value.refs ?? []).filter(
-                  (ref) => !drawn.refs.has(`${ref.key}@${ref.version}`),
+                  (ref) => ref._tag !== "doc" || !drawn.refs.has(`${ref.key}@${ref.version}`),
                 );
                 if (
                   author._tag === "agent" &&

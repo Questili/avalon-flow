@@ -93,6 +93,19 @@ export function avalonPeopleChatWith(
   return null;
 }
 
+/** Whether this is a direct chat with that agent, still in it. */
+export const avalonIsDirectChatWith = (
+  chat: Pick<AvalonChatSummary, "kind" | "members">,
+  agentId: AvalonAgentId,
+): boolean =>
+  chat.kind === "direct" &&
+  chat.members.some(
+    (member) =>
+      member.leftAt === null &&
+      member.principal._tag === "agent" &&
+      member.principal.agentId === agentId,
+  );
+
 /** Why an agent's chat didn't open, in Avalon's words for each kind of failure. */
 export const avalonAgentChatProblem = (error: unknown) =>
   avalonFailureText(error, "Couldn't open that chat.", {

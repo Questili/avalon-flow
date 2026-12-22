@@ -11,7 +11,7 @@ import { useAvalonOpensClients } from "./useAvalonOwnerLevel";
 import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { avalonHasNotesHistory } from "@t3tools/client-runtime/avalon/avalonTemplates";
-import { avalonAskRecordDraft } from "@t3tools/client-runtime/avalon/avalonAskRecord";
+import { avalonAskRecordRef } from "@t3tools/client-runtime/avalon/avalonAskRecord";
 import {
   AVALON_FIELD_FILES_MAX,
   AVALON_YES_NO,
@@ -60,6 +60,7 @@ import {
 import type {
   AvalonFieldValue,
   AvalonFileRef,
+  AvalonMoney,
   AvalonRecordDetail,
   AvalonRecordKey,
 } from "@t3tools/contracts";
@@ -75,7 +76,7 @@ import {
   RepeatIcon,
   XIcon,
 } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { type ComponentProps, useId, useRef, useState } from "react";
 
 import { useAssetUrls } from "../assets/assetUrls";
 import {
@@ -137,6 +138,7 @@ import {
   avalonListsOf,
   useAvalonAskAgent,
   useAvalonEntryChanges,
+  useAvalonPaymentOwed,
   useAvalonListContext,
   useAvalonLists,
   useAvalonMoneyActions,
@@ -308,19 +310,29 @@ function PaymentForm(props: {
   readonly entry: AvalonListEntryView;
   readonly today: string;
   readonly busy: boolean;
-  readonly onSave: (draft: AvalonPaymentDraft) => Promise<boolean>;
+  readonly onSave: (
+    draft: AvalonPaymentDraft,
+    form: { readonly owed: AvalonMoney | undefined; readonly clientRequestId: string },
+  ) => Promise<{ readonly ok: boolean; readonly moved: boolean }>;
   readonly onCancel: () => void;
 }) {
   const left = props.entry.balance?.left ?? null;
-  // It starts at what is still owed; a part payment is typed over it.
-  const [draft, setDraft] = useState<AvalonPaymentDraft>(() =>
-    left === null
-      ? { amount: "", paidOn: props.today, note: "", tds: "" }
-      : avalonPaymentStart(left, props.today),
-  );
+  const { owed, tell } = useAvalonPaymentOwed(left);
+  const [clientRequestId] = useState(randomUUID);
+  const [typed, setDraft] = useState<AvalonPaymentDraft>({
+    amount: "",
+    paidOn: props.today,
+    note: "",
+    tds: "",
+  });
+  // Until an amount is typed, it is what is still owed; a part payment is typed over it.
+  const [amountTyped, setAmountTyped] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const ids = { amount: useId(), day: useId(), note: useId(), tds: useId() };
   if (left === null) return null;
+  const draft = amountTyped
+    ? typed
+    : { ...typed, amount: avalonPaymentStart(left, props.today).amount };
   return (
     <form
       className="flex flex-col gap-3 rounded-lg border border-border p-3"
@@ -329,8 +341,9 @@ function PaymentForm(props: {
         const checked = avalonPaymentCheck(draft, left, props.entry.balance?.owed);
         if (!checked.ok) return setProblem(checked.problem);
         setProblem(null);
-        void props.onSave(draft).then((saved) => {
-          if (saved) props.onCancel();
+        void props.onSave(draft, { owed, clientRequestId }).then((saved) => {
+          if (saved.ok) props.onCancel();
+          else if (saved.moved) tell();
         });
       }}
     >
@@ -344,7 +357,10 @@ function PaymentForm(props: {
             autoFocus
             value={draft.amount}
             onFocus={(event) => event.currentTarget.select()}
-            onChange={(event) => setDraft({ ...draft, amount: event.target.value })}
+            onChange={(event) => {
+              setAmountTyped(true);
+              setDraft({ ...draft, amount: event.target.value });
+            }}
           />
           <span className="text-xs text-muted-foreground">{AVALON_INVOICE_PAGE.payNoteFull}</span>
         </div>
@@ -645,19 +661,22 @@ export function AvalonListEntry(
   const today = avalonWorkDayOf(props.now);
   const previewKey = `avalon-entry:${environmentId}:${item.key}`;
   const { busy } = changes;
-  const pay = (draft: AvalonPaymentDraft) => {
+  const pay: ComponentProps<typeof PaymentForm>["onSave"] = (draft, form) => {
     const checked =
       entry.balance === null
         ? null
         : avalonPaymentCheck(draft, entry.balance.left, entry.balance.owed);
-    if (checked === null || !checked.ok) return Promise.resolve(false);
-    return changes.pay({
-      amount: checked.amount,
-      ...(checked.tds === undefined ? {} : { tds: checked.tds }),
-      paidOn: draft.paidOn,
-      ...(draft.note.trim() === "" ? {} : { note: draft.note.trim() }),
-      clientRequestId: randomUUID(),
-    });
+    if (checked === null || !checked.ok) return Promise.resolve({ ok: false, moved: false });
+    return changes.pay(
+      {
+        amount: checked.amount,
+        ...(checked.tds === undefined ? {} : { tds: checked.tds }),
+        paidOn: draft.paidOn,
+        ...(draft.note.trim() === "" ? {} : { note: draft.note.trim() }),
+        ...form,
+      },
+      m,
+    );
   };
   const draftNote = avalonInvoiceDraftNote(item, invoice, def);
   // A draft invoice takes no payment: it says what Issue does, under its amount. Any invoice is
@@ -1210,11 +1229,15 @@ export function AvalonListEntry(
                   onClick={() =>
                     void (finish.pays === null
                       ? changes.update(item.rev, { state: "done" })
-                      : changes.pay({
-                          amount: finish.pays,
-                          paidOn: today,
-                          clientRequestId: randomUUID(),
-                        }))
+                      : changes.pay(
+                          {
+                            amount: finish.pays,
+                            paidOn: today,
+                            owed: finish.pays,
+                            clientRequestId: randomUUID(),
+                          },
+                          m,
+                        ))
                   }
                 >
                   <CheckIcon />
@@ -1232,7 +1255,12 @@ export function AvalonListEntry(
           {canChange && avalonSuggestion(item) ? (
             <AvalonSuggestionKeep {...props} item={item} def={def} />
           ) : null}
-          <AvalonMoneyActionNotice actions={money} onOpenDoc={props.onOpenDoc} />
+          <AvalonMoneyActionNotice
+            actions={money}
+            environmentId={props.environmentId}
+            orgId={props.orgId}
+            onOpenDoc={props.onOpenDoc}
+          />
           {paying ? (
             <PaymentForm
               entry={entry}
@@ -1292,7 +1320,12 @@ export function AvalonListEntry(
               {entry.otherFiles.length === 0 ? null : (
                 <EntryFiles {...props} files={entry.otherFiles} previewKey={previewKey} />
               )}
-              <AvalonInvoiceDocuments invoice={invoice} onOpenDoc={props.onOpenDoc} />
+              <AvalonInvoiceDocuments
+                environmentId={props.environmentId}
+                orgId={props.orgId}
+                invoice={invoice}
+                onOpenDoc={props.onOpenDoc}
+              />
             </div>
           </Section>
         )}
@@ -1410,7 +1443,7 @@ export function AvalonListEntry(
               variant="outline"
               onClick={() =>
                 agent.ask(
-                  avalonAskRecordDraft({
+                  avalonAskRecordRef({
                     key: item.key,
                     title: item.title,
                     number: item.fields?.number,

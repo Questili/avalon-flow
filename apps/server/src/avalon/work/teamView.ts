@@ -476,6 +476,9 @@ const gateSeen = (
 ) =>
   sql`EXISTS (SELECT 1 FROM avalon_records r WHERE r.org_id = s.org_id AND r.record_id = ${recordId}
     AND ${gateRecordSeen(sql, personId)})`;
+/** File `s` and every folder above it, as ids to seek: an OR of the two reads every company file. */
+const selfAndAbove = (sql: SqlClient.SqlClient) =>
+  sql`(SELECT value FROM json_each(s.chain_json) UNION ALL SELECT s.file_id)`;
 /**
  * File `s` sits under Money and came from no mailbox, and this person has Money: Avalon's own
  * owners-only mark there (`owners_only`) opens to them (`files/visibility.ts` `reachOf`).
@@ -483,7 +486,7 @@ const gateSeen = (
 const moneyOpen = (sql: SqlClient.SqlClient, personId: AvalonPersonId | Statement.Fragment) =>
   sql`(s.untrusted = 0 AND ${fileOwnerHas(sql, personId, "sees_money")}
     AND EXISTS (SELECT 1 FROM avalon_files mn WHERE mn.org_id = s.org_id AND mn.role = 'money'
-      AND (mn.file_id = s.file_id OR mn.file_id IN (SELECT value FROM json_each(s.chain_json)))))`;
+      AND mn.file_id IN ${selfAndAbove(sql)}))`;
 /** Doc `r` as this person reads the doc itself; a picture by its latest version (`pictureReader`). */
 const docGateSeen = (sql: SqlClient.SqlClient, personId: AvalonPersonId | Statement.Fragment) =>
   sql`COALESCE(${docOwnOpen(sql, personId)}, 0)`;
@@ -498,7 +501,7 @@ const fileChainOpen = (sql: SqlClient.SqlClient, personId: AvalonPersonId | Stat
       FROM avalon_files z WHERE z.org_id = s.org_id
         AND z.file_id IN (SELECT value FROM json_each(s.chain_json)))
     AND NOT EXISTS (SELECT 1 FROM avalon_files n WHERE n.org_id = s.org_id
-      AND (n.file_id = s.file_id OR n.file_id IN (SELECT value FROM json_each(s.chain_json)))
+      AND n.file_id IN ${selfAndAbove(sql)}
       AND (n.audience = 'owners'
         OR (n.owners_only = 1 AND NOT ${moneyOpen(sql, personId)})
         OR (${recordFolder(sql, folderRole(sql))}

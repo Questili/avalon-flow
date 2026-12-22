@@ -117,6 +117,18 @@ describe("Your mailbox", () => {
       .toBeVisible();
     expect(host.finished).toHaveLength(1);
     await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    const confirm = page.getByRole("alertdialog");
+    await expect.element(confirm.getByText("Disconnect meera@ambermill.example?")).toBeVisible();
+    await userEvent.click(confirm.getByRole("button", { name: "Cancel" }));
+    await expect.element(confirm).not.toBeInTheDocument();
+    expect(host.removed).toBe(0);
+    await expect
+      .element(page.getByText("Connected as meera@ambermill.example", { exact: false }))
+      .toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Disconnect" }),
+    );
     await expect.element(page.getByRole("button", { name: "Connect Google" })).toBeVisible();
     expect(host.removed).toBe(1);
   });

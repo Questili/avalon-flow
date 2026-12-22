@@ -253,6 +253,40 @@ describe("an agent's reply opens what it names from its words, never from button
     await expect.element(opens("Harbourline").button).not.toBeInTheDocument();
   });
 
+  it("opens each thing a message points at on that thing's own page", async () => {
+    const record = (key: string, kind: "client" | "project" | "entry" | "doc" | "task") =>
+      ({ _tag: "record", key, kind, title: `Invented ${key}` }) as const;
+    await using screen = await drawn({
+      ...reply(1, "About these."),
+      refs: [
+        { _tag: "space", space: "files", title: "Files" },
+        { _tag: "space", space: "sales", page: "pipeline", title: "Sales" },
+        record("C-2", "client"),
+        record("P-3", "project"),
+        record("INV-4", "entry"),
+        record("DL-5", "entry"),
+        record("D-6", "doc"),
+        record("W-7", "task"),
+        { _tag: "record", key: "INV-8", kind: "entry", title: "a private document" },
+      ],
+    });
+    const links = [...screen.container.querySelectorAll('a[aria-label^="Open "]')].map((link) => [
+      link.getAttribute("aria-label"),
+      link.getAttribute("href")?.replace("/avalon/env-1/ambermill/", ""),
+    ]);
+    expect(links).toEqual([
+      ["Open Files", "files"],
+      ["Open Sales", "space/sales"],
+      ["Open Invented C-2", "clients?client=C-2"],
+      ["Open Invented P-3", "clients?project=P-3"],
+      ["Open Invented INV-4", "money?task=INV-4"],
+      ["Open Invented DL-5", "clients?task=DL-5"],
+      ["Open Invented D-6", "files?doc=D-6"],
+      ["Open Invented W-7", "tasks?task=W-7"],
+      ["Open a private record", "money?task=INV-8"],
+    ]);
+  });
+
   it("shows a person's long message by its start, the whole of it a Show more away", async () => {
     const lines = Array.from({ length: 60 }, (_, at) => `Invented site note ${at + 1}.`);
     await using _screen = await drawn({

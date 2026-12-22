@@ -49,18 +49,18 @@ function avalonTasksKeyReachOf(key: Pick<AvalonTasksKey, "reach">): AvalonTasksK
 
 const ADDRESS_UNKNOWN = "The connection dropped before the address could be shown.";
 
-/** Every sentence both clients say about a person's MCP keys. */
+/** Every sentence both clients say about a person's coding agent keys. */
 export const AVALON_TASKS_KEYS_COPY = {
-  title: "MCP keys",
+  title: "Coding agent keys",
   intro:
-    "Connect Avalon Flow to any AI chat app or tool that supports MCP, like Claude, ChatGPT, Cursor, Codex, or Antigravity.",
+    "Connect Avalon Flow to any AI chat app or coding agent that supports MCP, like Claude, ChatGPT, Cursor, Codex, or Antigravity.",
   theirsIntro: (name: string) =>
-    `MCP keys ${name} made for connected AI apps. Only ${name} can make one; you can remove them.`,
+    `Coding agent keys ${name} made for connected AI apps. Only ${name} can make one; you can remove them.`,
   none: "No keys yet.",
-  noneTheirs: (name: string) => `${name} has no MCP keys.`,
-  loadFailed: "Couldn't load MCP keys.",
+  noneTheirs: (name: string) => `${name} has no coding agent keys.`,
+  loadFailed: "Couldn't load coding agent keys.",
   make: "Make a key",
-  makeTitle: "Make an MCP key",
+  makeTitle: "Make a coding agent key",
   labelLabel: "What is it for?",
   labelHint: "A short name, such as the computer or tool, so you know which key is which.",
   labelMissing: "Give the key a short name.",
@@ -84,7 +84,7 @@ export const AVALON_TASKS_KEYS_COPY = {
     "A task shows its project's key even if you can't open that project. Other entries marked private, or under a private client or project, stay out of every key.",
   keyLabel: "Key",
   addressLabel: "Address",
-  setupTitle: "Connect your MCP server",
+  setupTitle: "Connect your coding agent",
   /** The phone knows only the address it reaches Avalon by, which a computer may not share. */
   phoneAddress:
     "This is the address this phone reaches Avalon Flow by. If the computer running your AI app reaches Avalon Flow another way, use that address with the same ending.",
@@ -95,8 +95,9 @@ export const AVALON_TASKS_KEYS_COPY = {
   setupHow: "How to set it up",
   setupDetail: "The MCP server address and setup steps for your AI app",
   addressMissing: "Address unknown",
-  foldedTitle: "Connect an AI app (MCP)",
-  foldedDetail: "Use Avalon Flow from Claude, ChatGPT, Cursor, or any AI app that supports MCP.",
+  foldedTitle: "Coding agent keys",
+  foldedDetail:
+    "Connect Avalon Flow to Claude, ChatGPT, Cursor, Codex, or any AI app that supports MCP.",
   show: "Show",
   standIn: `Each line has ${AVALON_TASKS_KEY_STAND_IN} where your key goes. Avalon Flow shows a key only once, when it is made.`,
   check:
@@ -160,7 +161,7 @@ export function avalonTasksKeyRemoveCopy(label: string, holder: string | null) {
   const whose = holder === null ? "your" : `${holder}'s`;
   return {
     title: `Remove "${label}"?`,
-    detail: `The connected AI app using this MCP key stops reaching ${whose} tasks on its next call. A removed key can't be brought back; ${holder === null ? "make a new one" : `${holder} can make a new one`} to connect again.`,
+    detail: `The connected AI app using this coding agent key stops reaching ${whose} tasks on its next call. A removed key can't be brought back; ${holder === null ? "make a new one" : `${holder} can make a new one`} to connect again.`,
     confirm: "Remove key",
   };
 }

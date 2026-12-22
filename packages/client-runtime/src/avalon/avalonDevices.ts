@@ -42,20 +42,22 @@ export const AVALON_DEVICES_COPY = {
 /** A device signed out on purpose and kept out, which an owner may let back in. */
 export const AVALON_DEVICE_BACK_IN = {
   detail: msg("Signed out on purpose. It can't sign in again until you let it back in."),
-  // Once let back in, a device still in the owner's T3 Connect account can sign in again there.
+  // Once let back in, a device still in the owner's Avalon Flow account can sign in again there.
   connect: msg(
-    "If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
+    "If it's still signed in to your Avalon Flow account, letting it back in lets it sign in again without a new link.",
   ),
   /** For whoever sees the row but can't let it in: a co-owner, or a session that doesn't manage access. */
-  readOnly: msg("Signed out on purpose. Use a device that can manage access to let it back in."),
+  readOnly: msg(
+    "Signed out on purpose. Ask the owner, or use a device that can manage access, to let it back in.",
+  ),
   action: msg("Let back in"),
   done: msg("It can sign in again now: pair it the usual way."),
   /** Nothing was kept out: never signed out on purpose, or let back in already. */
   notKeptOut: msg("It isn't kept out, so it can already pair the usual way."),
   failed: msg("Couldn't let that device back in."),
-  /** The confirm's words: what the press does, and the T3 Connect case it opens. */
+  /** The confirm's words: what the press does, and the hosted account case it opens. */
   confirm: msg(
-    "It can link again with a new device link. If it's still signed in to your T3 Connect account, it can also sign in again there without one, right away.",
+    "It can link again with a new device link. If it's still signed in to your Avalon Flow account, it can also sign in again there without one, right away.",
   ),
 } as const;
 

@@ -1,5 +1,6 @@
 import { useAvalonTaskControls } from "@t3tools/client-runtime/avalon/react/avalonTaskControls";
 import { AVALON_PLACE_PATH } from "./avalonPlacePaths";
+import { AvalonReceiptLine } from "./AvalonReceiptLine";
 import { AvalonReviewStatusLine } from "./AvalonReviewStatusLine";
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
@@ -13,10 +14,20 @@ import {
   type AvalonBillBatchCardView,
 } from "@t3tools/client-runtime/avalon/avalonBills";
 import {
+  AVALON_CARD_RECEIPT_COPY,
   AVALON_MISSING_CARD_TEXT,
+  AVALON_OWNER_CHECK_COPY,
+  avalonBillBatchReceipt,
   avalonCardView,
+  avalonDeferralReceipt,
+  avalonMailRuleReceipt,
+  avalonMemoryChangesReceipt,
+  avalonMoneyInReceipt,
+  avalonOwnerCheckReceipt,
   avalonTaskCardWithoutThread,
   type AvalonDigestCardView,
+  type AvalonOwnerCheckCardView,
+  type AvalonOwnerCheckItemView,
   type AvalonTaskCardView,
   type AvalonTaskTone,
   AVALON_CARD_COPY,
@@ -39,7 +50,6 @@ import {
   avalonChoiceLessonLine,
   avalonChoicePhase,
   avalonChoiceUndoneLine,
-  avalonChoiceFailureNotice,
   avalonChoiceUndoOffer,
   AVALON_CHOICE_DISMISS_COPY,
   avalonChoiceDismissedLine,
@@ -74,12 +84,17 @@ import {
   type AvalonSendEditing,
 } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import {
+  clearAvalonAsk,
+  fillAvalonAsk,
+  avalonAskAnswerAtom,
+  avalonAskSend,
+} from "@t3tools/client-runtime/avalon/avalonAskAnswer";
+import {
   avalonHasAskBlocks,
   avalonAskEnded,
   avalonAskForShown,
   AVALON_ASK_SHARED_COPY,
   avalonAskSharedShown,
-  avalonAskTapInput,
   avalonAskWordsOnTap,
   avalonAskWidgetView,
   type AvalonAskButtonView,
@@ -105,8 +120,11 @@ import {
   type AvalonMemoryChangesCardView,
 } from "@t3tools/client-runtime/avalon/avalonMemoryChangesPresentation";
 import {
+  AVALON_DOC_FILE_COPY,
   avalonDocCardDraft,
   avalonDocCardLine,
+  avalonDocFileFacts,
+  avalonDocNewerVersion,
   avalonDocSendUpProblem,
   avalonDocWholeCopy,
   AVALON_DOCS,
@@ -137,12 +155,14 @@ import { AvalonMarkdown } from "./AvalonMarkdown";
 import { AvalonFoldText } from "./AvalonFold";
 import { avalonCardFold } from "@t3tools/client-runtime/avalon/avalonFold";
 import { SecretRequestCard } from "../components/chat/SecretRequestCard";
-import { openAvalonDoc } from "./AvalonFilePreview";
+import { avalonDocPreviewFile, openAvalonDoc, useAvalonOpenHere } from "./AvalonFilePreview";
 import type { AvalonPlaceSearch } from "./avalonPlaces";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import { avalonCardStopOptions } from "@t3tools/client-runtime/avalon/avalonStopDialog";
-import { ChevronDownIcon, FileTextIcon } from "lucide-react";
+import { ChevronDownIcon, DownloadIcon, FileTextIcon } from "lucide-react";
 import {
   Menu,
   MenuGroup,
@@ -163,7 +183,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { useAssetUrls } from "../assets/assetUrls";
+import { useAssetUrlRefresh, useAssetUrls } from "../assets/assetUrls";
 import { AttachmentImage } from "../components/media/AttachmentImage";
 import { environmentCatalog } from "../connection/catalog";
 import {
@@ -406,6 +426,10 @@ export const AvalonCard = memo(function AvalonCard(props: {
           readOnly={props.readOnly === true}
         />
       );
+    case "owner_check":
+      return (
+        <AvalonOwnerCheckCard ownerCheck={view.ownerCheck} environmentId={props.environmentId} />
+      );
     case "missing":
       return (
         <CardFrame>
@@ -604,6 +628,25 @@ function AvalonTaskCard(props: TaskCardProps) {
   );
 }
 
+/** The doc as this reader may read it, for its latest version; null when it can't be read. */
+async function readAvalonDocLatest(environmentId: EnvironmentId, doc: AvalonDocCardView) {
+  try {
+    const exit = await Effect.runPromiseExit(
+      AtomRegistry.getResult(
+        appAtomRegistry,
+        avalonClient.doc({
+          environmentId,
+          input: { orgId: doc.orgId, key: AvalonRecordKey.make(doc.key) },
+        }),
+        { suspendOnWaiting: true },
+      ).pipe(Effect.timeout("10 seconds")),
+    );
+    return Exit.isSuccess(exit) ? exit.value : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A doc an agent wrote or changed: what it is, what changed, and the way to read either. */
 function AvalonDocCard(props: {
   readonly doc: AvalonDocCardView;
@@ -613,6 +656,9 @@ function AvalonDocCard(props: {
   readonly readOnly: boolean;
 }) {
   const { doc } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const here = useAvalonOpenHere();
   const draft = avalonDocCardDraft(doc, props.ownerLevel, props.readOnly);
   const navigate = useNavigate();
   const sendUp = useAtomCommand(avalonClient.docSendUp, { reportFailure: false });
@@ -689,11 +735,83 @@ function AvalonDocCard(props: {
     new Date(nowMs),
   );
   const params = { environmentId: props.environmentId, orgId: props.orgId };
-  const eyebrow = draft === null ? "Doc" : AVALON_DOCS.draft;
+  const file = doc.file;
+  const isPdf = file?.mimeType === "application/pdf";
+  const eyebrow =
+    file !== null
+      ? isPdf
+        ? gt({ context: "eyebrow on a generated PDF card" })`PDF`
+        : gt({ context: "eyebrow on a generated file card" })`File`
+      : draft === null
+        ? gt({ context: "eyebrow on a document card" })`Doc`
+        : AVALON_DOCS.draft;
+  const fileFacts = file === null ? null : avalonDocFileFacts(file, doc.version, m);
+  const mintFileUrl = useAssetUrlRefresh(
+    props.environmentId,
+    file === null
+      ? null
+      : {
+          _tag: "attachment",
+          attachmentId: file.attachmentId,
+          fileName: file.name,
+          mimeType: file.mimeType,
+        },
+  );
+  // The link is made on the tap and only handed to the browser to save; it is never shown.
+  const download = async () => {
+    if (file === null) return;
+    setProblem(null);
+    const url = await mintFileUrl().catch(() => null);
+    if (url === null) return setProblem(m(AVALON_DOC_FILE_COPY.downloadFailed));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = file.name;
+    anchor.rel = "noreferrer";
+    anchor.click();
+  };
+  const [newer, setNewer] = useState<ReturnType<typeof avalonDocNewerVersion>>(null);
+  const openPinnedFile = () => {
+    if (file === null) return;
+    here.file(avalonDocPreviewFile(props.environmentId, file));
+    // The card's own version opens as it is; a newer one is only offered beside it.
+    void readAvalonDocLatest(props.environmentId, doc).then((read) =>
+      setNewer(read === null ? null : avalonDocNewerVersion(doc, read)),
+    );
+  };
+  const openLatest = () => {
+    if (newer?.file != null) here.file(avalonDocPreviewFile(props.environmentId, newer.file));
+    else
+      void navigate({
+        to: "/avalon/$environmentId/$orgId/files",
+        params: { environmentId: props.environmentId, orgId: props.orgId },
+        search: { doc: doc.key },
+      });
+  };
   return (
     <CardFrame eyebrow={eyebrow} label={`${eyebrow}: ${doc.title}. ${line.text}`}>
-      <p className="font-medium text-foreground">{doc.title}</p>
-      <p className="text-xs text-muted-foreground">{line.text}</p>
+      {file !== null ? (
+        <button
+          type="button"
+          onClick={openPinnedFile}
+          className="flex flex-col gap-1 rounded-md text-start outline-none ring-ring hover:opacity-85 focus-visible:ring-2 focus-visible:ring-inset"
+        >
+          <span className="font-medium text-foreground">{doc.title}</span>
+          <span className="text-xs text-muted-foreground">{line.text}</span>
+          {fileFacts === null ? null : (
+            <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+              <span>{fileFacts.facts}</span>
+              <span className="rounded-full border border-border/60 bg-muted/40 px-1.5 py-px font-medium text-foreground/80">
+                {fileFacts.badge}
+              </span>
+            </span>
+          )}
+        </button>
+      ) : (
+        <>
+          <p className="font-medium text-foreground">{doc.title}</p>
+          <p className="text-xs text-muted-foreground">{line.text}</p>
+        </>
+      )}
       {draft?.noAccount == null ? null : (
         <p className="text-xs text-muted-foreground">{draft.noAccount}</p>
       )}
@@ -701,6 +819,17 @@ function AvalonDocCard(props: {
         <p className="text-xs text-muted-foreground">{draft.long.line}</p>
       )}
       {draft?.sent == null ? null : <p className="text-xs text-foreground">{draft.sent}</p>}
+      {newer === null ? null : (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground"
+        >
+          <span>{m(AVALON_DOC_FILE_COPY.newer)}</span>
+          <Button size="xs" variant="outline" onClick={openLatest}>
+            {m(AVALON_DOC_FILE_COPY.openLatest)}
+          </Button>
+        </div>
+      )}
       {problem === null ? null : (
         <p role="alert" className="text-xs text-destructive-foreground">
           {problem}
@@ -717,39 +846,66 @@ function AvalonDocCard(props: {
             {sending ? AVALON_DOCS.sending : draft.sendTo}
           </Button>
         )}
-        <Button
-          size="xs"
-          variant="outline"
-          render={
-            <Link
-              to="/avalon/$environmentId/$orgId/files"
-              params={params}
-              search={
-                draft?.long === undefined
-                  ? { doc: doc.key }
-                  : { doc: doc.key, v: draft.long.version, card: doc.widgetId }
+        {file !== null ? (
+          <>
+            <Button size="xs" variant="outline" onClick={openPinnedFile}>
+              {isPdf
+                ? gt({ context: "verb, opens a PDF file" })`Open PDF`
+                : gt({ context: "verb, opens a file" })`Open file`}
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              render={
+                <Link
+                  to="/avalon/$environmentId/$orgId/files"
+                  params={params}
+                  search={{ doc: doc.key, v: doc.version, card: doc.widgetId }}
+                />
               }
-              onClick={(event) => {
-                // A made file (an invoice's PDF) opens over the chat; a draft's words open in Files.
-                if (draft !== null || event.metaKey || event.ctrlKey || event.shiftKey) return;
-                event.preventDefault();
-                void openAvalonDoc(
-                  props,
-                  AvalonRecordKey.make(doc.key),
-                  () =>
-                    void navigate({
-                      to: "/avalon/$environmentId/$orgId/files",
-                      params,
-                      search: { doc: doc.key },
-                    }),
-                );
-              }}
-            />
-          }
-        >
-          Open
-        </Button>
-        {doc.previousVersion === null ? null : (
+            >
+              {gt({ context: "opens a document's details and version history" })`Details`}
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => void download()}>
+              <DownloadIcon aria-hidden />
+              {m(AVALON_DOC_FILE_COPY.download)}
+            </Button>
+          </>
+        ) : (
+          <Button
+            size="xs"
+            variant="outline"
+            render={
+              <Link
+                to="/avalon/$environmentId/$orgId/files"
+                params={params}
+                search={
+                  draft?.long === undefined
+                    ? { doc: doc.key }
+                    : { doc: doc.key, v: draft.long.version, card: doc.widgetId }
+                }
+                onClick={(event) => {
+                  // A made file (an invoice's PDF) opens over the chat; a draft's words open in Files.
+                  if (draft !== null || event.metaKey || event.ctrlKey || event.shiftKey) return;
+                  event.preventDefault();
+                  void openAvalonDoc(
+                    props,
+                    AvalonRecordKey.make(doc.key),
+                    () =>
+                      void navigate({
+                        to: "/avalon/$environmentId/$orgId/files",
+                        params,
+                        search: { doc: doc.key },
+                      }),
+                  );
+                }}
+              />
+            }
+          >
+            Open
+          </Button>
+        )}
+        {doc.previousVersion === null || file !== null ? null : (
           <Button
             size="xs"
             variant="ghost"
@@ -779,12 +935,13 @@ function AvalonBillBatchCard(props: {
   readonly ownerLevel: boolean;
 }) {
   const { bills } = props;
+  const m = useMessages();
   const keep = useAvalonBillCardKeep(props.environmentId, bills);
   const buttons = avalonBillCardButtons(bills, {
     ownerLevel: props.ownerLevel,
     canKeep: keep.allowed,
   });
-  return (
+  const body = (
     <CardFrame label={`${AVALON_BILLS.added}: ${bills.text}`}>
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-xs font-medium text-muted-foreground">{AVALON_BILLS.added}</p>
@@ -842,6 +999,14 @@ function AvalonBillBatchCard(props: {
       )}
     </CardFrame>
   );
+  const receipt = avalonBillBatchReceipt(bills, m);
+  return receipt === null ? (
+    body
+  ) : (
+    <AvalonReceiptLine {...receipt} accessibilityLabel={`${AVALON_BILLS.added}: ${bills.text}`}>
+      {body}
+    </AvalonReceiptLine>
+  );
 }
 
 function AvalonDigestCard(props: { readonly digest: AvalonDigestCardView }) {
@@ -880,10 +1045,11 @@ function AvalonDigestCard(props: { readonly digest: AvalonDigestCardView }) {
 /** A check of money in against the bank: read-only, so a newer check only quiets it. */
 function AvalonMoneyInCheckCard(props: { readonly check: AvalonMoneyInCheckView }) {
   const { check } = props;
+  const m = useMessages();
   const [open, setOpen] = useState(false);
   const shown = avalonMoneyInShown(check, open);
   const tone = check.superseded ? "text-muted-foreground" : "text-foreground";
-  return (
+  const body = (
     <CardFrame label={check.accessibilityLabel}>
       {check.superseded ? (
         <p className="text-xs font-medium text-muted-foreground">
@@ -912,6 +1078,14 @@ function AvalonMoneyInCheckCard(props: { readonly check: AvalonMoneyInCheckView 
         </div>
       )}
     </CardFrame>
+  );
+  const receipt = avalonMoneyInReceipt(check, m);
+  return receipt === null ? (
+    body
+  ) : (
+    <AvalonReceiptLine {...receipt} accessibilityLabel={check.accessibilityLabel}>
+      {body}
+    </AvalonReceiptLine>
   );
 }
 
@@ -969,9 +1143,15 @@ function AvalonChoiceCard(props: {
   );
   const blocks = props.ask?.kind === "blocks" && choice.send === null ? props.ask : null;
   const m = useMessages();
-  const [filled, setFilled] = useState<AvalonAskFilled>({});
+  const heldKey = avalonSendEditHeldKey(environmentId, props.viewerPersonId, choice.widgetId);
+  const { filled } = useAtomValue(avalonAskAnswerAtom(heldKey));
+  const fill = (id: string, value: string) => fillAvalonAsk(appAtomRegistry, heldKey, id, value);
+  // Files stay with the row that shows their names, so none is sent unseen.
+  const [attached, setAttached] = useState<AvalonAskFilled>({});
   const wordsOnTap = blocks === null ? null : avalonAskWordsOnTap(blocks);
-  const [wordsOpen, setWordsOpen] = useState(false);
+  const [wordsOpen, setWordsOpen] = useState(
+    () => wordsOnTap !== null && (filled[wordsOnTap.input.id] ?? "").trim() !== "",
+  );
   const [uploading, setUploading] = useState<ReadonlySet<string>>(new Set());
   const nowMs = useNowMinuteMs();
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
@@ -984,7 +1164,6 @@ function AvalonChoiceCard(props: {
   const canEdit = useAtomValue(avalonClient.connectionSendEdited.permissionAtom(environmentId));
   const sendEdited = useAtomCommand(avalonClient.connectionSendEdited, { reportFailure: false });
   const saveEdited = useAtomCommand(avalonClient.connectionSaveEdited, { reportFailure: false });
-  const heldKey = avalonSendEditHeldKey(environmentId, props.viewerPersonId, choice.widgetId);
   const atom = reviewState(heldKey);
   const { editing, busy: editBusy, ack, lesson, why, sentRevision } = useAtomValue(atom);
   const updateReview = (changes: Partial<Atom.Type<typeof atom>>) =>
@@ -1151,29 +1330,28 @@ function AvalonChoiceCard(props: {
     }
     if (pending !== null) return;
     const revision = choice.revision;
-    const outcome = await createAvalonCardActions<AvalonChoiceCardView, string>({
-      newId: randomUUID,
-      toInput: (card, buttonId, id) =>
-        avalonAskTapInput(
-          card,
-          view,
-          view.buttons.find((one) => one.id === buttonId) ?? button,
-          filled,
-          id,
-        ),
-      failureNotice: avalonChoiceFailureNotice,
-      post: async (input) => {
-        const result = await post({ environmentId, input });
-        return AsyncResult.isFailure(result)
-          ? { ok: false, cause: squashAtomCommandFailure(result) }
-          : { ok: true };
+    const send = avalonAskSend(
+      appAtomRegistry,
+      heldKey,
+      { ...filled, ...attached },
+      {
+        newId: randomUUID,
+        post: async (input) => {
+          const result = await post({ environmentId, input });
+          return AsyncResult.isFailure(result)
+            ? { ok: false, cause: squashAtomCommandFailure(result) }
+            : { ok: true };
+        },
       },
-    })(choice, button.id, () => {
+    );
+    const { widgetId } = choice;
+    const outcome = await send({ widgetId, revision, view, button }, button.id, () => {
       setPending(button.id);
       setLastStatus(null);
     });
     if (outcome.status === "ignored") return;
     setPending(null);
+    if (outcome.status !== "failed") clearAvalonAsk(appAtomRegistry, heldKey);
     setLastStatus(
       outcome.status === "failed"
         ? {
@@ -1384,11 +1562,12 @@ function AvalonChoiceCard(props: {
                   filled={filled}
                   disabled={pending !== null || !blocks.mayTap}
                   environmentId={environmentId}
-                  onFill={(id, value) =>
-                    setFilled((current) => {
+                  onFill={fill}
+                  onAttach={(id, attachmentId) =>
+                    setAttached((current) => {
                       const next = { ...current };
-                      if (value === undefined) delete next[id];
-                      else next[id] = value;
+                      if (attachmentId === undefined) delete next[id];
+                      else next[id] = attachmentId;
                       return next;
                     })
                   }
@@ -1432,9 +1611,7 @@ function AvalonChoiceCard(props: {
                       label={wordsOnTap.input.label}
                       value={filled[wordsOnTap.input.id] ?? ""}
                       sending={pending === wordsOnTap.button.id}
-                      onChange={(value) =>
-                        setFilled((current) => ({ ...current, [wordsOnTap.input.id]: value }))
-                      }
+                      onChange={(value) => fill(wordsOnTap.input.id, value)}
                       onCancel={() => setWordsOpen(false)}
                       onSend={() => void tapAsk(blocks, wordsOnTap.button)}
                     />
@@ -1475,11 +1652,7 @@ function AvalonChoiceCard(props: {
                       }
                       onClick={() => choose(option.id)}
                     >
-                      {confirm && dirty
-                        ? m(AVALON_CHOICE_INLINE_COPY.confirmEdits)
-                        : negative
-                          ? gt`Decline`
-                          : option.label}
+                      {confirm && dirty ? m(AVALON_CHOICE_INLINE_COPY.sendEdits) : option.label}
                     </Button>
                   );
                 })}
@@ -1546,7 +1719,7 @@ function AvalonChoiceCard(props: {
               disabled={busy}
               onClick={submit}
             >
-              {gt`Decline`}
+              {decline.label}
             </Button>
             <Button
               variant="ghost-muted"
@@ -1608,7 +1781,9 @@ function AvalonSendEditor(props: {
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1 rounded-lg border border-border px-2 focus-within:border-ring">
         {(["to", "cc", "subject", "body"] as const).map((key) => (
           <Fragment key={key}>
-            <Label htmlFor={`${id}-${key}`}>{AVALON_SEND_EDIT_COPY[key]}</Label>
+            <div className={key === "body" ? "flex self-start pt-1 sm:pt-1.25" : "flex"}>
+              <Label htmlFor={`${id}-${key}`}>{AVALON_SEND_EDIT_COPY[key]}</Label>
+            </div>
             <div className="min-w-0 rounded-md focus-within:bg-muted">
               {key === "body" ? (
                 <Textarea
@@ -1680,13 +1855,21 @@ function AvalonSendLines(props: {
   readonly fromAction?: ReactNode;
 }) {
   if (props.lines.length === 0) return null;
+  const picked = (label: string) => label === "From" && props.fromAction != null;
   return (
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border border-border px-3.5 py-3 text-xs">
       {props.lines.map((line) => (
         <div key={line.label} className="contents">
-          <dt className="text-muted-foreground">{line.label}</dt>
-          <dd className="flex min-w-0 flex-wrap items-center gap-x-2">
-            {line.label === "From" && props.fromAction != null ? (
+          <dt className={cn("text-muted-foreground", picked(line.label) && "max-sm:col-span-2")}>
+            {line.label}
+          </dt>
+          <dd
+            className={cn(
+              "flex min-w-0 flex-wrap items-center gap-x-2",
+              picked(line.label) && "max-sm:col-span-2",
+            )}
+          >
+            {picked(line.label) ? (
               props.fromAction
             ) : (
               <span className="min-w-0 break-words text-foreground">
@@ -1917,6 +2100,7 @@ function AvalonSendDetail(props: {
                   <Button
                     size="sm-multiline"
                     variant="outline"
+                    className="min-w-0 shrink text-start"
                     title="Change"
                     aria-busy={pickFrom.busy}
                     disabled={pickFrom.busy}
@@ -2181,35 +2365,43 @@ function AvalonDeferralCard(props: {
     setLastStatus(avalonCardStatusAfter(outcome, actionId, revision, deferral.agent));
   };
 
-  // A settled card shrinks to how it ended and what it was, keeping Start again on stopped ones.
-  if (deferral.summary !== undefined)
+  // A settled card shrinks to one receipt line, keeping Start again on stopped ones.
+  const receipt = avalonDeferralReceipt(deferral);
+  if (receipt !== null) {
+    const hasDetails = deferral.summary !== undefined && deferral.lines.length > 0;
     return (
-      <CardFrame label={deferral.accessibilityLabel}>
-        {[deferral.summary, ...deferral.lines].map((line) => (
-          <p key={line} className="text-xs text-muted-foreground">
-            {line}
-          </p>
-        ))}
-        <CardNotice notice={status?.notice} />
-        {deferral.actions.length === 0 || !canAct ? null : (
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {deferral.actions.map((action) => (
-              <Button
-                key={action.id}
-                variant="outline"
-                size="sm"
-                aria-label={action.accessibilityLabel}
-                aria-busy={pending === action.id}
-                disabled={status?.holding === true || pending !== null}
-                onClick={() => void press(action.id)}
-              >
-                {action.label}
-              </Button>
+      <AvalonReceiptLine
+        {...receipt}
+        accessibilityLabel={deferral.accessibilityLabel}
+        notice={<CardNotice notice={status?.notice} />}
+        action={
+          deferral.actions.length === 0 || !canAct
+            ? null
+            : deferral.actions.map((action) => (
+                <Button
+                  key={action.id}
+                  variant="outline"
+                  size="xs"
+                  aria-label={action.accessibilityLabel}
+                  aria-busy={pending === action.id}
+                  disabled={status?.holding === true || pending !== null}
+                  onClick={() => void press(action.id)}
+                >
+                  {action.label}
+                </Button>
+              ))
+        }
+      >
+        {hasDetails ? (
+          <div className="flex flex-col gap-0.5 pl-3 text-xs text-muted-foreground">
+            {deferral.lines.map((line) => (
+              <p key={line}>{line}</p>
             ))}
           </div>
-        )}
-      </CardFrame>
+        ) : null}
+      </AvalonReceiptLine>
     );
+  }
 
   return (
     <CardFrame eyebrow={deferral.eyebrow} label={deferral.accessibilityLabel}>
@@ -2269,6 +2461,7 @@ function AvalonMailRuleCard(props: {
   readonly readOnly: boolean;
 }) {
   const { environmentId } = props;
+  const m = useMessages();
   const nowMs = useNowMinuteMs();
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
   const post = useWidgetPost(environmentId);
@@ -2303,7 +2496,7 @@ function AvalonMailRuleCard(props: {
     setLastStatus(next);
   };
 
-  return (
+  const body = (
     <CardFrame eyebrow={card.eyebrow} label={card.accessibilityLabel}>
       <p className="font-medium text-foreground">
         <Breakable text={card.title} />
@@ -2341,6 +2534,18 @@ function AvalonMailRuleCard(props: {
         </div>
       )}
     </CardFrame>
+  );
+  const receipt = avalonMailRuleReceipt(props.widget, card.title, nowMs, m);
+  return receipt === null ? (
+    body
+  ) : (
+    <AvalonReceiptLine
+      {...receipt}
+      accessibilityLabel={card.accessibilityLabel}
+      notice={<CardNotice notice={status?.notice} />}
+    >
+      {body}
+    </AvalonReceiptLine>
   );
 }
 
@@ -2386,14 +2591,49 @@ function AvalonMemoryChangesCard(props: {
       });
   };
 
+  const copy = AVALON_CARD_RECEIPT_COPY;
+  const undoTap = (item: AvalonMemoryChangeItemView) => {
+    const failure = failed?.itemId === item.itemId ? failed.text : null;
+    if (item.undo === "undone")
+      return <span className="text-xs font-medium text-muted-foreground">{m(copy.undone)}</span>;
+    if (item.undo === "stale")
+      return (
+        <span className="text-xs font-medium text-warning-foreground">{m(copy.changedSince)}</span>
+      );
+    return canUndo ? (
+      <Button
+        size="xs"
+        variant="ghost"
+        aria-label={m(copy.undoItem(item.line))}
+        aria-busy={pending === item.itemId}
+        disabled={pending !== null}
+        onClick={() => void undo(item)}
+      >
+        {failure === null ? m(copy.undo) : m(AVALON_RETRY)}
+      </Button>
+    ) : null;
+  };
+  // One change keeps its Undo beside the line; several keep theirs inside, one tap away.
+  const [only] = changes.items;
+  const single = changes.items.length === 1 && changes.more === null ? only : undefined;
   return (
-    <CardFrame eyebrow="Memory" label="Memory changes">
-      <ul className="flex flex-col gap-1">
-        {changes.items.map((item) => {
-          const failure = failed?.itemId === item.itemId ? failed.text : null;
-          return (
-            <li key={item.itemId} className="flex flex-col gap-0.5">
-              <div className="flex items-center gap-2">
+    <AvalonReceiptLine
+      {...avalonMemoryChangesReceipt(changes, m)}
+      accessibilityLabel={single?.accessibilityLabel}
+      action={single === undefined || single.undo === "undone" ? null : undoTap(single)}
+      notice={
+        failed === null ? null : (
+          <p role="alert" className="mt-1 text-xs font-medium text-destructive-foreground">
+            {failed.text}
+          </p>
+        )
+      }
+    >
+      {single === undefined ? (
+        <div className="flex flex-col gap-1 rounded-xl border border-border/60 bg-card/60 p-3 text-xs">
+          <ul className="flex flex-col gap-1">
+            {changes.items.map((item) => (
+              <li key={item.itemId} className="flex items-center gap-2">
                 <p
                   aria-label={item.accessibilityLabel}
                   className={cn(
@@ -2403,35 +2643,149 @@ function AvalonMemoryChangesCard(props: {
                 >
                   {item.line}
                 </p>
-                {item.undo === "undone" ? (
-                  <span className="text-xs font-medium text-muted-foreground">Undone</span>
-                ) : item.undo === "stale" ? (
-                  <span className="text-xs font-medium text-warning-foreground">Changed since</span>
-                ) : canUndo ? (
+                {undoTap(item)}
+              </li>
+            ))}
+          </ul>
+          {changes.more === null ? null : <p className="text-muted-foreground">{changes.more}</p>}
+        </div>
+      ) : null}
+    </AvalonReceiptLine>
+  );
+}
+
+type OwnerCheckAction = "keep" | "update" | "drop";
+
+function AvalonOwnerCheckCard(props: {
+  readonly ownerCheck: AvalonOwnerCheckCardView;
+  readonly environmentId: EnvironmentId;
+}) {
+  const { ownerCheck, environmentId } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const canWidgetAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
+  const post = useWidgetPost(environmentId);
+  const [pending, setPending] = useState<{
+    readonly itemId: string;
+    readonly actionId: OwnerCheckAction;
+  } | null>(null);
+  const [notice, setNotice] = useState<AvalonCardNotice | null>(null);
+
+  const act = async (item: AvalonOwnerCheckItemView, actionId: OwnerCheckAction) => {
+    if (pending !== null) return;
+    setPending({ itemId: item.itemId, actionId });
+    setNotice(null);
+    const result = await post({
+      widgetId: ownerCheck.widgetId,
+      revision: ownerCheck.revision,
+      actionId,
+      value: item.itemId,
+      clientActionId: randomUUID(),
+    });
+    setPending(null);
+    if (!result.ok) setNotice(avalonActionFailureNotice(result.cause));
+  };
+
+  const handledLabel = (handled: NonNullable<AvalonOwnerCheckItemView["handled"]>) => {
+    switch (handled) {
+      case "keep":
+        return gt({ context: "memory review status, item kept" })`Kept`;
+      case "update":
+        return gt({ context: "memory review status, item updated" })`Updated`;
+      case "drop":
+        return gt({ context: "memory review status, item dropped" })`Dropped`;
+    }
+  };
+
+  const title = m(AVALON_OWNER_CHECK_COPY.title);
+  const eyebrow = gt({ context: "eyebrow on a memory review card" })`Memory`;
+
+  const receipt = avalonOwnerCheckReceipt(ownerCheck, m);
+  if (receipt !== null)
+    return (
+      <AvalonReceiptLine {...receipt} accessibilityLabel={receipt.status}>
+        <div className="rounded-xl border border-border/60 bg-card/60 p-3">
+          <ul className="flex flex-col divide-y divide-border/60">
+            {ownerCheck.items.map((item) => (
+              <li
+                key={item.itemId}
+                className="flex items-center justify-between gap-2 py-1.5 text-xs"
+              >
+                <span className="min-w-0 truncate text-muted-foreground">{item.title}</span>
+                {item.handled === null ? null : (
+                  <span className="shrink-0 font-medium text-muted-foreground">
+                    {handledLabel(item.handled)}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </AvalonReceiptLine>
+    );
+
+  return (
+    <CardFrame eyebrow={eyebrow} label={title}>
+      <p className="font-medium text-foreground">{title}</p>
+      <ul className="flex flex-col divide-y divide-border/60">
+        {ownerCheck.items.map((item) => {
+          const itemPending = pending?.itemId === item.itemId ? pending.actionId : null;
+          return (
+            <li key={item.itemId} className="flex flex-col gap-1.5 py-2 first:pt-0 last:pb-0">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <p
+                    className={cn(
+                      "text-sm",
+                      item.handled !== null ? "text-muted-foreground" : "text-foreground",
+                    )}
+                  >
+                    {item.title}
+                  </p>
+                  <p className="text-xs text-muted-foreground">{item.reason}</p>
+                </div>
+                {item.handled === null ? null : (
+                  <span className="shrink-0 text-xs font-medium text-muted-foreground">
+                    {handledLabel(item.handled)}
+                  </span>
+                )}
+              </div>
+              {ownerCheck.canAct && canWidgetAct && item.handled === null ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={pending !== null}
+                    aria-busy={itemPending === "keep"}
+                    onClick={() => void act(item, "keep")}
+                  >
+                    {gt({ context: "verb, keeps a memory note" })`Keep`}
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={pending !== null}
+                    aria-busy={itemPending === "update"}
+                    onClick={() => void act(item, "update")}
+                  >
+                    {gt({ context: "verb, updates a memory note" })`Update`}
+                  </Button>
                   <Button
                     size="xs"
                     variant="ghost"
-                    aria-label={`Undo: ${item.line}`}
-                    aria-busy={pending === item.itemId}
                     disabled={pending !== null}
-                    onClick={() => void undo(item)}
+                    aria-busy={itemPending === "drop"}
+                    onClick={() => void act(item, "drop")}
                   >
-                    {failure === null ? "Undo" : m(AVALON_RETRY)}
+                    {gt({ context: "verb, drops a memory note" })`Drop`}
                   </Button>
-                ) : null}
-              </div>
-              {failure === null ? null : (
-                <p role="alert" className="text-xs font-medium text-destructive-foreground">
-                  {failure}
-                </p>
-              )}
+                </div>
+              ) : null}
             </li>
           );
         })}
       </ul>
-      {changes.more === null ? null : (
-        <p className="text-xs text-muted-foreground">{changes.more}</p>
-      )}
+      <CardNotice notice={notice} />
     </CardFrame>
   );
 }

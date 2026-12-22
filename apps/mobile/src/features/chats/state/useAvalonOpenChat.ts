@@ -1,10 +1,15 @@
+import { type AvalonTaskChatContext } from "@t3tools/client-runtime/avalon/avalonTaskDiscuss";
 import {
-  avalonTaskDirectDraft,
-  type AvalonTaskChatContext,
-} from "@t3tools/client-runtime/avalon/avalonTaskDiscuss";
-import { useMessages } from "gt-react-native";
-import * as Dialog from "../../../components/ui/Dialog";
-import type { EnvironmentId, AvalonAgentId, AvalonChatId, AvalonOrgId } from "@t3tools/contracts";
+  avalonAskPendingRef,
+  avalonAskRecordRef,
+} from "@t3tools/client-runtime/avalon/avalonAskRecord";
+import type {
+  EnvironmentId,
+  AvalonAgentId,
+  AvalonChatId,
+  AvalonMessageRef,
+  AvalonOrgId,
+} from "@t3tools/contracts";
 import { StackActions, useNavigation } from "@react-navigation/native";
 
 import { AVALON_BILLS } from "@t3tools/client-runtime/avalon/avalonBills";
@@ -16,7 +21,8 @@ import {
 import {
   avalonPendingRefAtom,
   avalonPendingRefKey,
-} from "@t3tools/client-runtime/avalon/avalonDocs";
+  type AvalonPendingRef,
+} from "@t3tools/client-runtime/avalon/avalonPendingRef";
 import { avalonAgentChatProblem } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
@@ -30,6 +36,12 @@ import {
 import { avalonDraftKey } from "./avalonDraftKey";
 import { avalonClient } from "./avalonClient";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
+
+export type AvalonOpenChatDraft =
+  | string
+  | AvalonTaskChatContext
+  | AvalonPendingRef
+  | AvalonMessageRef;
 
 /** Readies `draft` in a chat's box as an Ask of its own (`avalonAskDraft`). */
 function readyDraft(
@@ -51,34 +63,38 @@ function readyDraft(
   return key;
 }
 
-/** Opens an Avalon chat, with `draft` ready in its box when given: an Ask of its own (`avalonAskDraft`). */
+function attachPendingRef(
+  environmentId: EnvironmentId,
+  chatId: AvalonChatId,
+  pending: AvalonPendingRef,
+) {
+  appAtomRegistry.set(avalonPendingRefAtom(avalonPendingRefKey(environmentId, chatId)), pending);
+}
+
+/** Opens an Avalon chat, attaching a structured context ref or readying a draft when given. */
 export function useAvalonOpenChat() {
-  const m = useMessages();
   const navigation = useNavigation();
   return (
     environmentId: EnvironmentId,
     orgId: AvalonOrgId,
     chatId: AvalonChatId,
-    draft?: string | AvalonTaskChatContext,
+    draft?: AvalonOpenChatDraft,
   ) => {
     if (typeof draft === "object") {
-      const key = avalonDraftKey(environmentId, orgId, chatId);
-      const held = getComposerDraftSnapshot(key);
-      const ready = avalonTaskDirectDraft(
-        draft,
-        {
-          text: held.text,
-          attachments: held.attachments.length,
-          hasReference:
-            appAtomRegistry.get(
-              avalonPendingRefAtom(avalonPendingRefKey(environmentId, chatId)),
-            ) !== null,
-        },
-        m,
-      );
-      if (ready.draft === null) Dialog.alert(ready.notice);
-      else readyDraft(environmentId, orgId, chatId, ready.draft);
-    } else if (draft !== undefined) readyDraft(environmentId, orgId, chatId, draft);
+      if ("ref" in draft && "intent" in draft) {
+        attachPendingRef(environmentId, chatId, draft);
+      } else if ("_tag" in draft) {
+        attachPendingRef(environmentId, chatId, avalonAskPendingRef(draft));
+      } else {
+        attachPendingRef(
+          environmentId,
+          chatId,
+          avalonAskPendingRef(avalonAskRecordRef({ ...draft, kind: "task" })),
+        );
+      }
+    } else if (draft !== undefined && draft !== "") {
+      readyDraft(environmentId, orgId, chatId, draft);
+    }
     navigation.navigate("AvalonChat", { environmentId, orgId, chatId });
   };
 }
@@ -90,13 +106,16 @@ export function useAvalonOpenAgentChat() {
     environmentId: EnvironmentId,
     orgId: AvalonOrgId,
     agentId: AvalonAgentId,
-    draft?: string | AvalonTaskChatContext,
+    draft?: AvalonOpenChatDraft,
+    /** Readies the chat's box further before it opens. */
+    ready?: (chatId: AvalonChatId) => void,
   ) => {
     const result = await runAvalonCommand(appAtomRegistry, avalonClient.chatWithAgent, {
       environmentId,
       input: { orgId, agentId },
     });
     if (result._tag !== "Success") return avalonAgentChatProblem(squashAtomCommandFailure(result));
+    ready?.(result.value.chatId);
     openChat(environmentId, orgId, result.value.chatId, draft);
     return null;
   };

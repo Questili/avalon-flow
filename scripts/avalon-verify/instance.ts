@@ -283,7 +283,6 @@ export async function startServer(instance: Instance): Promise<InstanceState> {
     AVALON_DEV_PUSH_CAPTURE: "1",
     AVALON_VERIFY_DIR: instance.meta,
     AVALON_DEV_FAKE_GITHUB: fakeGitHub,
-    AVALON_DEV_FAKE_SOCIAL: "1",
     // A vendor's tool server answered in-process at an invented host (avalon-fake-tools.ts).
     AVALON_VERIFY_FAKE_TOOLS: "1",
     // Avalon's now follows `kv clock` (see apps/server/src/avalon/DevClock.ts).

@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { AvalonRates } from "@t3tools/client-runtime/avalon/avalonCurrency";
@@ -316,7 +316,7 @@ export function AvalonPartnersToName(
         </Menu>
       ))}
       {matching.problem === null ? null : (
-        <Text textRole="footnote" className="bg-grouped-card px-4 py-1 text-destructive">
+        <Text textRole="footnote" className="bg-grouped-card px-4 py-1 text-danger-foreground">
           {matching.problem}
         </Text>
       )}
@@ -793,14 +793,15 @@ export function AvalonQuoteActions(
 ) {
   const { environmentId, item, quote } = props;
   const actions = useAvalonMoneyActions(props);
-  const invoicing = useAvalonInvoiceFromQuote(props);
+  const m = useMessages();
+  const invoicing = useAvalonInvoiceFromQuote(props, m);
   const open = useOpenEntry(props);
   const allowed = {
     render: useAtomValue(avalonClient.docRender.permissionAtom(environmentId)),
     issue: useAtomValue(avalonClient.workIssue.permissionAtom(environmentId)),
     invoice: useAtomValue(avalonClient.workInvoiceFromQuote.permissionAtom(environmentId)),
   };
-  const m = useMessages();
+  const gt = useGT();
   const invoiced = avalonQuoteInvoice(item.links, invoicing.invoice);
   const openLabel =
     invoiced?.number == null ? m(AVALON_QUOTES.openDraft) : AVALON_QUOTES.openInvoice;
@@ -833,7 +834,7 @@ export function AvalonQuoteActions(
           <ListRow
             icon="doc.text"
             label={openLabel}
-            detail={invoiced.number ?? invoiced.key}
+            detail={invoiced.number ?? undefined}
             onPress={() => open(invoiced.key)}
           />
         </ListSection>
@@ -912,7 +913,15 @@ export function AvalonQuoteActions(
           fullWidth
           label={AVALON_QUOTES.decline}
           disabled={busy}
-          onPress={() => void actions.void(item.key)}
+          onPress={() =>
+            Dialog.confirm({
+              title: gt`Mark this quote declined?`,
+              message: gt`It stays in the list and stops counting as open. You can undo this.`,
+              confirmText: AVALON_QUOTES.decline,
+              destructive: true,
+              onConfirm: () => void actions.void(item.key),
+            })
+          }
         />
       ) : null}
       {said === null ? null : (

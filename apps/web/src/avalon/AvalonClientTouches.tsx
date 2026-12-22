@@ -76,7 +76,6 @@ export function AvalonClientContact(
         environmentId: props.environmentId,
         input: { orgId: props.orgId, touchId: id },
       });
-      // A teammate removes only what they logged; the host says so for anyone else's.
       if (result._tag !== "Success")
         setRefused(
           avalonFailureText(

@@ -6,6 +6,7 @@ import { useMessages } from "gt-react";
 import { useState } from "react";
 
 import { AvalonConnectionsSettings } from "../AvalonConnections";
+import { AvalonGuideLink } from "../AvalonGuideLink";
 import { AvalonMailRulePage, AvalonMailRulesBlock } from "./AvalonMailRules";
 import { avalonClient } from "../avalonClient";
 import { AvalonMyMailbox } from "../AvalonMyMailbox";
@@ -50,7 +51,7 @@ function ConnectionsFor(props: {
       </AvalonSettingsSubpage>
     );
   return (
-    <AvalonSettingsPage>
+    <AvalonSettingsPage purpose={<AvalonGuideLink context="connections" />}>
       <AvalonMyMailbox environmentId={props.environmentId} orgId={props.orgId} />
       <AvalonMailRulesBlock
         environmentId={props.environmentId}

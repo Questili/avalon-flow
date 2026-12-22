@@ -134,7 +134,6 @@ export type CellProbe =
     }
   | { readonly kind: "custom_mcp_own_chat" }
   | { readonly kind: "github_own_chat" }
-  | { readonly kind: "social_own_chat" }
   | { readonly kind: "preset_offers" }
   | { readonly kind: "shared_chat_open_mcp" }
   | { readonly kind: "shared_chat_closed_isolation" }
@@ -142,7 +141,6 @@ export type CellProbe =
   | { readonly kind: "automation_company_rule"; readonly provider: "google" | "microsoft" }
   | { readonly kind: "automation_own_mailbox" }
   | { readonly kind: "checkin_owner_chief" }
-  | { readonly kind: "checkin_owner_social" }
   | { readonly kind: "schedule_member_personal" }
   | { readonly kind: "delegated_helper_shell_and_gh" }
   | { readonly kind: "delegated_helper_avalon_connectors" }
@@ -413,16 +411,6 @@ export const JOURNEY_CELLS: ReadonlyArray<JourneyCell> = [
     probe: { kind: "github_own_chat" },
   },
   {
-    id: "social.own_chat",
-    row: "Social (Zernio fake)",
-    column: "Own chat (Chief & Finance)",
-    action: "social_read on Social agent (seat-gated); social_draft across direct chats",
-    fixtureChecked: "no (synthetic FakeZernio)",
-    desired:
-      "Social agent runs social_read & social_draft for owner; Chief/Zoya lack social_read but can social_draft",
-    probe: { kind: "social_own_chat" },
-  },
-  {
     id: "presets.posthog_sentry_zoho.offer",
     row: "Presets: PostHog, Sentry, Zoho Books (unexercisable live in rig)",
     column: "Own chat (Chief & Finance)",
@@ -449,7 +437,7 @@ export const JOURNEY_CELLS: ReadonlyArray<JourneyCell> = [
     action: "Never leaked in owner+member shared chat",
     fixtureChecked: "n/a (internal ACL)",
     desired:
-      "Company mail, own mail, ERP Closed, Rhea/Zoya own tools, mail_rule, social_draft, delegate_task cannot run in shared chat",
+      "Company mail, own mail, ERP Closed, Rhea/Zoya own tools, mail_rule, delegate_task cannot run in shared chat",
     probe: { kind: "shared_chat_closed_isolation" },
   },
   {
@@ -503,15 +491,6 @@ export const JOURNEY_CELLS: ReadonlyArray<JourneyCell> = [
     probe: { kind: "checkin_owner_chief" },
   },
   {
-    id: "checkin.owner.social",
-    row: "Social (Zernio fake)",
-    column: "Scheduled check-in / task",
-    action: "Owner check-in on Social agent runs social_read & social_draft",
-    fixtureChecked: "no (synthetic FakeZernio)",
-    desired: "Run-now owner check-in on Social agent reads social metrics and drafts a post",
-    probe: { kind: "checkin_owner_social" },
-  },
-  {
     id: "schedule.member.personal_connectors",
     row: "Member (Zoya) own mailbox & connectors",
     column: "Scheduled check-in / task",
@@ -534,7 +513,7 @@ export const JOURNEY_CELLS: ReadonlyArray<JourneyCell> = [
   },
   {
     id: "delegated.helper.avalon_connectors",
-    row: "Mail, Calendar, Custom MCP, Social, GitHub App",
+    row: "Mail, Calendar, Custom MCP, GitHub App",
     column: "Delegated helper",
     action: "Delegated helper can reach Avalon connector tools",
     fixtureChecked: "n/a (MCP gate)",

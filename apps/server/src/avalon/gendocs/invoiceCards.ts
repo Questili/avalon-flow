@@ -54,15 +54,16 @@ export const showNumberedDocuments = Effect.fn("AvalonInvoiceCards.show")(functi
       summary: version.summary,
     },
     previousVersion: version.baseVersion,
+    ...(version.file === undefined ? {} : { file: version.file }),
   } satisfies AvalonDocCardState;
   const gate = yield* AvalonLevelGate;
   const sql = yield* SqlClient.SqlClient;
   yield* sql.withTransaction(
     Effect.gen(function* () {
-      // The normal turn gate still owns posting. This id points to the same invoice across edits.
+      // Edits and issue share one card within a turn. Earlier turns keep their own snapshots.
       const widget = yield* gate.showCard(turn, {
         chatId: lane.value.chatId,
-        clientMessageId: `${STORED_ID.invoice}${entry.recordId}`,
+        clientMessageId: `${STORED_ID.invoice}${turn.wakeupId}:${entry.recordId}`,
         type: AVALON_DOC_CARD,
         intent: lane.value.mode === "reply" ? "answer" : "evidence",
         state,

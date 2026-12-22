@@ -155,9 +155,9 @@ const invalid = (message: string) => new AvalonChatError({ reason: "invalid_stat
  */
 /**
  * The owner or co-owner whose own typed words, in their own chat with this agent, are all that woke
- * a turn that read no outside text and no attached file (a photo, such as a logo, is fine): what
- * they ask of the company's set-up applies with no card. The set-up turn's changes are the agent's
- * own suggestions, not an ask, so they keep their cards; a co-owner's first word counts as one too.
+ * a turn that read no outside text and came with no file, not even a logo: what they ask of the
+ * company's set-up applies with no card. A set-up turn's changes, and a co-owner's first word, are
+ * the agent's own suggestions, so they keep their cards.
  */
 export const ownerTypedAsk = Effect.fn("AvalonOwnerCards.ownerTypedAsk")(function* (lead: Lead) {
   if ((yield* outsideStamp(lead)) !== undefined) return undefined;
@@ -1493,6 +1493,7 @@ export const datesQuery = leadTool("AvalonWorkTools.dates", runDates);
 const ProfileText = Schema.NullOr(AvalonToolText(500));
 export const ProfileInput = Schema.Struct({
   sourceEventId: Schema.optional(TrimmedNonEmptyString),
+  rates: Schema.optional(Schema.Boolean),
   set: Schema.optional(
     Schema.Struct({
       legalName: Schema.optional(ProfileText),
@@ -1544,7 +1545,11 @@ export const ProfileResult = Schema.Struct({
 });
 const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof ProfileInput.Type) {
   yield* admitted(lead, "company_profile", input);
-  const { profile: current, shown: before, countryNeeded } = yield* agentProfile(lead.orgId);
+  const {
+    profile: current,
+    shown: before,
+    countryNeeded,
+  } = yield* agentProfile(lead.orgId, input.rates);
   let proposed: ReadonlyArray<string> | undefined;
   let changed: ReadonlyArray<string> | undefined;
   if (input.set !== undefined) {

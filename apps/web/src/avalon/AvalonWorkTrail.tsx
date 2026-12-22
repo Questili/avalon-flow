@@ -41,7 +41,8 @@ export function AvalonWorkTrail(props: {
   return (
     <section
       aria-label={AVALON_WORKING_COPY.title}
-      className="flex flex-col rounded-xl border border-border bg-muted/40 text-xs"
+      // Over the composer shell's glass, which blurs whatever isn't lifted above it.
+      className="relative z-10 flex flex-col rounded-2xl border border-border bg-muted/40 text-xs"
     >
       <div className="flex min-h-8 items-center gap-2 pe-3">
         <button

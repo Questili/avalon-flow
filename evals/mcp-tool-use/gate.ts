@@ -267,6 +267,7 @@ export const NOT_GRADER: ReadonlySet<string> = new Set([
   "regrade.ts",
   "trim-capture.ts",
   "estimate.ts",
+  "avalon-cases.ts",
   "avalon-checks.ts",
   "avalon-bank-alert.ts",
   "avalon-first-reader.ts",

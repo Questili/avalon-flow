@@ -174,7 +174,7 @@ function AvalonOutsideWaits(props: {
           {m(AVALON_OUTSIDE_MEDIA_COPY.waits)}
         </Text>
         <AvalonAddressText address={avalonOutsideAddress(props.address)} />
-        <Text textRole="footnote" className="font-semibold text-accent">
+        <Text textRole="footnote" className="font-semibold text-primary-text">
           {m(AVALON_OUTSIDE_MEDIA_COPY.load[props.kind])}
         </Text>
       </View>

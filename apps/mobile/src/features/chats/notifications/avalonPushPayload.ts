@@ -20,6 +20,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { avalonActionFailureNotice } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
 import { avalonNotificationDestination } from "@t3tools/client-runtime/avalon/avalonNotificationDestination";
+import { mSource, msg, type M } from "gt-react-native";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -39,6 +40,8 @@ export interface AvalonNotificationRoute {
   /** Opened in order: the chat, then what the push is about over it, so Back lands in the chat. */
   readonly paths: ReadonlyArray<string>;
   readonly act: AvalonWidgetsActInput | null;
+  /** The chat `act` answers in; null without one. */
+  readonly chatId: AvalonChatId | null;
 }
 
 const decodePushData = Schema.decodeUnknownOption(AvalonPushData);
@@ -253,31 +256,43 @@ export function avalonNotificationRoute(response: unknown): AvalonNotificationRo
       ? undefined
       : actions.find((candidate) => candidate.identifier === pressed);
   const { paths, canAct } = landing(read, target);
+  const act = canAct && action !== undefined ? buttonAct(data, action, delivery) : null;
   return {
     responseKey: `${delivery}\u0000${pressed}`,
     environmentId: EnvironmentId.make(target.environmentId),
     paths,
-    act: canAct && action !== undefined ? buttonAct(data, action, delivery) : null,
+    act,
+    chatId: act === null ? null : (data.chatId ?? null),
   };
 }
 
 const isAvalonChatError = Schema.is(AvalonChatError);
 
-/** What a notification button the host refused says, in its card's own words. */
+/**
+ * Why a notification button's tap didn't go through, in its card's own words; `failure` is null
+ * when it came from a computer this phone doesn't use.
+ */
 export function avalonRefusedActionAlert(
   actionId: string,
-  failure: { readonly message: string },
+  failure: { readonly message: string } | null,
+  resolve: M = mSource,
 ): { readonly title: string; readonly message: string } {
-  if (actionId === AVALON_CHOICE_CARD_ACTION)
+  const answered = actionId === AVALON_CHOICE_CARD_ACTION;
+  if (failure === null)
     return {
-      title: "Your answer wasn't recorded",
-      message: isAvalonChatError(failure)
-        ? avalonChoiceFailureNotice(failure).text
-        : failure.message,
+      title: answered ? resolve(msg("Your answer wasn't sent")) : resolve(msg("That wasn't done")),
+      message: resolve(
+        msg(
+          "It came from a computer this phone isn't using now. Switch to that computer, then answer in the chat.",
+        ),
+      ),
     };
+  const notice = answered ? avalonChoiceFailureNotice : avalonActionFailureNotice;
   return {
-    title: "That wasn't done",
-    message: isAvalonChatError(failure) ? avalonActionFailureNotice(failure).text : failure.message,
+    title: answered
+      ? resolve(msg("Your answer wasn't recorded"))
+      : resolve(msg("That wasn't done")),
+    message: resolve(isAvalonChatError(failure) ? notice(failure).text : failure.message),
   };
 }
 

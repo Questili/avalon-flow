@@ -61,26 +61,57 @@ const isPlainLine = Schema.makeFilter((value: string) => !/\p{Cc}/u.test(value),
 /** A name or label shown to clients and in agents' prompts: one line, no control characters. */
 export const AvalonLabelText = AvalonTrimmedText.check(isPlainLine);
 
+/** The sheet an entry opens in. */
+const AvalonRecordLinkKind = Schema.Literals(["task", "client", "project", "doc", "entry"]);
 /** A doc section's id: its heading as a slug, unique in the doc; `top` is the text before any. */
 export const AvalonDocSectionId = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,63}$/),
 );
 export type AvalonDocSectionId = typeof AvalonDocSectionId.Type;
-// Docs' keys, such as `D-12`; `AvalonRecordKey` lives in avalonWork, which imports this file.
+// Docs' and records' keys, such as `D-12` or `INV-16`; `AvalonRecordKey` lives in avalonWork, which imports this file.
 const AvalonRefKey = Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}$/));
-/** What a person points at from the composer: a doc, or one section of it, at a version. */
-export const AvalonMessageRefInput = Schema.TaggedStruct("doc", {
+const AvalonSpaceRefId = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
+/** What a person points at from the composer: a doc section, a record, or a Space. */
+export const AvalonDocMessageRefInput = Schema.TaggedStruct("doc", {
   key: AvalonRefKey,
   version: PositiveInt,
   section: Schema.NullOr(AvalonDocSectionId),
 });
+export const AvalonRecordMessageRefInput = Schema.TaggedStruct("record", {
+  key: AvalonRefKey,
+});
+export const AvalonSpaceMessageRefInput = Schema.TaggedStruct("space", {
+  space: AvalonSpaceRefId,
+  page: Schema.optional(AvalonSpaceRefId),
+});
+export const AvalonMessageRefInput = Schema.Union([
+  AvalonDocMessageRefInput,
+  AvalonRecordMessageRefInput,
+  AvalonSpaceMessageRefInput,
+]);
 export type AvalonMessageRefInput = typeof AvalonMessageRefInput.Type;
-/** A stored reference, with the titles the host read when it was sent, for the quote chip. */
-export const AvalonMessageRef = Schema.TaggedStruct("doc", {
-  ...AvalonMessageRefInput.fields,
+/** A stored reference, with server-resolved display labels for the quote chip. */
+export const AvalonDocMessageRef = Schema.TaggedStruct("doc", {
+  ...AvalonDocMessageRefInput.fields,
   title: AvalonTrimmedText,
   sectionTitle: Schema.NullOr(AvalonText),
 });
+export const AvalonRecordMessageRef = Schema.TaggedStruct("record", {
+  key: AvalonRefKey,
+  title: AvalonTrimmedText,
+  kind: AvalonRecordLinkKind,
+  number: Schema.optional(TrimmedNonEmptyString),
+});
+export const AvalonSpaceMessageRef = Schema.TaggedStruct("space", {
+  space: AvalonSpaceRefId,
+  page: Schema.optional(AvalonSpaceRefId),
+  title: AvalonTrimmedText,
+});
+export const AvalonMessageRef = Schema.Union([
+  AvalonDocMessageRef,
+  AvalonRecordMessageRef,
+  AvalonSpaceMessageRef,
+]);
 export type AvalonMessageRef = typeof AvalonMessageRef.Type;
 export const AVALON_MESSAGE_REFS_CAP = 5;
 
@@ -115,8 +146,6 @@ export const AvalonMessageFileChip = Schema.Union([
 ]);
 export type AvalonMessageFileChip = typeof AvalonMessageFileChip.Type;
 
-/** The sheet an entry opens in. */
-const AvalonRecordLinkKind = Schema.Literals(["task", "client", "project", "doc", "entry"]);
 /** Where a name in a message goes: a chat, a teammate's profile, an entry by its key, or Settings. */
 export const AvalonMessageLinkTarget = Schema.Union([
   Schema.TaggedStruct("chat", { chatId: TrimmedNonEmptyString }),
@@ -1104,6 +1133,12 @@ export const AvalonWaitingItem = Schema.Struct({
   ),
 });
 export type AvalonWaitingItem = typeof AvalonWaitingItem.Type;
+/** The host's notices of a task or project that came to someone or changed (`assignNotices.ts`). */
+export const avalonIsMoveNotice = (messageId: string) =>
+  messageId.startsWith(STORED_ID.assignDash) || messageId.startsWith(STORED_ID.taskMoveDash);
+/** Such a notice as people read it: each entry by its name. Its key stays in the body to open it by. */
+export const avalonNoticeWords = (messageId: string, body: string) =>
+  avalonIsMoveNotice(messageId) ? body.replace(/^(.*?)\b[A-Z]{1,4}-\d{1,6} (?=\S)/gm, "$1") : body;
 /** A page's line for a chat row, sent with `acceptPreview` instead of the page's whole body. */
 export const AvalonChatPreview = Schema.Struct({
   /** `avalonPageGist` of the whole body. */

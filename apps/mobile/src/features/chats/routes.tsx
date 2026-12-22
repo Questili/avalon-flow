@@ -8,9 +8,11 @@ import { createNativeStackScreen } from "@react-navigation/native-stack";
 
 import { pageRoute, sheetRoute } from "../layout/route-options";
 import { AvalonAgentsScreen } from "./AvalonAgentsScreen";
+import { AvalonAllSpacesScreen } from "./AvalonAllSpacesSheet";
 import { AvalonAppearanceScreen } from "./AvalonAppearanceScreen";
 import { AvalonBarPlacesScreen } from "./AvalonBarPlacesScreen";
 import { AvalonBarScreen } from "./AvalonBarScreen";
+import { AvalonGuidesScreen } from "./AvalonGuidesScreen";
 import { AvalonChatScreen } from "./AvalonChatScreen";
 import { AvalonChatsScreen, AvalonCompanyChatsScreen } from "./AvalonChatsScreen";
 import { AvalonClientScreen } from "./AvalonClientScreen";
@@ -154,6 +156,14 @@ export const AVALON_SCREENS = {
   AvalonNotifications: createNativeStackScreen({
     screen: AvalonNotificationsScreen,
     options: pageRoute(),
+  }),
+  AvalonGuides: createNativeStackScreen({
+    screen: AvalonGuidesScreen,
+    options: pageRoute(),
+  }),
+  AvalonAllSpaces: createNativeStackScreen({
+    screen: AvalonAllSpacesScreen,
+    options: sheetRoute({ detent: 0.75 }),
   }),
   AvalonBar: createNativeStackScreen({
     screen: AvalonBarScreen,

@@ -744,6 +744,7 @@ function ConnectSheet(props: { readonly target: AvalonConnectionsTarget }) {
       />
       <ScreenContent surface="screen">
         <AvalonScrollView
+          automaticallyAdjustKeyboardInsets
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"

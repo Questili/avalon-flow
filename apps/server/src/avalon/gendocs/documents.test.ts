@@ -12,12 +12,16 @@ import {
   EnvironmentId,
   AVALON_CHOICE_DISMISS_ACTION,
   AvalonAgentId,
+  type AvalonAttachment,
+  AvalonDocCardState,
   AvalonChatError,
   type AvalonChatId,
+  AvalonMessageId,
   AvalonNewInvoiceInput,
   AvalonOrgId,
   AvalonPersonId,
   AvalonRecordKey,
+  AvalonWidgetId,
   AvalonWorkerId,
   ProviderInstanceId,
   ThreadId,
@@ -29,6 +33,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as References from "effect/References";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Clock from "effect/Clock";
@@ -41,6 +46,7 @@ import * as Vcs from "../../vcs/VcsProcess.ts";
 import * as ChatRepository from "../chat/AvalonChatRepository.ts";
 import { AvalonChatService } from "../chat/AvalonChatService.ts";
 import { chatShared } from "../chat/sharing.ts";
+import { makeCardWriter } from "../lead/LeadDelivery.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
@@ -70,7 +76,7 @@ import { computeData } from "./compute.ts";
 import * as AgentFiles from "./agentFiles.ts";
 import { gatherFacts, jobSensitive } from "./facts.ts";
 import { ensureBankList } from "../work/statements/bankList.ts";
-import { codingAgentSource } from "../lead/OutsideContent.ts";
+import { codingAgentSource, markChatAttachments } from "../lead/OutsideContent.ts";
 import * as LeadDocuments from "./leadDocuments.ts";
 import { answerReceiptCard } from "./receiptProposals.ts";
 import { remakeAfterIssueTap } from "./make.ts";
@@ -140,7 +146,8 @@ const chat = Layer.unwrap(
 );
 // Doc cards the agent's call showed in the chat, by the key of the doc each shows.
 const shownCards: Array<string> = [];
-const shownCardTitles = new Map<string, unknown>();
+const readDocCard = Schema.decodeUnknownSync(AvalonDocCardState);
+const cardsById = new Map<string, AvalonDocCardState>();
 
 // Avalon's card for the owner, stored as the chat service stores a lead's question; no level gate here.
 const gate = Layer.unwrap(
@@ -150,8 +157,9 @@ const gate = Layer.unwrap(
         Effect.fail(new AvalonChatError({ reason: "unavailable", message: "No chat here." })),
       showCard: (_agent, input) =>
         Effect.sync(() => {
-          shownCards.push(String(Reflect.get(input.state as object, "key")));
-          shownCardTitles.set(input.clientMessageId, Reflect.get(input.state as object, "title"));
+          const state = readDocCard(input.state);
+          shownCards.push(state.key);
+          cardsById.set(input.clientMessageId, state);
         }).pipe(Effect.as({} as never)),
       ask: (agent, input, bind) =>
         Effect.gen(function* () {
@@ -172,7 +180,7 @@ const gate = Layer.unwrap(
               author_agent_id, author_owner_person_id, author_thread_id, author_member_id,
               author_role, kind, body, mentions_json, status, created_at, client_message_id)
             VALUES (${messageId}, ${agent.orgId}, ${input.chatId}, ${seq}, 'agent', ${agent.agentId},
-              ${ownerId}, 'lead-thread', 'lead-chat-lead', 'member', 'text', '', '[]', 'posted',
+              ${ownerId}, 'lead-thread', ${`${input.chatId}-lead`}, 'member', 'text', '', '[]', 'posted',
               ${at}, ${`send:${input.clientMessageId}`})
             ON CONFLICT DO NOTHING`;
           // Posted now, as the chat stamps it, so it takes taps for its day from now.
@@ -343,7 +351,7 @@ const company = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   rendered.length = 0;
   shownCards.length = 0;
-  shownCardTitles.clear();
+  cardsById.clear();
   notices.length = 0;
   failing.reason = undefined;
   failing.toolchainMissing = false;
@@ -1117,7 +1125,43 @@ describe("recipe documents", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect.each([AVALON_CHOICE_DISMISS_ACTION, null])(
+  it.effect("invoice setup waits only for an open card in this chat and can be asked again", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* clearInvoiceDetails;
+      const sql = yield* SqlClient.SqlClient;
+      const draft = invoice({ inputs: { billTo: "42 Invented Road" } });
+      yield* LeadDocuments.make(scope, draft);
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('co-chat', ${orgId}, 'direct', 'co:lead', 0, ${at})`;
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, created_at)
+        VALUES ('co', ${orgId}, 'co', 'Co-owner', 'co_owner', ${at})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('co-chat-owner', ${orgId}, 'co-chat', 'person', 'co', 'owner', ${at})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('co-chat-lead', ${orgId}, 'co-chat', 'agent', ${lead}, 'member', ${at})`;
+      const ask = Effect.fn("test.invoiceSetup")(function* (n: number) {
+        const sourceEventId = yield* turn(n, "Make the invoice.");
+        yield* sql`UPDATE avalon_messages SET chat_id = 'co-chat', author_person_id = 'co',
+          author_member_id = 'co-chat-owner' WHERE message_id = ${`msg-${n}`}`;
+        yield* sql`UPDATE avalon_events SET json = json_set(json, '$.chatId', 'co-chat',
+          '$.provenance.personId', 'co', '$.provenance.memberId', 'co-chat-owner')
+          WHERE event_id = ${sourceEventId}`;
+        assert.isEmpty((yield* LeadDocuments.make(scope, { ...draft, sourceEventId })).documents);
+      });
+      const chats = sql`SELECT chat_id FROM avalon_widgets
+        WHERE json_extract(state_json, '$.question') = 'Add details for your invoices?' ORDER BY chat_id`;
+      yield* ask(4);
+      yield* ask(5);
+      assert.deepStrictEqual(yield* chats, [{ chat_id: "co-chat" }, { chat_id: "lead-chat" }]);
+      yield* sql`UPDATE avalon_widgets SET closed_at = ${at}, state_json = json_set(state_json, '$.answer.optionId', 'option-1')
+        WHERE chat_id = 'co-chat'`;
+      yield* ask(6);
+      assert.lengthOf(yield* chats, 3);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each([AVALON_CHOICE_DISMISS_ACTION, null, "option-2"])(
     "drafts without changing company details after the setup card closes (answer: %s)",
     (optionId) =>
       Effect.gen(function* () {
@@ -1133,14 +1177,26 @@ describe("recipe documents", () => {
           optionId === null
             ? null
             : { optionId, personId: ownerId, via: "tap", emoji: null, answeredAt: closedAt };
-        const closed = yield* sql`UPDATE avalon_widgets
+        const closed = yield* sql<{ widget_id: string }>`UPDATE avalon_widgets
           SET closed_at = ${closedAt}, awaiting_json = '[]', revision = revision + 1,
             state_json = json_set(state_json, '$.answer', json(${JSON.stringify(answer)}))
           WHERE org_id = ${orgId} AND json_extract(state_json, '$.question') = 'Add details for your invoices?'
             AND closed_at IS NULL AND json_extract(state_json, '$.answer') IS NULL
           RETURNING widget_id`;
         assert.lengthOf(closed, 1);
-        assert.lengthOf((yield* LeadDocuments.make(scope, draft)).documents, 1);
+        let sourceEventId = draft.sourceEventId;
+        if (optionId === "option-2") {
+          sourceEventId = yield* turn(4, "Draft without them");
+          yield* sql`UPDATE avalon_messages SET kind = 'widget_action', widget_id = ${closed[0]!.widget_id}
+            WHERE message_id = 'msg-4'`;
+          yield* sql`UPDATE avalon_events SET tag = 'widget.action',
+            json = json_set(json, '$._tag', 'widget.action', '$.actionId', 'choose')
+            WHERE event_id = ${sourceEventId}`;
+        }
+        assert.lengthOf(
+          (yield* LeadDocuments.make(scope, { ...draft, sourceEventId })).documents,
+          1,
+        );
         assert.deepStrictEqual(yield* readProfile(orgId), profile);
       }).pipe(Effect.provide(layer)),
   );
@@ -1206,8 +1262,73 @@ describe("recipe documents", () => {
           invoice({ title, inputs: { billTo: "42 Invented Road" } }),
         );
       const row = yield* (yield* AvalonRecords.AvalonRecords).get(orgId, "INV-1");
-      assert.deepStrictEqual([...shownCardTitles.values()], [`${row!.title} · INV-1`]);
+      assert.deepStrictEqual(
+        [...cardsById.values()].map((card) => card.title),
+        [`${row!.title} · INV-1`],
+      );
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "each invoice turn keeps its PDF, including a draft revised and issued in one turn",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const writer = yield* makeCardWriter;
+        const posting = AvalonLevelGate.of({
+          ...(yield* AvalonLevelGate),
+          showCard: (_, input) =>
+            writer
+              .post(
+                orgId,
+                input.chatId,
+                AvalonMessageId.make(input.clientMessageId),
+                "Invoice",
+                {
+                  widgetId: AvalonWidgetId.make(input.clientMessageId),
+                  type: input.type,
+                  state: input.state,
+                },
+                0,
+              )
+              .pipe(Effect.orDie),
+        });
+        const issued = yield* Effect.gen(function* () {
+          const draft = invoice({ inputs: { billTo: "9 Invented Road" } });
+          yield* LeadDocuments.make(scope, draft);
+          yield* LeadDocuments.make(scope, draft);
+          const sourceEventId = yield* turn(5, "Change the address and issue the invoice.");
+          yield* LeadDocuments.make(scope, {
+            ...draft,
+            sourceEventId,
+            inputs: { billTo: "10 Invented Road" },
+          });
+          return yield* LeadDocuments.issue(scope, {
+            entry: AvalonRecordKey.make("INV-1"),
+            sourceEventId,
+          });
+        }).pipe(Effect.provideService(AvalonLevelGate, posting));
+        assert.isTrue(issued.issued);
+        const sql = yield* SqlClient.SqlClient;
+        const stored = yield* sql<{ state: string }>`SELECT w.state_json AS state
+          FROM avalon_widgets w JOIN avalon_messages m USING (org_id, chat_id, message_id)
+          WHERE w.org_id = ${orgId} AND w.chat_id = 'lead-chat' AND w.type = 'doc' ORDER BY m.seq`;
+        const cards = stored.map(({ state }) => readDocCard(JSON.parse(state)));
+        assert.deepStrictEqual(
+          cards.map(({ version, change, file }) => [
+            version,
+            change.summary,
+            file?.mimeType,
+            file?.draft,
+            file?.number,
+          ]),
+          [
+            [1, "Draft invoice", "application/pdf", true, null],
+            [3, `Issued ${issued.number}`, "application/pdf", false, issued.number],
+          ],
+        );
+        assert.notStrictEqual(cards[0]!.file!.attachmentId, cards[1]!.file!.attachmentId);
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("starts from the earlier issued invoice's lines, terms and recipe revision", () =>
@@ -2504,6 +2625,9 @@ describe("recipe documents", () => {
         clientRequestId: "typed-payment",
       });
       assert.strictEqual(payment.balance?.minor, 2_799_900);
+      const [taken] = yield* (yield* SqlClient.SqlClient)<{ id: string }>`
+        SELECT payment_id AS id FROM avalon_record_payments WHERE record_id = ${typedRow.recordId}`;
+      yield* OwnerMoney.voidPayment(people, { orgId, key: typed.invoice, paymentId: taken!.id });
       yield* OwnerMoney.voidEntry(people, { orgId, key: typed.invoice });
       assert.strictEqual((yield* records.get(orgId, typed.invoice))!.state, "dropped");
       const otherState = yield* OwnerMoneyAnswers.newInvoice(people, {
@@ -2927,7 +3051,9 @@ describe("the accountant's pack", () => {
           paidOn: "2026-11-07",
           originKey: `pay:${key}`,
         });
-      yield* records.update(orgId, system, "INV-2", { state: "dropped" });
+      // Voided before that was refused for a paid invoice.
+      yield* sql`UPDATE avalon_records SET state = 'dropped' WHERE org_id = ${orgId}
+        AND key = 'INV-2'`;
 
       const recipe = parseRecipe(STARTER_FILES["recipes/accountant-pack/RECIPE.md"]!);
       if ("reason" in recipe) return assert.fail(recipe.reason);
@@ -4180,6 +4306,7 @@ describe("files the agent makes", () => {
         [null, [{ key: "D-1", title: "Welcome note", version: 1 }], true],
       );
       assert.sameMembers(shownCards, ["D-1"]);
+      assert.strictEqual([...cardsById.values()][0]?.file?.mimeType, "application/pdf");
       const { doc, history } = yield* versionsOf("D-1");
       const version = Docs.toVersion((yield* Docs.versionOf(orgId, doc.recordId))!);
       assert.deepStrictEqual(
@@ -4852,6 +4979,90 @@ describe("files the agent makes", () => {
       }
       assert.isUndefined((yield* workspace.recipes(orgId)).find((one) => one.name === "memo"));
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "start a recipe from the file an ask came with, and keep it only on their next word",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const fs = yield* FileSystem.FileSystem;
+        const sql = yield* SqlClient.SqlClient;
+        const config = yield* ServerConfig;
+        const workspace = yield* Workspace.AvalonWorkspace;
+        yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+        const attach = Effect.fnUntraced(function* (n: number, name: string) {
+          const id = `${STORED_ID.attachmentDash}00000000-0000-4000-8000-0000000000b${n}-pdf`;
+          yield* fs.writeFileString(
+            `${config.attachmentsDir}/${id}.pdf`,
+            `%PDF-1.7\n% ${n}\n%%EOF\n`,
+          );
+          const file = {
+            type: "file",
+            id,
+            name,
+            mimeType: "application/pdf",
+            sizeBytes: 20,
+          } as const;
+          yield* sql`UPDATE avalon_messages SET attachments_json = ${JSON.stringify([file])}
+          WHERE message_id = ${`msg-${n}`}`;
+          yield* sql`INSERT INTO avalon_message_attachments (attachment_id, org_id, chat_id, message_id)
+          VALUES (${id}, ${orgId}, 'lead-chat', ${`msg-${n}`})`;
+          return file;
+        });
+        const letterhead = (sourceEventId: string, references?: ReadonlyArray<string>) =>
+          writeRecipe("letterhead", {
+            sourceEventId,
+            ...(references === undefined ? {} : { references }),
+          });
+        const kept = Effect.map(workspace.recipes(orgId), (all) =>
+          all.some((one) => one.name === "letterhead"),
+        );
+        yield* turn(4, "Our old format");
+        yield* attach(4, "Older.pdf");
+        const asked = yield* turn(5, "Make our letterhead look like this");
+        const file = yield* attach(5, "New look.pdf");
+        yield* markChatAttachments({ orgId, wakeupId: "wake-5" }, [file as AvalonAttachment]);
+
+        const older = yield* letterhead(asked, ["Older.pdf"]).pipe(Effect.flip);
+        assert.match(older.message, /came with this message/);
+        const started = yield* letterhead(asked, ["New look.pdf"]);
+        assert.match(started.next!, /ask them in one line to send .*without a file/);
+        const folder = `${started.folder!}/recipes/letterhead`;
+        yield* fs.makeDirectory(folder, { recursive: true });
+        yield* fs.writeFileString(
+          `${folder}/RECIPE.md`,
+          STARTER_FILES["recipes/report/RECIPE.md"]!.replace(
+            "name: report",
+            "name: letterhead",
+          ).replace("[report.pdf]", "[letterhead.pdf]"),
+        );
+        yield* fs.writeFileString(`${folder}/template.typ`, '#let d = json("/inputs.json")\n');
+        yield* fs.writeFileString(
+          `${folder}/sample.json`,
+          STARTER_FILES["recipes/report/sample.json"]!,
+        );
+        // However often this turn asks, with the folder already changed, it keeps nothing.
+        for (const references of [undefined, ["New look.pdf"], ["New look.pdf"]]) {
+          const again = yield* letterhead(asked, references).pipe(Effect.result);
+          const said = Result.isSuccess(again) ? again.success.next! : again.failure.message;
+          assert.match(said, /without a file/);
+          if (Result.isSuccess(again)) assert.strictEqual(again.success.folder, started.folder);
+        }
+        assert.isFalse(yield* kept);
+
+        // A turn no person's words woke doesn't keep it either.
+        yield* turn(6, "Invented");
+        yield* sql`UPDATE avalon_events SET tag = 'pulse' WHERE wakeup_id = 'wake-6'`;
+        const alone = yield* letterhead("event-6").pipe(Effect.flip);
+        assert.match(alone.message, /their next message/);
+        assert.isFalse(yield* kept);
+
+        const next = yield* turn(7, "Go on");
+        assert.match((yield* letterhead(next)).next!, /page-1\.png/);
+        assert.match((yield* letterhead(next)).next!, /committed it/);
+        assert.isTrue(yield* kept);
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect(

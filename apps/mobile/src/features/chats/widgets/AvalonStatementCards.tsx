@@ -32,7 +32,9 @@ import {
   type AvalonStatementSectionId,
   AVALON_STATEMENT_COPY,
 } from "@t3tools/client-runtime/avalon/avalonStatementPresentation";
+import { avalonStatementReceipt } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { useMessages } from "gt-react-native";
 import type { EnvironmentId, AvalonStatementSelectChange } from "@t3tools/contracts";
 import * as Redacted from "effect/Redacted";
 import { AsyncResult } from "effect/reactivity";
@@ -47,6 +49,7 @@ import { SecretTextInput } from "../../../components/ui/SecretTextInput";
 import { ThemedSwitch } from "../../../components/ui/ThemedSwitch";
 import { cn } from "../../../lib/cn";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { AvalonReceiptLine } from "../components/AvalonReceiptLine";
 import { avalonClient } from "../state/avalonClient";
 
 type Shown = ReturnType<typeof avalonStatementShown>;
@@ -186,6 +189,7 @@ export const AvalonStatementReviewCard = memo(function AvalonStatementReviewCard
   readonly environmentId: EnvironmentId;
 }) {
   const { review, environmentId } = props;
+  const m = useMessages();
   const canApply = useAtomValue(avalonClient.statementApply.permissionAtom(environmentId));
   const apply = useAtomCommand(avalonClient.statementApply, { reportFailure: false });
   const undo = useAtomCommand(avalonClient.statementUndo, { reportFailure: false });
@@ -238,7 +242,7 @@ export const AvalonStatementReviewCard = memo(function AvalonStatementReviewCard
     card.heldBack !== undefined && editable && !avalonStatementAllTicked(card, selection)
       ? avalonStatementTotal(card, "matched")
       : 0;
-  return (
+  const body = (
     <Frame label={`Bank statement: ${card.title}`}>
       <Text textRole="caption" className="font-t3-medium text-foreground-muted">
         Bank statement
@@ -366,6 +370,41 @@ export const AvalonStatementReviewCard = memo(function AvalonStatementReviewCard
         </View>
       )}
     </Frame>
+  );
+  // Applied or replaced, the statement reads as one line; Undo stays beside it.
+  const receipt = avalonStatementReceipt(card, m);
+  return receipt === null ? (
+    body
+  ) : (
+    <AvalonReceiptLine
+      {...receipt}
+      action={
+        card.status === "applied" && canApply ? (
+          <Button
+            tone="outline"
+            size="compact"
+            label={AVALON_STATEMENT_COPY.undo}
+            loading={pending === "undo"}
+            disabled={pending !== null}
+            onPress={() => void send("undo")}
+          />
+        ) : null
+      }
+      notice={
+        failure === null ? null : (
+          <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            textRole="caption"
+            className="font-t3-medium text-danger-foreground"
+          >
+            {failure}
+          </Text>
+        )
+      }
+    >
+      {body}
+    </AvalonReceiptLine>
   );
 });
 

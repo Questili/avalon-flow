@@ -15,17 +15,16 @@ function sources(directory: string): string[] {
   });
 }
 
-it("chat cards and pieces colour text only with the theme's own colours", () => {
+it("chat screens, cards and pieces use only the theme's own colours", () => {
   const defined = new Set(
     [...NodeFS.readFileSync(THEMES, "utf8").matchAll(/--color-([a-z0-9-]+):/g)].map(
       (match) => match[1],
     ),
   );
-  const family = /\b(?:text|bg|border)-((?:success|danger|warning|adaptive-[a-z]+)[a-z0-9-]*)/g;
-  const unknown = [
-    ...sources(NodePath.join(CHATS, "widgets")),
-    ...sources(NodePath.join(CHATS, "components")),
-  ].flatMap((file) =>
+  // `accent-` is how an icon's tint names its colour, so `accent-accent` names `accent`.
+  const family =
+    /\b(?:text|bg|border(?:-[trblxy])?|accent)-((?:accent|surface|success|danger|destructive|warning|adaptive-[a-z]+)\b[a-z0-9-]*)/g;
+  const unknown = sources(CHATS).flatMap((file) =>
     [...NodeFS.readFileSync(file, "utf8").matchAll(family)]
       .map((match) => match[1]!.replace(/\/\d+$/, ""))
       .filter((token) => !defined.has(token))

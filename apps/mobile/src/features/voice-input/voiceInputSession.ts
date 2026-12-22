@@ -27,6 +27,8 @@ export type VoiceInputTarget = {
   readonly readResetGeneration?: (() => number) | undefined;
   readonly commitDraft: VoiceInputControllerDependencies["commitDraft"];
   readonly recordingHandler?: VoiceRecordingHandler | null;
+  /** See `VoiceInputControllerDependencies.keepsInterruptedRecording`. */
+  readonly keepsInterruptedRecording?: boolean | undefined;
 };
 
 export type VoiceInputSnapshot = {
@@ -55,6 +57,7 @@ export type VoiceInputSessionDependencies = Omit<
   | "onDraftCommitted"
   | "onStateChange"
   | "getRecordingHandler"
+  | "keepsInterruptedRecording"
   | "canStart"
 > & {
   readonly canStart: (rawAudio: boolean) => boolean;
@@ -129,6 +132,7 @@ export class VoiceInputSession {
       ...dependencies,
       canStart: () => dependencies.canStart(this.snapshot.rawAudio),
       getRecordingHandler: () => this.target?.recordingHandler ?? null,
+      keepsInterruptedRecording: () => this.target?.keepsInterruptedRecording === true,
       onStateChange: (state) => this.handleStateChange(state),
       waitForDraft: (signal) => this.target?.waitForDraft?.(signal),
       readDraft: () => {
@@ -241,6 +245,11 @@ export class VoiceInputSession {
     if (!this.target || this.target.recordingHandler || this.snapshot.state.phase !== "error")
       return Promise.resolve();
     return this.start(this.target);
+  }
+
+  /** The app is back, or a transcriber is: read a recording an interruption left waiting. */
+  resumeInterrupted(): void {
+    if (this.controller.holdsInterruptedRecording) void this.retry();
   }
 
   /** Finish recording and send once the audio or transcript is in the owner's draft. */

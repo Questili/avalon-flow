@@ -6,6 +6,7 @@ import {
   AvalonLeadCharter,
   AvalonLeadDomain,
   AvalonLeadIntro,
+  avalonCharacterSeat,
   type AvalonLeadAccessResult,
   type AvalonLeadContact,
   type AvalonLeadProfile,
@@ -263,7 +264,7 @@ const defaultModel = Effect.fn("AvalonLeadProvision.defaultModel")(function* (or
   if (first === undefined)
     return yield* refuse(
       "no_models",
-      "Choose a model for this agent. If none is offered, sign in to an AI account in Settings → Providers.",
+      "Choose a model for this agent. If none is offered, sign in to an AI account in Settings → Team & agents → AI accounts.",
     );
   return first.model;
 });
@@ -335,7 +336,17 @@ export const create = Effect.fn("AvalonLeadProvision.create")(function* (input: 
       const [lead] = yield* leadsIn(orgId, { liveOnly: true, agentId });
       if (lead === undefined)
         return yield* refuse("conflict", `Agent ${agentId} could not be recorded.`);
-      yield* leadsChanged(orgId);
+      if (
+        live.length === 0 &&
+        avalonCharacterSeat(input.domain) === CHIEF_OF_STAFF_DOMAIN &&
+        (yield* LeadAccess.teamAgent(orgId).pipe(
+          Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.create")),
+        )) === null
+      ) {
+        yield* switchTeamAgent(orgId, person.personId, lead);
+      } else {
+        yield* leadsChanged(orgId);
+      }
       return { _tag: "created" as const, lead };
     }),
   ).pipe(Effect.tap(() => checkLeadNoticeNow(orgId)));

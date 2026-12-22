@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it, vi } from "@effect/vitest";
-import { demoteBeforeSave } from "../ownerWork.testkit.ts";
+import { demoteBeforeSave, retireExpensesField } from "../ownerWork.testkit.ts";
 import { ownerOnly } from "../ownerWork.ts";
 import {
   AuthAvalonChatScope,
@@ -62,10 +62,9 @@ import * as LeadWork from "../leadWork.ts";
 import { OPEN_INVOICE_NOTE } from "./statementCard.ts";
 import { cashPosition } from "../moneyAnswers.ts";
 import { moneySummary } from "../moneyViews.ts";
-import * as OwnerMoney from "../ownerMoney.ts";
 import * as OwnerMoneyAnswers from "../ownerMoneyAnswers.ts";
 import * as OwnerStatements from "../ownerStatements.ts";
-import { defineList, listDef, PRESETS, presetDefinition } from "../registers.ts";
+import { defineList, PRESETS, presetDefinition } from "../registers.ts";
 import { REIMBURSEMENT, REPAID_ON } from "../reimbursement.ts";
 import { makeAvalonWorkHandlers } from "../rpcHandlers.ts";
 import { readStatementFile } from "./statementFiles.ts";
@@ -2709,15 +2708,8 @@ describe("bank statement safety", () => {
         yield* records.update(orgId, owner, desk.key, {
           fields: { [REIMBURSEMENT]: "repaid", [REPAID_ON]: "2026-10-14" },
         });
-      const retire = Effect.gen(function* () {
-        const def = (yield* listDef(orgId, "expenses"))!;
-        yield* OwnerMoney.updateList(people, {
-          orgId,
-          list: "expenses",
-          rev: def.rev,
-          retireFields: [when === "before Undo" ? REIMBURSEMENT : REPAID_ON],
-        });
-      });
+      // List settings refuse this now; a list left so by an earlier release still settles nothing.
+      const retire = retireExpensesField(orgId, when === "before Undo" ? REIMBURSEMENT : REPAID_ON);
       if (beforeRead) yield* retire;
       const result = opened(
         yield* read(

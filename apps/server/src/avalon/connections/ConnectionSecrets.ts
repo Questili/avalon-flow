@@ -56,7 +56,6 @@ const unavailable = new AvalonChatError({
 });
 
 const secretName = (connectionId: string) => `${STORED_ID.connectionDash}${connectionId}`;
-const socialName = (groupId: string) => `${STORED_ID.socialDash}${groupId}`;
 const picturesName = (vendor: string) => `${STORED_ID.picturesDash}${vendor}`;
 // The store keeps each secret as `<name>.bin`; connection ids are `conn_` and 24 hex digits.
 const storedName = new RegExp(String.raw`^${STORED_ID.connectionDash}(conn_[0-9a-f]{24})\.bin$`);
@@ -91,15 +90,6 @@ export class AvalonConnectionSecrets extends Context.Service<
       service: string,
       client: Option.Option<Redacted.Redacted<SignInClient>>,
     ) => Effect.Effect<void, AvalonChatError>;
-    /** A social group's key for its posting service, by group id. */
-    readonly getSocialKey: (
-      groupId: string,
-    ) => Effect.Effect<Option.Option<Redacted.Redacted<string>>, AvalonChatError>;
-    readonly setSocialKey: (
-      groupId: string,
-      key: Redacted.Redacted<string>,
-    ) => Effect.Effect<void, AvalonChatError>;
-    readonly removeSocialKey: (groupId: string) => Effect.Effect<void, AvalonChatError>;
     /** The company's key for a picture service, by vendor name. */
     readonly getPicturesKey: (
       vendor: string,
@@ -159,15 +149,6 @@ const make = Effect.gen(function* () {
     }),
     remove: Effect.fn("AvalonConnectionSecrets.remove")(function* (connectionId) {
       yield* store.remove(secretName(connectionId)).pipe(Effect.mapError(() => unavailable));
-    }),
-    getSocialKey: Effect.fn("AvalonConnectionSecrets.getSocialKey")(function* (groupId) {
-      return Option.map(yield* read(socialName(groupId)), Redacted.make);
-    }),
-    setSocialKey: Effect.fn("AvalonConnectionSecrets.setSocialKey")(function* (groupId, key) {
-      yield* write(socialName(groupId), Redacted.value(key));
-    }),
-    removeSocialKey: Effect.fn("AvalonConnectionSecrets.removeSocialKey")(function* (groupId) {
-      yield* store.remove(socialName(groupId)).pipe(Effect.mapError(() => unavailable));
     }),
     getPicturesKey: Effect.fn("AvalonConnectionSecrets.getPicturesKey")(function* (vendor) {
       return Option.map(yield* read(picturesName(vendor)), Redacted.make);

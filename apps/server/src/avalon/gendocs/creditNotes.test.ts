@@ -14,6 +14,7 @@ import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import * as AvalonRecords from "../work/AvalonRecords.ts";
+import { outlook } from "../work/moneyAnswers.ts";
 import { moneySummary } from "../work/moneyViews.ts";
 import { presetList } from "../work/registers.ts";
 import { AVALON_OWNER_LEVEL } from "../work/teamView.ts";
@@ -98,6 +99,7 @@ it.effect("issues and voids a credit note without changing cash received or tax 
     const after = yield* moneySummary(orgId, now, AVALON_OWNER_LEVEL);
     assert.deepStrictEqual(after.received, before.received);
     assert.deepStrictEqual(after.tdsDeducted, before.tdsDeducted);
+    assert.deepStrictEqual((yield* outlook(orgId, now)).dueOut, []);
     yield* notes.voidEntry(orgId, writer, note.row.key);
     assert.strictEqual((yield* records.get(orgId, row.key))!.paid, 100_000);
   }).pipe(Effect.provide(CreditNotes.layer.pipe(Layer.provideMerge(layer)))),

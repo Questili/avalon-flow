@@ -16,9 +16,10 @@ kv as zoya web click --name "Filter" >/dev/null
 expect_in "$(kv as zoya web snapshot --full)" "Finance" "the Who has it filter doesn't list Finance"
 key="$(kv as zoya rpc avalon.work.list '{"open":true}' | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const r=JSON.parse(s).records.find(x=>x.title==='$TITLE');process.stdout.write(r?r.key:'')})")"
 kv as zoya web open "tasks?task=$key" >/dev/null
-kv as zoya web wait "With, project, client and more" >/dev/null
-# Where a task came from sits under the sheet's More fold.
-kv as zoya web click --name "More With, project, client and more" >/dev/null
+kv as zoya web wait "$TITLE" >/dev/null
+# Where a task came from sits under the sheet's More menu → More details.
+kv as zoya web click --name "More" --role button >/dev/null
+kv as zoya web click --name "More details" >/dev/null
 kv as zoya web wait "given to Finance" >/dev/null || fail "Zoya's sheet doesn't say who it was given to"
 expect_not_in "$(kv as zoya web snapshot --full)" "An agent" "Zoya's sheet says 'An agent'"
 # Messaging stays as the owner set it: Finance isn't among her chats.

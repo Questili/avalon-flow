@@ -19,6 +19,8 @@ import {
   type AvalonWaitingItem,
   type AvalonWidget,
   avalonIsBrief,
+  avalonIsMoveNotice,
+  avalonNoticeWords,
   avalonThreadLinksAsWords,
   avalonPlainTables,
   AVALON_CODE_SPAN,
@@ -104,7 +106,7 @@ export function avalonChatScreenState(
   let message: string | null = null;
   if (chat._tag === "Failure") {
     const error = Cause.squash(chat.cause);
-    if (isAuthorizationError(error)) return { _tag: "unauthorized" };
+    if (isAuthorizationError(error) && error.appTooOld !== true) return { _tag: "unauthorized" };
     // A chat the reader lost (a task they no longer see, say) ends as removal does: no retry.
     if (isAvalonChatError(error) && error.reason === "not_found")
       return { _tag: "gone", reason: "not_found" };
@@ -365,17 +367,10 @@ export type AvalonNoticeOpen = {
   readonly kind: "task" | "project";
   readonly label: string;
 };
-// The host's notices of a task or project that came to someone (`assignNotices.ts`).
-const HANDED = STORED_ID.assignDash;
 const NOTICE_KEY = /\b([A-Z]{1,4})-(\d{1,6})\b/;
 /** The one entry a hand-off notice names, to open from it; a list of several opens none. */
 const avalonNoticeOpen = (message: Pick<AvalonMessage, "messageId" | "body">) => {
-  if (
-    (!message.messageId.startsWith(HANDED) &&
-      !message.messageId.startsWith(STORED_ID.taskMoveDash)) ||
-    message.body.includes("\n")
-  )
-    return null;
+  if (!avalonIsMoveNotice(message.messageId) || message.body.includes("\n")) return null;
   const found = NOTICE_KEY.exec(message.body);
   if (found === null) return null;
   const key: AvalonRecordKey = `${found[1]}-${found[2]}`;
@@ -868,7 +863,9 @@ export function buildAvalonFeedRows(
           ? noticeHeading(message.body)
           : {
               title: null,
-              text: notice ? noticeText(message.body, retry !== null) : message.body,
+              text: notice
+                ? noticeText(message.body, retry !== null)
+                : avalonNoticeWords(message.messageId, message.body),
             }),
         openAgents: noAgent,
         retry,
@@ -1223,7 +1220,7 @@ export function avalonViaCodingAgentBadge(
   return `${label} via ${person}`;
 }
 
-export function avalonMessageLabel(row: MessageRow, time: string): string {
+export function avalonMessageLabel(row: MessageRow, time: string, whole = false): string {
   const { message } = row;
   const deleted = message.status === "deleted";
   const withdrawn = avalonWithdrawnLine(row);
@@ -1237,7 +1234,8 @@ export function avalonMessageLabel(row: MessageRow, time: string): string {
   ];
   if (deleted) parts.push("Message deleted");
   else {
-    parts.push(avalonFoldedWords(avalonMessageText(message, (title) => title)));
+    const words = avalonMessageText(message, (title) => title);
+    parts.push(whole ? avalonPlainText(words) : avalonFoldedWords(words));
     if (message.attachments !== undefined) parts.push(avalonAttachmentSummary(message.attachments));
   }
   parts.push(time);
@@ -1433,6 +1431,7 @@ export const AVALON_CHAT_COPY = {
   stopAgent: (name: string) => `Stop ${name}`,
   stopAll: "Stop all",
   earlierFailed: "Couldn't load earlier messages.",
+  landMissing: msg("Couldn't find that message. It may have been deleted."),
   empty: "Everyone in this chat reads what you write here.",
   emptyDirect: "It reads every message here.",
   awayHolds: (away: string) => `${away}. Avalon Flow holds what can wait until then.`,

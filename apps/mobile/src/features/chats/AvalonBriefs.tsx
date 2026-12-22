@@ -28,6 +28,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
+import { View } from "react-native";
 
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListSection } from "../../components/ui/ListSection";
@@ -39,6 +40,7 @@ import {
   AvalonWorkToggleRow,
   useAvalonAskBeforeDiscard,
 } from "./components/AvalonWorkPieces";
+import { AvalonGuideLink } from "./components/AvalonGuideLink";
 import {
   refreshScheduledCheckIn,
   AvalonCheckInRows,
@@ -166,6 +168,13 @@ function Briefs(
           )}
         </>
       )}
+      <View className="px-4 py-2">
+        <AvalonGuideLink
+          context="check-ins"
+          environmentId={props.environmentId}
+          orgId={props.orgId}
+        />
+      </View>
     </SettingsSection>
   );
 }

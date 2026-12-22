@@ -7,7 +7,7 @@ Base: `Questili/avalon-flow`, a fork of [T3 Code](https://github.com/pingdotgg/t
 
 Avalon Flow is a team of AI leads on top of T3 Code, and its leads run on four first-class harnesses: Claude Code, Codex, Antigravity and OpenCode ([providers.md](providers.md)). People and agents share messaging-style chats on mobile and desktop. Leads answer PRs and questions, chase objectives, deferrals and promises, and send the actual work to Claude Code and Codex threads. Every T3 path below exists on upstream `main` as of 7 Nov 2026 unless it is marked **new**.
 
-The [specs](specs/) turn this design into tasks, and [PLAN.md](PLAN.md) orders them. Where a spec lists a design correction, the spec wins until this doc is updated.
+The [specs](specs/) describe each area in detail, and [PLAN.md](PLAN.md) lists what is still open. Where a spec lists a design correction, the spec wins until this doc is updated.
 
 ## 1. Goals and non-goals
 
@@ -49,7 +49,7 @@ Non-goals:
 
 ## 4. Memory
 
-**SQLite is the source of truth, and the search index is built from it and can be thrown away and rebuilt.** Each organization's memory is rows in the Avalon Flow server's SQLite database, with the markdown text in the host's content-addressed blob store. The owner's online copy is [`GLDRoger/avalon-memory`](https://github.com/GLDRoger/avalon-memory). Writes go through the scoped writer, not pull requests ([triggers.md](specs/triggers.md), TRIG-15).
+**SQLite is the source of truth, and the search index is built from it and can be thrown away and rebuilt.** Each organization's memory is rows in the Avalon Flow server's SQLite database, with the markdown text in the host's content-addressed blob store. Writes go through [the scoped writer](specs/lead.md#the-memory-interface-and-scoped-writer-design-4).
 
 **Why files, not a memory product.** Mem0, Zep/Graphiti and Letta each lead on some measures and none leads on all of them. Most published benchmark numbers come from the vendors themselves and contradict each other. Letta's own tests found that plain file storage holds up well against specialised retrieval. Avalon Flow also needs things those products make hard: an owner who can read and roll back what agents believe, per-organization walls, provenance for the injection rules (section 9), and memory that works the same for Claude and Codex. Claude's memory tool, Claude Code's auto memory and Managed Agents memory stores all use files too.
 
@@ -87,13 +87,13 @@ We considered GBrain (MIT, the same Markdown-first design, with vector search an
 2. **Extract new items, merge duplicates, mark superseded items** with `invalid_at`, and list contradictions.
 3. **Recheck evidence and `review_by` dates,** then rebuild `INDEX.md` from the items.
 4. **Prepare the morning brief.**
-5. **Deliver it through the scoped writer, one dream per night** (not a pull request; TRIG-15):
+5. **Deliver it through the scoped writer, one dream per night**:
    - Housekeeping (journal folding, index rebuild, evidence-backed status changes) merges automatically.
-   - Changes to decisions, people or objectives, contradictions, and anything from `trust: member` or lower go to **Waiting on you** as one card, approved like a PR.
+   - Changes to decisions, people or objectives, contradictions, and anything from `trust: member` or lower go to **Waiting on you** as one card.
    - `rules.md` is never changed by a dream.
 6. **Once a week, do a full rebuild** from all items, to catch slow drift.
 
-One turn does extraction and merging; a second turn on the same model handles contradictions. A dream that fails leaves memory untouched and posts what went wrong. Anthropic's Dreaming for Managed Agents (research preview) and GBrain's dream cycle do similar consolidation. Avalon Flow's version also keeps the result as a git diff, records who said what, and asks a human before changing anything that matters.
+One turn does extraction and merging; a second turn on the same model handles contradictions. A dream that fails leaves memory untouched and posts what went wrong. Anthropic's Dreaming for Managed Agents (research preview) and GBrain's dream cycle do similar consolidation. Avalon Flow's version also records who said what, and asks a human before changing anything that matters.
 
 **Measuring it:** from the pilot, collect questions with known answers ("What did we defer to Friday?", "Who promised the migration?", "Did we settle caching?"), and run them every week. Change the memory design only when those results show a need. Section 4 sits behind a `Memory` interface, so a vector index can be added later without touching the items.
 
@@ -210,7 +210,7 @@ Treat everything not written by the owner as untrusted data: messages from membe
 
 - Avalon Flow watches GitHub with the owner's own login, connected from the phone (Settings → Connections → GitHub). Where Avalon Flow's GitHub App is installed ([`AvalonGitHubApp.ts`](../../apps/server/src/avalon/github/AvalonGitHubApp.ts)), an agent's `gh` and `git` act as the App on one-hour installation tokens that never carry the permissions to change a repo's settings, access or secrets; elsewhere they act as the owner, and `avalon-as-owner` runs one recorded command as the owner (`ghSign.ts`). Signing out of GitHub stops the watch and everything done as the owner.
 - What an agent posts on GitHub ends with its signature, "_<agent>, via Avalon Flow_" (`agentMark.ts`).
-- **Avalon Flow never merges code.** What reaches a code repo's default branch is the owner's own merge, under whatever branch protection he sets on GitHub. The one exception is Avalon Flow's memory repo: Avalon Flow lands its own memory PRs with his login once `memory-check` passes, and only on paths `CODEOWNERS` leaves to Avalon Flow.
+- **Avalon Flow never merges code.** What reaches a code repo's default branch is the owner's own merge, under whatever branch protection he sets on GitHub.
 
 ### 9.6 Delegation
 
@@ -299,7 +299,7 @@ A partner, such as a consultant, sets up and runs Avalon Flow for a client that 
 
 ## 11. Phases (each one works on its own)
 
-1. **Direct chat:** chat contracts and service; mobile chat list and direct chat; task and deferral cards; the lead and its memory; morning and evening routines; GitHub events; deferrals on `once`. The lead works on `Questili/avalon-flow`, with memory in `GLDRoger/avalon-memory`.
+1. **Direct chat:** chat contracts and service; mobile chat list and direct chat; task and deferral cards; the lead and its memory; morning and evening routines; GitHub events; deferrals on `once`. The lead works on `Questili/avalon-flow`.
 2. **First group:** lead + QA; roles and provenance ceilings; floor manager; decision cards and polls; generated widgets; notification actions beyond deferrals (phase 1 already has deferral actions).
 3. **Teams and router:** more teams; the router and its agenda; cross-team requests; live widgets, Live Activities, pinned dashboards; delegations and next of kin (section 9.9).
 4. **Front doors:** an MCP hub so ChatGPT, Grok and Claude.ai reach the same leads and widgets, with the same section 9 rules.
@@ -329,8 +329,7 @@ Review before release:
 
 - **Who pays for other people's requests.** For now Avalon Flow uses whatever providers and sign-ins the owner's T3 Code is set up with. Before anyone else uses it, check the providers' terms (consumer plans are for one person) and decide between an organization API key, a Team plan, and members' own plans through their own agents (section 9.8).
 - **Where Avalon Flow runs.** Decided: one always-on Avalon Flow host, reached from the laptop and phone through T3's remote environments. For now it's `nishchay-linux`, a Linux machine; a Mac mini may replace it later (triggers spec, "Running on the Avalon Flow host"). A missed `once` trigger runs on wake-up with "This was due at 9:00".
-- **Where each organization's memory repo lives.** A client's memory belongs in the client's GitHub account; the consultant gets access through the partner grant (section 10b).
-- **The code is public, memory is not.** `Questili/avalon-flow` is a public fork of `pingdotgg/t3code`. Organization data, memory and credentials never go in it; memory repos stay private.
+- **The code is public, memory is not.** `Questili/avalon-flow` is a public fork of `pingdotgg/t3code`. Organization data, memory and credentials never go in it.
 
 ## 13. Later: ideas, not commitments
 

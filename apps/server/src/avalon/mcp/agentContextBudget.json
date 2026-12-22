@@ -5,7 +5,7 @@
     "owner": 11950,
     "confined": 11939
   },
-  "avalonSharedInstructionsHash": "983c8d5ffe968732d6490ed3bf110a7d429936029c2df55adc3028f3fb8d15e8",
+  "avalonSharedInstructionsHash": "2de9dfa7b0bfd9b653da23734f824ea8ab24b968f7f1a61c6bf6f808dae3a7ee",
   "avalonLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "avalonLeadToolBytes": {
     "agent_update": {
@@ -53,8 +53,8 @@
       "schema": 75
     },
     "company_profile": {
-      "desc": 993,
-      "schema": 809
+      "desc": 1088,
+      "schema": 836
     },
     "company_sections": {
       "desc": 571,
@@ -193,8 +193,8 @@
       "schema": 851
     },
     "avalon_document": {
-      "desc": 1217,
-      "schema": 1250
+      "desc": 1315,
+      "schema": 1247
     },
     "avalon_github_comment": {
       "desc": 356,
@@ -281,7 +281,7 @@
       "schema": 57
     },
     "avalon_take_private": {
-      "desc": 321,
+      "desc": 385,
       "schema": 176
     },
     "avalon_ui": {
@@ -458,11 +458,11 @@
     "reminder": 3635,
     "groupReply": 3108
   },
-  "avalonToolIndexBytes": 9615,
+  "avalonToolIndexBytes": 8840,
   "avalonTurnStartBytes": {
     "claudeAgent": 38459,
     "codex": 38321,
-    "acpRegistry": 39919,
+    "acpRegistry": 38710,
     "antigravity": 38710,
     "opencode": 38864
   }

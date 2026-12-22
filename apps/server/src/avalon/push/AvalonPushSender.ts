@@ -36,6 +36,7 @@ import {
   avalonMessageSubject,
   avalonPageGist,
   avalonPageShape,
+  avalonNoticeWords,
   avalonPlainBody,
   AVALON_CODE_SPAN,
   avalonThreadLinksAsWords,
@@ -864,7 +865,7 @@ const make = Effect.gen(function* () {
           ? `${greeting} · ${avalonPageGist(row.body)}`
           : avalonPageShape(row.body) === "page"
             ? avalonPageGist(row.body)
-            : avalonPlainBody(row.body),
+            : avalonPlainBody(avalonNoticeWords(messageId, row.body)),
       { quotedSpans: row.author_kind === "system" },
     );
     const own =

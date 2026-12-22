@@ -1,5 +1,10 @@
 import { makeAvalonClient } from "@t3tools/client-runtime/avalon/avalonClient";
-import type { AvalonDestination } from "@t3tools/client-runtime/avalon/avalonNavigation";
+import {
+  buildAvalonCachedDock,
+  AvalonCachedDockStoredSchema,
+  normalizeAvalonCachedDock,
+  type AvalonCachedDockSnapshot,
+} from "@t3tools/client-runtime/avalon/avalonDockCache";
 import { makeAvalonScreenReads } from "@t3tools/client-runtime/avalon/avalonScreenReads";
 import { createAvalonRpcCommand } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { watchAvalonChatForPush } from "@t3tools/client-runtime/avalon-push";
@@ -13,7 +18,6 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
@@ -47,34 +51,27 @@ export const avalonCachedOrgsAtom = Atom.family((environmentId: EnvironmentId) =
     .pipe(Atom.withLabel(`avalon:orgs-cache:${environmentId}`)),
 );
 
-// "docs" is the name a device saved before Files took Docs' place in the dock.
-const dockCache = persistQuery(
-  Schema.Array(Schema.Literals(["chats", "tasks", "money", "clients", "files", "docs"])),
-);
+// Accepts both the legacy built-in array and the v2 snapshot with custom Space titles & icons.
+const dockCache = persistQuery(AvalonCachedDockStoredSchema);
 const DOCK_CACHE_KEY = "dock";
 
-/** The dock this device last drew from a live answer, for a cold start offline. */
+/** The dock this device last drew from a live answer, for a cold start before the host answers. */
 export const avalonCachedDockAtom = Atom.family((environmentId: EnvironmentId) =>
   connectionAtomRuntime
     .atom(
       Effect.gen(function* () {
         const cached = yield* withAvalonCache(dockCache.load(environmentId, DOCK_CACHE_KEY));
-        return Option.getOrNull(
-          Option.map(cached, (tabs) =>
-            tabs.map((tab): AvalonDestination => (tab === "docs" ? "files" : tab)),
-          ),
-        );
+        return Option.getOrNull(Option.map(cached, normalizeAvalonCachedDock));
       }),
     )
     .pipe(Atom.withLabel(`avalon:dock-cache:${environmentId}`)),
 );
 
 export const saveAvalonDockAtom = connectionAtomRuntime.fn(
-  (input: {
-    readonly environmentId: EnvironmentId;
-    readonly tabs: ReadonlyArray<AvalonDestination>;
-  }) =>
-    withAvalonCache(dockCache.save(input.environmentId, DOCK_CACHE_KEY, input.tabs)).pipe(
+  (input: { readonly environmentId: EnvironmentId; readonly snapshot: AvalonCachedDockSnapshot }) =>
+    withAvalonCache(
+      dockCache.save(input.environmentId, DOCK_CACHE_KEY, buildAvalonCachedDock(input.snapshot)),
+    ).pipe(
       Effect.andThen(
         Effect.sync(() => appAtomRegistry.refresh(avalonCachedDockAtom(input.environmentId))),
       ),

@@ -86,7 +86,13 @@ import { layerToolPolicy } from "../../mcp/McpToolPolicy.ts";
 import { layerPolicy } from "./toolPolicy.ts";
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
 import { TASKS_KEY_TOOLS, TasksKeyToolkit } from "../tasksKey/mcp.ts";
-import { OUTSIDE_REFUSAL, OUTSIDE_TOOLS, inheritOutside } from "../lead/OutsideContent.ts";
+import {
+  OUTSIDE_REFUSAL,
+  OUTSIDE_TOOLS,
+  inheritOutside,
+  markChatAttachments,
+  markOutside,
+} from "../lead/OutsideContent.ts";
 import { PAGE_NOT_GIVEN, PAGE_REFUSED } from "../sales/text.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import { AvalonBudget } from "../lead/AvalonBudget.ts";
@@ -2322,7 +2328,11 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
               ? antigravityRuntime
               : provider === "acpRegistry"
                 ? Buffer.byteLength(
-                    buildRuntimeInstructions({ harness: provider, model: "fixture" }),
+                    buildRuntimeInstructions({
+                      harness: provider,
+                      model: "fixture",
+                      pullRequestLinking: false,
+                    }),
                   )
                 : 0;
           const start = instructions + tools + indexBytes + runtime;
@@ -2833,6 +2843,52 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.include(
           yield* Effect.promise(() => HttpServerResponse.toWeb(steered).text()),
           OUTSIDE_REFUSAL,
+        );
+        // A file that came with the message says so, and a turn without one runs the same calls.
+        const answered = Effect.fnUntraced(function* (name: string, args: Record<string, unknown>) {
+          return yield* bodyOf(
+            yield* request(
+              "/avalon/mcp",
+              issued.config.authorizationHeader,
+              "tools/call",
+              { name: "tool_call", arguments: { name, arguments: args } },
+              connected.session,
+            ),
+          );
+        });
+        const recipe = { recipe: "invoice", writeRecipe: true, title: "Invoice" };
+        const waits = [
+          ["agent_update", { agent: "Invented", model: "invented" }],
+          ["avalon_schedule_control", { action: "pause", itemId: "invented" }],
+          ["avalon_document", recipe],
+        ] as const;
+        const turn = { orgId: person.orgId, wakeupId: cleanWake!.wakeupId };
+        const unmark = sql`DELETE FROM avalon_wakeup_outside_reads WHERE wakeup_id = ${turn.wakeupId}`;
+        yield* unmark;
+        yield* markChatAttachments(turn, [
+          { type: "image", id: "look", name: "look.png", mimeType: "image/png", sizeBytes: 1 },
+        ]).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        for (const [name, args] of waits) {
+          const said = yield* answered(name, args);
+          assert.include(said, "came with a file", name);
+          assert.include(said, "without the file", name);
+          assert.notInclude(said, "connected service", name);
+        }
+        assert.include(yield* answered("avalon_document", recipe), "references");
+        assert.notInclude(
+          yield* answered("avalon_document", { ...recipe, references: ["look.png"] }),
+          "came with a file",
+        );
+        // Beside a connection's text, the words are about that.
+        yield* markOutside(turn, "conn_fixture").pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        assert.include(yield* answered(...waits[0]), OUTSIDE_REFUSAL);
+        yield* unmark;
+        for (const [name, args] of waits)
+          assert.notMatch(yield* answered(name, args), /came with a file|connected service/, name);
+        yield* markOutside(turn, "conn_fixture").pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
         );
         const mailRuleFromOutside = yield* request(
           "/avalon/mcp",

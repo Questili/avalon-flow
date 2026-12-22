@@ -4,6 +4,7 @@ import {
   avalonDocChangeItem,
   avalonDocChangeLine,
   avalonDocExport,
+  avalonDocIsGeneratedFile,
   avalonDocPieceKey,
   avalonDocPieces,
   avalonDocPrevious,
@@ -228,7 +229,7 @@ export function AvalonDocReader(
     readonly onCopyText: (markdown: string) => void;
     /** Opens a section to change by hand; null where this reader may not. */
     readonly onEdit: ((section: string) => void) | null;
-    readonly onSeeChanges: (to: number) => void;
+    readonly onSeeChanges: ((to: number) => void) | null;
     readonly sinceLooked?: AvalonSinceLookedView | null;
     readonly onOpenSinceLooked?: () => void;
     readonly onOpenLatest: () => void;
@@ -270,6 +271,7 @@ export function AvalonDocReader(
   );
   const m = useMessages();
   const gt = useGT();
+  const isGeneratedFile = avalonDocIsGeneratedFile(doc);
   const old = doc.version.version !== doc.latest.version;
   const previous = avalonDocPrevious(doc.version);
   const shell = useAvalonShell(props.environmentId);
@@ -386,7 +388,7 @@ export function AvalonDocReader(
                       {label.action.label}
                     </MenuItem>
                   )}
-                  {props.onExportPdf === null ? (
+                  {isGeneratedFile ? null : props.onExportPdf === null ? (
                     <MenuItem onClick={exportMarkdown}>
                       <ShareIcon />
                       {AVALON_DOCS.export}
@@ -430,12 +432,12 @@ export function AvalonDocReader(
             <p className="text-sm text-muted-foreground">
               {line.lead}
               {line.summary === null ? null : ` · ${line.summary}`}
-              {previous === null ? null : (
+              {previous === null || isGeneratedFile || props.onSeeChanges === null ? null : (
                 <>
                   {" · "}
                   <button
                     type="button"
-                    onClick={() => props.onSeeChanges(doc.version.version)}
+                    onClick={() => props.onSeeChanges?.(doc.version.version)}
                     className="rounded-sm font-medium text-foreground underline-offset-2 outline-none ring-ring hover:underline focus-visible:ring-2 focus-visible:ring-inset"
                   >
                     {AVALON_DOCS.changes}
@@ -480,7 +482,7 @@ export function AvalonDocReader(
                   <Button size="xs" variant="outline" onClick={props.onOpenLatest}>
                     {AVALON_DOCS.openLatest}
                   </Button>
-                  {props.onRestore === null ? null : (
+                  {props.onRestore === null || isGeneratedFile ? null : (
                     <Button
                       size="xs"
                       variant="outline"

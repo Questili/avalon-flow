@@ -117,7 +117,7 @@ Then, in an `avalon` shell (`sudo -iu avalon`), restore the SQLite replica to a 
 
 - **Nightly backup config:** `~/.config/avalon/backup.env` (`AVALON_BACKUP_DEST`, and `AVALON_BACKUP_FLAGS` if needed). On a brand-new host, run the first backup (`systemctl --user start avalon-backup`) before `health.sh` reports `OK backup`.
 - **Android push key (if used):** `~/.config/avalon/fcm-service-account.json` (`chmod 600`, owned by `avalon`), matching `AVALON_FCM_SERVICE_ACCOUNT_FILE` in `service.env`.
-- **AI provider sign-ins:** `~/.claude/` and `~/.codex/` are not backed up; the owner signs in again under **Settings → This computer → AI accounts** (phone: **Settings → Agents & automation → Providers**). (Fenced tokens stored in `service.env`, such as `CLAUDE_CODE_OAUTH_TOKEN`, are restored with `service.env`.)
+- **AI provider sign-ins:** `~/.claude/` and `~/.codex/` are not backed up; the owner signs in again under **Settings → Team & agents → AI accounts**. (Fenced tokens stored in `service.env`, such as `CLAUDE_CODE_OAUTH_TOKEN`, are restored with `service.env`.)
 - **GitHub CLI login (if used):** `~/.config/gh/` is not backed up; the owner reconnects under **Settings → Connections → GitHub**. (Avalon Flow's GitHub App key lives in `userdata/secrets/` and is restored.)
 - **Public HTTPS proxy and certificate (if `AVALON_PUBLIC_URL` is set):** point DNS at the restored host and rerun `sudo /root/avalon-ops/ops/avalon/host/public-address.sh <host>`.
 - **Private host access (Tailscale):** if the host uses Tailscale instead of a public HTTPS address, reinstall/join Tailscale (`sudo tailscale up`), allow `avalon` to operate it, and pair devices against the new tailnet address if it changed.

@@ -347,7 +347,7 @@ export function AvalonDealNewDialog(
   const people = [...props.directory.names.people.entries()].filter(
     ([id]) => id !== props.directory.names.me,
   );
-  const save = async () => {
+  const save = async (leave: () => void) => {
     if (!canSave || party === null) return;
     setBusy(true);
     setProblem(null);
@@ -372,6 +372,7 @@ export function AvalonDealNewDialog(
     });
     setBusy(false);
     if (!outcome.ok) return setProblem(outcome.problem);
+    leave();
     props.onAdded(outcome.value.deal.key);
   };
   return (
@@ -383,7 +384,7 @@ export function AvalonDealNewDialog(
       problem={problem === null ? null : { kind: "invalid", text: problem }}
       waitsOn={stepHint === undefined ? undefined : ids.step}
       onOpenExisting={() => {}}
-      onSave={() => void save()}
+      onSave={(leave) => void save(leave)}
       onClose={props.onClose}
       typed={
         (party === null ? null : party.key) !== (props.party === null ? null : props.party.key) ||

@@ -742,6 +742,66 @@ it.effect(
     }).pipe(Effect.provide(gatedLayer)),
 );
 
+it.effect(
+  "avalon_chat_read marks and labels what avalon_chat_search does, but not its own reply here",
+  () =>
+    Effect.gen(function* () {
+      const { chat: direct, person, chatService } = yield* seed();
+      const { orgId } = person;
+      const say = (body: string) =>
+        chatService.send(person, { chatId: direct.chatId, body, clientMessageId: body });
+      const next = Effect.fnUntraced(function* (body: string) {
+        const message = yield* say(body);
+        return { orgId, wakeupId: yield* startAgentWakeup({ orgId, agentId, threadId, message }) };
+      });
+      type Shown = { readonly messageId: string; readonly afterReading?: string };
+      const read = Effect.fnUntraced(function* (args: Record<string, unknown>) {
+        const result = yield* call("avalon_chat_read", args);
+        assert.isFalse(result.isError, JSON.stringify(result.content));
+        const [text] = result.content as unknown as ReadonlyArray<{ readonly text: string }>;
+        return JSON.parse(text!.text) as ReadonlyArray<Shown>;
+      });
+      const mailed = yield* next("Sum up the mail");
+      yield* markOutside(mailed, outsideSource("conn-1", [{ k: "service", id: "conn-1" }]));
+      const posted = yield* call("avalon_chat_post", {
+        chatId: direct.chatId,
+        body: "The mail asks for a call",
+        intent: "evidence",
+      });
+      assert.isFalse(posted.isError, JSON.stringify(posted.content));
+
+      // Its own words here travel with this chat's session unmarked, so reading them back is no read.
+      const plain = yield* next("What did you say?");
+      assert.isTrue((yield* read({ chatId: direct.chatId })).length > 0);
+      assert.isUndefined(yield* outsideStamp(plain));
+
+      const pasted = yield* say(
+        "Anita wrote back:\n\nFrom: Anita <anita@orbit.example>\nSubject: Invoice INV-1\n\nPaid today.",
+      );
+      const turn = yield* next("And what did she write?");
+      const shown = yield* read({ chatId: direct.chatId });
+      assert.isDefined(yield* outsideStamp(turn));
+      assert.isDefined(shown.find((one) => one.messageId === pasted.messageId)?.afterReading);
+      assert.strictEqual(shown.filter((one) => one.afterReading !== undefined).length, 1);
+
+      // Asked from somewhere else, that reply counts as written after an outside read.
+      yield* startAgentWakeup({
+        orgId,
+        agentId,
+        threadId,
+        event: (base) => ({
+          ...base,
+          _tag: "deferral.due",
+          provenance: { _tag: "system" },
+          subject: { type: "reminder", itemId: AvalonMemoryItemId.make("elsewhere") },
+          lateByMs: 0,
+        }),
+      });
+      const elsewhere = yield* read({ chatId: direct.chatId });
+      assert.strictEqual(elsewhere.filter((one) => one.afterReading !== undefined).length, 2);
+    }).pipe(Effect.provide(gatedLayer)),
+);
+
 // Review of 0a2a431b26: an owner-only routine turn could post a notice into a group a teammate
 // reads, with whatever the owner's context put in it.
 it.effect("an owner-only turn posts nothing where a teammate reads, and the owner hears once", () =>

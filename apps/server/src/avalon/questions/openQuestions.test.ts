@@ -5809,6 +5809,16 @@ it.effect("a co-owner sees what waits on the owner, read-only, and answers none 
         "Workshop proposal\nSix hours on site\nPrice: ____",
       );
       assert.isUndefined(meeraSees.find((item) => item.widgetId === mail.widgetId)?.excerpt);
+      // Nor the words of a message in Rhea's own chat; Rhea's rows carry both.
+      const approval = (items: typeof meeraSees) =>
+        items.find((item) => item.widgetId === `${STORED_ID.approval}act-1`);
+      assert.isUndefined(approval(meeraSees)?.question);
+      const rheaSees = yield* read("rhea");
+      assert.strictEqual(approval(rheaSees)?.question, "Approval needed.");
+      assert.strictEqual(
+        rheaSees.find((item) => item.widgetId === mail.widgetId)?.excerpt,
+        "To billing@orbit.example\nINV-8 is past due",
+      );
       // Nobody else sees anyone's: not a teammate, not the owner himself.
       for (const who of ["dev", "zoya", "rhea"])
         assert.isFalse((yield* read(who)).some((item) => item.waitsFor !== undefined));

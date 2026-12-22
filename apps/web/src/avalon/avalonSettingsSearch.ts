@@ -97,7 +97,7 @@ export const AVALON_PROFILE_SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "avalon-coding-agent-keys",
-    title: msg("MCP keys"),
+    title: msg("Coding agent keys"),
     to: "/settings/avalon-profile",
     searchTerms: [
       "avalon mcp keys server coding agent token key ai app claude chatgpt cursor cli terminal harness external",

@@ -894,7 +894,7 @@ const AvalonPartyCounts = {
 /**
  * Derived by rule on every read, never stored or typed: `late` once the target date passed,
  * `at_risk` while an entry is late or has waited more than a week, an invoice for it is overdue,
- * or its client has gone past their check-in days without contact, else `on_track`.
+ * or its client has gone past their check-in days since their last logged contact, else `on_track`.
  */
 export const AvalonProjectHealth = Schema.Literals(["on_track", "at_risk", "late"]);
 export type AvalonProjectHealth = typeof AvalonProjectHealth.Type;
@@ -1559,6 +1559,8 @@ export const AvalonClientTouch = Schema.Struct({
   /** Who on our side, by name, when known. */
   who: Schema.NullOr(AvalonTrimmedText),
   logged: Schema.Boolean,
+  /** Whether the current viewer may remove this logged touch; absent on older hosts. */
+  removable: Schema.optional(Schema.Boolean),
   /** The entry it comes from, for Avalon's own. */
   record: Schema.NullOr(AvalonRecordRef),
   /** That entry's issued number (INV/26-27/004), once it has one. */

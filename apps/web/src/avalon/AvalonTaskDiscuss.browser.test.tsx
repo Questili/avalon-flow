@@ -11,6 +11,11 @@ import {
   type AvalonTaskDiscussion,
   type AvalonWorkUpdateInput,
 } from "@t3tools/contracts";
+import { avalonAskRecordRef } from "@t3tools/client-runtime/avalon/avalonAskRecord";
+import {
+  avalonPendingRefAtom,
+  avalonPendingRefKey,
+} from "@t3tools/client-runtime/avalon/avalonPendingRef";
 import { avalonWorkRow } from "@t3tools/client-runtime/avalon/avalonWork";
 import { Atom } from "effect/reactivity";
 import { Profiler } from "react";
@@ -320,7 +325,11 @@ describe("a task's Discuss card", () => {
     await userEvent.click(page.getByRole("option", { name: /Priya/ }));
     await vi.waitFor(() => expect(at(screen)).toBe("/avalon/env-1/org-1/chat-priya"));
     expect(host.calls).toEqual([{ orgId, key, direct: { personId: priya } }]);
-    expect(appAtomRegistry.get(avalonDraftAtom(draftKey))).toBe(`About ${key} (${title}): `);
+    expect(appAtomRegistry.get(avalonDraftAtom(draftKey))).toBe("");
+    expect(
+      appAtomRegistry.get(avalonPendingRefAtom(avalonPendingRefKey(env, direct)))?.ref,
+    ).toEqual(avalonAskRecordRef({ key, title, kind: "task" }));
+    appAtomRegistry.set(avalonPendingRefAtom(avalonPendingRefKey(env, direct)), null);
     clearAvalonDraft(draftKey);
   });
 
@@ -358,7 +367,16 @@ describe("a task's Discuss card", () => {
     await userEvent.click(page.getByRole("button", { name: "Open a direct chat with Milo" }));
     await vi.waitFor(() => expect(at(screen)).toBe("/avalon/env-1/org-1/chat-agent"));
     const draftKey = avalonDraftKey(env, orgId, "chat-agent");
-    expect(appAtomRegistry.get(avalonDraftAtom(draftKey))).toContain(key);
+    expect(appAtomRegistry.get(avalonDraftAtom(draftKey))).toBe("");
+    expect(
+      appAtomRegistry.get(
+        avalonPendingRefAtom(avalonPendingRefKey(env, AvalonChatId.make("chat-agent"))),
+      )?.ref,
+    ).toEqual(avalonAskRecordRef({ key, title, kind: "task" }));
+    appAtomRegistry.set(
+      avalonPendingRefAtom(avalonPendingRefKey(env, AvalonChatId.make("chat-agent"))),
+      null,
+    );
     clearAvalonDraft(draftKey);
   });
 

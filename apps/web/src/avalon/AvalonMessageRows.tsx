@@ -65,6 +65,7 @@ import {
   type AvalonMessage,
   type AvalonMessageRef,
   AvalonPersonId,
+  AvalonRecordKey,
   type AvalonReactionEmoji,
   type AvalonWidget,
   avalonWhenFormat,
@@ -91,7 +92,7 @@ import { avalonClient } from "./avalonClient";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { AvalonMessageAttachments } from "./AvalonMessageAttachments";
 import { AvalonLinkedMarkdown, AvalonMessagePage } from "./AvalonMessagePage";
-import { avalonRecordPlace } from "./avalonPlaces";
+import { AVALON_PLACE_PATH, AVALON_SPACE_PATH, avalonRecordPlace } from "./avalonPlaces";
 import { useAvalonChatOpen } from "./AvalonSidePanel";
 import { AvalonTurnReceipt } from "./AvalonTurnReceipt";
 
@@ -192,24 +193,61 @@ export function AvalonDocRefMark(props: { readonly label: string }) {
   );
 }
 
-/** The doc sections a message points at; each opens the doc there, in place in Files. */
+/** The doc sections, records or Spaces a message points at; each opens on its own page. */
 function AvalonDocRefs(props: {
   readonly refs: ReadonlyArray<AvalonMessageRef>;
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
 }) {
+  const gt = useGT();
+  const m = useMessages();
+  const params = { environmentId: props.environmentId, orgId: props.orgId };
+  const link =
+    "min-w-0 rounded-md outline-none ring-ring hover:opacity-80 focus-visible:ring-2 focus-visible:ring-inset";
   return (
     <div className="flex max-w-[85%] flex-wrap gap-1">
       {props.refs.map((ref) => {
-        const label = avalonDocRefLabel(ref);
+        const label = avalonDocRefLabel(ref, m);
+        const openLabel = gt`Open ${{ label }}`;
+        // Files is a place of its own, not a Space.
+        if (ref._tag === "space" && ref.space !== "files")
+          return (
+            <Link
+              key={`space:${ref.space}:${ref.page ?? ""}`}
+              to={AVALON_SPACE_PATH}
+              params={{ ...params, space: ref.space }}
+              aria-label={openLabel}
+              className={link}
+            >
+              <AvalonDocRefMark label={label} />
+            </Link>
+          );
+        const [key, place] =
+          ref._tag === "space"
+            ? [`space:${ref.space}:${ref.page ?? ""}`, { to: AVALON_PLACE_PATH.files, search: {} }]
+            : ref._tag === "record"
+              ? [
+                  `record:${ref.key}`,
+                  avalonRecordPlace({ kind: ref.kind, key: AvalonRecordKey.make(ref.key) }),
+                ]
+              : [
+                  `${ref.key}:${ref.section ?? ""}`,
+                  {
+                    to: AVALON_PLACE_PATH.files,
+                    search: {
+                      doc: ref.key,
+                      ...(ref.section === null ? {} : { section: ref.section }),
+                    },
+                  },
+                ];
         return (
           <Link
-            key={`${ref.key}:${ref.section ?? ""}`}
-            to="/avalon/$environmentId/$orgId/files"
-            params={{ environmentId: props.environmentId, orgId: props.orgId }}
-            search={{ doc: ref.key, ...(ref.section === null ? {} : { section: ref.section }) }}
-            aria-label={`Open ${label}`}
-            className="min-w-0 rounded-md outline-none ring-ring hover:opacity-80 focus-visible:ring-2 focus-visible:ring-inset"
+            key={key}
+            to={place.to}
+            params={params}
+            search={place.search}
+            aria-label={openLabel}
+            className={link}
           >
             <AvalonDocRefMark label={label} />
           </Link>

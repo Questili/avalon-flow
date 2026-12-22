@@ -215,7 +215,15 @@ export const leaverBack = Effect.fn("AvalonLeaver.back")(function* (
 ) {
   const name = gone.displayName;
   // Its ask ends as no longer needed; a card from before asks closes saying they came back.
-  yield* chat.mootAsks({ orgId, reason: { kind: "record", key: name, state: "back on the team" } });
+  yield* chat.mootAsks({
+    orgId,
+    reason: {
+      kind: "record",
+      key: name,
+      state: "back on the team",
+      text: `No longer needed: ${name} is back on the team.`,
+    },
+  });
   for (const widgetId of yield* openCards(orgId, gone.personId))
     yield* chat.closeReplaced({
       orgId,

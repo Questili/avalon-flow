@@ -3911,6 +3911,25 @@ it.effect.each([
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a turn that stopped partway says how to go on, as Avalon Flow won't repeat it", () =>
+  Effect.gen(function* () {
+    const { bridge, owner, wakeupId, sql, chatId } = yield* setup({ ask: "Rates for Tidewater?" });
+    const lane = {
+      chatId,
+      mode: "reply" as const,
+      voice: "text" as const,
+      owed: true,
+      leadName: "Ada",
+    };
+    yield* bridge.failed({ orgId: owner.orgId, wakeupId, lane, outcome: "partway" });
+    assert.deepStrictEqual(
+      yield* sql`SELECT body FROM avalon_messages
+        WHERE org_id = ${owner.orgId} AND author_kind = 'system'`,
+      [{ body: "Ada stopped partway. Send a message to have it carry on." }],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a turn that ignored Stop tells its chat once that it was stopped, with Retry", () =>
   Effect.gen(function* () {
     const { bridge, owner, wakeupId, sql, chatId } = yield* setup({ ask: "Rates for Tidewater?" });

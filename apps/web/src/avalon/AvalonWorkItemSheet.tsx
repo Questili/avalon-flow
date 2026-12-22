@@ -277,6 +277,7 @@ export function AvalonWorkItemSheet(
   const result = useAtomValue(itemAtom);
   const canChange = useAtomValue(avalonClient.workUpdate.permissionAtom(environmentId));
   const canGive = useAtomValue(avalonClient.workAssign.permissionAtom(environmentId));
+  const canConfirm = useAtomValue(avalonClient.workConfirm.permissionAtom(environmentId));
   const place = useAvalonWorkPlace(environmentId);
   const shell = useAvalonShell(environmentId);
   const ownerLevel = useAvalonOwnerLevel(environmentId);
@@ -397,6 +398,7 @@ export function AvalonWorkItemSheet(
         edit={changed.edit?.key === itemKey ? changed.edit : null}
         canChange={canChange}
         canGive={canGive}
+        canConfirm={canConfirm}
         onAct={(action) => void changes.run(state.item, action, names)}
         onLeave={(action) =>
           void changes.run(state.item, action, names).then((left) => {
@@ -759,6 +761,7 @@ function AvalonWorkItem(
     readonly edit: AvalonWorkEdit | null;
     readonly canChange: boolean;
     readonly canGive: boolean;
+    readonly canConfirm: boolean;
     readonly onAct: (action: AvalonWorkAction) => void;
     readonly onLeave: (action: AvalonWorkAction) => void;
     readonly onUndo: () => void;
@@ -907,10 +910,18 @@ function AvalonWorkItem(
     edit: reword !== null,
     versions: avalonNotesVersions(props.item, names, props.now).length,
   });
+  const canKeep = shown.can?.confirm === true && props.canConfirm;
+  const baseStepActs = step.acts.filter(
+    (act) => (act.id !== "keep" && act.id !== "decline") || props.canConfirm,
+  );
+  const stepActs =
+    canKeep && !baseStepActs.some((act) => act.id === "keep")
+      ? [{ id: "keep" as const, label: AVALON_WORK_COPY.keep }, ...baseStepActs]
+      : baseStepActs;
   const stepAct = (id: AvalonNextStepAct) => {
+    if (id === "keep") return canKeep ? props.onAct({ type: "confirm" }) : undefined;
     if (change === null) return;
-    if (id === "keep") return change({ type: "confirm" });
-    if (id === "decline") return change({ type: "decline" });
+    if (id === "decline") return props.canConfirm ? change({ type: "decline" }) : undefined;
     if (id === "done") return change({ type: "state", state: "done" });
     if (id === "reopen") return change({ type: "state", state: "open" });
   };
@@ -918,7 +929,7 @@ function AvalonWorkItem(
     view,
     change: change !== null,
     give: give !== null,
-    step: step.acts,
+    step: stepActs,
   });
   const status = change === null ? null : controls.page.status;
   const held = avalonRecordHeld({ item: shown, view, names, give: give !== null });
@@ -1292,14 +1303,14 @@ function AvalonWorkItem(
               </div>
             }
             footnote={
-              step.acts.some((act) => act.id === "done" || act.id === "reopen")
+              stepActs.some((act) => act.id === "done" || act.id === "reopen")
                 ? view.leadNote
                 : null
             }
           >
-            {step.acts.length === 0 ? null : (
+            {stepActs.length === 0 ? null : (
               <div className="flex flex-wrap items-center gap-2">
-                {step.acts.map((act, index) => {
+                {stepActs.map((act, index) => {
                   const variant = index === 0 ? "default" : "outline";
                   if (act.id === "openWaiting")
                     return step.waiting === null ? null : (
@@ -1366,7 +1377,7 @@ function AvalonWorkItem(
                     >
                       {act.id === "keep" || act.id === "done" ? <CheckIcon /> : null}
                       {act.id === "reopen" ? <RotateCcwIcon /> : null}
-                      {act.label}
+                      {act.id === "keep" ? AVALON_WORK_COPY.keep : act.label}
                     </Button>
                   );
                 })}
@@ -1738,8 +1749,8 @@ export function AvalonLinkedGroups(props: {
               const { open } = item;
               const content = (
                 <>
-                  {item.kind === "message" ? null : (
-                    <span className="shrink-0 text-xs text-muted-foreground">{item.name}</span>
+                  {item.number === null ? null : (
+                    <span className="shrink-0 text-xs text-muted-foreground">{item.number}</span>
                   )}
                   <span className="min-w-0 flex-1 truncate text-foreground">
                     {item.title ?? AVALON_LINKED.message}

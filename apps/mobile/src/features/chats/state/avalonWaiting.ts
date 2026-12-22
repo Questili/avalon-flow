@@ -1,26 +1,13 @@
 import { createAvalonWaiting } from "@t3tools/client-runtime/avalon/avalonWaitingStore";
 
-import { writeFileAtomically } from "../../../lib/atomic-file";
 import { uuidv4 } from "../../../lib/uuid";
 import { appAtomRegistry } from "../../../state/atom-registry";
-
-const WAITING_FILE = "avalon-waiting.json";
-
-async function waitingFile() {
-  const { File, Paths } = await import("expo-file-system");
-  return new File(Paths.document, WAITING_FILE);
-}
+import { avalonDeviceFile } from "./avalonDeviceFile";
 
 /** Messages waiting for an agent's reply, in this phone's app files only. */
 export const avalonWaiting = createAvalonWaiting({
   registry: appAtomRegistry,
-  storage: {
-    load: async () => {
-      const file = await waitingFile();
-      return file.exists ? await file.text() : null;
-    },
-    save: async (payload) => writeFileAtomically(await waitingFile(), payload),
-  },
+  storage: avalonDeviceFile("avalon-waiting.json"),
   // A relaunch is a new session: what waited reads as held.
   session: uuidv4(),
   makeId: uuidv4,

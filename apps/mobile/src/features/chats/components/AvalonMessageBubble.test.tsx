@@ -6,7 +6,13 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
-const { asked, alert, nothing, announce, copy, deliver } = vi.hoisted(() => ({
+const { asked, alert, nothing, announce, copy, deliver, spoken } = vi.hoisted(() => ({
+  /** The last drawn element that carries VoiceOver actions. */
+  spoken: {} as {
+    label?: string;
+    actions?: ReadonlyArray<{ readonly name: string; readonly label?: string }>;
+    act?: (event: { nativeEvent: { actionName: string } }) => void;
+  },
   asked: [] as Array<{ title: string; onConfirm: () => void }>,
   announce: vi.fn(),
   copy: vi.fn(async (_text: string) => true),
@@ -36,17 +42,26 @@ vi.mock("react-native", () => ({
     accessible,
     accessibilityElementsHidden,
     importantForAccessibility,
-  }: Props) => (
-    <div
-      aria-hidden={
-        accessible === true ||
-        accessibilityElementsHidden === true ||
-        importantForAccessibility === "no-hide-descendants"
-      }
-    >
-      {children}
-    </div>
-  ),
+    ...said
+  }: Props) => {
+    if (accessible === true && said.accessibilityActions !== undefined)
+      Object.assign(spoken, {
+        label: said.accessibilityLabel,
+        actions: said.accessibilityActions,
+        act: said.onAccessibilityAction,
+      });
+    return (
+      <div
+        aria-hidden={
+          accessible === true ||
+          accessibilityElementsHidden === true ||
+          importantForAccessibility === "no-hide-descendants"
+        }
+      >
+        {children}
+      </div>
+    );
+  },
 }));
 vi.mock("../../../components/ui/Menu", () => ({
   Menu: ({
@@ -295,15 +310,28 @@ describe("an unsent message on the phone", () => {
     expect(container.textContent).not.toContain("Invented site note 60.");
   });
 
-  it("never deletes one with a doc link on a tap, and asks before Delete drops it", async () => {
+  it("edits a refused one with a doc link, and asks before Delete drops it", async () => {
     const entry = refused({ refs: [{ docId: "doc-1" }] as never });
     const { said, tap } = await bubble(entry);
     await tap("Send the proofs to the north desk.");
-    expect(said).toEqual({ edited: 0, deleted: 0 });
+    expect(said).toEqual({ edited: 1, deleted: 0 });
     expect(asked).toEqual([]);
     await tap("Delete");
     expect(asked.map((ask) => ask.title)).toEqual(["Delete this message?"]);
     expect(said.deleted).toBe(0);
+  });
+
+  it("never edits a waiting one with a doc link, whose link Edit would drop", async () => {
+    const entry = refused({
+      state: "waiting",
+      attempted: false,
+      error: null,
+      refs: [{ docId: "doc-1" }] as never,
+    });
+    const { said, tap, find } = await bubble(entry);
+    await tap("Send the proofs to the north desk.");
+    expect(find("Edit")).toBeUndefined();
+    expect(said).toEqual({ edited: 0, deleted: 0 });
   });
 
   it("keeps retry and confirmed deletion reachable for a file without a text bubble", async () => {
@@ -390,6 +418,82 @@ describe("an agent's message it put new words in after reading a mail, on the ph
     await unmount?.();
     unmount = null;
     expect(await drawn()).not.toContain("after reading");
+  });
+});
+
+describe("a long message read by VoiceOver", () => {
+  const notes = Array.from({ length: 60 }, (_, at) => `Invented site note ${at + 1}.`).join("\n");
+  const draw = async (own: boolean, body: string) => {
+    for (const key of Object.keys(spoken)) delete spoken[key as keyof typeof spoken];
+    const author = own
+      ? { _tag: "human", personId: "zoya", memberId: "member-zoya" }
+      : {
+          _tag: "agent",
+          agentId: "lead",
+          memberId: "member-lead",
+          ownerPersonId: "zoya",
+          threadId: "thread-lead",
+        };
+    const message = {
+      ...makeAvalonFixtureMessages(1)[0]!,
+      author,
+      kind: "text",
+      status: "posted",
+      body,
+    } as unknown as AvalonMessage;
+    const row = buildAvalonFeedRows([message], {
+      personId: "zoya" as never,
+      agentNames: new Map([["lead" as never, "Tech lead"]]),
+    }).find((one) => one.type === "message");
+    if (row?.type !== "message") throw new Error("no message row");
+    const did = { opened: 0, reacted: [] as Array<string> };
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(
+        <AvalonMessageBubble
+          row={row}
+          markdownStyle={{} as never}
+          ownMarkdownStyle={{} as never}
+          updateMarkdownStyle={{} as never}
+          onLinkPress={() => {}}
+          widget={undefined}
+          environmentId={"env-1" as never}
+          viewerPersonId={"zoya" as never}
+          reactions={[]}
+          onReact={(emoji) => did.reacted.push(emoji)}
+          onOpenActions={() => (did.opened += 1)}
+          direct
+          onPressPreview={() => {}}
+          onOpenReceipt={() => {}}
+        />,
+      ),
+    );
+    unmount = () => act(async () => root.unmount());
+    const run = (name: string) =>
+      act(async () => spoken.act?.({ nativeEvent: { actionName: name } }));
+    return { did, run, names: () => spoken.actions?.map((one) => one.name) ?? [] };
+  };
+
+  it("offers a page-style reply's actions from one element before its text", async () => {
+    const { did, run, names } = await draw(false, `# Site notes\n\n## North\n\n${notes}`);
+    expect(spoken.label).toMatch(/^Tech lead, agent\. \d/);
+    expect(names()).toEqual(expect.arrayContaining(["react-👍", "copy", "activate"]));
+    await run("react-👍");
+    await run("activate");
+    expect(did).toEqual({ reacted: ["👍"], opened: 1 });
+  });
+
+  it("shows and reads the rest of a folded one, then folds it back", async () => {
+    const { run, names } = await draw(true, notes);
+    expect(spoken.label).not.toContain("Invented site note 60.");
+    expect(names()).toContain("fold");
+    await run("fold");
+    expect(spoken.label).toContain("Invented site note 60.");
+    expect(spoken.actions?.find((one) => one.name === "fold")?.label).toBe("Show less");
+    await run("fold");
+    expect(spoken.label).not.toContain("Invented site note 60.");
   });
 });
 

@@ -1,3 +1,7 @@
+import {
+  avalonPendingRefAtom,
+  avalonPendingRefKey,
+} from "@t3tools/client-runtime/avalon/avalonPendingRef";
 import { EnvironmentId, AvalonChatId, AvalonOrgId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -48,8 +52,14 @@ const orgId = AvalonOrgId.make("ambermill");
 const taskPath = "/avalon/env-1/ambermill/tasks?task=W-5";
 
 describe("Ask an agent about a task", () => {
-  it("makes the chat with an agent never messaged, lands in it with the draft, and Back returns to the task", async () => {
+  it("makes the chat with an agent never messaged, attaches a structured context pill while preserving any draft, and Back returns to the task", async () => {
     made.agents = [];
+    const financeChatId = AvalonChatId.make("arjun-finance");
+    const financeDraft = avalonDraftAtom(avalonDraftKey(environmentId, orgId, financeChatId));
+    const financePending = avalonPendingRefAtom(avalonPendingRefKey(environmentId, financeChatId));
+    appAtomRegistry.set(financeDraft, "Keep my existing note");
+    appAtomRegistry.set(financePending, null);
+
     await using screen = await render(
       <AppAtomRegistryProvider>
         <AvalonAskRecord
@@ -71,11 +81,16 @@ describe("Ask an agent about a task", () => {
       expect(history.location.pathname).toBe("/avalon/env-1/ambermill/arjun-finance"),
     );
     expect(made.agents).toEqual(["finance"]);
-    expect(
-      appAtomRegistry.get(
-        avalonDraftAtom(avalonDraftKey(environmentId, orgId, AvalonChatId.make("arjun-finance"))),
-      ),
-    ).toBe("About W-5 (SMS reminder integration): ");
+    expect(appAtomRegistry.get(financeDraft)).toBe("Keep my existing note");
+    expect(appAtomRegistry.get(financePending)).toEqual({
+      ref: {
+        _tag: "record",
+        key: "W-5",
+        title: "SMS reminder integration",
+        kind: "task",
+      },
+      intent: "ask",
+    });
 
     history.back();
     await vi.waitFor(() =>

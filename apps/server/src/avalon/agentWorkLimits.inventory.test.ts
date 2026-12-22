@@ -70,7 +70,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "github/repoRead.ts": "META_LIMIT CONTENTS_LIMIT",
   "handler/stale.ts": "GIVE_UP_MS",
   "host/troubleCauses.ts": "MAX_DETAIL",
-  "lead/AvalonEventQueue.ts": "RUN_ATTEMPTS",
+  "lead/AvalonEventQueue.ts": "RUN_ATTEMPTS QUICK_TRIES",
   "lead/LeadDelivery.ts": "CARD_TAP_DEADLINE_MS DELIVERY_DEADLINE_MS EXCERPT_MAX",
   "lead/LeadPrompt.ts":
     "SESSION_CHANGES_CAP RECENT_BODY_LIMIT BUDGET_LOW_PERCENT FEEDBACK_LIMIT INDEX_MAX_LINES ATTACHED_NAME_LIMIT",

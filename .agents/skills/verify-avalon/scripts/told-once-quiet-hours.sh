@@ -9,14 +9,14 @@ move_clock() {
   offset_ms=$((BASH_REMATCH[1] * 60000))
 }
 now_ms() { echo "$(( $(date +%s) * 1000 + offset_ms ))"; }
-# The owner's zone, set so the wall clock reads `$1` o'clock now: Etc/GMT-N is UTC+N.
+# A zone whose wall clock reads `$1` o'clock now: Etc/GMT-N is UTC+N.
 zone_at() { node -e 'const h=new Date(+process.argv[2]).getUTCHours();let n=((+process.argv[1]-h)%24+24)%24;if(n>14)n-=24;process.stdout.write(n===0?"Etc/GMT":`Etc/GMT${n>0?"-":"+"}${Math.abs(n)}`)' "$1" "$(now_ms)"; }
 # HH:MM on that zone's clock, seven minutes on: a new check-in's window opens five minutes before.
 soon() { node -e 'const d=new Date(+process.argv[2]+7*60000);process.stdout.write(new Intl.DateTimeFormat("en-GB",{timeZone:process.argv[1],hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(d))' "$1" "$(now_ms)"; }
 q() { kv db "$1" | tail -n +2 | tail -1; }
 checkin() {
-  local title="$1" zone="$2"
-  kv as owner rpc avalon.checkIns.save "{\"agentId\":\"$CHIEF\",\"title\":\"$title\",\"what\":\"Look over what needs attention.\",\"at\":\"$(soon "$zone")\",\"days\":[0,1,2,3,4,5,6]}" |
+  local title="$1" at="${3:-$(soon "$2")}"
+  kv as owner rpc avalon.checkIns.save "{\"agentId\":\"$CHIEF\",\"title\":\"$title\",\"what\":\"Look over what needs attention.\",\"at\":\"$at\",\"days\":[0,1,2,3,4,5,6]}" |
     node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).checkIns.find(c=>c.title===process.argv[1])?.scheduleId??""))' "$title"
 }
 # Waits until the slot has run (T3's last run is set, up to four minutes), then for Avalon's sink.
@@ -32,15 +32,25 @@ event_of() { q "select event_id from avalon_events where dedupe_key like 'checki
 told_by() { kv db "select fact_key from avalon_pulse_told where event_id = '$1' order by fact_key" | tail -n +2; }
 
 CHIEF="$(q "select agent_id from avalon_leads where domain = 'chief' limit 1")"
+OWNER_CHAT="$(q "select owner_chat_id from avalon_leads where domain = 'chief' limit 1")"
 ZOYA="$(q "select person_id from avalon_people where display_name = 'Zoya Sheikh'")"
 ZOYA_ZONE="$(q "select time_zone from avalon_people where person_id = '$ZOYA'")"
+# A check-in keeps the hours of the person who owns the agent, not the company's.
+OWNER="$(q "select owner_person_id from avalon_agents where agent_id = '$CHIEF'")"
+OWNER_ZONE="$(q "select time_zone from avalon_people where person_id = '$OWNER'")"
+[[ -n "$OWNER" && -n "$OWNER_CHAT" ]] || fail "missing the chief of staff's owner or their chat"
+TURNS="$ROOT/.t3/avalon-verify/${AVALON_VERIFY_INSTANCE:-default}/verify/turns"
 # Start outside the ten-minute pause for a recent conversation with the owner.
 move_clock advance 11m
 COMPANY="$(q "select time_zone from avalon_trigger_settings limit 1")"
 ZONE="$(zone_at 20)"
 kv as owner rpc avalon.triggers.setTimeZone "{\"timeZone\":\"$ZONE\"}" >/dev/null
-# Restore both clocks even when an assertion fails.
+kv as owner rpc avalon.people.updateProfile "{\"personId\":\"$OWNER\",\"timeZone\":\"$ZONE\"}" >/dev/null
+# Restore every zone and the quiet hours even when an assertion fails.
 restore() {
+  kv as owner rpc avalon.people.updateProfile "{\"personId\":\"$OWNER\",\"quietHours\":null}" >/dev/null
+  kv as zoya rpc avalon.people.updateProfile "{\"personId\":\"$ZOYA\",\"quietHours\":null}" >/dev/null
+  kv as owner rpc avalon.people.updateProfile "{\"personId\":\"$OWNER\",\"timeZone\":\"$OWNER_ZONE\"}" >/dev/null
   kv as owner rpc avalon.people.updateProfile "{\"personId\":\"$ZOYA\",\"timeZone\":\"$ZOYA_ZONE\"}" >/dev/null
   kv as owner rpc avalon.triggers.setTimeZone "{\"timeZone\":\"${COMPANY:-UTC}\"}" >/dev/null
 }
@@ -52,14 +62,28 @@ created="$(kv tool chief record_create "{\"records\":[{\"title\":\"Invented post
 task="$(grep -o 'W-[0-9]*' <<<"$created" | head -1)"
 [[ -n "$task" ]] || fail "couldn't make a late task ($created)"
 
-# The first check-in gets the late task.
-first="$(checkin "Told $RUN a" "$ZONE")"
-ran "$first"
-first_event="$(event_of "$first")"
+# The first check-in gets the late task and names everything it was given: a fact the agent leaves
+# out goes back to the next check-in. Only a check-in started with Run now has scripted words.
+first="$(checkin "Told $RUN a" "$ZONE" "03:00")"
+[[ -n "$first" ]] || fail "couldn't save the first check-in"
+rows "select key from avalon_records" |
+  node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const names=s.trim().split("\n").join(", ");
+    require("node:fs").writeFileSync(process.argv[1],JSON.stringify({calls:[
+      {name:"avalon_visual",arguments:{title:"Needs a look",html:`<p>${names}</p>`,height:120}},
+      {name:"avalon_send",arguments:{text:`Needs a look: ${names}.`,level:"now"}}],reply:""}))})' "$TURNS/$first.json"
+kv as owner rpc avalon.checkIns.act "{\"scheduleId\":\"$first\",\"action\":\"run_now\"}" >/dev/null
+for _ in $(seq 1 120); do
+  first_event="$(event_of "$first")"
+  [[ -n "$first_event" && "$(q "select state from avalon_events where event_id = '$first_event'")" == "done" ]] && break
+  sleep 1
+done
 [[ -n "$first_event" ]] || fail "the first check-in queued nothing though $task is late"
+[[ "$(q "select state from avalon_events where event_id = '$first_event'")" == "done" ]] || fail "the first check-in's turn never ended"
 first_told="$(told_by "$first_event")"
 fact="$(grep -m1 "^task_late:$task:" <<<"$first_told" || true)"
 [[ -n "$fact" ]] || fail "the first check-in didn't tell $task's late fact (told: $first_told)"
+# An unread check-in holds the next one back.
+kv as owner rpc avalon.messages.markRead "{\"chatId\":\"$OWNER_CHAT\",\"seq\":$(q "select last_seq from avalon_chats where chat_id = '$OWNER_CHAT'")}" >/dev/null
 
 # With nothing changed, the next check-in runs and queues nothing.
 second="$(checkin "Told $RUN b" "$ZONE")"
@@ -79,6 +103,11 @@ changed="$(grep -m1 "^task_late:$task:" <<<"$third_told" || true)"
 while read -r key; do
   expect_not_in "$third_told" "$key" "the changed check-in told $key again"
 done <<<"$first_told"
+
+# Nobody has quiet hours until they set their own.
+for who in owner:$OWNER zoya:$ZOYA; do
+  kv as "${who%%:*}" rpc avalon.people.updateProfile "{\"personId\":\"${who#*:}\",\"quietHours\":{\"from\":\"22:00\",\"to\":\"07:00\"}}" >/dev/null
+done
 
 # In hand is quiet. Undo makes the same fact news again, even in quiet hours.
 kv as owner rpc avalon.pulse.handle "{\"factKey\":\"$changed\",\"action\":\"got_it\"}" >/dev/null

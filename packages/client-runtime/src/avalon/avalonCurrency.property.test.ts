@@ -105,14 +105,23 @@ it.prop(
     for (const line of combined!.basis) assert.match(line, /, as of /);
     if (missing.length > 0) return assert.isNull(combined!.all);
     const home = given.find((one) => one.currency === at.home)?.minor ?? 0;
-    const estimated = foreign.reduce(
-      (sum, one) => sum + (avalonEstimate(one, at)?.money.minor ?? Number.NaN),
+    const converted = foreign.reduce(
+      (sum, one) =>
+        sum +
+        (avalonConvert(
+          one,
+          at.rates.find((rated) => rated.currency === one.currency)!.rate,
+          at.home,
+        )?.minor ?? Number.NaN),
       home,
     );
-    if (Number.isNaN(estimated)) return assert.isNull(combined!.all);
-    assert.strictEqual(
-      combined!.all,
-      `about ${avalonMoneyText({ minor: estimated, currency: at.home })} in all`,
-    );
+    if (Number.isNaN(converted)) return assert.isNull(combined!.all);
+    // The whole amount nearest the sum, as the host rounds it; each conversion is half a minor off.
+    const unit = unitOf(at.home);
+    const near = [-2, -1, 0, 1, 2]
+      .map((step) => (Math.round(converted / unit) + step) * unit)
+      .filter((minor) => Math.abs(minor - converted) <= unit / 2 + foreign.length / 2)
+      .map((minor) => `about ${avalonMoneyText({ minor, currency: at.home })} in all`);
+    assert.include(near, combined!.all);
   },
 );

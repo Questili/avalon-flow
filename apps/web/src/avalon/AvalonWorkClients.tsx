@@ -766,10 +766,15 @@ function AvalonClientsGroup(props: {
   return (
     <div className="mx-auto flex w-full max-w-5xl items-center gap-2 px-5 pt-6 pb-2">
       {party === null ? (
-        <h2 className="text-sm font-semibold text-foreground">{props.title}</h2>
+        <h2 className="min-w-0 truncate text-sm font-semibold text-foreground">{props.title}</h2>
       ) : (
-        <h2 className="-ms-2">
-          <Button size="xs" variant="ghost" onClick={() => props.onOpen(party)}>
+        <h2 className="-ms-2 flex min-w-0">
+          <Button
+            size="xs"
+            variant="ghost"
+            className="min-w-0 shrink"
+            onClick={() => props.onOpen(party)}
+          >
             <span className="truncate text-sm font-semibold text-foreground">{props.title}</span>
           </Button>
         </h2>

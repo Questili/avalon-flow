@@ -650,6 +650,8 @@ export const AvalonPaymentInput = Schema.Struct({
   note: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
   /** Tax the client deducted at source (TDS), recorded with the cash; an amount of 0 is TDS alone. */
   tds: Schema.optional(AvalonMoney),
+  /** What the form showed as still owed; refused as a conflict when that has moved. */
+  owed: Schema.optional(AvalonMoney),
   /** A retry with the same id records nothing more. */
   clientRequestId: AvalonRequestId,
 });

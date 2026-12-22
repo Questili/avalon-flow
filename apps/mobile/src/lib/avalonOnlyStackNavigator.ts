@@ -9,6 +9,7 @@ import { createWorkspaceStackNavigator as createPlatformStackNavigator } from ".
 import { AdaptiveWorkspaceLayout as PlatformWorkspaceLayout } from "../features/layout/AdaptiveWorkspaceLayout";
 import { AppHomeScreen } from "../features/layout/workspace/AppHomeScreen";
 import { pageRoute } from "../features/layout/route-options";
+import { withAvalonUpdateGate } from "../features/chats/AvalonUpdateScreen";
 import { AVALON_SCREENS } from "../features/chats/routes";
 import { avalonLinkLanding } from "../features/chats/avalonLinkLanding";
 import { readAvalonIsHome } from "../features/chats/state/avalonHome";
@@ -62,13 +63,14 @@ export const createWorkspaceStackNavigator = <const Config extends StackConfig>(
   createPlatformStackNavigator(withAvalon(config));
 
 function withAvalon<Config extends StackConfig>(config: Config) {
+  const avalonScreens = withAvalonUpdateGate(AVALON_SCREENS);
   const screens: Record<string, unknown> = {};
   for (const [name, screen] of Object.entries(config.screens)) {
-    if (name === "SettingsLegal") Object.assign(screens, AVALON_SCREENS);
+    if (name === "SettingsLegal") Object.assign(screens, avalonScreens);
     screens[name] = screen;
   }
   // If T3 renames SettingsLegal, Avalon's screens still register, at the end.
-  Object.assign(screens, { ...AVALON_SCREENS, ...screens });
+  Object.assign(screens, { ...avalonScreens, ...screens });
   screens.Home = { ...(screens.Home as object), screen: AppHomeScreen };
   if (AVALON_ONLY)
     for (const name of ["SettingsEnvironmentNew", "ConnectionsNew"]) {

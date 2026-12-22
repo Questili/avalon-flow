@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { avalonIsDealKey } from "@t3tools/client-runtime/avalon/avalonDeals";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { avalonInMoney, type AvalonListOpen } from "@t3tools/client-runtime/avalon/avalonMoney";
 import { avalonSpaceBoundAction } from "@t3tools/client-runtime/avalon/avalonSpaceRecordActions";
@@ -21,7 +22,13 @@ import { openAvalonDoc } from "../AvalonFilePreview";
 import { AvalonLazy } from "../AvalonLazy";
 import { AvalonLoadingLine } from "../AvalonPageLine";
 import { AvalonDealNewDialog, AvalonWorkNewDialog } from "../avalonPlacePanels";
-import { AVALON_PLACE_PATH, AVALON_SPACE_PATH, avalonRecordPlace } from "../avalonPlaces";
+import {
+  AVALON_PLACE_PATH,
+  AVALON_PROSPECTS_SPACE,
+  AVALON_SPACE_DEAL_PAGE,
+  AVALON_SPACE_PATH,
+  avalonRecordPlace,
+} from "../avalonPlaces";
 import { AvalonWorkClientPage } from "../AvalonWorkClients";
 import { AvalonWorkItemSheet } from "../AvalonWorkItemSheet";
 import { AvalonWorkProjectPage } from "../AvalonWorkProjects";
@@ -49,10 +56,20 @@ function useRecordGo(target: AvalonWorkTarget) {
     });
   const narrowed = (space: "tasks" | "projects", state: Record<string, unknown>) =>
     void navigate({ to: AVALON_SPACE_PATH, params: { ...params, space }, state });
+  const deal = (key: AvalonRecordKey) =>
+    void navigate({
+      to: AVALON_SPACE_PATH,
+      params: { ...params, space: AVALON_PROSPECTS_SPACE },
+      search: { page: AVALON_SPACE_DEAL_PAGE, open: key },
+      state: { avalonRecordPushed: true },
+    });
   return {
     // A task or any list's entry opens where its kind lives, as a link to it does.
     task: (key: AvalonRecordKey) =>
-      record(avalonWorkEntryKind(key).place === "Money" ? "entry" : "task", key),
+      avalonIsDealKey(key)
+        ? deal(key)
+        : record(avalonWorkEntryKind(key).place === "Money" ? "entry" : "task", key),
+    deal,
     party: (key: AvalonRecordKey) => record("client", key),
     project: (key: AvalonRecordKey) => record("project", key),
     doc: (key: AvalonRecordKey) =>
@@ -229,7 +246,7 @@ function RecordPanel(props: {
             directory={directory}
             onAdded={(deal) => {
               setAdding(null);
-              go.task(deal);
+              go.deal(deal);
             }}
             onClose={() => setAdding(null)}
           />

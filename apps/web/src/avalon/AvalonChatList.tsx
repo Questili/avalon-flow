@@ -1,4 +1,5 @@
 import { AVALON_HOST_OFFLINE, AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonReachableMainAgent } from "@t3tools/client-runtime/avalon/avalonAskRecord";
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { AVALON_CREATE_CHIEF_LABEL } from "@t3tools/client-runtime/avalon/avalonNavCopy";
 import { useAvalonWaitingCount } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
@@ -8,9 +9,10 @@ import {
   avalonChatListGroups,
   avalonChatListRowLabel,
   avalonChatListRows,
-  avalonChatListRowsByRecency,
+  avalonChatListSections,
   avalonChatsKeptUp,
   avalonChatsSettleAfterHours,
+  AVALON_CHATS_SECTIONS,
   AVALON_CHATS_SETTLED,
   AVALON_CHATS_DRAFT,
   avalonChatsSettledLine,
@@ -60,7 +62,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import {
   BellIcon,
@@ -69,6 +71,7 @@ import {
   ChevronRightIcon,
   BotIcon,
   EllipsisIcon,
+  InboxIcon,
   MailOpenIcon,
   PinIcon,
   PinOffIcon,
@@ -106,7 +109,7 @@ import type { AvalonLeadFormTarget } from "./avalonLeadForm";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { avalonWaiting } from "./avalonWaiting";
 import { avalonLazy, AvalonLazy } from "./AvalonLazy";
-import { AvalonLoadingLine } from "./AvalonPageLine";
+import { AVALON_COMPOSER_ATTRIBUTE, AvalonLoadingLine } from "./AvalonPageLine";
 import { AvalonWaitsForFolds } from "./AvalonWaitsFor";
 import { AvalonStandInLine } from "./AvalonStandInLine";
 import { useAvalonSignedOutHost } from "./avalonSignedOutHostState";
@@ -340,15 +343,46 @@ function AvalonFoldedChats(props: {
   if (inView !== kept.inView || settleAfterHours !== kept.settleAfterHours || keptNext !== kept.ids)
     setKept({ inView, settleAfterHours, ids: keptNext });
   const groups = avalonChatListGroups(props.rows, props.inbox, nowMs);
-  const unifiedUp = avalonChatListRowsByRecency(fold.up, fold.fixed);
-  const unifiedSettled = avalonChatListRowsByRecency(fold.settled, fold.fixed);
+  const mainAgentId = leads?.teamAgentId ?? null;
+  const sections = avalonChatListSections(fold, mainAgentId);
   const [open, setOpen] = useLocalStorage(SETTLED_OPEN_KEY, false, Schema.Boolean);
   const [toggled, setToggled] = useState<boolean | null>(null);
   const m = useMessages();
+  const navigate = useNavigate();
+  const openAgentChat = useAvalonOpenAgentChat();
   const settledLineId = useId();
   // The open chat's row is in sight until the fold is closed by hand.
   const showSettled =
-    toggled ?? (open || unifiedSettled.some((row) => row.chat.chatId === props.openChatId));
+    toggled ?? (open || sections.settled.some((row) => row.chat.chatId === props.openChatId));
+  const chiefRow = sections.mainDesk[0] ?? null;
+  const reachableChief = avalonReachableMainAgent(leads);
+  const canQuickDrop = chiefRow !== null || (reachableChief !== null && target !== null);
+  const handleQuickDrop = () => {
+    props.onOpen();
+    if (chiefRow !== null) {
+      void navigate({
+        to: "/avalon/$environmentId/$orgId/$chatId",
+        params: {
+          environmentId: props.environmentId,
+          orgId: chiefRow.chat.orgId,
+          chatId: chiefRow.chat.chatId,
+        },
+      }).then(() => {
+        window.requestAnimationFrame(() => {
+          document.querySelector<HTMLTextAreaElement>(`[${AVALON_COMPOSER_ATTRIBUTE}]`)?.focus();
+        });
+      });
+      return;
+    }
+    if (reachableChief !== null && target !== null) {
+      void openAgentChat(target.environmentId, target.orgId, reachableChief.agentId).then(
+        (problem) => {
+          if (problem !== null) toastManager.add({ type: "error", title: problem });
+        },
+      );
+    }
+  };
+  const showSectionHeaders = sections.mainDesk.length > 0 || sections.activeBreakouts.length > 0;
   const item = (row: AvalonChatListRow) => {
     const status = groups.statuses.get(row);
     const waitingMessageId =
@@ -368,12 +402,57 @@ function AvalonFoldedChats(props: {
       />
     );
   };
+  const quickDropButton = canQuickDrop ? (
+    <Button
+      size="xs"
+      variant="ghost"
+      aria-label={m(AVALON_CHATS_SECTIONS.quickDropLabel)}
+      onClick={handleQuickDrop}
+    >
+      <InboxIcon className="size-3" />
+      {m(AVALON_CHATS_SECTIONS.quickDrop)}
+    </Button>
+  ) : null;
   return (
     <>
-      {unifiedUp.length === 0 ? null : (
-        <ul className="flex flex-col gap-0.5">{unifiedUp.map(item)}</ul>
+      {sections.mainDesk.length > 0 ? (
+        <section aria-label={m(AVALON_CHATS_SECTIONS.mainDesk)} className="flex flex-col gap-0.5">
+          <div className="flex items-center justify-between gap-1 px-2 pt-1 pb-0.5">
+            <span className="text-xs font-medium text-sidebar-muted-foreground">
+              {m(AVALON_CHATS_SECTIONS.mainDesk)}
+            </span>
+            {quickDropButton}
+          </div>
+          <ul className="flex flex-col gap-0.5">{sections.mainDesk.map(item)}</ul>
+        </section>
+      ) : quickDropButton !== null ? (
+        <div className="flex items-center justify-end px-1 pt-0.5">{quickDropButton}</div>
+      ) : null}
+      {sections.activeBreakouts.length === 0 ? null : (
+        <section
+          aria-label={m(AVALON_CHATS_SECTIONS.activeBreakouts)}
+          className="mt-1 flex flex-col gap-0.5"
+        >
+          <span className="px-2 pt-1 pb-0.5 text-xs font-medium text-sidebar-muted-foreground">
+            {m(AVALON_CHATS_SECTIONS.activeBreakouts)}
+          </span>
+          <ul className="flex flex-col gap-0.5">{sections.activeBreakouts.map(item)}</ul>
+        </section>
       )}
-      {unifiedSettled.length === 0 ? null : (
+      {sections.teamChats.length === 0 ? null : (
+        <section
+          aria-label={m(AVALON_CHATS_SECTIONS.teamChats)}
+          className={cn("flex flex-col gap-0.5", showSectionHeaders && "mt-1")}
+        >
+          {showSectionHeaders ? (
+            <span className="px-2 pt-1 pb-0.5 text-xs font-medium text-sidebar-muted-foreground">
+              {m(AVALON_CHATS_SECTIONS.teamChats)}
+            </span>
+          ) : null}
+          <ul className="flex flex-col gap-0.5">{sections.teamChats.map(item)}</ul>
+        </section>
+      )}
+      {sections.settled.length === 0 ? null : (
         <div className="mt-1 flex flex-col">
           <Button
             variant="ghost"
@@ -391,7 +470,7 @@ function AvalonFoldedChats(props: {
               {AVALON_CHATS_SETTLED}
             </span>
             <span className="text-xs font-normal text-sidebar-muted-foreground tabular-nums">
-              {unifiedSettled.length}
+              {sections.settled.length}
             </span>
           </Button>
           <p
@@ -401,7 +480,7 @@ function AvalonFoldedChats(props: {
             {m(avalonChatsSettledLine(settleAfterHours))}
           </p>
           {showSettled ? (
-            <ul className="flex flex-col gap-0.5">{unifiedSettled.map(item)}</ul>
+            <ul className="flex flex-col gap-0.5">{sections.settled.map(item)}</ul>
           ) : null}
         </div>
       )}
@@ -1004,14 +1083,10 @@ export function AvalonWaiting(props: {
               row.asking === null && item.ask !== undefined && item.widgetId !== null;
             const body = (
               <>
-                <span className="text-xs font-medium text-foreground">
-                  {row.label} · {row.chatTitle}
+                <span className="line-clamp-2 text-xs font-medium text-foreground">
+                  {row.title}
                 </span>
-                {row.text === null && !row.opensChat ? null : (
-                  <span className="line-clamp-2 text-xs text-muted-foreground">
-                    {row.text ?? AVALON_CHAT_COPY.openChatWith(row.chatTitle)}
-                  </span>
-                )}
+                <span className="text-xs text-muted-foreground">{row.about}</span>
                 {row.excerpt === null ? null : (
                   <span className="line-clamp-3 whitespace-pre-line text-xs text-foreground">
                     {row.excerpt}

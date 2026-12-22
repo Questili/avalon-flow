@@ -71,7 +71,7 @@ it("names the task only in an empty direct composer, keeping every kind of unsen
   const task = { key: "W-12", title: "Review wireframes" };
   const empty = { text: "", attachments: 0, hasReference: false };
   expect(avalonTaskDirectDraft(task, empty)).toEqual({
-    draft: "About W-12 (Review wireframes): ",
+    draft: "",
     notice: null,
   });
   for (const held of [

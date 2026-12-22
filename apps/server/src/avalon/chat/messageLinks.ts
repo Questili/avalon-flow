@@ -221,6 +221,53 @@ export const linkAccessStamp = Effect.fn("AvalonMessageLinks.accessStamp")(funct
   return shortHash(row?.grants ?? "null", 16);
 });
 
+const linkedTexts = (messages: ReadonlyArray<AvalonMessage>) =>
+  messages.filter((message) => message.kind === "text" && message.status !== "deleted");
+
+const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const RECENT_DONE_MS = 30 * 24 * 60 * 60 * 1000;
+const NAMED = `r.register_id IN ('clients', 'projects', 'deals') AND r.state <> 'dropped'`;
+/**
+ * Multi-word titles of open tasks, recently completed tasks, docs, and custom Space records
+ * written in the text (matched case-insensitively; single-word titles stay unlinked to avoid
+ * matching ordinary words).
+ */
+const titledIn = (sql: SqlClient.SqlClient, now: number, lowerText: string) => sql`(
+    (r.register_id = 'work' AND (
+      r.state NOT IN ('done', 'dropped')
+      OR (r.state = 'done' AND r.updated_at >= ${Math.max(1, now - RECENT_DONE_MS)})
+    ))
+    OR (r.register_id = 'docs' AND r.state <> 'dropped')
+    OR (r.state <> 'dropped' AND EXISTS (SELECT 1 FROM avalon_registers reg
+      WHERE reg.org_id = r.org_id AND reg.register_id = r.register_id AND reg.built_in = 0))
+  )
+  AND instr(trim(r.title), ' ') > 0
+  AND instr(${lowerText}, lower(trim(r.title))) > 0`;
+
+/**
+ * The records whose titles these messages write, whoever may see them: the one read that goes
+ * through every title, so readers of the same messages share it. Never shown; `withLinks` still
+ * asks for each record whether its reader may see it.
+ */
+export const titlesIn = Effect.fn("AvalonMessageLinks.titlesIn")(function* (
+  orgId: AvalonOrgId,
+  messages: ReadonlyArray<AvalonMessage>,
+) {
+  const text = linkedTexts(messages)
+    .map((message) => linkableText(message.body))
+    .join("\n");
+  if (text.trim() === "") return [];
+  const sql = yield* SqlClient.SqlClient;
+  const lowerText = text.toLowerCase();
+  const named = yield* sql<{ id: string; title: string }>`SELECT r.record_id AS id, r.title
+    FROM avalon_records r WHERE r.org_id = ${orgId} AND ${sql.literal(NAMED)}`;
+  const titled = yield* sql<{ id: string }>`SELECT r.record_id AS id FROM avalon_records r
+    WHERE r.org_id = ${orgId}
+      AND ${titledIn(sql, yield* Clock.currentTimeMillis, lowerText)}`;
+  const found = [...named.filter((row) => lowerText.includes(row.title.toLowerCase())), ...titled];
+  return [...new Set(found.map((row) => row.id))];
+});
+
 /** What this viewer may open, read once for a batch of messages. */
 const linkSources = Effect.fn("AvalonMessageLinks.sources")(function* (
   orgId: AvalonOrgId,
@@ -228,8 +275,9 @@ const linkSources = Effect.fn("AvalonMessageLinks.sources")(function* (
   viewer: AvalonViewer,
   keys: ReadonlyArray<string>,
   numbers: ReadonlyArray<string>,
-  /** The batch's linkable text, for the open tasks it names by title. */
+  /** The batch's linkable text, and the records whose titles it writes (`titlesIn`). */
   text: string,
+  titles: ReadonlyArray<string>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   // Their own direct chats with agents: the chat a name like "Finance" opens.
@@ -238,33 +286,23 @@ const linkSources = Effect.fn("AvalonMessageLinks.sources")(function* (
   const people = yield* sql<{ name: string; personId: string }>`SELECT display_name AS name,
       person_id AS "personId" FROM avalon_people
     WHERE org_id = ${orgId} AND removed_at IS NULL AND person_id <> ${personId}`;
-  const named = yield* sql<{ key: string; title: string; register: string; state: string }>`SELECT
-      r.key, r.title, r.register_id AS register, r.state FROM avalon_records r
-    WHERE r.org_id = ${orgId} AND r.register_id IN ('clients', 'projects', 'deals')
-      AND r.state <> 'dropped' AND ${seenBy(sql, viewer)}`;
-  // Multi-word titles for open tasks, recently completed tasks, docs, and custom Space records
-  // written in the message text (matched case-insensitively; single-word titles stay unlinked to
-  // avoid matching ordinary words).
-  const RECENT_DONE_MS = 30 * 24 * 60 * 60 * 1000;
-  const recentDoneCutoff = Math.max(1, (yield* Clock.currentTimeMillis) - RECENT_DONE_MS);
-  const lowerText = text.toLowerCase();
-  const titled =
-    text.trim() === ""
+  // CROSS JOIN starts from the few titles written; left to choose, SQLite walks every record.
+  const written = encodeIds(titles);
+  const named =
+    titles.length === 0
       ? []
       : yield* sql<{ key: string; title: string; register: string; state: string }>`SELECT
-          r.key, r.title, r.register_id AS register, r.state FROM avalon_records r
-          JOIN avalon_registers reg ON reg.org_id = r.org_id AND reg.register_id = r.register_id
-        WHERE r.org_id = ${orgId}
-          AND (
-            (r.register_id = 'work' AND (
-              r.state NOT IN ('done', 'dropped')
-              OR (r.state = 'done' AND r.updated_at >= ${recentDoneCutoff})
-            ))
-            OR (r.register_id = 'docs' AND r.state <> 'dropped')
-            OR (reg.built_in = 0 AND r.state <> 'dropped')
-          )
-          AND instr(trim(r.title), ' ') > 0
-          AND instr(${lowerText}, lower(trim(r.title))) > 0 AND ${seenBy(sql, viewer)}
+          r.key, r.title, r.register_id AS register, r.state FROM json_each(${written}) t
+          CROSS JOIN avalon_records r ON r.org_id = ${orgId} AND r.record_id = t.value
+        WHERE ${sql.literal(NAMED)} AND ${seenBy(sql, viewer)}`;
+  const titled =
+    titles.length === 0
+      ? []
+      : yield* sql<{ key: string; title: string; register: string; state: string }>`SELECT
+          r.key, r.title, r.register_id AS register, r.state FROM json_each(${written}) t
+          CROSS JOIN avalon_records r ON r.org_id = ${orgId} AND r.record_id = t.value
+        WHERE ${titledIn(sql, yield* Clock.currentTimeMillis, text.toLowerCase())}
+          AND ${seenBy(sql, viewer)}
         ORDER BY r.key`;
   // A document's own number, such as INV/26-27/004, as it is printed and mailed.
   const numbered =
@@ -581,14 +619,13 @@ export const withLinks = Effect.fn("AvalonMessageLinks.withLinks")(function* (
   orgId: AvalonOrgId,
   reader: AvalonChatMember["principal"] | undefined,
   messages: ReadonlyArray<AvalonMessage>,
-  // A chat list's preview has no use for what a turn changed.
-  options: { readonly receipts: boolean } = { receipts: true },
+  // A chat list's preview has no use for what a turn changed. `titles` is `titlesIn` of the same
+  // messages, when another reader's links already needed it.
+  options: { readonly receipts?: boolean; readonly titles?: ReadonlyArray<string> } = {},
 ) {
   if (reader?._tag !== "person") return messages;
   const withFiles = drawFiles(orgId, reader.personId);
-  const texts = messages.filter(
-    (message) => message.kind === "text" && message.status !== "deleted",
-  );
+  const texts = linkedTexts(messages);
   if (texts.length === 0)
     return yield* withFiles(yield* withdrawnSaid(orgId, reader.personId, messages));
   const owner = yield* ownerLevel(orgId, reader.personId);
@@ -617,6 +654,7 @@ export const withLinks = Effect.fn("AvalonMessageLinks.withLinks")(function* (
     keys,
     numbers,
     texts.map((message) => linkableText(message.body)).join("\n"),
+    options.titles ?? (yield* titlesIn(orgId, texts)),
   );
   // A name Avalon wrote for a key links where the key did, for a reader who may open it.
   const taken = new Set(sources.names.map((one) => one.name));
@@ -627,13 +665,14 @@ export const withLinks = Effect.fn("AvalonMessageLinks.withLinks")(function* (
       written.set(one.text, { name: one.text, to: link.to, note: link.note });
   }
   const match = linkMatcher([...sources.names, ...written.values()], sources.keys, owner);
-  const receipts = options.receipts
-    ? yield* turnChanges(
-        viewer,
-        orgId,
-        agentTexts.map((message) => message.messageId),
-      )
-    : new Map<string, AvalonTurnChanges>();
+  const receipts =
+    options.receipts !== false
+      ? yield* turnChanges(
+          viewer,
+          orgId,
+          agentTexts.map((message) => message.messageId),
+        )
+      : new Map<string, AvalonTurnChanges>();
   const said = yield* withdrawnSaid(orgId, reader.personId, messages, owner);
   return yield* attachOutsideMedia(
     orgId,

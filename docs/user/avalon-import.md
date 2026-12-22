@@ -76,7 +76,10 @@ lines above it:
 - An invoice keeps the number it was issued. Avalon Flow's own numbering carries on after the highest
   imported number in that year's series.
 - Payments are recorded as **Record payment** records them: an invoice paid in full becomes Paid,
-  on the day of its last payment.
+  on the day of its last payment. `"withheld":true` marks tax the client held back, which isn't
+  money received. `"received":{"amount":"83000","currency":"INR"}`, with its `rate` if you have it,
+  is what reached your bank for a payment in another currency. `"creditNote"` names the credit note
+  entry that settled that much. Download everything writes all of these.
 - A payment whose note holds a receipt number the old system issued, such as
   `Advance received; receipt note QST-RN/2026-27/001`, keeps it: the receipt Avalon Flow makes for that
   payment carries the same number, and Avalon Flow's receipt numbering carries on after the highest one

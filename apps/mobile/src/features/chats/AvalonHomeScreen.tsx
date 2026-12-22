@@ -6,10 +6,14 @@ import { useGT, useMessages } from "gt-react-native";
 import { CommonActions, useNavigation, useRoute } from "@react-navigation/native";
 import { AVALON_TEAMMATE_WELCOME } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import {
+  avalonCachedDockKey,
+  resolveAvalonColdOpenDock,
+  type AvalonCachedDockSnapshot,
+} from "@t3tools/client-runtime/avalon/avalonDockCache";
+import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
+import {
   avalonDockBack,
   avalonDockSelection,
-  avalonDockShown,
-  type AvalonDestination,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
 import { avalonBadgeCount } from "@t3tools/client-runtime/avalon/avalonInboxModel";
@@ -72,6 +76,9 @@ import type { AvalonWorkTarget } from "./state/useAvalonWork";
 const ACCESS_ENDED = avalonAccessEndedCopy("phone");
 
 const noSessionAtom = Atom.make(null);
+const noCachedDockAtom = Atom.make<
+  AsyncResult.AsyncResult<AvalonCachedDockSnapshot | null, unknown>
+>(AsyncResult.success(null));
 
 /**
  * Avalon as the whole app: Chats, then each place of Work as a tab of the dock the coding workspace
@@ -98,6 +105,10 @@ export function AvalonHomeScreen(props: {
       ? environmentSession.sessionStateValueAtom(host.environmentId)
       : noSessionAtom,
   );
+  const cachedDockResult = useAtomValue(
+    host._tag === "host" ? avalonCachedDockAtom(host.environmentId) : noCachedDockAtom,
+  );
+  const cachedDock = AsyncResult.getOrElse(cachedDockResult, () => null);
   const orgId =
     host._tag === "host" && host.probe._tag === "ready"
       ? (host.probe.orgs.me[0]?.orgId ?? null)
@@ -126,12 +137,34 @@ export function AvalonHomeScreen(props: {
       />
     );
   }
-  if (workTarget === null || chatsOnly) {
+  if (chatsOnly) {
+    return <AvalonHomeTabs tabs={["chats"]} known workTarget={null} hostOlder={hostOlder} />;
+  }
+  if (workTarget === null) {
+    const cold = resolveAvalonColdOpenDock({
+      liveTabs: null,
+      cached: host._tag === "host" ? cachedDock : null,
+    });
     return (
-      <AvalonHomeTabs tabs={["chats"]} known={chatsOnly} workTarget={null} hostOlder={hostOlder} />
+      <AvalonHomeTabs
+        tabs={cold.tabs}
+        titles={cold.titles}
+        icons={cold.icons}
+        known={false}
+        workTarget={null}
+        hostOlder={hostOlder}
+      />
     );
   }
-  return <AvalonHomeWithWork session={session} workTarget={workTarget} hostOlder={hostOlder} />;
+  return (
+    <AvalonHomeWithWork
+      session={session}
+      workTarget={workTarget}
+      hostOlder={hostOlder}
+      cachedDock={cachedDock}
+      cachedReady={cachedDockResult._tag === "Success"}
+    />
+  );
 }
 
 /**
@@ -142,43 +175,38 @@ function AvalonHomeWithWork(props: {
   readonly session: SessionGrantInput | null;
   readonly workTarget: AvalonWorkTarget;
   readonly hostOlder: boolean;
+  readonly cachedDock: AvalonCachedDockSnapshot | null;
+  readonly cachedReady: boolean;
 }) {
   const { environmentId } = props.workTarget;
   const bar = useAvalonBar(props.workTarget);
   const live = props.session === null || !bar.answered ? null : bar.tabs;
-  const cachedResult = useAtomValue(avalonCachedDockAtom(environmentId));
-  const cached = AsyncResult.getOrElse(cachedResult, () => null);
-  const dock = avalonDockShown<AvalonDockTab>({ live, cached });
+  const liveTitles = Object.fromEntries(bar.choices.map((choice) => [choice.id, choice.title]));
+  const liveIcons = avalonDockIcons(bar.spaces);
+  const dock = resolveAvalonColdOpenDock({
+    liveTabs: live,
+    liveTitles,
+    liveIcons,
+    cached: props.cachedDock,
+  });
   const save = useAtomSet(saveAvalonDockAtom);
-  // Cache only built-ins. A saved list or Space name may belong to the previous person.
-  const liveKey =
-    live && bar.known
-      ? live
-          .filter(
-            (tab) =>
-              tab === "chats" ||
-              tab === "tasks" ||
-              tab === "money" ||
-              tab === "clients" ||
-              tab === "files",
-          )
-          .join(",")
-      : null;
-  // A string, so the write runs once per change of dock, not once per render.
-  const toSave =
-    liveKey !== null && cachedResult._tag === "Success" && liveKey !== cached?.join(",")
-      ? liveKey
-      : null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the live dock to device storage so a cold start offline keeps its places
+  const liveSnapshot: AvalonCachedDockSnapshot | null =
+    live !== null && bar.known ? { tabs: live, titles: liveTitles, icons: liveIcons } : null;
+  const liveKey = liveSnapshot === null ? "" : avalonCachedDockKey(liveSnapshot);
+  const cachedKey = avalonCachedDockKey(props.cachedDock);
+  const shouldSave = liveSnapshot !== null && props.cachedReady && liveKey !== cachedKey;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the live dock (including pinned custom Spaces) to device storage so cold open renders the real bar on frame 0
   useEffect(() => {
-    if (toSave !== null) save({ environmentId, tabs: avalonDockTabsOf(toSave) });
-  }, [toSave, environmentId, save]);
+    if (shouldSave && liveSnapshot !== null) {
+      save({ environmentId, snapshot: liveSnapshot });
+    }
+  }, [shouldSave, liveSnapshot, environmentId, save]);
   return (
     <AvalonHomeTabs
       tabs={dock.tabs}
       layouts={Object.fromEntries(bar.choices.map((choice) => [choice.id, choice.layout]))}
-      titles={Object.fromEntries(bar.choices.map((choice) => [choice.id, choice.title]))}
-      icons={avalonDockIcons(bar.spaces)}
+      titles={dock.titles}
+      icons={dock.icons}
       spaces={!bar.answered || bar.status === "loading" ? null : bar.spaces}
       known={dock.known && bar.known}
       workTarget={props.workTarget}
@@ -186,8 +214,6 @@ function AvalonHomeWithWork(props: {
     />
   );
 }
-
-const avalonDockTabsOf = (key: string) => key.split(",") as ReadonlyArray<AvalonDestination>;
 
 function AvalonHomeTabs(props: {
   readonly tabs: ReadonlyArray<AvalonDockTab>;
@@ -276,12 +302,22 @@ function AvalonHomeTabs(props: {
     if (back !== null) select(back);
     return true;
   });
+  const allSpaces: AppBarAction | null =
+    workTarget !== null && docked
+      ? {
+          accessibilityLabel: m(AVALON_GUIDE_COPY.allSpaces),
+          icon: "square.grid.2x2",
+          primary: true,
+          onPress: () => navigation.navigate("AvalonAllSpaces", workTarget),
+        }
+      : null;
   const settings: AppBarAction = {
     accessibilityLabel: gt({ context: "button: opens app settings" })`Settings`,
     icon: "gearshape",
     primary: true,
     onPress: () => navigation.navigate("SettingsAvalon"),
   };
+  const chatActions: readonly AppBarAction[] = allSpaces ? [allSpaces, settings] : [settings];
   const renderTab = (id: AvalonDockTab) => {
     const body = avalonHomeTabBody({
       tab: id,
@@ -323,7 +359,7 @@ function AvalonHomeTabs(props: {
     ) : (
       <AvalonChatsList
         bottomClearance={bottomClearance}
-        actions={[settings]}
+        actions={chatActions}
         {...(teammate ? { empty: AVALON_TEAMMATE_WELCOME } : {})}
       />
     );
@@ -368,6 +404,7 @@ function AvalonHomeTabs(props: {
       {!docked ? null : workTarget === null ? (
         <AvalonDock
           {...(props.icons === undefined ? {} : { icons: props.icons })}
+          {...(props.titles === undefined ? {} : { titles: props.titles })}
           tabs={tabs}
           selectedTab={tab}
           onSelect={select}
@@ -488,7 +525,7 @@ function AvalonWelcome() {
                   onPress={() => navigation.navigate("AvalonJoin")}
                 />
                 <Text textRole="footnote" className="text-center text-foreground-muted">
-                  {gt`Use the link or QR code your team sent you.`}
+                  {gt`Use the invite link or QR code your team sent you.`}
                 </Text>
               </View>
               <View className="gap-1.5">
@@ -499,7 +536,7 @@ function AvalonWelcome() {
                   onPress={() => navigation.navigate("ConnectionsNew")}
                 />
                 <Text textRole="footnote" className="text-center text-foreground-muted">
-                  {gt`Get a pairing code from Sharing & access on your computer.`}
+                  {gt`Scan or enter a pairing code from your team's host.`}
                 </Text>
               </View>
             </View>

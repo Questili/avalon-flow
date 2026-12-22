@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import {
   AVALON_BILLS,
   avalonBillBatchSentence,
@@ -339,17 +339,6 @@ const CHANGES: ReadonlySet<AvalonBillAction> = new Set([
   "fix",
 ]);
 
-const LABEL = (view: AvalonBillRowView, action: AvalonBillAction) => {
-  switch (action) {
-    case "openDuplicate":
-      return AVALON_BILLS.open(view.duplicateOf ?? "");
-    case "openExpense":
-      return AVALON_BILLS.open(view.expense?.key ?? "");
-    default:
-      return AVALON_BILLS.action[action];
-  }
-};
-
 /** One bill: its file, what was read in fixed places, its state and its taps. */
 const BillRow = memo(function BillRow(props: {
   readonly view: AvalonBillRowView;
@@ -362,7 +351,20 @@ const BillRow = memo(function BillRow(props: {
   readonly problem: string | null;
   readonly onAction: (view: AvalonBillRowView, action: AvalonBillAction) => void;
 }) {
+  const gt = useGT();
   const { view, src } = props;
+  const labelFor = (action: AvalonBillAction) => {
+    switch (action) {
+      case "openDuplicate":
+        return gt({
+          context: "verb, opens the original expense for a duplicate bill",
+        })`Open original`;
+      case "openExpense":
+        return gt({ context: "verb, opens the expense for a scanned bill" })`Open expense`;
+      default:
+        return AVALON_BILLS.action[action];
+    }
+  };
   const opens = props.original ?? src;
   const { file } = view;
   const name = avalonBillName(view.row);
@@ -431,22 +433,25 @@ const BillRow = memo(function BillRow(props: {
           </p>
         )}
         <div className="flex min-h-7 flex-wrap items-center gap-1">
-          {actions.map((action) => (
-            <Button
-              key={action}
-              size="xs"
-              variant={
-                action === "keep" || action === "addAnyway" || action === "fix"
-                  ? "outline"
-                  : "ghost"
-              }
-              disabled={props.busy && CHANGES.has(action)}
-              aria-label={`${LABEL(view, action)}: ${view.name}`}
-              onClick={() => props.onAction(view, action)}
-            >
-              {LABEL(view, action)}
-            </Button>
-          ))}
+          {actions.map((action) => {
+            const label = labelFor(action);
+            return (
+              <Button
+                key={action}
+                size="xs"
+                variant={
+                  action === "keep" || action === "addAnyway" || action === "fix"
+                    ? "outline"
+                    : "ghost"
+                }
+                disabled={props.busy && CHANGES.has(action)}
+                aria-label={`${label}: ${view.name}`}
+                onClick={() => props.onAction(view, action)}
+              >
+                {label}
+              </Button>
+            );
+          })}
         </div>
       </div>
     </li>

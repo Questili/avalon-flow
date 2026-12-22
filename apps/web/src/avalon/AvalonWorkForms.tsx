@@ -34,7 +34,9 @@ import {
   avalonContactDetailRemove,
   avalonContactDetailSet,
   avalonContactDraftCheck,
+  avalonContactDetailWrong,
   avalonContactDraftOf,
+  avalonContactProblemField,
   avalonContactUpdateInput,
   AVALON_PROJECT_BILLING_LABELS,
   avalonProjectBillingFields,
@@ -88,7 +90,7 @@ import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonCountryFirstField } from "./AvalonCountryFirst";
-import { useAvalonFormDiscard } from "./AvalonFormDiscard";
+import { useAvalonRoutedFormDiscard } from "./AvalonFormDiscard";
 import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "./useAvalonMoney.ts";
 import { AvalonProjectPeoplePicker } from "./AvalonProjectPeople";
 import { AvalonWorkPrivateMark, AvalonWorkProblem } from "./AvalonWorkParts";
@@ -119,7 +121,8 @@ export function FormShell(props: {
   readonly canSave: boolean;
   readonly problem: AvalonWorkFormProblem | null;
   readonly onOpenExisting: (key: AvalonRecordKey) => void;
-  readonly onSave: () => void;
+  /** Call `leave` once it saved, so moving on doesn't ask about what is no longer unsaved. */
+  readonly onSave: (leave: () => void) => void;
   readonly onClose: () => void;
   /** Something else the form can do, on the far side from Save. */
   readonly aside?: React.ReactNode;
@@ -129,7 +132,7 @@ export function FormShell(props: {
   readonly typed: boolean;
   readonly children: React.ReactNode;
 }) {
-  const { close, ask } = useAvalonFormDiscard(props.typed, props.onClose);
+  const { close, ask, release } = useAvalonRoutedFormDiscard(props.typed, props.onClose);
   return (
     <Dialog
       open
@@ -142,7 +145,7 @@ export function FormShell(props: {
           className="contents"
           onSubmit={(event) => {
             event.preventDefault();
-            props.onSave();
+            props.onSave(release);
           }}
         >
           <DialogHeader>
@@ -290,9 +293,13 @@ function ContactDetails(props: {
   readonly kind: "email" | "phone";
   readonly values: ReadonlyArray<string>;
   readonly moved?: ReadonlyArray<string> | undefined;
+  /** What the form refused, said here when it is about these. */
+  readonly problem: AvalonWorkFormProblem | null;
   readonly onChange: (next: ReadonlyArray<string>) => void;
 }) {
   const { values, onChange } = props;
+  const refused = avalonContactProblemField(props.problem) === props.kind ? props.problem : null;
+  const wrong = (value: string) => refused !== null && avalonContactDetailWrong(props.kind, value);
   const email = props.kind === "email";
   const label = email ? COPY.contact.email : COPY.contact.phone;
   return (
@@ -309,6 +316,8 @@ function ContactDetails(props: {
                 ? { type: "text", inputMode: "email", autoCapitalize: "none", spellCheck: false }
                 : { type: "tel" })}
               value={value}
+              aria-invalid={wrong(value) || undefined}
+              aria-describedby={wrong(value) ? `${props.id}-problem` : undefined}
               maxLength={AVALON_WORK_FORM_LIMITS.short}
               autoComplete="off"
               autoFocus={at > 0 && value === "" && at === values.length - 1}
@@ -328,6 +337,16 @@ function ContactDetails(props: {
           )}
         </div>
       ))}
+      {refused === null ? null : (
+        <p
+          id={`${props.id}-problem`}
+          role="alert"
+          ref={bringIntoView}
+          className="text-xs text-destructive-foreground"
+        >
+          {refused.text}
+        </p>
+      )}
       {avalonContactDetailCanAdd(values) ? (
         <div>
           <Button
@@ -493,11 +512,12 @@ export function AvalonClientDialog(
   const nameMissing = state.problem?.text === COPY.party.contactNameMissing;
   const gstinNote = avalonClientGstinNote(draft);
   const place = draft.abroad ? ABROAD : draft.placeOfSupply || NO_PLACE;
-  const save = async () => {
+  const save = async (leave: () => void) => {
     const outcome = await form.save();
     if (!outcome.saved) return;
     appAtomRegistry.refresh(avalonWorkChoicesAtom(props));
     const saved = outcome.value?.key ?? key;
+    leave();
     if (saved !== null) {
       appAtomRegistry.refresh(
         avalonClient.workClient({ environmentId, input: { orgId, key: saved } }),
@@ -524,12 +544,14 @@ export function AvalonClientDialog(
       saving={state.saving}
       canSave={draft.name.trim() !== "" && namesake?.confirmed !== false}
       problem={
-        nameMissing || (namesake !== null && state.problem?.kind === "duplicate")
+        nameMissing ||
+        avalonContactProblemField(state.problem) !== null ||
+        (namesake !== null && state.problem?.kind === "duplicate")
           ? null
           : state.problem
       }
       onOpenExisting={props.onOpenExisting}
-      onSave={() => void save()}
+      onSave={(leave) => void save(leave)}
       onClose={props.onClose}
       typed={avalonFormTyped(state.from, draft)}
     >
@@ -620,12 +642,14 @@ export function AvalonClientDialog(
             <ContactDetails
               id={ids.contactEmail}
               kind="email"
+              problem={state.problem}
               values={draft.contactEmails}
               onChange={(contactEmails) => form.edit({ contactEmails })}
             />
             <ContactDetails
               id={ids.contactPhone}
               kind="phone"
+              problem={state.problem}
               values={draft.contactPhones}
               onChange={(contactPhones) => form.edit({ contactPhones })}
             />
@@ -900,8 +924,10 @@ export function AvalonContactDialog(
     phone: useId(),
     notes: useId(),
   };
-  const save = async () => {
-    if ((await form.save()).saved) props.onSaved();
+  const save = async (leave: () => void) => {
+    if (!(await form.save()).saved) return;
+    leave();
+    props.onSaved();
   };
   // Someone who has moved on stays in the history; they just stop being someone to reach.
   const setActive = async (contact: AvalonContact, active: boolean) => {
@@ -926,7 +952,9 @@ export function AvalonContactDialog(
       submit={editing === null ? COPY.contact.add : COPY.save}
       saving={state.saving || aside.busy}
       canSave={draft.name.trim() !== ""}
-      problem={state.problem ?? aside.problem}
+      problem={
+        avalonContactProblemField(state.problem) === null ? (state.problem ?? aside.problem) : null
+      }
       // Two people at one client can't share a name; the one there is on this same page.
       onOpenExisting={props.onClose}
       typed={avalonFormTyped(state.from, draft)}
@@ -944,7 +972,7 @@ export function AvalonContactDialog(
               </Button>
             ),
           })}
-      onSave={() => void save()}
+      onSave={(leave) => void save(leave)}
       onClose={props.onClose}
     >
       <Field id={ids.name} label={COPY.contact.name} moved={moved.name}>
@@ -970,6 +998,7 @@ export function AvalonContactDialog(
         <ContactDetails
           id={ids.email}
           kind="email"
+          problem={state.problem}
           values={draft.emails}
           moved={moved.emails}
           onChange={(emails) => form.edit({ emails })}
@@ -977,6 +1006,7 @@ export function AvalonContactDialog(
         <ContactDetails
           id={ids.phone}
           kind="phone"
+          problem={state.problem}
           values={draft.phones}
           moved={moved.phones}
           onChange={(phones) => form.edit({ phones })}
@@ -1102,11 +1132,12 @@ export function AvalonProjectDialog(
     renewsOn: useId(),
     noticeDays: useId(),
   };
-  const save = async () => {
+  const save = async (leave: () => void) => {
     const outcome = await form.save();
     if (!outcome.saved) return;
     appAtomRegistry.refresh(avalonWorkChoicesAtom(props));
     const saved = outcome.value?.key ?? key;
+    leave();
     if (saved !== null) props.onSaved(saved);
   };
   return (
@@ -1117,7 +1148,7 @@ export function AvalonProjectDialog(
       canSave={draft.name.trim() !== ""}
       problem={state.problem}
       onOpenExisting={props.onOpenExisting}
-      onSave={() => void save()}
+      onSave={(leave) => void save(leave)}
       onClose={props.onClose}
       typed={avalonFormTyped(state.from, draft) || members.length > 0}
     >
@@ -1353,7 +1384,7 @@ export function AvalonMilestoneDialog(
   const ids = { name: useId(), due: useId() };
   const gt = useGT();
   const nameHint = name.trim() === "" ? gt`Give it a name to add it.` : undefined;
-  const save = async () => {
+  const save = async (leave: () => void) => {
     if (saving || name.trim() === "") return;
     setSaving(true);
     setProblem(null);
@@ -1376,8 +1407,9 @@ export function AvalonMilestoneDialog(
       own: null,
     });
     setSaving(false);
-    if (outcome.ok) props.onSaved(outcome.value.key);
-    else setProblem(outcome.problem);
+    if (!outcome.ok) return setProblem(outcome.problem);
+    leave();
+    props.onSaved(outcome.value.key);
   };
   return (
     <FormShell
@@ -1388,7 +1420,7 @@ export function AvalonMilestoneDialog(
       problem={problem}
       waitsOn={nameHint === undefined ? undefined : ids.name}
       onOpenExisting={props.onOpenExisting}
-      onSave={() => void save()}
+      onSave={(leave) => void save(leave)}
       onClose={props.onClose}
       typed={name.trim() !== "" || due !== ""}
     >

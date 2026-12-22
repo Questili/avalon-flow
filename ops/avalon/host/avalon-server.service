@@ -4,8 +4,8 @@
 Description=Avalon Flow server (T3 Code source build)
 Documentation=https://github.com/Questili/avalon-flow/tree/main/ops/avalon/host
 # The user manager has no reliable network-online target; server networking retries itself.
-StartLimitIntervalSec=300
-StartLimitBurst=10
+# Nobody may be watching, so it never gives up starting; RestartSec keeps a crash loop slow.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -18,7 +18,7 @@ EnvironmentFile=%h/.config/avalon/avalon-server.env
 # systemd does not expand variables in the executable, so env finds mise on PATH.
 ExecStart=/usr/bin/env mise exec node@${AVALON_NODE_VERSION} -- node ${AVALON_CHECKOUT}/apps/server/dist/bin.mjs serve --base-dir %h/.t3
 Restart=always
-RestartSec=5
+RestartSec=15
 SuccessExitStatus=130 143
 KillMode=mixed
 # Provider CLIs share this cgroup; the default OOMPolicy=stop would stop the server if one is OOM-killed.

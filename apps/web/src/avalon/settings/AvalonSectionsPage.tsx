@@ -1,6 +1,7 @@
 import { useMessages } from "gt-react";
 import { AVALON_SECTIONS_PAGE } from "@t3tools/client-runtime/avalon/avalonShell";
 
+import { AvalonGuideLink } from "../AvalonGuideLink";
 import { avalonNewLeadTarget } from "../AvalonNewLeadButton";
 import { useAvalonHost } from "../useAvalonHost";
 import { AvalonSectionsSettings } from "./AvalonSectionSwitch";
@@ -16,7 +17,13 @@ export function AvalonSectionsPage(props: { readonly target?: AvalonSettingsTarg
   const connected = avalonNewLeadTarget(useAvalonHost());
   const target = props.target ?? connected;
   return target === null ? null : (
-    <AvalonSettingsPage purpose={m(AVALON_SECTIONS_PAGE.intro)}>
+    <AvalonSettingsPage
+      purpose={
+        <>
+          <span>{m(AVALON_SECTIONS_PAGE.intro)}</span> <AvalonGuideLink context="spaces" />
+        </>
+      }
+    >
       <AvalonSectionsSettings {...target} />
     </AvalonSettingsPage>
   );

@@ -28,7 +28,7 @@ const at = (offset: number) => `${day(offset)}T12:00:00.000Z`;
 
 /**
  * Asia/Kolkata while it is day there; at night a whole-hour zone where it is day on the same date.
- * Quiet hours (22:00 to 07:00, which no RPC changes) hold what a run sends, and dates stay the host's.
+ * Dates stay the host's.
  */
 const daytimeZone = (now = Date.now()) => {
   const today = new Date(now).toLocaleDateString("en-CA");

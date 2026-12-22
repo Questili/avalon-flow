@@ -11,6 +11,7 @@ import type {
   AvalonListId,
   AvalonListTotals,
   AvalonListsResult,
+  AvalonMessageRef,
   AvalonMoney,
   AvalonMoneySummary,
   AvalonRecord,
@@ -514,11 +515,30 @@ export function makeAvalonMoneyHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Ava
         const outcome = await run(() => send(rev, patch, about), about);
         return outcome.ok ? null : outcome.problem;
       },
-      pay: (input: Omit<Parameters<typeof pay>[0]["input"], "orgId" | "key">) =>
-        shown(() => pay({ environmentId, input: { orgId, key, ...input } })),
+      /** `moved`: refused because what is owed is no longer the `owed` sent. */
+      pay: async (
+        input: Omit<Parameters<typeof pay>[0]["input"], "orgId" | "key">,
+        resolve: M = mSource,
+      ) => {
+        const outcome = await run(() => pay({ environmentId, input: { orgId, key, ...input } }));
+        const moved = !outcome.ok && outcome.changed;
+        if (!outcome.ok) setProblem(moved ? resolve(AVALON_LISTS.entry.payMoved) : outcome.problem);
+        return { ok: outcome.ok, moved };
+      },
       takeBack: (paymentId: string) =>
         shown(() => takeBack({ environmentId, input: { orgId, key, paymentId } })),
     };
+  }
+
+  /**
+   * What a payment form sends as still owed: what it opened with, so a payment that lands while
+   * it is open is refused once and said. After that, what it shows now.
+   */
+  function useAvalonPaymentOwed(left: AvalonMoney | null) {
+    const [opened, setOpened] = useState(left);
+    const [told, setTold] = useState(false);
+    if (opened === null && left !== null) setOpened(left);
+    return { owed: (told ? left : opened) ?? undefined, tell: () => setTold(true) };
   }
 
   function useAvalonInlinePay(
@@ -706,7 +726,8 @@ export function makeAvalonMoneyHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Ava
     if (agent === null) return null;
     return {
       name: agent.name,
-      ask: (message: string) => openChat(environmentId, orgId, agent.ownerChatId, message),
+      ask: (message: string | AvalonMessageRef) =>
+        openChat(environmentId, orgId, agent.ownerChatId, message),
     };
   }
 
@@ -1021,6 +1042,7 @@ export function makeAvalonMoneyHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Ava
     useAvalonDates,
     useAvalonCalendar,
     useAvalonEntryChanges,
+    useAvalonPaymentOwed,
     useAvalonInlinePay,
     useAvalonWorkFiles,
     useAvalonListChanges,

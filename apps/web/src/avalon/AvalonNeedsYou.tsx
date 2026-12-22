@@ -630,7 +630,7 @@ function AvalonNeedsBlock(
             viewerPersonId={props.viewerPersonId}
             chats={props.chats}
             label={
-              rows.find((row) => row.open.type === "ask" && row.open.askId === ask)?.detail ?? ""
+              rows.find((row) => row.open.type === "ask" && row.open.askId === ask)?.title ?? ""
             }
             open
             onOpenChange={(open) => {

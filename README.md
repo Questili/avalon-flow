@@ -13,11 +13,11 @@ It runs on your team's own computer, and its agents use your team's own AI subsc
 ## What it does today
 
 - **Chats.** Direct chats with an agent or a person, and group chats where several people and agents talk together. Avalon Flow runs in a browser, in a desktop app and in a phone app.
-- **Waiting on you.** One list of what needs you: an agent's question with the default it will take, mail ready to send, a draft to approve.
+- **Waiting on you.** One list of what needs you: an agent's question, mail ready to send, a draft to approve.
 - **Work.** Tasks, projects and milestones, clients and contacts, deals by stage, and docs with their versions.
 - **Money.** Invoices and quotes as PDFs, expenses read from photos or PDFs, bank statements matched row by row, and what is owed or overdue.
-- **Mail and social posts.** An agent drafts mail or posts, and nothing goes out until a person confirms it on a card.
-- **Memory and follow-up.** Agents remember the team's rules, decisions and commitments as Markdown files in a private git repository, and each change shows on a card with Undo. They come back to something at a set time and check in on a schedule.
+- **Mail.** An agent drafts mail, and nothing is sent until a person confirms it on a card.
+- **Memory and follow-up.** Agents remember the team's rules, decisions and commitments on your own server, and each change shows on a card with Undo. They come back to something at a set time and check in on a schedule.
 - **Code.** An agent hands coding work to T3 Code threads and follows GitHub reviews and issues. Avalon Flow never merges code; a person merges it on GitHub.
 - **Limits.** The owner sets a daily limit on the agents' work and can stop every agent at once.
 

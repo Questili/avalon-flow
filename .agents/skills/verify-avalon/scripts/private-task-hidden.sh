@@ -10,21 +10,29 @@ holds() {
     arjun) echo "SMS reminder integration" ;;
   esac
 }
+# Team excludes the reader's own tasks, so each waits for another teammate's seeded P-1 task.
+teammate_holds() {
+  case "$1" in
+    dev) echo "Design the booking flow screens" ;;
+    zoya | arjun) echo "Set up the appointments API" ;;
+  esac
+}
 kv as owner web open "tasks?task=W-6" >/dev/null
 kv as owner web wait "Add a link" >/dev/null
-# Who sees a task sits under the sheet's More fold.
-kv as owner web click --name "More With, project, client and more" >/dev/null
+# Who sees a task sits under the sheet's More details fold.
+kv as owner web click --name "More" >/dev/null
+kv as owner web click --name "More details" --role menuitem >/dev/null
 kv as owner web click --name "Who can see this" >/dev/null
 kv as owner web click --name "Owners and people on it" --role menuitemradio >/dev/null
 kv as owner web wait "Only you, the owners and whoever has it" >/dev/null || fail "the owner's sheet never said who sees it now"
 kv as owner web open tasks >/dev/null
 expect_in "$(kv as owner web snapshot)" "$TITLE" "the owner lost his own private task"
 for person in dev zoya arjun; do
-  # Tasks opens on Mine; everything else they may see is under Team, with their own task in it.
+  # Tasks opens on Mine; other people's visible tasks are under Team.
   kv as "$person" web open tasks >/dev/null
   kv as "$person" web wait "Mine" >/dev/null
   kv as "$person" web click --name "Team" --within "Whose list" >/dev/null
-  kv as "$person" web wait "$(holds "$person")" >/dev/null || fail "$person's Team list never loaded"
+  kv as "$person" web wait "$(teammate_holds "$person")" >/dev/null || fail "$person's Team list never loaded"
   expect_not_in "$(kv as "$person" web snapshot --full)" "$TITLE" "$person's Tasks shows it"
   kv as "$person" web open "clients?project=P-1" >/dev/null
   kv as "$person" web wait "Tasks · " >/dev/null || fail "$person's project page never listed its tasks"

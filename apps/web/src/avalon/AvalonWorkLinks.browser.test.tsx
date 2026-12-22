@@ -45,8 +45,10 @@ describe("a task's Linked section", () => {
         onOpenKey={onOpenKey}
       />,
     );
-    await expect.element(screen.getByRole("button", { name: /D-11/ })).toBeVisible();
-    await expect.element(screen.getByText("Ambermill launch plan")).toBeVisible();
+    // Rows go by title: the entry's own key is never drawn.
+    await expect
+      .element(screen.getByRole("button", { name: "Ambermill launch plan", exact: true }))
+      .toBeVisible();
     for (const n of [2, 3, 4, 5, 6])
       await expect.element(screen.getByText(`Ambermill shelf ${n}`)).toBeVisible();
     await expect.element(screen.getByText("Ambermill shelf 7")).not.toBeInTheDocument();
@@ -58,7 +60,7 @@ describe("a task's Linked section", () => {
     await expect.element(screen.getByText("Ambermill shelf 7")).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "1 more" })).not.toBeInTheDocument();
 
-    await userEvent.click(page.getByRole("button", { name: /W-7/ }));
+    await userEvent.click(page.getByRole("button", { name: "Ambermill shelf 7", exact: true }));
     expect(onOpenKey).toHaveBeenCalledWith("W-7");
   });
 
@@ -80,7 +82,9 @@ describe("a task's Linked section", () => {
     await expect.element(screen.getByText("Files")).toBeVisible();
     await expect.element(screen.getByText("Ambermill price list")).toBeVisible();
 
-    await userEvent.click(page.getByRole("button", { name: /W-2/ }));
+    await userEvent.click(
+      page.getByRole("button", { name: "Send Ambermill the quote", exact: true }),
+    );
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ key: "W-2", kind: "task" }));
   });
 

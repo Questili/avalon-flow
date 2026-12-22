@@ -15,6 +15,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { AvalonDesktopAlerts } from "./AvalonDesktopAlerts";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { AvalonPhoneBar } from "./AvalonPhoneBar";
+import { AVALON_MAIN_ID } from "./AvalonSidebar";
 import { AvalonChatList } from "./AvalonChatList";
 import { useAvalonSignedOutHost } from "./avalonSignedOutHostState";
 import { AvalonNewLeadButton, avalonNewLeadTarget } from "./AvalonNewLeadButton";
@@ -26,6 +27,7 @@ import { AvalonFilePreviewHost } from "./AvalonFilePreview";
 import { avalonPeoplePickAtom } from "./avalonPeoplePickerState";
 import { AvalonProfileSheetGate } from "./AvalonProfileSheetGate";
 import { AvalonAlertNotice, AvalonMessageAlerts } from "./AvalonNotifications";
+import { AvalonOnboardingCard } from "./AvalonOnboardingCard";
 import { AvalonTodayDueSection, useAvalonTodayDue } from "./AvalonToday";
 import { AvalonUpdatedLine } from "./AvalonUpdatedLine";
 import { AvalonWaitingBody } from "./AvalonWaitingPage";
@@ -136,6 +138,7 @@ export function AvalonPage() {
   avalonWaitingWatcher.start();
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+      <span id={AVALON_MAIN_ID} tabIndex={-1} className="outline-none" />
       <AvalonUpdatedLine otherwise={<AvalonAlertNotice />} />
       <Outlet />
       <AvalonPhoneBar />
@@ -165,24 +168,15 @@ const wideOnlyNoChat = <div className="contents max-md:hidden">{noChat}</div>;
 function AvalonHomeLanding(props: AvalonWorkTarget) {
   const gt = useGT();
   const due = useAvalonTodayDue(props);
-  const hasDue = due.tasks.length > 0;
   return (
     <AvalonWaitingBody
       {...props}
       showHeading
       hideEmptyOnNarrow
+      above={<AvalonOnboardingCard {...props} />}
       emptyDescription={gt`Nothing waiting on you right now. Pick a chat or Space from the sidebar.`}
-      hasBelowItems={hasDue}
-      below={
-        hasDue ? (
-          <AvalonTodayDueSection
-            environmentId={props.environmentId}
-            orgId={props.orgId}
-            tasks={due.tasks}
-            names={due.names}
-          />
-        ) : null
-      }
+      hasBelowItems={due.shows}
+      below={<AvalonTodayDueSection {...props} due={due} />}
     />
   );
 }

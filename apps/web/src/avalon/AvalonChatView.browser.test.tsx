@@ -562,7 +562,8 @@ describe("sending from a chat", () => {
     const box = page.getByRole("textbox");
     // Typing shows the ring an input shows, so the box says it has the keyboard.
     const surface = () => box.element().closest("[data-chat-composer-main-surface]")!;
-    expect(getComputedStyle(surface()).boxShadow).toBe("none");
+    (box.element() as HTMLElement).blur();
+    await vi.waitFor(() => expect(getComputedStyle(surface()).boxShadow).toBe("none"));
     (box.element() as HTMLElement).focus();
     await vi.waitFor(() => expect(getComputedStyle(surface()).boxShadow).not.toBe("none"));
     await userEvent.type(box, "Invented: the van is booked for Saturday");
@@ -872,6 +873,45 @@ describe("a message set to wait for the reply", () => {
       "Invented: also bring the ladder",
     ]);
     expect(host.sends).toEqual([]);
+  });
+});
+
+describe("opening a chat", () => {
+  const chat = (message?: string) => (
+    <AppAtomRegistryProvider>
+      <AvalonChatView
+        environmentId={EnvironmentId.make("env-1")}
+        orgId="org-1"
+        chatId="chat-covered"
+        message={message}
+      />
+    </AppAtomRegistryProvider>
+  );
+  const box = () => page.getByRole("textbox", { name: /^Message/ });
+
+  it("puts the cursor in the message box", async () => {
+    setup(null);
+    await using _screen = await render(chat());
+    await expect.element(box()).toHaveFocus();
+  });
+
+  it("leaves focus alone on a link to a message, or while a dialog is open", async () => {
+    setup(null);
+    {
+      await using _linked = await render(chat("message-1"));
+      await expect.element(box()).toBeVisible();
+      await expect.element(box()).not.toHaveFocus();
+    }
+    await using _behind = await render(
+      <>
+        <div role="dialog" aria-label="Invented">
+          <input aria-label="Typing here" autoFocus />
+        </div>
+        {chat()}
+      </>,
+    );
+    await expect.element(box()).toBeVisible();
+    await expect.element(page.getByRole("textbox", { name: "Typing here" })).toHaveFocus();
   });
 });
 

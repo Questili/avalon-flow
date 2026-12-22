@@ -953,6 +953,32 @@ const PlanJson = Schema.fromJsonString(CardPlan);
 const encodePlan = Schema.encodeEffect(PlanJson);
 const decodePlan = Schema.decodeUnknownOption(PlanJson);
 
+/** One pending decision per subject and chat. Compare the sealed plan, not its shortened preview. */
+export const openHeldCards = Effect.fn("AvalonCardPlans.openHeldCards")(function* (
+  orgId: AvalonOrgId,
+  plan: CharacterPlan | ProfilePlan | ConnectionNotePlan,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const subject =
+    "connectionId" in plan
+      ? sql`json_extract(p.plan_json, '$.kind') = 'connection_note_apply'
+        AND json_extract(p.plan_json, '$.connectionId') = ${plan.connectionId}`
+      : "slot" in plan
+        ? sql`json_extract(p.plan_json, '$.kind') = 'profile_apply'
+        AND json_extract(p.plan_json, '$.personId') = ${plan.personId}
+        AND json_extract(p.plan_json, '$.slot') = ${plan.slot}`
+        : sql`json_extract(p.plan_json, '$.kind') = 'character_apply'
+        AND json_extract(p.plan_json, '$.recordId') = ${plan.recordId}
+        AND json_extract(p.plan_json, '$.forPerson') IS ${plan.forPerson ?? null}`;
+  return yield* sql<{ widgetId: AvalonWidgetId; chatId: AvalonChatId; same: number }>`SELECT
+      w.widget_id AS "widgetId", w.chat_id AS "chatId",
+      p.plan_json = ${yield* encodePlan(plan).pipe(Effect.orDie)} AS same
+    FROM avalon_widgets w
+    JOIN avalon_card_plans p ON p.org_id = w.org_id AND p.widget_id = w.widget_id
+      AND p.chat_id = w.chat_id AND p.option_id = 'option-1'
+    WHERE w.org_id = ${orgId} AND w.closed_at IS NULL AND ${subject} ORDER BY w.widget_id`;
+});
+
 export const isTaken = (plan: CardPlan): plan is TakenPlan =>
   plan.kind === "undo_default" || plan.kind === "keep_default";
 export const isAnswered = (plan: CardPlan): plan is AnsweredPlan =>

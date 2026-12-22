@@ -9,6 +9,7 @@ expect_in "$OUT" "avalon_relay: ok" "avalon_relay from Zoya's chat was refused: 
 kv as owner web open chat:chief >/dev/null
 kv as owner web wait "$SHOWN" >/dev/null || fail "Zoya's request never showed in the owner's chat"
 # This run's message, named as hers (earlier runs' lines stay in the same chat).
+# In a direct chat with Chief of staff, the header already names the carrier so the bubble says "Sent by <person>".
 line="$(kv as owner web snapshot | grep -F "Proof $RUN:" | head -1)"
-expect_in "$line" "Sent by Zoya Sheikh, via Chief of staff" "the owner's chat doesn't say who asked: $line"
+expect_in "$line" "Sent by Zoya Sheikh" "the owner's chat doesn't say who asked: $line"
 pass "Zoya's request reached the owner's chat, quoted as hers"

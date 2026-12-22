@@ -2,4 +2,16 @@
 # `avalon <command>` in an avalon shell: the current build's Avalon CLI against avalon's own ~/.t3, the way
 # the server runs. setup.sh installs it as ~avalon/.local/bin/avalon. Example: avalon lead list
 set -euo pipefail
+server_env="$HOME/.config/avalon/avalon-server.env"
+node_ver=""
+if [ -r "$server_env" ]; then
+  node_ver="$(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?AVALON_NODE_VERSION[[:space:]]*=[[:space:]]*['\"]?([^'\"]*)['\"]?[[:space:]]*$/\\2/p" "$server_env" | tail -n1)"
+fi
+mise_bin="$(command -v mise 2>/dev/null || true)"
+if [ -z "$mise_bin" ] && [ -x "$HOME/.local/bin/mise" ]; then
+  mise_bin="$HOME/.local/bin/mise"
+fi
+if [ -n "$node_ver" ] && [ -n "$mise_bin" ]; then
+  exec env AVALON_ENABLED=true T3CODE_HOME="$HOME/.t3" "$mise_bin" exec "node@${node_ver}" -- node "$HOME/avalon-current/apps/server/dist/bin.mjs" avalon "$@"
+fi
 exec env AVALON_ENABLED=true T3CODE_HOME="$HOME/.t3" node "$HOME/avalon-current/apps/server/dist/bin.mjs" avalon "$@"

@@ -259,6 +259,9 @@ export const AVALON_LISTS = {
     payNotePlaceholder: "How it was paid, or its reference",
     payTds: "Tax withheld",
     paySave: "Record payment",
+    payMoved: msg(
+      "Someone just recorded a payment here, or changed the amount, so yours wasn't saved. Check what is still owed, then record it again if it's another payment.",
+    ),
     takeBack: "Take back",
     takenBack: "Taken back",
     takeBackTitle: "Take this payment back?",

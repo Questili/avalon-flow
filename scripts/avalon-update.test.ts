@@ -710,6 +710,16 @@ echo "database at $(heads)"
     expect(said).not.toContain("restored the database");
   });
 
+  it("goes back when the new build answers, then crashes and waits for its next restart", () => {
+    const { out, said } = onFakeHost(`
+NEW="$(build new 149)"
+curl() { [ "$(readlink "$CURRENT")" != "$NEW" ] || SERVER_STATE=activating; }
+${deploy}
+echo "current $(basename "$(readlink "$CURRENT")")"`);
+    expect(out, said).toEqual(["status 1", "current old"]);
+    expect(said).toContain("didn't stay up (ActiveState=activating NRestarts=0)");
+  });
+
   it("restores the backup when a build migrates the database and then fails", () => {
     const { out, said } = onFakeHost(`
 NEW="$(build new 149)"

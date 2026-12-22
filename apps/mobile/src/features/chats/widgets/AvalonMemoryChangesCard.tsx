@@ -1,5 +1,9 @@
 import { useMessages } from "gt-react-native";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import {
+  AVALON_CARD_RECEIPT_COPY,
+  avalonMemoryChangesReceipt,
+} from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -10,6 +14,7 @@ import { View } from "react-native";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { AvalonReceiptLine } from "../components/AvalonReceiptLine";
 import { avalonClient } from "../state/avalonClient";
 import {
   avalonMemoryUndoFailureText,
@@ -47,13 +52,58 @@ export const AvalonMemoryChangesCard = memo(function AvalonMemoryChangesCard(pro
       });
   };
 
+  const copy = AVALON_CARD_RECEIPT_COPY;
+  const undoTap = (item: AvalonMemoryChangeItemView) => {
+    const failure = failed?.itemId === item.itemId ? failed.text : null;
+    if (item.undo === "undone")
+      return (
+        <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+          {m(copy.undone)}
+        </Text>
+      );
+    if (item.undo === "stale")
+      return (
+        <Text textRole="caption" className="font-t3-medium text-warning-foreground">
+          {m(copy.changedSince)}
+        </Text>
+      );
+    return canUndo ? (
+      <Button
+        size="compact"
+        tone="text"
+        label={failure === null ? m(copy.undo) : m(AVALON_RETRY)}
+        accessibilityLabel={m(copy.undoItem(item.line))}
+        loading={pending === item.itemId}
+        disabled={pending !== null && pending !== item.itemId}
+        onPress={() => void undo(item)}
+      />
+    ) : null;
+  };
+  // One change keeps its Undo beside the line; several keep theirs inside, one tap away.
+  const [only] = changes.items;
+  const single = changes.items.length === 1 && changes.more === null ? only : undefined;
   return (
-    <View className="gap-1 rounded-[20px] border border-border bg-card-alt px-4 py-2">
-      {changes.items.map((item) => {
-        const failure = failed?.itemId === item.itemId ? failed.text : null;
-        return (
-          <View key={item.itemId} className="gap-0.5 py-1">
-            <View className="flex-row items-center gap-2">
+    <AvalonReceiptLine
+      {...avalonMemoryChangesReceipt(changes, m)}
+      accessibilityLabel={single?.accessibilityLabel}
+      action={single === undefined || single.undo === "undone" ? null : undoTap(single)}
+      notice={
+        failed === null ? null : (
+          <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            textRole="caption"
+            className="font-t3-medium text-danger-foreground"
+          >
+            {failed.text}
+          </Text>
+        )
+      }
+    >
+      {single === undefined ? (
+        <View className="gap-1 rounded-2xl border border-border-subtle bg-card-alt/60 px-3.5 py-2">
+          {changes.items.map((item) => (
+            <View key={item.itemId} className="flex-row items-center gap-2 py-0.5">
               <View
                 accessible
                 accessibilityLabel={item.accessibilityLabel}
@@ -66,44 +116,16 @@ export const AvalonMemoryChangesCard = memo(function AvalonMemoryChangesCard(pro
                   {item.line}
                 </Text>
               </View>
-              {item.undo === "undone" ? (
-                <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-                  Undone
-                </Text>
-              ) : item.undo === "stale" ? (
-                <Text textRole="caption" className="font-t3-medium text-warning-foreground">
-                  Changed since
-                </Text>
-              ) : canUndo ? (
-                <Button
-                  size="compact"
-                  tone="text"
-                  label={failure === null ? "Undo" : m(AVALON_RETRY)}
-                  accessibilityLabel={`Undo: ${item.line}`}
-                  loading={pending === item.itemId}
-                  disabled={pending !== null && pending !== item.itemId}
-                  onPress={() => void undo(item)}
-                />
-              ) : null}
+              {undoTap(item)}
             </View>
-            {failure === null ? null : (
-              <Text
-                accessibilityRole="alert"
-                accessibilityLiveRegion="polite"
-                textRole="caption"
-                className="font-t3-medium text-danger-foreground"
-              >
-                {failure}
-              </Text>
-            )}
-          </View>
-        );
-      })}
-      {changes.more === null ? null : (
-        <Text textRole="caption" className="pb-1 text-foreground-muted">
-          {changes.more}
-        </Text>
-      )}
-    </View>
+          ))}
+          {changes.more === null ? null : (
+            <Text textRole="caption" className="pb-1 text-foreground-muted">
+              {changes.more}
+            </Text>
+          )}
+        </View>
+      ) : null}
+    </AvalonReceiptLine>
   );
 });

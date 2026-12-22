@@ -211,7 +211,8 @@ export type AvalonSettingsPage =
   | "memory"
   | "rules"
   | "company"
-  | "host";
+  | "host"
+  | "guides";
 
 const AVALON_SETTINGS_PAGES: ReadonlyArray<AvalonSettingsPage> = [
   "profile",
@@ -227,6 +228,7 @@ const AVALON_SETTINGS_PAGES: ReadonlyArray<AvalonSettingsPage> = [
   "rules",
   "company",
   "host",
+  "guides",
 ];
 
 export const AVALON_SETTINGS_PAGE_TITLES: Readonly<Record<AvalonSettingsPage, string>> = {
@@ -243,6 +245,7 @@ export const AVALON_SETTINGS_PAGE_TITLES: Readonly<Record<AvalonSettingsPage, st
   rules: AVALON_RULES_COPY.title,
   company: "Company details",
   host: "Avalon Flow's computer",
+  guides: msg("Help & guides"),
 };
 
 /**
@@ -440,7 +443,7 @@ export function avalonPhoneSettingsRows(input: {
   readonly company: ReadonlyArray<AvalonPhoneSettingsRow>;
 } {
   return {
-    you: ["profile", "notifications", "appearance", "mailbox"],
+    you: ["profile", "notifications", "appearance"],
     company: input.ownerLevel
       ? [
           "team",
@@ -449,7 +452,7 @@ export function avalonPhoneSettingsRows(input: {
           "memory",
           "company",
           ...(input.rules === true ? (["rules"] as const) : []),
-          "mailRules",
+          "mailbox",
           "host",
           "stop",
         ]
@@ -458,7 +461,7 @@ export function avalonPhoneSettingsRows(input: {
           ...(input.agents === true ? (["agents"] as const) : []),
           ...(input.company === true ? (["company"] as const) : []),
           ...(input.rules === true ? (["rules"] as const) : []),
-          "mailRules",
+          "mailbox",
           ...(input.company === true ? (["host", "stop"] as const) : []),
         ],
   };
@@ -495,7 +498,6 @@ const AVALON_PHONE_ROW_SECTION: Readonly<Record<AvalonPhoneSettingsRow, AvalonSe
   profile: "account",
   notifications: "account",
   appearance: "account",
-  mailbox: "account",
   team: "teamAgents",
   agents: "teamAgents",
   aiAccounts: "teamAgents",
@@ -504,6 +506,7 @@ const AVALON_PHONE_ROW_SECTION: Readonly<Record<AvalonPhoneSettingsRow, AvalonSe
   rules: "workspace",
   sections: "workspace",
   deals: "workspace",
+  mailbox: "workspace",
   mailRules: "workspace",
   host: "workspace",
   stop: "workspace",
@@ -649,9 +652,12 @@ export function avalonPhoneSettingsSections(
 
 /** Where the phone says what moved off it, written once so web and phone can both show it. */
 export const AVALON_SET_UP_ON_COMPUTER = {
-  line: "Connections, the daily limit, brand and templates, and an agent's character and model are set up in Avalon Flow on your computer.",
-  agents:
+  line: msg(
+    "Company details, brand and templates, the daily limit, and an agent's character and model are set up in Avalon Flow on your computer.",
+  ),
+  agents: msg(
     "The model new agents start on, and agents on other providers, are set up in Avalon Flow on your computer.",
+  ),
   checkInAdd:
     "New check-ins, what one is for, and removing one are set up in Avalon Flow on your computer.",
   githubApp: "The GitHub App is created in Avalon Flow on your computer.",
@@ -665,6 +671,7 @@ export function avalonSettingsPageOf(
   raw: string | undefined,
   groups: ReadonlyArray<AvalonSettingsGroup>,
 ): AvalonSettingsPage {
+  if (raw === "guides") return "guides";
   // A hub's own address (`workspace`, `activity`) opens its first tab this person may open.
   if (isAvalonSettingsHub(raw) && !AVALON_SETTINGS_PAGES.some((one) => one === raw)) {
     const first = groups.flatMap((group) => group.hubs).find((hub) => hub.id === raw)?.pages[0];

@@ -8,7 +8,7 @@ import {
   avalonBriefTitle,
   avalonBriefTurnsOff,
   avalonCoveredLine,
-  avalonCheckInTime,
+  avalonCheckInTimeHelp,
   avalonBriefProblem,
   avalonBriefSave,
 } from "@t3tools/client-runtime/avalon/avalonCheckIns";
@@ -188,7 +188,13 @@ function BriefDialog(props: {
     >
       <AvalonSettingsField
         label={AVALON_BRIEFS.time}
-        help={draft.around ? avalonCheckInTime(draft.at, true, m) : undefined}
+        help={avalonCheckInTimeHelp(
+          draft,
+          draft.on ? opened.at : draft.at,
+          props.zone,
+          undefined,
+          m,
+        )}
       >
         {(ids) => (
           <Input

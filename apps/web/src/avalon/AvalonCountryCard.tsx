@@ -9,6 +9,7 @@ import {
   avalonDeviceRegion,
   type AvalonCountryCardView,
 } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
+import { avalonCountryReceipt } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, AvalonAnswerCountryCardInput } from "@t3tools/contracts";
@@ -20,6 +21,7 @@ import { Label } from "../components/ui/label";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonCountryCombobox } from "./AvalonCountryCombobox";
 import { CardFrame } from "./AvalonCards";
+import { AvalonReceiptLine } from "./AvalonReceiptLine";
 import { avalonClient } from "./avalonClient";
 
 /** Asks an owner which country the company is in; the first answer closes every copy. */
@@ -63,6 +65,9 @@ export function AvalonCountryCard(props: {
       );
   };
 
+  const receipt = avalonCountryReceipt(country, m);
+  if (receipt !== null)
+    return <AvalonReceiptLine {...receipt} accessibilityLabel={country.accessibilityLabel} />;
   return (
     <CardFrame label={country.accessibilityLabel}>
       <p className="font-medium text-foreground">{country.question}</p>

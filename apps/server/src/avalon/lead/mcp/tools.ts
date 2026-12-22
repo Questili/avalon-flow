@@ -178,7 +178,7 @@ export const AvalonLeadToolkit = turnEventToolkit(
   Tool.make("avalon_take_private", {
     ...handoff,
     description:
-      "In a group, when a person's request needs what not everyone there may see (money, client terms, a sensitive task): Avalon Flow posts their message in their direct chat with you (or agent, another agent in the group), answered there with their access. Then say in one line in the group that you're answering them directly.",
+      "In a group, when a person's request needs what not everyone there may see (money, client terms, a sensitive task), or an owner's needs work you can't start there (code, a shell): Avalon Flow posts their message in their direct chat with you (or agent, another agent in the group), answered there with their access. Then say in one line in the group that you're answering them directly.",
     parameters: Handoff.TakePrivateInput,
     success: Handoff.TakePrivateResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

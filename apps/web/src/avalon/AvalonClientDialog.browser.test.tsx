@@ -46,4 +46,26 @@ describe("a teammate's new client", () => {
     for (const owners of [terms, address, taxNumber])
       expect(page.getByRole("textbox", { name: owners }).elements()).toHaveLength(0);
   });
+
+  it("asks before Back throws away what was typed", async () => {
+    await using screen = await render(newClient(), { router: "/avalon/work" });
+    await userEvent.fill(page.getByRole("textbox", { name: "Client name" }), "Orbit");
+    void screen.router!.navigate({ href: "/avalon" });
+    const ask = page.getByRole("alertdialog", { name: "Discard what you typed?" });
+    await expect.element(ask).toBeVisible();
+    await userEvent.click(ask.getByRole("button", { name: "Keep editing" }));
+    expect(screen.router!.state.location.pathname).toBe("/avalon/work");
+    await expect.element(page.getByRole("textbox", { name: "Client name" })).toHaveValue("Orbit");
+  });
+
+  it("says a wrong email on the email field", async () => {
+    await using _screen = await render(newClient(), { router: "/avalon/work" });
+    await userEvent.fill(page.getByRole("textbox", { name: "Client name" }), "Orbit");
+    await userEvent.fill(page.getByRole("textbox", { name: "Person's name" }), "Anita");
+    const email = page.getByRole("textbox", { name: "Email" });
+    await userEvent.fill(email, "anita at orbit");
+    await userEvent.click(page.getByRole("button", { name: "Add a prospect" }));
+    await expect.element(email).toHaveAccessibleDescription(/Enter an email like/);
+    await expect.element(email).toHaveAttribute("aria-invalid", "true");
+  });
 });

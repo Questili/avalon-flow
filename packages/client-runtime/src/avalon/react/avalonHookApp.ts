@@ -4,6 +4,7 @@ import {
   avalonOwnerLevel,
   type EnvironmentId,
   type AvalonChatId,
+  type AvalonMessageRef,
   type AvalonMoneyPart,
   type AvalonOrgId,
 } from "@t3tools/contracts";
@@ -90,7 +91,7 @@ export type AvalonUseOpenChat = () => (
   environmentId: EnvironmentId,
   orgId: AvalonOrgId,
   chatId: AvalonChatId,
-  draft?: string,
+  draft?: string | AvalonMessageRef,
 ) => void;
 
 /** The app's `useAvalonMoneyLive`: `part` from Money's stream where this viewer reads it. */

@@ -4,7 +4,7 @@ import { msg } from "gt-react-native";
 import { avalonPromiseOf } from "@t3tools/client-runtime/avalon/avalonPromises";
 import { AVALON_DOCS } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useAvalonIsOwnerLevel, useAvalonOpensClients } from "./state/avalonChatOnly";
 import { AVALON_RETRY, avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
@@ -343,6 +343,7 @@ function AvalonWorkItemGate(props: ItemTarget) {
 function AvalonWorkItemBody(props: ItemTarget) {
   const headingInBar = useAvalonSpaceHeading(props.itemKey);
   const m = useMessages();
+  const gt = useGT();
   const titleField = useRef<ComponentRef<typeof TextInput>>(null);
   const briefField = useRef<ComponentRef<typeof TextInput>>(null);
   const navigation = useNavigation();
@@ -402,6 +403,8 @@ function AvalonWorkItemBody(props: ItemTarget) {
   const readOlder = useAtomCommand(avalonClient.workGet, { reportFailure: false });
   const addLink = useAtomCommand(avalonClient.workLinkAdd, { reportFailure: false });
   const removeLink = useAtomCommand(avalonClient.workLinkRemove, { reportFailure: false });
+  const confirmEntry = useAtomCommand(avalonClient.workConfirm, { reportFailure: false });
+  const [keeping, setKeeping] = useState(false);
   const canLink = useAtomValue(avalonClient.workLinkAdd.permissionAtom(environmentId));
   const place = useAvalonWorkPlace(environmentId);
   const work = useAvalonWork(props);
@@ -605,6 +608,20 @@ function AvalonWorkItemBody(props: ItemTarget) {
     );
   if (item.list !== undefined) {
     const read = avalonWorkItemView(item, names, now, AVALON_RECORD_CHANGES_CAP, place);
+    // An agent's unkept entry: the host says whether this viewer keeps it (`can.confirm`).
+    const keepEntry =
+      item.can?.confirm === true
+        ? () => {
+            setKeeping(true);
+            void confirmEntry({
+              environmentId,
+              input: { orgId, key: item.key, rev: item.rev },
+            }).then((outcome) => {
+              setKeeping(false);
+              if (!linkFailed(outcome, gt`Couldn't keep it.`)) appAtomRegistry.refresh(itemAtom);
+            });
+          }
+        : null;
     // A record of a section that is off, opened by its link, says so.
     const section = avalonListSectionOf(item.list, avalonListsOf(lists));
     const offLine = section === null ? null : avalonSectionOffLine(shell, section, ownerLevel);
@@ -614,6 +631,21 @@ function AvalonWorkItemBody(props: ItemTarget) {
           <Text textRole="footnote" className="px-2 text-foreground-muted">
             {offLine}
           </Text>
+        )}
+        {keepEntry === null ? null : (
+          <View className="flex-row items-center gap-3 px-2">
+            <Text textRole="footnote" className="flex-1 text-foreground-muted">
+              {gt`Suggested, not kept yet.`}
+            </Text>
+            <Button
+              tone="primary"
+              size="compact"
+              label={gt({ context: "verb, keeps a suggested entry" })`Keep`}
+              accessibilityLabel={gt`Keep ${{ title: item.title }}`}
+              disabled={keeping}
+              onPress={keepEntry}
+            />
+          </View>
         )}
         <AvalonListEntryBody
           environmentId={environmentId}
@@ -2042,9 +2074,9 @@ export function AvalonLinkedSection(props: {
             const { open } = item;
             const row = (
               <View className="min-w-0 flex-row gap-2 px-4 py-3">
-                {item.kind === "message" ? null : (
+                {item.number === null ? null : (
                   <Text textRole="body" className="text-foreground-muted">
-                    {item.name}
+                    {item.number}
                   </Text>
                 )}
                 <Text
@@ -2069,11 +2101,13 @@ export function AvalonLinkedSection(props: {
               <RowPressable
                 key={item.key}
                 accessibilityRole="button"
-                accessibilityLabel={
-                  item.kind === "message"
-                    ? title
-                    : `${item.name}, ${title}${item.deleted === true ? `, ${AVALON_DOCS.archived}` : ""}`
-                }
+                accessibilityLabel={[
+                  item.number,
+                  title,
+                  item.deleted === true ? AVALON_DOCS.archived : null,
+                ]
+                  .filter((part) => part !== null)
+                  .join(", ")}
                 onPress={() => props.onOpen(open)}
                 className="bg-grouped-card"
               >

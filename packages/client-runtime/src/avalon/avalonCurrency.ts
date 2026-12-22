@@ -101,17 +101,36 @@ export function avalonRateMicros(text: string): bigint | null {
 const avalonRateFor = (rates: AvalonRates, currency: string): AvalonCurrencyRate | null =>
   rates.rates.find((one) => one.currency === currency) ?? null;
 
-/** `money` in the home currency at `rate`, rounded to the nearest minor unit. */
-export function avalonConvert(money: AvalonMoney, rate: string, home: string): AvalonMoney | null {
+/** Exact parts of a home minor unit: a six-place rate on a 3-decimal currency stays whole. */
+const EXACT = 1_000_000_000n;
+
+/** `money` at `rate` in `EXACT` parts of a home minor unit, unrounded. */
+function exactAt(money: AvalonMoney, rate: string, home: string): bigint | null {
   const micros = avalonRateMicros(rate);
   if (micros === null) return null;
-  const scale = avalonMinorDigits(home) - avalonMinorDigits(money.currency);
-  let numerator = BigInt(money.minor) * micros;
-  let denominator = MICROS;
-  if (scale >= 0) numerator *= 10n ** BigInt(scale);
-  else denominator *= 10n ** BigInt(-scale);
-  const minor = (numerator * 2n + denominator) / (denominator * 2n);
-  return minor > BigInt(Number.MAX_SAFE_INTEGER) ? null : { minor: Number(minor), currency: home };
+  const shift = avalonMinorDigits(home) - avalonMinorDigits(money.currency) + 3;
+  return BigInt(money.minor) * micros * 10n ** BigInt(shift);
+}
+
+/** Rounded once, half away from zero as the host does, to a minor unit or a `whole` major one. */
+function rounded(exact: bigint, home: string, whole: boolean): AvalonMoney | null {
+  const step = whole ? 10n ** BigInt(avalonMinorDigits(home)) : 1n;
+  const unit = EXACT * step;
+  const size = ((exact < 0n ? -exact : exact) * 2n + unit) / (unit * 2n);
+  const minor = Number(size * step);
+  if (!Number.isSafeInteger(minor)) return null;
+  return { minor: exact < 0n && minor !== 0 ? -minor : minor, currency: home };
+}
+
+/** `money` in the home currency at `rate`, rounded to the nearest minor unit, or `whole` one. */
+export function avalonConvert(
+  money: AvalonMoney,
+  rate: string,
+  home: string,
+  whole = false,
+): AvalonMoney | null {
+  const exact = exactAt(money, rate, home);
+  return exact === null ? null : rounded(exact, home, whole);
 }
 
 export interface AvalonEstimate {
@@ -144,11 +163,9 @@ export function avalonEstimate(
   if (rates === null || money.currency === rates.home) return null;
   const rate = avalonRateFor(rates, money.currency);
   if (rate === null) return null;
-  const exact = avalonConvert(money, rate.rate, rates.home);
-  if (exact === null) return null;
   // An estimate never shows paise: it is about, not to the paisa.
-  const unit = 10 ** avalonMinorDigits(rates.home);
-  const converted = { ...exact, minor: Math.round(exact.minor / unit) * unit };
+  const converted = avalonConvert(money, rate.rate, rates.home, true);
+  if (converted === null) return null;
   return {
     text: `about ${avalonMoneyText(converted)}`,
     basis: `At ${avalonRateLine(rate, rates.home)}.`,
@@ -194,14 +211,18 @@ export function avalonTotalsEstimate(
   });
   if (missing.length > 0)
     return { all: null, missing: missing.map((money) => money.currency), basis };
-  let minor = 0;
+  let sum = 0n;
   for (const money of totals) {
-    const converted = money.currency === rates.home ? money : avalonEstimate(money, rates)?.money;
-    if (converted === undefined) return { all: null, missing: [], basis };
-    minor += converted.minor;
+    const exact =
+      money.currency === rates.home
+        ? BigInt(money.minor) * EXACT
+        : exactAt(money, avalonRateFor(rates, money.currency)?.rate ?? "", rates.home);
+    if (exact === null) return { all: null, missing: [], basis };
+    sum += exact;
   }
+  const all = rounded(sum, rates.home, true);
   return {
-    all: `about ${avalonMoneyText({ minor, currency: rates.home })} in all`,
+    all: all === null ? null : `about ${avalonMoneyText(all)} in all`,
     missing: [],
     basis,
   };
@@ -326,20 +347,43 @@ export function avalonSettled(
 }
 
 /**
- * What a foreign invoice actually brought in from a live cross-currency payment carrying its
- * stored received amount and rate; null when none does so the caller can fall back to the bank row.
+ * What a foreign invoice actually brought in, summed over its live cross-currency payments that
+ * carry a stored received amount; null when none does so the caller can fall back to the bank row.
+ * The rate and the difference are of the first currency received, nearly always the only one.
  */
 export function avalonSettledPayment(
   item: Pick<AvalonRecordDetail, "amount" | "payments">,
   rates: AvalonRates | null,
 ): AvalonSettledView | null {
   if (item.amount === undefined) return null;
-  const paid = (item.payments ?? []).find(
-    (payment) =>
-      payment.voidedAt === null && payment.received !== undefined && payment.rate !== undefined,
-  );
-  if (paid?.received === undefined || paid.rate === undefined) return null;
-  return avalonSettled(paid.amount, paid.received, paid.paidOn, rates, paid.rate);
+  const sums = new Map<
+    string,
+    { paid: AvalonMoney; received: AvalonMoney; day: string; rate: string | undefined }
+  >();
+  for (const { amount, received, rate, paidOn, voidedAt } of item.payments ?? []) {
+    if (voidedAt !== null || received === undefined || rate === undefined) continue;
+    const had = sums.get(received.currency);
+    sums.set(
+      received.currency,
+      had === undefined
+        ? { paid: amount, received, day: paidOn, rate }
+        : {
+            paid: { ...amount, minor: had.paid.minor + amount.minor },
+            received: { ...received, minor: had.received.minor + received.minor },
+            day: paidOn > had.day ? paidOn : had.day,
+            rate: undefined,
+          },
+    );
+  }
+  const [first, ...others] = sums.values();
+  if (first === undefined) return null;
+  const settled = avalonSettled(first.paid, first.received, first.day, rates, first.rate);
+  return settled === null || others.length === 0
+    ? settled
+    : {
+        ...settled,
+        received: avalonAnd([...sums.values()].map((one) => avalonMoneyText(one.received))),
+      };
 }
 
 /** "US Dollar (USD)", or the code alone where this device can't name it. */

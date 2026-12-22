@@ -77,7 +77,7 @@ export function AvalonVisualOutsideWaits(props: {
             {problem}
           </Text>
         )}
-        <Text textRole="footnote" className="font-semibold text-accent">
+        <Text textRole="footnote" className="font-semibold text-primary-text">
           {m(AVALON_OUTSIDE_MEDIA_COPY.page.load)}
         </Text>
       </View>

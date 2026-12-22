@@ -473,7 +473,11 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
             docOrigin: `${final.docOrigin}:${file.name}`,
             originKey: `${STORED_ID.docJob}${jobId}:${file.name}`,
             title: capText(title, 200),
-            summary: `Made with the ${recipe.name} recipe${final.number === null ? "" : `, ${final.number}`}${final.draft ? ", draft" : ""}`,
+            summary: final.draft
+              ? `Draft ${recipe.name}`
+              : final.number !== null
+                ? `Issued ${final.number}`
+                : `Generated ${recipe.name}`,
             owner,
             sensitive,
             ...(final.entry?.partyId == null ? {} : { partyId: final.entry.partyId }),

@@ -19,6 +19,7 @@ import {
   avalonDealWhen,
   avalonDealChangeWhen,
 } from "@t3tools/client-runtime/avalon/avalonDeals";
+import { AVALON_INVOICES } from "@t3tools/client-runtime/avalon/avalonInvoices";
 import { avalonMoneyText } from "@t3tools/client-runtime/avalon/avalonLists";
 import { AVALON_PROMISES, avalonDealPromises } from "@t3tools/client-runtime/avalon/avalonPromises";
 import { avalonSectionOffLine } from "@t3tools/client-runtime/avalon/avalonShell";
@@ -170,7 +171,7 @@ function AvalonDealStates(props: DealTarget) {
 
 const PILL_TONE = {
   open: "text-primary-text",
-  won: "text-success-foreground",
+  won: "text-adaptive-emerald-700-300",
   lost: "text-danger-foreground",
 } as const;
 
@@ -197,10 +198,10 @@ function AvalonDealBody(
   const offLine = avalonSectionOffLine(useAvalonShell(environmentId), "deals", ownerLevel);
   const canProject = useAtomValue(avalonClient.workProjectCreate.permissionAtom(environmentId));
   const canInvoice = useAtomValue(avalonClient.workInvoiceFromQuote.permissionAtom(environmentId));
-  const invoice = useAvalonInvoiceFromQuote(target);
+  const m = useMessages();
+  const invoice = useAvalonInvoiceFromQuote(target, m);
   const canAddTask = useAtomValue(avalonClient.workCreate.permissionAtom(environmentId));
   const promises = avalonDealPromises(page, names, now);
-  const m = useMessages();
   const gt = useGT();
   const form = useAvalonAgreement(target, deal, names, now);
   const [busy, setBusy] = useState(false);
@@ -261,8 +262,9 @@ function AvalonDealBody(
   const next = avalonDealNext(deal, names, now);
   const steps = avalonDealSteps(page);
   const lastStage = avalonDealStageName(stages, deal.stage);
+  // As on web: invoicing follows the host's permission; starting a project stays owner-level.
   const offersProject = ownerLevel && canProject;
-  const offersInvoice = ownerLevel && canInvoice && deal.quote !== undefined;
+  const offersInvoice = canInvoice && deal.quote !== undefined;
   const moveMenu: AppBarMenu = {
     title: AVALON_DEALS.moveTo,
     icon: "ellipsis",
@@ -290,9 +292,6 @@ function AvalonDealBody(
               {avalonDealPill(deal, stages)}
             </Text>
           </View>
-          <Text textRole="footnote" className="text-foreground-muted">
-            {deal.key}
-          </Text>
           {deal.sensitive ? <AvalonWorkPrivateMark /> : null}
         </View>
         {props.inline ? (
@@ -459,8 +458,8 @@ function AvalonDealBody(
           </View>
           {invoice.invoice === null ? null : (
             <ListRow
-              label={invoice.notice ?? invoice.invoice}
-              detail={invoice.invoice}
+              label={m(AVALON_INVOICES.openDraftInvoice)}
+              {...(invoice.notice === null ? {} : { description: invoice.notice })}
               onPress={() => {
                 if (invoice.invoice !== null) openTask(invoice.invoice);
               }}

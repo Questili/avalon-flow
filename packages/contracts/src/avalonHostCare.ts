@@ -94,6 +94,8 @@ export const AvalonHostTroubleCard = Schema.Struct({
   /** Turns Avalon stopped retrying by itself: only Try again runs them now. */
   stopped: Schema.optionalKey(NonNegativeInt),
   stranded: Schema.optionalKey(NonNegativeInt),
+  /** Work whose saved form couldn't be read, so it was skipped. */
+  unreadable: Schema.optionalKey(NonNegativeInt),
   /** The held turns' events, so Try again and the cause clearing run exactly those. */
   held: Schema.optionalKey(
     Schema.Array(AvalonTrimmedText.check(Schema.isMaxLength(200))).check(Schema.isMaxLength(500)),
@@ -135,10 +137,19 @@ export const AVALON_TROUBLE_WHY: Readonly<Record<AvalonTroubleCause, string>> = 
  * `at` formats a time on the reader's clock; the server passes its own.
  */
 export function avalonTroubleWords(
-  card: TroubleFacts & Pick<AvalonHostTroubleCard, "expiring" | "stopped" | "stranded">,
+  card: TroubleFacts &
+    Pick<AvalonHostTroubleCard, "expiring" | "stopped" | "stranded" | "unreadable">,
   at: (iso: string) => string,
 ): TroubleWords {
-  const words = wordsByCause(card, at);
+  const unreadable = card.unreadable ?? 0;
+  const base = wordsByCause(card, at);
+  const words =
+    unreadable === 0
+      ? base
+      : {
+          ...base,
+          what: `Avalon Flow couldn't read ${unreadable === 1 ? "one piece" : `${unreadable} pieces`} of work waiting for ${names(card.agents)}, so ${unreadable === 1 ? "it was" : "they were"} skipped. Everything else carries on.`,
+        };
   const expiring = card.expiring ?? 0;
   const stranded = card.stranded ?? 0;
   const stopped = Math.max(0, (card.stopped ?? 0) - stranded);
@@ -154,6 +165,9 @@ export function avalonTroubleWords(
     stranded === 0
       ? null
       : `${stranded === 1 ? "One turn stopped" : `${stranded} turns stopped`} after starting work. Check what was already done before tapping Try again.`,
+    unreadable === 0
+      ? null
+      : `If you're waiting for an answer, ask again. Try again checks the skipped work once more, then lets it go.`,
   ].filter((line) => line !== null);
   if (more.length === 0) return words;
   return {
