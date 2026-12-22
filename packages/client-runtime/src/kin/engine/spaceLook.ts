@@ -671,10 +671,12 @@ function barsLook(
 
 /**
  * One button stands out. A change of fields never does, nor does an act that asks first and ends
- * the record, such as cancelling it. Nor, once a record is done, does adding to it or correcting
- * it, such as a payment on a paid invoice.
+ * the record, such as cancelling it. Once a record is done, adding to it, correcting it and ending
+ * it don't either: a paid invoice asks for nothing.
  */
 function pageActions(page: KinEnginePageView): KinActionsLook {
+  const { about } = page;
+  const done = about?.row.done === true;
   const buttons = page.blocks.flatMap((one) => (one._tag === "buttons" ? one.can : []));
   const adds = page.blocks.flatMap((one) =>
     one._tag === "list" && one.from === undefined ? one.can.filter((can) => can.id === "add") : [],
@@ -682,12 +684,11 @@ function pageActions(page: KinEnginePageView): KinActionsLook {
   const all = distinct([...buttons, ...(page.about?.can ?? adds)]);
   const ends = (one: KinEngineDoable) => {
     const last = page.space.kinds.find((kind) => kind.kind === one.kind)?.stages.at(-1);
-    return one.confirm && one.to !== undefined && one.to === last?.id;
+    return (one.confirm || done) && one.to !== undefined && one.to === last?.id;
   };
-  const { about } = page;
   const settled = (one: KinEngineDoable) =>
-    about?.row.done === true &&
-    (one.id === "add" || (one.asks.length > 0 && one.to !== undefined && one.to === about.stage));
+    done &&
+    (one.id === "add" || (one.asks.length > 0 && one.to !== undefined && one.to === about?.stage));
   const main =
     all.find((one) => one.id !== "edit" && one.id !== "reverse" && !ends(one) && !settled(one)) ??
     null;
