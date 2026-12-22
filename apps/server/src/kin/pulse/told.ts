@@ -15,15 +15,6 @@ import { isLeftKey, LEFT, settleLeft } from "./leftForCheckIn.ts";
 import { BANK_SENDER_WAITING, bankBriefLine, UNREADABLE_BANK_ALERTS_KEY } from "./senses/bank.ts";
 import { HOUR_MS, DAY_MS } from "./thresholds.ts";
 
-/** Facts about something coming due: their measure counts down to it. */
-const DUE_SENSES = new Set<KinPulseFact["sense"]>([
-  "task_due_soon",
-  "meeting_soon",
-  "retainer_due",
-  "renewal_due",
-  "bill_due",
-]);
-
 const MAX_FAILED_ATTEMPTS = 3;
 
 const lateReminder = (fact: KinPulseFact, zone: string) =>
@@ -31,12 +22,10 @@ const lateReminder = (fact: KinPulseFact, zone: string) =>
 
 const unitMs = (unit: string) => (unit === "hours" ? HOUR_MS : unit === "days" ? DAY_MS : 0);
 
-/** A list entry coming due (`entry_late:<key>:soon=<due>`), told as a task due soon is. */
+/** An item coming due (`*:soon=<day>`), told once on its day. */
 export const entryDueSoon = (fact: Pick<KinPulseFact, "sense" | "key">) =>
   fact.sense === "entry_late" && fact.key.includes(":soon=");
-const comingDue = (fact: KinPulseFact) =>
-  (DUE_SENSES.has(fact.sense) && (fact.sense !== "bill_due" || fact.key.includes(":soon="))) ||
-  entryDueSoon(fact);
+const comingDue = (fact: KinPulseFact) => entryDueSoon(fact) || fact.key.includes(":soon=");
 
 /** The band `hours` late falls in, in days, told again at each: 0, then 3 days, 7, then weekly. */
 export const lateBandDays = (hours: number) => {
@@ -44,9 +33,9 @@ export const lateBandDays = (hours: number) => {
   return days < 3 ? 0 : days < 7 ? 3 : Math.floor(days / 7) * 7;
 };
 
-/** How late a late task or list entry is, in bands it is told again at: 3 days, 7, then weekly. */
+/** How late an overdue wait is, in bands it is told again at: 3 days, 7, then weekly. */
 const lateBand = (fact: KinPulseFact) => {
-  const late = fact.sense === "task_late" || (fact.sense === "entry_late" && !entryDueSoon(fact));
+  const late = fact.sense === "entry_late" && !entryDueSoon(fact);
   if (!late || fact.measure?.unit !== "hours") return 0;
   return lateBandDays(fact.measure.value);
 };
@@ -58,16 +47,14 @@ const dueToday = (fact: KinPulseFact, at: number, zone: string) => {
   return ms > 0 && dayIn(at + Math.max(0, fact.measure.value) * ms, zone) === dayIn(at, zone);
 };
 
-/** Work its holder must hear of: late, owed to us and late, or due today and not started. */
-export const forHolder = (fact: KinPulseFact, at: number, zone: string) =>
-  fact.sense === "task_late" ||
-  fact.sense === "theirs_late" ||
-  (fact.sense === "task_due_soon" && dueToday(fact, at, zone));
-
-/** A list section's entry its holder must hear of, as a task: late, due today, or off its check. */
+/** A Space wait its holder must hear of: overdue, due today, or waiting without a date. */
 export const entryForHolder = (fact: KinPulseFact, at: number, zone: string) =>
   fact.sense === "entry_check" ||
   (fact.sense === "entry_late" && (!entryDueSoon(fact) || dueToday(fact, at, zone)));
+
+/** What a holder must hear of: active Space waits overdue, due today, or open. */
+export const forHolder = (fact: KinPulseFact, at: number, zone: string) =>
+  entryForHolder(fact, at, zone);
 
 export const SHELL_QUIET_EVENT_PREFIX = "shell:quiet:";
 
@@ -75,9 +62,8 @@ export const SHELL_QUIET_EVENT_PREFIX = "shell:quiet:";
 export const agentParty = (agentId: KinAgentId) => `agent:${agentId}`;
 
 /**
- * What a told fact is compared on, from its own fields: how many times its threshold has been
- * passed (an invoice crossing another chase interval), a renewal's stage, and its due day. Only
- * open facts are told, so who has one in hand is never part of it.
+ * What a told fact is compared on, from its own fields: its late band, stage, threshold crossings,
+ * and due day. Only open facts are told, so who has one in hand is never part of it.
  */
 export const factSig = (fact: KinPulseFact, at: number, zone: string) => {
   const m = fact.measure;
@@ -86,20 +72,15 @@ export const factSig = (fact: KinPulseFact, at: number, zone: string) => {
   const band =
     age > 0
       ? `late:${age}`
-      : fact.sense === "task_late"
-        ? m !== undefined && m.threshold > 0
-          ? "1"
-          : ""
-        : fact.stage !== undefined
-          ? fact.stage
-          : // A list entry is told once an episode until it is late into a band.
-            m === undefined ||
-              comingDue(fact) ||
-              fact.sense === "entry_late" ||
-              fact.sense === "entry_check" ||
-              m.threshold <= 0
-            ? ""
-            : String(Math.floor(m.value / m.threshold));
+      : fact.stage !== undefined
+        ? fact.stage
+        : m === undefined ||
+            comingDue(fact) ||
+            fact.sense === "entry_late" ||
+            fact.sense === "entry_check" ||
+            m.threshold <= 0
+          ? ""
+          : String(Math.floor(m.value / m.threshold));
   // "open" stays so rows told before holds left the signature still match.
   return `${band}|open|${dueToday(fact, at, zone) ? `due:${dayIn(at, zone)}` : ""}`;
 };

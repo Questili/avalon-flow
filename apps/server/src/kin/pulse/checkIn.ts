@@ -3,7 +3,6 @@ import {
   KinEvent,
   KinEventId,
   KinPulseOutsideLine,
-  KinWorkHours,
   type KinAgentId,
   type KinChatId,
   type KinPersonId,
@@ -16,11 +15,15 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { recordQualityEvent } from "../host/qualityDaily.ts";
 import { redactMailSecrets } from "../connections/mailSecretGuard.ts";
+import { DAY_MS, MINUTE_MS } from "../durations.ts";
+import { recordQualityEvent } from "../host/qualityDaily.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { itemSource, stampEvent } from "../lead/OutsideContent.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
+import { hasSpaceBriefNews } from "../spaceEngine/brief/index.ts";
 import {
+  anchorZone,
   everyOf,
   LOOSE_AFTER_MINUTES,
   LOOSE_BEFORE_MINUTES,
@@ -29,21 +32,16 @@ import {
   listScheduleStates,
   readSchedule,
   timeOnDayOf,
-  anchorZone,
 } from "../triggers/kinSchedules.ts";
-import { dayIn } from "../work/money.ts";
-import { endOfDay, startOfDay } from "../work/recordRows.ts";
-import * as KinPulse from "./KinPulse.ts";
-import { markMailLines, matchLines, outsideKey, type OutsideRead } from "./outside.ts";
-import { importedSince } from "./personMorning.ts";
-import { openDeclines, reserveDeclines } from "./declines.ts";
-import { leftOpen, reservedByCheckIn, reserveLeft } from "./leftForCheckIn.ts";
-import { markTold, toldBy, untold } from "./told.ts";
-import * as KinShell from "../shell/KinShell.ts";
-import { sectionOfList } from "../shell/sections.ts";
 import { agentQuietUntil, personQuietUntil } from "../triggers/quietHold.ts";
-import { DAY_MS, MINUTE_MS } from "../durations.ts";
+import { dayIn } from "../work/money.ts";
+import { endOfDay } from "../work/recordRows.ts";
 import { LATE_MS } from "./checkInCatchUp.ts";
+import { openDeclines, reserveDeclines } from "./declines.ts";
+import * as KinPulse from "./KinPulse.ts";
+import { leftOpen, reservedByCheckIn, reserveLeft } from "./leftForCheckIn.ts";
+import { markMailLines, matchLines, outsideKey, type OutsideRead } from "./outside.ts";
+import { markTold, toldBy, untold } from "./told.ts";
 
 const sha = sha256Hex;
 
@@ -68,8 +66,6 @@ const MORNING = "checkin-morning";
 const WEEKLY = "checkin-weekly";
 const EVENING = "checkin-evening";
 const CONVERSATION_HOLD_CAP_MS = 60 * MINUTE_MS;
-const WEEKDAYS = [1, 2, 3, 4, 5];
-const decodeHours = Schema.decodeUnknownOption(Schema.fromJsonString(KinWorkHours));
 
 /**
  * Whether the weekly brief is set to come on the company's day `day`, near `at`. Its days are the
@@ -124,7 +120,6 @@ export const coveredToday = Effect.fn("KinPulse.coveredToday")(function* (input:
   const next = input.nextRunAt === null ? Number.NaN : Date.parse(input.nextRunAt);
   if (!input.days.includes(weekDay) || !(next > now) || dayIn(next, zone) <= day) return undefined;
   const sql = yield* SqlClient.SqlClient;
-  // Its own event: with or without figures, a brief it sent today.
   const [own] = yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId} AND tag = 'pulse'
     AND json_extract(json, '$.checkIn.scheduleId') = ${input.scheduleId} AND state != 'failed'
     AND json_extract(json, '$.checkIn.day') = ${day} ORDER BY event_id LIMIT 1`;
@@ -162,31 +157,31 @@ const unreadCheckIn = Effect.fn("KinPulse.unreadCheckIn")(function* (
   return row?.seq != null && (row.read ?? 0) < row.seq;
 });
 
-const hasDueToday = Effect.fn("KinPulse.checkInDueToday")(function* (
+/** Resolves the exact human audience of a check-in chat so a group chat never receives hidden items. */
+const checkInAudience = Effect.fn("KinPulse.checkInAudience")(function* (
   orgId: KinOrgId,
-  day: string,
-  zone: string,
+  chatId: string,
+  fallbackPerson: KinPersonId,
 ) {
+  if (chatId === "") {
+    return [{ personId: fallbackPerson, owner: yield* ownerLevel(orgId, fallbackPerson) }];
+  }
   const sql = yield* SqlClient.SqlClient;
-  const shell = yield* KinShell.getForDisplay(orgId);
-  const from = startOfDay(day, zone);
-  const through = endOfDay(day, zone);
-  const rows = yield* sql<{ listId: string }>`SELECT DISTINCT register_id AS "listId"
-    FROM kin_records WHERE org_id = ${orgId} AND state IN ('open', 'doing', 'waiting')
-      AND (due_at BETWEEN ${from} AND ${through}
-        OR (register_id = 'work' AND category = 'meeting' AND date_at BETWEEN ${from} AND ${through}))
-    ORDER BY register_id`;
-  return rows.some(({ listId }) => {
-    const section = sectionOfList(listId);
-    return section === null || KinShell.sectionOn(shell, section);
-  });
+  const rows = yield* sql<{ personId: KinPersonId }>`SELECT person_id AS "personId"
+    FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${chatId}
+      AND principal_kind = 'person' AND left_at IS NULL ORDER BY person_id`;
+  const ids = rows.length > 0 ? rows.map((row) => row.personId) : [fallbackPerson];
+  const audience: Array<{ readonly personId: KinPersonId; readonly owner: boolean }> = [];
+  for (const personId of ids) {
+    audience.push({ personId, owner: yield* ownerLevel(orgId, personId) });
+  }
+  return audience;
 });
 
 /**
- * One check-in at the slot's minute: what its person hasn't been told and what is new outside.
- * With nothing untold a slot can skip; Run now tells every open fact. `slot`, the day it came
- * due on its person's clock (`anchorZone`), keys the event; `day`, the day it fires on that clock,
- * is what the fold and the evening go by.
+ * One check-in at the slot's minute: what waits in live Spaces for this chat's audience, what
+ * hasn't been told yet, and (for owner-only chats) Space brief figures and outside lines.
+ * Quiet when there is nothing to say; never leaks a hidden record into a group chat; once per slot.
  */
 export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   readonly orgId: KinOrgId;
@@ -210,9 +205,6 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
 }) {
   const queue = yield* KinEventQueue.KinEventQueue;
   const { orgId, at } = input;
-  // The company's connected sources are the owner level's: never in a teammate's check-in.
-  const given: OutsideRead =
-    input.forPerson === undefined ? input.outside : { lines: [], seen: [] };
   // A teammate's own check-in keeps their clock; the company's, its agent owner's.
   const company = yield* anchorZone(orgId, {
     agentId: input.agentId,
@@ -225,8 +217,6 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   const dedupeKey = `checkin:${input.scheduleId}:${slot}`;
   const eventId = eventIdOf(dedupeKey);
   const sql = yield* SqlClient.SqlClient;
-  // The minute is picked in the window as it stands that day, never from a late start: a run
-  // that starts after its minute fires at once.
   const minute =
     input.looseAt !== null && input.manualId === undefined
       ? Math.max(
@@ -247,8 +237,6 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
       ORDER BY event_id LIMIT 1`;
     if (first !== undefined) return { _tag: "folded", into: other } as const;
   }
-  // The same slot fired again, as after a restart: its stored event and minute stand. One keyed
-  // by the host's day before slots were its person's stands too, for the same day.
   const legacy =
     input.manualId === undefined && dayIn(input.dueAt, input.zone) !== slot
       ? eventIdOf(`checkin:${input.scheduleId}:${dayIn(input.dueAt, input.zone)}`)
@@ -263,48 +251,58 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
     return {
       _tag: "duplicate",
       facts: (yield* toldBy(orgId, [stored.eventId])).size,
-      outside: given.lines.length,
+      outside: input.forPerson === undefined ? input.outside.lines.length : 0,
       notBefore: stored.notBefore ?? stored.queuedAt,
       zone: company,
     } as const;
   }
-  // A slot caught up too late, or once its own day is over on its person's clock, isn't sent.
   if (input.manualId === undefined && (at - input.dueAt >= LATE_MS || dayIn(at, company) !== slot))
     return { _tag: "past_its_day" } as const;
   const [agent] = yield* sql<{
     owner: KinPersonId;
-    hours: string | null;
     shared: number;
     chat: string | null;
   }>`
-    SELECT a.owner_person_id AS owner, p.work_hours_json AS hours, l.owner_chat_id AS chat,
+    SELECT a.owner_person_id AS owner, l.owner_chat_id AS chat,
       EXISTS (SELECT 1 FROM kin_chat_members m
         WHERE m.org_id = l.org_id AND m.chat_id = l.owner_chat_id AND m.left_at IS NULL
           AND m.principal_kind = 'person' AND m.person_id <> a.owner_person_id) AS shared
-    FROM kin_agents a LEFT JOIN kin_people p ON p.org_id = a.org_id AND p.person_id = a.owner_person_id
+    FROM kin_agents a
       LEFT JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
     WHERE a.org_id = ${orgId} AND a.agent_id = ${input.agentId} ORDER BY a.agent_id`;
   if (agent === undefined) return { _tag: "nothing_new" } as const;
-  // Where it is told: a teammate's own in their chat, the company's in its agent owner's.
+
   const chat =
     input.forPerson === undefined
       ? { chatId: agent.chat ?? "", shared: agent.shared === 1 }
       : { chatId: input.forPerson.chatId, shared: false };
-  // Only open facts: one in hand or set aside is not news, and comes back as news when it ends.
+  const audience =
+    input.forPerson !== undefined
+      ? [
+          {
+            personId: input.forPerson.personId,
+            owner: yield* ownerLevel(orgId, input.forPerson.personId),
+          },
+        ]
+      : yield* checkInAudience(orgId, chat.chatId, agent.owner);
+  const ownerOnlyChat =
+    input.forPerson === undefined && audience.length > 0 && audience.every((one) => one.owner);
+
+  // Connected company sources are owner-only: never posted into a teammate or mixed group chat.
+  const given: OutsideRead = ownerOnlyChat ? input.outside : { lines: [], seen: [] };
+  const viewer: KinPulse.Viewer = ownerOnlyChat
+    ? { _tag: "owner" }
+    : { _tag: "people", people: audience.map((one) => one.personId) };
+
   const read = yield* KinPulse.read({
     orgId,
     at,
-    personId: input.forPerson?.personId ?? (agent.shared ? undefined : agent.owner),
-    viewer:
-      input.forPerson === undefined
-        ? { _tag: "owner" }
-        : { _tag: "people", people: [input.forPerson.personId] },
+    personId: input.forPerson?.personId ?? (chat.shared ? undefined : agent.owner),
+    viewer,
     limit: 200,
   });
   const facts = read.facts;
   const told = { orgId, personId: input.forPerson?.personId ?? agent.owner, at, zone: company };
-  // Check-ins still waiting to be told to the same person in the same chat, whichever slot: this
-  // one goes instead, with their news, so they never come one after another.
   const heldPast =
     day === undefined
       ? []
@@ -328,10 +326,12 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
     orgId,
     heldPast.map((row) => row.eventId),
   );
-  const outside = [
-    ...heldPast.flatMap((row) => Option.getOrElse(decodeLines(row.outside), () => [])),
-    ...given.lines,
-  ];
+  const outside = ownerOnlyChat
+    ? [
+        ...heldPast.flatMap((row) => Option.getOrElse(decodeLines(row.outside), () => [])),
+        ...given.lines,
+      ]
+    : [];
   const mailKeys = [...new Set(outside.filter((line) => line.source === "mail").map(outsideKey))];
   const handled = new Set<string>();
   if (mailKeys.length > 0) {
@@ -339,7 +339,6 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
       SELECT MAX(received_at) AS at FROM kin_events
       WHERE org_id = ${orgId} AND tag = 'pulse' AND received_at <= ${at}
         AND event_id != ${eventId} AND json_extract(json, '$.checkIn') IS NOT NULL
-        -- The company's check-ins only: a teammate's own never moves the owner's mail window.
         AND json_extract(json, '$.origin.personId') IS NULL`;
     for (let start = 0; start < mailKeys.length; start += 500) {
       const done = yield* sql<{ key: string }>`
@@ -377,20 +376,13 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
     input.manualId !== undefined
       ? undefined
       : new Set((yield* untold({ ...told, facts })).map((fact) => fact.key));
-  const fresh = facts.filter(
+  const tell = facts.filter(
     (fact) => open === undefined || open.has(fact.key) || theirs.has(fact.key),
   );
-  // An imported deal's facts wait for the next morning's page: an import is not news by itself.
-  const imported =
-    input.scheduleId === MORNING || input.manualId !== undefined
-      ? new Set<string>()
-      : yield* importedSince(orgId, fresh, startOfDay(dayIn(at, company), company));
-  const tell = fresh.filter(
-    (fact) => fact.subject.recordId === undefined || !imported.has(fact.subject.recordId),
-  );
   const candidates = yield* leftOpen(orgId, told.personId, chat);
-  // The fallback can post while we prepare. Recheck the selected lines in the same
-  // transaction as the empty-check, enqueue and reservation so we never wake for a lost race.
+  const includeFigures =
+    ownerOnlyChat && (input.scheduleId === MORNING || input.scheduleId === WEEKLY);
+
   const commit = Effect.gen(function* () {
     const left =
       candidates.length === 0
@@ -403,33 +395,29 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
       tell.length === 0 &&
       sent.length === 0 &&
       left.length === 0 &&
-      input.scheduleId !== WEEKLY &&
       (yield* openDeclines(declines)).length === 0
     ) {
-      const weekDay = DateTime.toParts(
-        DateTime.makeZonedUnsafe(minute ?? at, { timeZone: company }),
-      ).weekDay;
-      const workingMorning =
-        input.scheduleId === MORNING &&
-        (Option.getOrUndefined(decodeHours(agent.hours))?.days ?? WEEKDAYS).includes(weekDay);
       const manualBrief =
-        day === undefined && (input.scheduleId === MORNING || input.scheduleId === EVENING);
-      if (!workingMorning && !manualBrief) {
-        const due =
-          day !== undefined && (input.scheduleId === MORNING || input.scheduleId === EVENING)
-            ? yield* hasDueToday(orgId, day, company)
-            : false;
-        if (!due && input.sumUp !== true) return { _tag: "nothing_new" } as const;
+        input.manualId !== undefined &&
+        (input.scheduleId === MORNING ||
+          input.scheduleId === WEEKLY ||
+          input.scheduleId === EVENING);
+      if (!manualBrief) {
+        const spaceNews = yield* hasSpaceBriefNews({
+          orgId,
+          viewers: audience,
+          at: minute ?? at,
+          zone: company,
+          includeFigures,
+        });
+        if (!spaceNews && input.sumUp !== true) return { _tag: "nothing_new" } as const;
       }
     }
-    // Its person hasn't read this agent's last check-in there: nothing more piles on until they do,
-    // and what this one would tell stays untold for the next one after they have.
     if (
       input.manualId === undefined &&
       (yield* unreadCheckIn(orgId, input.agentId, told.personId, chat.chatId))
     )
       return { _tag: "unread" } as const;
-    // Nobody asked for it: one that lands in the owner's quiet hours waits for them to end.
     const quietUntil =
       input.manualId !== undefined
         ? undefined
@@ -437,7 +425,6 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
           ? yield* agentQuietUntil(orgId, input.agentId, minute ?? at)
           : yield* personQuietUntil(orgId, input.forPerson.personId, minute ?? at);
     const notBefore = quietUntil ?? minute;
-    // The evening summary sums up its own day; held past it, it isn't sent.
     if (
       input.scheduleId === EVENING &&
       day !== undefined &&
@@ -487,7 +474,6 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
           ...(day === undefined
             ? {}
             : {
-                // From when it first comes due: its minute, or the end of the quiet hours it waits out.
                 checkInPause: {
                   until: (notBefore ?? at) + CONVERSATION_HOLD_CAP_MS,
                   ...(input.scheduleId === EVENING ? { dayEndsAt: endOfDay(day, company) } : {}),

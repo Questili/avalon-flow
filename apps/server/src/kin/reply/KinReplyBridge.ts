@@ -16,7 +16,6 @@ import {
   KinEvent,
   kinAsPage,
   kinIsPage,
-  KIN_MONEY_SECTION,
   kinPageWithLines,
   kinPageSections,
   kinPageShape,
@@ -153,9 +152,9 @@ import { KinHostCare } from "../host/KinHostCare.ts";
 import { KinPresence, syncQueued } from "./KinPresence.ts";
 import { personReads } from "../chat/sharing.ts";
 import { missingCard, NUDGE_PREFIX, relayPrefix, type RelayAttempt } from "./promises.ts";
-import { morningMoneyFor } from "../pulse/morningMoney.ts";
+import { briefLinesForChat } from "../spaceEngine/brief/index.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
-import { reservedByFailures, settleCheckInTold, toldBy } from "../pulse/told.ts";
+import { reservedByFailures, settleCheckInTold } from "../pulse/told.ts";
 import { weeklyFigures } from "../pulse/weekly.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { dayIn } from "../work/money.ts";
@@ -1168,31 +1167,32 @@ const make = Effect.gen(function* () {
         wake.answered = true;
         wake.replied = true;
       }
-      // Each morning but the figures' day, which lists them, Kin's own Money lines go on the page.
+      // Each morning but the figures' day, which lists them, Avalon Flow's Space brief lines go on the page.
       if (brief.figures !== 1) {
-        const money = yield* morningMoneyFor({
+        const briefSection = {
+          title: "From your Spaces",
+          match: /^(from your spaces|figures|money|cash)$/i,
+        } as const;
+        const lines = yield* briefLinesForChat({
           orgId: wake.orgId,
           chatId: wake.lane.chatId,
           now: yield* Clock.currentTimeMillis,
-          offeredFacts: yield* toldBy(wake.orgId, [brief.eventId]).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          ),
           said: kinPageSections(slot.body)
-            .filter(({ title }) => title !== null && KIN_MONEY_SECTION.match.test(title.trim()))
+            .filter(({ title }) => title !== null && briefSection.match.test(title.trim()))
             .map(({ markdown }) => markdown)
             .join("\n"),
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-        if (money.length === 0) return;
-        const page = kinPageWithLines(slot.body, KIN_MONEY_SECTION, money);
+        if (lines.length === 0) return;
+        const page = kinPageWithLines(slot.body, briefSection, lines);
         if (page.length <= REPLY_PART_CHARS) {
-          const result = yield* store(wake, slot, { body: page, money }, -1);
+          const result = yield* store(wake, slot, { body: page, money: lines }, -1);
           if (result._tag === "posted") return;
           if (result.reason !== "not_found") {
             wake.withheld = { ...result, auxiliary: true };
             return;
           }
         }
-        const section = kinPageWithLines("", KIN_MONEY_SECTION, money);
+        const section = kinPageWithLines("", briefSection, lines);
         const result = yield* deliver(wake, `kin-money:${wake.wakeupId}`, [section], -1);
         if (result._tag === "withheld") wake.withheld = { ...result, auxiliary: true };
         return;
@@ -1205,6 +1205,7 @@ const make = Effect.gen(function* () {
             chatId: wake.lane.chatId,
             now: yield* Clock.currentTimeMillis,
           }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+          if (figures === "") return;
           if (slot.body.length + 2 + figures.length <= REPLY_PART_CHARS - MORNING_HEADROOM) {
             const result = yield* appendTo(wake, slot, figures, -1);
             if (result._tag === "posted") return;
