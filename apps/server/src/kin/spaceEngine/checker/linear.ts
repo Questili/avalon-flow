@@ -58,7 +58,7 @@ export const negative = (lin: Lin, places: ReadonlyMap<string, number>): Lin => 
   const step = stepOf(lin, places);
   const back = times(lin, -1)!;
   if (!step) return back;
-  return { c: back.c - ((((back.c % step) + step) % step) || step), t: back.t };
+  return { c: back.c - (((back.c % step) + step) % step || step), t: back.t };
 };
 
 /** Whether all of these can be nothing or more at once. Only a sure no is a no. */
@@ -74,7 +74,7 @@ export function feasible(known: ReadonlyArray<Lin>, asked: Lin): boolean {
     lines0.push(...touching);
     left = apart;
   }
-  for (let lines = lines0; ; ) {
+  for (let lines = lines0; ;) {
     const uses = new Map<string, [number, number]>();
     const rest: Lin[] = [];
     for (const l of lines) {
@@ -117,7 +117,9 @@ export function feasible(known: ReadonlyArray<Lin>, asked: Lin): boolean {
         const both = plus(upBy, downBy);
         let by = Math.abs(both.c);
         for (const x of both.t.values()) by = gcd(by, x);
-        keep(by > 1 ? { c: both.c / by, t: new Map([...both.t].map(([k, x]) => [k, x / by])) } : both);
+        keep(
+          by > 1 ? { c: both.c / by, t: new Map([...both.t].map(([k, x]) => [k, x / by])) } : both,
+        );
       }
     lines = next;
   }

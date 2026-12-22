@@ -44,7 +44,11 @@ type Reason = {
 /** Where a plan that works is refused all the same: a company like this. */
 type Except = { readonly no: Reason; readonly p: Company };
 /** How a plan went, with the amounts found for it. */
-type Outcome = { readonly plan: Plan; readonly no?: Reason; readonly except: ReadonlyArray<Except> };
+type Outcome = {
+  readonly plan: Plan;
+  readonly no?: Reason;
+  readonly except: ReadonlyArray<Except>;
+};
 export type Trap = {
   readonly law: "finish" | "forward";
   readonly at: string;
@@ -298,7 +302,11 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
         return undefined;
       };
       const isPast = { say: "the past would have to be rewritten" };
-      const add = (kind: CKind, of: string, given: ReadonlyMap<string, Val>): Reason | undefined => {
+      const add = (
+        kind: CKind,
+        of: string,
+        given: ReadonlyMap<string, Val>,
+      ): Reason | undefined => {
         const id = p.newborn(kind.name);
         ids.set(of, id);
         const set = new Map<string, Val>(Object.keys(kind.fields).map((name) => [name, null]));
@@ -323,10 +331,10 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
           const val = given.get(f.name);
           if (f.ty.t !== "date" || !val || !isNum(val)) continue;
           const v = p.writes.length;
-          const no = must(
-            (q) => q.isLeast(plus(val.lin, (q.ev(TODAY, "", v) as Num).lin, -1)),
-            { ...isPast, foot: new Set([`${kind.name}.${f.name}`]) },
-          );
+          const no = must((q) => q.isLeast(plus(val.lin, (q.ev(TODAY, "", v) as Num).lin, -1)), {
+            ...isPast,
+            foot: new Set([`${kind.name}.${f.name}`]),
+          });
           if (no) return no;
         }
         return onlyIf(kind, "add", id);
@@ -369,7 +377,12 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
           if (isOnward && agreed) return { at: i, rank: 0, ...isPast };
           const no = unlocked(id);
           if (no) return no;
-          push({ obj: id, kind: kind.name, set: given, touch: touched([...given.keys(), "changed_at"]) });
+          push({
+            obj: id,
+            kind: kind.name,
+            set: given,
+            touch: touched([...given.keys(), "changed_at"]),
+          });
           const wrong = saved(v0) ?? comesAgain(kind, id, v0);
           if (wrong) return wrong;
           continue;
@@ -443,7 +456,10 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
           const other = c.kinds[w.kind]!;
           if (!other.done) continue;
           const foot = footOf(c, other.done, w.kind).all;
-          const no = must((q) => q.isDone(w.obj, v), { say: `a new ${said(w.kind)} is open`, foot });
+          const no = must((q) => q.isDone(w.obj, v), {
+            say: `a new ${said(w.kind)} is open`,
+            foot,
+          });
           if (no) return no;
         }
       if (good.has(stageBefore(plan, plan.length))) return undefined;
@@ -527,7 +543,9 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
         (all, [name, ways]) =>
           all.length * ways.length > 12
             ? all
-            : all.flatMap((one) => ways.map((v) => ({ ...one, fills: { ...one.fills, [name]: v } }))),
+            : all.flatMap((one) =>
+                ways.map((v) => ({ ...one, fills: { ...one.fills, [name]: v } })),
+              ),
         [act],
       );
       const first = kind.stages[0] ?? "";
@@ -645,7 +663,11 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
       for (const [i, act] of plan.entries())
         for (const [name, fill] of Object.entries(act.fills)) {
           if (fill !== "solve") continue;
-          let last: Outcome = { plan, no: { at: i, rank: 0, say: "no amount would do" }, except: [] };
+          let last: Outcome = {
+            plan,
+            no: { at: i, rank: 0, say: "no amount would do" },
+            except: [],
+          };
           for (const val of solutions(p, plan, i, name)) {
             const filled = plan.with(i, { ...act, fills: { ...act.fills, [name]: val } });
             const out = run(p, filled);
@@ -774,13 +796,21 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
     const has = good[law].get(k.name) ?? new Set<string>();
     good[law].set(k.name, has);
     let isFurther = false;
-    for (let again = true; again; ) {
+    for (let again = true; again;) {
       again = false;
       for (const stage of stagesOf(k).toReversed()) {
         if (has.has(stage)) continue;
         for (const first of settled.size ? [settled, NONE] : [NONE]) {
           const others = new Set([...first].filter((kind) => kind !== k.name));
-          const key = [law, fuel, k.name, stage, ...[...others].sort(), "/", ...[...has].sort()].join();
+          const key = [
+            law,
+            fuel,
+            k.name,
+            stage,
+            ...[...others].sort(),
+            "/",
+            ...[...has].sort(),
+          ].join();
           if (failed.has(key)) continue;
           const no = prover(k, stage, others, has, law === "forward")();
           if (no) failed.add(key);
@@ -797,7 +827,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
   };
   const isAll = (k: CKind, law: Trap["law"]) =>
     stagesOf(k).every((stage) => good[law].get(k.name)?.has(stage));
-  for (let again = true, more = 0; again || ++more < FUEL.length; ) {
+  for (let again = true, more = 0; again || ++more < FUEL.length;) {
     fuel = FUEL[again ? 0 : more]!;
     again = false;
     for (const k of kinds) {
@@ -896,7 +926,9 @@ function inWords(
 ): string {
   const where = stage ? ` at “${said(stage)}”` : "";
   const each = [...reasons].map(([by, why]) =>
-    by ? `“${said(by)}” can be refused: ${why.replace(/[.”]*$/, (end) => (end.includes("”") ? "”" : ""))}` : why,
+    by
+      ? `“${said(by)}” can be refused: ${why.replace(/[.”]*$/, (end) => (end.includes("”") ? "”" : ""))}`
+      : why,
   );
   const because = each.length ? ` ${each.join("; ")}.` : " No move leads on from there.";
   if (law === "forward")
