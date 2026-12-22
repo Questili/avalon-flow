@@ -8,13 +8,15 @@ import type { KinRecordLook } from "@t3tools/client-runtime/kin/engine/spaceLook
 import type { KinEngineCell, KinSpaceRow, KinSpaceValue } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 
 import { RecordProperties } from "../space/RecordBlock";
 import { SpaceHeading } from "../space/surfaces";
 import { ENGINE_LIST, engineField, type useEngineKit } from "./engineDrawn";
+import { EngineFileRow } from "./EngineFileRow";
+import { EngineFiles, engineFileStray } from "./EngineFiles";
 import { EngineHistory } from "./EngineHistory";
 import type { EngineHost } from "./engineHost";
 import type { EngineActs } from "./useEngineActs";
@@ -51,6 +53,71 @@ const valueOf = (field: Field, raw: KinEngineCell | undefined): KinSpaceValue =>
   return field.text;
 };
 
+/** The record's files, each opened, added and taken off where it stands. */
+function EngineRecordFiles(props: {
+  readonly look: KinRecordLook;
+  readonly host: EngineHost;
+  readonly acts: EngineActs;
+  readonly mayEdit: boolean;
+}) {
+  const { look, host, acts, mayEdit } = props;
+  const m = useMessages();
+  const id = useId();
+  const changes = ({ column }: Field) => mayEdit && column.editable && !column.worked;
+  // Never folded away: a file dropped anywhere on the page needs its field there.
+  const files = [...look.fields, ...look.folded].filter(
+    (one) => one.column.type._tag === "file" && (one.text !== null || changes(one)),
+  );
+  if (files.length === 0) return null;
+  const open = files.filter(changes);
+  return (
+    <dl className="grid grid-cols-[min(34%,8rem)_minmax(0,1fr)] items-start gap-x-4 gap-y-1">
+      {files.map((field) => {
+        const { column, name, parts } = field;
+        return (
+          <div key={name} className="contents">
+            <dt
+              id={`${id}-${name}`}
+              className="flex min-h-11 items-center text-xs font-medium text-muted-foreground wrap-anywhere"
+            >
+              {field.label}
+            </dt>
+            <dd className="flex min-h-11 min-w-0 items-center">
+              {changes(field) ? (
+                <EngineFiles
+                  target={host.target}
+                  label={field.label}
+                  labelledBy={`${id}-${name}`}
+                  held={parts}
+                  many={column.type._tag === "file" && column.type.many}
+                  disabled={acts.busy !== null}
+                  stray={engineFileStray(open.indexOf(field), open.length)}
+                  onChange={async (next) => {
+                    const made = kinCellCommand(look.row, column, next, { m });
+                    if (!made.ok || made.command === null) return made.ok;
+                    return acts.send([made.command], look.row, undefined, made.uploads);
+                  }}
+                />
+              ) : (
+                <ul className="flex w-full min-w-0 flex-col">
+                  {parts.map((part) => (
+                    <EngineFileRow
+                      key={part.id ?? part.text}
+                      target={host.target}
+                      part={part}
+                      sample={host.made === true}
+                    />
+                  ))}
+                </ul>
+              )}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
 /** The record's own fields, read as values and changed where they stand. */
 export function EngineRecordFields(props: {
   readonly look: KinRecordLook;
@@ -63,7 +130,9 @@ export function EngineRecordFields(props: {
   const m = useMessages();
   const [all, setAll] = useState(false);
   const every = [...look.fields, ...look.folded];
-  const shown = all ? every : look.fields;
+  const plain = (some: ReadonlyArray<Field>) =>
+    some.filter((one) => one.column.type._tag !== "file");
+  const shown = plain(all ? every : look.fields);
   const mayEdit = look.row.can.includes("edit") && host.online && host.may;
   const kit = props.kit(every.map((one) => [one, look.row.cells[one.name]] as const));
   const row: KinSpaceRow = {
@@ -116,7 +185,8 @@ export function EngineRecordFields(props: {
             writes: inPlace(one),
           }))}
         />
-        {look.folded.length > 0 ? (
+        <EngineRecordFiles look={look} host={host} acts={acts} mayEdit={mayEdit} />
+        {plain(look.folded).length > 0 ? (
           <Button
             size="xs"
             variant="ghost-muted"

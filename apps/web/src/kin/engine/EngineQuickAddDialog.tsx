@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
+import { KIN_ENGINE_FILES } from "@t3tools/client-runtime/kin/engine/files";
 import {
   kinFormCommand,
   kinFormParts,
@@ -28,8 +29,8 @@ import { useNowMinuteMs } from "../useKinClock";
 import { useKinHostAt } from "../useKinHost";
 import { useKinHomeCurrency } from "../useKinMoney";
 import { useKinWorkDirectory } from "../useKinWork";
-import { useEngineKit } from "./engineDrawn";
 import { LiveListRead, useKinEngineAct, type EngineHost } from "./engineHost";
+import { engineFileStray, useEngineUploading } from "./EngineFiles";
 import { EngineField } from "./EngineForm";
 import {
   closeKinEngineQuickAdd,
@@ -85,7 +86,6 @@ function EngineQuickAddDialog(props: { readonly request: KinEngineQuickAddReques
       }
     },
   };
-  const kit = useEngineKit(host, null)([]);
   const currency = kinRowCurrency(about) ?? homeCurrency;
   const start = kinFormStart(can, undefined);
   const parts = kinFormParts(can, start, about);
@@ -96,10 +96,13 @@ function EngineQuickAddDialog(props: { readonly request: KinEngineQuickAddReques
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<KinEngineAnswer | null>(null);
   const [sent, setSent] = useState<ReadonlyArray<KinEngineCommand>>([]);
+  const { uploading, onUploading } = useEngineUploading();
   const body = useRef<HTMLDivElement>(null);
   const draft = { ...start, ...typed };
   const made = kinFormCommand(can, draft, undefined, { currency, m });
   const problems = tried && !made.ok ? made.problems : {};
+  const shown = more ? [...parts.first, ...parts.later] : parts.first;
+  const fileFields = shown.filter((one) => one.type._tag === "file");
   const refusal = answer?._tag === "refused" ? kinRefusal(answer, can, m) : null;
   const same: Same | null = answer?._tag === "same" ? answer : null;
 
@@ -115,7 +118,7 @@ function EngineQuickAddDialog(props: { readonly request: KinEngineQuickAddReques
   const send = async (commands: ReadonlyArray<KinEngineCommand>) => {
     setBusy(true);
     setSent(commands);
-    const next = await act(commands);
+    const next = await act(commands, made.ok ? made.uploads : []);
     setBusy(false);
     if (next._tag === "done") {
       toastKinDone(option.one, gt`Added.`);
@@ -155,7 +158,13 @@ function EngineQuickAddDialog(props: { readonly request: KinEngineQuickAddReques
       submitLabel={same === null ? kinFormSave(can, m) : kinSameChoices(same, sent, m).bothLabel}
       busy={busy}
       notReady={
-        online ? (may ? null : gt`You can't add this from this device.`) : gt`Needs a connection.`
+        !online
+          ? gt`Needs a connection.`
+          : !may
+            ? gt`You can't add this from this device.`
+            : uploading
+              ? m(KIN_ENGINE_FILES.waits)
+              : null
       }
       problem={answer?._tag === "unsent" ? answer.say : null}
       typed={Object.keys(typed).length > 0}
@@ -163,7 +172,7 @@ function EngineQuickAddDialog(props: { readonly request: KinEngineQuickAddReques
       onClose={closeKinEngineQuickAdd}
     >
       <div ref={body} className="flex flex-col gap-3 empty:hidden">
-        {(more ? [...parts.first, ...parts.later] : parts.first).map((field, at) => (
+        {shown.map((field, at) => (
           <EngineField
             key={field.name}
             field={field}
@@ -172,7 +181,8 @@ function EngineQuickAddDialog(props: { readonly request: KinEngineQuickAddReques
             currency={amountCurrency(field)}
             busy={busy}
             first={blank !== undefined ? field === blank : at === 0}
-            kit={kit}
+            stray={engineFileStray(fileFields.indexOf(field), fileFields.length)}
+            onUploading={onUploading}
             people={host.people}
             target={target}
             space={space}

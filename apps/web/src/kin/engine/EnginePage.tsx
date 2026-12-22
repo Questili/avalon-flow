@@ -232,7 +232,6 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
   const kit = useEngineKit(host, openId);
   const acts = useEngineActs({
     host,
-    kit: kit([]),
     space: page.space.space,
     about: page.about?.row,
     page,
