@@ -13,13 +13,17 @@ export function print(n: Node): string {
     case "now":
     case "me":
     case "stage":
+    case "currency":
       return n.op;
     case "fact":
     case "field":
     case "value":
+    case "group":
       return n.name;
     case "via":
       return `${n.link}.${print(n.x)}`;
+    case "this":
+      return `this.${print(n.x)}`;
     case "bin":
       return `${wrap(n.a)} ${n.o} ${wrap(n.b)}`;
     case "cmp":
@@ -40,7 +44,9 @@ export function print(n: Node): string {
     case "agg": {
       const item = n.item ? `.${print(n.item)}` : "";
       const on = n.on ? ` on ${print(n.on)}` : "";
-      return `${n.fn}(${n.kind}${item}${on}${n.where ? ` where ${print(n.where)}` : ""})`;
+      const span = n.from && n.to ? ` from ${print(n.from)} to ${print(n.to)}` : "";
+      const grouped = n.by && n.each ? ` by ${print(n.by)} as ${print(n.each)}` : "";
+      return `${n.fn}(${n.kind}${item}${on}${span}${n.where ? ` where ${print(n.where)}` : ""}${grouped})`;
     }
     default:
       return `${n.op}(${"a" in n && typeof n.a === "object" ? print(n.a as Node) : ""})`;

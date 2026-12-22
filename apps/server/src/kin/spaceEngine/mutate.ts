@@ -75,15 +75,18 @@ function changes(n: Node): Array<{ now: Node; say: string }> {
       return n.o === "+" || n.o === "-"
         ? [became({ ...n, o: n.o === "+" ? "-" : "+" })]
         : [became({ ...n.a, ty: n.ty })];
-    case "agg":
-      return n.where && !accepts(n.where) ? [became({ ...n, where: undefined })] : [];
+    case "agg": {
+      const out = n.where && !accepts(n.where) ? [became({ ...n, where: undefined })] : [];
+      if (n.from && n.to) out.push(became({ ...n, from: undefined, to: undefined }));
+      return out;
+    }
     default:
       return [];
   }
 }
 const inside = (n: Node, path: Path, out: Array<{ path: Path; n: Node }>) => {
   out.push({ path, n });
-  for (const k of ["a", "b", "c", "x", "item", "on", "where"]) {
+  for (const k of ["a", "b", "c", "x", "item", "on", "from", "to", "where", "by", "each"]) {
     const m = (n as Record<string, any>)[k];
     if (m && typeof m === "object" && "op" in m) inside(m, [...path, k], out);
   }

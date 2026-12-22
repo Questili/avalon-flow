@@ -121,6 +121,11 @@ Formulas
   Single quotes for text ('open'); operators: + - * / = != < <= > >= and or not; stage in ('a', 'b'); people has me;
   if(test, a, b); round(x) (keeps money type); blank(x); not blank(x); days(a, b);
   sum(k.f on d where ...); count(k where ...); earliest(k.d); latest(k.d); ("on" ALWAYS before "where").
+  first(k.f on d), last(k.f on d): the oldest or newest record's value. "on d from a to b" counts only those days, both included.
+  Inside a sum's where, from or to, this.f reads the record the formula is on, linked or not:
+    sum(expenses.amount on bought from this.month to this.month_ends where category = this.category).
+  sum(lines.amount by tax_rate as round(amount * tax_rate / 100)) works out once per group, then adds.
+  currency is a record's currency code: "where currency = this.currency" keeps a sum in one currency.
   today, now (due < now fits dates and timestamps), me, added_by, added_at, changed_at, stage_since.
   One hop through a link (item.name). Blank != 0. Different currencies never add.
   Money formulas only use 0 or another money field (no non-zero money literals; store thresholds/fees as a money field on a record).

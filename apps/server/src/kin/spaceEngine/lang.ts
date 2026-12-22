@@ -28,10 +28,13 @@ export type Node = { ty: T } & (
   | { op: "now" }
   | { op: "me" }
   | { op: "stage"; kind: string }
+  | { op: "currency"; kind: string; cur: string }
   | { op: "fact"; kind: string; name: FactName }
   | { op: "field"; kind: string; name: string }
   | { op: "value"; kind: string; name: string }
   | { op: "via"; link: string; to: string; x: Node }
+  | { op: "this"; kind: string; x: Node }
+  | { op: "group"; which: "item" | "by"; name: string }
   | { op: "bin"; o: "+" | "-" | "*" | "/"; a: Node; b: Node }
   | { op: "cmp"; o: "=" | "!=" | "<" | "<=" | ">" | ">="; day: boolean; a: Node; b: Node }
   | { op: "in"; not: boolean; a: Node; of: string[] }
@@ -44,12 +47,16 @@ export type Node = { ty: T } & (
   | { op: "days"; a: Node; b: Node }
   | {
       op: "agg";
-      fn: "sum" | "count" | "earliest" | "latest";
+      fn: "sum" | "count" | "earliest" | "latest" | "first" | "last";
       kind: string;
       link?: string | undefined;
       item?: Node | undefined;
       on?: Node | undefined;
+      from?: Node | undefined;
+      to?: Node | undefined;
       where?: Node | undefined;
+      by?: Node | undefined;
+      each?: Node | undefined;
     }
 );
 /** What the app keeps about every record, readable like a field unless the kind has a field of that name. */
@@ -383,6 +390,58 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     stack: string[];
     dates?: boolean;
     space?: string | undefined;
+    outer?: { kind: string; space?: string | undefined } | undefined;
+    allowThis?: boolean;
+    sameCur?: ReadonlyArray<readonly [string, string]> | undefined;
+    group?: { item: { name: string; ty: T }; by: { name: string; ty: T } } | undefined;
+  };
+  const curOfNode = (n: Node): { side: "inner" | "outer"; cur: string } | undefined => {
+    if (n.op === "currency") return { side: "inner", cur: n.cur };
+    if (n.op === "via") {
+      const inner = curOfNode(n.x);
+      return inner?.side === "inner" ? { side: "inner", cur: hop(n.link, inner.cur) } : undefined;
+    }
+    if (n.op === "this") {
+      const inner = curOfNode(n.x);
+      return inner?.side === "inner" ? { side: "outer", cur: inner.cur } : undefined;
+    }
+    return undefined;
+  };
+  const curEqualities = (n: Node): Array<readonly [string, string]> => {
+    if (n.op === "and") return [...curEqualities(n.a), ...curEqualities(n.b)];
+    if (n.op === "cmp" && n.o === "=") {
+      const a = curOfNode(n.a);
+      const b = curOfNode(n.b);
+      if (a && b && a.side === b.side) return [[a.cur, b.cur]];
+    }
+    return [];
+  };
+  const sameCurrency = (
+    a: string,
+    b: string,
+    eqs?: ReadonlyArray<readonly [string, string]>,
+  ): boolean => {
+    if (a === b) return true;
+    if (!eqs?.length) return false;
+    const seen = new Set([a]);
+    for (const cur of seen)
+      for (const [x, y] of eqs) {
+        if (x === cur && !seen.has(y)) seen.add(y);
+        if (y === cur && !seen.has(x)) seen.add(x);
+      }
+    return seen.has(b);
+  };
+  const pinnedCurrency = (where: Node | undefined, itemCur: string): string | undefined => {
+    if (!where) return undefined;
+    if (where.op === "and")
+      return pinnedCurrency(where.a, itemCur) ?? pinnedCurrency(where.b, itemCur);
+    if (where.op === "cmp" && where.o === "=") {
+      const a = curOfNode(where.a);
+      const b = curOfNode(where.b);
+      if (a?.side === "inner" && b?.side === "outer" && a.cur === itemCur) return b.cur;
+      if (b?.side === "inner" && a?.side === "outer" && b.cur === itemCur) return a.cur;
+    }
+    return undefined;
   };
   const names = (k: string) => [
     ...(kinds[k]!.stages.length ? ["stage"] : []),
@@ -411,6 +470,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
   const lookup = (k: string, n: string, s: Scope): Node => {
     if (n === "stage" && kinds[k]!.stages.length)
       return { op: "stage", kind: k, ty: { t: "choice", of: kinds[k]!.stages } };
+    if (n === "currency") return { op: "currency", kind: k, cur: kinds[k]!.cur, ty: { t: "text" } };
     if (kinds[k]!.fields[n]) return { op: "field", kind: k, name: n, ty: kinds[k]!.fields[n]!.ty };
     if (def.kinds[k]!.values?.[n] !== undefined)
       return { op: "value", kind: k, name: n, ty: valueNode(k, n, s.stack, s.place).node.ty };
@@ -423,9 +483,9 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     if (isZero(b) && (a.t === "money" || a.t === "num")) return a;
     const places = Math.max(placesOf(a), placesOf(b));
     if (a.t === "money" && b.t === "money") {
-      if (a.cur !== b.cur)
+      if (!sameCurrency(a.cur, b.cur, s.sameCur))
         throw new Problem(s.place, `Can't ${doing} ${show(a)} and ${show(b)}.`, [
-          "amounts in one currency",
+          "amounts in one currency, or check currency = ... first",
         ]);
       return withPlaces(a, places);
     }
@@ -469,7 +529,17 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         };
       case "str":
         return { op: "lit", v: r.v, ty: { t: "choice", of: [r.v] } };
-      case "and":
+      case "and": {
+        const a = want(type(r.a, s), "bool", s, 'Each side of "and"');
+        const eqs = curEqualities(a);
+        const s2 = eqs.length ? { ...s, sameCur: [...(s.sameCur ?? []), ...eqs] } : s;
+        return {
+          op: "and",
+          a,
+          b: want(type(r.b, s2), "bool", s2, 'Each side of "and"'),
+          ty: { t: "bool" },
+        };
+      }
       case "or":
         return {
           op: r.op,
@@ -493,12 +563,51 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         if (!b && a === "today") return { op: "today", ty: { t: "date", time: false } };
         if (!b && a === "now") return { op: "now", ty: { t: "date", time: true } };
         if (!b && a === "me") return { op: "me", ty: { t: "person" } };
-        if (!s.kind)
+        if (a === "this") {
+          if (!b)
+            throw new Problem(
+              s.place,
+              'Name a field of this record after "this.", such as this.category.',
+            );
+          if (s.allowThis && s.kind) return lookup(s.kind, b, s);
+          if (!s.outer)
+            throw new Problem(
+              s.place,
+              s.kind
+                ? `Write "${b}" directly here; "this." is for reading this ${s.kind} inside sum or count.`
+                : `"this.${b}" needs a record, and a figure isn't on one.`,
+            );
+          const x = lookup(s.outer.kind, b, {
+            kind: s.outer.kind,
+            place: s.place,
+            stack: s.stack,
+            space: s.outer.space ?? s.space,
+          });
+          return { op: "this", kind: s.outer.kind, x, ty: x.ty };
+        }
+        if (s.group) {
+          if (!b && a === s.group.item.name)
+            return { op: "group", which: "item", name: a, ty: s.group.item.ty };
+          if (!b && a === s.group.by.name)
+            return { op: "group", which: "by", name: a, ty: s.group.by.ty };
+          throw new Problem(
+            s.place,
+            `Inside \`as ...\`, only "${s.group.item.name}", "${s.group.by.name}"${s.outer ? ', and "this."' : ""} are known.`,
+            [s.group.item.name, s.group.by.name],
+          );
+        }
+        if (!s.kind) {
+          if (!b && a === "currency")
+            throw new Problem(
+              s.place,
+              '"currency" belongs on a record or inside a sum\'s `where`, such as `where currency = this.currency`.',
+            );
           throw new Problem(
             s.place,
             `"${r.parts.join(".")}" stands alone. A figure reads records with sum or count.`,
             Object.keys(def.kinds).map((k) => `count(${k})`),
           );
+        }
         if (!b) return lookup(s.kind, a, s);
         const f = kinds[s.kind]!.fields[a];
         if (f?.ty.t === "links")
@@ -539,6 +648,87 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       case "agg": {
         const ck = kindOf(r.kind, s.place);
         declared(s.space, r.kind, s.place);
+        const ordered = r.fn === "first" || r.fn === "last";
+        if (r.by && r.fn !== "sum")
+          throw new Problem(
+            s.place,
+            "`by ... as ...` belongs on `sum`, such as sum(lines.amount by tax_rate as round(amount * tax_rate / 100)).",
+          );
+        if (r.from && !r.on)
+          throw new Problem(
+            s.place,
+            "`from ... to ...` needs `on` to name which date field to check.",
+            [`${r.fn}(${r.kind}${r.item ? `.${r.item}` : ""} on <date> from start to end)`],
+          );
+        if (r.on && !s.dates && !r.from && !ordered)
+          throw new Problem(
+            s.place,
+            "`on` belongs in a figure, or with `from ... to ...`, `first`, or `last`.",
+            [`${r.fn}(${r.kind}${r.item ? `.${r.item}` : ""} on <date> from start to end)`],
+          );
+        const inner: Scope = {
+          kind: r.kind,
+          place: s.place,
+          stack: s.stack,
+          space: s.space,
+          outer: s.kind ? { kind: s.kind, space: s.space } : undefined,
+        };
+        const spanScope: Scope = { ...s, allowThis: true };
+        const reads = r.fn === "sum" ? ["money", "num"] : ["date"];
+        if (r.fn !== "count" && !r.item)
+          throw new Problem(
+            s.place,
+            ordered
+              ? `Say what to read from the ${r.fn === "last" ? "newest" : "oldest"} record: ${r.fn}(${r.kind}.field on date).`
+              : `Say what to ${r.fn === "sum" ? "add up" : "look at"}: ${r.fn}(${r.kind}.something).`,
+            ordered
+              ? names(r.kind)
+              : names(r.kind).filter((n) => reads.includes(lookup(r.kind, n, inner).ty.t)),
+          );
+        const item = r.item ? lookup(r.kind, r.item, inner) : undefined;
+        if (ordered && !r.on) {
+          const dates = names(r.kind).filter((n) => lookup(r.kind, n, inner).ty.t === "date");
+          throw new Problem(
+            s.place,
+            `"${r.fn}" needs \`on\` to know which date orders the records, such as ${r.fn}(${r.kind}.${r.item} on ${dates[0] ?? "day"}).`,
+            dates,
+          );
+        }
+        if (item && ordered) {
+          if (item.ty.t === "money" && item.ty.cur === "each")
+            throw new Problem(s.place, `"${r.fn}" can't pick an amount in several currencies.`);
+          if (["people", "texts", "links", "files"].includes(item.ty.t))
+            throw new Problem(s.place, `"${r.fn}" needs one value, not ${show(item.ty)}.`);
+        } else if (item && r.fn !== "count" && !reads.includes(item.ty.t))
+          throw new Problem(
+            s.place,
+            r.fn === "sum"
+              ? `Can't add up ${r.kind}.${r.item}: it is ${show(item.ty)}.`
+              : `"${r.fn}" needs a date, but ${r.kind}.${r.item} is ${show(item.ty)}.`,
+          );
+        const on = r.on ? want(type(r.on, inner), "date", s, "`on`") : undefined;
+        const from = r.from ? want(type(r.from, spanScope), "date", s, "`from`") : undefined;
+        const to = r.to ? want(type(r.to, spanScope), "date", s, "`to`") : undefined;
+        const where = r.where ? want(type(r.where, inner), "bool", s, "`where`") : undefined;
+        const by = r.by ? lookup(r.kind, r.by, inner) : undefined;
+        if (by) {
+          if (r.by === r.item)
+            throw new Problem(
+              s.place,
+              `The group field and the summed field can't both be "${r.by}".`,
+            );
+          if (
+            ["people", "texts", "links", "files"].includes(by.ty.t) ||
+            (by.ty.t === "money" && by.ty.cur === "each")
+          )
+            throw new Problem(s.place, `Can't group by ${show(by.ty)}.`);
+        }
+        let usesThis = false;
+        for (const part of [on, where])
+          if (part)
+            walk(part, (m) => {
+              if (m.op === "this") usesThis = true;
+            });
         let link: string | undefined;
         if (s.kind) {
           const linking = Object.values(ck.fields).filter(
@@ -547,48 +737,58 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           // A link another Space added later must not make a home formula unclear.
           const own = linking.filter((f) => !f.from || f.from === s.space);
           const ways = (own.length ? own : linking).map((f) => f.name);
-          if (ways.length !== 1)
+          if (ways.length === 1) link = ways[0];
+          else if (ways.length > 1)
             throw new Problem(
               s.place,
-              ways.length
-                ? `${r.kind} links to ${s.kind} in ${ways.length} ways, so it isn't clear which to use.`
-                : `${r.kind} has no link to ${s.kind}.`,
+              `${r.kind} links to ${s.kind} in ${ways.length} ways, so it isn't clear which to use.`,
               ways,
             );
-          link = ways[0];
+          else if (!from && !usesThis)
+            throw new Problem(
+              s.place,
+              `${r.kind} has no link to ${s.kind}. Match records with \`from ... to ...\` or \`this.\` inside \`where\`.`,
+            );
         }
-        const inner: Scope = { kind: r.kind, place: s.place, stack: s.stack, space: s.space };
-        const reads = r.fn === "sum" ? ["money", "num"] : ["date"];
-        if (r.fn !== "count" && !r.item)
-          throw new Problem(
-            s.place,
-            `Say what to ${r.fn === "sum" ? "add up" : "look at"}: ${r.fn}(${r.kind}.something).`,
-            names(r.kind).filter((n) => reads.includes(lookup(r.kind, n, inner).ty.t)),
-          );
-        const item = r.item ? lookup(r.kind, r.item, inner) : undefined;
-        if (item && r.fn !== "count" && !reads.includes(item.ty.t))
-          throw new Problem(
-            s.place,
-            r.fn === "sum"
-              ? `Can't add up ${r.kind}.${r.item}: it is ${show(item.ty)}.`
-              : `"${r.fn}" needs a date, but ${r.kind}.${r.item} is ${show(item.ty)}.`,
-          );
-        if (r.on && !s.dates)
-          throw new Problem(
-            s.place,
-            "`on` belongs in a figure. A record's own value isn't split by date.",
-          );
-        const on = r.on ? want(type(r.on, inner), "date", s, "`on`") : undefined;
-        const where = r.where ? want(type(r.where, inner), "bool", s, "`where`") : undefined;
         let ty: T = r.fn === "count" ? { t: "num" } : item!.ty;
-        if (ty.t === "money" && ty.cur !== "home")
+        if (ty.t === "money" && ty.cur !== "home") {
+          const pinned = ty.cur !== "each" ? pinnedCurrency(where, ty.cur) : undefined;
           ty = {
             ...ty,
             cur:
-              ty.cur !== "each" && link && (ty.cur === "@" + link || ty.cur.startsWith(`@${link}.`))
+              pinned ??
+              (ty.cur !== "each" &&
+              link &&
+              (ty.cur === "@" + link || ty.cur.startsWith(`@${link}.`))
                 ? "@" + ty.cur.slice(link.length + 2)
-                : "each",
+                : "each"),
           };
+        }
+        let each: Node | undefined;
+        if (by && r.each) {
+          if (ty.t === "money" && ty.cur === "each")
+            throw new Problem(
+              s.place,
+              "`by ... as ...` needs amounts in one currency. Add `where currency = this.currency` or link to the currency's record.",
+            );
+          each = type(r.each, {
+            kind: undefined,
+            place: s.place,
+            stack: s.stack,
+            space: s.space,
+            outer: s.kind ? { kind: s.kind, space: s.space } : undefined,
+            group: { item: { name: r.item!, ty }, by: { name: r.by!, ty: by.ty } },
+          });
+          if (
+            (each.ty.t !== "money" && each.ty.t !== "num") ||
+            (each.ty.t === "money" && each.ty.cur === "each")
+          )
+            throw new Problem(
+              s.place,
+              `\`as\` must give a number or money in one currency, not ${show(each.ty)}.`,
+            );
+          ty = each.ty;
+        }
         return {
           op: "agg",
           fn: r.fn,
@@ -596,7 +796,11 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           link,
           item: r.fn === "count" ? undefined : item,
           on,
+          from,
+          to,
           where,
+          by,
+          each,
           ty,
         };
       }
@@ -612,21 +816,29 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             "count",
             "earliest",
             "latest",
+            "first",
+            "last",
           ]);
         if (r.args.length !== n)
           throw new Problem(
             s.place,
             `${r.fn} takes ${n} part${n > 1 ? "s" : ""}, not ${r.args.length}.`,
           );
-        const a = r.args.map((x) => type(x, s)) as [Node, Node, Node];
-        if (r.fn === "if")
+        if (r.fn === "if") {
+          const cond = want(type(r.args[0]!, s), "bool", s, "The first part of if");
+          const eqs = curEqualities(cond);
+          const sThen = eqs.length ? { ...s, sameCur: [...(s.sameCur ?? []), ...eqs] } : s;
+          const thenBranch = type(r.args[1]!, sThen);
+          const elseBranch = type(r.args[2]!, s);
           return {
             op: "if",
-            c: want(a[0], "bool", s, "The first part of if"),
-            a: a[1],
-            b: a[2],
-            ty: same(a[1].ty, a[2].ty, s, "choose between"),
+            c: cond,
+            a: thenBranch,
+            b: elseBranch,
+            ty: same(thenBranch.ty, elseBranch.ty, sThen, "choose between"),
           };
+        }
+        const a = r.args.map((x) => type(x, s)) as [Node, Node, Node];
         if (r.fn === "days")
           return {
             op: "days",
@@ -1033,7 +1245,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       let dated = true;
       walk(node, (n) => {
         if (n.op !== "agg" || n.link) return;
-        if (!n.on) dated = false;
+        if (!n.on || n.from) dated = false;
         if (n.item?.op === "value" && onlyPosted(kinds, n.item))
           throw new Problem(
             place,
@@ -1219,9 +1431,10 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
 export const inside = (n: Node): Node[] => {
   switch (n.op) {
     case "via":
+    case "this":
       return [n.x];
     case "agg":
-      return [n.item, n.on, n.where].flatMap((x) => x ?? []);
+      return [n.item, n.on, n.from, n.to, n.where, n.by, n.each].flatMap((x) => x ?? []);
     case "if":
       return [n.c, n.a, n.b];
     case "bin":
@@ -1248,7 +1461,7 @@ export function walk(n: Node, f: (n: Node) => void) {
 function onlyPosted(kinds: Record<string, CKind>, n: Node): boolean {
   switch (n.op) {
     case "agg":
-      return n.fn === "sum" && !!kinds[n.kind]!.d.posted;
+      return n.fn === "sum" && !n.by && !!kinds[n.kind]!.d.posted;
     case "value":
       return (
         !!kinds[n.kind]!.values[n.name] && onlyPosted(kinds, kinds[n.kind]!.values[n.name]!.node)
@@ -1277,6 +1490,7 @@ export function reads(
   out: Read[] = [],
   /** Whether to go on into the values it names, or stop at their names. */
   into = true,
+  outer?: { kind: string; steps: Step[] },
 ): Read[] {
   switch (n.op) {
     case "field":
@@ -1285,6 +1499,21 @@ export function reads(
     case "stage":
       out.push({ steps, kind: n.kind, name: "stage" });
       break;
+    case "currency": {
+      if (n.cur === "home") break;
+      out.push({ steps, kind: n.kind, name: "#" });
+      let atKind = n.kind;
+      const curSteps: Step[] = [...steps];
+      for (const link of n.cur.startsWith("@") ? n.cur.slice(1).split(".").filter(Boolean) : []) {
+        const ty = c.kinds[atKind]!.fields[link]?.ty;
+        if (ty?.t !== "link") break;
+        out.push({ steps: curSteps.slice(), kind: atKind, name: link });
+        curSteps.push({ up: link, to: ty.to });
+        out.push({ steps: curSteps.slice(), kind: ty.to, name: "#" });
+        atKind = ty.to;
+      }
+      break;
+    }
     case "fact":
       out.push({ steps, kind: n.kind, name: n.name });
       break;
@@ -1298,16 +1527,23 @@ export function reads(
       break;
     case "via":
       out.push({ steps, kind, name: n.link });
-      reads(c, n.x, n.to, [...steps, { up: n.link, to: n.to }], out, into);
+      reads(c, n.x, n.to, [...steps, { up: n.link, to: n.to }], out, into, outer);
+      break;
+    case "this":
+      if (outer) reads(c, n.x, outer.kind, outer.steps, out, into);
       break;
     case "agg": {
+      if (n.from) reads(c, n.from, kind, steps, out, into, outer);
+      if (n.to) reads(c, n.to, kind, steps, out, into, outer);
       const s: Step[] = [...steps, n.link ? { down: n.kind, link: n.link } : { all: n.kind }];
       out.push({ steps: s, kind: n.kind, name: n.link ?? "#" });
-      for (const x of [n.item, n.on, n.where]) if (x) reads(c, x, n.kind, s, out, into);
+      const nextOuter = kind ? { kind, steps } : outer;
+      for (const x of [n.item, n.on, n.where, n.by, n.each])
+        if (x) reads(c, x, n.kind, s, out, into, nextOuter);
       break;
     }
     default:
-      for (const m of inside(n)) reads(c, m, kind, steps, out, into);
+      for (const m of inside(n)) reads(c, m, kind, steps, out, into, outer);
   }
   return out;
 }
