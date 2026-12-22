@@ -1,8 +1,7 @@
 import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
 
 import type { Who } from "../types.ts";
-import { buildWaitStatement, loadLiveSpaces } from "../waits/query.ts";
+import { readLateWaits } from "../waits/query.ts";
 
 export type LateHit = {
   readonly recordId: string;
@@ -24,44 +23,24 @@ export const readLate = Effect.fn("SpaceTriggers.readLate")(function* (input: {
   readonly recordId?: string;
   readonly unfired?: string;
 }) {
-  const live = yield* loadLiveSpaces(input.orgId);
-  const kind = live?.c.kinds[input.kind];
-  if (live === undefined || kind === undefined || !live.catalog.has(kind.name)) return [];
-  const sql = yield* SqlClient.SqlClient;
-  const hits: Array<LateHit> = [];
-  for (const wait of kind.waits) {
-    if (wait.until === undefined || (input.wait !== undefined && wait.name !== input.wait))
-      continue;
-    const open = buildWaitStatement(
-      live.c,
-      live.names,
-      input.who,
-      input.now,
-      live.currencies,
-      live.facts,
-      kind,
-      wait,
-      input.recordId === undefined ? undefined : { recordId: input.recordId },
-    );
-    if (open === undefined) continue;
-    const values: Array<unknown> = [...open.values];
-    const bind = (value: string) => `?${values.push(value)}`;
-    const key = `'late:' || w.id || ${bind(input.wait === undefined ? ":" : `:${wait.name}:`)} || w.by_val`;
-    const late = `typeof(w.by_val) = 'text' AND w.by_val <> ''
-      AND w.by_val < substr(${bind(input.now)}, 1, length(w.by_val))`;
-    const fresh =
-      input.unfired === undefined
-        ? ""
-        : `AND NOT EXISTS (SELECT 1 FROM kin_engine_trigger_fires f
-            WHERE f.org_id = ${bind(input.orgId)} AND f.trigger_id = ${bind(input.unfired)}
-              AND f.fire_key = ${key})`;
-    hits.push(
-      ...(yield* sql.unsafe<LateHit>(
-        `SELECT w.id AS "recordId", w.by_val AS due, ${key} AS "fireKey"
-          FROM (${open.text}) w WHERE ${late} ${fresh} ORDER BY w.by_val, w.id`,
-        values,
-      )),
-    );
-  }
-  return hits;
+  const { orgId, unfired } = input;
+  const between = (wait: string) => (input.wait === undefined ? ":" : `:${wait}:`);
+  const hits = yield* readLateWaits({
+    orgId,
+    who: input.who,
+    moment: input.now,
+    kind: input.kind,
+    wait: input.wait,
+    ids: input.recordId === undefined ? undefined : [input.recordId],
+    also: ({ id, by, wait }, bind) =>
+      unfired !== undefined &&
+      `NOT EXISTS (SELECT 1 FROM kin_engine_trigger_fires f
+        WHERE f.org_id = ${bind(orgId)} AND f.trigger_id = ${bind(unfired)}
+          AND f.fire_key = 'late:' || ${id} || ${bind(between(wait))} || ${by})`,
+  });
+  return hits.map(({ id, by, wait }): LateHit => ({
+    recordId: id,
+    due: by,
+    fireKey: `late:${id}${between(wait)}${by}`,
+  }));
 });
