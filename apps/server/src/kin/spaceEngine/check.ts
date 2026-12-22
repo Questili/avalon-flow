@@ -1,9 +1,19 @@
 // check.ts: explores small worlds built from a definition and holds them to the platform's laws.
 // The laws speak of records, posting, periods, readers and finishing. No definition can write, weaken or skip one.
-import { compile, walk, type C, type CKind, type Def, type Node, type Problem } from "./lang.ts";
+import {
+  compile,
+  walk,
+  type C,
+  type CKind,
+  type Def,
+  type Node,
+  type Problem,
+  type Read,
+} from "./lang.ts";
 import {
   addDate,
   allReads,
+  directReads,
   byMonth,
   checksOf,
   cx,
@@ -1131,7 +1141,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     for (const [k, g] of own)
       for (const f of g.show ?? []) {
         const v = c.kinds[k]!.values[f];
-        const h = v && !g.full.has(f) && hiddenKinds(role, v.node, k);
+        const h = v && !g.full.has(f) && hiddenKinds(role, v.node, k, partly(role, v.node, k));
         if (h)
           notice(
             `${role} will see ${k}.${f} counting only the ${h} they can open, so an owner's may differ`,
@@ -1191,10 +1201,18 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   function notice(s: string) {
     if (!out.notices.includes(s)) out.notices.push(s);
   }
-  function hiddenKinds(role: string, n: Node, k: string) {
+  /** What a formula reads only as far as the role can open: a value given in full follows every record. */
+  function partly(role: string, n: Node, k: string): Read[] {
+    return directReads(c, n, k).flatMap((r) => {
+      const value = c.kinds[r.kind]?.values[r.name];
+      if (!value) return [r];
+      return grantOf(c, role, r.kind)?.full.has(r.name) ? [] : partly(role, value.node, r.kind);
+    });
+  }
+  function hiddenKinds(role: string, n: Node, k: string, all = allReads(c, n, k)) {
     return [
       ...new Set(
-        allReads(c, n, k)
+        all
           .filter(
             (r) =>
               r.kind &&

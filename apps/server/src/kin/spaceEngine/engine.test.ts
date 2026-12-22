@@ -1075,3 +1075,27 @@ it("says so when a definition is nested too deep to read", () => {
     "This definition has too many lists inside each other.",
   );
 });
+
+it("says a value counts only what a role can open unless it stands on one given in full", () => {
+  const body = (full: string) => `space: full
+name: Full
+kinds:
+  boxes:
+    title: name
+    fields: { name: { type: text, need: true } }
+    values: { held: "count(things)", filled: "if(held > 0, 'yes', 'no')" }
+  things:
+    title: name
+    fields: { box: { type: link, to: boxes, need: true }, name: { type: text, need: true } }
+roles:
+  hand: { boxes: { see: all, show: [name, held, filled], ${full}do: [add] } }
+`;
+  const told = (full: string) =>
+    check(yaml(body(full)) as unknown as Def, { limits: QUICK }).notices.filter((one) =>
+      one.includes("boxes.filled"),
+    );
+  expect(told("")).toEqual([
+    "hand will see boxes.filled counting only the things they can open, so an owner's may differ",
+  ]);
+  expect(told("in_full: [held], ")).toEqual([]);
+});
