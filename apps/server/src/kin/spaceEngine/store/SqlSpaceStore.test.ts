@@ -19,7 +19,7 @@ import {
   type Rec,
   type State,
 } from "../engine.ts";
-import type { C, T } from "../lang.ts";
+import { ANY, type C, type T } from "../lang.ts";
 import type { Cmd, Outcome, Raw, RawRow, Source, SpaceStore, Who } from "../types.ts";
 import { makeSqlSpaceStore } from "./SqlSpaceStore.ts";
 
@@ -31,6 +31,42 @@ const source = (space: string, path: string): Source => ({
   body: NodeFS.readFileSync(NodePath.join(ROOT, path), "utf8"),
 });
 const fixture = (name: string) => [source(name, `fixtures/${name}.json`)];
+/** Notes about anything at all, one per record. */
+const NOTES: Source = {
+  space: "notes",
+  version: 1,
+  body: JSON.stringify({
+    space: "notes",
+    name: "Notes",
+    kinds: {
+      clients: {
+        title: "name",
+        fields: { name: { type: "text", need: true }, lead: { type: "person" } },
+        values: { notes: "count(jobs)" },
+      },
+      jobs: {
+        title: "name",
+        fields: { name: { type: "text", need: true }, client: { type: "link", to: "clients" } },
+      },
+      notes: {
+        title: "text",
+        fields: {
+          text: { type: "text" },
+          about: { type: "link", to: ANY, need: true },
+          first: { type: "link", to: ANY, start: "about" },
+        },
+        unique: { fields: ["about"], say: "There is a note about this." },
+        values: { filled: "first = about" },
+      },
+    },
+    roles: {
+      team: {
+        clients: { see: "lead = me", show: "all", do: ["add", "edit"] },
+        notes: { see: "all", show: "all", do: ["add", "edit"] },
+      },
+    },
+  }),
+};
 const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
   ...(process.env.STORE_ALL
     ? Object.fromEntries(
@@ -39,6 +75,7 @@ const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
     : {}),
   invoices: fixture("invoices"),
   shop: fixture("shop"),
+  notes: [NOTES],
   work: ["clients", "projects", "tasks", "deals", "invoices", "spending", "bank"].map((one) =>
     source(one, `starters/${one}.yaml`),
   ),
@@ -61,7 +98,10 @@ const PEOPLE = ["ana", "ben", "rhea"];
 const DAYS = ["2026-10-31", "2026-11-01", "2026-12-01", "2026-12-21", "2026-12-22", "2027-01-05"];
 
 const someValue = (d: Dice, s: State, ty: T): Raw => {
-  const link = (to: string) => (s.by[to]!.length > 0 ? d.pick(s.by[to]!).id : null);
+  const link = (to: string) => {
+    const from = to === ANY ? Object.values(s.by).flat() : s.by[to]!;
+    return from.length > 0 ? d.pick(from).id : null;
+  };
   switch (ty.t) {
     case "num":
       return d.pick([0, 1, 2, 3, ...(ty.places ? [0.5, 1.25, 18] : [7])]);
@@ -124,7 +164,7 @@ const someCommand = (d: Dice, c: C, s: State): Cmd => {
 const linkingTo = (d: Dice, c: C, kind: string) => {
   const ways = Object.values(c.kinds).flatMap((k) =>
     Object.values(k.fields)
-      .filter((f) => f.ty.t === "link" && f.ty.to === kind)
+      .filter((f) => f.ty.t === "link" && (f.ty.to === kind || f.ty.to === ANY))
       .map((f) => ({ k, field: f.name })),
   );
   if (ways.length === 0) return undefined;
@@ -403,6 +443,36 @@ it.effect("keeps two companies with the same Space apart, in reads, links and th
       WHERE rid = ${rid!.rid}`.pipe(Effect.flip);
     assert.strictEqual(crossed.reason._tag, "ConstraintError");
   }).pipe(Effect.provide(onDisk)),
+);
+
+it.effect("holds a link to any record to its own company, and lists what links to one", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    const sql = yield* SqlClient.SqlClient;
+    yield* published(store, "a", [NOTES]);
+    yield* published(store, "b", [NOTES]);
+    yield* act(store, "b", "r1", [{ do: "add", kind: "clients", with: { name: "In B" } }]);
+    const [client, job, note] = wrote(
+      yield* act(store, "a", "r1", [
+        { do: "add", kind: "clients", as: "c", with: { name: "In A" } },
+        { do: "add", kind: "jobs", as: "j", with: { name: "Job", client: "$c" } },
+        { do: "add", kind: "notes", with: { about: "$j" } },
+      ]),
+    );
+    const linkedTo = (to: string) =>
+      store.list("a", owner, { kind: "notes", linked: { field: "about", to } });
+    assert.deepStrictEqual((yield* linkedTo(job!.id))?.rows.map((row) => row.id), [note!.id]);
+    assert.strictEqual((yield* linkedTo(client!.id))?.count, 0);
+
+    const [table] = yield* sql<{ kind: number; field: number }>`SELECT k.kind, f.field
+      FROM kin_engine_kinds k JOIN kin_engine_fields f ON f.kind = k.kind
+      WHERE k.org_id = 'a' AND k.name = 'notes' AND f.name = 'about'`;
+    const [theirs] = yield* sql<{ rid: number }>`SELECT rid FROM kin_engine_ids WHERE org_id = 'b'`;
+    const crossed = yield* sql
+      .unsafe(`UPDATE kin_k_${table!.kind} SET f_${table!.field} = ?`, [theirs!.rid])
+      .pipe(Effect.flip);
+    assert.strictEqual(crossed.reason._tag, "ConstraintError");
+  }).pipe(Effect.provide(memory)),
 );
 
 it.effect("leaves nothing half written after a resend, a refusal, a dry run or a crash", () =>
