@@ -201,4 +201,88 @@ describe("EnginePage", () => {
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => opened).toEqual([null]);
   });
+
+  it("folds a record's blank fields, keeps its end apart in the menu, and leads back on a phone", async () => {
+    const opened: Array<string | null> = [];
+    const text = (name: string, label: string) => ({
+      name,
+      label,
+      type: { _tag: "text" as const },
+      worked: false,
+      editable: true,
+    });
+    const row = {
+      id: "items:1",
+      kind: "items",
+      rev: 1,
+      title: "Blue thread",
+      cells: { name: "Blue thread" },
+      can: ["edit", "sell", "scrap"],
+    };
+    const { space } = KIN_ENGINE_SAMPLES.emptySpace;
+    const record: KinEnginePageView = {
+      ...KIN_ENGINE_SAMPLES.emptySpace,
+      space: {
+        ...space,
+        kinds: [
+          {
+            kind: "items",
+            one: "Item",
+            many: "Items",
+            stages: [
+              { id: "held", label: "Held" },
+              { id: "scrapped", label: "Scrapped" },
+            ],
+          },
+        ],
+      },
+      about: {
+        row,
+        stage: "held",
+        can: [
+          { id: "count", kind: "items", label: "Count it", asks: [], confirm: false },
+          { id: "rename", kind: "items", label: "Rename", asks: [], confirm: true, to: "held" },
+          { id: "scrap", kind: "items", label: "Scrap", asks: [], confirm: true, to: "scrapped" },
+        ],
+      },
+      screen: { id: "item", title: "Blue thread" },
+      blocks: [
+        {
+          _tag: "record",
+          id: "item.record",
+          row,
+          columns: [
+            text("name", "Name"),
+            text("shelf", "Shelf"),
+            text("maker", "Maker"),
+            text("notes", "Notes"),
+          ],
+        },
+      ],
+    };
+    await page.viewport(390, 844);
+    await using screen = await render(
+      <div className="flex h-dvh flex-col bg-background text-foreground">
+        <EnginePage
+          state={ready(KIN_ENGINE_SAMPLES.emptySpace)}
+          record={ready(record)}
+          host={makeHost({ open: (one) => opened.push(one?.id ?? null) })}
+          main={false}
+        />
+      </div>,
+    );
+    await expect.element(screen.getByText("Name", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Shelf", { exact: true })).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Show 3 empty" }).click();
+    await expect.element(screen.getByText("Shelf", { exact: true })).toBeVisible();
+
+    await screen.getByRole("button", { name: "More for Blue thread" }).click();
+    const red = (name: string) =>
+      page.getByRole("menuitem", { name }).element().getAttribute("data-variant");
+    expect([red("Rename"), red("Scrap")]).toEqual(["default", "destructive"]);
+    await userEvent.keyboard("{Escape}");
+
+    await screen.getByRole("button", { name: /^Back to / }).click();
+    expect(opened).toEqual([null]);
+  });
 });

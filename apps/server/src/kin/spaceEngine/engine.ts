@@ -1,11 +1,15 @@
 // decide(): what a request would write, or why not. Pure and in memory. It reads any compiled
 // definition and knows no business.
+import { companyYearOf } from "./companyDetails.ts";
+import { EMAIL } from "./email.ts";
+import { dayOfMonth, nextRepeatDate } from "./repeatDate.ts";
 import { ANY, type C, type CKind, type Node, type Read, type Rule, type Step } from "./lang.ts";
 import {
   cx,
   curAt,
   find,
   addDate,
+  largest,
   DECIMALS,
   homeOf,
   kindOfId,
@@ -16,7 +20,7 @@ import {
   type Rec,
   type State,
 } from "./reader.ts";
-import { explain, type Check, type Sent } from "./refuse.ts";
+import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
 import { eyes, maySet, topKind, type Eyes } from "./sight.ts";
 import type { Cmd, Refusal, Who } from "./types.ts";
 
@@ -188,10 +192,13 @@ const serials = (k: CKind, s: State, r: Rec, at: string | undefined): [State, Re
   const n = { ...s.n };
   const f = { ...r.f };
   for (const { name, d } of due) {
-    const key = `${k.name}.${name}`;
+    const pattern = d.pattern ?? "{0}";
+    const cy = pattern.includes("{company_year}") ? companyYearOf(s.today, s.company) : undefined;
+    const key = cy !== undefined ? `${k.name}.${name}.${cy}` : `${k.name}.${name}`;
     const next = (n[key] ?? 0) + 1;
     n[key] = next;
-    f[name] = (d.pattern ?? "{0}")
+    f[name] = pattern
+      .replace("{company_year}", cy ?? "")
       .replace("{year}", s.today.slice(0, 4))
       .replace(/\{(0+)\}/, (_, zeros: string) => String(next).padStart(zeros.length, "0"));
   }
@@ -202,17 +209,21 @@ const serials = (k: CKind, s: State, r: Rec, at: string | undefined): [State, Re
 };
 
 const BIGGEST = 10 ** 15;
+/** What one field holds: about twenty pages of text, or this many of anything. */
+const LONGEST = 50_000;
+const MOST = 500;
 const DAY = /^\d{4}-\d\d-\d\d$/;
 const MOMENT = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/;
 const real = (d: string) => addDate(d, 0, "days") === d;
 const AS: Record<string, [RegExp, string]> = {
-  email: [/^\S+@\S+\.\S+$/, "This needs an email address."],
+  email: [EMAIL, "This needs an email address."],
   phone: [/^(?=(?:\D*\d){5})[\d\s()+\-.x]+$/, "This needs a phone number."],
   web: [/^https?:\/\/\S+$/, "This needs a web address that starts with http."],
 };
 type Openable = (r: Rec) => boolean;
 const listOf = (v: Cell, one: (x: string) => string | undefined, none: string) => {
   if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) return none;
+  if (v.length > MOST) return `This is too many. Up to ${MOST} fit here.`;
   for (const x of v as string[]) {
     const bad = one(x);
     if (bad) return bad;
@@ -226,6 +237,8 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
   const { ty, d } = f;
   const text = (x: Cell) => {
     if (typeof x !== "string") return "This needs words.";
+    if (x.length > LONGEST)
+      return `This is too long. Up to ${LONGEST / 1000},000 characters fit here.`;
     const shape = d.as && AS[d.as];
     return shape && !shape[0].test(x) ? shape[1] : undefined;
   };
@@ -241,8 +254,9 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
       if (ty.t === "money" && !Number.isInteger(v))
         return "This needs an amount in the smallest unit.";
       if (v < 0 && !d.signed) return "This can't be below zero.";
-      if (Math.abs(v) > BIGGEST) return "This is too large.";
       const places = ty.places ?? 0;
+      if (Math.abs(v) > BIGGEST || Math.abs(v) * 10 ** places > largest(places))
+        return "This is too large.";
       if (Number(v.toFixed(places)) === v) return undefined;
       return places ? `This takes up to ${places} decimal places.` : "This needs a whole number.";
     }
@@ -268,7 +282,7 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
 };
 
 /** The record that makes this one read-only: itself, or one it is part of. */
-const lockedBy = (c: C, s: State, r: Rec | undefined): Rec | undefined => {
+export const lockedBy = (c: C, s: State, r: Rec | undefined): Rec | undefined => {
   if (!r) return undefined;
   const k = c.kinds[r.kind]!;
   if (k.d.stages?.[r.stage]?.locks) return r;
@@ -370,7 +384,7 @@ export function draft(
   if (cmd.do === "add") {
     if (currency !== undefined && k.cur !== "@")
       return no("This takes its currency from elsewhere.", "type", "currency");
-    if (currency !== undefined && !(String(currency) in DECIMALS))
+    if (currency !== undefined && !Object.hasOwn(DECIMALS, String(currency)))
       return no("This needs a currency's three letters, such as INR.", "type", "currency");
     now = {
       id: `${kind}:${(s.n[kind] ?? 0) + 1}`,
@@ -387,6 +401,8 @@ export function draft(
     const x = cx(c, s, who.id);
     for (const f of Object.values(k.fields))
       if (f.start && !(f.name in vals)) now.f[f.name] = run(x, f.start, now);
+    if (k.repeat?.every && typeof now.f[k.repeat.on] === "string")
+      now.anchorDay = dayOfMonth(now.f[k.repeat.on] as string);
     const held = k.part && locked(find(s, now.f[k.part.field]));
     if (held) return held;
     [s1, now] = serials(k, s1, now, undefined);
@@ -412,12 +428,35 @@ export function draft(
         return no("It isn't at a step where that can happen.", "from");
       for (const f of Object.keys(vals))
         if (!m.asks?.includes(f)) return no("That move doesn't take this.", "type", f);
-      now = { ...next, stage: m.to, since: m.to === was!.stage ? was!.since : stamp };
+      const targetStage =
+        m.to === "previous"
+          ? was!.prevStage && k.stages.includes(was!.prevStage)
+            ? was!.prevStage
+            : k.stages[0]!
+          : m.to;
+      const prevStage = targetStage !== was!.stage ? was!.stage : was!.prevStage;
+      now = {
+        ...next,
+        stage: targetStage,
+        since: targetStage === was!.stage ? was!.since : stamp,
+        ...(prevStage ? { prevStage } : {}),
+      };
+      for (const f of m.clears ?? []) now.f[f] = null;
       const x = cx(c, s, who.id);
       for (const { name, node } of k.sets[cmd.by] ?? []) now.f[name] = run(x, node, now);
       for (const f of m.asks ?? [])
         if (now.f[f] == null) return no(`Fill in ${f} first.`, "needs", f);
       [s1, now] = serials(k, s1, now, cmd.by);
+    }
+    if (
+      k.repeat?.every &&
+      (k.repeat.on in vals ||
+        (cmd.do === "move" &&
+          ((k.d.moves?.[cmd.by]?.clears ?? []).includes(k.repeat.on) ||
+            (k.sets[cmd.by] ?? []).some((s0) => s0.name === k.repeat!.on))))
+    ) {
+      const rv = now.f[k.repeat.on];
+      now = { ...now, anchorDay: typeof rv === "string" ? dayOfMonth(rv) : undefined };
     }
   }
   for (const f of Object.values(k.fields)) {
@@ -471,6 +510,7 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
   let s = state;
   const names: Record<string, string> = {};
   const made = new Set<string>();
+  const autoMade = new Set<string>();
   const sent = new Map<string, Sent>();
   for (const [step, asked] of cmds.entries()) {
     const swapped = named(c, asked, names);
@@ -495,16 +535,22 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
         return refusal(step, { no: `This is kept in ${kept}.`, rule: "currency", field });
     }
     if (cmd.do === "add" && k.same) {
-      const like = s.by[now.kind]!.filter(
-        (r) =>
-          !r.undone &&
-          !made.has(r.id) &&
-          (!see || see(r)) &&
-          k.same!.every((f) => !differs(r.f[f], now.f[f])) &&
-          !cmd.notSameAs?.includes(r.id),
-      );
+      const sx = cx(c, s, who.id);
+      const applies = !k.same.where || run(sx, k.same.where, now) === true;
+      const like = applies
+        ? s.by[now.kind]!.filter(
+            (r) =>
+              !r.undone &&
+              !made.has(r.id) &&
+              (!see || see(r)) &&
+              (!k.same!.where || run(sx, k.same!.where, r) === true) &&
+              k.same!.fields.every((f) => !differs(r.f[f], now.f[f])) &&
+              !cmd.notSameAs?.includes(r.id),
+          )
+        : [];
       if (like.length) return { ask: like.map((r) => r.id), step };
     }
+    const sBeforeStep = s;
     s = put(d.s1, now, !was);
     if (cmd.do === "add") {
       made.add(now.id);
@@ -532,14 +578,190 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       const check = ruleCheck(r);
       if (check.bad(x, asIs)) return refusal(step, explain(c, before, who, check, asIs, sent));
     }
+    if (cmd.do === "move" && k.makes[cmd.by]) {
+      const mk = k.makes[cmd.by]!;
+      const targetKind = c.kinds[mk.kind]!;
+      if (mk.once && mk.link) {
+        const clashes = s.by[mk.kind]!.filter((r) => !r.undone && r.f[mk.link!] === now.id);
+        if (clashes.length) {
+          const ev = eyes(c, s, who);
+          const visible = clashes.filter((r) => !ev.see || ev.see(r));
+          if (!visible.length) return refusal(step, { no: PLAIN, rule: "hidden" });
+          return refusal(step, {
+            no: "This was already made.",
+            rule: "once",
+            at: mk.kind,
+            fix: visible.map((r) => r.id),
+          });
+        }
+      }
+      const mx = cx(c, s, who.id);
+      const targetWith: Record<string, unknown> = {};
+      for (const { name, node } of mk.with) {
+        const v = run(mx, node, now);
+        if (v !== null) targetWith[name] = v;
+      }
+      if (mk.link) targetWith[mk.link] = now.id;
+      if (targetKind.cur === "@") targetWith.currency = k.cur === "@" ? now.cur : homeOf(s);
+      const td = draft(c, s, who, { do: "add", kind: mk.kind, with: targetWith }, made);
+      if ("no" in td) return refusal(step, td);
+      s = put(td.s1, td.now, true);
+      made.add(td.now.id);
+      if (cmd.as) names[cmd.as] = td.now.id;
+      sent.set(td.now.id, { step, fields: new Set(Object.keys(targetWith)), rec: td.now });
+      const tx = cx(c, s, who.id);
+      for (const r of targetKind.only.add ?? []) {
+        const check = ruleCheck(r);
+        if (check.bad(tx, td.now)) return refusal(step, explain(c, s, who, check, td.now, sent));
+      }
+      if (mk.parts) {
+        const partKind = c.kinds[mk.parts.to]!;
+        const srcParts = s.by[mk.parts.from]!.filter(
+          (p) => !p.undone && p.f[mk.parts!.fromField] === now.id,
+        );
+        for (const p of srcParts) {
+          const px = cx(c, s, who.id);
+          const partWith: Record<string, unknown> = { [mk.parts.toField]: td.now.id };
+          for (const { name, node } of mk.parts.with) {
+            const v = run(px, node, p);
+            if (v !== null) partWith[name] = v;
+          }
+          const pd = draft(c, s, who, { do: "add", kind: mk.parts.to, with: partWith }, made);
+          if ("no" in pd) return refusal(step, pd);
+          s = put(pd.s1, pd.now, true);
+          made.add(pd.now.id);
+          sent.set(pd.now.id, { step, fields: new Set(Object.keys(partWith)), rec: pd.now });
+          const ptx = cx(c, s, who.id);
+          for (const r of partKind.only.add ?? []) {
+            const check = ruleCheck(r);
+            if (check.bad(ptx, pd.now))
+              return refusal(step, explain(c, s, who, check, pd.now, sent));
+          }
+        }
+      }
+    }
+    if (
+      k.repeat?.every &&
+      k.repeat.when &&
+      !now.repeated &&
+      (cmd.do === "move" || cmd.do === "edit") &&
+      was
+    ) {
+      const wasWhen = run(cx(c, sBeforeStep, who.id), k.repeat.when, was) === true;
+      const nowWhen = run(cx(c, s, who.id), k.repeat.when, now) === true;
+      const dateVal = now.f[k.repeat.on];
+      const everyVal = now.f[k.repeat.every];
+      if (
+        !wasWhen &&
+        nowWhen &&
+        typeof dateVal === "string" &&
+        (typeof everyVal === "string" || typeof everyVal === "number")
+      ) {
+        const anchor = now.anchorDay ?? dayOfMonth(dateVal);
+        const nextDate = nextRepeatDate(dateVal, everyVal, anchor);
+        if (nextDate) {
+          const marked: Rec = { ...now, repeated: true };
+          s = put(s, marked, false);
+          sent.set(marked.id, { ...sent.get(marked.id)!, rec: marked });
+          const nextWith: Record<string, unknown> = { [k.repeat.on]: nextDate };
+          for (const [fn, fv] of Object.entries(marked.f)) {
+            if (fn === k.repeat.on || fv == null) continue;
+            const fd = k.fields[fn]?.d;
+            if (!fd || fd.auto || fd.type === "serial") continue;
+            nextWith[fn] = fv;
+          }
+          if (k.cur === "@") nextWith.currency = marked.cur;
+          const rd = draft(
+            c,
+            s,
+            { ...who, owner: true },
+            { do: "add", kind: k.name, with: nextWith },
+            made,
+          );
+          if ("no" in rd) return refusal(step, rd);
+          const spawned: Rec = { ...rd.now, anchorDay: anchor };
+          s = put(rd.s1, spawned, true);
+          made.add(spawned.id);
+          autoMade.add(spawned.id);
+          if (cmd.do === "move" && cmd.as && !k.makes[cmd.by]) names[cmd.as] = spawned.id;
+          sent.set(spawned.id, { step, fields: new Set(Object.keys(nextWith)), rec: spawned });
+          const rx = cx(c, s, who.id);
+          for (const r of k.only.add ?? []) {
+            const check = ruleCheck(r);
+            if (check.bad(rx, spawned))
+              return refusal(step, explain(c, s, who, check, spawned, sent));
+          }
+        }
+      }
+    }
   }
   const e = eyes(c, s, who);
   if (!who.owner)
     for (const id of made) {
+      if (autoMade.has(id)) continue;
       const r = find(s, id)!;
       if (!c.kinds[r.kind]!.part && !e.through(r).some((g) => g.do.has("add")))
         return refusal(sent.get(id)!.step, { no: "You can't add this here.", rule: "role" });
     }
+  // A new holder takes over a unique place before rules check the end state.
+  // The latest goes first, so of two new holders in one save the last asked for keeps the place.
+  const latest = [...sent.keys()].toSorted((a, b) => sent.get(b)!.step - sent.get(a)!.step);
+  for (const id of latest) {
+    const { step, rec: now } = sent.get(id)!;
+    const k = c.kinds[now.kind]!;
+    const u = k.unique;
+    if (!u?.takesOver?.length || now.undone) continue;
+    const tx = cx(c, s, who.id);
+    if (u.fields.some((f) => now.f[f] == null) || (u.where && run(tx, u.where, now) !== true))
+      continue;
+    const clashes = s.by[k.name]!.filter(
+      (o) =>
+        o.id !== now.id &&
+        !o.undone &&
+        u.fields.every((f) => o.f[f] === now.f[f]) &&
+        (!u.where || run(tx, u.where, o) === true),
+    );
+    const stamp = momentOf(s);
+    for (const o of clashes) {
+      if (!who.owner && e.see && !e.see(o))
+        return refusal(step, { no: PLAIN, rule: "hidden", at: k.name });
+      const by = lockedBy(c, s, o);
+      if (by)
+        return refusal(step, {
+          no: "This is locked.",
+          rule: "locked",
+          ...(by.id !== o.id && (!e.see || e.see(by)) ? { fix: [by.id] } : {}),
+        });
+      if (
+        !who.owner &&
+        !e
+          .through(o)
+          .some(
+            (g) => g.do.has("edit") && u.takesOver!.every(({ name }) => maySet(c, g, k.name, name)),
+          )
+      )
+        return refusal(step, { no: "You can't change that here.", rule: "role" });
+      const nf = { ...o.f };
+      for (const { name, node } of u.takesOver) nf[name] = run(tx, node, o);
+      for (const { name } of u.takesOver) {
+        const fd = k.fields[name]!.d;
+        const v = nf[name];
+        if (
+          (fd.need || fd.need_at?.includes(o.stage)) &&
+          (v == null || (Array.isArray(v) && !v.length))
+        )
+          return refusal(step, { no: `Fill in ${name} first.`, rule: "needs", field: name });
+      }
+      const taken: Rec = { ...o, rev: o.rev + 1, changed: stamp, f: nf };
+      s = put(s, taken, false);
+      const prevSent = sent.get(taken.id);
+      sent.set(taken.id, {
+        step: prevSent?.step ?? step,
+        fields: new Set([...(prevSent?.fields ?? []), ...u.takesOver.map((t) => t.name)]),
+        rec: taken,
+      });
+    }
+  }
   const x = cx(c, s, who.id);
   let hidden: (Refusal & { at?: string }) | undefined;
   for (const { step, rec: now } of sent.values())

@@ -130,11 +130,7 @@ export function KinHomeSpaceTab(props: {
     );
 
   return (
-    <View
-      collapsable={false}
-      className="flex-1 bg-screen"
-      style={bottomClearance > 0 ? { paddingBottom: bottomClearance } : undefined}
-    >
+    <View collapsable={false} className="flex-1 bg-screen">
       <KinEnginePage
         page={page}
         zone={zone}

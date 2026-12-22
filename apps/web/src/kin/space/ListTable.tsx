@@ -50,12 +50,10 @@ export function ListTable(
   const banded = block.groupBy !== undefined && bandsShown(groups);
   const cellFold = (name: string, index: number) =>
     index === 0
-      ? amount === undefined
-        ? "max-sm:order-1 max-sm:basis-full"
-        : "max-sm:order-1 max-sm:basis-[60%]"
+      ? "max-sm:order-1 max-sm:flex-1 max-sm:basis-0"
       : name === amount
-        ? "max-sm:order-2 max-sm:basis-[calc(40%-0.75rem)]"
-        : "max-sm:order-3 max-sm:min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:text-xs";
+        ? "max-sm:order-1 max-sm:flex-none"
+        : "max-sm:order-3 max-sm:max-w-full max-sm:flex-none max-sm:text-xs";
   return (
     // Clipped, not hidden, so the column heads can stick to the page as it scrolls.
     <SpaceSurface className={props.inline ? "overflow-x-auto" : "overflow-clip"}>
@@ -131,7 +129,7 @@ export function ListTable(
                     className={cn(
                       "group/row border-t",
                       !props.inline &&
-                        "max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1 max-sm:px-4 max-sm:py-2.5",
+                        "max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:px-4 max-sm:py-2.5 max-sm:before:order-2 max-sm:before:basis-full max-sm:before:content-['']",
                       SPACE_HAIRLINE,
                       open !== undefined && cn("cursor-pointer", SPACE_ROW_STATES),
                     )}
@@ -160,21 +158,12 @@ export function ListTable(
                             !props.inline &&
                               "max-sm:h-auto max-sm:max-w-none max-sm:min-w-0 max-sm:p-0",
                             index === 0 ? "min-w-48" : "max-w-72",
+                            empty && !props.inline && "max-sm:hidden",
                             index === 0 ? "text-foreground" : "text-muted-foreground",
                             numeric(name) && "text-end",
                             !props.inline && cellFold(name, index),
                           )}
                         >
-                          {index === 0 && said !== null ? (
-                            <span
-                              className={cn(
-                                "float-end ms-2 text-xs leading-5 font-medium",
-                                KIN_TASK_LEAD_TONE[said.tone],
-                              )}
-                            >
-                              {said.text}
-                            </span>
-                          ) : null}
                           {index === 0 ? (
                             open === undefined ? (
                               <span className="line-clamp-2 font-medium">{nameOf(props, row)}</span>
@@ -188,6 +177,16 @@ export function ListTable(
                                 }}
                               >
                                 {nameOf(props, row)}
+                                {said === null ? null : (
+                                  <span
+                                    className={cn(
+                                      "ms-2 text-xs font-medium",
+                                      KIN_TASK_LEAD_TONE[said.tone],
+                                    )}
+                                  >
+                                    {said.text}
+                                  </span>
+                                )}
                               </button>
                             )
                           ) : (
@@ -197,11 +196,10 @@ export function ListTable(
                                 numeric(name) && "justify-end",
                               )}
                             >
-                              {value ?? (
-                                <span className={props.inline ? undefined : "max-sm:hidden"}>
-                                  <NoValue label={kit.m(KIN_SPACE_COPY.none)} />
-                                </span>
+                              {props.inline || name === amount || !numeric(name) ? null : (
+                                <span className="me-1 sm:hidden">{field?.label ?? name}</span>
                               )}
+                              {value ?? <NoValue label={kit.m(KIN_SPACE_COPY.none)} />}
                             </span>
                           )}
                         </td>
@@ -209,7 +207,10 @@ export function ListTable(
                     })}
                     {props.rowEnd === undefined ? null : (
                       <td
-                        className="h-11 w-0 px-2 text-end whitespace-nowrap"
+                        className={cn(
+                          "h-11 w-0 px-2 text-end whitespace-nowrap",
+                          !props.inline && "max-sm:order-1 max-sm:h-auto max-sm:w-auto max-sm:p-0",
+                        )}
                         onClick={(event) => event.stopPropagation()}
                       >
                         {props.rowEnd(row)}
@@ -232,11 +233,11 @@ export function ListTable(
               <th
                 scope="row"
                 colSpan={columns.length - 1}
-                className="h-11 px-4 text-start font-semibold text-foreground max-sm:flex-1 max-sm:p-0"
+                className="h-11 px-4 text-start font-semibold text-foreground max-sm:h-auto max-sm:flex-1 max-sm:px-0 max-sm:py-3"
               >
                 {kit.m(KIN_SPACE_COPY.total)}
               </th>
-              <td className="h-11 px-4 text-end max-sm:p-0">
+              <td className="h-11 px-4 text-end max-sm:h-auto max-sm:p-0">
                 <Amount text={total} className="font-semibold text-foreground" />
               </td>
               {props.rowEnd === undefined ? null : <td className="max-sm:hidden" />}

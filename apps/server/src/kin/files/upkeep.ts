@@ -13,6 +13,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { collectBlobGarbage } from "../storage/BlobRefs.ts";
 import { BlobStore } from "../storage/BlobStore.ts";
+import { docHomeGone } from "../docs/docRules.ts";
 import { CHARACTER_ORIGIN } from "../docs/docs.ts";
 import { iso } from "../work/recordRows.ts";
 import { type FilesCore, moneyRole, ownersRole } from "./core.ts";
@@ -133,10 +134,7 @@ export const withUpkeep = (core: FilesCore) => {
         v.version, v.body_kind AS "bodyKind", v.body, v.file_json AS "fileJson",
         v.created_at AS "versionAt", v.actor_kind AS "actorKind", v.actor_id AS "actorId",
         v.wakeup_id AS "wakeupId", v.outside_source AS "outsideSource",
-        (r.party_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
-          WHERE gx.org_id = r.org_id AND gx.record_id = r.party_id))
-        OR (r.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
-          WHERE gx.org_id = r.org_id AND gx.record_id = r.project_id)) AS gone
+        ${docHomeGone(sql)} AS gone
       FROM kin_docs r JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
         AND v.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
           WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
@@ -414,10 +412,7 @@ export const withUpkeep = (core: FilesCore) => {
         r.project_id AS "projectId", json_extract(r.fields_json, '$.home') AS home, r.category,
         r.origin_key AS "originKey", v.version, v.body_kind AS "bodyKind", '' AS body,
         v.file_json AS "fileJson", v.created_at AS "versionAt", v.actor_kind AS "actorKind",
-        v.actor_id AS "actorId", v.wakeup_id AS "wakeupId", v.outside_source AS "outsideSource", (r.party_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
-          WHERE gx.org_id = r.org_id AND gx.record_id = r.party_id))
-        OR (r.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
-          WHERE gx.org_id = r.org_id AND gx.record_id = r.project_id)) AS gone
+        v.actor_id AS "actorId", v.wakeup_id AS "wakeupId", v.outside_source AS "outsideSource", ${docHomeGone(sql)} AS gone
       FROM kin_files f
       JOIN kin_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
       JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id

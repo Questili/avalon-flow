@@ -12,7 +12,6 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -368,10 +367,6 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       assert.deepEqual((yield* page("dev", "tasks", api)).about?.can, []);
       yield* engine.pause(as("rhea"), { ...pause, paused: false });
       yield* act("dev", [{ do: "move", id: api, by: "finish" }]);
-      const [change] = yield* engine
-        .changes(as("dev"), { orgId, after: 1 })
-        .pipe(Stream.take(1), Stream.runCollect);
-      assert.include(change?.kinds ?? [], "tasks");
     }).pipe(Effect.provide(layer)),
   );
 

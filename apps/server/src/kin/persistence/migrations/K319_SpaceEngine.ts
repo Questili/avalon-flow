@@ -195,4 +195,48 @@ export default Effect.gen(function* () {
       DELETE FROM kin_engine_roles
         WHERE org_id = NEW.org_id AND person = NEW.person_id;
     END`;
+
+  // Unfinished records of kinds that wait on people, so whoever asked hears once that one is done.
+  // `done_seq` is set once it is finished and until they are told; then the row goes.
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_wait_open (
+    org_id TEXT NOT NULL REFERENCES kin_engine_companies(org_id),
+    record_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    added_by TEXT NOT NULL,
+    done_seq INTEGER,
+    done_by TEXT,
+    PRIMARY KEY (org_id, record_id)
+  ) STRICT, WITHOUT ROWID`;
+  // The newest change that was looked at for them. No row: nothing before now was ever looked at.
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_wait_cursor (
+    org_id TEXT NOT NULL PRIMARY KEY REFERENCES kin_engine_companies(org_id),
+    last_seq INTEGER NOT NULL
+  ) STRICT, WITHOUT ROWID`;
+
+  // Lists people saved, for themselves or for everyone, and how each person last left a list.
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_saved_views (
+    org_id TEXT NOT NULL,
+    view_id TEXT NOT NULL,
+    space TEXT NOT NULL,
+    screen TEXT NOT NULL,
+    block TEXT NOT NULL,
+    owner_id TEXT NOT NULL,
+    shared INTEGER NOT NULL DEFAULT 0 CHECK (shared IN (0, 1)),
+    name TEXT NOT NULL,
+    spec TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (org_id, view_id)
+  ) STRICT, WITHOUT ROWID`;
+  yield* sql`CREATE INDEX IF NOT EXISTS kin_engine_saved_views_place
+    ON kin_engine_saved_views (org_id, space, screen, block)`;
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_view_choices (
+    org_id TEXT NOT NULL,
+    person_id TEXT NOT NULL,
+    space TEXT NOT NULL,
+    screen TEXT NOT NULL,
+    block TEXT NOT NULL,
+    choice TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (org_id, person_id, space, screen, block)
+  ) STRICT, WITHOUT ROWID`;
 });

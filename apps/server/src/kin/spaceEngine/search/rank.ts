@@ -13,6 +13,7 @@ export type ParsedQuery = {
   readonly raw: string;
   readonly norm: string;
   readonly words: ReadonlyArray<string>;
+  /** The same words without case or accents, one for one. */
   readonly normWords: ReadonlyArray<string>;
 };
 
@@ -24,12 +25,22 @@ export const normalizeSearch = (text: string) =>
 
 export const parseSearchQuery = (text: string): ParsedQuery => {
   const raw = text.trim();
-  const words = raw.normalize("NFC").match(WORD_RE)?.slice(0, 8) ?? [];
+  const written = (raw.normalize("NFC").match(WORD_RE) ?? []).flatMap((word) => {
+    const norm = normalizeSearch(word);
+    return norm === "" ? [] : [{ word, norm }];
+  });
+  // What begins another word asks nothing that word doesn't.
+  const asked = written.filter(
+    ({ norm }, at) =>
+      !written.some(
+        (other, i) => i !== at && other.norm.startsWith(norm) && (other.norm !== norm || i < at),
+      ),
+  );
   return {
     raw,
     norm: normalizeSearch(raw),
-    words,
-    normWords: words.map(normalizeSearch).filter((word) => word !== ""),
+    words: asked.map(({ word }) => word),
+    normWords: asked.map(({ norm }) => norm),
   };
 };
 
@@ -102,7 +113,6 @@ export interface ScoreInput {
     string,
     { readonly name: string; readonly words: ReadonlySet<string> }
   >;
-  readonly ftsRank?: number | undefined;
   readonly aliasKey?: string | undefined;
   readonly me: string;
   readonly now: string;
@@ -114,8 +124,7 @@ export interface ScoreInput {
  * then ranks the hit. Returns undefined if the match rested on a hidden field or filtered state.
  */
 export const verifyAndScore = (input: ScoreInput): KinEngineSearchHit | undefined => {
-  const { c, row, space, lookup, query, matchedPeople, ftsRank, aliasKey, me, now, includeDone } =
-    input;
+  const { c, row, space, lookup, query, matchedPeople, aliasKey, me, now, includeDone } = input;
   const kind = c.kinds[row.kind];
   if (kind === undefined) return undefined;
 
@@ -228,8 +237,8 @@ export const verifyAndScore = (input: ScoreInput): KinEngineSearchHit | undefine
     score = 460 + (personHits.some((one) => one.primary) ? 40 : 0);
   } else {
     matchBy = "words";
-    const bm25Boost = ftsRank === undefined ? 0 : Math.min(150, Math.round(Math.abs(ftsRank) * 15));
-    score = 250 + bm25Boost;
+    // Never the index's own rank: it is worked out over every company's words, hidden ones too.
+    score = 250;
   }
 
   if (done !== true) score += 50;

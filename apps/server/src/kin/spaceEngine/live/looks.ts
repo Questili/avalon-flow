@@ -13,22 +13,22 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { SqlError } from "effect/sql/SqlError";
 
-import { empty, eyes, find, type State } from "../engine.ts";
+import { eyes, find } from "../engine.ts";
 import type { C } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords, labelOf, readable } from "../service/words.ts";
-import { canHave } from "../sight.ts";
-import { Query } from "../sql.ts";
-import { toRow, type Row } from "../store/answers.ts";
-import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
+import { fieldFor } from "../sight.ts";
+import type { Catalog } from "../store/catalog.ts";
+import { openViewer } from "../store/viewer.ts";
 import type { Company, Raw } from "../types.ts";
-import { loadSightRecords } from "./sight.ts";
+import { loadSightRecords, stateAt } from "./sight.ts";
 
 const CAP = 100;
 const ITEMS_SHOWN = 5;
-const SCAN_LIMIT = 500;
+/** Changes read at a time, until enough of them are ones they can see. */
+const PAGE = 500;
 const notTheirs = new KinChatError({ reason: "not_found", message: "You can't open this." });
 
 /**
@@ -194,11 +194,8 @@ export const readSinceLooked = Effect.fn("SpaceLive.sinceLooked")(function* (
     WHERE org_id = ${asker.org} AND person_id = ${asker.person.personId} AND record_id = ${recordKey}`;
   const markBySpace = new Map(marks.map((m) => [m.space, m]));
 
-  const catalog = yield* readCatalog(asker.org);
-  const names = namesOf(catalog);
-  const codes = (yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
-      WHERE org_id = ${asker.org} ORDER BY code`).map((one) => one.code);
-  const moment = asker.now ?? `${asker.today}T00:00`;
+  const viewer = yield* openViewer(asker, company);
+  const { catalog } = viewer;
 
   const spaces: Array<KinEngineSpaceSince> = [];
   for (const { outline, openKinds } of targets) {
@@ -231,120 +228,102 @@ export const readSinceLooked = Effect.fn("SpaceLive.sinceLooked")(function* (
       });
       continue;
     }
-    const rawRows =
-      input.record !== undefined
-        ? yield* sql<ChangeRow>`
-            SELECT c.seq, c.kind, k.name AS "kindName", c.rid, i.id, c.at,
-              c.by_id AS "by", c.via, c.op, c.was, c.became
-            FROM kin_engine_changes c
-            JOIN kin_engine_kinds k ON k.kind = c.kind
-            JOIN kin_engine_ids i ON i.rid = c.rid
-            WHERE c.org_id = ${asker.org} AND c.seq > ${mark.lookedSeq}
-              AND c.rid IS NOT NULL AND i.id = ${input.record}
-            ORDER BY c.seq DESC LIMIT ${SCAN_LIMIT}`
-        : yield* sql<ChangeRow>`
-            SELECT c.seq, c.kind, k.name AS "kindName", c.rid, i.id, c.at,
-              c.by_id AS "by", c.via, c.op, c.was, c.became
-            FROM kin_engine_changes c
-            JOIN kin_engine_kinds k ON k.kind = c.kind
-            JOIN kin_engine_ids i ON i.rid = c.rid
-            WHERE c.org_id = ${asker.org} AND c.seq > ${mark.lookedSeq}
-              AND c.rid IS NOT NULL AND ${sql.in("c.kind", kindNums)}
-            ORDER BY c.seq DESC LIMIT ${SCAN_LIMIT}`;
-
-    const candidates = rawRows.filter((row) => !isDirectSelf(asker.person.personId, row));
-    if (candidates.length === 0) {
-      spaces.push({
-        space: outline.space,
-        lookedAt: mark.lookedAt,
-        total: 0,
-        added: 0,
-        changed: 0,
-        capped: false,
-        items: [],
-      });
-      continue;
-    }
-
-    // Batch-check visibility and readable cells via the store's own viewer SQL.
-    const visibleById = new Map<
-      string,
-      { readonly cells: Readonly<Record<string, Raw>>; readonly title: string }
-    >();
-    for (const [kindName, group] of Map.groupBy(candidates, (row) => row.kindName)) {
-      const k = c.kinds[kindName];
-      if (!k) continue;
-      const rids = [...new Set(group.map((row) => row.rid))];
-      const query = new Query(c, names, asker.who, moment, codes);
-      const asked = query.records(kindName, { rids });
-      const fetched = yield* sql.unsafe<Row>(asked.text, asked.values as ReadonlyArray<unknown>);
-      for (const rawRow of fetched) {
-        const { row } = toRow(c, asker.who, kindName, asked, rawRow);
-        const titleField = k.d.title;
-        const titleVal = titleField ? row.cells[titleField] : undefined;
-        const title =
-          typeof titleVal === "string" || typeof titleVal === "number" ? String(titleVal) : "";
-        visibleById.set(row.id, { cells: row.cells, title });
-      }
-    }
-
-    // For reversed records (gone_at IS NOT NULL), check whether this viewer could see them before reversal.
-    const reversedIds = [
-      ...new Set(
-        candidates
-          .filter((row) => row.op === "reverse" && !visibleById.has(row.id))
-          .map((row) => row.id),
-      ),
-    ];
-    const visibleReversed = new Map<string, { readonly title: string }>();
-    if (reversedIds.length > 0) {
-      const loader = yield* loadSightRecords(asker.org, c, catalog, reversedIds);
-      const state: State = { ...empty(c, asker.today), ...(asker.now ? { now: asker.now } : {}) };
-      for (const { rec } of loader.recs.values()) {
-        // Clear `undone` on the candidate records to test pre-reversal visibility.
-        const { undone: _undone, ...rest } = rec;
-        const activeRec = reversedIds.includes(rec.id) ? rest : rec;
-        state.by[activeRec.kind]?.push(activeRec);
-      }
-      const at = eyes(c, state, asker.who);
-      for (const id of reversedIds) {
-        const rec = find(state, id);
-        if (!rec) continue;
-        if (asker.who.owner || !at.see || at.see(rec)) {
-          const titleField = c.kinds[rec.kind]?.d.title;
-          const rawTitle =
-            titleField && canHave(c, asker.who, rec.kind, titleField)
-              ? rec.f[titleField]
-              : undefined;
-          const title =
-            typeof rawTitle === "string" || typeof rawTitle === "number" ? String(rawTitle) : "";
-          visibleReversed.set(id, { title });
-        }
-      }
-    }
-
-    // Filter to genuinely visible changes (non-empty visible diff for edits).
     const visibleEvents: Array<{
       readonly row: ChangeRow;
       readonly title: string;
       readonly fields: ReadonlyArray<string>;
     }> = [];
-    for (const row of candidates) {
-      const live = visibleById.get(row.id);
-      if (live) {
-        const fields = visibleChangedFields(
-          catalog,
-          row.kindName,
-          row,
-          asker.who.owner,
-          live.cells,
-        );
-        if (row.op === "edit" && fields.length === 0) continue;
-        visibleEvents.push({ row, title: live.title, fields });
-      } else if (row.op === "reverse") {
-        const rev = visibleReversed.get(row.id);
-        if (rev) visibleEvents.push({ row, title: rev.title, fields: [] });
+    const touched = new Set<string>();
+    let below = Number.MAX_SAFE_INTEGER;
+    while (true) {
+      const rawRows = yield* sql<ChangeRow>`
+      SELECT c.seq, c.kind, k.name AS "kindName", c.rid, i.id, c.at,
+        c.by_id AS "by", c.via, c.op, c.was, c.became
+      FROM kin_engine_changes c
+      JOIN kin_engine_kinds k ON k.kind = c.kind
+      JOIN kin_engine_ids i ON i.rid = c.rid
+      WHERE c.org_id = ${asker.org} AND c.seq > ${mark.lookedSeq} AND c.seq < ${below}
+        AND c.rid IS NOT NULL
+        AND ${input.record === undefined ? sql.in("c.kind", kindNums) : sql`i.id = ${input.record}`}
+      ORDER BY c.seq DESC LIMIT ${PAGE}`;
+      const candidates = rawRows.filter((row) => !isDirectSelf(asker.person.personId, row));
+
+      // Batch-check visibility and readable cells via the store's own viewer SQL.
+      const visibleById = new Map<
+        string,
+        { readonly cells: Readonly<Record<string, Raw>>; readonly title: string }
+      >();
+      for (const [kindName, group] of Map.groupBy(candidates, (row) => row.kindName)) {
+        const k = c.kinds[kindName];
+        if (!k) continue;
+        const rids = [...new Set(group.map((row) => row.rid))];
+        const held = yield* viewer.rows(kindName, { rids });
+        const titles = yield* viewer.titles(held.map(({ row }) => row.id));
+        for (const { row } of held) {
+          const named = k.d.title !== undefined && (row.cells[k.d.title] ?? null) !== null;
+          visibleById.set(row.id, {
+            cells: row.cells,
+            title: named ? (titles.get(row.id) ?? "") : "",
+          });
+        }
       }
+
+      // For reversed records (gone_at IS NOT NULL), check whether this viewer could see them before reversal.
+      const reversedIds = [
+        ...new Set(
+          candidates
+            .filter((row) => row.op === "reverse" && !visibleById.has(row.id))
+            .map((row) => row.id),
+        ),
+      ];
+      const visibleReversed = new Map<string, { readonly title: string }>();
+      if (reversedIds.length > 0) {
+        const loader = yield* loadSightRecords(asker.org, c, catalog, reversedIds);
+        const state = stateAt(c, asker.today, asker.now, viewer.facts);
+        for (const { rec } of loader.recs.values()) {
+          // Clear `undone` on the candidate records to test pre-reversal visibility.
+          const { undone: _undone, ...rest } = rec;
+          const activeRec = reversedIds.includes(rec.id) ? rest : rec;
+          state.by[activeRec.kind]?.push(activeRec);
+        }
+        const at = eyes(c, state, asker.who);
+        for (const id of reversedIds) {
+          const rec = find(state, id);
+          if (!rec) continue;
+          if (asker.who.owner || !at.see || at.see(rec)) {
+            const titleField = c.kinds[rec.kind]?.d.title;
+            const rawTitle =
+              titleField && c.kinds[rec.kind]!.fields[titleField]?.ty.t === "text"
+                ? fieldFor(at, rec, titleField)
+                : undefined;
+            const title =
+              typeof rawTitle === "string" || typeof rawTitle === "number" ? String(rawTitle) : "";
+            visibleReversed.set(id, { title });
+          }
+        }
+      }
+
+      // Filter to genuinely visible changes (non-empty visible diff for edits).
+      for (const row of candidates) {
+        const live = visibleById.get(row.id);
+        if (live) {
+          const fields = visibleChangedFields(
+            catalog,
+            row.kindName,
+            row,
+            asker.who.owner,
+            live.cells,
+          );
+          if (row.op === "edit" && fields.length === 0) continue;
+          visibleEvents.push({ row, title: live.title, fields });
+        } else if (row.op === "reverse") {
+          const rev = visibleReversed.get(row.id);
+          if (rev) visibleEvents.push({ row, title: rev.title, fields: [] });
+        }
+      }
+      for (const { row } of visibleEvents) touched.add(row.id);
+      if (rawRows.length < PAGE || touched.size > CAP) break;
+      below = rawRows.at(-1)!.seq;
     }
 
     // Deduplicate per record for `added` vs `changed` counts, keeping newest change first for items.

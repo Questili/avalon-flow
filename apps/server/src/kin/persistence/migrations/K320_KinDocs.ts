@@ -476,4 +476,15 @@ export default Effect.gen(function* () {
       AND r.record_id = kin_record_links.record_id AND r.register_id = 'docs'
   )`;
   yield* sql`DELETE FROM kin_records WHERE register_id = 'docs'`;
+
+  // Which record an old entry became. The move to Spaces fills it; docs follow their client and
+  // project through it, so it has to be there before any move has run.
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_moved (
+    org_id TEXT NOT NULL REFERENCES kin_engine_companies(org_id),
+    old_id TEXT NOT NULL,
+    rid INTEGER NOT NULL,
+    PRIMARY KEY (org_id, old_id),
+    FOREIGN KEY (org_id, rid) REFERENCES kin_engine_ids(org_id, rid)
+  ) STRICT, WITHOUT ROWID`;
+  yield* sql`CREATE INDEX IF NOT EXISTS kin_engine_moved_rid ON kin_engine_moved (org_id, rid)`;
 });

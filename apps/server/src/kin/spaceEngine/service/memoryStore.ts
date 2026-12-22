@@ -3,6 +3,7 @@ import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
 import {
+  byField,
   byMonth,
   curAt,
   decide,
@@ -21,7 +22,10 @@ import {
   type State,
 } from "../engine.ts";
 import { compileSources } from "../company.ts";
+import type { CompanyDetails } from "../companyDetails.ts";
 import type { C } from "../lang.ts";
+import { takeBack } from "../takeBack.ts";
+import { requestKey } from "../store/requestKey.ts";
 import { heldIn, withHeldRoles } from "../roles.ts";
 import type {
   Change,
@@ -40,6 +44,7 @@ import type {
   Who,
   Written,
 } from "../types.ts";
+import { wouldSave } from "./wouldSave.ts";
 
 type Moved = {
   readonly seq: number;
@@ -242,6 +247,7 @@ export const makeMemoryStore = (options: {
   readonly now?: () => number;
   /** The currency the company keeps its books in. */
   readonly home?: string;
+  readonly company?: () => CompanyDetails;
 }): SpaceStore => {
   const rooms = new Map<string, Room>();
   const roomOf = (org: string): Room => {
@@ -275,6 +281,7 @@ export const makeMemoryStore = (options: {
       today: day.slice(0, 10),
       ...(day.length > 10 ? { now: day } : {}),
       ...(options.home === undefined ? {} : { home: options.home }),
+      ...(options.company === undefined ? {} : { company: options.company() }),
     };
     return room;
   };
@@ -283,6 +290,30 @@ export const makeMemoryStore = (options: {
     const at = eyes(room.company.c, room.state, who);
     return record && opens(at, record) ? { record, at } : undefined;
   };
+  const write = Effect.fn("MemoryStore.write")(function* (
+    room: Room,
+    after: { readonly state: State; readonly wrote: ReadonlyArray<Rec> },
+    who: Who,
+    via: string,
+  ) {
+    const before = room.state;
+    room.state = after.state;
+    room.seq += 1;
+    for (const now of after.wrote) {
+      const was = find(before, now.id);
+      room.log.push({
+        seq: room.seq,
+        id: now.id,
+        at: options.now?.() ?? 0,
+        by: who.id,
+        via,
+        op: opOf(was, now),
+        ...diff(was, now),
+      });
+    }
+    const kinds = [...new Set(after.wrote.map((one) => one.kind))];
+    yield* PubSub.publish(room.moved, { seq: room.seq, kinds, definition: false });
+  });
   const definitionMoved = (
     room: Room,
     company: Partial<Company>,
@@ -296,7 +327,7 @@ export const makeMemoryStore = (options: {
     return PubSub.publish(room.moved, { seq: room.seq, kinds: [], definition: true });
   };
 
-  return {
+  const store: SpaceStore = {
     company: (org) =>
       Effect.sync(() => {
         const room = roomOf(org);
@@ -348,10 +379,25 @@ export const makeMemoryStore = (options: {
             ? mine
             : { ...mine, from: ask.from ?? "0000-01-01", to: ask.before ?? "9999-12-31" };
         if (ask.by === undefined) return { value: run(period, figure.node) };
-        const months = byMonth(period, figure.node);
+        if (ask.by === "month") {
+          const months = byMonth(period, figure.node);
+          return {
+            value: run(period, figure.node),
+            parts: Object.entries(months)
+              .filter(([key]) => key !== "")
+              .map(([key, held]) => ({ key, value: held })),
+          };
+        }
+        const splitMine = eyes(c, room.state, who).mineSplit(figure.node, ask.by);
+        if (splitMine === undefined) return;
+        const splitPeriod =
+          ask.from === undefined && ask.before === undefined
+            ? splitMine
+            : { ...splitMine, from: ask.from ?? "0000-01-01", to: ask.before ?? "9999-12-31" };
+        const split = byField(splitPeriod, figure.node, ask.by);
         return {
           value: run(period, figure.node),
-          parts: Object.entries(months)
+          parts: Object.entries(split)
             .filter(([key]) => key !== "")
             .map(([key, held]) => ({ key, value: held })),
         };
@@ -374,8 +420,8 @@ export const makeMemoryStore = (options: {
     act: (org, who, ask) =>
       Effect.suspend(() => {
         const room = roomOf(org);
-        const key = `${who.id}/${ask.requestId}`;
-        const held = room.answered.get(key);
+        const key = requestKey(who.id, ask.via, ask.requestId);
+        const held = ask.dry ? undefined : room.answered.get(key);
         if (held && "ok" in held) {
           const repeat: Outcome = { ...held, repeat: true };
           return Effect.succeed(repeat);
@@ -403,29 +449,27 @@ export const makeMemoryStore = (options: {
           return { id, kind, rev, ...(as === undefined ? {} : { as }) };
         });
         const outcome: Outcome = { ok: true, seq: room.seq + 1, wrote, repeat: false };
-        if (ask.dry) return Effect.succeed(outcome);
-        const before = room.state;
-        room.state = answer.state;
-        room.seq += 1;
-        for (const now of answer.wrote) {
-          const was = find(before, now.id);
-          room.log.push({
-            seq: room.seq,
-            id: now.id,
-            at: options.now?.() ?? 0,
-            by: who.id,
-            via: ask.via,
-            op: opOf(was, now),
-            ...diff(was, now),
+        if (ask.dry)
+          return Effect.succeed({
+            ...outcome,
+            would: wouldSave(room.company.c, answer.state, who, answer.wrote),
           });
-        }
         room.answered.set(key, outcome);
-        const kinds = [...new Set(wrote.map((one) => one.kind))];
-        return Effect.as(
-          PubSub.publish(room.moved, { seq: room.seq, kinds, definition: false }),
-          outcome,
-        );
+        return Effect.as(write(room, answer, who, ask.via), outcome);
       }),
+    takeBack: Effect.fn("MemoryStore.takeBack")(function* (org, who, ask) {
+      const room = roomOf(org);
+      const { c } = room.company;
+      if (ask.records.some(({ id }) => room.paused.has(c.kinds[kindOfId(id)]?.space ?? "")))
+        return { no: "This Space is paused." };
+      const answer = takeBack(c, room.state, who, ask.records);
+      if (answer.wrote.length > 0) yield* write(room, answer, who, ask.via);
+      return {
+        gone: answer.wrote.map((rec) => rec.id),
+        stayed: answer.stayed,
+        hidden: answer.hidden,
+      };
+    }),
     history: (org, who, id) =>
       Effect.sync(() => {
         const room = roomOf(org);
@@ -445,6 +489,12 @@ export const makeMemoryStore = (options: {
         return no("Something else was published first. Check this again.");
       const { c, problems } = compileSources(ask.sources);
       if (problems.length > 0) return no(problems[0]!.message);
+      if (ask.moving?.commands.length) {
+        const { who, via, commands } = ask.moving;
+        const requestId = `moving:${room.company.definition}`;
+        const moved = yield* store.act(org, who, { requestId, via, commands });
+        if ("no" in moved) return no(moved.no);
+      }
       for (const { space, version, body } of ask.sources) {
         const had = room.versions.get(space) ?? [];
         if (had.some((one) => one.version === version)) continue;
@@ -473,7 +523,13 @@ export const makeMemoryStore = (options: {
       return { ok: true as const, definition: room.company.definition };
     }),
     // Drafts are drawn over made-up records, which nothing has to fit.
-    misfits: () => Effect.succeed([]),
+    misfits: (org, _sources, moving) =>
+      Effect.sync(() => {
+        if (moving === undefined) return [];
+        const { company, state } = roomOf(org);
+        const answer = decide(company.c, state, moving.who, moving.commands);
+        return "no" in answer ? [{ place: "the records", say: answer.no }] : [];
+      }),
     kept: (org) =>
       Effect.sync(() => {
         const room = roomOf(org);
@@ -530,4 +586,5 @@ export const makeMemoryStore = (options: {
         }),
       ),
   };
+  return store;
 };

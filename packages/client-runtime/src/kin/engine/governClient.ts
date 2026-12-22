@@ -4,7 +4,7 @@ import { Atom } from "effect/reactivity";
 import type * as EnvironmentRegistry from "../../connection/registry.ts";
 import { createKinQueryAtomFamily, createKinRpcCommand } from "../kinAccess.ts";
 import { kinGuardedRead } from "../kinClient.ts";
-import type { KinEngineClient } from "./engineClient.ts";
+import type { KinEngineHears } from "./live.ts";
 
 /** Another owner's change is heard, so these only guard against reading twice in a row. */
 const FRESH_MS = 5_000;
@@ -24,7 +24,7 @@ export interface KinEngineSpaceAsk extends KinEngineOrgAsk {
  */
 export function makeKinEngineGovernClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
-  { engineDefinitions }: Pick<KinEngineClient, "engineDefinitions">,
+  { engineDefinitions }: KinEngineHears,
 ) {
   const refreshTrigger = (target: {
     readonly environmentId: EnvironmentId;

@@ -13,25 +13,22 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinServer } from "../../KinServer.ts";
-import { ownerLevel } from "../../people/KinAccess.ts";
-import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { shortHash } from "../../shortHash.ts";
-import { capText } from "../../text.ts";
+import { cutText } from "../../text.ts";
 import { SpaceActCmd, type CardDraw, type SpaceActPlan } from "../../widgets/cardPlans.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
-import { parseAmount } from "../../work/money.ts";
-import { kindOfId, topKind } from "../engine.ts";
-import type { C, CKind, FieldDef, T } from "../lang.ts";
+import { kindOfId } from "../engine.ts";
+import type { C, CKind } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
-import { isPausedFor } from "../service/pageBuilder.ts";
 import { rightsOf } from "../service/rights.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
-import { kindWords, labelOf as wordLabel, optionLabel, readable } from "../service/words.ts";
-import { maySet } from "../sight.ts";
+import { labelOf as wordLabel, optionLabel, readable } from "../service/words.ts";
 import type { Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { treeOf } from "./body.ts";
 import { SpaceBuildHost } from "./build.ts";
-import { capital, listed, moveWord, oneOf, typeOf } from "./words.ts";
+import { stampWritten } from "./outside.ts";
+import { currencyOf } from "./records.ts";
+import { capital, listed, manyOf, moveWord, oneOf, typeOf } from "./words.ts";
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const notAllowed = (message: string) => new KinChatError({ reason: "not_allowed", message });
@@ -41,11 +38,11 @@ const unavailable = new KinChatError({
 });
 
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const sealable = Schema.decodeUnknownEffect(Schema.Array(SpaceActCmd));
 
-/** Input accepted by `space.act` preparation: normalized commands, or agent-typed strings with `parse: true`. */
+/** What an agent sends for `space.act`: commands as it types them, which `commandsOf` reads. */
 export const SpaceActInput = Schema.Struct({
   commands: Schema.Array(SpaceActCmd).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
-  parse: Schema.optionalKey(Schema.Boolean),
 });
 export type SpaceActInput = typeof SpaceActInput.Type;
 
@@ -87,76 +84,6 @@ export const resolveSpaceStore = Effect.gen(function* () {
   return yield* unavailable;
 });
 
-/** Reasons why one or more commands must wait for a person's tap rather than running unattended. */
-export const tapReasonsFor = (
-  c: C,
-  commands: ReadonlyArray<Cmd>,
-  tapFields?: ReadonlyMap<string, ReadonlySet<string>>,
-): ReadonlyArray<{
-  readonly step: number;
-  readonly kind: string;
-  readonly reason: "posted" | "tap_move" | "serial_move" | "tap_field";
-  readonly field?: string;
-}> => {
-  const made = new Map<string, string>();
-  const out: Array<{
-    readonly step: number;
-    readonly kind: string;
-    readonly reason: "posted" | "tap_move" | "serial_move" | "tap_field";
-    readonly field?: string;
-  }> = [];
-  for (const [step, cmd] of commands.entries()) {
-    const kind =
-      cmd.do === "add"
-        ? cmd.kind
-        : cmd.id.startsWith("$")
-          ? made.get(cmd.id.slice(1))
-          : kindOfId(cmd.id);
-    if (kind === undefined) continue;
-    if (cmd.do === "add" && cmd.as !== undefined) made.set(cmd.as, kind);
-    const held = c.kinds[kind];
-    if (held === undefined) continue;
-    if (held.d.posted) {
-      out.push({ step, kind, reason: "posted" });
-      continue;
-    }
-    if (cmd.do === "move") {
-      const move = held.d.moves?.[cmd.by];
-      if (move?.tap) out.push({ step, kind, reason: "tap_move" });
-      else if (
-        Object.values(held.fields).some(
-          (field) => field.d.type === "serial" && field.d.at === cmd.by,
-        )
-      )
-        out.push({ step, kind, reason: "serial_move" });
-    }
-    const given = "with" in cmd ? (cmd.with ?? {}) : {};
-    const extra = tapFields?.get(kind);
-    for (const name of Object.keys(given)) {
-      const def = held.fields[name]?.d as (FieldDef & { readonly tap?: boolean }) | undefined;
-      if (def?.tap === true || extra?.has(name))
-        out.push({ step, kind, reason: "tap_field", field: name });
-    }
-  }
-  return out;
-};
-
-const personIdOf = Effect.fn("SpaceActCard.personId")(function* (
-  orgId: KinOrgId,
-  who: Who,
-  typed: string,
-) {
-  if (typed === "me") return who.id;
-  const sql = yield* SqlClient.SqlClient;
-  const [direct] = yield* sql<{ id: string }>`
-    SELECT person_id AS id FROM kin_people WHERE org_id = ${orgId} AND person_id = ${typed}
-    UNION ALL SELECT agent_id AS id FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${typed}
-    LIMIT 1`;
-  if (direct !== undefined) return direct.id;
-  const found = yield* personNamed(orgId, typed);
-  return found._tag === "found" ? found.item.id : yield* invalid(personMiss(typed, found));
-});
-
 const agentDisplayName = Effect.fn("SpaceActCard.agentName")(function* (
   orgId: KinOrgId,
   agentId: string,
@@ -171,159 +98,19 @@ const agentDisplayName = Effect.fn("SpaceActCard.agentName")(function* (
   return row?.name ?? agentId;
 });
 
-const linkCurrency = (
-  cur: string,
-  ownCurrency: string | null,
-  values: Readonly<Record<string, unknown>>,
-  rows: ReadonlyMap<string, RawRow>,
-  addedCurrencies: ReadonlyMap<string, string>,
-  home: string,
-): string => {
-  if (cur === "home") return home;
-  if (cur === "@") return ownCurrency ?? home;
-  if (cur.startsWith("@")) {
-    const path = cur.slice(1).split(".");
-    let currentValues: Readonly<Record<string, unknown>> = values;
-    let resolved: string | null = null;
-    for (const seg of path) {
-      const target = currentValues[seg];
-      if (typeof target !== "string") return ownCurrency ?? home;
-      if (target.startsWith("$")) {
-        resolved = addedCurrencies.get(target.slice(1)) ?? null;
-        break;
-      }
-      const linked = rows.get(target);
-      if (linked === undefined) return ownCurrency ?? home;
-      resolved = linked.currency;
-      currentValues = linked.cells;
-    }
-    if (resolved !== null) return resolved;
-  }
-  return ownCurrency ?? home;
-};
+const sameRaw = (a: Raw | undefined, b: Raw | undefined) => toJson(a ?? null) === toJson(b ?? null);
+const isBlank = (value: Raw | undefined) =>
+  value === null || value === undefined || value === "" || (Array.isArray(value) && !value.length);
+const idsIn = (value: Raw | undefined): ReadonlyArray<string> =>
+  typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
 
-/** Normalizes input commands against the company's live definition, resolving names/amounts when `parse` is set. */
-const normalizeCommands = Effect.fn("SpaceActCard.normalize")(function* (
-  store: SpaceStore,
-  orgId: KinOrgId,
-  who: Who,
-  company: Company,
-  asked: ReadonlyArray<SpaceActCmd>,
-  parse: boolean,
-) {
-  const { c } = company;
-  const home = yield* homeCurrency(orgId);
-  const out: Array<SpaceActCmd> = [];
-  const made = new Map<string, string>();
-  const addedCurrencies = new Map<string, string>();
-  const rows = new Map<string, RawRow>();
-  for (const [step, cmd] of asked.entries()) {
-    const at = `Command ${step + 1}: `;
-    let kind = cmd.do === "add" ? cmd.kind : made.get(cmd.id.replace(/^\$/, ""));
-    let currency: string | null = null;
-    if (cmd.do !== "add" && kind === undefined) {
-      const existing = rows.get(cmd.id) ?? (yield* store.record(orgId, who, cmd.id));
-      if (existing === undefined)
-        return yield* invalid(`${at}there is no record ${cmd.id} you can open.`);
-      rows.set(cmd.id, existing);
-      kind = existing.kind;
-      currency = existing.currency;
-    }
-    const held = kind === undefined ? undefined : c.kinds[kind];
-    if (kind === undefined || held === undefined)
-      return yield* invalid(
-        `${at}there is no kind "${kind ?? ""}". There are ${Object.keys(c.kinds).join(", ") || "none"}.`,
-      );
-    const paused = isPausedFor(company, kind);
-    if (paused !== undefined)
-      return yield* invalid(
-        `${paused} is paused. Nothing in it changes until an owner turns it back on.`,
-      );
-    if (cmd.do === "add" && cmd.as !== undefined) {
-      made.set(cmd.as, kind);
-      const ownCur = typeof cmd.with.currency === "string" ? cmd.with.currency : null;
-      addedCurrencies.set(
-        cmd.as,
-        linkCurrency(held.cur, ownCur, cmd.with, rows, addedCurrencies, home),
-      );
-    }
-    if (!parse || !("with" in cmd) || cmd.with === undefined) {
-      out.push(cmd);
-      continue;
-    }
-    const given: Record<string, string | number | boolean | ReadonlyArray<string> | null> = {};
-    const own = cmd.with.currency;
-    if (typeof own === "string") currency = own;
-    // Load any linked records referenced in `with` so `@link` currencies resolve accurately.
-    for (const [name, value] of Object.entries(cmd.with)) {
-      const ty = held.fields[name]?.ty;
-      if (
-        ty?.t === "link" &&
-        typeof value === "string" &&
-        !value.startsWith("$") &&
-        !rows.has(value)
-      ) {
-        const linked = yield* store.record(orgId, who, value);
-        if (linked !== undefined) rows.set(value, linked);
-      }
-    }
-    const baseValues =
-      cmd.do !== "add" && !cmd.id.startsWith("$")
-        ? { ...rows.get(cmd.id)?.cells, ...cmd.with }
-        : cmd.with;
-    for (const [name, value] of Object.entries(cmd.with)) {
-      const field = held.fields[name];
-      if (field === undefined && name !== "currency") {
-        const names = Object.values(held.fields)
-          .filter((one) => one.d.type !== "serial")
-          .map((one) => one.name);
-        return yield* invalid(
-          held.values[name] === undefined
-            ? `${at}${kind} has no "${name}". It has ${names.join(", ")}.`
-            : `${at}"${name}" is worked out, so nobody types it.`,
-        );
-      }
-      if (field?.ty.t === "money" && value !== null && typeof value === "string") {
-        const unit = linkCurrency(field.ty.cur, currency, baseValues, rows, addedCurrencies, home);
-        const read = parseAmount(value, unit, field.d.signed === true);
-        if ("error" in read) return yield* read.error;
-        if (read.money.currency !== unit)
-          return yield* invalid(`${at}${name} is in ${unit} here, not ${read.money.currency}.`);
-        given[name] = read.money.minor;
-      } else if (field?.ty.t === "person" && typeof value === "string") {
-        given[name] = yield* personIdOf(orgId, who, value);
-      } else if (field?.ty.t === "people" && Array.isArray(value)) {
-        given[name] = yield* Effect.forEach(value, (one) => personIdOf(orgId, who, String(one)));
-      } else {
-        given[name] = value;
-      }
-    }
-    out.push({ ...cmd, with: given } as SpaceActCmd);
-  }
-  return { commands: out, rows, home, addedCurrencies };
-});
-
-const sameRaw = (a: Raw | undefined, b: Raw | undefined) =>
-  JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-
-const formatMoneyValue = (value: Raw, currency: string): string =>
-  typeof value === "number"
-    ? formatKinMoney(value, currency)
-    : Object.entries(treeOf(value))
-        .map(([code, minor]) => formatKinMoney(Number(minor), code))
-        .join(" + ");
-
-const stageWord = (held: CKind, stage: string): string => {
-  const stageDef = held.d.stages?.[stage] as { readonly words?: unknown } | undefined;
-  return wordLabel(stage, stageDef);
-};
+const stageWord = (held: CKind, stage: string): string =>
+  wordLabel(stage, held.d.stages?.[stage] as { readonly words?: unknown } | undefined);
 
 const fieldLabel = (held: CKind, name: string): string => {
   if (name === "stage") return "Step";
-  if (name === "currency") return "Currency";
   const field = held.fields[name];
-  if (field !== undefined) return wordLabel(name, field.d);
-  return readable(name);
+  return field === undefined ? readable(name) : wordLabel(name, field.d);
 };
 
 type FormatLookup = {
@@ -331,63 +118,44 @@ type FormatLookup = {
   readonly home: string;
   readonly people: ReadonlyMap<string, string>;
   readonly titles: ReadonlyMap<string, string>;
-  readonly addedTitles: ReadonlyMap<string, string>;
-  readonly rows: ReadonlyMap<string, RawRow>;
-  readonly addedCurrencies: ReadonlyMap<string, string>;
 };
+/** The part of a record its values are read with. */
+type Holder = Pick<RawRow, "kind" | "currency">;
 
 const formatValue = (
-  lookup: FormatLookup,
-  kind: string,
+  { c, home, people, titles }: FormatLookup,
+  { kind, currency }: Holder,
   name: string,
   value: Raw | undefined,
-  currency: string | null,
-  recordValues: Readonly<Record<string, unknown>> = {},
-  emptyWord = "Blank",
+  blank = "Blank",
 ): string => {
-  if (value === null || value === undefined || value === "") return emptyWord;
-  if (Array.isArray(value) && value.length === 0) return emptyWord;
-  const held = lookup.c.kinds[kind];
+  if (value === null || value === undefined || isBlank(value)) return blank;
+  const held = c.kinds[kind];
   if (name === "stage" && held !== undefined) return stageWord(held, String(value));
-  const ty: T | undefined = typeOf(lookup.c, kind, name);
-  const personName = (id: unknown) => lookup.people.get(String(id)) ?? String(id);
-  const linkTitle = (id: unknown) => {
-    const key = String(id);
-    if (key.startsWith("$")) return lookup.addedTitles.get(key.slice(1)) ?? key.slice(1);
-    return lookup.titles.get(key) ?? "a record";
-  };
+  const ty = typeOf(c, kind, name);
+  const each = (say: (id: string) => string) => idsIn(value).map(say).join(", ");
   switch (ty?.t) {
     case "money":
-      return formatMoneyValue(
-        value,
-        linkCurrency(
-          ty.cur,
-          currency,
-          recordValues,
-          lookup.rows,
-          lookup.addedCurrencies,
-          lookup.home,
-        ),
-      );
-    case "num": {
-      const unit = ty.unit ? ` ${ty.unit}` : "";
-      return `${String(value)}${unit}`;
-    }
-    case "choice": {
-      const def = held?.fields[name]?.d;
-      return optionLabel(String(value), def);
-    }
+      return typeof value === "number"
+        ? formatKinMoney(value, currency ?? home)
+        : Object.entries(treeOf(value))
+            .map(([code, minor]) => formatKinMoney(Number(minor), code))
+            .join(" + ");
+    case "num":
+      return ty.unit ? `${String(value)} ${ty.unit}` : String(value);
+    case "choice":
+      return optionLabel(String(value), held?.fields[name]?.d);
     case "link":
-      return linkTitle(value);
     case "links":
-      return (Array.isArray(value) ? value : [value]).map(linkTitle).join(", ");
+      return each((id) => {
+        const title = titles.get(id);
+        return title === undefined
+          ? "a record you can't open"
+          : title || oneOf(c.def, kindOfId(id));
+      });
     case "person":
-      return personName(value);
     case "people":
-      return (Array.isArray(value) ? value : [value]).map(personName).join(", ");
-    case "texts":
-    case "files":
-      return (Array.isArray(value) ? value : [value]).join(", ");
+      return each((id) => people.get(id) ?? id);
     default:
       return Array.isArray(value) ? value.join(", ") : String(value);
   }
@@ -409,18 +177,38 @@ const peopleLookup = Effect.fn("SpaceActCard.people")(function* (
   return new Map(rows.map((row) => [row.id, row.name] as const));
 });
 
-/** Collects every Space whose version governs `commands`: touched kinds' Spaces plus Spaces that use them. */
+/** The names of every person and record these cells point to, as `who` may read them. */
+const lookupFor = Effect.fn("SpaceActCard.lookup")(function* (
+  store: SpaceStore,
+  orgId: KinOrgId,
+  who: Who,
+  c: C,
+  rows: ReadonlyArray<Pick<RawRow, "id" | "kind" | "cells">>,
+) {
+  const links: Array<string> = rows.map((row) => row.id);
+  const persons: Array<string> = [];
+  for (const row of rows)
+    for (const [name, value] of Object.entries(row.cells)) {
+      const ty = typeOf(c, row.kind, name)?.t;
+      if (ty === "link" || ty === "links") links.push(...idsIn(value));
+      if (ty === "person" || ty === "people") persons.push(...idsIn(value));
+    }
+  return {
+    c,
+    home: yield* homeCurrency(orgId),
+    people: yield* peopleLookup(orgId, persons),
+    titles: yield* store.titles(orgId, who, links),
+  } satisfies FormatLookup;
+});
+
+/** Collects every Space whose version governs these kinds: their own Spaces plus Spaces that use them. */
 const sealedSpacesFor = (company: Company, kinds: ReadonlySet<string>) => {
-  const outlines = outlinesFor(company);
   const touched = new Set<string>();
   for (const kind of kinds) {
     const held = company.c.kinds[kind];
-    if (held !== undefined) touched.add(held.space);
-  }
-  // Include any Space that adds fields/values/rules onto a touched kind, or whose kind a touched kind links to.
-  for (const kind of kinds) {
-    const held = company.c.kinds[kind];
     if (held === undefined) continue;
+    touched.add(held.space);
+    // A Space that adds a field here, or keeps the kind a field links to.
     for (const field of Object.values(held.fields)) {
       if (field.from !== undefined) touched.add(field.from);
       if (field.ty.t === "link" || field.ty.t === "links") {
@@ -429,576 +217,384 @@ const sealedSpacesFor = (company: Company, kinds: ReadonlySet<string>) => {
       }
     }
   }
-  for (const held of Object.values(company.c.kinds)) {
-    for (const rule of held.rules) {
+  for (const held of Object.values(company.c.kinds))
+    for (const rule of held.rules)
       if (rule.reads.some((read) => kinds.has(read.kind))) touched.add(held.space);
-    }
-  }
-  return outlines
+  return outlinesFor(company)
     .filter((outline) => touched.has(outline.space))
     .map((outline) => ({ space: outline.space, name: outline.name, version: outline.version }));
 };
-
-/** Attaches each sealed record's `rev` onto `edit` and `move` commands for atomic store concurrency. */
-export const withSealedRevs = (plan: SpaceActPlan): ReadonlyArray<Cmd> => {
-  const byId = new Map(plan.revs.map((entry) => [entry.id, entry.rev] as const));
-  return plan.commands.map((cmd): Cmd => {
-    if (cmd.do === "edit" || cmd.do === "move") {
-      const rev = byId.get(cmd.id);
-      return rev === undefined ? (cmd as Cmd) : ({ ...cmd, rev } as Cmd);
-    }
-    return cmd as Cmd;
-  });
-};
-
-type ActSection = {
-  readonly heading: string;
-  readonly rows: ReadonlyArray<{
-    readonly label: string;
-    readonly value: string;
-    readonly was?: string;
-  }>;
-};
-
-const toTableBlock = (rows: ActSection["rows"]): KinAskBlock => {
-  const bounded = rows.slice(0, 12).map((row) => ({
-    label: capText(row.label, 80),
-    value: capText(row.value, 200),
-    ...(row.was === undefined ? {} : { was: capText(row.was, 200) }),
-  }));
-  return {
-    type: "table",
-    rows: bounded,
-    fallback: capText(
-      bounded
-        .map((row) =>
-          row.was === undefined
-            ? `${row.label}: ${row.value}`
-            : `${row.label}: ${row.was} → ${row.value}`,
-        )
-        .join("\n"),
-      600,
+const kindsOf = (plan: Pick<SpaceActPlan, "commands" | "revs">) =>
+  new Set([
+    ...plan.commands.flatMap((cmd) =>
+      cmd.do === "add" ? [cmd.kind] : cmd.id.startsWith("$") ? [] : [kindOfId(cmd.id)],
     ),
-  };
-};
+    ...plan.revs.map((one) => one.kind),
+  ]);
 
-const toHeadingBlock = (text: string): KinAskBlock => ({
-  type: "text",
-  heading: true,
-  text,
-  fallback: capText(text, 600),
+/** The records a move or a reversal takes as they stand: they are agreed to whole, parts and links too. */
+const takenWhole = (commands: ReadonlyArray<SpaceActCmd>) =>
+  new Set(
+    commands.flatMap((cmd) =>
+      (cmd.do === "move" || cmd.do === "reverse") && !cmd.id.startsWith("$") ? [cmd.id] : [],
+    ),
+  );
+
+/** Every part of a record, and of its parts, with every record they link to, as `who` may open them. */
+const restOf = Effect.fn("SpaceActCard.rest")(function* (
+  store: SpaceStore,
+  orgId: KinOrgId,
+  who: Who,
+  c: C,
+  record: RawRow,
+) {
+  const rest = new Map<string, RawRow>();
+  const whole = [record];
+  for (const row of whole) {
+    for (const child of Object.values(c.kinds)) {
+      if (child.part?.to !== row.kind) continue;
+      let cursor: string | undefined;
+      do {
+        const page = yield* store.list(orgId, who, {
+          kind: child.name,
+          linked: { field: child.part.field, to: row.id },
+          size: 200,
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+        for (const part of page?.rows ?? []) {
+          if (rest.has(part.id)) continue;
+          rest.set(part.id, part);
+          whole.push(part);
+        }
+        cursor = page?.next;
+      } while (cursor !== undefined);
+    }
+    for (const [name, value] of Object.entries(row.cells)) {
+      const ty = typeOf(c, row.kind, name)?.t;
+      if (ty !== "link" && ty !== "links") continue;
+      for (const id of idsIn(value)) {
+        if (id === record.id || rest.has(id)) continue;
+        const linked = yield* store.record(orgId, who, id);
+        if (linked !== undefined) rest.set(id, linked);
+      }
+    }
+  }
+  return rest;
 });
 
-const buildBlocks = (sections: ReadonlyArray<ActSection>): ReadonlyArray<KinAskBlock> => {
-  const blocks: Array<KinAskBlock> = [];
-  const multiple = sections.length > 1;
-  let overflow = 0;
-  for (const section of sections) {
-    const need = (multiple ? 1 : 0) + (section.rows.length > 0 ? 1 : 0);
-    // Keep room for a final overflow summary block within KinAskBlocks' 12-block limit.
-    if (blocks.length + need > 11) {
-      overflow += 1;
-      continue;
+type Line = { readonly label: string; readonly value: string; readonly was?: string };
+type Section = { readonly heading: string; readonly lines: ReadonlyArray<Line> };
+
+const lineText = (line: Line) =>
+  line.was === undefined
+    ? `${line.label}: ${line.value}`
+    : `${line.label}: ${line.was} → ${line.value}`;
+const textBlock = (text: string, heading?: true): KinAskBlock => ({
+  type: "text",
+  text,
+  ...(heading === undefined ? {} : { heading }),
+  fallback: cutText(text, 600),
+});
+
+const detailOf = (sections: ReadonlyArray<Section>) =>
+  sections
+    .flatMap((section) => [
+      ...(sections.length > 1 || section.lines.length === 0 ? [section.heading] : []),
+      ...section.lines.map(lineText),
+    ])
+    .join("\n");
+
+/** What fits a card's table is a table. What doesn't is written out: a person agrees to all of it. */
+const blocksOf = (sections: ReadonlyArray<Section>): ReadonlyArray<KinAskBlock> => {
+  const blocks = sections.flatMap((section): Array<KinAskBlock> => {
+    const short = (line: Line) =>
+      line.label.length <= 80 && line.value.length <= 200 && (line.was?.length ?? 0) <= 200;
+    const rows = section.lines.filter(short);
+    const long = section.lines.filter((line) => !short(line));
+    const tables: Array<KinAskBlock> = [];
+    for (let at = 0; at < rows.length; at += 12) {
+      const some = rows.slice(at, at + 12);
+      tables.push({
+        type: "table",
+        rows: some,
+        fallback: cutText(some.map(lineText).join("\n"), 600),
+      });
     }
-    if (multiple) blocks.push(toHeadingBlock(section.heading));
-    if (section.rows.length > 0) blocks.push(toTableBlock(section.rows));
-  }
-  if (overflow > 0) {
-    const text = `And ${overflow} more ${overflow === 1 ? "change" : "changes"}.`;
-    blocks.push({ type: "text", text, fallback: text });
-  }
-  return blocks;
+    return [
+      ...(sections.length > 1 || section.lines.length === 0
+        ? [textBlock(section.heading, true)]
+        : []),
+      ...tables,
+      ...(long.length ? [textBlock(long.map(lineText).join("\n\n"))] : []),
+    ];
+  });
+  return blocks.length <= 12 ? blocks : [textBlock(detailOf(sections))];
 };
 
-const renderDetail = (sections: ReadonlyArray<ActSection>, intro?: string): string => {
-  const lines: Array<string> = [];
-  if (intro !== undefined && intro.trim() !== "") lines.push(intro.trim());
-  const multiple = sections.length > 1;
-  for (const section of sections) {
-    if (multiple || section.rows.length === 0) lines.push(section.heading);
-    for (const row of section.rows) {
-      lines.push(
-        row.was === undefined
-          ? `${row.label}: ${row.value}`
-          : `${row.label}: ${row.was} → ${row.value}`,
-      );
-    }
-  }
-  return capText(lines.join("\n"), 2000);
-};
-
-const recordTitle = (c: C, row: RawRow, titles: ReadonlyMap<string, string>) => {
-  const fromTitles = titles.get(row.id);
-  if (fromTitles !== undefined && fromTitles !== "") return fromTitles;
-  const titleField = c.kinds[row.kind]?.d.title;
-  if (titleField !== undefined) {
-    const raw = row.cells[titleField];
-    if (typeof raw === "string" && raw.trim() !== "") return raw.trim();
-  }
-  return capital(oneOf(c.def, row.kind));
-};
-
-const addedTitleOf = (
-  c: C,
-  kind: string,
-  values: Readonly<Record<string, unknown>>,
-): string | undefined => {
-  const titleField = c.kinds[kind]?.d.title;
-  if (titleField === undefined) return undefined;
-  const raw = values[titleField];
-  return typeof raw === "string" && raw.trim() !== "" ? raw.trim() : undefined;
+/** One record the commands write, with all they do to it. */
+type Touched = {
+  readonly kind: string;
+  readonly verbs: Array<string>;
+  readonly before: RawRow | undefined;
+  readonly typed: Record<string, Raw>;
+  readonly reversed: boolean;
 };
 
 /**
- * Validates, dry-runs and seals one or more Space commands into a `space_act` card proposal with
- * plain-words before-and-after diffs (`show` blocks and `detail` text).
+ * Validates, dry-runs and seals Space commands, amounts and names already read (`commandsOf`), into
+ * one card. It shows the difference between each record now and as the dry run would save it.
  */
 export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input: {
   readonly orgId: KinOrgId;
   readonly askerId: KinPersonId;
   readonly owner: boolean;
   readonly draw: CardDraw;
-  readonly commands: ReadonlyArray<SpaceActCmd>;
-  readonly parse?: boolean;
-  readonly intro?: string;
+  readonly commands: ReadonlyArray<Cmd>;
 }) {
+  const { orgId } = input;
   const store = yield* resolveSpaceStore;
-  const company = yield* store.company(input.orgId);
-  const who = yield* store.who(input.orgId, { id: input.askerId, owner: input.owner });
-  const { commands, rows, home, addedCurrencies } = yield* normalizeCommands(
-    store,
-    input.orgId,
-    who,
-    company,
-    input.commands,
-    input.parse === true,
-  );
+  const company = yield* store.company(orgId);
   const { c } = company;
+  const who = yield* store.who(orgId, { id: input.askerId, owner: input.owner });
+  const asked = yield* sealable(input.commands).pipe(
+    Effect.mapError(() => invalid("One of these values can't go on a card. Write it as text.")),
+  );
 
-  // Gather every existing record referenced by a command (targets + linked ids).
-  const targetIds = new Set<string>();
-  const refIds = new Set<string>();
-  const touchedKinds = new Set<string>();
-  const addedNames = new Map<string, { readonly kind: string; readonly title?: string }>();
-  const personIds: Array<string> = [];
-
-  for (const cmd of commands) {
-    const kind =
-      cmd.do === "add"
-        ? cmd.kind
-        : cmd.id.startsWith("$")
-          ? addedNames.get(cmd.id.slice(1))?.kind
-          : (rows.get(cmd.id)?.kind ?? kindOfId(cmd.id));
-    if (kind === undefined || c.kinds[kind] === undefined)
-      return yield* invalid(`There is no kind "${kind ?? ""}".`);
-    touchedKinds.add(kind);
-    if (cmd.do === "add" && cmd.as !== undefined) {
-      const title = addedTitleOf(c, kind, cmd.with);
-      addedNames.set(cmd.as, { kind, ...(title === undefined ? {} : { title }) });
-    }
-    if (cmd.do !== "add" && !cmd.id.startsWith("$")) {
-      targetIds.add(cmd.id);
-      refIds.add(cmd.id);
-    }
-    const given = "with" in cmd ? (cmd.with ?? {}) : {};
-    const held = c.kinds[kind]!;
-    for (const [name, value] of Object.entries(given)) {
-      const ty = held.fields[name]?.ty;
-      if (value === null || value === undefined) continue;
-      if (ty?.t === "link" && typeof value === "string" && !value.startsWith("$"))
-        refIds.add(value);
-      if (ty?.t === "links" && Array.isArray(value))
-        for (const id of value) if (!id.startsWith("$")) refIds.add(id);
-      if (ty?.t === "person" && typeof value === "string") personIds.push(value);
-      if (ty?.t === "people" && Array.isArray(value)) personIds.push(...value);
-    }
-  }
-
-  for (const id of refIds) {
-    if (!rows.has(id)) {
-      const found = yield* store.record(input.orgId, who, id);
-      if (found !== undefined) rows.set(id, found);
-    }
-  }
-  for (const row of rows.values()) {
-    touchedKinds.add(row.kind);
-    for (const [name, value] of Object.entries(row.cells)) {
-      const ty = typeOf(c, row.kind, name);
-      if (value === null || value === undefined) continue;
-      if (ty?.t === "link" && typeof value === "string") refIds.add(value);
-      if (ty?.t === "links" && Array.isArray(value)) for (const id of value) refIds.add(id);
-      if (ty?.t === "person" && typeof value === "string") personIds.push(value);
-      if (ty?.t === "people" && Array.isArray(value)) personIds.push(...value);
-    }
-  }
-
-  // Seal exact revs onto edit/move commands before dry-run.
-  const sealedCommands: Array<SpaceActCmd> = commands.map((cmd) => {
-    if ((cmd.do === "edit" || cmd.do === "move") && !cmd.id.startsWith("$")) {
-      const row = rows.get(cmd.id);
-      if (row !== undefined) return { ...cmd, rev: row.rev };
-    }
-    return cmd;
+  const live = new Map<string, RawRow>();
+  const read = Effect.fnUntraced(function* (id: string) {
+    const row = live.get(id) ?? (yield* store.record(orgId, who, id));
+    if (row !== undefined) live.set(id, row);
+    return row;
   });
+  const targets = new Set<string>();
+  const commands: Array<SpaceActCmd> = [];
+  for (const cmd of asked) {
+    if (cmd.do === "add" || cmd.id.startsWith("$")) {
+      commands.push(cmd);
+      continue;
+    }
+    const row = yield* read(cmd.id);
+    if (row === undefined) return yield* invalid(`There is no record ${cmd.id} you can open.`);
+    targets.add(row.id);
+    commands.push(cmd.do === "reverse" ? cmd : { ...cmd, rev: row.rev });
+  }
 
-  // Dry-run against the live store as the asker: never post a card for an invalid or forbidden act.
-  const dry = yield* store.act(input.orgId, who, {
-    requestId: `dry:${shortHash(toJson([who.id, sealedCommands]), 16)}`,
+  // As the asker: never post a card for an invalid or forbidden act.
+  const dry = yield* store.act(orgId, who, {
+    requestId: `dry:${shortHash(toJson([who.id, commands]), 16)}`,
     via: "dry",
-    commands: sealedCommands as ReadonlyArray<Cmd>,
+    commands,
     dry: true,
   });
-  if ("no" in dry) {
-    if (dry.rule === "role") return yield* notAllowed(dry.no);
-    return yield* invalid(dry.no);
-  }
+  if ("no" in dry) return yield* dry.rule === "role" ? notAllowed(dry.no) : invalid(dry.no);
   if ("ask" in dry)
     return yield* invalid(
       "It looks like one that is already here. Confirm with the person whether it is the same.",
     );
+  if (dry.would === undefined) return yield* unavailable;
+  const would = dry.would;
 
-  const titles = yield* store.titles(input.orgId, who, [...refIds]);
-  const people = yield* peopleLookup(input.orgId, personIds);
-  const addedTitles = new Map<string, string>();
-  for (const [alias, info] of addedNames) {
-    addedTitles.set(alias, info.title ?? capital(oneOf(c.def, info.kind)));
+  // The store writes each record once, in the order the commands first name them.
+  const touched = new Map<string, Touched>();
+  for (const [at, cmd] of commands.entries()) {
+    const key = cmd.do === "add" ? `$${cmd.as ?? ` ${at}`}` : cmd.id;
+    const before = live.get(key);
+    const kind = cmd.do === "add" ? cmd.kind : (touched.get(key)?.kind ?? kindOfId(cmd.id));
+    const one = touched.get(key) ?? {
+      kind,
+      verbs: [],
+      before,
+      typed: {},
+      reversed: cmd.do === "reverse",
+    };
+    touched.set(key, one);
+    const verb =
+      cmd.do === "move" ? moveWord(c.def, kind, cmd.by) : cmd.do === "edit" ? "update" : cmd.do;
+    if (!one.verbs.includes(verb)) one.verbs.push(verb);
+    if (cmd.do !== "reverse") Object.assign(one.typed, cmd.with);
   }
-  const lookup: FormatLookup = {
-    c,
-    home,
-    people,
-    titles,
-    addedTitles,
-    rows,
-    addedCurrencies,
-  };
+  const groups = [...touched.values()].map((one, at) => ({ ...one, after: would[at]! }));
+  if (groups.some((one) => one.after?.kind !== one.kind)) return yield* unavailable;
 
-  // Build sealed record snapshots (targets + existing linked records referenced by commands).
-  const revs: Array<SpaceActPlan["revs"][number]> = [];
-  const sealedRecordIds = new Set<string>();
-  for (const id of [...targetIds, ...refIds]) {
-    if (sealedRecordIds.has(id)) continue;
-    const row = rows.get(id);
-    if (row === undefined) continue;
-    // Seal targets plus direct linked records passed in command fields.
-    const isTarget = targetIds.has(id);
-    const directlyReferenced =
-      isTarget ||
-      commands.some((cmd) => {
-        if (!("with" in cmd) || cmd.with === undefined) return false;
-        return Object.values(cmd.with).some((v) => (Array.isArray(v) ? v.includes(id) : v === id));
-      });
-    if (!directlyReferenced) continue;
-    sealedRecordIds.add(id);
-    revs.push({
-      id: row.id,
-      kind: row.kind,
-      rev: row.rev,
-      title: recordTitle(c, row, titles),
-      stage: row.stage,
-      target: isTarget,
-      cells: { ...row.cells },
-    });
+  // A record that isn't there yet is found by the id the dry run gave it, or by its "$name".
+  const made = new Map<string, { currency: string | null; fields: RawRow["cells"] }>();
+  const futureTitles = new Map<string, string>();
+  for (const [at, key] of [...touched.keys()].entries()) {
+    const { before, typed, after, kind } = groups[at]!;
+    if (before !== undefined) continue;
+    const fields = { ...typed, ...after.cells };
+    const title = fields[c.kinds[kind]!.d.title ?? ""];
+    for (const id of [key, after.id]) {
+      made.set(id, { currency: after.currency, fields });
+      futureTitles.set(id, typeof title === "string" && title ? title : oneOf(c.def, kind));
+    }
   }
-
-  const kindForCmd = (cmd: SpaceActCmd): string =>
-    cmd.do === "add"
-      ? cmd.kind
-      : cmd.id.startsWith("$")
-        ? (addedNames.get(cmd.id.slice(1))?.kind ?? kindOfId(cmd.id))
-        : (rows.get(cmd.id)?.kind ?? kindOfId(cmd.id));
-  const titleForCmd = (cmd: Exclude<SpaceActCmd, { readonly do: "add" }>, kind: string): string => {
-    if (cmd.id.startsWith("$"))
-      return addedTitles.get(cmd.id.slice(1)) ?? capital(oneOf(c.def, kind));
-    const row = rows.get(cmd.id);
-    return row === undefined ? cmd.id : recordTitle(c, row, titles);
-  };
-
-  // Build human-readable sections with before & after rows.
-  const sections: Array<ActSection> = [];
-  const summaryParts: Array<string> = [];
-  for (const cmd of sealedCommands) {
-    if (cmd.do === "add") {
-      const held = c.kinds[cmd.kind]!;
-      const noun = kindWords(cmd.kind, held.d).one;
-      const title = addedTitleOf(c, cmd.kind, cmd.with);
-      const currency = linkCurrency(
-        held.cur,
-        typeof cmd.with.currency === "string" ? cmd.with.currency : null,
-        cmd.with,
-        rows,
-        addedCurrencies,
+  const home = yield* homeCurrency(orgId);
+  const rows: Array<{ readonly row: RawRow; readonly typed: Record<string, Raw> }> = [];
+  for (const one of groups) {
+    const { currency: _, ...typed } = one.typed;
+    const cells: Record<string, Raw> = { ...typed, ...one.after.cells };
+    for (const [name, value] of Object.entries(cells)) {
+      const ty = typeOf(c, one.kind, name);
+      if (ty?.t !== "money" || !ty.cur.startsWith("@") || ty.cur === "@") continue;
+      if (typeof value !== "number") continue;
+      const unit = yield* currencyOf(
+        store,
+        orgId,
+        who,
         home,
+        { name, cur: ty.cur },
+        { currency: one.after.currency, fields: cells },
+        made,
+        c,
+        one.before,
       );
-      const heading =
-        title === undefined ? `Add ${noun.toLowerCase()}` : `Add ${noun.toLowerCase()}: ${title}`;
-      const fieldRows: Array<{ label: string; value: string; was?: string }> = [];
-      for (const [name, value] of Object.entries(cmd.with)) {
-        if (value === null || value === undefined || value === "") continue;
-        fieldRows.push({
-          label: fieldLabel(held, name),
-          value: formatValue(lookup, cmd.kind, name, value, currency, cmd.with),
-        });
-      }
-      if (held.d.posted) {
-        fieldRows.push({ label: "Record", value: "Posted (cannot be edited later)" });
-      }
-      sections.push({ heading, rows: fieldRows });
-      summaryParts.push(
-        title === undefined ? `Add ${noun.toLowerCase()}` : `Add ${noun.toLowerCase()} “${title}”`,
-      );
-    } else if (cmd.do === "edit") {
-      const row = rows.get(cmd.id);
-      const kind = kindForCmd(cmd);
-      const held = c.kinds[kind]!;
-      const noun = kindWords(kind, held.d).one;
-      const title = titleForCmd(cmd, kind);
-      const heading = `Update ${noun.toLowerCase()}: ${title}`;
-      const fieldRows: Array<{ label: string; value: string; was?: string }> = [];
-      const mergedValues = { ...row?.cells, ...cmd.with };
-      for (const [name, nextVal] of Object.entries(cmd.with)) {
-        const beforeVal = row?.cells[name];
-        if (sameRaw(beforeVal, nextVal)) continue;
-        fieldRows.push({
-          label: fieldLabel(held, name),
-          was: formatValue(lookup, kind, name, beforeVal, row?.currency ?? null, row?.cells),
-          value: formatValue(
-            lookup,
-            kind,
-            name,
-            nextVal,
-            row?.currency ?? null,
-            mergedValues,
-            "Cleared",
-          ),
-        });
-      }
-      if (fieldRows.length === 0) {
-        for (const [name, nextVal] of Object.entries(cmd.with)) {
-          fieldRows.push({
-            label: fieldLabel(held, name),
-            value: formatValue(lookup, kind, name, nextVal, row?.currency ?? null, mergedValues),
-          });
-        }
-      }
-      sections.push({ heading, rows: fieldRows });
-      summaryParts.push(`Update ${noun.toLowerCase()} “${title}”`);
-    } else if (cmd.do === "move") {
-      const row = rows.get(cmd.id);
-      const kind = kindForCmd(cmd);
-      const held = c.kinds[kind]!;
-      const noun = kindWords(kind, held.d).one;
-      const move = held.d.moves?.[cmd.by];
-      const verb = capital(moveWord(c.def, kind, cmd.by));
-      const title = titleForCmd(cmd, kind);
-      const heading = `${verb} ${noun.toLowerCase()}: ${title}`;
-      const fieldRows: Array<{ label: string; value: string; was?: string }> = [];
-      const beforeStage = row?.stage ?? held.stages[0] ?? null;
-      if (move !== undefined && beforeStage !== move.to) {
-        fieldRows.push({
-          label: "Step",
-          was: beforeStage ? stageWord(held, beforeStage) : "Blank",
-          value: stageWord(held, move.to),
-        });
-      }
-      const moveValues = { ...row?.cells, ...cmd.with };
-      for (const [name, nextVal] of Object.entries(cmd.with ?? {})) {
-        const beforeVal = row?.cells[name];
-        if (sameRaw(beforeVal, nextVal)) continue;
-        fieldRows.push({
-          label: fieldLabel(held, name),
-          was: formatValue(lookup, kind, name, beforeVal, row?.currency ?? null, row?.cells),
-          value: formatValue(
-            lookup,
-            kind,
-            name,
-            nextVal,
-            row?.currency ?? null,
-            moveValues,
-            "Cleared",
-          ),
-        });
-      }
-      for (const field of Object.values(held.fields)) {
-        if (field.d.type === "serial" && field.d.at === cmd.by && row?.cells[field.name] == null) {
-          fieldRows.push({
-            label: fieldLabel(held, field.name),
-            value: "Numbered when you tap",
-          });
-        }
-      }
-      sections.push({ heading, rows: fieldRows });
-      summaryParts.push(`${verb} ${noun.toLowerCase()} “${title}”`);
-    } else {
-      const row = rows.get(cmd.id);
-      const kind = kindForCmd(cmd);
-      const held = c.kinds[kind]!;
-      const noun = kindWords(kind, held.d).one;
-      const title = titleForCmd(cmd, kind);
-      const heading = `Reverse ${noun.toLowerCase()}: ${title}`;
-      const fieldRows: Array<{ label: string; value: string; was?: string }> = [
-        { label: "Status", was: "Posted", value: "Reversed" },
-      ];
-      if (row !== undefined) {
-        let added = 0;
-        for (const [name, value] of Object.entries(row.cells)) {
-          if (added >= 4 || value === null || value === "" || name === "stage") continue;
-          if (held.fields[name] === undefined) continue;
-          fieldRows.push({
-            label: fieldLabel(held, name),
-            value: formatValue(lookup, kind, name, value, row.currency, row.cells),
-          });
-          added += 1;
-        }
-      }
-      sections.push({ heading, rows: fieldRows });
-      summaryParts.push(`Reverse ${noun.toLowerCase()} “${title}”`);
+      if (unit !== undefined) cells[name] = { [unit]: value };
+      else if (name in typed)
+        return yield* invalid(
+          `${fieldLabel(c.kinds[one.kind]!, name)} takes its currency from a record you can't open.`,
+        );
+      else cells[name] = one.before?.cells[name] ?? null;
     }
+    rows.push({ row: { ...one.after, cells }, typed });
+  }
+  const known = yield* lookupFor(store, orgId, who, c, [
+    ...live.values(),
+    ...rows.map(({ row }) => row),
+  ]);
+  const lookup = { ...known, titles: new Map([...known.titles, ...futureTitles]) };
+
+  const sections: Array<Section> = [];
+  const said: Array<{ readonly verbs: string; readonly noun: string; readonly title: string }> = [];
+  for (const [at, one] of groups.entries()) {
+    const held = c.kinds[one.kind]!;
+    const { row, typed } = rows[at]!;
+    const { before } = one;
+    const cells = (one.reversed ? before : undefined)?.cells ?? row.cells;
+    const ownTitle = cells[held.d.title ?? ""];
+    const title =
+      before !== undefined
+        ? (lookup.titles.get(before.id) ?? "")
+        : typeof ownTitle === "string"
+          ? ownTitle
+          : "";
+    const value = (name: string, of: Raw | undefined, blank?: string) =>
+      formatValue(lookup, row, name, of, blank);
+    const lines: Array<Line> = [];
+    if (one.reversed) lines.push({ label: "Status", was: "Posted", value: "Reversed" });
+    if (typeof one.typed.currency === "string")
+      lines.push({ label: "Currency", value: one.typed.currency });
+    const wasStage = before === undefined ? held.stages[0] : before.cells.stage;
+    if (!one.reversed && !sameRaw(wasStage, cells.stage))
+      lines.push({
+        label: "Step",
+        was: value("stage", wasStage),
+        value: value("stage", cells.stage),
+      });
+    for (const field of Object.values(held.fields)) {
+      const { name } = field;
+      const next = cells[name];
+      const prior = before?.cells[name];
+      const label = fieldLabel(held, name);
+      if (one.reversed || before === undefined) {
+        if (isBlank(next)) continue;
+        // The next number may be taken before the tap.
+        if (field.d.type === "serial" && before === undefined)
+          lines.push({ label, value: "Numbered when you tap" });
+        else lines.push({ label, value: value(name, next) });
+      } else if (!sameRaw(prior, next)) {
+        if (field.d.type === "serial") lines.push({ label, value: "Numbered when you tap" });
+        else if (before !== undefined && !(name in before.cells))
+          lines.push({ label, value: value(name, next, "Cleared") });
+        else lines.push({ label, was: value(name, prior), value: value(name, next, "Cleared") });
+      }
+    }
+    if (one.before === undefined && held.d.posted)
+      lines.push({ label: "Record", value: "Posted (cannot be edited later)" });
+    if (lines.length === 0 && Object.keys(typed).length > 0)
+      lines.push({ label: "Change", value: "Nothing. It already says this." });
+    const verbs = capital(listed(one.verbs));
+    const noun = oneOf(c.def, one.kind);
+    said.push({ verbs, noun, title });
+    sections.push({ heading: title ? `${verbs} ${noun}: ${title}` : `${verbs} ${noun}`, lines });
   }
 
-  const spaces = sealedSpacesFor(company, touchedKinds);
-  const spaceNames = spaces.map((s) => s.name);
-
-  // Derive concise question, button and action line from the commands.
-  const first = sealedCommands[0]!;
-  let button: string;
-  let question: string;
-  if (sealedCommands.length === 1) {
-    if (first.do === "add") {
-      const noun = oneOf(c.def, first.kind);
-      const title = addedTitleOf(c, first.kind, first.with);
-      button = capText(`Add ${noun}`, 40);
-      question = title === undefined ? `Add ${noun}?` : `Add ${noun} “${title}”?`;
-    } else if (first.do === "edit") {
-      const row = rows.get(first.id);
-      const kind = row?.kind ?? kindOfId(first.id);
-      const noun = oneOf(c.def, kind);
-      const title = row === undefined ? noun : recordTitle(c, row, titles);
-      button = capText(`Update ${title}`, 40);
-      question = `Update ${noun} “${title}”?`;
-    } else if (first.do === "move") {
-      const row = rows.get(first.id);
-      const kind = row?.kind ?? kindOfId(first.id);
-      const noun = oneOf(c.def, kind);
-      const verb = capital(moveWord(c.def, kind, first.by));
-      const title = row === undefined ? noun : recordTitle(c, row, titles);
-      button = capText(`${verb} ${title}`, 40);
-      question = `${verb} ${noun} “${title}”?`;
-    } else {
-      const row = rows.get(first.id);
-      const kind = row?.kind ?? kindOfId(first.id);
-      const noun = oneOf(c.def, kind);
-      const title = row === undefined ? noun : recordTitle(c, row, titles);
-      button = capText(`Reverse ${title}`, 40);
-      question = `Reverse ${noun} “${title}”?`;
-    }
-  } else if (
-    first.do === "add" &&
-    first.as !== undefined &&
-    sealedCommands
-      .slice(1)
-      .every((cmd) => cmd.do === "add" && c.kinds[cmd.kind]?.part !== undefined)
-  ) {
-    const noun = oneOf(c.def, first.kind);
-    const title = addedTitleOf(c, first.kind, first.with);
-    const partCount = sealedCommands.length - 1;
-    button = capText(`Add ${noun}`, 40);
-    question =
-      title === undefined
-        ? `Add ${noun} with ${partCount} ${partCount === 1 ? "item" : "items"}?`
-        : `Add ${noun} “${title}” with ${partCount} ${partCount === 1 ? "item" : "items"}?`;
-  } else {
-    button = `Apply ${sealedCommands.length} changes`;
-    const where = spaceNames.length > 0 ? ` in ${listed(spaceNames)}` : "";
-    question = `Apply ${sealedCommands.length} changes${where}?`;
-  }
-
-  const line = capText(
-    sections.length === 1 && sections[0]!.rows.length > 0
-      ? `${summaryParts[0]} (${sections[0]!.rows
-          .slice(0, 3)
-          .map((row) =>
-            row.was === undefined
-              ? `${row.label}: ${row.value}`
-              : `${row.label}: ${row.was} → ${row.value}`,
-          )
-          .join(", ")})`
-      : summaryParts.join("; "),
-    200,
-  );
-  const show = [
-    ...(input.intro === undefined || input.intro.trim() === ""
+  // Everything the person looks at or agrees to by tapping: any of it changing calls the tap off.
+  const whole = takenWhole(commands);
+  const sealed = new Map<string, RawRow>();
+  const named = commands.flatMap((cmd) =>
+    cmd.do === "reverse"
       ? []
-      : [
-          {
-            type: "text" as const,
-            text: input.intro.trim(),
-            fallback: capText(input.intro.trim(), 600),
-          },
-        ]),
-    ...buildBlocks(sections),
-  ].slice(0, 12);
-  const detail = renderDetail(sections, input.intro);
-  const agentName = yield* agentDisplayName(input.orgId, input.draw.agentId);
+      : Object.entries(cmd.with ?? {}).flatMap(([name, value]) => {
+          const ty = c.kinds[cmd.do === "add" ? cmd.kind : kindOfId(cmd.id)]?.fields[name]?.ty.t;
+          return ty === "link" || ty === "links" ? idsIn(value) : [];
+        }),
+  );
+  for (const id of [...targets, ...named]) {
+    if (id.startsWith("$") || sealed.has(id)) continue;
+    const row = yield* read(id);
+    if (row === undefined) continue;
+    sealed.set(id, row);
+    if (whole.has(id))
+      for (const [other, rest] of yield* restOf(store, orgId, who, c, row))
+        if (!sealed.has(other)) sealed.set(other, rest);
+  }
+  const titles = yield* store.titles(orgId, who, [...sealed.keys()]);
+  const revs = [...sealed.values()].map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    rev: row.rev,
+    title: titles.get(row.id) || capital(oneOf(c.def, row.kind)),
+    stage: row.stage,
+    target: targets.has(row.id),
+    cells: { ...row.cells },
+  }));
+  const spaces = sealedSpacesFor(company, kindsOf({ commands, revs }));
 
+  const summary = said.map(({ verbs, noun, title }) =>
+    title ? `${verbs} ${noun} “${title}”` : `${verbs} ${noun}`,
+  );
+  const [first, ...others] = said;
+  const parts = groups.slice(1);
+  const partKinds = new Set(parts.map((one) => one.kind));
+  const addsParts =
+    parts.length > 0 &&
+    groups.every((one) => one.before === undefined) &&
+    [...partKinds].every((kind) => c.kinds[kind]!.part !== undefined);
+  const [partKind] = partKinds;
+  let button = `Make ${groups.length} changes`;
+  // Not every sealed Space: one they can't open may have a rule on these records.
+  const written = new Set(groups.map((one) => c.kinds[one.kind]!.space));
+  const names = spaces.filter((one) => written.has(one.space)).map((one) => one.name);
+  let question = `Make ${groups.length} changes in ${listed(names)}?`;
+  if (first !== undefined && (others.length === 0 || addsParts)) {
+    button = cutText(`${first.verbs} ${addsParts || !first.title ? first.noun : first.title}`, 40);
+    const count = parts.length === 1 ? oneOf(c.def, partKind!) : manyOf(c.def, partKind ?? "");
+    question = !addsParts
+      ? `${summary[0]}?`
+      : `${summary[0]} with ${parts.length} ${partKinds.size === 1 ? count : "parts"}?`;
+  }
+  const lineOf = sections.length === 1 ? sections[0]!.lines.map(lineText).join(", ") : "";
   const plan: SpaceActPlan = {
     kind: "space_act",
-    commands: sealedCommands,
+    commands,
     spaces,
     definition: company.definition,
     revs,
     button,
-    line,
-    agentName,
+    line: cutText(lineOf ? `${summary[0]} (${lineOf})` : summary.join("; "), 200),
+    agentName: yield* agentDisplayName(orgId, input.draw.agentId),
     draw: input.draw,
   };
-  return { plan, question, detail, button, line, show } satisfies PreparedActCard;
+  return {
+    plan,
+    question,
+    detail: detailOf(sections),
+    button,
+    line: plan.line,
+    show: blocksOf(sections),
+  } satisfies PreparedActCard;
 });
-
-const resolveKinds = (commands: ReadonlyArray<SpaceActCmd>) => {
-  const added = new Map<string, string>();
-  return commands.map((cmd) => {
-    if (cmd.do === "add") {
-      if (cmd.as !== undefined) added.set(cmd.as, cmd.kind);
-      return cmd.kind;
-    }
-    return cmd.id.startsWith("$") ? added.get(cmd.id.slice(1)) : kindOfId(cmd.id);
-  });
-};
-
-/** Checks whether `who` has Space-level rights to attempt every command, before inspecting record state. */
-const hasKindRights = (c: C, who: Who, commands: ReadonlyArray<SpaceActCmd>): boolean => {
-  if (who.owner) return true;
-  const rights = rightsOf(c, who);
-  const addedKinds = new Set<string>();
-  const kinds = resolveKinds(commands);
-  for (const [index, cmd] of commands.entries()) {
-    const kind = kinds[index];
-    if (kind === undefined) return false;
-    const held = c.kinds[kind];
-    if (held === undefined) return false;
-    if (cmd.do === "add" && cmd.as !== undefined) addedKinds.add(kind);
-    if (held.part !== undefined) {
-      const parentKind = topKind(c, kind);
-      const canParent =
-        rights.may(parentKind, "edit") ||
-        (addedKinds.has(parentKind) && rights.may(parentKind, "add"));
-      if (!canParent) return false;
-      continue;
-    }
-    const act = cmd.do === "move" ? cmd.by : cmd.do;
-    if (!rights.opens(kind) || !rights.may(kind, act)) return false;
-    if (cmd.do === "add" || cmd.do === "edit") {
-      const names = Object.keys(cmd.with).filter((name) => name !== "currency");
-      const grants = who.roles.flatMap((role) => c.roles[role]?.[kind] ?? []);
-      const allowed = grants.some(
-        (grant) => grant.do.has(act) && names.every((name) => maySet(c, grant, kind, name)),
-      );
-      if (!allowed) return false;
-    }
-  }
-  return true;
-};
 
 const describeRecordDiff = Effect.fn("SpaceActCard.diff")(function* (
   store: SpaceStore,
@@ -1009,266 +605,168 @@ const describeRecordDiff = Effect.fn("SpaceActCard.diff")(function* (
   live: RawRow,
 ) {
   const held = c.kinds[sealed.kind];
-  if (held === undefined) return [`${sealed.title} changed`];
-  const home = yield* homeCurrency(orgId);
-  const linkIds: Array<string> = [];
-  const personIds: Array<string> = [];
-  const changedNames: Array<string> = [];
-  // Inspect only keys present in BOTH `sealed.cells` (drawer's sight) and `live.cells` (tapper's sight).
-  for (const name of Object.keys(live.cells)) {
-    if (name === "stage" || !Object.hasOwn(sealed.cells, name)) continue;
-    if (sameRaw(sealed.cells[name], live.cells[name])) continue;
-    changedNames.push(name);
-    const ty = typeOf(c, sealed.kind, name);
-    for (const val of [sealed.cells[name], live.cells[name]]) {
-      if (val === null || val === undefined) continue;
-      if (ty?.t === "link" && typeof val === "string") linkIds.push(val);
-      if (ty?.t === "links" && Array.isArray(val)) linkIds.push(...val);
-      if (ty?.t === "person" && typeof val === "string") personIds.push(val);
-      if (ty?.t === "people" && Array.isArray(val)) personIds.push(...val);
-    }
-  }
-  const titles = linkIds.length > 0 ? yield* store.titles(orgId, who, linkIds) : new Map();
-  const people = yield* peopleLookup(orgId, personIds);
-  const lookup: FormatLookup = {
-    c,
-    home,
-    people,
-    titles,
-    addedTitles: new Map(),
-    rows: new Map(),
-    addedCurrencies: new Map(),
-  };
-  const diffs: Array<string> = [];
-  if (
-    Object.hasOwn(sealed.cells, "stage") &&
-    Object.hasOwn(live.cells, "stage") &&
-    sealed.stage !== live.stage &&
-    held.stages.length > 0
-  ) {
-    const wasStage = sealed.stage ? stageWord(held, sealed.stage) : "Blank";
-    const nowStage = live.stage ? stageWord(held, live.stage) : "Blank";
-    diffs.push(`step is now ${nowStage}, was ${wasStage}`);
-  }
-  for (const name of changedNames.slice(0, 3)) {
-    const label = fieldLabel(held, name).toLowerCase();
-    const was = formatValue(lookup, sealed.kind, name, sealed.cells[name], live.currency);
-    const now = formatValue(lookup, sealed.kind, name, live.cells[name], live.currency);
-    diffs.push(`${label} is now ${now}, was ${was}`);
-  }
-  if (changedNames.length > 3) diffs.push(`${changedNames.length - 3} more changed`);
-  return diffs;
+  if (held === undefined) return ["it changed"];
+  // Only what both the person it was made for and whoever taps may read.
+  const changed = Object.keys(live.cells).filter(
+    (name) => Object.hasOwn(sealed.cells, name) && !sameRaw(sealed.cells[name], live.cells[name]),
+  );
+  if (changed.length === 0) return [];
+  const lookup = yield* lookupFor(store, orgId, who, c, [sealed, live]);
+  const say = (name: string, value: Raw | undefined) => formatValue(lookup, live, name, value);
+  return [
+    ...changed
+      .slice(0, 3)
+      .map(
+        (name) =>
+          `${fieldLabel(held, name).toLowerCase()} is now ${say(name, live.cells[name])}, was ${say(name, sealed.cells[name])}`,
+      ),
+    ...(changed.length > 3 ? [`${changed.length - 3} more changed`] : []),
+  ];
 });
 
-/** Checks rights first (no hidden leakage), then Space versions, record revs/diffs, and dry-run. */
+const offered = (why: string, then = "Ask again if you still want this.") =>
+  ({ ok: false, why, text: `${why}, so nothing was done. ${then}` }) as const;
+
+/**
+ * Whether the card still says what a tap would do. It is for the person it was made for, or an
+ * owner; anyone else is refused before a word about the record, and the card stays open.
+ */
 export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
-  tap: { readonly orgId: KinOrgId; readonly personId: KinPersonId; readonly owner?: boolean },
+  tap: { readonly orgId: KinOrgId; readonly personId: KinPersonId; readonly owner: boolean },
   plan: SpaceActPlan,
 ) {
+  const { orgId } = tap;
+  if (!tap.owner && !plan.draw.people.includes(tap.personId))
+    return yield* notAllowed("This card was made for someone else. Ask me yourself.");
   const store = yield* resolveSpaceStore;
-  const owner = tap.owner === undefined ? yield* ownerLevel(tap.orgId, tap.personId) : tap.owner;
-  const who = yield* store.who(tap.orgId, { id: tap.personId, owner });
-  const company = yield* store.company(tap.orgId);
+  const who = yield* store.who(orgId, { id: tap.personId, owner: tap.owner });
+  const company = yield* store.company(orgId);
 
-  // 1. Check live Space-level rights FIRST so an unauthorized person never learns what changed.
-  const resolvedKinds = resolveKinds(plan.commands);
-  const liveKindsOk = resolvedKinds.every(
-    (kind) => kind !== undefined && company.c.kinds[kind] !== undefined,
-  );
-  if (liveKindsOk && !hasKindRights(company.c, who, plan.commands)) {
-    return yield* notAllowed("You don't have permission to make this change.");
+  // 1. Every sealed record is still one they may open.
+  const now = new Map<string, RawRow>();
+  const whole = takenWhole(plan.commands);
+  const added: Array<{ readonly to: string; readonly kind: string }> = [];
+  for (const one of plan.revs.toSorted((a, b) => Number(b.target) - Number(a.target))) {
+    const row = now.get(one.id) ?? (yield* store.record(orgId, who, one.id));
+    if (row === undefined) return offered(`${one.title} is no longer available as shown`);
+    now.set(one.id, row);
+    if (!whole.has(one.id)) continue;
+    for (const [id, rest] of yield* restOf(store, orgId, who, company.c, row)) {
+      now.set(id, rest);
+      if (
+        company.c.kinds[rest.kind]?.part !== undefined &&
+        !plan.revs.some((known) => known.id === id)
+      )
+        added.push({ to: one.title, kind: rest.kind });
+    }
   }
 
-  // Check the proposing agent is not retired (if present in kin_agents).
-  const sql = yield* SqlClient.SqlClient;
-  const [agent] = yield* sql<{ retiredAt: string | null }>`
-    SELECT retired_at AS "retiredAt" FROM kin_agents
-    WHERE org_id = ${tap.orgId} AND agent_id = ${plan.draw.agentId} LIMIT 1`;
-  if (agent !== undefined && agent.retiredAt !== null) {
-    const why = "the agent that offered this is retired";
-    return { ok: false, why, text: `${capital(why)}, so nothing was done.` };
-  }
-
-  // 2. Check every sealed Space's version and paused/live state.
+  // 2. Every Space these records live under is as it was, and running.
   const outlines = new Map(outlinesFor(company).map((one) => [one.space, one] as const));
+  const rights = rightsOf(company.c, who);
+  const nameOf = (one: { readonly space: string; readonly name: string }) =>
+    tap.owner || outlines.get(one.space)?.kinds.some(rights.opens)
+      ? one.name
+      : "A Space these records depend on";
+  const updated = "Ask again to confirm with the updated Space.";
   for (const sealed of plan.spaces) {
     const live = outlines.get(sealed.space);
-    if (live === undefined) {
-      const why = `${sealed.name} is no longer live`;
-      return { ok: false, why, text: `${why}, so nothing was done.` };
-    }
-    if (company.paused.has(sealed.space)) {
-      const why = `${sealed.name} is paused`;
-      return {
-        ok: false,
-        why,
-        text: `${why}, so nothing was done. Resume it and ask again.`,
-      };
-    }
-    if (live.version !== sealed.version) {
-      const why = `${sealed.name} changed from version ${sealed.version} to version ${live.version}`;
-      return {
-        ok: false,
-        why,
-        text: `${why}, so nothing was done. Ask again to confirm with the updated Space.`,
-      };
-    }
+    if (live === undefined) return offered(`${nameOf(sealed)} is no longer live`);
+    if (company.paused.has(sealed.space))
+      return offered(
+        `${nameOf(sealed)} is paused`,
+        tap.owner ? "Resume it and ask again." : "Ask again once an owner resumes it.",
+      );
+    if (live.version !== sealed.version)
+      return offered(
+        `${nameOf(sealed)} changed from version ${sealed.version} to version ${live.version}`,
+        updated,
+      );
   }
-  // If another Space affecting any touched kind was added or changed since draw, catch that too.
-  if (company.definition !== plan.definition) {
-    const touchedKinds = new Set(
-      resolvedKinds.filter((kind): kind is string => kind !== undefined),
-    );
-    const nowSpaces = sealedSpacesFor(company, touchedKinds);
-    const prevBySpace = new Map(plan.spaces.map((s) => [s.space, s] as const));
-    for (const current of nowSpaces) {
-      const before = prevBySpace.get(current.space);
-      if (before === undefined || before.version !== current.version) {
-        const why =
-          before === undefined
-            ? `${current.name} was added since this card was made`
-            : `${current.name} changed from version ${before.version} to version ${current.version}`;
-        return {
-          ok: false,
-          why,
-          text: `${why}, so nothing was done. Ask again to confirm with the updated Space.`,
-        };
-      }
-    }
-  }
+  if (company.definition !== plan.definition)
+    for (const current of sealedSpacesFor(company, kindsOf(plan)))
+      if (!plan.spaces.some((one) => one.space === current.space))
+        return offered(`${nameOf(current)} was added since this card was made`, updated);
 
-  // 3. Check every sealed record's version and visible values (strictly inside `who`'s sight).
+  // 3. Every sealed record says what it said.
+  const details = "Ask again to confirm with the updated details.";
+  const [extra] = added;
+  if (extra !== undefined)
+    return offered(
+      `${extra.to} changed (${added.length} ${
+        added.length === 1
+          ? `${oneOf(company.c.def, extra.kind)} was`
+          : `${manyOf(company.c.def, extra.kind)} were`
+      } added)`,
+      details,
+    );
   for (const sealed of plan.revs) {
-    const live = yield* store.record(tap.orgId, who, sealed.id);
-    if (live === undefined) {
-      // Non-owner who wasn't in the draw may simply lack row-level sight -> refuse without leaking.
-      if (!who.owner && !plan.draw.people.includes(tap.personId)) {
-        return yield* notAllowed("You don't have permission to make this change.");
-      }
-      const why = `${sealed.title} is no longer available as shown`;
-      return {
-        ok: false,
-        why,
-        text: `${why}, so nothing was done. Ask again if you still want this.`,
-      };
-    }
-    const diffs = yield* describeRecordDiff(store, tap.orgId, who, company.c, sealed, live);
-    if (live.rev !== sealed.rev || diffs.length > 0) {
-      const why =
+    const live = now.get(sealed.id)!;
+    const diffs = yield* describeRecordDiff(store, orgId, who, company.c, sealed, live);
+    if (live.rev !== sealed.rev || diffs.length > 0)
+      return offered(
         diffs.length > 0
           ? `${sealed.title} changed (${diffs.join("; ")})`
-          : `${sealed.title} changed since this card was made`;
-      return {
-        ok: false,
-        why,
-        text: `${why}, so nothing was done. Ask again to confirm with the updated details.`,
-      };
-    }
+          : `${sealed.title} changed since this card was made`,
+        details,
+      );
   }
 
-  // 4. Dry-run as the tapper: enforces row-level roles, rules, unique/apart, and cross-Space rules.
-  const commands = withSealedRevs(plan);
-  const dry = yield* store.act(tap.orgId, who, {
-    requestId: `dry:${shortHash(toJson([who.id, commands]), 16)}`,
+  // 4. A dry run as the tapper: their own rights, the rules, and what must be unique.
+  const dry = yield* store.act(orgId, who, {
+    requestId: `dry:${shortHash(toJson([who.id, plan.commands]), 16)}`,
     via: "dry",
-    commands,
+    commands: plan.commands,
     dry: true,
   });
   if ("no" in dry) {
     if (dry.rule === "role") return yield* notAllowed(dry.no);
-    const why = dry.no.replace(/\.$/, "");
     return {
       ok: false,
-      why,
+      why: dry.no.replace(/\.$/, ""),
       text: `${dry.no} Nothing was done. Ask again if you still want this.`,
-    };
+    } satisfies ActStaleCheck;
   }
-  if ("ask" in dry) {
-    const why = "a similar record was added since this card was made";
-    return {
-      ok: false,
-      why,
-      text: `${capital(why)}, so nothing was done. Ask again if you still want this.`,
-    };
-  }
-  return { ok: true as const } satisfies ActStaleCheck;
+  if ("ask" in dry) return offered("A similar record was added since this card was made");
+  return { ok: true } satisfies ActStaleCheck;
 });
 
-/** Executes a verified `space_act` plan as the tapper, idempotently, naming the agent in history. */
+/** Runs a checked plan as the tapper, once, naming the agent in history. In the check's transaction. */
 export const runActPlan = Effect.fn("SpaceActCard.run")(function* (
   tap: {
     readonly orgId: KinOrgId;
     readonly personId: KinPersonId;
     readonly widgetId: string;
-    readonly owner?: boolean;
+    readonly owner: boolean;
   },
   plan: SpaceActPlan,
 ) {
   const store = yield* resolveSpaceStore;
-  const owner = tap.owner === undefined ? yield* ownerLevel(tap.orgId, tap.personId) : tap.owner;
-  const who = yield* store.who(tap.orgId, { id: tap.personId, owner });
-  const commands = withSealedRevs(plan);
+  const who = yield* store.who(tap.orgId, { id: tap.personId, owner: tap.owner });
   const outcome = yield* store.act(tap.orgId, who, {
     requestId: actCardRequestId(tap.widgetId, plan.commands),
     via: actCardVia(plan.draw.agentId, plan.agentName),
-    commands,
+    commands: plan.commands,
   });
   if ("ok" in outcome) {
+    yield* stampWritten(tap.orgId, plan.draw.wakeupId, outcome);
     const count = outcome.wrote.length;
     return {
+      stale: false as const,
       outcome: {
         title: "Done",
         text: count === 1 ? `${plan.line}.` : `${plan.line} (${count} records saved).`,
       } satisfies KinChoiceOutcome,
     };
   }
-  if ("no" in outcome) {
-    if (outcome.rule === "role") return yield* notAllowed(outcome.no);
-    return {
-      stale: true as const,
-      outcome: {
-        title: "Nothing was done",
-        text: `${outcome.no} Nothing was done. Ask again if you still want this.`,
-        refused: true as const,
-      } satisfies KinChoiceOutcome,
-    };
-  }
+  if ("no" in outcome && outcome.rule === "role") return yield* notAllowed(outcome.no);
+  const why = "no" in outcome ? outcome.no : "A similar record was added since this card was made.";
   return {
     stale: true as const,
     outcome: {
       title: "Nothing was done",
-      text: "A similar record was added since this card was made, so nothing was done. Ask again if you still want this.",
+      text: `${why} Nothing was done. Ask again if you still want this.`,
       refused: true as const,
     } satisfies KinChoiceOutcome,
   };
-});
-
-/** Re-prepares the same commands against the live state after a stale tap, if the act is still valid. */
-export const reprepareStaleAct = Effect.fn("SpaceActCard.reprepare")(function* (input: {
-  readonly orgId: KinOrgId;
-  readonly tapperId: KinPersonId;
-  readonly owner: boolean;
-  readonly plan: SpaceActPlan;
-  readonly changedWhy: string;
-}) {
-  // Strip old sealed `rev` values so `prepareActCard` seals the fresh record versions.
-  const freshCommands: Array<SpaceActCmd> = input.plan.commands.map((cmd) => {
-    if (cmd.do === "edit") {
-      const { rev: _, ...rest } = cmd;
-      return rest;
-    }
-    if (cmd.do === "move") {
-      const { rev: _, ...rest } = cmd;
-      return rest;
-    }
-    return cmd;
-  });
-  return yield* prepareActCard({
-    orgId: input.orgId,
-    askerId: input.tapperId,
-    owner: input.owner,
-    draw: input.plan.draw,
-    commands: freshCommands,
-    intro: `Changed since the last card: ${input.changedWhy}. Confirm the updated change below.`,
-  }).pipe(Effect.option);
 });

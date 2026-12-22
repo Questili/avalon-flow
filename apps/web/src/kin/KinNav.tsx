@@ -319,7 +319,7 @@ function KinNavList(props: KinWorkTarget) {
             {directSpaces.map((row) => (
               <KinNavLink key={row.id} row={row} onClick={close} />
             ))}
-            {!hasAnyLiveOrDraft ? (
+            {engine.waiting === true ? null : !hasAnyLiveOrDraft ? (
               <KinNewSpaceButton {...props} first onOpen={close} />
             ) : visibleRows.length === 0 && hiddenRows.length > 0 ? (
               <p className="px-2 py-1 text-xs text-sidebar-muted-foreground">
@@ -330,7 +330,7 @@ function KinNavList(props: KinWorkTarget) {
               <KinNavFold
                 name={gt({
                   context: "sidebar, additional Spaces beyond the first six",
-                })`More spaces`}
+                })`More Spaces`}
                 count={overflowSpaces.length}
                 kind="more"
                 rows={overflowSpaces}

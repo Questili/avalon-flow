@@ -5,6 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KIN_ATTACHMENT_ID_PREFIX, keptFileId } from "./attachmentIds.ts";
 import { actorCanSeeChat } from "./memberAccess.ts";
 import { memberReads } from "./sharing.ts";
+import { filesHeldBySpaces } from "../spaceEngine/store/files.ts";
 import { allLists } from "../work/registers.ts";
 
 /**
@@ -173,6 +174,7 @@ export const heldFiles = Effect.fn("KinKeptFiles.heldFiles")(function* (
         WHERE r.org_id = ${orgId} AND r.register_id = ${list.id} AND v.value IN ${wanted}`;
       for (const entry of entries) held.add(entry.id);
     }
+  for (const id of yield* filesHeldBySpaces(orgId, ids)) held.add(id);
   return held;
 });
 

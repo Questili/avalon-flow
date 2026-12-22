@@ -24,6 +24,7 @@ import type { Statement } from "../../work/statements/statementTable.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import * as SpaceTransfer from "../transfer/SpaceTransfer.ts";
+import * as SpaceViews from "../views/SpaceViews.ts";
 import { type FeedMail, readField } from "./readMail.ts";
 import * as SpaceFeeds from "./SpaceFeeds.ts";
 import { statementCsv } from "./statementTable.ts";
@@ -79,6 +80,7 @@ const database = KinPersistence.layer.pipe(
   Layer.provideMerge(NodeServices.layer),
 );
 const testLayer = Layer.mergeAll(SpaceFeeds.layer, SpaceTransfer.layer).pipe(
+  Layer.provideMerge(SpaceViews.layer),
   Layer.provideMerge(SpaceEngine.layer),
   Layer.provideMerge(SpaceRecords.layer),
   Layer.provideMerge(outside),
@@ -500,14 +502,13 @@ describe("SpaceFeeds", () => {
       assert.deepStrictEqual(check.problems, []);
       // The rows that look the same are asked about, never dropped or doubled quietly.
       assert.isNotEmpty(check.asks.lookAlikes);
-      const lookAlikes = { "1": "add", "2": "add", "3": "add" } as const;
-      const ready = yield* transfer.check(as("rhea"), { ...input, lookAlikes });
+      const keepBoth = [1, 2, 3];
+      const ready = yield* transfer.check(as("rhea"), { ...input, keepBoth });
       assert.isTrue(ready.ready);
       const applied = yield* transfer.apply(as("rhea"), {
         ...input,
-        lookAlikes,
+        keepBoth,
         mapping: ready.mapping,
-        batch: ready.batch,
         fingerprint: ready.fingerprint,
         requestId: "import-1",
       });

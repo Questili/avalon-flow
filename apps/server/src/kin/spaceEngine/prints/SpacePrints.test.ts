@@ -303,8 +303,8 @@ describe("SpacePrints", () => {
         variant: "invoice",
       });
       assert.isFalse(lastSheet!.data.unnumbered);
-      assert.match(lastSheet!.data.serial ?? "", /^INV\/2026\/001$/);
-      assert.strictEqual(issuedPdf.name, "INV-2026-001.pdf");
+      assert.match(lastSheet!.data.serial ?? "", /^INV\/26-27\/001$/);
+      assert.strictEqual(issuedPdf.name, "INV-26-27-001.pdf");
 
       // Any kind without `prints:` (like tasks) still prints cleanly.
       const taskPdf = yield* prints.print([zoya], {
@@ -390,12 +390,12 @@ describe("SpacePrints", () => {
         record: seeded.invoiceId,
         variant: "invoice",
         to: ["billing@kaveri.example"],
-        subject: "Invoice INV/2026/001",
+        subject: "Invoice INV/26-27/001",
         body: "Please find your invoice attached.",
       });
 
       assert.strictEqual(sent.chatId, seeded.ownerChatId);
-      assert.strictEqual(sent.fileName, "INV-2026-001.pdf");
+      assert.strictEqual(sent.fileName, "INV-26-27-001.pdf");
       assert.strictEqual(sent.service, "Gmail");
       assert.strictEqual(sent.from, "accounts@tidewater.example");
 
@@ -410,7 +410,7 @@ describe("SpacePrints", () => {
       assert.strictEqual(card.question, "Send this email from Gmail?");
       assert.deepStrictEqual(card.send?.to, ["billing@kaveri.example"]);
       assert.strictEqual(card.send?.attachments.length, 1);
-      assert.strictEqual(card.send?.attachments[0]!.name, "INV-2026-001.pdf");
+      assert.strictEqual(card.send?.attachments[0]!.name, "INV-26-27-001.pdf");
 
       // The connection ask row stores a valid Prepared email whose Files item is owners-only.
       const [askRow] = yield* sql<{ payload: string }>`SELECT payload_json AS payload

@@ -56,7 +56,7 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
           draft={{ ...BASE_DRAFT, problems }}
           studio={BASE_STUDIO}
           viewers={BASE_STUDIO.viewers}
-          updatedNotice="Meera Iyer updated this draft to revision 2. Sample records were refreshed."
+          updatedNotice="Meera Iyer changed this draft. The sample records started again."
           onDismissUpdated={() => undefined}
           progress={null}
           checking={false}
@@ -77,7 +77,7 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
     );
 
     await expect.element(screen.getByText("Meera Iyer is also looking")).toBeVisible();
-    await expect.element(screen.getByText(/Meera Iyer updated this draft/)).toBeVisible();
+    await expect.element(screen.getByText(/Meera Iyer changed this draft/)).toBeVisible();
     await expect.element(screen.getByText("Added room to Visits.")).toBeVisible();
     // Place key is translated into plain words, never raw dotted internal keys.
     await expect.element(screen.getByText("Visits · rules (no overlap)")).toBeVisible();
@@ -124,7 +124,7 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
 
     const publishButton = screen.getByRole("button", { name: "Put this version live" });
     await expect.element(publishButton).toBeDisabled();
-    await expect.element(screen.getByText(/Checked 420 situations/)).toBeVisible();
+    await expect.element(screen.getByText(/Tried in 420 situations/)).toBeVisible();
 
     await userEvent.click(screen.getByRole("radio", { name: "0" }));
     await userEvent.type(

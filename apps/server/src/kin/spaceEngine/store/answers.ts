@@ -1,4 +1,5 @@
 import type { C, T } from "../lang.ts";
+import { back, placesOf } from "../reader.ts";
 import { fromSql, type Query } from "../sql.ts";
 import type { Raw, RawRow, Who } from "../types.ts";
 
@@ -50,16 +51,23 @@ export const tallied = (rows: ReadonlyArray<Row>, ty: T | undefined) => {
   const count = sum("n");
   // Some of these records don't show the asker the amount, so there is no total to give.
   if (ty === undefined || sum("open") < count) return { count };
-  if (sum("filled") < count || rows.some((row) => row.v === null && row.n !== 0))
-    return { count, total: null };
-  if (ty.t !== "money" || ty.cur === "home") return { count, total: fromSql(ty, sum("v")) };
-  const bag: Record<string, number> = {};
-  for (const row of rows)
-    if (typeof row.k === "string") bag[row.k] = (bag[row.k] ?? 0) + (row.v as number);
-  return {
-    count,
-    total: Object.fromEntries(
-      Object.entries(bag).map(([code, v]) => [code, Number(fromSql({ ...ty, cur: "home" }, v))]),
-    ),
-  };
+  if (sum("filled") < count) return { count, total: null };
+  const places = placesOf(ty);
+  const path = ty.t === "money" ? ty.cur : "home";
+  const totals = new Map<string, bigint>();
+  for (const { k, v } of rows) {
+    if (v === null || v === undefined) continue;
+    // In several currencies the counting rows stand apart from the amounts and carry none.
+    if (path === "each" && k === null) continue;
+    if (path !== "home" && typeof k !== "string") return { count, total: null };
+    const code = path === "home" ? "" : (k as string);
+    totals.set(code, (totals.get(code) ?? 0n) + BigInt(v as string | number));
+  }
+  const out: Record<string, number> = {};
+  for (const [code, whole] of totals) {
+    const total = back(whole, places);
+    if (total === null) return { count, total: null };
+    out[code] = total;
+  }
+  return { count, total: path === "home" ? (out[""] ?? 0) : out };
 };

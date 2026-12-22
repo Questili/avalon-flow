@@ -1,3 +1,4 @@
+import type { KinSavedFile } from "@t3tools/client-runtime/kin/engine/transfer";
 import {
   KinOrgId,
   KinPersonId,
@@ -6,250 +7,256 @@ import {
   type KinEngineFeed,
   type KinEngineFeedPlan,
   type KinEngineFeedTry,
+  type KinEngineTransferApplyInput,
   type KinEngineTransferCheck,
+  type KinEngineTransferCheckInput,
   type KinEngineTransferExport,
+  type KinEngineTransferExportInput,
+  type KinEngineTransferRun,
 } from "@t3tools/contracts";
 import * as Redacted from "effect/Redacted";
+import { useRef } from "react";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
+import { Menu, MenuPopup, MenuTrigger } from "../../components/ui/menu";
+import { EngineExportPanel } from "./EngineExport";
+import { EngineImportPanel } from "./EngineImport";
 import type { MailActs } from "./EngineMailPlan";
 import { EngineMailFeeds } from "./EngineManageMail";
-import { EngineExportPanel } from "./EngineExport";
-import { EngineImportPanel, type EngineImportRunner } from "./EngineImport";
+import type { EngineImportCalls } from "./engineTransferCalls";
+import { EngineTransferItems } from "./EngineTransferMenu";
 
-const target = {
-  environmentId: "env" as EnvironmentId,
-  orgId: KinOrgId.make("org"),
-};
-
+const target = { environmentId: "env" as EnvironmentId, orgId: KinOrgId.make("org") };
 const space: KinEngineCard = {
   space: "directory",
   name: "Directory",
   version: 1,
   screens: [{ id: "home", label: "Directory" }],
   kinds: [
-    { kind: "entries", one: "Entry", many: "Entries", stages: [{ id: "active", label: "Active" }] },
+    {
+      kind: "entries",
+      one: "Entry",
+      many: "Entries",
+      stages: [{ id: "active", label: "Active" }],
+      add: true,
+    },
     { kind: "people", one: "Person", many: "People", stages: [] },
   ],
   paused: false,
 };
+const AT = Date.parse("2026-12-22T10:00:00Z");
+const BATCH = "imp-abc123";
 
-describe("EngineImportPanel & EngineExportPanel", () => {
-  it("pastes rows, fixes a row problem inline, resolves a look-alike, imports, and undoes", async () => {
-    await page.viewport(1440, 900);
-    let appliedCount = 0;
-    let undoneBatch: string | null = null;
-
-    const opened: Array<unknown> = [];
-    const runner: EngineImportRunner = {
-      statement: async (input) => {
-        opened.push(input.password === undefined ? null : Redacted.value(input.password));
-        return input.password === undefined
-          ? { ok: true, value: { _tag: "password", wrong: false } }
-          : {
-              ok: true,
-              value: {
+/** A host with a two-row file: one row looks like a record already here, the other has a bad email. */
+function directory() {
+  const checks: Array<KinEngineTransferCheckInput> = [];
+  const applies: Array<KinEngineTransferApplyInput> = [];
+  const asked: Array<string | undefined> = [];
+  const undone: Array<string> = [];
+  const opened: Array<string | null> = [];
+  let lost = true;
+  const run = (batch: string, over: Partial<KinEngineTransferRun> = {}): KinEngineTransferRun => ({
+    batch,
+    space: "directory",
+    kind: "entries",
+    kindLabel: "Entries",
+    file: "Pasted rows",
+    by: "rhea",
+    byName: "Rhea Kapoor",
+    at: AT,
+    added: 2,
+    undone: null,
+    ...over,
+  });
+  const calls: EngineImportCalls = {
+    statement: async ({ password }) => {
+      const said = password === undefined ? null : Redacted.value(password);
+      opened.push(said);
+      return {
+        ok: true,
+        value:
+          said === "river-9"
+            ? {
                 _tag: "table",
-                csv: "Name,Email\nOrbit Studio,ana@orbit.test",
-                rows: 2,
+                csv: "Name,Email\nOrbit Studio,a@o.test",
+                rows: 1,
                 currency: "INR",
                 said: "Its rows add up to its balances.",
-              },
-            };
-      },
-      check: async (input) => {
-        const fixed = input.edits?.["2"]?.email === "ben@lumen.test";
-        const decided = input.lookAlikes?.["1"] !== undefined;
-        const ready = fixed && decided;
-        const result: KinEngineTransferCheck = {
-          batch: "eng-abc123",
-          space: input.space,
-          kind: input.kind,
-          kindLabel: "Entries",
-          rows: 2,
-          fields: [
-            { name: "name", label: "Name", kind: "text", need: true, hasStart: false },
-            { name: "email", label: "Email", kind: "text", need: false, hasStart: false },
-          ],
-          columns: [
-            { index: 0, header: "Name", sample: "Orbit Studio", target: "name", guessed: true },
-            { index: 1, header: "Email", sample: "bad-email", target: "email", guessed: true },
-          ],
-          mapping: input.mapping ?? { columns: ["name", "email"] },
-          ready,
-          willAdd: ready ? 2 : 0,
-          skippedCount: 0,
-          asks: {
-            links: [],
-            lookAlikes: decided
-              ? []
-              : [
-                  {
-                    row: 1,
-                    line: 2,
-                    reason: "Looks close to an existing name.",
-                    incoming: "Orbit Studio",
-                    existing: [{ id: "entries:1", title: "Orbit Studios" }],
-                    uniqueBlock: false,
-                  },
-                ],
-          },
-          problems: fixed
+              }
+            : { _tag: "password", wrong: said !== null },
+      };
+    },
+    check: async (input) => {
+      checks.push(input);
+      const fixed = input.edits?.["2"]?.email === "ben@lumen.test";
+      const kept = input.keepBoth?.includes(1) === true;
+      const value: KinEngineTransferCheck = {
+        space: input.space,
+        kind: input.kind,
+        kindLabel: "Entries",
+        rows: 2,
+        fields: [
+          { name: "name", label: "Name", kind: "text", need: true, hasStart: false },
+          { name: "email", label: "Email", kind: "text", need: false, hasStart: false },
+        ],
+        columns: [
+          { index: 0, header: "Name", sample: "Orbit Studio", target: "name", guessed: true },
+          { index: 1, header: "Email", sample: "bad-email", target: "email", guessed: true },
+        ],
+        mapping: input.mapping ?? { columns: ["name", "email"] },
+        ready: fixed && kept,
+        willAdd: fixed && kept ? 2 : 0,
+        skippedCount: 0,
+        asks: {
+          links: [],
+          moreLinks: 0,
+          lookAlikes: kept
             ? []
             : [
                 {
-                  row: 2,
-                  line: 3,
-                  field: "email",
-                  fieldLabel: "Email",
-                  value: "bad-email",
-                  say: "This needs an email address.",
+                  row: 1,
+                  line: 2,
+                  reason: "Looks close to an existing name.",
+                  incoming: "Orbit Studio",
+                  existing: [{ id: "entries:1", title: "Orbit Studios" }],
+                  uniqueBlock: false,
                 },
               ],
-          moreProblems: 0,
-          preview: [
-            {
-              row: 1,
-              line: 2,
-              status: decided ? "ok" : "ask",
-              values: { name: "Orbit Studio", email: "ana@orbit.test" },
-            },
-            {
-              row: 2,
-              line: 3,
-              status: fixed ? "ok" : "problem",
-              values: { name: "Lumen Works", email: fixed ? "ben@lumen.test" : "bad-email" },
-            },
-          ],
-          fingerprint: "fp-1",
-        };
-        return { ok: true, value: result };
-      },
-      apply: async (input) => {
-        appliedCount += 1;
-        return {
-          ok: true,
-          value: {
-            batch: input.batch,
-            space: input.space,
-            kind: input.kind,
-            kindLabel: "Entries",
-            added: 2,
-            skipped: 0,
-            seq: 12,
-            ids: ["entries:10", "entries:11"],
-            repeat: false,
-          },
-        };
-      },
-      runs: async () => ({
+          lookAlikeRows: kept ? [] : [1],
+        },
+        problems: fixed
+          ? []
+          : [
+              {
+                row: 2,
+                line: 3,
+                field: "email",
+                fieldLabel: "Email",
+                value: "bad-email",
+                say: "This needs an email address.",
+              },
+            ],
+        moreProblems: 0,
+        problemRows: fixed ? [] : [2],
+        notices: ["One of these starts out locked."],
+        preview: [
+          { row: 1, line: 2, status: "ok", values: { name: "Orbit Studio", email: "a@o.test" } },
+          { row: 2, line: 3, status: "ok", values: { name: "Lumen Works", email: "b@l.test" } },
+        ],
+        fingerprint: "fp-1",
+      };
+      return { ok: true, value };
+    },
+    apply: async (input) => {
+      applies.push(input);
+      if (lost) {
+        lost = false;
+        return { ok: false, problem: "The connection dropped." };
+      }
+      return {
         ok: true,
         value: {
-          runs:
-            appliedCount === 0
-              ? []
-              : [
-                  {
-                    batch: "eng-abc123",
-                    space: "directory",
-                    kind: "entries",
-                    kindLabel: "Entries",
-                    file: "Pasted rows",
-                    by: "rhea",
-                    byName: "Rhea Kapoor",
-                    at: Date.parse("2026-12-22T10:00:00Z"),
-                    added: 2,
-                    undone:
-                      undoneBatch === null
-                        ? null
-                        : {
-                            at: Date.parse("2026-12-22T10:05:00Z"),
-                            by: "rhea",
-                            byName: "Rhea Kapoor",
-                            removed: 2,
-                            kept: 0,
-                          },
-                  },
-                ],
+          batch: BATCH,
+          space: input.space,
+          kind: input.kind,
+          kindLabel: "Entries",
+          added: 2,
+          skipped: 0,
+          seq: 12,
+          ids: ["entries:10", "entries:11"],
+          repeat: true,
         },
-      }),
-      undo: async (input) => {
-        undoneBatch = input.batch;
-        return {
-          ok: true,
-          value: {
-            batch: input.batch,
-            space: "directory",
-            kind: "entries",
-            kindLabel: "Entries",
-            removed: 2,
-            kept: [],
-            alreadyUndone: false,
-          },
-        };
-      },
-    };
+      };
+    },
+    runs: async ({ before }) => {
+      asked.push(before);
+      if (before !== undefined)
+        return { ok: true, value: { runs: [run("imp-old", { file: "last-year.csv" })] } };
+      const left = undone.length === 1 ? 1 : 0;
+      const mine = run(BATCH, {
+        undone:
+          undone.length === 0
+            ? null
+            : { at: AT, by: "rhea", byName: "Rhea Kapoor", removed: 2 - left, left },
+      });
+      return { ok: true, value: { runs: applies.length < 2 ? [] : [mine], next: "older" } };
+    },
+    undo: async ({ batch }) => {
+      undone.push(batch);
+      const first = undone.length === 1;
+      return {
+        ok: true,
+        value: {
+          batch,
+          space: "directory",
+          kind: "entries",
+          kindLabel: "Entries",
+          removed: 1,
+          left: first ? 1 : 0,
+          kept: first
+            ? [{ id: "entries:10", title: "Orbit Studio", reason: "Another record links to it." }]
+            : [],
+        },
+      };
+    },
+  };
+  return { calls, checks, applies, asked, undone, opened };
+}
 
+describe("a Space's import and export", () => {
+  it("settles rows, sends a lost import again as the same one, and undoes it in two goes", async () => {
+    await page.viewport(1440, 900);
+    const host = directory();
     await using screen = await render(
       <div className="mx-auto max-w-2xl bg-background p-4 text-foreground">
-        <EngineImportPanel
-          target={target}
-          space={space}
-          kind="entries"
-          online={true}
-          runner={runner}
-        />
+        <EngineImportPanel target={target} space={space} online calls={host.calls} />
       </div>,
     );
-
     await screen.getByRole("button", { name: "Paste rows" }).click();
-    const box = screen.getByRole("textbox", { name: /Paste from Excel/ });
-    await box.fill("Name\tEmail\nOrbit Studio\tana@orbit.test\nLumen Works\tbad-email");
+    await screen
+      .getByRole("textbox", { name: /Paste cells/ })
+      .fill("Name\tEmail\nOrbit Studio\ta@o.test\nLumen Works\tbad-email");
     await screen.getByRole("button", { name: "Check rows" }).click();
-
+    expect(host.checks[0]?.kind).toBe("entries");
     await expect
       .element(screen.getByText("Looks close to an existing name. (Orbit Studios)"))
       .toBeVisible();
-    await expect.element(screen.getByText("This needs an email address.")).toBeVisible();
+    await expect.element(screen.getByText("One of these starts out locked.")).toBeVisible();
 
-    // Resolve look-alike with Keep both.
-    await screen.getByRole("button", { name: "Keep both" }).click();
-
-    // Fix bad email inline.
-    const fixInput = screen.getByRole("textbox", { name: "Fix row 2 Email" });
-    await fixInput.fill("ben@lumen.test");
+    await screen.getByRole("button", { name: "Add anyway" }).click();
+    await screen.getByRole("textbox", { name: "Row 2 Email" }).fill("ben@lumen.test");
     await userEvent.keyboard("{Enter}");
-
-    // Submit button enables once ready.
     const submit = screen.getByRole("button", { name: "Import 2 records" });
     await expect.element(submit).toBeEnabled();
     await submit.click();
-
+    await expect.element(screen.getByText("The connection dropped.")).toBeVisible();
+    await submit.click();
     await expect.element(screen.getByText("Import finished")).toBeVisible();
-    expect(appliedCount).toBe(1);
+    expect(host.applies.map((one) => one.requestId)).toEqual([
+      host.applies[0]!.requestId,
+      host.applies[0]!.requestId,
+    ]);
+    expect(host.applies[1]).toMatchObject({
+      keepBoth: [1],
+      edits: { "2": { email: "ben@lumen.test" } },
+    });
 
-    // Undo the batch.
     await screen.getByRole("button", { name: "Undo this import" }).click();
-    const dialog = page.getByRole("alertdialog");
-    await dialog.getByRole("button", { name: "Undo import" }).click();
-    await expect.element(screen.getByText(/Removed 2 imported records/)).toBeVisible();
-    expect(undoneBatch).toBe("eng-abc123");
+    const sure = page.getByRole("alertdialog").getByRole("button", { name: "Undo import" });
+    await sure.click();
+    await expect.element(screen.getByText(/1 is still here/)).toBeVisible();
+    await expect.element(screen.getByText(/Another record links to it/)).toBeVisible();
+    await screen.getByRole("button", { name: "Undo the rest" }).click();
+    await sure.click();
+    await expect.element(screen.getByText("Undone by Rhea Kapoor", { exact: true })).toBeVisible();
+    expect(host.undone).toEqual([BATCH, BATCH]);
 
-    // A locked statement asks for its password, then is mapped like any other table.
-    await screen.getByRole("button", { name: "Upload a file" }).click();
-    await userEvent.upload(
-      screen.getByLabelText("Choose a file"),
-      new File(["%PDF"], "october.pdf", { type: "application/pdf" }),
-    );
-    const lock = screen.getByLabelText(/october.pdf opens with a password/);
-    await lock.fill("river-9");
-    await screen.getByRole("button", { name: "Open it" }).click();
-    await expect.element(screen.getByText("Its rows add up to its balances.")).toBeVisible();
-    await expect.element(screen.getByText("Match columns")).toBeVisible();
-    expect(opened).toEqual([null, "river-9"]);
+    await screen.getByRole("button", { name: "Show earlier" }).click();
+    await expect.element(screen.getByText("last-year.csv")).toBeVisible();
+    expect(host.asked.at(-1)).toBe("older");
   });
 
   it("maps a sender's mail, turns on only what was tried, and lets an owner settle what waits", async () => {
@@ -338,6 +345,7 @@ describe("EngineImportPanel & EngineExportPanel", () => {
           space={space}
           zone="Asia/Kolkata"
           online
+          may
           feeds={[feed]}
           senders={["alerts@lark.example"]}
           acts={acts}
@@ -347,7 +355,6 @@ describe("EngineImportPanel & EngineExportPanel", () => {
 
     await screen.getByRole("button", { name: "Show its mail" }).click();
     await expect.element(screen.getByText("Already there: Blue crate")).toBeVisible();
-    await page.screenshot({ path: "mail-list.tmp.png" });
     await screen.getByRole("button", { name: "Add it anyway" }).click();
     await expect.element(screen.getByText("Already there: Blue crate")).not.toBeInTheDocument();
     expect(done).toEqual(["add"]);
@@ -369,7 +376,6 @@ describe("EngineImportPanel & EngineExportPanel", () => {
     await expect.element(on).toBeDisabled();
     await screen.getByRole("button", { name: "Try it on its mail" }).click();
     await expect.element(on).toBeEnabled();
-    await page.screenshot({ path: "mail-plan.tmp.png" });
 
     // A change after the try has to be tried again before it can be turned on.
     await screen.getByLabelText("Only when the subject has").fill("Parcel");
@@ -396,52 +402,97 @@ describe("EngineImportPanel & EngineExportPanel", () => {
     expect(turned).toEqual([{ to: "on", mark: "mark-2" }]);
   });
 
-  it("exports a list or whole Space cleanly at 390px narrow width", async () => {
-    await page.viewport(390, 844);
-    const downloads: Array<string> = [];
+  it("asks for a statement's password, then checks its rows like any other table", async () => {
+    const host = directory();
+    await using screen = await render(
+      <div className="bg-background p-4 text-foreground">
+        <EngineImportPanel target={target} space={space} online calls={host.calls} />
+      </div>,
+    );
+    await userEvent.upload(
+      screen.getByLabelText("Choose a file"),
+      new File(["%PDF"], "october.pdf", { type: "application/pdf" }),
+    );
+    await screen.getByLabelText(/october.pdf opens with a password/).fill("river-1");
+    await screen.getByRole("button", { name: "Open it" }).click();
+    await screen.getByLabelText(/That password didn't open october.pdf/).fill("river-9");
+    await screen.getByRole("button", { name: "Open it" }).click();
+    await expect.element(screen.getByText("Its rows add up to its balances.")).toBeVisible();
+    expect(host.opened).toEqual([null, "river-1", "river-9"]);
+    expect(host.checks.map((one) => one.source)).toEqual([
+      { _tag: "paste", text: "Name,Email\nOrbit Studio,a@o.test" },
+    ]);
+  });
 
-    const exported: KinEngineTransferExport = {
+  it("exports a list as it is narrowed, or the whole Space, on a phone's width", async () => {
+    await page.viewport(390, 844);
+    const saved: Array<KinSavedFile> = [];
+    const sent: Array<KinEngineTransferExportInput> = [];
+    const files = [
+      { kind: "entries", label: "Entries", fileName: "entries.csv", rows: 3, csv: "Name\r\nOrbit" },
+      { kind: "people", label: "People", fileName: "people.csv", rows: 1, csv: "Name\r\nAna" },
+    ];
+    const answer: KinEngineTransferExport = {
       space: "directory",
       spaceName: "Directory",
-      fileName: "directory-2026-12-22.zip",
-      files: [
-        {
-          kind: "entries",
-          label: "Entries",
-          fileName: "directory-entries-2026-12-22.csv",
-          rows: 3,
-          csv: "Name\r\nOrbit",
-        },
-        {
-          kind: "people",
-          label: "People",
-          fileName: "directory-people-2026-12-22.csv",
-          rows: 2,
-          csv: "Name\r\nAna",
-        },
-      ],
-      zipBase64: btoa("fake-zip"),
+      fileName: "directory.zip",
+      files,
+      zipBase64: btoa("zip"),
     };
-
+    const ask = { screen: "home", block: "home.all", search: "orbit" };
     await using screen = await render(
       <div className="bg-background p-4 text-foreground">
         <EngineExportPanel
           target={target}
           space={space}
-          list={{ screen: "home", block: "home.all", label: "All entries" }}
-          online={true}
-          runner={async () => ({ ok: true, value: exported })}
-          onDownload={(name) => downloads.push(name)}
+          list={{ label: "All entries", ask, narrowed: true }}
+          online
+          call={async (input) => {
+            sent.push(input);
+            if (input.list === undefined) return { ok: true, value: answer };
+            const { zipBase64: _, ...one } = answer;
+            return { ok: true, value: { ...one, files: files.slice(0, 1) } };
+          }}
+          onSave={(file) => saved.push(file)}
         />
       </div>,
     );
+    await expect.element(screen.getByText(/Only the records your search/)).toBeVisible();
+    await screen.getByRole("button", { name: "Download", exact: true }).click();
+    await expect.element(screen.getByText("3 records")).toBeVisible();
+    await screen.getByRole("combobox", { name: "What to export" }).click();
+    await page.getByRole("option", { name: "Everything in Directory" }).click();
+    await screen.getByRole("button", { name: "Download", exact: true }).click();
+    await expect.element(screen.getByText("1 record", { exact: true })).toBeVisible();
+    expect(sent.map((one) => one.list)).toEqual([ask, undefined]);
+    expect(saved.map((one) => one.name)).toEqual(["entries.csv", "directory.zip"]);
+    expect(Array.from(saved[0]!.bytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+  });
 
-    await screen.getByRole("button", { name: "Whole Space" }).click();
-    await screen.getByRole("button", { name: "Download CSV files" }).click();
-
-    await expect.element(screen.getByText("Export ready")).toBeVisible();
-    expect(downloads).toEqual(["directory-2026-12-22.zip"]);
-    await screen.getByRole("button", { name: "CSV" }).first().click();
-    expect(downloads).toEqual(["directory-2026-12-22.zip", "directory-entries-2026-12-22.csv"]);
+  it("offers Import only to who may add, and neither from a device that can't change things", async () => {
+    function Items(props: { readonly may: boolean; readonly kind?: string }) {
+      const trigger = useRef<HTMLButtonElement>(null);
+      return (
+        <Menu defaultOpen>
+          <MenuTrigger ref={trigger}>Menu</MenuTrigger>
+          <MenuPopup>
+            <EngineTransferItems space={space} online {...props} onOpen={() => undefined} />
+          </MenuPopup>
+        </Menu>
+      );
+    }
+    const item = (name: string) => page.getByRole("menuitem", { name });
+    {
+      await using _screen = await render(<Items may kind="entries" />);
+      await expect.element(item("Import")).toBeVisible();
+    }
+    {
+      await using _screen = await render(<Items may kind="people" />);
+      await expect.element(item("Export")).toBeVisible();
+      expect(item("Import").elements()).toHaveLength(0);
+    }
+    await using _screen = await render(<Items may={false} />);
+    await expect.element(item("Export")).toHaveAttribute("aria-disabled", "true");
+    await expect.element(item("Import")).toHaveAttribute("aria-disabled", "true");
   });
 });

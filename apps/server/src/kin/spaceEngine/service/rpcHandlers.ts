@@ -93,8 +93,6 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
       const { engine, people } = yield* services;
       return yield* engine.undo(people, input);
     }),
-    "kin.engine.changes": (input) =>
-      Stream.unwrap(Effect.map(services, ({ engine, people }) => engine.changes(people, input))),
     "kin.engine.pause": Effect.fn("SpaceEngine.rpc.pause")(function* (input) {
       const { engine, people } = yield* services;
       return yield* engine.pause(people, input);

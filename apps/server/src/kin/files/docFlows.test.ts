@@ -6,7 +6,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import { scopesNamed } from "../access/KinScopes.testkit.ts";
+import { movedToSpaces, scopesNamed } from "../access/KinScopes.testkit.ts";
 import { servedWsRpcGroup } from "../rpcHandlers.ts";
 import * as Docs from "../docs/docs.ts";
 import * as OwnerDocs from "../docs/ownerDocs.ts";
@@ -119,6 +119,19 @@ describe("The one-time move", () => {
         yield* files.syncDocs(orgId);
         assert.deepStrictEqual(yield* counts, once);
       }),
+  );
+
+  flowTest("leaves every doc where it is when its client and project move to a Space", () =>
+    Effect.gen(function* () {
+      const { files } = yield* seedFlow;
+      yield* files.syncDocs(orgId);
+      yield* movedToSpaces(orgId, { c1: "clients:1", p1: "projects:1", p2: "projects:2" });
+      yield* files.syncDocs(orgId);
+      yield* files.sweep(orgId);
+      assert.strictEqual(yield* folderOf("D-3"), "Clients › Harbourline");
+      assert.strictEqual(yield* folderOf("D-4"), "Clients › Harbourline › Harbour refit");
+      assert.strictEqual(yield* folderOf("D-14"), "Clients › Quay lights");
+    }),
   );
 
   flowTest("follows a refile at once, and never lets more people in than before", () =>

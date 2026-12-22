@@ -12,6 +12,8 @@ import {
   KIN_ENGINE_VIEW_RPC_ACCESS,
   KIN_ENGINE_VIEW_RPC_SCOPES,
 } from "./kinEngineViews.ts";
+import { KIN_ENGINE_FEED_RPC_SCOPES, KinEngineFeedRpcs } from "./kinEngineFeeds.ts";
+import { KinEngineTransferRpcs, KIN_ENGINE_TRANSFER_RPC_SCOPES } from "./kinEngineTransfer.ts";
 import { KinEngineSearchRpcs, KIN_ENGINE_SEARCH_RPC_SCOPES } from "./kinEngineSearch.ts";
 import { KIN_ENGINE_NOTES_RPC_ACCESS, KIN_ENGINE_NOTES_RPC_SURFACES } from "./kinEngineNotes.ts";
 import { KIN_ENGINE_ADJUST_RPC_SCOPES, KinEngineAdjustRpcs } from "./kinEngineAdjust.ts";
@@ -329,7 +331,6 @@ export type KinSubscriptionRpcTag =
   | "kin.pulse.subscribe"
   | "kin.money.subscribe"
   | "kin.spaces.subscribe"
-  | "kin.engine.changes"
   | "kin.engine.live"
   | "kin.engine.check"
   | "kin.engine.build.watch"
@@ -362,6 +363,8 @@ export const KinRpcs = [
   ...KinEngineRpcs,
   ...KinEngineBuildRpcs,
   ...KinEngineViewRpcs,
+  ...KinEngineTransferRpcs,
+  ...KinEngineFeedRpcs,
   ...KinEngineSearchRpcs,
   ...KinEngineAdjustRpcs,
   ...KinEngineLiveRpcs,
@@ -408,6 +411,8 @@ export const KIN_RPC_SCOPES = {
   ...KIN_ENGINE_RPC_SCOPES,
   ...KIN_ENGINE_BUILD_RPC_SCOPES,
   ...KIN_ENGINE_VIEW_RPC_SCOPES,
+  ...KIN_ENGINE_TRANSFER_RPC_SCOPES,
+  ...KIN_ENGINE_FEED_RPC_SCOPES,
   ...KIN_ENGINE_SEARCH_RPC_SCOPES,
   ...KIN_ENGINE_ADJUST_RPC_SCOPES,
   ...KIN_ENGINE_LIVE_RPC_SCOPES,
@@ -721,7 +726,6 @@ const KIN_RPC_ACCESS = {
   "kin.engine.act": "person",
   "kin.engine.history": "person",
   "kin.engine.undo": "person",
-  "kin.engine.changes": "person",
   "kin.engine.search": "person",
   "kin.engine.waits": "person",
   "kin.engine.feeds": "owner_level",
@@ -1217,7 +1221,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.engine.quickAdd": "kin-spaces",
   "kin.engine.resolveKey": "kin-spaces",
   "kin.engine.undo": "kin-spaces",
-  "kin.engine.changes": "kin-spaces",
   ...KIN_ENGINE_LIVE_RPC_AGGREGATES,
   "kin.engine.draftSave": "kin-spaces",
   "kin.engine.draft": "kin-spaces",

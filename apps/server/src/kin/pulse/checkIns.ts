@@ -22,12 +22,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
+import { holds } from "../people/handoverRows.ts";
 import { ownsAgent } from "../people/KinAccess.ts";
+import { validZone } from "../runtime/NotificationPolicy.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { nativeTapPending } from "../triggers/nativeTap.ts";
-import { validZone } from "../runtime/NotificationPolicy.ts";
-import { setWeeklyPipeline, weeklyPipelineOf } from "../work/dealStages.ts";
-import { holds } from "../people/handoverRows.ts";
 import { ownerOnly, viewerOf } from "../work/ownerWork.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { coveredToday } from "./checkIn.ts";
@@ -35,11 +34,10 @@ import { BRIEF_SLUGS, onHostClock } from "./checkInSeeds.ts";
 import { morningJson, morningOf, pageReaders } from "./personMorning.ts";
 
 /**
- * Check-ins as Kin Settings shows them, in the owner's time. Run now, off, on and remove are taps
- * the schedules' next pass applies, as a card's are; a new time or a new check-in saves the task now.
+ * Check-ins as Settings shows them, in the owner's time. Run now, off, on and remove are taps
+ * the schedules' next pass applies; a new time or a new check-in saves the task now.
  */
 
-const WEEKLY = "checkin-weekly";
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const unread = <A, R>(
   self: Effect.Effect<A, KinChatError | SqlError.SqlError | Schema.SchemaError, R>,
@@ -58,10 +56,6 @@ const leadsOf = (sql: SqlClient.SqlClient, orgId: KinOrgId) =>
       AND a.role = 'lead' AND a.retired_at IS NULL
     WHERE l.org_id = ${orgId} ORDER BY a.created_at, l.agent_id`;
 
-/**
- * A time and days said in `said`: as the host runs them, and as kept in its person's own zone
- * (`anchorZone`), which `followOwnerZone` holds them to.
- */
 const keptTime = Effect.fn("KinCheckIns.keptTime")(function* (
   orgId: KinOrgId,
   row: { readonly agentId: string; readonly scheduleId?: string | undefined },
@@ -76,7 +70,6 @@ const keptTime = Effect.fn("KinCheckIns.keptTime")(function* (
 
 const read = Effect.fn("KinCheckIns.read")(function* (orgId: KinOrgId, viewer: string) {
   const sql = yield* SqlClient.SqlClient;
-  // Shown on the reader's clock; each one runs and counts its day on its person's.
   const zone = yield* KinSchedules.anchorZone(orgId, { personId: viewer });
   const now = yield* Clock.currentTimeMillis;
   const host = KinSchedules.hostTimeZone();
@@ -89,7 +82,6 @@ const read = Effect.fn("KinCheckIns.read")(function* (orgId: KinOrgId, viewer: s
       (control) => [control.id, control] as const,
     ),
   );
-  const pipeline = yield* weeklyPipelineOf(orgId);
   const checkIns = [];
   for (const { row, task, on, live, nextRunAt } of rows) {
     if (row.checkIn !== 1 || row.deletedAt !== null) continue;
@@ -108,7 +100,6 @@ const read = Effect.fn("KinCheckIns.read")(function* (orgId: KinOrgId, viewer: s
       zone: anchor,
       now,
     });
-    // Set in a turn private to one person: anyone else reads only that it exists.
     const hidden = row.privateTo !== null && row.privateTo !== viewer;
     checkIns.push({
       scheduleId: row.scheduleId,
@@ -123,7 +114,6 @@ const read = Effect.fn("KinCheckIns.read")(function* (orgId: KinOrgId, viewer: s
       ...(held && control.note !== null ? { pauseNote: control.note } : {}),
       runNowPending: yield* nativeTapPending(sql, row),
       ...(covered === undefined ? {} : { coveredToday: covered }),
-      ...(row.scheduleId === WEEKLY ? { numbers: pipeline ? ["pipeline" as const] : [] } : {}),
     });
   }
   return {
@@ -189,14 +179,12 @@ export const save = Effect.fn("KinCheckIns.save")(function* (
     scheduleId,
     existing: existing !== undefined,
     chatId: existing?.chatId ?? KinChatId.make(lead.chatId),
-    // Not the seed's: it keeps the owner's time it was set at (`followOwnerZone`).
     sourceEvent: `kin-settings:check-ins:${input.orgId}`,
     saidBy: person.personId,
     title: input.title,
     prompt: input.what,
     every,
     ownerTime,
-    // Seeded ones run somewhere around their time; a new one too, so they don't all land at once.
     around: existing === undefined || existing.looseAt !== null,
     checkIn: true,
     now,
@@ -273,9 +261,7 @@ export const act = Effect.fn("KinCheckIns.act")(function* (
       break;
     case "numbers_on":
     case "numbers_off":
-      if (row.scheduleId !== WEEKLY)
-        return yield* invalid("Only the weekly brief adds the pipeline to its numbers.");
-      yield* setWeeklyPipeline(input.orgId, input.action === "numbers_on", now);
+      // Figures are now chosen by each Space's own brief definition, not a check-in switch.
       break;
   }
   return yield* read(input.orgId, viewer.personId);
@@ -294,8 +280,7 @@ const pageOf = Effect.fn("KinBriefs.page")(function* (orgId: KinOrgId, personId:
 
 /**
  * The seeded check-ins this person receives, as their briefs: those whose agent posts to them.
- * The same rows the chat moves (`kin_schedule` with replaces) and Check-ins lists. Whoever gets
- * none of those may get Kin's own morning page instead (`pageReaders`), listed as its morning one.
+ * Whoever gets none of those may get Avalon Flow's own morning page instead (`pageReaders`).
  */
 const briefsOf = Effect.fn("KinBriefs.read")(function* (orgId: KinOrgId, personId: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -340,6 +325,7 @@ const briefsOf = Effect.fn("KinBriefs.read")(function* (orgId: KinOrgId, personI
   }
   return { zone, briefs };
 });
+
 const shown = Effect.fn("KinBriefs.shown")(function* (orgId: KinOrgId, personId: string) {
   const read = yield* briefsOf(orgId, personId);
   const page = read.briefs.length === 0 ? yield* pageOf(orgId, personId) : undefined;
@@ -365,11 +351,6 @@ export const briefs = Effect.fn("KinBriefs.list")(function* (
   return yield* shown(orgId, person.personId);
 }, unread);
 
-/**
- * A new time or days saves the task now, and only those: how it fires and its wording, approved
- * or waiting for a confirm, stay. On and off are taps the schedules' next pass applies. Only what
- * the person changed is taken, onto the brief as it is now, so an old form puts nothing back.
- */
 export const saveBrief = Effect.fn("KinBriefs.save")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinBriefSaveInput,
@@ -395,7 +376,6 @@ export const saveBrief = Effect.fn("KinBriefs.save")(function* (
   const days = taken("days") ? input.days.toSorted((a, b) => a - b) : brief.days;
   const on = taken("on") ? input.on : brief.on;
   if (!("row" in brief)) {
-    // From now on: a time already past today, or a page already sent today, waits for the next one.
     if (at !== brief.at || days.join() !== brief.days.join() || on !== brief.on)
       yield* sql`UPDATE kin_people SET morning_json = ${morningJson({ at, days, on, since: now })}
         WHERE org_id = ${input.orgId} AND person_id = ${person.personId}`;
@@ -416,14 +396,12 @@ export const saveBrief = Effect.fn("KinBriefs.save")(function* (
       scheduleId: row.scheduleId,
       existing: true,
       chatId: row.chatId,
-      // Not the seed's: it keeps the owner's time it was set at (`followOwnerZone`).
       sourceEvent: `kin-settings:briefs:${input.orgId}`,
       saidBy: person.personId,
       title: task.title,
       prompt: task.prompt,
       every,
       ownerTime,
-      // As it fires now: one made exact on T3's screen stays exact.
       around: brief.around,
       checkIn: true,
       keepWording: true,

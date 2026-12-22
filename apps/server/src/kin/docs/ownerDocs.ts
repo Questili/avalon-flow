@@ -49,6 +49,7 @@ import { docEmbeds } from "./docFiles.ts";
 import * as Docs from "./docs.ts";
 import {
   docClientMoneySeen,
+  docHomeGone,
   docInheritedSensitive,
   docOwnMoneyDraft,
   docPictureOrigin,
@@ -317,10 +318,7 @@ const ownerLevelRecordInherited = Effect.fn("KinDocs.ownerLevelRecordInherited")
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [found] = yield* sql<{ inherited: number }>`SELECT (${docInheritedSensitive(sql)} OR
-      (r.party_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
-        WHERE gx.org_id = r.org_id AND gx.record_id = r.party_id)) OR
-      (r.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
-        WHERE gx.org_id = r.org_id AND gx.record_id = r.project_id))) AS inherited
+      ${docHomeGone(sql)}) AS inherited
     FROM kin_docs r WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}`;
   return found?.inherited !== 0;
 });

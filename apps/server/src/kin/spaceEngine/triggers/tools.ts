@@ -275,7 +275,13 @@ const runSpaceTrigger = Effect.fnUntraced(function* (
   if (input.do === "runs") {
     if (input.triggerId === undefined) return yield* invalid("Send triggerId from do: 'list'.");
     const history = yield* service.runs(people, { orgId, triggerId: input.triggerId });
-    return { ok: true as const, runs: history.runs.map(summarizeRun) };
+    return {
+      ok: true as const,
+      runs: history.runs.map(summarizeRun),
+      ...(history.next === undefined
+        ? {}
+        : { next: "These are the newest runs. Older ones aren't here." }),
+    };
   }
 
   // do === "add"

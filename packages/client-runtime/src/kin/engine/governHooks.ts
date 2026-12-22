@@ -18,8 +18,8 @@ import { kinListSend } from "../kinLists.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
-import type { KinEngineClient } from "./engineClient.ts";
 import { kinNotesJoined, makeKinEngineGovernClient } from "./governClient.ts";
+import type { KinEngineHears } from "./live.ts";
 
 type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
 interface SpaceVersions {
@@ -43,10 +43,7 @@ interface OlderNotes extends NotesPage {
  * host refuses anyone else, which each read says as `refused`. Call once per app, with the client
  * of `makeKinEngineHooks`, so both hear one change stream.
  */
-export function makeKinEngineGovernHooks<R, ER>(
-  app: KinHookApp<R, ER>,
-  engine: Pick<KinEngineClient, "engineDefinitions">,
-) {
+export function makeKinEngineGovernHooks<R, ER>(app: KinHookApp<R, ER>, engine: KinEngineHears) {
   const client = makeKinEngineGovernClient(app.runtime, engine);
   const { useKinLiveScope } = makeKinLiveHooks(app);
 

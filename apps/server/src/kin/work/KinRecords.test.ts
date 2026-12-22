@@ -7210,7 +7210,8 @@ it.effect("a member sees a place only while it is on, and nothing of it while it
       ).pipe(Effect.map(({ row }) => row));
     const shared = yield* doc("handbook");
     const secret = yield* doc("salaries", true);
-    yield* OwnerWork.share([owner], { orgId, keys: [shared.key], shared: true });
+    yield* sql`UPDATE kin_docs SET team_shared = 1 WHERE record_id = ${shared.recordId}`;
+    yield* scopesNamed(orgId);
 
     // Everything off, as every teammate already here: refused at the door, no trace inside.
     // Docs are Files', everyone's: the labelled one stays out, by its label alone.
@@ -9284,7 +9285,9 @@ it.effect("a record lists what links to it, of what the reader sees, newest firs
         originKey: "brief",
       },
     )).row;
-    yield* OwnerWork.share([owner], { orgId, keys: [doc.key], shared: true });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_docs SET team_shared = 1 WHERE record_id = ${doc.recordId}`;
+    yield* scopesNamed(orgId);
     const theirs = yield* ownerTask("their task", { owner: { _tag: "person", personId: mateId } });
     const mine = yield* ownerTask("owner's task");
     const both = yield* ownerTask("linked both ways");
@@ -9303,7 +9306,6 @@ it.effect("a record lists what links to it, of what the reader sees, newest firs
       detail.linkedFromMore,
     ];
     // An issued number goes with the link, both ways round.
-    const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.number', 'AM/7')
       WHERE record_id = ${mine.recordId}`;
     yield* scopesNamed(orgId);
@@ -9320,13 +9322,10 @@ it.effect("a record lists what links to it, of what the reader sees, newest firs
     assert.deepStrictEqual(from(seen), [[[theirs.key, theirs.recordId, undefined]], undefined]);
     assert.notInclude(JSON.stringify(seen), "owner's task");
     // The task's sheet reads the same way round: the doc is in its links, and nothing links to it.
-    yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.number', 'AM/8')
-      WHERE record_id = ${doc.recordId}`;
-    yield* scopesNamed(orgId);
     const task = yield* OwnerWork.get([owner], { orgId, key: theirs.key });
     assert.deepStrictEqual(
-      [task.links.map((link) => [link.record?.key, link.number]), task.linkedFrom],
-      [[[doc.key, "AM/8"]], undefined],
+      [task.links.map((link) => link.record?.key), task.linkedFrom],
+      [[doc.key], undefined],
     );
 
     for (let n = 0; n < 60; n++) yield* linkTo(yield* ownerTask(`linker ${n}`), mine.recordId);
@@ -10245,7 +10244,8 @@ it.effect(
       const second = before.filter((change) => change.kind === "linked")[2]!;
       yield* ownerLevelUndoAgentChange({ orgId, agentId: lead, seq: second.seq, by: ownerId });
       const left = yield* sql<{ key: string; n: number }>`SELECT o.key, count(*) AS n
-        FROM kin_record_links l JOIN kin_records d ON d.org_id = l.org_id AND d.key = ${notes.key}
+        FROM (SELECT * FROM kin_record_links UNION ALL SELECT * FROM kin_doc_links) l
+        JOIN kin_docs d ON d.org_id = l.org_id AND d.key = ${notes.key}
         JOIN kin_records o ON o.org_id = l.org_id
           AND ((l.record_id = d.record_id AND l.target = o.record_id)
             OR (l.target = d.record_id AND l.record_id = o.record_id))
@@ -10271,7 +10271,7 @@ it.effect(
         { reason: "invalid_state" },
       );
       // A teammate reads only what they see: the doc and the task they hold, the rest unnamed.
-      yield* sql`UPDATE kin_records SET team_shared = 1 WHERE org_id = ${orgId} AND key = ${notes.key}`;
+      yield* sql`UPDATE kin_docs SET team_shared = 1 WHERE org_id = ${orgId} AND key = ${notes.key}`;
       yield* scopesNamed(orgId);
       yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
       yield* scopesNamed(orgId);

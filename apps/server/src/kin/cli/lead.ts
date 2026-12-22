@@ -30,6 +30,7 @@ import { announceToServer, cliChanges } from "./announce.ts";
 import { characterCommand } from "./characterCommand.ts";
 import { importCommand } from "./importCommand.ts";
 import { statementCommand } from "./statementCommand.ts";
+import { moveinCommand } from "../spaceEngine/movein/command.ts";
 import { blocksCommand } from "./blocksCommand.ts";
 import { chatsCommand } from "./chatsCommand.ts";
 import { pulseCommand } from "./pulseCommand.ts";
@@ -325,5 +326,6 @@ export const kinCommand = Command.make("kin").pipe(
     blocksCommand,
     statementCommand,
     chatsCommand,
+    moveinCommand,
   ]),
 );

@@ -23,7 +23,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import type * as Statement from "effect/sql/Statement";
 
 import { targetless } from "../numbers/numberRows.ts";
-import { docInheritedSensitive, docPictureOrigin } from "../docs/docRules.ts";
+import { docHomeEntry, docInheritedSensitive, docPictureOrigin } from "../docs/docRules.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import {
   bankRow,
@@ -674,11 +674,15 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
         r.team_shared AS "teamShared",
         COALESCE(${home} = 'company', 0) AS "companyHome",
         r.project_id IS NOT NULL AS "hasProject",
-        (SELECT p.record_id FROM kin_records p WHERE p.org_id = r.org_id
-          AND p.record_id = r.project_id AND p.register_id = 'projects') AS "projectId",
+        -- A project moved to a Space has a new id; its scope is still named after the old one.
+        COALESCE((SELECT p.record_id FROM kin_records p WHERE p.org_id = r.org_id
+            AND p.record_id = r.project_id AND p.register_id = 'projects'),
+          CASE WHEN ${docHomeEntry(sql, "project_id")} IS NOT NULL THEN
+            (SELECT substr(ps.scope_id, length('project:') + 1) FROM kin_scopes ps
+              WHERE ps.org_id = r.org_id AND ps.kind = 'project' AND ps.ref_id = r.project_id)
+          END) AS "projectId",
         r.party_id IS NOT NULL AS "hasParty",
-        EXISTS (SELECT 1 FROM kin_records hc WHERE hc.org_id = r.org_id
-          AND hc.record_id = r.party_id) AS "hasClient",
+        ${docHomeEntry(sql, "party_id")} IS NOT NULL AS "hasClient",
         (NOT EXISTS (SELECT 1 FROM kin_files s WHERE s.org_id = r.org_id
             AND s.record_id = r.record_id)
           AND EXISTS (SELECT 1 FROM kin_file_changes fh WHERE fh.org_id = r.org_id

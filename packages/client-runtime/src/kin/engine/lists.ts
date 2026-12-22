@@ -103,6 +103,7 @@ export function kinViewControls(block: Pick<KinEngineListBlock, "columns">) {
     sort: block.columns.filter((one) => {
       const { type } = one;
       if (type._tag === "file" || type._tag === "link") return false;
+      if (type._tag === "money" && type.mixed === true) return false;
       if (type._tag === "text" && (type.long === true || type.many === true)) return false;
       if (type._tag === "person" && type.many) return false;
       return true;
@@ -170,6 +171,8 @@ const cellKey = (cell: KinEngineRow["cells"][string] | undefined): string | null
   return null;
 };
 
+const KIN_PRIVATE_LANE = "private";
+
 /**
  * What dropping a board card on a lane does, for any settable lane column (stage, choice, person,
  * or single link). Handles moves that ask fields/confirm and edits on settable fields.
@@ -199,6 +202,8 @@ export function kinBoardDrop(
     return { _tag: "no" };
   const { type } = column;
   if ("many" in type && type.many) return { _tag: "no" };
+  // The lane of all records linked to what they can't open: no one record to link to.
+  if (type._tag === "link" && laneValue === KIN_PRIVATE_LANE) return { _tag: "no" };
   return {
     _tag: "send",
     command: {
@@ -229,6 +234,23 @@ export function kinListMore(
     ],
     ...(page.next === undefined ? {} : { next: page.next }),
   };
+}
+
+/**
+ * What is already read of the pages a list now wants. While nothing moved, one more page is read
+ * under them; once a record, the list or what is asked changed, they are all read again.
+ */
+export function kinPagesHeld(
+  held: {
+    readonly block: KinEngineListBlock;
+    readonly pages: number;
+    readonly read: string;
+  } | null,
+  wanted: { readonly read: string; readonly pages: number },
+): { readonly block: KinEngineListBlock | null; readonly pages: number } {
+  return held !== null && held.read === wanted.read && held.pages < wanted.pages
+    ? { block: held.block, pages: held.pages }
+    : { block: null, pages: 0 };
 }
 
 export interface KinHeldList {

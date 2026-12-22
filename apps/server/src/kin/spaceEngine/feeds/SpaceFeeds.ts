@@ -190,10 +190,7 @@ const make = Effect.gen(function* () {
     } satisfies KinEngineFeed;
   });
 
-  /**
-   * Records already there that these would be the same as, by the Space's own rule. Asked with bare
-   * amounts: the store's look-alike read doesn't match an amount sent with its currency.
-   */
+  /** Records already there that these would be the same as, by the Space's own rule. */
   const alike = Effect.fn("SpaceFeeds.alike")(function* (
     asker: SpaceAsker,
     commands: ReadonlyArray<Cmd>,
@@ -201,21 +198,7 @@ const make = Effect.gen(function* () {
     const outcome = yield* asker.store.act(asker.org, asker.who, {
       requestId: "feed-look",
       via: "feed-look",
-      commands: commands.map((command) =>
-        command.do === "add"
-          ? {
-              ...command,
-              with: Object.fromEntries(
-                Object.entries(command.with).map(([field, value]) => [
-                  field,
-                  typeof value === "object" && value !== null && "minor" in value
-                    ? value.minor
-                    : value,
-                ]),
-              ),
-            }
-          : command,
-      ),
+      commands,
       dry: true,
     });
     return "ask" in outcome ? outcome.ask : [];
@@ -293,7 +276,7 @@ const make = Effect.gen(function* () {
         ...(plan.dateFormat === undefined ? {} : { dateFormat: plan.dateFormat }),
       },
       // A name read before is no reason to stop: whether two are one is the Space's own rule.
-      lookAlikes: { "1": "add" },
+      keepBoth: [1],
     });
     const labels = new Map<string, string>(check.fields.map((one) => [one.name, one.label]));
     for (const problem of check.problems)
@@ -717,10 +700,8 @@ const make = Effect.gen(function* () {
               command.do === "add" && notSameAs.length > 0 ? { ...command, notSameAs } : command,
             ),
           });
-        const same = yield* alike(asker, weighed.commands);
-        if (same.length > 0 && anyway === null)
-          return yield* finish({ state: "held", why: sameWhy, same });
-        const outcome = yield* act(same);
+        const first = yield* act([]);
+        const outcome = "ask" in first && anyway !== null ? yield* act(first.ask) : first;
         if ("ask" in outcome)
           return yield* finish({ state: "held", why: sameWhy, same: outcome.ask });
         if ("no" in outcome) return yield* finish({ state: "held", why: outcome.no });

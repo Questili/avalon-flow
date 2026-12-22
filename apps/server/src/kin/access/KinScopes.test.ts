@@ -12,8 +12,15 @@ import {
   parseKinScopeId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
 
-import { scopesLayer, seedCompany, type PersonSeed } from "./KinScopes.testkit.ts";
+import {
+  movedToSpaces,
+  scopesLayer,
+  scopesNamed,
+  seedCompany,
+  type PersonSeed,
+} from "./KinScopes.testkit.ts";
 import * as Scopes from "./KinScopes.ts";
 
 // Invented company: Odile owns it, Casper co-owns, Fenn has Money, Sana has Clients, Tove leads
@@ -757,6 +764,55 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
     });
     assert.deepStrictEqual(yield* snapshot, before);
     assert.isFalse(before.some((row) => row.scope_id === null));
+  }).pipe(Effect.provide(scopesLayer)),
+);
+
+it.effect("a doc keeps its scope once its client and project have moved to a Space", () =>
+  Effect.gen(function* () {
+    const w = yield* company("moved");
+    const sql = yield* SqlClient.SqlClient;
+    yield* w.addRecord({ id: "acme", list: "clients" });
+    yield* w.addRecord({ id: "secret-co", list: "clients", sensitive: true, markedBy: "odile" });
+    yield* w.addRecord({ id: "vault", list: "projects", sensitive: true, markedBy: "odile" });
+    yield* w.addRecord({ id: "quiet", list: "projects", client: "secret-co" });
+    const homes = {
+      brief: { project: "harbor" },
+      "brief-client": { project: "harbor", client: "acme" },
+      "client-doc": { client: "acme" },
+      "vault-doc": { project: "vault" },
+      "quiet-doc": { project: "quiet" },
+      "secret-doc": { client: "secret-co" },
+      "orphan-doc": { project: "long-gone" },
+    };
+    for (const [id, home] of Object.entries(homes))
+      yield* w.addRecord({ id, list: "docs", ...home });
+    yield* scopesNamed(w.orgId);
+    const scopes = Effect.map(
+      sql<{ title: string; scope: string }>`SELECT title, scope_id AS scope FROM kin_docs
+        WHERE org_id = ${w.orgId}`,
+      (rows) => Object.fromEntries(rows.map((row) => [row.title, row.scope])),
+    );
+    const before = yield* scopes;
+    assert.deepStrictEqual(before, {
+      brief: w.harbor,
+      "brief-client": w.harbor,
+      "client-doc": SALES,
+      "vault-doc": KIN_SCOPE_OWNERS,
+      "quiet-doc": KIN_SCOPE_OWNERS,
+      "secret-doc": KIN_SCOPE_OWNERS,
+      "orphan-doc": KIN_SCOPE_OWNERS,
+    });
+    yield* movedToSpaces(w.orgId, {
+      [w.record("acme")]: "clients:1",
+      [w.record("secret-co")]: "clients:2",
+      [w.record("harbor")]: "projects:1",
+      [w.record("vault")]: "projects:2",
+      [w.record("quiet")]: "projects:3",
+    });
+    // Worked out again for every doc, as the next change to each one does.
+    yield* sql`UPDATE kin_docs SET scope_id = NULL WHERE org_id = ${w.orgId}`;
+    yield* w.scopes.followRecordFacts(w.orgId, Object.keys(homes).map(w.record));
+    assert.deepStrictEqual(yield* scopes, before);
   }).pipe(Effect.provide(scopesLayer)),
 );
 

@@ -20,6 +20,7 @@ export {
   docClientMoneySeen,
   docFileGone,
   docFilesKeptToOwners,
+  docHomeGone,
   docInheritedSensitive,
   docKeyWithheld,
   docMoneyDoc,

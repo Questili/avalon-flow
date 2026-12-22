@@ -99,9 +99,9 @@ export const KinEngineNoteTalkInput = Schema.Struct({
   orgId: KinOrgId,
   recordId: RecordId,
   agentId: KinAgentId,
-  /** Optional opening message; when given, posted with the record context so the agent knows which record. */
+  /** What they want to say first. The record is named above it either way. */
   message: Schema.optional(Schema.String.check(Schema.isMaxLength(KIN_ENGINE_NOTE_BODY_MAX))),
-  requestId: Schema.optional(KinRequestId),
+  requestId: KinRequestId,
 });
 export type KinEngineNoteTalkInput = typeof KinEngineNoteTalkInput.Type;
 
@@ -111,7 +111,6 @@ export const KinEngineNoteTalkResult = Schema.Struct({
   kind: Schema.String,
   recordId: RecordId,
   title: Schema.String,
-  sent: Schema.Boolean,
 });
 export type KinEngineNoteTalkResult = typeof KinEngineNoteTalkResult.Type;
 

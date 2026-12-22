@@ -3,7 +3,6 @@ import {
   KinAgentId,
   KinChatError,
   KinPersonId,
-  KinRecordKey,
   type KinOrgId,
   type KinPulseAside,
   type KinPulseFact,
@@ -19,6 +18,8 @@ import type * as Statement from "effect/sql/Statement";
 import { outsideRead } from "../lead/OutsideContent.ts";
 import { shortHash } from "../shortHash.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
+import { spaceRecordsHere } from "../spaceEngine/service/SpaceRecords.ts";
+import { EVERYTHING } from "../spaceEngine/waits/query.ts";
 import { dayIn } from "../work/money.ts";
 import type { ToolNamer } from "../work/toolNames.ts";
 import { iso } from "./senses/shared.ts";
@@ -57,15 +58,39 @@ type Reader =
   | { readonly _tag: "owner" }
   | { readonly _tag: "people"; readonly people: ReadonlyArray<string> };
 
-const holdRows = (sql: SqlClient.SqlClient, orgId: KinOrgId, where: Statement.Fragment) =>
-  sql<Omit<Hold, "endedAt"> & { liftedAt: number | null }>`SELECT h.hold_id AS "holdId",
-      h.record_id AS "recordId", r.key AS "recordKey", r.title, r.register_id AS register,
+const holdRows = Effect.fn("KinHolds.rows")(function* (orgId: KinOrgId, where: Statement.Fragment) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<
+    Omit<Hold, "endedAt" | "title"> & { liftedAt: number | null; title: string | null }
+  >`SELECT h.hold_id AS "holdId", h.record_id AS "recordId",
+      COALESCE(r.key, i.id) AS "recordKey", r.title, COALESCE(r.register_id, '') AS register,
       h.for_person_id AS "forPersonId", h.until_at AS until, h.set_by_kind AS "byKind",
       h.set_by_id AS "byId", h.on_word_of AS "onWordOf", h.note, h.set_at AS "setAt",
       h.lifted_at AS "liftedAt", h.lifted_by_kind AS "liftedByKind", h.lifted_by_id AS "liftedById"
-    FROM kin_holds h JOIN kin_records r ON r.org_id = h.org_id AND r.record_id = h.record_id
+    FROM kin_holds h
+      LEFT JOIN kin_records r ON r.org_id = h.org_id AND r.record_id = h.record_id
+      LEFT JOIN kin_engine_ids i ON i.org_id = h.org_id AND i.id = h.record_id
     WHERE h.org_id = ${orgId} AND h.decline_json IS NULL AND ${where}
+      AND (r.record_id IS NOT NULL OR i.id IS NOT NULL)
     ORDER BY h.set_at, h.hold_id`;
+  const titles = yield* spaceTitles(
+    orgId,
+    rows.flatMap((row) => (row.title === null ? [row.recordId] : [])),
+  );
+  return rows.flatMap((row) => {
+    const title = row.title ?? titles.get(row.recordId);
+    return title === undefined ? [] : [{ ...row, title }];
+  });
+});
+
+/** Titles in the company's own truth: `KinPulse` says them again as the reader may know them. */
+const spaceTitles = Effect.fn("KinHolds.spaceTitles")(function* (
+  orgId: KinOrgId,
+  ids: ReadonlyArray<string>,
+) {
+  if (ids.length === 0) return new Map<string, string>();
+  return yield* (yield* spaceRecordsHere()).titles(orgId, EVERYTHING, [...new Set(ids)]);
+});
 
 const ended = (row: { liftedAt: number | null; until: number | null }, at: number) =>
   row.liftedAt ?? (row.until !== null && row.until <= at ? row.until : null);
@@ -116,7 +141,6 @@ export const snoozeFact = Effect.fn("KinHolds.snoozeFact")(function* (
 export const liveHolds = Effect.fn("KinHolds.live")(function* (orgId: KinOrgId, at: number) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* holdRows(
-    sql,
     orgId,
     sql`h.lifted_at IS NULL AND (h.until_at IS NULL OR h.until_at > ${at})`,
   );
@@ -131,7 +155,6 @@ export const endedHolds = Effect.fn("KinHolds.ended")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* holdRows(
-    sql,
     orgId,
     sql`h.for_person_id IS NULL AND ((h.lifted_at > ${since} AND h.lifted_at <= ${at})
       OR (h.lifted_at IS NULL AND h.until_at > ${since} AND h.until_at <= ${at}))`,
@@ -179,7 +202,7 @@ export const holdsFor = (holds: ReadonlyArray<Hold>, reader: Reader) =>
 
 /** A hold as a screen or an agent reads it; `liftable` for this reader. */
 export const asideView = (hold: Hold, reader: Reader, readerId?: string): KinPulseAside => ({
-  record: { key: KinRecordKey.make(hold.recordKey), title: capText(hold.title, 280) },
+  record: { key: hold.recordKey, title: capText(hold.title, 280) },
   covers: COVERS_ALL.has(hold.register) ? "all" : "only",
   until: hold.until === null ? null : iso(hold.until),
   by:
@@ -230,9 +253,11 @@ export const holdRecord = Effect.fn("KinHolds.record")(function* (orgId: KinOrgI
   const [row] = yield* sql<{ recordId: string; key: string; title: string; register: string }>`
     SELECT record_id AS "recordId", key, title, register_id AS register FROM kin_records
     WHERE org_id = ${orgId} AND key = ${key} ORDER BY record_id LIMIT 1`;
-  if (row === undefined)
+  if (row !== undefined) return row;
+  const title = (yield* spaceTitles(orgId, [key])).get(key);
+  if (title === undefined)
     return yield* new KinChatError({ reason: "not_found", message: `No record ${key} here.` });
-  return row;
+  return { recordId: key, key, title, register: "" };
 });
 
 export type WordTurn = {
@@ -426,7 +451,9 @@ export const recordHoldScopes = Effect.fn("KinHolds.recordScopes")(function* (
       LEFT JOIN kin_records c ON c.org_id = r.org_id
         AND c.record_id = COALESCE(r.party_id, p.party_id)
     WHERE r.org_id = ${orgId} AND r.key IN (SELECT value FROM json_each(${yield* encodeKeys(keys)}))
-    ORDER BY r.record_id`;
+    UNION ALL SELECT i.id, NULL, NULL FROM kin_engine_ids i
+    WHERE i.org_id = ${orgId} AND i.id IN (SELECT value FROM json_each(${yield* encodeKeys(keys)}))
+    ORDER BY 1`;
 });
 
 export const holdCoversRecord = (
@@ -458,11 +485,13 @@ export const asideRecords = Effect.fn("KinHolds.asideRecords")(function* (input:
         AND c.record_id = COALESCE(r.party_id, p.party_id)
     WHERE r.org_id = ${input.orgId} AND r.record_id IN (SELECT value FROM json_each(${yield* encodeKeys(input.recordIds)}))
     ORDER BY r.record_id`;
-  return new Set(
-    rows
+  const held = new Set(holds.map((hold) => hold.recordId));
+  return new Set([
+    ...input.recordIds.filter((id) => held.has(id)),
+    ...rows
       .filter((row) => holds.some((hold) => holdCoversRecord(hold, row)))
       .map((row) => row.recordId),
-  );
+  ]);
 });
 
 /**

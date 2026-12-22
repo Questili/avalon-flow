@@ -40,11 +40,39 @@ const docPlaceOn = (
     AND p.person_id = ${typeof personId === "string" ? stable(sql, personId) : personId}
     AND p.removed_at IS NULL AND p.${sql.literal(place)} = 1)`;
 
+type DocHome = "party_id" | "project_id";
+
+/**
+ * The entry doc `r` is filed under: as named, or what it was before the move to Spaces gave it a
+ * new id. Null for one that is gone, and for one made in a Space, which no entry speaks for.
+ */
+export const docHomeEntry = (sql: SqlClient.SqlClient, home: DocHome) =>
+  sql`COALESCE((SELECT h.record_id FROM kin_records h
+      WHERE h.org_id = r.org_id AND h.record_id = r.${sql.literal(home)}),
+    (SELECT m.old_id FROM kin_engine_ids i
+      JOIN kin_engine_moved m ON m.org_id = i.org_id AND m.rid = i.rid
+      JOIN kin_records h ON h.org_id = m.org_id AND h.record_id = m.old_id
+      WHERE i.org_id = r.org_id AND i.id = r.${sql.literal(home)}
+      ORDER BY m.old_id LIMIT 1))`;
+
+const homeGone = (sql: SqlClient.SqlClient, home: DocHome) =>
+  sql`(r.${sql.literal(home)} IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM kin_records gx
+      WHERE gx.org_id = r.org_id AND gx.record_id = r.${sql.literal(home)})
+    AND NOT EXISTS (SELECT 1 FROM kin_engine_ids gi
+      WHERE gi.org_id = r.org_id AND gi.id = r.${sql.literal(home)}))`;
+
+/** Doc `r` names a client or project that exists nowhere any more. */
+export const docHomeGone = (sql: SqlClient.SqlClient) =>
+  sql`(${homeGone(sql, "party_id")} OR ${homeGone(sql, "project_id")})`;
+
 /** Whether doc `r`'s client, project, or project's client is labelled sensitive. */
 export const docParentLabelled = (sql: SqlClient.SqlClient) => sql`EXISTS (SELECT 1
   FROM kin_records s
-  WHERE s.org_id = r.org_id AND s.sensitive = 1 AND s.record_id IN (r.party_id, r.project_id,
-    (SELECT p.party_id FROM kin_records p WHERE p.org_id = r.org_id AND p.record_id = r.project_id)))`;
+  WHERE s.org_id = r.org_id AND s.sensitive = 1 AND s.record_id IN (
+    ${docHomeEntry(sql, "party_id")}, ${docHomeEntry(sql, "project_id")},
+    (SELECT p.party_id FROM kin_records p WHERE p.org_id = r.org_id
+      AND p.record_id = ${docHomeEntry(sql, "project_id")})))`;
 
 export const docInheritedSensitive = (sql: SqlClient.SqlClient) => docParentLabelled(sql);
 
@@ -62,7 +90,9 @@ export const docFilesKeptToOwners = (sql: SqlClient.SqlClient) =>
 
 /** What a coding-agent key never carries for a doc `r`. */
 export const docKeyWithheld = (sql: SqlClient.SqlClient) =>
-  sql`(r.sensitive = 1 OR ${docParentLabelled(sql)} OR ${docFilesKeptToOwners(sql)})`;
+  sql`(r.sensitive = 1 OR ${docParentLabelled(sql)} OR ${docFilesKeptToOwners(sql)}
+    OR (r.party_id IS NOT NULL AND ${docHomeEntry(sql, "party_id")} IS NULL)
+    OR (r.project_id IS NOT NULL AND ${docHomeEntry(sql, "project_id")} IS NULL))`;
 
 export const docPictureOrigin = (sql: SqlClient.SqlClient) =>
   sql`r.origin_key LIKE ${sql.literal(PICTURE_DOC_PATTERN)}`;

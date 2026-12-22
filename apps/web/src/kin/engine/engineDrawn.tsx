@@ -218,9 +218,10 @@ export function engineDrawn(input: {
     const whole = row.cells.find((one) => one.name === cell.name)?.text;
     return cell.role === "amount" && row.trailing !== null && whole === row.trailing.text;
   }
-  // The word that stands out is said once, before the line, never again inside it.
+  // The word that stands out is said once, before the line, never again inside it. A choice that
+  // says it stays, as the row's own red pill.
   function loudCell(row: KinRowLook, cell: KinCellLook) {
-    return shape !== "table" && loud(row)?.text === cell.text;
+    return shape !== "table" && cell.role !== "choice" && loud(row)?.text === cell.text;
   }
   function loud(row: KinRowLook) {
     // A red day alone says nothing to someone who can't see the red.
@@ -340,7 +341,7 @@ export function engineDrawn(input: {
             look.lanes.find((lane) => lane.value === value)?.count,
           groupSum: (value: string | null) =>
             look.lanes.find((lane) => lane.value === value)?.total ?? null,
-          everyBand: look.lanes.length > 1,
+          everyBand: look.lanes.filter((lane) => lane.count > 0).length > 1,
         }
       : {}),
     slots: {
