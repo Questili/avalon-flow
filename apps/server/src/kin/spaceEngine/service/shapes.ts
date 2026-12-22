@@ -224,7 +224,7 @@ const formField = (
 };
 /** A link to records this person can't open would name them and offer nothing to pick. */
 const answerable = (rights: Rights, field: CKind["fields"][string]) =>
-  field.ty.t !== "link" || rights.opens(field.ty.to);
+  (field.ty.t !== "link" && field.ty.t !== "links") || rights.opens(field.ty.to);
 
 /** What an add form asks, in its order: what the kind says to ask first, then what it needs. */
 const askedFirst = (kind: CKind) => {
@@ -277,14 +277,19 @@ export const addDoable = (
   if (needed.some((field) => !fields.includes(field))) return;
   let linked = false;
   const asks = fields.map((field) => {
-    const here = !linked && field.ty.t === "link" && field.ty.to === about?.kind;
+    const { ty } = field;
+    const here = !linked && (ty.t === "link" || ty.t === "links") && ty.to === about?.kind;
     if (here) linked = true;
     const asked = formField(
       asking,
       kindName,
       field.name,
       field.d.need ?? false,
-      here ? about!.id : startsWith(field.start, asking.me, asking.today),
+      here
+        ? ty.t === "links"
+          ? [about!.id]
+          : about!.id
+        : startsWith(field.start, asking.me, asking.today),
       null,
     );
     return !here && first.waits(field) ? { ...asked, more: true } : asked;
@@ -452,6 +457,7 @@ export const fitting = (
   rights: Rights,
   row: RawRow,
   can: ReadonlyArray<KinEngineDoable>,
+  asker: { readonly me: string; readonly now: string },
   locked = false,
 ): ReadonlyArray<string> => {
   const kind = c.kinds[row.kind]!;
@@ -462,30 +468,43 @@ export const fitting = (
       return locked || (row.stage !== null && kind.d.stages?.[row.stage]?.locks) ? [] : [id];
     return row.stage !== null &&
       kind.d.moves?.[id]?.from.includes(row.stage) &&
-      !refusedNow(c, kind, id, row)
+      !refusedNow(c, kind, id, row, asker)
       ? [id]
       : [];
   });
 };
 /** Whether a move's own `only_if` or the kind's rules already say no, from visible fields alone. */
-const refusedNow = (c: C, kind: CKind, move: string, row: RawRow): boolean => {
+const refusedNow = (
+  c: C,
+  kind: CKind,
+  move: string,
+  row: RawRow,
+  { me, now }: { readonly me: string; readonly now: string },
+): boolean => {
   const { to, asks = [], clears = [] } = kind.d.moves![move]!;
   const sets = new Set((kind.sets[move] ?? []).map((one) => one.name));
   const told = (name: string, after: boolean) =>
-    name === "stage"
+    name === "today" ||
+    (name === "stage"
       ? to !== "previous"
       : name in row.cells &&
         name in kind.fields &&
         !asks.includes(name) &&
         !clears.includes(name) &&
-        (!after || !sets.has(name));
-  const rec = { ...plainRecord(row.id, kind.name, to), f: row.cells };
+        (!after || !sets.has(name)));
+  const rec = {
+    ...plainRecord(row.id, kind.name, to),
+    cur: row.currency ?? "",
+    f: amountsIn(kind, row.cells),
+  };
+  const at = cx(c, { ...empty(c, now.slice(0, 10)), now }, me);
   const blocked = (node: Node, after: boolean) => {
     const reads = allReads(c, node, kind.name);
     if (after && !reads.some((read) => read.name === "stage" && !read.steps.length)) return false;
     return (
       reads.every((read) => !read.steps.length && told(read.name, after)) &&
-      run(cx(c, empty(c, "2000-01-01")), node, rec) === false
+      !asksCompany(node) &&
+      run(at, node, rec) === false
     );
   };
   return (
@@ -494,6 +513,25 @@ const refusedNow = (c: C, kind: CKind, move: string, row: RawRow): boolean => {
   );
 };
 
+/** The books' own currency and the company's details aren't on a row, so nothing is guessed from them. */
+const asksCompany = (node: Node) => {
+  let found = false;
+  walk(node, (one) => {
+    found ||= one.op === "company" || (one.op === "currency" && one.cur !== "@");
+  });
+  return found;
+};
+/** Cells as formulas read them: an amount kept beside its one currency is a number again. */
+const amountsIn = (kind: CKind, cells: RawRow["cells"]): Record<string, Raw> =>
+  Object.fromEntries(
+    Object.entries(cells).map(([name, value]) => {
+      const ty = typeIn(kind, name);
+      const beside = typeof value === "object" && value !== null && !Array.isArray(value);
+      return ty?.t === "money" && ty.cur !== "each" && beside
+        ? [name, Object.values(value)[0] ?? 0]
+        : [name, value];
+    }),
+  );
 const plainRecord = (id: string, kind: string, stage: string): Rec => ({
   id,
   kind,
@@ -590,9 +628,11 @@ export const factCells = (facts: KinEngineFacts) => [
 const knownFrom = (c: C, row: RawRow, node: Node): boolean => {
   let known = true;
   walk(node, (one) => {
-    if (one.op === "agg" || one.op === "via" || one.op === "fact") known = false;
+    if (one.op === "agg" || one.op === "via" || one.op === "company") known = false;
+    if (one.op === "currency" && one.cur !== "@") known = false;
     if (one.op === "stage" && row.stage === null) known = false;
-    if (one.op === "field" && row.cells[one.name] === undefined) known = false;
+    if ((one.op === "field" || one.op === "fact") && row.cells[one.name] === undefined)
+      known = false;
     if (one.op === "value" && row.cells[one.name] === undefined)
       known &&= knownFrom(c, row, c.kinds[one.kind]!.values[one.name]!.node);
   });
@@ -600,17 +640,15 @@ const knownFrom = (c: C, row: RawRow, node: Node): boolean => {
 };
 /** Works formulas out over only the cells this person was given; undefined when those aren't enough. */
 const answering = (c: C, row: RawRow, me: string, now: string) => {
-  const plain = (value: Raw | undefined) =>
-    typeof value === "object" && value !== null && !Array.isArray(value)
-      ? Object.values(value).reduce((sum, minor) => sum + minor, 0)
-      : value;
-  const cells = Object.fromEntries(
-    Object.entries(row.cells).map(([name, value]) => [name, plain(value)]),
-  );
+  const cells = amountsIn(c.kinds[row.kind]!, row.cells);
   const record: Rec = {
     ...plainRecord(row.id, row.kind, row.stage ?? ""),
     cur: row.currency ?? "",
     f: cells,
+    by: String(cells.added_by ?? ""),
+    at: String(cells.added_at ?? ""),
+    changed: String(cells.changed_at ?? ""),
+    since: String(cells.stage_since ?? ""),
   };
   const at = cx(c, { ...empty(c, now.slice(0, 10)), now }, me);
   const worked: Array<Raw> = [];

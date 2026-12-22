@@ -15,6 +15,7 @@ import {
   homeOf,
   kindOfId,
   listOpen,
+  usualSort,
   run,
   topKind,
   type Eyes,
@@ -184,7 +185,8 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
       ),
     );
   for (const filter of ask.filters ?? []) rows = rows.filter((row) => fitsFilter(row, filter));
-  const sort = ask.sort ?? (list?.sort === undefined ? undefined : { name: list.sort });
+  const usual = list && usualSort(c, who, list);
+  const sort = ask.sort ?? (usual === undefined ? undefined : { name: usual });
   if (sort) {
     const way = "down" in sort && sort.down ? -1 : 1;
     rows = rows.toSorted((a, b) => way * compared(a.cells[sort.name], b.cells[sort.name]));

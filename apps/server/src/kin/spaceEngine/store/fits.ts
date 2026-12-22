@@ -1,6 +1,6 @@
 import { fieldWord, listed, manyOf, oneOf } from "../build/words.ts";
 import { checksOf, cx, type Rec, type State } from "../engine.ts";
-import { show, type C } from "../lang.ts";
+import { placesOf, show, type C } from "../lang.ts";
 import type { Misfit } from "../types.ts";
 
 const NAMED = 5;
@@ -95,6 +95,32 @@ export function strayPlaces(was: C, now: C, records: ReadonlyArray<Rec>): Readon
       `${one ? "is" : "are"} at a step or ${one ? "has" : "have"} a choice that version doesn't have`;
     return [{ place: `kinds.${kind}`, say: said(now, kind, lost, what) }];
   });
+}
+
+/**
+ * Values a column kept that its field can't hold now: more decimals than it keeps, or a choice it
+ * lost while the field was away. Read after the tables fit, which lose nothing.
+ */
+export function strayValues(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyArray<Misfit> {
+  const live = records.filter((rec) => was.kinds[rec.kind] !== undefined && !rec.undone);
+  return [...Map.groupBy(live, (rec) => rec.kind)].flatMap(([kind, all]) =>
+    Object.values(now.kinds[kind]!.fields).flatMap(({ name, ty }) => {
+      const stray = all.filter((rec) => {
+        const value = rec.f[name] ?? null;
+        if (value === null) return false;
+        if (ty.t === "choice")
+          return was.kinds[kind]!.fields[name] === undefined && !ty.of.includes(String(value));
+        return typeof value === "number" && Number(value.toFixed(placesOf(ty))) !== value;
+      });
+      if (stray.length === 0) return [];
+      const word = fieldWord(now.def, kind, name);
+      const what = (one: boolean) =>
+        ty.t === "choice"
+          ? `${one ? "has" : "have"} ${word} that version doesn't offer`
+          : `${one ? "has" : "have"} ${word} with more decimals than that version keeps`;
+      return [{ place: `kinds.${kind}.fields.${name}`, say: said(now, kind, stray, what) }];
+    }),
+  );
 }
 
 const clashes = (c: C, kind: string) => {

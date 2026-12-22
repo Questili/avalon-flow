@@ -163,7 +163,7 @@ export const verifyAndScore = (input: ScoreInput): KinEngineSearchHit | undefine
 
   for (const [name, value] of Object.entries(row.cells)) {
     const ty = typeIn(kind, name);
-    if (ty === undefined) continue;
+    if (ty === undefined || Object.hasOwn(kind.facts, name)) continue;
     if (ty.t === "text" || ty.t === "texts") {
       for (const text of stringsOf(value)) fieldTexts.push({ name, text });
     } else if (ty.t === "person" || ty.t === "people") {

@@ -606,9 +606,13 @@ const describeRecordDiff = Effect.fn("SpaceActCard.diff")(function* (
 ) {
   const held = c.kinds[sealed.kind];
   if (held === undefined) return ["it changed"];
-  // Only what both the person it was made for and whoever taps may read.
+  // Only what both the person it was made for and whoever taps may read. When it last changed
+  // would tell them of a change to something hidden.
   const changed = Object.keys(live.cells).filter(
-    (name) => Object.hasOwn(sealed.cells, name) && !sameRaw(sealed.cells[name], live.cells[name]),
+    (name) =>
+      !Object.hasOwn(held.facts, name) &&
+      Object.hasOwn(sealed.cells, name) &&
+      !sameRaw(sealed.cells[name], live.cells[name]),
   );
   if (changed.length === 0) return [];
   const lookup = yield* lookupFor(store, orgId, who, c, [sealed, live]);

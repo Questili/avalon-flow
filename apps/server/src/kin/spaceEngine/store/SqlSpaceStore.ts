@@ -7,12 +7,12 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
-import { parse } from "yaml";
 
 import { sha256Hex } from "../../shortHash.ts";
+import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import { decide, empty, kindOfId, topAggs, topKind, type Rec, type State } from "../engine.ts";
-import { compile, type C, type Def } from "../lang.ts";
+import type { C } from "../lang.ts";
 import { heldIn, withHeldRoles } from "../roles.ts";
 import { wouldSave } from "../service/wouldSave.ts";
 import { takeBack as takenBack } from "../takeBack.ts";
@@ -46,7 +46,7 @@ import {
   tooLarge,
   type Catalog,
 } from "./catalog.ts";
-import { brokenRules, lostPlaces, strayPlaces } from "./fits.ts";
+import { brokenRules, lostPlaces, strayPlaces, strayValues } from "./fits.ts";
 import { linkingTo } from "./linking.ts";
 import { Loader } from "./load.ts";
 import { requestKey } from "./requestKey.ts";
@@ -72,8 +72,6 @@ class Undone extends Schema.TaggedError<Undone>()("SpaceStore.Undone", {
 }) {}
 
 const kindOf = (id: string) => (id.includes(":") ? kindOfId(id) : "");
-const compiled = (sources: ReadonlyArray<Source>) =>
-  compile(sources.map((source) => parse(source.body) as Def));
 
 /** The same words in the same request, however its keys were ordered. */
 const canonical = (value: unknown): unknown => {
@@ -152,7 +150,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const sources = spaces.map(({ space, version, body }) => ({ space, version, body }));
     const catalog = yield* provide(readCatalog(org));
     const live: Live = {
-      c: withHeldRoles(compiled(sources).c),
+      c: withHeldRoles(compileSources(sources).c),
       sources,
       definition,
       paused: new Set(spaces.filter((one) => one.paused === 1).map((one) => one.space)),
@@ -720,7 +718,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const away = (yield* newest(org)).filter(
       (one) => one.live === 0 && sources.some((source) => source.space === one.space),
     );
-    const before = away.length ? compiled([...live.sources, ...away]) : undefined;
+    const before = away.length ? compileSources([...live.sources, ...away]) : undefined;
     const wasC = before?.problems.length === 0 ? before.c : live.c;
     const was = { c: wasC, state: yield* everything(org, wasC, live.catalog) };
     const liveBefore = away.length
@@ -733,7 +731,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     if (lost.length > 0) return lost;
     const catalog = yield* provide(fitTables(org, c));
     const now = { c, state: yield* everything(org, c, catalog) };
-    const strays = strayPlaces(was.c, now.c, Object.values(now.state.by).flat());
+    const held = Object.values(now.state.by).flat();
+    const strays = [...strayPlaces(was.c, c, held), ...strayValues(was.c, c, held)];
     return strays.length > 0 ? strays : brokenRules(liveBefore, now);
   });
   /** Changes the records a new version needs changed, inside the caller's transaction. */
@@ -766,7 +765,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         Effect.gen(function* () {
           const live = yield* liveOf(org);
           if (moving?.commands.length) yield* settled(org, live, moving);
-          const found = yield* fitted(org, live, sources, compiled(sources).c, true);
+          const found = yield* fitted(org, live, sources, compileSources(sources).c, true);
           return yield* new Undone({ misfits: found });
         }),
       )
@@ -780,7 +779,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           const live = yield* liveOf(org);
           if (live.definition !== ask.over)
             return no("Something else was published first. Check this again.");
-          const { c, problems } = compiled(ask.sources);
+          const { c, problems } = compileSources(ask.sources);
           if (problems.length > 0) return no(problems[0]!.message);
           const versions = yield* sql<Source>`SELECT space, version, body FROM kin_engine_versions
             WHERE org_id = ${org}`;

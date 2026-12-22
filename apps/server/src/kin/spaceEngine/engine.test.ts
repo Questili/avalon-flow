@@ -19,10 +19,12 @@ import {
   type Who,
 } from "./engine.ts";
 import { playExamples } from "./examples.ts";
+import { rightsOf } from "./service/rights.ts";
+import { fitting } from "./service/shapes.ts";
 import { compile, type C, type Def } from "./lang.ts";
 import { anyDefinition } from "./fixtures/anyDefinition.ts";
 import { parity } from "./parity.ts";
-import type { Cmd } from "./types.ts";
+import type { Cmd, Raw } from "./types.ts";
 import { yaml } from "./yaml.ts";
 
 const HERE = import.meta.dirname;
@@ -889,5 +891,62 @@ ${values.map((v, i) => `      v${i}: "${v}"`).join("\n")}
       things(Array.from({ length: high }, (_, i) => (i ? `v${i - 1} + 1` : "n + 1")));
     expect(said(stacked(90))).toBe("");
     expect(said(stacked(400))).toContain("too many times");
+  });
+});
+
+describe("what a page works out from the cells it was given", () => {
+  const c = company(`space: stays
+name: Stays
+kinds:
+  stays:
+    title: name
+    currency: own
+    fields:
+      name: { type: text, need: true }
+  notes:
+    title: name
+    currency: stay
+    fields:
+      name: { type: text, need: true }
+      stay: { type: link, to: stays }
+      amount: { type: money }
+      who: { type: person }
+      day: { type: date }
+      stage_note: { type: text }
+    stages: { open: {}, paid: {} }
+    done: "stage = 'paid'"
+    moves:
+      pay: { from: [open], to: paid, only_if: { say: Give it an amount., is: "amount > 0" } }
+      mine: { from: [open], to: paid, only_if: { say: Only theirs., is: "who = me" } }
+      past: { from: [open], to: paid, only_if: { say: Not yet., is: "day <= today" } }
+`);
+  const row = (kind: string, cells: Record<string, Raw>, stage: string | null = null) => ({
+    id: `${kind}:1`,
+    kind,
+    rev: 1,
+    stage,
+    currency: null,
+    cells,
+  });
+  const now = `${TODAY}T10:00`;
+  it("offers a step by its amount, its person and today, and holds back the others", () => {
+    const can = ["pay", "mine", "past"].map((id) => ({
+      id,
+      kind: "notes",
+      label: id,
+      asks: [],
+      confirm: false,
+    }));
+    const offered = (cells: Record<string, Raw>) =>
+      fitting(c, rightsOf(c, owner), row("notes", { stage: "open", ...cells }, "open"), can, {
+        me: "rhea",
+        now,
+      });
+    expect(offered({ amount: { USD: 500 }, who: "rhea", day: TODAY })).toEqual([
+      "pay",
+      "mine",
+      "past",
+    ]);
+    expect(offered({ amount: { USD: 0 }, who: "zoya", day: "2026-12-23" })).toEqual([]);
   });
 });

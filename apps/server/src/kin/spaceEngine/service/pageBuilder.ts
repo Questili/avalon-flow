@@ -133,6 +133,10 @@ const begin = Effect.fn("SpacePages.begin")(function* (drawing: Drawing) {
 });
 type Room = Effect.Success<ReturnType<typeof begin>>;
 
+const askerOf = (room: Room) => ({
+  me: room.who.id,
+  now: room.now ?? `${room.today}T00:00`,
+});
 const homeOf = (room: Room, kind: string) =>
   room.outlines.find((outline) => outline.kinds.includes(kind));
 
@@ -451,7 +455,9 @@ const rowView = (
         cellOf(typeIn(kind, name)!, row.cells[name], row.currency, lookup),
       ]),
     ),
-    can: paused(room, row.kind) ? [] : fitting(room.c, room.rights, row, can, locked),
+    can: paused(room, row.kind)
+      ? []
+      : fitting(room.c, room.rights, row, can, askerOf(room), locked),
     ...(row.stage === null || cells.includes("stage") || !room.rights.reads(row.kind, "stage")
       ? {}
       : { stage: row.stage }),
@@ -557,7 +563,7 @@ const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lo
     edits: Object.keys(kind.fields).filter((name) => rights.reads(about.kind, name)),
     row: about,
   });
-  const fits = fitting(c, rights, about, own);
+  const fits = fitting(c, rights, about, own, askerOf(room));
   const written = (one: KinEngineDoable) => (one.id === "add" ? `add ${one.kind}` : one.id);
   const place = (one: KinEngineDoable) => {
     const at = buttons.indexOf(written(one));

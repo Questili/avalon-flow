@@ -12,7 +12,7 @@ import {
   type Rec,
   type State,
 } from "./reader.ts";
-import { canHave, eyes, fieldFor, grantsOf, listOpen, type Eyes } from "./sight.ts";
+import { canHave, eyes, fieldFor, grantsOf, listOpen, usualSort, type Eyes } from "./sight.ts";
 import type { Who } from "./types.ts";
 
 export const month = (d: string) => d.slice(0, 7);
@@ -151,8 +151,9 @@ export function view(
       return !!mine && (!mine.see || mine.see(r)) && run(mine, l.where, r) === true;
     };
     let rows = s.by[l.kind]!.filter(inList);
-    if (l.sort) {
-      const v = new Map(rows.map((r) => [r, fieldFor(e, r, l.sort!)]));
+    const sort = usualSort(c, who, l);
+    if (sort !== undefined) {
+      const v = new Map(rows.map((r) => [r, fieldFor(e, r, sort)]));
       rows = [...rows].sort((a, b) => order(v.get(a), v.get(b)));
     }
     const list: View["lists"][string] = {
@@ -171,6 +172,7 @@ export function view(
       ...(k.stages.length ? ["stage"] : []),
       ...Object.keys(k.fields),
       ...Object.keys(k.values),
+      ...Object.keys(k.facts),
     ];
     const seen = s.by[k.name]!.filter((r) => !r.undone && (!e.see || e.see(r)));
     out.records[k.name] = seen.map((r) => cells(r, names));
