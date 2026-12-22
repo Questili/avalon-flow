@@ -10,9 +10,11 @@ import { keysIn } from "../../chat/messageLinks.ts";
 import { outsideIn } from "../build/outside.ts";
 import { type BroughtOver, momentIn } from "../compare/bringOver.ts";
 import { compareCompany, type Difference, stateOf } from "../compare/compare.ts";
+import type { LeftOut, Topic } from "../compare/left.ts";
+import type { RoleGiven } from "../compare/members.ts";
 import { checksOf, cx, run } from "../engine.ts";
 import type { C } from "../lang.ts";
-import { heldIn, withHeldRoles } from "../roles.ts";
+import { withHeldRoles } from "../roles.ts";
 import { normalizeKey } from "../search/keys.ts";
 import { fromSql, Query } from "../sql.ts";
 import type { Row } from "../store/answers.ts";
@@ -20,6 +22,9 @@ import { type Catalog, namesOf, tableOf } from "../store/catalog.ts";
 import { columnsOf, fieldsOf } from "../store/load.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import type { SpaceStore, Who } from "../types.ts";
+import type { Back } from "./readBack.ts";
+import type { OldWorld } from "./readOld.ts";
+import { compareSight } from "./sight.ts";
 import type { OldHistory } from "./history.ts";
 import { keptDiffers, type Repointed } from "./keep.ts";
 import type { OldTable } from "./ledger.ts";
@@ -47,7 +52,29 @@ export type VerificationReport = {
   /** Records that moved whole but break a rule of their Space, so their next change asks for a fix. */
   readonly toFix: ReadonlyArray<{ readonly say: string; readonly records: ReadonlyArray<string> }>;
 };
-export type RoleGiven = { readonly person: string; readonly space: string; readonly role: string };
+
+/** Leftovers another check speaks for: old changes, numbering, sight and what lies beside the lists. */
+const BESIDE: ReadonlySet<Topic> = new Set<Topic>([
+  "old_words",
+  "number_style",
+  "sees_less",
+  "outside_comments",
+  "comments_left",
+  "reminders_off",
+  "chat_promises",
+  "proposed_receipts",
+  "proposed_lists",
+  "money_cards",
+  "approvals",
+  "open_questions",
+  "bills_waiting",
+  "social_posts",
+  "watches",
+  "processes",
+  "ledger_entries",
+  "recommendations",
+  "screens",
+]);
 
 /** One way to write a value: no field and an empty one say the same, and so does key order. */
 const plain = (value: unknown): string =>
@@ -95,6 +122,9 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   readonly marked: ReadonlyArray<string>;
   readonly roles: ReadonlyArray<RoleGiven>;
   readonly foreignKeysBefore: number;
+  readonly leftOut: ReadonlyArray<LeftOut>;
+  readonly old: OldWorld;
+  readonly back: Back;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const { orgId, ownerId, now, c, catalog, brought } = input;
@@ -181,12 +211,36 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   }
   say("Every value of every record, read back", cellsChecked, cells);
 
+  const { old, back } = input;
+  say("Every old entry, read a second way, against every new record", back.checked, back.wrong);
+  const heard: Array<string> = [];
+  const printed = new Map(input.leftOut.map((one) => [one.topic, new Set(one.ids)]));
+  for (const [topic, ids] of old.told)
+    for (const id of ids)
+      if (printed.get(topic)?.has(id) !== true) heard.push(`${topic}: ${id} is said nowhere`);
+  for (const [topic, ids] of printed)
+    if (!BESIDE.has(topic))
+      for (const id of ids)
+        if (old.told.get(topic)?.has(id) !== true) heard.push(`${topic}: ${id} isn't left out`);
+  say(
+    "What stays behind is said, all of it",
+    [...old.told.values()].reduce((sum, ids) => sum + ids.size, 0),
+    heard,
+  );
+
   const ownerIdentity: PersonIdentity = {
     _tag: "person",
     orgId,
     personId: KinPersonId.make(ownerId),
   };
-  const compared = yield* compareCompany({ orgId, now, c, brought }).pipe(
+  const compared = yield* compareCompany({
+    orgId,
+    now,
+    c,
+    brought,
+    leftOut: input.leftOut,
+    roles: input.roles,
+  }).pipe(
     Effect.provide(
       Layer.mock(KinIdentity)({
         owner: ownerIdentity,
@@ -321,30 +375,15 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   const there = new Set(given.map(line));
   for (const one of wanted) if (!there.has(one)) roles.push(`${one} is missing`);
   for (const one of there) if (!wanted.has(one)) roles.push(`${one} was never meant`);
-  const members = yield* sql<{ id: string }>`SELECT person_id AS id FROM kin_people
-    WHERE org_id = ${orgId} AND removed_at IS NULL AND access = 'member' ORDER BY person_id`;
-  const hidden = brought.records.filter((rec) => !rec.reversed && rec.cells.private === "yes");
-  let looked = wanted.size;
-  for (const member of members) {
-    const who: Who = {
-      id: member.id,
-      owner: false,
-      roles: given
-        .filter((one) => one.person === member.id)
-        .map((one) => heldIn(one.space, one.role)),
-    };
-    for (const rec of hidden) {
-      const on = [rec.cells.owner, rec.cells.marked_by, rec.cells.with, rec.cells.attending].flat();
-      if (rec.kind === "tasks" && on.includes(member.id)) continue;
-      looked += 1;
-      if (
-        (yield* store.record(orgId, who, rec.id)) !== undefined ||
-        (yield* store.history(orgId, who, rec.id)) !== undefined
-      )
-        roles.push(`${member.id} could open ${rec.id}, which is private`);
-    }
-  }
-  say("Roles and private records", looked, roles);
+  say("Roles", wanted.size, roles);
+  // Asked again with the roles that are really there, whoever wrote them.
+  const sight = yield* compareSight({ orgId, c, catalog, old, back, moment, roles: given });
+  say("Who can read what, for every person and every value", sight.checked, sight.leaks);
+  const missed = new Set(
+    input.leftOut.flatMap((one) => (one.topic === "sees_less" ? one.names : [])),
+  );
+  const unsaid = sight.less.flatMap((one) => one.names).filter((one) => !missed.has(one));
+  say("What someone can't read any more is said", missed.size, unsaid);
 
   const counters: Array<string> = [];
   const stored = new Map(
@@ -425,7 +464,11 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
 
   const toFix = checksOf(c).all.flatMap((check) => {
     const bad = (state.by[check.kind] ?? []).filter(
-      (rec) => !rec.undone && check.bad(cx(c, state), rec),
+      (rec) =>
+        !rec.undone &&
+        // A line of a confirmed statement can't be changed by design; nothing is wrong with it.
+        rec.kind !== "bank_lines" &&
+        check.bad(cx(c, state), rec),
     );
     const keyOf = new Map(brought.records.map((rec) => [rec.id, rec.from.key ?? rec.id]));
     return bad.length === 0

@@ -78,6 +78,11 @@ export const LEFT = {
     "Links to the message, the agent's work or the memory something came from",
     "They are kept with the old lists. The record no longer shows them.",
   ),
+  came_from: say(
+    "stays",
+    "Where a thing came from: the chat, message or agent's turn, who asked there, and who gave its number",
+    "These are kept with the old lists. The record and its history no longer show them.",
+  ),
   doc_of_promise: say(
     "changed",
     "Which doc a promise was written in",
@@ -133,6 +138,11 @@ export const LEFT = {
     "Sent invoices with no day on them",
     "An issued invoice needs a day, so each got the one beside its name.",
   ),
+  draft_terms: say(
+    "changed",
+    "Draft invoices with no due day, for a client with terms",
+    "Pick the due day when you issue each one. The client's terms aren't written on it, because not everyone who opens it may read them.",
+  ),
   step_before: say(
     "changed",
     "Things closed with nothing saying the step before",
@@ -147,6 +157,26 @@ export const LEFT = {
     "changed",
     "Expenses marked paid with no day",
     "The payment is on the day Money counts it today.",
+  ),
+  odd_fields: say(
+    "changed",
+    "Entries holding something the old screens couldn't read",
+    "The old screens left all their fields empty because of it. In Spaces the fields are back, and the odd one is there as words.",
+  ),
+  spent_day: say(
+    "changed",
+    "Bills paid in part, or on another day than their own",
+    "Each payment now counts as spent on the day it was made. The old screens counted a bill whole, on its own day, once all of it was paid.",
+  ),
+  project_client: say(
+    "changed",
+    "Tasks that didn't name their project's client",
+    "Each now names it, as every task of a project does in Spaces.",
+  ),
+  no_amount: say(
+    "changed",
+    "Bills that aren't paid and have no amount",
+    "With no amount there is nothing to pay, so each reads as paid. Type what it costs.",
   ),
   billed_oddly: say(
     "changed",

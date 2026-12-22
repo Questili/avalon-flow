@@ -522,7 +522,10 @@ export const ownSpace = (list: OwnList, fresh: (kind: string) => string): OwnSpa
         { id: one.id, currency: entry.currency, reversed: one.reversed },
       );
   }
-  return { source: { space: kind, version: 1, body: stringify(def) }, records };
+  return {
+    source: { space: kind, version: 1, body: stringify(def, { aliasDuplicateObjects: false }) },
+    records,
+  };
 };
 const common = (key: string, type: string): OwnField => ({
   key,

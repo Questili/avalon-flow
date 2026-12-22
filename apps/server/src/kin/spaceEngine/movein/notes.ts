@@ -158,6 +158,10 @@ export const leftBeside = Effect.fn("SpaceMovein.leftBeside")(function* (
         FROM kin_space_editors e
         LEFT JOIN kin_people p ON p.org_id = e.org_id AND p.person_id = e.person_id
         WHERE e.org_id = ${orgId}
+      UNION ALL SELECT 'section ' || (j.value ->> '$.id'),
+          'The section ' || (j.value ->> '$.id') || ' was switched off'
+        FROM kin_company_shell s, json_each(s.shell_json) j
+        WHERE s.org_id = ${orgId} AND j.value ->> '$.on' = 0
       UNION ALL SELECT 'bar ' || audience, 'The bar for ' || audience FROM kin_space_bars
         WHERE org_id = ${orgId}`,
   );

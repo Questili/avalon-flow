@@ -32,7 +32,11 @@ import {
 import type { C } from "../lang.ts";
 import { type Cell, cx, empty, type Rec, run, type State } from "../reader.ts";
 import { eyes, fieldFor } from "../sight.ts";
+import { heldIn, withHeldRoles } from "../roles.ts";
+import { fundingOf } from "../../work/reimbursement.ts";
 import { type Brought, type BroughtOver, momentIn } from "./bringOver.ts";
+import type { LeftOut, Topic } from "./left.ts";
+import type { RoleGiven } from "./members.ts";
 
 /**
  * The ledger lines whose records and figures a check reads in full from both sides, by the ledgers'
@@ -122,6 +126,21 @@ export type Compared = {
   readonly readers: ReadonlyArray<string>;
 };
 type Said = Readonly<Record<string, string>>;
+type Amounts = ReadonlyArray<readonly [string, number]>;
+/** What is meant to read differently on a record named under each of these, and told to the owner. */
+const DIFFERS: Partial<Record<Topic, ReadonlyArray<string>>> = {
+  every_few_days: ["repeats"],
+  project_client: ["client"],
+  paid_short: ["status", "owed", "overdue", "due"],
+  credit_differs: ["status", "owed", "overdue", "due", "withheld"],
+  no_amount: ["state"],
+};
+/** Counts on a record that others stand on, and those others when they are meant to differ. */
+const STANDS_ON: Partial<Record<Topic, ReadonlyArray<string>>> = {
+  project_client: ["we_owe", "they_owe", "late", "they_late"],
+  paid_short: ["money owed", "money received", "health"],
+  credit_differs: ["money owed", "health"],
+};
 
 const NOTHING = "-";
 /** The engine refuses this reader the value, which is not the same as it being empty. */
@@ -200,34 +219,20 @@ type Reader = {
   /** Null for an owner, who has no roles and sees everything. */
   readonly roles: ReadonlyArray<string> | null;
 };
-const readersOf = Effect.fn("SpaceCompare.readers")(function* (orgId: KinOrgId) {
+const readersOf = Effect.fn("SpaceCompare.readers")(function* (
+  orgId: KinOrgId,
+  roles: ReadonlyArray<RoleGiven>,
+) {
   const sql = yield* SqlClient.SqlClient;
-  const people = yield* sql<{
-    id: string;
-    access: string;
-    clients: number;
-    money: number;
-    books: number;
-  }>`SELECT p.person_id AS id, p.access, p.sees_clients AS clients, p.sees_money AS money,
-      EXISTS (SELECT 1 FROM kin_handovers h WHERE h.org_id = p.org_id
-        AND h.person_id = p.person_id AND h.thing = 'books') AS books
+  const people = yield* sql<{ id: string; access: string }>`SELECT p.person_id AS id, p.access
     FROM kin_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL ORDER BY p.person_id`;
+  const heldBy = Map.groupBy(roles, (one) => one.person);
   return people.map((one): Reader =>
     one.access === "member"
       ? {
           name: one.id,
           viewer: viewerOfPeople([KinPersonId.make(one.id)]),
-          roles: [
-            "team",
-            "task_worker",
-            "payer",
-            ...(one.clients === 1
-              ? ["sales", "client_keeper", "touch_logger", "contact_editor", "deal_keeper"]
-              : []),
-            ...(one.clients === 1 && one.money === 1 ? ["deal_values"] : []),
-            ...(one.money === 1 ? ["money_reader"] : []),
-            ...(one.money === 1 && one.books === 1 ? ["books"] : []),
-          ],
+          roles: (heldBy.get(one.id) ?? []).map((held) => heldIn(held.space, held.role)),
         }
       : { name: one.id, viewer: KIN_OWNER_LEVEL, roles: null },
   );
@@ -308,6 +313,26 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
         )
       : [],
   );
+  /** What each bill counted for as spent, and on which day: whole, once it is paid. */
+  const spent = new Map(
+    rows.flatMap((row) => {
+      if (row.registerId !== "expenses" || row.state !== "done" || row.amountMinor === null)
+        return [];
+      const funding = fundingOf(parseFields(row.fieldsJson));
+      if (funding.by !== "company" && funding.state !== "repaid") return [];
+      const own = dayIn(row.dateAt ?? row.createdAt, zone);
+      return [
+        [
+          row.recordId as string,
+          {
+            day: funding.by === "partner" ? (funding.repaidOn ?? own) : own,
+            category: said(row.category),
+            money: [row.currency ?? home, row.amountMinor] as const,
+          },
+        ] as const,
+      ];
+    }),
+  );
   const money = (record: KinRecord, name: "amount" | "received" | "tdsDeducted") => {
     const value = record[name];
     return purse(value === undefined ? [] : [[value.currency, value.minor]]);
@@ -323,7 +348,7 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
           title: record.title,
           notes: row.notes,
           stage: record.mistaken === true ? "mistake" : record.state,
-          type: record.category === "obligation" ? "promise" : (record.category ?? "task"),
+          type: row.category === "obligation" ? "promise" : (row.category ?? "task"),
           side: record.side,
           owner: nameOf(record.owner),
           due:
@@ -459,6 +484,8 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
       });
     }
   for (const row of crmRows) {
+    // Today's screen can't show a contact with no client at all.
+    if (row.partyId === null) continue;
     const one = Crm.toContact(row);
     put("contacts", row.recordId, row.key, {
       name: one.name,
@@ -532,7 +559,9 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
     }
   const person = KinPersonId.make(reader.name);
   const identity = [{ _tag: "person" as const, orgId, personId: person }];
-  for (const state of ["open", "won", "lost"] as const) {
+  // Today's list of deals can't be read at all while one in it has no client.
+  const listed = rows.every((row) => row.registerId !== "deals" || row.partyId !== null);
+  for (const state of listed ? (["open", "won", "lost"] as const) : []) {
     let offset = 0;
     for (;;) {
       // Someone without Clients is refused the list: today they can open no deal, which is an answer.
@@ -561,6 +590,10 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
   }
   return {
     answers,
+    /** Every record they could open by its link, on a list or not. */
+    seen: new Set<string>(rows.map((row) => row.recordId)),
+    owing,
+    spent,
     summary: yield* moneySummary(orgId, now, viewer),
     pipeline: yield* Deals.pipelineTotals(orgId, viewer),
     partners: owner ? yield* partnersOwed(orgId, home, { openBills: true }) : [],
@@ -744,26 +777,51 @@ const engineFor = (
   };
   const open = (kind: Kind) =>
     s.by[kind]!.filter((r) => r.undone === undefined && (see === undefined || see(r)));
-  const figure = (name: string, period?: { readonly from: string; readonly to: string }) => {
+  /** `more` is what today's screens count and this doesn't, so both can be held to one sum. */
+  const figure = (
+    name: string,
+    period?: { readonly from: string; readonly to: string },
+    more: Amounts | number = [],
+  ) => {
     const { node } = c.figures[name]!;
     const x = sight.mine(node, "");
     if (x === undefined) return NOT_SHOWN;
     const value = run(period === undefined ? x : { ...x, ...period, memo: new Map() }, node);
-    if (typeof value !== "number") return bag(value);
-    return node.ty.t === "money" ? purse([[home, value]]) : String(value);
+    if (typeof value === "number" && node.ty.t !== "money")
+      return String(value + (typeof more === "number" ? more : 0));
+    if (typeof more === "number") return bag(value);
+    if (typeof value === "number") return purse([[home, value], ...more]);
+    return typeof value === "object" && value !== null
+      ? purse([...Object.entries(value as Record<string, number>), ...more])
+      : bag(value);
   };
-  /** Spending in a month under each category, as the Spending screen groups it. */
-  const spentBy = (month: string) => {
-    const groups = new Map<string, Array<readonly [string, number]>>();
-    for (const rec of s.by.money_out!) {
-      if (rec.undone !== undefined || (see !== undefined && !see(rec))) continue;
-      if (!String(rec.f.paid_on).startsWith(month)) continue;
-      const category = said(fieldFor(sight, rec, "category"));
-      groups.set(category, [...(groups.get(category) ?? []), [rec.cur, Number(rec.f.amount)]]);
-    }
-    return groupsText([...groups].map(([category, sums]) => [category, purse(sums)] as const));
+  /** An invoice's own part of what is owed, as this reader may have it. */
+  const owes = (id: string) => {
+    const rec = s.by.invoices!.find((one) => one.id === id);
+    if (rec === undefined || (see !== undefined && !see(rec))) return undefined;
+    const owed = Number(fieldFor(sight, rec, "owed") ?? 0);
+    return {
+      owed: [[rec.cur, owed]] as Amounts,
+      owing: fieldFor(sight, rec, "owing") === "yes",
+      overdue: fieldFor(sight, rec, "status") === "overdue",
+    };
   };
-  return { says, open, figure, spentBy };
+  /** What was paid in a month, each with its category, for every bill or for some. */
+  const paidIn = (month: string, bills?: ReadonlySet<string>) =>
+    s.by.money_out!.flatMap((rec) =>
+      rec.undone !== undefined ||
+      (see !== undefined && !see(rec)) ||
+      !String(rec.f.paid_on).startsWith(month) ||
+      (bills !== undefined && !bills.has(String(rec.f.expense)))
+        ? []
+        : [
+            {
+              category: said(fieldFor(sight, rec, "category")),
+              money: [rec.cur, Number(rec.f.amount)] as const,
+            },
+          ],
+    );
+  return { says, open, figure, owes, paidIn };
 };
 const bag = (value: unknown) =>
   value === null || value === undefined
@@ -772,8 +830,15 @@ const bag = (value: unknown) =>
       ? value
       : purse(Object.entries(value as Record<string, number>));
 
-const groupsText = (groups: ReadonlyArray<readonly [string, string]>) =>
-  said(groups.map(([category, sum]) => `${category} ${sum}`).toSorted());
+const groupsText = (
+  lines: ReadonlyArray<{ readonly category: string; readonly money: readonly [string, number] }>,
+) =>
+  said(
+    [...Map.groupBy(lines, (one) => one.category)]
+      .map(([category, of]) => `${category} ${purse(of.map((one) => one.money))}`)
+      .filter((line) => !line.endsWith(" nothing"))
+      .toSorted(),
+  );
 const nextMonth = (month: string) => {
   const [year, number] = month.split("-").map(Number) as [number, number];
   return number === 12 ? `${year + 1}-01` : `${year}-${String(number + 1).padStart(2, "0")}`;
@@ -789,15 +854,49 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
   readonly now: number;
   readonly c: C;
   readonly brought: BroughtOver;
+  /** Everything the owner is told doesn't come over whole; only that may differ. */
+  readonly leftOut: ReadonlyArray<LeftOut>;
+  readonly roles: ReadonlyArray<RoleGiven>;
 }) {
-  const { orgId, now, c, brought } = input;
+  const { orgId, now, brought } = input;
+  const c = withHeldRoles(input.c);
   const { home, zone } = brought;
   const state = stateOf(c, brought.records, home, zone, now);
   const from = new Map(brought.records.map((one) => [one.id, one]));
-  const explained = new Set(brought.leftOut.flatMap((one) => one.ids));
+  const under = (topic: Topic) =>
+    new Set(input.leftOut.flatMap((one) => (one.topic === topic ? one.ids : [])));
+  const sees = under("sees_less");
+  const behind = under("suggestions");
+  /** The lists each person is told they read less of: a figure over one may not be theirs any more. */
+  const lessOf = new Set(
+    [...sees].map((id) => {
+      const [person, of, field] = id.split("|") as [string, string, string?];
+      return `${person}|${field === undefined ? brought.idOf.get(of)?.split(":")[0] : of}`;
+    }),
+  );
+  const differs = new Map<string, Set<string>>();
+  const mayDiffer = (id: string | null | undefined, names: ReadonlyArray<string>) => {
+    if (id != null) differs.set(id, new Set([...(differs.get(id) ?? []), ...names]));
+  };
+  const recordOf = new Map(brought.records.map((one) => [one.id, one.from.recordId]));
+  const mainOf = new Map(
+    brought.records.flatMap((one) =>
+      one.from.key === null ? [] : [[one.from.recordId, one] as const],
+    ),
+  );
+  for (const topic of Object.keys(DIFFERS) as Array<Topic>)
+    for (const id of under(topic)) {
+      mayDiffer(id, DIFFERS[topic]!);
+      const { client, project } = mainOf.get(id)?.cells ?? {};
+      for (const above of [client, project])
+        if (typeof above === "string") mayDiffer(recordOf.get(above), STANDS_ON[topic] ?? []);
+    }
+  const oddInvoices = [...under("paid_short"), ...under("credit_differs")];
+  const oddBills = under("spent_day");
+  const odd = under("odd_fields");
   const differences: Array<Difference> = [];
   const compared: Partial<Record<CheckName, number>> = {};
-  const readers = yield* readersOf(orgId);
+  const readers = yield* readersOf(orgId, input.roles);
   const same = (
     check: CheckName,
     reader: string,
@@ -822,35 +921,71 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
       for (const [recordId, one] of was) {
         const id = brought.idOf.get(recordId);
         const rec = id === undefined ? undefined : opens.get(id);
-        if (id === undefined && explained.has(recordId)) continue;
+        if (id === undefined && behind.has(recordId)) continue;
+        if (rec === undefined && sees.has(`${reader.name}|${recordId}`)) continue;
         same(sight, who, one.key, `can open (${kind})`, "yes", rec === undefined ? "no" : "yes");
         if (rec === undefined) continue;
+        if (odd.has(recordId)) continue;
         const becomes = engine.says(rec);
         for (const [name, value] of Object.entries(one.says)) {
           // A person's own values are held to the counts their sight changes; the owner's to all.
           if (!owner && !COUNTS.has(name)) continue;
+          if (differs.get(recordId)?.has(name) === true) continue;
           same(`${kind}: what each one says`, who, one.key, name, value, becomes[name] ?? NOTHING);
         }
       }
       for (const id of opens.keys()) {
         const recordId = from.get(id)!.from.recordId;
-        if (!was.has(recordId))
+        if (!old.seen.has(recordId))
           same(sight, who, from.get(id)!.from.key ?? id, `can open (${kind})`, "no", "yes");
       }
     }
 
-    const figure = (name: string, value: string, asked: string, month?: string) =>
+    // What an odd record counts for on one side is added to the other, so all the rest must agree.
+    const oddOld = oddInvoices.flatMap((id) => old.owing.get(id) ?? []);
+    const oddNew = oddInvoices.flatMap((id) => engine.owes(brought.idOf.get(id) ?? "") ?? []);
+    const bills = new Set([...oddBills].flatMap((id) => brought.idOf.get(id) ?? []));
+    const spentOld = (month: string) =>
+      [...oddBills].flatMap((id) => {
+        const one = old.spent.get(id);
+        return one === undefined || !one.day.startsWith(month) ? [] : [one];
+      });
+    const readsLess = (list: string) => lessOf.has(`${reader.name}|${list}`);
+    const figure = (
+      name: string,
+      value: ReadonlyArray<KinMoney> | number,
+      asked: string,
+      month?: string,
+      odd: { readonly today: Amounts; readonly now: Amounts } | readonly [number, number] = {
+        today: [],
+        now: [],
+      },
+    ) => {
+      const now = engine.figure(
+        asked,
+        month === undefined ? undefined : { from: `${month}-01`, to: `${nextMonth(month)}-01` },
+        typeof value === "number" ? (0 in odd ? odd[0] : 0) : 0 in odd ? [] : odd.today,
+      );
+      if (readsLess(asked.startsWith("invoices") ? "invoices" : "expenses")) return;
       same(
         "money: figures",
         who,
         month === undefined ? name : `${name}, ${month}`,
         "figure",
-        value,
-        engine.figure(
-          asked,
-          month === undefined ? undefined : { from: `${month}-01`, to: `${nextMonth(month)}-01` },
-        ),
+        typeof value === "number"
+          ? String(value + (0 in odd ? odd[1] : 0))
+          : purse([...value.flatMap(moneyIn), ...(0 in odd ? [] : odd.now)]),
+        now,
       );
+    };
+    const owedBy = (late: boolean) => ({
+      today: oddOld.flatMap((one) => (late && !one.overdue ? [] : moneyIn(one.balance))),
+      now: oddNew.flatMap((one) => (late && !one.overdue ? [] : one.owed)),
+    });
+    const late = [
+      oddOld.filter((one) => one.overdue).length,
+      oddNew.filter((one) => one.overdue).length,
+    ] as const;
     const { summary, pipeline } = old;
     const nothing = summary.owed.invoices === 0 && summary.toPay === undefined;
     if (
@@ -858,23 +993,35 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
       !nothing ||
       summary.series.some((one) => one.received.length + one.spent.length > 0)
     ) {
-      figure("Owed to you", purseOf(summary.owed.total), "invoices__owed");
-      figure("Overdue", purseOf(summary.owed.overdue), "invoices__overdue");
-      figure("Invoices owing", String(summary.owed.invoices), "invoices__owed_count");
-      figure("Invoices overdue", String(summary.owed.overdueInvoices), "invoices__overdue_count");
-      figure("To pay", purseOf(summary.toPay?.total ?? []), "spending__to_pay");
-      figure("Bills to pay", String(summary.toPay?.bills ?? 0), "spending__bills_to_pay");
-      figure("Due this week", purseOf(summary.toPay?.dueSoon ?? []), "spending__due_soon");
-      figure("Late bills", String(summary.toPay?.lateBills ?? 0), "spending__bills_late");
+      figure("Owed to you", summary.owed.total, "invoices__owed", undefined, owedBy(false));
+      figure("Overdue", summary.owed.overdue, "invoices__overdue", undefined, owedBy(true));
+      figure("Invoices owing", summary.owed.invoices, "invoices__owed_count", undefined, [
+        oddOld.length,
+        oddNew.filter((one) => one.owing).length,
+      ]);
+      figure(
+        "Invoices overdue",
+        summary.owed.overdueInvoices,
+        "invoices__overdue_count",
+        undefined,
+        late,
+      );
+      figure("To pay", summary.toPay?.total ?? [], "spending__to_pay");
+      figure("Bills to pay", summary.toPay?.bills ?? 0, "spending__bills_to_pay");
+      figure("Due this week", summary.toPay?.dueSoon ?? [], "spending__due_soon");
+      figure("Late bills", summary.toPay?.lateBills ?? 0, "spending__bills_late");
       for (const one of summary.series) {
-        figure("Received", purseOf(one.received), "invoices__received", one.month);
-        figure("Spent", purseOf(one.spent), "spending__spent", one.month);
+        figure("Received", one.received, "invoices__received", one.month);
+        figure("Spent", one.spent, "spending__spent", one.month, {
+          today: spentOld(one.month).map((bill) => bill.money),
+          now: engine.paidIn(one.month, bills).map((line) => line.money),
+        });
       }
       for (const [month, held] of [
         [summary.thisMonth, summary.tdsDeducted.thisMonth],
         [summary.lastMonth, summary.tdsDeducted.lastMonth],
       ] as const)
-        figure("Tax withheld", purseOf(held), "invoices__tax_withheld", month);
+        figure("Tax withheld", held, "invoices__tax_withheld", month);
     }
     if (owner) {
       for (const [month, spent, arrived] of [
@@ -886,14 +1033,17 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
           who,
           `Spent by category, ${month}`,
           "figure",
-          groupsText(
-            spent.byCategory.map((one) => [said(one.category), purseOf(one.total)] as const),
-          ),
-          engine.spentBy(month),
+          groupsText([
+            ...spent.byCategory.flatMap((one) =>
+              one.total.flatMap(moneyIn).map((money) => ({ category: said(one.category), money })),
+            ),
+            ...engine.paidIn(month, bills),
+          ]),
+          groupsText([...engine.paidIn(month), ...spentOld(month)]),
         );
         // Without a rate in it, today's one-currency total is what reached the bank.
         if (arrived !== undefined && arrived.basis === undefined && arrived.missing.length === 0)
-          figure("Reached the bank", purseOf([arrived.total]), "invoices__reached_bank", month);
+          figure("Reached the bank", [arrived.total], "invoices__reached_bank", month);
       }
       same(
         "money: partners",
@@ -903,8 +1053,9 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
         purseOf(old.partners.flatMap((one) => one.owed)),
         engine.figure("spending__owed_to_partners"),
       );
+      const oddClients = new Set(oddInvoices.map((id) => mainOf.get(id)?.cells.client));
       for (const one of summary.owed.byClient) {
-        if (one.party === null) continue;
+        if (one.party === null || oddClients.has(brought.idOf.get(one.party.recordId))) continue;
         const rec = state.by.clients!.find(
           (client) => client.id === brought.idOf.get(one.party!.recordId),
         );
@@ -923,17 +1074,12 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
         );
       }
     }
-    if (owner || (reader.roles ?? []).includes("sales")) {
+    if (owner || reader.roles!.includes(heldIn("deals", "sales"))) {
       const all = { from: "0000-01-01", to: "9999-01-01" };
-      const deal = (name: string, value: string, asked: string, dated = false) =>
-        same(
-          "deals: figures",
-          who,
-          name,
-          "figure",
-          value,
-          engine.figure(asked, dated ? all : undefined),
-        );
+      const deal = (name: string, value: string, asked: string, dated = false) => {
+        const now = engine.figure(asked, dated ? all : undefined);
+        if (!readsLess("deals")) same("deals: figures", who, name, "figure", value, now);
+      };
       deal("Open deals", String(pipeline.open.count), "deals__open");
       deal("Open value", purseOf(pipeline.open.values), "deals__open_value");
       deal("Won deals", String(pipeline.won.count), "deals__won", true);
@@ -951,7 +1097,10 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
     readers: readers.map((one) => one.name),
   } satisfies Compared;
 });
-/** Counts that change with who reads them. */
+/**
+ * Counts that change with who reads them. Not a project's health: today it leaves out an overdue
+ * invoice of a project somebody is on and reads through that alone; a Space counts what they may open.
+ */
 const COUNTS = new Set([
   "we_owe",
   "they_owe",
@@ -959,7 +1108,6 @@ const COUNTS = new Set([
   "they_late",
   "open_tasks",
   "late_tasks",
-  "health",
   "total",
   "ready",
   "at_risk",

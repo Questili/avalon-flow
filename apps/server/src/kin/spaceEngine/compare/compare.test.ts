@@ -28,6 +28,7 @@ import { logTouch } from "../../work/touches.ts";
 import { compileSources } from "../company.ts";
 import { bringOver } from "./bringOver.ts";
 import { compareCompany, type Difference } from "./compare.ts";
+import { membersOf, rolesFor } from "./members.ts";
 
 // Invented company (Ambermill), people, clients and amounts only.
 const orgId = KinOrgId.make("kin-default");
@@ -563,28 +564,6 @@ const seed = Effect.gen(function* () {
 const lineOf = (one: Difference) =>
   `${one.reader} | ${one.check} | ${one.of} | ${one.what} | today ${one.today} | engine ${one.engine}`;
 
-/** How much more home money, or how many more, the engine says. */
-const more = (one: Difference) => {
-  const [was, becomes] = [one.today, one.engine].map((text) =>
-    Number(/^(?:INR )?(\d+)/.exec(text)?.[1] ?? Number.NaN),
-  );
-  return becomes! - was!;
-};
-/** Every difference still standing, by its cause and where the fault is. A new one fails the test. */
-const KNOWN: ReadonlyArray<{
-  readonly fault: "definition" | "engine" | "today's app" | "comparison";
-  readonly cause: string;
-  readonly is: (one: Difference, key: (title: string) => string) => boolean;
-}> = [
-  {
-    fault: "today's app",
-    cause: "An invoice can be marked Paid with no payment recorded. It comes back as owed.",
-    is: (one, key) =>
-      one.of === key("Marked paid by hand") ||
-      (one.check === "money: figures" && [700_000, 1].includes(more(one))),
-  },
-];
-
 describe("Space comparison", () => {
   it.effect("reads one company from both sides and catches a wrong amount and a wrong sight", () =>
     Effect.gen(function* () {
@@ -610,27 +589,25 @@ describe("Space comparison", () => {
         if (one?.from.key == null) throw new Error(`Not brought over: ${title}`);
         return one.from.key;
       };
-      const honest = yield* compareCompany({ orgId, now: NOW, c, brought });
-      assert.deepStrictEqual(
-        honest.differences.filter((one) => !KNOWN.some(({ is }) => is(one, key))).map(lineOf),
-        [],
-      );
-      assert.deepStrictEqual(
-        KNOWN.filter(({ is }) => !honest.differences.some((one) => is(one, key))),
-        [],
-      );
+      const { leftOut } = brought;
+      const roles = (yield* membersOf(orgId)).flatMap((one) => rolesFor(c, one));
+      const honest = yield* compareCompany({ orgId, now: NOW, c, brought, leftOut, roles });
+      assert.deepStrictEqual(honest.differences.map(lineOf), []);
       assert.deepStrictEqual(honest.lines.length, 60);
       assert.deepStrictEqual(brought.leftOut.map((one) => `${one.count} ${one.what}`).toSorted(), [
+        "1 Draft invoices with no due day, for a client with terms",
         "1 Invoices marked paid without all their payments",
         "1 Suggestions nobody has kept or dropped",
+        "51 Where a thing came from: the chat, message or agent's turn, who asked there, and who gave its number",
       ]);
 
       // One amount is off by a rupee. One hidden client opens as another closes: the count agrees.
-      const was = new Set(honest.differences.map(lineOf));
       const planted = yield* compareCompany({
         orgId,
         now: NOW,
         c,
+        leftOut,
+        roles,
         brought: {
           ...brought,
           records: brought.records.map((one) => {
@@ -646,7 +623,7 @@ describe("Space comparison", () => {
           }),
         },
       });
-      const caught = planted.differences.map(lineOf).filter((line) => !was.has(line));
+      const caught = planted.differences.map(lineOf);
       for (const line of [
         `${ownerId} (owner) | invoices: what each one says | ${key("Packaging design")} | amount | today INR 11800000 | engine INR 11800100`,
         `zoya | clients: who can open them | ${key("Quiet Harbour")} | can open (clients) | today no | engine yes`,

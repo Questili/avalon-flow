@@ -24,6 +24,8 @@ const labelOf = (kind: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 const SHOWN = 40;
+/** A list longer than this is cut in what is printed, and says so. */
+const MANY = 50;
 const some = (all: ReadonlyArray<string>, most = SHOWN) => [
   ...all.slice(0, most),
   ...(all.length > most ? [`and ${all.length - most} more (--json lists them all)`] : []),
@@ -94,12 +96,10 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
     lines.push(
       `${result.lateAlready} things were late already. Nobody is reminded of those again; they show as late.`,
     );
-  const inside = Object.entries(result.repointed.inside);
-  if (inside.length > 0)
+  const inside = Object.values(result.repointed.inside).reduce((a, b) => a + b, 0);
+  if (inside > 0)
     lines.push(
-      "",
-      "Old text and cards that name a record by its old id, left as written:",
-      ...inside.map(([place, n]) => `  ${place}: ${n}`),
+      `${inside} old messages, cards and notices name something by the id it had. They are left as written, and still open it.`,
     );
   if (result.leftOut.length === 0) lines.push("", "Nothing stays behind.");
   for (const [group, heading] of GROUPS) {
@@ -109,7 +109,10 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
     for (const item of items)
       lines.push(
         `  ${item.what}: ${item.count}. ${item.why}`,
-        ...item.names.map((name) => `    ${name}`),
+        ...item.names.slice(0, MANY).map((name) => `    ${name}`),
+        ...(item.names.length > MANY
+          ? [`    and ${item.names.length - MANY} more. Add --json to see every name.`]
+          : []),
       );
   }
   if (verification.toFix.length > 0) {

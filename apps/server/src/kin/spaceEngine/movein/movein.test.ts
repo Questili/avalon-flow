@@ -661,17 +661,18 @@ describe("Space movein one-time transfer", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("finds what an old screen says that a Space wouldn't", () =>
+  it.effect("names an invoice marked paid by hand, and moves it as still owed", () =>
     Effect.gen(function* () {
       const { dbPath } = yield* seeded(yield* folder);
       yield* SqlClient.SqlClient.use(
         (sql) => sql`UPDATE kin_records SET state = 'done' WHERE title = 'Quiet retainer'`,
       ).pipe(at_(dbPath));
-      const failed = moved(
+      const passed = moved(
         yield* rehearseTransfer({ orgId, by: ownerId, dbPath }).pipe(at_(dbPath)),
       );
-      assert.isAbove(failed.verification.mismatches.length, 0);
-      assert.include(describeTransfer(failed, dbPath), "The rehearsal failed");
+      assert.deepStrictEqual(passed.verification.mismatches, []);
+      const said = passed.leftOut.find((one) => one.topic === "paid_short");
+      assert.match(said?.names.join() ?? "", /^Quiet retainer \(INV-\d+\)$/);
     }).pipe(Effect.scoped),
   );
 
@@ -688,6 +689,7 @@ describe("Space movein one-time transfer", () => {
       assert.deepStrictEqual(
         passed.leftOut.map((one) => one.what),
         [
+          "Where a thing came from: the chat, message or agent's turn, who asked there, and who gave its number",
           "Budgets for every month",
           "Old changes a Space has no field for, or can't read back exactly",
         ],

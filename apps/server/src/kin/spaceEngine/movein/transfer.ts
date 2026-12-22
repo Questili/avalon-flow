@@ -7,15 +7,16 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { parse } from "yaml";
 
 import * as KinEventQueue from "../../lead/KinEventQueue.ts";
 import * as KinRecords from "../../work/KinRecords.ts";
 import { bringOver, momentIn, type Brought } from "../compare/bringOver.ts";
 import type { LeftOut } from "../compare/left.ts";
+import type { RoleGiven } from "../compare/members.ts";
 import { compile, type C, type Def } from "../lang.ts";
 import { columnOf, fitTables, tableOf, toColumn, type Catalog } from "../store/catalog.ts";
 import type { Source } from "../types.ts";
+import { yaml } from "../yaml.ts";
 import { ensureKeysTable, normalizeKey } from "../search/keys.ts";
 import {
   backupDiffers,
@@ -40,37 +41,10 @@ import { carryMarks, outsideMarks } from "./marks.ts";
 import { carryNotes, leftBeside } from "./notes.ts";
 import { startQuietly } from "./quiet.ts";
 import { ensureMoveinTable, readMoveinRecord, type MoveinRecord } from "./schema.ts";
-import { type RoleGiven, verifyTransfer, type VerificationReport } from "./verify.ts";
-
-/** The Spaces that define each role name. */
-const roleSpaces = (sources: ReadonlyArray<Source>): ReadonlyMap<string, ReadonlyArray<string>> => {
-  const out = new Map<string, Array<string>>();
-  for (const source of sources) {
-    const def = parse(source.body) as Def;
-    for (const role of Object.keys(def.roles ?? {})) {
-      const list = out.get(role) ?? [];
-      list.push(source.space);
-      out.set(role, list);
-    }
-  }
-  return out;
-};
-
-const memberRolesFor = (one: {
-  readonly clients: number;
-  readonly money: number;
-  readonly books: number;
-}): ReadonlyArray<string> => [
-  "team",
-  "task_worker",
-  "payer",
-  ...(one.clients === 1
-    ? ["sales", "client_keeper", "touch_logger", "contact_editor", "deal_keeper"]
-    : []),
-  ...(one.clients === 1 && one.money === 1 ? ["deal_values"] : []),
-  ...(one.money === 1 ? ["money_reader"] : []),
-  ...(one.money === 1 && one.books === 1 ? ["books"] : []),
-];
+import { readBack } from "./readBack.ts";
+import { readOld } from "./readOld.ts";
+import { compareSight } from "./sight.ts";
+import { verifyTransfer, type VerificationReport } from "./verify.ts";
 
 export type Transferred = {
   readonly status: "transferred";
@@ -114,7 +88,7 @@ export class MoveinError extends Schema.TaggedError<MoveinError>()("MoveinError"
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const compiled = (sources: ReadonlyArray<Source>) =>
-  compile(sources.map((source) => parse(source.body) as Def));
+  compile(sources.map((source) => yaml(source.body) as unknown as Def));
 
 /** Every record, its links in order and its words for search. */
 const insertRecords = Effect.fn("SpaceMovein.insertRecords")(function* (input: {
@@ -225,43 +199,25 @@ const insertRecords = Effect.fn("SpaceMovein.insertRecords")(function* (input: {
   return rids;
 });
 
-/** The roles that let each member see and do in Spaces what they could before. Owners need none. */
+/** Writes the roles the sight check worked out: what lets each member read what they could before. */
 const giveRoles = Effect.fn("SpaceMovein.giveRoles")(function* (input: {
   readonly orgId: KinOrgId;
   readonly by: string;
   readonly now: number;
   readonly definition: number;
-  readonly sources: ReadonlyArray<Source>;
+  readonly roles: ReadonlyArray<RoleGiven>;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const { orgId, by, now } = input;
-  const spacesOf = roleSpaces(input.sources);
-  const members = yield* sql<{
-    id: string;
-    clients: number;
-    money: number;
-    books: number;
-  }>`SELECT p.person_id AS id, p.sees_clients AS clients, p.sees_money AS money,
-      EXISTS (SELECT 1 FROM kin_handovers h WHERE h.org_id = p.org_id
-        AND h.person_id = p.person_id AND h.thing = 'books') AS books
-    FROM kin_people p
-    WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND p.access = 'member'
-    ORDER BY p.person_id`;
-  const given: Array<RoleGiven> = [];
-  for (const member of members) {
-    const mine = memberRolesFor(member).flatMap((role) =>
-      (spacesOf.get(role) ?? []).map((space) => ({ person: member.id, space, role })),
-    );
-    for (const { person, space, role } of mine)
-      yield* sql`INSERT INTO kin_engine_roles (org_id, space, person, role, by_id, at)
-        VALUES (${orgId}, ${space}, ${person}, ${role}, ${by}, ${now})`;
-    for (const [space, held] of Map.groupBy(mine, (one) => one.space))
-      yield* sql`INSERT INTO kin_engine_changes (org_id, at, by_id, via, op, definition, became)
-        VALUES (${orgId}, ${now}, ${by}, 'movein', 'roles', ${input.definition},
-          ${encodeJson({ did: "roles", space, person: member.id, gave: held.map((one) => one.role), took: [] })})`;
-    given.push(...mine);
+  for (const { person, space, role } of input.roles)
+    yield* sql`INSERT INTO kin_engine_roles (org_id, space, person, role, by_id, at)
+      VALUES (${orgId}, ${space}, ${person}, ${role}, ${by}, ${now})`;
+  for (const held of Map.groupBy(input.roles, (one) => `${one.person} ${one.space}`).values()) {
+    const { person, space } = held[0]!;
+    yield* sql`INSERT INTO kin_engine_changes (org_id, at, by_id, via, op, definition, became)
+      VALUES (${orgId}, ${now}, ${by}, 'movein', 'roles', ${input.definition},
+        ${encodeJson({ did: "roles", space, person, gave: held.map((one) => one.role), took: [] })})`;
   }
-  return given;
 });
 
 const count = (rows: ReadonlyArray<{ readonly kind: string }>) => {
@@ -335,6 +291,9 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     return yield* new MoveinError({
       message: `The Spaces don't fit together, so nothing was moved: ${problems[0]!.place}: ${problems[0]!.message}`,
     });
+
+  // Before anything is written: the move goes on to change ids in tables this reads.
+  const old = yield* readOld(orgId, c);
 
   const [company] = yield* sql<{ definition: number }>`INSERT INTO kin_engine_companies
       (org_id, definition) VALUES (${orgId}, 1)
@@ -410,15 +369,24 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
       VALUES (${orgId}, ${now}, ${input.by}, 'movein', 'publish', ${definition},
         ${encodeJson({ did: "published", space: source.space, version: source.version, said: ["Moved from the old lists."] })})`;
   }
-  const roles = yield* giveRoles({ orgId, by: input.by, now, definition, sources });
+  const moment = momentIn(brought.zone)(now);
+  const back = yield* readBack({ orgId, c, catalog, old });
+  const sight = yield* compareSight({ orgId, c, catalog, old, back, moment });
+  const { roles } = sight;
+  yield* giveRoles({ orgId, by: input.by, now, definition, roles });
   const lateAlready = yield* startQuietly({
     orgId,
     now,
     zone: brought.zone,
-    moment: momentIn(brought.zone)(now),
+    moment,
   });
 
-  const leftOut = [...brought.leftOut, ...history.lost, ...(yield* leftBeside(orgId, now))];
+  const leftOut = [
+    ...brought.leftOut,
+    ...history.lost,
+    ...(yield* leftBeside(orgId, now)),
+    ...sight.less,
+  ];
   const code = codeOf(leftOut);
   const verification = yield* verifyTransfer({
     orgId,
@@ -433,6 +401,9 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     marked,
     roles,
     foreignKeysBefore,
+    leftOut,
+    old,
+    back,
   });
   const result: Transferred = {
     status: "transferred",
