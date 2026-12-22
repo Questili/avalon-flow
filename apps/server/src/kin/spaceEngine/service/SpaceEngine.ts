@@ -31,6 +31,7 @@ import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import type { Cmd } from "../types.ts";
+import { withReadSession } from "../store/readSession.ts";
 import {
   drawList,
   drawPage,
@@ -211,7 +212,8 @@ const make = Effect.gen(function* () {
   );
   const page = Effect.fn("SpaceEngine.page")(
     function* (people: People, input: KinEnginePageInput) {
-      return yield* theirs(yield* drawPage(yield* asker(people, input.orgId), input));
+      const one = yield* asker(people, input.orgId);
+      return yield* withReadSession(sql, drawPage(one, input)).pipe(Effect.flatMap(theirs));
     },
     settled,
     withSql,

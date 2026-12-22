@@ -9,7 +9,16 @@ import * as Stream from "effect/Stream";
 import { parse } from "yaml";
 
 import { sha256Hex } from "../../shortHash.ts";
-import { decide, empty, find, kindOfId, topKind, type Rec, type State } from "../engine.ts";
+import {
+  decide,
+  empty,
+  find,
+  kindOfId,
+  topAggs,
+  topKind,
+  type Rec,
+  type State,
+} from "../engine.ts";
 import { compile, type C, type Def } from "../lang.ts";
 import { heldIn, withHeldRoles } from "../roles.ts";
 import { fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
@@ -42,6 +51,7 @@ import {
 } from "./catalog.ts";
 import { brokenRules, lostPlaces, strayPlaces } from "./fits.ts";
 import { Loader } from "./load.ts";
+import { CurrentReadSession, sharedPassPlans, type ActiveReadSession } from "./readSession.ts";
 
 const PAGE = 50;
 const MOST = 200;
@@ -115,15 +125,23 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     sql.unsafe<Row>(statement.text, statement.values as ReadonlyArray<unknown>);
   /** One unmoving picture of the database for everything a read asks. */
   const reading = <A>(effect: Effect.Effect<A, SqlError>) =>
-    NodeSqliteClient.readOnly(sql.withTransaction(effect));
+    Effect.flatMap(CurrentReadSession, (session) =>
+      session !== undefined ? effect : NodeSqliteClient.readOnly(sql.withTransaction(effect)),
+    );
 
   /** The definition as this transaction sees it, compiled once for each time it changes. */
   const liveOf = Effect.fn("SpaceStore.live")(function* (org: string) {
+    const session = yield* CurrentReadSession;
+    const cached = session?.cache.get(`live:${org}`) as Live | undefined;
+    if (cached !== undefined) return cached;
     const [row] = yield* sql<{ definition: number }>`SELECT definition
       FROM kin_engine_companies WHERE org_id = ${org}`;
     const definition = row?.definition ?? 0;
     const had = kept.get(org);
-    if (had?.definition === definition) return had;
+    if (had?.definition === definition) {
+      session?.cache.set(`live:${org}`, had);
+      return had;
+    }
     const spaces = yield* sql<Source & { paused: number }>`SELECT s.space, v.version, v.body,
         s.paused
       FROM kin_engine_spaces s JOIN kin_engine_versions v
@@ -139,6 +157,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       catalog,
       names: namesOf(catalog),
     };
+    session?.cache.set(`live:${org}`, live);
     return live;
   });
   const remember = (org: string, live: Live) =>
@@ -150,11 +169,45 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   // Remembered only from a read, where the definition is certainly committed.
   const committed = (org: string) => Effect.flatMap(liveOf(org), (live) => remember(org, live));
   const asking = Effect.fn("SpaceStore.asking")(function* (org: string, live: Live, who: Who) {
-    const moment = yield* options.moment(org);
-    const used = yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
-      WHERE org_id = ${org} ORDER BY code`;
-    const codes = used.map((one) => one.code);
-    return () => new Query(live.c, live.names, who, moment, codes);
+    const session = yield* CurrentReadSession;
+    const key = `asking:${org}`;
+    let env = session?.cache.get(key) as
+      | { readonly moment: string; readonly codes: ReadonlyArray<string> }
+      | undefined;
+    if (env === undefined) {
+      const moment = yield* options.moment(org);
+      const used = yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
+        WHERE org_id = ${org} ORDER BY code`;
+      env = { moment, codes: used.map((one) => one.code) };
+      session?.cache.set(key, env);
+    }
+    return () => new Query(live.c, live.names, who, env.moment, env.codes, session?.passes);
+  });
+  const preparePass = Effect.fnUntraced(function* (
+    session: ActiveReadSession | undefined,
+    live: Live,
+    who: Who,
+    query: () => Query,
+    kind: string,
+  ) {
+    if (!session) return;
+    const plan = sharedPassPlans(live.c).get(kind);
+    if (!plan) return;
+    const lensId = who.owner ? "open" : "shown";
+    const passKey = `${kind}:${lensId}`;
+    const triedKey = `pass:${passKey}`;
+    if (session.passes.has(passKey) || session.cache.has(triedKey)) return;
+    session.cache.set(triedKey, true);
+    // Skip temp-table DDL when a kind has few rows: scanning it directly is cheaper.
+    const table = live.names.table(kind);
+    const big = yield* sql.unsafe(`SELECT 1 FROM ${table} LIMIT 1 OFFSET 199`);
+    if (big.length === 0) return;
+    const tempTable = `_kin_pass_${session.tables.length + 1}`;
+    const built = query().materialize(kind, plan.values, plan.fields, tempTable);
+    if (!built) return;
+    session.tables.push(tempTable);
+    yield* run(built.statement);
+    session.passes.set(passKey, built.pass);
   });
   const opens = (live: Live, who: Who, kind: string) =>
     live.c.kinds[kind] !== undefined &&
@@ -201,6 +254,13 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const live = yield* committed(org);
         if (!opens(live, who, ask.kind)) return undefined;
         const query = yield* asking(org, live, who);
+        const session = yield* CurrentReadSession;
+        if (
+          ask.linked === undefined &&
+          ask.search === undefined &&
+          (ask.filters === undefined || ask.filters.length === 0)
+        )
+          yield* preparePass(session, live, who, query, ask.kind);
         const size = Math.min(MOST, Math.max(1, Math.trunc(ask.size ?? PAGE)));
         const { cursor, size: _, ...same } = ask;
         const asked = fingerprint([same, live.definition]).slice(0, 12);
@@ -244,6 +304,10 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const asked = live.c.figures[ask.name];
         if (!asked) return undefined;
         const query = yield* asking(org, live, who);
+        const session = yield* CurrentReadSession;
+        if (ask.from === undefined && ask.before === undefined)
+          for (const agg of topAggs(asked.node))
+            yield* preparePass(session, live, who, query, agg.kind);
         const period = {
           ...(ask.from === undefined ? {} : { from: ask.from }),
           ...(ask.before === undefined ? {} : { before: ask.before }),
