@@ -24,8 +24,8 @@ import {
   recutForChat,
   setForChat,
 } from "./bills.ts";
-import { KinToolText } from "./leadSchemas.ts";
-import { admitted, type Lead, leadTool, sourceOf } from "./leadWork.ts";
+import { KinToolText } from "../work/leadSchemas.ts";
+import { admitted, type Lead, leadTool, sourceOf } from "../work/leadWork.ts";
 
 const Printed = (max: number, description: string) =>
   Schema.optional(KinToolText(max, description));

@@ -28,7 +28,7 @@ import {
   type BillPage,
   type BillPageOutcome,
 } from "./billCutterProtocol.ts";
-import { inflatedTooFar } from "./statements/pdfStreamLimits.ts";
+import { inflatedTooFar } from "../work/statements/pdfStreamLimits.ts";
 
 const { createCanvas, loadImage } = NodeModule.createRequire(import.meta.url)(
   "@napi-rs/canvas",

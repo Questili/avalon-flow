@@ -20,7 +20,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinFiles, make as makeFiles } from "../files/KinFiles.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
-import * as Bills from "../work/bills.ts";
+import * as Bills from "../bills/bills.ts";
+import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { DAY_MS } from "../durations.ts";
@@ -80,6 +81,7 @@ const withFiles = Layer.effect(
 
 /** A suggestion's tap reaches Connections only to resume one, which no fixture does. */
 const withConnections = withFiles.pipe(
+  Layer.provideMerge(SpaceRecords.layer),
   Layer.provideMerge(Layer.merge(layer, Layer.mock(KinConnections)({}))),
 );
 
@@ -1081,7 +1083,10 @@ it.effect("every catalogue entry prepares a card, refuses a stale record, and ru
   }).pipe(
     tidewater,
     Effect.provide(
-      withFiles.pipe(Layer.provideMerge(connectionsStub.pipe(Layer.provideMerge(layer)))),
+      withFiles.pipe(
+        Layer.provideMerge(SpaceRecords.layer),
+        Layer.provideMerge(connectionsStub.pipe(Layer.provideMerge(layer))),
+      ),
     ),
   ),
 );

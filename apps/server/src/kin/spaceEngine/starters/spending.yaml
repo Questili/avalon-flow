@@ -92,6 +92,24 @@ kinds:
     done: "stage = 'void' or (to_pay = 0 and owed_back = 0)"
     waits: { on: "if(blank(looks_after), added_by, looks_after)", by: due }
     repeats: due
+    takes:
+      {
+        bills:
+          {
+            title: what,
+            amount: amount,
+            day: bought,
+            from: vendor,
+            file: receipt,
+            tax: tax,
+            category: category,
+            payer: funded_by,
+            payback: payback,
+            notes: notes,
+            owner: looks_after,
+            void_move: void,
+          },
+      }
   money_out:
     posted: true
     title: paid_on

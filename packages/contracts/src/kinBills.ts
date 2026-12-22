@@ -14,7 +14,11 @@ import {
 } from "./kinChat.ts";
 import { KIN_BILL_SENDER_RPC_SCOPES } from "./kinBillSenders.ts";
 import { KinCurrency, KinDay, KinFileRef, KinSignedMoney } from "./kinMoney.ts";
-import { KinRecordKey, KinRecordState } from "./kinWork.ts";
+import { KinRecordState } from "./kinWork.ts";
+
+/** Any Space record id (e.g. `expenses:1`) or bill ref returned by bill endpoints. */
+export const KinBillRecordId = TrimmedNonEmptyString.check(Schema.isMaxLength(120));
+export type KinBillRecordId = typeof KinBillRecordId.Type;
 
 /**
  * Bills in bulk: an owner-level person's bill photos and PDFs, each read once in a quiet turn and
@@ -189,7 +193,7 @@ export const KinBillsAddResult = Schema.Struct({
     Schema.Struct({
       name: Label,
       sha256: KinBillSha256,
-      expense: Schema.optional(KinRecordKey),
+      expense: Schema.optional(KinBillRecordId),
       /** That expense was dropped: restoring it brings it back; this file makes no other. */
       dropped: Schema.optional(Schema.Boolean),
       /** The id this add sent the file under, so a client can tell which chosen file it is. */
@@ -276,7 +280,7 @@ export const KinBillRow = Schema.Struct({
   /** The suggested expense made for it, as it stands now. */
   expense: Schema.optional(
     Schema.Struct({
-      key: KinRecordKey,
+      key: KinBillRecordId,
       rev: NonNegativeInt,
       title: Schema.String,
       state: Schema.optional(KinRecordState),
@@ -289,7 +293,7 @@ export const KinBillRow = Schema.Struct({
     }),
   ),
   /** The expense it looks like, for a duplicate. */
-  duplicateOf: Schema.optional(Schema.Struct({ key: KinRecordKey, title: Schema.String })),
+  duplicateOf: Schema.optional(Schema.Struct({ key: KinBillRecordId, title: Schema.String })),
   addedAt: IsoDateTime,
 });
 export type KinBillRow = typeof KinBillRow.Type;
@@ -310,11 +314,11 @@ export const KinBillsKeepReadInput = Schema.Struct({
 });
 export type KinBillsKeepReadInput = typeof KinBillsKeepReadInput.Type;
 export const KinBillsKeepReadResult = Schema.Struct({
-  kept: Schema.Array(KinRecordKey),
+  kept: Schema.Array(KinBillRecordId),
   skipped: Schema.Array(
     Schema.Struct({
       sha256: KinBillSha256,
-      key: Schema.optional(KinRecordKey),
+      key: Schema.optional(KinBillRecordId),
       why: Text,
       /** Read cleanly, left for the owner to check its amount or date. */
       check: Schema.optional(Schema.Boolean),
@@ -333,7 +337,7 @@ export const KinBillsAddAnywayInput = Schema.Struct({
   clientRequestId: KinRequestId,
 });
 export type KinBillsAddAnywayInput = typeof KinBillsAddAnywayInput.Type;
-export const KinBillsAddAnywayResult = Schema.Struct({ expense: KinRecordKey });
+export const KinBillsAddAnywayResult = Schema.Struct({ expense: KinBillRecordId });
 export type KinBillsAddAnywayResult = typeof KinBillsAddAnywayResult.Type;
 
 export const KinBillsKeepEnteredInput = Schema.Struct({
@@ -343,7 +347,7 @@ export const KinBillsKeepEnteredInput = Schema.Struct({
 export type KinBillsKeepEnteredInput = typeof KinBillsKeepEnteredInput.Type;
 export const KinBillsKeepEnteredResult = Schema.Union([
   KinBillsAddAnywayResult,
-  Schema.Struct({ duplicateOf: KinRecordKey }),
+  Schema.Struct({ duplicateOf: KinBillRecordId }),
 ]);
 export type KinBillsKeepEnteredResult = typeof KinBillsKeepEnteredResult.Type;
 

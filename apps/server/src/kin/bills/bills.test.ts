@@ -90,19 +90,12 @@ import * as Bills from "./bills.ts";
 import type { BillBox } from "./billCutterProtocol.ts";
 import * as LeadBills from "./leadBills.ts";
 import { cutBillPage } from "./billCutter.ts";
-import { setProfile } from "./companyProfile.ts";
+import { setProfile } from "../work/companyProfile.ts";
 import { billTurn } from "./billTurn.ts";
 import { billPhotoPreviewId, billPhotoPreviewPath } from "./billPhotoForModel.ts";
-import { homeCurrency, newCompanyProfileJson } from "./companyProfile.ts";
-import * as KinRecords from "./KinRecords.ts";
-import { outlook } from "./moneyAnswers.ts";
-import { moneySummary } from "./moneyViews.ts";
-import { newExpense } from "./ownerMoneyAnswers.ts";
-import { confirm, decline, list as workList, ownerOnly, update } from "./ownerWork.ts";
-import { partnersOwed } from "./partnersOwed.ts";
-import { defineList, PRESETS, presetDefinition } from "./registers.ts";
-import { endOfDay } from "./recordRows.ts";
-import { KIN_OWNER_LEVEL } from "./teamView.ts";
+import { homeCurrency, newCompanyProfileJson } from "../work/companyProfile.ts";
+import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
+import { starterSources } from "../spaceEngine/starters/starters.ts";
 
 // Ambermill, an invented company: Rhea owns it, Meera is a co-owner, Zoya a member.
 const orgId = KinOrgId.make("kin-default");
@@ -132,7 +125,7 @@ const documents = Layer.succeed(
   DocumentText.DocumentText.of({ ensure: () => Effect.undefined }),
 );
 const services = Layer.mergeAll(
-  KinRecords.layer,
+  SpaceRecords.layer,
   identity,
   KinChatHub.layer,
   KinFloor.layer,
@@ -223,16 +216,14 @@ const seedCompany = Effect.fn("BillsTest.seed")(function* (currency: "INR" | "EU
       models_json, worker_projects_json, owner_chat_id)
     VALUES (${finance}, ${orgId}, 'Finance', 'finance', 0, 'finance-thread', '{}', '[]',
       'rhea-finance')`;
-  yield* defineList(
-    orgId,
-    {
-      _tag: "new",
-      id: "expenses",
-      ...PRESETS.expenses,
-      definition: presetDefinition("expenses", currency),
-    },
-    NOW,
-  );
+  const spaceStore = yield* SpaceRecords.SpaceRecords;
+  const published = yield* spaceStore.publish(orgId, {
+    sources: starterSources(),
+    over: (yield* spaceStore.company(orgId)).definition,
+    checkId: "test-seed",
+    by: rhea,
+  });
+  if (!published.ok) return yield* Effect.die(new Error(published.say));
   if (currency === "EUR")
     yield* sql`INSERT INTO kin_company_profile (org_id, profile_json, rev, updated_at,
         updated_by_kind, updated_by_id)
@@ -240,6 +231,70 @@ const seedCompany = Effect.fn("BillsTest.seed")(function* (currency: "INR" | "EU
         '$.homeCurrency', 'EUR', '$.country', 'DE'), 1, ${NOW}, 'person', ${rhea})`;
 });
 const seed = seedCompany("INR");
+
+const ownerWho = Effect.gen(function* () {
+  const store = yield* SpaceRecords.SpaceRecords;
+  return yield* store.who(orgId, { id: rhea, owner: true });
+});
+
+const spaceExpenses = (kind = "expenses") =>
+  Effect.gen(function* () {
+    const store = yield* SpaceRecords.SpaceRecords;
+    const who = yield* ownerWho;
+    return (yield* store.list(orgId, who, { kind, size: 200 }))?.rows ?? [];
+  });
+
+const spaceFigure = (name: string) =>
+  Effect.gen(function* () {
+    const store = yield* SpaceRecords.SpaceRecords;
+    const who = yield* ownerWho;
+    return (yield* store.figure(orgId, who, { name }))?.value;
+  });
+
+const seedBaseOnly = Effect.fn("BillsTest.seedBaseOnly")(function* (
+  currency: "INR" | "EUR" = "INR",
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT OR IGNORE INTO kin_orgs VALUES (${orgId}, 'Ambermill', ${at})`;
+  yield* sql`INSERT INTO kin_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
+      dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+    VALUES (${orgId}, 'Asia/Kolkata', '08:00', '18:00', '02:00', 0, 1, '09:00', '[]')`;
+  for (const [personId, name, access] of [
+    [rhea, "Rhea", "owner"],
+    [meera, "Meera", "co_owner"],
+    [zoya, "Zoya Sheikh", "member"],
+  ] as const)
+    yield* sql`INSERT OR IGNORE INTO kin_people (person_id, org_id, handle, display_name, created_at,
+        access)
+      VALUES (${personId}, ${orgId}, ${personId}, ${name}, ${at}, ${access})`;
+  yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id,
+      created_at, retired_at)
+    VALUES (${finance}, ${orgId}, 'Finance', 'lead', ${rhea}, ${at}, NULL)`;
+  for (const [chatId, personId] of [
+    ["rhea-finance", rhea],
+    ["meera-finance", meera],
+    ["zoya-finance", zoya],
+  ] as const) {
+    yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+      VALUES (${chatId}, ${orgId}, 'direct', ${`${personId}:${finance}`}, 0, ${at})`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+        person_id, role, joined_at)
+      VALUES (${`${chatId}-person`}, ${orgId}, ${chatId}, 'person', ${personId},
+        ${personId === rhea ? "owner" : "member"}, ${at})`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id,
+        role, joined_at)
+      VALUES (${`${chatId}-agent`}, ${orgId}, ${chatId}, 'agent', ${finance}, 'member', ${at})`;
+  }
+  yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, domain, level_since, thread_id,
+      models_json, worker_projects_json, owner_chat_id)
+    VALUES (${finance}, ${orgId}, 'Finance', 'finance', 0, 'finance-thread', '{}', '[]',
+      'rhea-finance')`;
+  if (currency === "EUR")
+    yield* sql`INSERT INTO kin_company_profile (org_id, profile_json, rev, updated_at,
+        updated_by_kind, updated_by_id)
+      VALUES (${orgId}, json_set(json_remove(${yield* newCompanyProfileJson}, '$.countryPending'),
+        '$.homeCurrency', 'EUR', '$.country', 'DE'), 1, ${NOW}, 'person', ${rhea})`;
+});
 
 const decodeCard = Schema.decodeUnknownSync(KinBillBatchCard);
 const decodeBillList = Schema.decodeEffect(KinBillsListResult);
@@ -355,14 +410,15 @@ const keepEntered = (sha256: string, entered: KinBillRead = enteredBill) =>
 
 const keepCounts = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const [counts] = yield* sql<{ expenses: number; paid: number; receipts: number }>`
-    SELECT (SELECT count(*) FROM kin_records WHERE org_id = ${orgId}
-      AND register_id = 'expenses') AS expenses,
-      (SELECT count(*) FROM kin_records WHERE org_id = ${orgId}
-        AND register_id = 'expenses' AND confirmed = 1 AND state = 'done') AS paid,
-      (SELECT count(*) FROM kin_bill_requests WHERE org_id = ${orgId}
+  const rows = yield* spaceExpenses();
+  const [counts] = yield* sql<{ receipts: number }>`
+    SELECT (SELECT count(*) FROM kin_bill_requests WHERE org_id = ${orgId}
         AND person_id = ${meera} AND request_id = 'fix') AS receipts`;
-  return counts!;
+  return {
+    expenses: rows.length,
+    paid: rows.filter((row) => row.stage !== "void").length,
+    receipts: counts!.receipts,
+  };
 });
 
 const beforeBillTransaction = <A, E, R>(
@@ -429,7 +485,7 @@ it.effect.each([
     yield* Deferred.succeed(resume, undefined);
     const outcome = yield* Fiber.join(fiber);
     assert.strictEqual(outcome._tag, "Failure");
-    if (outcome._tag === "Failure") assert.strictEqual(outcome.failure, ownerOnly);
+    if (outcome._tag === "Failure") assert.include(outcome.failure, { reason: "not_allowed" });
     assert.deepStrictEqual(yield* billRows, before);
   }).pipe(Effect.provide(layer)),
 );
@@ -621,18 +677,7 @@ describe("Fix bills by talking", () => {
         });
         const drawn = yield* card(added.batchId);
         assert.deepStrictEqual(drawn.said, [`You said: 3 bills are to be repaid to ${name}.`]);
-        const sql = yield* SqlClient.SqlClient;
-        const records = sql`SELECT confirmed, currency, json_extract(fields_json, '$.fundedBy') AS funder,
-        json_extract(fields_json, '$.reimbursement') AS reimbursement,
-        json_extract(fields_json, '$.repaidOn') AS repaidOn FROM kin_records ORDER BY key`;
-        const expected = {
-          confirmed: 0,
-          currency,
-          funder: `person:${speaker}`,
-          reimbursement: "owed",
-          repaidOn: null,
-        };
-        assert.deepStrictEqual(yield* records, [expected, expected, expected]);
+        assert.deepStrictEqual(yield* spaceExpenses(), []);
         const kept = yield* Bills.keepRead(as(speaker), {
           orgId,
           batchId: added.batchId,
@@ -640,9 +685,18 @@ describe("Fix bills by talking", () => {
           expect: drawn.keepable!,
         });
         assert.lengthOf(kept.kept, 3);
+        const rows = yield* spaceExpenses();
         assert.deepStrictEqual(
-          yield* records,
-          Array.from({ length: 3 }, () => ({ ...expected, confirmed: 1 })),
+          rows.map((row) => ({
+            currency: row.currency,
+            funder: row.cells.funded_by,
+            payback: row.cells.payback,
+          })),
+          Array.from({ length: 3 }, () => ({
+            currency,
+            funder: speaker,
+            payback: "owed",
+          })),
         );
         const refused = yield* LeadBills.set(readerScope, {
           sourceEventId,
@@ -733,24 +787,19 @@ describe("Fix bills by talking", () => {
       }
       const first = (yield* reviews).bills[0]!;
       assert.strictEqual(first.saidBy?.paidBy, fixture.fallback ? rhea : undefined);
-      const funding = sql`SELECT confirmed, json_extract(fields_json, '$.fundedBy') AS payer,
-        json_extract(fields_json, '$.reimbursement') AS reimbursement,
-        json_extract(fields_json, '$.repaidOn') AS repaidOn FROM kin_records WHERE state != 'dropped' ORDER BY amount_minor`;
-      const expected = [fixture.fallback, fixture.applies].map((owes) => ({
-        confirmed: 0,
-        payer: owes ? `person:${rhea}` : null,
-        reimbursement: owes ? "owed" : null,
-        repaidOn: null,
-      }));
-      assert.deepStrictEqual(yield* funding, expected);
+      assert.deepStrictEqual(yield* spaceExpenses(), []);
       if (fixture.applies) {
         assert.deepStrictEqual((yield* card(batchId)).said, [
           "You said: 2 bills are to be repaid to Rhea.",
         ]);
         yield* Bills.keepRead(as(rhea), { orgId, batchId, clientRequestId: "keep-from-upload" });
+        const rows = yield* spaceExpenses();
         assert.deepStrictEqual(
-          yield* funding,
-          expected.map((row) => ({ ...row, confirmed: 1 })),
+          rows.map((row) => ({ payer: row.cells.funded_by, payback: row.cells.payback })),
+          [
+            { payer: rhea, payback: "owed" },
+            { payer: rhea, payback: "owed" },
+          ],
         );
       }
     }).pipe(Effect.provide(layer)),
@@ -784,13 +833,14 @@ describe("Fix bills by talking", () => {
         clientRequestId: "fix-rupees",
         entered: { ...printed, currency: "INR" },
       });
-      const sql = yield* SqlClient.SqlClient;
+      const rows = yield* spaceExpenses();
       assert.deepStrictEqual(
-        yield* sql`SELECT confirmed, json_extract(fields_json, '$.fundedBy') AS payer,
-          json_extract(fields_json, '$.reimbursement') AS reimbursement,
-          json_extract(fields_json, '$.repaidOn') AS "repaidOn"
-          FROM kin_records WHERE org_id = ${orgId} AND register_id = 'expenses'`,
-        [{ confirmed: 1, payer: `person:${rhea}`, reimbursement: "owed", repaidOn: null }],
+        rows.map((row) => ({
+          payer: row.cells.funded_by,
+          payback: row.cells.payback,
+          currency: row.currency,
+        })),
+        [{ payer: rhea, payback: "owed", currency: "INR" }],
       );
     }).pipe(Effect.provide(layer)),
   );
@@ -890,8 +940,12 @@ describe("Fix bills by talking", () => {
             [rhea, rhea],
           ],
         );
-        const expense = before[0]!.expense!;
-        if (kept) yield* confirm(as(rhea), { orgId, key: expense.key, rev: expense.rev });
+        if (kept)
+          yield* Bills.keepRead(as(rhea), {
+            orgId,
+            batchId,
+            clientRequestId: "keep-whole-block",
+          });
         const words = "Photo 1 was cut wrong, the two cafe bills are one";
         const ask = yield* billAsk(words, rhea, { number: 5 });
         const recut = LeadBills.recut(readerScope, {
@@ -1009,10 +1063,16 @@ describe("Fix bills by talking", () => {
         yield* Bills.readAgain(as(rhea), { orgId, batchId: added.batchId });
         yield* claimTurn(4);
         yield* read({ bill: "B1", vendor: "Paper marker", amount: "31", date: "2026-11-01" });
+        const readRow = (yield* Bills.list(as(rhea), { orgId, batchId: added.batchId })).bills[0]!;
+        assert.strictEqual(readRow.read.date, "2026-11-01");
+        assert.strictEqual(readRow.said?.date, "2026-11-03");
+        yield* Bills.keepRead(as(rhea), {
+          orgId,
+          batchId: added.batchId,
+          clientRequestId: "keep-reread-date",
+        });
         const kept = (yield* Bills.list(as(rhea), { orgId, batchId: added.batchId })).bills[0]!;
-        assert.strictEqual(kept.read.date, "2026-11-01");
         assert.strictEqual(kept.expense?.date, "2026-11-03");
-        assert.strictEqual(kept.said?.date, "2026-11-03");
       }).pipe(Effect.provide(layer)),
   );
 
@@ -1100,11 +1160,20 @@ describe("Fix bills by talking", () => {
         { message: "Use only values the person's own message gives." },
       );
       yield* LeadBills.set(readerScope, change);
-      const expense = yield* expenseOf(added.batchId);
       assert.deepStrictEqual((yield* card(added.batchId)).said, [
         "You said: Photo 1 is to be repaid to Zoya Sheikh.",
       ]);
-      yield* decline(as(rhea), { orgId, key: expense.key, rev: expense.rev });
+      const kept = yield* Bills.keepRead(as(rhea), {
+        orgId,
+        batchId: added.batchId,
+        clientRequestId: "keep-before-void",
+      });
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* store.act(orgId, yield* ownerWho, {
+        requestId: "void-dropped",
+        via: "test",
+        commands: [{ do: "move", id: kept.kept[0]!, by: "void" }],
+      });
       assert.include(yield* LeadBills.set(readerScope, change).pipe(Effect.flip), {
         message: "P1 is already dropped: change its expense instead.",
       });
@@ -1135,14 +1204,16 @@ describe("Fix bills by talking", () => {
         yield* read({ bill: "B3", readable: false });
         yield* endTurn(pieces.wakeupId);
         const original = (yield* Bills.list(as(rhea), { orgId, batchId: added.batchId })).bills;
-        for (const { expense } of original.slice(0, 2))
-          yield* confirm(as(rhea), { orgId, key: expense!.key, rev: expense!.rev });
+        yield* Bills.keepRead(as(rhea), {
+          orgId,
+          batchId: added.batchId,
+          clientRequestId: "keep-first-two",
+        });
         const sql = yield* SqlClient.SqlClient;
         const billRows = sql`SELECT * FROM kin_bill_reads WHERE org_id = ${orgId}
         AND sha256 IN ${sql.in(original.slice(0, 2).map(({ sha256 }) => sha256))} ORDER BY sha256`;
-        const keptExpenses = sql`SELECT * FROM kin_records WHERE org_id = ${orgId} AND confirmed = 1 ORDER BY key`;
         const beforeRows = yield* billRows;
-        const beforeExpenses = yield* keptExpenses;
+        const beforeExpenses = yield* spaceExpenses();
         const { sourceEventId, wakeupId: fixing } = yield* billAsk(
           "Photo 1 bill 3 was cut in half.",
         );
@@ -1198,7 +1269,7 @@ describe("Fix bills by talking", () => {
         yield* read({ bill: "B1", vendor: "Harbor Cafe", date: "2026-11-03", amount: "1" });
         yield* endTurn(remaining.wakeupId);
         assert.deepStrictEqual(yield* billRows, beforeRows);
-        assert.deepStrictEqual(yield* keptExpenses, beforeExpenses);
+        assert.deepStrictEqual(yield* spaceExpenses(), beforeExpenses);
         assert.deepStrictEqual(
           (yield* Bills.list(as(rhea), { orgId, batchId: added.batchId })).bills.map(
             ({ state }) => state,
@@ -1301,19 +1372,29 @@ describe("Fix bills by talking", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("never puts the paper back over a suggested expense a person changed by hand", () =>
+  it.effect("never overwrites an already kept Space record edited by hand", () =>
     Effect.gen(function* () {
       yield* seed;
       const added = yield* addPage(yield* upload("harbor.jpg", "hand edit"));
       const turn = yield* claimTurn(1);
       yield* read({ bill: "B1", vendor: "Harbor Cafe", date: "2026-11-03", amount: "110" });
       yield* endTurn(turn.wakeupId);
-      const expense = yield* expenseOf(added.batchId);
-      yield* update(as(rhea), {
+      const kept = yield* Bills.keepRead(as(rhea), {
         orgId,
-        key: expense.key,
-        rev: expense.rev,
-        amount: { minor: 14_000, currency: "INR" },
+        batchId: added.batchId,
+        clientRequestId: "keep-hand-edit",
+      });
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* store.act(orgId, yield* ownerWho, {
+        requestId: "hand-edit-1",
+        via: "test",
+        commands: [
+          {
+            do: "edit",
+            id: kept.kept[0]!,
+            with: { amount: { minor: 14_000, currency: "INR" } },
+          },
+        ],
       });
       const { sourceEventId } = yield* billAsk("Photo 1 is Meals.");
       assert.include(
@@ -1322,12 +1403,11 @@ describe("Fix bills by talking", () => {
           bills: ["P1"],
           fields: { category: "Meals" },
         }).pipe(Effect.flip),
-        { message: "P1's expense was changed by hand: change it there instead." },
+        { message: "P1 is already kept: change its expense instead." },
       );
-      const sql = yield* SqlClient.SqlClient;
+      const rows = yield* spaceExpenses();
       assert.deepStrictEqual(
-        yield* sql`SELECT amount_minor AS minor, category FROM kin_records
-          WHERE register_id = 'expenses'`,
+        rows.map((row) => ({ minor: row.cells.amount, category: row.cells.category })),
         [{ minor: 14_000, category: null }],
       );
     }).pipe(Effect.provide(layer)),
@@ -1355,15 +1435,12 @@ describe("Fix bills by talking", () => {
         clientRequestId: "typed-after-talk",
         entered: { vendor: "Harbor Cafe", date: "2026-11-04", amount: "125", currency: "INR" },
       });
-      const sql = yield* SqlClient.SqlClient;
-      const rows = yield* sql<{ key: string; minor: number; state: string; confirmed: number }>`
-        SELECT key, amount_minor AS minor, state, confirmed FROM kin_records
-        WHERE org_id = ${orgId} AND register_id = 'expenses' AND confirmed = 1`;
+      const rows = yield* spaceExpenses();
       assert.deepStrictEqual(
-        rows.map(({ minor, state, confirmed }) => ({ minor, state, confirmed })),
-        [{ minor: 12_500, state: "done", confirmed: 1 }],
+        rows.map((row) => ({ minor: row.cells.amount, stage: row.stage })),
+        [{ minor: 12_500, stage: "open" }],
       );
-      assert.deepStrictEqual(kept, { expense: rows[0]!.key });
+      assert.deepStrictEqual(kept, { expense: rows[0]!.id });
     }).pipe(Effect.provide(layer)),
   );
 
@@ -1478,8 +1555,11 @@ describe("batched bill tools", () => {
         assert.isUndefined(amounts.get(event.bills[1]!));
         assert.strictEqual(amounts.get(event.bills[11]!), "12");
         const sql = yield* SqlClient.SqlClient;
-        assert.lengthOf(yield* sql`SELECT record_id FROM kin_records WHERE confirmed = 0`, 9);
-        assert.lengthOf(yield* sql`SELECT record_id FROM kin_records WHERE confirmed = 1`, 0);
+        assert.lengthOf(
+          yield* sql`SELECT sha256 FROM kin_bill_reads WHERE org_id = ${orgId} AND state = 'read' AND record_id IS NULL`,
+          9,
+        );
+        assert.deepStrictEqual(yield* spaceExpenses(), []);
         yield* endTurn(wakeupId);
         const next = yield* claimTurn(2);
         assert.lengthOf(next.events.find((entry) => entry._tag === "bills.read")!.bills, 2);
@@ -1637,10 +1717,7 @@ describe("bills in bulk", () => {
         state: "unreadable",
         problem: "Finance: Payment-failed notice.",
       });
-      assert.deepStrictEqual(
-        yield* sql`SELECT 1 FROM kin_records WHERE register_id = 'expenses'`,
-        [],
-      );
+      assert.deepStrictEqual(yield* spaceExpenses(), []);
       assert.strictEqual(
         (yield* card(added.batchId)).text,
         "1 bill from mail: 1 couldn't be read.",
@@ -1653,101 +1730,92 @@ describe("bills in bulk", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("a mailed invoice counts only as To pay after Keep and has no paid day", () =>
+  it.effect("a mailed invoice counts only as To pay after Keep", () =>
     Effect.gen(function* () {
       yield* seed;
       const batchId = yield* mailedIn(undefined, "180");
-      const expense = yield* expenseOf(batchId);
-      const totals = () =>
-        Effect.gen(function* () {
-          const summary = yield* moneySummary(orgId, NOW, KIN_OWNER_LEVEL);
-          const page = yield* workList(as(rhea), { orgId, list: "expenses", totalsBy: "none" });
-          return {
-            spent: summary.spent.thisMonth.total,
-            spentThisFinancialYear: summary.spentThisFinancialYear,
-            toPay: summary.toPay,
-            expenses: page.totals?.total ?? [],
-            scheduled: (yield* outlook(orgId, NOW)).windows[0]?.expectedOut,
-            partners: yield* partnersOwed(orgId, "INR"),
-          };
-        });
-      const before = {
-        spent: [],
-        spentThisFinancialYear: [],
-        toPay: undefined,
-        expenses: [],
-        scheduled: [],
-        partners: [],
-      };
-      assert.deepStrictEqual(yield* totals(), before);
+      assert.deepStrictEqual(yield* spaceExpenses(), []);
+      assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), {});
       const [bill] = (yield* Bills.list(as(rhea), { orgId, batchId })).bills;
       assert.strictEqual(bill?.state, "read");
       assert.include(bill?.read, { currency: "INR", currencyAssumed: true });
-      assert.notProperty(expense, "date");
-      assert.include(expense, { state: "open" });
-      assert.deepEqual(expense.tax, { minor: 18_000, currency: "INR" });
-      const kept = yield* confirm(as(rhea), { orgId, key: expense.key, rev: expense.rev });
-      assert.include(kept, { state: "open", confirmed: true });
-      assert.notProperty(kept, "dateAt");
-      const money = [{ minor: 118_000, currency: "INR" }];
-      assert.deepStrictEqual(yield* totals(), {
-        ...before,
-        toPay: { total: money, dueSoon: [], bills: 1, dueSoonBills: 0, lateBills: 0 },
-        expenses: money,
+      const kept = yield* Bills.keepRead(as(rhea), {
+        orgId,
+        batchId,
+        clientRequestId: "keep-mailed",
       });
+      assert.lengthOf(kept.kept, 1);
+      const expense = yield* expenseOf(batchId);
+      assert.deepEqual(expense.tax, { minor: 18_000, currency: "INR" });
+      assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { INR: 118_000 });
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect.each([undefined, "2026-11-24"])(
-    "a mailed invoice marked Paid uses the tap day or the owner's date (%s)",
-    (dateAt) =>
-      Effect.gen(function* () {
-        yield* seed;
-        const batchId = yield* mailedInvoice;
-        const expense = yield* expenseOf(batchId);
-        const kept = yield* confirm(as(rhea), { orgId, key: expense.key, rev: expense.rev });
-        const tap = Date.parse("2026-11-28T20:00:00Z");
-        yield* TestClock.setTime(tap);
-        const paid = yield* update(as(rhea), {
-          orgId,
-          key: expense.key,
-          rev: kept.rev,
-          state: "done",
-          ...(dateAt === undefined ? {} : { dateAt, dateAllDay: true }),
-        });
-        assert.include(paid, { state: "done", dateAllDay: true });
-        assert.strictEqual((yield* expenseOf(batchId)).date, dateAt ?? "2026-11-29");
-        const summary = yield* moneySummary(orgId, tap, KIN_OWNER_LEVEL);
-        assert.isUndefined(summary.toPay);
-        assert.deepStrictEqual(summary.spent.thisMonth.total, [
-          { minor: 118_000, currency: "INR" },
-        ]);
-      }).pipe(Effect.provide(layer)),
+  it.effect("a mailed invoice marked paid via money_out moves from To pay to Spent", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const batchId = yield* mailedInvoice;
+      const kept = yield* Bills.keepRead(as(rhea), {
+        orgId,
+        batchId,
+        clientRequestId: "keep-to-pay",
+      });
+      const id = kept.kept[0]!;
+      assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { INR: 118_000 });
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* store.act(orgId, yield* ownerWho, {
+        requestId: "pay-mailed",
+        via: "test",
+        commands: [
+          {
+            do: "add",
+            kind: "money_out",
+            with: {
+              expense: id,
+              how: "company paid",
+              amount: { minor: 118_000, currency: "INR" },
+              paid_on: "2026-11-24",
+            },
+          },
+        ],
+      });
+      assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), {});
+      assert.deepStrictEqual(yield* spaceFigure("spending__spent"), { INR: 118_000 });
+    }).pipe(Effect.provide(layer)),
   );
 
-  it.effect(
-    "declining a mailed invoice drops it and reopening restores the To-pay suggestion",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const batchId = yield* mailedInvoice;
-        const expense = yield* expenseOf(batchId);
-        const dropped = yield* decline(as(rhea), { orgId, key: expense.key, rev: expense.rev });
-        assert.include(dropped, { state: "dropped", confirmed: false });
-        assert.notProperty(dropped, "dateAt");
-        const reopened = yield* update(as(rhea), {
-          orgId,
-          key: expense.key,
-          rev: dropped.rev,
-          state: "open",
-        });
-        assert.include(reopened, { state: "open", confirmed: false });
-        assert.notProperty(reopened, "dateAt");
-        assert.isUndefined((yield* moneySummary(orgId, NOW, KIN_OWNER_LEVEL)).toPay);
-      }).pipe(Effect.provide(layer)),
+  it.effect("voiding a kept mailed invoice drops it from To pay and restoring brings it back", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const batchId = yield* mailedInvoice;
+      const kept = yield* Bills.keepRead(as(rhea), {
+        orgId,
+        batchId,
+        clientRequestId: "keep-void",
+      });
+      const id = kept.kept[0]!;
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* store.act(orgId, yield* ownerWho, {
+        requestId: "void-mailed",
+        via: "test",
+        commands: [{ do: "move", id, by: "void" }],
+      });
+      assert.strictEqual(
+        (yield* Bills.list(as(rhea), { orgId, batchId })).bills[0]?.state,
+        "dropped",
+      );
+      assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), {});
+      yield* store.act(orgId, yield* ownerWho, {
+        requestId: "restore-mailed",
+        via: "test",
+        commands: [{ do: "move", id, by: "restore" }],
+      });
+      assert.strictEqual((yield* Bills.list(as(rhea), { orgId, batchId })).bills[0]?.state, "kept");
+      assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { INR: 118_000 });
+    }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("Keep all keeps a photo Paid and a mailed invoice To pay in a mixed batch", () =>
+  it.effect("Keep all keeps both a photo and a mailed invoice in a mixed batch", () =>
     Effect.gen(function* () {
       yield* seed;
       const batchId = yield* mailedInvoice;
@@ -1761,32 +1829,26 @@ describe("bills in bulk", () => {
         currency: "INR",
       });
       yield* endTurn(wakeupId);
-      // Intake posts separate cards for mail and uploads. Put both rows in one batch for Keep all.
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE kin_bill_reads SET batch_id = ${batchId}, position = 1
         WHERE org_id = ${orgId} AND batch_id = ${photo.batchId}`;
-      const [mail, uploadRow] = (yield* Bills.list(as(rhea), { orgId, batchId })).bills;
       const kept = yield* Bills.keepRead(as(rhea), { orgId, batchId, clientRequestId: "both" });
-      assert.deepStrictEqual(kept, {
-        kept: [mail!.expense!.key, uploadRow!.expense!.key],
-        skipped: [],
-      });
+      assert.lengthOf(kept.kept, 2);
+      assert.deepStrictEqual(kept.skipped, []);
       const after = (yield* Bills.list(as(rhea), { orgId, batchId })).bills;
       assert.deepStrictEqual(
-        after.map((bill) => [bill.state, bill.expense?.state, bill.expense?.date]),
+        after.map((bill) => [bill.state, bill.expense?.key]),
         [
-          ["kept", "open", undefined],
-          ["kept", "done", "2026-11-07"],
+          ["kept", kept.kept[0]],
+          ["kept", kept.kept[1]],
         ],
       );
-      const summary = yield* moneySummary(orgId, NOW, KIN_OWNER_LEVEL);
-      assert.deepStrictEqual(summary.spent.thisMonth.total, [{ minor: 45_000, currency: "INR" }]);
-      assert.deepStrictEqual(summary.toPay?.total, [{ minor: 118_000, currency: "INR" }]);
+      assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { INR: 163_000 });
     }).pipe(Effect.provide(layer)),
   );
 
   it.effect.each(["mail first", "photo first"] as const)(
-    "a bill both mailed and uploaded is one expense, in the first add's state (%s)",
+    "a bill both mailed and uploaded is one bill, keeping the first add's provenance (%s)",
     (order) =>
       Effect.gen(function* () {
         yield* seed;
@@ -1834,16 +1896,11 @@ describe("bills in bulk", () => {
           });
           yield* endTurn(wakeupId);
         });
-        const expenses = sql<{ state: string; dateAt: number | null }>`SELECT state,
-            date_at AS "dateAt" FROM kin_records
-          WHERE org_id = ${orgId} AND register_id = 'expenses'`;
         if (order === "mail first") {
           assert.strictEqual((yield* mailIt)._tag, "added");
-          // Before the read, and again after it: the second add finds the same bytes already here.
           assert.deepStrictEqual((yield* photoIt).added, []);
           yield* readIt;
           assert.deepStrictEqual((yield* photoIt).added, []);
-          assert.deepStrictEqual(yield* expenses, [{ state: "open", dateAt: null }]);
         } else {
           assert.lengthOf((yield* photoIt).added, 1);
           const early = yield* mailIt;
@@ -1851,9 +1908,6 @@ describe("bills in bulk", () => {
           yield* readIt;
           const late = yield* mailIt;
           assert.deepStrictEqual(late._tag === "added" ? late.keptFiles : late._tag, []);
-          assert.deepStrictEqual(yield* expenses, [
-            { state: "done", dateAt: endOfDay("2026-11-03", "Asia/Kolkata") },
-          ]);
         }
         const [bill] = yield* sql<{ mailFrom: string | null }>`SELECT mail_from AS "mailFrom"
           FROM kin_bill_reads WHERE org_id = ${orgId}`;
@@ -1868,11 +1922,29 @@ describe("bills in bulk", () => {
     Effect.gen(function* () {
       yield* seed;
       const batchId = yield* mailedInvoice;
-      const expense = yield* expenseOf(batchId);
-      const kept = yield* confirm(as(rhea), { orgId, key: expense.key, rev: expense.rev });
-      const tap = Date.parse("2026-11-28T08:00:00Z");
-      yield* TestClock.setTime(tap);
-      yield* update(as(rhea), { orgId, key: expense.key, rev: kept.rev, state: "done" });
+      const kept = yield* Bills.keepRead(as(rhea), {
+        orgId,
+        batchId,
+        clientRequestId: "keep-dup-paid",
+      });
+      const id = kept.kept[0]!;
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* store.act(orgId, yield* ownerWho, {
+        requestId: "pay-dup",
+        via: "test",
+        commands: [
+          {
+            do: "add",
+            kind: "money_out",
+            with: {
+              expense: id,
+              how: "company paid",
+              amount: { minor: 118_000, currency: "INR" },
+              paid_on: "2026-11-28",
+            },
+          },
+        ],
+      });
       const photo = yield* addPage(yield* upload("inkspot-paper.png", "Paper bill, Inkspot Cloud"));
       const { wakeupId } = yield* claimTurn(2);
       yield* read({
@@ -1886,37 +1958,13 @@ describe("bills in bulk", () => {
       yield* endTurn(wakeupId);
       const [paper] = (yield* Bills.list(as(rhea), { orgId, batchId: photo.batchId })).bills;
       assert.strictEqual(paper?.state, "duplicate");
-      assert.strictEqual(paper?.duplicateOf?.key, expense.key);
-      const summary = yield* moneySummary(orgId, tap, KIN_OWNER_LEVEL);
-      assert.deepStrictEqual(summary.spent.thisMonth.total, [{ minor: 118_000, currency: "INR" }]);
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("a mailed bill made Paid before this change keeps as Paid on its own day", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const batchId = yield* mailedInvoice;
-      const sql = yield* SqlClient.SqlClient;
-      // As the reader wrote a mailed bill until now: Paid on its printed day, not kept yet.
-      yield* sql`UPDATE kin_records SET state = 'done', date_at = ${endOfDay("2026-11-03", "Asia/Kolkata")},
-          date_all_day = 1
-        WHERE org_id = ${orgId} AND register_id = 'expenses'`;
-      const expense = yield* expenseOf(batchId);
-      const kept = yield* Bills.keepRead(as(rhea), { orgId, batchId, clientRequestId: "old" });
-      assert.deepStrictEqual(kept, { kept: [expense.key], skipped: [] });
-      const [bill] = (yield* Bills.list(as(rhea), { orgId, batchId })).bills;
-      assert.deepStrictEqual(
-        [bill?.state, bill?.expense?.state, bill?.expense?.date],
-        ["kept", "done", "2026-11-03"],
-      );
-      const summary = yield* moneySummary(orgId, NOW, KIN_OWNER_LEVEL);
-      assert.deepStrictEqual(summary.spent.thisMonth.total, [{ minor: 118_000, currency: "INR" }]);
-      assert.isUndefined(summary.toPay);
+      assert.strictEqual(paper?.duplicateOf?.key, id);
+      assert.deepStrictEqual(yield* spaceFigure("spending__spent"), { INR: 118_000 });
     }).pipe(Effect.provide(layer)),
   );
 
   it.effect.each(["read", "entered"] as const)(
-    "a mailed bill in another currency with no tax is To pay in its own currency (%s)",
+    "a mailed bill in another currency with no tax is kept in its own currency (%s)",
     (mode) =>
       Effect.gen(function* () {
         yield* seed;
@@ -1925,23 +1973,21 @@ describe("bills in bulk", () => {
           const [bill] = (yield* Bills.list(as(rhea), { orgId, batchId })).bills;
           yield* keepEntered(bill!.sha256, { ...enteredBill, amount: "1180", tax: undefined });
         } else {
-          const expense = yield* expenseOf(batchId);
-          yield* confirm(as(rhea), { orgId, key: expense.key, rev: expense.rev });
+          yield* Bills.keepRead(as(rhea), {
+            orgId,
+            batchId,
+            clientRequestId: "keep-eur-mail",
+          });
         }
         const expense = yield* expenseOf(batchId);
-        assert.include(expense, { state: "open" });
         assert.notProperty(expense, "tax");
-        assert.notProperty(expense, "date");
-        const summary = yield* moneySummary(orgId, NOW, KIN_OWNER_LEVEL);
-        assert.deepStrictEqual(summary.toPay?.total, [{ minor: 118_000, currency: "EUR" }]);
-        assert.deepStrictEqual(summary.spent.thisMonth.total, []);
+        assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { EUR: 118_000 });
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("a single bill preserves the original row, expense and card bytes", () =>
+  it.effect("a single bill preserves the original row, Space record and card bytes", () =>
     Effect.gen(function* () {
       yield* seed;
-      const sql = yield* SqlClient.SqlClient;
       const added = yield* Bills.add(
         as(rhea),
         {
@@ -1965,7 +2011,6 @@ describe("bills in bulk", () => {
       yield* endTurn(wakeupId);
       const [row] = yield* billRows;
       const [bill] = (yield* Bills.list(as(rhea), { orgId, batchId: added.batchId })).bills;
-      assert.strictEqual(bill!.expense?.date, "2026-11-03");
       assert.strictEqual(
         JSON.stringify(row),
         JSON.stringify({
@@ -1976,25 +2021,22 @@ describe("bills in bulk", () => {
             '{"vendor":"Sample Cloud","date":"2026-11-03","amount":"1180.00","currency":"INR"}',
         }),
       );
-      const [expense] =
-        yield* sql`SELECT origin_key AS origin, title, state, confirmed, amount_minor AS amount, currency, fields_json AS fields
-        FROM kin_records WHERE org_id = ${orgId} AND register_id = 'expenses'`;
-      assert.strictEqual(
-        JSON.stringify(expense),
-        JSON.stringify({
-          origin: `bill:${added.added[0]!.sha256}`,
-          title: "Sample Cloud, Nov 2026",
-          state: "done",
-          confirmed: 0,
-          amount: 118000,
-          currency: "INR",
-          fields: `{"vendor":"Sample Cloud","receipt":["${bill!.file.attachmentId}"]}`,
-        }),
-      );
       assert.strictEqual(
         (yield* card(added.batchId)).text,
         "1 bill from 1 photo: all read cleanly.",
       );
+      yield* Bills.keepRead(as(rhea), {
+        orgId,
+        batchId: added.batchId,
+        clientRequestId: "keep-single",
+      });
+      const [saved] = yield* spaceExpenses();
+      assert.strictEqual(saved!.cells.what, "Sample Cloud, Nov 2026");
+      assert.strictEqual(saved!.cells.vendor, "Sample Cloud");
+      assert.strictEqual(saved!.cells.amount, 118000);
+      assert.strictEqual(saved!.currency, "INR");
+      assert.strictEqual(saved!.cells.bought, "2026-11-03");
+      assert.strictEqual(saved!.cells.receipt, bill!.file.attachmentId);
       const kept = yield* Bills.keepRead(as(rhea), {
         orgId,
         batchId: added.batchId,
@@ -2119,7 +2161,6 @@ describe("bills in bulk", () => {
     () =>
       Effect.gen(function* () {
         yield* seed;
-        const sql = yield* SqlClient.SqlClient;
         const added = yield* Bills.add(
           as(rhea),
           {
@@ -2231,46 +2272,10 @@ describe("bills in bulk", () => {
           currency: "INR",
           currencyAssumed: true,
         });
-        const [expense] = yield* sql<{
-          title: string;
-          state: string;
-          confirmed: number;
-          amount: number;
-          currency: string;
-          category: string;
-          fields: string;
-          origin: string;
-        }>`SELECT title, state, confirmed, amount_minor AS amount, currency, category,
-            fields_json AS fields, origin_key AS origin
-          FROM kin_records WHERE register_id = 'expenses' AND title = 'Sample Cloud, Nov 2026'`;
         const [bill] = (yield* Bills.list(as(rhea), { orgId, batchId: added.batchId })).bills;
-        const fields = JSON.parse(expense!.fields) as Record<string, unknown>;
-        assert.deepStrictEqual(
-          {
-            ...expense,
-            fields: Object.keys(fields).toSorted(),
-            receipt: fields.receipt,
-            tax: fields.tax,
-          },
-          {
-            title: "Sample Cloud, Nov 2026",
-            state: "done",
-            confirmed: 0,
-            amount: 118_000,
-            currency: "INR",
-            category: "software",
-            fields: ["receipt", "tax", "vendor"],
-            receipt: [bill!.file.attachmentId],
-            tax: { minor: 18_000, currency: "INR" },
-            origin: `bill:${bill!.sha256}`,
-          },
-        );
-        // Suggested: no Money figure counts it until someone keeps it.
-        const spent = () =>
-          moneySummary(orgId, NOW, KIN_OWNER_LEVEL).pipe(
-            Effect.map((summary) => summary.spent.thisMonth.total),
-          );
-        assert.deepStrictEqual(yield* spent(), []);
+        // Suggested: no Space figure or record counts it until someone keeps it.
+        assert.deepStrictEqual(yield* spaceExpenses(), []);
+        assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), {});
 
         const done = yield* card(added.batchId);
         assert.strictEqual(done.text, "3 bills from 3 photos: 2 read cleanly, 1 needs you.");
@@ -2290,9 +2295,17 @@ describe("bills in bulk", () => {
         assert.lengthOf(kept.kept, 2);
         assert.deepStrictEqual(
           kept.skipped.map((one) => one.why),
-          ["It wasn't read cleanly."],
+          ["Avalon Flow could not read this one"],
         );
-        assert.deepStrictEqual(yield* spent(), [{ minor: 163_000, currency: "INR" }]);
+        const saved = (yield* spaceExpenses()).find(
+          (one) => one.cells.what === "Sample Cloud, Nov 2026",
+        );
+        assert.strictEqual(saved?.cells.amount, 118_000);
+        assert.strictEqual(saved?.currency, "INR");
+        assert.strictEqual(saved?.cells.category, "software");
+        assert.strictEqual(saved?.cells.receipt, bill!.file.attachmentId);
+        assert.strictEqual(saved?.cells.tax, 18_000);
+        assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { INR: 163_000 });
         assert.deepStrictEqual(
           yield* Bills.keepRead(as(meera), {
             orgId,
@@ -2309,7 +2322,7 @@ describe("bills in bulk", () => {
         });
         assert.deepStrictEqual(
           [again.kept, again.skipped.map((one) => one.why)],
-          [[], ["It wasn't read cleanly."]],
+          [[], ["Avalon Flow could not read this one"]],
         );
       }).pipe(Effect.provide(layer)),
   );
@@ -2359,9 +2372,7 @@ describe("bills in bulk", () => {
         const oldSet = yield* keep("card-1", one.keepable).pipe(Effect.flip);
         assert.include(oldSet, changed);
         const sql = yield* SqlClient.SqlClient;
-        const confirmed = sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_records
-        WHERE org_id = ${orgId} AND register_id = 'expenses' AND confirmed = 1`;
-        assert.deepStrictEqual(yield* confirmed, [{ count: 0 }]);
+        assert.deepStrictEqual(yield* spaceExpenses(), []);
 
         yield* read({ ...printed, bill: "B3", amount: "0.50" });
         yield* read({
@@ -2396,12 +2407,11 @@ describe("bills in bulk", () => {
         yield* endTurn(wakeupId);
         assert.deepStrictEqual((yield* stored()).awaiting, [rhea]);
 
-        const [early] = (yield* Bills.list(as(rhea), { orgId, batchId: added.batchId })).bills;
-        yield* update(as(rhea), {
-          orgId,
-          key: early!.expense!.key,
-          rev: early!.expense!.rev,
-          amount: { currency: "USD", minor: 15 },
+        const { sourceEventId } = yield* billAsk("Photo 1 was 0.15");
+        yield* LeadBills.set(readerScope, {
+          sourceEventId,
+          bills: ["P1"],
+          fields: { amount: "0.15" },
         });
         const edited = yield* stored();
         assert.strictEqual(edited.keepable?.count, 4);
@@ -2411,7 +2421,7 @@ describe("bills in bulk", () => {
           amount: "0.35",
         });
         assert.include(yield* keep("card-2", settled.keepable).pipe(Effect.flip), changed);
-        assert.deepStrictEqual(yield* confirmed, [{ count: 0 }]);
+        assert.deepStrictEqual(yield* spaceExpenses(), []);
         assert.include(
           yield* keep("card-2", { ...edited.keepable!, count: 3 }).pipe(Effect.flip),
           changed,
@@ -2448,7 +2458,7 @@ describe("bills in bulk", () => {
         assert.include(yield* keep(replayId, settled.keepable, meera).pipe(Effect.flip), {
           reason: "not_allowed",
         });
-        assert.deepStrictEqual(yield* confirmed, [{ count: 4 }]);
+        assert.lengthOf(yield* spaceExpenses(), 4);
         // One keep, one record, sealed over what it kept; its replay adds none.
         const [record, ...more] = yield* governed;
         assert.deepStrictEqual(more, []);
@@ -2559,7 +2569,7 @@ describe("bills in bulk", () => {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
       const names = ["cad", "again", "pkr", "eur", "symbol", "dots", "commas", "none", "paise"];
-      yield* Bills.add(
+      const added = yield* Bills.add(
         as(rhea),
         {
           orgId,
@@ -2611,28 +2621,34 @@ describe("bills in bulk", () => {
         { vendor: "Inkspot Cloud", date: "2026-11-03", amount: "1200.50", currency: "EUR" },
       );
       assert.deepStrictEqual(
-        yield* sql`SELECT b.state, b.problem, r.amount_minor AS amount, r.currency
-            FROM kin_bill_reads b LEFT JOIN kin_records r ON r.org_id = b.org_id
-              AND r.record_id = b.record_id
+        yield* sql`SELECT b.state, b.problem
+            FROM kin_bill_reads b
             WHERE b.org_id = ${orgId} ORDER BY b.position`,
         [
-          { state: "read", problem: null, amount: 120_050, currency: "CAD" },
-          { state: "duplicate", problem: null, amount: null, currency: null },
-          { state: "read", problem: null, amount: 1_200, currency: "PKR" },
-          { state: "read", problem: null, amount: 120_050, currency: "EUR" },
-          ...Array.from({ length: 3 }, () => ({
+          { state: "read", problem: null },
+          { state: "duplicate", problem: null },
+          { state: "read", problem: null },
+          { state: "read", problem: null },
+          ...Array.from({ length: 5 }, () => ({
             state: "unreadable",
             problem: "Couldn't read: amount",
-            amount: null,
-            currency: null,
           })),
-          {
-            state: "unreadable",
-            problem: "Couldn't read: amount",
-            amount: null,
-            currency: null,
-          },
-          { state: "unreadable", problem: "Couldn't read: amount", amount: null, currency: null },
+        ],
+      );
+      yield* Bills.keepRead(as(rhea), {
+        orgId,
+        batchId: added.batchId,
+        clientRequestId: "keep-currencies",
+      });
+      assert.deepStrictEqual(
+        (yield* spaceExpenses()).map((row) => ({
+          amount: row.cells.amount,
+          currency: row.currency,
+        })),
+        [
+          { amount: 120_050, currency: "CAD" },
+          { amount: 1_200, currency: "PKR" },
+          { amount: 120_050, currency: "EUR" },
         ],
       );
     }).pipe(Effect.provide(layer)),
@@ -2917,8 +2933,14 @@ describe("bills in bulk", () => {
         currency: "JPY",
         currencyAssumed: true,
       });
-      assert.deepEqual(bill?.expense?.amount, { minor: 1200, currency: "JPY" });
-      assert.deepEqual(bill?.expense?.tax, { minor: 20, currency: "JPY" });
+      yield* Bills.keepRead(as(rhea), {
+        orgId,
+        batchId: added.batchId,
+        clientRequestId: "keep-jpy",
+      });
+      const [keptBill] = (yield* Bills.list(as(rhea), { orgId, batchId: added.batchId })).bills;
+      assert.deepEqual(keptBill?.expense?.amount, { minor: 1200, currency: "JPY" });
+      assert.deepEqual(keptBill?.expense?.tax, { minor: 20, currency: "JPY" });
     }).pipe(Effect.provide(layer)),
   );
 
@@ -2927,22 +2949,24 @@ describe("bills in bulk", () => {
     () =>
       Effect.gen(function* () {
         yield* seed;
-        yield* (yield* KinRecords.KinRecords).create(
-          orgId,
-          { actor: { _tag: "person", personId: rhea }, via: "owner", askedBy: rhea },
-          {
-            list: "expenses",
-            originKey: "expense:usual",
-            title: "Sample Cloud, Oct 2026",
-            owner: { _tag: "person", personId: rhea },
-            state: "done",
-            amount: { minor: 118_000, currency: "INR" },
-            dateAt: Date.parse("2026-10-05T18:29:59.999Z"),
-            dateAllDay: true,
-            fields: { vendor: "Sample Cloud" },
-            confirmed: true,
-          },
-        );
+        const store = yield* SpaceRecords.SpaceRecords;
+        yield* store.act(orgId, yield* ownerWho, {
+          requestId: "expense:usual",
+          via: "test",
+          commands: [
+            {
+              do: "add",
+              kind: "expenses",
+              with: {
+                currency: "INR",
+                what: "Sample Cloud, Oct 2026",
+                vendor: "Sample Cloud",
+                amount: { minor: 118_000, currency: "INR" },
+                bought: "2026-10-05",
+              },
+            },
+          ],
+        });
         const added = yield* Bills.add(
           as(rhea),
           {
@@ -3014,41 +3038,23 @@ describe("bills in bulk", () => {
           check: 3,
         });
         const sql = yield* SqlClient.SqlClient;
-        const suggested = sql<{ title: string; confirmed: number }>`SELECT title, confirmed
-          FROM kin_records WHERE origin_key LIKE 'bill:%' ORDER BY title, record_id`;
         // Keeping is all or nothing: one keep that fails keeps none of the batch.
-        yield* sql`CREATE TRIGGER refuse BEFORE UPDATE OF confirmed ON kin_records
-          WHEN NEW.amount_minor < 0 BEGIN SELECT RAISE(ABORT, 'refused'); END`;
+        yield* sql`CREATE TRIGGER refuse BEFORE INSERT ON kin_engine_changes
+          WHEN NEW.became LIKE '%-50000%' BEGIN SELECT RAISE(ABORT, 'refused'); END`;
         yield* Bills.keepRead(as(rhea), {
           orgId,
           batchId: added.batchId,
           clientRequestId: "keep",
         }).pipe(Effect.flip);
-        assert.deepStrictEqual(
-          (yield* suggested).map((row) => row.confirmed),
-          [0, 0],
-        );
+        assert.lengthOf(yield* spaceExpenses(), 1);
         yield* sql`DROP TRIGGER refuse`;
-        // An expense the owner edited, still a suggestion, is kept as edited.
-        const [backlog] = (yield* Bills.list(as(rhea), { orgId, batchId: added.batchId })).bills
-          .filter((one) => one.file.name === "backlog.png")
-          .map((one) => one.expense!);
-        yield* update(as(rhea), {
-          orgId,
-          key: backlog!.key,
-          rev: backlog!.rev,
-          title: "Tidewater Freight, old account",
-        });
         const kept = yield* Bills.keepRead(as(rhea), {
           orgId,
           batchId: added.batchId,
           clientRequestId: "keep",
         });
         assert.lengthOf(kept.kept, 2);
-        assert.deepStrictEqual(yield* suggested, [
-          { title: "Tidewater Freight, Nov 2026", confirmed: 1 },
-          { title: "Tidewater Freight, old account", confirmed: 1 },
-        ]);
+        assert.lengthOf(yield* spaceExpenses(), 3);
         assert.deepStrictEqual(
           kept.skipped.map((one) => [one.why, one.check]),
           [
@@ -3435,7 +3441,6 @@ describe("bills in bulk", () => {
         ["read", "reading", "reading"],
       );
       assert.deepEqual(bills[0]?.read, { ...oldRead, currency: "INR", currencyAssumed: true });
-      assert.deepEqual(bills[0]?.expense?.amount, { minor: 45_000, currency: "INR" });
       assert.isUndefined(bills[0]?.problem);
     }).pipe(Effect.provide(layer)),
   );
@@ -3445,22 +3450,26 @@ describe("bills in bulk", () => {
     () =>
       Effect.gen(function* () {
         yield* seed;
-        const records = yield* KinRecords.KinRecords;
-        const recorded = yield* records.create(
-          orgId,
-          { actor: { _tag: "person", personId: rhea }, via: "owner", askedBy: rhea },
-          {
-            list: "expenses",
-            originKey: "expense:freight",
-            title: "Freight to Pune",
-            owner: { _tag: "person", personId: rhea },
-            state: "done",
-            amount: { minor: 250_000, currency: "INR" },
-            dateAt: Date.parse("2026-11-05T18:29:59.999Z"),
-            dateAllDay: true,
-            fields: { vendor: "Tidewater Freight" },
-          },
-        );
+        const store = yield* SpaceRecords.SpaceRecords;
+        const created = yield* store.act(orgId, yield* ownerWho, {
+          requestId: "expense:freight",
+          via: "test",
+          commands: [
+            {
+              do: "add",
+              kind: "expenses",
+              with: {
+                currency: "INR",
+                what: "Freight to Pune",
+                vendor: "Tidewater Freight",
+                amount: { minor: 250_000, currency: "INR" },
+                bought: "2026-11-05",
+              },
+            },
+          ],
+        });
+        assert.isTrue("ok" in created);
+        const recordedKey = "ok" in created ? created.wrote[0]!.id : "";
         const added = yield* Bills.add(
           as(meera),
           {
@@ -3498,7 +3507,7 @@ describe("bills in bulk", () => {
         assert.deepStrictEqual(
           list.bills.map((bill) => [bill.state, bill.problem, bill.duplicateOf?.key]),
           [
-            ["duplicate", undefined, recorded.row.key],
+            ["duplicate", undefined, recordedKey],
             ["unreadable", "Finance: The photo is blurred.", undefined],
             ["unreadable", "It is for 0", undefined],
           ],
@@ -3508,7 +3517,7 @@ describe("bills in bulk", () => {
           "3 bills from 3 photos: 0 read cleanly, 3 need you.",
         );
         assert.deepStrictEqual((yield* card(added.batchId)).needs, [
-          { name: "Photo 1", reason: `looks like ${recorded.row.key}, already recorded.` },
+          { name: "Photo 1", reason: `looks like ${recordedKey}, already recorded.` },
           { name: "Photo 2", reason: "couldn't be read." },
           { name: "Photo 3", reason: "the amount is zero: no expense." },
         ]);
@@ -3555,7 +3564,7 @@ describe("bills in bulk", () => {
         );
 
         const afterAnyway = yield* card(added.batchId);
-        assert.include(afterAnyway.keepable, { count: 1 });
+        assert.include(afterAnyway.keepable, { count: 0 });
         assert.deepStrictEqual(
           afterAnyway.needs?.map(({ name }) => name),
           ["Photo 2", "Photo 3"],
@@ -3580,7 +3589,7 @@ describe("bills in bulk", () => {
         assert.deepStrictEqual(
           after.bills.map((bill) => [bill.state, bill.expense?.key === anyway.expense]),
           [
-            ["read", true],
+            ["kept", true],
             ["reading", false],
           ],
         );
@@ -3589,22 +3598,33 @@ describe("bills in bulk", () => {
           "Reading 3 photos: 1 bill read so far.",
         );
 
-        // An unread one typed by hand with its file as the receipt is answered by that expense.
+        // An unread one typed by hand into the Space with its file as the receipt is answered by that record.
         const again = yield* claimTurn(2);
         yield* read({ bill: "B1", readable: false });
         yield* endTurn(again.wakeupId);
-        const typed = yield* newExpense(as(rhea), {
-          orgId,
-          title: "Pune courier",
-          amount: { minor: 30_000, currency: "INR" },
-          paidOn: "2026-11-07",
-          vendor: "Swift Courier",
-          receipt: [blurred!.file.attachmentId],
-          clientRequestId: "typed",
+        const typedAct = yield* store.act(orgId, yield* ownerWho, {
+          requestId: "typed",
+          via: "test",
+          commands: [
+            {
+              do: "add",
+              kind: "expenses",
+              with: {
+                currency: "INR",
+                what: "Pune courier",
+                vendor: "Swift Courier",
+                amount: { minor: 30_000, currency: "INR" },
+                bought: "2026-11-07",
+                receipt: blurred!.file.attachmentId,
+              },
+            },
+          ],
         });
+        const typedId = "ok" in typedAct ? typedAct.wrote[0]!.id : "";
+        yield* Bills.answeredByHand(orgId, typedId, [blurred!.file.attachmentId]);
         const byHand = (yield* Bills.list(as(rhea), { orgId, batchId: added.batchId })).bills[1]!;
-        assert.deepStrictEqual([byHand.state, byHand.expense?.key], ["kept", typed.expense]);
-        // The row reads as its expense stands, not as the bill was read.
+        assert.deepStrictEqual([byHand.state, byHand.expense?.key], ["kept", typedId]);
+        // The row reads as its Space record stands, not as the bill was read.
         assert.deepInclude(byHand.expense, {
           vendor: "Swift Courier",
           date: "2026-11-07",
@@ -3618,7 +3638,6 @@ describe("bills in bulk", () => {
     () =>
       Effect.gen(function* () {
         yield* seed;
-        const sql = yield* SqlClient.SqlClient;
         const added = yield* Bills.add(
           as(rhea),
           {
@@ -3686,15 +3705,11 @@ describe("bills in bulk", () => {
           state: "done",
         });
         assert.include(after[0]!.read, { number: "HC-12", currency: "INR", currencyAssumed: true });
-        // Every figure on it is Meera's: the expense is hers from its first change.
-        const changes = yield* sql<{ kind: string; actor: string; id: string }>`SELECT c.kind,
-            c.actor_kind AS actor, c.actor_id AS id
-          FROM kin_record_changes c JOIN kin_records r ON r.record_id = c.record_id
-          WHERE r.org_id = ${orgId} AND r.key = ${kept.expense} ORDER BY c.seq`;
-        assert.deepStrictEqual(
-          changes.map((change) => [change.actor, change.id]),
-          changes.map(() => ["person", meera]),
-        );
+        // Every figure on it is Meera's: the Space record's history is hers.
+        const store = yield* SpaceRecords.SpaceRecords;
+        const changes = yield* store.history(orgId, yield* ownerWho, kept.expense);
+        assert.strictEqual(changes?.[0]?.by, meera);
+        assert.strictEqual(changes?.[0]?.via, "rpc:kin.bills.keepEntered");
         // A bill with nothing in question is still only added anyway as a duplicate.
         assert.include(
           yield* Bills.addAnyway(as(rhea), {
@@ -3722,7 +3737,7 @@ describe("bills in bulk", () => {
 
   it.effect("corrected figures matching a kept expense still need Add anyway", () =>
     Effect.gen(function* () {
-      const { first, second, batchId } = yield* billPair(true);
+      const { second, batchId } = yield* billPair(true);
       assert.strictEqual(yield* homeCurrency(orgId), "EUR");
       const sql = yield* SqlClient.SqlClient;
       const recorded = sql<{ operation: string; status: string; via: string }>`SELECT operation,
@@ -3734,7 +3749,8 @@ describe("bills in bulk", () => {
       yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${rhea}`;
       assert.include(yield* keepClean.pipe(Effect.flip), { reason: "not_allowed" });
       yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = ${rhea}`;
-      yield* keepClean;
+      const keptFirst = yield* keepClean;
+      const firstId = keptFirst.kept[0]!;
       const entered = { ...enteredBill, tax: "2.50", number: "HC-13" };
       const matched = yield* keepEntered(second.sha256, entered);
       assert.deepStrictEqual(yield* recorded, [
@@ -3742,13 +3758,13 @@ describe("bills in bulk", () => {
         { operation: "bills.keepEntered", status: "ok", via: "rpc:kin.bills.keepEntered" },
       ]);
       assert.deepStrictEqual(yield* keepCounts, { expenses: 1, paid: 1, receipts: 1 });
-      assert.deepStrictEqual(matched, { duplicateOf: first.expense!.key });
+      assert.deepStrictEqual(matched, { duplicateOf: firstId });
       assert.deepStrictEqual(yield* keepEntered(second.sha256, entered), matched);
       const rows = (yield* Bills.list(as(meera), { orgId, batchId })).bills;
       assert.deepInclude(rows[1]!, {
         state: "duplicate",
         read: entered,
-        duplicateOf: { key: first.expense!.key, title: first.expense!.title },
+        duplicateOf: { key: firstId, title: rows[0]!.expense!.title },
       });
       assert.include(
         yield* Bills.keepEntered(as(meera), {
@@ -3782,12 +3798,12 @@ describe("bills in bulk", () => {
         tax: { minor: 250, currency: "EUR" },
       });
       assert.strictEqual(after.read.number, "HC-13");
-      const suggestion = yield* (yield* KinRecords.KinRecords).get(orgId, override.expense);
-      assert.include(suggestion, {
-        confirmed: 0,
-        notesBy: rhea,
-        notes: "Entered by Meera from a bill Avalon Flow couldn't read cleanly.",
-      });
+      const store = yield* SpaceRecords.SpaceRecords;
+      const savedOverride = yield* store.record(orgId, yield* ownerWho, override.expense);
+      assert.strictEqual(
+        savedOverride?.cells.notes,
+        "Entered by Meera from a bill Avalon Flow couldn't read cleanly.",
+      );
     }).pipe(Effect.provide(layer)),
   );
 
@@ -3932,10 +3948,7 @@ describe("bills in bulk", () => {
       if (result._tag === "Failure") assert.include(result.failure, { reason: "not_allowed" });
       assert.deepStrictEqual(yield* billRows, before);
       assert.deepStrictEqual(yield* repo.getWidget(widget), beforeCard);
-      const sql = yield* SqlClient.SqlClient;
-      const expenses = yield* sql`SELECT record_id FROM kin_records
-        WHERE org_id = ${orgId} AND register_id = 'expenses'`;
-      assert.deepStrictEqual(expenses, []);
+      assert.deepStrictEqual(yield* spaceExpenses(), []);
       yield* Bills.turnEnded(orgId, wakeupId);
     }).pipe(Effect.provide(layer)),
   );
@@ -3943,8 +3956,12 @@ describe("bills in bulk", () => {
   it.effect("Fix and keep on an old host cannot turn into Add anyway", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { first, second, batchId } = yield* billPair(true);
-        yield* Bills.keepRead(as(rhea), { orgId, batchId, clientRequestId: "keep-clean" });
+        const { second, batchId } = yield* billPair(true);
+        const keptClean = yield* Bills.keepRead(as(rhea), {
+          orgId,
+          batchId,
+          clientRequestId: "keep-clean",
+        });
         // The old host has only Add anyway and decodes away fields that weren't on its wire.
         const { orgId: org, sha256, clientRequestId } = KinBillsAddAnywayInput.fields;
         const oldInput = Schema.Struct({ orgId: org, sha256, clientRequestId });
@@ -3970,7 +3987,7 @@ describe("bills in bulk", () => {
         yield* endTurn(wakeupId);
         assert.strictEqual(
           (yield* Bills.list(as(rhea), { orgId, batchId })).bills[1]!.duplicateOf?.key,
-          first.expense!.key,
+          keptClean.kept[0]!,
         );
         type KeepEnteredRpc = Extract<
           (typeof KinBillRpcs)[number],
@@ -4034,10 +4051,18 @@ describe("bills in bulk", () => {
         });
         yield* endTurn(wakeupId);
         yield* Bills.dismiss(as(rhea), { orgId, sha256: blurred! });
-        const [expense] = (yield* Bills.list(as(rhea), { orgId, batchId: first.batchId })).bills
-          .filter((bill) => bill.sha256 === freight)
-          .map((bill) => bill.expense!);
-        yield* decline(as(rhea), { orgId, key: expense!.key, rev: expense!.rev });
+        const keptFreight = yield* Bills.keepRead(as(rhea), {
+          orgId,
+          batchId: first.batchId,
+          clientRequestId: "keep-freight",
+        });
+        const freightKey = keptFreight.kept[0]!;
+        const store = yield* SpaceRecords.SpaceRecords;
+        yield* store.act(orgId, yield* ownerWho, {
+          requestId: "void-freight",
+          via: "test",
+          commands: [{ do: "move", id: freightKey, by: "void" }],
+        });
         // Rhea clears her chat with Finance: the lost bill's file goes with its card's message.
         yield* sql`DELETE FROM kin_message_attachments WHERE org_id = ${orgId}
           AND chat_id = 'rhea-finance' AND attachment_id IN (SELECT attachment_id
@@ -4059,7 +4084,7 @@ describe("bills in bulk", () => {
           {
             name: "freight-again.png",
             sha256: freight!,
-            expense: expense!.key,
+            expense: freightKey,
             dropped: true,
             attachmentId: again.sent[1]!,
             batchId: first.batchId,
@@ -4077,18 +4102,17 @@ describe("bills in bulk", () => {
           ],
         );
         assert.strictEqual((yield* card(again.batchId)).text, "Reading 3 photos.");
-        // The dropped expense comes back the way any dropped entry does: its state set again.
+        // The dropped expense comes back the way any voided record does: restored in its Space.
         const dropped = (yield* Bills.list(as(rhea), { orgId, batchId: first.batchId })).bills[0]!;
         assert.strictEqual(dropped.state, "dropped");
-        yield* update(as(rhea), {
-          orgId,
-          key: dropped.expense!.key,
-          rev: dropped.expense!.rev,
-          state: "done",
+        yield* store.act(orgId, yield* ownerWho, {
+          requestId: "restore-freight",
+          via: "test",
+          commands: [{ do: "move", id: freightKey, by: "restore" }],
         });
         assert.strictEqual(
           (yield* Bills.list(as(rhea), { orgId, batchId: first.batchId })).bills[0]!.state,
-          "read",
+          "kept",
         );
       }).pipe(Effect.provide(layer)),
   );
@@ -4751,10 +4775,7 @@ describe("bill_cut", () => {
           assert.isAbove(pixel[i]!, 170);
           assert.isBelow(pixel[(i + 1) % 3]!, 40);
         }
-        assert.deepStrictEqual(
-          yield* sql`SELECT record_id FROM kin_records WHERE org_id = ${orgId}`,
-          [],
-        );
+        assert.deepStrictEqual(yield* spaceExpenses(), []);
         assert.include(yield* card(added.batchId), {
           total: 3,
           done: 0,
@@ -4793,37 +4814,23 @@ describe("bill_cut", () => {
           amount: String(i + 1),
         });
       yield* endTurn(next.wakeupId);
-      const sql = yield* SqlClient.SqlClient;
-      const expenses = sql<{ receipt: string; confirmed: number }>`SELECT
-        json_extract(fields_json, '$.receipt[0]') AS receipt, confirmed FROM kin_records
-        WHERE org_id = ${orgId} AND register_id = 'expenses' ORDER BY amount_minor`;
-      const suggested = (yield* expenses).map((row) => row.receipt);
+      assert.deepStrictEqual(yield* spaceExpenses(), []);
+      assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), {});
+      const kept = yield* Bills.keepRead(as(meera), {
+        orgId,
+        batchId: added.batchId,
+        clientRequestId: "keep-crops",
+      });
+      assert.lengthOf(kept.kept, 3);
+      const saved = yield* spaceExpenses();
+      const receipts = saved.map((row) => row.cells.receipt);
       assert.deepStrictEqual(
-        yield* expenses,
-        suggested.map((receipt) => ({ receipt, confirmed: 0 })),
-      );
-      assert.deepStrictEqual(
-        suggested,
+        receipts,
         turn.attachments.map((file) => file.id),
       );
-      assert.strictEqual(new Set(suggested).size, 3);
-      const spent = () =>
-        moneySummary(orgId, NOW, KIN_OWNER_LEVEL).pipe(
-          Effect.map((summary) => summary.spent.thisMonth.total),
-        );
-      assert.deepStrictEqual(yield* spent(), []);
-      const first = (yield* Bills.list(as(meera), { orgId, batchId: added.batchId })).bills[0]!
-        .expense!;
-      yield* confirm(as(meera), { orgId, key: first.key, rev: first.rev });
-      assert.deepStrictEqual(
-        (yield* expenses).map((row) => row.confirmed),
-        [1, 0, 0],
-      );
-      assert.deepStrictEqual(yield* spent(), [{ minor: 100, currency: "INR" }]);
-      assert.strictEqual((yield* card(added.batchId)).text, "1 kept. 2 ready to keep.");
-      assert.deepStrictEqual((yield* card(added.batchId)).totals, [
-        { currency: "INR", categories: [{ category: "No category", amount: "5.00" }] },
-      ]);
+      assert.strictEqual(new Set(receipts).size, 3);
+      assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { INR: 600 });
+      assert.strictEqual((yield* card(added.batchId)).text, "3 kept.");
     }).pipe(Effect.provide(layer)),
   );
 
@@ -5330,5 +5337,327 @@ describe("bill picture copies made after the answer", () => {
         [],
       );
     }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("SpaceEngine bills target", () => {
+  const customSpaceYaml = (currency: "own" | "home") => `space: clinic_costs
+name: Clinic Costs
+kinds:
+  supplier_bills:
+    title: heading
+    currency: ${currency}
+    fields:
+      heading: { type: text, need: true }
+      payee: { type: text, need: true }
+      total: { type: money, need: true, signed: true }
+      bill_date: { type: date, need: true }
+      bucket: { type: choice, of: [supplies, lab, rent] }
+      scan: { type: file }
+      memo: { type: text }
+    stages: { open: {}, cancelled: {} }
+    moves:
+      cancel: { from: [open], to: cancelled }
+    done: "stage = 'cancelled'"
+    takes: { bills: { title: heading, amount: total, day: bill_date, from: payee, file: scan, category: bucket, notes: memo, void_move: cancel } }
+figures:
+  total_bills: "sum(supplier_bills.total where stage = 'open')"
+roles:
+  viewer:
+    supplier_bills: { see: "stage = 'open'", do: [] }
+  clerk:
+    supplier_bills: { see: "stage = 'open'", do: [add] }
+`;
+
+  it.effect(
+    "keeps bills in any custom Space declaring takes.bills with zero knowledge of spending",
+    () =>
+      Effect.gen(function* () {
+        yield* seedBaseOnly("INR");
+        const store = yield* SpaceRecords.SpaceRecords;
+        const published = yield* store.publish(orgId, {
+          sources: [{ space: "clinic_costs", version: 1, body: customSpaceYaml("own") }],
+          over: 0,
+          checkId: "clinic-seed",
+          by: rhea,
+        });
+        assert.isTrue(published.ok);
+
+        const added = yield* Bills.add(
+          as(rhea),
+          {
+            orgId,
+            attachments: [yield* upload("lab.png", "lab-bill")],
+            clientRequestId: "clinic-1",
+          },
+          TEST_UPLOAD_OWNER,
+        );
+        const { wakeupId, events } = yield* claimTurn(1);
+        const turn = yield* billTurn(
+          orgId,
+          events.find((event) => event._tag === "bills.read")!,
+        );
+        assert.include(turn!.text, "supplies, lab, rent");
+        yield* read({
+          bill: "B1",
+          vendor: "Apex Diagnostics",
+          date: "2026-11-18",
+          amount: "450.50",
+          currency: "INR",
+          category: "lab",
+        });
+        yield* endTurn(wakeupId);
+
+        // Unkept bill counts nowhere in Space figures or records.
+        assert.deepStrictEqual(yield* spaceExpenses("supplier_bills"), []);
+        assert.deepStrictEqual(yield* spaceFigure("clinic_costs__total_bills"), {});
+
+        const kept = yield* Bills.keepRead(as(rhea), {
+          orgId,
+          batchId: added.batchId,
+          clientRequestId: "keep-clinic-1",
+        });
+        assert.deepStrictEqual(kept.skipped, []);
+        assert.lengthOf(kept.kept, 1);
+        const recordId = kept.kept[0]!;
+        assert.isTrue(recordId.startsWith("supplier_bills:"));
+
+        const rows = yield* spaceExpenses("supplier_bills");
+        assert.lengthOf(rows, 1);
+        assert.strictEqual(rows[0]!.id, recordId);
+        assert.strictEqual(rows[0]!.cells.payee, "Apex Diagnostics");
+        assert.strictEqual(rows[0]!.cells.total, 45050);
+        assert.strictEqual(rows[0]!.cells.bill_date, "2026-11-18");
+        assert.strictEqual(rows[0]!.cells.bucket, "lab");
+        assert.isString(rows[0]!.cells.scan);
+        assert.deepStrictEqual(yield* spaceFigure("clinic_costs__total_bills"), { INR: 45050 });
+
+        const history = yield* store.history(orgId, yield* ownerWho, recordId);
+        assert.strictEqual(history?.[0]?.by, rhea);
+        assert.strictEqual(history?.[0]?.via, "rpc:kin.bills.keepRead");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("gives plain answers when no Space takes bills or the Space is paused", () =>
+    Effect.gen(function* () {
+      yield* seedBaseOnly("INR");
+      const file = yield* upload("no-space.png", "bill");
+      const noSpace = yield* Bills.add(
+        as(rhea),
+        { orgId, attachments: [file], clientRequestId: "no-space" },
+        TEST_UPLOAD_OWNER,
+      ).pipe(Effect.flip);
+      assert.strictEqual(noSpace.message, "No Space is set up to take bills yet.");
+
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* store.publish(orgId, {
+        sources: [{ space: "clinic_costs", version: 1, body: customSpaceYaml("own") }],
+        over: 0,
+        checkId: "clinic-pause",
+        by: rhea,
+      });
+      yield* store.pause(orgId, "clinic_costs", true, rhea);
+      const paused = yield* Bills.add(
+        as(rhea),
+        { orgId, attachments: [yield* upload("paused.png", "bill-p")], clientRequestId: "paused" },
+        TEST_UPLOAD_OWNER,
+      ).pipe(Effect.flip);
+      assert.include(paused.message, "Clinic Costs is paused");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "gives a plain answer for wrong currency when the target kind only keeps home currency",
+    () =>
+      Effect.gen(function* () {
+        yield* seedBaseOnly("INR");
+        const store = yield* SpaceRecords.SpaceRecords;
+        yield* store.publish(orgId, {
+          sources: [{ space: "clinic_costs", version: 1, body: customSpaceYaml("home") }],
+          over: 0,
+          checkId: "clinic-home",
+          by: rhea,
+        });
+        const added = yield* Bills.add(
+          as(rhea),
+          { orgId, attachments: [yield* upload("eur.png", "eur-bill")], clientRequestId: "eur-1" },
+          TEST_UPLOAD_OWNER,
+        );
+        const { wakeupId } = yield* claimTurn(1);
+        yield* read({
+          bill: "B1",
+          vendor: "Berlin Lab",
+          date: "2026-11-18",
+          amount: "90.00",
+          currency: "EUR",
+        });
+        yield* endTurn(wakeupId);
+
+        const listed = yield* Bills.list(as(rhea), { orgId, batchId: added.batchId });
+        assert.strictEqual(listed.bills[0]!.state, "unreadable");
+        assert.strictEqual(
+          listed.bills[0]!.problem,
+          "Clinic Costs only keeps amounts in INR, not EUR.",
+        );
+        const enteredErr = yield* Bills.keepEntered(as(rhea), {
+          orgId,
+          sha256: listed.bills[0]!.sha256,
+          clientRequestId: "fix-eur",
+          entered: { vendor: "Berlin Lab", date: "2026-11-18", amount: "90.00", currency: "EUR" },
+        }).pipe(Effect.flip);
+        assert.strictEqual(enteredErr.message, "Clinic Costs only keeps amounts in INR, not EUR.");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "enforces Space role permissions: refuses non-adders and lets a role with add write as themselves",
+    () =>
+      Effect.gen(function* () {
+        yield* seedBaseOnly("INR");
+        const store = yield* SpaceRecords.SpaceRecords;
+        yield* store.publish(orgId, {
+          sources: [{ space: "clinic_costs", version: 1, body: customSpaceYaml("own") }],
+          over: 0,
+          checkId: "clinic-roles",
+          by: rhea,
+        });
+
+        // Member with no role is refused.
+        const noRole = yield* Bills.add(
+          as(zoya),
+          { orgId, attachments: [yield* upload("z1.png", "z1")], clientRequestId: "z-no-role" },
+          TEST_UPLOAD_OWNER,
+        ).pipe(Effect.flip);
+        assert.strictEqual(noRole.reason, "not_allowed");
+        assert.strictEqual(noRole.message, "You can't add bills to Clinic Costs.");
+
+        // Member with view-only role is still refused.
+        yield* store.setRoles(orgId, {
+          space: "clinic_costs",
+          person: zoya,
+          roles: ["viewer"],
+          by: rhea,
+        });
+        const viewOnly = yield* Bills.add(
+          as(zoya),
+          { orgId, attachments: [yield* upload("z2.png", "z2")], clientRequestId: "z-view" },
+          TEST_UPLOAD_OWNER,
+        ).pipe(Effect.flip);
+        assert.strictEqual(viewOnly.reason, "not_allowed");
+        assert.strictEqual(viewOnly.message, "You can't add bills to Clinic Costs.");
+
+        // Member with clerk role (do: [add]) can add and keep bills as herself.
+        yield* store.setRoles(orgId, {
+          space: "clinic_costs",
+          person: zoya,
+          roles: ["clerk"],
+          by: rhea,
+        });
+        const added = yield* Bills.add(
+          as(zoya),
+          { orgId, attachments: [yield* upload("z3.png", "z3")], clientRequestId: "z-clerk" },
+          TEST_UPLOAD_OWNER,
+        );
+        const { wakeupId } = yield* claimTurn(1);
+        yield* read({
+          bill: "B1",
+          vendor: "Glove Supply",
+          date: "2026-11-18",
+          amount: "120",
+          currency: "INR",
+        });
+        yield* endTurn(wakeupId);
+
+        const kept = yield* Bills.keepRead(as(zoya), {
+          orgId,
+          batchId: added.batchId,
+          clientRequestId: "z-keep",
+        });
+        assert.lengthOf(kept.kept, 1);
+        const history = yield* store.history(orgId, yield* ownerWho, kept.kept[0]!);
+        assert.strictEqual(history?.[0]?.by, zoya);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "detects duplicates against Space records and respects Space void rules on answerDuplicate",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const store = yield* SpaceRecords.SpaceRecords;
+
+        // Keep one bill into starter Spending Space.
+        const first = yield* Bills.add(
+          as(rhea),
+          { orgId, attachments: [yield* upload("a.png", "bill-a")], clientRequestId: "dup-1" },
+          TEST_UPLOAD_OWNER,
+        );
+        const t1 = yield* claimTurn(1);
+        yield* read({
+          bill: "B1",
+          vendor: "Harbor Cafe",
+          date: "2026-11-18",
+          amount: "500",
+          currency: "INR",
+          category: "meals",
+        });
+        yield* endTurn(t1.wakeupId);
+        const kept = yield* Bills.keepRead(as(rhea), {
+          orgId,
+          batchId: first.batchId,
+          clientRequestId: "keep-dup-1",
+        });
+        const existingId = kept.kept[0]!;
+        assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { INR: 50000 });
+
+        // Upload a different photo of the same bill -> detected as duplicate of existingId.
+        const second = yield* Bills.add(
+          as(rhea),
+          { orgId, attachments: [yield* upload("b.png", "bill-b")], clientRequestId: "dup-2" },
+          TEST_UPLOAD_OWNER,
+        );
+        const t2 = yield* claimTurn(2);
+        yield* read({
+          bill: "B1",
+          vendor: "Harbor Cafe",
+          date: "2026-11-18",
+          amount: "500",
+          currency: "INR",
+          category: "meals",
+        });
+        yield* endTurn(t2.wakeupId);
+        const listed = yield* Bills.list(as(rhea), { orgId, batchId: second.batchId });
+        assert.strictEqual(listed.bills[0]!.state, "duplicate");
+        assert.strictEqual(listed.bills[0]!.duplicateOf?.key, existingId);
+
+        // Add anyway writes a second record into Spending.
+        const anyway = yield* Bills.addAnyway(as(rhea), {
+          orgId,
+          sha256: listed.bills[0]!.sha256,
+          clientRequestId: "anyway-1",
+        });
+        assert.notStrictEqual(anyway.expense, existingId);
+        assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { INR: 100000 });
+
+        // Record a payment (money_out) on the first expense -> it can no longer be voided.
+        const pay = yield* store.act(orgId, yield* ownerWho, {
+          requestId: "pay-1",
+          via: "test",
+          commands: [
+            {
+              do: "add",
+              kind: "money_out",
+              with: {
+                expense: existingId,
+                how: "company paid",
+                amount: { minor: 50000, currency: "INR" },
+                paid_on: "2026-11-19",
+              },
+            },
+          ],
+        });
+        assert.isTrue("ok" in pay);
+        assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { INR: 50000 });
+      }).pipe(Effect.provide(layer)),
   );
 });

@@ -47,7 +47,7 @@ import {
   deferralWidgetId,
   makeDeferralStarter,
 } from "../triggers/deferrals.ts";
-import * as BillSenders from "../work/billMail/billSenders.ts";
+import * as BillSenders from "../bills/billMail/billSenders.ts";
 import { isHelperRefusal, KinRecords } from "../work/KinRecords.ts";
 import { viewOf } from "../work/leadWork.ts";
 import { repeatOf } from "../work/recordRows.ts";

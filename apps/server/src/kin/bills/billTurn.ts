@@ -5,7 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { attachmentFileExtension } from "../../attachmentStore.ts";
 import type { BillBox } from "./billCutterProtocol.ts";
 import { shownAsPicture } from "../lead/turn/content.ts";
-import { listDef, PRESETS } from "./registers.ts";
+import { billCategories } from "./spaceTarget.ts";
 
 /**
  * A quiet bills turn as its agent reads it: the bills of its event still to read, each file named
@@ -47,7 +47,7 @@ export const billTurn = Effect.fn("KinBills.billTurn")(function* (
     return [{ id, attachment }];
   });
   if (files.length === 0) return undefined;
-  const categories = (yield* listDef(orgId, "expenses"))?.categories ?? PRESETS.expenses.categories;
+  const categories = yield* billCategories(orgId);
   return {
     ids: files.map((file) => file.id),
     attachments: files.map((file) => file.attachment),

@@ -44,8 +44,8 @@ import { ownerLevel } from "../people/KinAccess.ts";
 import { retell } from "../pulse/KinPulse.ts";
 import { alertWaits, bankAlertShown, runBankAlertCard } from "../work/statements/bankAlertCard.ts";
 import { billPaidFactKey } from "../work/statements/debitBill.ts";
-import * as Bills from "../work/bills.ts";
-import * as BillSenders from "../work/billMail/billSenders.ts";
+import * as Bills from "../bills/bills.ts";
+import * as BillSenders from "../bills/billMail/billSenders.ts";
 import { leaverShown, runLeaver } from "../people/leaver.ts";
 import {
   HANDOVER_OWNERS_ONLY,
