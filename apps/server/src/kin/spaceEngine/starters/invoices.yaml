@@ -28,6 +28,7 @@ kinds:
     title: number
     words: { one: Invoice, many: Invoices, add: New invoice }
     currency: own
+    asks: [client, what, typed_total, tax_percent, due]
     fields:
       number: { words: Number, type: serial, pattern: "INV/{year}/{000}", at: issue }
       what: { words: For, type: text, need: true }
@@ -141,6 +142,7 @@ kinds:
     title: paid_on
     words: { one: Payment, many: Payments, add: Record payment }
     currency: invoice
+    asks: [invoice, how, amount, paid_on, arrived, note]
     fields:
       invoice: { words: Invoice, type: link, to: invoices, need: true }
       how: { words: How, type: choice, of: [cash, tax withheld, from advance, refund], need: true }
@@ -182,6 +184,7 @@ kinds:
     title: number
     words: { one: Credit note, many: Credit notes, add: New credit note }
     currency: invoice
+    asks: [invoice, amount, reason]
     fields:
       number: { words: Number, type: serial, pattern: "CN/{year}/{000}", at: issue }
       invoice: { words: Invoice, type: link, to: invoices, need: true }
@@ -215,6 +218,7 @@ kinds:
     title: towards
     words: { one: Advance, many: Advances, add: Record an advance }
     currency: own
+    asks: [client, amount, paid_on, towards, project, mode]
     fields:
       client: { words: Client, type: link, to: clients, need: true }
       project: { words: Project, type: link, to: projects }
@@ -237,6 +241,7 @@ kinds:
   receipts:
     title: number
     words: { one: Receipt, many: Receipts, add: Make receipt }
+    asks: [payment, advance]
     fields:
       number: { words: Number, type: serial, pattern: "RCT/{year}/{000}", at: issue }
       payment: { words: Payment, type: link, to: payments }
@@ -284,6 +289,7 @@ kinds:
     title: number
     words: { one: Quote, many: Quotes, add: New quote }
     currency: own
+    asks: [client, what, typed_total, tax_percent, valid_until]
     fields:
       number: { words: Number, type: serial, pattern: "QT/{year}/{000}", at: send }
       what: { words: For, type: text, need: true }
@@ -442,9 +448,17 @@ screens:
         sort: due,
         total: owed,
       }
-    drafts: { list: invoices, where: "stage = 'draft'", show: [what, client, total], total: total }
+    drafts:
+      {
+        instead_of: open,
+        list: invoices,
+        where: "stage = 'draft'",
+        show: [what, client, total],
+        total: total,
+      }
     paid:
       {
+        instead_of: open,
         list: invoices,
         where: "status = 'paid'",
         show: [number, what, client, issued, total],
@@ -452,6 +466,7 @@ screens:
       }
     all:
       {
+        instead_of: open,
         list: invoices,
         show: [number, what, client, status, issued, due_on, total, owed],
         as: [rows, table],
@@ -465,7 +480,12 @@ screens:
         total: total,
       }
     accepted:
-      { list: quotes, where: "left_to_invoice = 'yes'", show: [number, what, client, total] }
+      {
+        instead_of: quotes,
+        list: quotes,
+        where: "left_to_invoice = 'yes'",
+        show: [number, what, client, total],
+      }
     credit_notes: { list: credit_notes, show: [number, invoice, reason, amount, stage] }
     advances: { list: advances, show: [client, towards, paid_on, amount, unused] }
     months: { figures: ["received by month"], as: bars }

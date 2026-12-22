@@ -10,19 +10,20 @@ kinds:
   tasks:
     title: what
     words: { one: Task, many: Tasks, add: New task }
+    asks: [what, owner, due]
     fields:
       what: { words: Task, type: text, need: true }
       type: { words: Kind, type: choice, of: [task, issue, promise, meeting], start: "'task'" }
       side: { words: Who owes it, type: choice, of: [ours, theirs], start: "'ours'" }
       owner: { words: Assigned to, type: person, agents: true, need: true, start: "me" }
-      asked_by: { words: Asked by, type: person, start: "me" }
-      given_by: { words: Given by, type: person }
+      asked_by: { words: Asked by, type: person, auto: true, start: "me" }
+      given_by: { words: Given by, type: person, auto: true }
       with: { words: With, type: person, many: true, agents: true }
       due: { words: Due, type: date, time: true }
       urgent: { words: Urgent, type: choice, of: ["yes", "no"], start: "'no'" }
       notes: { words: Notes, type: text, long: true }
       why: { words: Why, type: text }
-      promised_in: { words: Promised in, type: text }
+      promised_in: { words: Promised in, type: text, auto: true }
       promised_to: { words: Promised to, type: person }
       size: { words: Size, type: choice, of: [S, M, L] }
       waiting_on: { words: Waiting on, type: person, agents: true }
@@ -31,10 +32,10 @@ kinds:
       attending: { words: Who attends, type: person, many: true }
       repeat_every:
         { words: Repeats every, type: choice, of: [week, 2 weeks, month, quarter, year] }
-      suggested: { words: Suggested, type: choice, of: ["yes", "no"], start: "'no'" }
+      suggested: { words: Suggested, type: choice, of: ["yes", "no"], auto: true, start: "'no'" }
       shared: { words: Shared with the team, type: choice, of: ["yes", "no"], start: "'no'" }
       private: { words: Private, type: choice, of: ["yes", "no"], start: "'no'" }
-      marked_by: { words: Marked private by, type: person }
+      marked_by: { words: Marked private by, type: person, auto: true }
     stages:
       {
         open: { words: Not started },
@@ -46,6 +47,14 @@ kinds:
       }
     moves:
       not_started: { words: Not started, from: [doing, waiting], to: open }
+      keep:
+        {
+          words: Keep,
+          from: [open],
+          to: open,
+          sets: { suggested: "'no'" },
+          only_if: { say: "This is already kept.", is: "suggested = 'yes'" },
+        }
       start: { words: Start, from: [open, waiting], to: doing }
       wait: { words: Waiting, from: [open, doing], to: waiting }
       finish: { words: Mark done, from: [open, doing, waiting], to: done, on: merged }
@@ -76,6 +85,7 @@ kinds:
   steps:
     title: what
     words: { one: Step, many: Steps, add: Add step }
+    asks: [task, what]
     fields:
       task: { words: Task, type: link, to: tasks, need: true, part: true }
       what: { words: Task, type: text, need: true }
@@ -117,7 +127,6 @@ roles:
             private,
             stage,
           ],
-        read_only: [suggested],
         do: [edit, not_started, start, wait, finish, drop, reopen],
       }
 screens:
@@ -137,6 +146,7 @@ screens:
     waiting: { list: tasks, where: "stage = 'waiting'", show: [what, waiting_on, due] }
     team:
       {
+        instead_of: mine,
         list: tasks,
         where: "finished = 'no'",
         show: [what, owner, stage, due, project],
@@ -166,7 +176,7 @@ screens:
             why,
           ],
       }
-    do: { buttons: [finish, start, wait, drop, reopen] }
+    do: { buttons: [keep, finish, start, wait, drop, reopen] }
     steps: { list: steps, show: [what, ticked] }
 examples:
   - say: Rhea asks Zoya for the banner, due two days ago. It shows as late with one step left. Once Zoya finishes it, nothing is late.
@@ -191,8 +201,9 @@ examples:
     steps:
       - { add: tasks, as: idea, with: { what: Renew the domain, suggested: "yes" } }
       - { expect: { open: 0, to_confirm: 1 } }
-      - { edit: idea, with: { suggested: "no" } }
+      - { move: idea, by: keep }
       - { expect: { open: 1, to_confirm: 0 } }
+      - { refuse: { move: idea, by: keep }, because: only_if }
   - say: A task can't repeat without a due date, and only a promise can be a mistake.
     today: 2026-12-22
     me: rhea

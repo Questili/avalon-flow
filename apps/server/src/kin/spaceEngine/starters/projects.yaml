@@ -16,6 +16,7 @@ kinds:
     title: name
     words: { one: Project, many: Projects, add: New project }
     currency: own
+    asks: [name, client, target, billing, starts, people, repos, notes, private]
     fields:
       name: { words: Name, type: text, need: true }
       client: { words: Client, type: link, to: clients }
@@ -84,6 +85,7 @@ kinds:
   milestones:
     title: name
     words: { one: Milestone, many: Milestones, add: Add milestone }
+    asks: [project, name, due]
     fields:
       name: { words: Name, type: text, need: true }
       project: { words: Project, type: link, to: projects, need: true }
@@ -163,7 +165,7 @@ screens:
         by: stage,
         sort: target,
       }
-    past: { list: projects, where: "stage != 'open'", show: [name, client, stage] }
+    past: { instead_of: all, list: projects, where: "stage != 'open'", show: [name, client, stage] }
   project:
     of: projects
     top: { record: [client, lead, people, health, target, notes, note_for_tasks, repos] }

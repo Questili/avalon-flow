@@ -16,6 +16,7 @@ kinds:
     title: what
     words: { one: Expense, many: Expenses, add: New expense }
     currency: own
+    asks: [what, amount, bought, vendor, category, paid_with, funded_by, payback]
     fields:
       what: { words: What for, type: text, need: true }
       vendor: { words: Vendor, type: text }
@@ -96,6 +97,7 @@ kinds:
     title: paid_on
     words: { one: Payment made, many: Payments made, add: Mark paid }
     currency: expense
+    asks: [expense, how, amount, paid_on, left_bank]
     fields:
       expense: { words: Expense, type: link, to: expenses, need: true }
       how: { words: Paid to, type: choice, of: [company paid, paid back], need: true }
@@ -121,6 +123,7 @@ kinds:
     title: what
     words: { one: Subscription, many: Subscriptions, add: Add a subscription }
     currency: own
+    asks: [what, amount, cycle, renews]
     fields:
       what: { words: What for, type: text, need: true }
       vendor: { words: Vendor, type: text }
@@ -241,6 +244,7 @@ screens:
       }
     all:
       {
+        instead_of: to_pay,
         list: expenses,
         show: [what, vendor, category, status, bought, amount],
         as: [rows, table],
@@ -256,7 +260,13 @@ screens:
         sort: renews,
         total: a_month,
       }
-    cancelled: { list: subscriptions, where: "stage = 'cancelled'", show: [what, amount] }
+    cancelled:
+      {
+        instead_of: subscriptions,
+        list: subscriptions,
+        where: "stage = 'cancelled'",
+        show: [what, amount],
+      }
   expense:
     of: expenses
     top:

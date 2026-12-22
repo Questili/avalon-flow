@@ -399,6 +399,8 @@ export function draft(
       for (const f of Object.keys(vals))
         if (!m.asks?.includes(f)) return no("That move doesn't take this.", "type", f);
       now = { ...next, stage: m.to, since: m.to === was!.stage ? was!.since : stamp };
+      const x = cx(c, s, who.id);
+      for (const { name, node } of k.sets[cmd.by] ?? []) now.f[name] = run(x, node, now);
       for (const f of m.asks ?? [])
         if (now.f[f] == null) return no(`Fill in ${f} first.`, "needs", f);
       [s1, now] = serials(k, s1, now, cmd.by);
@@ -490,10 +492,22 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       ...Object.keys(cmd.do === "reverse" ? {} : (cmd.with ?? {})),
     ]);
     sent.set(now.id, { step, fields, rec: now });
-    const x = cx(c, s, who.id);
+    // What the move fills in by itself is still as it was when `only_if` is asked.
+    const filled = (was && k.sets[d.act]) ?? [];
+    const asIs = filled.length
+      ? {
+          ...now,
+          f: {
+            ...now.f,
+            ...Object.fromEntries(filled.map(({ name }) => [name, was!.f[name] ?? null])),
+          },
+        }
+      : now;
+    const before = filled.length ? put(s, asIs, false) : s;
+    const x = cx(c, before, who.id);
     for (const r of k.only[d.act] ?? []) {
       const check = ruleCheck(r);
-      if (check.bad(x, now)) return refusal(step, explain(c, s, who, check, now, sent));
+      if (check.bad(x, asIs)) return refusal(step, explain(c, before, who, check, asIs, sent));
     }
   }
   const e = eyes(c, s, who);

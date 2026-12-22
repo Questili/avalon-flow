@@ -14,6 +14,7 @@ kinds:
     title: name
     words: { one: Deal, many: Deals, add: New deal }
     currency: own
+    asks: [client, name, value, expected, notes, keeper, source]
     fields:
       name: { words: Deal, type: text, need: true }
       client: { words: Client, type: link, to: clients, need: true }
@@ -24,7 +25,7 @@ kinds:
       campaign: { words: Campaign, type: link, to: projects, start: "client.campaign" }
       notes: { words: Notes, type: text, long: true }
       closed_on: { words: Closed on, type: date, need_at: [won, lost] }
-      lost_reason: { words: Why it was lost, type: text }
+      lost_reason: { words: Why it was lost, type: text, need_at: [lost] }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
     stages:
       {
@@ -145,6 +146,7 @@ screens:
       }
     closed:
       {
+        instead_of: pipeline,
         list: deals,
         where: "result != 'open'",
         show: [name, client, value, stage, closed_on, lost_reason],

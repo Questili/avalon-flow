@@ -71,6 +71,8 @@ export type FieldDef = {
   need?: boolean;
   /** Steps a record can't be at while this is empty. */
   need_at?: string[];
+  /** Filled by its start, a move or the app. No form asks for it. */
+  auto?: boolean;
   start?: string;
   of?: string[];
   to?: string;
@@ -101,12 +103,16 @@ export type KindDef = {
       from: string[];
       to: string;
       asks?: string[];
+      /** What the move fills in by itself. */
+      sets?: Record<string, string>;
       tap?: boolean;
       on?: string;
       words?: Words;
       only_if?: OnlyIf | Record<string, OnlyIf>;
     }
   >;
+  /** What a new one's form asks first. The rest wait under More. */
+  asks?: string[];
   values?: Record<string, string>;
   rules?: Record<string, { say: string; is: string }>;
   unique?: string[] | { fields: string[]; where?: string; say?: string };
@@ -122,8 +128,6 @@ export type Grant = {
   show?: string | string[];
   /** Values worked out over every record, not only those this role opens. Shown too. */
   in_full?: string[];
-  /** Fields shown and never changed through this role. */
-  read_only?: string[];
   do?: string[];
 };
 /** One block of a screen: a list, some figures, some buttons or a record's own fields. */
@@ -139,6 +143,8 @@ export type Block = {
   on?: string;
   sort?: string;
   total?: string;
+  /** The first of the lists this one is another way in to, shown as tabs in one place. */
+  instead_of?: string;
 };
 export type Def = {
   space: string;
@@ -190,6 +196,8 @@ export type CKind = {
   waits: Wait[];
   /** What must be true at the moment of an add or a move, by "add" or the move's name. */
   only: Record<string, Rule[]>;
+  /** What each move fills in by itself. */
+  sets: Record<string, Array<{ readonly name: string; readonly node: Node }>>;
   follows: string[];
   facts: Record<string, Node>;
   /** The Space it belongs to. */
@@ -202,7 +210,6 @@ export type CGrant = {
   see?: Node | undefined;
   show?: Set<string> | undefined;
   full: Set<string>;
-  fixed: Set<string>;
   do: Set<string>;
 };
 export type CList = {
@@ -782,6 +789,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       cur: "home",
       waits: [],
       only: {},
+      sets: {},
       follows: [],
       space: homes.get(k)!,
       facts: Object.fromEntries(
@@ -847,20 +855,37 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           throw new Problem(place, `"${f}" is not a link to one kind, so it can't be followed.`);
       }
     });
-    for (const f of Object.values(ck.fields))
-      if (f.d.start !== undefined)
-        guard(() => {
-          const p = `${at}.fields.${f.name}.start`,
-            n = formula(f.d.start, p, k);
-          if (
-            n.ty.t === "choice" &&
-            f.ty.t === "choice" &&
-            n.ty.of.some((x) => !(f.ty as { of: string[] }).of.includes(x))
-          )
-            throw new Problem(p, `Starts with something that isn't one of its choices.`, f.ty.of);
-          same(f.ty, n.ty, { place: p, stack: [] }, "start");
-          f.start = n;
-        });
+    const filling = (f: Field, src: string, p: string) => {
+      const n = formula(src, p, k);
+      if (
+        n.ty.t === "choice" &&
+        f.ty.t === "choice" &&
+        n.ty.of.some((x) => !(f.ty as { of: string[] }).of.includes(x))
+      )
+        throw new Problem(p, `Starts with something that isn't one of its choices.`, f.ty.of);
+      same(f.ty, n.ty, { place: p, stack: [] }, "start");
+      return n;
+    };
+    for (const f of Object.values(ck.fields)) {
+      const src = f.d.start;
+      if (src !== undefined)
+        guard(() => void (f.start = filling(f, src, `${at}.fields.${f.name}.start`)));
+      if (f.d.auto && f.d.need && src === undefined)
+        problems.push(
+          new Problem(
+            `${at}.fields.${f.name}.auto`,
+            "Nobody is asked for this, so it can't be needed without a `start`.",
+          ),
+        );
+    }
+    guard(() => {
+      for (const name of needs(d.asks ?? [], `${at}.asks`))
+        if (ck.fields[name]!.d.auto || ck.fields[name]!.d.type === "serial")
+          throw new Problem(
+            `${at}.asks`,
+            `"${name}" is filled by the app, so a form can't ask it.`,
+          );
+    });
     for (const v of Object.keys(d.values ?? {}))
       guard(() => valueNode(k, v, [], `${at}.values.${v}`));
     for (const [r, x] of Object.entries(d.rules ?? {}))
@@ -961,6 +986,14 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           if (!ck.stages.includes(st))
             throw new Problem(p, `There is no stage "${st}".`, near(st, ck.stages));
         needs(x.asks ?? [], p + ".asks");
+        ck.sets[m] = needs(Object.keys(x.sets ?? {}), p + ".sets").map((name) => {
+          const node = filling(ck.fields[name]!, x.sets![name]!, `${p}.sets.${name}`);
+          walk(node, (n) => {
+            if (n.op === "agg" || n.op === "via")
+              throw new Problem(`${p}.sets.${name}`, "A move fills in only from its own record.");
+          });
+          return { name, node };
+        });
         checkWords(x.words, p + ".words");
         once(x.only_if, m, p + ".only_if");
       });
@@ -1029,7 +1062,6 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             if (!names(k).includes(x))
               throw new Problem(p + ".show", `${k} has no "${x}".`, near(x, names(k)));
         const full = g.in_full ?? [];
-        const fixed = g.read_only ?? [];
         for (const x of full)
           if (!ck.values[x])
             throw new Problem(
@@ -1037,22 +1069,14 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               `${k} has no worked-out value "${x}".`,
               near(x, Object.keys(ck.values)),
             );
-        for (const x of fixed)
-          if (!ck.fields[x])
-            throw new Problem(
-              p + ".read_only",
-              `${k} has no field "${x}".`,
-              near(x, Object.keys(ck.fields)),
-            );
         if (ck.part) throw new Problem(p, `${k} are part of ${ck.part.to} and follow them.`);
         roles[r]![k] = {
           see:
             g.see === "all"
               ? undefined
               : want(formula(g.see, p + ".see", k), "bool", { place: p, stack: [] }, "`see`"),
-          show: Array.isArray(g.show) ? new Set([...g.show, ...full, ...fixed]) : undefined,
+          show: Array.isArray(g.show) ? new Set([...g.show, ...full]) : undefined,
           full: new Set(full),
-          fixed: new Set(fixed),
           do: new Set(g.do ?? []),
         };
       });
@@ -1109,6 +1133,15 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         const listed = kindOf(x.list, p);
         const all = names(x.list);
         const usual = all.filter((n) => !listed.facts[n]);
+        const other = x.instead_of && (blocks?.[x.instead_of] as Block | undefined);
+        if (x.instead_of && (!other || !other.list || other.instead_of || x.instead_of === b))
+          throw new Problem(
+            `${p}.instead_of`,
+            "Name the first of these lists, one on this screen.",
+            Object.entries(blocks ?? {}).flatMap(([name, one]) =>
+              name !== b && (one as Block | null)?.list && !(one as Block).instead_of ? [name] : [],
+            ),
+          );
         for (const n of [
           ...(x.show ?? []),
           ...[x.by, x.on, x.sort, x.total].flatMap((q) => q ?? []),

@@ -23,7 +23,7 @@ export const shows = (c: C, g: CGrant, kind: string, name: string) =>
   !g.show || isPart(c, kind) || g.show.has(name);
 /** Whether a role that may change this kind may change this field of it. */
 export const maySet = (c: C, g: CGrant, kind: string, name: string) =>
-  shows(c, g, kind, name) && (isPart(c, kind) || !g.fixed.has(name));
+  shows(c, g, kind, name) && !c.kinds[kind]!.fields[name]?.d.auto;
 
 const readsOf = new WeakMap<Node, Read[]>();
 export const allReads = (c: C, n: Node, kind: string): Read[] => {

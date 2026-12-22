@@ -13,6 +13,7 @@ kinds:
   clients:
     title: name
     words: { one: Client, many: Clients, add: New client }
+    asks: [name, type, prospect]
     fields:
       name: { words: Name, type: text, need: true }
       nickname: { words: Also called, type: text }
@@ -67,6 +68,7 @@ kinds:
   contacts:
     title: name
     words: { one: Contact, many: Contacts, add: Add contact }
+    asks: [client, name, job, emails, phones, billing, notes]
     fields:
       name: { words: Name, type: text, need: true }
       client: { words: Client, type: link, to: clients, need: true }
@@ -91,13 +93,14 @@ kinds:
     posted: true
     title: note
     words: { one: Contact made, many: Contact made, add: Log contact }
+    asks: [client, contact, how, at, note]
     fields:
       client: { words: Client, type: link, to: clients, need: true }
       contact: { words: Who, type: link, to: contacts }
       how: { words: How, type: choice, of: [call, meeting, email, message, other], need: true }
       at: { words: When, type: date, time: true, need: true }
       note: { words: Note, type: text }
-      by: { words: Logged by, type: person, start: "me" }
+      by: { words: Logged by, type: person, auto: true, start: "me" }
     same: [client, contact, how, at]
     only_if:
       not_ahead: { say: "Log contact after it happens.", is: "at <= now" }
@@ -173,8 +176,13 @@ screens:
         sort: name,
       }
     vendors:
-      { list: clients, where: "stage = 'active' and type = 'vendor'", show: [name, looks_after] }
-    closed: { list: clients, where: "stage = 'closed'", show: [name] }
+      {
+        instead_of: all,
+        list: clients,
+        where: "stage = 'active' and type = 'vendor'",
+        show: [name, looks_after],
+      }
+    closed: { instead_of: all, list: clients, where: "stage = 'closed'", show: [name] }
   client:
     of: clients
     top: { record: [standing, looks_after, source, tags, address, notes] }

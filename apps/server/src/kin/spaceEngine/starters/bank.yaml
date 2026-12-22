@@ -33,6 +33,7 @@ kinds:
     title: ends
     words: { one: Statement, many: Statements, add: Send a statement }
     currency: account
+    asks: [account, starts, ends, opening, closing, file]
     fields:
       account: { words: Account, type: link, to: accounts, need: true }
       starts: { words: From, type: date, need: true }
@@ -92,6 +93,7 @@ kinds:
     posted: true
     title: note
     words: { one: Explanation, many: Explanations, add: Say what this is }
+    asks: [line, how, sort, money_in, money_out, note]
     fields:
       line: { words: Bank line, type: link, to: bank_lines, need: true }
       how:
@@ -105,7 +107,7 @@ kinds:
           of: [payment received, expense, transfer, salary, tax, charges, interest, other],
         }
       note: { words: Note, type: text }
-      by: { words: Answered by, type: person, start: "me" }
+      by: { words: Answered by, type: person, auto: true, start: "me" }
     unique: { fields: [line], say: "This line already has an answer. Take it back first." }
     rules:
       one_match:

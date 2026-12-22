@@ -1,6 +1,6 @@
 // check.ts: explores small worlds built from a definition and holds them to the platform's laws.
 // The laws speak of records, posting, periods, readers and finishing. No definition can write, weaken or skip one.
-import { compile, type Def, type Node, type Problem } from "./lang.ts";
+import { compile, type C, type Def, type Node, type Problem } from "./lang.ts";
 import {
   addDate,
   allReads,
@@ -135,6 +135,10 @@ type Nd = {
   expanded: boolean;
 };
 const J = JSON.stringify;
+const filledBy = (k: C["kinds"][string], move: string) => [
+  ...(k.d.moves?.[move]?.asks ?? []),
+  ...(k.sets[move] ?? []).map((one) => one.name),
+];
 const MOST_TRAITS = 1024;
 const NOBODY = {
   id: "",
@@ -414,9 +418,7 @@ export function check(
       const now = byMonth(cx(c, s1, "owner"), figure);
       const its = new Set([
         s1.today.slice(0, 7),
-        ...(c.kinds[kind]!.d.moves![cmd.by]!.asks ?? []).map((f) =>
-          String(find(s1, cmd.id)!.f[f]).slice(0, 7),
-        ),
+        ...filledBy(c.kinds[kind]!, cmd.by).map((f) => String(find(s1, cmd.id)!.f[f]).slice(0, 7)),
       ]);
       for (const month of new Set([...Object.keys(was), ...Object.keys(now)])) {
         if (!month || its.has(month) || J(norm(was[month] ?? 0)) === J(norm(now[month] ?? 0)))
@@ -873,7 +875,10 @@ export function check(
         name = key.slice(k.length + 1),
         ck = c.kinds[k],
         hit = new Set((when.get(key) ?? []).map((w) => w.check));
-      if (name === "stage" || Object.values(ck!.d.moves ?? {}).some((m) => m.asks?.includes(name)))
+      if (
+        name === "stage" ||
+        Object.keys(ck!.d.moves ?? {}).some((m) => filledBy(ck!, m).includes(name))
+      )
         for (const w of when.get(`${k}.stage`) ?? []) hit.add(w.check);
       if (far.get(key) === "any") {
         for (const ch of all) if (ch.kind === k) hit.add(ch);
@@ -1278,9 +1283,7 @@ export function check(
         (a) =>
           a === "add" ||
           a === "reverse" ||
-          (a === "edit"
-            ? f !== "stage"
-            : f === "stage" || c.kinds[k!]!.d.moves?.[a!]?.asks?.includes(f!)),
+          (a === "edit" ? f !== "stage" : f === "stage" || filledBy(c.kinds[k!]!, a!).includes(f!)),
       );
       if (acts.length)
         for (const w of ws)
