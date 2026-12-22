@@ -477,6 +477,110 @@ roles:
   });
 });
 
+describe("what a Space does by itself", () => {
+  const jobs = (automations: string, more = "") => `
+space: jobs
+name: Jobs
+kinds:
+  jobs:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      holder: { type: person, need: true }
+      due_on: { type: date }
+      size: { type: number }
+    stages: { open: {}, done: {} }
+    moves: { finish: { from: [open], to: done } }
+    done: stage = 'done'
+    waits: { on: holder, by: due_on }
+  lines:
+    title: what
+    fields:
+      job: { type: link, to: jobs, part: true, need: true }
+      what: { type: text }
+figures: { size: sum(jobs.size) }
+roles:
+  crew: { jobs: { see: all } }
+  mates: { jobs: { see: holder = me } }
+  guests: {}
+${more}
+automations:
+${automations}`;
+
+  it("reads what to watch and whom to tell or ask", () => {
+    const { automations } = company(
+      jobs(`
+  ready: { when: { moved: jobs, to: done }, tell: [me, crew, holder], say: Look at it. }
+  chase: { when: { late: jobs, by: 10 }, agent: Draft a reminder., needs: [Mail] }
+  soon: { when: { due: jobs, within: 7 }, tell: me }
+  big: { when: { figure: size, above: 40 }, tell: [me, crew] }`),
+    );
+    expect(automations).toEqual([
+      {
+        name: "ready",
+        space: "jobs",
+        when: { on: "moved", kind: "jobs", to: "done" },
+        does: { tell: ["me", "crew", "holder"], say: "Look at it." },
+      },
+      {
+        name: "chase",
+        space: "jobs",
+        when: { on: "late", kind: "jobs", days: 10 },
+        does: { agent: "Draft a reminder.", needs: ["mail"] },
+      },
+      {
+        name: "soon",
+        space: "jobs",
+        when: { on: "late", kind: "jobs", days: -7 },
+        does: { tell: ["me"] },
+      },
+      {
+        name: "big",
+        space: "jobs",
+        when: { on: "figure", figure: "size", side: "above", limit: 40 },
+        does: { tell: ["me", "crew"] },
+      },
+    ]);
+  });
+
+  it.each([
+    [
+      "{ when: { added: job }, tell: me }",
+      'jobs: automations.a.when.added: This Space has no kind "job"',
+    ],
+    ["{ when: { added: lines }, tell: me }", "Watch jobs."],
+    ["{ when: { moved: jobs, to: closed }, tell: me }", 'There is no stage "closed"'],
+    ["{ when: { added: jobs, late: jobs }, tell: me }", "Say one thing to watch"],
+    ["{ when: { added: jobs, by: 3 }, tell: me }", "`by` doesn't go with `added`"],
+    ["{ when: { due: jobs }, tell: me }", "Say how many days before"],
+    ["{ when: { late: lines }, tell: me }", "Nothing says when one of the lines is due"],
+    ["{ when: { late: jobs }, tell: holder }", "already reminds whoever it waits on"],
+    ["{ when: { figure: size }, tell: me }", "Say `above` or `below`"],
+    ["{ when: { figure: size, above: 1, in: today }, tell: me }", "no date"],
+    ["{ when: { figure: size, above: 1 }, tell: mates }", "can't open all the jobs"],
+    ["{ when: { added: jobs }, tell: guests }", "guests can't open jobs"],
+    ["{ when: { added: jobs }, tell: size }", '"size" on jobs is not a person'],
+    ["{ when: { added: jobs }, tell: boss }", 'Nobody here is called "boss"'],
+    ["{ when: { added: jobs }, tell: me, agent: Do it. }", "one of the two"],
+    ["{ when: { added: jobs }, tell: me, needs: [mail] }", "Telling people needs no other app"],
+  ])("says what is wrong with %s", (one, words) => {
+    expect(said(jobs(`  a: ${one}`))).toContain(words);
+  });
+
+  it("refuses two that would say the same thing twice, and more than anyone could follow", () => {
+    expect(
+      said(
+        jobs("  a: { when: { added: jobs }, tell: me }\n  b: { when: { added: jobs }, tell: me }"),
+      ),
+    ).toContain('the same as "a"');
+    const many = Array.from(
+      { length: 21 },
+      (_, n) => `  a${n}: { when: { late: jobs, by: ${n + 2} }, tell: me }`,
+    );
+    expect(said(jobs(many.join("\n")))).toContain("may have 20 automations, and this has 21");
+  });
+});
+
 describe("one request", () => {
   const c = company(SHOP);
   it("saves all of it or nothing, and asks the rules once at the end", () => {

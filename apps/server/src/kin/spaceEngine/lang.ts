@@ -1,5 +1,6 @@
 // lang.ts: formulas become ONE typed tree. The in-memory reader (engine.ts) and the SQL writer (sql.ts) both walk it.
 // It knows records, links, stages, posting, dates and currencies as types. It knows no business.
+import { readAutomations, type Automation, type AutomationDef } from "./automations.ts";
 import { combine } from "./company.ts";
 import {
   COMPANY_DETAIL_TYPES,
@@ -186,6 +187,8 @@ export type Def = {
   figures?: Record<string, string>;
   roles?: Record<string, Record<string, Grant>>;
   screens?: Record<string, Record<string, unknown> | null>;
+  /** What it does by itself, as whoever published it. */
+  automations?: Record<string, AutomationDef>;
   examples?: {
     say: string;
     today: string;
@@ -288,6 +291,7 @@ export type C = {
   figures: Record<string, { node: Node; dated: boolean; splits: string[] }>;
   roles: Record<string, Record<string, CGrant>>;
   lists: CList[];
+  automations: Automation[];
 };
 
 /** The formula node for a named stage, fact, worked-out value, or field of a kind. */
@@ -1811,7 +1815,27 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     };
     guard(() => round(k, []));
   }
-  const c: C = { def, kinds, figures, roles, lists };
+  const automations = defs.flatMap((d) =>
+    uses.has(d?.space)
+      ? readAutomations(
+          d,
+          alone ? "" : `${d.space}: `,
+          {
+            kinds,
+            figures,
+            names,
+            figureKey: (name) => (alone ? name : `${d.space}__${name}`),
+            aggregates: (node) => {
+              const added: string[] = [];
+              walk(node, (n) => void (n.op === "agg" && added.push(n.kind)));
+              return added;
+            },
+          },
+          guard,
+        )
+      : [],
+  );
+  const c: C = { def, kinds, figures, roles, lists, automations };
   if (!problems.length)
     for (const ck of Object.values(kinds)) {
       for (const r of [...ck.rules, ...Object.values(ck.only).flat()])

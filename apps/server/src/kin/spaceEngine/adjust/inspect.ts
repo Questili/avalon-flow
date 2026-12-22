@@ -100,6 +100,8 @@ export function pinnedInCompany(company: C, ownSpace: string): Pinned {
       if (grant.see) inspectNode(grant.see, "Used by who can open records");
   for (const list of company.lists)
     if (list.where) inspectNode(list.where, "Used to filter a list");
+  for (const { when } of company.automations)
+    if (when.on === "moved") pin(stages, `${when.kind}:${when.to}`, "Used by an automation");
 
   return { stages, choices };
 }
