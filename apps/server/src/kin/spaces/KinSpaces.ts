@@ -200,7 +200,7 @@ const accessEnded = new KinChatError({
 });
 
 /** The person asking in this company while they belong to it; once removed, nothing reads or changes. */
-const personIn = Effect.fn("KinSpaces.personIn")(function* (
+export const personIn = Effect.fn("KinSpaces.personIn")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
 ) {

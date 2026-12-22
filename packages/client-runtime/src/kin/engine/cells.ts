@@ -9,6 +9,7 @@ import { mSource } from "gt-i18n";
 
 import { KIN_DAY_MS } from "../kinDays.ts";
 import { kinSpaceAmount, kinSpaceDay } from "../kinSpace.ts";
+import { kinLocalDay } from "../kinWorkClients.ts";
 import { KIN_ENGINE_COPY as COPY } from "./copy.ts";
 import type {
   KinCellLook,
@@ -22,19 +23,9 @@ const resolver = (context: KinLookContext) => context.m ?? mSource;
 const localeOf = (context: KinLookContext) => context.locale ?? "en-GB";
 
 /** Today where the company is, as "2026-12-22". */
-export function kinEngineToday(context: KinLookContext): string {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      ...(context.zone === undefined ? {} : { timeZone: context.zone }),
-    })
-      .formatToParts(context.now)
-      .map((one) => [one.type, one.value]),
-  );
-  return `${parts.year}-${parts.month}-${parts.day}`;
-}
+export const kinEngineToday = (context: KinLookContext) =>
+  // oxlint-disable-next-line effecttsgo/global-date -- A pure view helper, outside an Effect runtime.
+  kinLocalDay(new Date(context.now), context.zone ?? null);
 
 export const kinDaysFrom = (from: string, to: string) =>
   Math.round((Date.parse(to.slice(0, 10)) - Date.parse(from.slice(0, 10))) / KIN_DAY_MS);

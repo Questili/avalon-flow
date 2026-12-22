@@ -96,6 +96,8 @@ import * as McpGateway from "./connections/McpGateway.ts";
 
 import { nameOrgScopes } from "./access/KinScopes.ts";
 import * as KinNumbers from "./numbers/KinNumbers.ts";
+import * as SpaceEngine from "./spaceEngine/service/SpaceEngine.ts";
+import * as SpaceRecords from "./spaceEngine/service/SpaceRecords.ts";
 import * as KinShell from "./shell/KinShell.ts";
 import * as KinFiles from "./files/KinFiles.ts";
 import * as KinScopes from "./access/KinScopes.ts";
@@ -291,6 +293,7 @@ const enabled = Layer.effect(
       ),
     ).pipe(
       Layer.merge(KinShell.layer),
+      Layer.merge(SpaceEngine.layer.pipe(Layer.provideMerge(SpaceRecords.layer))),
       Layer.merge(KinOutsideMedia.layer),
       Layer.merge(fenceLayer),
       Layer.merge(ScopedMemoryStore.liveLayer),

@@ -1,0 +1,312 @@
+import {
+  isCalendarDay,
+  parseKinMoney,
+  type KinEngineActResult,
+  type KinEngineCell,
+  type KinEngineColumn,
+  type KinEngineCommand,
+  type KinEngineDoable,
+  type KinEngineFormField,
+  type KinEngineRow,
+} from "@t3tools/contracts";
+import { mSource, type M } from "gt-i18n";
+
+import { kinMoneyDraft } from "../kinLists.ts";
+import { KIN_ENGINE_COPY as COPY } from "./copy.ts";
+import type { KinCellPart, KinLaneLook, KinListLook, KinRowLook } from "./lookTypes.ts";
+
+/**
+ * What a person has put in a field: typed text for text, numbers, amounts, days ("2026-12-22"),
+ * times ("2026-12-22T11:00") and a choice's id; the picked people, records or files; or yes and no.
+ */
+export type KinDraftValue = string | boolean | ReadonlyArray<KinCellPart>;
+export type KinEngineDraft = Readonly<Record<string, KinDraftValue>>;
+type SentFields = Extract<KinEngineCommand, { readonly do: "add" }>["with"];
+type SentValue = SentFields[string];
+type Field = Pick<KinEngineFormField, "name" | "type"> &
+  Partial<Pick<KinEngineFormField, "need" | "signed" | "start">>;
+
+export interface KinFormContext {
+  /** What a bare "2400" is in: the record's currency, else the company's. */
+  readonly currency?: string | undefined;
+  readonly m?: M | undefined;
+}
+
+const currencyOf = (cell: KinEngineCell | undefined) =>
+  cell !== null && typeof cell === "object" && cell._tag === "money"
+    ? cell.amounts[0]?.currency
+    : undefined;
+
+/** A stored value as the field shows it before anyone types. */
+export function kinDraftValue(cell: KinEngineCell | undefined): KinDraftValue {
+  if (cell === null || cell === undefined) return "";
+  if (typeof cell === "boolean") return cell;
+  if (typeof cell !== "object") return String(cell);
+  switch (cell._tag) {
+    case "money": {
+      const [only] = cell.amounts;
+      return only === undefined ? "" : kinMoneyDraft(only, only.currency);
+    }
+    case "people":
+      return cell.who.map((one) => ({ id: one.id, text: one.name }));
+    case "links":
+      return cell.to.map((one) => ({ id: one.id, text: one.title }));
+    case "files":
+      return cell.files.map((one) => ({ id: one.id, text: one.name }));
+  }
+}
+
+/** The form as it opens: what the host suggests, and for a change, what the record holds. */
+export const kinFormStart = (doable: KinEngineDoable, row?: KinEngineRow): KinEngineDraft =>
+  Object.fromEntries(
+    doable.asks.map((field) => [
+      field.name,
+      kinDraftValue(
+        doable.id === "edit" ? (row?.cells[field.name] ?? field.start) : field.start,
+      ),
+    ]),
+  );
+
+/** "No" is an answer; a yes or no nobody chose is "". */
+const blank = (value: KinDraftValue | undefined) => {
+  if (value === undefined) return true;
+  if (typeof value === "boolean") return false;
+  return typeof value === "string" ? value.trim() === "" : value.length === 0;
+};
+
+/** Needed fields still blank, in the form's order, so an app can go to the first. */
+export const kinFormMissing = (
+  doable: KinEngineDoable,
+  draft: KinEngineDraft,
+): ReadonlyArray<string> =>
+  doable.asks.filter((field) => field.need && blank(draft[field.name])).map((field) => field.name);
+
+type Read =
+  | { readonly ok: true; readonly value: SentValue }
+  | { readonly ok: false; readonly problem: string };
+
+const TIME = /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d$/;
+const NUMBER = /^\d+(?:\.\d+)?$|^\.\d+$/;
+
+/** One field's draft as the host takes it, or what is wrong with it. */
+export function kinFieldSent(
+  field: Field,
+  value: KinDraftValue | undefined,
+  context: KinFormContext = {},
+): Read {
+  const m = context.m ?? mSource;
+  const problem = (text: (typeof COPY)["required"]): Read => ({ ok: false, problem: m(text) });
+  if (blank(value)) return field.need ? problem(COPY.required) : { ok: true, value: null };
+  if (typeof value === "boolean") return { ok: true, value };
+  if (typeof value === "object") {
+    const ids = value.flatMap((one) => (one.id === null ? [] : [one.id]));
+    const { type } = field;
+    const many = "many" in type && type.many;
+    return { ok: true, value: many ? ids : (ids[0] ?? null) };
+  }
+  const text = (value ?? "").trim();
+  const minus = /^[-−]/.test(text);
+  const size = text.replace(/^[-−]\s*/, "");
+  switch (field.type._tag) {
+    case "number": {
+      const plain = size.replace(/[\s,]/g, "");
+      if (!NUMBER.test(plain)) return problem(COPY.badNumber);
+      return { ok: true, value: minus ? -Number(plain) : Number(plain) };
+    }
+    case "money": {
+      const currency = currencyOf(field.start) ?? context.currency;
+      const read = parseKinMoney(size, currency ?? "");
+      if ("error" in read) return problem(COPY.badAmount);
+      if (currency !== undefined && read.money.currency !== currency)
+        return { ok: false, problem: m(COPY.wrongCurrency(currency)) };
+      if (minus && !field.signed) return problem(COPY.notNegative);
+      return { ok: true, value: minus ? -read.money.minor : read.money.minor };
+    }
+    case "date":
+      if (field.type.time)
+        return TIME.test(text) && isCalendarDay(text.slice(0, 10))
+          ? { ok: true, value: text }
+          : problem(COPY.badTime);
+      return isCalendarDay(text) ? { ok: true, value: text } : problem(COPY.badDate);
+    default:
+      return { ok: true, value: text };
+  }
+}
+
+export type KinFormResult =
+  /** `command` is null when a change changed nothing, so there is nothing to send. */
+  | { readonly ok: true; readonly command: KinEngineCommand | null }
+  /** By field, in words. */
+  | { readonly ok: false; readonly problems: Readonly<Record<string, string>> };
+
+const sameDraft = (one: KinDraftValue | undefined, other: KinDraftValue | undefined) => {
+  const key = (value: KinDraftValue | undefined) =>
+    typeof value === "object" ? value.map((part) => part.id).join("\n") : String(value ?? "").trim();
+  return key(one) === key(other);
+};
+
+/** A filled form as the command the host runs. An edit sends only what changed. */
+export function kinFormCommand(
+  doable: KinEngineDoable,
+  draft: KinEngineDraft,
+  row?: KinEngineRow,
+  context: KinFormContext = {},
+): KinFormResult {
+  const start = kinFormStart(doable, row);
+  const problems: Record<string, string> = {};
+  const fields: Record<string, SentValue> = {};
+  for (const field of doable.asks) {
+    if (doable.id === "edit" && sameDraft(draft[field.name], start[field.name])) continue;
+    const held = doable.id === "edit" ? row?.cells[field.name] : undefined;
+    const read = kinFieldSent(
+      held === undefined || held === null ? field : { ...field, start: held },
+      draft[field.name],
+      context,
+    );
+    if (!read.ok) problems[field.name] = read.problem;
+    // A new record's blank field is left to the definition's own start.
+    else if (read.value !== null || doable.id !== "add") fields[field.name] = read.value;
+  }
+  if (Object.keys(problems).length > 0) return { ok: false, problems };
+  if (doable.id === "add")
+    return { ok: true, command: { do: "add", kind: doable.kind, with: fields } };
+  if (row === undefined) return { ok: true, command: null };
+  if (doable.id === "reverse") return { ok: true, command: { do: "reverse", id: row.id } };
+  if (doable.id === "edit")
+    return {
+      ok: true,
+      command:
+        Object.keys(fields).length === 0
+          ? null
+          : { do: "edit", id: row.id, rev: row.rev, with: fields },
+    };
+  return {
+    ok: true,
+    command: {
+      do: "move",
+      id: row.id,
+      rev: row.rev,
+      by: doable.id,
+      ...(Object.keys(fields).length === 0 ? {} : { with: fields }),
+    },
+  };
+}
+
+/** One value changed where it stands, in a row or on a record. */
+export function kinCellCommand(
+  row: KinEngineRow,
+  column: KinEngineColumn,
+  value: KinDraftValue,
+  context: KinFormContext = {},
+): KinFormResult {
+  const held = row.cells[column.name];
+  if (sameDraft(value, kinDraftValue(held))) return { ok: true, command: null };
+  const read = kinFieldSent({ ...column, start: held ?? null }, value, context);
+  if (!read.ok) return { ok: false, problems: { [column.name]: read.problem } };
+  return {
+    ok: true,
+    command: { do: "edit", id: row.id, rev: row.rev, with: { [column.name]: read.value } },
+  };
+}
+
+/** The one field to type for a quick add: it is all that is needed, so Return can save. */
+export function kinQuickField(doable: KinEngineDoable): KinEngineFormField | null {
+  const open = doable.asks.filter(
+    (field) => field.need && (field.start === undefined || field.start === null),
+  );
+  const [only, another] = open;
+  return only !== undefined && another === undefined && only.type._tag === "text" ? only : null;
+}
+
+export type KinLaneDrop =
+  | { readonly _tag: "send"; readonly command: KinEngineCommand }
+  /** It has to ask something first, or ask whether it's meant. */
+  | { readonly _tag: "ask"; readonly doable: KinEngineDoable }
+  /** Already there, or not a move this person has for it. */
+  | { readonly _tag: "no" };
+
+/** What dropping a card on a lane does. The same acts are buttons on the row. */
+export function kinLaneDrop(
+  list: Pick<KinListLook, "block">,
+  row: KinRowLook,
+  lane: Pick<KinLaneLook, "value">,
+): KinLaneDrop {
+  const by = list.block.by;
+  if (by === undefined) return { _tag: "no" };
+  if (row.row.cells[by] === lane.value) return { _tag: "no" };
+  const move = row.can.find((one) => one.to !== undefined && one.to === lane.value);
+  if (move !== undefined) {
+    if (move.confirm || move.asks.length > 0) return { _tag: "ask", doable: move };
+    return {
+      _tag: "send",
+      command: { do: "move", id: row.id, rev: row.row.rev, by: move.id },
+    };
+  }
+  const column = list.block.columns.find((one) => one.name === by);
+  if (column === undefined || !column.editable || !row.can.some((one) => one.id === "edit"))
+    return { _tag: "no" };
+  const { type } = column;
+  // A lane holds one person or record; a field that holds several can't be set from it.
+  if ("many" in type && type.many) return { _tag: "no" };
+  return {
+    _tag: "send",
+    command: { do: "edit", id: row.id, rev: row.row.rev, with: { [by]: lane.value } },
+  };
+}
+
+export interface KinSameChoices {
+  /** The records it looks like, to show beside what was entered. */
+  readonly like: ReadonlyArray<KinEngineRow>;
+  /** "It's the same one": nothing is sent, and the form closes. */
+  readonly sameLabel: string;
+  readonly bothLabel: string;
+  /** Sends everything again, saying these are different. A new tap, with its own request id. */
+  readonly both: ReadonlyArray<KinEngineCommand>;
+}
+
+export function kinSameChoices(
+  answer: Extract<KinEngineActResult, { readonly _tag: "same" }>,
+  commands: ReadonlyArray<KinEngineCommand>,
+  m: M = mSource,
+): KinSameChoices {
+  return {
+    like: answer.like,
+    sameLabel: m(COPY.sameOne),
+    bothLabel: m(COPY.keepBoth),
+    both: commands.map((command, step) =>
+      step === answer.step && command.do === "add"
+        ? {
+            ...command,
+            notSameAs: [
+              ...new Set([...(command.notSameAs ?? []), ...answer.like.map((one) => one.id)]),
+            ],
+          }
+        : command,
+    ),
+  };
+}
+
+export interface KinRefusal {
+  readonly say: string;
+  /** The form's own field to go back to, when the form has it. */
+  readonly field: string | null;
+  /** Records that would have to change first; each opens. */
+  readonly fix: ReadonlyArray<{
+    readonly id: string;
+    readonly title: string;
+    readonly row: KinEngineRow;
+  }>;
+}
+
+export const kinRefusal = (
+  answer: Extract<KinEngineActResult, { readonly _tag: "refused" }>,
+  doable?: KinEngineDoable,
+  m: M = mSource,
+): KinRefusal => ({
+  say: answer.say,
+  field:
+    doable !== undefined && !doable.asks.some((one) => one.name === answer.field)
+      ? null
+      : (answer.field ?? null),
+  fix: answer.fix.map((row) => ({ id: row.id, title: row.title.trim() || m(COPY.untitled), row })),
+});

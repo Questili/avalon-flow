@@ -670,12 +670,14 @@ const offPin = (
     return fits ? [] : [`${key}: measured ${value ?? "none"}, pinned ${pin ?? "none"}`];
   });
 
-/** The pinned keys of one test: chat's are `chat.`, Spaces' are `spaces.`, every other key is the hot reads'. */
+/** The pinned keys of one test: chat's are `chat.`, Spaces' are `spaces.` and `engine.`, every other key is the hot reads'. */
 const pinned = (chat: boolean) =>
   Object.fromEntries(
     Object.entries(budget).filter(
       ([key]) =>
-        !key.startsWith("spaces.") && (key.startsWith("chat.") || key.startsWith("pins.")) === chat,
+        !key.startsWith("spaces.") &&
+        !key.startsWith("engine.") &&
+        (key.startsWith("chat.") || key.startsWith("pins.")) === chat,
     ),
   );
 
