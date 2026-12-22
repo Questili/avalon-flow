@@ -46,6 +46,7 @@ import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import type { Cmd } from "../types.ts";
 import { withReadSession } from "../store/readSession.ts";
+import { peopleNames } from "../store/titles.ts";
 import { makeSpaceHistory } from "../history/service.ts";
 import {
   drawList,
@@ -251,17 +252,10 @@ const make = Effect.gen(function* () {
   const withSql = Effect.provideService(SqlClient.SqlClient, sql);
   const recordHistory = makeSpaceHistory();
 
-  const namesIn = (orgId: KinOrgId): Drawing["people"] =>
-    Effect.fn("SpaceEngine.names")(function* (ids) {
-      if (ids.length === 0) return new Map();
-      const rows = yield* sql<{ id: string; name: string }>`
-        SELECT person_id AS id, display_name AS name FROM kin_people
-          WHERE org_id = ${orgId} AND ${sql.in("person_id", ids)}
-        UNION ALL
-        SELECT agent_id AS id, display_name AS name FROM kin_agents
-          WHERE org_id = ${orgId} AND ${sql.in("agent_id", ids)}`;
-      return new Map(rows.map(({ id, name }) => [id, name]));
-    });
+  const namesIn =
+    (orgId: KinOrgId): Drawing["people"] =>
+    (ids) =>
+      withSql(peopleNames(orgId, ids));
 
   const asker = Effect.fn("SpaceEngine.asker")(
     function* (people: People, orgId: KinOrgId) {

@@ -1091,3 +1091,39 @@ kinds:
     assert.isFalse((yield* publish(`${TEAM_WORK}# ${"x".repeat(300_000)}`)).ok);
   }).pipe(Effect.provide(memory)),
 );
+
+const NOTED = `space: noted
+name: Noted
+kinds:
+  clients: { title: name, fields: { name: { type: text, need: true } } }
+  visits: { title: client, fields: { client: { type: link, to: clients }, day: { type: date } } }
+  replies: { title: visit, fields: { visit: { type: link, to: visits } } }
+roles:
+  guest: { visits: { see: all, do: [] } }
+`;
+it.effect("names a record that is called after another one, and says nothing it may not", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    yield* published(store, "org", [{ space: "noted", version: 1, body: NOTED }]);
+    yield* act(store, "org", "r1", [
+      { do: "add", kind: "clients", with: { name: "Lumen" } },
+      { do: "add", kind: "visits", with: { client: "clients:1" } },
+      { do: "add", kind: "visits", with: {} },
+      { do: "add", kind: "replies", with: { visit: "visits:1" } },
+    ]);
+    const asked = ["replies:1", "visits:1", "visits:2"];
+    assert.deepStrictEqual([...(yield* store.titles("org", owner, asked))].toSorted(), [
+      ["replies:1", "Lumen"],
+      ["visits:1", "Lumen"],
+      ["visits:2", "Visits"],
+    ]);
+    const guest: Who = { id: "ana", owner: false, roles: ["guest"] };
+    assert.deepStrictEqual(
+      [...(yield* store.titles("org", guest, asked))],
+      [
+        ["visits:2", "Visits"],
+        ["visits:1", "Private"],
+      ],
+    );
+  }).pipe(Effect.provide(memory)),
+);

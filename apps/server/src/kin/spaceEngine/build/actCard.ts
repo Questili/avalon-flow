@@ -22,6 +22,7 @@ import type { C, CKind } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
+import { peopleNames } from "../store/titles.ts";
 import { labelOf as wordLabel, optionLabel, readable } from "../service/words.ts";
 import type { Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { treeOf } from "./body.ts";
@@ -161,22 +162,6 @@ const formatValue = (
   }
 };
 
-const peopleLookup = Effect.fn("SpaceActCard.people")(function* (
-  orgId: KinOrgId,
-  ids: ReadonlyArray<string>,
-) {
-  const unique = [...new Set(ids.filter((id) => id !== ""))];
-  if (unique.length === 0) return new Map<string, string>();
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ id: string; name: string }>`
-    SELECT person_id AS id, display_name AS name FROM kin_people
-      WHERE org_id = ${orgId} AND ${sql.in("person_id", unique)}
-    UNION ALL
-    SELECT agent_id AS id, display_name AS name FROM kin_agents
-      WHERE org_id = ${orgId} AND ${sql.in("agent_id", unique)}`;
-  return new Map(rows.map((row) => [row.id, row.name] as const));
-});
-
 /** The names of every person and record these cells point to, as `who` may read them. */
 const lookupFor = Effect.fn("SpaceActCard.lookup")(function* (
   store: SpaceStore,
@@ -196,7 +181,7 @@ const lookupFor = Effect.fn("SpaceActCard.lookup")(function* (
   return {
     c,
     home: yield* homeCurrency(orgId),
-    people: yield* peopleLookup(orgId, persons),
+    people: yield* peopleNames(orgId, persons),
     titles: yield* store.titles(orgId, who, links),
   } satisfies FormatLookup;
 });

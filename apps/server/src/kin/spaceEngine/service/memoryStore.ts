@@ -27,6 +27,7 @@ import type { CompanyDetails } from "../companyDetails.ts";
 import type { C } from "../lang.ts";
 import { takeBack } from "../takeBack.ts";
 import { requestKey } from "../store/requestKey.ts";
+import { titlesOf } from "../store/titles.ts";
 import { heldIn, withHeldRoles } from "../roles.ts";
 import type {
   Change,
@@ -405,19 +406,25 @@ export const makeMemoryStore = (options: {
         };
       }),
     titles: (org, who, ids) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         const room = roomOf(org);
         const { c } = room.company;
         const at = eyes(c, room.state, who);
-        const titles = new Map<string, string>();
-        for (const id of new Set(ids)) {
-          const record = find(room.state, id);
-          if (!record || !opens(at, record)) continue;
-          const title = c.kinds[record.kind]!.d.title;
-          const words = title === undefined ? undefined : cellIn(at, room.state, record, title);
-          titles.set(id, typeof words === "string" ? words : "");
-        }
-        return titles;
+        return titlesOf(
+          {
+            c,
+            home: homeOf(room.state),
+            people: () => Effect.succeed(new Map()),
+            rows: (_kind, some) =>
+              Effect.succeed(
+                some.flatMap((id) => {
+                  const record = find(room.state, id);
+                  return record && opens(at, record) ? [rowOf(room, at, record)] : [];
+                }),
+              ),
+          },
+          ids,
+        );
       }),
     act: (org, who, ask) =>
       Effect.suspend(() => {

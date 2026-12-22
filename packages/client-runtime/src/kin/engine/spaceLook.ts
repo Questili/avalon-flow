@@ -330,7 +330,15 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
       : cell;
   });
   const title = rowTitle(plan, row, cells);
-  const trailing = cells.find((one) => one.name === plan.trailing?.name && one.text !== null);
+  // A row with nothing in the list's own amount still says the amount it does have.
+  const trailing =
+    cells.find((one) => one.name === plan.trailing?.name && one.text !== null) ??
+    cells.findLast(
+      (one) =>
+        one.text !== null &&
+        !saysNothing(one, row.cells[one.name]) &&
+        plan.columns.some((column) => column.name === one.name && column.type._tag === "money"),
+    );
   const led = lead._tag === "none" ? undefined : plan.leadColumn?.name;
   const level = lead._tag === "level" ? block.facts?.level?.left : undefined;
   const rank = (one: KinCellLook) => (one.name === level ? -1 : SECOND[one.role]!);

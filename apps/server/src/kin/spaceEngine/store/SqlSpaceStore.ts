@@ -1,3 +1,4 @@
+import { KIN_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -50,6 +51,7 @@ import { brokenRules, lostPlaces, strayPlaces, strayValues } from "./fits.ts";
 import { linkingTo } from "./linking.ts";
 import { Loader } from "./load.ts";
 import { requestKey } from "./requestKey.ts";
+import { peopleNames, titlesOf } from "./titles.ts";
 import { CurrentReadSession, sharedPassPlans, type ActiveReadSession } from "./readSession.ts";
 
 const PAGE = 50;
@@ -246,18 +248,22 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       Effect.gen(function* () {
         const live = yield* committed(org);
         const query = yield* asking(org, live, who);
-        const out = new Map<string, string>();
-        for (const [kind, some] of Map.groupBy(new Set(ids), kindOf)) {
-          if (!opens(live, who, kind)) continue;
-          const title = live.c.kinds[kind]!.d.title;
-          const asked = query().records(kind, { ids: some }, title === undefined ? [] : [title]);
-          for (const { row } of yield* rowsOf(kind, asked, live.c, who)) {
-            const words = title === undefined ? undefined : row.cells[title];
-            const plain = typeof words === "string" || typeof words === "number";
-            out.set(row.id, plain ? String(words) : "");
-          }
-        }
-        return out;
+        const home = options.home ? yield* options.home(org) : KIN_DEFAULT_HOME_CURRENCY;
+        return yield* titlesOf(
+          {
+            c: live.c,
+            home,
+            people: (some) => provide(peopleNames(org, some)),
+            rows: (kind, some, only) =>
+              opens(live, who, kind)
+                ? Effect.map(
+                    rowsOf(kind, query().records(kind, { ids: some }, only), live.c, who),
+                    (held) => held.map(({ row }) => row),
+                  )
+                : Effect.succeed([]),
+          },
+          ids,
+        );
       }),
     );
 

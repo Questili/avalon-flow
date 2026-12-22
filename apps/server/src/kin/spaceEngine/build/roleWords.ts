@@ -31,7 +31,44 @@ const standsFor = (node: Node): string | undefined =>
       ? plain(String(node.v))
       : undefined;
 
-/** A simple test in words, read of the person who holds the role; undefined when it isn't simple. */
+type Phrase = { readonly flag: boolean; readonly text: string };
+
+/** What a yes-or-no test asks: the thing marked, whose it is, and whether it has to be. */
+const flagOf = (def: Def, node: Node): Phrase | undefined => {
+  if (node.op !== "cmp" || node.b.op !== "lit" || (node.o !== "=" && node.o !== "!="))
+    return undefined;
+  const yes = node.b.v === "yes" ? true : node.b.v === "no" ? false : undefined;
+  if (yes === undefined) return undefined;
+  const marked = yes === (node.o === "=");
+  const links: string[] = [];
+  let at = node.a;
+  while (at.op === "via") {
+    links.push(plain(at.link));
+    at = at.x;
+  }
+  if (at.op !== "field" && at.op !== "value") return undefined;
+  const word = quoted(fieldWord(def, at.kind, at.name));
+  return links.length === 0
+    ? { flag: true, text: `${marked ? "" : "not "}marked ${word}` }
+    : { flag: true, text: `whose ${links.join("'s ")} ${marked ? "is" : "isn't"} marked ${word}` };
+};
+
+/** The tests one word joins, each in words of its own; undefined when one of them isn't simple. */
+const phrasesOf = (
+  def: Def,
+  node: Node,
+  joined: "and" | "or",
+): ReadonlyArray<Phrase> | undefined => {
+  if (node.op === joined) {
+    const [a, b] = [phrasesOf(def, node.a, joined), phrasesOf(def, node.b, joined)];
+    return a && b && [...a, ...b];
+  }
+  const flag = flagOf(def, node);
+  if (flag) return [flag];
+  const text = testWords(def, node);
+  return text === undefined ? undefined : [{ flag: false, text }];
+};
+
 const testWords = (def: Def, node: Node): string | undefined => {
   switch (node.op) {
     case "cmp": {
@@ -50,30 +87,43 @@ const testWords = (def: Def, node: Node): string | undefined => {
       const value = standsFor(node.b);
       return what && value && `${what} includes ${value}`;
     }
-    case "and": {
-      // "a and b or c" could be read two ways, so a mix isn't put in words.
-      if (node.a.op === "or" || node.b.op === "or") return undefined;
-      const [a, b] = [testWords(def, node.a), testWords(def, node.b)];
-      return a && b && `${a} and ${b}`;
-    }
-    case "or": {
-      if (node.a.op === "and" || node.b.op === "and") return undefined;
-      const [a, b] = [testWords(def, node.a), testWords(def, node.b)];
-      return a && b && `${a} or ${b}`;
-    }
     default:
       return undefined;
   }
 };
 
+/**
+ * A simple test after the word for the records, read of the person who holds the role. "a and b or
+ * c" could be read two ways, so a mix isn't put in words.
+ */
+const whichWords = (def: Def, node: Node): string | undefined => {
+  const joined = node.op === "or" ? "or" : "and";
+  const all = phrasesOf(def, node, joined);
+  if (all === undefined) return undefined;
+  const flags = [...new Set(all.filter((one) => one.flag).map((one) => one.text))];
+  const rest = all.filter((one) => !one.flag).map((one) => one.text);
+  return [...flags, ...(rest.length ? [`where ${rest.join(` ${joined} `)}`] : [])].join(
+    ` ${joined} `,
+  );
+};
+
+/** Past this many a list of details stops being read, so it names a few and counts the rest. */
+const NAMED = 5;
+const shownWords = (words: ReadonlyArray<string>, shown: ReadonlyArray<string>, many: string) => {
+  if (words.length <= NAMED) return `Doesn't see ${listed(words)} on ${many}.`;
+  if (shown.length > 0 && shown.length <= NAMED) return `On ${many}, sees only ${listed(shown)}.`;
+  const named = words.slice(0, NAMED - 1);
+  return `Doesn't see ${listed([...named, `${words.length - named.length} more details`])} on ${many}.`;
+};
+
 const seesWords = (c: C, kind: string, grant: CGrant) => {
   const many = manyOf(c.def, kind);
-  const test = grant.see === undefined ? undefined : testWords(c.def, grant.see);
+  const test = grant.see === undefined ? undefined : whichWords(c.def, grant.see);
   const which =
     grant.see === undefined
       ? `all ${many}`
       : test !== undefined && wordCount(test) <= LONGEST_TEST
-        ? `only ${many} where ${test}`
+        ? `only ${many} ${test}`
         : `some ${many}, picked by a rule in this Space`;
   const behind = c.kinds[kind]!.follows.map((link) => quoted(fieldWord(c.def, kind, link)));
   return `Sees ${which}${behind.length ? `, and only if they can open its ${listed(behind)}` : ""}.`;
@@ -91,13 +141,12 @@ export function roleSays(c: C, space: string, role: string): ReadonlyArray<strin
     const many = manyOf(def, kind);
     out.push(seesWords(c, kind, grant));
     const { show } = grant;
-    const hidden = show
-      ? [...Object.keys(held.fields), ...Object.keys(held.values)].filter((name) => !show.has(name))
-      : [];
-    if (hidden.length)
-      out.push(
-        `Doesn't see ${listed(hidden.map((name) => fieldWord(def, kind, name)))} on ${many}.`,
-      );
+    const { yes: seen = [], no: hidden = [] } = Object.groupBy(
+      [...Object.keys(held.fields), ...Object.keys(held.values)],
+      (name) => (!show || show.has(name) ? "yes" : "no"),
+    );
+    const words = (names: ReadonlyArray<string>) => names.map((name) => fieldWord(def, kind, name));
+    if (hidden.length) out.push(shownWords(words(hidden), words(seen), many));
     if (grant.full.size)
       out.push(
         `Sees ${listed([...grant.full].map((name) => fieldWord(def, kind, name)))} on ${many} in full, counting what they can't open.`,

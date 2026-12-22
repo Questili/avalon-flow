@@ -118,7 +118,7 @@ export function fullCheck(
   for (const why of looked.unchecked) stopped(why);
   unchecked.push(...looked.sampled);
   unchecked.push(
-    `Tried with up to ${looked.together} of a kind together${looked.days ? `, with the day moving on ${looked.days === 1 ? "once" : `up to ${looked.days} times`}` : ""}. Amounts, days and words were tried only at the edges the formulas name.`,
+    `Tried with up to ${looked.together} of a kind together${looked.days ? `, with the day moving on ${looked.days === 1 ? "once" : `up to ${looked.days} times`}` : ""}. For amounts, days and words, only the ones where an answer changes were tried: a rule for amounts over 500 is tried at 500 and just above it.`,
   );
   if (!wrong.length) {
     step("Breaking the definition on purpose to see if the examples notice");

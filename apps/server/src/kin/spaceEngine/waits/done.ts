@@ -10,13 +10,13 @@ import { shortHash } from "../../shortHash.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import {
   EVERYTHING,
-  peopleNames,
   readDone,
   readLinkedChange,
   readOpenRecords,
   type OpenRecord,
 } from "./query.ts";
 import { mayTellNow, oneOrSeveral, waitAboutKey, type carrier, type Reachable } from "./tell.ts";
+import { peopleNames } from "../store/titles.ts";
 
 const encodeRows = Schema.encodeSync(
   Schema.fromJsonString(

@@ -115,6 +115,32 @@ describe("spaceLook", () => {
     expect(look.rows[0]!.cells.find((one) => one.name === "status")?.tone).toBe("late");
   });
 
+  it("ends a row with the amount it has when the list's own amount is blank", () => {
+    const [list] = KIN_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const money = { type: { _tag: "money" }, worked: false } as const;
+    const amount = (minor: number) => ({
+      _tag: "money" as const,
+      amounts: [{ minor, currency: "INR" }],
+    });
+    const row = list!.rows[0]!;
+    const look = kinListLook(
+      {
+        ...list!,
+        columns: [
+          { ...list!.columns[0]!, ...money, name: "amount", label: "Amount" },
+          { ...list!.columns[0]!, ...money, name: "arrived", label: "Reached the bank" },
+        ],
+        rows: [
+          { ...row, id: "a", cells: { amount: amount(100000), arrived: amount(90000) } },
+          { ...row, id: "b", cells: { amount: amount(50000), arrived: null } },
+        ],
+      },
+      context,
+    );
+    expect(look.rows.map((one) => one.trailing?.text)).toEqual(["₹900", "₹500"]);
+    expect(look.rows[1]!.second.map((one) => one.name)).not.toContain("amount");
+  });
+
   it("reads a worked figure without the places it was worked out to", () => {
     const share = (value: number, places: number) =>
       kinFigureLook(
