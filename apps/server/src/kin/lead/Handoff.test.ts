@@ -2533,7 +2533,7 @@ it.effect(
           originKey: string;
           key: string;
         }>`SELECT record_id AS "recordId", origin_key AS "originKey", key
-        FROM kin_records WHERE org_id = ${orgId} AND key = ${doc!.key}`;
+        FROM kin_docs WHERE org_id = ${orgId} AND key = ${doc!.key}`;
         yield* sql`UPDATE kin_agents SET owner_person_id = 'meera' WHERE agent_id = ${chief}`;
         yield* sql`UPDATE kin_chat_members SET role = 'member' WHERE chat_id = ${ctx.chiefChat} AND principal_kind = 'person'`;
         yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = 'meera'`;
@@ -2588,7 +2588,7 @@ it.effect(
         const [doc] = yield* characters(orgId, chief);
         const versions = sql<{ version: number; actor: string }>`SELECT v.version,
             v.actor_kind AS actor FROM kin_doc_versions v
-          JOIN kin_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
+          JOIN kin_docs r ON r.org_id = v.org_id AND r.record_id = v.record_id
           WHERE r.org_id = ${orgId} AND r.key = ${doc!.key} ORDER BY v.version`;
         const [first] = yield* versions;
         const line = "Invented: keep it short with me.";
@@ -2635,7 +2635,7 @@ it.effect("a character or instructions card shows all its tap applies, or isn't 
       const [doc] = yield* characters(ctx.orgId, chief);
       const lead = yield* resolveLead(scopeFor(chief));
       const [row] = yield* ctx.sql<{ recordId: string; originKey: string; key: string }>`SELECT
-          record_id AS "recordId", origin_key AS "originKey", key FROM kin_records
+          record_id AS "recordId", origin_key AS "originKey", key FROM kin_docs
         WHERE org_id = ${ctx.orgId} AND key = ${doc!.key}`;
       const before = "Be brief.\n\nAsk first.\n\nBe brief.\n\nBe kind.";
       const propose = (body: string) =>

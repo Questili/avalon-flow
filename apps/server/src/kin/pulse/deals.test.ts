@@ -68,7 +68,13 @@ interface Entry {
 const insert = Effect.fn("test.insert")(function* (entry: Entry) {
   const sql = yield* SqlClient.SqlClient;
   const created = entry.createdAt ?? B;
-  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
+  if (entry.list === "docs")
+    yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, category,
+        created_by_kind, created_by_id, origin_key, created_at, updated_at)
+      VALUES (${orgId}, ${`r-${entry.id}`}, ${entry.id}, ${entry.title}, 'person', ${zoya},
+        ${entry.category ?? null}, 'person', ${rhea}, ${`origin-${entry.id}`}, ${created}, ${created})`;
+  else
+    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
       owner_id, side, category, party_id, due_at, due_all_day, created_by_kind, created_by_id,
       origin_key, created_at, updated_at, fields_json, closed_at)
     VALUES (${orgId}, ${`r-${entry.id}`}, ${entry.list}, ${entry.id}, ${entry.title},

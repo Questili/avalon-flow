@@ -133,7 +133,15 @@ const PREFIX: Record<string, string> = {
 const insert = Effect.fn("test.insert")(function* (entry: Entry) {
   const sql = yield* SqlClient.SqlClient;
   const created = entry.createdAt ?? B - 30 * DAY;
-  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
+  if (entry.list === "docs")
+    yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, category,
+        party_id, team_shared, created_by_kind, created_by_id, origin_key, created_at, updated_at)
+      VALUES (${orgId}, ${`r-${entry.id}`}, ${entry.id}, ${entry.title ?? `Invented ${entry.id}`},
+        ${entry.ownerKind ?? "agent"}, ${entry.ownerId ?? chief}, ${entry.category ?? null},
+        ${entry.partyId ?? null}, ${entry.teamShared ?? 0}, 'person', ${owner},
+        ${`origin-${entry.id}`}, ${created}, ${created})`;
+  else
+    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
       owner_id, side, category, party_id, due_at, date_at, amount_minor, currency, repeat_json, confirmed,
       team_shared, created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json,
       closed_at, project_id)
@@ -3262,10 +3270,10 @@ describe("KinPulse", () => {
         createdAt: number,
       ) =>
         Effect.gen(function* () {
-          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+          yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, state,
               owner_kind, owner_id, created_by_kind, created_by_id, origin_key, created_at,
               updated_at)
-            VALUES (${org}, ${`r-${worker}`}, 'docs', ${`D-${worker}`}, ${file}, 'open', 'agent',
+            VALUES (${org}, ${`r-${worker}`}, ${`D-${worker}`}, ${file}, 'open', 'agent',
               ${finance}, 'agent', ${finance}, ${`origin-${worker}`}, 0, 0)`;
           yield* scopesNamed(orgId);
           yield* sql`INSERT INTO kin_doc_jobs (org_id, worker_id, agent_id, wakeup_id, mode,

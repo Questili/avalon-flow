@@ -5169,7 +5169,7 @@ describe("Mail attachment to Docs", () => {
             owner: string;
           }>`
         SELECT r.key, v.body, v.title, v.file_json AS file, v.actor_id AS actor, r.owner_id AS owner
-        FROM kin_doc_versions v JOIN kin_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
+        FROM kin_doc_versions v JOIN kin_docs r ON r.org_id = v.org_id AND r.record_id = v.record_id
         WHERE v.org_id = ${orgId} AND v.version = 1 AND r.key <> 'DOC-1'`;
           assert.lengthOf(copies, 1);
           const doc = copies[0]!;
