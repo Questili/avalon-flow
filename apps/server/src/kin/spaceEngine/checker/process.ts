@@ -25,11 +25,12 @@ export type CheckerLimits = {
 };
 export const CHECKER_LIMITS: Record<CheckAsk["depth"], CheckerLimits> = {
   quick: { workMs: 5_000, timeoutMs: 30_000, heapMb: 1_024, residentMb: 1_536 },
-  full: { workMs: 240_000, timeoutMs: 420_000, heapMb: 3_072, residentMb: 4_096 },
+  full: { workMs: 480_000, timeoutMs: 660_000, heapMb: 3_072, residentMb: 4_096 },
 };
 const OUTPUT_BYTES = 8 * 1024 * 1024;
 
 const oneAtATime = Semaphore.makeUnsafe(1);
+let waiting = 0;
 // In a bundle import.meta.url is a chunk beside bin.mjs; development and tests use the source.
 const entry = NodeURL.fileURLToPath(
   new URL(import.meta.url.endsWith(".ts") ? "../../../bin.ts" : "./bin.mjs", import.meta.url),
@@ -119,15 +120,17 @@ export const checkSpaces = (
 ): Stream.Stream<KinEngineCheckProgress> =>
   Stream.callback<KinEngineCheckProgress>((queue) =>
     Effect.gen(function* () {
-      Queue.offerUnsafe(queue, {
-        _tag: "working",
-        say: "Waiting for another check to finish",
-        done: 0,
-        of: 1,
-      });
+      if (waiting > 0)
+        Queue.offerUnsafe(queue, {
+          _tag: "working",
+          say: "Waiting for another check to finish",
+          done: 0,
+          of: 1,
+        });
+      waiting++;
       const report = yield* oneAtATime.withPermit(
         askProcess(ask, limits, (step) => Queue.offerUnsafe(queue, step)),
-      );
+      ).pipe(Effect.ensuring(Effect.sync(() => waiting--)));
       yield* Queue.offer(queue, { _tag: "finished", checkId: checkIdOf(ask, report), report });
       yield* Queue.end(queue);
     }),

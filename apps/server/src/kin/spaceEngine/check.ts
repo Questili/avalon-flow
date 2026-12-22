@@ -29,6 +29,7 @@ import {
   type Answer,
   type Cmd,
   type Who,
+  type Rec,
   type State,
   type View,
 } from "./engine.ts";
@@ -44,10 +45,12 @@ import {
   slices,
   spans,
   TODAY,
+  traits,
   unfinished,
   type Slice,
 } from "./world.ts";
 import { empty } from "./engine.ts";
+import type { Touched } from "./checker/touched.ts";
 export const LAWS = {
   paging: "A total ignores paging",
   period: "Each record falls in exactly one period",
@@ -135,6 +138,7 @@ type Nd = {
   expanded: boolean;
 };
 const J = JSON.stringify;
+const MOST_TRAITS = 1024;
 const NOBODY = { id: "", kind: "", rev: 0, stage: "", cur: "", f: {}, by: "", at: "", changed: "", since: "" };
 const isEmpty = (v: any) =>
   v === 0 || v === null || (typeof v === "object" && Object.values(v).every((x) => x === 0));
@@ -161,6 +165,8 @@ export function check(
   def: Def | ReadonlyArray<Def>,
   opts: {
     before?: Def | ReadonlyArray<Def>;
+    /** Only what these parts take part in is tried. The rest is live as it is and was checked then. */
+    touched?: Touched;
     limits?: Partial<Limits>;
     faults?: Fault[];
     onStep?: (say: string) => void;
@@ -190,8 +196,9 @@ export function check(
   };
   ms.types = ms.total = performance.now() - t0;
   if (problems.length) return out;
-  let share = 0.4;
-  const late = () => performance.now() - t0 > lim.ms * share; // each part of the check gets its share of the time
+  let share = 0.5;
+  let until = Infinity;
+  const late = () => performance.now() > Math.min(until, t0 + lim.ms * share); // each part of the check gets its share of the time
 
   // The engine, or an engine with one seeded fault. The faults show that each law can fail.
   const decide = (s: State, who: Who, cmd: Cmd): Answer => {
@@ -247,22 +254,44 @@ export function check(
     moved = new Set<string>(),
     first = new Map<string, string>();
   let cut = false;
+  // What the examples show working need not be found again: a rule about thirty steps never fits a small world.
+  for (const ex of c.def.examples ?? []) {
+    const kindOf = new Map<string, string>();
+    for (const asked of ex.steps as Array<Record<string, any>>)
+      for (const st of asked.together ?? [asked]) {
+        if (st.add && st.as) kindOf.set(st.as, st.add);
+        if (st.move && kindOf.has(st.move)) used.add(`${kindOf.get(st.move)}.${st.by}`);
+        const refused = st.refuse && (st.refuse.together?.at(-1) ?? st.refuse);
+        const on = refused?.add ?? kindOf.get(refused?.move ?? refused?.edit);
+        if (st.because === "unique" || st.because === "apart") bit.add(`${on}.${st.because}`);
+        else if (st.because)
+          for (const k of Object.values(c.kinds)) bit.add(`${k.name}.${st.because}`);
+        for (const [name, value] of Object.entries(st.expect ?? {}))
+          if (c.figures[name.split(" ")[0]!] && value) moved.add(name.split(" ")[0]!);
+      }
+  }
 
-  // Sums over posted records, wherever they are written: in a figure, or on a record.
+  // Sums over posted records, wherever they are written: in a figure, or on a record. A count is of things still to do as often as not.
   type Start = { s: State; pre: string[] };
   type Term = { at: string; node: Extract<Node, { op: "agg" }>; kind?: string };
   const terms: Term[] = [],
     dated: Term[] = [];
   for (const [f, { node }] of Object.entries(c.figures))
     for (const a of topAggs(node)) {
-      if (c.kinds[a.kind].d.posted) terms.push({ at: `figures.${f}`, node: a });
+      if (a.fn === "sum" && c.kinds[a.kind].d.posted) terms.push({ at: `figures.${f}`, node: a });
       if (a.on) dated.push({ at: `figures.${f}`, node: a });
     }
   for (const k of Object.values(c.kinds))
     for (const v of Object.values(k.values))
       for (const a of topAggs(v.node))
-        if (c.kinds[a.kind].d.posted)
+        if (a.fn === "sum" && c.kinds[a.kind].d.posted)
           terms.push({ at: `kinds.${k.name}.values.${v.name}`, node: a, kind: k.name });
+
+  /** `unique` over links alone says how many a thing may have. With an amount or a day in it, it says two real events can't be alike. */
+  const onePerThing = (kind: string) => {
+    const unique = c.kinds[kind].unique;
+    return !!unique && !unique.where && unique.fields.every((f) => c.kinds[kind].fields[f].ty.t === "link");
+  };
 
   /** Days that change nothing are passed over, or the search would stop at the first of them. */
   const nextDay = (s: State, sl: Slice): string | undefined => {
@@ -395,6 +424,9 @@ export function check(
       outlines = new Set<string>(),
       fresh: number[] = [],
       stale: number[] = [],
+      novel: number[] = [],
+      traitIds = new Map<string, number>(),
+      paired = new Uint8Array(MOST_TRAITS * MOST_TRAITS),
       x0 = starts ?? [{ s: empty(c, TODAY), pre: [] }],
       pre = new Map<number, string[]>();
     const figs = Object.entries(c.figures).filter(([, f]) =>
@@ -458,6 +490,23 @@ export function check(
           );
       }
     };
+    /** Two things true at once that were never true together before. */
+    const meetsAnew = (s: State): boolean => {
+      const ids: number[] = [];
+      for (const trait of traits(c, s, sl)) {
+        let id = traitIds.get(trait);
+        if (id === undefined) traitIds.set(trait, (id = traitIds.size));
+        if (id < MOST_TRAITS) ids.push(id);
+      }
+      let isNew = false;
+      for (const a of ids)
+        for (const b of ids)
+          if (a <= b && !paired[a * MOST_TRAITS + b]) {
+            paired[a * MOST_TRAITS + b] = 1;
+            isNew = true;
+          }
+      return isNew;
+    };
     const visit = (
       s: State,
       prev: number,
@@ -488,7 +537,7 @@ export function check(
       if (outlines.has(o)) stale.push(i);
       else {
         outlines.add(o);
-        fresh.push(i);
+        (meetsAnew(s) ? novel : fresh).push(i);
       }
       if (!quiet) {
         out.states++;
@@ -505,20 +554,20 @@ export function check(
       fi = 0,
       si = 0,
       turns = 0;
-    // New outlines first, but every sixteenth turn takes the oldest look-alike so nothing starves.
+    let ni = 0;
+    // Things never seen together come first, then new outlines; every sixteenth turn takes the oldest look-alike so nothing starves.
     for (
       ;
-      (fi < fresh.length || si < stale.length) &&
-      // The cap is on look-alikes; every new combination is followed for longer.
-      nodes.length < (fi < fresh.length ? 4 * cap : cap) &&
+      (ni < novel.length || fi < fresh.length || si < stale.length) &&
+      // The cap is on look-alikes; what is new is followed for longer.
+      nodes.length < (ni < novel.length ? 4 * cap : fi < fresh.length ? 2 * cap : cap) &&
       !(turns % 16 === 0 && late());
       turns++
     ) {
-      at =
-        fi < fresh.length &&
-        (turns % 16 !== 15 || si >= stale.length || nodes.length >= cap)
-          ? fresh[fi++]
-          : stale[si++];
+      const isOver = nodes.length >= cap;
+      if (turns % 16 === 15 && si < stale.length && !isOver) at = stale[si++];
+      else if (ni < novel.length) at = novel[ni++];
+      else at = fi < fresh.length ? fresh[fi++] : stale[si++];
       const n = nodes[at],
         was = amounts(n.s),
         xb = cx(c, n.s, "owner"),
@@ -586,7 +635,13 @@ export function check(
                 "A second one just like it is taken without a question, so one real event entered by two people counts twice.",
                 label,
               );
-            else if ("no" in b && ["same", "unique", "apart"].includes(b.rule))
+            else if ("no" in b && b.rule === "unique" && onePerThing(kind)) {
+              alikeTried.add(probe);
+              bit.add(`${kind}.unique`);
+              out.notices.push(
+                `Only one of the ${kind} can be kept for each ${c.kinds[kind].unique!.fields.join(" and ")}. A second is refused: "${b.no}"`,
+              );
+            } else if ("no" in b && ["same", "unique", "apart"].includes(b.rule))
               report(
                 "alike",
                 `kinds.${kind}.${b.rule}`,
@@ -608,8 +663,9 @@ export function check(
             }
           } else if (
             !posting &&
-            (c.kinds[kind].unique || c.kinds[kind].apart) &&
-            !(bit.has(`${kind}.unique`) || bit.has(`${kind}.apart`))
+            (["unique", "apart"] as const).some(
+              (rule) => c.kinds[kind][rule] && !bit.has(`${kind}.${rule}`),
+            )
           ) {
             const b = decide(a.state, OWNER, cmd);
             if ("no" in b) bit.add(`${b.at ?? kind}.${b.rule}`);
@@ -654,7 +710,7 @@ export function check(
         }
       }
     }
-    const full = fi >= fresh.length && si >= stale.length;
+    const full = ni >= novel.length && fi >= fresh.length && si >= stale.length;
     return {
       nodes,
       trail,
@@ -663,7 +719,9 @@ export function check(
       sl,
       index,
       outlines: outlines.size,
-      outlinesLeft: fresh.length - fi,
+      novel,
+      pairsLeft: novel.length - ni,
+      outlinesLeft: novel.length - ni + fresh.length - fi,
       left: stale.length - si,
     };
   }
@@ -994,10 +1052,13 @@ export function check(
 
   // 1. Every law except the readers', world by world.
   let t = performance.now();
-  const sls = slices(c, lim.room),
+  const touched = opts.touched;
+  const sls = slices(c, lim.room).filter((sl) => !touched || sl.kinds.some((kind) => touched.kinds.has(kind))),
     done: ReturnType<typeof explore>[] = [];
   const each = Math.ceil(lim.states / sls.length);
-  for (const sl of sls) {
+  for (const [i, sl] of sls.entries()) {
+    // Every world gets a fair part of what is left, so a large one can't use up the others' time.
+    until = performance.now() + (t0 + lim.ms * share - performance.now()) / (sls.length - i);
     opts.onStep?.(
       `Trying what people could do with ${sl.kinds.join(", ").replaceAll("_", " ")}: ${out.states.toLocaleString("en")} situations so far`,
     );
@@ -1009,10 +1070,10 @@ export function check(
       done.push((last = explore(sl, Math.ceil(each / 4), starts)));
     }
     if (!e.full) {
-      if (e.outlinesLeft) {
+      if (e.pairsLeft) {
         cut = true;
         out.unchecked.push(
-          `The world ${sl.name} was cut: ${e.outlinesLeft} combinations of records, steps, choices and empty fields were never followed`,
+          `Time ran out with ${sl.kinds.join(", ").replaceAll("_", " ")}: ${e.pairsLeft} situations with something new in them were never followed`,
         );
       }
     }
@@ -1025,6 +1086,7 @@ export function check(
       statesLeft: e.left,
     });
   }
+  until = Infinity;
   ms.explore = performance.now() - t;
   t = performance.now();
   share = 0.75;
@@ -1059,6 +1121,7 @@ export function check(
   // 3. Parts nobody can use.
   const dead: [string, string][] = [];
   for (const k of Object.values(c.kinds)) {
+    if (touched && !touched.places.has(`kinds.${k.name}`)) continue;
     if (!sls.some((s) => s.kinds.includes(k.name))) continue;
     if (!used.has(`${k.name}.add`)) {
       dead.push([`kinds.${k.name}`, `No ${k.name} can ever be added.`]);
@@ -1084,17 +1147,37 @@ export function check(
       if (!bit.has(`${k.name}.${r}`))
         dead.push([
           `kinds.${k.name}.${name === "unique" || name === "apart" ? name : `rules.${name}`}`,
-          `It never refuses anything.`,
+          `It never refused anything we tried. Add an example where it does.`,
         ]);
   }
   for (const f of Object.keys(c.figures))
-    if (!moved.has(f)) dead.push([`figures.${f}`, "Nothing anybody does changes it."]);
+    if (!moved.has(f) && (!touched || touched.places.has(`figures.${f}`))) dead.push([`figures.${f}`, "Nothing we tried changes it. Add an example where it isn't zero."]);
   out.exercised.dead += used.size;
   for (const [at, why] of dead)
     if (cut)
       out.unchecked.push(`${LAWS.dead}: ${at} was never seen working before the world was cut`);
     else report("dead", at, why, () => []);
-  void first;
+  out.notices = [...new Set(out.notices)];
+  /** Hidden records that decide whether a shown one is shown: its access was written that way. */
+  const heldUp = (role: string, s: State, see: (r: Rec) => boolean): Set<string> => {
+    const out = new Set<string>();
+    for (const [kind, rs] of Object.entries(s.by)) {
+      const k = c.kinds[kind]!;
+      const g = grantOf(c, role, kind);
+      if (!g?.see && !k.follows.length) continue;
+      const paths = g?.see && !k.part ? allReads(c, g.see, kind).filter((r) => r.steps.length) : [];
+      for (const r of rs) {
+        if (!see(r)) continue;
+        for (const read of paths) follow(s, r, read.steps, out);
+        for (const f of k.follows) if (typeof r.f[f] === "string") out.add(r.f[f]);
+      }
+    }
+    return out;
+  };
+  let runsLeft = Object.values(c.roles).reduce(
+    (n, grants) => n + 1 + Object.values(grants).filter((g) => g.see).length,
+    0,
+  );
   share = 1; // 4. What each role sees and is told, against a world where the hidden records don't exist.
   for (const role of Object.keys(c.roles)) {
     opts.onStep?.(`Checking what ${role.replaceAll("_", " ")} can see and is told`);
@@ -1129,6 +1212,15 @@ export function check(
           h = v && hiddenKinds(role, v.node, k);
         if (h) notice(`${role} will see ${k}.${f}, worked out from ${h} they can't open`);
       }
+    for (const [k, g] of own) {
+      const from = g.see
+        ? [...new Set(allReads(c, g.see, k).filter((r) => r.steps.length).map((r) => r.kind))].filter(
+            (x) => !grantOf(c, role, x) || grantOf(c, role, x)!.see,
+          )
+        : [];
+      if (from.length)
+        notice(`Which ${k} ${role} can open depends on ${from.join(", ")} they may not be able to open`);
+    }
     // Every rule this role can run into that also reads something it can't open. Each can leak one yes or no.
     const tells = new Set<string>(),
       { when } = checksOf(c);
@@ -1191,18 +1283,33 @@ export function check(
         undefined,
         true,
       );
-      for (const n of sample(e.nodes, lim.states > 5000 ? 20000 : 250)) {
-        if (late()) {
-          out.unchecked.push(`${LAWS.hidden}: time ran out for ${role}`);
+      // What is new comes first, so running out of time costs look-alikes before anything else.
+      const isNovel = new Set(e.novel);
+      const order = [
+        ...e.novel.map((i) => e.nodes[i]!),
+        ...sample(
+          e.nodes.filter((_, i) => !isNovel.has(i)),
+          lim.states > 5000 ? 20000 : 250,
+        ),
+      ];
+      const until = performance.now() + (lim.ms * share - (performance.now() - t0)) / runsLeft--;
+      for (const [tried, n] of order.entries()) {
+        if (performance.now() > until) {
+          if (tried < e.novel.length)
+            out.unchecked.push(`${LAWS.hidden}: time ran out for ${role.replaceAll("_", " ")}`);
           break;
         }
-        const see = seer(c, n.s, who)!,
-          bare: State = {
-            ...n.s,
-            by: Object.fromEntries(
-              Object.entries(n.s.by).map(([k, rs]) => [k, rs.filter((r) => see(r))]),
-            ),
-          };
+        const see = seer(c, n.s, who)!;
+        const holds = heldUp(role, n.s, see);
+        const bare: State = {
+          ...n.s,
+          by: Object.fromEntries(
+            Object.entries(n.s.by).map(([k, rs]) => [
+              k,
+              rs.filter((r) => see(r) || holds.has(r.id)),
+            ]),
+          ),
+        };
         if (Object.entries(bare.by).every(([k, rs]) => rs.length === n.s.by[k].length)) continue;
         out.exercised.hidden++;
         const steps = () => e.trail(e.nodes.indexOf(n));

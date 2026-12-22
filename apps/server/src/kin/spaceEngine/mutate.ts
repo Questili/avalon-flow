@@ -1,7 +1,7 @@
 // mutate.ts: breaks a definition one small way at a time and asks whether its own examples notice.
 // A break nobody could ever meet is left out: only one that changes an answer in a situation the explorer reached counts.
 import { compile, type C, type Def, type Node } from "./lang.ts";
-import { checksOf, cx, DECIMALS, HOME, isDone, run, type Rec, type State } from "./engine.ts";
+import { checksOf, cx, DECIMALS, homeOf, isDone, run, type Rec, type State } from "./engine.ts";
 import { major, playExamples } from "./examples.ts";
 import { print } from "./formula.ts";
 import type { Seen } from "./check.ts";
@@ -221,13 +221,13 @@ const reader = (c: C, x: ReturnType<typeof cx>) => {
   const words = (kind: string, name: string, r: Rec) => {
     const value = c.kinds[kind].values[name];
     const ty = (value?.node ?? c.kinds[kind].fields[name]).ty;
-    return major(ty as { t: string; cur?: string }, value ? run(x, value.node, r) : (r.f[name] ?? null), r.cur);
+    return major(ty, value ? run(x, value.node, r) : (r.f[name] ?? null), r.cur);
   };
   return {
     words,
     figure: (f: string) => {
       const { node } = c.figures[f];
-      return major(node.ty as { t: string; cur?: string }, run(x, node), HOME);
+      return major(node.ty, run(x, node), homeOf(x.s));
     },
   };
 };
@@ -245,7 +245,7 @@ function draftExample(c: C, b: Break, seen: Seen, hit: Rec | "figure", isRefused
         .map(([f, v]) => {
           const t = c.kinds[kind].fields[f]?.ty.t;
           if (v === null) return [f, null];
-          return [f, t === "money" ? v / 10 ** DECIMALS[HOME] : t === "link" ? as(v) : v];
+          return [f, t === "money" ? v / 10 ** (DECIMALS[homeOf(seen.s)] ?? 2) : t === "link" ? as(v) : v];
         }),
     );
   const count: Record<string, number> = {};
@@ -290,12 +290,15 @@ export function unnoticed(
   opts: {
     readonly onBreak?: (done: number, of: number) => void;
     readonly late?: () => boolean;
+    /** Leaves out the parts of a company that are live as they are. */
+    readonly asksAbout?: (at: string) => boolean;
     /** Also write the missing examples, answered as the definition answers today. */
     readonly draft?: boolean;
   } = {},
 ): { found: Unnoticed[]; tried: number; caught: number; cut: boolean; drafts: Example[] } {
   const { c } = compile(def);
-  const all = breaks(c);
+  const asksAbout = opts.asksAbout ?? (() => true);
+  const all = breaks(c).filter((b) => asksAbout(b.at));
   const open = new Map<string, Unnoticed & { says: string[]; more: number }>();
   const drafts: Example[] = [];
   let caught = 0;
@@ -344,7 +347,7 @@ export function unnoticed(
         steps: where.steps,
       });
   }
-  const found = [...unshownStages(c), ...open.values()].map(({ at: place, say, steps, ...rest }) => {
+  const found = [...unshownStages(c).filter((x) => asksAbout(x.at)), ...open.values()].map(({ at: place, say, steps, ...rest }) => {
     const more = "more" in rest ? (rest.more as number) : 0;
     return {
       at: place,

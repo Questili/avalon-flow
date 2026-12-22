@@ -3,6 +3,7 @@ import { check, FULL, QUICK, sample, type Report } from "../check.ts";
 import { playExamples } from "../examples.ts";
 import { unnoticed } from "../mutate.ts";
 import { parity } from "../parity.ts";
+import { touchedBy } from "./touched.ts";
 import type { CheckAsk, CheckReport } from "../types.ts";
 import { changesBetween } from "./changes.ts";
 import { ENGINE_ID } from "./engineId.ts";
@@ -64,7 +65,7 @@ export function fullCheck(
     problems.push({ place: now.place(at), say, fits, ...(steps.length ? { steps } : {}) });
   const { c, defs } = now;
   const live = ask.before.length ? readCompany(ask.before, []) : undefined;
-  of = 6 + Object.keys(c.kinds).length + Object.keys(c.roles).length + (live ? 1 : 0);
+  of = 7 + Object.keys(c.kinds).length + Object.keys(c.roles).length;
 
   step("Playing the examples");
   const wrong = playExamples(c);
@@ -79,7 +80,16 @@ export function fullCheck(
     notices.push(...changes.notices);
   }
 
+  const changed = live ? touchedBy(live.c, c) : undefined;
+  const touched = changed?.kinds.size ? changed : undefined;
+  const asLive = touched ? Object.keys(c.kinds).filter((kind) => !touched.kinds.has(kind)) : [];
+  if (asLive.length)
+    notices.push(
+      `${asLive.join(", ").replaceAll("_", " ")}: unchanged since they went live, so they were tried only together with what changed.`,
+    );
+  if (touched) of = 7 + touched.kinds.size + Object.keys(c.roles).length;
   const looked: Report = check(defs, {
+    ...(touched ? { touched } : {}),
     limits: { ...depth.limits, ms: opts.workMs * 0.5 },
     ...(live ? { before: live.defs } : {}),
     onStep: step,
@@ -110,7 +120,10 @@ export function fullCheck(
       ...looked.reached.slice(0, depth.early),
       ...sample(looked.reached.slice(depth.early), depth.spread),
     ];
-    const open = unnoticed(defs, seen, looked.refused, { late: () => spent() > opts.workMs * 0.85 });
+    const open = unnoticed(defs, seen, looked.refused, {
+      late: () => spent() > opts.workMs * 0.85,
+      ...(touched ? { asksAbout: (at) => touched.places.has(at.split(".").slice(0, 2).join(".")) } : {}),
+    });
     for (const x of open.found) add(x.at, x.say, x.steps);
     if (open.cut) stopped("Time ran out before every planted mistake was tried on the examples.");
   } else stopped("The examples were not tested with planted mistakes, because some are already wrong.");
@@ -118,9 +131,11 @@ export function fullCheck(
   step("Comparing the database's answers with the checker's");
   const compared = parity(
     c,
-    sample(looked.reached.map((x) => x.s), depth.screens),
-    undefined,
-    () => spent() > opts.workMs,
+    sample(
+      looked.reached.map((x) => x.s),
+      depth.screens,
+    ),
+    { late: () => spent() > opts.workMs },
   );
   if (compared.differ)
     add("engine", `The database answers differently from the checker. This is a fault in the app, not in the Space. ${compared.differ}`);

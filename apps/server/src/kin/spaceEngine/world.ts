@@ -68,8 +68,8 @@ export function atomsOf(c: C): Record<string, Atom[]> {
   atomCache.set(c, out);
   return out;
 }
-const formulasOf = (k: CKind): Node[] => [
-  ...Object.values(k.values).map((v) => v.node),
+/** What decides whether something may happen or is finished. Values that are only shown are left out. */
+const governing = (k: CKind): Node[] => [
   ...k.rules.map((r) => r.node),
   ...(k.done ? [k.done] : []),
   ...Object.values(k.only).flatMap((rs) => rs.map((r) => r.node)),
@@ -78,14 +78,18 @@ const formulasOf = (k: CKind): Node[] => [
   ...(k.apart ? [k.apart.from, k.apart.to] : []),
   ...Object.values(k.fields).flatMap((f) => (f.start ? [f.start] : [])),
 ];
-/** The records a kind can't be judged without: what its formulas read, and what it must link to. */
+const formulasOf = (k: CKind): Node[] => [
+  ...Object.values(k.values).map((v) => v.node),
+  ...governing(k),
+];
+/** The records a kind can't be judged without: what its rules read, and what it must link to. */
 export function closure(c: C, from: string[]): string[] {
   const out = new Set(from);
   for (const k of out) {
     const ck = c.kinds[k];
     for (const f of Object.values(ck.fields))
       if (f.ty.t === "link" && (f.d.need || f.d.part)) out.add(f.ty.to);
-    for (const n of formulasOf(ck)) for (const r of allReads(c, n, k)) if (r.kind) out.add(r.kind);
+    for (const n of governing(ck)) for (const r of allReads(c, n, k)) if (r.kind) out.add(r.kind);
   }
   return Object.keys(c.kinds).filter((k) => out.has(k));
 }
@@ -135,6 +139,14 @@ export function slice(
 }
 /** Judge each kind in the smallest world that holds what it reads. A world inside another is dropped. */
 export function slices(c: C, room = 0): Slice[] {
+  const kindsIn = (n: Node, k: string) =>
+    allReads(c, n, k).flatMap((r) => (r.kind ? [r.kind] : []));
+  const shown = [
+    ...Object.values(c.kinds).flatMap((k) =>
+      Object.values(k.values).map((v) => [k.name, ...kindsIn(v.node, k.name)]),
+    ),
+    ...Object.values(c.figures).map((f) => kindsIn(f.node, "")),
+  ].map((ks) => closure(c, ks));
   const sets = Object.values(c.kinds)
     .filter(
       (k) =>
@@ -148,7 +160,8 @@ export function slices(c: C, room = 0): Slice[] {
           allReads(c, f.node, "").some((r) => r.kind === k.name),
         ),
     )
-    .map((k) => closure(c, [k.name]));
+    .map((k) => closure(c, [k.name]))
+    .concat(shown);
   return sets
     .filter(
       (s, i) =>
@@ -246,8 +259,21 @@ function edges(c: C, s: State, sl: Slice, make: (x: number) => Cmd, f: Field): n
   const part = near.length && f.ty.t === "money" ? Math.floor(near[0] / 2) : 0;
   return part > 0 ? [part, ...near] : near;
 }
-const product = <X>(xs: X[][]): X[][] =>
-  xs.reduce<X[][]>((a, x) => a.flatMap((p) => x.map((y) => [...p, y])), [[]]);
+const MOST_COMBINATIONS = 64;
+const isTooMany = (xs: unknown[][]) => xs.reduce((n, x) => n * x.length, 1) > MOST_COMBINATIONS;
+/** Every combination, or past a limit the first one with each single part, or each pair, swapped. */
+const product = <X>(xs: X[][], pairs: boolean): X[][] => {
+  if (!isTooMany(xs))
+    return xs.reduce<X[][]>((a, x) => a.flatMap((p) => x.map((y) => [...p, y])), [[]]);
+  const first = xs.map((x) => x[0]!);
+  const swap = (from: X[], after: number): { combo: X[]; at: number }[] =>
+    xs.flatMap((x, at) =>
+      at > after ? x.slice(1).map((y) => ({ combo: from.map((v, i) => (i === at ? y : v)), at })) : [],
+    );
+  const singles = swap(first, -1);
+  const doubles = pairs ? singles.flatMap((one) => swap(one.combo, one.at)) : [];
+  return [first, ...[...singles, ...doubles].map((one) => one.combo)];
+};
 /** Every command worth trying next in this state. */
 export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
   const out: Cmd[] = [];
@@ -300,7 +326,10 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
             dims.push([f.name, three(f)]);
           else if (f.d.need && !f.start) dims.push([f.name, [plainValue(f, kind, n, sl.people, s.today)]]);
         }
-      for (const combo of product(dims.map(([, v]) => v))) {
+      for (const combo of product(
+        dims.map(([, v]) => v),
+        !!k.d.posted,
+      )) {
         const base = Object.fromEntries(dims.map(([f], i) => [f, combo[i]])),
           add = (w: object): Cmd => ({ do: "add", kind, with: { ...base, ...w } });
         out.push(add({}));
@@ -493,6 +522,24 @@ export const outline = (c: C, s: State, sl: Slice): string =>
         .join(),
     )
     .join("|");
+/** What can be said of a state one thing at a time: a record's step, a choice it holds, a field left empty. */
+export function traits(c: C, s: State, sl: Slice): string[] {
+  const out: string[] = [];
+  for (const k of sl.kinds) {
+    const fields = Object.values(c.kinds[k].fields).filter(
+      (f) => sl.live[k].has(f.name) && f.d.type !== "serial",
+    );
+    out.push(`${k}*${s.by[k].length}`);
+    s.by[k].forEach((r, i) => {
+      out.push(`${k}${i} ${r.stage}${r.undone ? "~" : ""}`);
+      for (const f of fields) {
+        if (f.ty.t === "choice") out.push(`${k}${i}.${f.name}=${r.f[f.name]}`);
+        else if (!f.d.need) out.push(`${k}${i}.${f.name}${r.f[f.name] == null ? "_" : ""}`);
+      }
+    });
+  }
+  return out;
+}
 export const unfinished = (c: C, s: State, kinds: string[]): Rec[] => {
   const x = cx(c, s, "owner"),
     out: Rec[] = [];

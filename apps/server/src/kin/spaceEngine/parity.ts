@@ -181,16 +181,23 @@ function fromDatabase(
 export function parity(
   c: C,
   states: ReadonlyArray<State>,
-  /** Rewrites the database's questions, to show that a wrong one is noticed. */
-  twist: (text: string) => string = (text) => text,
-  late: () => boolean = () => false,
+  {
+    late = () => false,
+    twist = (text) => text,
+  }: {
+    readonly late?: () => boolean;
+    /** Rewrites the database's questions, to show that a wrong one is noticed. */
+    readonly twist?: (text: string) => string;
+  } = {},
 ): Parity {
   const started = performance.now();
   const names = numbersFor(c);
   const store = throwaway(c, names);
+  const roles = Object.keys(c.roles);
   const people: Who[] = [
     { id: "owner", owner: true, roles: [] },
-    ...Object.keys(c.roles).map((role) => ({ id: "ana", owner: false, roles: [role] })),
+    ...roles.map((role) => ({ id: "ana", owner: false, roles: [role] })),
+    ...(roles.length > 1 ? [{ id: "ana", owner: false, roles }] : []),
   ];
   const asked = new Map<string, ReturnType<typeof questions>>();
   let screens = 0;
@@ -219,7 +226,7 @@ export function parity(
       if (at)
         return end({
           cut: false,
-          differ: `${who.owner ? "owner" : who.roles[0]}, ${at}: the checker says ${JSON.stringify(memory[at])}, the database ${JSON.stringify(database[at])}, with ${ids.join(", ") || "no records"}.`,
+          differ: `${who.owner ? "owner" : who.roles.join(" and ")}, ${at}: the checker says ${JSON.stringify(memory[at])}, the database ${JSON.stringify(database[at])}, with ${ids.join(", ") || "no records"}.`,
         });
     }
     store.db.exec("ROLLBACK");
